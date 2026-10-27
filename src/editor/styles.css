@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
+  --color-canvas: #101014;
+  --color-canvas-dot: #2a2a33;
+  --color-panel: #17171c;
+  --color-panel-hi: #2a2a33;
+  --color-field: #222229;
+  --color-line: #2a2a32;
+  --color-fg: #ecebf3;
+  --color-muted: #8f8d9e;
+  --color-accent: #7c6cff;
+  --color-component: #b98cff;
+  --color-agent: #ff7a45;
+  --color-ok: #1fb98a;
+  --color-danger: #ff5a6a;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+select option {
+  background: var(--color-panel);
+  color: var(--color-fg);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-panel-hi);
+  border-radius: 8px;
+}
+
+@keyframes jav-flash {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.jav-flash {
+  animation: jav-flash 2.6s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jav-flash { animation: none; }
+}

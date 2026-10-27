@@ -1,0 +1,172 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { resolveColor } from "../../core/resolve.ts";
+import type { NumValue, Size } from "../../core/types.ts";
+import { useEditor } from "../lib/store.ts";
+
+export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="border-b border-line px-4 py-3.5">
+      <div className="mb-2.5 flex items-center justify-between">
+        <h3 className="text-[11px] font-semibold text-fg">{title}</h3>
+        {action}
+      </div>
+      <div className="flex flex-col gap-2">{children}</div>
+    </section>
+  );
+}
+
+export function Grid({ children }: { children: ReactNode }) {
+  return <div className="grid grid-cols-2 gap-2">{children}</div>;
+}
+
+const inputClass =
+  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors hover:border-line focus:border-accent";
+
+/** Input con estado local que confirma al salir o con Enter. */
+function useDraft(value: string, onCommit: (v: string) => void) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return {
+    value: draft,
+    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
+    onBlur: () => draft !== value && onCommit(draft),
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (e.key === "Enter" && !(e.currentTarget instanceof HTMLTextAreaElement && !e.metaKey)) e.currentTarget.blur();
+      if (e.key === "Escape") {
+        setDraft(value);
+        requestAnimationFrame(() => (e.target as HTMLElement).blur());
+      }
+    },
+  };
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex min-w-0 items-center gap-1.5">
+      <span className="w-4 shrink-0 text-[10px] text-muted">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export function TextInput({ value, onCommit, placeholder }: { value: string; onCommit: (v: string) => void; placeholder?: string }) {
+  return <input className={inputClass} placeholder={placeholder} {...useDraft(value, onCommit)} />;
+}
+
+export function TextArea({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  return <textarea rows={3} className={`${inputClass} h-auto resize-y py-1.5 leading-snug`} {...useDraft(value, onCommit)} />;
+}
+
+const parseNum = (raw: string): NumValue | null => {
+  const t = raw.trim();
+  if (t.startsWith("$")) return t;
+  const n = Number.parseFloat(t);
+  return Number.isFinite(n) ? n : null;
+};
+
+export function NumberInput({ label, value, onCommit, placeholder }: { label: string; value: NumValue | undefined; onCommit: (v: NumValue | null) => void; placeholder?: string }) {
+  return (
+    <Field label={label}>
+      <input
+        className={`${inputClass} tabular-nums`}
+        placeholder={placeholder}
+        {...useDraft(value === undefined ? "" : String(value), (v) => onCommit(v.trim() === "" ? null : parseNum(v)))}
+      />
+    </Field>
+  );
+}
+
+export function SizeInput({ label, value, measured, onCommit }: { label: string; value: Size | undefined; measured: number; onCommit: (v: Size) => void }) {
+  const mode = value === "fill" ? "fill" : value === "hug" ? "hug" : "fixed";
+  const shown = typeof value === "number" ? String(value) : String(Math.round(measured));
+  const draft = useDraft(shown, (v) => {
+    const n = Number.parseFloat(v);
+    if (Number.isFinite(n) && n >= 0) onCommit(n);
+  });
+  return (
+    <Field label={label}>
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <input className={`${inputClass} tabular-nums ${mode !== "fixed" ? "text-muted" : ""}`} {...draft} />
+        <select
+          className="h-7 shrink-0 rounded-md bg-field px-1 text-[11px] text-muted outline-none hover:text-fg"
+          value={mode}
+          title="Modo de tamaño"
+          onChange={(e) => onCommit(e.target.value === "fixed" ? Math.round(measured) : (e.target.value as Size))}
+        >
+          <option value="fixed">Fijo</option>
+          <option value="fill">Llenar</option>
+          <option value="hug">Ajustar</option>
+        </select>
+      </div>
+    </Field>
+  );
+}
+
+export function ColorInput({ value, onCommit, allowEmpty = true }: { value: string | undefined; onCommit: (v: string | null) => void; allowEmpty?: boolean }) {
+  const doc = useEditor((s) => s.doc)!;
+  const resolved = value ? resolveColor(doc, value) : undefined;
+  const isHex = !!resolved && /^#[0-9a-f]{6}$/i.test(resolved);
+  const colorVars = Object.entries(doc.variables).filter(([, v]) => v.type === "color");
+  const draft = useDraft(value ?? "", (v) => onCommit(v.trim() || (allowEmpty ? null : "#000000")));
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line" style={{ background: resolved ?? "transparent" }}>
+        {!resolved && <span className="absolute inset-0 grid place-items-center text-[10px] text-muted">∅</span>}
+        <input
+          type="color"
+          className="absolute inset-0 cursor-pointer opacity-0"
+          value={isHex ? resolved : "#5b4bff"}
+          onChange={(e) => onCommit(e.target.value)}
+        />
+      </label>
+      <input className={`${inputClass} font-mono text-[11px]`} placeholder="Sin color" {...draft} />
+      {colorVars.length > 0 && (
+        <select
+          className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-field text-center text-[12px] text-muted outline-none hover:text-fg"
+          value=""
+          title="Usar variable"
+          onChange={(e) => e.target.value && onCommit(`$${e.target.value}`)}
+        >
+          <option value="">$</option>
+          {colorVars.map(([name]) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: ReactNode; title?: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="flex h-7 rounded-md bg-field p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          title={o.title}
+          onClick={() => onChange(o.value)}
+          className={`flex flex-1 items-center justify-center rounded-[5px] text-[11px] transition-colors ${
+            value === o.value ? "bg-panel-hi text-fg shadow-sm" : "text-muted hover:text-fg"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SelectInput<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <select className={inputClass} value={value} onChange={(e) => onChange(e.target.value as T)}>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}

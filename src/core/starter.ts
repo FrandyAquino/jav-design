@@ -1,0 +1,318 @@
+import type { JavDocument, JavNode, Variable } from "./types.ts";
+
+export const JAV_VARIABLES: Record<string, Variable> = {
+  "jav.ink": { type: "color", value: "#14131A", description: "Texto principal" },
+  "jav.paper": { type: "color", value: "#FAF9F6", description: "Fondo de pantallas" },
+  "jav.surface": { type: "color", value: "#FFFFFF", description: "Tarjetas y paneles" },
+  "jav.violet": { type: "color", value: "#5B4BFF", description: "Color de marca Jav" },
+  "jav.violet.soft": { type: "color", value: "#ECE9FF", description: "Fondo suave de marca" },
+  "jav.coral": { type: "color", value: "#FF7A45", description: "Acento cálido" },
+  "jav.mint": { type: "color", value: "#1FB98A", description: "Éxito / positivo" },
+  "jav.muted": { type: "color", value: "#6E6B7B", description: "Texto secundario" },
+  "jav.line": { type: "color", value: "#E7E4DC", description: "Bordes y divisores" },
+  "jav.radius.sm": { type: "number", value: 8 },
+  "jav.radius.md": { type: "number", value: 14 },
+  "jav.radius.lg": { type: "number", value: 22 },
+  "jav.space.sm": { type: "number", value: 8 },
+  "jav.space.md": { type: "number", value: 16 },
+  "jav.space.lg": { type: "number", value: 28 },
+};
+
+const text = (id: string, value: string, extra: Partial<JavNode> = {}): JavNode => ({
+  id,
+  type: "text",
+  name: value.slice(0, 24),
+  text: value,
+  fontSize: 14,
+  color: "$jav.ink",
+  ...extra,
+});
+
+const components: JavNode = {
+  id: "jav-kit",
+  type: "frame",
+  name: "Jav Kit · Componentes",
+  x: 0,
+  y: 0,
+  width: 420,
+  height: "hug",
+  layout: "vertical",
+  gap: 28,
+  padding: 32,
+  fill: "$jav.surface",
+  radius: "$jav.radius.lg",
+  stroke: { color: "$jav.line", width: 1 },
+  children: [
+    text("kit-title", "Jav Kit", { fontSize: 22, fontWeight: 700 }),
+    {
+      id: "jav-button",
+      type: "frame",
+      name: "Jav/Button",
+      reusable: true,
+      layout: "horizontal",
+      align: "center",
+      gap: 8,
+      padding: [12, 20],
+      radius: "$jav.radius.sm",
+      fill: "$jav.violet",
+      children: [
+        { id: "icon", type: "icon", icon: "sparkles", width: 16, height: 16, color: "#FFFFFF" },
+        text("label", "Crear con Jav", { color: "#FFFFFF", fontWeight: 600 }),
+      ],
+    },
+    {
+      id: "jav-badge",
+      type: "frame",
+      name: "Jav/Badge",
+      reusable: true,
+      layout: "horizontal",
+      align: "center",
+      padding: [4, 10],
+      radius: 999,
+      fill: "$jav.violet.soft",
+      children: [text("label", "Nuevo", { fontSize: 12, fontWeight: 600, color: "$jav.violet" })],
+    },
+    {
+      id: "jav-stat",
+      type: "frame",
+      name: "Jav/StatCard",
+      reusable: true,
+      width: 240,
+      layout: "vertical",
+      gap: 10,
+      padding: 20,
+      radius: "$jav.radius.md",
+      fill: "$jav.surface",
+      stroke: { color: "$jav.line", width: 1 },
+      children: [
+        {
+          id: "head",
+          type: "frame",
+          width: "fill",
+          layout: "horizontal",
+          justify: "between",
+          align: "center",
+          children: [
+            text("title", "Diseños creados", { color: "$jav.muted", fontSize: 13 }),
+            { id: "icon", type: "icon", icon: "layers", width: 18, height: 18, color: "$jav.violet" },
+          ],
+        },
+        text("value", "128", { fontSize: 32, fontWeight: 700, letterSpacing: -0.8 }),
+        text("delta", "+12% esta semana", { fontSize: 12, color: "$jav.mint", fontWeight: 600 }),
+      ],
+    },
+  ],
+};
+
+const navItem = (id: string, icon: string, label: string, active = false): JavNode => ({
+  id,
+  type: "frame",
+  name: `Nav · ${label}`,
+  width: "fill",
+  layout: "horizontal",
+  align: "center",
+  gap: 10,
+  padding: [10, 12],
+  radius: "$jav.radius.sm",
+  ...(active ? { fill: "$jav.violet.soft" } : {}),
+  children: [
+    { id: `${id}-i`, type: "icon", icon, width: 18, height: 18, color: active ? "$jav.violet" : "$jav.muted" },
+    text(`${id}-t`, label, { fontWeight: active ? 600 : 500, color: active ? "$jav.violet" : "$jav.ink" }),
+  ],
+});
+
+const dashboard: JavNode = {
+  id: "jav-dashboard",
+  type: "frame",
+  name: "Jav Studio · Dashboard",
+  x: 520,
+  y: 0,
+  width: 1280,
+  height: 800,
+  layout: "horizontal",
+  fill: "$jav.paper",
+  radius: 18,
+  clip: true,
+  stroke: { color: "$jav.line", width: 1 },
+  children: [
+    {
+      id: "sidebar",
+      type: "frame",
+      name: "Sidebar",
+      width: 248,
+      height: "fill",
+      layout: "vertical",
+      gap: 6,
+      padding: [28, 16],
+      fill: "$jav.surface",
+      stroke: { color: "$jav.line", width: 1 },
+      children: [
+        {
+          id: "brand",
+          type: "frame",
+          name: "Marca",
+          layout: "horizontal",
+          align: "center",
+          gap: 10,
+          padding: [0, 8, 20, 8],
+          children: [
+            {
+              id: "brand-mark",
+              type: "frame",
+              width: 32,
+              height: 32,
+              radius: 10,
+              fill: "linear-gradient(135deg, #5B4BFF, #FF7A45)",
+              layout: "horizontal",
+              align: "center",
+              justify: "center",
+              children: [text("brand-j", "J", { color: "#FFFFFF", fontWeight: 800, fontSize: 17 })],
+            },
+            text("brand-name", "Jav Studio", { fontSize: 17, fontWeight: 700 }),
+          ],
+        },
+        navItem("nav-home", "layout-dashboard", "Inicio", true),
+        navItem("nav-proj", "folder-kanban", "Proyectos Jav"),
+        navItem("nav-agents", "bot", "Agentes"),
+        navItem("nav-kit", "component", "Jav Kit"),
+        navItem("nav-settings", "settings", "Ajustes"),
+      ],
+    },
+    {
+      id: "main",
+      type: "frame",
+      name: "Contenido",
+      width: "fill",
+      height: "fill",
+      layout: "vertical",
+      gap: 28,
+      padding: 40,
+      children: [
+        {
+          id: "header",
+          type: "frame",
+          name: "Encabezado",
+          width: "fill",
+          layout: "horizontal",
+          align: "center",
+          justify: "between",
+          children: [
+            {
+              id: "header-copy",
+              type: "frame",
+              layout: "vertical",
+              gap: 6,
+              children: [
+                text("hello", "Hola, Jav 👋", { fontSize: 30, fontWeight: 700, letterSpacing: -0.6 }),
+                text("sub", "Tus agentes diseñaron 14 pantallas hoy.", { color: "$jav.muted", fontSize: 15 }),
+              ],
+            },
+            { id: "cta", type: "instance", ref: "jav-button", overrides: { label: { text: "Nuevo diseño" } } },
+          ],
+        },
+        {
+          id: "stats",
+          type: "frame",
+          name: "Métricas",
+          width: "fill",
+          layout: "horizontal",
+          gap: 20,
+          children: [
+            { id: "stat-1", type: "instance", ref: "jav-stat", width: "fill" },
+            {
+              id: "stat-2",
+              type: "instance",
+              ref: "jav-stat",
+              width: "fill",
+              overrides: {
+                title: { text: "Componentes Jav" },
+                value: { text: "42" },
+                icon: { icon: "component", color: "$jav.coral" },
+                delta: { text: "+3 nuevos" },
+              },
+            },
+            {
+              id: "stat-3",
+              type: "instance",
+              ref: "jav-stat",
+              width: "fill",
+              overrides: {
+                title: { text: "Sesiones de agente" },
+                value: { text: "9" },
+                icon: { icon: "bot", color: "$jav.mint" },
+                delta: { text: "2 activas ahora" },
+              },
+            },
+          ],
+        },
+        {
+          id: "recent",
+          type: "frame",
+          name: "Recientes",
+          width: "fill",
+          height: "fill",
+          layout: "vertical",
+          gap: 4,
+          padding: 24,
+          radius: "$jav.radius.md",
+          fill: "$jav.surface",
+          stroke: { color: "$jav.line", width: 1 },
+          children: [
+            text("recent-title", "Proyectos recientes", { fontSize: 17, fontWeight: 650, lineHeight: 2 }),
+            ...[
+              ["Jav Budget · App móvil", "Editado por Jav Agent", "Nuevo"],
+              ["Landing Jav Studio", "Editado hace 2 h", "Revisión"],
+              ["Jav Kit · Iconografía", "Editado ayer", "Listo"],
+            ].map(([title, meta, badge], i): JavNode => ({
+              id: `row-${i}`,
+              type: "frame",
+              name: `Fila · ${title}`,
+              width: "fill",
+              layout: "horizontal",
+              align: "center",
+              justify: "between",
+              padding: [14, 0],
+              children: [
+                {
+                  id: `row-${i}-copy`,
+                  type: "frame",
+                  layout: "vertical",
+                  gap: 2,
+                  children: [
+                    text(`row-${i}-t`, title, { fontWeight: 600 }),
+                    text(`row-${i}-m`, meta, { fontSize: 13, color: "$jav.muted" }),
+                  ],
+                },
+                { id: `row-${i}-b`, type: "instance", ref: "jav-badge", overrides: { label: { text: badge } } },
+              ],
+            })),
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+export function starterDocument(name = "Jav Starter"): JavDocument {
+  const now = new Date().toISOString();
+  return {
+    format: "jav",
+    version: 1,
+    name,
+    variables: structuredClone(JAV_VARIABLES),
+    children: structuredClone([components, dashboard]),
+    meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
+  };
+}
+
+export function blankDocument(name: string): JavDocument {
+  const now = new Date().toISOString();
+  return {
+    format: "jav",
+    version: 1,
+    name,
+    variables: structuredClone(JAV_VARIABLES),
+    children: [],
+    meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
+  };
+}

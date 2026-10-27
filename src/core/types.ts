@@ -1,0 +1,88 @@
+/** Tamaño de un nodo: píxeles fijos, llenar el padre o ajustarse al contenido. */
+export type Size = number | "fill" | "hug";
+
+/** Número literal o referencia a variable (`$jav.space.md`). */
+export type NumValue = number | string;
+
+export type NodeType = "frame" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance";
+
+export type Layout = "none" | "horizontal" | "vertical";
+export type Align = "start" | "center" | "end" | "stretch";
+export type Justify = "start" | "center" | "end" | "between";
+export type Padding = NumValue | [NumValue, NumValue] | [NumValue, NumValue, NumValue, NumValue];
+
+export interface Stroke {
+  color: string;
+  width: NumValue;
+}
+
+export interface Shadow {
+  x: number;
+  y: number;
+  blur: number;
+  spread?: number;
+  color: string;
+}
+
+export interface NodeProps {
+  name?: string;
+  x?: number;
+  y?: number;
+  width?: Size;
+  height?: Size;
+  visible?: boolean;
+  opacity?: number;
+  fill?: string;
+  stroke?: Stroke;
+  radius?: NumValue | [NumValue, NumValue, NumValue, NumValue];
+  shadow?: Shadow;
+  clip?: boolean;
+  layout?: Layout;
+  gap?: NumValue;
+  padding?: Padding;
+  align?: Align;
+  justify?: Justify;
+  wrap?: boolean;
+  text?: string;
+  fontSize?: NumValue;
+  fontWeight?: NumValue;
+  fontFamily?: string;
+  color?: string;
+  lineHeight?: number;
+  letterSpacing?: number;
+  textAlign?: "left" | "center" | "right";
+  src?: string;
+  fit?: "cover" | "contain";
+  icon?: string;
+  reusable?: boolean;
+  ref?: string;
+  overrides?: Record<string, Partial<NodeProps>>;
+}
+
+export interface JavNode extends NodeProps {
+  id: string;
+  type: NodeType;
+  children?: JavNode[];
+}
+
+export interface Variable {
+  type: "color" | "number" | "string";
+  value: string | number;
+  description?: string;
+}
+
+export interface JavDocument {
+  format: "jav";
+  version: 1;
+  name: string;
+  variables: Record<string, Variable>;
+  children: JavNode[];
+  meta: {
+    createdWith: "Jav Design";
+    createdAt: string;
+    updatedAt: string;
+  };
+}
+
+/** Contexto de layout del padre: el canvas raíz, un frame libre o un frame con auto-layout. */
+export type ParentLayout = "root" | Layout;

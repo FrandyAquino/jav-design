@@ -1,0 +1,25 @@
+# Jav Design
+
+Canvas de diseño local para trabajar con agentes vía MCP. Código original (no deriva de Pen/Pencil).
+
+## Estructura
+
+- `src/core/` — modelo `.jav` compartido por servidor y editor: tipos, validación zod (`schema.ts`), operaciones atómicas por lotes (`ops.ts`), instancias de componentes y variables (`resolve.ts`), traducción a CSS (`style.ts`), exportación HTML, documento inicial Jav.
+- `src/server/main.ts` — servidor HTTP + WebSocket en `127.0.0.1:4573`. Fuente de verdad de los documentos (`documents/*.jav`), historial deshacer/rehacer, feed de actividad. Sirve `dist/` cuando está compilado.
+- `src/server/mcp.ts` — servidor MCP stdio (`jav_*`). Habla con `main.ts` por `POST /api/rpc` y lo arranca solo si no está corriendo.
+- `src/editor/` — editor React 19 + Tailwind v4 + zustand. Renderiza nodos como HTML con el mismo `nodeStyle` que la exportación. Las capturas (`jav_screenshot`) se hacen en el editor con html-to-image.
+- `skills/jav-design/SKILL.md` — instrucciones para agentes.
+
+## Comandos
+
+- `npm run dev` — servidor + Vite (http://localhost:5173, proxy a 4573).
+- `npm start` — compila el editor y lo sirve en http://localhost:4573.
+- `npm test` — pruebas del núcleo. `npm run typecheck`.
+- `npx tsx scripts/smoke-mcp.ts <carpeta>` — prueba de punta a punta del MCP (requiere el editor abierto para capturas).
+
+## Convenciones
+
+- Toda mutación pasa por `applyOps` (atómica, valida con zod). El editor también envía ops; no edites documentos a mano.
+- Ids de nodos dentro de instancias: `instancia/idHijo`; `update` sobre ellos escribe `overrides`.
+- Valores `$nombre` se resuelven contra `doc.variables`.
+- Textos de UI y mensajes de error en español.

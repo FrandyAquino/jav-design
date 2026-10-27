@@ -1,0 +1,125 @@
+import { useEffect, useState, type RefObject } from "react";
+import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
+import { isAbsolute } from "../lib/doc.ts";
+import { useEditor } from "../lib/store.ts";
+
+interface Measured {
+  selection: { id: string; r: ScreenRect; component: boolean; instance: boolean }[];
+  hover: ScreenRect | null;
+  flash: { id: string; r: ScreenRect; agent: string }[];
+  labels: { id: string; r: ScreenRect; name: string; component: boolean }[];
+}
+
+const EMPTY: Measured = { selection: [], hover: null, flash: [], labels: [] };
+
+export function Overlay({ viewportRef, createRect }: { viewportRef: RefObject<HTMLDivElement | null>; createRect: ScreenRect | null }) {
+  const [m, setM] = useState<Measured>(EMPTY);
+  const editingText = useEditor((s) => s.editingText);
+  const doc = useEditor((s) => s.doc);
+  const selection = useEditor((s) => s.selection);
+
+  // Medir en cada frame es simple y robusto: cubre zoom, pan, fuentes que cargan y cambios del agente.
+  useEffect(() => {
+    let raf = 0;
+    let last = "";
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const vp = viewportRef.current;
+      const s = useEditor.getState();
+      if (!vp || !s.doc) return;
+      const box = vp.getBoundingClientRect();
+      const now = Date.now();
+      const next: Measured = { selection: [], hover: null, flash: [], labels: [] };
+      for (const id of s.selection) {
+        const el = nodeEl(id);
+        if (el) next.selection.push({ id, r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance") });
+      }
+      if (s.hover && !s.selection.includes(s.hover)) {
+        const el = nodeEl(s.hover);
+        if (el) next.hover = rectIn(el, box);
+      }
+      for (const [id, f] of Object.entries(s.flash)) {
+        if (f.until < now) continue;
+        const el = nodeEl(id);
+        if (el) next.flash.push({ id, r: rectIn(el, box), agent: f.agent });
+      }
+      for (const n of s.doc.children) {
+        const el = nodeEl(n.id);
+        if (el && n.type !== "text") next.labels.push({ id: n.id, r: rectIn(el, box), name: n.name ?? n.type, component: !!n.reusable });
+      }
+      const key = JSON.stringify(next);
+      if (key !== last) {
+        last = key;
+        setM(next);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [viewportRef]);
+
+  const single = m.selection.length === 1 && !editingText ? m.selection[0] : null;
+  const absolute = single && doc ? isAbsolute(doc, single.id) : false;
+  const handles = single ? (absolute ? (["nw", "ne", "sw", "se"] as const) : (["se"] as const)) : [];
+
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      {m.labels.map((l) => (
+        <div
+          key={l.id}
+          data-jav-label={l.id}
+          className={`pointer-events-auto absolute max-w-[320px] truncate pb-1 text-[11px] font-medium ${
+            l.component ? "text-component" : selection.includes(l.id) ? "text-accent" : "text-muted hover:text-fg"
+          }`}
+          style={{ left: l.r.x, top: l.r.y - 20, maxWidth: Math.max(l.r.w, 60) }}
+        >
+          {l.component ? "◆ " : ""}
+          {l.name}
+        </div>
+      ))}
+
+      {m.hover && <Box r={m.hover} className="border border-accent/70" />}
+
+      {m.flash.map((f) => (
+        <div key={f.id}>
+          <Box r={f.r} className="jav-flash border-2 border-dashed border-agent" />
+          <div className="jav-flash absolute rounded bg-agent px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ left: f.r.x + f.r.w + 4, top: f.r.y }}>
+            {f.agent}
+          </div>
+        </div>
+      ))}
+
+      {m.selection.map((s) => (
+        <Box key={s.id} r={s.r} className={`border-[1.5px] ${s.component || s.instance ? "border-component" : "border-accent"}`} />
+      ))}
+
+      {single && (
+        <div
+          className={`absolute rounded px-1.5 py-0.5 text-[10px] font-medium text-white tabular-nums ${single.component || single.instance ? "bg-component" : "bg-accent"}`}
+          style={{ left: single.r.x + single.r.w / 2, top: single.r.y + single.r.h + 6, transform: "translateX(-50%)" }}
+        >
+          {Math.round(single.r.w / (useEditor.getState().camera.zoom || 1))} × {Math.round(single.r.h / (useEditor.getState().camera.zoom || 1))}
+        </div>
+      )}
+
+      {single &&
+        handles.map((h) => (
+          <div
+            key={h}
+            data-jav-handle={h}
+            className="pointer-events-auto absolute size-2 rounded-[2px] border-[1.5px] border-accent bg-white"
+            style={{
+              left: single.r.x + (h.includes("e") ? single.r.w : 0) - 4,
+              top: single.r.y + (h.includes("s") ? single.r.h : 0) - 4,
+              cursor: h === "nw" || h === "se" ? "nwse-resize" : "nesw-resize",
+            }}
+          />
+        ))}
+
+      {createRect && <Box r={createRect} className="border border-accent bg-accent/10" />}
+    </div>
+  );
+}
+
+function Box({ r, className }: { r: ScreenRect; className: string }) {
+  return <div className={`absolute ${className}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />;
+}

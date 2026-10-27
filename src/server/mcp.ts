@@ -1,0 +1,224 @@
+import { spawn } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./guidelines.ts";
+
+const PORT = Number(process.env.JAV_PORT ?? 4573);
+const BASE = `http://127.0.0.1:${PORT}`;
+const AGENT = process.env.JAV_AGENT_NAME ?? "Jav Agent";
+
+const log = (...args: unknown[]) => console.error("[jav-mcp]", ...args);
+
+async function healthy(): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/api/health`, { signal: AbortSignal.timeout(800) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Arranca el servidor de Jav Design si no está corriendo. */
+async function ensureServer() {
+  if (await healthy()) return;
+  const main = fileURLToPath(new URL("./main.ts", import.meta.url));
+  const tsx = fileURLToPath(import.meta.resolve("tsx/cli"));
+  log("iniciando servidor Jav Design…");
+  spawn(process.execPath, [tsx, main], { detached: true, stdio: "ignore", env: process.env }).unref();
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (await healthy()) return;
+  }
+  throw new Error(`no se pudo iniciar el servidor de Jav Design en el puerto ${PORT}`);
+}
+
+async function call(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  await ensureServer();
+  const res = await fetch(`${BASE}/api/rpc`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-jav-client": "mcp" },
+    body: JSON.stringify({ method, params }),
+  });
+  const body = (await res.json()) as { ok: boolean; result?: unknown; error?: string };
+  if (!body.ok) throw new Error(body.error);
+  return body.result;
+}
+
+type ToolResult = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; isError?: boolean };
+
+async function run(fn: () => Promise<unknown>): Promise<ToolResult> {
+  try {
+    const result = await fn();
+    return { content: [{ type: "text", text: typeof result === "string" ? result : JSON.stringify(result, null, 1) }] };
+  } catch (err) {
+    return { content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }], isError: true };
+  }
+}
+
+const server = new McpServer(
+  { name: "jav-design", version: "0.1.0" },
+  {
+    instructions:
+      "Jav Design es un canvas de diseño local. Empieza con jav_get_state y jav_get_guidelines('workflow'). " +
+      "Construye con jav_batch_design por secciones y verifica cada sección con jav_screenshot.",
+  },
+);
+
+const docId = z.string().optional().describe("Id del documento; por defecto el activo");
+
+server.registerTool(
+  "jav_get_state",
+  {
+    description: "Estado actual: documento activo, selección del usuario, nodos de primer nivel, componentes y si el editor está abierto. Llámalo primero.",
+    inputSchema: { docId },
+  },
+  (args) => run(() => call("getState", args)),
+);
+
+server.registerTool(
+  "jav_list_documents",
+  { description: "Lista los documentos .jav disponibles y cuál está activo." },
+  () => run(() => call("listDocuments")),
+);
+
+server.registerTool(
+  "jav_open_document",
+  { description: "Activa un documento (el editor cambia a él).", inputSchema: { id: z.string() } },
+  (args) => run(() => call("openDocument", args)),
+);
+
+server.registerTool(
+  "jav_create_document",
+  {
+    description: "Crea un documento nuevo y lo activa. template 'starter' incluye el Jav Kit y un dashboard de ejemplo; 'blank' solo trae las variables Jav.",
+    inputSchema: { name: z.string(), template: z.enum(["blank", "starter"]).optional() },
+  },
+  (args) => run(() => call("createDocument", args)),
+);
+
+server.registerTool(
+  "jav_get_nodes",
+  {
+    description: "Lee nodos por id (o el primer nivel si no pasas ids) con profundidad limitada. resolveInstances expande instancias para ver sus hijos internos (ids 'instancia/hijo').",
+    inputSchema: {
+      docId,
+      ids: z.array(z.string()).optional(),
+      depth: z.number().int().min(0).max(10).optional(),
+      resolveInstances: z.boolean().optional(),
+    },
+  },
+  (args) => run(() => call("getNodes", args)),
+);
+
+server.registerTool(
+  "jav_search_nodes",
+  {
+    description: "Busca nodos por nombre, texto o id (sin distinguir mayúsculas). Filtra opcionalmente por tipo.",
+    inputSchema: { docId, query: z.string(), type: z.enum(["frame", "rect", "ellipse", "text", "image", "icon", "instance"]).optional() },
+  },
+  (args) => run(() => call("searchNodes", args)),
+);
+
+server.registerTool(
+  "jav_batch_design",
+  {
+    description: `Crea y modifica el diseño con un lote de operaciones atómico.\n\n${OPS_REFERENCE}`,
+    inputSchema: {
+      docId,
+      intent: z.string().optional().describe("Qué estás haciendo, en pocas palabras; se muestra al usuario en el feed de actividad"),
+      ops: z.array(z.looseObject({ op: z.enum(["insert", "update", "replace", "delete", "move", "duplicate"]) })).min(1).max(40),
+    },
+  },
+  (args) => run(() => call("batch", { ...args, agent: AGENT })),
+);
+
+server.registerTool(
+  "jav_get_variables",
+  { description: "Variables (tokens) del documento: colores, números y textos referenciables con $nombre.", inputSchema: { docId } },
+  (args) => run(() => call("getVariables", args)),
+);
+
+server.registerTool(
+  "jav_set_variables",
+  {
+    description: "Crea, cambia o borra (valor null) variables. Ej.: {\"jav.violet\":{\"type\":\"color\",\"value\":\"#5B4BFF\"}}",
+    inputSchema: {
+      docId,
+      variables: z.record(
+        z.string(),
+        z
+          .object({ type: z.enum(["color", "number", "string"]), value: z.union([z.string(), z.number()]), description: z.string().optional() })
+          .nullable(),
+      ),
+    },
+  },
+  (args) => run(() => call("setVariables", { ...args, agent: AGENT })),
+);
+
+server.registerTool(
+  "jav_screenshot",
+  {
+    description: "Captura PNG de un nodo renderizado en el editor (requiere el editor abierto). Úsalo para verificar cada sección que construyas.",
+    inputSchema: { id: z.string(), scale: z.number().min(0.25).max(3).optional() },
+  },
+  async (args) => {
+    try {
+      const shot = (await call("screenshot", args)) as { data: string; width: number; height: number };
+      return {
+        content: [
+          { type: "image", data: shot.data, mimeType: "image/png" },
+          { type: "text", text: `${args.id}: ${shot.width}×${shot.height}px` },
+        ],
+      } satisfies ToolResult;
+    } catch (err) {
+      return { content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }], isError: true } satisfies ToolResult;
+    }
+  },
+);
+
+server.registerTool(
+  "jav_find_space",
+  {
+    description: "Devuelve una posición libre (x, y) en el canvas para colocar un frame nuevo sin solapar los existentes.",
+    inputSchema: { docId, width: z.number(), height: z.number(), gap: z.number().optional() },
+  },
+  (args) => run(() => call("findSpace", args)),
+);
+
+server.registerTool(
+  "jav_export_html",
+  {
+    description: "Exporta un nodo (o todo el documento) como HTML autocontenido. Con path absoluto lo escribe en disco; si no, devuelve el HTML.",
+    inputSchema: { docId, id: z.string().optional(), path: z.string().optional() },
+  },
+  (args) =>
+    run(async () => {
+      const { html } = (await call("exportHtml", args)) as { html: string };
+      if (!args.path) return html;
+      if (!isAbsolute(args.path)) throw new Error("path debe ser absoluto");
+      await writeFile(args.path, html);
+      return `HTML escrito en ${args.path} (${html.length} bytes)`;
+    }),
+);
+
+server.registerTool(
+  "jav_undo",
+  { description: "Deshace el último cambio del documento (de cualquier autor).", inputSchema: { docId } },
+  (args) => run(() => call("undo", { ...args, agent: AGENT })),
+);
+
+server.registerTool(
+  "jav_get_guidelines",
+  {
+    description: `Guías de trabajo y diseño de Jav. Temas: ops, ${GUIDELINE_TOPICS.join(", ")}.`,
+    inputSchema: { topic: z.enum(["ops", ...GUIDELINE_TOPICS] as [string, ...string[]]) },
+  },
+  (args) => run(async () => ((await call("guidelines", args)) as { text: string }).text),
+);
+
+await server.connect(new StdioServerTransport());
+log(`listo (agente: ${AGENT}, servidor: ${BASE})`);

@@ -1,0 +1,204 @@
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { WebSocketServer, type WebSocket } from "ws";
+import type { Op } from "../core/ops.ts";
+import type { Variable } from "../core/types.ts";
+import { createRpc, type EditorBridge } from "./rpc.ts";
+import { DocStore } from "./store.ts";
+
+export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const DIST = join(ROOT, "dist");
+const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"));
+await store.init();
+
+// ── Puente con el editor ──────────────────────────────────────────────
+const editors = new Set<WebSocket>();
+const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+let reqSeq = 0;
+
+const bridge: EditorBridge = {
+  connected: () => editors.size > 0,
+  request(type, payload, timeoutMs = 15_000) {
+    const target = [...editors].at(-1);
+    if (!target) return Promise.reject(new Error("no hay editor conectado"));
+    const reqId = ++reqSeq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(reqId);
+        reject(new Error(`el editor no respondió a "${type}" a tiempo`));
+      }, timeoutMs);
+      pending.set(reqId, { resolve, reject, timer });
+      target.send(JSON.stringify({ type, reqId, ...payload }));
+    });
+  },
+};
+
+const rpc = createRpc(store, bridge);
+
+function broadcast(message: unknown) {
+  const data = JSON.stringify(message);
+  for (const ws of editors) ws.send(data);
+}
+
+async function sendDoc(ws?: WebSocket) {
+  const message = { type: "doc", id: store.active, doc: await store.get(), documents: await store.list() };
+  if (ws) ws.send(JSON.stringify(message));
+  else broadcast(message);
+}
+
+store.on("change", (id: string) => {
+  if (id === store.active) void sendDoc();
+});
+store.on("active", () => void sendDoc());
+store.on("activity", (entry) => broadcast({ type: "activity", entry }));
+
+type EditorMessage =
+  | { type: "open"; id: string }
+  | { type: "create"; name: string; template?: "starter" | "blank" }
+  | { type: "ops"; ops: Op[]; intent?: string }
+  | { type: "undo" }
+  | { type: "redo" }
+  | { type: "selection"; ids: string[] }
+  | { type: "variables"; variables: Record<string, Variable | null> }
+  | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
+
+async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
+  switch (msg.type) {
+    case "open":
+      return rpc.openDocument({ id: msg.id });
+    case "create":
+      return rpc.createDocument({ name: msg.name, template: msg.template });
+    case "ops":
+      return rpc.batch({ ops: msg.ops, intent: msg.intent, agent: "Tú" });
+    case "undo":
+      return store.undo(store.active, "Tú");
+    case "redo":
+      return store.redo(store.active, "Tú");
+    case "selection":
+      store.selection = Array.isArray(msg.ids) ? msg.ids.slice(0, 200) : [];
+      return;
+    case "variables":
+      return rpc.setVariables({ variables: msg.variables, agent: "Tú" });
+    case "result": {
+      const entry = pending.get(msg.reqId);
+      if (!entry) return;
+      pending.delete(msg.reqId);
+      clearTimeout(entry.timer);
+      if (msg.ok) entry.resolve(msg.data);
+      else entry.reject(new Error(msg.error ?? "error en el editor"));
+      return;
+    }
+  }
+  void ws;
+}
+
+// ── HTTP ──────────────────────────────────────────────────────────────
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+
+function json(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > 20 * 1024 * 1024) throw new Error("cuerpo demasiado grande");
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function serveStatic(res: ServerResponse, pathname: string) {
+  if (!existsSync(DIST)) {
+    res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Jav Design: el editor no está compilado. Ejecuta `npm run dev` (puerto 5173) o `npm start`.");
+    return;
+  }
+  const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, "");
+  let file = join(DIST, safe);
+  if (!file.startsWith(DIST) || !existsSync(file) || extname(file) === "") file = join(DIST, "index.html");
+  res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
+  res.end(await readFile(file));
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  try {
+    if (url.pathname === "/api/rpc" && req.method === "POST") {
+      // Header propio: un sitio de otro origen no puede mandarlo sin preflight CORS.
+      if (req.headers["x-jav-client"] === undefined) return json(res, 403, { ok: false, error: "falta x-jav-client" });
+      const { method, params } = JSON.parse(await readBody(req)) as { method: string; params?: Record<string, unknown> };
+      const handler = rpc[method];
+      if (!handler) return json(res, 404, { ok: false, error: `método desconocido "${method}"` });
+      try {
+        return json(res, 200, { ok: true, result: await handler(params ?? {}) });
+      } catch (err) {
+        return json(res, 200, { ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    if (url.pathname === "/api/export" && req.method === "GET") {
+      const { html } = (await rpc.exportHtml({ id: url.searchParams.get("node") ?? undefined })) as { html: string };
+      const doc = await store.get();
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "content-disposition": `attachment; filename="${doc.name.replace(/[^\w.-]+/g, "-")}.html"`,
+      });
+      return res.end(html);
+    }
+    if (url.pathname === "/api/health") return json(res, 200, await rpc.health({}));
+    return await serveStatic(res, url.pathname);
+  } catch (err) {
+    json(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+const isLocalOrigin = (origin: string | undefined) =>
+  !origin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+
+const wss = new WebSocketServer({ server, path: "/ws" });
+wss.on("connection", (ws, req) => {
+  if (!isLocalOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
+  editors.add(ws);
+  ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
+  void sendDoc(ws);
+  ws.on("message", async (raw) => {
+    let msg: EditorMessage;
+    try {
+      msg = JSON.parse(String(raw));
+    } catch {
+      return;
+    }
+    try {
+      await onEditorMessage(ws, msg);
+    } catch (err) {
+      ws.send(JSON.stringify({ type: "error", message: err instanceof Error ? err.message : String(err) }));
+    }
+  });
+  ws.on("close", () => editors.delete(ws));
+});
+
+server.listen(JAV_PORT, "127.0.0.1", () => {
+  console.log(`[jav] Jav Design en http://localhost:${JAV_PORT} · documentos en ${store.dir}`);
+});
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, async () => {
+    await store.flush();
+    process.exit(0);
+  });
+}
