@@ -28,7 +28,7 @@ const text = (id: string, value: string, extra: Partial<JavNode> = {}): JavNode 
   ...extra,
 });
 
-const components: JavNode = {
+export const JAV_KIT: JavNode = {
   id: "jav-kit",
   type: "frame",
   name: "Jav Kit · Componentes",
@@ -56,8 +56,8 @@ const components: JavNode = {
       radius: "$jav.radius.sm",
       fill: "$jav.violet",
       children: [
-        { id: "icon", type: "icon", icon: "sparkles", width: 16, height: 16, color: "#FFFFFF" },
-        text("label", "Crear con Jav", { color: "#FFFFFF", fontWeight: 600 }),
+        { id: "btn-icon", type: "icon", icon: "sparkles", width: 16, height: 16, color: "#FFFFFF" },
+        text("btn-label", "Crear con Jav", { color: "#FFFFFF", fontWeight: 600 }),
       ],
     },
     {
@@ -70,7 +70,7 @@ const components: JavNode = {
       padding: [4, 10],
       radius: 999,
       fill: "$jav.violet.soft",
-      children: [text("label", "Nuevo", { fontSize: 12, fontWeight: 600, color: "$jav.violet" })],
+      children: [text("badge-label", "Nuevo", { fontSize: 12, fontWeight: 600, color: "$jav.violet" })],
     },
     {
       id: "jav-stat",
@@ -86,19 +86,19 @@ const components: JavNode = {
       stroke: { color: "$jav.line", width: 1 },
       children: [
         {
-          id: "head",
+          id: "stat-head",
           type: "frame",
           width: "fill",
           layout: "horizontal",
           justify: "between",
           align: "center",
           children: [
-            text("title", "Diseños creados", { color: "$jav.muted", fontSize: 13 }),
-            { id: "icon", type: "icon", icon: "layers", width: 18, height: 18, color: "$jav.violet" },
+            text("stat-title", "Diseños creados", { color: "$jav.muted", fontSize: 13 }),
+            { id: "stat-icon", type: "icon", icon: "layers", width: 18, height: 18, color: "$jav.violet" },
           ],
         },
-        text("value", "128", { fontSize: 32, fontWeight: 700, letterSpacing: -0.8 }),
-        text("delta", "+12% esta semana", { fontSize: 12, color: "$jav.mint", fontWeight: 600 }),
+        text("stat-value", "128", { fontSize: 32, fontWeight: 700, letterSpacing: -0.8 }),
+        text("stat-delta", "+12% esta semana", { fontSize: 12, color: "$jav.mint", fontWeight: 600 }),
       ],
     },
   ],
@@ -121,7 +121,7 @@ const navItem = (id: string, icon: string, label: string, active = false): JavNo
   ],
 });
 
-const dashboard: JavNode = {
+export const JAV_DEMO: JavNode = {
   id: "jav-dashboard",
   type: "frame",
   name: "Jav Studio · Dashboard",
@@ -207,7 +207,7 @@ const dashboard: JavNode = {
                 text("sub", "Tus agentes diseñaron 14 pantallas hoy.", { color: "$jav.muted", fontSize: 15 }),
               ],
             },
-            { id: "cta", type: "instance", ref: "jav-button", overrides: { label: { text: "Nuevo diseño" } } },
+            { id: "cta", type: "instance", ref: "jav-button", overrides: { "btn-label": { text: "Nuevo diseño" } } },
           ],
         },
         {
@@ -225,10 +225,10 @@ const dashboard: JavNode = {
               ref: "jav-stat",
               width: "fill",
               overrides: {
-                title: { text: "Componentes Jav" },
-                value: { text: "42" },
-                icon: { icon: "component", color: "$jav.coral" },
-                delta: { text: "+3 nuevos" },
+                "stat-title": { text: "Componentes Jav" },
+                "stat-value": { text: "42" },
+                "stat-icon": { icon: "component", color: "$jav.coral" },
+                "stat-delta": { text: "+3 nuevos" },
               },
             },
             {
@@ -237,10 +237,10 @@ const dashboard: JavNode = {
               ref: "jav-stat",
               width: "fill",
               overrides: {
-                title: { text: "Sesiones de agente" },
-                value: { text: "9" },
-                icon: { icon: "bot", color: "$jav.mint" },
-                delta: { text: "2 activas ahora" },
+                "stat-title": { text: "Sesiones de agente" },
+                "stat-value": { text: "9" },
+                "stat-icon": { icon: "bot", color: "$jav.mint" },
+                "stat-delta": { text: "2 activas ahora" },
               },
             },
           ],
@@ -283,7 +283,7 @@ const dashboard: JavNode = {
                     text(`row-${i}-m`, meta, { fontSize: 13, color: "$jav.muted" }),
                   ],
                 },
-                { id: `row-${i}-b`, type: "instance", ref: "jav-badge", overrides: { label: { text: badge } } },
+                { id: `row-${i}-b`, type: "instance", ref: "jav-badge", overrides: { "badge-label": { text: badge } } },
               ],
             })),
           ],
@@ -300,7 +300,7 @@ export function starterDocument(name = "Jav Starter"): JavDocument {
     version: 1,
     name,
     variables: structuredClone(JAV_VARIABLES),
-    children: structuredClone([components, dashboard]),
+    children: structuredClone([JAV_KIT, JAV_DEMO]),
     meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
   };
 }

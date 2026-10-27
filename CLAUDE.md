@@ -4,7 +4,7 @@ Canvas de diseño local para trabajar con agentes vía MCP. Código original (no
 
 ## Estructura
 
-- `src/core/` — modelo `.jav` compartido por servidor y editor: tipos, validación zod (`schema.ts`), operaciones atómicas por lotes (`ops.ts`), instancias de componentes y variables (`resolve.ts`), traducción a CSS (`style.ts`), exportación HTML, documento inicial Jav.
+- `src/core/` — modelo `.jav` compartido por servidor y editor: tipos, validación zod (`schema.ts`), operaciones atómicas por lotes (`ops.ts`), instancias de componentes y variables (`resolve.ts`), traducción a CSS (`style.ts`), exportación HTML y React + Tailwind (`exportReact.ts`), edición pura para pegar/agrupar/reordenar (`edit.ts`), kits (`kits/`), documento inicial Jav.
 - `src/server/main.ts` — servidor HTTP + WebSocket en `127.0.0.1:4573`. Fuente de verdad de los documentos (`documents/*.jav`), historial deshacer/rehacer, feed de actividad. Sirve `dist/` cuando está compilado.
 - `src/server/mcp.ts` — servidor MCP stdio (`jav_*`). Habla con `main.ts` por `POST /api/rpc` y lo arranca solo si no está corriendo.
 - `src/editor/` — editor React 19 + Tailwind v4 + zustand. Renderiza nodos como HTML con el mismo `nodeStyle` que la exportación. Las capturas (`jav_screenshot`) se hacen en el editor con html-to-image.
@@ -22,4 +22,7 @@ Canvas de diseño local para trabajar con agentes vía MCP. Código original (no
 - Toda mutación pasa por `applyOps` (atómica, valida con zod). El editor también envía ops; no edites documentos a mano.
 - Ids de nodos dentro de instancias: `instancia/idHijo`; `update` sobre ellos escribe `overrides`.
 - Valores `$nombre` se resuelven contra `doc.variables`.
+- Los ids son únicos en todo el documento, también dentro de componentes (prefíjalos: `btn-label`, `sh-card-title`). Hay una prueba que lo exige para cada kit.
+- Las referencias de instancias se validan al final del lote: un insert puede traer el componente y sus instancias juntos.
+- Cambios en `exportReact.ts`: compílalo de verdad (Vite + Tailwind v4) y compara con `jav_screenshot`; las clases inválidas no fallan, solo se ven mal.
 - Textos de UI y mensajes de error en español.

@@ -5,6 +5,8 @@ import { Inspector } from "./components/Inspector.tsx";
 import { LayersPanel } from "./components/LayersPanel.tsx";
 import { Toolbar } from "./components/Toolbar.tsx";
 import { TopBar } from "./components/TopBar.tsx";
+import { parseClipboard } from "../core/edit.ts";
+import { addAutoLayout, copyPayload, deleteSelection, group, insertImages, paste, ungroup } from "./lib/actions.ts";
 import { isAbsolute } from "./lib/doc.ts";
 import { parentIdOf } from "./lib/dom.ts";
 import { publishSelection, redo, sendOps, undo } from "./lib/net.ts";
@@ -36,6 +38,13 @@ function useShortcuts() {
         e.preventDefault();
         const frames = editable.filter((id) => s.doc && locate(s.doc, id)?.node.type === "frame");
         if (frames.length) sendOps(frames.map((id) => ({ op: "update", id, props: { reusable: true } })), "Crear componente");
+      } else if (mod && key === "g") {
+        e.preventDefault();
+        if (e.shiftKey) ungroup();
+        else group(false);
+      } else if (e.shiftKey && !mod && key === "a") {
+        e.preventDefault();
+        addAutoLayout();
       } else if (mod && key === "a") {
         e.preventDefault();
         s.setSelection(s.doc?.children.map((n) => n.id) ?? []);
@@ -52,8 +61,7 @@ function useShortcuts() {
       } else if (key === "backspace" || key === "delete") {
         if (editable.length) {
           e.preventDefault();
-          sendOps(editable.map((id) => ({ op: "delete", id })), "Borrar");
-          s.setSelection([]);
+          deleteSelection();
         }
       } else if (key === "escape") {
         if (s.tool !== "select") s.setTool("select");
@@ -88,8 +96,53 @@ function useShortcuts() {
   }, []);
 }
 
+/** Copiar/cortar/pegar con los eventos del sistema: funcionan entre pestañas y documentos sin pedir permisos. */
+function useClipboard() {
+  useEffect(() => {
+    const typing = () => {
+      const t = document.activeElement as HTMLElement | null;
+      return !!t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
+    };
+    const onCopy = (e: ClipboardEvent, cut: boolean) => {
+      if (typing()) return;
+      const payload = copyPayload();
+      if (!payload) return;
+      e.preventDefault();
+      e.clipboardData?.setData("text/plain", JSON.stringify(payload));
+      if (cut) deleteSelection();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (typing() || !e.clipboardData) return;
+      const files = [...e.clipboardData.files];
+      if (files.some((f) => f.type.startsWith("image/"))) {
+        e.preventDefault();
+        const { camera } = useEditor.getState();
+        // Centro aproximado del lienzo visible, en coordenadas del canvas.
+        void insertImages(files, { x: (window.innerWidth / 2 - 240 - camera.x) / camera.zoom, y: (window.innerHeight / 2 - camera.y) / camera.zoom });
+        return;
+      }
+      const payload = parseClipboard(e.clipboardData.getData("text/plain"));
+      if (payload) {
+        e.preventDefault();
+        paste(payload);
+      }
+    };
+    const copy = (e: ClipboardEvent) => onCopy(e, false);
+    const cut = (e: ClipboardEvent) => onCopy(e, true);
+    window.addEventListener("copy", copy);
+    window.addEventListener("cut", cut);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("copy", copy);
+      window.removeEventListener("cut", cut);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, []);
+}
+
 export function App() {
   useShortcuts();
+  useClipboard();
   const selection = useEditor((s) => s.selection);
   const error = useEditor((s) => s.error);
   const connected = useEditor((s) => s.connected);

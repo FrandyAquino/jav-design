@@ -1,26 +1,37 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { reorderIndex } from "../../core/edit.ts";
 import { newId } from "../../core/id.ts";
 import type { Op } from "../../core/ops.ts";
 import { collectIds, locate } from "../../core/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../core/types.ts";
+import { insertImages } from "../lib/actions.ts";
 import { isAbsolute } from "../lib/doc.ts";
 import { idPath, nodeEl, parentIdOf, type ScreenRect } from "../lib/dom.ts";
 import { sendOps } from "../lib/net.ts";
 import { useEditor, type Camera, type Tool } from "../lib/store.ts";
 import { NodeView } from "./NodeView.tsx";
-import { Overlay } from "./Overlay.tsx";
+import { Overlay, type Guide } from "./Overlay.tsx";
 
 type Point = { x: number; y: number };
 type Handle = "nw" | "ne" | "sw" | "se";
+type WorldRect = { x: number; y: number; w: number; h: number };
+
+interface SnapTargets {
+  xs: { v: number; r: WorldRect }[];
+  ys: { v: number; r: WorldRect }[];
+}
 
 type Drag =
   | { kind: "pan"; start: Point; camera: Camera }
-  | { kind: "move"; start: Point; items: { id: string; x: number; y: number }[]; moved: boolean }
+  | { kind: "move"; start: Point; items: { id: string; x: number; y: number }[]; moved: boolean; box: WorldRect | null; snap: SnapTargets | null }
   | { kind: "resize"; handle: Handle; start: Point; id: string; x: number; y: number; w: number; h: number; absolute: boolean }
-  | { kind: "create"; tool: Tool; start: Point; current: Point; parent: string | null; origin: Point; flow: boolean };
+  | { kind: "create"; tool: Tool; start: Point; current: Point; parent: string | null; origin: Point; flow: boolean }
+  | { kind: "marquee"; start: Point; base: string[] }
+  | { kind: "reorder"; id: string; parent: string; horizontal: boolean; start: Point; moved: boolean; index: number | null };
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
+const SNAP_PX = 6;
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
 function pick(path: string[], selection: string[], deep: boolean): string {
@@ -48,6 +59,15 @@ function newNode(tool: Tool, doc: JavDocument, size: { w: number; h: number } | 
   }
 }
 
+const union = (rects: WorldRect[]): WorldRect | null => {
+  if (!rects.length) return null;
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
+};
+
+const intersects = (a: ScreenRect, b: ScreenRect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
 export function Canvas() {
   const doc = useEditor((s) => s.doc);
   const camera = useEditor((s) => s.camera);
@@ -57,7 +77,9 @@ export function Canvas() {
   const drag = useRef<Drag | null>(null);
   const [space, setSpace] = useState(false);
   const [panning, setPanning] = useState(false);
-  const [createRect, setCreateRect] = useState<ScreenRect | null>(null);
+  const [boxRect, setBoxRect] = useState<{ r: ScreenRect; kind: "create" | "marquee" } | null>(null);
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const [dropLine, setDropLine] = useState<ScreenRect | null>(null);
 
   const toWorld = useCallback((clientX: number, clientY: number): Point => {
     const r = viewportRef.current!.getBoundingClientRect();
@@ -65,33 +87,32 @@ export function Canvas() {
     return { x: (clientX - r.left - c.x) / c.zoom, y: (clientY - r.top - c.y) / c.zoom };
   }, []);
 
+  const worldRectOf = useCallback(
+    (el: Element): WorldRect => {
+      const b = el.getBoundingClientRect();
+      const p = toWorld(b.left, b.top);
+      const z = useEditor.getState().camera.zoom;
+      return { x: p.x, y: p.y, w: b.width / z, h: b.height / z };
+    },
+    [toWorld],
+  );
+
+  const toScreen = (p: Point): Point => {
+    const c = useEditor.getState().camera;
+    return { x: p.x * c.zoom + c.x, y: p.y * c.zoom + c.y };
+  };
+
   const fit = useCallback(() => {
     const vp = viewportRef.current;
     const d = useEditor.getState().doc;
     if (!vp || !d || d.children.length === 0) return;
     const r = vp.getBoundingClientRect();
-    const c = useEditor.getState().camera;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const n of d.children) {
-      const el = nodeEl(n.id);
-      if (!el) continue;
-      const b = el.getBoundingClientRect();
-      const x = (b.left - r.left - c.x) / c.zoom;
-      const y = (b.top - r.top - c.y) / c.zoom;
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x + b.width / c.zoom);
-      maxY = Math.max(maxY, y + b.height / c.zoom);
-    }
-    if (!Number.isFinite(minX)) return;
+    const box = union(d.children.map((n) => nodeEl(n.id)).filter((el) => !!el).map(worldRectOf));
+    if (!box) return;
     const pad = 80;
-    const zoom = clampZoom(Math.min((r.width - pad * 2) / (maxX - minX), (r.height - pad * 2) / (maxY - minY), 1));
-    useEditor.getState().setCamera({
-      zoom,
-      x: (r.width - (maxX - minX) * zoom) / 2 - minX * zoom,
-      y: (r.height - (maxY - minY) * zoom) / 2 - minY * zoom,
-    });
-  }, []);
+    const zoom = clampZoom(Math.min((r.width - pad * 2) / box.w, (r.height - pad * 2) / box.h, 1));
+    useEditor.getState().setCamera({ zoom, x: (r.width - box.w * zoom) / 2 - box.x * zoom, y: (r.height - box.h * zoom) / 2 - box.y * zoom });
+  }, [worldRectOf]);
 
   useEffect(() => {
     if (!fitRequest) return;
@@ -137,6 +158,93 @@ export function Canvas() {
       window.removeEventListener("keyup", up);
     };
   }, []);
+
+  /** Bordes y centros de hermanos y del padre, para alinear lo que se mueve. */
+  const snapTargets = (doc: JavDocument, ids: string[]): SnapTargets | null => {
+    const parents = new Set(ids.map((id) => locate(doc, id)?.parent?.id ?? null));
+    if (parents.size !== 1) return null;
+    const parentId = [...parents][0];
+    const siblings = parentId ? (locate(doc, parentId)?.node.children ?? []) : doc.children;
+    const rects: WorldRect[] = [];
+    for (const s of siblings) {
+      if (ids.includes(s.id) || s.visible === false) continue;
+      const el = nodeEl(s.id);
+      if (el) rects.push(worldRectOf(el));
+    }
+    if (parentId) {
+      const el = nodeEl(parentId);
+      if (el) rects.push(worldRectOf(el));
+    }
+    return {
+      xs: rects.flatMap((r) => [r.x, r.x + r.w / 2, r.x + r.w].map((v) => ({ v, r }))),
+      ys: rects.flatMap((r) => [r.y, r.y + r.h / 2, r.y + r.h].map((v) => ({ v, r }))),
+    };
+  };
+
+  const snap = (box: WorldRect, dx: number, dy: number, targets: SnapTargets) => {
+    const zoom = useEditor.getState().camera.zoom;
+    const limit = SNAP_PX / zoom;
+    const moved = { x: box.x + dx, y: box.y + dy, w: box.w, h: box.h };
+    const best = (features: number[], cands: { v: number; r: WorldRect }[]) => {
+      let hit: { delta: number; v: number; r: WorldRect } | null = null;
+      for (const f of features) for (const c of cands) {
+        const delta = c.v - f;
+        if (Math.abs(delta) <= limit && (!hit || Math.abs(delta) < Math.abs(hit.delta))) hit = { delta, v: c.v, r: c.r };
+      }
+      return hit;
+    };
+    const hx = best([moved.x, moved.x + moved.w / 2, moved.x + moved.w], targets.xs);
+    const hy = best([moved.y, moved.y + moved.h / 2, moved.y + moved.h], targets.ys);
+    const ndx = dx + (hx?.delta ?? 0);
+    const ndy = dy + (hy?.delta ?? 0);
+    const final = { x: box.x + ndx, y: box.y + ndy, w: box.w, h: box.h };
+    const out: Guide[] = [];
+    if (hx) {
+      const top = Math.min(final.y, hx.r.y);
+      const bottom = Math.max(final.y + final.h, hx.r.y + hx.r.h);
+      const a = toScreen({ x: hx.v, y: top });
+      out.push({ x: a.x, y: a.y, w: 0, h: (bottom - top) * zoom });
+    }
+    if (hy) {
+      const left = Math.min(final.x, hy.r.x);
+      const right = Math.max(final.x + final.w, hy.r.x + hy.r.w);
+      const a = toScreen({ x: left, y: hy.v });
+      out.push({ x: a.x, y: a.y, w: (right - left) * zoom, h: 0 });
+    }
+    return { dx: Math.round(ndx), dy: Math.round(ndy), guides: out };
+  };
+
+  /** Posición de inserción al reordenar dentro de un auto-layout, y línea indicadora. */
+  const reorderTarget = (d: Extract<Drag, { kind: "reorder" }>, world: Point) => {
+    const state = useEditor.getState();
+    const parent = locate(state.doc!, d.parent)?.node;
+    const kids = (parent?.children ?? []).filter((k) => k.visible !== false);
+    let index = kids.length;
+    let line: ScreenRect | null = null;
+    const rects = kids.map((k) => ({ id: k.id, r: nodeEl(k.id) ? worldRectOf(nodeEl(k.id)!) : null }));
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i].r;
+      if (!r) continue;
+      const mid = d.horizontal ? r.x + r.w / 2 : r.y + r.h / 2;
+      if ((d.horizontal ? world.x : world.y) < mid) {
+        index = (parent?.children ?? []).findIndex((k) => k.id === rects[i].id);
+        const a = toScreen({ x: r.x, y: r.y });
+        const z = state.camera.zoom;
+        line = d.horizontal ? { x: a.x - 2, y: a.y, w: 0, h: r.h * z } : { x: a.x, y: a.y - 2, w: r.w * z, h: 0 };
+        break;
+      }
+    }
+    if (!line) {
+      const last = [...rects].reverse().find((x) => x.r)?.r;
+      if (last) {
+        const z = state.camera.zoom;
+        const a = toScreen({ x: last.x + (d.horizontal ? last.w : 0), y: last.y + (d.horizontal ? 0 : last.h) });
+        line = d.horizontal ? { x: a.x + 2, y: a.y, w: 0, h: last.h * z } : { x: a.x, y: a.y + 2, w: last.w * z, h: 0 };
+      }
+      index = parent?.children?.length ?? 0;
+    }
+    return { index, line };
+  };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const state = useEditor.getState();
@@ -192,7 +300,9 @@ export function Canvas() {
     const label = target.closest<HTMLElement>("[data-jav-label]");
     const path = label ? [label.dataset.javLabel!] : idPath(target);
     if (path.length === 0) {
+      const base = e.shiftKey ? state.selection : [];
       if (!e.shiftKey) state.setSelection([]);
+      drag.current = { kind: "marquee", start: world, base };
       return;
     }
     const picked = pick(path, state.selection, e.metaKey || e.ctrlKey);
@@ -203,14 +313,25 @@ export function Canvas() {
       selection = state.selection.includes(picked) ? state.selection : [picked];
     }
     state.setSelection(selection);
+    if (!selection.includes(picked)) return;
 
-    const items = selection
-      .filter((id) => isAbsolute(state.doc!, id))
-      .map((id) => {
+    const movable = selection.filter((id) => isAbsolute(state.doc!, id));
+    if (movable.length) {
+      const items = movable.map((id) => {
         const n = locate(state.doc!, id)!.node;
         return { id, x: n.x ?? 0, y: n.y ?? 0 };
       });
-    if (items.length && selection.includes(picked)) drag.current = { kind: "move", start: world, items, moved: false };
+      const box = union(movable.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
+      drag.current = { kind: "move", start: world, items, moved: false, box, snap: snapTargets(state.doc, movable) };
+      return;
+    }
+    // Hijo de un auto-layout: arrastrar lo reordena.
+    if (selection.length === 1 && !picked.includes("/")) {
+      const parent = locate(state.doc, picked)?.parent;
+      if (parent && (parent.layout ?? "none") !== "none") {
+        drag.current = { kind: "reorder", id: picked, parent: parent.id, horizontal: parent.layout === "horizontal", start: world, moved: false, index: null };
+      }
+    }
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -225,13 +346,20 @@ export function Canvas() {
       return;
     }
     const world = toWorld(e.clientX, e.clientY);
+    const vp = viewportRef.current!.getBoundingClientRect();
     if (d.kind === "pan") {
       state.setCamera({ ...d.camera, x: d.camera.x + e.clientX - d.start.x, y: d.camera.y + e.clientY - d.start.y });
     } else if (d.kind === "move") {
-      const dx = Math.round(world.x - d.start.x);
-      const dy = Math.round(world.y - d.start.y);
+      let dx = Math.round(world.x - d.start.x);
+      let dy = Math.round(world.y - d.start.y);
       if (!d.moved && Math.abs(dx) + Math.abs(dy) < 2) return;
       d.moved = true;
+      if (d.box && d.snap && !(e.metaKey || e.ctrlKey)) {
+        const s = snap(d.box, dx, dy, d.snap);
+        dx = s.dx;
+        dy = s.dy;
+        setGuides(s.guides);
+      } else setGuides([]);
       const patches: Record<string, Partial<NodeProps>> = {};
       for (const it of d.items) patches[it.id] = { x: it.x + dx, y: it.y + dy };
       state.setPatches(patches);
@@ -248,12 +376,31 @@ export function Canvas() {
         if (north) patch.y = Math.round(d.y + d.h - h);
       }
       state.setPatches({ [d.id]: patch });
-    } else if (d.kind === "create") {
-      d.current = world;
-      const r = viewportRef.current!.getBoundingClientRect();
-      const a = { x: d.start.x * state.camera.zoom + state.camera.x, y: d.start.y * state.camera.zoom + state.camera.y };
-      const b = { x: e.clientX - r.left, y: e.clientY - r.top };
-      setCreateRect({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
+    } else if (d.kind === "create" || d.kind === "marquee") {
+      if (d.kind === "create") d.current = world;
+      const a = toScreen(d.start);
+      const b = { x: e.clientX - vp.left, y: e.clientY - vp.top };
+      const r = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+      setBoxRect({ r, kind: d.kind });
+      if (d.kind === "marquee" && state.doc) {
+        const hits = state.doc.children
+          .filter((n) => {
+            const el = nodeEl(n.id);
+            if (!el) return false;
+            const br = el.getBoundingClientRect();
+            return intersects(r, { x: br.left - vp.left, y: br.top - vp.top, w: br.width, h: br.height });
+          })
+          .map((n) => n.id);
+        const next = [...new Set([...d.base, ...hits])];
+        if (next.join() !== state.selection.join()) state.setSelection(next);
+      }
+    } else if (d.kind === "reorder") {
+      if (!d.moved && Math.abs(world.x - d.start.x) + Math.abs(world.y - d.start.y) < 4 / state.camera.zoom) return;
+      if (!d.moved) state.setPatches({ [d.id]: { opacity: 0.4 } });
+      d.moved = true;
+      const t = reorderTarget(d, world);
+      d.index = t.index;
+      setDropLine(t.line);
     }
   };
 
@@ -262,6 +409,9 @@ export function Canvas() {
     const d = drag.current;
     drag.current = null;
     setPanning(false);
+    setGuides([]);
+    setBoxRect(null);
+    setDropLine(null);
     if (!d || !state.doc) return;
 
     if (d.kind === "move" && d.moved) {
@@ -270,8 +420,14 @@ export function Canvas() {
     } else if (d.kind === "resize") {
       const props = state.patches[d.id];
       if (props) sendOps([{ op: "update", id: d.id, props }], "Redimensionar");
+    } else if (d.kind === "reorder") {
+      state.setPatches({});
+      if (!d.moved || d.index === null) return;
+      const siblings = locate(state.doc, d.parent)?.node.children ?? [];
+      const from = siblings.findIndex((s) => s.id === d.id);
+      const index = reorderIndex(siblings, d.id, d.index);
+      if (index !== from) sendOps([{ op: "move", id: d.id, parent: d.parent, index }], "Reordenar");
     } else if (d.kind === "create") {
-      setCreateRect(null);
       const w = Math.round(Math.abs(d.current.x - d.start.x));
       const h = Math.round(Math.abs(d.current.y - d.start.y));
       const size = w > 4 && h > 4 ? { w, h } : null;
@@ -327,6 +483,14 @@ export function Canvas() {
       onPointerUp={onPointerUp}
       onPointerLeave={() => !drag.current && useEditor.getState().setHover(null)}
       onDoubleClick={onDoubleClick}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        void insertImages([...e.dataTransfer.files], toWorld(e.clientX, e.clientY));
+      }}
     >
       <div
         data-jav-world=""
@@ -335,12 +499,12 @@ export function Canvas() {
       >
         {doc?.children.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
-      <Overlay viewportRef={viewportRef} createRect={createRect} />
+      <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} />
       {doc && doc.children.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="text-center text-sm text-muted">
             <p className="text-base font-medium text-fg">Lienzo vacío</p>
-            <p className="mt-1">Dibuja un frame con F o pídele a tu agente que diseñe algo en Jav Design.</p>
+            <p className="mt-1">Dibuja un frame con F, arrastra una imagen o pídele a tu agente que diseñe algo en Jav Design.</p>
           </div>
         </div>
       )}

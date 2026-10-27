@@ -12,7 +12,17 @@ interface Measured {
 
 const EMPTY: Measured = { selection: [], hover: null, flash: [], labels: [] };
 
-export function Overlay({ viewportRef, createRect }: { viewportRef: RefObject<HTMLDivElement | null>; createRect: ScreenRect | null }) {
+/** Guía de alineación en pantalla: w = 0 es vertical, h = 0 es horizontal. */
+export type Guide = ScreenRect;
+
+interface OverlayProps {
+  viewportRef: RefObject<HTMLDivElement | null>;
+  box: { r: ScreenRect; kind: "create" | "marquee" } | null;
+  guides: Guide[];
+  dropLine: ScreenRect | null;
+}
+
+export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
   const [m, setM] = useState<Measured>(EMPTY);
   const editingText = useEditor((s) => s.editingText);
   const doc = useEditor((s) => s.doc);
@@ -115,7 +125,22 @@ export function Overlay({ viewportRef, createRect }: { viewportRef: RefObject<HT
           />
         ))}
 
-      {createRect && <Box r={createRect} className="border border-accent bg-accent/10" />}
+      {box && <Box r={box.r} className={box.kind === "marquee" ? "border border-accent/80 bg-accent/8" : "border border-accent bg-accent/10"} />}
+
+      {guides.map((g, i) => (
+        <div
+          key={i}
+          className="absolute bg-agent"
+          style={{ left: g.x - (g.w ? 0 : 0.5), top: g.y - (g.h ? 0 : 0.5), width: g.w || 1, height: g.h || 1 }}
+        />
+      ))}
+
+      {dropLine && (
+        <div
+          className="absolute rounded-full bg-accent"
+          style={{ left: dropLine.x - (dropLine.w ? 0 : 1), top: dropLine.y - (dropLine.h ? 0 : 1), width: dropLine.w || 2, height: dropLine.h || 2 }}
+        />
+      )}
     </div>
   );
 }

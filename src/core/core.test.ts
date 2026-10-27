@@ -4,7 +4,15 @@ import { exportHtml } from "./exportHtml.ts";
 import { applyOps } from "./ops.ts";
 import { findResolved } from "./resolve.ts";
 import { starterDocument } from "./starter.ts";
-import { locate } from "./tree.ts";
+import { locate, walk } from "./tree.ts";
+
+test("el documento inicial no repite ids", () => {
+  const seen = new Map<string, number>();
+  walk(starterDocument().children, (n) => {
+    seen.set(n.id, (seen.get(n.id) ?? 0) + 1);
+  });
+  assert.deepEqual([...seen].filter(([, n]) => n > 1), []);
+});
 
 test("insert con alias y anidado", () => {
   const { doc, bindings } = applyOps(starterDocument(), [
@@ -31,9 +39,9 @@ test("props inválidas dan error claro", () => {
 });
 
 test("update sobre hijo de instancia crea override", () => {
-  const { doc } = applyOps(starterDocument(), [{ op: "update", id: "cta/label", props: { text: "Publicar" } }]);
-  assert.equal(findResolved(doc, "cta/label")?.text, "Publicar");
-  assert.equal(locate(doc, "cta")!.node.overrides?.label?.text, "Publicar");
+  const { doc } = applyOps(starterDocument(), [{ op: "update", id: "cta/btn-label", props: { text: "Publicar" } }]);
+  assert.equal(findResolved(doc, "cta/btn-label")?.text, "Publicar");
+  assert.equal(locate(doc, "cta")!.node.overrides?.["btn-label"]?.text, "Publicar");
 });
 
 test("duplicate, move y null borra props", () => {
@@ -53,4 +61,11 @@ test("export HTML resuelve variables e instancias", () => {
   assert.match(html, /Componentes Jav/);
   assert.match(html, /#5B4BFF/);
   assert.doesNotMatch(html, /\$jav\./);
+});
+
+test("una instancia a un componente inexistente falla con el índice de la op", () => {
+  assert.throws(
+    () => applyOps(starterDocument(), [{ op: "insert", node: { type: "rect" } }, { op: "insert", node: { type: "instance", ref: "nope" } }]),
+    /op\[1\]: componente "nope" no existe/,
+  );
 });

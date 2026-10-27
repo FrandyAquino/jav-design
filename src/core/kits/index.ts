@@ -1,0 +1,83 @@
+import type { Op } from "../ops.ts";
+import { JAV_DEMO, JAV_KIT, JAV_VARIABLES } from "../starter.ts";
+import { collectIds, walk } from "../tree.ts";
+import type { JavDocument, JavNode, Variable } from "../types.ts";
+import { SHADCN_DEMO, SHADCN_KIT, SHADCN_VARIABLES } from "./shadcn.ts";
+
+export interface Kit {
+  id: string;
+  name: string;
+  description: string;
+  variables: Record<string, Variable>;
+  kit: JavNode;
+  demo: JavNode;
+}
+
+export const KITS: Record<string, Kit> = {
+  jav: {
+    id: "jav",
+    name: "Jav Kit",
+    description: "Estilo Jav: violeta, coral, superficies cálidas. Button, Badge, StatCard y un dashboard de ejemplo.",
+    variables: JAV_VARIABLES,
+    kit: JAV_KIT,
+    demo: JAV_DEMO,
+  },
+  shadcn: {
+    id: "shadcn",
+    name: "shadcn/ui",
+    description: "Tema neutral de shadcn/ui: Button (5 variantes), Badge, Input, Field, Select, Textarea, Checkbox, Switch, Avatar, Progress, Separator, Tabs, Alert, Card y un login de ejemplo.",
+    variables: SHADCN_VARIABLES,
+    kit: SHADCN_KIT,
+    demo: SHADCN_DEMO,
+  },
+};
+
+export const KIT_IDS = Object.keys(KITS);
+
+export interface KitImport {
+  ops: Op[];
+  variables: Record<string, Variable>;
+  components: { id: string; name?: string }[];
+}
+
+/**
+ * Ops para traer un kit a un documento: añade las variables que falten y coloca
+ * el kit (y opcionalmente su demo) a la derecha de lo existente.
+ */
+export function importKit(doc: JavDocument, kitId: string, includeDemo = true, gap = 120): KitImport {
+  const kit = KITS[kitId];
+  if (!kit) throw new Error(`kit desconocido "${kitId}"; disponibles: ${KIT_IDS.join(", ")}`);
+  const taken = collectIds(doc);
+  const nodes = includeDemo ? [kit.kit, kit.demo] : [kit.kit];
+  walk(nodes, (n) => {
+    if (taken.has(n.id)) throw new Error(`el kit ${kit.name} ya está en este documento (id "${n.id}" existe)`);
+  });
+
+  let right = 0;
+  for (const n of doc.children) right = Math.max(right, (n.x ?? 0) + (typeof n.width === "number" ? n.width : 400));
+  const dx = doc.children.length ? right + gap : 0;
+
+  const variables: Record<string, Variable> = {};
+  for (const [name, v] of Object.entries(kit.variables)) if (!doc.variables[name]) variables[name] = v;
+
+  const ops: Op[] = nodes.map((n) => ({ op: "insert", node: { ...structuredClone(n), x: (n.x ?? 0) + dx } }));
+  const components: { id: string; name?: string }[] = [];
+  walk([kit.kit], (n) => {
+    if (n.reusable) components.push({ id: n.id, name: n.name });
+  });
+  return { ops, variables, components };
+}
+
+export function kitDocument(kitId: string, name: string): JavDocument {
+  const kit = KITS[kitId];
+  if (!kit) throw new Error(`kit desconocido "${kitId}"`);
+  const now = new Date().toISOString();
+  return {
+    format: "jav",
+    version: 1,
+    name,
+    variables: structuredClone(kit.variables),
+    children: structuredClone([kit.kit, kit.demo]),
+    meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
+  };
+}

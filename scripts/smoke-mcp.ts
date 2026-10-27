@@ -104,8 +104,8 @@ console.log("lote aplicado · alias:", batch.bindings);
 await tool("jav_batch_design", {
   intent: "Texto del botón",
   ops: [
-    { op: "update", id: `${batch.bindings.cta}/label`, props: { text: "Entrar a Jav" } },
-    { op: "update", id: `${batch.bindings.cta}/icon`, props: { icon: "log-in" } },
+    { op: "update", id: `${batch.bindings.cta}/btn-label`, props: { text: "Entrar a Jav" } },
+    { op: "update", id: `${batch.bindings.cta}/btn-icon`, props: { icon: "log-in" } },
   ],
 });
 

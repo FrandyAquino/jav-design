@@ -23,10 +23,12 @@ const GUIDELINES: Record<string, string> = {
 
 1. Orientarte: jav_get_state (documento activo, selección, pantallas, componentes, cantidad de variables).
 2. Reutilizar: jav_get_variables y jav_get_nodes sobre los componentes (reusable) antes de crear nada nuevo.
+   Si faltan componentes base, jav_import_kit("shadcn") trae Button, Input, Card, Tabs, Alert… (tema "kits").
 3. Ubicar: jav_find_space para colocar pantallas nuevas sin solapar las existentes.
 4. Construir por secciones: un jav_batch_design por bloque lógico (header, hero, lista...). Usa alias "as" y "@alias".
 5. Verificar: jav_screenshot del frame tras cada sección. Corrige lo que se vea mal antes de seguir.
 6. Cerrar: revisa la pantalla completa con jav_screenshot y resume lo que hiciste.
+7. Código (si lo piden): jav_export_react con dir absoluto → componente .tsx + tema Tailwind v4.
 
 Reglas:
 - Usa auto-layout (layout horizontal/vertical) en vez de posiciones absolutas dentro de pantallas.
@@ -51,8 +53,8 @@ Reglas:
 - Un componente es un frame con "reusable": true. Puede vivir en un frame "kit" separado de las pantallas.
 - Instancia: {"type":"instance","ref":"jav-button"}. Hereda todo el árbol del componente.
 - Las props de la instancia (x, y, width, height, fill, padding...) sobrescriben las de la raíz del componente.
-- Los hijos internos se personalizan con overrides: {"overrides":{"label":{"text":"Guardar"}}}
-  o con {"op":"update","id":"cta/label","props":{"text":"Guardar"}}.
+- Los hijos internos se personalizan con overrides por id del hijo: {"overrides":{"btn-label":{"text":"Guardar"}}}
+  o con {"op":"update","id":"cta/btn-label","props":{"text":"Guardar"}}.
 - Cambiar el componente actualiza todas sus instancias.`,
 
   "jav-style": `# Estilo Jav
@@ -65,6 +67,16 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
 - Radios: $jav.radius.sm (8) en botones, $jav.radius.md (14) en tarjetas, $jav.radius.lg (22) en contenedores grandes.
 - Iconos Lucide de 16–20 px, del mismo color que el texto que acompañan.
 - Usa el violeta en una sola acción principal por pantalla.`,
+
+  kits: `# Kits de componentes
+
+- jav_list_kits lista los kits; jav_import_kit los trae al documento activo (variables + componentes + demo opcional).
+- shadcn: variables con los nombres de shadcn/ui ($primary, $muted-foreground, $border, $radius.md…).
+  Componentes: sh-button (+ -secondary, -outline, -ghost, -destructive), sh-badge (+ variantes), sh-input, sh-field,
+  sh-select, sh-textarea, sh-checkbox(-off), sh-switch(-off), sh-avatar, sh-progress, sh-separator, sh-tabs, sh-alert, sh-card.
+  Los textos internos se cambian con overrides: {"sh-button-label":{"text":"Guardar"}}.
+- Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.
+- Para un diseño con estilo shadcn usa sus variables ($background, $foreground, $card…) en lugar de las $jav.*.`,
 
   landing: `# Landing pages
 

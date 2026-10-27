@@ -1,8 +1,36 @@
 import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Image, Smile, Square, Type } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type DragEvent, type ReactNode } from "react";
+import { create } from "zustand";
+import { reorderIndex } from "../../core/edit.ts";
+import { locate } from "../../core/tree.ts";
 import type { JavNode } from "../../core/types.ts";
-import { updateNode } from "../lib/net.ts";
+import { sendOps, updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
+
+type DropPos = "before" | "after" | "inside";
+const useDnd = create<{ dragging: string | null; over: { id: string; pos: DropPos } | null }>(() => ({ dragging: null, over: null }));
+
+function dropPosition(e: DragEvent<HTMLElement>, node: JavNode): DropPos {
+  const r = e.currentTarget.getBoundingClientRect();
+  const t = (e.clientY - r.top) / r.height;
+  if (node.type === "frame") return t < 0.25 ? "before" : t > 0.75 ? "after" : "inside";
+  return t < 0.5 ? "before" : "after";
+}
+
+function drop(movingId: string, targetId: string, pos: DropPos) {
+  const doc = useEditor.getState().doc;
+  if (!doc || movingId === targetId) return;
+  if (pos === "inside") {
+    sendOps([{ op: "move", id: movingId, parent: targetId }], "Mover capa");
+    return;
+  }
+  const target = locate(doc, targetId);
+  if (!target) return;
+  const index = reorderIndex(target.siblings, movingId, target.index + (pos === "after" ? 1 : 0));
+  const current = locate(doc, movingId);
+  if (current?.parent?.id === target.parent?.id && current?.index === index) return;
+  sendOps([{ op: "move", id: movingId, parent: target.parent?.id ?? null, index }], "Mover capa");
+}
 
 function TypeIcon({ node }: { node: JavNode }) {
   const size = 12;
@@ -38,6 +66,7 @@ function Row({ node, depth }: { node: JavNode; depth: number }) {
   const flashing = useEditor((s) => (s.flash[node.id]?.until ?? 0) > Date.now());
   const [open, setOpen] = useState(depth < 1);
   const hasChildren = !!node.children?.length;
+  const over = useDnd((d) => (d.over?.id === node.id ? d.over.pos : null));
 
   let children: ReactNode = null;
   if (open && hasChildren) children = node.children!.map((c) => <Row key={c.id} node={c} depth={depth + 1} />);
@@ -45,7 +74,30 @@ function Row({ node, depth }: { node: JavNode; depth: number }) {
   return (
     <>
       <div
-        className={`group flex h-7 cursor-default items-center gap-1.5 pr-2 text-[12px] ${
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/x-jav-layer", node.id);
+          useDnd.setState({ dragging: node.id });
+        }}
+        onDragOver={(e) => {
+          const dragging = useDnd.getState().dragging;
+          if (!dragging || dragging === node.id) return;
+          e.preventDefault();
+          const pos = dropPosition(e, node);
+          const cur = useDnd.getState().over;
+          if (cur?.id !== node.id || cur.pos !== pos) useDnd.setState({ over: { id: node.id, pos } });
+        }}
+        onDragLeave={() => useDnd.getState().over?.id === node.id && useDnd.setState({ over: null })}
+        onDrop={(e) => {
+          e.preventDefault();
+          const { dragging, over } = useDnd.getState();
+          useDnd.setState({ dragging: null, over: null });
+          if (dragging && over) drop(dragging, over.id, over.pos);
+          if (over?.pos === "inside") setOpen(true);
+        }}
+        onDragEnd={() => useDnd.setState({ dragging: null, over: null })}
+        className={`group relative flex h-7 cursor-default items-center gap-1.5 pr-2 text-[12px] ${
           selected ? "bg-accent/18 text-fg" : hovered ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
         } ${node.visible === false ? "opacity-50" : ""}`}
         style={{ paddingLeft: 8 + depth * 14 }}
@@ -57,6 +109,9 @@ function Row({ node, depth }: { node: JavNode; depth: number }) {
         }}
         onDoubleClick={() => useEditor.getState().requestFit()}
       >
+        {over === "before" && <span className="pointer-events-none absolute inset-x-2 top-0 h-0.5 rounded bg-accent" />}
+        {over === "after" && <span className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 rounded bg-accent" />}
+        {over === "inside" && <span className="pointer-events-none absolute inset-0.5 rounded border border-accent" />}
         <button
           className={`grid size-4 shrink-0 place-items-center ${hasChildren ? "" : "invisible"}`}
           onClick={(e) => {
@@ -96,10 +151,7 @@ export function LayersPanel() {
         <span className="text-[11px] text-muted tabular-nums">{doc?.children.length ?? 0}</span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
-        {doc?.children
-          .slice()
-          .reverse()
-          .map((n) => <Row key={n.id} node={n} depth={0} />)}
+        {doc?.children.map((n) => <Row key={n.id} node={n} depth={0} />)}
       </div>
     </aside>
   );

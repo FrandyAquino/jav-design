@@ -1,4 +1,6 @@
 import { exportHtml } from "../core/exportHtml.ts";
+import { exportReact } from "../core/exportReact.ts";
+import { importKit, KITS } from "../core/kits/index.ts";
 import { applyOps, type Op } from "../core/ops.ts";
 import { findResolved } from "../core/resolve.ts";
 import { components, locate, truncate, walk } from "../core/tree.ts";
@@ -45,7 +47,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
     },
 
     async createDocument(p) {
-      const id = await store.create(str(p.name, "name"), p.template === "starter" ? "starter" : "blank");
+      const id = await store.create(str(p.name, "name"), typeof p.template === "string" ? p.template : "blank");
       await store.activate(id);
       return { id, active: id };
     },
@@ -151,6 +153,28 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
     async exportHtml(p) {
       const doc = await store.get(docId(p));
       return { html: exportHtml(doc, typeof p.id === "string" ? p.id : undefined) };
+    },
+
+    async exportReact(p) {
+      const doc = await store.get(docId(p));
+      return exportReact(doc, str(p.id, "id"));
+    },
+
+    async listKits() {
+      return { kits: Object.values(KITS).map((k) => ({ id: k.id, name: k.name, description: k.description })) };
+    },
+
+    async importKit(p) {
+      const id = docId(p);
+      const doc = await store.get(id);
+      const kit = importKit(doc, str(p.kit, "kit"), p.includeDemo !== false);
+      // Variables y nodos en un solo cambio, para que deshacer lo revierta entero.
+      const withVars = structuredClone(doc);
+      Object.assign(withVars.variables, kit.variables);
+      const result = applyOps(withVars, kit.ops);
+      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+      await store.commit(id, result.doc, { agent, summary: `Kit ${KITS[str(p.kit, "kit")].name}`, nodeIds: result.changed });
+      return { components: kit.components, addedVariables: Object.keys(kit.variables), topLevel: result.changed };
     },
 
     async undo(p) {

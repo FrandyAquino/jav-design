@@ -58,7 +58,8 @@ store.on("activity", (entry) => broadcast({ type: "activity", entry }));
 
 type EditorMessage =
   | { type: "open"; id: string }
-  | { type: "create"; name: string; template?: "starter" | "blank" }
+  | { type: "create"; name: string; template?: string }
+  | { type: "kit"; kit: string; includeDemo?: boolean }
   | { type: "ops"; ops: Op[]; intent?: string }
   | { type: "undo" }
   | { type: "redo" }
@@ -74,6 +75,8 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
       return rpc.createDocument({ name: msg.name, template: msg.template });
     case "ops":
       return rpc.batch({ ops: msg.ops, intent: msg.intent, agent: "Tú" });
+    case "kit":
+      return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: "Tú" });
     case "undo":
       return store.undo(store.active, "Tú");
     case "redo":
@@ -152,13 +155,22 @@ const server = createServer(async (req, res) => {
       }
     }
     if (url.pathname === "/api/export" && req.method === "GET") {
-      const { html } = (await rpc.exportHtml({ id: url.searchParams.get("node") ?? undefined })) as { html: string };
+      const node = url.searchParams.get("node") ?? undefined;
+      const format = url.searchParams.get("format") ?? "html";
       const doc = await store.get();
-      res.writeHead(200, {
-        "content-type": "text/html; charset=utf-8",
-        "content-disposition": `attachment; filename="${doc.name.replace(/[^\w.-]+/g, "-")}.html"`,
-      });
-      return res.end(html);
+      const download = (body: string, type: string, filename: string) => {
+        res.writeHead(200, { "content-type": `${type}; charset=utf-8`, "content-disposition": `attachment; filename="${filename}"` });
+        res.end(body);
+      };
+      if (format === "html") {
+        const { html } = (await rpc.exportHtml({ id: node })) as { html: string };
+        return download(html, "text/html", `${doc.name.replace(/[^\w.-]+/g, "-")}.html`);
+      }
+      if (!node) return json(res, 400, { ok: false, error: "selecciona un frame para exportar a React" });
+      const out = (await rpc.exportReact({ id: node })) as { name: string; tsx: string; css: string; themeFile: string };
+      if (format === "react") return download(out.tsx, "text/plain", `${out.name}.tsx`);
+      if (format === "theme") return download(out.css, "text/css", out.themeFile);
+      return json(res, 400, { ok: false, error: `formato desconocido "${format}"` });
     }
     if (url.pathname === "/api/health") return json(res, 200, await rpc.health({}));
     return await serveStatic(res, url.pathname);

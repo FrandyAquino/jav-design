@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { writeFile } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -94,8 +94,8 @@ server.registerTool(
 server.registerTool(
   "jav_create_document",
   {
-    description: "Crea un documento nuevo y lo activa. template 'starter' incluye el Jav Kit y un dashboard de ejemplo; 'blank' solo trae las variables Jav.",
-    inputSchema: { name: z.string(), template: z.enum(["blank", "starter"]).optional() },
+    description: "Crea un documento nuevo y lo activa. template: 'blank' (solo variables Jav), 'starter' (Jav Kit + dashboard) o 'shadcn' (kit shadcn/ui + login de ejemplo).",
+    inputSchema: { name: z.string(), template: z.enum(["blank", "starter", "shadcn"]).optional() },
   },
   (args) => run(() => call("createDocument", args)),
 );
@@ -203,6 +203,44 @@ server.registerTool(
       await writeFile(args.path, html);
       return `HTML escrito en ${args.path} (${html.length} bytes)`;
     }),
+);
+
+server.registerTool(
+  "jav_export_react",
+  {
+    description:
+      "Exporta un frame como componente React + Tailwind CSS v4 (.tsx) más el tema del documento (@theme con sus tokens). " +
+      "Los componentes Jav usados se generan como funciones con props para sus textos. Con dir absoluto escribe <Nombre>.tsx y <documento>.theme.css.",
+    inputSchema: { docId, id: z.string(), dir: z.string().optional() },
+  },
+  (args) =>
+    run(async () => {
+      const out = (await call("exportReact", args)) as { name: string; tsx: string; css: string; themeFile: string };
+      if (!args.dir) return `${out.tsx}\n/* ── ${out.themeFile} ── */\n${out.css}`;
+      if (!isAbsolute(args.dir)) throw new Error("dir debe ser absoluto");
+      await mkdir(args.dir, { recursive: true });
+      const tsxPath = join(args.dir, `${out.name}.tsx`);
+      const cssPath = join(args.dir, out.themeFile);
+      await writeFile(tsxPath, out.tsx);
+      await writeFile(cssPath, out.css);
+      return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos.`;
+    }),
+);
+
+server.registerTool(
+  "jav_list_kits",
+  { description: "Kits de componentes disponibles para importar (jav, shadcn…)." },
+  () => run(() => call("listKits")),
+);
+
+server.registerTool(
+  "jav_import_kit",
+  {
+    description:
+      "Trae un kit de componentes al documento: añade sus variables (sin pisar las existentes) y coloca el kit, y opcionalmente su pantalla de ejemplo, a la derecha. Después usa sus componentes con instancias.",
+    inputSchema: { docId, kit: z.string(), includeDemo: z.boolean().optional() },
+  },
+  (args) => run(() => call("importKit", { ...args, agent: AGENT })),
 );
 
 server.registerTool(

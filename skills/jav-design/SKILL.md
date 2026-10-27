@@ -11,7 +11,7 @@ Jav Design es el canvas de diseño local del usuario. Tú diseñas a través de 
 
 1. **Orientarte**: `jav_get_state`. Mira el documento activo, la selección del usuario (si seleccionó algo, probablemente quiere que trabajes sobre eso), las pantallas y los componentes.
 2. **Leer reglas**: `jav_get_guidelines` con `workflow` la primera vez; `jav-style`, `layout`, `components`, `landing` o `mobile` según la tarea; `ops` si dudas del formato.
-3. **Reutilizar**: `jav_get_variables` y `jav_get_nodes` (con `resolveInstances: true` si necesitas ver los hijos de una instancia). Usa los componentes `reusable` existentes antes de crear nuevos.
+3. **Reutilizar**: `jav_get_variables` y `jav_get_nodes` (con `resolveInstances: true` si necesitas ver los hijos de una instancia). Usa los componentes `reusable` existentes antes de crear nuevos. Si el documento no tiene los que necesitas, trae un kit con `jav_import_kit` (`shadcn` o `jav`; ver `jav_get_guidelines("kits")`).
 4. **Ubicar**: `jav_find_space` para colocar pantallas nuevas sin solaparlas.
 5. **Construir por secciones**: un `jav_batch_design` por bloque lógico, con `intent` corto (el usuario lo lee en el feed). Usa `as` y `@alias` para encadenar.
 6. **Verificar**: `jav_screenshot` del frame después de cada sección. Si algo se ve mal (texto cortado, alineación, contraste), corrígelo antes de seguir.
@@ -26,7 +26,7 @@ Jav Design es el canvas de diseño local del usuario. Tú diseñas a través de 
 - `name` descriptivo en cada frame: es lo que el usuario ve en Capas.
 - Los lotes son atómicos: si falla una op no se aplica nada. Lee el error (`op[n]: …`), corrige y reintenta.
 - Si `jav_screenshot` dice que el editor no está abierto, pide al usuario que abra http://localhost:4573 y sigue trabajando mientras tanto.
-- Para entregar código: `jav_export_html` con `path` absoluto.
+- Para entregar código: `jav_export_react` (React + Tailwind v4) con `dir` absoluto; escribe `<Nombre>.tsx` y `<documento>.theme.css`. Las instancias que solo cambian textos salen como `<Componente label="…" />`, así que construir con instancias da mejor código. `jav_export_html` sigue disponible para una página estática.
 
 ## Ejemplo mínimo
 

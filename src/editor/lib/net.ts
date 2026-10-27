@@ -22,7 +22,8 @@ export const updateNode = (id: string, props: Record<string, unknown>) => sendOp
 export const undo = () => send({ type: "undo" });
 export const redo = () => send({ type: "redo" });
 export const openDocument = (id: string) => send({ type: "open", id });
-export const createDocument = (name: string, template: "starter" | "blank") => send({ type: "create", name, template });
+export const createDocument = (name: string, template: string) => send({ type: "create", name, template });
+export const importKit = (kit: string, includeDemo = true) => send({ type: "kit", kit, includeDemo });
 export const setVariables = (variables: Record<string, Variable | null>) => send({ type: "variables", variables });
 export const publishSelection = (ids: string[]) => send({ type: "selection", ids });
 

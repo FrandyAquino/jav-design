@@ -44,14 +44,22 @@ export function applyOps(source: JavDocument, ops: Op[]): BatchResult {
   const changed = new Set<string>();
   const warnings: string[] = [];
 
+  const ctx: Ctx = { taken, bindings, changed, warnings, refs: [], opIndex: 0 };
   ops.forEach((op, i) => {
+    ctx.opIndex = i;
     try {
-      applyOne(doc, op, { taken, bindings, changed, warnings });
+      applyOne(doc, op, ctx);
     } catch (err) {
       if (err instanceof JavOpError) throw err;
       throw new JavOpError(i, err instanceof Error ? err.message : String(err));
     }
   });
+  // Las referencias se validan al final: un mismo insert puede traer el componente y sus instancias.
+  for (const { ref: id, opIndex } of ctx.refs) {
+    const comp = locate(doc, id)?.node;
+    if (!comp) throw new JavOpError(opIndex, `componente "${id}" no existe`);
+    if (!comp.reusable) throw new JavOpError(opIndex, `"${id}" no es un componente (reusable: true)`);
+  }
 
   doc.meta.updatedAt = new Date().toISOString();
   return { doc, bindings, changed: [...changed], warnings };
@@ -62,6 +70,8 @@ interface Ctx {
   bindings: Record<string, string>;
   changed: Set<string>;
   warnings: string[];
+  refs: { ref: string; opIndex: number }[];
+  opIndex: number;
 }
 
 function ref(ctx: Ctx, id: string): string {
@@ -96,9 +106,7 @@ function materialize(doc: JavDocument, ctx: Ctx, input: NodeInput): JavNode {
   const node: JavNode = { id, ...props };
   if (node.type === "instance") {
     node.ref = ref(ctx, node.ref!);
-    const comp = locate(doc, node.ref)?.node;
-    if (!comp) throw new Error(`componente "${node.ref}" no existe`);
-    if (!comp.reusable) throw new Error(`"${node.ref}" no es un componente (reusable: true)`);
+    ctx.refs.push({ ref: node.ref, opIndex: ctx.opIndex });
   }
   if (children) node.children = children.map((c) => materialize(doc, ctx, c));
   else if (node.type === "frame") node.children = [];

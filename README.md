@@ -40,17 +40,34 @@ El MCP arranca el servidor de Jav Design si no está corriendo. Para las captura
 | `jav_get_variables` / `jav_set_variables` | Tokens de diseño (`$jav.violet`, `$jav.space.md`…) |
 | `jav_screenshot` | PNG de un nodo para verificar visualmente |
 | `jav_find_space` | Posición libre para una pantalla nueva |
+| `jav_export_react` | Componente React + Tailwind v4 (.tsx) y tema `@theme` del documento |
 | `jav_export_html` | HTML autocontenido de un nodo o del documento |
+| `jav_list_kits` / `jav_import_kit` | Kits de componentes (`shadcn`, `jav`) listos para instanciar |
 | `jav_list_documents` / `jav_open_document` / `jav_create_document` | Gestión de documentos `.jav` |
 | `jav_undo` | Deshacer el último cambio |
 
 ## Editor
 
 - Herramientas: **V** seleccionar · **F** frame · **R** rectángulo · **O** elipse · **T** texto · **H**/Espacio mover lienzo.
-- Clic selecciona el nivel superior; doble clic entra un nivel; ⌘ clic va directo a lo más profundo; Esc sube un nivel.
-- ⌘Z / ⇧⌘Z, ⌘D duplicar, ⌘⌥K convertir en componente, ⇧1 ajustar a pantalla, flechas para mover (⇧ = 10 px).
+- Clic selecciona el nivel superior; doble clic entra un nivel; ⌘ clic va directo a lo más profundo; Esc sube un nivel. Arrastrar en vacío hace selección múltiple.
+- Al mover aparecen guías e imanes con bordes y centros de los hermanos (mantén ⌘ para desactivarlos). Dentro de un auto-layout, arrastrar reordena.
+- ⌘C / ⌘X / ⌘V (también entre documentos), ⌘D duplicar, ⌘G agrupar, ⇧⌘G desagrupar, ⇧A auto layout, ⌘⌥K convertir en componente, ⇧1 ajustar a pantalla, flechas para mover (⇧ = 10 px), ⌘Z / ⇧⌘Z.
+- Pega o arrastra imágenes (hasta 3 MB) directamente al lienzo.
+- Capas: arrastra filas para reordenar o meter dentro de un frame.
 - Panel derecho: **Diseño** (propiedades, auto-layout, relleno, borde, efectos, componente), **Variables** y **Agente** (feed de actividad).
-- Exportar HTML de la selección o del documento desde la barra superior.
+- Exportar: React + Tailwind (.tsx), tema Tailwind (.css) o HTML, desde la barra superior.
+- Documento nuevo con plantilla Jav Kit, shadcn/ui o en blanco; o importa un kit en el documento actual desde el panel Diseño (sin selección).
+
+## Exportar a React
+
+El `.tsx` usa Tailwind CSS v4 y `lucide-react`. En tu proyecto:
+
+```css
+@import "tailwindcss";
+@import "./jav-starter.theme.css"; /* el tema exportado del documento */
+```
+
+Los componentes Jav que la pantalla usa se generan como funciones con props para sus textos (`<JavButton label="Guardar" />`). Las instancias con otros cambios (iconos, colores, padding) se expanden en línea.
 
 ## Formato `.jav`
 

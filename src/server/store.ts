@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { slugify } from "../core/id.ts";
+import { KITS, kitDocument } from "../core/kits/index.ts";
 import { blankDocument, starterDocument } from "../core/starter.ts";
 import type { JavDocument, Variable } from "../core/types.ts";
 
@@ -82,12 +83,16 @@ export class DocStore extends EventEmitter {
     return doc;
   }
 
-  async create(name: string, template: "starter" | "blank" = "blank"): Promise<string> {
+  /** template: "blank", "starter" (Jav) o el id de un kit ("shadcn"…). */
+  async create(name: string, template = "blank"): Promise<string> {
+    if (template !== "blank" && template !== "starter" && !KITS[template]) {
+      throw new Error(`plantilla desconocida "${template}"; usa blank, starter o ${Object.keys(KITS).join(", ")}`);
+    }
     const existing = new Set(await this.fileIds());
     const base = slugify(name);
     let id = base;
     for (let n = 2; existing.has(id); n++) id = `${base}-${n}`;
-    const doc = template === "starter" ? starterDocument(name) : blankDocument(name);
+    const doc = template === "blank" ? blankDocument(name) : template === "starter" ? starterDocument(name) : kitDocument(template, name);
     await this.write(id, doc);
     this.docs.set(id, doc);
     return id;

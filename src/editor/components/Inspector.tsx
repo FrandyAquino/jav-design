@@ -17,7 +17,7 @@ import { locate } from "../../core/tree.ts";
 import type { JavNode, NodeProps, NumValue, Variable } from "../../core/types.ts";
 import { isAbsolute } from "../lib/doc.ts";
 import { nodeEl } from "../lib/dom.ts";
-import { sendOps, setVariables, updateNode } from "../lib/net.ts";
+import { importKit, sendOps, setVariables, updateNode } from "../lib/net.ts";
 import { useEditor, type InspectorTab } from "../lib/store.ts";
 import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, TextArea, TextInput } from "./fields.tsx";
 
@@ -345,7 +345,12 @@ const SHORTCUTS: [string, string][] = [
   ["⌘ + rueda", "Zoom"],
   ["Doble clic", "Entrar en grupo / editar texto"],
   ["⌘ clic", "Seleccionar lo más profundo"],
+  ["Arrastre en vacío", "Selección múltiple"],
+  ["⌘C · ⌘X · ⌘V", "Copiar, cortar, pegar"],
   ["⌘D", "Duplicar"],
+  ["⌘G · ⇧⌘G", "Agrupar · desagrupar"],
+  ["⇧A", "Auto layout"],
+  ["⌘ al arrastrar", "Sin imanes"],
   ["⌘Z · ⇧⌘Z", "Deshacer · rehacer"],
   ["⌘⌥K", "Convertir en componente"],
   ["⇧1", "Ajustar a pantalla"],
@@ -368,6 +373,29 @@ function DocumentInfo() {
           <Stat value={stats.comps} label="Componentes" />
           <Stat value={Object.keys(doc.variables).length} label="Variables" />
         </div>
+      </Section>
+      <Section title="Kits de componentes">
+        {[
+          { id: "shadcn", name: "shadcn/ui", detail: "Button, Input, Card, Tabs, Alert…", marker: "sh-kit" },
+          { id: "jav", name: "Jav Kit", detail: "Button, Badge, StatCard", marker: "jav-kit" },
+        ].map((k) => {
+          const present = !!locate(doc, k.marker);
+          return (
+            <button
+              key={k.id}
+              disabled={present}
+              onClick={() => importKit(k.id)}
+              className="flex items-center gap-2.5 rounded-md bg-field px-2.5 py-2 text-left enabled:hover:bg-panel-hi disabled:opacity-50"
+            >
+              <Component size={14} className="shrink-0 text-component" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12px] text-fg">{k.name}</span>
+                <span className="block truncate text-[11px] text-muted">{present ? "Ya está en este documento" : k.detail}</span>
+              </span>
+              {!present && <Plus size={13} className="text-muted" />}
+            </button>
+          );
+        })}
       </Section>
       <Section title="Atajos">
         {SHORTCUTS.map(([k, v]) => (
