@@ -4,8 +4,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
+import type { AgentProvider } from "../core/chat.ts";
 import type { Op } from "../core/ops.ts";
+import { findResolved } from "../core/resolve.ts";
 import type { Variable } from "../core/types.ts";
+import { AgentRunner } from "./agents.ts";
 import { createRpc, type EditorBridge } from "./rpc.ts";
 import { DocStore } from "./store.ts";
 
@@ -14,6 +17,18 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DIST = join(ROOT, "dist");
 const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"));
 await store.init();
+
+const agents = new AgentRunner(store.dir, {
+  port: JAV_PORT,
+  mcpEntry: fileURLToPath(new URL("./mcp.ts", import.meta.url)),
+  tsx: join(ROOT, "node_modules/.bin/tsx"),
+  async context() {
+    const doc = await store.get();
+    const selection = store.selection.slice(0, 12).map((id) => ({ id, name: findResolved(doc, id)?.name ?? id }));
+    return { docId: store.active, docName: doc.name, selection };
+  },
+});
+await agents.init();
 
 // ── Puente con el editor ──────────────────────────────────────────────
 const editors = new Set<WebSocket>();
@@ -55,6 +70,8 @@ store.on("change", (id: string) => {
 });
 store.on("active", () => void sendDoc());
 store.on("activity", (entry) => broadcast({ type: "activity", entry }));
+agents.on("thread", (thread) => broadcast({ type: "agent:thread", thread }));
+agents.on("removed", (id: string) => broadcast({ type: "agent:removed", id }));
 
 type EditorMessage =
   | { type: "open"; id: string }
@@ -65,6 +82,9 @@ type EditorMessage =
   | { type: "redo" }
   | { type: "selection"; ids: string[] }
   | { type: "variables"; variables: Record<string, Variable | null> }
+  | { type: "agent:send"; ref: string; threadId?: string; provider: AgentProvider; model: string; prompt: string }
+  | { type: "agent:stop"; threadId: string }
+  | { type: "agent:remove"; threadId: string }
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
 
 async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
@@ -86,6 +106,16 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
       return;
     case "variables":
       return rpc.setVariables({ variables: msg.variables, agent: "Tú" });
+    case "agent:send": {
+      const thread = await agents.send(msg);
+      // Solo quien lo pidió abre la conversación nueva.
+      ws.send(JSON.stringify({ type: "agent:started", ref: msg.ref, threadId: thread.id }));
+      return;
+    }
+    case "agent:stop":
+      return agents.stop(msg.threadId);
+    case "agent:remove":
+      return agents.remove(msg.threadId);
     case "result": {
       const entry = pending.get(msg.reqId);
       if (!entry) return;
@@ -96,7 +126,6 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
       return;
     }
   }
-  void ws;
 }
 
 // ── HTTP ──────────────────────────────────────────────────────────────
@@ -187,6 +216,7 @@ wss.on("connection", (ws, req) => {
   if (!isLocalOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
   editors.add(ws);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
+  ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), threads: agents.list() }));
   void sendDoc(ws);
   ws.on("message", async (raw) => {
     let msg: EditorMessage;
@@ -210,7 +240,8 @@ server.listen(JAV_PORT, "127.0.0.1", () => {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
-    await store.flush();
+    agents.stopAll();
+    await Promise.all([store.flush(), agents.save()]);
     process.exit(0);
   });
 }

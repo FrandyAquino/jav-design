@@ -15,6 +15,7 @@ export function Toolbar() {
   const tool = useEditor((s) => s.tool);
   const setTool = useEditor((s) => s.setTool);
   const last = useEditor((s) => [...s.activity].reverse().find((a) => a.agent !== "Tú"));
+  const chat = useEditor((s) => Object.values(s.threads).find((t) => t.status === "running"));
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -22,7 +23,9 @@ export function Toolbar() {
     return () => clearInterval(t);
   }, []);
 
-  const working = last && now - new Date(last.at).getTime() < 8000;
+  // Un agente del chat cuenta como trabajando aunque todavía no haya tocado el canvas.
+  const busyAgent = chat ? (chat.provider === "claude" ? "Claude" : "Codex") : last && now - new Date(last.at).getTime() < 8000 ? last.agent : null;
+  const working = !!busyAgent;
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
@@ -39,12 +42,12 @@ export function Toolbar() {
         ))}
         <div className="mx-1 h-5 w-px bg-line" />
         <button
-          title="Actividad de agentes"
+          title="Chat con agentes"
           onClick={() => useEditor.getState().setTab("agent")}
           className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${working ? "bg-agent/20 text-agent" : "text-muted hover:bg-field hover:text-fg"}`}
         >
           <Bot size={15} className={working ? "animate-pulse" : ""} />
-          {working ? `${last.agent} trabajando…` : "Jav Agent"}
+          {working ? `${busyAgent} trabajando…` : "Jav Agent"}
         </button>
       </div>
     </div>

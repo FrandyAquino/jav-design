@@ -1,4 +1,5 @@
 import { toPng } from "html-to-image";
+import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { Op } from "../../core/ops.ts";
 import type { JavDocument, Variable } from "../../core/types.ts";
 import { useEditor, type ActivityEntry, type DocInfo } from "./store.ts";
@@ -8,7 +9,11 @@ type ServerMessage =
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
-  | { type: "screenshot"; reqId: number; id: string; scale: number };
+  | { type: "screenshot"; reqId: number; id: string; scale: number }
+  | { type: "agents"; providers: ProviderInfo[]; threads: ChatThread[] }
+  | { type: "agent:thread"; thread: ChatThread }
+  | { type: "agent:removed"; id: string }
+  | { type: "agent:started"; ref: string; threadId: string };
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -26,6 +31,14 @@ export const createDocument = (name: string, template: string) => send({ type: "
 export const importKit = (kit: string, includeDemo = true) => send({ type: "kit", kit, includeDemo });
 export const setVariables = (variables: Record<string, Variable | null>) => send({ type: "variables", variables });
 export const publishSelection = (ids: string[]) => send({ type: "selection", ids });
+
+let pendingRef = "";
+export function sendToAgent(input: { threadId: string | null; provider: AgentProvider; model: string; prompt: string }) {
+  pendingRef = Math.random().toString(36).slice(2);
+  send({ type: "agent:send", ref: pendingRef, ...input, threadId: input.threadId ?? undefined });
+}
+export const stopAgent = (threadId: string) => send({ type: "agent:stop", threadId });
+export const removeThread = (threadId: string) => send({ type: "agent:remove", threadId });
 
 export function showError(message: string) {
   useEditor.setState({ error: message });
@@ -81,6 +94,20 @@ function onMessage(msg: ServerMessage) {
       useEditor.setState({ activity: [...state.activity, msg.entry].slice(-60), flash });
       return;
     }
+    case "agents":
+      useEditor.setState({ providers: msg.providers, threads: Object.fromEntries(msg.threads.map((t) => [t.id, t])) });
+      return;
+    case "agent:thread":
+      useEditor.setState({ threads: { ...state.threads, [msg.thread.id]: msg.thread } });
+      return;
+    case "agent:removed": {
+      const { [msg.id]: _, ...threads } = state.threads;
+      useEditor.setState({ threads, activeThread: state.activeThread === msg.id ? null : state.activeThread });
+      return;
+    }
+    case "agent:started":
+      if (msg.ref === pendingRef) useEditor.setState({ activeThread: msg.threadId });
+      return;
     case "error":
       showError(msg.message);
       return;

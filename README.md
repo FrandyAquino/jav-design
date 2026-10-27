@@ -11,7 +11,17 @@ npm start          # compila y abre el editor en http://localhost:4573
 npm run dev        # http://localhost:5173
 ```
 
-## Conectar un agente
+## Chat con agentes
+
+La pestaña **Agente** del editor es un chat: escribes lo que quieres y Jav Design lanza Claude Code (`claude -p`) o Codex (`codex exec`) con el MCP de Jav ya conectado. Ves cada paso (guías, diseño, capturas) en el chat y cada cambio en el canvas.
+
+- Lo que tengas seleccionado se manda como contexto.
+- Cada conversación recuerda las anteriores (reanuda la sesión del agente). El historial se guarda en `documents/.agents.json`.
+- Elige agente y modelo abajo del cuadro de texto; ■ detiene al agente.
+- Los agentes del chat solo tienen las herramientas `jav_*`: Claude corre con `--allowedTools mcp__jav-design --permission-mode dontAsk` y Codex con sandbox de solo lectura.
+- Necesita `claude` o `codex` instalado y con sesión iniciada en la máquina.
+
+## Conectar un agente externo
 
 Claude Code (ya registrado en este equipo):
 
@@ -54,7 +64,7 @@ El MCP arranca el servidor de Jav Design si no está corriendo. Para las captura
 - ⌘C / ⌘X / ⌘V (también entre documentos), ⌘D duplicar, ⌘G agrupar, ⇧⌘G desagrupar, ⇧A auto layout, ⌘⌥K convertir en componente, ⇧1 ajustar a pantalla, flechas para mover (⇧ = 10 px), ⌘Z / ⇧⌘Z.
 - Pega o arrastra imágenes (hasta 3 MB) directamente al lienzo.
 - Capas: arrastra filas para reordenar o meter dentro de un frame.
-- Panel derecho: **Diseño** (propiedades, auto-layout, relleno, borde, efectos, componente), **Variables** y **Agente** (feed de actividad).
+- Panel derecho: **Diseño** (propiedades, auto-layout, relleno, borde, efectos, componente), **Variables** y **Agente** (chat con agentes y feed de actividad).
 - Exportar: React + Tailwind (.tsx), tema Tailwind (.css) o HTML, desde la barra superior.
 - Documento nuevo con plantilla Jav Kit, shadcn/ui o en blanco; o importa un kit en el documento actual desde el panel Diseño (sin selección).
 

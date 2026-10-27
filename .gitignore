@@ -3,3 +3,4 @@ dist
 .DS_Store
 documents/*.jav
 !documents/.gitkeep
+documents/.agents.json*

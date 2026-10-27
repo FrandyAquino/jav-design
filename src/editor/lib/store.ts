@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { JavDocument, NodeProps } from "../../core/types.ts";
 
 export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "hand";
@@ -43,6 +44,10 @@ interface EditorState {
   error: string | null;
   tab: InspectorTab;
   fitRequest: number;
+  providers: ProviderInfo[];
+  threads: Record<string, ChatThread>;
+  /** Conversación abierta en el chat; null = nueva. */
+  activeThread: string | null;
 
   setSelection: (ids: string[]) => void;
   setHover: (id: string | null) => void;
@@ -52,6 +57,7 @@ interface EditorState {
   setPatches: (patches: Record<string, Partial<NodeProps>>) => void;
   setTab: (tab: InspectorTab) => void;
   requestFit: () => void;
+  setActiveThread: (id: string | null) => void;
 }
 
 export const useEditor = create<EditorState>((set) => ({
@@ -70,6 +76,9 @@ export const useEditor = create<EditorState>((set) => ({
   error: null,
   tab: "design",
   fitRequest: 0,
+  providers: [],
+  threads: {},
+  activeThread: null,
 
   setSelection: (selection) => set({ selection }),
   setHover: (hover) => set({ hover }),
@@ -79,4 +88,5 @@ export const useEditor = create<EditorState>((set) => ({
   setPatches: (patches) => set({ patches }),
   setTab: (tab) => set({ tab }),
   requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
+  setActiveThread: (activeThread) => set({ activeThread }),
 }));

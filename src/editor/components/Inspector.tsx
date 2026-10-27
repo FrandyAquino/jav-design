@@ -2,7 +2,6 @@ import {
   AlignHorizontalSpaceAround,
   ArrowDown,
   ArrowRight,
-  Bot,
   Component,
   Copy,
   Minus,
@@ -19,34 +18,42 @@ import { isAbsolute } from "../lib/doc.ts";
 import { nodeEl } from "../lib/dom.ts";
 import { importKit, sendOps, setVariables, updateNode } from "../lib/net.ts";
 import { useEditor, type InspectorTab } from "../lib/store.ts";
+import { AgentChat } from "./AgentChat.tsx";
 import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, TextArea, TextInput } from "./fields.tsx";
 
 export function Inspector() {
   const tab = useEditor((s) => s.tab);
   const setTab = useEditor((s) => s.setTab);
+  const agentBusy = useEditor((s) => Object.values(s.threads).some((t) => t.status === "running"));
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
     { id: "agent", label: "Agente" },
   ];
   return (
-    <aside className="flex w-[268px] shrink-0 flex-col border-l border-line bg-panel">
+    <aside className={`flex shrink-0 flex-col border-l border-line bg-panel ${tab === "agent" ? "w-[340px]" : "w-[268px]"}`}>
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:text-fg"}`}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:text-fg"}`}
           >
             {t.label}
+            {t.id === "agent" && agentBusy && <span className="size-1.5 rounded-full bg-agent" aria-label="trabajando" />}
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "design" && <DesignTab />}
-        {tab === "variables" && <VariablesTab />}
-        {tab === "agent" && <AgentTab />}
-      </div>
+      {tab === "agent" ? (
+        <div className="min-h-0 flex-1">
+          <AgentChat />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {tab === "design" && <DesignTab />}
+          {tab === "variables" && <VariablesTab />}
+        </div>
+      )}
     </aside>
   );
 }
@@ -476,52 +483,6 @@ function VariablesTab() {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-// ── Agente ────────────────────────────────────────────────────────────
-
-const MCP_COMMAND = "claude mcp add jav-design -s user -- ~/jav-design/node_modules/.bin/tsx ~/jav-design/src/server/mcp.ts";
-
-function AgentTab() {
-  const activity = useEditor((s) => s.activity);
-  const setSelection = useEditor((s) => s.setSelection);
-  const entries = [...activity].reverse();
-  return (
-    <div>
-      <Section title="Jav Agent">
-        <div className="flex items-start gap-2.5 rounded-lg bg-agent/10 p-2.5">
-          <div className="grid size-7 shrink-0 place-items-center rounded-md bg-agent text-white">
-            <Bot size={15} />
-          </div>
-          <p className="text-[11px] leading-relaxed text-muted">
-            Tus agentes (Claude Code, Codex, Cursor…) diseñan aquí vía MCP. Pídele por ejemplo: <span className="text-fg">“Diseña en Jav Design una pantalla de login móvil con el estilo Jav”.</span>
-          </p>
-        </div>
-        <details className="text-[11px] text-muted">
-          <summary className="cursor-pointer hover:text-fg">Conectar otro agente</summary>
-          <code className="mt-2 block rounded-md bg-field p-2 font-mono text-[10px] leading-relaxed break-all text-fg">{MCP_COMMAND}</code>
-        </details>
-      </Section>
-      <Section title="Actividad">
-        {entries.length === 0 && <p className="text-[11px] text-muted">Todavía no hay cambios en esta sesión.</p>}
-        {entries.map((a) => (
-          <button
-            key={a.id}
-            className="flex w-full items-start gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-field"
-            onClick={() => a.nodeIds.length && setSelection(a.nodeIds.filter((id) => !!document.querySelector(`[data-jav-id="${CSS.escape(id)}"]`)).slice(0, 20))}
-          >
-            <span className={`mt-1 size-1.5 shrink-0 rounded-full ${a.agent === "Tú" ? "bg-muted" : "bg-agent"}`} />
-            <span className="min-w-0 flex-1">
-              <span className="block text-[11px] text-fg">
-                <b className="font-semibold">{a.agent}</b> · {a.summary}
-              </span>
-              <span className="text-[10px] text-muted">{new Date(a.at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
-            </span>
-          </button>
-        ))}
-      </Section>
     </div>
   );
 }
