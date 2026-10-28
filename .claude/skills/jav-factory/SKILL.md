@@ -25,6 +25,7 @@ Herramienta compartida de "ojos": `npx tsx scripts/ui-shots.ts [--states …]` (
 - `/jav-factory <pedido>` → ciclo completo (abajo).
 - `/jav-factory review` → solo gates (fase 3 + 5) sobre el diff actual.
 - `/jav-factory audit <área>` → crítico + (seguridad si aplica) sobre el estado actual sin diff; produce una lista priorizada y, si el usuario quiere, se convierte en spec.
+- `/jav-factory improve [n] [área]` → **auto-mejora**: audita, elige las `n` mejoras de más impacto (3 por defecto) y las lleva por el ciclo completo **en una rama propia**. Ver abajo.
 
 ## Ciclo completo
 **0 · Intake.** Si el pedido es ambiguo en algo que cambia el resultado, haz ≤ 3 preguntas. Si no, sigue. Comprueba `git status`: si hay cambios sin commit ajenos al pedido, avisa antes de empezar.
@@ -44,6 +45,14 @@ Cada uno devuelve hallazgos con severidad y `VEREDICTO`.
 **5 · QA.** Lanza `jav-qa`. Si falla, corrige con el builder dueño y repite QA una vez.
 
 **6 · Informe al usuario.** Tabla: tarea · agente · estado; veredictos finales de cada gate; capturas (`.factory/shots/…`) de los estados clave; pendientes de severidad baja; costo aproximado (número de agentes lanzados). Commit solo si el usuario lo pidió (mensaje en español, explicando el porqué).
+
+## Modo improve (auto-mejora)
+1. **Rama:** si estás en la rama principal (`main`/`master`) o hay cambios sin commit que no son tuyos, no toques ese árbol: trabaja en una rama `factory/improve-AAAAMMDD-HHMM`. Nunca hagas commit en la rama principal, ni push, ni `--no-verify`. Añade archivos con rutas explícitas (`git add -- <rutas>`), nunca `-A`.
+2. **Auditar:** `jav-design-critic` (y `jav-security-reviewer` si el área toca servidor, Electron o disco) en paralelo, en modo audit, con capturas nuevas (`scripts/ui-shots.ts`). Lee también `.factory/audits/` y `docs/specs/` para no repetir lo ya hecho o en curso.
+3. **Elegir:** las `n` mejoras de mayor impacto/coste, con archivos disjuntos entre sí. Descarta las que necesiten decisiones de producto (anótalas como "pregunta para el usuario").
+4. **Spec → construcción en paralelo → gates → correcciones (máx. 2) → QA**, como el ciclo completo. Si una mejora no pasa los gates tras 2 rondas, revierte solo sus archivos y anótala.
+5. **Commit** en la rama, uno por mejora, con el porqué. Guarda el informe en `.factory/runs/AAAAMMDD-HHMM.md` (qué se hizo, veredictos, capturas antes/después, pendientes, preguntas).
+6. **Límite:** si el modo se lanza programado (`scripts/factory-improve.sh`), respeta el presupuesto de la ejecución: prioriza terminar bien 1 mejora antes que empezar 3.
 
 ## Reglas del director
 - Paraleliza solo tareas con archivos disjuntos; nunca dos builders sobre el mismo archivo a la vez.

@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
+import { CAPABILITIES } from "../core/agentSettings.ts";
 import type { AgentProvider, AgentRole } from "../core/chat.ts";
 import type { Op } from "../core/ops.ts";
 import { findResolved } from "../core/resolve.ts";
@@ -90,7 +91,19 @@ type EditorMessage =
   | { type: "redo" }
   | { type: "selection"; ids: string[] }
   | { type: "variables"; variables: Record<string, Variable | null> }
-  | { type: "agent:send"; ref: string; threadId?: string; provider: AgentProvider; model: string; prompt: string; role?: AgentRole; review?: number; withSelection?: boolean }
+  | {
+      type: "agent:send";
+      ref: string;
+      threadId?: string;
+      provider: AgentProvider;
+      model?: string;
+      settings?: unknown;
+      prompt: string;
+      role?: AgentRole;
+      review?: number;
+      withSelection?: boolean;
+    }
+  | { type: "agent:plan"; threadId: string; approve: boolean; note?: string }
   | { type: "agent:stop"; threadId: string }
   | { type: "agent:remove"; threadId: string }
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
@@ -120,6 +133,8 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
       ws.send(JSON.stringify({ type: "agent:started", ref: msg.ref, threadId: thread.id }));
       return;
     }
+    case "agent:plan":
+      return agents.decidePlan(msg.threadId, msg.approve === true, typeof msg.note === "string" ? msg.note : "");
     case "agent:stop":
       return agents.stop(msg.threadId);
     case "agent:remove":
@@ -239,7 +254,7 @@ wss.on("connection", (ws, req) => {
   if (!isAllowedHost(req.headers.host) || !isAllowedOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
   editors.add(ws);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
-  ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), threads: agents.list() }));
+  ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() }));
   void sendDoc(ws);
   ws.on("message", async (raw) => {
     let msg: EditorMessage;

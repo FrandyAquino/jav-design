@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./exportFiles.ts";
@@ -67,6 +67,22 @@ const server = new McpServer(
       "Construye con jav_batch_design por secciones y verifica cada sección con jav_screenshot.",
   },
 );
+
+/**
+ * Permisos de la conversación del chat: si el servidor lanza el MCP con JAV_ALLOWED_TOOLS, solo se
+ * ofrecen esas herramientas (las demás se desactivan y el agente ni las ve).
+ */
+// Definida (aunque vacía) = lista cerrada: una lista vacía no deja ninguna herramienta.
+const ALLOWED_TOOLS = process.env.JAV_ALLOWED_TOOLS !== undefined ? new Set(process.env.JAV_ALLOWED_TOOLS.split(",").filter(Boolean)) : null;
+const registerTool = server.registerTool.bind(server) as (name: string, config: unknown, cb: unknown) => RegisteredTool;
+server.registerTool = ((name: string, config: unknown, cb: unknown) => {
+  const tool = registerTool(name, config, cb);
+  if (ALLOWED_TOOLS && !ALLOWED_TOOLS.has(name)) tool.disable();
+  return tool;
+}) as unknown as typeof server.registerTool;
+
+/** Imágenes y variables con URL remota: solo si la conversación lo permite expresamente. */
+const blockRemote = () => sandboxed() && process.env.JAV_ALLOW_REMOTE !== "1";
 
 const docId = z.string().optional().describe("Id del documento; por defecto el activo");
 
@@ -135,7 +151,7 @@ server.registerTool(
   },
   (args) =>
     run(() => {
-      if (sandboxed()) assertNoRemoteUrls(args.ops);
+      if (blockRemote()) assertNoRemoteUrls(args.ops);
       return call("batch", { ...args, agent: AGENT });
     }),
 );
@@ -162,7 +178,7 @@ server.registerTool(
   },
   (args) =>
     run(() => {
-      if (sandboxed()) assertNoRemoteUrls(args.variables);
+      if (blockRemote()) assertNoRemoteUrls(args.variables);
       return call("setVariables", { ...args, agent: AGENT });
     }),
 );

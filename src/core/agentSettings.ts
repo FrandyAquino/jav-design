@@ -1,0 +1,146 @@
+/**
+ * Ajustes de los agentes del chat: modelo, esfuerzo, planificación, permisos y presupuesto.
+ * El servidor los valida y los convierte en flags y herramientas reales: un permiso que no está
+ * concedido es una herramienta que el agente no recibe (no una instrucción en el prompt).
+ */
+import type { AgentProvider, AgentRole } from "./chat.ts";
+
+export type PermissionLevel = "read" | "design" | "documents";
+
+export interface AgentPermissions {
+  /** read: solo mirar · design: editar el documento activo · documents: además crear y abrir documentos. */
+  level: PermissionLevel;
+  /** Exportar a disco (siempre dentro de ~/.jav-design/exports). */
+  export: boolean;
+  /** Usar imágenes y variables con URL remota (abre un canal de salida de datos: desactivado por defecto). */
+  remoteImages: boolean;
+}
+
+export interface AgentSettings {
+  model: string;
+  /** null = el esfuerzo por defecto del modelo. */
+  effort: string | null;
+  /** Primero un plan de solo lectura que apruebas; luego se ejecuta. */
+  plan: boolean;
+  permissions: AgentPermissions;
+  /** Gasto máximo por turno en USD (solo Claude). null = sin límite. */
+  budgetUsd: number | null;
+}
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export interface ProviderCapabilities {
+  models: ModelOption[];
+  defaultModel: string;
+  efforts: { id: string; label: string }[];
+  supportsBudget: boolean;
+}
+
+export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
+  claude: {
+    models: [
+      { id: "claude-fable-5-1", label: "Fable 5.1", hint: "El más capaz, más lento y caro" },
+      { id: "claude-opus-5-5", label: "Opus 5.5", hint: "Máxima calidad para diseño" },
+      { id: "claude-sonnet-5-5", label: "Sonnet 5.5", hint: "Equilibrado" },
+      { id: "claude-haiku-5-5", label: "Haiku 5.5", hint: "Rápido y económico" },
+    ],
+    defaultModel: "claude-sonnet-5-5",
+    efforts: [
+      { id: "low", label: "Bajo" },
+      { id: "medium", label: "Medio" },
+      { id: "high", label: "Alto" },
+      { id: "xhigh", label: "Muy alto" },
+      { id: "max", label: "Máximo" },
+    ],
+    supportsBudget: true,
+  },
+  codex: {
+    models: [
+      { id: "", label: "Codex por defecto", hint: "El modelo de tu configuración de Codex" },
+      { id: "gpt-6-astra", label: "GPT-6 Astra", hint: "Razonamiento profundo" },
+      { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", hint: "Equilibrado" },
+      { id: "gpt-6-luna", label: "GPT-6 Luna", hint: "Rápido y económico" },
+    ],
+    defaultModel: "",
+    efforts: [
+      { id: "low", label: "Bajo" },
+      { id: "medium", label: "Medio" },
+      { id: "high", label: "Alto" },
+      { id: "xhigh", label: "Muy alto" },
+    ],
+    supportsBudget: false,
+  },
+};
+
+/** Alias antiguos (conversaciones guardadas antes del catálogo). */
+const LEGACY_MODELS: Record<string, string> = { sonnet: "claude-sonnet-5-5", opus: "claude-opus-5-5", haiku: "claude-haiku-5-5" };
+
+export const DEFAULT_PERMISSIONS: AgentPermissions = { level: "design", export: false, remoteImages: false };
+
+export function defaultSettings(provider: AgentProvider): AgentSettings {
+  return { model: CAPABILITIES[provider].defaultModel, effort: null, plan: false, permissions: { ...DEFAULT_PERMISSIONS }, budgetUsd: null };
+}
+
+/** Valida y normaliza lo que llega del editor; lanza un error en español si algo no es válido. */
+export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel?: string): AgentSettings {
+  const caps = CAPABILITIES[provider];
+  const input = (raw && typeof raw === "object" ? raw : {}) as Partial<AgentSettings> & { permissions?: Partial<AgentPermissions> };
+  const base = defaultSettings(provider);
+
+  const wanted = typeof input.model === "string" ? input.model : (legacyModel ?? base.model);
+  const model = Object.hasOwn(LEGACY_MODELS, wanted) ? LEGACY_MODELS[wanted]! : wanted;
+  if (!caps.models.some((m) => m.id === model)) throw new Error(`modelo desconocido "${String(model).slice(0, 40)}"`);
+
+  const effort = input.effort ?? null;
+  if (effort !== null && !caps.efforts.some((e) => e.id === effort)) throw new Error(`esfuerzo no válido para ${provider}: "${String(effort).slice(0, 20)}"`);
+
+  const p: Partial<AgentPermissions> = input.permissions ?? {};
+  const level = p.level ?? base.permissions.level;
+  if (!["read", "design", "documents"].includes(level)) throw new Error(`nivel de permisos desconocido "${String(level).slice(0, 20)}"`);
+
+  let budgetUsd: number | null = null;
+  if (input.budgetUsd !== undefined && input.budgetUsd !== null) {
+    const n = Number(input.budgetUsd);
+    if (!Number.isFinite(n) || n < 0.05 || n > 100) throw new Error("el presupuesto por turno debe estar entre 0,05 y 100 USD");
+    budgetUsd = caps.supportsBudget ? Math.round(n * 100) / 100 : null;
+  }
+
+  return {
+    model,
+    effort,
+    plan: input.plan === true,
+    permissions: { level, export: p.export === true, remoteImages: p.remoteImages === true },
+    budgetUsd,
+  };
+}
+
+// ── Herramientas por permiso ──────────────────────────────────────────
+
+export const READ_TOOLS = [
+  "jav_get_state",
+  "jav_get_guidelines",
+  "jav_get_nodes",
+  "jav_search_nodes",
+  "jav_get_variables",
+  "jav_screenshot",
+  "jav_list_documents",
+  "jav_list_kits",
+];
+const DESIGN_TOOLS = ["jav_batch_design", "jav_set_variables", "jav_find_space", "jav_import_kit", "jav_undo"];
+const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];
+const EXPORT_TOOLS = ["jav_export_html", "jav_export_react"];
+
+/**
+ * Herramientas que recibe un turno. El Crítico y los turnos de plan solo leen, sean cuales sean los permisos.
+ */
+export function toolsFor(permissions: AgentPermissions, role: AgentRole, planning: boolean): string[] {
+  if (role === "critic" || planning || permissions.level === "read") return [...READ_TOOLS];
+  const tools = [...READ_TOOLS, ...DESIGN_TOOLS];
+  if (permissions.level === "documents") tools.push(...DOCUMENT_TOOLS);
+  if (permissions.export) tools.push(...EXPORT_TOOLS);
+  return tools;
+}

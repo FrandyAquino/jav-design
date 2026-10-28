@@ -5,6 +5,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
+import { parseSettings, toolsFor, type AgentSettings } from "../core/agentSettings.ts";
 import {
   MAX_REVIEW_ROUNDS,
   PROVIDERS,
@@ -57,17 +58,18 @@ const MAX_PROMPT = 20_000;
 /** Sesiones y modelos van como argumentos: nunca pueden parecer una opción (`-…`). */
 const SAFE_ARG = /^[\w][\w.:/-]{0,99}$/;
 
-/** Herramientas que puede usar el Crítico. */
-const READ_TOOLS = [
-  "jav_get_state",
-  "jav_get_guidelines",
-  "jav_get_nodes",
-  "jav_search_nodes",
-  "jav_get_variables",
-  "jav_screenshot",
-  "jav_list_documents",
-  "jav_list_kits",
-];
+const PLAN_PROMPT = [
+  "MODO PLAN: en este turno no puedes modificar nada (solo tienes herramientas de lectura).",
+  "Investiga lo necesario (estado, nodos, variables, capturas) y devuelve un plan numerado y concreto: qué vas a construir o cambiar, en qué frames, con qué componentes, variables y tamaños, y qué decisiones necesitas del usuario.",
+  "Termina con la línea exacta: PLAN LISTO",
+].join("\n");
+
+/** Hilo con los datos que solo maneja el servidor (ajustes y plan pendiente); viajan también al editor. */
+type Thread = ChatThread & {
+  settings?: AgentSettings;
+  /** Plan propuesto esperando aprobación: rol que lo ejecutará, encargo y rondas de crítica. */
+  pendingPlan?: { role: AgentRole; task: string; rounds: number; ready: boolean };
+};
 
 const systemPrompt = (role: AgentRole) => `${BASE_PROMPT}\n\n${ROLE_PROMPTS[role]}`;
 const roleLabel = (role: AgentRole) => ROLES.find((r) => r.id === role)?.label ?? role;
@@ -88,7 +90,9 @@ export interface McpLaunch {
 export interface SendInput {
   threadId?: string;
   provider: AgentProvider;
-  model: string;
+  /** Compatibilidad: si no llegan `settings`, se usa este modelo. */
+  model?: string;
+  settings?: unknown;
   prompt: string;
   role?: AgentRole;
   /** Rondas de crítica automática tras el encargo (0 = sin crítica). */
@@ -240,7 +244,9 @@ function contextBlock(ctx: AgentContext): string {
 }
 
 export class AgentRunner extends EventEmitter {
-  threads = new Map<string, ChatThread>();
+  threads = new Map<string, Thread>();
+  /** Turnos de plan en curso (solo lectura): al terminar quedan esperando aprobación. */
+  private planning = new Set<string>();
   private procs = new Map<string, ChildProcess>();
   private plans = new Map<string, ReviewPlan>();
   private stopped = new Set<string>();
@@ -268,6 +274,16 @@ export class AgentRunner extends EventEmitter {
         // Un proceso que corría cuando se apagó el servidor ya no existe.
         if (t.status === "running") t.status = "idle";
         delete t.reviewLeft;
+        // Ajustes guardados: se revalidan (van a la línea de comandos); un plan a medias se descarta.
+        const saved = t as Thread;
+        if (saved.settings) {
+          try {
+            saved.settings = parseSettings(saved.provider, saved.settings);
+          } catch {
+            delete saved.settings;
+          }
+        }
+        if (saved.pendingPlan && !saved.pendingPlan.ready) delete saved.pendingPlan;
         const first = t.items.find((i) => i.kind === "user");
         if (first) t.title = threadTitle(first.text);
         for (const i of t.items) if (i.status === "running") i.status = "error";
@@ -293,8 +309,7 @@ export class AgentRunner extends EventEmitter {
     const provider = PROVIDERS.find((p) => p.id === input.provider);
     if (!provider) throw new Error(`proveedor desconocido "${input.provider}"`);
     if (!this.bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
-    // Solo modelos de la lista del proveedor ("" = el predeterminado de Codex).
-    if (!provider.models.some((m) => m.id === input.model)) throw new Error(`modelo desconocido "${String(input.model).slice(0, 40)}"`);
+    const settings = parseSettings(provider.id, input.settings, input.model);
     const role: AgentRole = ROLES.some((r) => r.id === input.role) ? input.role! : "ui";
     const rounds = role === "critic" ? 0 : Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(input.review ?? 0)));
 
@@ -307,7 +322,7 @@ export class AgentRunner extends EventEmitter {
       thread = {
         id: `t${Date.now().toString(36)}`,
         provider: provider.id,
-        model: input.model,
+        model: settings.model,
         title: threadTitle(prompt),
         status: "idle",
         items: [],
@@ -318,16 +333,56 @@ export class AgentRunner extends EventEmitter {
       this.threads.set(thread.id, thread);
       this.prune();
     }
-    thread.model = input.model;
+    thread.model = settings.model;
+    thread.settings = settings;
+    delete thread.pendingPlan;
     push(thread, { kind: "user", text: prompt, role });
-    if (rounds > 0) this.plans.set(thread.id, { designer: role, task: prompt, rounds, round: 0 });
-    else this.plans.delete(thread.id);
-    thread.reviewLeft = rounds || undefined;
 
     const ctx = await this.opts.context();
     if (input.withSelection === false) ctx.selection = [];
-    await this.turn(thread, role, `${contextBlock(ctx)}\n\n${prompt}`);
+    const message = `${contextBlock(ctx)}\n\n${prompt}`;
+
+    // Con planificación (y permisos para hacer algo), primero un plan de solo lectura que el usuario aprueba.
+    if (settings.plan && role !== "critic" && settings.permissions.level !== "read") {
+      this.plans.delete(thread.id);
+      thread.reviewLeft = undefined;
+      thread.pendingPlan = { role, task: prompt, rounds, ready: false };
+      push(thread, { kind: "status", text: "Planificando · sin cambios hasta que apruebes", role });
+      await this.turn(thread, role, message, true);
+      return thread;
+    }
+    if (rounds > 0) this.plans.set(thread.id, { designer: role, task: prompt, rounds, round: 0 });
+    else this.plans.delete(thread.id);
+    thread.reviewLeft = rounds || undefined;
+    await this.turn(thread, role, message);
     return thread;
+  }
+
+  /** Aprueba (y ejecuta) o descarta el plan pendiente de una conversación. */
+  async decidePlan(threadId: string, approve: boolean, note = ""): Promise<void> {
+    const thread = this.threads.get(threadId);
+    if (!thread) throw new Error("la conversación ya no existe");
+    const pending = thread.pendingPlan;
+    if (!pending?.ready) throw new Error("no hay un plan esperando aprobación");
+    if (thread.status === "running") throw new Error("el agente sigue trabajando; espera o detenlo");
+    delete thread.pendingPlan;
+    const extra = String(note).trim().slice(0, MAX_PROMPT);
+    if (!approve) {
+      push(thread, { kind: "status", text: "Plan descartado", role: pending.role });
+      this.touch(thread);
+      return;
+    }
+    push(thread, { kind: "user", text: extra ? `Plan aprobado. ${extra}` : "Plan aprobado", role: pending.role });
+    if (pending.rounds > 0) this.plans.set(thread.id, { designer: pending.role, task: pending.task, rounds: pending.rounds, round: 0 });
+    thread.reviewLeft = pending.rounds || undefined;
+    await this.turn(
+      thread,
+      pending.role,
+      [
+        "El usuario aprobó tu plan" + (extra ? ` con este comentario: «${extra}»` : "") + ".",
+        "Ejecútalo ahora por secciones con jav_batch_design y verifica cada sección con jav_screenshot. Termina con un resumen corto.",
+      ].join(" "),
+    );
   }
 
   stop(threadId: string) {
@@ -353,17 +408,24 @@ export class AgentRunner extends EventEmitter {
     for (const id of this.procs.keys()) this.stop(id);
   }
 
-  /** Lanza un turno de un rol dentro de la conversación. */
-  private async turn(thread: ChatThread, role: AgentRole, prompt: string) {
+  /** Lanza un turno de un rol dentro de la conversación (planning = solo lectura, termina en plan). */
+  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false) {
     const bin = this.bins[thread.provider]!;
-    const { args, stdin } = thread.provider === "claude" ? this.claudeArgs(thread, role, prompt) : this.codexArgs(thread, role, prompt);
+    if (planning) this.planning.add(thread.id);
+    else this.planning.delete(thread.id);
+    const { args, stdin } = thread.provider === "claude" ? this.claudeArgs(thread, role, prompt, planning) : this.codexArgs(thread, role, prompt, planning);
     thread.status = "running";
     this.launch(thread, role, bin, args, stdin);
     this.touch(thread);
   }
 
   /** Tras un turno exitoso, decide si sigue la crítica o la corrección. Devuelve true si lanzó otro turno. */
-  private async advance(thread: ChatThread, role: AgentRole): Promise<boolean> {
+  private async advance(thread: Thread, role: AgentRole): Promise<boolean> {
+    if (this.planning.delete(thread.id) && thread.pendingPlan) {
+      thread.pendingPlan.ready = true;
+      push(thread, { kind: "status", text: "Plan listo · apruébalo para ejecutarlo o descártalo", role });
+      return false;
+    }
     const plan = this.plans.get(thread.id);
     if (!plan) return false;
     if (role === plan.designer) {
@@ -415,9 +477,20 @@ export class AgentRunner extends EventEmitter {
     return false;
   }
 
-  private mcpEnv(agentName: string) {
-    // JAV_EXPORT_SANDBOX: las exportaciones de estos agentes solo pueden escribir en ~/.jav-design/exports.
-    return { ...this.opts.mcp.env, JAV_AGENT_NAME: agentName, JAV_PORT: String(this.opts.port), JAV_EXPORT_SANDBOX: "1" };
+  private settingsOf(thread: Thread): AgentSettings {
+    return thread.settings ?? parseSettings(thread.provider, undefined, thread.model);
+  }
+
+  private mcpEnv(agentName: string, tools: string[], remote: boolean) {
+    // JAV_EXPORT_SANDBOX: exportaciones solo en ~/.jav-design/exports. JAV_ALLOWED_TOOLS: el MCP solo ofrece estas.
+    return {
+      ...this.opts.mcp.env,
+      JAV_AGENT_NAME: agentName,
+      JAV_PORT: String(this.opts.port),
+      JAV_EXPORT_SANDBOX: "1",
+      JAV_ALLOWED_TOOLS: tools.join(","),
+      ...(remote ? { JAV_ALLOW_REMOTE: "1" } : {}),
+    };
   }
 
   /** Nombre con que el rol aparece en el canvas y en la actividad. */
@@ -425,13 +498,15 @@ export class AgentRunner extends EventEmitter {
     return roleLabel(role);
   }
 
-  private claudeArgs(thread: ChatThread, role: AgentRole, prompt: string) {
+  private claudeArgs(thread: Thread, role: AgentRole, prompt: string, planning: boolean) {
+    const settings = this.settingsOf(thread);
+    const tools = toolsFor(settings.permissions, role, planning);
+    const remote = settings.permissions.remoteImages && !planning;
     const config = {
       mcpServers: {
-        "jav-design": { command: this.opts.mcp.command, args: this.opts.mcp.args, env: this.mcpEnv(this.agentName(role)) },
+        "jav-design": { command: this.opts.mcp.command, args: this.opts.mcp.args, env: this.mcpEnv(this.agentName(role), tools, remote) },
       },
     };
-    const allowed = role === "critic" ? READ_TOOLS.map((t) => `mcp__jav-design__${t}`) : ["mcp__jav-design"];
     const args = [
       "-p",
       "--output-format", "stream-json",
@@ -441,20 +516,26 @@ export class AgentRunner extends EventEmitter {
       // Sin herramientas integradas (ni shell ni archivos) y sin tu configuración global (allowlists, hooks).
       "--tools", "",
       "--setting-sources", "project",
-      "--allowedTools", ...allowed,
+      // Solo las herramientas que conceden los permisos de la conversación.
+      "--allowedTools", ...tools.map((t) => `mcp__jav-design__${t}`),
       "--permission-mode", "dontAsk",
-      "--append-system-prompt", systemPrompt(role),
+      "--append-system-prompt", planning ? `${systemPrompt(role)}\n\n${PLAN_PROMPT}` : systemPrompt(role),
     ];
-    if (thread.model) args.push("--model", thread.model);
+    if (settings.model) args.push("--model", settings.model);
+    if (settings.effort) args.push("--effort", settings.effort);
+    if (settings.budgetUsd) args.push("--max-budget-usd", String(settings.budgetUsd));
     const session = safeSession(thread.sessions[role]);
     if (session) args.push("--resume", session);
     // El prompt va por stdin: --allowedTools es variádico y se tragaría un argumento posicional.
     return { args, stdin: prompt };
   }
 
-  private codexArgs(thread: ChatThread, role: AgentRole, prompt: string) {
+  private codexArgs(thread: Thread, role: AgentRole, prompt: string, planning: boolean) {
+    const settings = this.settingsOf(thread);
+    const tools = toolsFor(settings.permissions, role, planning);
+    const remote = settings.permissions.remoteImages && !planning;
     const toml = (v: string) => JSON.stringify(v);
-    const env = Object.entries(this.mcpEnv(this.agentName(role))).map(([k, v]) => `${k}=${toml(v)}`).join(",");
+    const env = Object.entries(this.mcpEnv(this.agentName(role), tools, remote)).map(([k, v]) => `${k}=${toml(v)}`).join(",");
     const options = [
       "--json",
       "--skip-git-repo-check",
@@ -462,16 +543,19 @@ export class AgentRunner extends EventEmitter {
       "-c", `mcp_servers.jav-design.args=[${this.opts.mcp.args.map(toml).join(",")}]`,
       "-c", `mcp_servers.jav-design.env={${env}}`,
       "-c", `mcp_servers.jav-design.default_tools_approval_mode="approve"`,
+      // Solo las herramientas que conceden los permisos de la conversación.
+      "-c", `mcp_servers.jav-design.enabled_tools=[${tools.map(toml).join(",")}]`,
       "-c", "suppress_unstable_features_warning=true",
       // Sin tu config global ni herramientas que salgan de la máquina; la shell queda en sandbox de solo lectura.
       "--ignore-user-config",
       "-c", 'web_search="disabled"',
       ...CODEX_DISABLED.flatMap((f) => ["--disable", f]),
     ];
-    if (role === "critic") options.push("-c", `mcp_servers.jav-design.enabled_tools=[${READ_TOOLS.map(toml).join(",")}]`);
-    if (thread.model) options.push("-m", thread.model);
+    if (settings.model) options.push("-m", settings.model);
+    if (settings.effort) options.push("-c", `model_reasoning_effort=${toml(settings.effort)}`);
     const session = safeSession(thread.sessions[role]);
-    const text = session ? prompt : `${systemPrompt(role)}\n\n${prompt}`;
+    const system = planning ? `${systemPrompt(role)}\n\n${PLAN_PROMPT}` : systemPrompt(role);
+    const text = session ? (planning ? `${PLAN_PROMPT}\n\n${prompt}` : prompt) : `${system}\n\n${prompt}`;
     // `resume` no admite -s ni -C: el sandbox de solo lectura se fija por config.
     const args = session
       ? ["exec", "resume", ...options, "-c", 'sandbox_mode="read-only"', session, "-"]
@@ -520,6 +604,10 @@ export class AgentRunner extends EventEmitter {
       }
       const failed = !stopped && (code !== 0 || lastError);
       if (failed || stopped) {
+        // Un plan que no llegó a terminarse no se puede aprobar.
+        this.planning.delete(thread.id);
+        const t = thread as Thread;
+        if (t.pendingPlan && !t.pendingPlan.ready) delete t.pendingPlan;
         this.plans.delete(thread.id);
         thread.reviewLeft = undefined;
         return this.finish(thread, failed);

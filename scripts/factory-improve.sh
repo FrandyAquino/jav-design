@@ -1,0 +1,74 @@
+#!/bin/zsh
+# Auto-mejora de Jav Design con la fábrica, sin tocar tu carpeta de trabajo:
+# crea un worktree en una rama nueva desde la rama principal, ejecuta /jav-factory improve en modo
+# headless con presupuesto limitado y deja la rama lista para que la revises y la fusiones tú.
+#
+#   scripts/factory-improve.sh [n] [área]        (FACTORY_BUDGET_USD=15 por defecto)
+#
+# Límites: el agente solo puede editar dentro del worktree (ni .git ni node_modules), no hace push
+# ni commits sin hooks, y no sale de la rama nueva. Ojo: ejecuta pruebas y build sobre el código que
+# escribe, es decir, código nuevo corre con tu usuario. Úsalo con presupuesto y revisa la rama.
+set -euo pipefail
+
+REPO="${0:A:h:h}"
+N="${1:-3}"
+AREA="${2:-}"
+BUDGET="${FACTORY_BUDGET_USD:-15}"
+STAMP="$(date +%Y%m%d-%H%M)"
+BRANCH="factory/improve-$STAMP"
+WT="$HOME/.jav-design/factory/$STAMP"
+LOG="$REPO/.factory/runs/$STAMP.log"
+
+# Rama principal: main o master (la que exista).
+BASE=""
+for candidate in main master; do
+  if git -C "$REPO" rev-parse --verify -q "refs/heads/$candidate" > /dev/null; then BASE="$candidate"; break; fi
+done
+[[ -n "$BASE" ]] || { echo "No encontré la rama main ni master en $REPO" >&2; exit 1; }
+
+# El worktree sale del último commit de la rama principal: el modo improve tiene que estar ahí.
+if ! git -C "$REPO" show "$BASE:.claude/skills/jav-factory/SKILL.md" 2> /dev/null | grep -q "Modo improve"; then
+  echo "La rama $BASE no tiene todavía el modo improve de la fábrica: haz commit primero." >&2
+  exit 1
+fi
+
+mkdir -p "$REPO/.factory/runs" "${WT:h}"
+git -C "$REPO" worktree add -q -b "$BRANCH" "$WT" "$BASE"
+
+# Si algo falla antes de que trabaje el agente, no quedan worktree ni rama huérfanos.
+cleanup() {
+  echo "Fallo preparando la ejecución: limpio el worktree y la rama." >&2
+  git -C "$REPO" worktree remove --force "$WT" 2> /dev/null || true
+  git -C "$REPO" branch -D "$BRANCH" 2> /dev/null || true
+}
+trap cleanup ERR
+
+# Dependencias propias del worktree (sin scripts de instalación): nada apunta al repo real.
+(cd "$WT" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
+mkdir -p "$WT/.factory/runs"
+trap - ERR
+
+echo "Fábrica · base $BASE · rama $BRANCH · worktree $WT · presupuesto \$$BUDGET" | tee "$LOG"
+cd "$WT"
+rc=0
+claude -p "/jav-factory improve $N $AREA" \
+  --permission-mode acceptEdits \
+  --max-budget-usd "$BUDGET" \
+  --allowedTools Read Grep Glob Agent \
+    "Edit(/$WT/**)" "Write(/$WT/**)" \
+    "Bash(npm run typecheck)" "Bash(npm test)" "Bash(npm run build)" \
+    "Bash(npx tsx scripts/ui-shots.ts:*)" "Bash(npm audit:*)" \
+    "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git add -- :*)" "Bash(git commit -m:*)" "Bash(ls:*)" \
+  --disallowedTools \
+    "Edit(/$WT/.git/**)" "Write(/$WT/.git/**)" "Edit(/$WT/node_modules/**)" "Write(/$WT/node_modules/**)" \
+    "Bash(git push:*)" "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git merge:*)" \
+  < /dev/null 2>&1 | tee -a "$LOG" || rc=$?
+
+# El informe vuelve al repo principal; la rama queda para revisión (también si se agotó el presupuesto).
+cp "$WT"/.factory/runs/*.md "$REPO/.factory/runs/" 2> /dev/null || true
+echo
+[[ $rc -eq 0 ]] || echo "La ejecución terminó con código $rc (¿presupuesto agotado?). Lo hecho hasta ahí está en la rama."
+echo "Revisa los cambios:  git -C \"$REPO\" log $BASE..$BRANCH --stat"
+echo "Fusionar:            git -C \"$REPO\" merge $BRANCH"
+echo "Descartar:           git -C \"$REPO\" worktree remove --force \"$WT\" && git -C \"$REPO\" branch -D $BRANCH"
+exit $rc

@@ -23,6 +23,8 @@ Jav Design corre en la máquina del usuario y **lanza agentes con acceso a sus c
 | Exportaciones (`src/server/exportFiles.ts`) | Agentes del chat (`JAV_EXPORT_SANDBOX=1`) solo escriben en `~/.jav-design/exports` y no pueden usar URLs remotas (imágenes/variables). Externos: ruta absoluta sin carpetas ocultas, extensión fija, sin enlaces simbólicos y sin pisar archivos que no generó Jav salvo `overwrite`. |
 | Aislamiento de agentes | Claude: `--tools ""` (sin herramientas integradas) y `--setting-sources project` (sin tu allowlist ni hooks). Codex: `--ignore-user-config`, web y navegador/apps/subagentes desactivados; la shell sí puede **leer** el disco (limitación conocida), por eso se cierran los canales de salida. Modelos validados contra `PROVIDERS`, sesiones con `safeSession`. |
 | HTML exportado | lucide con versión fija + SRI. |
+| Permisos del chat (`src/core/agentSettings.ts`) | `toolsFor` decide las herramientas por turno: Crítico, turnos de plan y nivel "read" solo `READ_TOOLS`; exportar y documentos son opt-in. Se aplican tres veces: `--allowedTools` (Claude), `enabled_tools` (Codex) y `JAV_ALLOWED_TOOLS` (el MCP desactiva el resto). `remoteImages` es opt-in (`JAV_ALLOW_REMOTE`). Modelo, esfuerzo y presupuesto validados con `parseSettings`. |
+| App de escritorio (`desktop/main.ts`) | Servidor propio verificado con `JAV_INSTANCE_ID`, origen exacto `127.0.0.1`, permisos solo portapapeles, fuses endurecidos (`RunAsNode` activo por el MCP), sin flags de depuración. |
 
 ## Checklist de revisión
 1. **Red:** ¿algún endpoint o mensaje WS nuevo? ¿Valida origen/cabecera? ¿Expone datos o acciones (lanzar agentes, escribir disco) a otros orígenes? ¿Algo escucha fuera de 127.0.0.1?

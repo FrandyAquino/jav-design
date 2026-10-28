@@ -42,6 +42,7 @@ La pestaña **Agente** del editor es un chat: escribes lo que quieres y Jav Desi
 
 - **Roles**: *Diseñador UI* (jerarquía, tipografía, color, detalle), *Diseñador UX* (flujos, estados, copy, accesibilidad) y *Crítico* (revisa con capturas y no edita). Cada rol tiene su propia skill (`jav_get_guidelines`: `ui-craft`, `ux`, `critique`) y su propia sesión.
 - **Crítica automática** (0–3 rondas): al terminar un diseñador, el Crítico revisa su trabajo con capturas y entrega hallazgos con severidad (alta/media/baja) y un veredicto. Si pide cambios, el diseñador los corrige; se repite hasta que lo apruebe o se acaben las rondas.
+- **Ajustes por conversación** (servidor listo; el panel del chat llega con la spec 005): modelo (Claude Fable/Opus/Sonnet/Haiku 5.x, Codex Astra/Sol/Luna), esfuerzo, **planificar primero** (un plan de solo lectura que apruebas antes de que toque nada), permisos (solo mirar · editar este documento · editar y crear documentos, más exportar e imágenes remotas) y presupuesto por turno (Claude). Los permisos se aplican quitando herramientas al agente, no con instrucciones.
 - Lo que tengas seleccionado se manda como contexto (quítalo con la ✕ del chip o desde el botón +).
 - Cada conversación recuerda las anteriores (reanuda la sesión del agente). El historial se guarda en `documents/.agents.json`.
 - Elige agente y modelo abajo del cuadro de texto; ■ detiene al agente.
@@ -109,6 +110,16 @@ El `.tsx` usa Tailwind CSS v4 y `lucide-react`. En tu proyecto:
 ```
 
 Los componentes Jav que la pantalla usa se generan como funciones con props para sus textos (`<JavButton label="Guardar" />`). Las instancias con otros cambios (iconos, colores, padding) se expanden en línea.
+
+## Fábrica de diseño: auto-mejora
+
+`/jav-factory improve [n] [área]` (en Claude Code, dentro del repo) audita la app, elige las `n` mejoras de más impacto y las hace con el equipo de agentes (spec → construcción en paralelo → crítico, revisor de código y seguridad → QA) **en una rama propia**. Para lanzarlo sin abrir Claude Code, o programarlo:
+
+```bash
+FACTORY_BUDGET_USD=15 scripts/factory-improve.sh 3        # worktree + rama factory/improve-…, nunca toca main
+```
+
+Programarlo cada noche con launchd: crea `~/Library/LaunchAgents/studio.jav.factory.plist` con `ProgramArguments` = la ruta del script y `StartCalendarInterval` (p. ej. `Hour` 3), y cárgalo con `launchctl load`. Cada ejecución deja un informe en `.factory/runs/` y una rama para que la revises y la fusiones.
 
 ## Formato `.jav`
 
