@@ -1,4 +1,4 @@
-import type { JavDocument, JavNode } from "./types.ts";
+import type { JavDocument, JavNode, JavPage } from "./types.ts";
 
 /** Transport patches describe authoritative document data, not commands to replay.
  * Child order is an ID list, so moving/inserting nodes never retransmits sibling images.
@@ -27,8 +27,8 @@ function index(doc: JavDocument): IndexedDocument {
     originals.set(node.id, node);
     children?.forEach(visit);
   };
-  doc.children.forEach(visit);
-  return { root: { ...doc, children: doc.children.map((n) => n.id) }, nodes, originals };
+  for (const page of doc.pages) page.children.forEach(visit);
+  return { root: { ...doc, pages: doc.pages.map((p) => ({ ...p, children: p.children.map((n) => n.id) })) }, nodes, originals };
 }
 
 function equal(a: unknown, b: unknown): boolean {
@@ -112,8 +112,16 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
     const { children: _, ...props } = record;
     return { ...props, ...(children ? { children } : {}) } as unknown as JavNode;
   };
-  const children = childrenOf(root.children);
-  if (visited.size !== nodes.size || root.format !== "jav" || root.version !== 1 || typeof root.name !== "string" ||
+  if (!Array.isArray(root.pages) || root.pages.length === 0) throw new Error("documento incremental inválido");
+  // Las páginas sin cambios conservan su identidad (el lienzo no se vuelve a pintar).
+  const pages = root.pages.map((record: unknown): JavPage => {
+    if (!object(record) || typeof record.id !== "string" || typeof record.name !== "string") throw new Error("página inválida");
+    const children = childrenOf(record.children);
+    const old = source.pages.find((p) => p.id === record.id);
+    if (old && old.name === record.name && old.children.length === children.length && children.every((n, i) => n === old.children[i])) return old;
+    return { ...record, children } as unknown as JavPage;
+  });
+  if (visited.size !== nodes.size || root.format !== "jav" || root.version !== 2 || typeof root.name !== "string" ||
     !object(root.variables) || !object(root.meta)) throw new Error("documento incremental inválido");
-  return { ...root, children } as unknown as JavDocument;
+  return { ...root, pages } as unknown as JavDocument;
 }

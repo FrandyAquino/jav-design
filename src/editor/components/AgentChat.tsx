@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
   Check,
   ChevronDown,
   Crosshair,
@@ -16,15 +17,18 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_REVIEW_ROUNDS, PICKABLE_ROLES, ROLES, humanizeToolNames, toolLabel, type AgentProvider, type AgentRole, type ChatItem, type ChatThread } from "../../core/chat.ts";
+import { MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, PICKABLE_ROLES, ROLES, humanizeToolNames, toolLabel, type AgentProvider, type AgentRole, type ChatItem, type ChatThread } from "../../core/chat.ts";
 import { defaultSettings, type AgentSettings } from "../../core/agentSettings.ts";
+import { pageById } from "../../core/pages.ts";
 import { findResolved } from "../../core/resolve.ts";
+import { MAX_MESSAGE, addCapture, addFiles, detachTray, filesOf, isUploading, pruneTrays, releaseTray, restoreTray, setDraft, switchTray, trayKeyOf, useTray, type TrayItem } from "../lib/attachments.ts";
 import { layerName } from "../lib/doc.ts";
 import { parseCritique, parseMarkdown } from "../lib/markdown.ts";
-import { removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
+import { onAgentError, removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { DEFAULT_MODE, normalizeSettings, permissionMode, planAllowed, settingsToSend, togglePlan } from "../lib/agentModes.ts";
 import { ModelPicker, PermissionsPicker, PILL, PlanCard, PlanToggle } from "./AgentSettings.tsx";
+import { AttachButton, AttachmentTray, DropZone, MessageImages } from "./ChatAttachments.tsx";
 import { Popover } from "./Popover.tsx";
 
 const PREFS_KEY = "jav.agent.prefs";
@@ -112,6 +116,13 @@ export function AgentChat() {
   const threads = useEditor((s) => s.threads);
   const activeId = useEditor((s) => s.activeThread);
   const thread = activeId ? threads[activeId] : undefined;
+
+  // Bandeja y borrador son por hilo (viven en el store de adjuntos, fuera del compositor, para sobrevivir a la vista de
+  // actividad): al cambiar de conversación se muestra la de ese hilo y las imágenes no viajan a otro agente.
+  // Layout effect: el cambio se aplica antes de pintar, sin un fotograma con la bandeja del hilo anterior.
+  useLayoutEffect(() => switchTray(trayKeyOf(activeId)), [activeId]);
+  // Hilo borrado: se descartan su bandeja y su borrador (y se liberan sus object URLs).
+  useEffect(() => pruneTrays((key) => key in threads), [threads]);
 
   const setPrefs = (patch: Partial<Prefs>) =>
     setPrefsState((p) => {
@@ -409,6 +420,7 @@ function Message({ item, showTarget = false }: { item: ChatItem; showTarget?: bo
             para <span className={ROLE_STYLE[role].text}>{roleInfo(role).label}</span>
           </span>
         )}
+        {!!item.attachments?.length && <MessageImages attachments={item.attachments} />}
         <div className="rounded-2xl rounded-tr-md bg-panel-hi px-3.5 py-2 text-[12.5px] leading-relaxed whitespace-pre-wrap text-fg">{item.text}</div>
       </div>
     );
@@ -635,15 +647,36 @@ function EmptyChat({ role }: { role: AgentRole }) {
 const MENU_ITEM =
   "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
-function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
+/** Envío a la espera de confirmación: si el servidor rechaza ese envío (`agent:error` con su `ref`), texto y adjuntos vuelven al compositor. */
+interface PendingSend {
+  ref: string;
+  /** Bandeja (hilo) desde la que se envió: si falla, texto e imágenes vuelven ahí aunque se haya cambiado de hilo. */
+  tray: string;
+  text: string;
+  items: TrayItem[];
+  at: number;
+}
+
+function Composer({
+  thread,
+  prefs,
+  setPrefs,
+}: {
+  thread: ChatThread | undefined;
+  prefs: Prefs;
+  setPrefs: (p: Partial<Prefs>) => void;
+}) {
+  const text = useTray((s) => s.draft);
+  const setText = setDraft;
   const providers = useEditor((s) => s.providers);
   const connected = useEditor((s) => s.connected);
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
-  const [text, setText] = useState("");
+  const tray = useTray((s) => s.items);
   // Aviso para lectores de pantalla solo cuando el plan cambia con el atajo (con el botón ya lo dice aria-pressed).
   const [planNotice, setPlanNotice] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
+  const pending = useRef<PendingSend | null>(null);
 
   // Una conversación existente sigue con su agente; las nuevas usan la preferencia.
   const provider = thread?.provider ?? prefs.provider;
@@ -652,7 +685,18 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
   const setSettings = (next: AgentSettings) => setPrefs({ settings: { ...prefs.settings, [provider]: next } });
   const running = thread?.status === "running";
   const planPending = !!thread?.pendingPlan?.ready && !running;
-  const canSend = connected && !!text.trim() && !running && !!info?.available;
+  const uploading = isUploading(tray);
+  const full = tray.length >= MAX_ATTACHMENTS;
+  const canSend = connected && !!text.trim() && !running && !!info?.available && !uploading;
+  const sendTitle = uploading
+    ? "Esperando a que suban las imágenes"
+    : !text.trim()
+      ? tray.length
+        ? "Escribe un mensaje para enviar las imágenes"
+        : "Escribe un mensaje"
+      : canSend
+        ? "Enviar"
+        : "No disponible";
   const review = prefs.role === "critic" ? 0 : prefs.review;
 
   useEffect(() => {
@@ -671,9 +715,49 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
 
+  // Confirmación del último envío: llega su mensaje al hilo (éxito) o su propio `agent:error` (se restaura).
+  // Otros avisos de error (de otra acción del editor) no cuentan: restaurar entonces duplicaría el envío.
+  useEffect(() => {
+    const settle = () => {
+      const p = pending.current;
+      if (!p) return;
+      pending.current = null;
+      releaseTray(p.items);
+    };
+    const unsub = useEditor.subscribe((s, prev) => {
+      const p = pending.current;
+      if (!p) return;
+      if (s.threads !== prev.threads) {
+        const sent = p.text.trim();
+        const arrived = Object.values(s.threads).some((t) =>
+          t.items.some((i) => i.kind === "user" && i.text.trim() === sent && Date.parse(i.at) >= p.at - 5000),
+        );
+        if (arrived) return settle();
+      }
+    });
+    const unsubError = onAgentError((ref) => {
+      const p = pending.current;
+      if (!p || p.ref !== ref) return;
+      pending.current = null;
+      setDraft((cur) => (cur.trim() ? cur : p.text), p.tray);
+      restoreTray(p.items, p.tray);
+    });
+    const timer = setInterval(() => pending.current && Date.now() - pending.current.at > 20000 && settle(), 5000);
+    return () => {
+      unsub();
+      unsubError();
+      clearInterval(timer);
+      settle();
+    };
+  }, []);
+
   const submit = () => {
     if (!canSend) return;
-    sendToAgent({ threadId: thread?.id ?? null, provider, settings: settingsToSend(settings, prefs.role), prompt: text, role: prefs.role, review, withSelection: prefs.withSelection });
+    const attachments = tray.flatMap((i) => (i.attachment ? [i.attachment] : []));
+    const ref = sendToAgent({ threadId: thread?.id ?? null, provider, settings: settingsToSend(settings, prefs.role), prompt: text, role: prefs.role, review, withSelection: prefs.withSelection, attachments });
+    if (pending.current) releaseTray(pending.current.items);
+    const sent = detachTray();
+    pending.current = { ref, tray: sent.tray, text, items: sent.items, at: Date.now() };
     setText("");
   };
 
@@ -688,7 +772,8 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
 
   return (
     <div className="shrink-0 px-3 pt-2 pb-3">
-      <div className="@container relative rounded-[22px] border border-line bg-field shadow-[0_2px_12px_rgba(0,0,0,0.25)] transition-[border-color] has-[textarea:focus]:border-accent/50">
+      <DropZone className="@container relative rounded-[22px] border border-line bg-field shadow-[0_2px_12px_rgba(0,0,0,0.25)] transition-[border-color] duration-150 motion-reduce:transition-none has-[textarea:focus]:border-accent/50">
+        <AttachmentTray />
         {selected.length > 0 && prefs.withSelection && (
           <div className="flex px-2.5 pt-2.5">
             <span className="flex max-w-full items-center gap-1.5 rounded-full bg-panel-hi py-1 pr-1 pl-2.5 text-[11px] text-fg">
@@ -728,6 +813,13 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
           }
           onChange={(e) => setText(e.target.value)}
           aria-keyshortcuts={planAvailable ? "Shift+Tab" : undefined}
+          onPaste={(e) => {
+            // Imágenes del portapapeles: se adjuntan. Texto sin imágenes: pegado normal.
+            const files = filesOf(e.clipboardData);
+            if (!files.length) return;
+            e.preventDefault();
+            void addFiles(files);
+          }}
           onKeyDown={(e) => {
             const composing = e.nativeEvent.isComposing || e.keyCode === 229;
             // Mayús+Tab alterna el plan (como Claude Code), pero solo con el campo vacío: con texto, o sin plan
@@ -766,6 +858,25 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
             >
               {(close) => (
                 <>
+                  <button
+                    role="menuitem"
+                    aria-disabled={full || !doc || undefined}
+                    data-tip={full ? MAX_MESSAGE : !doc ? "No hay ningún documento abierto" : undefined}
+                    // Deshabilitada: se atenúa la opción pero no el motivo, que debe leerse (AA).
+                    className={`${MENU_ITEM} ${full || !doc ? "cursor-not-allowed" : ""}`}
+                    onClick={() => {
+                      if (full || !doc) return;
+                      close();
+                      void addCapture();
+                      input.current?.focus();
+                    }}
+                  >
+                    <Camera size={14} className={`text-muted ${full || !doc ? "opacity-50" : ""}`} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={full || !doc ? "opacity-50" : undefined}>{selection.length ? "Adjuntar captura de la selección" : "Adjuntar captura del canvas"}</span>
+                      {(full || !doc) && <span className="text-[11px] text-muted">{full ? MAX_MESSAGE : "No hay ningún documento abierto"}</span>}
+                    </span>
+                  </button>
                   <button role="menuitemcheckbox" aria-checked={prefs.withSelection} className={MENU_ITEM} onClick={() => setPrefs({ withSelection: !prefs.withSelection })}>
                     <Crosshair size={14} className="text-muted" />
                     <span className="flex-1">Enviar la selección como contexto</span>
@@ -792,6 +903,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
               )}
             </Popover>
           </div>
+          <AttachButton />
           <RolePicker prefs={prefs} setPrefs={setPrefs} />
           <ModelPicker
             provider={provider}
@@ -827,7 +939,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
               </button>
             ) : (
               <button
-                data-tip={canSend ? "Enviar" : text.trim() ? "No disponible" : "Escribe un mensaje"}
+                data-tip={sendTitle}
                 data-tip-key={canSend ? "↵" : undefined}
                 aria-label="Enviar"
                 disabled={!canSend}
@@ -839,7 +951,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
             )}
           </div>
         </div>
-      </div>
+      </DropZone>
     </div>
   );
 }
@@ -940,28 +1052,50 @@ function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<P
   );
 }
 
+const PAGE_CHIP_MAX = 24;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
 function ActivityList() {
   const activity = useEditor((s) => s.activity);
-  const setSelection = useEditor((s) => s.setSelection);
+  const doc = useEditor((s) => s.doc);
+  const pageId = useEditor((s) => s.pageId);
   const entries = [...activity].reverse();
+  // Va a la página de la entrada (si es otra) y selecciona sus nodos que sigan existiendo.
+  const open = (a: (typeof activity)[number]) => {
+    const state = useEditor.getState();
+    const target = a.pageId && state.doc && pageById(state.doc, a.pageId) ? a.pageId : null;
+    if (target && target !== state.pageId) state.setPage(target);
+    const doc = useEditor.getState().doc;
+    const ids = doc ? a.nodeIds.filter((id) => !!findResolved(doc, id)).slice(0, 20) : [];
+    if (ids.length) useEditor.getState().setSelection(ids);
+  };
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
       {entries.length === 0 && <p className="px-2 py-6 text-center text-[12px] text-muted">Todavía no hay cambios en esta sesión.</p>}
-      {entries.map((a) => (
-        <button
-          key={a.id}
-          className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-field"
-          onClick={() => a.nodeIds.length && setSelection(a.nodeIds.filter((id) => !!document.querySelector(`[data-jav-id="${CSS.escape(id)}"]`)).slice(0, 20))}
-        >
-          <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${a.agent === "Tú" ? "bg-muted" : "bg-agent"}`} />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[12px] text-fg">
-              <b className="font-semibold">{a.agent}</b> · {a.summary}
+      {entries.map((a) => {
+        const page = a.pageId && a.pageId !== pageId && doc ? pageById(doc, a.pageId) : undefined;
+        return (
+          <button
+            key={a.id}
+            data-tip={page ? `Ir a la página «${page.name}»` : undefined}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-field focus-visible:outline-offset-[-2px]"
+            onClick={() => open(a)}
+          >
+            <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${a.agent === "Tú" ? "bg-muted" : "bg-agent"}`} />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[12px] text-fg">
+                <b className="font-semibold">{a.agent}</b> · {a.summary}
+              </span>
+              <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
+                <span className="shrink-0">{new Date(a.at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+                {page && (
+                  <span className="min-w-0 truncate rounded-md bg-accent/15 px-1.5 font-medium text-accent-soft">en «{clip(page.name, PAGE_CHIP_MAX)}»</span>
+                )}
+              </span>
             </span>
-            <span className="text-[11px] text-muted">{new Date(a.at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
-          </span>
-        </button>
-      ))}
+          </button>
+        );
+      })}
     </div>
   );
 }

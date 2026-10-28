@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { ProviderCapabilities } from "../../core/agentSettings.ts";
 import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { JavDocument, NodeProps } from "../../core/types.ts";
+import { openPage } from "./net.ts";
 
 export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "hand";
 
@@ -18,6 +19,8 @@ export interface ActivityEntry {
   summary: string;
   nodeIds: string[];
   docId: string;
+  /** Página donde ocurrió (si el cambio fue en una página concreta). */
+  pageId?: string;
 }
 
 export interface AgentPresence {
@@ -27,6 +30,7 @@ export interface AgentPresence {
   detail?: string;
   nodeIds: string[];
   docId: string;
+  pageId?: string;
   /** Momento en que llegó (reloj del editor). */
   at: number;
 }
@@ -47,6 +51,56 @@ function loadPanels(): boolean {
   }
 }
 
+const cameraKey = (docId: string, pageId: string) => `jav.camera.${docId}.${pageId}`;
+
+function isCamera(value: unknown): value is Camera {
+  if (!value || typeof value !== "object") return false;
+  const c = value as Record<string, unknown>;
+  return [c.x, c.y, c.zoom].every((n) => typeof n === "number" && Number.isFinite(n)) && (c.zoom as number) > 0;
+}
+
+/** Cámara guardada de una página, o null si nunca se visitó (o no hay almacenamiento). */
+export function loadCamera(docId: string, pageId: string): Camera | null {
+  if (!docId || !pageId) return null;
+  try {
+    const raw = localStorage.getItem(cameraKey(docId, pageId));
+    const value: unknown = raw ? JSON.parse(raw) : null;
+    return isCamera(value) ? { x: value.x, y: value.y, zoom: value.zoom } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCamera(docId: string, pageId: string, camera: Camera) {
+  if (!docId || !pageId) return;
+  try {
+    localStorage.setItem(cameraKey(docId, pageId), JSON.stringify({ x: camera.x, y: camera.y, zoom: camera.zoom }));
+  } catch {
+    // Sin almacenamiento: la cámara se recuerda solo mientras la página está abierta.
+  }
+}
+
+let cameraTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Cambios de estado al entrar en otra página (o documento): guarda la cámara de la saliente, vacía
+ * selección, hover, edición de texto y parches, y restaura la cámara de la entrante o pide ajustar la vista.
+ */
+export function enterPage(state: Pick<EditorState, "docId" | "pageId" | "camera" | "fitRequest">, docId: string, pageId: string): Partial<EditorState> {
+  clearTimeout(cameraTimer);
+  saveCamera(state.docId, state.pageId, state.camera);
+  const camera = loadCamera(docId, pageId);
+  return {
+    docId,
+    pageId,
+    selection: [],
+    hover: null,
+    editingText: null,
+    patches: {},
+    ...(camera ? { camera } : { fitRequest: state.fitRequest + 1 }),
+  };
+}
+
 export interface DocInfo {
   id: string;
   name: string;
@@ -58,6 +112,8 @@ export type InspectorTab = "design" | "variables" | "agent";
 interface EditorState {
   connected: boolean;
   docId: string;
+  /** Página activa del documento abierto (la comparte el servidor con todas las ventanas). */
+  pageId: string;
   doc: JavDocument | null;
   documents: DocInfo[];
   selection: string[];
@@ -85,7 +141,13 @@ interface EditorState {
   threads: Record<string, ChatThread>;
   /** Conversación abierta en el chat; null = nueva. */
   activeThread: string | null;
+  /** Página que se pinta fuera de pantalla para capturarla sin cambiar la vista (`CaptureStage`). */
+  stage: { pageId: string; nonce: number } | null;
 
+  /** Cambia la página activa: estado local al momento y aviso al servidor. */
+  setPage: (pageId: string) => void;
+  /** Pinta (o deja de pintar, con null) una página fuera de pantalla para capturarla. */
+  setStage: (pageId: string | null) => void;
   setSelection: (ids: string[]) => void;
   setHover: (id: string | null) => void;
   setTool: (tool: Tool) => void;
@@ -103,6 +165,7 @@ interface EditorState {
 export const useEditor = create<EditorState>((set, get) => ({
   connected: false,
   docId: "",
+  pageId: "",
   doc: null,
   documents: [],
   selection: [],
@@ -123,11 +186,27 @@ export const useEditor = create<EditorState>((set, get) => ({
   capabilities: null,
   threads: {},
   activeThread: null,
+  stage: null,
 
+  setPage: (pageId) => {
+    const state = get();
+    if (!pageId || pageId === state.pageId) return;
+    set(enterPage(state, state.docId, pageId));
+    openPage(pageId);
+  },
+  setStage: (pageId) => set((s) => ({ stage: pageId ? { pageId, nonce: (s.stage?.nonce ?? 0) + 1 } : null })),
   setSelection: (selection) => set({ selection }),
   setHover: (hover) => set({ hover }),
   setTool: (tool) => set({ tool }),
-  setCamera: (camera) => set({ camera }),
+  setCamera: (camera) => {
+    set({ camera });
+    // Se guarda al rato (no en cada rueda) y siempre al salir de la página (`enterPage`).
+    clearTimeout(cameraTimer);
+    cameraTimer = setTimeout(() => {
+      const { docId, pageId } = get();
+      saveCamera(docId, pageId, camera);
+    }, 400);
+  },
   setEditingText: (editingText) => set({ editingText }),
   setPatches: (patches) => set({ patches }),
   setTab: (tab) => {

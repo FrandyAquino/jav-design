@@ -1,5 +1,6 @@
 import type { Op } from "../ops.ts";
-import { JAV_DEMO, JAV_KIT, JAV_VARIABLES } from "../starter.ts";
+import { pageById } from "../pages.ts";
+import { firstPage, JAV_DEMO, JAV_KIT, JAV_VARIABLES } from "../starter.ts";
 import { collectIds, walk } from "../tree.ts";
 import type { JavDocument, JavNode, Variable } from "../types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_VARIABLES } from "./shadcn.ts";
@@ -40,16 +41,17 @@ export interface KitImport {
   components: { id: string; name?: string }[];
 }
 
-/**
- * Ops para traer un kit a un documento: añade las variables que falten y coloca
- * el kit (y opcionalmente su demo) a la derecha de lo existente.
- */
 /** Kit por id; `undefined` si no existe (sin leer del prototipo: "constructor" no es un kit). */
 export function kitById(id: string): Kit | undefined {
   return Object.hasOwn(KITS, id) ? KITS[id] : undefined;
 }
 
-export function importKit(doc: JavDocument, kitId: string, includeDemo = true, gap = 120): KitImport {
+/**
+ * Ops para traer un kit a un documento: añade las variables que falten y coloca el kit (y opcionalmente
+ * su demo) a la derecha de las raíces de la página `pageId` (por defecto, la primera). Las ops `insert`
+ * no llevan `page`: quien las aplique decide la página con `applyOps(doc, ops, { page })`.
+ */
+export function importKit(doc: JavDocument, kitId: string, includeDemo = true, gap = 120, pageId?: string): KitImport {
   const kit = kitById(kitId);
   if (!kit) throw new Error(`kit desconocido "${kitId}"; disponibles: ${KIT_IDS.join(", ")}`);
   const taken = collectIds(doc);
@@ -58,9 +60,11 @@ export function importKit(doc: JavDocument, kitId: string, includeDemo = true, g
     if (taken.has(n.id)) throw new Error(`el kit ${kit.name} ya está en este documento (id "${n.id}" existe)`);
   });
 
+  const page = pageId === undefined ? doc.pages[0] : pageById(doc, pageId);
+  if (!page) throw new Error(`página "${pageId}" no existe; usa el id o el nombre que da jav_get_state`);
   let right = 0;
-  for (const n of doc.children) right = Math.max(right, (n.x ?? 0) + (typeof n.width === "number" ? n.width : 400));
-  const dx = doc.children.length ? right + gap : 0;
+  for (const n of page.children) right = Math.max(right, (n.x ?? 0) + (typeof n.width === "number" ? n.width : 400));
+  const dx = page.children.length ? right + gap : 0;
 
   const variables: Record<string, Variable> = {};
   for (const [name, v] of Object.entries(kit.variables)) if (!doc.variables[name]) variables[name] = v;
@@ -79,10 +83,10 @@ export function kitDocument(kitId: string, name: string): JavDocument {
   const now = new Date().toISOString();
   return {
     format: "jav",
-    version: 1,
+    version: 2,
     name,
     variables: structuredClone(kit.variables),
-    children: structuredClone([kit.kit, kit.demo]),
+    pages: [firstPage(structuredClone([kit.kit, kit.demo]))],
     meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
   };
 }

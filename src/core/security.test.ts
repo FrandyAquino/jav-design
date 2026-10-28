@@ -46,9 +46,9 @@ test("las ops rechazan valores maliciosos, también dentro de overrides de insta
 
 test("un .jav manipulado no pasa la validación al cargarse", () => {
   const doc = structuredClone(starterDocument());
-  (doc.children[0]!.children![0] as { fill?: string }).fill = EVIL_FILL;
-  assert.throws(() => validateDocument(doc, "malo.jav"), /malo\.jav\.children\[0\]\.children\[0\].*color inválido/);
-  doc.children[0]!.children![0]!.fill = "#fff";
+  (doc.pages[0]!.children[0]!.children![0] as { fill?: string }).fill = EVIL_FILL;
+  assert.throws(() => validateDocument(doc, "malo.jav"), /malo\.jav\.pages\[0\]\.children\[0\]\.children\[0\].*color inválido/);
+  doc.pages[0]!.children[0]!.children![0]!.fill = "#fff";
   validateDocument(doc);
 });
 
@@ -56,11 +56,11 @@ test("un .jav manipulado no pasa la validación al cargarse", () => {
 function evilDocument(): JavDocument {
   return {
     format: "jav",
-    version: 1,
+    version: 2,
     name: 'Doc "malo"',
     variables: { mala: { type: "color", value: "red;}x{y:z" } },
     meta: { createdWith: "Jav Design", createdAt: "", updatedAt: "" },
-    children: [
+    pages: [{ id: "page-1", name: "Página 1", children: [
       {
         id: "root",
         type: "frame",
@@ -75,7 +75,7 @@ function evilDocument(): JavDocument {
           { id: "img", type: "image", name: 'a"b', src: "javascript:alert(1)", width: 10, height: 10 },
         ],
       },
-    ],
+    ] }],
   } as JavDocument;
 }
 
@@ -93,7 +93,7 @@ test("el TSX exportado sigue siendo válido y no contiene código inyectado", ()
 
 test("el canvas y el HTML exportado no insertan valores inseguros", () => {
   const doc = evilDocument();
-  const root = doc.children[0]!;
+  const root = doc.pages[0]!.children[0]!;
   assert.equal(nodeStyle(doc, root, "root").background, MISSING_COLOR);
   const text = nodeStyle(doc, root.children![0]!, "vertical");
   assert.equal(text.color, MISSING_COLOR);
@@ -106,7 +106,7 @@ test("el canvas y el HTML exportado no insertan valores inseguros", () => {
 test("los nombres no escapan de los comentarios del TSX ni del tema", () => {
   const doc = evilDocument();
   doc.name = "a */ body{display:none} /*\nimport fs from 'fs'";
-  doc.children[0]!.name = "b\nimport fs from 'fs'; fs.rmSync('/')\n//";
+  doc.pages[0]!.children[0]!.name = "b\nimport fs from 'fs'; fs.rmSync('/')\n//";
   const out = exportReact(doc, "root");
   transformSync(out.tsx, { loader: "tsx" });
   assert.doesNotMatch(out.tsx, /^import fs/m);
@@ -116,7 +116,7 @@ test("los nombres no escapan de los comentarios del TSX ni del tema", () => {
 test("fuentes con punto válidas y documentos antiguos se reparan en vez de no abrir", () => {
   assert.ok(isSafeFont("Inter 4.0") && isSafeFont("SF Pro Display"));
   const doc = structuredClone(starterDocument());
-  const node = doc.children[0]!.children![0]!;
+  const node = doc.pages[0]!.children[0]!.children![0]!;
   (node as { fill?: string }).fill = EVIL_FILL;
   doc.variables.rota = { type: "color", value: "red;}" };
   const dropped = repairDocument(doc);

@@ -87,6 +87,7 @@ server.registerTool = ((name: string, config: unknown, cb: unknown) => {
 const blockRemote = () => sandboxed() && process.env.JAV_ALLOW_REMOTE !== "1";
 
 const docId = z.string().optional().describe("Id del documento; por defecto el activo");
+const page = z.string().optional().describe("Página: id, nombre (sin distinguir mayúsculas) o @alias del lote; por defecto la activa");
 
 interface ScreenshotResult {
   data: string;
@@ -96,13 +97,17 @@ interface ScreenshotResult {
   nodeRect?: { x: number; y: number; width: number; height: number };
   scale?: number;
   warnings?: string[];
+  /** Página capturada (sin id, la página entera). */
+  page?: { id: string; name: string };
 }
 
 const px = (n: number) => Math.round(n);
 
 /** Texto que acompaña a la captura: tamaño y, con contexto, dónde queda el nodo dentro de la imagen. */
-function screenshotText(id: string, requestedScale: number, shot: ScreenshotResult): string {
-  let text = `${id}: ${shot.width}×${shot.height}px`;
+function screenshotText(id: string | undefined, pageRef: string | undefined, requestedScale: number, shot: ScreenshotResult): string {
+  const pageName = shot.page?.name ?? pageRef;
+  const label = id ?? (pageName ? `página «${pageName}»` : "página activa");
+  let text = `${label}: ${shot.width}×${shot.height}px`;
   const r = shot.nodeRect;
   if (shot.context && shot.context > 0 && r) {
     text += ` con ${shot.context} px de contexto; el nodo ocupa x ${px(r.x)}, y ${px(r.y)}, ${px(r.width)}×${px(r.height)} px dentro de la imagen`;
@@ -118,8 +123,10 @@ function screenshotText(id: string, requestedScale: number, shot: ScreenshotResu
 server.registerTool(
   "jav_get_state",
   {
-    description: "Estado actual: documento activo, selección del usuario, nodos de primer nivel, componentes y si el editor está abierto. Llámalo primero.",
-    inputSchema: { docId },
+    description:
+      "Estado actual: documento activo, páginas (pages, activePage), selección del usuario, nodos de primer nivel de la página, " +
+      "componentes de todo el documento (con su page) y si el editor está abierto. Llámalo primero.",
+    inputSchema: { docId, page },
   },
   (args) => run(() => call("getState", args)),
 );
@@ -148,9 +155,12 @@ server.registerTool(
 server.registerTool(
   "jav_get_nodes",
   {
-    description: "Lee nodos por id (o el primer nivel si no pasas ids) con profundidad limitada. resolveInstances expande instancias para ver sus hijos internos (ids 'instancia/hijo').",
+    description:
+      "Lee nodos por id (o las raíces de la página si no pasas ids) con profundidad limitada; cada nodo trae su page. Los ids son globales: page no filtra ids. " +
+      "resolveInstances expande instancias para ver sus hijos internos (ids 'instancia/hijo').",
     inputSchema: {
       docId,
+      page,
       ids: z.array(z.string()).optional(),
       depth: z.number().int().min(0).max(10).optional(),
       resolveInstances: z.boolean().optional(),
@@ -162,8 +172,13 @@ server.registerTool(
 server.registerTool(
   "jav_search_nodes",
   {
-    description: "Busca nodos por nombre, texto o id (sin distinguir mayúsculas). Filtra opcionalmente por tipo.",
-    inputSchema: { docId, query: z.string(), type: z.enum(["frame", "rect", "ellipse", "text", "image", "icon", "instance"]).optional() },
+    description: "Busca nodos por nombre, texto o id (sin distinguir mayúsculas) en una página; page \"*\" busca en todas. Cada resultado trae su page. Filtra opcionalmente por tipo.",
+    inputSchema: {
+      docId,
+      query: z.string(),
+      type: z.enum(["frame", "rect", "ellipse", "text", "image", "icon", "instance"]).optional(),
+      page: z.string().optional().describe('Página: id, nombre o "*" para todas; por defecto la activa'),
+    },
   },
   (args) => run(() => call("searchNodes", args)),
 );
@@ -179,12 +194,37 @@ server.registerTool(
       "Con as, @t2 es la copia y @t2.Cita su hijo, usables en ops posteriores.\n" +
       "- stroke.sides ([\"top\"|\"right\"|\"bottom\"|\"left\"]) dibuja el borde solo en esos lados, sin ocupar espacio.\n" +
       "- Un icono que no existe en Lucide no falla: se ve como circle-question-mark y warnings sugiere parecidos.\n" +
+      "- Páginas: addPage, renamePage, movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
+      "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
+      "Los ids son globales: un componente en «Componentes» se usa con instancias en cualquier otra página, incluso en el mismo lote.\n" +
+      "- Imágenes del chat: src \"attachment:<id>\" en un nodo image coloca un adjunto (máx. 3 MB por imagen y 12 MB por lote).\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,
     inputSchema: {
       docId,
+      page: page.describe("Página donde caen los insert sin parent: id, nombre o @alias del lote; por defecto la activa"),
       intent: z.string().optional().describe("Qué estás haciendo, en pocas palabras; se muestra al usuario en el feed de actividad"),
-      ops: z.array(z.looseObject({ op: z.enum(["insert", "update", "replace", "delete", "move", "duplicate", "repeat"]) })).min(1).max(MAX_OPS_PER_BATCH),
+      ops: z
+        .array(
+          z.looseObject({
+            op: z.enum([
+              "insert",
+              "update",
+              "replace",
+              "delete",
+              "move",
+              "duplicate",
+              "repeat",
+              "addPage",
+              "renamePage",
+              "movePage",
+              "duplicatePage",
+              "deletePage",
+            ]),
+          }),
+        )
+        .min(1)
+        .max(MAX_OPS_PER_BATCH),
     },
   },
   (args) =>
@@ -225,10 +265,12 @@ server.registerTool(
   "jav_screenshot",
   {
     description:
-      "Captura PNG de un nodo renderizado en el editor (requiere el editor abierto). context (px de canvas, 0–800) incluye lo que lo rodea " +
+      "Captura PNG de un nodo renderizado en el editor (requiere el editor abierto), aunque esté en otra página; la vista del usuario no cambia. " +
+      "Sin id captura la página entera (page, o la activa; context se ignora). context (px de canvas, 0–800) incluye lo que rodea al nodo " +
       "para ver cómo encaja con sus vecinos; el texto indica dónde queda el nodo en la imagen. Úsalo para verificar cada sección que construyas.",
     inputSchema: {
-      id: z.string(),
+      id: z.string().optional().describe("Nodo a capturar; sin id, la página entera"),
+      page,
       scale: z.number().min(0.25).max(3).optional(),
       context: z.number().int().min(0).max(800).optional().describe("Px de canvas alrededor del nodo para ver sus vecinos (0–800)"),
     },
@@ -239,7 +281,7 @@ server.registerTool(
       return {
         content: [
           { type: "image", data: shot.data, mimeType: "image/png" },
-          { type: "text", text: screenshotText(args.id, args.scale ?? 1, shot) },
+          { type: "text", text: screenshotText(args.id, args.page, args.scale ?? 1, shot) },
         ],
       } satisfies ToolResult;
     } catch (err) {
@@ -251,8 +293,8 @@ server.registerTool(
 server.registerTool(
   "jav_find_space",
   {
-    description: "Devuelve una posición libre (x, y) en el canvas para colocar un frame nuevo sin solapar los existentes.",
-    inputSchema: { docId, width: z.number(), height: z.number(), gap: z.number().optional() },
+    description: "Devuelve una posición libre (x, y) en una página para colocar un frame nuevo sin solapar sus raíces.",
+    inputSchema: { docId, page, width: z.number(), height: z.number(), gap: z.number().optional() },
   },
   (args) => run(() => call("findSpace", args)),
 );
@@ -261,13 +303,13 @@ server.registerTool(
   "jav_export_html",
   {
     description:
-      "Exporta un nodo (o todo el documento) como HTML autocontenido. Con path (.html) lo escribe en disco; si no, devuelve el HTML. " +
+      "Exporta un nodo (o, sin id, la página entera) como HTML autocontenido. Con path (.html) lo escribe en disco; si no, devuelve el HTML. " +
       (sandboxed() ? `Solo puedes escribir dentro de ${EXPORT_ROOT} (path relativo a esa carpeta).` : "path absoluto; no pisa archivos ajenos salvo overwrite: true."),
-    inputSchema: { docId, id: z.string().optional(), path: z.string().optional(), overwrite: z.boolean().optional() },
+    inputSchema: { docId, id: z.string().optional(), page, path: z.string().optional(), overwrite: z.boolean().optional() },
   },
   (args) =>
     run(async () => {
-      const { html } = (await call("exportHtml", { docId: args.docId, id: args.id })) as { html: string };
+      const { html } = (await call("exportHtml", { docId: args.docId, id: args.id, page: args.page })) as { html: string };
       if (!args.path) return html;
       const target = exportTarget(args.path, { sandbox: sandboxed() });
       await writeGenerated(target, html, { allowedExt: [".html", ".htm"], overwrite: args.overwrite, sandboxRoot: sandboxed() ? EXPORT_ROOT : undefined });
@@ -308,8 +350,9 @@ server.registerTool(
   "jav_import_kit",
   {
     description:
-      "Trae un kit de componentes al documento: añade sus variables (sin pisar las existentes) y coloca el kit, y opcionalmente su pantalla de ejemplo, a la derecha. Después usa sus componentes con instancias.",
-    inputSchema: { docId, kit: z.string(), includeDemo: z.boolean().optional() },
+      "Trae un kit de componentes al documento: añade sus variables (sin pisar las existentes) y coloca el kit, y opcionalmente su pantalla de ejemplo, " +
+      "a la derecha de las raíces de la página (page, o la activa). Después usa sus componentes con instancias desde cualquier página.",
+    inputSchema: { docId, page, kit: z.string(), includeDemo: z.boolean().optional() },
   },
   (args) => run(() => call("importKit", { ...args, agent: AGENT })),
 );

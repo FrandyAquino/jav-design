@@ -34,7 +34,7 @@ try {
   const docs = join(tmp, "documents");
   await mkdir(docs);
   const doc = blankDocument("Benchmark 1000 nodes");
-  doc.children = Array.from({ length: 100 }, (_, i) => ({
+  doc.pages[0].children = Array.from({ length: 100 }, (_, i) => ({
     id: `frame-${i}`, type: "frame", name: `Frame ${i}`, x: (i % 10) * 210, y: Math.floor(i / 10) * 210,
     width: 200, height: 200, fill: "#202030", children: Array.from({ length: 9 }, (_, j) => ({
       id: `text-${i}-${j}`, type: "text", text: `Node ${i}-${j}`, x: 10, y: j * 20, width: 180, height: 18,

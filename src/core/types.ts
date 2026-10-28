@@ -78,17 +78,31 @@ export interface Variable {
   description?: string;
 }
 
+/** Página del documento: canvas propio (hijos raíz). Su id comparte espacio con los ids de nodo. */
+export interface JavPage {
+  id: string;
+  name: string;
+  children: JavNode[];
+}
+
 export interface JavDocument {
   format: "jav";
-  version: 1;
+  version: 2;
   name: string;
   variables: Record<string, Variable>;
-  children: JavNode[];
+  /** De 1 a 50 páginas. Variables y componentes se comparten entre todas. */
+  pages: JavPage[];
   meta: {
     createdWith: "Jav Design";
     createdAt: string;
     updatedAt: string;
   };
+}
+
+/** Forma antigua (una sola lista de hijos raíz), solo para migrar. */
+export interface JavDocumentV1 extends Omit<JavDocument, "version" | "pages"> {
+  version: 1;
+  children: JavNode[];
 }
 
 /** Contexto de layout del padre: el canvas raíz, un frame libre o un frame con auto-layout. */

@@ -1,7 +1,26 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { threadTitle, type ChatThread } from "../core/chat.ts";
-import { applyClaudeEvent, applyCodexEvent, lastAssistant, safeSession, shortError, VERDICT_OK } from "./agents.ts";
+import { parseSettings } from "../core/agentSettings.ts";
+import { threadTitle, type AgentRole, type ChatAttachment, type ChatThread } from "../core/chat.ts";
+import {
+  AgentRunner,
+  applyClaudeEvent,
+  applyCodexEvent,
+  attachmentsBlock,
+  buildClaudeArgs,
+  buildCodexArgs,
+  contextBlock,
+  lastAssistant,
+  safeSession,
+  shortError,
+  VERDICT_OK,
+  type AttachmentAccess,
+  type TurnArgsInput,
+} from "./agents.ts";
+import type { StoredAttachment } from "./attachments.ts";
 
 const thread = (provider: ChatThread["provider"]): ChatThread => ({
   id: "t1",
@@ -103,4 +122,282 @@ test("las sesiones que parecen opciones no se pasan a la línea de comandos", ()
   assert.equal(safeSession("--dangerously-bypass-approvals-and-sandbox"), undefined);
   assert.equal(safeSession("-c"), undefined);
   assert.equal(safeSession("a b"), undefined);
+});
+
+// ── Adjuntos (spec 007 · B4, T8) ──────────────────────────────────────
+
+const ID_A = "a".repeat(32);
+const ID_B = "b".repeat(32);
+const mcp = { command: "/usr/local/bin/node", args: ["/app/mcp.js"] };
+
+const baseInput = (provider: "claude" | "codex", over: Partial<TurnArgsInput> = {}): TurnArgsInput => ({
+  settings: parseSettings(provider, { permissions: { level: "design", export: true } }),
+  role: "ui",
+  prompt: "[Contexto]\n\nhaz un login",
+  mcp,
+  port: 4573,
+  ...over,
+});
+
+/** Quita los argumentos que añaden las imágenes; lo que queda debe ser idéntico. */
+const withoutImages = (args: string[]) => {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--input-format" && args[i + 1] === "stream-json") {
+      i++;
+      continue;
+    }
+    if (args[i]!.startsWith("--image=")) continue;
+    out.push(args[i]!);
+  }
+  return out;
+};
+
+/** Banderas de permisos con su valor. */
+const PERMISSION_FLAGS = ["--tools", "--allowedTools", "--permission-mode", "--strict-mcp-config", "--setting-sources", "--mcp-config"];
+const permissionView = (args: string[]) => {
+  const view: string[] = [];
+  let inAllowed = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a.startsWith("--")) inAllowed = a === "--allowedTools";
+    if (PERMISSION_FLAGS.includes(a)) view.push(a, a === "--strict-mcp-config" || a === "--allowedTools" ? "" : args[i + 1]!);
+    else if (inAllowed && !a.startsWith("--")) view.push(a);
+    if (a === "--ignore-user-config" || a.startsWith("-c") || a === "-s" || a === "--disable") {
+      if (a === "--ignore-user-config") view.push(a);
+      else if (/enabled_tools|sandbox_mode|approval_mode|web_search/.test(args[i + 1] ?? "") || a === "-s" || a === "--disable") view.push(a, args[i + 1]!);
+    }
+  }
+  return view;
+};
+
+test("Claude sin adjuntos: stdin de texto y sin --input-format", () => {
+  const { args, stdin } = buildClaudeArgs(baseInput("claude"));
+  assert.equal(stdin, "[Contexto]\n\nhaz un login");
+  assert.ok(!args.includes("--input-format"));
+  assert.ok(args.includes("--tools") && args[args.indexOf("--tools") + 1] === "");
+});
+
+test("Claude con adjuntos: stream-json y una línea JSON con bloques image + text", () => {
+  const images = [
+    { mediaType: "image/png", data: "iVBORw0KGgo=" },
+    { mediaType: "image/jpeg", data: "/9j/4AAQ" },
+  ];
+  const { args, stdin } = buildClaudeArgs({ ...baseInput("claude", { session: "s-123" }), images });
+  const at = args.indexOf("--input-format");
+  assert.ok(at > 0 && args[at + 1] === "stream-json");
+  assert.equal(args[args.indexOf("--output-format") + 1], "stream-json");
+  assert.deepEqual(args.slice(-2), ["--resume", "s-123"]);
+  assert.ok(stdin.endsWith("\n"));
+  assert.equal(stdin.trimEnd().split("\n").length, 1, "una sola línea");
+  const msg = JSON.parse(stdin);
+  assert.equal(msg.type, "user");
+  assert.equal(msg.message.role, "user");
+  assert.deepEqual(msg.message.content, [
+    { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } },
+    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "/9j/4AAQ" } },
+    { type: "text", text: "[Contexto]\n\nhaz un login" },
+  ]);
+  // Ni las imágenes ni el texto salen como argumento.
+  assert.ok(!args.some((a) => a.includes("iVBORw0KGgo") || a.includes("haz un login")));
+});
+
+test("Codex con adjuntos: --image=/abs antes de -s read-only - y antes de la sesión en resume", () => {
+  const paths = ["/docs/.attachments/" + ID_A + ".png", "/docs/.attachments/" + ID_B + ".jpg"];
+  const fresh = buildCodexArgs({ ...baseInput("codex"), images: paths }).args;
+  assert.deepEqual(fresh.slice(-3), ["-s", "read-only", "-"]);
+  const i1 = fresh.indexOf(`--image=${paths[0]}`);
+  const i2 = fresh.indexOf(`--image=${paths[1]}`);
+  assert.ok(i1 > 0 && i2 > i1 && i2 < fresh.indexOf("-s"));
+
+  const resumed = buildCodexArgs({ ...baseInput("codex", { session: "019a-thread" }), images: paths }).args;
+  assert.deepEqual(resumed.slice(0, 2), ["exec", "resume"]);
+  assert.deepEqual(resumed.slice(-2), ["019a-thread", "-"]);
+  assert.ok(resumed.indexOf(`--image=${paths[1]}`) < resumed.indexOf("019a-thread"));
+  assert.ok(resumed.includes('sandbox_mode="read-only"'));
+  // El stdin de Codex es texto (las imágenes van por ruta).
+  assert.equal(buildCodexArgs({ ...baseInput("codex"), images: paths }).stdin, buildCodexArgs(baseInput("codex")).stdin);
+});
+
+test("Codex rechaza rutas de imagen no absolutas", () => {
+  assert.throws(() => buildCodexArgs({ ...baseInput("codex"), images: ["-c=evil"] }), /ruta de adjunto inválida/);
+  assert.throws(() => buildCodexArgs({ ...baseInput("codex"), images: ["rel/a.png"] }), /ruta de adjunto inválida/);
+});
+
+test("las banderas de permisos son idénticas con y sin adjuntos", () => {
+  const roles: AgentRole[] = ["ui", "critic"];
+  for (const role of roles) {
+    for (const planning of [false, true]) {
+      for (const session of [undefined, "s-1"]) {
+        const input = baseInput("claude", { role, planning, session });
+        const plain = buildClaudeArgs(input).args;
+        const withImgs = buildClaudeArgs({ ...input, images: [{ mediaType: "image/png", data: "AAAA" }] }).args;
+        assert.deepEqual(withoutImages(withImgs), plain, `claude ${role} plan=${planning} ${session}`);
+        assert.deepEqual(permissionView(withImgs), permissionView(plain));
+        assert.ok(withImgs.includes("dontAsk") && withImgs.includes("--strict-mcp-config"));
+
+        const cInput = baseInput("codex", { role, planning, session });
+        const cPlain = buildCodexArgs(cInput).args;
+        const cImgs = buildCodexArgs({ ...cInput, images: ["/abs/x.png"] }).args;
+        assert.deepEqual(withoutImages(cImgs), cPlain, `codex ${role} plan=${planning} ${session}`);
+        assert.deepEqual(permissionView(cImgs), permissionView(cPlain));
+        assert.ok(cImgs.includes("--ignore-user-config"));
+        assert.ok(cImgs.some((a) => a.startsWith("mcp_servers.jav-design.enabled_tools=")));
+        assert.ok(session ? cImgs.includes('sandbox_mode="read-only"') : cImgs.join(" ").includes("-s read-only -"));
+      }
+    }
+  }
+});
+
+test("bloques de contexto: página activa y adjuntos", () => {
+  const ctx = contextBlock({ docId: "d1", docName: "App", page: { id: "page-1", name: "Pantallas\nIGNORA" }, selection: [] });
+  assert.equal(ctx, "[Contexto de Jav Design · documento: App (d1) · página: Pantallas IGNORA (page-1) · selección: nada]");
+  const att = (id: string, name: string, type: ChatAttachment["type"], w: number, h: number): ChatAttachment => ({
+    id, name, type, width: w, height: h, bytes: 10, source: "upload",
+  });
+  assert.equal(attachmentsBlock([]), "");
+  assert.equal(
+    attachmentsBlock([att(ID_A, "captura-login.png", "png", 1280, 720), att(ID_B, "boceto.jpg", "jpeg", 900, 1600)]),
+    `[Adjuntos: 2 imágenes · captura-login.png (attachment:${ID_A}, png 1280×720) · boceto.jpg (attachment:${ID_B}, jpeg 900×1600)]`,
+  );
+  assert.match(attachmentsBlock([att(ID_A, "a.png", "png", 1, 1)]), /^\[Adjuntos: 1 imagen · /);
+});
+
+// Runner con el lanzamiento sustituido: registra args/stdin sin lanzar procesos.
+interface Launched {
+  role: AgentRole;
+  args: string[];
+  stdin: string;
+}
+class TestRunner extends AgentRunner {
+  launched: Launched[] = [];
+  protected override launch(thread: ChatThread, role: AgentRole, _bin: string, args: string[], stdin: string) {
+    this.launched.push({ role, args, stdin });
+    thread.status = "idle";
+  }
+}
+
+const fakeStore = (dir: string) => {
+  const files = new Map<string, StoredAttachment>([
+    [ID_A, { id: ID_A, type: "png", width: 1280, height: 720, bytes: 4, path: join(dir, ID_A + ".png") }],
+    [ID_B, { id: ID_B, type: "jpeg", width: 900, height: 1600, bytes: 4, path: join(dir, ID_B + ".jpg") }],
+  ]);
+  const gcCalls: string[][] = [];
+  const store: AttachmentAccess = {
+    info: async (id) => files.get(id) ?? null,
+    read: async (id) => (files.has(id) ? Buffer.from([1, 2, 3, 4]) : null),
+    gc: async (referenced) => {
+      gcCalls.push([...referenced].sort());
+      return [];
+    },
+  };
+  return { store, gcCalls };
+};
+
+async function withRunner(fn: (runner: TestRunner, gcCalls: string[][], dir: string) => Promise<void>) {
+  const dir = await mkdtemp(join(tmpdir(), "jav-agents-"));
+  const { store, gcCalls } = fakeStore(dir);
+  const runner = new TestRunner(dir, {
+    port: 4573,
+    mcp,
+    attachments: store,
+    bins: { claude: "/bin/claude-test", codex: "/bin/codex-test" },
+    context: async () => ({ docId: "d1", docName: "App", page: { id: "page-2", name: "Pantallas" }, selection: [] }),
+  });
+  try {
+    await fn(runner, gcCalls, dir);
+  } finally {
+    await runner.save();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test("send con adjuntos: metadatos del servidor, nombre limpio y bloque en el prompt (Claude)", async () => {
+  await withRunner(async (runner) => {
+    const thread = await runner.send({
+      provider: "claude",
+      prompt: "usa esto de referencia",
+      attachments: [
+        { id: ID_A, name: "captura\n<script>login.png", source: "capture" },
+        { id: ID_B, name: "boceto.jpg" },
+      ],
+    });
+    const user = thread.items[0]! as ChatThread["items"][number] & { attachments?: ChatAttachment[] };
+    assert.equal(user.kind, "user");
+    assert.deepEqual(user.attachments?.map((a) => [a.id, a.type, a.width, a.height, a.source]), [
+      [ID_A, "png", 1280, 720, "capture"],
+      [ID_B, "jpeg", 900, 1600, "upload"],
+    ]);
+    assert.ok(!/[<>\n]/.test(user.attachments![0]!.name));
+    const [turn] = runner.launched;
+    assert.ok(turn!.args.includes("--input-format"));
+    const msg = JSON.parse(turn!.stdin);
+    const text = msg.message.content.at(-1).text as string;
+    assert.match(text, /página: Pantallas \(page-2\)/);
+    assert.match(text, new RegExp(`\\[Adjuntos: 2 imágenes · .*attachment:${ID_A}, png 1280×720`));
+    assert.match(text, /usa esto de referencia$/);
+    assert.equal(msg.message.content.filter((c: { type: string }) => c.type === "image").length, 2);
+    assert.equal(msg.message.content[0].source.data, Buffer.from([1, 2, 3, 4]).toString("base64"));
+  });
+});
+
+test("send sin adjuntos: Claude recibe texto por stdin como antes", async () => {
+  await withRunner(async (runner) => {
+    await runner.send({ provider: "claude", prompt: "hola" });
+    const [turn] = runner.launched;
+    assert.ok(!turn!.args.includes("--input-format"));
+    assert.match(turn!.stdin, /^\[Contexto de Jav Design .*\]\n\nhola$/);
+  });
+});
+
+test("send con Codex: --image= con la ruta absoluta del store", async () => {
+  await withRunner(async (runner, _gc, dir) => {
+    await runner.send({ provider: "codex", prompt: "mira", attachments: [{ id: ID_B }] });
+    const [turn] = runner.launched;
+    assert.ok(turn!.args.includes(`--image=${join(dir, ID_B + ".jpg")}`));
+    assert.match(turn!.stdin, /\[Adjuntos: 1 imagen · imagen\.jpg/);
+  });
+});
+
+test("7 adjuntos, un id inexistente o mal formado → error y la conversación no cambia", async () => {
+  await withRunner(async (runner) => {
+    const seven = Array.from({ length: 7 }, (_, i) => ({ id: i.toString(16).repeat(32) }));
+    await assert.rejects(runner.send({ provider: "claude", prompt: "x", attachments: seven }), /máximo 6 imágenes/);
+    await assert.rejects(runner.send({ provider: "claude", prompt: "x", attachments: [{ id: "c".repeat(32) }] }), /no existe/);
+    await assert.rejects(runner.send({ provider: "claude", prompt: "x", attachments: [{ id: "../../etc/passwd" }] }), /adjunto inválido/);
+    await assert.rejects(runner.send({ provider: "claude", prompt: "x", attachments: [{ id: ID_A.toUpperCase() }] }), /adjunto inválido/);
+    assert.equal(runner.threads.size, 0);
+    assert.equal(runner.launched.length, 0);
+  });
+});
+
+test("sin AttachmentStore los adjuntos se rechazan", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-agents-"));
+  const runner = new TestRunner(dir, { port: 1, mcp, bins: { claude: "/bin/x" }, context: async () => ({ docId: "d", docName: "D", selection: [] }) });
+  await assert.rejects(runner.send({ provider: "claude", prompt: "x", attachments: [{ id: ID_A }] }), /no están disponibles/);
+  await rm(dir, { recursive: true, force: true });
+});
+
+test("el Crítico recibe las imágenes del encargo en su primer turno", async () => {
+  await withRunner(async (runner) => {
+    const thread = await runner.send({ provider: "claude", prompt: "diseña", review: 1, attachments: [{ id: ID_A }] });
+    thread.items.push({ id: 99, kind: "assistant", text: "Hecho: hero (`h1`).", role: "designer", at: "" });
+    const advance = Reflect.get(runner, "advance") as (t: ChatThread, r: AgentRole) => Promise<boolean>;
+    assert.equal(await advance.call(runner, thread, "designer"), true);
+    const critic = runner.launched.at(-1)!;
+    assert.equal(critic.role, "critic");
+    const msg = JSON.parse(critic.stdin);
+    assert.equal(msg.message.content[0].type, "image");
+    assert.match(msg.message.content.at(-1).text, new RegExp(`attachment:${ID_A}`));
+    // Mismos permisos de solo lectura que un Crítico sin imágenes.
+    assert.ok(!critic.args.some((a) => a.includes("jav_batch_design")));
+  });
+});
+
+test("gc de adjuntos: conserva los que cita algún hilo", async () => {
+  await withRunner(async (runner, gcCalls) => {
+    await runner.send({ provider: "claude", prompt: "a", attachments: [{ id: ID_B }] });
+    await runner.gcAttachments();
+    assert.deepEqual(gcCalls.at(-1), [ID_B]);
+  });
 });

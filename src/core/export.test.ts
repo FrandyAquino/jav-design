@@ -11,7 +11,7 @@ import type { JavDocument, JavNode } from "./types.ts";
 /** Documento inicial con una pantalla de prueba añadida a mano (sin pasar por ops). */
 function withScreen(children: JavNode[], extra?: (doc: JavDocument) => void): JavDocument {
   const doc = structuredClone(starterDocument());
-  doc.children.push({ id: "t7-screen", type: "frame", name: "Prueba", x: 5000, y: 0, width: 400, height: 300, layout: "vertical", children });
+  doc.pages[0].children.push({ id: "t7-screen", type: "frame", name: "Prueba", x: 5000, y: 0, width: 400, height: 300, layout: "vertical", children });
   extra?.(doc);
   return doc;
 }
@@ -217,4 +217,48 @@ test("cssSafe neutraliza comentarios CSS y el tema no queda con un comentario ab
   const css = themeCss(doc);
   const body = css.slice(css.indexOf("*/") + 2);
   assert.doesNotMatch(body, /\/\*/);
+});
+
+/** Documento inicial con una segunda página «Pantallas» con un solo nodo. */
+function twoPages(): JavDocument {
+  const doc = structuredClone(starterDocument());
+  doc.pages.push({
+    id: "pg-screens",
+    name: "Pantallas",
+    children: [{ id: "p2-only", type: "text", text: "Solo en la página 2", x: 0, y: 0 }],
+  });
+  return doc;
+}
+
+test("export HTML de la página 2 no incluye nodos de la 1", () => {
+  const doc = twoPages();
+  for (const page of ["pg-screens", "pantallas"]) {
+    const html = exportHtml(doc, { page });
+    assert.match(html, /Solo en la página 2/);
+    assert.doesNotMatch(html, /Hola, Jav|Componentes Jav|data-name="Jav/);
+    assert.match(html, /<title>Jav Starter · Pantallas<\/title>/);
+    assert.match(html, /<!-- Página: Pantallas -->/);
+  }
+  // Sin destino: la primera página, sin nodos de la segunda.
+  const first = exportHtml(doc);
+  assert.match(first, /Hola, Jav/);
+  assert.doesNotMatch(first, /Solo en la página 2/);
+  // Un id sigue exportando el nodo aunque esté en otra página (string y objeto).
+  assert.match(exportHtml(doc, "p2-only"), /Solo en la página 2/);
+  assert.match(exportHtml(doc, { id: "p2-only" }), /Solo en la página 2/);
+  assert.throws(() => exportHtml(doc, { page: "Nada" }), /página "Nada" no existe; usa el id o el nombre que da jav_get_state/);
+});
+
+test("export HTML: un nombre de página malicioso (forzado) sale escapado en el título y el comentario", () => {
+  const doc = twoPages();
+  doc.pages[1].name = "</title><script>alert(1)</script> --> <!-- x";
+  doc.name = "Doc </title><script>";
+  const html = exportHtml(doc, { page: "pg-screens" });
+  assert.doesNotMatch(html, /<script>alert|<\/title><script>/);
+  assert.equal(html.match(/<\/title>/g)?.length, 1, "solo el cierre propio del título");
+  assert.match(html, /<title>Doc &lt;\/title&gt;&lt;script&gt; · &lt;\/title&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt; --&gt; &lt;!-- x<\/title>/);
+  // El comentario no se cierra antes de tiempo: un único "-->" por cada "<!--" del cuerpo.
+  const body = html.slice(html.indexOf("<body>"));
+  assert.equal(body.split("<!--").length, body.split("-->").length);
+  assert.match(body, /<!-- Página: &lt;\/title&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt; - -&gt; &lt;!- - x -->/);
 });

@@ -16,10 +16,12 @@
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -30,7 +32,8 @@ const flag = (name: string, fallback: string) => {
   return i >= 0 && argv[i + 1] ? argv[i + 1]! : fallback;
 };
 const positional = argv.filter((a, i) => !a.startsWith("--") && !(i > 0 && argv[i - 1] === "--port"));
-const OUT = resolve(positional[0] ?? join(process.cwd(), ".factory", "smoke"));
+// Por defecto fuera del repo: jav_export_html rechaza carpetas ocultas como `.factory/`.
+const OUT = resolve(positional[0] ?? join(tmpdir(), "jav-smoke-out"));
 const PORT = Number(flag("port", "4592"));
 if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 64535 || PORT === 4573 || PORT === 5173) {
   console.error(`Puerto no válido: ${PORT}. Usa uno libre entre 1024 y 64535 (nunca 4573 ni 5173, los reales de Jav/Vite).`);
@@ -350,7 +353,7 @@ console.log("warnings:", sec.warnings);
 console.log("bindings:", sec.bindings);
 check(Array.isArray(sec.summary) && sec.summary.length === 6, "summary con 6 frases", sec.summary);
 check(sec.summary.some((s: string) => /^repitió frame «Tarjeta testimonio» \(\w+\) 2 veces \(\d+ nodos\)$/.test(s)), "summary de repeat: «repitió … 2 veces (n nodos)»", sec.summary);
-check(sec.summary.some((s: string) => s === `cambió color de texto «Cita» (${sec.bindings["t2.Cita"]})`), "summary del update sobre @t2.Cita", sec.summary);
+check(sec.summary.some((s: string) => s === `cambió el color de texto «Cita» (${sec.bindings["t2.Cita"]})`), "summary del update sobre @t2.Cita", sec.summary);
 check(typeof sec.created === "string" && ["@sec", "@head", "@row", "@t1", "@t2", "@t3"].every((a) => sec.created.includes(a)), "created incluye todos los alias", sec.created);
 check(sec.created.includes("instancia «Encabezado de sección»"), "created nombra la instancia del Encabezado de sección");
 const count = (needle: string) => sec.created.split("\n").filter((l: string) => l.includes(needle)).length;
@@ -463,6 +466,186 @@ check(["text.size.h2", "text.weight.semibold"].every((v) => shadcn.addedVariable
 const vars = JSON.parse((await tool("jav_get_variables", { docId })).text);
 const v = vars.variables ?? vars;
 check(v["jav.text.size.h2"]?.value === 32 && v["jav.text.weight.semibold"]?.value === 600 && v["text.size.h2"]?.value === 30, "variables tipográficas en el documento (jav.text.size.h2 = 32, text.size.h2 = 30)");
+
+// ---------- 7. Páginas e imágenes del chat (spec 007) ----------
+console.log("\n· Páginas e imágenes (spec 007)");
+// El paso 5 dejó Chrome en el React compilado: vuelve al editor, sin «Seguir al agente» para comprobar que la vista no cambia.
+await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+await sleep(1500);
+await evaluate(`(localStorage.setItem("jav.follow", "0"), true)`);
+await send("Page.reload", { ignoreCache: true });
+await sleep(1500);
+await until(
+  async () => ((await (await fetch(`http://127.0.0.1:${PORT}/api/health`)).json()) as { editorConnected?: boolean }).editorConnected === true,
+  20_000,
+  "que el editor se reconecte",
+);
+
+// Documento v1 (children en la raíz), escrito a mano como lo tendría alguien con una versión anterior.
+const V1_ID = "smoke-v1";
+const v1File = join(DOCS, `${V1_ID}.jav`);
+const v1Now = new Date().toISOString();
+writeFileSync(
+  v1File,
+  JSON.stringify({
+    format: "jav", version: 1, name: "Smoke v1", variables: {},
+    children: [{ id: "v1-box", type: "frame", name: "Caja v1", x: 0, y: 0, width: 240, height: 140, fill: "#ffffff" }],
+    meta: { createdWith: "Jav Design", createdAt: v1Now, updatedAt: v1Now },
+  }),
+);
+await tool("jav_open_document", { id: V1_ID });
+const v1State = JSON.parse((await tool("jav_get_state")).text);
+check(v1State.document.id === V1_ID, "jav_open_document activa el documento v1", v1State.document);
+check(v1State.pages?.length === 1 && v1State.pages[0].name === "Página 1" && v1State.pages[0].id === "page-1", "el v1 abre con una sola página «Página 1» (page-1)", v1State.pages);
+check(v1State.activePage?.name === "Página 1" && v1State.topLevel?.some((n: { id: string }) => n.id === "v1-box"), "activePage «Página 1» con la caja del v1 en topLevel", { activePage: v1State.activePage, topLevel: v1State.topLevel });
+check(JSON.parse(readFileSync(v1File, "utf8")).version === 1, "abrir el v1 no reescribe el archivo (sigue version 1)");
+
+const editorPage = () =>
+  evaluate<string | null>(`document.querySelector('[role="listbox"][aria-label="Páginas"] [aria-selected="true"]')?.getAttribute("title") ?? null`);
+await until(async () => (await editorPage()) === "Página 1", 5000, "que el editor muestre «Página 1»").catch(() => undefined);
+check((await editorPage()) === "Página 1", "el editor muestra «Página 1»", await editorPage());
+
+// Un solo lote: dos páginas, componente en una e instancia en la otra.
+const pagesBatch = JSON.parse(
+  (
+    await tool("jav_batch_design", {
+      intent: "Sistema y pantallas",
+      ops: [
+        { op: "addPage", name: "Componentes", as: "comp" },
+        { op: "addPage", name: "Pantallas", as: "scr" },
+        {
+          op: "insert", page: "@comp", as: "card",
+          node: {
+            id: "sm-card", type: "frame", name: "Tarjeta de pago", reusable: true, x: 0, y: 0, width: 320, layout: "vertical", gap: 8, padding: 24,
+            fill: "#ffffff", radius: 16, stroke: { color: "#e4e4e7", width: 1 },
+            children: [
+              { id: "sm-card-title", type: "text", text: "Plan Pro", fontSize: 20, fontWeight: 700, color: "#18181b" },
+              { id: "sm-card-body", type: "text", text: "Pago mensual con agentes ilimitados.", width: "fill", fontSize: 14, color: "#71717a" },
+            ],
+          },
+        },
+        {
+          op: "insert", page: "@scr", as: "screen",
+          node: {
+            id: "sm-screen", type: "frame", name: "Pantalla de pago", x: 0, y: 0, width: 480, height: 360, layout: "vertical", gap: 16, padding: 40, fill: "#f4f4f5",
+            children: [
+              { id: "sm-screen-title", type: "text", text: "Confirma tu plan", fontSize: 24, fontWeight: 700, color: "#18181b" },
+              { id: "sm-inst", type: "instance", ref: "sm-card" },
+            ],
+          },
+        },
+      ],
+    })
+  ).text,
+);
+console.log("summary:\n  " + pagesBatch.summary.join("\n  "));
+check(pagesBatch.summary.some((x: string) => /^creó la página «Componentes» \(/.test(x)) && pagesBatch.summary.some((x: string) => /^creó la página «Pantallas» \(/.test(x)), "summary «creó la página «…» (id)» para las dos páginas", pagesBatch.summary);
+check(!pagesBatch.warnings?.length, "el lote de páginas no da avisos", pagesBatch.warnings);
+check(typeof pagesBatch.bindings?.comp === "string" && typeof pagesBatch.bindings?.scr === "string", "bindings con los ids de @comp y @scr", pagesBatch.bindings);
+// El servidor guarda con un retardo de 250 ms tras cada cambio.
+await until(async () => JSON.parse(readFileSync(v1File, "utf8")).version === 2, 5000, "que se guarde el documento").catch(() => undefined);
+const saved = JSON.parse(readFileSync(v1File, "utf8"));
+check(saved.version === 2 && Array.isArray(saved.pages) && saved.pages.length === 3 && saved.children === undefined, "al editarlo se guarda como version 2 con pages (sin children)", { version: saved.version, pages: saved.pages?.length });
+
+const pagesState = JSON.parse((await tool("jav_get_state")).text);
+check(
+  ["Página 1", "Componentes", "Pantallas"].every((n) => pagesState.pages?.some((pg: { name: string }) => pg.name === n)),
+  "jav_get_state.pages lista «Página 1», «Componentes» y «Pantallas»",
+  pagesState.pages,
+);
+check(pagesState.activePage?.name === "Página 1", "activePage sigue siendo «Página 1» (el agente no cambia la vista)", pagesState.activePage);
+const compEntry = pagesState.components?.find((c: { id: string }) => c.id === "sm-card");
+check(compEntry?.page === pagesBatch.bindings.comp, "components[].page del componente apunta a «Componentes»", compEntry);
+const scrState = JSON.parse((await tool("jav_get_state", { page: "Pantallas" })).text);
+check(scrState.page?.name === "Pantallas" && scrState.topLevel?.some((n: { id: string }) => n.id === "sm-screen"), "jav_get_state({ page: \"Pantallas\" }) da sus raíces", { page: scrState.page, topLevel: scrState.topLevel });
+
+// Captura de una página que no es la visible.
+await sleep(2900); // deja pasar el resaltado de agente (.jav-flash)
+async function pageShot(pageRef: string, file: string) {
+  const res = await tool("jav_screenshot", { page: pageRef, scale: 1 });
+  const img = res.content.find((c) => c.type === "image");
+  if (!img?.data) throw new Error(`jav_screenshot page ${pageRef}: sin imagen`);
+  writeFileSync(join(OUT, file), Buffer.from(img.data, "base64"));
+  console.log("captura:", join(OUT, file), "·", res.text);
+  return { text: res.text, bytes: Buffer.from(img.data, "base64") };
+}
+const scrShot = await pageShot("Pantallas", "pagina-pantallas.png");
+check(scrShot.text.includes("Pantallas") && scrShot.bytes.length > 1000, "jav_screenshot({ page: \"Pantallas\" }) devuelve la página entera", scrShot.text);
+check(/: 480×360px/.test(scrShot.text), "la captura de la página mide lo que su raíz (480×360)", scrShot.text);
+check((await editorPage()) === "Página 1", "la captura de otra página no cambia la vista del editor", await editorPage());
+
+const htmlFile = join(OUT, "pagina-pantallas.html");
+console.log((await tool("jav_export_html", { page: "Pantallas", path: htmlFile, overwrite: true })).text);
+const pageHtml = readFileSync(htmlFile, "utf8");
+check(pageHtml.includes("Confirma tu plan") && pageHtml.includes("Plan Pro"), "jav_export_html({ page }) incluye la pantalla y la instancia resuelta");
+check(!pageHtml.includes("Caja v1"), "jav_export_html({ page }) no incluye nodos de otras páginas");
+
+// Adjunto del chat: se sube como el editor (Origin + x-jav-client) y se coloca con src "attachment:<id>".
+function makePng(W: number, H: number): Buffer {
+  const crc = (buf: Buffer) => {
+    let c = ~0;
+    for (const b of buf) {
+      c ^= b;
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+    }
+    return ~c >>> 0;
+  };
+  const chunk = (t: string, d: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(d.length);
+    const td = Buffer.concat([Buffer.from(t), d]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const raw = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const o = y * (W * 3 + 1) + 1 + x * 3;
+      raw[o] = ((x * 255) / W) | 0;
+      raw[o + 1] = 120;
+      raw[o + 2] = ((y * 255) / H) | 0;
+    }
+  const ih = Buffer.alloc(13);
+  ih.writeUInt32BE(W, 0);
+  ih.writeUInt32BE(H, 4);
+  ih[8] = 8;
+  ih[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ih), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+const png = makePng(320, 180);
+const upload = async (headers: Record<string, string>) => {
+  const res = await fetch(`http://127.0.0.1:${PORT}/api/attachments?name=referencia.png`, { method: "POST", headers: { "content-type": "image/png", ...headers }, body: new Uint8Array(png) });
+  return { status: res.status, body: (await res.json()) as { ok: boolean; error?: string; attachment?: { id: string; type: string; width: number; height: number } } };
+};
+const noOrigin = await upload({ "x-jav-client": "editor" });
+check(noOrigin.status === 403, "subir un adjunto sin Origin da 403", noOrigin);
+const up = await upload({ origin: `http://localhost:${PORT}`, "x-jav-client": "editor" });
+const att = up.body.attachment;
+check(up.status === 200 && att?.type === "png" && att.width === 320 && att.height === 180, "subir un PNG con Origin + x-jav-client: editor", up);
+check(att?.id === createHash("sha256").update(png).digest("hex").slice(0, 32), "el id del adjunto es el SHA-256 (32 hex) del contenido", att?.id);
+
+const missing = await client.callTool({ name: "jav_batch_design", arguments: { ops: [{ op: "insert", node: { type: "image", src: "attachment:ffffffffffffffffffffffffffffffff", width: 10, height: 10 } }] } });
+const missingText = (missing.content as Content[])[0]?.text ?? "";
+check(missing.isError === true && missingText.includes("no existe"), "un attachment: inexistente se rechaza", missingText);
+
+const imgBatch = JSON.parse(
+  (
+    await tool("jav_batch_design", {
+      intent: "Referencia del chat",
+      page: "Pantallas",
+      ops: [{ op: "insert", as: "ref", node: { type: "image", name: "Referencia", src: `attachment:${att?.id}`, x: 560, y: 0, width: 320, height: 180, fit: "contain" } }],
+    })
+  ).text,
+);
+const refNode = JSON.parse((await tool("jav_get_nodes", { ids: [imgBatch.bindings.ref], depth: 0 })).text).nodes?.[0];
+check(typeof refNode?.src === "string" && refNode.src.startsWith("data:image/png"), "insert con src attachment:<id> guarda src data:image/png", refNode?.src?.slice(0, 40));
+check(refNode?.page === pagesBatch.bindings.scr, "la imagen cae en «Pantallas» (page del lote)", refNode?.page);
+await sleep(2900);
+await pageShot("Pantallas", "pagina-pantallas-imagen.png");
+const imgHtml = (await tool("jav_export_html", { id: imgBatch.bindings.ref })).text;
+check(imgHtml.includes("data:image/png"), "el HTML exportado de la imagen lleva el data:image/png");
+check((await editorPage()) === "Página 1", "tras todo el flujo la vista del editor sigue en «Página 1»", await editorPage());
 
 console.log((await tool("jav_get_guidelines", { topic: "workflow" })).text.split("\n")[0]);
 await client.close();

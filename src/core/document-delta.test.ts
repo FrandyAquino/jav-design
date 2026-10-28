@@ -11,7 +11,7 @@ const info = (source: JavDocument, ops: Op[]) => wire(applyOps(source, ops).doc)
 
 test("coordinate/property changes avoid image payloads and preserve untouched renderer subtrees", () => {
   const before = blankDocument("Delta");
-  before.children = [
+  before.pages[0]!.children = [
     { id: "image", type: "image", x: 0, src: `data:image/png;base64,${"A".repeat(100_000)}` },
     { id: "frame", type: "frame", children: [{ id: "text", type: "text", text: "Hello" }] },
   ];
@@ -21,9 +21,9 @@ test("coordinate/property changes avoid image payloads and preserve untouched re
   assert.doesNotMatch(JSON.stringify(delta), /data:image/);
   const applied = applyDocumentDelta(before, wire(delta));
   assert.deepEqual(applied, after);
-  assert.equal(applied.children[1], before.children[1]);
-  assert.notEqual(applied.children[0], before.children[0]);
-  assert.equal(before.children[0]!.x, 0);
+  assert.equal(applied.pages[0]!.children[1], before.pages[0]!.children[1]);
+  assert.notEqual(applied.pages[0]!.children[0], before.pages[0]!.children[0]);
+  assert.equal(before.pages[0]!.children[0]!.x, 0);
 });
 
 test("insert, move, reorder, delete, duplicate, repeat and reverse deltas reproduce exact documents", () => {
@@ -50,10 +50,10 @@ test("nested overrides and variable changes preserve unrelated image values, nul
   const before = blankDocument("Properties");
   before.variables.image = { type: "string", value: "data:image/png;base64,AAAA" };
   before.variables.tint = { type: "color", value: "#ffffff" };
-  before.children = [{ id: "instance", type: "instance", ref: "component", overrides: { image: { src: "data:image/png;base64,AAAA", x: 0 } } },
+  before.pages[0]!.children = [{ id: "instance", type: "instance", ref: "component", overrides: { image: { src: "data:image/png;base64,AAAA", x: 0 } } },
     { id: "component", type: "frame", reusable: true, children: [{ id: "image", type: "image" }] }];
   const after = cloneDocumentData(before);
-  after.children[0]!.overrides!.image!.x = 20;
+  after.pages[0]!.children[0]!.overrides!.image!.x = 20;
   delete after.variables.tint;
   Object.defineProperty(after.variables, "toString", { value: { type: "string", value: "safe key" }, enumerable: true, configurable: true });
   after.name = "Renamed";
@@ -68,18 +68,20 @@ test("empty and real starter documents round-trip without normalized wire data l
   for (const doc of [blankDocument("Empty"), wire(starterDocument())]) {
     const applied = applyDocumentDelta(doc, wire(createDocumentDelta(doc, doc)));
     assert.deepEqual(applied, doc);
-    doc.children.forEach((node, i) => assert.equal(applied.children[i], node));
+    doc.pages[0]!.children.forEach((node, i) => assert.equal(applied.pages[0]!.children[i], node));
   }
 });
 
 test("malformed deltas cannot mutate source state or pollute prototypes", () => {
   const source = blankDocument("Invalid");
-  source.children = [{ id: "a", type: "frame", children: [{ id: "b", type: "rect" }] }];
+  source.pages[0]!.children = [{ id: "a", type: "frame", children: [{ id: "b", type: "rect" }] }];
   const saved = wire(source);
+  const page = { id: source.pages[0]!.id, name: source.pages[0]!.name };
   const deltas: DocumentDelta[] = [
     { root: [{ path: ["__proto__", "polluted"], value: true }], nodes: [], removed: [] },
-    { root: [{ path: ["children"], value: ["missing"] }], nodes: [], removed: [] },
-    { root: [{ path: ["children"], value: ["a", "a"] }], nodes: [], removed: [] },
+    { root: [{ path: ["pages"], value: [{ ...page, children: ["missing"] }] }], nodes: [], removed: [] },
+    { root: [{ path: ["pages"], value: [{ ...page, children: ["a", "a"] }] }], nodes: [], removed: [] },
+    { root: [{ path: ["pages"], value: [] }], nodes: [], removed: [] },
     { root: [], nodes: [{ id: "b", changes: [{ path: ["children"], value: ["a"] }] }], removed: [] },
     { root: [], nodes: [], removed: ["missing"] },
     { root: [], nodes: [{ id: "a", changes: [{ path: ["id"], value: "different" }] }], removed: [] },

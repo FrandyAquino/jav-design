@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promi
 import { join } from "node:path";
 import { slugify } from "../core/id.ts";
 import { cloneDocumentData } from "../core/clone.ts";
+import { pageById } from "../core/pages.ts";
 import { repairDocument, validateDocument } from "../core/schema.ts";
 import { KITS, kitById, kitDocument } from "../core/kits/index.ts";
 import { blankDocument, starterDocument } from "../core/starter.ts";
@@ -15,6 +16,8 @@ export interface Activity {
   summary: string;
   nodeIds: string[];
   docId: string;
+  /** Página donde ocurrió el cambio (si se conoce). */
+  pageId?: string;
 }
 
 export interface DocInfo {
@@ -26,6 +29,15 @@ export interface DocInfo {
 const HISTORY_LIMIT = 100;
 const READ_CACHE_LIMIT = 8;
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+/** Mismo alfabeto que los ids de nodo (las páginas comparten espacio de ids con ellos). */
+const PAGE_ID_RE = /^[\w-]{1,128}$/;
+/** Entradas de página activa que se recuerdan en `.jav-state.json`. */
+const MAX_STATE_PAGES = 200;
+
+interface SavedState {
+  active: string | null;
+  pages: Map<string, string>;
+}
 
 export class DocStore extends EventEmitter {
   private docs = new Map<string, JavDocument>();
@@ -38,6 +50,9 @@ export class DocStore extends EventEmitter {
   private writes = new Map<string, Promise<void>>();
   private dirty = new Set<string>();
   private activitySeq = 0;
+  /** Página activa por documento (docId → pageId). El orden es de uso: la última tocada va al final. */
+  private pages = new Map<string, string>();
+  private stateWrite: Promise<void> = Promise.resolve();
   active = "";
   selection: string[] = [];
   activity: Activity[] = [];
@@ -53,22 +68,66 @@ export class DocStore extends EventEmitter {
       await this.write("jav-starter", starterDocument());
       ids = ["jav-starter"];
     }
-    const saved = await this.readActive();
-    this.active = saved && ids.includes(saved) ? saved : ids.includes("jav-starter") ? "jav-starter" : ids[0];
+    const saved = await this.readState();
+    this.pages = saved.pages;
+    this.active = saved.active && ids.includes(saved.active) ? saved.active : ids.includes("jav-starter") ? "jav-starter" : ids[0];
+    // Cargado para que `activePage()` responda ya; abrir no reescribe el archivo (un v1 sigue siendo v1 en disco).
+    await this.get(this.active).catch(() => {});
   }
 
-  /** El documento activo se guarda aparte para que un reinicio del servidor no vuelva al de por defecto. */
+  /**
+   * El documento activo y la página activa de cada documento se guardan aparte para que un reinicio
+   * del servidor no vuelva a los de por defecto.
+   */
   private get stateFile() {
     return join(this.dir, ".jav-state.json");
   }
 
-  private async readActive(): Promise<string | null> {
+  private async readState(): Promise<SavedState> {
+    const pages = new Map<string, string>();
     try {
-      const { active } = JSON.parse(await readFile(this.stateFile, "utf8")) as { active?: unknown };
-      return typeof active === "string" && ID_RE.test(active) ? active : null;
+      const raw = JSON.parse(await readFile(this.stateFile, "utf8")) as { active?: unknown; pages?: unknown };
+      const active = typeof raw.active === "string" && ID_RE.test(raw.active) ? raw.active : null;
+      if (raw.pages && typeof raw.pages === "object" && !Array.isArray(raw.pages)) {
+        for (const [docId, pageId] of Object.entries(raw.pages as Record<string, unknown>)) {
+          if (ID_RE.test(docId) && typeof pageId === "string" && PAGE_ID_RE.test(pageId)) pages.set(docId, pageId);
+        }
+        while (pages.size > MAX_STATE_PAGES) pages.delete(pages.keys().next().value!);
+      }
+      return { active, pages };
     } catch {
-      return null;
+      return { active: null, pages };
     }
+  }
+
+  private saveState() {
+    const body = JSON.stringify({ active: this.active, pages: Object.fromEntries(this.pages) }) + "\n";
+    this.stateWrite = this.stateWrite.then(() => writeFile(this.stateFile, body)).catch(() => {});
+  }
+
+  /** Página activa del documento: la guardada si existe en él; si no, la primera. "" si el documento no está cargado y no hay nada guardado. */
+  activePage(docId = this.active): string {
+    const saved = this.pages.get(docId);
+    const doc = this.docs.get(docId);
+    if (!doc) return saved ?? "";
+    if (saved && pageById(doc, saved)) return saved;
+    return doc.pages[0]?.id ?? "";
+  }
+
+  /** Cambia la página activa de un documento. Lanza si la página no existe. Emite `"page"` (docId, pageId). */
+  async setActivePage(docId: string, pageId: string) {
+    const doc = await this.get(docId);
+    const page = typeof pageId === "string" && PAGE_ID_RE.test(pageId) ? pageById(doc, pageId) : undefined;
+    if (!page) throw new Error(`página "${String(pageId)}" no existe; usa el id o el nombre que da jav_get_state`);
+    this.rememberPage(docId, page.id);
+    this.emit("page", docId, page.id);
+  }
+
+  private rememberPage(docId: string, pageId: string) {
+    this.pages.delete(docId);
+    this.pages.set(docId, pageId);
+    while (this.pages.size > MAX_STATE_PAGES) this.pages.delete(this.pages.keys().next().value!);
+    this.saveState();
   }
 
   private async fileIds(): Promise<string[]> {
@@ -231,10 +290,10 @@ export class DocStore extends EventEmitter {
     this.evictReadCache();
     this.selection = [];
     this.emit("active", id);
-    writeFile(this.stateFile, JSON.stringify({ active: id }) + "\n").catch(() => {});
+    this.saveState();
   }
 
-  async commit(id: string, next: JavDocument, info: { agent: string; summary: string; nodeIds: string[] }) {
+  async commit(id: string, next: JavDocument, info: { agent: string; summary: string; nodeIds: string[]; pageId?: string }) {
     const prev = await this.get(id);
     const undo = this.undoStack.get(id) ?? [];
     undo.push(prev);
@@ -282,10 +341,24 @@ export class DocStore extends EventEmitter {
     await this.commit(id, doc, { agent, summary: `Variables: ${Object.keys(patch).join(", ")}`, nodeIds: [] });
   }
 
+  /**
+   * Sustituye el documento (commit/undo/redo). Si la página activa desaparece (deshacer un addPage,
+   * borrarla), activa la vecina: la siguiente que siga existiendo o, si no hay, la anterior.
+   * El mapa se actualiza antes de `"change"` para que quien lo escuche lea ya la página buena;
+   * `"page"` se emite después.
+   */
   private replace(id: string, doc: JavDocument) {
+    const prev = this.docs.get(id);
+    const prevPage = prev ? this.activePage(id) : "";
     this.docs.set(id, doc);
+    let moved: string | null = null;
+    if (prev && prevPage && !pageById(doc, prevPage)) {
+      moved = neighborPage(prev, doc, prevPage);
+      if (moved) this.rememberPage(id, moved);
+    }
     this.scheduleSave(id);
     this.emit("change", id, doc);
+    if (moved) this.emit("page", id, moved);
   }
 
   private log(entry: Omit<Activity, "id" | "at">) {
@@ -334,5 +407,17 @@ export class DocStore extends EventEmitter {
       if (doc) await this.write(id, doc);
     }
     await Promise.all(this.writes.values());
+    await this.stateWrite;
   }
+}
+
+/** Vecina de `pageId` (que existía en `before`) en `after`: la siguiente que sobreviva, luego la anterior, luego la primera. */
+function neighborPage(before: JavDocument, after: JavDocument, pageId: string): string | null {
+  const alive = new Set(after.pages.map((p) => p.id));
+  const i = before.pages.findIndex((p) => p.id === pageId);
+  if (i >= 0) {
+    for (let j = i + 1; j < before.pages.length; j++) if (alive.has(before.pages[j].id)) return before.pages[j].id;
+    for (let j = i - 1; j >= 0; j--) if (alive.has(before.pages[j].id)) return before.pages[j].id;
+  }
+  return after.pages[0]?.id ?? null;
 }

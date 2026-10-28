@@ -6,7 +6,7 @@ import type { Op } from "../../core/ops.ts";
 import { collectIds, locate } from "../../core/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../core/types.ts";
 import { insertImages } from "../lib/actions.ts";
-import { isAbsolute } from "../lib/doc.ts";
+import { isAbsolute, pageRoots } from "../lib/doc.ts";
 import { idPath, nodeEl, parentIdOf, type ScreenRect } from "../lib/dom.ts";
 import { sendOps } from "../lib/net.ts";
 import { useEditor, type Camera, type Tool } from "../lib/store.ts";
@@ -39,7 +39,7 @@ function pick(doc: JavDocument, path: string[], selection: string[], deep: boole
   if (deep) return path[path.length - 1];
   // Los marcos de primer nivel son contenedores (como en Figma): un clic sobre su contenido elige
   // el hijo directo; el marco se elige por su etiqueta o por su fondo vacío.
-  const container = path.length > 1 && doc.children.some((n) => n.id === path[0] && n.type === "frame");
+  const container = path.length > 1 && doc.pages.some((p) => p.children.some((n) => n.id === path[0] && n.type === "frame"));
   if (container) selection = selection.filter((s) => s !== path[0]);
   for (const sel of selection) if (path.includes(sel)) return sel;
   for (const sel of selection) {
@@ -75,6 +75,8 @@ const intersects = (a: ScreenRect, b: ScreenRect) => a.x < b.x + b.w && a.x + a.
 
 export function Canvas() {
   const doc = useEditor((s) => s.doc);
+  const pageId = useEditor((s) => s.pageId);
+  const roots = useEditor((s) => pageRoots(s.doc, s.pageId));
   const camera = useEditor((s) => s.camera);
   const tool = useEditor((s) => s.tool);
   const fitRequest = useEditor((s) => s.fitRequest);
@@ -109,10 +111,13 @@ export function Canvas() {
 
   const fit = useCallback(() => {
     const vp = viewportRef.current;
-    const d = useEditor.getState().doc;
-    if (!vp || !d || d.children.length === 0) return;
+    const s = useEditor.getState();
+    const kids = pageRoots(s.doc, s.pageId);
+    if (!vp) return;
+    // Página vacía: vista por defecto (no se hereda la cámara de la página anterior).
+    if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 0.6 });
     const r = vp.getBoundingClientRect();
-    const box = union(d.children.map((n) => nodeEl(n.id)).filter((el) => !!el).map(worldRectOf));
+    const box = union(kids.map((n) => nodeEl(n.id)).filter((el) => !!el).map(worldRectOf));
     if (!box) return;
     const pad = 80;
     const zoom = clampZoom(Math.min((r.width - pad * 2) / box.w, (r.height - pad * 2) / box.h, 1));
@@ -173,7 +178,7 @@ export function Canvas() {
     const parents = new Set(ids.map((id) => locate(doc, id)?.parent?.id ?? null));
     if (parents.size !== 1) return null;
     const parentId = [...parents][0];
-    const siblings = parentId ? (locate(doc, parentId)?.node.children ?? []) : doc.children;
+    const siblings = parentId ? (locate(doc, parentId)?.node.children ?? []) : pageRoots(doc, useEditor.getState().pageId);
     const rects: WorldRect[] = [];
     for (const s of siblings) {
       if (ids.includes(s.id) || s.visible === false) continue;
@@ -392,7 +397,7 @@ export function Canvas() {
       const r = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
       setBoxRect({ r, kind: d.kind });
       if (d.kind === "marquee" && state.doc) {
-        const hits = state.doc.children
+        const hits = pageRoots(state.doc, state.pageId)
           .filter((n) => {
             const el = nodeEl(n.id);
             if (!el) return false;
@@ -523,17 +528,18 @@ export function Canvas() {
       }}
     >
       <div
+        key={pageId}
         data-jav-world=""
-        className="absolute top-0 left-0"
+        className="absolute top-0 left-0 animate-fade-in motion-reduce:animate-none"
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0" }}
       >
-        {doc?.children.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
+        {roots.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} />
-      {doc && doc.children.length === 0 && (
+      {doc && roots.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="flex max-w-[360px] animate-fade-in flex-col items-center px-6 text-center motion-reduce:animate-none">
-            <p className="text-[15px] font-semibold text-fg">Lienzo vacío</p>
+            <p className="text-[15px] font-semibold text-fg">Página vacía</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
               Crea un frame para empezar, dibújalo con <kbd className="rounded border border-line px-1 font-mono text-[11px] text-muted-hi">F</kbd> o arrastra una imagen aquí.
             </p>

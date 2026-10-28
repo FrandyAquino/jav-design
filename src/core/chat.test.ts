@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { humanizeToolNames, PROVIDERS, toolLabel } from "./chat.ts";
+import {
+  ATTACHMENT_ID,
+  ATTACHMENT_NAME_MAX,
+  attachmentUrl,
+  cleanAttachmentName,
+  humanizeToolNames,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENT_SIDE,
+  MAX_ATTACHMENTS,
+  MAX_CANVAS_IMAGE_BYTES,
+  PROVIDERS,
+  toolLabel,
+} from "./chat.ts";
 
 test("toolLabel traduce herramientas conocidas y nunca muestra jav_* crudo", () => {
   assert.equal(toolLabel("jav_screenshot"), "Captura");
@@ -43,4 +55,46 @@ test("humanizeToolNames no toca bloques de código", () => {
   assert.equal(humanizeToolNames(`Usé jav_undo\n${code}\nfin  (jav_undo)`), `Usé «Deshaciendo»\n${code}\nfin`);
   const abierto = "texto jav_undo\n```js\na  jav_undo";
   assert.equal(humanizeToolNames(abierto), "texto «Deshaciendo»\n```js\na  jav_undo");
+});
+
+test("cleanAttachmentName deja solo letras, números, espacios y ._()-", () => {
+  assert.equal(cleanAttachmentName("captura-login.png", "png"), "captura-login.png");
+  assert.equal(cleanAttachmentName("Diseño (final) v2.jpg", "jpeg"), "Diseño (final) v2.jpg");
+  assert.equal(cleanAttachmentName("../../x.png", "png"), "x.png");
+  assert.equal(cleanAttachmentName("..\\..\\etc\\passwd", "png"), "etc passwd");
+  assert.equal(cleanAttachmentName("a\u0000b\nc\td‮.png", "png"), "a b c d .png");
+  assert.equal(cleanAttachmentName("🎨 logo 🚀.webp", "webp"), "logo .webp");
+  assert.equal(cleanAttachmentName("<img src=x onerror=alert(1)>.gif", "gif"), "img src x onerror alert(1) .gif");
+  assert.equal(cleanAttachmentName("-rf.png", "png"), "rf.png");
+});
+
+test("cleanAttachmentName usa imagen.{ext} si no queda nada", () => {
+  assert.equal(cleanAttachmentName("", "png"), "imagen.png");
+  assert.equal(cleanAttachmentName("   ", "jpeg"), "imagen.jpg");
+  assert.equal(cleanAttachmentName("🎨🚀", "webp"), "imagen.webp");
+  assert.equal(cleanAttachmentName("../..", "gif"), "imagen.gif");
+  assert.equal(cleanAttachmentName(".png", "png"), "imagen.png");
+  assert.equal(cleanAttachmentName(undefined as unknown as string, "png"), "imagen.png");
+});
+
+test("cleanAttachmentName recorta a 80 caracteres conservando la extensión", () => {
+  const out = cleanAttachmentName(`${"a".repeat(200)}.png`, "png");
+  assert.equal(out.length, ATTACHMENT_NAME_MAX);
+  assert.ok(out.endsWith("a.png"));
+  assert.equal(cleanAttachmentName("b".repeat(100), "png"), "b".repeat(80));
+});
+
+test("attachmentUrl y constantes de adjuntos", () => {
+  const id = "3fa9".padEnd(32, "0");
+  assert.equal(attachmentUrl({ id, type: "png" }), `/api/attachments/${id}.png`);
+  assert.equal(attachmentUrl({ id, type: "jpeg" }), `/api/attachments/${id}.jpg`);
+  assert.equal(attachmentUrl({ id, type: "webp" }), `/api/attachments/${id}.webp`);
+  assert.equal(attachmentUrl({ id, type: "gif" }), `/api/attachments/${id}.gif`);
+  assert.equal(attachmentUrl({ id: "../x", type: "png" }), "/api/attachments/..%2Fx.png");
+  assert.ok(ATTACHMENT_ID.test(id));
+  for (const bad of ["../x", id.toUpperCase(), id.slice(1), `${id}0`, `${id}\n`]) assert.equal(ATTACHMENT_ID.test(bad), false, bad);
+  assert.equal(MAX_ATTACHMENTS, 6);
+  assert.equal(MAX_ATTACHMENT_BYTES, 5 * 1024 * 1024);
+  assert.equal(MAX_ATTACHMENT_SIDE, 8000);
+  assert.equal(MAX_CANVAS_IMAGE_BYTES, 3 * 1024 * 1024);
 });

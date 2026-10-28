@@ -15,7 +15,7 @@ import { applyDocumentDelta } from "../core/document-delta.ts";
 test("transport rejects foreign origins, binds capture replies to their editor and cleans up disconnects", { timeout: 15_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "jav-transport-"));
   const doc = blankDocument("Transport");
-  doc.children = [{ id: "frame", type: "frame", width: 100, height: 100,
+  doc.pages[0]!.children = [{ id: "frame", type: "frame", width: 100, height: 100,
     children: [{ id: "image", type: "image", src: `data:image/png;base64,${"A".repeat(100_000)}` }] }];
   await writeFile(join(dir, "test.jav"), JSON.stringify(doc));
   const probe = createServer();
@@ -108,13 +108,13 @@ test("transport rejects foreign origins, binds capture replies to their editor a
   assert.doesNotMatch(JSON.stringify(patch), /data:image/);
   assert.ok(JSON.stringify(patch).length < 1000);
   const model = applyDocumentDelta(initial.doc, patch.delta);
-  assert.equal(model.children[0]!.x, 50);
-  const legacy = await waitMessage(first.messages, (m) => m.type === "doc" && m.doc.children[0]?.x === 50);
+  assert.equal(model.pages[0]!.children[0]!.x, 50);
+  const legacy = await waitMessage(first.messages, (m) => m.type === "doc" && m.doc.pages[0]!.children[0]?.x === 50);
   assert.deepEqual(model, legacy.doc, "legacy and incremental editors converge");
   modern.ws.send(JSON.stringify({ type: "undo" }));
   const undone = await waitMessage(modern.messages, (m) => m.type === "doc:delta" && m.baseRevision === patch.revision);
   const original = applyDocumentDelta(model, undone.delta);
-  assert.equal(original.children[0]!.x, undefined);
+  assert.equal(original.pages[0]!.children[0]!.x, undefined);
   modern.ws.send(JSON.stringify({ type: "redo" }));
   const redone = await waitMessage(modern.messages, (m) => m.type === "doc:delta" && m.baseRevision === undone.revision);
   assert.deepEqual(applyDocumentDelta(original, redone.delta), model);
@@ -127,7 +127,7 @@ test("transport rejects foreign origins, binds capture replies to their editor a
   assert.deepEqual(fresh.doc, model);
   const created = await call("createDocument", { name: "Second", template: "blank" }).then((r) => r.json());
   const switched = await waitMessage(modern.messages, (m) => m.type === "doc" && m.id === created.result.id);
-  assert.deepEqual(switched.doc.children, []);
+  assert.deepEqual(switched.doc.pages[0]!.children, []);
   await call("openDocument", { id: "test" });
   const reopened = await waitMessage(modern.messages, (m) => m.type === "doc" && m.id === "test" && m.revision > switched.revision);
   assert.deepEqual(reopened.doc, model);

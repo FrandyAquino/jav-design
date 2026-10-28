@@ -29,7 +29,7 @@ import { findResolved } from "../../core/resolve.ts";
 import { defaultSize, strokeSides, withSides } from "../../core/style.ts";
 import { locate } from "../../core/tree.ts";
 import type { JavNode, NodeProps, NumValue, StrokeSide } from "../../core/types.ts";
-import { NODE_TYPE_LABEL, isAbsolute } from "../lib/doc.ts";
+import { NODE_TYPE_LABEL, isAbsolute, pageRoots } from "../lib/doc.ts";
 import { boundsOf, nodeEl } from "../lib/dom.ts";
 import { importKit, sendOps, showError, updateNode } from "../lib/net.ts";
 import { useEditor, type InspectorTab } from "../lib/store.ts";
@@ -516,18 +516,20 @@ const SHORTCUTS: [string, string][] = [
 
 function DocumentInfo() {
   const doc = useEditor((s) => s.doc)!;
+  const screens = useEditor((s) => pageRoots(s.doc, s.pageId).length);
   const stats = useMemo(() => {
     let nodes = 0;
     let comps = 0;
     const visit = (ns: JavNode[]) => ns.forEach((n) => (nodes++, n.reusable && comps++, n.children && visit(n.children)));
-    visit(doc.children);
+    for (const p of doc.pages) visit(p.children);
     return { nodes, comps };
   }, [doc]);
   return (
     <div>
       <Section title={doc.name}>
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <Stat value={doc.children.length} label="Pantallas" />
+        <div className="grid grid-cols-2 gap-2 text-center">
+          <Stat value={doc.pages.length} label="Páginas" />
+          <Stat value={screens} label="Pantallas" />
           <Stat value={stats.comps} label="Componentes" />
           <Stat value={Object.keys(doc.variables).length} label="Variables" />
         </div>
@@ -572,7 +574,7 @@ function Stat({ value, label }: { value: number; label: string }) {
   return (
     <div className="rounded-md bg-field py-2">
       <div className="text-[15px] font-semibold text-fg tabular-nums">{value}</div>
-      <div className="truncate px-1 text-[11px] text-muted" data-tip={label}>{label}</div>
+      <div className="truncate px-0.5 text-[11px] tracking-tight text-muted" data-tip={label}>{label}</div>
     </div>
   );
 }

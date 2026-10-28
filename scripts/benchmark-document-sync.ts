@@ -15,8 +15,8 @@ function summarize(samples: number[]) {
 const results = [];
 for (const imageCount of [0, 4]) {
   let doc = blankDocument("Document sync benchmark");
-  doc.children = Array.from({ length: 1000 }, (_, i) => ({ id: `node-${i}`, type: "rect", x: i, width: 20, height: 20 }));
-  for (let i = 0; i < imageCount; i++) doc.children.push({ id: `image-${i}`, type: "image", width: 100, height: 100,
+  doc.pages[0]!.children = Array.from({ length: 1000 }, (_, i) => ({ id: `node-${i}`, type: "rect", x: i, width: 20, height: 20 }));
+  for (let i = 0; i < imageCount; i++) doc.pages[0]!.children.push({ id: `image-${i}`, type: "image", width: 100, height: 100,
     src: `data:image/png;base64,${randomBytes(256 * 1024).toString("base64")}` });
   const documents = [{ id: "benchmark", name: doc.name, updatedAt: doc.meta.updatedAt }];
   const initial = JSON.stringify({ type: "doc", id: "benchmark", revision: 0, doc, documents });
@@ -44,7 +44,7 @@ for (const imageCount of [0, 4]) {
     assert.deepEqual(client, decoded);
     doc = next;
   }
-  results.push({ nodes: doc.children.length, images: imageCount, edits: 100, initialSnapshotBytes: Buffer.byteLength(initial),
+  results.push({ nodes: doc.pages[0]!.children.length, images: imageCount, edits: 100, initialSnapshotBytes: Buffer.byteLength(initial),
     fullUpdateBytes: fullBytes, incrementalUpdateBytes: deltaBytes, reductionPercent: 100 * (1 - deltaBytes / fullBytes),
     fullSend: summarize(fullSend), incrementalSend: summarize(deltaSend), fullReceive: summarize(fullReceive), incrementalReceive: summarize(deltaReceive) });
 }

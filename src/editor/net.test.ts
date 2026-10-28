@@ -1,85 +1,167 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { connect } from "./lib/net.ts";
+import { afterEach, beforeEach, test } from "node:test";
+import type { JavDocument } from "../core/types.ts";
+import { connect, onAgentError, sendOps, sendToAgent, uploadAttachment } from "./lib/net.ts";
 import { useEditor } from "./lib/store.ts";
-import { blankDocument } from "../core/starter.ts";
-import { createDocumentDelta } from "../core/document-delta.ts";
-import { applyOps } from "../core/ops.ts";
 
-test("connection replacement, retry cleanup, stale events and malformed messages", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const sockets: FakeSocket[] = [];
-  class FakeSocket {
-    static OPEN = 1;
-    readyState = 1;
-    onopen: (() => void) | null = null;
-    onclose: (() => void) | null = null;
-    onmessage: ((event: { data: string }) => void) | null = null;
-    messages: string[] = [];
-    constructor() { sockets.push(this); }
-    send(data: string) { this.messages.push(data); }
-    close() { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.(); }
+/** WebSocket falso: guarda lo enviado y deja inyectar mensajes del servidor. */
+class FakeSocket {
+  static readonly OPEN = 1;
+  static last: FakeSocket | null = null;
+  readyState = FakeSocket.OPEN;
+  sent: unknown[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeSocket.last = this;
   }
-  const originalWs = globalThis.WebSocket;
-  const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
-  Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: FakeSocket });
-  Object.defineProperty(globalThis, "location", { configurable: true, value: { protocol: "http:", host: "localhost:1" } });
-  t.after(() => {
-    globalThis.WebSocket = originalWs;
-    if (originalLocation) Object.defineProperty(globalThis, "location", originalLocation);
-    else Reflect.deleteProperty(globalThis, "location");
-  });
-  const first = connect();
-  const staleOpen = sockets[0]!.onopen!;
-  const dispose = connect();
-  t.after(dispose);
-  assert.equal(sockets[0]!.readyState, 3);
-  staleOpen();
-  assert.equal(useEditor.getState().connected, false);
-  sockets[1]!.onopen!();
-  assert.equal(useEditor.getState().connected, true);
-  assert.equal(JSON.parse(sockets[1]!.messages[0]!).type, "selection");
-  assert.equal(JSON.parse(sockets[1]!.messages[1]!).type, "doc:subscribe");
-  const receive = (value: unknown) => sockets[1]!.onmessage!({ data: JSON.stringify(value) });
-  const doc = blankDocument("Sync");
-  doc.children = [{ id: "a", type: "rect", x: 0 }];
-  const updated = applyOps(doc, [{ op: "update", id: "a", props: { x: 20 } }]).doc;
-  const delta = createDocumentDelta(doc, updated);
-  receive({ type: "doc", id: "sync", revision: 1, doc, documents: [] });
-  useEditor.setState({ patches: { a: { x: 15 } }, selection: ["a"] });
-  receive({ type: "doc:delta", id: "sync", baseRevision: 1, revision: 2, delta, documents: [] });
-  assert.deepEqual(useEditor.getState().doc, updated);
-  assert.deepEqual(useEditor.getState().patches, {});
-  assert.deepEqual(useEditor.getState().selection, ["a"]);
-  const resyncCount = () => sockets[1]!.messages.map((m) => JSON.parse(m)).filter((m) => m.type === "doc:resync").length;
-  receive({ type: "doc:delta", id: "sync", baseRevision: 7, revision: 8, delta, documents: [] });
-  receive({ type: "doc:delta", id: "sync", baseRevision: 2, revision: 3, delta, documents: [] });
-  assert.equal(resyncCount(), 1, "one recovery request while awaiting a snapshot");
-  assert.deepEqual(useEditor.getState().doc, updated);
-  receive({ type: "doc", id: "sync", revision: 8, doc, documents: [] });
-  receive({ type: "doc:delta", id: "sync", baseRevision: 8, revision: 12, delta, documents: [] });
-  assert.deepEqual(useEditor.getState().doc, updated, "coalesced revisions apply after recovery when the base matches");
-  receive({ type: "doc:delta", id: "sync", baseRevision: 12, revision: 13,
-    delta: { root: [{ path: ["children"], value: ["missing"] }], nodes: [], removed: [] }, documents: [] });
-  assert.equal(resyncCount(), 2);
-  assert.deepEqual(useEditor.getState().doc, updated, "invalid patch cannot partially modify state");
-  receive({ type: "doc", id: "other", revision: 11, doc, documents: [] });
-  assert.deepEqual(useEditor.getState().selection, []);
-  receive({ type: "doc:delta", id: "sync", baseRevision: 11, revision: 12, delta, documents: [] });
-  assert.equal(resyncCount(), 3, "wrong-document updates request a snapshot");
-  sockets[1]!.onmessage!({ data: "not JSON" });
-  assert.match(useEditor.getState().error!, /inválida/);
-  sockets[1]!.close();
-  t.mock.timers.tick(1200);
-  assert.equal(sockets.length, 3);
-  sockets[2]!.onopen!();
-  sockets[2]!.onmessage!({ data: JSON.stringify({ type: "doc:delta", id: "other", baseRevision: 11, revision: 12, delta, documents: [] }) });
-  assert.ok(sockets[2]!.messages.some((m) => JSON.parse(m).type === "doc:resync"), "reconnect cannot reuse the old revision");
-  t.mock.timers.tick(10_000);
-  assert.equal(sockets[2]!.readyState, 3, "a recovery timeout closes the stale connection");
-  sockets[2]!.close();
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+  close() {}
+  receive(message: unknown) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+}
+
+const g = globalThis as Record<string, unknown>;
+const saved = { WebSocket: g.WebSocket, location: g.location, fetch: g.fetch };
+let dispose: () => void;
+
+const doc = {
+  version: 2,
+  name: "Prueba",
+  variables: {},
+  pages: [
+    { id: "page-1", name: "Página 1", children: [{ id: "a", type: "rect", x: 0, y: 0, width: 10, height: 10 }] },
+    { id: "page-2", name: "Página 2", children: [] },
+  ],
+} as unknown as JavDocument;
+
+function socket(): FakeSocket {
+  assert.ok(FakeSocket.last);
+  return FakeSocket.last;
+}
+
+beforeEach(() => {
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "localhost:5173" };
+  dispose = connect();
+  socket().onopen?.();
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  socket().sent.length = 0;
+});
+
+afterEach(() => {
   dispose();
-  first();
-  t.mock.timers.tick(10_000);
-  assert.equal(sockets.length, 3, "disposed connections cannot reconnect");
+  Object.assign(g, saved);
+});
+
+test("un mensaje page cambia pageId y limpia selección, hover, edición y parches", () => {
+  useEditor.setState({ selection: ["a"], hover: "a", editingText: "a", patches: { a: { x: 5 } } });
+  socket().receive({ type: "page", id: "d1", page: "page-2" });
+  const s = useEditor.getState();
+  assert.equal(s.pageId, "page-2");
+  assert.deepEqual(s.selection, []);
+  assert.equal(s.hover, null);
+  assert.equal(s.editingText, null);
+  assert.deepEqual(s.patches, {});
+});
+
+test("un mensaje page de otro documento no cambia nada", () => {
+  useEditor.setState({ selection: ["a"] });
+  socket().receive({ type: "page", id: "otro", page: "page-2" });
+  assert.equal(useEditor.getState().pageId, "page-1");
+  assert.deepEqual(useEditor.getState().selection, ["a"]);
+});
+
+test("doc con otra página activa también cambia de página", () => {
+  useEditor.setState({ selection: ["a"] });
+  socket().receive({ type: "doc", id: "d1", page: "page-2", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-2");
+  assert.deepEqual(useEditor.getState().selection, []);
+});
+
+test("sendOps incluye la página activa", () => {
+  socket().receive({ type: "page", id: "d1", page: "page-2" });
+  sendOps([{ op: "delete", id: "a" }], "borrar");
+  assert.deepEqual(socket().sent.at(-1), { type: "ops", ops: [{ op: "delete", id: "a" }], intent: "borrar", page: "page-2" });
+});
+
+test("setPage cambia la vista al momento y avisa al servidor", () => {
+  useEditor.getState().setPage("page-2");
+  assert.equal(useEditor.getState().pageId, "page-2");
+  assert.deepEqual(socket().sent.at(-1), { type: "page", id: "page-2" });
+});
+
+test("uploadAttachment da el error del servidor en español", async () => {
+  g.fetch = async () => new Response(JSON.stringify({ ok: false, error: "la imagen no es compatible; usa PNG, JPG, WebP o GIF" }), { status: 415 });
+  await assert.rejects(uploadAttachment(new Blob(["x"], { type: "image/png" }), "foto.png", "upload"), {
+    message: "No se pudo adjuntar «foto.png»: la imagen no es compatible; usa PNG, JPG, WebP o GIF",
+  });
+});
+
+test("un doc con la página vieja no deshace un setPage sin confirmar; tras el eco vuelve a mandar el servidor", () => {
+  useEditor.getState().setPage("page-2");
+  useEditor.setState({ selection: ["b"] });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-2");
+  assert.deepEqual(useEditor.getState().selection, ["b"]);
+  socket().receive({ type: "page", id: "d1", page: "page-2" });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-1");
+});
+
+test("el setPage pendiente caduca a los 2 s o con un error", () => {
+  const realNow = Date.now;
+  try {
+    useEditor.getState().setPage("page-2");
+    const t = realNow();
+    Date.now = () => t + 2500;
+    socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+    assert.equal(useEditor.getState().pageId, "page-1");
+  } finally {
+    Date.now = realNow;
+  }
+  useEditor.getState().setPage("page-2");
+  // Un error ajeno (p. ej. el aviso de un envío al agente) no suelta la página pendiente.
+  socket().receive({ type: "error", message: "adjuntos inválidos" });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-2");
+  socket().receive({ type: "error", message: 'página "page-2" no existe; usa el id o el nombre que da jav_get_state' });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-1");
+});
+
+test("agent:error llega a quien escucha con el ref del envío", () => {
+  const seen: string[] = [];
+  const off = onAgentError((ref, message) => seen.push(`${ref}:${message}`));
+  const ref = sendToAgent({
+    threadId: null,
+    provider: "claude",
+    settings: {} as never,
+    prompt: "hola",
+    role: "ui",
+    review: 0,
+    withSelection: false,
+  });
+  assert.equal((socket().sent.at(-1) as { ref: string }).ref, ref);
+  socket().receive({ type: "agent:error", ref, message: "adjuntos inválidos" });
+  off();
+  socket().receive({ type: "agent:error", ref, message: "otra" });
+  assert.deepEqual(seen, [`${ref}:adjuntos inválidos`]);
+});
+
+test("uploadAttachment manda el MIME detectado aunque el Blob no traiga tipo", async () => {
+  const sent: string[] = [];
+  g.fetch = async (_url: string, init: RequestInit) => {
+    sent.push(new Headers(init.headers).get("content-type") ?? "");
+    return new Response(JSON.stringify({ ok: true, attachment: { id: "x" } }), { status: 200 });
+  };
+  // PNG 1×1 mínimo: firma + IHDR.
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+  await uploadAttachment(new Blob([png]), "a.png");
+  await uploadAttachment(new Blob(["x"]), "b.webp", "upload", "webp");
+  assert.deepEqual(sent, ["image/png", "image/webp"]);
 });

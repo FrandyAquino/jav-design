@@ -35,7 +35,7 @@
   --ease-jav-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-jav-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --animate-pop-in: jav-pop-in 160ms var(--ease-jav-out);
-  --animate-fade-in: jav-fade-in 140ms ease-out;
+  --animate-fade-in: jav-fade-in 140ms var(--ease-jav-out);
   /* Igual que pop-in pero entrando desde arriba: tooltips que salen por debajo de su elemento. */
   --animate-pop-in-down: jav-pop-in-down 160ms var(--ease-jav-out);
 
