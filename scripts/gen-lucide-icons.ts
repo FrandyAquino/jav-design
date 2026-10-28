@@ -1,4 +1,4 @@
-// Genera src/core/lucideIcons.gen.ts con la lista de iconos de lucide-react instalada.
+// Genera src/core/render/lucideIcons.gen.ts con la lista de iconos de lucide-react instalada.
 // Uso: npx tsx scripts/gen-lucide-icons.ts
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
