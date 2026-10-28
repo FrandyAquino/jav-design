@@ -4,9 +4,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { applyDocumentDelta, createDocumentDelta } from "../src/core/document-delta.ts";
-import { applyOps } from "../src/core/ops.ts";
-import { blankDocument } from "../src/core/starter.ts";
+import { applyDocumentDelta, createDocumentDelta } from "../src/core/operations/documentDelta.ts";
+import { applyOps } from "../src/core/operations/ops.ts";
+import { blankDocument } from "../src/core/library/starter.ts";
 
 function summarize(samples: number[]) {
   samples.sort((a, b) => a - b);

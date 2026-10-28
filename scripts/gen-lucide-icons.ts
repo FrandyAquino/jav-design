@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const SOURCE_PATH = resolve(ROOT, "node_modules/lucide-react/dist/esm/dynamicIconImports.mjs");
 export const PACKAGE_PATH = resolve(ROOT, "node_modules/lucide-react/package.json");
-export const OUTPUT_PATH = resolve(ROOT, "src/core/lucideIcons.gen.ts");
+export const OUTPUT_PATH = resolve(ROOT, "src/core/render/lucideIcons.gen.ts");
 
 export interface LucideData {
   version: string;

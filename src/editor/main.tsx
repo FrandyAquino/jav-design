@@ -2,8 +2,8 @@ import "@fontsource-variable/inter";
 import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App.tsx";
-import { connect } from "./lib/net.ts";
+import { App } from "./app/App.tsx";
+import { connect } from "./services/net.ts";
 
 connect();
 

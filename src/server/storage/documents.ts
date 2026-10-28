@@ -1,0 +1,423 @@
+import { EventEmitter } from "node:events";
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { slugify } from "../../core/model/id.ts";
+import { cloneDocumentData } from "../../core/model/clone.ts";
+import { pageById } from "../../core/model/pages.ts";
+import { repairDocument, validateDocument } from "../../core/model/schema.ts";
+import { KITS, kitById, kitDocument } from "../../core/library/kits.ts";
+import { blankDocument, starterDocument } from "../../core/library/starter.ts";
+import type { JavDocument, Variable } from "../../core/model/types.ts";
+
+export interface Activity {
+  id: number;
+  at: string;
+  agent: string;
+  summary: string;
+  nodeIds: string[];
+  docId: string;
+  /** Página donde ocurrió el cambio (si se conoce). */
+  pageId?: string;
+}
+
+export interface DocInfo {
+  id: string;
+  name: string;
+  updatedAt: string;
+}
+
+const HISTORY_LIMIT = 100;
+const READ_CACHE_LIMIT = 8;
+const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+/** Mismo alfabeto que los ids de nodo (las páginas comparten espacio de ids con ellos). */
+const PAGE_ID_RE = /^[\w-]{1,128}$/;
+/** Entradas de página activa que se recuerdan en `.jav-state.json`. */
+const MAX_STATE_PAGES = 200;
+
+interface SavedState {
+  active: string | null;
+  pages: Map<string, string>;
+}
+
+export class DocStore extends EventEmitter {
+  private docs = new Map<string, JavDocument>();
+  private loading = new Map<string, Promise<JavDocument>>();
+  private metadata = new Map<string, { signature: string; info: DocInfo }>();
+  private allocatedIds = new Set<string>();
+  private undoStack = new Map<string, JavDocument[]>();
+  private redoStack = new Map<string, JavDocument[]>();
+  private saveTimers = new Map<string, NodeJS.Timeout>();
+  private writes = new Map<string, Promise<void>>();
+  private dirty = new Set<string>();
+  private activitySeq = 0;
+  /** Página activa por documento (docId → pageId). El orden es de uso: la última tocada va al final. */
+  private pages = new Map<string, string>();
+  private stateWrite: Promise<void> = Promise.resolve();
+  active = "";
+  selection: string[] = [];
+  activity: Activity[] = [];
+
+  constructor(public dir: string) {
+    super();
+  }
+
+  async init() {
+    await mkdir(this.dir, { recursive: true });
+    let ids = await this.fileIds();
+    if (ids.length === 0) {
+      await this.write("jav-starter", starterDocument());
+      ids = ["jav-starter"];
+    }
+    const saved = await this.readState();
+    this.pages = saved.pages;
+    this.active = saved.active && ids.includes(saved.active) ? saved.active : ids.includes("jav-starter") ? "jav-starter" : ids[0];
+    // Cargado para que `activePage()` responda ya; abrir no reescribe el archivo (un v1 sigue siendo v1 en disco).
+    await this.get(this.active).catch(() => {});
+  }
+
+  /**
+   * El documento activo y la página activa de cada documento se guardan aparte para que un reinicio
+   * del servidor no vuelva a los de por defecto.
+   */
+  private get stateFile() {
+    return join(this.dir, ".jav-state.json");
+  }
+
+  private async readState(): Promise<SavedState> {
+    const pages = new Map<string, string>();
+    try {
+      const raw = JSON.parse(await readFile(this.stateFile, "utf8")) as { active?: unknown; pages?: unknown };
+      const active = typeof raw.active === "string" && ID_RE.test(raw.active) ? raw.active : null;
+      if (raw.pages && typeof raw.pages === "object" && !Array.isArray(raw.pages)) {
+        for (const [docId, pageId] of Object.entries(raw.pages as Record<string, unknown>)) {
+          if (ID_RE.test(docId) && typeof pageId === "string" && PAGE_ID_RE.test(pageId)) pages.set(docId, pageId);
+        }
+        while (pages.size > MAX_STATE_PAGES) pages.delete(pages.keys().next().value!);
+      }
+      return { active, pages };
+    } catch {
+      return { active: null, pages };
+    }
+  }
+
+  private saveState() {
+    const body = JSON.stringify({ active: this.active, pages: Object.fromEntries(this.pages) }) + "\n";
+    this.stateWrite = this.stateWrite.then(() => writeFile(this.stateFile, body)).catch(() => {});
+  }
+
+  /** Página activa del documento: la guardada si existe en él; si no, la primera. "" si el documento no está cargado y no hay nada guardado. */
+  activePage(docId = this.active): string {
+    const saved = this.pages.get(docId);
+    const doc = this.docs.get(docId);
+    if (!doc) return saved ?? "";
+    if (saved && pageById(doc, saved)) return saved;
+    return doc.pages[0]?.id ?? "";
+  }
+
+  /** Cambia la página activa de un documento. Lanza si la página no existe. Emite `"page"` (docId, pageId). */
+  async setActivePage(docId: string, pageId: string) {
+    const doc = await this.get(docId);
+    const page = typeof pageId === "string" && PAGE_ID_RE.test(pageId) ? pageById(doc, pageId) : undefined;
+    if (!page) throw new Error(`página "${String(pageId)}" no existe; usa el id o el nombre que da jav_get_state`);
+    this.rememberPage(docId, page.id);
+    this.emit("page", docId, page.id);
+  }
+
+  private rememberPage(docId: string, pageId: string) {
+    this.pages.delete(docId);
+    this.pages.set(docId, pageId);
+    while (this.pages.size > MAX_STATE_PAGES) this.pages.delete(this.pages.keys().next().value!);
+    this.saveState();
+  }
+
+  private async fileIds(): Promise<string[]> {
+    const files = await readdir(this.dir);
+    return files.filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4)).sort();
+  }
+
+  private path(id: string) {
+    if (!ID_RE.test(id)) throw new Error(`id de documento inválido: "${id}"`);
+    return join(this.dir, `${id}.jav`);
+  }
+
+  async list(): Promise<DocInfo[]> {
+    const out: DocInfo[] = [];
+    const ids = await this.fileIds();
+    const present = new Set(ids);
+    for (const id of this.metadata.keys()) if (!present.has(id)) this.metadata.delete(id);
+    for (const id of ids) {
+      const cached = this.docs.get(id);
+      if (cached) {
+        out.push({ id, name: cached.name, updatedAt: cached.meta.updatedAt });
+        continue;
+      }
+      try {
+        const info = await stat(this.path(id));
+        const signature = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+        const known = this.metadata.get(id);
+        if (known?.signature === signature) { out.push({ ...known.info }); continue; }
+        // Validate external files as before, but do not retain their nodes/images just to list them.
+        const doc = await this.readDocument(id);
+        const entry = { id, name: doc.name, updatedAt: doc.meta.updatedAt };
+        this.metadata.set(id, { signature, info: entry });
+        out.push({ ...entry });
+      } catch {
+        this.metadata.delete(id);
+        // Invalid/deleted documents are omitted, as in the original listing.
+      }
+    }
+    return out;
+  }
+
+  async get(id = this.active): Promise<JavDocument> {
+    const cached = this.docs.get(id);
+    if (cached) {
+      this.docs.delete(id);
+      this.docs.set(id, cached);
+      return cached;
+    }
+    const pending = this.loading.get(id);
+    if (pending) return pending;
+    const load = this.readDocument(id).then((doc) => {
+      this.docs.set(id, doc);
+      this.evictReadCache();
+      return doc;
+    });
+    this.loading.set(id, load);
+    try { return await load; }
+    finally { if (this.loading.get(id) === load) this.loading.delete(id); }
+  }
+
+  /** Only clean, read-only documents are evictable. Undo/redo and pending saves stay intact. */
+  private evictReadCache() {
+    const evictable = [...this.docs.keys()].filter((id) => id !== this.active && !this.dirty.has(id) && !this.writes.has(id) &&
+      !this.undoStack.get(id)?.length && !this.redoStack.get(id)?.length);
+    while (evictable.length > READ_CACHE_LIMIT) this.docs.delete(evictable.shift()!);
+  }
+
+  private async readDocument(id: string): Promise<JavDocument> {
+    let raw: string;
+    try {
+      raw = await readFile(this.path(id), "utf8");
+    } catch {
+      throw new Error(`el documento "${id}" no existe; usa jav_list_documents`);
+    }
+    let doc: JavDocument;
+    try {
+      // Un .jav puede venir de fuera (descargado, compartido): pasa por las mismas reglas que las ops.
+      // Si trae valores inválidos se descartan esos valores (con aviso) en vez de impedir abrirlo.
+      const parsed = JSON.parse(raw) as JavDocument;
+      let dropped: string[] = [];
+      try {
+        doc = validateDocument(parsed, `${id}.jav`);
+      } catch {
+        dropped = repairDocument(parsed);
+        doc = validateDocument(parsed, `${id}.jav`);
+      }
+      if (dropped.length) {
+        this.log({
+          agent: "Jav Design",
+          summary: `Se descartaron ${dropped.length} valores no válidos al abrir: ${dropped.slice(0, 5).join(", ")}${dropped.length > 5 ? "…" : ""}`,
+          nodeIds: [],
+          docId: id,
+        });
+      }
+    } catch (err) {
+      throw new Error(`"${id}.jav" no se puede abrir: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    doc.variables ??= {};
+    return doc;
+  }
+
+  /**
+   * Importa un .jav de fuera (doble clic, Archivo › Abrir): lo valida (reparando valores inválidos)
+   * y lo guarda como documento nuevo, sin pisar ninguno existente. Devuelve el id.
+   */
+  async importDocument(raw: string, fallbackName: string): Promise<{ id: string; dropped: string[] }> {
+    if (raw.length > 50 * 1024 * 1024) throw new Error("el archivo es demasiado grande (máx. 50 MB)");
+    let parsed: JavDocument;
+    try {
+      parsed = JSON.parse(raw) as JavDocument;
+    } catch {
+      throw new Error("el archivo no es un documento Jav (JSON inválido)");
+    }
+    let dropped: string[] = [];
+    try {
+      validateDocument(parsed, fallbackName);
+    } catch {
+      dropped = repairDocument(parsed);
+      validateDocument(parsed, fallbackName);
+    }
+    const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim().slice(0, 120) : fallbackName;
+    parsed.name = name;
+    const existing = new Set(await this.fileIds());
+    const base = slugify(name) || "documento";
+    let id = base;
+    for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
+    // Se reserva el id antes de escribir: dos importaciones a la vez no pueden elegir el mismo.
+    this.allocatedIds.add(id);
+    this.docs.set(id, parsed);
+    try {
+      await this.write(id, parsed);
+    } catch (err) {
+      this.docs.delete(id);
+      this.allocatedIds.delete(id);
+      throw err;
+    }
+    return { id, dropped };
+  }
+
+  /** template: "blank", "starter" (Jav) o el id de un kit ("shadcn"…). */
+  async create(name: string, template = "blank"): Promise<string> {
+    if (template !== "blank" && template !== "starter" && !kitById(template)) {
+      throw new Error(`plantilla desconocida "${template}"; usa blank, starter o ${Object.keys(KITS).join(", ")}`);
+    }
+    const existing = new Set(await this.fileIds());
+    const base = slugify(name);
+    let id = base;
+    for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
+    const doc = template === "blank" ? blankDocument(name) : template === "starter" ? starterDocument(name) : kitDocument(template, name);
+    this.allocatedIds.add(id);
+    this.docs.set(id, doc);
+    try { await this.write(id, doc); }
+    catch (err) { this.docs.delete(id); this.allocatedIds.delete(id); throw err; }
+    return id;
+  }
+
+  async activate(id: string) {
+    await this.get(id);
+    this.active = id;
+    this.evictReadCache();
+    this.selection = [];
+    this.emit("active", id);
+    this.saveState();
+  }
+
+  async commit(id: string, next: JavDocument, info: { agent: string; summary: string; nodeIds: string[]; pageId?: string }) {
+    const prev = await this.get(id);
+    const undo = this.undoStack.get(id) ?? [];
+    undo.push(prev);
+    if (undo.length > HISTORY_LIMIT) undo.shift();
+    this.undoStack.set(id, undo);
+    this.redoStack.set(id, []);
+    this.replace(id, next);
+    this.log({ ...info, docId: id });
+  }
+
+  undo(id: string, agent: string): boolean {
+    return this.travel(id, this.undoStack, this.redoStack, agent, "Deshacer");
+  }
+
+  redo(id: string, agent: string): boolean {
+    return this.travel(id, this.redoStack, this.undoStack, agent, "Rehacer");
+  }
+
+  private travel(
+    id: string,
+    from: Map<string, JavDocument[]>,
+    to: Map<string, JavDocument[]>,
+    agent: string,
+    label: string,
+  ): boolean {
+    const stack = from.get(id);
+    const current = this.docs.get(id);
+    if (!stack?.length || !current) return false;
+    const target = stack.pop()!;
+    const other = to.get(id) ?? [];
+    other.push(current);
+    to.set(id, other);
+    this.replace(id, target);
+    this.log({ agent, summary: label, nodeIds: [], docId: id });
+    return true;
+  }
+
+  async setVariables(id: string, patch: Record<string, Variable | null>, agent: string) {
+    const doc = cloneDocumentData(await this.get(id));
+    for (const [name, value] of Object.entries(patch)) {
+      if (value === null) delete doc.variables[name];
+      else doc.variables[name] = value;
+    }
+    doc.meta.updatedAt = new Date().toISOString();
+    await this.commit(id, doc, { agent, summary: `Variables: ${Object.keys(patch).join(", ")}`, nodeIds: [] });
+  }
+
+  /**
+   * Sustituye el documento (commit/undo/redo). Si la página activa desaparece (deshacer un addPage,
+   * borrarla), activa la vecina: la siguiente que siga existiendo o, si no hay, la anterior.
+   * El mapa se actualiza antes de `"change"` para que quien lo escuche lea ya la página buena;
+   * `"page"` se emite después.
+   */
+  private replace(id: string, doc: JavDocument) {
+    const prev = this.docs.get(id);
+    const prevPage = prev ? this.activePage(id) : "";
+    this.docs.set(id, doc);
+    let moved: string | null = null;
+    if (prev && prevPage && !pageById(doc, prevPage)) {
+      moved = neighborPage(prev, doc, prevPage);
+      if (moved) this.rememberPage(id, moved);
+    }
+    this.scheduleSave(id);
+    this.emit("change", id, doc);
+    if (moved) this.emit("page", id, moved);
+  }
+
+  private log(entry: Omit<Activity, "id" | "at">) {
+    const full: Activity = { ...entry, id: ++this.activitySeq, at: new Date().toISOString() };
+    this.activity.push(full);
+    if (this.activity.length > 60) this.activity.shift();
+    this.emit("activity", full);
+  }
+
+  private scheduleSave(id: string) {
+    this.dirty.add(id);
+    clearTimeout(this.saveTimers.get(id));
+    this.saveTimers.set(
+      id,
+      setTimeout(() => {
+        this.saveTimers.delete(id);
+        const doc = this.docs.get(id);
+        if (doc) this.write(id, doc).catch((err) => console.error(`[jav] no se pudo guardar ${id}:`, err));
+      }, 250),
+    );
+  }
+
+  private write(id: string, doc: JavDocument): Promise<void> {
+    // Serialize writes to the same temporary file, including shutdown flushes.
+    const write = (this.writes.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const file = this.path(id);
+      const tmp = `${file}.${process.pid}.tmp`;
+      await writeFile(tmp, JSON.stringify(doc, null, 2) + "\n");
+      await rename(tmp, file);
+      this.metadata.delete(id);
+      if (this.docs.get(id) === doc) this.dirty.delete(id);
+    });
+    this.writes.set(id, write);
+    void write.finally(() => {
+      if (this.writes.get(id) === write) this.writes.delete(id);
+      this.evictReadCache();
+    }).catch(() => {});
+    return write;
+  }
+
+  async flush() {
+    for (const timer of this.saveTimers.values()) clearTimeout(timer);
+    this.saveTimers.clear();
+    for (const id of this.dirty) {
+      const doc = this.docs.get(id);
+      if (doc) await this.write(id, doc);
+    }
+    await Promise.all(this.writes.values());
+    await this.stateWrite;
+  }
+}
+
+/** Vecina de `pageId` (que existía en `before`) en `after`: la siguiente que sobreviva, luego la anterior, luego la primera. */
+function neighborPage(before: JavDocument, after: JavDocument, pageId: string): string | null {
+  const alive = new Set(after.pages.map((p) => p.id));
+  const i = before.pages.findIndex((p) => p.id === pageId);
+  if (i >= 0) {
+    for (let j = i + 1; j < before.pages.length; j++) if (alive.has(before.pages[j].id)) return before.pages[j].id;
+    for (let j = i - 1; j >= 0; j--) if (alive.has(before.pages[j].id)) return before.pages[j].id;
+  }
+  return after.pages[0]?.id ?? null;
+}

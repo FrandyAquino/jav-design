@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import type { JavDocument } from "../../../src/core/model/types.ts";
+import { connect, onAgentError, sendOps, sendToAgent, uploadAttachment } from "../../../src/editor/services/net.ts";
+import { useEditor } from "../../../src/editor/state/store.ts";
+
+/** WebSocket falso: guarda lo enviado y deja inyectar mensajes del servidor. */
+class FakeSocket {
+  static readonly OPEN = 1;
+  static last: FakeSocket | null = null;
+  readyState = FakeSocket.OPEN;
+  sent: unknown[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeSocket.last = this;
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+  close() {}
+  receive(message: unknown) {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+}
+
+const g = globalThis as Record<string, unknown>;
+const saved = { WebSocket: g.WebSocket, location: g.location, fetch: g.fetch };
+let dispose: () => void;
+
+const doc = {
+  version: 2,
+  name: "Prueba",
+  variables: {},
+  pages: [
+    { id: "page-1", name: "Página 1", children: [{ id: "a", type: "rect", x: 0, y: 0, width: 10, height: 10 }] },
+    { id: "page-2", name: "Página 2", children: [] },
+  ],
+} as unknown as JavDocument;
+
+function socket(): FakeSocket {
+  assert.ok(FakeSocket.last);
+  return FakeSocket.last;
+}
+
+beforeEach(() => {
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "localhost:5173" };
+  dispose = connect();
+  socket().onopen?.();
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  socket().sent.length = 0;
+});
+
+afterEach(() => {
+  dispose();
+  Object.assign(g, saved);
+});
+
+test("un mensaje page cambia pageId y limpia selección, hover, edición y parches", () => {
+  useEditor.setState({ selection: ["a"], hover: "a", editingText: "a", patches: { a: { x: 5 } } });
+  socket().receive({ type: "page", id: "d1", page: "page-2" });
+  const s = useEditor.getState();
+  assert.equal(s.pageId, "page-2");
+  assert.deepEqual(s.selection, []);
+  assert.equal(s.hover, null);
+  assert.equal(s.editingText, null);
+  assert.deepEqual(s.patches, {});
+});
+
+test("un mensaje page de otro documento no cambia nada", () => {
+  useEditor.setState({ selection: ["a"] });
+  socket().receive({ type: "page", id: "otro", page: "page-2" });
+  assert.equal(useEditor.getState().pageId, "page-1");
+  assert.deepEqual(useEditor.getState().selection, ["a"]);
+});
+
+test("doc con otra página activa también cambia de página", () => {
+  useEditor.setState({ selection: ["a"] });
+  socket().receive({ type: "doc", id: "d1", page: "page-2", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-2");
+  assert.deepEqual(useEditor.getState().selection, []);
+});
+
+test("sendOps incluye la página activa", () => {
+  socket().receive({ type: "page", id: "d1", page: "page-2" });
+  sendOps([{ op: "delete", id: "a" }], "borrar");
+  assert.deepEqual(socket().sent.at(-1), { type: "ops", ops: [{ op: "delete", id: "a" }], intent: "borrar", page: "page-2" });
+});
+
+test("setPage cambia la vista al momento y avisa al servidor", () => {
+  useEditor.getState().setPage("page-2");
+  assert.equal(useEditor.getState().pageId, "page-2");
+  assert.deepEqual(socket().sent.at(-1), { type: "page", id: "page-2" });
+});
+
+test("uploadAttachment da el error del servidor en español", async () => {
+  g.fetch = async () => new Response(JSON.stringify({ ok: false, error: "la imagen no es compatible; usa PNG, JPG, WebP o GIF" }), { status: 415 });
+  await assert.rejects(uploadAttachment(new Blob(["x"], { type: "image/png" }), "foto.png", "upload"), {
+    message: "No se pudo adjuntar «foto.png»: la imagen no es compatible; usa PNG, JPG, WebP o GIF",
+  });
+});
+
+test("un doc con la página vieja no deshace un setPage sin confirmar; tras el eco vuelve a mandar el servidor", () => {
+  useEditor.getState().setPage("page-2");
+  useEditor.setState({ selection: ["b"] });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-2");
+  assert.deepEqual(useEditor.getState().selection, ["b"]);
+  socket().receive({ type: "page", id: "d1", page: "page-2" });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-1");
+});
+
+test("el setPage pendiente caduca a los 2 s o con un error", () => {
+  const realNow = Date.now;
+  try {
+    useEditor.getState().setPage("page-2");
+    const t = realNow();
+    Date.now = () => t + 2500;
+    socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+    assert.equal(useEditor.getState().pageId, "page-1");
+  } finally {
+    Date.now = realNow;
+  }
+  useEditor.getState().setPage("page-2");
+  // Un error ajeno (p. ej. el aviso de un envío al agente) no suelta la página pendiente.
+  socket().receive({ type: "error", message: "adjuntos inválidos" });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-2");
+  socket().receive({ type: "error", message: 'página "page-2" no existe; usa el id o el nombre que da jav_get_state' });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-1");
+});
+
+test("agent:error llega a quien escucha con el ref del envío", () => {
+  const seen: string[] = [];
+  const off = onAgentError((ref, message) => seen.push(`${ref}:${message}`));
+  const ref = sendToAgent({
+    threadId: null,
+    provider: "claude",
+    settings: {} as never,
+    prompt: "hola",
+    role: "ui",
+    review: 0,
+    withSelection: false,
+  });
+  assert.equal((socket().sent.at(-1) as { ref: string }).ref, ref);
+  socket().receive({ type: "agent:error", ref, message: "adjuntos inválidos" });
+  off();
+  socket().receive({ type: "agent:error", ref, message: "otra" });
+  assert.deepEqual(seen, [`${ref}:adjuntos inválidos`]);
+});
+
+test("uploadAttachment manda el MIME detectado aunque el Blob no traiga tipo", async () => {
+  const sent: string[] = [];
+  g.fetch = async (_url: string, init: RequestInit) => {
+    sent.push(new Headers(init.headers).get("content-type") ?? "");
+    return new Response(JSON.stringify({ ok: true, attachment: { id: "x" } }), { status: 200 });
+  };
+  // PNG 1×1 mínimo: firma + IHDR.
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+  await uploadAttachment(new Blob([png]), "a.png");
+  await uploadAttachment(new Blob(["x"]), "b.webp", "upload", "webp");
+  assert.deepEqual(sent, ["image/png", "image/webp"]);
+});

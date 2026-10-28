@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
-import { blankDocument } from "../src/core/starter.ts";
+import { blankDocument } from "../src/core/library/starter.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const tmp = await mkdtemp(join(tmpdir(), "jav-benchmark-"));

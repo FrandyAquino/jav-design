@@ -2,18 +2,18 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { CAPABILITIES } from "../core/agentSettings.ts";
-import { ATTACHMENT_EXT, cleanAttachmentName, MAX_ATTACHMENT_BYTES, type AgentProvider, type AgentRole, type ChatAttachment } from "../core/chat.ts";
-import type { Op } from "../core/ops.ts";
-import { createDocumentDelta } from "../core/document-delta.ts";
-import { pageById, pageOf, resolvePage } from "../core/pages.ts";
-import { findResolved } from "../core/resolve.ts";
-import type { JavDocument, Variable } from "../core/types.ts";
-import { AgentRunner, type AttachmentInput } from "./agents.ts";
-import { ATTACHMENT_ERRORS, ATTACHMENT_MIME, AttachmentError, AttachmentStore } from "./attachments.ts";
-import { createRpc, pageParam, type EditorBridge } from "./rpc.ts";
-import { DocStore } from "./store.ts";
-import { securityHeaders, serveStatic } from "./static.ts";
+import { CAPABILITIES } from "../core/agents/settings.ts";
+import { ATTACHMENT_EXT, cleanAttachmentName, MAX_ATTACHMENT_BYTES, type AgentProvider, type AgentRole, type ChatAttachment } from "../core/agents/chat.ts";
+import type { Op } from "../core/operations/ops.ts";
+import { createDocumentDelta } from "../core/operations/documentDelta.ts";
+import { pageById, pageOf, resolvePage } from "../core/model/pages.ts";
+import { findResolved } from "../core/render/resolve.ts";
+import type { JavDocument, Variable } from "../core/model/types.ts";
+import { AgentRunner, type AttachmentInput } from "./agents/runner.ts";
+import { ATTACHMENT_ERRORS, ATTACHMENT_MIME, AttachmentError, AttachmentStore } from "./storage/attachments.ts";
+import { createRpc, pageParam, type EditorBridge } from "./api/rpc.ts";
+import { DocStore } from "./storage/documents.ts";
+import { securityHeaders, serveStatic } from "./http/static.ts";
 
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
 /**
