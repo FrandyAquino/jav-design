@@ -7,7 +7,8 @@
  */
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { closeSync, constants, openSync, writeFileSync } from "node:fs";
+import { copyFile, lstat, mkdir, open, readFile, readdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -33,6 +34,8 @@ const MAX_IMPORT = 20 * 1024 * 1024;
 let server: ChildProcess | null = null;
 let win: BrowserWindow | null = null;
 let quitting = false;
+let serverReady = false;
+let creatingWindow = false;
 const pendingFiles: string[] = [];
 
 app.setName("Jav Design");
@@ -41,6 +44,8 @@ app.setName("Jav Design");
 
 /** Las apps abiertas desde el Finder no heredan el PATH de la terminal: sin él no se encuentran claude ni codex. */
 async function loadShellPath() {
+  // Development is launched from a terminal, whose PATH is already available.
+  if (dev) return;
   const shellBin = process.env.SHELL ?? "/bin/zsh";
   const path = await new Promise<string>((resolve) => {
     execFile(shellBin, ["-ilc", 'printf "__JAV__%s__JAV__" "$PATH"'], { timeout: 4000 }, (err, stdout) => {
@@ -53,16 +58,16 @@ async function loadShellPath() {
 }
 
 /** Primera vez en la app empaquetada: trae los documentos de la versión de desarrollo, si existen. */
-function seedDocuments() {
-  mkdirSync(docsDir, { recursive: true });
-  if (dev || process.env.JAV_DOCS_DIR || readdirSync(docsDir).some((f) => f.endsWith(".jav"))) return;
-  if (!JAV_SEED_DIR || !existsSync(JAV_SEED_DIR)) return;
-  for (const f of readdirSync(JAV_SEED_DIR)) {
+async function seedDocuments() {
+  await mkdir(docsDir, { recursive: true });
+  if (dev || process.env.JAV_DOCS_DIR || (await readdir(docsDir)).some((f) => f.endsWith(".jav"))) return;
+  if (!JAV_SEED_DIR) return;
+  for (const f of await readdir(JAV_SEED_DIR).catch(() => [])) {
     const from = join(JAV_SEED_DIR, f);
     // Solo archivos normales (sin seguir enlaces) y sin pisar nada.
-    if (!f.endsWith(".jav") || !lstatSync(from).isFile()) continue;
+    if (!f.endsWith(".jav") || !(await lstat(from)).isFile()) continue;
     try {
-      copyFileSync(from, join(docsDir, f), constants.COPYFILE_EXCL);
+      await copyFile(from, join(docsDir, f), constants.COPYFILE_EXCL);
     } catch {
       // Ya existe: se respeta el del usuario.
     }
@@ -92,8 +97,9 @@ function portFree(p: number): Promise<boolean> {
 }
 
 async function freePort(): Promise<number> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const probe = createServer();
+    probe.once("error", reject);
     probe.listen(0, "127.0.0.1", () => {
       const { port: p } = probe.address() as { port: number };
       probe.close(() => resolve(p));
@@ -116,17 +122,29 @@ async function startServer() {
     JAV_DIST_DIR: dev ? join(repo, "dist") : join(resources, "editor"),
     ...(dev ? {} : { JAV_MCP_BUNDLE: join(resources, "server", "mcp.mjs"), ELECTRON_RUN_AS_NODE: "1" }),
   };
-  server = dev
-    ? spawn(join(repo, "node_modules/.bin/tsx"), [join(repo, "src/server/main.ts")], { env, stdio: "inherit" })
-    : spawn(process.execPath, [join(resources, "server", "server.mjs")], { env, stdio: ["ignore", serverLog(), serverLog()] });
-  server.on("exit", (code) => {
-    server = null;
-    if (!quitting) dialog.showErrorBox("Jav Design", `El servidor de Jav Design se detuvo (código ${code}). Cierra y vuelve a abrir la app.`);
+  const log = dev ? undefined : serverLog();
+  try {
+    server = dev
+      ? spawn(join(repo, "node_modules/.bin/tsx"), [join(repo, "src/server/main.ts")], { env, stdio: "inherit", detached: process.platform !== "win32" })
+      : spawn(process.execPath, [join(resources, "server", "server.mjs")], { env, stdio: ["ignore", log!, log!], detached: process.platform !== "win32" });
+  } finally {
+    // spawn duplicates the descriptor; the parent must release its copy.
+    if (log !== undefined) closeSync(log);
+  }
+  const child = server;
+  let failure: Error | undefined;
+  child.on("error", (err) => { failure = err; });
+  child.on("exit", (code) => {
+    failure = new Error(`el servidor terminó con código ${code}`);
+    if (server === child) server = null;
+    if (!quitting && serverReady) dialog.showErrorBox("Jav Design", `El servidor de Jav Design se detuvo (código ${code}). Cierra y vuelve a abrir la app.`);
   });
 
-  for (let i = 0; i < 60; i++) {
+  const deadline = Date.now() + 12_000;
+  while (Date.now() < deadline) {
+    if (failure) throw failure;
     if ((await health(port)) === "ours") return;
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error(`no se pudo iniciar el servidor de Jav Design en el puerto ${port}`);
 }
@@ -141,6 +159,7 @@ async function rpc<T>(method: string, params: Record<string, unknown> = {}): Pro
     method: "POST",
     headers: { "content-type": "application/json", "x-jav-client": "desktop" },
     body: JSON.stringify({ method, params }),
+    signal: AbortSignal.timeout(30_000),
   });
   const body = (await res.json()) as { ok: boolean; result?: T; error?: string };
   if (!body.ok) throw new Error(body.error);
@@ -168,14 +187,18 @@ function isHttps(url: string): boolean {
   }
 }
 
-function createWindow() {
+async function createWindow() {
+  if (win || creatingWindow || quitting || !serverReady) return;
+  creatingWindow = true;
   let bounds: Electron.Rectangle | undefined;
   try {
-    bounds = JSON.parse(readFileSync(stateFile(), "utf8")) as Electron.Rectangle;
+    const saved = JSON.parse(await readFile(stateFile(), "utf8")) as Electron.Rectangle;
+    if ([saved.x, saved.y, saved.width, saved.height].every(Number.isFinite) && saved.width >= 960 && saved.height >= 600) bounds = saved;
   } catch {
     // Primera vez: tamaño por defecto.
   }
-  win = new BrowserWindow({
+  if (quitting) { creatingWindow = false; return; }
+  const window = win = new BrowserWindow({
     width: bounds?.width ?? 1440,
     height: bounds?.height ?? 900,
     x: bounds?.x,
@@ -194,23 +217,23 @@ function createWindow() {
       spellcheck: false,
     },
   });
-  win.once("ready-to-show", () => win?.show());
-  win.on("close", () => {
-    if (!win) return;
+  creatingWindow = false;
+  window.once("ready-to-show", () => window.show());
+  window.on("close", () => {
     try {
-      writeFileSync(stateFile(), JSON.stringify(win.getBounds()));
+      writeFileSync(stateFile(), JSON.stringify(window.getBounds()));
     } catch {
       // Sin permisos de escritura: se pierde solo la posición.
     }
   });
-  win.on("closed", () => (win = null));
+  window.on("closed", () => { if (win === window) win = null; });
 
-  const contents = win.webContents;
+  const contents = window.webContents;
   // Solo se navega dentro del editor (mismo origen exacto); los enlaces https se abren en el navegador.
   const guard = (event: Electron.Event, url: string) => {
     if (sameOrigin(url)) return;
     event.preventDefault();
-    if (isHttps(url)) void shell.openExternal(url);
+    if (isHttps(url)) void shell.openExternal(url).catch(console.error);
   };
   contents.on("will-navigate", guard);
   contents.on("will-redirect", guard);
@@ -218,10 +241,10 @@ function createWindow() {
     if (!sameOrigin(event.url)) event.preventDefault();
   });
   contents.setWindowOpenHandler(({ url }) => {
-    if (isHttps(url)) void shell.openExternal(url);
+    if (isHttps(url)) void shell.openExternal(url).catch(console.error);
     return { action: "deny" };
   });
-  void win.loadURL(origin());
+  await window.loadURL(origin());
 }
 
 // ── Acciones del menú ────────────────────────────────────────────────
@@ -230,11 +253,17 @@ async function openFiles(paths: string[]) {
   for (const path of paths) {
     try {
       // Antes de leer: archivo normal (no enlace ni dispositivo), extensión .jav y tamaño razonable.
-      const info = lstatSync(path);
-      if (!path.endsWith(".jav") || !info.isFile()) throw new Error("no es un archivo .jav");
-      if (info.size > MAX_IMPORT) throw new Error("el archivo es demasiado grande (máx. 20 MB)");
+      if (!path.endsWith(".jav")) throw new Error("no es un archivo .jav");
+      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      let content: string;
+      try {
+        const info = await file.stat();
+        if (!info.isFile()) throw new Error("no es un archivo .jav");
+        if (info.size > MAX_IMPORT) throw new Error("el archivo es demasiado grande (máx. 20 MB)");
+        content = await file.readFile("utf8");
+      } finally { await file.close(); }
       const { dropped } = await rpc<{ id: string; dropped: string[] }>("importDocument", {
-        content: readFileSync(path, "utf8"),
+        content,
         name: basename(path, ".jav"),
       });
       if (dropped.length) {
@@ -399,7 +428,7 @@ function buildMenu() {
 // macOS entrega los .jav (doble clic, arrastrar al Dock) por este evento, a veces antes de "ready".
 app.on("open-file", (event, path) => {
   event.preventDefault();
-  if (app.isReady() && win) void openFiles([path]);
+  if (serverReady && win) void openFiles([path]);
   else pendingFiles.push(path);
 });
 
@@ -414,7 +443,10 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", (_event, argv) => {
     const files = argv.filter((a) => a.endsWith(".jav"));
-    if (files.length) void openFiles(files);
+    if (files.length) {
+      if (serverReady) void openFiles(files);
+      else pendingFiles.push(...files);
+    }
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();
@@ -422,6 +454,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    // En la .app el icono lo pone electron-builder; con `electron .` el Dock mostraría el de Electron.
+    if (dev) app.dock?.setIcon(join(repo, "desktop", "icon.png"));
     // Ningún permiso del navegador salvo escribir en el portapapeles (copiar variables, ids), y solo para el editor.
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback) =>
       callback(permission === "clipboard-sanitized-write" && sameOrigin(wc.getURL())),
@@ -429,23 +463,21 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => permission === "clipboard-sanitized-write" && requestingOrigin === origin());
     app.on("web-contents-created", (_e, contents) => contents.on("will-attach-webview", (event) => event.preventDefault()));
     try {
-      await loadShellPath();
-      seedDocuments();
+      await Promise.all([loadShellPath(), seedDocuments()]);
       await startServer();
+      serverReady = true;
+      buildMenu();
+      await createWindow();
+      if (pendingFiles.length) await openFiles(pendingFiles.splice(0));
     } catch (err) {
       dialog.showErrorBox("Jav Design no pudo arrancar", err instanceof Error ? err.message : String(err));
       app.quit();
       return;
     }
-    buildMenu();
-    createWindow();
-    if (pendingFiles.length) {
-      win?.webContents.once("did-finish-load", () => void openFiles(pendingFiles.splice(0)));
-    }
   });
 
   app.on("activate", () => {
-    if (!win && app.isReady()) createWindow();
+    if (!win && serverReady) void createWindow().catch((err: unknown) => dialog.showErrorBox("Jav Design", String(err)));
   });
 
   app.on("window-all-closed", () => {
@@ -453,9 +485,21 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform !== "darwin") app.quit();
   });
 
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
+    if (quitting) return;
     quitting = true;
-    // SIGTERM: el servidor guarda los documentos pendientes antes de salir.
-    server?.kill("SIGTERM");
+    const child = server;
+    if (!child?.pid) return;
+    event.preventDefault();
+    const kill = (signal: NodeJS.Signals) => {
+      try {
+        if (process.platform !== "win32") process.kill(-child.pid!, signal);
+        else child.kill(signal);
+      } catch { child.kill(signal); }
+    };
+    // Wait for the server's atomic saves, with a bounded fallback for a stuck child.
+    const timeout = setTimeout(() => { kill("SIGKILL"); app.quit(); }, 5000);
+    child.once("exit", () => { clearTimeout(timeout); app.quit(); });
+    kill("SIGTERM");
   });
 }

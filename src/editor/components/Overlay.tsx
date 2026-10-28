@@ -3,6 +3,7 @@ import { Diamond } from "lucide-react";
 import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
 import { isAbsolute, layerName } from "../lib/doc.ts";
 import { useEditor } from "../lib/store.ts";
+import { observeCanvas } from "../lib/observeCanvas.ts";
 import { AgentCursors, agentColor } from "./AgentPresence.tsx";
 
 interface Measured {
@@ -30,17 +31,16 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
 
-  // Medir en cada frame es simple y robusto: cubre zoom, pan, fuentes que cargan y cambios del agente.
   useEffect(() => {
-    let raf = 0;
+    const vp = viewportRef.current;
+    if (!vp) return;
     let last = "";
-    const tick = () => {
-      raf = requestAnimationFrame(tick);
-      const vp = viewportRef.current;
+    return observeCanvas(vp, () => {
       const s = useEditor.getState();
-      if (!vp || !s.doc) return;
+      if (!s.doc) return;
       const box = vp.getBoundingClientRect();
       const now = Date.now();
+      let deadline: number | undefined;
       const next: Measured = { selection: [], hover: null, flash: [], labels: [] };
       for (const id of s.selection) {
         const el = nodeEl(id);
@@ -51,7 +51,8 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
         if (el) next.hover = rectIn(el, box);
       }
       for (const [id, f] of Object.entries(s.flash)) {
-        if (f.until < now) continue;
+        if (f.until <= now) continue;
+        deadline = Math.min(deadline ?? Infinity, f.until);
         const el = nodeEl(id);
         if (el) next.flash.push({ id, r: rectIn(el, box), agent: f.agent });
       }
@@ -64,9 +65,8 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
         last = key;
         setM(next);
       }
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+      return deadline;
+    });
   }, [viewportRef]);
 
   const single = m.selection.length === 1 && !editingText ? m.selection[0] : null;

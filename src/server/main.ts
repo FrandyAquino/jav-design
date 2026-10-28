@@ -1,7 +1,5 @@
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join, normalize, sep } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { CAPABILITIES } from "../core/agentSettings.ts";
@@ -12,6 +10,7 @@ import type { Variable } from "../core/types.ts";
 import { AgentRunner } from "./agents.ts";
 import { createRpc, type EditorBridge } from "./rpc.ts";
 import { DocStore } from "./store.ts";
+import { securityHeaders, serveStatic } from "./static.ts";
 
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
 /**
@@ -41,22 +40,27 @@ await agents.init();
 
 // ── Puente con el editor ──────────────────────────────────────────────
 const editors = new Set<WebSocket>();
-const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+const pending = new Map<number, { target: WebSocket; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
 let reqSeq = 0;
 
 const bridge: EditorBridge = {
   connected: () => editors.size > 0,
   request(type, payload, timeoutMs = 15_000) {
     const target = [...editors].at(-1);
-    if (!target) return Promise.reject(new Error("no hay editor conectado"));
+    if (!target || target.readyState !== target.OPEN) return Promise.reject(new Error("no hay editor conectado"));
+    if (pending.size >= 16) return Promise.reject(new Error("hay demasiadas capturas pendientes; espera a que terminen"));
     const reqId = ++reqSeq;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(reqId);
         reject(new Error(`el editor no respondió a "${type}" a tiempo`));
       }, timeoutMs);
-      pending.set(reqId, { resolve, reject, timer });
-      target.send(JSON.stringify({ type, reqId, ...payload }));
+      pending.set(reqId, { target, resolve, reject, timer });
+      target.send(JSON.stringify({ type, reqId, ...payload }), (err) => {
+        if (!err || !pending.delete(reqId)) return;
+        clearTimeout(timer);
+        reject(err);
+      });
     });
   },
 };
@@ -93,20 +97,35 @@ function reportPresence(method: string, params: Record<string, unknown>, result:
 }
 
 function broadcast(message: unknown) {
+  if (!editors.size) return;
   const data = JSON.stringify(message);
-  for (const ws of editors) ws.send(data);
+  for (const ws of editors) send(ws, data);
+}
+
+function send(ws: WebSocket, data: string) {
+  if (ws.readyState !== ws.OPEN) return;
+  // A suspended editor must not accumulate an unbounded queue of full documents.
+  if (ws.bufferedAmount > 32 * 1024 * 1024) { ws.terminate(); return; }
+  ws.send(data);
 }
 
 async function sendDoc(ws?: WebSocket) {
   const message = { type: "doc", id: store.active, doc: await store.get(), documents: await store.list() };
-  if (ws) ws.send(JSON.stringify(message));
+  if (ws) send(ws, JSON.stringify(message));
   else broadcast(message);
 }
 
-store.on("change", (id: string) => {
-  if (id === store.active) void sendDoc();
-});
-store.on("active", () => void sendDoc());
+let docScheduled = false;
+function scheduleDoc() {
+  if (docScheduled || !editors.size) return;
+  docScheduled = true;
+  setImmediate(() => {
+    docScheduled = false;
+    void sendDoc().catch((err) => console.error("[jav] no se pudo enviar el documento:", err));
+  });
+}
+store.on("change", (id: string) => { if (id === store.active) scheduleDoc(); });
+store.on("active", scheduleDoc);
 store.on("activity", (entry) => broadcast({ type: "activity", entry }));
 agents.on("thread", (thread) => broadcast({ type: "agent:thread", thread }));
 agents.on("removed", (id: string) => broadcast({ type: "agent:removed", id }));
@@ -170,7 +189,7 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
       return agents.remove(msg.threadId);
     case "result": {
       const entry = pending.get(msg.reqId);
-      if (!entry) return;
+      if (!entry || entry.target !== ws) return;
       pending.delete(msg.reqId);
       clearTimeout(entry.timer);
       if (msg.ok) entry.resolve(msg.data);
@@ -181,16 +200,6 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
 }
 
 // ── HTTP ──────────────────────────────────────────────────────────────
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-  ".json": "application/json",
-};
-
 function json(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -207,19 +216,6 @@ async function readBody(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function serveStatic(res: ServerResponse, pathname: string) {
-  if (!existsSync(DIST)) {
-    res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Jav Design: el editor no está compilado. Ejecuta `npm run dev` (puerto 5173) o `npm start`.");
-    return;
-  }
-  const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, "");
-  let file = join(DIST, safe);
-  if (!file.startsWith(DIST + sep) || !existsSync(file) || extname(file) === "") file = join(DIST, "index.html");
-  res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
-  res.end(await readFile(file));
-}
-
 // ── Quién puede hablar con el servidor ───────────────────────────────
 // Host: contra DNS rebinding (una web que apunta su dominio a 127.0.0.1 tendría Host "evil.com").
 // Origin: solo el propio editor (no cualquier app de localhost en otro puerto).
@@ -231,13 +227,14 @@ export const isAllowedHost = (host: string | undefined) => !!host && ALLOWED_HOS
 export const isAllowedOrigin = (origin: string | undefined) => !!origin && ALLOWED_ORIGINS.has(origin.toLowerCase());
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", "http://localhost");
   if (!isAllowedHost(req.headers.host)) {
     res.writeHead(421, { "content-type": "text/plain; charset=utf-8" });
     res.end("Jav Design solo acepta peticiones a localhost");
     return;
   }
   try {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    securityHeaders(res, req.headers.host!);
     if (url.pathname === "/api/rpc" && req.method === "POST") {
       // Header propio: un sitio de otro origen no puede mandarlo sin preflight CORS.
       if (req.headers["x-jav-client"] === undefined) return json(res, 403, { ok: false, error: "falta x-jav-client" });
@@ -273,20 +270,23 @@ const server = createServer(async (req, res) => {
       return json(res, 400, { ok: false, error: `formato desconocido "${format}"` });
     }
     if (url.pathname === "/api/health") return json(res, 200, await rpc.health({}));
-    return await serveStatic(res, url.pathname);
+    return await serveStatic(DIST, req, res, url.pathname);
   } catch (err) {
+    if (res.headersSent || res.destroyed) { res.destroy(); return; }
     json(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
   }
 });
 
 const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 25 * 1024 * 1024 });
+wss.on("error", (err) => console.error("[jav] WebSocket:", err.message));
 wss.on("connection", (ws, req) => {
+  ws.on("error", (err) => console.error("[jav] editor desconectado:", err.message));
   // El WS lanza agentes con tus cuentas: solo el editor, nunca otra página ni otra app local.
   if (!isAllowedHost(req.headers.host) || !isAllowedOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
   editors.add(ws);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
   ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() }));
-  void sendDoc(ws);
+  void sendDoc(ws).catch(() => ws.close(1011, "no se pudo abrir el documento"));
   ws.on("message", async (raw) => {
     let msg: EditorMessage;
     try {
@@ -300,17 +300,42 @@ wss.on("connection", (ws, req) => {
       ws.send(JSON.stringify({ type: "error", message: err instanceof Error ? err.message : String(err) }));
     }
   });
-  ws.on("close", () => editors.delete(ws));
+  ws.on("close", () => {
+    editors.delete(ws);
+    for (const [id, entry] of pending) {
+      if (entry.target !== ws) continue;
+      pending.delete(id);
+      clearTimeout(entry.timer);
+      entry.reject(new Error("el editor se desconectó"));
+    }
+  });
+});
+
+server.on("error", (err: NodeJS.ErrnoException) => {
+  console.error(err.code === "EADDRINUSE"
+    ? `[jav] El puerto ${JAV_PORT} ya está en uso. Abre el editor existente o ejecuta npm run desktop.`
+    : `[jav] No se pudo iniciar el servidor: ${err.message}`);
+  process.exitCode = 1;
 });
 
 server.listen(JAV_PORT, "127.0.0.1", () => {
   console.log(`[jav] Jav Design en http://localhost:${JAV_PORT} · documentos en ${store.dir}`);
 });
 
+let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, async () => {
+    if (stopping) return;
+    stopping = true;
+    server.close();
+    for (const ws of editors) ws.terminate();
     agents.stopAll();
-    await Promise.all([store.flush(), agents.save()]);
-    process.exit(0);
+    try {
+      await Promise.all([store.flush(), agents.save()]);
+      process.exit(0);
+    } catch (err) {
+      console.error("[jav] no se pudo guardar antes de salir:", err);
+      process.exit(1);
+    }
   });
 }

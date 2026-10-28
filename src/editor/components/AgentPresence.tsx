@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
 import { useEditor, type AgentPresence } from "../lib/store.ts";
+import { observeCanvas } from "../lib/observeCanvas.ts";
 
 /** Cuánto tiempo sigue visible un agente tras su última acción. */
 const LIVE_MS = 9000;
@@ -52,33 +53,45 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
   const lastRect = useRef(new Map<string, ScreenRect>());
   const lastIds = useRef(new Map<string, string>());
 
-  // Medición por frame (como Overlay): sigue zoom, pan y cambios de layout.
   useEffect(() => {
-    let raf = 0;
+    const vp = viewportRef.current;
+    if (!vp) return;
     let last = "";
-    const tick = () => {
-      raf = requestAnimationFrame(tick);
-      const vp = viewportRef.current;
-      if (!vp) return;
+    let docId = "";
+    return observeCanvas(vp, () => {
+      const state = useEditor.getState();
+      if (docId !== state.docId) {
+        lastRect.current.clear();
+        lastIds.current.clear();
+        docId = state.docId;
+      }
       const box = vp.getBoundingClientRect();
       const now = Date.now();
       const next: Cursor[] = [];
-      for (const p of Object.values(useEditor.getState().presence)) {
-        if (now - p.at > LIVE_MS) continue;
+      let deadline: number | undefined;
+      for (const agent of lastRect.current.keys()) {
+        if (!state.presence[agent] || now - state.presence[agent].at >= LIVE_MS) {
+          lastRect.current.delete(agent);
+          lastIds.current.delete(agent);
+        }
+      }
+      for (const p of Object.values(state.presence)) {
+        if (now - p.at >= LIVE_MS) continue;
+        const fading = now - p.at >= LIVE_MS - 2500;
+        deadline = Math.min(deadline ?? Infinity, p.at + LIVE_MS - (fading ? 0 : 2500));
         const measured = p.nodeIds.length ? unionRect(p.nodeIds, box) : null;
         if (measured) lastRect.current.set(p.agent, measured);
         const r = measured ?? lastRect.current.get(p.agent);
         if (!r) continue;
-        next.push({ agent: p.agent, action: p.action, detail: p.detail, r, fading: now - p.at > LIVE_MS - 2500 });
+        next.push({ agent: p.agent, action: p.action, detail: p.detail, r, fading });
       }
       const key = JSON.stringify(next);
       if (key !== last) {
         last = key;
         setCursors(next);
       }
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+      return deadline;
+    });
   }, [viewportRef]);
 
   useFollowAgent(viewportRef, lastIds);
@@ -147,7 +160,12 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
 
   useEffect(() => {
     let anim = 0;
+    let retry = 0;
     const unsub = useEditor.subscribe((s, prev) => {
+      if (s.docId !== prev.docId || !s.follow || s.presence !== prev.presence) {
+        cancelAnimationFrame(anim);
+        cancelAnimationFrame(retry);
+      }
       if (s.presence === prev.presence || !s.follow) return;
       const latest = Object.values(s.presence).sort((a, b) => b.at - a.at)[0] as AgentPresence | undefined;
       if (!latest || latest.nodeIds.length === 0) return;
@@ -159,12 +177,13 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
       // los nodos nuevos estén en el DOM (máx. ~1 s).
       let tries = 0;
       const attempt = () => {
+        if (!useEditor.getState().follow || useEditor.getState().docId !== s.docId || Date.now() - lastUser.current < USER_GRACE_MS) return;
         const vp = viewportRef.current;
         if (!vp) return;
         const box = vp.getBoundingClientRect();
         const r = unionRect(latest.nodeIds, box);
         if (!r) {
-          if (++tries < 60) requestAnimationFrame(attempt);
+          if (++tries < 60) retry = requestAnimationFrame(attempt);
           return;
         }
         const margin = 48;
@@ -192,11 +211,12 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
         };
         anim = requestAnimationFrame(step);
       };
-      requestAnimationFrame(attempt);
+      retry = requestAnimationFrame(attempt);
     });
     return () => {
       unsub();
       cancelAnimationFrame(anim);
+      cancelAnimationFrame(retry);
     };
   }, [viewportRef, lastIds]);
 }

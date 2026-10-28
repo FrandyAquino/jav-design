@@ -116,7 +116,7 @@ export function Canvas() {
 
   useEffect(() => {
     if (!fitRequest) return;
-    const raf = requestAnimationFrame(() => requestAnimationFrame(fit));
+    let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(fit); });
     return () => cancelAnimationFrame(raf);
   }, [fitRequest, fit]);
 

@@ -246,6 +246,7 @@ export class AgentRunner extends EventEmitter {
   private plans = new Map<string, ReviewPlan>();
   private stopped = new Set<string>();
   private saveTimer?: NodeJS.Timeout;
+  private saving: Promise<void> = Promise.resolve();
   private bins: Record<AgentProvider, string | null> = { claude: findBinary("claude"), codex: findBinary("codex") };
   private readonly file: string;
   private readonly workdir = join(homedir(), ".jav-design", "agent");
@@ -642,16 +643,20 @@ export class AgentRunner extends EventEmitter {
 
   private scheduleSave() {
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => void this.save(), 500);
+    this.saveTimer = setTimeout(() => void this.save().catch((err) => console.error("[jav] no se pudo guardar el chat:", err)), 500);
   }
 
-  async save() {
+  save(): Promise<void> {
     clearTimeout(this.saveTimer);
-    const tmp = `${this.file}.tmp`;
-    // Contiene tus prompts: solo legible por tu usuario.
-    await writeFile(tmp, JSON.stringify(this.list(), null, 1), { mode: 0o600 });
-    await chmod(tmp, 0o600); // mode solo aplica al crear: un .tmp viejo conservaría sus permisos
-    await rename(tmp, this.file);
+    this.saveTimer = undefined;
+    this.saving = this.saving.catch(() => {}).then(async () => {
+      const tmp = `${this.file}.tmp`;
+      // Contiene tus prompts: solo legible por tu usuario.
+      await writeFile(tmp, JSON.stringify(this.list(), null, 1), { mode: 0o600 });
+      await chmod(tmp, 0o600);
+      await rename(tmp, this.file);
+    });
+    return this.saving;
   }
 }
 

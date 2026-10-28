@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../core/resolve.ts";
 import { nodeStyle } from "../../core/style.ts";
 import type { JavNode, ParentLayout } from "../../core/types.ts";
@@ -6,7 +6,7 @@ import { ICON_PENDING_ATTR, useCanvasIcon } from "../lib/canvasIcons.ts";
 import { updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 
-export function NodeView({ node, parentLayout, instance }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean }) {
+export const NodeView = memo(function CanvasNode({ node, parentLayout, instance }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean }) {
   const doc = useEditor((s) => s.doc)!;
   const patch = useEditor((s) => s.patches[node.id]);
   const editing = useEditor((s) => s.editingText === node.id);
@@ -33,7 +33,7 @@ export function NodeView({ node, parentLayout, instance }: { node: JavNode; pare
       {n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={n.layout ?? "none"} />)}
     </div>
   );
-}
+});
 
 function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: ParentLayout }) {
   const doc = useEditor((s) => s.doc)!;

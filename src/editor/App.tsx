@@ -157,13 +157,14 @@ export function App() {
   useShortcuts();
   useClipboard();
   useErrorEvent();
-  const selection = useEditor((s) => s.selection);
   const error = useEditor((s) => s.error);
   const connected = useEditor((s) => s.connected);
   const doc = useEditor((s) => s.doc);
 
   // El servidor guarda la selección para que los agentes sepan qué estás mirando.
-  useEffect(() => publishSelection(selection), [selection]);
+  useEffect(() => useEditor.subscribe((s, prev) => {
+    if (s.selection !== prev.selection) publishSelection(s.selection);
+  }), []);
 
   return (
     <div className="flex h-dvh flex-col bg-canvas text-fg">

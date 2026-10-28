@@ -2,7 +2,6 @@ import type { AgentSettings, ProviderCapabilities } from "../../core/agentSettin
 import type { AgentProvider, AgentRole, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { Op } from "../../core/ops.ts";
 import type { JavDocument, Variable } from "../../core/types.ts";
-import { screenshot } from "./screenshot.ts";
 import { useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "./store.ts";
 
 type ServerMessage =
@@ -19,6 +18,7 @@ type ServerMessage =
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
+let disconnect: (() => void) | undefined;
 
 function send(message: unknown) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -58,7 +58,7 @@ export function showError(message: string) {
   errorTimer = setTimeout(() => useEditor.setState({ error: null }), 6000);
 }
 
-function onMessage(msg: ServerMessage) {
+function onMessage(msg: ServerMessage, ws: WebSocket) {
   const state = useEditor.getState();
   switch (msg.type) {
     case "doc": {
@@ -68,7 +68,7 @@ function onMessage(msg: ServerMessage) {
         docId: msg.id,
         documents: msg.documents,
         patches: {},
-        ...(switched ? { selection: [], editingText: null, hover: null, fitRequest: state.fitRequest + 1 } : {}),
+        ...(switched ? { selection: [], editingText: null, hover: null, flash: {}, presence: {}, fitRequest: state.fitRequest + 1 } : {}),
       });
       return;
     }
@@ -76,7 +76,7 @@ function onMessage(msg: ServerMessage) {
       useEditor.setState({ activity: msg.entries });
       return;
     case "activity": {
-      const flash = { ...state.flash };
+      const flash = Object.fromEntries(Object.entries(state.flash).filter(([, f]) => f.until > Date.now()));
       if (msg.entry.agent !== "Tú") {
         const until = Date.now() + 2600;
         for (const id of msg.entry.nodeIds) flash[id] = { agent: msg.entry.agent, until };
@@ -105,29 +105,66 @@ function onMessage(msg: ServerMessage) {
     case "presence":
       // Solo cuenta lo que pasa en el documento que tienes abierto.
       if (msg.entry.docId !== state.docId) return;
-      useEditor.setState({ presence: { ...state.presence, [msg.entry.agent]: { ...msg.entry, at: Date.now() } } });
+      useEditor.setState({ presence: {
+        ...Object.fromEntries(Object.entries(state.presence).filter(([, p]) => Date.now() - p.at < 9000)),
+        [msg.entry.agent]: { ...msg.entry, at: Date.now() },
+      } });
       return;
     case "error":
       showError(msg.message);
       return;
     case "screenshot":
-      screenshot(msg.id, msg.scale, msg.context)
-        .then((data) => send({ type: "result", reqId: msg.reqId, ok: true, data }))
+      // Capture code is substantial and only needed when an agent requests a screenshot.
+      import("./screenshot.ts").then(({ screenshot }) => screenshot(msg.id, msg.scale, msg.context))
+        .then((data) => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
+        })
         .catch((err: unknown) =>
-          send({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) }),
+          ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) })),
         );
       return;
   }
 }
 
 export function connect() {
+  disconnect?.();
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
-  const ws = new WebSocket(url);
-  socket = ws;
-  ws.onopen = () => useEditor.setState({ connected: true });
-  ws.onmessage = (event) => onMessage(JSON.parse(event.data as string) as ServerMessage);
-  ws.onclose = () => {
-    useEditor.setState({ connected: false });
-    if (socket === ws) setTimeout(connect, 1200);
+  let stopped = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let current: WebSocket;
+  const open = () => {
+    const ws = new WebSocket(url);
+    current = socket = ws;
+    ws.onopen = () => {
+      if (stopped || socket !== ws) return;
+      useEditor.setState({ connected: true });
+      publishSelection(useEditor.getState().selection);
+    };
+    ws.onmessage = (event) => {
+      if (stopped || socket !== ws) return;
+      try { onMessage(JSON.parse(event.data as string) as ServerMessage, ws); }
+      catch { showError("Respuesta inválida del servidor Jav"); }
+    };
+    ws.onclose = () => {
+      if (stopped || socket !== ws) return;
+      useEditor.setState({ connected: false });
+      retry = setTimeout(open, 1200);
+    };
   };
+  const dispose = () => {
+    stopped = true;
+    clearTimeout(retry);
+    clearTimeout(errorTimer);
+    current.onopen = current.onmessage = current.onclose = null;
+    current.close();
+    if (socket === current) {
+      socket = null;
+      useEditor.setState({ connected: false });
+    }
+  };
+  open();
+  disconnect = dispose;
+  return dispose;
 }
+
+if (import.meta.hot) import.meta.hot.dispose(() => disconnect?.());
