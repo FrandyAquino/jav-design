@@ -10,7 +10,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, lstat, mkdir, open, readdir, rename, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readdir, rename, unlink, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ATTACHMENT_EXT,
@@ -111,6 +111,8 @@ export class AttachmentStore {
   readonly dir: string;
   private readonly quota: number;
   private ready: Promise<void> | null = null;
+  /** Cola de `save`: la comprobación de cuota y la escritura no se solapan. */
+  private saving: Promise<unknown> = Promise.resolve();
 
   constructor(docsDir: string, opts: AttachmentStoreOptions = {}) {
     this.dir = join(docsDir, ATTACHMENTS_DIR);
@@ -136,7 +138,13 @@ export class AttachmentStore {
   }
 
   /** Valida y guarda. Si ya existe el mismo contenido, devuelve el existente (deduplicación). */
-  async save(input: Uint8Array): Promise<StoredAttachment> {
+  save(input: Uint8Array): Promise<StoredAttachment> {
+    const run = this.saving.then(() => this.saveNow(input));
+    this.saving = run.catch(() => {});
+    return run;
+  }
+
+  private async saveNow(input: Uint8Array): Promise<StoredAttachment> {
     await this.init();
     if (input.byteLength > MAX_ATTACHMENT_BYTES) throw new AttachmentError(ATTACHMENT_ERRORS.size);
     const bytes = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
@@ -146,7 +154,12 @@ export class AttachmentStore {
 
     const id = createHash("sha256").update(bytes).digest("hex").slice(0, 32);
     const existing = await this.info(id);
-    if (existing) return existing;
+    if (existing) {
+      // Subirlo otra vez lo rejuvenece: el gc no debe borrarlo antes de que se envíe.
+      const now = new Date();
+      await utimes(existing.path, now, now).catch(() => {});
+      return existing;
+    }
 
     if ((await this.usage()) + bytes.byteLength > this.quota) throw new AttachmentError(ATTACHMENT_ERRORS.quota);
 
