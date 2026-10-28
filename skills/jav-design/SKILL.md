@@ -13,8 +13,8 @@ Jav Design es el canvas de diseño local del usuario. Tú diseñas a través de 
 2. **Leer reglas**: `jav_get_guidelines` con `workflow` la primera vez; `ui-craft` (oficio visual) y `ux` (flujos, estados, copy) para diseñar bien; `jav-style`, `layout`, `components`, `landing` o `mobile` según la tarea; `ops` si dudas del formato.
 3. **Reutilizar**: `jav_get_variables` y `jav_get_nodes` (con `resolveInstances: true` si necesitas ver los hijos de una instancia). Usa los componentes `reusable` existentes antes de crear nuevos. Si el documento no tiene los que necesitas, trae un kit con `jav_import_kit` (`shadcn` o `jav`; ver `jav_get_guidelines("kits")`).
 4. **Ubicar**: `jav_find_space` para colocar pantallas nuevas sin solaparlas.
-5. **Construir por secciones**: un `jav_batch_design` por bloque lógico, con `intent` corto (el usuario lo lee en el feed). Usa `as` y `@alias` para encadenar.
-6. **Verificar**: `jav_screenshot` del frame después de cada sección. Si algo se ve mal (texto cortado, alineación, contraste), corrígelo antes de seguir.
+5. **Construir por secciones**: un `jav_batch_design` por bloque lógico, con `intent` corto (el usuario lo lee en el feed). Usa `as` y `@alias` para encadenar. La respuesta trae `summary` (una frase por op), `created` (árbol con ids y alias), `bindings`, `changed` y `warnings`.
+6. **Verificar**: `jav_screenshot` de la sección después de construirla, con `context: 120` para ver cómo encaja con sus vecinas (el texto dice dónde queda el nodo en la imagen). Si algo se ve mal (texto cortado, alineación, contraste), corrígelo antes de seguir.
 7. **Autocrítica**: antes de cerrar, revisa tu captura con `jav_get_guidelines("critique")` y corrige los problemas de severidad alta y media.
 8. **Cerrar**: captura final y resumen breve de lo que hiciste y los ids principales.
 
@@ -22,10 +22,14 @@ Jav Design es el canvas de diseño local del usuario. Tú diseñas a través de 
 
 - Auto-layout siempre dentro de pantallas (`layout: "vertical" | "horizontal"`, `gap`, `padding`). `x`/`y` solo en la raíz o en frames `layout: "none"`.
 - `width: "fill"` para ocupar el ancho del padre; `"hug"` para ajustarse al contenido. Texto que debe hacer salto de línea → `width: "fill"` o número.
-- Colores, radios y espaciados con variables `$jav.*`. Si falta un token, créalo con `jav_set_variables`.
+- Colores, radios, espaciados y tipografía con variables `$jav.*`: `fontSize: "$jav.text.size.h2"` (display, h1–h4, lg, body, sm, eyebrow) y `fontWeight: "$jav.text.weight.bold"` (regular, medium, semibold, bold, extrabold); en shadcn, `$text.size.*` y `$text.weight.*`. Si falta un token, créalo con `jav_set_variables`.
+- Repetición local (tarjetas, filas): crea una y usa `repeat` con `items` (máx. 20) y `overrides` por `name`, id o `@alias` del hijo; `"as":"t2"` crea `@t2` y `@t2.<clave>`. Patrón que se repite en varias pantallas → componente + instancias.
+- Encabezados de sección: instancia de `jav-section-heading` (o `sh-section-heading`) con overrides de eyebrow, title y description.
+- Divisores con `stroke.sides` (`["bottom"]` en una nav), no con rectángulos de 1 px.
+- Revisa `warnings`: un icono que no existe en Lucide se ve como un signo de interrogación (el lote se aplica igual). Lucide no tiene logotipos de marcas (chrome, github, twitter): usa una imagen o un texto.
 - Personaliza instancias con `overrides` o con `update` sobre `"idInstancia/idHijo"`.
 - `name` descriptivo en cada frame: es lo que el usuario ve en Capas.
-- Los lotes son atómicos: si falla una op no se aplica nada. Lee el error (`op[n]: …`), corrige y reintenta.
+- Los lotes son atómicos (máx. 40 ops y 2000 nodos creados): si falla una op no se aplica nada. Lee el error (`op[n]: …`), corrige y reintenta.
 - Si `jav_screenshot` dice que el editor no está abierto, pide al usuario que abra http://localhost:4573 y sigue trabajando mientras tanto.
 - Para entregar código: `jav_export_react` (React + Tailwind v4) con `dir` absoluto; escribe `<Nombre>.tsx` y `<documento>.theme.css`. Las instancias que solo cambian textos salen como `<Componente label="…" />`, así que construir con instancias da mejor código. `jav_export_html` sigue disponible para una página estática.
 
@@ -33,12 +37,22 @@ Jav Design es el canvas de diseño local del usuario. Tú diseñas a través de 
 
 ```json
 {
-  "intent": "Tarjeta de bienvenida",
+  "intent": "Testimonios",
   "ops": [
-    { "op": "insert", "as": "card", "node": { "type": "frame", "name": "Bienvenida", "x": 0, "y": 0, "width": 360, "layout": "vertical", "gap": 12, "padding": 24, "radius": "$jav.radius.md", "fill": "$jav.surface", "stroke": { "color": "$jav.line", "width": 1 } } },
-    { "op": "insert", "parent": "@card", "node": { "type": "text", "text": "Hola, Jav", "fontSize": 24, "fontWeight": 700, "color": "$jav.ink" } },
-    { "op": "insert", "parent": "@card", "as": "cta", "node": { "type": "instance", "ref": "jav-button" } },
-    { "op": "update", "id": "@cta", "props": { "width": "fill", "justify": "center" } }
+    { "op": "insert", "as": "sec", "node": { "type": "frame", "name": "Testimonios", "x": 0, "y": 0, "width": 1120, "layout": "vertical", "gap": 32, "padding": 48, "fill": "$jav.paper" } },
+    { "op": "insert", "parent": "@sec", "node": { "type": "instance", "ref": "jav-section-heading", "overrides": { "jav-sechead-eyebrow": { "text": "Testimonios" }, "jav-sechead-title": { "text": "Equipos que ya diseñan con Jav" } } } },
+    { "op": "insert", "parent": "@sec", "as": "row", "node": { "type": "frame", "name": "Fila", "width": "fill", "layout": "horizontal", "gap": 16 } },
+    { "op": "insert", "parent": "@row", "as": "t1", "node": { "type": "frame", "name": "Tarjeta", "width": "fill", "layout": "vertical", "gap": 12, "padding": 24, "radius": "$jav.radius.md", "fill": "$jav.surface", "stroke": { "color": "$jav.line", "width": 1 }, "children": [
+      { "type": "text", "name": "Cita", "text": "Pasamos de boceto a código en un día.", "width": "fill", "fontSize": "$jav.text.size.lg", "color": "$jav.ink" },
+      { "type": "text", "name": "Autor", "text": "Marta Gil", "fontSize": "$jav.text.size.sm", "fontWeight": "$jav.text.weight.semibold", "color": "$jav.muted" }
+    ] } },
+    { "op": "repeat", "id": "@t1", "items": [
+      { "as": "t2", "overrides": { "Cita": { "text": "Lo montamos en una tarde." }, "Autor": { "text": "Ana Ruiz" } } },
+      { "as": "t3", "overrides": { "Cita": { "text": "Por fin el diseño y el código coinciden." }, "Autor": { "text": "Luis Pardo" } } }
+    ] },
+    { "op": "update", "id": "@t2.Cita", "props": { "color": "$jav.violet" } }
   ]
 }
 ```
+
+Después: `jav_screenshot({ "id": "<id de @sec>", "context": 120 })`.

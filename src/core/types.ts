@@ -11,9 +11,14 @@ export type Align = "start" | "center" | "end" | "stretch";
 export type Justify = "start" | "center" | "end" | "between";
 export type Padding = NumValue | [NumValue, NumValue] | [NumValue, NumValue, NumValue, NumValue];
 
+/** Lado de un borde. */
+export type StrokeSide = "top" | "right" | "bottom" | "left";
+
+/** Borde interior (no ocupa espacio). Sin `sides`, los cuatro lados. */
 export interface Stroke {
   color: string;
   width: NumValue;
+  sides?: StrokeSide[];
 }
 
 export interface Shadow {

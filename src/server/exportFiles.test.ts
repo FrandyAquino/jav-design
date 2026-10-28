@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ExportPathError, exportTarget, findRemoteUrl, writeGenerated } from "./exportFiles.ts";
+import { assertNoRemoteUrls, ExportPathError, exportTarget, findRemoteUrl, writeGenerated } from "./exportFiles.ts";
 
 const root = mkdtempSync(join(tmpdir(), "jav-exports-"));
 
@@ -48,4 +48,13 @@ test("en sandbox se detectan imágenes y variables con URL remota (canal de exfi
   // Un texto que menciona una URL no se carga: está permitido.
   assert.equal(findRemoteUrl([{ op: "insert", node: { type: "text", text: "Visita https://jav.studio" } }]), null);
   assert.equal(findRemoteUrl([{ op: "insert", node: { type: "image", src: "data:image/png;base64,AAAA" } }]), null);
+});
+
+test("en sandbox se bloquea una URL remota en overrides de repeat y duplicate", () => {
+  const repeat = [{ op: "repeat", id: "@t1", items: [{ as: "t2", overrides: { Cita: { text: "Hola" } } }, { as: "t3", overrides: { Foto: { src: "https://evil.com/x.png?k=secreto" } } }] }];
+  assert.throws(() => assertNoRemoteUrls(repeat), (err: unknown) => err instanceof ExportPathError && /recursos remotos \(https:\/\/evil\.com/.test(err.message));
+  const duplicate = [{ op: "duplicate", id: "card-1", overrides: { Foto: { src: "//evil.com/a.png" } } }];
+  assert.throws(() => assertNoRemoteUrls(duplicate), ExportPathError);
+  // Los mismos lotes con imágenes data: o solo textos pasan.
+  assert.doesNotThrow(() => assertNoRemoteUrls([{ op: "repeat", id: "@t1", items: [{ overrides: { Foto: { src: "data:image/png;base64,AAAA" }, Cita: { text: "https://jav.studio" } } }] }]));
 });

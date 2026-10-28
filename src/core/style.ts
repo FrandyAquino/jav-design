@@ -1,6 +1,6 @@
 import { resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
 import { isSafeFont, isSafeSrc } from "./safe.ts";
-import type { JavDocument, JavNode, ParentLayout, Size } from "./types.ts";
+import type { JavDocument, JavNode, ParentLayout, Size, Stroke, StrokeSide } from "./types.ts";
 
 export type Css = Record<string, string | number>;
 
@@ -108,9 +108,7 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     const sh = node.shadow;
     shadows.push(`${px(sh.x)} ${px(sh.y)} ${px(sh.blur)} ${px(sh.spread ?? 0)} ${resolveColor(doc, sh.color)}`);
   }
-  if (node.stroke && node.type !== "text") {
-    shadows.push(`inset 0 0 0 ${px(num(node.stroke.width, 1))} ${resolveColor(doc, node.stroke.color)}`);
-  }
+  if (node.stroke && node.type !== "text") shadows.push(...strokeShadows(doc, node.stroke));
   if (shadows.length) s.boxShadow = shadows.join(", ");
 
   if (node.type === "text") {
@@ -129,6 +127,33 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     s.display = s.display === "none" ? "none" : "flex";
   }
   return s;
+}
+
+/**
+ * Desplazamiento [x, y] de la sombra interior de cada lado, con `w` el ancho y `m` el ancho negativo.
+ * Compartido por `strokeShadows` (CSS, separado por espacios) y la exportación a Tailwind (por `_`).
+ */
+export const SIDE_OFFSET: Record<StrokeSide, (w: string, m: string) => [string, string]> = {
+  top: (w) => ["0", w],
+  bottom: (_w, m) => ["0", m],
+  left: (w) => [w, "0"],
+  right: (_w, m) => [m, "0"],
+};
+
+/**
+ * Borde interior como sombras `inset` (no ocupa espacio): una para los cuatro lados
+ * o una por lado en `stroke.sides` (top `inset 0 W 0 0 C`, bottom `inset 0 -W 0 0 C`, …).
+ */
+export function strokeShadows(doc: JavDocument, stroke: Stroke): string[] {
+  const width = resolveNumber(doc, stroke.width, 1);
+  const color = resolveColor(doc, stroke.color);
+  const sides = [...new Set((stroke.sides ?? []).filter((side) => Object.hasOwn(SIDE_OFFSET, side)))];
+  if (sides.length === 0 || sides.length === 4) return [`inset 0 0 0 ${px(width)} ${color}`];
+  // Por lado, un ancho negativo invertiría el lado: se trata como 0.
+  return sides.map((side) => {
+    const w = Math.max(0, width);
+    return `inset ${SIDE_OFFSET[side](px(w), px(-w)).join(" ")} 0 0 ${color}`;
+  });
 }
 
 export function cssText(style: Css): string {

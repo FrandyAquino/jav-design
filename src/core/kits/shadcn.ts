@@ -25,6 +25,20 @@ export const SHADCN_VARIABLES: Record<string, Variable> = {
   "radius.md": { type: "number", value: 8 },
   "radius.lg": { type: "number", value: 10 },
   "radius.xl": { type: "number", value: 14 },
+  // Escala tipográfica de Tailwind: el export genera `text-h2`, `font-semibold`…
+  "text.size.h1": { type: "number", value: 36 },
+  "text.size.h2": { type: "number", value: 30 },
+  "text.size.h3": { type: "number", value: 24 },
+  "text.size.h4": { type: "number", value: 20 },
+  "text.size.lg": { type: "number", value: 18 },
+  "text.size.base": { type: "number", value: 16 },
+  "text.size.sm": { type: "number", value: 14 },
+  "text.size.xs": { type: "number", value: 12 },
+  "text.weight.normal": { type: "number", value: 400 },
+  "text.weight.medium": { type: "number", value: 500 },
+  "text.weight.semibold": { type: "number", value: 600 },
+  "text.weight.bold": { type: "number", value: 700 },
+  "text.weight.extrabold": { type: "number", value: 800 },
 };
 
 const SHADOW_XS = { x: 0, y: 1, blur: 2, color: "rgba(0,0,0,0.05)" };
@@ -35,7 +49,7 @@ const t = (id: string, text: string, extra: Partial<JavNode> = {}): JavNode => (
   type: "text",
   name: text.slice(0, 24),
   text,
-  fontSize: 14,
+  fontSize: "$text.size.sm",
   color: "$foreground",
   lineHeight: 1.43,
   ...extra,
@@ -48,7 +62,7 @@ const section = (id: string, title: string, children: JavNode[]): JavNode => ({
   width: "fill",
   layout: "vertical",
   gap: 12,
-  children: [t(`${id}-t`, title, { fontSize: 12, fontWeight: 500, color: "$muted-foreground" }), ...children],
+  children: [t(`${id}-t`, title, { fontSize: "$text.size.xs", fontWeight: "$text.weight.medium", color: "$muted-foreground" }), ...children],
 });
 
 const row = (id: string, children: JavNode[]): JavNode => ({ id, type: "frame", layout: "horizontal", align: "center", gap: 12, wrap: true, width: "fill", children });
@@ -67,7 +81,7 @@ function button(id: string, name: string, label: string, style: Partial<JavNode>
     padding: [8, 16],
     radius: "$radius.md",
     ...style,
-    children: [t(`${id}-label`, label, { fontWeight: 500, color: labelColor })],
+    children: [t(`${id}-label`, label, { fontWeight: "$text.weight.medium", color: labelColor })],
   };
 }
 
@@ -82,7 +96,7 @@ function badge(id: string, name: string, label: string, style: Partial<JavNode>,
     padding: [2, 8],
     radius: "$radius.md",
     ...style,
-    children: [t(`${id}-label`, label, { fontSize: 12, fontWeight: 500, lineHeight: 1.33, color })],
+    children: [t(`${id}-label`, label, { fontSize: "$text.size.xs", fontWeight: "$text.weight.medium", lineHeight: 1.33, color })],
   };
 }
 
@@ -112,7 +126,7 @@ const field: JavNode = {
   layout: "vertical",
   gap: 8,
   children: [
-    t("sh-field-label", "Email", { fontWeight: 500, lineHeight: 1 }),
+    t("sh-field-label", "Email", { fontWeight: "$text.weight.medium", lineHeight: 1 }),
     { id: "sh-field-input", type: "instance", ref: "sh-input", width: "fill" },
   ],
 };
@@ -199,7 +213,7 @@ const avatar: JavNode = {
   radius: 999,
   fill: "$muted",
   clip: true,
-  children: [t("sh-avatar-initials", "JV", { fontSize: 13, fontWeight: 500 })],
+  children: [t("sh-avatar-initials", "JV", { fontSize: 13, fontWeight: "$text.weight.medium" })],
 };
 
 const progress: JavNode = {
@@ -248,7 +262,7 @@ const alert: JavNode = {
       layout: "vertical",
       gap: 2,
       children: [
-        t("sh-alert-title", "Cambios guardados", { fontWeight: 500 }),
+        t("sh-alert-title", "Cambios guardados", { fontWeight: "$text.weight.medium" }),
         t("sh-alert-description", "Tus agentes ya pueden usar la nueva versión del kit.", { color: "$muted-foreground", width: "fill" }),
       ],
     },
@@ -278,7 +292,7 @@ const tabs: JavNode = {
       radius: "$radius.md",
       fill: "$background",
       shadow: SHADOW_SM,
-      children: [t("sh-tabs-active-label", "Cuenta", { fontWeight: 500 })],
+      children: [t("sh-tabs-active-label", "Cuenta", { fontWeight: "$text.weight.medium" })],
     },
     {
       id: "sh-tabs-inactive",
@@ -288,7 +302,7 @@ const tabs: JavNode = {
       layout: "horizontal",
       align: "center",
       padding: [4, 12],
-      children: [t("sh-tabs-inactive-label", "Contraseña", { fontWeight: 500, color: "$muted-foreground" })],
+      children: [t("sh-tabs-inactive-label", "Contraseña", { fontWeight: "$text.weight.medium", color: "$muted-foreground" })],
     },
   ],
 };
@@ -316,7 +330,7 @@ const card: JavNode = {
       gap: 6,
       padding: [0, 24],
       children: [
-        t("sh-card-title", "Proyecto Jav", { fontWeight: 600, lineHeight: 1 }),
+        t("sh-card-title", "Proyecto Jav", { fontWeight: "$text.weight.semibold", lineHeight: 1 }),
         t("sh-card-description", "Despliega tu nuevo diseño en un clic.", { color: "$muted-foreground", width: "fill" }),
       ],
     },
@@ -346,6 +360,38 @@ const card: JavNode = {
   ],
 };
 
+const sectionHeading: JavNode = {
+  id: "sh-section-heading",
+  type: "frame",
+  name: "shadcn/SectionHeading",
+  reusable: true,
+  width: "fill",
+  layout: "vertical",
+  gap: 12,
+  align: "start",
+  children: [
+    t("sh-section-heading-eyebrow", "Antetítulo", {
+      fontSize: "$text.size.sm",
+      fontWeight: "$text.weight.medium",
+      color: "$muted-foreground",
+    }),
+    t("sh-section-heading-title", "Título de la sección", {
+      fontSize: "$text.size.h2",
+      fontWeight: "$text.weight.semibold",
+      color: "$foreground",
+      letterSpacing: -0.75,
+      lineHeight: 1.2,
+      width: "fill",
+    }),
+    t("sh-section-heading-description", "Una o dos frases que explican por qué importa esta sección.", {
+      fontSize: "$text.size.base",
+      color: "$muted-foreground",
+      lineHeight: 1.5,
+      width: "fill",
+    }),
+  ],
+};
+
 export const SHADCN_KIT: JavNode = {
   id: "sh-kit",
   type: "frame",
@@ -367,7 +413,7 @@ export const SHADCN_KIT: JavNode = {
       layout: "vertical",
       gap: 4,
       children: [
-        t("sh-kit-title", "shadcn/ui", { fontSize: 24, fontWeight: 600, letterSpacing: -0.5 }),
+        t("sh-kit-title", "shadcn/ui", { fontSize: "$text.size.h3", fontWeight: "$text.weight.semibold", letterSpacing: -0.5 }),
         t("sh-kit-sub", "Componentes base para Jav Design · tema neutral", { color: "$muted-foreground" }),
       ],
     },
@@ -396,6 +442,7 @@ export const SHADCN_KIT: JavNode = {
       tabs,
     ]),
     section("sh-sec-feedback", "Feedback", [alert, card]),
+    section("sh-sec-typography", "Tipografía", [sectionHeading]),
   ],
 };
 
@@ -408,8 +455,8 @@ const demoField = (id: string, label: string, value: string, extra?: JavNode): J
   gap: 8,
   children: [
     extra
-      ? { id: `${id}-row`, type: "frame", width: "fill", layout: "horizontal", justify: "between", align: "center", children: [t(`${id}-label`, label, { fontWeight: 500, lineHeight: 1 }), extra] }
-      : t(`${id}-label`, label, { fontWeight: 500, lineHeight: 1 }),
+      ? { id: `${id}-row`, type: "frame", width: "fill", layout: "horizontal", justify: "between", align: "center", children: [t(`${id}-label`, label, { fontWeight: "$text.weight.medium", lineHeight: 1 }), extra] }
+      : t(`${id}-label`, label, { fontWeight: "$text.weight.medium", lineHeight: 1 }),
     { id: `${id}-input`, type: "instance", ref: "sh-input", width: "fill", overrides: { "sh-input-value": { text: value, color: "$foreground" } } },
   ],
 });
@@ -452,7 +499,7 @@ export const SHADCN_DEMO: JavNode = {
           gap: 6,
           padding: [0, 24],
           children: [
-            t("sh-demo-title", "Entra a Jav Studio", { fontSize: 16, fontWeight: 600, lineHeight: 1 }),
+            t("sh-demo-title", "Entra a Jav Studio", { fontSize: "$text.size.base", fontWeight: "$text.weight.semibold", lineHeight: 1 }),
             t("sh-demo-desc", "Usa tu correo para seguir diseñando con tus agentes.", { color: "$muted-foreground", width: "fill" }),
           ],
         },
@@ -466,7 +513,7 @@ export const SHADCN_DEMO: JavNode = {
           padding: [0, 24],
           children: [
             demoField("sh-demo-email", "Email", "jav@jav.studio"),
-            demoField("sh-demo-pass", "Contraseña", "••••••••", t("sh-demo-forgot", "¿La olvidaste?", { color: "$foreground", fontSize: 14 })),
+            demoField("sh-demo-pass", "Contraseña", "••••••••", t("sh-demo-forgot", "¿La olvidaste?", { color: "$foreground", fontSize: "$text.size.sm" })),
           ],
         },
         {

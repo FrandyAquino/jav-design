@@ -16,6 +16,20 @@ export const JAV_VARIABLES: Record<string, Variable> = {
   "jav.space.sm": { type: "number", value: 8 },
   "jav.space.md": { type: "number", value: 16 },
   "jav.space.lg": { type: "number", value: 28 },
+  "jav.text.size.display": { type: "number", value: 56, description: "Título de hero" },
+  "jav.text.size.h1": { type: "number", value: 40, description: "Título de página" },
+  "jav.text.size.h2": { type: "number", value: 32, description: "Título de sección" },
+  "jav.text.size.h3": { type: "number", value: 24, description: "Subsección" },
+  "jav.text.size.h4": { type: "number", value: 20, description: "Título de tarjeta" },
+  "jav.text.size.lg": { type: "number", value: 16, description: "Cuerpo destacado y descripciones" },
+  "jav.text.size.body": { type: "number", value: 14, description: "Cuerpo" },
+  "jav.text.size.sm": { type: "number", value: 13, description: "Texto secundario" },
+  "jav.text.size.eyebrow": { type: "number", value: 12, description: "Antetítulos y etiquetas" },
+  "jav.text.weight.regular": { type: "number", value: 400, description: "Peso regular" },
+  "jav.text.weight.medium": { type: "number", value: 500, description: "Peso medio" },
+  "jav.text.weight.semibold": { type: "number", value: 600, description: "Peso seminegrita" },
+  "jav.text.weight.bold": { type: "number", value: 700, description: "Peso negrita" },
+  "jav.text.weight.extrabold": { type: "number", value: 800, description: "Peso extranegrita" },
 };
 
 const text = (id: string, value: string, extra: Partial<JavNode> = {}): JavNode => ({
@@ -23,7 +37,7 @@ const text = (id: string, value: string, extra: Partial<JavNode> = {}): JavNode 
   type: "text",
   name: value.slice(0, 24),
   text: value,
-  fontSize: 14,
+  fontSize: "$jav.text.size.body",
   color: "$jav.ink",
   ...extra,
 });
@@ -43,7 +57,7 @@ export const JAV_KIT: JavNode = {
   radius: "$jav.radius.lg",
   stroke: { color: "$jav.line", width: 1 },
   children: [
-    text("kit-title", "Jav Kit", { fontSize: 22, fontWeight: 700 }),
+    text("kit-title", "Jav Kit", { fontSize: 22, fontWeight: "$jav.text.weight.bold" }),
     {
       id: "jav-button",
       type: "frame",
@@ -57,7 +71,7 @@ export const JAV_KIT: JavNode = {
       fill: "$jav.violet",
       children: [
         { id: "btn-icon", type: "icon", icon: "sparkles", width: 16, height: 16, color: "#FFFFFF" },
-        text("btn-label", "Crear con Jav", { color: "#FFFFFF", fontWeight: 600 }),
+        text("btn-label", "Crear con Jav", { color: "#FFFFFF", fontWeight: "$jav.text.weight.semibold" }),
       ],
     },
     {
@@ -70,7 +84,7 @@ export const JAV_KIT: JavNode = {
       padding: [4, 10],
       radius: 999,
       fill: "$jav.violet.soft",
-      children: [text("badge-label", "Nuevo", { fontSize: 12, fontWeight: 600, color: "$jav.violet" })],
+      children: [text("badge-label", "Nuevo", { fontSize: "$jav.text.size.eyebrow", fontWeight: "$jav.text.weight.semibold", color: "$jav.violet" })],
     },
     {
       id: "jav-stat",
@@ -93,12 +107,44 @@ export const JAV_KIT: JavNode = {
           justify: "between",
           align: "center",
           children: [
-            text("stat-title", "Diseños creados", { color: "$jav.muted", fontSize: 13 }),
+            text("stat-title", "Diseños creados", { color: "$jav.muted", fontSize: "$jav.text.size.sm" }),
             { id: "stat-icon", type: "icon", icon: "layers", width: 18, height: 18, color: "$jav.violet" },
           ],
         },
-        text("stat-value", "128", { fontSize: 32, fontWeight: 700, letterSpacing: -0.8 }),
-        text("stat-delta", "+12% esta semana", { fontSize: 12, color: "$jav.mint", fontWeight: 600 }),
+        text("stat-value", "128", { fontSize: "$jav.text.size.h2", fontWeight: "$jav.text.weight.bold", letterSpacing: -0.8 }),
+        text("stat-delta", "+12% esta semana", { fontSize: "$jav.text.size.eyebrow", color: "$jav.mint", fontWeight: "$jav.text.weight.semibold" }),
+      ],
+    },
+    {
+      id: "jav-section-heading",
+      type: "frame",
+      name: "Jav/Encabezado de sección",
+      reusable: true,
+      width: "fill",
+      layout: "vertical",
+      gap: 12,
+      align: "start",
+      children: [
+        text("jav-sechead-eyebrow", "Antetítulo", {
+          fontSize: "$jav.text.size.eyebrow",
+          fontWeight: "$jav.text.weight.semibold",
+          color: "$jav.violet",
+          letterSpacing: 0.6,
+        }),
+        text("jav-sechead-title", "Título de la sección", {
+          fontSize: "$jav.text.size.h2",
+          fontWeight: "$jav.text.weight.bold",
+          color: "$jav.ink",
+          letterSpacing: -0.8,
+          lineHeight: 1.15,
+          width: "fill",
+        }),
+        text("jav-sechead-description", "Una o dos frases que explican por qué importa esta sección.", {
+          fontSize: "$jav.text.size.lg",
+          color: "$jav.muted",
+          lineHeight: 1.5,
+          width: "fill",
+        }),
       ],
     },
   ],
@@ -117,7 +163,7 @@ const navItem = (id: string, icon: string, label: string, active = false): JavNo
   ...(active ? { fill: "$jav.violet.soft" } : {}),
   children: [
     { id: `${id}-i`, type: "icon", icon, width: 18, height: 18, color: active ? "$jav.violet" : "$jav.muted" },
-    text(`${id}-t`, label, { fontWeight: active ? 600 : 500, color: active ? "$jav.violet" : "$jav.ink" }),
+    text(`${id}-t`, label, { fontWeight: active ? "$jav.text.weight.semibold" : "$jav.text.weight.medium", color: active ? "$jav.violet" : "$jav.ink" }),
   ],
 });
 
@@ -166,9 +212,9 @@ export const JAV_DEMO: JavNode = {
               layout: "horizontal",
               align: "center",
               justify: "center",
-              children: [text("brand-j", "J", { color: "#FFFFFF", fontWeight: 800, fontSize: 17 })],
+              children: [text("brand-j", "J", { color: "#FFFFFF", fontWeight: "$jav.text.weight.extrabold", fontSize: 17 })],
             },
-            text("brand-name", "Jav Studio", { fontSize: 17, fontWeight: 700 }),
+            text("brand-name", "Jav Studio", { fontSize: 17, fontWeight: "$jav.text.weight.bold" }),
           ],
         },
         navItem("nav-home", "layout-dashboard", "Inicio", true),
@@ -203,7 +249,7 @@ export const JAV_DEMO: JavNode = {
               layout: "vertical",
               gap: 6,
               children: [
-                text("hello", "Hola, Jav 👋", { fontSize: 30, fontWeight: 700, letterSpacing: -0.6 }),
+                text("hello", "Hola, Jav 👋", { fontSize: 30, fontWeight: "$jav.text.weight.bold", letterSpacing: -0.6 }),
                 text("sub", "Tus agentes diseñaron 14 pantallas hoy.", { color: "$jav.muted", fontSize: 15 }),
               ],
             },
@@ -279,8 +325,8 @@ export const JAV_DEMO: JavNode = {
                   layout: "vertical",
                   gap: 2,
                   children: [
-                    text(`row-${i}-t`, title, { fontWeight: 600 }),
-                    text(`row-${i}-m`, meta, { fontSize: 13, color: "$jav.muted" }),
+                    text(`row-${i}-t`, title, { fontWeight: "$jav.text.weight.semibold" }),
+                    text(`row-${i}-m`, meta, { fontSize: "$jav.text.size.sm", color: "$jav.muted" }),
                   ],
                 },
                 { id: `row-${i}-b`, type: "instance", ref: "jav-badge", overrides: { "badge-label": { text: badge } } },

@@ -18,7 +18,8 @@ Canvas de diseño local para trabajar con agentes vía MCP. Código original (no
 - `npm run dev` — servidor + Vite (http://localhost:5173, proxy a 4573).
 - `npm start` — compila el editor y lo sirve en http://localhost:4573.
 - `npm test` — pruebas del núcleo. `npm run typecheck`.
-- `npx tsx scripts/smoke-mcp.ts <carpeta>` — prueba de punta a punta del MCP (requiere el editor abierto para capturas).
+- `npx tsx scripts/smoke-mcp.ts [carpeta] [--no-build]` — prueba de punta a punta del MCP con servidor, documentos y Chrome aislados (puerto 4592); compila de verdad el export React. Salida por defecto en `.factory/smoke/`.
+- `npx tsx scripts/gen-lucide-icons.ts` — regenera `src/core/lucideIcons.gen.ts` al actualizar lucide-react (una prueba falla si no coincide).
 
 ## Convenciones
 

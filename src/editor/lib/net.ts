@@ -1,8 +1,8 @@
-import { toPng } from "html-to-image";
 import type { AgentSettings, ProviderCapabilities } from "../../core/agentSettings.ts";
 import type { AgentProvider, AgentRole, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { Op } from "../../core/ops.ts";
 import type { JavDocument, Variable } from "../../core/types.ts";
+import { screenshot } from "./screenshot.ts";
 import { useEditor, type ActivityEntry, type DocInfo } from "./store.ts";
 
 type ServerMessage =
@@ -10,7 +10,7 @@ type ServerMessage =
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
-  | { type: "screenshot"; reqId: number; id: string; scale: number }
+  | { type: "screenshot"; reqId: number; id: string; scale: number; context?: number }
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
   | { type: "agent:thread"; thread: ChatThread }
   | { type: "agent:removed"; id: string }
@@ -55,28 +55,6 @@ export function showError(message: string) {
   useEditor.setState({ error: message });
   clearTimeout(errorTimer);
   errorTimer = setTimeout(() => useEditor.setState({ error: null }), 6000);
-}
-
-async function screenshot(id: string, scale: number) {
-  const el = document.querySelector<HTMLElement>(`[data-jav-world] [data-jav-id="${CSS.escape(id)}"]`);
-  if (!el) throw new Error(`el nodo "${id}" no está renderizado en el editor`);
-  await document.fonts.ready;
-  const width = el.offsetWidth;
-  const height = el.offsetHeight;
-  // Se captura una copia fuera de pantalla en el origen: el original depende de su
-  // posición en el canvas y del layout del padre (fill), así que se fija el tamaño medido.
-  const host = document.createElement("div");
-  host.style.cssText = "position:fixed;left:-100000px;top:0;pointer-events:none";
-  const clone = el.cloneNode(true) as HTMLElement;
-  Object.assign(clone.style, { position: "relative", left: "0", top: "0", margin: "0", width: `${width}px`, height: `${height}px`, flex: "none" });
-  host.appendChild(clone);
-  document.body.appendChild(host);
-  try {
-    const url = await toPng(clone, { pixelRatio: scale, width, height, cacheBust: true });
-    return { data: url.slice(url.indexOf(",") + 1), width: Math.round(width * scale), height: Math.round(height * scale) };
-  } finally {
-    host.remove();
-  }
 }
 
 function onMessage(msg: ServerMessage) {
@@ -127,7 +105,7 @@ function onMessage(msg: ServerMessage) {
       showError(msg.message);
       return;
     case "screenshot":
-      screenshot(msg.id, msg.scale)
+      screenshot(msg.id, msg.scale, msg.context)
         .then((data) => send({ type: "result", reqId: msg.reqId, ok: true, data }))
         .catch((err: unknown) =>
           send({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) }),

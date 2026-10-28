@@ -1,8 +1,9 @@
 import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
 import { commentSafe, cssSafe } from "./safe.ts";
-import { DEFAULT_FONT, defaultSize, iconKey, safeFont, safeSrc } from "./style.ts";
+import { iconComponent } from "./icons.ts";
+import { DEFAULT_FONT, defaultSize, safeFont, safeSrc, SIDE_OFFSET } from "./style.ts";
 import { locate, walk } from "./tree.ts";
-import type { JavDocument, JavNode, NodeProps, NumValue, ParentLayout, Size } from "./types.ts";
+import type { JavDocument, JavNode, NodeProps, NumValue, ParentLayout, Size, Stroke } from "./types.ts";
 
 /**
  * Exporta un nodo como componente React + Tailwind v4. Los componentes Jav usados
@@ -22,33 +23,62 @@ type Context = ParentLayout | "standalone";
 
 const slug = (name: string) => name.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
 
-type TokenKind = "color" | "radius" | "spacing" | "raw";
+type TokenKind = "color" | "radius" | "spacing" | "fontSize" | "fontWeight" | "raw";
+
+/** Namespace del tema de Tailwind v4 para cada tipo de token (`--text-*` da `text-*`, `--font-weight-*` da `font-*`). */
+const NAMESPACE: Record<Exclude<TokenKind, "raw">, string> = {
+  color: "color",
+  radius: "radius",
+  spacing: "spacing",
+  fontSize: "text",
+  fontWeight: "font-weight",
+};
+
+const FONT_SIZE_NAME = /(^|-)(text|font)-size(-|$)/;
+const FONT_WEIGHT_NAME = /(^|-)(text|font)-weight(-|$)/;
 
 function tokenKind(doc: JavDocument, name: string): TokenKind {
   const v = doc.variables[name];
   if (!v) return "raw";
   if (v.type === "color") return "color";
-  if (v.type === "number" && /radius|round/i.test(name)) return "radius";
-  if (v.type === "number" && /space|spacing|gap|pad|size/i.test(name)) return "spacing";
+  if (v.type !== "number") return "raw";
+  // Los tipográficos van antes que `size → spacing`: `jav.text.size.h2` es un tamaño de letra, no un espacio.
+  const s = slug(name);
+  if (FONT_SIZE_NAME.test(s)) return "fontSize";
+  if (FONT_WEIGHT_NAME.test(s)) return "fontWeight";
+  if (/radius|round/i.test(name)) return "radius";
+  if (/space|spacing|gap|pad|size/i.test(name)) return "spacing";
   return "raw";
 }
 
-/** Nombre de utilidad: `jav.radius.md` en el namespace radius → `jav-md` (rounded-jav-md). */
+/**
+ * Nombre de utilidad dentro de su namespace: `jav.radius.md` → `jav-md` (rounded-jav-md),
+ * `jav.text.size.h2` → `jav-h2` (text-jav-h2), `text.weight.semibold` → `semibold` (font-semibold).
+ */
 function tokenSlug(name: string, kind: TokenKind): string {
   const s = slug(name);
-  if (kind === "radius") return s.replace(/-?(radius|round)-?/, "-").replace(/^-|-$/g, "") || s;
-  if (kind === "spacing") return s.replace(/-?(spacing|space)-?/, "-").replace(/^-|-$/g, "") || s;
+  const strip = (re: RegExp) => s.replace(re, "-").replace(/^-|-$/g, "") || s;
+  if (kind === "radius") return strip(/-?(radius|round)-?/);
+  if (kind === "spacing") return strip(/-?(spacing|space)-?/);
+  if (kind === "fontSize") return strip(/-?(text|font)-size-?/);
+  if (kind === "fontWeight") return strip(/-?(text|font)-weight-?/);
   return s;
+}
+
+/** `var(--…)` de cualquier token, con el nombre que tiene en el tema (o en :root si es raw). */
+function tokenVar(name: string, kind: TokenKind): string {
+  return kind === "raw" ? `var(--${slug(name)})` : `var(--${NAMESPACE[kind]}-${tokenSlug(name, kind)})`;
 }
 
 export function themeCss(doc: JavDocument): string {
   const theme: string[] = [];
   const root: string[] = [];
   for (const [name, v] of Object.entries(doc.variables).sort(([a], [b]) => a.localeCompare(b))) {
-    const value = typeof v.value === "number" ? `${v.value}px` : cssSafe(String(v.value));
     const kind = tokenKind(doc, name);
+    // Los pesos son números sin unidad (600), el resto de números son píxeles.
+    const value = typeof v.value === "number" ? (kind === "fontWeight" ? `${v.value}` : `${v.value}px`) : cssSafe(String(v.value));
     if (kind === "raw") root.push(`  --${slug(name)}: ${v.type === "string" ? JSON.stringify(String(v.value)) : value};`);
-    else theme.push(`  --${kind}-${tokenSlug(name, kind)}: ${value};`);
+    else theme.push(`  --${NAMESPACE[kind]}-${tokenSlug(name, kind)}: ${value};`);
   }
   let css = `/* Tokens de ${commentSafe(doc.name)} · generado por Jav Design */\n@theme {\n${theme.join("\n")}\n}\n`;
   if (root.length) css += `\n:root {\n${root.join("\n")}\n}\n`;
@@ -74,7 +104,7 @@ class Builder {
     const name = this.varName(v);
     if (name) {
       const kind = tokenKind(this.doc, name);
-      return kind === "spacing" ? `${prefix}-${tokenSlug(name, kind)}` : `${prefix}-[var(--${kind === "raw" ? "" : kind + "-"}${tokenSlug(name, kind)})]`;
+      return kind === "spacing" ? `${prefix}-${tokenSlug(name, kind)}` : `${prefix}-[${tokenVar(name, kind)}]`;
     }
     const n = resolveNumber(this.doc, v);
     return Number.isInteger(n) && n >= 0 && n <= 384 ? `${prefix}-${n / 4}` : `${prefix}-[${px(n)}]`;
@@ -84,10 +114,34 @@ class Builder {
     const name = this.varName(v);
     if (name) {
       const kind = tokenKind(this.doc, name);
-      return kind === "color" ? `${prefix}-${slug(name)}` : `${prefix}-[var(--${kind === "raw" ? "" : kind + "-"}${tokenSlug(name, kind)})]`;
+      return kind === "color" ? `${prefix}-${slug(name)}` : `${prefix}-[${tokenVar(name, kind)}]`;
     }
     const resolved = resolveColor(this.doc, v) ?? MISSING_COLOR;
     return `${prefix}-[${arb(resolved)}]`;
+  }
+
+  /** Color dentro de un valor arbitrario (sombras): `var(--color-…)` si es token, literal si no. */
+  colorValue(v: string): string {
+    const name = this.varName(v);
+    if (name) return tokenVar(name, tokenKind(this.doc, name));
+    return arb(resolveColor(this.doc, v) ?? MISSING_COLOR);
+  }
+
+  /**
+   * Borde interior. Completo: `inset-ring`. Por lado: una sola `inset-shadow-[…]` con una sombra por
+   * lado (Tailwind añade `inset` a cada una), igual que `strokeShadows` en el canvas y el HTML.
+   */
+  stroke(stroke: Stroke): string[] {
+    const raw = resolveNumber(this.doc, stroke.width, 1);
+    const w = Number.isFinite(raw) ? Math.max(0, raw) : 1;
+    const sides = [...new Set((stroke.sides ?? []).filter((side) => Object.hasOwn(SIDE_OFFSET, side)))];
+    if (sides.length === 0 || sides.length === 4) {
+      const width = w === 1 ? "inset-ring" : Number.isInteger(w) ? `inset-ring-${w}` : `inset-ring-[${px(w)}]`;
+      return [width, this.color("inset-ring", stroke.color)];
+    }
+    const color = this.colorValue(stroke.color);
+    const shadows = sides.map((side) => `${SIDE_OFFSET[side](px(w), px(-w)).join("_")}_0_0_${color}`);
+    return [`inset-shadow-[${shadows.join(",")}]`];
   }
 
   radius(v: NonNullable<NodeProps["radius"]>): string[] {
@@ -101,7 +155,7 @@ class Builder {
     const name = this.varName(v);
     if (name) {
       const kind = tokenKind(this.doc, name);
-      return kind === "radius" ? `${prefix}-${tokenSlug(name, kind)}` : `${prefix}-[var(--${kind === "raw" ? "" : kind + "-"}${tokenSlug(name, kind)})]`;
+      return kind === "radius" ? `${prefix}-${tokenSlug(name, kind)}` : `${prefix}-[${tokenVar(name, kind)}]`;
     }
     const n = resolveNumber(this.doc, v);
     if (n === 0) return `${prefix}-none`;
@@ -158,10 +212,7 @@ class Builder {
     if (node.type === "ellipse") c.push("rounded-full");
     else if (node.radius !== undefined) c.push(...this.radius(node.radius));
 
-    if (node.stroke && node.type !== "text") {
-      const w = resolveNumber(this.doc, node.stroke.width, 1);
-      c.push(w === 1 ? "inset-ring" : `inset-ring-${w}`, this.color("inset-ring", node.stroke.color));
-    }
+    if (node.stroke && node.type !== "text") c.push(...this.stroke(node.stroke));
     if (node.shadow) {
       const s = node.shadow;
       const color = resolveColor(this.doc, s.color) ?? MISSING_COLOR;
@@ -172,11 +223,17 @@ class Builder {
       const size = node.fontSize ?? 16;
       const sizeVar = this.varName(size);
       if (sizeVar) {
-        c.push(`text-[length:var(--${slug(sizeVar)})]`);
+        const kind = tokenKind(this.doc, sizeVar);
+        // Token tipográfico → `text-jav-h2`; cualquier otro número → la variable con el nombre que tiene en el tema.
+        c.push(kind === "fontSize" ? `text-${tokenSlug(sizeVar, kind)}` : `text-[length:${tokenVar(sizeVar, kind)}]`);
       } else c.push(`text-[${px(resolveNumber(this.doc, size, 16))}]`);
-      const weight = resolveNumber(this.doc, node.fontWeight ?? 400, 400);
-      const named: Record<number, string> = { 100: "thin", 200: "extralight", 300: "light", 400: "normal", 500: "medium", 600: "semibold", 700: "bold", 800: "extrabold", 900: "black" };
-      if (weight !== 400) c.push(named[weight] ? `font-${named[weight]}` : `font-[${weight}]`);
+      const weightVar = this.varName(node.fontWeight);
+      if (weightVar && tokenKind(this.doc, weightVar) === "fontWeight") c.push(`font-${tokenSlug(weightVar, "fontWeight")}`);
+      else {
+        const weight = resolveNumber(this.doc, node.fontWeight ?? 400, 400);
+        const named: Record<number, string> = { 100: "thin", 200: "extralight", 300: "light", 400: "normal", 500: "medium", 600: "semibold", 700: "bold", 800: "extrabold", 900: "black" };
+        if (weight !== 400) c.push(named[weight] ? `font-${named[weight]}` : `font-[${weight}]`);
+      }
       const font = safeFont(this.doc, node.fontFamily);
       if (font !== DEFAULT_FONT) c.push(`font-['${arb(font)}']`);
       c.push(`leading-[${node.lineHeight ?? 1.4}]`);
@@ -309,7 +366,8 @@ class Generator {
       return `${indent}<p ${attr(classes)}>${prop ? `{${prop}}` : jsxText(node.text ?? "")}</p>`;
     }
     if (node.type === "icon") {
-      const icon = iconKey(node.icon ?? "circle-help");
+      // Solo nombres de la lista de Lucide: un icono inexistente rompería el import.
+      const icon = iconComponent(node.icon);
       this.b.icons.add(icon);
       return `${indent}<${icon} ${attr(classes)} aria-hidden />`;
     }

@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { JavValidationError, parseNodeInput, parseUpdateProps, repairDocument, validateDocument } from "./schema.ts";
+import { nodeStyle, strokeShadows } from "./style.ts";
+import type { JavDocument, JavNode } from "./types.ts";
+
+function doc(children: JavNode[] = []): JavDocument {
+  return {
+    format: "jav",
+    version: 1,
+    variables: { "jav.line": { type: "color", value: "#E7E4DC" }, "jav.hair": { type: "number", value: 2 } },
+    children,
+  } as unknown as JavDocument;
+}
+
+test("borde sin sides: una sombra interior en los cuatro lados (como antes)", () => {
+  const node: JavNode = { id: "a", type: "rect", stroke: { color: "#000000", width: 1 } };
+  assert.equal(nodeStyle(doc(), node, "root").boxShadow, "inset 0 0 0 1px #000000");
+});
+
+test("borde solo abajo: sombra interior hacia arriba, sin ocupar espacio", () => {
+  const node: JavNode = { id: "a", type: "frame", stroke: { color: "$jav.line", width: 1, sides: ["bottom"] } };
+  const s = nodeStyle(doc(), node, "root");
+  assert.equal(s.boxShadow, "inset 0 -1px 0 0 #E7E4DC");
+  assert.equal(s.border, undefined);
+});
+
+test("cada lado usa su desplazamiento y el ancho resuelve variables", () => {
+  const shadows = strokeShadows(doc(), { color: "#111111", width: "$jav.hair", sides: ["top", "right", "left"] });
+  assert.deepEqual(shadows, ["inset 0 2px 0 0 #111111", "inset -2px 0 0 0 #111111", "inset 2px 0 0 0 #111111"]);
+});
+
+test("los cuatro lados equivalen a no indicar sides", () => {
+  const all = strokeShadows(doc(), { color: "#111111", width: 1, sides: ["top", "right", "bottom", "left"] });
+  assert.deepEqual(all, ["inset 0 0 0 1px #111111"]);
+});
+
+test("dos lados con sombra: la sombra exterior va primero", () => {
+  const node: JavNode = {
+    id: "a",
+    type: "rect",
+    shadow: { x: 0, y: 4, blur: 12, color: "#00000022" },
+    stroke: { color: "#111111", width: 1, sides: ["top", "bottom"] },
+  };
+  assert.equal(
+    nodeStyle(doc(), node, "root").boxShadow,
+    "0px 4px 12px 0px #00000022, inset 0 1px 0 0 #111111, inset 0 -1px 0 0 #111111",
+  );
+});
+
+test("los textos no pintan borde", () => {
+  const node: JavNode = { id: "t", type: "text", text: "Hola", stroke: { color: "#111111", width: 1, sides: ["bottom"] } };
+  assert.equal(nodeStyle(doc(), node, "root").boxShadow, undefined);
+});
+
+test("stroke.sides válido pasa la validación", () => {
+  const node = parseNodeInput({ type: "frame", stroke: { color: "$jav.line", width: 1, sides: ["bottom", "top"] } });
+  assert.deepEqual(node.stroke?.sides, ["bottom", "top"]);
+  assert.deepEqual(parseUpdateProps({ stroke: { color: "#111111", width: 1, sides: ["left"] } }).stroke, {
+    color: "#111111",
+    width: 1,
+    sides: ["left"],
+  });
+});
+
+test("stroke.sides vacío se rechaza con su mensaje", () => {
+  assert.throws(
+    () => parseUpdateProps({ stroke: { color: "#111111", width: 1, sides: [] } }),
+    (e: Error) =>
+      e instanceof JavValidationError &&
+      e.message === "props.stroke.sides: no puede estar vacío; para quitar el borde usa stroke: null",
+  );
+});
+
+test("stroke.sides repetido, desconocido, de más de 4 o no arreglo se rechaza", () => {
+  const msg = "props.stroke.sides: usa top, right, bottom o left sin repetir";
+  for (const sides of [["top", "top"], ["arriba"], ["top", "right", "bottom", "left", "top"], "bottom", [1]]) {
+    assert.throws(
+      () => parseUpdateProps({ stroke: { color: "#111111", width: 1, sides } }),
+      (e: Error) => e instanceof JavValidationError && e.message === msg,
+      JSON.stringify(sides),
+    );
+  }
+  assert.throws(() => validateDocument(doc([{ id: "a", type: "rect", stroke: { color: "#111111", width: 1, sides: ["top", "top"] } } as JavNode])));
+});
+
+test("repairDocument descarta un stroke con sides inválido y conserva el válido", () => {
+  const d = doc([
+    { id: "a", type: "rect", stroke: { color: "#111111", width: 1, sides: ["arriba"] } } as unknown as JavNode,
+    { id: "b", type: "rect", stroke: { color: "#111111", width: 1, sides: ["bottom"] } },
+  ]);
+  const dropped = repairDocument(d);
+  assert.deepEqual(dropped, ["a.stroke"]);
+  assert.equal(d.children[0].stroke, undefined);
+  assert.deepEqual(d.children[1].stroke?.sides, ["bottom"]);
+});

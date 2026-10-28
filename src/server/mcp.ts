@@ -5,6 +5,7 @@ import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./exportFiles.ts";
+import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/ops.ts";
 import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./guidelines.ts";
 
 const PORT = Number(process.env.JAV_PORT ?? 4573);
@@ -86,6 +87,31 @@ const blockRemote = () => sandboxed() && process.env.JAV_ALLOW_REMOTE !== "1";
 
 const docId = z.string().optional().describe("Id del documento; por defecto el activo");
 
+interface ScreenshotResult {
+  data: string;
+  width: number;
+  height: number;
+  context?: number;
+  nodeRect?: { x: number; y: number; width: number; height: number };
+  scale?: number;
+}
+
+const px = (n: number) => Math.round(n);
+
+/** Texto que acompaña a la captura: tamaño y, con contexto, dónde queda el nodo dentro de la imagen. */
+function screenshotText(id: string, requestedScale: number, shot: ScreenshotResult): string {
+  let text = `${id}: ${shot.width}×${shot.height}px`;
+  const r = shot.nodeRect;
+  if (shot.context && shot.context > 0 && r) {
+    text += ` con ${shot.context} px de contexto; el nodo ocupa x ${px(r.x)}, y ${px(r.y)}, ${px(r.width)}×${px(r.height)} px dentro de la imagen`;
+  }
+  const sent = Math.min(Math.max(requestedScale, 0.25), 3);
+  if (typeof shot.scale === "number" && shot.scale < sent - 1e-6) {
+    text += ` (escala reducida a ${Math.round(shot.scale * 100) / 100} para no pasar de 4000 px)`;
+  }
+  return text;
+}
+
 server.registerTool(
   "jav_get_state",
   {
@@ -142,11 +168,20 @@ server.registerTool(
 server.registerTool(
   "jav_batch_design",
   {
-    description: `Crea y modifica el diseño con un lote de operaciones atómico.\n\n${OPS_REFERENCE}`,
+    description:
+      "Crea y modifica el diseño con un lote de operaciones atómico (si una op falla, no se aplica nada). " +
+      `Hasta ${MAX_OPS_PER_BATCH} ops y ${MAX_CREATED_PER_BATCH} nodos creados por lote.\n` +
+      "- duplicate acepta overrides: cambios en descendientes de la copia por id, name único o @alias ({\"Cita\":{\"text\":\"…\"}}); la raíz se cambia con props.\n" +
+      `- repeat crea hasta ${MAX_REPEAT} copias seguidas en una op: {"op":"repeat","id":"@t1","items":[{"as":"t2","overrides":{"Cita":{"text":"…"}}},{"as":"t3","props":{"fill":"$jav.violet.soft"}}]}. ` +
+      "Con as, @t2 es la copia y @t2.Cita su hijo, usables en ops posteriores.\n" +
+      "- stroke.sides ([\"top\"|\"right\"|\"bottom\"|\"left\"]) dibuja el borde solo en esos lados, sin ocupar espacio.\n" +
+      "- Un icono que no existe en Lucide no falla: se ve como circle-question-mark y warnings sugiere parecidos.\n" +
+      "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
+      OPS_REFERENCE,
     inputSchema: {
       docId,
       intent: z.string().optional().describe("Qué estás haciendo, en pocas palabras; se muestra al usuario en el feed de actividad"),
-      ops: z.array(z.looseObject({ op: z.enum(["insert", "update", "replace", "delete", "move", "duplicate"]) })).min(1).max(40),
+      ops: z.array(z.looseObject({ op: z.enum(["insert", "update", "replace", "delete", "move", "duplicate", "repeat"]) })).min(1).max(MAX_OPS_PER_BATCH),
     },
   },
   (args) =>
@@ -186,16 +221,22 @@ server.registerTool(
 server.registerTool(
   "jav_screenshot",
   {
-    description: "Captura PNG de un nodo renderizado en el editor (requiere el editor abierto). Úsalo para verificar cada sección que construyas.",
-    inputSchema: { id: z.string(), scale: z.number().min(0.25).max(3).optional() },
+    description:
+      "Captura PNG de un nodo renderizado en el editor (requiere el editor abierto). context (px de canvas, 0–800) incluye lo que lo rodea " +
+      "para ver cómo encaja con sus vecinos; el texto indica dónde queda el nodo en la imagen. Úsalo para verificar cada sección que construyas.",
+    inputSchema: {
+      id: z.string(),
+      scale: z.number().min(0.25).max(3).optional(),
+      context: z.number().int().min(0).max(800).optional().describe("Px de canvas alrededor del nodo para ver sus vecinos (0–800)"),
+    },
   },
   async (args) => {
     try {
-      const shot = (await call("screenshot", args)) as { data: string; width: number; height: number };
+      const shot = (await call("screenshot", args)) as ScreenshotResult;
       return {
         content: [
           { type: "image", data: shot.data, mimeType: "image/png" },
-          { type: "text", text: `${args.id}: ${shot.width}×${shot.height}px` },
+          { type: "text", text: screenshotText(args.id, args.scale ?? 1, shot) },
         ],
       } satisfies ToolResult;
     } catch (err) {

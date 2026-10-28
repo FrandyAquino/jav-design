@@ -1,3 +1,4 @@
+import { canonicalIcon, FALLBACK_ICON } from "./icons.ts";
 import { expandInstance } from "./resolve.ts";
 import { cssText, nodeStyle, parentLayoutOf } from "./style.ts";
 import { locate } from "./tree.ts";
@@ -20,7 +21,9 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     return `${indent}<div style="${escapeHtml(style)}"${name}>${escapeHtml(concrete.text ?? "")}</div>`;
   }
   if (concrete.type === "icon") {
-    return `${indent}<div style="${escapeHtml(style)}"${name}><i data-lucide="${escapeHtml(concrete.icon ?? "circle")}" style="width:100%;height:100%"></i></div>`;
+    // Lucide ignora nombres que no conoce y el icono quedaría vacío: siempre un canónico o el de reserva.
+    const icon = canonicalIcon(concrete.icon) ?? FALLBACK_ICON;
+    return `${indent}<div style="${escapeHtml(style)}"${name}><i data-lucide="${escapeHtml(icon)}" style="width:100%;height:100%"></i></div>`;
   }
   const children = (concrete.children ?? [])
     .map((c) => render(doc, c, concrete.layout ?? "none", indent + "  "))

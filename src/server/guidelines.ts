@@ -1,19 +1,32 @@
-export const OPS_REFERENCE = `Formato de jav_batch_design: un arreglo "ops" (máx. 40) que se aplica de forma atómica.
+export const OPS_REFERENCE = `Formato de jav_batch_design: un arreglo "ops" (máx. 40) que se aplica de forma atómica. Un lote crea como mucho 2000 nodos.
 - {"op":"insert","parent":"<id>|null","index":0,"node":{...},"as":"alias"}  → crea un nodo (con children anidados si es frame)
 - {"op":"update","id":"<id>","props":{...}}   → cambia props; valor null borra la prop. "instancia/hijo" crea un override.
 - {"op":"replace","id":"<id>","node":{...}}   → sustituye el nodo completo
 - {"op":"delete","id":"<id>"}
 - {"op":"move","id":"<id>","parent":"<id>|null","index":0}
-- {"op":"duplicate","id":"<id>","parent":"<id>","props":{...},"as":"alias"}
+- {"op":"duplicate","id":"<id>","parent":"<id>","props":{...},"overrides":{"<clave>":{...}},"as":"alias"}  → una copia
+- {"op":"repeat","id":"<id>","parent":"<id>","index":0,"items":[{"as":"t2","props":{...},"overrides":{"<clave>":{...}}}]}
+  → de 1 a 20 copias seguidas, en el orden de items. Sin parent van justo después del original.
+Overrides de duplicate/repeat: props de los descendientes de la copia (la raíz se cambia con props). Clave: "@alias" del lote,
+id de un descendiente, "name" de un descendiente (si es único dentro del original) o "instancia/hijo".
+  {"op":"repeat","id":"@t1","items":[{"as":"t2","overrides":{"Cita":{"text":"Lo montamos en una tarde."},"Autor":{"text":"Ana Ruiz"}}}]}
 Alias: "as":"card" en una op permite usar "@card" como id en ops posteriores del mismo lote. Dentro de node también vale "as".
+Con "as" en duplicate/repeat también se crea "@as.<clave>" por cada clave de overrides (p. ej. "@t2.Cita").
+
+Respuesta: summary (una frase por op), created (árbol de lo creado: id · tipo «nombre» @alias), bindings (alias → id),
+changed (ids tocados) y warnings. Un icono que no existe en Lucide no hace fallar el lote: se ve como circle-question-mark
+y warnings trae parecidos. Lucide no tiene logotipos de marcas (chrome, github, twitter…): usa una imagen o un texto.
 
 Tipos de nodo: frame, rect, ellipse, text, image, icon, instance.
 Props comunes: name, x, y (solo en raíz o en frames con layout "none"), width/height (número | "fill" | "hug"),
-visible, opacity, fill (color, gradiente CSS o $variable), stroke {color,width}, radius (n | [tl,tr,br,bl]),
+visible, opacity, fill (color, gradiente CSS o $variable), stroke {color,width,sides?}, radius (n | [tl,tr,br,bl]),
 shadow {x,y,blur,spread,color}, clip.
+stroke es interior y no ocupa espacio; sides (["top"|"right"|"bottom"|"left"], sin repetir) lo limita a esos lados:
+{"color":"$jav.line","width":1,"sides":["bottom"]}. Sin sides, los cuatro. Para quitarlo, stroke: null.
 Frame: layout ("none"|"horizontal"|"vertical"), gap, padding (n | [v,h] | [t,r,b,l]), align (start|center|end|stretch),
 justify (start|center|end|between), wrap, children.
 Text: text, fontSize, fontWeight, fontFamily, color, lineHeight (multiplicador), letterSpacing, textAlign.
+Usa tokens de tipografía: fontSize "$jav.text.size.h2", fontWeight "$jav.text.weight.bold" (shadcn: "$text.size.h2", "$text.weight.semibold").
 Image: src (URL o data URI), fit (cover|contain). Icon: icon (nombre Lucide en kebab-case, p. ej. "arrow-right"), color.
 Componentes: frame con "reusable": true. Instancia: {"type":"instance","ref":"<idComponente>","overrides":{"<idHijo>":{...}}}.
 Variables: cualquier valor "$nombre" (p. ej. "$jav.violet", "$jav.space.md") se resuelve contra las variables del documento.`;
@@ -26,14 +39,19 @@ const GUIDELINES: Record<string, string> = {
    Si faltan componentes base, jav_import_kit("shadcn") trae Button, Input, Card, Tabs, Alert… (tema "kits").
 3. Ubicar: jav_find_space para colocar pantallas nuevas sin solapar las existentes.
 4. Construir por secciones: un jav_batch_design por bloque lógico (header, hero, lista...). Usa alias "as" y "@alias".
-5. Verificar: jav_screenshot del frame tras cada sección. Corrige lo que se vea mal antes de seguir.
+   Lee summary y created de la respuesta: dicen qué se creó, con qué ids y alias.
+5. Verificar: jav_screenshot de la sección tras construirla, con context: 120 para ver cómo encaja con sus vecinas
+   (el texto dice dónde queda el nodo en la imagen). Corrige lo que se vea mal antes de seguir.
 6. Cerrar: revisa la pantalla completa con jav_screenshot y resume lo que hiciste.
 7. Código (si lo piden): jav_export_react con dir absoluto → componente .tsx + tema Tailwind v4.
 
 Reglas:
 - Usa auto-layout (layout horizontal/vertical) en vez de posiciones absolutas dentro de pantallas.
 - Usa "fill" para que los hijos ocupen el ancho del padre y "hug" para que se ajusten al contenido.
-- Usa las variables $jav.* para color, radio y espaciado; crea variables nuevas con jav_set_variables si faltan.
+- Usa las variables $jav.* para color, radio, espaciado y tipografía ($jav.text.size.*, $jav.text.weight.*);
+  crea variables nuevas con jav_set_variables si faltan.
+- Elementos repetidos (tarjetas, filas, logos): crea uno y cópialo con repeat cambiando textos con overrides.
+- Revisa warnings: un icono inexistente se ve como un signo de interrogación; cámbialo por uno de los parecidos.
 - Instancia componentes existentes y personaliza con overrides o con update a "instancia/hijo".
 - Pon "name" descriptivo a cada frame; el usuario lo ve en el panel de capas.
 - Si una op falla, el lote entero se descarta: lee el error, corrige y reintenta.`,
@@ -46,7 +64,10 @@ Reglas:
 - Espaciado: gap para separación entre hijos, padding para el aire interior. Escala sugerida: 4, 8, 12, 16, 24, 32, 48, 64.
 - Grids de tarjetas: frame horizontal con wrap true y gap, o filas horizontales con hijos width "fill".
 - Texto largo: width "fill" (o un número) para que haga salto de línea; "hug" lo deja en una sola línea.
-- x/y solo cuentan en la raíz o dentro de frames con layout "none" (composiciones libres, ilustraciones).`,
+- x/y solo cuentan en la raíz o dentro de frames con layout "none" (composiciones libres, ilustraciones).
+- Divisores: borde en un solo lado con stroke.sides, sin nodos extra. Nav con línea inferior:
+  {"type":"frame","name":"Nav","width":"fill","layout":"horizontal","justify":"between","align":"center","padding":[16,32],
+   "stroke":{"color":"$jav.line","width":1,"sides":["bottom"]}}. El borde es interior: no cambia el tamaño.`,
 
   components: `# Componentes en Jav
 
@@ -55,7 +76,16 @@ Reglas:
 - Las props de la instancia (x, y, width, height, fill, padding...) sobrescriben las de la raíz del componente.
 - Los hijos internos se personalizan con overrides por id del hijo: {"overrides":{"btn-label":{"text":"Guardar"}}}
   o con {"op":"update","id":"cta/btn-label","props":{"text":"Guardar"}}.
-- Cambiar el componente actualiza todas sus instancias.`,
+- Cambiar el componente actualiza todas sus instancias.
+
+Componente o repeat
+- Patrón del sistema que aparece en varias pantallas (botón, tarjeta de producto, fila de tabla) → componente + instancias.
+- Repetición local dentro de una sección (tres testimonios, cuatro beneficios) → crea uno y usa repeat:
+  {"op":"repeat","id":"@t1","items":[
+    {"as":"t2","overrides":{"Cita":{"text":"Lo montamos en una tarde."},"Autor":{"text":"Ana Ruiz"}}},
+    {"as":"t3","overrides":{"Cita":{"text":"Por fin el diseño y el código coinciden."},"Autor":{"text":"Luis Pardo"}}}]}
+  Las claves de overrides son el name (único), el id o un @alias de un hijo del original; "@t2.Cita" apunta al hijo de la copia.
+  Si el original contiene instancias, usa la clave "instancia/hijo".`,
 
   "jav-style": `# Estilo Jav
 
@@ -63,7 +93,10 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
 - Marca: $jav.violet (#5B4BFF). Acento cálido: $jav.coral. Positivo: $jav.mint.
 - Fondo de pantalla $jav.paper, superficies $jav.surface con borde $jav.line de 1 px.
 - Texto principal $jav.ink, secundario $jav.muted.
-- Tipografía Inter: títulos 28–40 px peso 700 con letterSpacing negativo (-0.5 a -1); cuerpo 14–16 px; etiquetas 12–13 px peso 600.
+- Tipografía Inter con tokens, no literales: fontSize $jav.text.size.{display 56, h1 40, h2 32, h3 24, h4 20, lg 16, body 14,
+  sm 13, eyebrow 12}; fontWeight $jav.text.weight.{regular, medium, semibold, bold, extrabold}. Títulos bold con letterSpacing
+  negativo (-0.5 a -1); cuerpo body o lg; etiquetas eyebrow semibold. Si faltan en el documento, créalos con jav_set_variables.
+- Encabezado de sección: instancia de jav-section-heading (hijos jav-sechead-eyebrow, jav-sechead-title, jav-sechead-description).
 - Radios: $jav.radius.sm (8) en botones, $jav.radius.md (14) en tarjetas, $jav.radius.lg (22) en contenedores grandes.
 - Iconos Lucide de 16–20 px, del mismo color que el texto que acompañan.
 - Usa el violeta en una sola acción principal por pantalla.`,
@@ -73,16 +106,28 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
 - jav_list_kits lista los kits; jav_import_kit los trae al documento activo (variables + componentes + demo opcional).
 - shadcn: variables con los nombres de shadcn/ui ($primary, $muted-foreground, $border, $radius.md…).
   Componentes: sh-button (+ -secondary, -outline, -ghost, -destructive), sh-badge (+ variantes), sh-input, sh-field,
-  sh-select, sh-textarea, sh-checkbox(-off), sh-switch(-off), sh-avatar, sh-progress, sh-separator, sh-tabs, sh-alert, sh-card.
+  sh-select, sh-textarea, sh-checkbox(-off), sh-switch(-off), sh-avatar, sh-progress, sh-separator, sh-tabs, sh-alert, sh-card,
+  sh-section-heading (hijos sh-section-heading-eyebrow, -title, -description).
   Los textos internos se cambian con overrides: {"sh-button-label":{"text":"Guardar"}}.
+  Tipografía con la escala de Tailwind: $text.size.{h1 36, h2 30, h3 24, h4 20, lg 18, base 16, sm 14, xs 12} y
+  $text.weight.{normal, medium, semibold, bold, extrabold}.
+- jav: variables $jav.* (incluidas $jav.text.size.* y $jav.text.weight.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.
-- Para un diseño con estilo shadcn usa sus variables ($background, $foreground, $card…) en lugar de las $jav.*.`,
+- Para un diseño con estilo shadcn usa sus variables ($background, $foreground, $card, $text.size.*…) en lugar de las $jav.*.
+- Documentos anteriores pueden no tener los tokens de tipografía: compruébalo con jav_get_variables y créalos con jav_set_variables.`,
 
   landing: `# Landing pages
 
 Estructura recomendada (frame 1440 de ancho, height "hug", layout vertical):
 nav → hero (título 56–72 px, subtítulo, 1–2 CTAs, visual) → prueba social → 3 beneficios → demo/visual → precios → FAQ → CTA final → footer.
-Contenido centrado en un ancho máximo de ~1120 px con padding lateral. Secciones con padding vertical 96–128.`,
+Contenido centrado en un ancho máximo de ~1120 px con padding lateral. Secciones con padding vertical 96–128.
+- Cada sección abre con una instancia del Encabezado de sección (kit jav o shadcn) en vez de textos sueltos:
+  {"type":"instance","ref":"jav-section-heading","overrides":{"jav-sechead-eyebrow":{"text":"Testimonios"},
+   "jav-sechead-title":{"text":"Equipos que ya diseñan con Jav"},"jav-sechead-description":{"text":"Lo que cuentan tras un mes."}}}
+- Tarjetas repetidas (beneficios, testimonios, precios): construye una y cópiala con repeat (tema "components").
+- Nav y footer separados con stroke {"color":"$jav.line","width":1,"sides":["bottom"]} (o ["top"]), no con rectángulos de 1 px.
+- Hero con $jav.text.size.display; títulos de sección h2; descripciones lg.
+- Tras cada sección, jav_screenshot con context: 120 para ver la transición con la anterior.`,
 
   "ui-craft": `# Oficio de UI (Diseñador UI)
 

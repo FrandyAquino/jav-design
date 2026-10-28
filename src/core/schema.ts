@@ -1,12 +1,50 @@
 import { z } from "zod";
 import { isSafeColor, isSafeFont, isSafeIdent, isSafeSrc, isSafeText } from "./safe.ts";
-import type { JavDocument, JavNode, NodeType, Variable } from "./types.ts";
+import type { JavDocument, JavNode, NodeType, StrokeSide, Variable } from "./types.ts";
 
-const varRef = z.string().regex(/^\$[\w.-]+$/, "referencia de variable inválida, usa $nombre");
+/**
+ * Claves que nunca pueden venir del documento ni de un agente: escritas con `obj[clave]` en un objeto
+ * normal tocan `Object.prototype` (contaminación del prototipo en el servidor).
+ */
+export const RESERVED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Primer segmento reservado de un id o clave (`instancia/hijo`, `a.b`), o `undefined`. */
+export function reservedSegment(key: string): string | undefined {
+  return key.split(/[/.]/).find((part) => RESERVED_KEYS.has(part));
+}
+
+export const reservedKeyMessage = (key: string) =>
+  `"${reservedSegment(key) ?? key}" es un nombre reservado: no se puede usar como id, alias, variable ni clave de overrides`;
+
+const notReserved = (s: string) => reservedSegment(s) === undefined;
+const nodeId = (message: string) =>
+  z.string().regex(/^[\w-]+$/, message).refine(notReserved, { error: (iss) => reservedKeyMessage(String(iss.input)) });
+const overrideKey = z
+  .string()
+  .regex(/^[\w/-]+$/, "id de hijo inválido")
+  .refine(notReserved, { error: (iss) => reservedKeyMessage(String(iss.input)) });
+
+const varRef = z
+  .string()
+  .regex(/^\$[\w.-]+$/, "referencia de variable inválida, usa $nombre")
+  .refine((s) => notReserved(s.slice(1)), { error: (iss) => reservedKeyMessage(String(iss.input).slice(1)) });
 const num = z.union([z.number(), varRef]);
 const color = z.string().refine(isSafeColor, "color inválido: usa $variable, #hex, rgb()/hsl()/oklch() o un degradado (sin url(), comillas ni ;)");
 const ident = (what: string) => z.string().refine(isSafeIdent, `${what} inválido: solo letras, números, espacios, _ y -`);
 const size = z.union([z.number().nonnegative(), z.literal("fill"), z.literal("hug")]);
+
+export const STROKE_SIDES = ["top", "right", "bottom", "left"] as const satisfies readonly StrokeSide[];
+
+const SIDES_MESSAGE = "usa top, right, bottom o left sin repetir";
+const strokeSides = z
+  .array(z.unknown(), { error: SIDES_MESSAGE })
+  .refine((a) => a.length > 0, "no puede estar vacío; para quitar el borde usa stroke: null")
+  .refine(
+    (a): a is StrokeSide[] =>
+      a.length === 0 ||
+      (a.length <= 4 && new Set(a).size === a.length && a.every((v) => (STROKE_SIDES as readonly unknown[]).includes(v))),
+    SIDES_MESSAGE,
+  );
 
 export const NODE_TYPES = ["frame", "rect", "ellipse", "text", "image", "icon", "instance"] as const;
 
@@ -19,7 +57,7 @@ export const propsShape = {
   visible: z.boolean(),
   opacity: z.number().min(0).max(1),
   fill: color,
-  stroke: z.object({ color, width: num }).strict(),
+  stroke: z.object({ color, width: num, sides: strokeSides.optional() }).strict(),
   radius: z.union([num, z.tuple([num, num, num, num])]),
   shadow: z
     .object({ x: z.number(), y: z.number(), blur: z.number().min(0), spread: z.number().optional(), color })
@@ -43,9 +81,9 @@ export const propsShape = {
   fit: z.enum(["cover", "contain"]),
   icon: ident("icono"),
   reusable: z.boolean(),
-  ref: z.string().regex(/^[\w-]+$/, "ref inválido"),
+  ref: nodeId("ref inválido"),
   // Los overrides se validan con las mismas reglas que las props (ver OverridePatchSchema).
-  overrides: z.record(z.string().regex(/^[\w/-]+$/), z.record(z.string(), z.unknown())),
+  overrides: z.record(overrideKey, z.record(z.string().refine(notReserved, "clave reservada"), z.unknown())),
 };
 
 type PropKey = keyof typeof propsShape;
@@ -61,7 +99,7 @@ const nullableShape = Object.fromEntries(PROP_KEYS.map((k) => [k, propsShape[k].
 /** Cambios de un hijo dentro de una instancia: mismas props y reglas que un nodo (sin anidar overrides). */
 const { overrides: _overrides, ...overridableShape } = optionalShape;
 const OverridePatchSchema = z.object(overridableShape).strict();
-const OverridesSchema = z.record(z.string().regex(/^[\w/-]+$/, "id de hijo inválido"), OverridePatchSchema);
+const OverridesSchema = z.record(overrideKey, OverridePatchSchema);
 
 /** Props para `update`: `null` borra la propiedad. */
 export const UpdatePropsSchema = z.object({ ...nullableShape, overrides: OverridesSchema.nullable().optional() }).strict();
@@ -71,7 +109,7 @@ const NodeHeadSchema = z
     ...optionalShape,
     overrides: OverridesSchema.optional(),
     type: z.enum(NODE_TYPES),
-    id: z.string().regex(/^[\w-]+$/, "id solo admite letras, números, _ y -").optional(),
+    id: nodeId("id solo admite letras, números, _ y -").optional(),
     as: z.string().optional(),
     children: z.array(z.unknown()).optional(),
   })
@@ -92,7 +130,26 @@ function formatIssues(error: z.ZodError, where: string): string {
     .join("; ");
 }
 
+/**
+ * Zod descarta `__proto__` en silencio y da un error genérico para otras claves de registro; aquí se
+ * rechazan antes y con un mensaje claro las claves reservadas de `overrides` (y de cada parche).
+ */
+function checkReservedOverrides(raw: unknown, where: string) {
+  if (!raw || typeof raw !== "object" || !Object.hasOwn(raw, "overrides")) return;
+  const overrides = (raw as { overrides: unknown }).overrides;
+  if (!overrides || typeof overrides !== "object") return;
+  for (const key of Object.keys(overrides)) {
+    if (reservedSegment(key)) throw new JavValidationError(`${where}.overrides: ${reservedKeyMessage(key)}`);
+    const patch = (overrides as Record<string, unknown>)[key];
+    if (!patch || typeof patch !== "object") continue;
+    for (const prop of Object.keys(patch)) {
+      if (RESERVED_KEYS.has(prop)) throw new JavValidationError(`${where}.overrides.${key}: ${reservedKeyMessage(prop)}`);
+    }
+  }
+}
+
 export function parseNodeInput(raw: unknown, where = "node"): NodeInput {
+  checkReservedOverrides(raw, where);
   const head = NodeHeadSchema.safeParse(raw);
   if (!head.success) throw new JavValidationError(formatIssues(head.error, where));
   const { children, ...rest } = head.data;
@@ -112,6 +169,7 @@ export function parseUpdateProps(raw: unknown, where = "props"): Record<string, 
   if (raw && typeof raw === "object" && ("type" in raw || "id" in raw || "children" in raw)) {
     throw new JavValidationError(`${where}: no se puede cambiar type, id ni children con update; usa replace o insert`);
   }
+  checkReservedOverrides(raw, where);
   const parsed = UpdatePropsSchema.safeParse(raw);
   if (!parsed.success) throw new JavValidationError(formatIssues(parsed.error, where));
   return parsed.data;
@@ -129,6 +187,7 @@ export const VARIABLE_NAME = /^[\w.-]+$/;
 
 export function parseVariable(raw: unknown, name: string): Variable {
   if (!VARIABLE_NAME.test(name)) throw new JavValidationError(`nombre de variable inválido: "${name}"`);
+  if (reservedSegment(name)) throw new JavValidationError(reservedKeyMessage(name));
   const parsed = VariableSchema.safeParse(raw);
   if (!parsed.success) throw new JavValidationError(formatIssues(parsed.error, `$${name}`));
   return parsed.data;
@@ -142,7 +201,7 @@ export function parseVariable(raw: unknown, name: string): Variable {
 export function repairDocument(doc: JavDocument): string[] {
   const dropped: string[] = [];
   for (const [name, v] of Object.entries(doc.variables ?? {})) {
-    if (!VARIABLE_NAME.test(name) || !VariableSchema.safeParse(v).success) {
+    if (!VARIABLE_NAME.test(name) || reservedSegment(name) || !VariableSchema.safeParse(v).success) {
       delete doc.variables[name];
       dropped.push(`$${name}`);
     }
@@ -151,7 +210,7 @@ export function repairDocument(doc: JavDocument): string[] {
   const clean = (target: Record<string, unknown>, where: string) => {
     for (const [key, value] of Object.entries(target)) {
       if (key === "id" || key === "type" || key === "children" || key === "overrides") continue;
-      const schema = shape[key];
+      const schema = Object.hasOwn(shape, key) ? shape[key] : undefined;
       if (schema && !schema.safeParse(value).success) {
         delete target[key];
         dropped.push(`${where}.${key}`);
@@ -180,6 +239,7 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   const check = (node: unknown, path: string) => {
     const { children, id, ...rest } = node as JavNode;
     if (typeof id !== "string" || !/^[\w-]+$/.test(id)) throw new JavValidationError(`${path}: id inválido`);
+    if (reservedSegment(id)) throw new JavValidationError(`${path}: ${reservedKeyMessage(id)}`);
     parseNodeInput({ ...rest, id }, path);
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
   };

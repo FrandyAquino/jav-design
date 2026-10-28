@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { slugify } from "../core/id.ts";
 import { repairDocument, validateDocument } from "../core/schema.ts";
-import { KITS, kitDocument } from "../core/kits/index.ts";
+import { KITS, kitById, kitDocument } from "../core/kits/index.ts";
 import { blankDocument, starterDocument } from "../core/starter.ts";
 import type { JavDocument, Variable } from "../core/types.ts";
 
@@ -143,7 +143,7 @@ export class DocStore extends EventEmitter {
 
   /** template: "blank", "starter" (Jav) o el id de un kit ("shadcn"…). */
   async create(name: string, template = "blank"): Promise<string> {
-    if (template !== "blank" && template !== "starter" && !KITS[template]) {
+    if (template !== "blank" && template !== "starter" && !kitById(template)) {
       throw new Error(`plantilla desconocida "${template}"; usa blank, starter o ${Object.keys(KITS).join(", ")}`);
     }
     const existing = new Set(await this.fileIds());

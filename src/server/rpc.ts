@@ -1,8 +1,9 @@
 import { exportHtml } from "../core/exportHtml.ts";
 import { exportReact } from "../core/exportReact.ts";
-import { importKit, KITS } from "../core/kits/index.ts";
+import { importKit, kitById, KITS } from "../core/kits/index.ts";
+import { describeBatch } from "../core/batchReport.ts";
 import { applyOps, type Op } from "../core/ops.ts";
-import { parseVariable } from "../core/schema.ts";
+import { parseVariable, reservedKeyMessage, reservedSegment } from "../core/schema.ts";
 import { findResolved } from "../core/resolve.ts";
 import { components, locate, truncate, walk } from "../core/tree.ts";
 import type { JavNode, Variable } from "../core/types.ts";
@@ -116,7 +117,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
       const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
       const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
       await store.commit(id, result.doc, { agent, summary: intent + summarizeOps(ops), nodeIds: result.changed });
-      return { bindings: result.bindings, changed: result.changed, warnings: result.warnings };
+      const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
+      return { summary, created, bindings: result.bindings, changed: result.changed, warnings: result.warnings };
     },
 
     async getVariables(p) {
@@ -127,7 +129,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
       const patch = p.variables as Record<string, Variable | null>;
       if (!patch || typeof patch !== "object") throw new Error('falta "variables"');
       const clean: Record<string, Variable | null> = {};
-      for (const [name, v] of Object.entries(patch)) clean[name] = v === null ? null : parseVariable(v, name);
+      for (const [name, v] of Object.entries(patch)) {
+        if (reservedSegment(name)) throw new Error(reservedKeyMessage(name));
+        clean[name] = v === null ? null : parseVariable(v, name);
+      }
       await store.setVariables(docId(p), clean, typeof p.agent === "string" ? p.agent : "Jav Agent");
       return { ok: true };
     },
@@ -139,8 +144,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
       if (!bridge.connected()) {
         throw new Error("el editor no está abierto; abre http://localhost:4573 (o npm run dev) para poder hacer capturas");
       }
-      const scale = typeof p.scale === "number" ? Math.min(Math.max(p.scale, 0.25), 3) : 1;
-      return bridge.request("screenshot", { id, scale }, 20_000);
+      const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 0.25), 3) : 1;
+      // Px de canvas alrededor del nodo; se acota también en el MCP (zod) y en el editor.
+      const context = typeof p.context === "number" && Number.isFinite(p.context) ? Math.min(Math.max(Math.round(p.context), 0), 800) : 0;
+      return bridge.request("screenshot", { id, scale, context }, 20_000);
     },
 
     async findSpace(p) {
@@ -177,7 +184,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
       Object.assign(withVars.variables, kit.variables);
       const result = applyOps(withVars, kit.ops);
       const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
-      await store.commit(id, result.doc, { agent, summary: `Kit ${KITS[str(p.kit, "kit")].name}`, nodeIds: result.changed });
+      await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(str(p.kit, "kit"))?.name}`, nodeIds: result.changed });
       return { components: kit.components, addedVariables: Object.keys(kit.variables), topLevel: result.changed };
     },
 

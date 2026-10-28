@@ -1,0 +1,204 @@
+import { locate } from "./tree.ts";
+import type { JavDocument, JavNode, NodeType } from "./types.ts";
+
+/** Lo mínimo para nombrar un nodo en la respuesta de un lote (se toma antes de borrarlo o reemplazarlo). */
+export interface NodeLabel {
+  id: string;
+  type: NodeType;
+  name?: string;
+  text?: string;
+}
+
+/** Qué hizo cada op del lote; lo rellena `applyOps` y lo formatea `describeBatch`. */
+export interface OpEntry {
+  index: number;
+  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat";
+  /** update/delete/move/duplicate/repeat: nodo origen; replace: el anterior. */
+  target?: NodeLabel;
+  /** Destino; null = canvas; undefined = no aplica. */
+  parent?: NodeLabel | null;
+  /** Ids raíz creados, en orden. */
+  created?: string[];
+  /** update: props cambiadas; duplicate/repeat: claves de overrides. */
+  keys?: string[];
+  /** update sobre "instancia/hijo": la parte "hijo". */
+  child?: string;
+  /** delete: nodos borrados (incluido él). */
+  removed?: number;
+  /** insert/replace/duplicate/repeat: nodos creados al aplicar la op (ops posteriores pueden añadir más). */
+  nodes?: number;
+}
+
+export const MAX_CREATED_LINES = 150;
+const MAX_LABEL = 40;
+
+const TYPE_NAMES: Record<NodeType, string> = {
+  frame: "frame",
+  rect: "rectángulo",
+  ellipse: "elipse",
+  text: "texto",
+  image: "imagen",
+  icon: "icono",
+  instance: "instancia",
+};
+
+/**
+ * Etiqueta de un nodo. Con `doc`, una instancia sin nombre toma el del componente
+ * (último segmento: «Jav/Encabezado de sección» → «Encabezado de sección»).
+ */
+export function labelOf(node: JavNode, doc?: JavDocument): NodeLabel {
+  const label: NodeLabel = { id: node.id, type: node.type };
+  let name = node.name;
+  if (!name && node.type === "icon" && node.icon) name = node.icon;
+  if (!name && node.type === "instance" && node.ref && doc) {
+    const compName = locate(doc, node.ref)?.node.name;
+    if (compName) name = compName.split("/").pop()?.trim() || compName;
+  }
+  if (name) label.name = name;
+  if (typeof node.text === "string" && node.text) label.text = node.text;
+  return label;
+}
+
+/** Texto seguro y corto: sin saltos ni caracteres de control, máximo 40 caracteres con «…». */
+export function clip(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  const flat = value.replace(/[\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim();
+  const chars = Array.from(flat);
+  return chars.length > MAX_LABEL ? `${chars.slice(0, MAX_LABEL).join("").trimEnd()}…` : flat;
+}
+
+function caption(label: NodeLabel): string | null {
+  const raw = label.name || label.text;
+  if (!raw) return null;
+  const clipped = clip(raw);
+  return clipped || null;
+}
+
+/** `{tipo} «{name | texto}» ({id})` o `{tipo} ({id})`. */
+export function formatLabel(label: NodeLabel): string {
+  const type = TYPE_NAMES[label.type] ?? label.type;
+  const cap = caption(label);
+  return cap ? `${type} «${cap}» (${label.id})` : `${type} (${label.id})`;
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function countNodes(node: JavNode): number {
+  let n = 1;
+  for (const c of node.children ?? []) n += countNodes(c);
+  return n;
+}
+
+function list(keys: string[] | undefined): string {
+  return (keys ?? []).map(clip).filter(Boolean).join(", ");
+}
+
+/** Describe un lote ya aplicado: una frase por op y el árbol de nodos creados (sobre el documento final). */
+export function describeBatch(
+  doc: JavDocument,
+  entries: OpEntry[],
+  bindings: Record<string, string>,
+): { summary: string[]; created: string } {
+  const label = (id: string): string => {
+    const node = locate(doc, id)?.node;
+    return node ? formatLabel(labelOf(node, doc)) : `nodo (${id})`;
+  };
+  const target = (e: OpEntry): string => (e.target ? formatLabel(e.target) : "un nodo");
+  const where = (p: NodeLabel | null | undefined, rootId?: string): string | null => {
+    if (p === null) return "el canvas";
+    if (p) return formatLabel(p);
+    if (!rootId) return null;
+    const found = locate(doc, rootId);
+    if (!found) return null;
+    return found.parent ? formatLabel(labelOf(found.parent, doc)) : "el canvas";
+  };
+  const total = (ids: string[] | undefined, nodes?: number): number =>
+    nodes ?? (ids ?? []).reduce((sum, id) => {
+      const node = locate(doc, id)?.node;
+      return sum + (node ? countNodes(node) : 1);
+    }, 0);
+
+  const summary = entries.map((e): string => {
+    const roots = e.created ?? [];
+    switch (e.op) {
+      case "insert": {
+        const n = roots[0] ? label(roots[0]) : "un nodo";
+        const k = total(roots, e.nodes);
+        const p = where(e.parent, roots[0]);
+        const dest = p ? ` en ${p}` : "";
+        return k > 1 ? `insertó ${n} con ${k} nodos${dest}` : `insertó ${n}${dest}`;
+      }
+      case "update": {
+        const keys = list(e.keys) || "nada";
+        if (e.child) {
+          const childNode = locate(doc, e.child)?.node;
+          const child = childNode ? formatLabel(labelOf(childNode, doc)) : `«${clip(e.child)}»`;
+          return `cambió ${keys} de ${child} en la instancia ${target(e)}`;
+        }
+        return `cambió ${keys} de ${target(e)}`;
+      }
+      case "replace": {
+        const n = roots[0] ? label(roots[0]) : "un nodo";
+        return `reemplazó ${target(e)} por ${n} (${plural(total(roots, e.nodes), "nodo", "nodos")})`;
+      }
+      case "delete": {
+        const rest = (e.removed ?? 1) - 1;
+        if (rest <= 0) return `borró ${target(e)}`;
+        return rest === 1 ? `borró ${target(e)} y su descendiente` : `borró ${target(e)} y sus ${rest} descendientes`;
+      }
+      case "move": {
+        const p = where(e.parent, e.target?.id) ?? "el canvas";
+        return `movió ${target(e)} a ${p}`;
+      }
+      case "duplicate": {
+        const copy = roots[0] ? label(roots[0]) : "una copia";
+        const keys = list(e.keys);
+        return keys ? `duplicó ${target(e)} → ${copy} cambiando ${keys}` : `duplicó ${target(e)} → ${copy}`;
+      }
+      case "repeat": {
+        const k = roots.length;
+        return `repitió ${target(e)} ${k === 1 ? "1 vez" : `${k} veces`} (${plural(total(roots, e.nodes), "nodo", "nodos")})`;
+      }
+      default:
+        return `op[${e.index}]`;
+    }
+  });
+
+  // Alias inversos: id → ["@a", "@a.Cita"], en el orden de `bindings`.
+  const aliases = new Map<string, string[]>();
+  for (const [alias, id] of Object.entries(bindings)) {
+    const tags = aliases.get(id) ?? [];
+    tags.push(`@${clip(alias)}`);
+    aliases.set(id, tags);
+  }
+
+  const lines: string[] = [];
+  let extra = 0;
+  const seen = new Set<string>();
+  const emit = (node: JavNode, depth: number) => {
+    if (seen.has(node.id)) return;
+    seen.add(node.id);
+    if (lines.length < MAX_CREATED_LINES) {
+      const l = labelOf(node, doc);
+      const cap = caption(l);
+      const tags = aliases.get(node.id);
+      lines.push(
+        `${"  ".repeat(depth)}${node.id} · ${TYPE_NAMES[node.type] ?? node.type}${cap ? ` «${cap}»` : ""}${tags ? ` ${tags.join(" ")}` : ""}`,
+      );
+    } else {
+      extra++;
+    }
+    for (const c of node.children ?? []) emit(c, depth + 1);
+  };
+  for (const e of entries) {
+    for (const id of e.created ?? []) {
+      const node = locate(doc, id)?.node;
+      if (node) emit(node, 0);
+    }
+  }
+  if (extra > 0) lines.push(`… y ${extra} nodos más; léelos con jav_get_nodes`);
+
+  return { summary, created: lines.join("\n") };
+}

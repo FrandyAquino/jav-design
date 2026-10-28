@@ -17,7 +17,7 @@ export const KITS: Record<string, Kit> = {
   jav: {
     id: "jav",
     name: "Jav Kit",
-    description: "Estilo Jav: violeta, coral, superficies cálidas. Button, Badge, StatCard y un dashboard de ejemplo.",
+    description: "Estilo Jav: violeta, coral, superficies cálidas. Button, Badge, StatCard, Encabezado de sección, tokens de tipografía y un dashboard de ejemplo.",
     variables: JAV_VARIABLES,
     kit: JAV_KIT,
     demo: JAV_DEMO,
@@ -25,7 +25,7 @@ export const KITS: Record<string, Kit> = {
   shadcn: {
     id: "shadcn",
     name: "shadcn/ui",
-    description: "Tema neutral de shadcn/ui: Button (5 variantes), Badge, Input, Field, Select, Textarea, Checkbox, Switch, Avatar, Progress, Separator, Tabs, Alert, Card y un login de ejemplo.",
+    description: "Tema neutral de shadcn/ui: Button (5 variantes), Badge, Input, Field, Select, Textarea, Checkbox, Switch, Avatar, Progress, Separator, Tabs, Alert, Card, Encabezado de sección, tokens de tipografía y un login de ejemplo.",
     variables: SHADCN_VARIABLES,
     kit: SHADCN_KIT,
     demo: SHADCN_DEMO,
@@ -44,8 +44,13 @@ export interface KitImport {
  * Ops para traer un kit a un documento: añade las variables que falten y coloca
  * el kit (y opcionalmente su demo) a la derecha de lo existente.
  */
+/** Kit por id; `undefined` si no existe (sin leer del prototipo: "constructor" no es un kit). */
+export function kitById(id: string): Kit | undefined {
+  return Object.hasOwn(KITS, id) ? KITS[id] : undefined;
+}
+
 export function importKit(doc: JavDocument, kitId: string, includeDemo = true, gap = 120): KitImport {
-  const kit = KITS[kitId];
+  const kit = kitById(kitId);
   if (!kit) throw new Error(`kit desconocido "${kitId}"; disponibles: ${KIT_IDS.join(", ")}`);
   const taken = collectIds(doc);
   const nodes = includeDemo ? [kit.kit, kit.demo] : [kit.kit];
@@ -69,7 +74,7 @@ export function importKit(doc: JavDocument, kitId: string, includeDemo = true, g
 }
 
 export function kitDocument(kitId: string, name: string): JavDocument {
-  const kit = KITS[kitId];
+  const kit = kitById(kitId);
   if (!kit) throw new Error(`kit desconocido "${kitId}"`);
   const now = new Date().toISOString();
   return {

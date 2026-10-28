@@ -7,7 +7,8 @@ export const MISSING_COLOR = "#ff2fd6";
 
 export function resolveValue(doc: JavDocument, value: unknown): unknown {
   if (typeof value !== "string" || !value.startsWith("$")) return value;
-  const variable = doc.variables[value.slice(1)];
+  const name = value.slice(1);
+  const variable = Object.hasOwn(doc.variables, name) ? doc.variables[name] : undefined;
   return variable ? variable.value : undefined;
 }
 
