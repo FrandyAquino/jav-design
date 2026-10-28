@@ -4,6 +4,7 @@
 # headless con presupuesto limitado y deja la rama lista para que la revises y la fusiones tú.
 #
 #   scripts/factory-improve.sh [n] [área]        (FACTORY_BUDGET_USD=15 por defecto)
+#   FACTORY_TASK="<pedido>" scripts/factory-improve.sh   → ciclo completo de /jav-factory con ese encargo
 #
 # Límites: el agente solo puede editar dentro del worktree (ni .git ni node_modules), no hace push
 # ni commits sin hooks, y no sale de la rama nueva. Ojo: ejecuta pruebas y build sobre el código que
@@ -15,7 +16,14 @@ N="${1:-3}"
 AREA="${2:-}"
 BUDGET="${FACTORY_BUDGET_USD:-15}"
 STAMP="$(date +%Y%m%d-%H%M)"
-BRANCH="factory/improve-$STAMP"
+TASK="${FACTORY_TASK:-}"
+if [[ -n "$TASK" ]]; then
+  PROMPT="/jav-factory $TASK"
+  BRANCH="factory/task-$STAMP"
+else
+  PROMPT="/jav-factory improve $N $AREA"
+  BRANCH="factory/improve-$STAMP"
+fi
 WT="$HOME/.jav-design/factory/$STAMP"
 LOG="$REPO/.factory/runs/$STAMP.log"
 
@@ -51,7 +59,7 @@ trap - ERR
 echo "Fábrica · base $BASE · rama $BRANCH · worktree $WT · presupuesto \$$BUDGET" | tee "$LOG"
 cd "$WT"
 rc=0
-claude -p "/jav-factory improve $N $AREA" \
+claude -p "$PROMPT" \
   --permission-mode acceptEdits \
   --max-budget-usd "$BUDGET" \
   --allowedTools Read Grep Glob Agent \
