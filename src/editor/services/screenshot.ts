@@ -1,6 +1,6 @@
 import { toPng } from "html-to-image";
 import { pageById } from "../../core/model/pages.ts";
-import { waitForIcons } from "../features/canvas/icons.ts";
+import { waitForIcons } from "../lib/canvasIcons.ts";
 import { worldEl } from "../lib/dom.ts";
 import { useEditor } from "../state/store.ts";
 

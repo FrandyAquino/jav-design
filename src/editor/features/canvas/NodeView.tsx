@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../../core/render/resolve.ts";
 import { nodeStyle } from "../../../core/render/style.ts";
 import type { JavNode, ParentLayout } from "../../../core/model/types.ts";
-import { ICON_PENDING_ATTR, useCanvasIcon } from "./icons.ts";
+import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 
