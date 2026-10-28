@@ -53,8 +53,10 @@ export interface NodeProps {
   fontWeight?: NumValue;
   fontFamily?: string;
   color?: string;
-  lineHeight?: number;
-  letterSpacing?: number;
+  /** Multiplicador del tamaño de letra, o `$variable`. */
+  lineHeight?: NumValue;
+  /** Px, o `$variable`. */
+  letterSpacing?: NumValue;
   textAlign?: "left" | "center" | "right";
   src?: string;
   fit?: "cover" | "contain";

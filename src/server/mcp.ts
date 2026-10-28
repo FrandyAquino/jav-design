@@ -95,6 +95,7 @@ interface ScreenshotResult {
   context?: number;
   nodeRect?: { x: number; y: number; width: number; height: number };
   scale?: number;
+  warnings?: string[];
 }
 
 const px = (n: number) => Math.round(n);
@@ -110,6 +111,7 @@ function screenshotText(id: string, requestedScale: number, shot: ScreenshotResu
   if (typeof shot.scale === "number" && shot.scale < sent - 1e-6) {
     text += ` (escala reducida a ${Math.round(shot.scale * 100) / 100} para no pasar de 4000 px)`;
   }
+  for (const w of shot.warnings ?? []) if (typeof w === "string") text += `\nAviso: ${w}`;
   return text;
 }
 

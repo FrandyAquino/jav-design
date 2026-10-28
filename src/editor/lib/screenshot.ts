@@ -1,4 +1,5 @@
 import { toPng } from "html-to-image";
+import { waitForIcons } from "./canvasIcons.ts";
 import { useEditor } from "./store.ts";
 
 /** Margen máximo de contexto (px de canvas) y lado máximo de la imagen (px). */
@@ -15,6 +16,8 @@ export interface ScreenshotResult {
   nodeRect: { x: number; y: number; width: number; height: number };
   /** Escala usada de verdad: menor que la pedida si la imagen pasaba de MAX_SIDE. */
   scale: number;
+  /** Avisos de la captura (p. ej. iconos que no terminaron de cargar a tiempo). */
+  warnings?: string[];
 }
 
 const clampContext = (c: unknown) => (typeof c === "number" && Number.isFinite(c) ? Math.min(Math.max(Math.round(c), 0), MAX_CONTEXT) : 0);
@@ -127,7 +130,15 @@ async function captureWithContext(el: HTMLElement, context: number, scale: numbe
 /** Captura PNG de un nodo renderizado. `context` (0–800) añade el canvas que lo rodea. */
 export async function screenshot(id: string, scale: unknown, context?: unknown): Promise<ScreenshotResult> {
   const el = findNode(id);
-  await document.fonts.ready;
   const c = clampContext(context);
-  return c > 0 ? captureWithContext(el, c, clampScale(scale)) : captureNode(el, clampScale(scale));
+  // Los iconos del canvas cargan bajo demanda: no capturar ninguno a medio cargar.
+  // Con contexto entran también los vecinos, así que se espera a todo el mundo visible.
+  const [, iconsReady] = await Promise.all([document.fonts.ready, waitForIcons(c > 0 ? (el.closest("[data-jav-world]") ?? el) : el)]);
+  const shot = await (c > 0 ? captureWithContext(el, c, clampScale(scale)) : captureNode(el, clampScale(scale)));
+  if (!iconsReady) {
+    const warning = "algunos iconos no terminaron de cargar a tiempo (4 s) y pueden faltar en la captura";
+    console.warn(`[jav] captura de "${id}": ${warning}`);
+    shot.warnings = [warning];
+  }
+  return shot;
 }

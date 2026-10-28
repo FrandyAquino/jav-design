@@ -30,6 +30,14 @@ export const JAV_VARIABLES: Record<string, Variable> = {
   "jav.text.weight.semibold": { type: "number", value: 600, description: "Peso seminegrita" },
   "jav.text.weight.bold": { type: "number", value: 700, description: "Peso negrita" },
   "jav.text.weight.extrabold": { type: "number", value: 800, description: "Peso extranegrita" },
+  "jav.text.leading.tight": { type: "number", value: 1.15, description: "Interlineado de títulos grandes" },
+  "jav.text.leading.snug": { type: "number", value: 1.3, description: "Interlineado de subtítulos y tarjetas" },
+  "jav.text.leading.normal": { type: "number", value: 1.4, description: "Interlineado de cuerpo (el valor por defecto)" },
+  "jav.text.leading.relaxed": { type: "number", value: 1.5, description: "Interlineado de párrafos y descripciones" },
+  "jav.text.leading.loose": { type: "number", value: 2, description: "Interlineado amplio para filas y listas" },
+  "jav.text.tracking.tight": { type: "number", value: -0.8, description: "Espaciado de títulos grandes (px)" },
+  "jav.text.tracking.normal": { type: "number", value: 0, description: "Espaciado normal (px)" },
+  "jav.text.tracking.wide": { type: "number", value: 0.6, description: "Espaciado de antetítulos y etiquetas (px)" },
 };
 
 const text = (id: string, value: string, extra: Partial<JavNode> = {}): JavNode => ({
@@ -111,7 +119,7 @@ export const JAV_KIT: JavNode = {
             { id: "stat-icon", type: "icon", icon: "layers", width: 18, height: 18, color: "$jav.violet" },
           ],
         },
-        text("stat-value", "128", { fontSize: "$jav.text.size.h2", fontWeight: "$jav.text.weight.bold", letterSpacing: -0.8 }),
+        text("stat-value", "128", { fontSize: "$jav.text.size.h2", fontWeight: "$jav.text.weight.bold", letterSpacing: "$jav.text.tracking.tight" }),
         text("stat-delta", "+12% esta semana", { fontSize: "$jav.text.size.eyebrow", color: "$jav.mint", fontWeight: "$jav.text.weight.semibold" }),
       ],
     },
@@ -129,20 +137,20 @@ export const JAV_KIT: JavNode = {
           fontSize: "$jav.text.size.eyebrow",
           fontWeight: "$jav.text.weight.semibold",
           color: "$jav.violet",
-          letterSpacing: 0.6,
+          letterSpacing: "$jav.text.tracking.wide",
         }),
         text("jav-sechead-title", "Título de la sección", {
           fontSize: "$jav.text.size.h2",
           fontWeight: "$jav.text.weight.bold",
           color: "$jav.ink",
-          letterSpacing: -0.8,
-          lineHeight: 1.15,
+          letterSpacing: "$jav.text.tracking.tight",
+          lineHeight: "$jav.text.leading.tight",
           width: "fill",
         }),
         text("jav-sechead-description", "Una o dos frases que explican por qué importa esta sección.", {
           fontSize: "$jav.text.size.lg",
           color: "$jav.muted",
-          lineHeight: 1.5,
+          lineHeight: "$jav.text.leading.relaxed",
           width: "fill",
         }),
       ],
@@ -304,7 +312,7 @@ export const JAV_DEMO: JavNode = {
           fill: "$jav.surface",
           stroke: { color: "$jav.line", width: 1 },
           children: [
-            text("recent-title", "Proyectos recientes", { fontSize: 17, fontWeight: 650, lineHeight: 2 }),
+            text("recent-title", "Proyectos recientes", { fontSize: 17, fontWeight: 650, lineHeight: "$jav.text.leading.loose" }),
             ...[
               ["Jav Budget · App móvil", "Editado por Jav Agent", "Nuevo"],
               ["Landing Jav Studio", "Editado hace 2 h", "Revisión"],

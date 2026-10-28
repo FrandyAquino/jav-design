@@ -39,6 +39,20 @@ export const SHADCN_VARIABLES: Record<string, Variable> = {
   "text.weight.semibold": { type: "number", value: 600 },
   "text.weight.bold": { type: "number", value: 700 },
   "text.weight.extrabold": { type: "number", value: 800 },
+  // Interlineado: los mismos valores que `--leading-*` de Tailwind (`leading-none` es 1).
+  "text.leading.none": { type: "number", value: 1 },
+  "text.leading.tight": { type: "number", value: 1.25 },
+  "text.leading.snug": { type: "number", value: 1.375 },
+  "text.leading.normal": { type: "number", value: 1.5 },
+  "text.leading.relaxed": { type: "number", value: 1.625 },
+  "text.leading.loose": { type: "number", value: 2 },
+  // Espaciado en px: `tracking-tight` de Tailwind (-0.025em) para cada título. Con nombres propios
+  // (`tracking-h2`) para no pisar la escala en em de Tailwind (`--tracking-tight`) del proyecto.
+  "text.tracking.h1": { type: "number", value: -0.9 },
+  "text.tracking.h2": { type: "number", value: -0.75 },
+  "text.tracking.h3": { type: "number", value: -0.6 },
+  "text.tracking.h4": { type: "number", value: -0.5 },
+  "text.tracking.normal": { type: "number", value: 0 },
 };
 
 const SHADOW_XS = { x: 0, y: 1, blur: 2, color: "rgba(0,0,0,0.05)" };
@@ -126,7 +140,7 @@ const field: JavNode = {
   layout: "vertical",
   gap: 8,
   children: [
-    t("sh-field-label", "Email", { fontWeight: "$text.weight.medium", lineHeight: 1 }),
+    t("sh-field-label", "Email", { fontWeight: "$text.weight.medium", lineHeight: "$text.leading.none" }),
     { id: "sh-field-input", type: "instance", ref: "sh-input", width: "fill" },
   ],
 };
@@ -330,7 +344,7 @@ const card: JavNode = {
       gap: 6,
       padding: [0, 24],
       children: [
-        t("sh-card-title", "Proyecto Jav", { fontWeight: "$text.weight.semibold", lineHeight: 1 }),
+        t("sh-card-title", "Proyecto Jav", { fontWeight: "$text.weight.semibold", lineHeight: "$text.leading.none" }),
         t("sh-card-description", "Despliega tu nuevo diseño en un clic.", { color: "$muted-foreground", width: "fill" }),
       ],
     },
@@ -379,14 +393,14 @@ const sectionHeading: JavNode = {
       fontSize: "$text.size.h2",
       fontWeight: "$text.weight.semibold",
       color: "$foreground",
-      letterSpacing: -0.75,
+      letterSpacing: "$text.tracking.h2",
       lineHeight: 1.2,
       width: "fill",
     }),
     t("sh-section-heading-description", "Una o dos frases que explican por qué importa esta sección.", {
       fontSize: "$text.size.base",
       color: "$muted-foreground",
-      lineHeight: 1.5,
+      lineHeight: "$text.leading.normal",
       width: "fill",
     }),
   ],
@@ -413,7 +427,7 @@ export const SHADCN_KIT: JavNode = {
       layout: "vertical",
       gap: 4,
       children: [
-        t("sh-kit-title", "shadcn/ui", { fontSize: "$text.size.h3", fontWeight: "$text.weight.semibold", letterSpacing: -0.5 }),
+        t("sh-kit-title", "shadcn/ui", { fontSize: "$text.size.h3", fontWeight: "$text.weight.semibold", letterSpacing: "$text.tracking.h3" }),
         t("sh-kit-sub", "Componentes base para Jav Design · tema neutral", { color: "$muted-foreground" }),
       ],
     },
@@ -455,8 +469,8 @@ const demoField = (id: string, label: string, value: string, extra?: JavNode): J
   gap: 8,
   children: [
     extra
-      ? { id: `${id}-row`, type: "frame", width: "fill", layout: "horizontal", justify: "between", align: "center", children: [t(`${id}-label`, label, { fontWeight: "$text.weight.medium", lineHeight: 1 }), extra] }
-      : t(`${id}-label`, label, { fontWeight: "$text.weight.medium", lineHeight: 1 }),
+      ? { id: `${id}-row`, type: "frame", width: "fill", layout: "horizontal", justify: "between", align: "center", children: [t(`${id}-label`, label, { fontWeight: "$text.weight.medium", lineHeight: "$text.leading.none" }), extra] }
+      : t(`${id}-label`, label, { fontWeight: "$text.weight.medium", lineHeight: "$text.leading.none" }),
     { id: `${id}-input`, type: "instance", ref: "sh-input", width: "fill", overrides: { "sh-input-value": { text: value, color: "$foreground" } } },
   ],
 });
@@ -499,7 +513,7 @@ export const SHADCN_DEMO: JavNode = {
           gap: 6,
           padding: [0, 24],
           children: [
-            t("sh-demo-title", "Entra a Jav Studio", { fontSize: "$text.size.base", fontWeight: "$text.weight.semibold", lineHeight: 1 }),
+            t("sh-demo-title", "Entra a Jav Studio", { fontSize: "$text.size.base", fontWeight: "$text.weight.semibold", lineHeight: "$text.leading.none" }),
             t("sh-demo-desc", "Usa tu correo para seguir diseñando con tus agentes.", { color: "$muted-foreground", width: "fill" }),
           ],
         },

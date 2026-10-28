@@ -25,8 +25,9 @@ stroke es interior y no ocupa espacio; sides (["top"|"right"|"bottom"|"left"], s
 {"color":"$jav.line","width":1,"sides":["bottom"]}. Sin sides, los cuatro. Para quitarlo, stroke: null.
 Frame: layout ("none"|"horizontal"|"vertical"), gap, padding (n | [v,h] | [t,r,b,l]), align (start|center|end|stretch),
 justify (start|center|end|between), wrap, children.
-Text: text, fontSize, fontWeight, fontFamily, color, lineHeight (multiplicador), letterSpacing, textAlign.
-Usa tokens de tipografía: fontSize "$jav.text.size.h2", fontWeight "$jav.text.weight.bold" (shadcn: "$text.size.h2", "$text.weight.semibold").
+Text: text, fontSize, fontWeight, fontFamily, color, lineHeight (multiplicador), letterSpacing (px), textAlign.
+Usa tokens de tipografía: fontSize "$jav.text.size.h2", fontWeight "$jav.text.weight.bold", lineHeight "$jav.text.leading.tight",
+letterSpacing "$jav.text.tracking.tight" (shadcn: "$text.size.h2", "$text.weight.semibold", "$text.leading.normal", "$text.tracking.h2").
 Image: src (URL o data URI), fit (cover|contain). Icon: icon (nombre Lucide en kebab-case, p. ej. "arrow-right"), color.
 Componentes: frame con "reusable": true. Instancia: {"type":"instance","ref":"<idComponente>","overrides":{"<idHijo>":{...}}}.
 Variables: cualquier valor "$nombre" (p. ej. "$jav.violet", "$jav.space.md") se resuelve contra las variables del documento.`;
@@ -48,7 +49,8 @@ const GUIDELINES: Record<string, string> = {
 Reglas:
 - Usa auto-layout (layout horizontal/vertical) en vez de posiciones absolutas dentro de pantallas.
 - Usa "fill" para que los hijos ocupen el ancho del padre y "hug" para que se ajusten al contenido.
-- Usa las variables $jav.* para color, radio, espaciado y tipografía ($jav.text.size.*, $jav.text.weight.*);
+- Usa las variables $jav.* para color, radio, espaciado y tipografía ($jav.text.size.*, $jav.text.weight.*,
+  $jav.text.leading.*, $jav.text.tracking.*);
   crea variables nuevas con jav_set_variables si faltan.
 - Elementos repetidos (tarjetas, filas, logos): crea uno y cópialo con repeat cambiando textos con overrides.
 - Revisa warnings: un icono inexistente se ve como un signo de interrogación; cámbialo por uno de los parecidos.
@@ -94,8 +96,10 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
 - Fondo de pantalla $jav.paper, superficies $jav.surface con borde $jav.line de 1 px.
 - Texto principal $jav.ink, secundario $jav.muted.
 - Tipografía Inter con tokens, no literales: fontSize $jav.text.size.{display 56, h1 40, h2 32, h3 24, h4 20, lg 16, body 14,
-  sm 13, eyebrow 12}; fontWeight $jav.text.weight.{regular, medium, semibold, bold, extrabold}. Títulos bold con letterSpacing
-  negativo (-0.5 a -1); cuerpo body o lg; etiquetas eyebrow semibold. Si faltan en el documento, créalos con jav_set_variables.
+  sm 13, eyebrow 12}; fontWeight $jav.text.weight.{regular, medium, semibold, bold, extrabold};
+  lineHeight $jav.text.leading.{tight 1.15, snug 1.3, normal 1.4, relaxed 1.5, loose 2}; letterSpacing (px)
+  $jav.text.tracking.{tight -0.8, normal 0, wide 0.6}. Títulos bold con leading tight y tracking tight; descripciones lg con
+  leading relaxed; cuerpo body o lg; etiquetas eyebrow semibold con tracking wide. Si faltan en el documento, créalos con jav_set_variables.
 - Encabezado de sección: instancia de jav-section-heading (hijos jav-sechead-eyebrow, jav-sechead-title, jav-sechead-description).
 - Radios: $jav.radius.sm (8) en botones, $jav.radius.md (14) en tarjetas, $jav.radius.lg (22) en contenedores grandes.
 - Iconos Lucide de 16–20 px, del mismo color que el texto que acompañan.
@@ -110,8 +114,10 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   sh-section-heading (hijos sh-section-heading-eyebrow, -title, -description).
   Los textos internos se cambian con overrides: {"sh-button-label":{"text":"Guardar"}}.
   Tipografía con la escala de Tailwind: $text.size.{h1 36, h2 30, h3 24, h4 20, lg 18, base 16, sm 14, xs 12} y
-  $text.weight.{normal, medium, semibold, bold, extrabold}.
-- jav: variables $jav.* (incluidas $jav.text.size.* y $jav.text.weight.*) y componentes jav-button, jav-section-heading…
+  $text.weight.{normal, medium, semibold, bold, extrabold}; lineHeight $text.leading.{none 1, tight 1.25, snug 1.375,
+  normal 1.5, relaxed 1.625, loose 2}; letterSpacing (px, tracking-tight de Tailwind por título) $text.tracking.{h1 -0.9,
+  h2 -0.75, h3 -0.6, h4 -0.5, normal 0}.
+- jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.
 - Para un diseño con estilo shadcn usa sus variables ($background, $foreground, $card, $text.size.*…) en lugar de las $jav.*.
 - Documentos anteriores pueden no tener los tokens de tipografía: compruébalo con jav_get_variables y créalos con jav_set_variables.`,

@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { resolveColor } from "../../core/resolve.ts";
 import type { NumValue, Size } from "../../core/types.ts";
@@ -189,6 +189,61 @@ export function SelectInput<T extends string>({ value, options, onChange }: { va
         ))}
       </select>
       <ChevronDown size={12} aria-hidden className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-muted" />
+    </div>
+  );
+}
+
+export interface ToggleOption<T extends string> {
+  value: T;
+  icon: LucideIcon;
+  /** Nombre accesible (aria-label) y tooltip. */
+  label: string;
+}
+
+/**
+ * Grupo de conmutadores de icono con selección múltiple (p. ej. lados del borde). Cada botón lleva
+ * `aria-pressed`; `required` impide apagar el último activo (queda `aria-disabled` con su motivo en `title`).
+ */
+export function ToggleGroup<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  requiredTitle,
+}: {
+  label: string;
+  value: readonly T[];
+  options: ToggleOption<T>[];
+  onChange: (v: T[]) => void;
+  /** Si se indica, al menos una opción debe quedar activa; es el motivo que se muestra en la última. */
+  requiredTitle?: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex h-7 min-w-0 items-center gap-0.5 rounded-md bg-field p-0.5">
+      {options.map((o) => {
+        const on = value.includes(o.value);
+        const locked = on && !!requiredTitle && value.length === 1;
+        const Icon = o.icon;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            aria-label={o.label}
+            aria-pressed={on}
+            aria-disabled={locked || undefined}
+            title={locked ? `${o.label} · ${requiredTitle}` : o.label}
+            onClick={() => {
+              if (locked) return;
+              onChange(on ? value.filter((v) => v !== o.value) : options.map((x) => x.value).filter((v) => v === o.value || value.includes(v)));
+            }}
+            className={`grid h-6 min-w-6 flex-1 place-items-center rounded-[5px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
+              on ? "bg-accent/15 text-accent-soft" : "text-muted hover:bg-panel-hi hover:text-muted-hi"
+            } ${locked ? "cursor-not-allowed opacity-70" : "cursor-pointer"}`}
+          >
+            <Icon size={13} aria-hidden />
+          </button>
+        );
+      })}
     </div>
   );
 }

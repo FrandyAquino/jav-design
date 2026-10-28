@@ -51,7 +51,7 @@ Nunca escribas hex sueltos en componentes: si falta un color, añade el token en
 - `components/Popover.tsx`: menús accesibles (aria, foco, flechas, Esc en captura, `anchored`, `side`, `role`). Por defecto `role="menu"`: opciones con `role="menuitem" | "menuitemradio" | "menuitemcheckbox"`. Si el popover contiene un formulario (crear documento, renombrar), usa `role="dialog"` con `label`: el disparador lleva `aria-haspopup="dialog"`, las flechas no se interceptan y Tab recorre los campos. Nunca un `<select>` nativo en el chrome cuando hay que mostrar más que texto: usa Popover con `menuitemradio`.
 - Opción no disponible en un menú: `aria-disabled="true"` (no `disabled`, para que siga recorriéndose con flechas y muestre su `title`), `opacity-50 cursor-not-allowed`, `title` con el motivo; activarla no hace nada.
 - `components/ResizeHandle.tsx`: `usePanelWidth(key, inicial, min, max)` + `<ResizeHandle>` para paneles laterales.
-- `components/fields.tsx`: `Section`, `Grid`, `TextInput`, `TextArea`, `NumberInput`, `SizeInput`, `ColorInput`, `Segmented`, `SelectInput`, `useDraft`.
+- `components/fields.tsx`: `Section`, `Grid`, `TextInput`, `TextArea`, `NumberInput`, `SizeInput`, `ColorInput`, `Segmented` (una opción), `ToggleGroup` (conmutadores de icono con selección múltiple, `aria-pressed`; `requiredTitle` impide apagar el último), `SelectInput`, `useDraft`.
 - Estado global en `lib/store.ts` (zustand). Selectores de zustand deben devolver valores estables (strings, ids, objetos ya existentes): nunca construyas objetos nuevos dentro del selector (provoca bucles de render, error React #185).
 
 ## Estados de interacción (todos los controles)

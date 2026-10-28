@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JavValidationError, parseNodeInput, parseUpdateProps, repairDocument, validateDocument } from "./schema.ts";
-import { nodeStyle, strokeShadows } from "./style.ts";
+import { nodeStyle, strokeShadows, strokeSides, withSides } from "./style.ts";
 import type { JavDocument, JavNode } from "./types.ts";
 
 function doc(children: JavNode[] = []): JavDocument {
@@ -93,4 +93,29 @@ test("repairDocument descarta un stroke con sides inválido y conserva el válid
   assert.deepEqual(dropped, ["a.stroke"]);
   assert.equal(d.children[0].stroke, undefined);
   assert.deepEqual(d.children[1].stroke?.sides, ["bottom"]);
+});
+
+test("withSides normaliza: lados únicos en orden canónico; [] o los cuatro → sin sides", () => {
+  const base = { color: "#111111", width: 1, sides: ["left" as const] };
+  assert.deepEqual(withSides(base, ["left", "top", "left"]), { color: "#111111", width: 1, sides: ["top", "left"] });
+  assert.deepEqual(withSides(base, ["bottom"]), { color: "#111111", width: 1, sides: ["bottom"] });
+  assert.deepEqual(withSides(base, []), { color: "#111111", width: 1 });
+  assert.deepEqual(withSides(base, ["right", "left", "bottom", "top", "top"]), { color: "#111111", width: 1 });
+  assert.equal("sides" in withSides(base, []), false);
+});
+
+test("strokeSides: lados efectivos (ausente o [] → los cuatro)", () => {
+  assert.deepEqual(strokeSides({}), ["top", "right", "bottom", "left"]);
+  assert.deepEqual(strokeSides({ sides: [] }), ["top", "right", "bottom", "left"]);
+  assert.deepEqual(strokeSides({ sides: ["left", "top", "left"] }), ["top", "left"]);
+});
+
+test("interlineado resuelto ≤ 0 o no finito vuelve a 1.4", () => {
+  const d = doc();
+  d.variables["t.zero"] = { type: "number", value: 0 };
+  for (const lineHeight of [0, -1, "$t.zero", Number.NaN]) {
+    const node = { id: "t", type: "text", text: "a", lineHeight } as unknown as JavNode;
+    assert.equal(nodeStyle(d, node, "root").lineHeight, 1.4);
+  }
+  assert.equal(nodeStyle(d, { id: "t", type: "text", text: "a", lineHeight: 1.234567 }, "root").lineHeight, 1.234567);
 });

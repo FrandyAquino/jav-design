@@ -14,6 +14,10 @@ import {
   Component,
   Copy,
   Minus,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
+  PanelTop,
   Plus,
   Square,
   Trash2,
@@ -23,9 +27,9 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { type AlignMode, type DistributeAxis, alignBlocker, alignOps, distributeOps } from "../../core/edit.ts";
 import type { Op } from "../../core/ops.ts";
 import { findResolved } from "../../core/resolve.ts";
-import { defaultSize } from "../../core/style.ts";
+import { defaultSize, strokeSides, withSides } from "../../core/style.ts";
 import { locate } from "../../core/tree.ts";
-import type { JavNode, NodeProps, NumValue } from "../../core/types.ts";
+import type { JavNode, NodeProps, NumValue, StrokeSide } from "../../core/types.ts";
 import { NODE_TYPE_LABEL, isAbsolute } from "../lib/doc.ts";
 import { boundsOf, nodeEl } from "../lib/dom.ts";
 import { importKit, sendOps, showError, updateNode } from "../lib/net.ts";
@@ -33,7 +37,7 @@ import { useEditor, type InspectorTab } from "../lib/store.ts";
 import { AgentChat, ROLE_DOT, runningRole } from "./AgentChat.tsx";
 import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
-import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, TextArea, TextInput } from "./fields.tsx";
+import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, TextArea, TextInput, ToggleGroup, type ToggleOption } from "./fields.tsx";
 
 export function Inspector() {
   const tab = useEditor((s) => s.tab);
@@ -338,7 +342,16 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
           {node.stroke && (
             <>
               <ColorInput value={node.stroke.color} allowEmpty={false} onCommit={(v) => commit({ stroke: { ...node.stroke!, color: v } })} />
-              <NumberInput label="W" value={node.stroke.width} onCommit={(v) => v !== null && commit({ stroke: { ...node.stroke!, width: v } })} />
+              <Grid>
+                <NumberInput label="W" title="Grosor del borde" value={node.stroke.width} onCommit={(v) => v !== null && commit({ stroke: { ...node.stroke!, width: v } })} />
+                <ToggleGroup
+                  label="Lados del borde"
+                  value={strokeSides(node.stroke)}
+                  options={SIDE_OPTIONS}
+                  requiredTitle="Debe quedar un lado; para quitar el borde usa −"
+                  onChange={(sides) => commit({ stroke: withSides(node.stroke!, sides) })}
+                />
+              </Grid>
             </>
           )}
         </Section>
@@ -456,6 +469,13 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
     </label>
   );
 }
+
+const SIDE_OPTIONS: ToggleOption<StrokeSide>[] = [
+  { value: "top", icon: PanelTop, label: "Borde superior" },
+  { value: "right", icon: PanelRight, label: "Borde derecho" },
+  { value: "bottom", icon: PanelBottom, label: "Borde inferior" },
+  { value: "left", icon: PanelLeft, label: "Borde izquierdo" },
+];
 
 function IconButton({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
   return (

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { transformSync } from "esbuild";
 import { exportHtml } from "./exportHtml.ts";
 import { exportReact, themeCss } from "./exportReact.ts";
+import { cssSafe } from "./safe.ts";
 import { kitDocument } from "./kits/index.ts";
 import { starterDocument } from "./starter.ts";
 import type { JavDocument, JavNode } from "./types.ts";
@@ -106,4 +107,114 @@ test("el Encabezado de sección se exporta como componente con eyebrow/title/des
   assert.match(out.tsx, /export function JavEncabezadoDeSeccion\(\{ eyebrow = "Antetítulo", title = "Título de la sección", description = /);
   assert.match(out.tsx, /<JavEncabezadoDeSeccion eyebrow="Testimonios" title="Lo que dicen" description="Equipos reales\."/);
   transformSync(out.tsx, { loader: "tsx" });
+});
+
+test("tokens de interlineado y espaciado: tema --leading-*/--tracking-* y clases leading-*/tracking-*", () => {
+  const doc = starterDocument();
+  const css = themeCss(doc);
+  assert.match(css, /--leading-jav-tight: 1\.15;/);
+  assert.match(css, /--leading-jav-relaxed: 1\.5;/);
+  assert.match(css, /--tracking-jav-tight: -0\.8px;/);
+  assert.match(css, /--tracking-jav-wide: 0\.6px;/);
+  assert.doesNotMatch(css, /--spacing-jav-text|--jav-text-leading|--jav-text-tracking/);
+  const out = exportReact(doc, "jav-section-heading");
+  assert.match(out.tsx, /leading-jav-tight/);
+  assert.match(out.tsx, /leading-jav-relaxed/);
+  assert.match(out.tsx, /tracking-jav-tight/);
+  assert.match(out.tsx, /tracking-jav-wide/);
+  assert.doesNotMatch(out.tsx, /leading-\[(?!1\.4\])|tracking-\[|\$jav/);
+  transformSync(out.tsx, { loader: "tsx" });
+
+  const shadcn = kitDocument("shadcn", "x");
+  const shCss = themeCss(shadcn);
+  assert.match(shCss, /--leading-normal: 1\.5;/);
+  assert.match(shCss, /--leading-none: 1;/);
+  assert.match(shCss, /--tracking-h2: -0\.75px;/);
+  // La escala en em de Tailwind (`--tracking-tight`) no se pisa con px.
+  assert.doesNotMatch(shCss, /--tracking-tight/);
+  const sh = exportReact(shadcn, "sh-section-heading");
+  assert.match(sh.tsx, /tracking-h2/);
+  assert.match(sh.tsx, /leading-normal/);
+});
+
+test("interlineado y espaciado literales, variables de otro tipo y variables inexistentes", () => {
+  const doc = withScreen(
+    [
+      { id: "t7-lit", type: "text", text: "a", lineHeight: 1.25, letterSpacing: -0.4 },
+      { id: "t7-other", type: "text", text: "b", lineHeight: "$t7.lh", letterSpacing: "$jav.space.sm" },
+      { id: "t7-missing", type: "text", text: "c", lineHeight: "$no.existe", letterSpacing: "$tampoco" },
+    ],
+    (d) => {
+      d.variables["t7.lh"] = { type: "number", value: 1.6 };
+    },
+  );
+  const out = exportReact(doc, "t7-screen");
+  assert.match(out.tsx, /leading-\[1\.25\] tracking-\[-0\.4px\]/);
+  assert.match(out.tsx, /leading-\[1\.6\] tracking-\[8px\]/);
+  assert.match(out.tsx, /leading-\[1\.4\] text-/);
+  assert.doesNotMatch(out.tsx, /\$/);
+
+  const html = exportHtml(doc, "t7-screen");
+  assert.match(html, /line-height:\s*1\.6/);
+  assert.match(html, /letter-spacing:\s*8px/);
+  assert.match(html, /letter-spacing:\s*-0\.4px/);
+});
+
+test("export HTML resuelve los tokens de interlineado y espaciado", () => {
+  const html = exportHtml(starterDocument(), "jav-section-heading");
+  assert.match(html, /line-height:\s*1\.15/);
+  assert.match(html, /letter-spacing:\s*-0\.8px/);
+  assert.match(html, /letter-spacing:\s*0\.6px/);
+  assert.doesNotMatch(html, /\$jav/);
+});
+
+test("tokens: 'leading'/'tracking' sin prefijo tipográfico no son interlineado (pad.leading sigue siendo espaciado)", () => {
+  const doc = withScreen(
+    [
+      { id: "t8-row", type: "frame", layout: "horizontal", padding: "$pad.leading", gap: "$icon.leading.gap", children: [] },
+      { id: "t8-txt", type: "text", text: "a", lineHeight: "$t8.line-height.body", letterSpacing: "$font.tracking.wide" },
+    ],
+    (d) => {
+      d.variables["pad.leading"] = { type: "number", value: 12 };
+      d.variables["icon.leading.gap"] = { type: "number", value: 6 };
+      d.variables["t8.line-height.body"] = { type: "number", value: 1.6 };
+      d.variables["font.tracking.wide"] = { type: "number", value: 0.5 };
+    },
+  );
+  const css = themeCss(doc);
+  assert.match(css, /--spacing-pad-leading: 12px;/);
+  assert.match(css, /--spacing-icon-leading-gap: 6px;/);
+  assert.match(css, /--leading-t8-body: 1\.6;/);
+  assert.match(css, /--tracking-wide: 0\.5px;/);
+  assert.doesNotMatch(css, /--leading-(pad|icon)/);
+  const out = exportReact(doc, "t7-screen");
+  assert.match(out.tsx, /p-pad-leading/);
+  assert.match(out.tsx, /gap-icon-leading-gap/);
+  assert.match(out.tsx, /leading-t8-body/);
+  // jav.text.leading.* / text.leading.* siguen siendo interlineado.
+  assert.match(css, /--leading-jav-tight: 1\.15;/);
+});
+
+test("interlineado literal exacto y ≤ 0 → 1.4 en la exportación React", () => {
+  const doc = withScreen([
+    { id: "t9-a", type: "text", text: "a", lineHeight: 1.23456 },
+    { id: "t9-b", type: "text", text: "b", lineHeight: 0 },
+  ]);
+  const out = exportReact(doc, "t7-screen");
+  assert.match(out.tsx, /leading-\[1\.23456\]/);
+  assert.match(out.tsx, /leading-\[1\.4\]/);
+  assert.doesNotMatch(out.tsx, /leading-\[0\]/);
+});
+
+test("cssSafe neutraliza comentarios CSS y el tema no queda con un comentario abierto", () => {
+  assert.equal(cssSafe("red /* x"), "red  x");
+  assert.equal(cssSafe("a */ b"), "a  b");
+  assert.doesNotMatch(cssSafe("//**"), /\/\*|\*\//);
+  assert.doesNotMatch(cssSafe("ur/**/l(x)"), /url\(/i);
+  const doc = structuredClone(starterDocument());
+  // Valor manipulado que no pasó por la validación (p. ej. un .jav editado a mano).
+  doc.variables["t10.raw"] = { type: "color", value: "#fff /* abierto" } as never;
+  const css = themeCss(doc);
+  const body = css.slice(css.indexOf("*/") + 2);
+  assert.doesNotMatch(body, /\/\*/);
 });

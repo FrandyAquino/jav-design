@@ -23,22 +23,31 @@ type Context = ParentLayout | "standalone";
 
 const slug = (name: string) => name.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
 
-type TokenKind = "color" | "radius" | "spacing" | "fontSize" | "fontWeight" | "raw";
+type TokenKind = "color" | "radius" | "spacing" | "fontSize" | "fontWeight" | "lineHeight" | "letterSpacing" | "raw";
 
-/** Namespace del tema de Tailwind v4 para cada tipo de token (`--text-*` da `text-*`, `--font-weight-*` da `font-*`). */
+/**
+ * Namespace del tema de Tailwind v4 para cada tipo de token (`--text-*` da `text-*`, `--font-weight-*` da `font-*`,
+ * `--leading-*` da `leading-*`, `--tracking-*` da `tracking-*`).
+ */
 const NAMESPACE: Record<Exclude<TokenKind, "raw">, string> = {
   color: "color",
   radius: "radius",
   spacing: "spacing",
   fontSize: "text",
   fontWeight: "font-weight",
+  lineHeight: "leading",
+  letterSpacing: "tracking",
 };
 
 const FONT_SIZE_NAME = /(^|-)(text|font)-size(-|$)/;
 const FONT_WEIGHT_NAME = /(^|-)(text|font)-weight(-|$)/;
+// Exigen prefijo tipográfico (`text.leading.*`, `font.tracking.*`) o el nombre CSS completo (`line-height`):
+// "leading" a secas es palabra común (`pad.leading`, `icon.leading.gap`) y no debe salir sin unidad.
+const LINE_HEIGHT_NAME = /(^|-)((text|font)-leading|line-height)(-|$)/;
+const LETTER_SPACING_NAME = /(^|-)((text|font)-tracking|letter-spacing)(-|$)/;
 
 function tokenKind(doc: JavDocument, name: string): TokenKind {
-  const v = doc.variables[name];
+  const v = Object.hasOwn(doc.variables, name) ? doc.variables[name] : undefined;
   if (!v) return "raw";
   if (v.type === "color") return "color";
   if (v.type !== "number") return "raw";
@@ -46,6 +55,8 @@ function tokenKind(doc: JavDocument, name: string): TokenKind {
   const s = slug(name);
   if (FONT_SIZE_NAME.test(s)) return "fontSize";
   if (FONT_WEIGHT_NAME.test(s)) return "fontWeight";
+  if (LINE_HEIGHT_NAME.test(s)) return "lineHeight";
+  if (LETTER_SPACING_NAME.test(s)) return "letterSpacing";
   if (/radius|round/i.test(name)) return "radius";
   if (/space|spacing|gap|pad|size/i.test(name)) return "spacing";
   return "raw";
@@ -53,7 +64,8 @@ function tokenKind(doc: JavDocument, name: string): TokenKind {
 
 /**
  * Nombre de utilidad dentro de su namespace: `jav.radius.md` → `jav-md` (rounded-jav-md),
- * `jav.text.size.h2` → `jav-h2` (text-jav-h2), `text.weight.semibold` → `semibold` (font-semibold).
+ * `jav.text.size.h2` → `jav-h2` (text-jav-h2), `text.weight.semibold` → `semibold` (font-semibold),
+ * `jav.text.leading.tight` → `jav-tight` (leading-jav-tight), `text.tracking.h2` → `h2` (tracking-h2).
  */
 function tokenSlug(name: string, kind: TokenKind): string {
   const s = slug(name);
@@ -62,6 +74,8 @@ function tokenSlug(name: string, kind: TokenKind): string {
   if (kind === "spacing") return strip(/-?(spacing|space)-?/);
   if (kind === "fontSize") return strip(/-?(text|font)-size-?/);
   if (kind === "fontWeight") return strip(/-?(text|font)-weight-?/);
+  if (kind === "lineHeight") return strip(/-?((text|font)-leading|line-height)-?/);
+  if (kind === "letterSpacing") return strip(/-?((text|font)-tracking|letter-spacing)-?/);
   return s;
 }
 
@@ -75,8 +89,9 @@ export function themeCss(doc: JavDocument): string {
   const root: string[] = [];
   for (const [name, v] of Object.entries(doc.variables).sort(([a], [b]) => a.localeCompare(b))) {
     const kind = tokenKind(doc, name);
-    // Los pesos son números sin unidad (600), el resto de números son píxeles.
-    const value = typeof v.value === "number" ? (kind === "fontWeight" ? `${v.value}` : `${v.value}px`) : cssSafe(String(v.value));
+    // Pesos e interlineados son números sin unidad (600, 1.5); el resto de números son píxeles.
+    const unitless = kind === "fontWeight" || kind === "lineHeight";
+    const value = typeof v.value === "number" ? (unitless ? `${v.value}` : `${v.value}px`) : cssSafe(String(v.value));
     if (kind === "raw") root.push(`  --${slug(name)}: ${v.type === "string" ? JSON.stringify(String(v.value)) : value};`);
     else theme.push(`  --${NAMESPACE[kind]}-${tokenSlug(name, kind)}: ${value};`);
   }
@@ -96,7 +111,7 @@ class Builder {
   constructor(public doc: JavDocument) {}
 
   varName(v: unknown): string | null {
-    return typeof v === "string" && v.startsWith("$") && this.doc.variables[v.slice(1)] ? v.slice(1) : null;
+    return typeof v === "string" && v.startsWith("$") && Object.hasOwn(this.doc.variables, v.slice(1)) ? v.slice(1) : null;
   }
 
   /** Utilidad de espaciado (p, gap…) con escala de Tailwind o token. */
@@ -142,6 +157,20 @@ class Builder {
     const color = this.colorValue(stroke.color);
     const shadows = sides.map((side) => `${SIDE_OFFSET[side](px(w), px(-w)).join("_")}_0_0_${color}`);
     return [`inset-shadow-[${shadows.join(",")}]`];
+  }
+
+  /**
+   * `leading-*` / `tracking-*`: token del tema (`leading-jav-tight`) si la variable es de ese tipo; si no, el
+   * valor resuelto como valor arbitrario (otra variable numérica lleva `px` en el tema y el interlineado no).
+   */
+  typeToken(prefix: string, kind: "lineHeight" | "letterSpacing", v: NumValue, literal: (n: number) => string): string {
+    const name = this.varName(v);
+    if (name && tokenKind(this.doc, name) === kind) return `${prefix}-${tokenSlug(name, kind)}`;
+    const fallback = kind === "lineHeight" ? 1.4 : 0;
+    const raw = resolveNumber(this.doc, v, fallback);
+    // Mismo criterio que `nodeStyle`: un interlineado ≤ 0 o no finito vuelve al de por defecto.
+    const valid = Number.isFinite(raw) && (kind !== "lineHeight" || raw > 0);
+    return `${prefix}-[${literal(valid ? raw : fallback)}]`;
   }
 
   radius(v: NonNullable<NodeProps["radius"]>): string[] {
@@ -236,8 +265,10 @@ class Builder {
       }
       const font = safeFont(this.doc, node.fontFamily);
       if (font !== DEFAULT_FONT) c.push(`font-['${arb(font)}']`);
-      c.push(`leading-[${node.lineHeight ?? 1.4}]`);
-      if (node.letterSpacing) c.push(`tracking-[${px(node.letterSpacing)}]`);
+      c.push(this.typeToken("leading", "lineHeight", node.lineHeight ?? 1.4, String));
+      if (node.letterSpacing !== undefined && (this.varName(node.letterSpacing) || resolveNumber(this.doc, node.letterSpacing) !== 0)) {
+        c.push(this.typeToken("tracking", "letterSpacing", node.letterSpacing, px));
+      }
       c.push(this.color("text", node.color ?? node.fill ?? "#111111"));
       if (node.textAlign && node.textAlign !== "left") c.push(`text-${node.textAlign}`);
       c.push((node.width ?? "hug") === "hug" ? "whitespace-pre" : "whitespace-pre-wrap", "wrap-anywhere");

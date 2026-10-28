@@ -1,14 +1,10 @@
-import * as Lucide from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../core/resolve.ts";
-import { iconKey, nodeStyle } from "../../core/style.ts";
+import { nodeStyle } from "../../core/style.ts";
 import type { JavNode, ParentLayout } from "../../core/types.ts";
+import { ICON_PENDING_ATTR, useCanvasIcon } from "../lib/canvasIcons.ts";
 import { updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
-
-// El namespace trae también los alias (circle-help, alert-circle); `icons` solo los nombres actuales.
-const ICONS = Lucide as unknown as Record<string, LucideIcon | undefined>;
 
 export function NodeView({ node, parentLayout, instance }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean }) {
   const doc = useEditor((s) => s.doc)!;
@@ -31,14 +27,7 @@ export function NodeView({ node, parentLayout, instance }: { node: JavNode; pare
     if (editing) return <EditableText id={n.id} text={n.text ?? ""} style={style} />;
     return <div {...attrs}>{n.text}</div>;
   }
-  if (n.type === "icon") {
-    const Icon = ICONS[iconKey(n.icon ?? "")] ?? Lucide.CircleQuestionMark;
-    return (
-      <div {...attrs}>
-        <Icon width="100%" height="100%" />
-      </div>
-    );
-  }
+  if (n.type === "icon") return <IconView attrs={attrs} name={n.icon} />;
   return (
     <div {...attrs}>
       {n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={n.layout ?? "none"} />)}
@@ -105,6 +94,17 @@ function EditableText({ id, text, style }: { id: string; text: string; style: CS
       }}
     >
       {text}
+    </div>
+  );
+}
+
+/** Nodo icono: el contenedor ya tiene su tamaño, así que mientras el chunk carga queda vacío sin mover nada. */
+function IconView({ attrs, name }: { attrs: Record<string, unknown>; name: string | undefined }) {
+  const Icon = useCanvasIcon(name);
+  if (!Icon) return <div {...attrs} {...{ [ICON_PENDING_ATTR]: "" }} />;
+  return (
+    <div {...attrs}>
+      <Icon width="100%" height="100%" />
     </div>
   );
 }

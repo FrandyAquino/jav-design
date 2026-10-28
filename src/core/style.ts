@@ -115,8 +115,11 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     s.fontFamily = `"${safeFont(doc, node.fontFamily)}", "Inter Variable", system-ui, sans-serif`;
     s.fontSize = px(num(node.fontSize, 16));
     s.fontWeight = num(node.fontWeight, 400);
-    s.lineHeight = node.lineHeight ?? 1.4;
-    if (node.letterSpacing) s.letterSpacing = px(node.letterSpacing);
+    const leading = num(node.lineHeight, 1.4);
+    // Un interlineado ≤ 0 o no finito no es CSS útil: vuelve al de por defecto (igual que la exportación React).
+    s.lineHeight = Number.isFinite(leading) && leading > 0 ? leading : 1.4;
+    const tracking = num(node.letterSpacing);
+    if (tracking) s.letterSpacing = px(tracking);
     s.color = resolveColor(doc, node.color ?? node.fill) ?? "#111111";
     s.textAlign = node.textAlign ?? "left";
     s.whiteSpace = width === "hug" ? "pre" : "pre-wrap";
@@ -139,6 +142,27 @@ export const SIDE_OFFSET: Record<StrokeSide, (w: string, m: string) => [string, 
   left: (w) => [w, "0"],
   right: (_w, m) => [m, "0"],
 };
+
+/** Orden canónico de los lados de un borde. */
+export const STROKE_SIDES: readonly StrokeSide[] = ["top", "right", "bottom", "left"];
+
+/** Lados efectivos de un borde: únicos, en orden canónico; `sides` ausente o vacío = los cuatro. */
+export function strokeSides(stroke: Pick<Stroke, "sides">): StrokeSide[] {
+  const set = new Set(stroke.sides ?? []);
+  const sides = STROKE_SIDES.filter((side) => set.has(side));
+  return sides.length ? sides : [...STROKE_SIDES];
+}
+
+/**
+ * Borde con los lados indicados, normalizado: lados únicos en orden canónico; `[]` o los cuatro lados
+ * equivalen al borde completo y se guardan sin `sides`.
+ */
+export function withSides(stroke: Stroke, sides: readonly StrokeSide[]): Stroke {
+  const { sides: _old, ...rest } = stroke;
+  const set = new Set(sides);
+  const normalized = STROKE_SIDES.filter((side) => set.has(side));
+  return normalized.length === 0 || normalized.length === STROKE_SIDES.length ? rest : { ...rest, sides: normalized };
+}
 
 /**
  * Borde interior como sombras `inset` (no ocupa espacio): una para los cuatro lados

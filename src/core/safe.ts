@@ -53,4 +53,14 @@ export function isSafeSrc(value: string): boolean {
 export const isSafeText = (value: string) => value.length <= 500 && !/[{}<>`\\;]/.test(value);
 
 /** Último filtro en el punto de salida: quita lo que podría escapar de un valor CSS o de una cadena. */
-export const cssSafe = (value: string) => value.replace(/["'`\\;{}<>$]/g, "").replace(new RegExp(FORBIDDEN_FN.source, "gi"), "");
+export function cssSafe(value: string): string {
+  const forbidden = new RegExp(FORBIDDEN_FN.source, "gi");
+  let v = value.replace(/["'`\\;{}<>$]/g, "");
+  // Sin funciones de recursos ni `/*` / `*/` (un comentario sin cerrar se comería el resto del tema
+  // exportado). Se repite hasta que no cambie: quitar uno puede formar otro (`//**` → `/*`, `ur/**/l(` → `url(`).
+  for (let prev = ""; prev !== v; ) {
+    prev = v;
+    v = v.replace(forbidden, "").replace(/\/\*|\*\//g, "");
+  }
+  return v;
+}
