@@ -12,13 +12,21 @@
   --color-muted: #8f8d9e;
   /* Texto secundario sobre panel-hi: muted no llega a AA ahí. */
   --color-muted-hi: #a8a6b8;
-  --color-accent: #7c6cff;
+  /* Acento = azul de marca. Fondo de primario/selección, bordes y anillo de foco
+     (3,4:1 sobre panel: vale como no-texto, no para texto pequeño). Blanco encima: 5,2:1. */
+  --color-accent: #0362f3;
+  /* Hover de botones bg-accent con texto blanco (4,7:1). */
+  --color-accent-hi: #1a6cf5;
+  /* Texto e iconos pequeños de selección/enlace sobre fondos oscuros (7,1:1 sobre panel). */
+  --color-accent-soft: #6aa3ff;
+  /* Texto sobre component o agent: text-canvas (7,5:1 y 7,3:1); blanco no llega a AA. */
   --color-component: #b98cff;
   --color-agent: #ff7a45;
   --color-ok: #1fb98a;
   --color-danger: #ff5a6a;
-  --color-role-ui: #9b8cff;
-  --color-role-ux: #4cc2ff;
+  /* Roles del chat: UX en turquesa para no confundirse con el acento azul. */
+  --color-role-ui: #a78bfa;
+  --color-role-ux: #2dd4bf;
   --color-role-critic: #f5b042;
 
   /* Movimiento (ver .claude/skills/jav-motion). Clases: ease-jav-out, ease-jav-in-out, animate-pop-in, animate-fade-in. */
@@ -55,7 +63,7 @@ body,
 /* Foco visible y consistente en todo el chrome (el teclado lo necesita; el ratón no lo ve).
    En la capa base para que las utilidades de cada componente puedan ajustarlo. */
 @layer base {
-  :where(button, a, [role="separator"], [role="radio"], [role="tab"], summary):focus-visible {
+  :where(button, a, [role="separator"], [role="radio"], [role="tab"], [role="treeitem"], summary):focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }

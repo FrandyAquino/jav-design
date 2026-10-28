@@ -499,7 +499,7 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5">
       <div className="mt-4 flex flex-col gap-4">
         <div>
-          <img src="/brand/icon-dark-64.png" alt="" width={32} height={32} className="mb-3" draggable={false} />
+          <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={32} height={32} className="mb-3" draggable={false} />
           <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">¿Qué diseñamos hoy?</p>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">
             Elige quién trabaja. Los diseñadores construyen en el canvas y el Crítico revisa cada resultado hasta que esté bien.
@@ -932,7 +932,7 @@ function CodeSpan({ text, bare = false }: { text: string; bare?: boolean }) {
     <button
       title={`Seleccionar ${text}`}
       onClick={() => useEditor.getState().setSelection([text])}
-      className="mx-px inline-flex max-w-full items-baseline rounded bg-accent/12 px-1 font-medium text-accent hover:bg-accent/20"
+      className="mx-px inline-flex max-w-full items-baseline rounded bg-accent/15 px-1 font-medium text-accent-soft transition-colors hover:bg-accent/25"
     >
       <span className="truncate">{name}</span>
     </button>

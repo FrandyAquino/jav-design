@@ -2,6 +2,7 @@ import {
   AlignHorizontalSpaceAround,
   ArrowDown,
   ArrowRight,
+  Check,
   Component,
   Copy,
   Minus,
@@ -9,14 +10,14 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { findResolved } from "../../core/resolve.ts";
 import { defaultSize } from "../../core/style.ts";
 import { locate } from "../../core/tree.ts";
 import type { JavNode, NodeProps, NumValue } from "../../core/types.ts";
 import { isAbsolute } from "../lib/doc.ts";
 import { nodeEl } from "../lib/dom.ts";
-import { importKit, sendOps, updateNode } from "../lib/net.ts";
+import { importKit, sendOps, showError, updateNode } from "../lib/net.ts";
 import { useEditor, type InspectorTab } from "../lib/store.ts";
 import { AgentChat, ROLE_DOT, runningRole } from "./AgentChat.tsx";
 import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
@@ -27,10 +28,9 @@ export function Inspector() {
   const tab = useEditor((s) => s.tab);
   const setTab = useEditor((s) => s.setTab);
   const busyRole = useEditor((s) => runningRole(s.threads));
-  // El chat necesita más aire que las propiedades: cada uno recuerda su ancho.
-  const designPanel = usePanelWidth("inspector", 300, 248, 520);
-  const agentPanel = usePanelWidth("agent", 380, 320, 680);
-  const panel = tab === "agent" ? agentPanel : designPanel;
+  // Un solo ancho para las tres pestañas: cambiar de pestaña no mueve el canvas.
+  // Mínimo 320 porque el chat no cabe en menos.
+  const panel = usePanelWidth("right", 340, 320, 680);
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
@@ -39,14 +39,14 @@ export function Inspector() {
   return (
     <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-l border-line bg-panel">
       <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />
-      <div role="tablist" aria-label="Panel" className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
+      <div role="tablist" aria-label="Panel" className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-1.5">
         {tabs.map((t) => (
           <button
             key={t.id}
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:text-fg"}`}
+            className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
           >
             {t.label}
             {t.id === "agent" && busyRole && <span role="status" aria-label="Agente trabajando" className={`size-1.5 rounded-full ${ROLE_DOT[busyRole]}`} />}
@@ -120,11 +120,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
     <div>
       <Section
         title={TYPE_LABEL[source?.type ?? node.type] ?? node.type}
-        action={
-          <button title="Copiar id" className="flex items-center gap-1 font-mono text-[10px] text-muted hover:text-fg" onClick={() => navigator.clipboard?.writeText(id)}>
-            {id} <Copy size={10} />
-          </button>
-        }
+        action={<CopyIdButton key={id} id={id} />}
       >
         <TextInput value={node.name ?? ""} placeholder={TYPE_LABEL[node.type]} onCommit={(v) => commit({ name: v || null })} />
         {component && (
@@ -160,7 +156,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
           {layout !== "none" && (
             <>
               <Grid>
-                <NumberInput label="↔" value={node.gap} placeholder="Gap" onCommit={(v) => commit({ gap: v })} />
+                <NumberInput label="↔" title="Espacio entre hijos (gap)" value={node.gap} placeholder="0" onCommit={(v) => commit({ gap: v })} />
                 <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />
               </Grid>
               <Grid>
@@ -223,7 +219,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         <Section title="Icono">
           <TextInput value={node.icon ?? ""} placeholder="arrow-right" onCommit={(v) => commit({ icon: v })} />
           <ColorInput value={node.color} onCommit={(v) => commit({ color: v })} />
-          <a className="text-[11px] text-accent hover:underline" href="https://lucide.dev/icons" target="_blank" rel="noreferrer">
+          <a className="self-start rounded-sm text-[11px] text-accent-soft hover:underline" href="https://lucide.dev/icons" target="_blank" rel="noreferrer">
             Ver iconos Lucide
           </a>
         </Section>
@@ -278,7 +274,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       >
         <Grid>
           {node.type !== "text" && node.type !== "icon" && node.type !== "ellipse" && (
-            <NumberInput label="R" value={Array.isArray(node.radius) ? node.radius[0] : node.radius} placeholder="Radio" onCommit={(v) => commit({ radius: v })} />
+            <NumberInput label="R" title="Radio de esquina" value={Array.isArray(node.radius) ? node.radius[0] : node.radius} placeholder="0" onCommit={(v) => commit({ radius: v })} />
           )}
           <NumberInput
             label="%"
@@ -318,12 +314,12 @@ function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onComm
   const text = value === undefined ? "" : Array.isArray(value) ? value.join(" ") : String(value);
   return (
     <label className="flex min-w-0 items-center gap-1.5" title="Padding: 16 · 12 24 · 8 16 8 16">
-      <span className="w-4 shrink-0 text-[10px] text-muted">
-        <AlignHorizontalSpaceAround size={11} />
+      <span className="w-4 shrink-0 text-muted">
+        <AlignHorizontalSpaceAround size={12} />
       </span>
       <TextInput
         value={text}
-        placeholder="Padding"
+        placeholder="0"
         onCommit={(raw) => {
           const parts = raw.trim().split(/[\s,]+/).filter(Boolean).map((p): NumValue => (p.startsWith("$") ? p : Number.parseFloat(p)));
           if (parts.length === 0) return onCommit(null);
@@ -334,6 +330,37 @@ function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onComm
         }}
       />
     </label>
+  );
+}
+
+/** Id del nodo en mono con copiar al portapapeles y confirmación breve. */
+function CopyIdButton({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopied(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1200);
+    } catch {
+      showError("No pude copiar el id. Tu navegador no dio permiso para usar el portapapeles.");
+    }
+  };
+  return (
+    <button
+      type="button"
+      title={copied ? "Copiado" : `Copiar id: ${id}`}
+      aria-label={`Copiar id ${id}`}
+      onClick={copy}
+      className={`-my-1 -mr-1.5 flex h-6 min-w-0 max-w-[60%] items-center gap-1 rounded-md px-1.5 font-mono text-[11px] transition-colors hover:bg-panel-hi ${
+        copied ? "text-ok" : "text-muted hover:text-muted-hi"
+      }`}
+    >
+      <span className="min-w-0 truncate">{copied ? "Copiado" : id}</span>
+      {copied ? <Check size={12} className="shrink-0" /> : <Copy size={12} className="shrink-0" />}
+    </button>
   );
 }
 
@@ -348,7 +375,13 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 
 function IconButton({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button title={title} onClick={onClick} className="grid size-5 place-items-center rounded text-muted hover:bg-panel-hi hover:text-fg">
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      className="-my-0.5 grid size-6 place-items-center rounded-md text-muted transition-colors hover:bg-panel-hi hover:text-fg active:bg-panel-hi/70"
+    >
       {children}
     </button>
   );
@@ -400,8 +433,9 @@ function DocumentInfo() {
             <button
               key={k.id}
               disabled={present}
+              title={present ? `${k.name} ya está en este documento` : `Importar ${k.name}`}
               onClick={() => importKit(k.id)}
-              className="flex items-center gap-2.5 rounded-md bg-field px-2.5 py-2 text-left enabled:hover:bg-panel-hi disabled:opacity-50"
+              className="flex items-center gap-2.5 rounded-md bg-field px-2.5 py-2 text-left transition-colors enabled:hover:bg-panel-hi disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Component size={14} className="shrink-0 text-component" />
               <span className="min-w-0 flex-1">
@@ -429,7 +463,7 @@ function Stat({ value, label }: { value: number; label: string }) {
   return (
     <div className="rounded-md bg-field py-2">
       <div className="text-[15px] font-semibold text-fg tabular-nums">{value}</div>
-      <div className="text-[10px] text-muted">{label}</div>
+      <div className="truncate px-1 text-[11px] text-muted" title={label}>{label}</div>
     </div>
   );
 }

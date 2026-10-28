@@ -78,7 +78,7 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
           key={l.id}
           data-jav-label={l.id}
           className={`pointer-events-auto absolute max-w-[320px] truncate pb-1 text-[11px] font-medium ${
-            l.component ? "text-component" : selection.includes(l.id) ? "text-accent" : "text-muted hover:text-fg"
+            l.component ? "text-component" : selection.includes(l.id) ? "text-accent-soft" : "text-muted hover:text-fg"
           }`}
           style={{ left: l.r.x, top: l.r.y - 20, maxWidth: Math.max(l.r.w, 60) }}
         >
@@ -92,7 +92,7 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
       {m.flash.map((f) => (
         <div key={f.id}>
           <Box r={f.r} className="jav-flash border-2 border-dashed border-agent" />
-          <div className="jav-flash absolute rounded bg-agent px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ left: f.r.x + f.r.w + 4, top: f.r.y }}>
+          <div className="jav-flash absolute rounded bg-agent px-1.5 py-1 text-[11px] leading-none font-medium text-canvas" style={{ left: f.r.x + f.r.w + 4, top: f.r.y }}>
             {f.agent}
           </div>
         </div>
@@ -104,7 +104,7 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
 
       {single && (
         <div
-          className={`absolute rounded px-1.5 py-0.5 text-[10px] font-medium text-white tabular-nums ${single.component || single.instance ? "bg-component" : "bg-accent"}`}
+          className={`absolute rounded px-1.5 py-1 text-[11px] leading-none font-medium tabular-nums ${single.component || single.instance ? "bg-component text-canvas" : "bg-accent text-white"}`}
           style={{ left: single.r.x + single.r.w / 2, top: single.r.y + single.r.h + 6, transform: "translateX(-50%)" }}
         >
           {Math.round(single.r.w / (useEditor.getState().camera.zoom || 1))} × {Math.round(single.r.h / (useEditor.getState().camera.zoom || 1))}

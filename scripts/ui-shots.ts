@@ -22,6 +22,14 @@ const flag = (name: string, fallback: string) => {
 };
 
 const PORT = Number(flag("port", "4590"));
+if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 64535) {
+  console.error(`Puerto no válido: ${flag("port", "4590")}. Usa un número entre 1024 y 64535.`);
+  process.exit(2);
+}
+if (PORT === 4573 || PORT === 5173) {
+  console.error(`El puerto ${PORT} es el real de Jav/Vite: las capturas usarían tus documentos reales. Elige otro con --port (por defecto 4590).`);
+  process.exit(2);
+}
 const DEBUG_PORT = PORT + 1000;
 const WIDTH = Number(flag("width", "1600"));
 const HEIGHT = Number(flag("height", "1000"));
@@ -33,6 +41,8 @@ type Page = {
   eval: <T>(expr: string) => Promise<T>;
   click: (selector: string) => Promise<boolean>;
   clickText: (text: string) => Promise<boolean>;
+  tab: (name: string) => Promise<boolean>;
+  killServer: () => void;
   key: (key: string, code?: string, vk?: number) => Promise<void>;
   wait: (ms: number) => Promise<void>;
   reload: () => Promise<void>;
@@ -43,23 +53,23 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
   design: {
     about: "Canvas con un frame seleccionado y la pestaña Diseño",
     run: async (p) => {
-      await p.clickText("Diseño");
+      await p.tab("Diseño");
       await p.click('[data-jav-world] [data-jav-id="jav-dashboard"]');
       await p.eval(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="jav-dashboard"]'); const r = el?.getBoundingClientRect(); if (!r) return; for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + 20, clientY: r.top + 20, button: 0, pointerId: 1 })); })()`);
     },
   },
-  variables: { about: "Pestaña Variables", run: async (p) => void (await p.clickText("Variables")) },
+  variables: { about: "Pestaña Variables", run: async (p) => void (await p.tab("Variables")) },
   "agent-empty": {
     about: "Chat de agentes vacío",
     run: async (p) => {
-      await p.clickText("Agente");
+      await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
     },
   },
   "agent-role-menu": {
     about: "Menú de rol abierto sobre el compositor",
     run: async (p) => {
-      await p.clickText("Agente");
+      await p.tab("Agente");
       await p.click('button[aria-label^="Rol:"]');
     },
   },
@@ -85,22 +95,82 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.clickText("Exportar");
     },
   },
+  "layers-keyboard": {
+    about: "Árbol de capas con foco de teclado: ↓ ↓ y → para desplegar (sin blur)",
+    run: async (p) => {
+      await p.tab("Diseño");
+      for (let i = 0; i < 6; i++) await p.key("Escape", "Escape", 27);
+      await p.eval(`(() => { const t = document.querySelector('[role="tree"] [role="treeitem"][tabindex="0"]') ?? document.querySelector('[role="tree"] [role="treeitem"]'); t?.focus(); })()`);
+      await p.wait(150);
+      await p.key("ArrowDown", "ArrowDown", 40);
+      await p.key("ArrowDown", "ArrowDown", 40);
+      await p.key("ArrowRight", "ArrowRight", 39);
+    },
+  },
+  "design-empty-selection": {
+    about: "Pestaña Diseño sin selección (información del documento)",
+    run: async (p) => {
+      await p.tab("Diseño");
+      for (let i = 0; i < 6; i++) await p.key("Escape", "Escape", 27);
+    },
+  },
+  error: {
+    about: "Aviso de error forzado desde el editor (evento jav:error)",
+    run: async (p) => {
+      await p.eval(`window.dispatchEvent(new CustomEvent("jav:error", { detail: "nodo \\"demo\\" no existe" }))`);
+    },
+  },
   narrow: {
     about: "Paneles al mínimo (capas 200 px, chat 320 px)",
     run: async (p) => {
-      await p.eval(`(() => { localStorage.setItem("jav.panel.layers", "200"); localStorage.setItem("jav.panel.agent", "320"); })()`);
+      await p.eval(`(() => { localStorage.setItem("jav.panel.layers", "200"); localStorage.setItem("jav.panel.right", "320"); })()`);
       await p.reload();
-      await p.clickText("Agente");
+      await p.tab("Agente");
+    },
+  },
+  "canvas-empty": {
+    about: "Documento nuevo en blanco (Lienzo vacío), en el servidor aislado",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.click('button[aria-label="Nuevo documento"]');
+      await p.eval(`(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent.includes("En blanco")); l?.querySelector("input")?.click(); })()`);
+      await p.wait(150);
+      await p.clickText("Crear");
+      await p.wait(1200);
+    },
+  },
+  disconnected: {
+    about: "Servidor caído: banda «Sin conexión»",
+    run: async (p) => {
+      p.killServer();
+      await p.wait(1800);
     },
   },
 };
 
-const wanted = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
-for (const s of wanted) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
+// Estados que cambian el documento activo o tumban el servidor: siempre van al final y en este orden.
+const LAST = ["canvas-empty", "disconnected"];
+const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
+for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
+const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
+
+// Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
+const KEEP_FOCUS = new Set(["layers-keyboard", "agent-role-menu", "agent-model-menu", "export-menu"]);
 
 const children: ChildProcess[] = [];
 const tmp = mkdtempSync(join(tmpdir(), "jav-shots-"));
+/** Mata el servidor aislado (primer hijo) y su proceso node, que cuelga de él. */
+function killServer() {
+  const pid = children[0]?.pid;
+  if (!pid) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // Ya estaba muerto.
+  }
+}
 const cleanup = () => {
+  killServer();
   for (const c of children) c.kill("SIGTERM");
   try {
     // Chrome puede seguir escribiendo su perfil un instante después de recibir SIGTERM.
@@ -111,6 +181,8 @@ const cleanup = () => {
 };
 process.on("exit", cleanup);
 process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
+process.on("SIGHUP", () => process.exit(129));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(fn: () => Promise<boolean>, ms: number, what: string) {
@@ -123,6 +195,15 @@ async function until(fn: () => Promise<boolean>, ms: number, what: string) {
 }
 
 // 1. Editor compilado y servidor aislado.
+// Si algo ya responde en el puerto, podría ser un servidor real con documentos reales: no lo conduzcas.
+const ocupado = await fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(1500) }).then(
+  () => true, // respondió algo: está ocupado
+  (e: Error) => e.name === "TimeoutError", // sin respuesta a tiempo: algo escucha; si se rechaza la conexión, está libre
+);
+if (ocupado) {
+  console.error(`El puerto ${PORT} ya está en uso. Cierra lo que lo ocupa o elige otro con --port.`);
+  process.exit(2);
+}
 if (!args.includes("--no-build")) {
   const build = spawnSync("npx", ["vite", "build"], { cwd: ROOT, stdio: "ignore" });
   if (build.status !== 0) throw new Error("vite build falló");
@@ -135,6 +216,7 @@ children.push(
     cwd: ROOT,
     env: { ...process.env, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs },
     stdio: "ignore",
+    detached: true, // grupo propio: tsx lanza a node como hijo y hay que matar a los dos
   }),
 );
 await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado");
@@ -196,6 +278,14 @@ const page: Page = {
     for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk });
     await sleep(150);
   },
+  tab: async (name) => {
+    const ok = await page.eval<boolean>(
+      `(() => { const el = [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent.trim() === ${JSON.stringify(name)}); if (!el) return false; el.click(); return true; })()`,
+    );
+    await sleep(250);
+    return ok;
+  },
+  killServer,
   wait: sleep,
   reload: async () => {
     await send("Page.reload", { ignoreCache: true });
@@ -214,6 +304,7 @@ const report: { state: string; about: string; file: string }[] = [];
 for (const name of wanted) {
   await STATES[name]!.run(page);
   await sleep(350);
+  if (!KEEP_FOCUS.has(name)) await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
   const shot = await send("Page.captureScreenshot", { format: "png" });
   const file = join(OUT, `${name}.png`);
   writeFileSync(file, Buffer.from(String(shot.result?.data), "base64"));

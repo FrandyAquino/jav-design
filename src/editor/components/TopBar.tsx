@@ -1,35 +1,42 @@
-import { ChevronDown, Code2, Download, FileCode2, FilePlus2, Palette, Redo2, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, Palette, Redo2, Scan, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { locate } from "../../core/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { Popover } from "./Popover.tsx";
 
-export function JavLogo({ size = 22 }: { size?: number }) {
-  return <img src="/brand/icon-dark-64.png" alt="" width={size} height={size} draggable={false} />;
+export function JavLogo({ size = 32 }: { size?: number }) {
+  return <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={size} height={size} draggable={false} />;
 }
 
 
 function MenuItem({ icon, title, detail, href, onClick, disabled }: { icon: ReactNode; title: string; detail: string; href?: string; onClick?: () => void; disabled?: boolean }) {
-  const cls = `flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left ${disabled ? "cursor-not-allowed opacity-40" : "hover:bg-field"}`;
+  const cls = `flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left focus-visible:outline-offset-[-2px] ${disabled ? "cursor-not-allowed opacity-50" : "hover:bg-field"}`;
   const body = (
     <>
       <span className="mt-0.5 text-muted">{icon}</span>
-      <span>
+      <span className="min-w-0">
         <span className="block text-[12px] font-medium text-fg">{title}</span>
-        <span className="block text-[11px] text-muted">{detail}</span>
+        {!disabled && <span className="block text-[11px] text-muted">{detail}</span>}
       </span>
     </>
   );
-  if (href && !disabled) {
+  if (disabled) {
     return (
-      <a className={cls} href={href} onClick={onClick}>
+      <button role="menuitem" aria-disabled="true" title="Selecciona un frame para exportar" className={cls} onClick={(e) => e.preventDefault()}>
+        {body}
+      </button>
+    );
+  }
+  if (href) {
+    return (
+      <a role="menuitem" className={cls} href={href} onClick={onClick}>
         {body}
       </a>
     );
   }
   return (
-    <button className={cls} disabled={disabled} onClick={onClick}>
+    <button role="menuitem" className={cls} onClick={onClick}>
       {body}
     </button>
   );
@@ -60,6 +67,7 @@ function NewDocument({ close }: { close: () => void }) {
       <p className="text-[12px] font-semibold text-fg">Nuevo documento</p>
       <input
         autoFocus
+        aria-label="Nombre del documento"
         className="h-8 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none focus:border-accent"
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -75,7 +83,7 @@ function NewDocument({ close }: { close: () => void }) {
           </label>
         ))}
       </div>
-      <button className="h-8 rounded-md bg-accent text-[12px] font-medium text-white hover:brightness-110">Crear</button>
+      <button className="h-8 rounded-md bg-accent text-[12px] font-medium text-white hover:bg-accent-hi">Crear</button>
     </form>
   );
 }
@@ -89,6 +97,7 @@ export function TopBar() {
   const doc = useEditor((s) => s.doc);
   const selected = selection.length === 1 && !selection[0].includes("/") ? selection[0] : null;
   const selectedName = selected && doc ? (locate(doc, selected)?.node.name ?? selected) : null;
+  const currentName = documents.find((d) => d.id === docId)?.name ?? "Sin documento";
   const q = (format: string) => `/api/export?format=${format}${selected ? `&node=${encodeURIComponent(selected)}` : ""}`;
 
   return (
@@ -98,24 +107,49 @@ export function TopBar() {
         <span className="text-[13px] font-semibold tracking-tight text-fg">Jav Design</span>
       </div>
       <div className="mx-1 h-5 w-px bg-line" />
-      <div className="relative">
-        <select
-          className="h-7 appearance-none rounded-md bg-field pr-7 pl-2.5 text-[12px] font-medium text-fg outline-none hover:bg-panel-hi"
-          value={docId}
-          onChange={(e) => openDocument(e.target.value)}
-        >
-          {documents.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </select>
-        <ChevronDown size={12} className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-muted" />
-      </div>
       <Popover
         align="left"
+        role="menu"
+        label="Documentos"
+        className="w-[260px]"
         trigger={() => (
-          <button title="Nuevo documento" className="grid size-7 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
+          <button
+            title={currentName}
+            aria-label={`Documento: ${currentName}`}
+            className="flex h-8 max-w-[200px] items-center gap-2 rounded-md bg-field pr-2 pl-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi"
+          >
+            <span className="min-w-0 truncate">{currentName}</span>
+            <ChevronDown size={12} className="shrink-0 text-muted" />
+          </button>
+        )}
+      >
+        {(close) => (
+          <div className="flex flex-col">
+            {documents.map((d) => (
+              <button
+                key={d.id}
+                role="menuitemradio"
+                aria-checked={d.id === docId}
+                title={d.name}
+                onClick={() => {
+                  if (d.id !== docId) openDocument(d.id);
+                  close();
+                }}
+                className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] focus-visible:outline-offset-[-2px] ${d.id === docId ? "bg-panel-hi text-fg" : "text-fg hover:bg-field"}`}
+              >
+                <span className="min-w-0 flex-1 truncate">{d.name}</span>
+                {d.id === docId && <Check size={14} className="shrink-0 text-accent-soft" />}
+              </button>
+            ))}
+          </div>
+        )}
+      </Popover>
+      <Popover
+        align="left"
+        role="dialog"
+        label="Nuevo documento"
+        trigger={() => (
+          <button title="Nuevo documento" aria-label="Nuevo documento" className="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
             <FilePlus2 size={14} />
           </button>
         )}
@@ -125,29 +159,36 @@ export function TopBar() {
 
       <div className="flex-1" />
 
-      <button title="Deshacer (⌘Z)" onClick={undo} className="grid size-7 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
+      <button title="Deshacer (⌘Z)" aria-label="Deshacer" aria-keyshortcuts="Meta+Z" onClick={undo} className="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
         <Undo2 size={14} />
       </button>
-      <button title="Rehacer (⇧⌘Z)" onClick={redo} className="grid size-7 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
+      <button title="Rehacer (⇧⌘Z)" aria-label="Rehacer" aria-keyshortcuts="Shift+Meta+Z" onClick={redo} className="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
         <Redo2 size={14} />
       </button>
       <button
         title="Ajustar a pantalla (⇧1)"
+        aria-label={`Zoom ${Math.round(zoom * 100)} %. Ajustar a pantalla`}
         onClick={() => useEditor.getState().requestFit()}
-        className="h-7 w-14 rounded-md text-[12px] text-muted tabular-nums hover:bg-field hover:text-fg"
+        className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted tabular-nums hover:bg-field hover:text-fg"
       >
+        <Scan size={13} />
         {Math.round(zoom * 100)}%
       </button>
       <Popover
         trigger={(open) => (
-          <button className={`flex h-7 items-center gap-1.5 rounded-md bg-accent px-3 text-[12px] font-medium text-white hover:brightness-110 ${open ? "brightness-110" : ""}`}>
+          <button className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium text-white hover:bg-accent-hi ${open ? "bg-accent-hi" : "bg-accent"}`}>
             <Download size={13} /> Exportar <ChevronDown size={12} />
           </button>
         )}
+        role="menu"
+        label="Exportar"
+        className="w-[280px]"
       >
         {(close) => (
           <div className="flex flex-col">
-            <p className="px-2.5 pt-1 pb-1.5 text-[11px] text-muted">{selectedName ? `Selección: ${selectedName}` : "Selecciona un frame para exportar código"}</p>
+            <p className="truncate px-2.5 pt-1 pb-1.5 text-[11px] text-muted" title={selectedName ? `Exportar selección: ${selectedName}` : undefined}>
+              {selectedName ? `Exportar selección: ${selectedName}` : "Exporta todo el documento como HTML"}
+            </p>
             <MenuItem icon={<Code2 size={14} />} title="React + Tailwind (.tsx)" detail="Componente con los componentes Jav como funciones" href={q("react")} onClick={close} disabled={!selected} />
             <MenuItem icon={<Palette size={14} />} title="Tema Tailwind (.css)" detail="@theme con los tokens que usa la selección" href={q("theme")} onClick={close} disabled={!selected} />
             <MenuItem icon={<FileCode2 size={14} />} title="HTML" detail={selected ? "Página con la selección" : "Página con todo el documento"} href={q("html")} onClick={close} />

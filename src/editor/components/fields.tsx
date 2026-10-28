@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { resolveColor } from "../../core/resolve.ts";
 import type { NumValue, Size } from "../../core/types.ts";
@@ -6,8 +7,10 @@ import { useEditor } from "../lib/store.ts";
 export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
     <section className="border-b border-line px-4 py-3.5">
-      <div className="mb-2.5 flex items-center justify-between">
-        <h3 className="text-[11px] font-semibold text-fg">{title}</h3>
+      <div className="mb-2.5 flex h-5 items-center justify-between gap-2">
+        <h3 className="min-w-0 truncate text-[12px] font-semibold text-fg" title={title}>
+          {title}
+        </h3>
         {action}
       </div>
       <div className="flex flex-col gap-2">{children}</div>
@@ -40,10 +43,10 @@ export function useDraft(value: string, onCommit: (v: string) => void) {
   };
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return (
-    <label className="flex min-w-0 items-center gap-1.5">
-      <span className="w-4 shrink-0 text-[10px] text-muted">{label}</span>
+    <label className="flex min-w-0 items-center gap-1.5" title={title}>
+      <span className="w-4 shrink-0 text-[11px] text-muted">{label}</span>
       {children}
     </label>
   );
@@ -64,9 +67,21 @@ const parseNum = (raw: string): NumValue | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-export function NumberInput({ label, value, onCommit, placeholder }: { label: string; value: NumValue | undefined; onCommit: (v: NumValue | null) => void; placeholder?: string }) {
+export function NumberInput({
+  label,
+  value,
+  onCommit,
+  placeholder,
+  title,
+}: {
+  label: string;
+  value: NumValue | undefined;
+  onCommit: (v: NumValue | null) => void;
+  placeholder?: string;
+  title?: string;
+}) {
   return (
-    <Field label={label}>
+    <Field label={label} title={title}>
       <input
         className={`${inputClass} tabular-nums`}
         placeholder={placeholder}
@@ -87,16 +102,20 @@ export function SizeInput({ label, value, measured, onCommit }: { label: string;
     <Field label={label}>
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <input className={`${inputClass} tabular-nums ${mode !== "fixed" ? "text-muted" : ""}`} {...draft} />
-        <select
-          className="h-7 shrink-0 rounded-md bg-field px-1 text-[11px] text-muted outline-none hover:text-fg"
-          value={mode}
-          title="Modo de tamaño"
-          onChange={(e) => onCommit(e.target.value === "fixed" ? Math.round(measured) : (e.target.value as Size))}
-        >
-          <option value="fixed">Fijo</option>
-          <option value="fill">Llenar</option>
-          <option value="hug">Ajustar</option>
-        </select>
+        <div className="relative shrink-0">
+          <select
+            className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors hover:border-line hover:text-fg focus:border-accent"
+            value={mode}
+            title="Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido"
+            aria-label={`Modo de tamaño ${label}`}
+            onChange={(e) => onCommit(e.target.value === "fixed" ? Math.round(measured) : (e.target.value as Size))}
+          >
+            <option value="fixed">Fijo</option>
+            <option value="fill">Llenar</option>
+            <option value="hug">Ajustar</option>
+          </select>
+          <ChevronDown size={10} aria-hidden className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-muted" />
+        </div>
       </div>
     </Field>
   );
@@ -111,7 +130,7 @@ export function ColorInput({ value, onCommit, allowEmpty = true }: { value: stri
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line" style={{ background: resolved ?? "transparent" }}>
-        {!resolved && <span className="absolute inset-0 grid place-items-center text-[10px] text-muted">∅</span>}
+        {!resolved && <span className="absolute inset-0 grid place-items-center text-[11px] text-muted">∅</span>}
         <input
           type="color"
           className="absolute inset-0 cursor-pointer opacity-0"
@@ -122,7 +141,7 @@ export function ColorInput({ value, onCommit, allowEmpty = true }: { value: stri
       <input className={`${inputClass} font-mono text-[11px]`} placeholder="Sin color" {...draft} />
       {colorVars.length > 0 && (
         <select
-          className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md bg-field text-center text-[12px] text-muted outline-none hover:text-fg"
+          className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md border border-transparent bg-field text-center text-[12px] text-muted outline-none transition-colors hover:border-line hover:text-fg focus:border-accent"
           value=""
           title="Usar variable"
           onChange={(e) => e.target.value && onCommit(`$${e.target.value}`)}
@@ -161,12 +180,15 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
 
 export function SelectInput<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <select className={inputClass} value={value} onChange={(e) => onChange(e.target.value as T)}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <div className="relative min-w-0">
+      <select className={`${inputClass} cursor-pointer appearance-none truncate pr-6`} value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown size={12} aria-hidden className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-muted" />
+    </div>
   );
 }

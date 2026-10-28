@@ -17,6 +17,7 @@ export function Popover({
   anchored = false,
   className = "min-w-[260px]",
   label,
+  role = "menu",
 }: {
   trigger: (open: boolean) => ReactElement<Record<string, unknown>>;
   children: (close: () => void) => ReactNode;
@@ -25,6 +26,8 @@ export function Popover({
   anchored?: boolean;
   className?: string;
   label?: string;
+  /** "menu" para listas de opciones; "dialog" para formularios (las flechas no se interceptan). */
+  role?: "menu" | "dialog";
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -54,8 +57,11 @@ export function Popover({
     if (keyboard.current) {
       // Con teclado, el foco entra al menú (a la opción activa si la hay).
       const items = menu.current?.querySelectorAll<HTMLElement>(FOCUSABLE);
-      const checked = menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)');
-      (checked ?? items?.[0])?.focus();
+      const disabled = (n: HTMLElement) => n.getAttribute("aria-disabled") === "true";
+      const checked = menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled):not([aria-disabled="true"])');
+      // Opción marcada, si no la primera habilitada, si no la primera.
+      const list = items ? [...items] : [];
+      (checked ?? list.find((n) => !disabled(n)) ?? list[0])?.focus();
     }
     return () => {
       window.removeEventListener("pointerdown", onDown);
@@ -66,7 +72,7 @@ export function Popover({
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     keyboard.current = true;
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-    if (typing || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    if (role === "dialog" || typing || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     // Las flechas recorren las opciones del menú; los botones secundarios (borrar…) quedan para Tab.
     const options = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
     const items = options.length ? options : [...(menu.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
@@ -81,7 +87,7 @@ export function Popover({
   const el = trigger(open);
   const triggerEl = cloneElement(el, {
     ref: button,
-    "aria-haspopup": "menu",
+    "aria-haspopup": role,
     "aria-expanded": open,
     "aria-controls": open ? id : undefined,
     onClick: (e: React.MouseEvent) => {
@@ -98,7 +104,7 @@ export function Popover({
         <div
           ref={menu}
           id={id}
-          role="menu"
+          role={role}
           aria-label={label}
           onKeyDown={onKeyDown}
           onBlur={(e) => e.relatedTarget && !root.current?.contains(e.relatedTarget as Node) && setOpen(false)}

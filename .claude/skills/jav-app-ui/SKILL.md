@@ -16,10 +16,18 @@ Estética: herramienta profesional oscura, densa pero respirable, precisa. Refer
 | Campos | `bg-field` #222229 |
 | Bordes y divisores | `border-line` #2a2a32 (1 px, nunca más gruesos) |
 | Texto | `text-fg` principal · `text-muted` secundario · `text-muted-hi` secundario sobre `bg-panel-hi` |
-| Acción / selección / foco | `accent` #7c6cff (una acción primaria por zona) |
+| Acción / selección / foco | `accent` #0362F3 (azul de marca): fondo de primario, selección, herramienta activa, bordes de selección y anillo de foco. Una acción primaria por zona |
+| Hover del primario | `accent-hi` #1A6CF5: `hover:bg-accent-hi` en botones `bg-accent` (nunca `hover:brightness-110` ni `hover:bg-accent/90`) |
+| Texto/icono de selección o enlace | `accent-soft` #6AA3FF: texto pequeño seleccionado, chips de id, enlaces, `Check` de la opción activa |
 | Componentes Jav | `component` #b98cff · agentes externos `agent` #ff7a45 |
 | Estados | `ok` #1fb98a · `danger` #ff5a6a |
-| Roles del chat | `role-ui` violeta · `role-ux` celeste · `role-critic` ámbar |
+| Roles del chat | `role-ui` violeta #A78BFA · `role-ux` turquesa #2DD4BF · `role-critic` ámbar #F5B042 |
+
+### Texto sobre fondos de color (contraste)
+- `accent` como texto sobre panel da 3,4:1: vale para bordes, anillos y fondos, **no** para texto ni iconos pequeños. Usa `text-accent-soft` (7,1:1 sobre panel, 6,3:1 sobre `bg-accent/15`).
+- Texto blanco solo sobre `bg-accent` (5,2:1) o `bg-accent-hi` (4,7:1).
+- Sobre `bg-agent` o `bg-component` el texto es `text-canvas` (7,3:1 y 7,5:1); blanco ahí no llega a AA (2,5:1 sobre component).
+- Selección suave en listas: `bg-accent/15` (no `/18` ni otras opacidades) + `text-fg` o `text-accent-soft`.
 
 Nunca escribas hex sueltos en componentes: si falta un color, añade el token en `@theme` y justifícalo.
 
@@ -40,20 +48,21 @@ Nunca escribas hex sueltos en componentes: si falta un color, añade el token en
 - Iconos lucide: 12 (en filas densas), 13–15 (botones), 16–17 (acciones principales). Mismo color que el texto que acompañan.
 
 ## Primitivas (reutiliza antes de crear)
-- `components/Popover.tsx`: menús accesibles (aria, foco, flechas, Esc en captura, `anchored`, `side`). Opciones con `role="menuitem" | "menuitemradio" | "menuitemcheckbox"`.
+- `components/Popover.tsx`: menús accesibles (aria, foco, flechas, Esc en captura, `anchored`, `side`, `role`). Por defecto `role="menu"`: opciones con `role="menuitem" | "menuitemradio" | "menuitemcheckbox"`. Si el popover contiene un formulario (crear documento, renombrar), usa `role="dialog"` con `label`: el disparador lleva `aria-haspopup="dialog"`, las flechas no se interceptan y Tab recorre los campos. Nunca un `<select>` nativo en el chrome cuando hay que mostrar más que texto: usa Popover con `menuitemradio`.
+- Opción no disponible en un menú: `aria-disabled="true"` (no `disabled`, para que siga recorriéndose con flechas y muestre su `title`), `opacity-50 cursor-not-allowed`, `title` con el motivo; activarla no hace nada.
 - `components/ResizeHandle.tsx`: `usePanelWidth(key, inicial, min, max)` + `<ResizeHandle>` para paneles laterales.
 - `components/fields.tsx`: `Section`, `Grid`, `TextInput`, `TextArea`, `NumberInput`, `SizeInput`, `ColorInput`, `Segmented`, `SelectInput`, `useDraft`.
 - Estado global en `lib/store.ts` (zustand). Selectores de zustand deben devolver valores estables (strings, ids, objetos ya existentes): nunca construyas objetos nuevos dentro del selector (provoca bucles de render, error React #185).
 
 ## Estados de interacción (todos los controles)
 - hover: `hover:bg-field` o `hover:bg-panel-hi` + `hover:text-fg`.
-- foco de teclado: anillo global (`@layer base`, 2 px accent). No lo quites; si un control lo dibuja distinto, usa `focus-visible:` explícito.
-- activo/seleccionado: `bg-panel-hi text-fg` o acento suave `bg-accent/15 text-accent`.
+- foco de teclado: anillo global (`@layer base`, 2 px accent). No lo quites; si un control lo dibuja distinto, usa `focus-visible:` explícito. Dentro de menús y listas con fondo, un solo anillo interior: `focus-visible:outline-offset-[-2px]`.
+- activo/seleccionado: `bg-panel-hi text-fg` o acento suave `bg-accent/15 text-accent-soft`.
 - deshabilitado: `disabled:opacity-40` + `cursor-not-allowed`, y `title` que explique por qué.
 - Acciones solo-hover (borrar, copiar) también visibles con `focus-visible:opacity-100`.
 
 ## Calidad mínima antes de entregar
-- Contraste AA: `text-muted` sobre `bg-panel`/`bg-field` sí; sobre `bg-panel-hi` usa `text-muted-hi`.
-- Nada se corta ni desborda a los anchos mínimos (capas 200, inspector 248, chat 320): `min-w-0` + `truncate` en filas flex, `title` con el texto completo.
+- Contraste AA: `text-muted` sobre `bg-panel`/`bg-field` sí; sobre `bg-panel-hi` usa `text-muted-hi`. Texto de acento pequeño: `text-accent-soft`. Ver "Texto sobre fondos de color".
+- Nada se corta ni desborda a los anchos mínimos (capas 200, panel derecho 320: un solo ancho `usePanelWidth("right", 340, 320, 680)` para Diseño, Variables y Agente, así cambiar de pestaña no mueve el canvas): `min-w-0` + `truncate` en filas flex, `title` con el texto completo.
 - Copy en español, frases cortas, verbos concretos ("Exportar React", no "Aceptar"). Tooltips con el atajo: "Deshacer (⌘Z)".
 - Verifica con capturas reales: `npx tsx scripts/ui-shots.ts --states <estados>` y mira los PNG.

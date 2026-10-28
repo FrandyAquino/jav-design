@@ -34,11 +34,14 @@ export function Toolbar() {
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-      <div data-jav-ignore="" className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
+      <div data-jav-ignore="" role="group" aria-label="Herramientas" className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
         {TOOLS.map((t) => (
           <button
             key={t.id}
             title={`${t.label} (${t.key})`}
+            aria-label={t.label}
+            aria-pressed={tool === t.id}
+            aria-keyshortcuts={t.key}
             onClick={() => setTool(t.id)}
             className={`grid size-8 place-items-center rounded-lg transition-colors ${tool === t.id ? "bg-accent text-white" : "text-muted hover:bg-field hover:text-fg"}`}
           >
@@ -48,11 +51,12 @@ export function Toolbar() {
         <div className="mx-1 h-5 w-px bg-line" />
         <button
           title="Chat con agentes"
+          aria-label={working ? `${busyAgent} trabajando… Abrir chat` : "Abrir chat con agentes"}
           onClick={() => useEditor.getState().setTab("agent")}
           className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${working ? tone : "text-muted hover:bg-field hover:text-fg"}`}
         >
           <Bot size={15} className={working ? "animate-pulse motion-reduce:animate-none" : ""} />
-          {working ? `${busyAgent} trabajando…` : "Jav Agent"}
+          {working ? `${busyAgent} trabajando…` : "Agente"}
         </button>
       </div>
     </div>

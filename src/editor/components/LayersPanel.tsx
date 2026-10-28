@@ -1,5 +1,5 @@
 import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Image, Smile, Square, Type } from "lucide-react";
-import { useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { reorderIndex } from "../../core/edit.ts";
 import { locate } from "../../core/tree.ts";
@@ -9,6 +9,18 @@ import { useEditor } from "../lib/store.ts";
 import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
 
 type DropPos = "before" | "after" | "inside";
+// focusId: última fila enfocada. open: plegado manual por id (por defecto solo el nivel 0 está desplegado).
+// El estado de plegado vive aquí para que el panel pueda derivar qué filas son visibles.
+const useTreeFocus = create<{ focusId: string | null; open: Record<string, boolean> }>(() => ({ focusId: null, open: {} }));
+const isOpen = (open: Record<string, boolean>, id: string, depth: number) => open[id] ?? depth < 1;
+
+function visibleIds(nodes: JavNode[], depth: number, open: Record<string, boolean>, out: string[] = []): string[] {
+  for (const n of nodes) {
+    out.push(n.id);
+    if (n.children?.length && isOpen(open, n.id, depth)) visibleIds(n.children, depth + 1, open, out);
+  }
+  return out;
+}
 const useDnd = create<{ dragging: string | null; over: { id: string; pos: DropPos } | null }>(() => ({ dragging: null, over: null }));
 
 function dropPosition(e: DragEvent<HTMLElement>, node: JavNode): DropPos {
@@ -54,27 +66,102 @@ function TypeIcon({ node }: { node: JavNode }) {
   }
 }
 
+const TYPE_LABEL: Record<JavNode["type"], string> = {
+  frame: "Frame",
+  rect: "Rectángulo",
+  ellipse: "Elipse",
+  text: "Texto",
+  image: "Imagen",
+  icon: "Icono",
+  instance: "Instancia",
+};
+
 function label(node: JavNode): string {
   if (node.name) return node.name;
-  if (node.type === "text") return node.text?.slice(0, 32) || "Texto";
-  if (node.type === "icon") return node.icon ?? "Icono";
-  return node.type;
+  if (node.type === "text") return node.text?.slice(0, 32) || TYPE_LABEL.text;
+  if (node.type === "icon") return node.icon ?? TYPE_LABEL.icon;
+  return TYPE_LABEL[node.type];
 }
 
-function Row({ node, depth }: { node: JavNode; depth: number }) {
+function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: number; pos: number; size: number; tabbableId: string | null }) {
   const selected = useEditor((s) => s.selection.includes(node.id));
   const hovered = useEditor((s) => s.hover === node.id);
   const flashing = useEditor((s) => (s.flash[node.id]?.until ?? 0) > Date.now());
-  const [open, setOpen] = useState(depth < 1);
+  const open = useTreeFocus((t) => isOpen(t.open, node.id, depth));
+  const setOpen = (v: boolean) => useTreeFocus.setState((t) => ({ open: { ...t.open, [node.id]: v } }));
+  const name = label(node);
+  const hidden = node.visible === false;
+  const tabbable = tabbableId === node.id;
   const hasChildren = !!node.children?.length;
   const over = useDnd((d) => (d.over?.id === node.id ? d.over.pos : null));
 
   let children: ReactNode = null;
-  if (open && hasChildren) children = node.children!.map((c) => <Row key={c.id} node={c} depth={depth + 1} />);
+  if (open && hasChildren) children = node.children!.map((c, i, all) => <Row key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} tabbableId={tabbableId} />);
+
+  const select = (additive: boolean) => {
+    const s = useEditor.getState();
+    s.setSelection(additive ? (selected ? s.selection.filter((x) => x !== node.id) : [...s.selection, node.id]) : [node.id]);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
+    const rows = Array.from(e.currentTarget.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
+    const i = rows.indexOf(e.currentTarget);
+    let target: HTMLElement | undefined;
+    switch (e.key) {
+      case "ArrowDown":
+        target = rows[i + 1] ?? rows[i];
+        break;
+      case "ArrowUp":
+        target = rows[i - 1] ?? rows[i];
+        break;
+      case "Home":
+        target = rows[0];
+        break;
+      case "End":
+        target = rows[rows.length - 1];
+        break;
+      case "ArrowRight":
+        if (hasChildren && !open) setOpen(true);
+        else if (hasChildren) target = rows[i + 1];
+        break;
+      case "ArrowLeft":
+        if (hasChildren && open) setOpen(false);
+        else
+          for (let j = i - 1; j >= 0; j--) {
+            if (Number(rows[j]!.getAttribute("aria-level")) === depth) {
+              target = rows[j];
+              break;
+            }
+          }
+        break;
+      case "Enter":
+      case " ":
+        select(e.shiftKey);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    target?.focus();
+  };
 
   return (
     <>
       <div
+        role="treeitem"
+        data-layer-id={node.id}
+        aria-level={depth + 1}
+        aria-selected={selected}
+        aria-expanded={hasChildren ? open : undefined}
+        aria-setsize={size}
+        aria-posinset={pos}
+        tabIndex={tabbable ? 0 : -1}
+        onFocus={(e) => {
+          if (e.target === e.currentTarget) useTreeFocus.setState({ focusId: node.id });
+        }}
+        onKeyDown={onKeyDown}
         draggable
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = "move";
@@ -98,22 +185,21 @@ function Row({ node, depth }: { node: JavNode; depth: number }) {
           if (over?.pos === "inside") setOpen(true);
         }}
         onDragEnd={() => useDnd.setState({ dragging: null, over: null })}
-        className={`group relative flex h-7 cursor-default items-center gap-1.5 pr-2 text-[12px] ${
-          selected ? "bg-accent/18 text-fg" : hovered ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
-        } ${node.visible === false ? "opacity-50" : ""}`}
+        className={`group relative flex h-7 cursor-default items-center gap-1.5 pr-2 text-[12px] focus-visible:outline-offset-[-2px] ${
+          selected ? "bg-accent/15 text-fg" : hovered ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
+        } ${hidden ? "opacity-50" : ""}`}
         style={{ paddingLeft: 8 + depth * 14 }}
         onPointerEnter={() => useEditor.getState().setHover(node.id)}
         onPointerLeave={() => useEditor.getState().setHover(null)}
-        onClick={(e) => {
-          const s = useEditor.getState();
-          s.setSelection(e.shiftKey ? (selected ? s.selection.filter((x) => x !== node.id) : [...s.selection, node.id]) : [node.id]);
-        }}
+        onClick={(e) => select(e.shiftKey)}
         onDoubleClick={() => useEditor.getState().requestFit()}
       >
         {over === "before" && <span className="pointer-events-none absolute inset-x-2 top-0 h-0.5 rounded bg-accent" />}
         {over === "after" && <span className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 rounded bg-accent" />}
         {over === "inside" && <span className="pointer-events-none absolute inset-0.5 rounded border border-accent" />}
         <button
+          tabIndex={-1}
+          aria-label={`${open ? "Plegar" : "Desplegar"} «${name}»`}
           className={`grid size-4 shrink-0 place-items-center ${hasChildren ? "" : "invisible"}`}
           onClick={(e) => {
             e.stopPropagation();
@@ -125,17 +211,22 @@ function Row({ node, depth }: { node: JavNode; depth: number }) {
         <span className="shrink-0">
           <TypeIcon node={node} />
         </span>
-        <span className={`min-w-0 flex-1 truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>{label(node)}</span>
+        <span title={name} className={`min-w-0 flex-1 truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
+          {name}
+        </span>
         {flashing && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-agent" title="Editado por un agente" />}
         <button
-          className={`shrink-0 ${node.visible === false ? "" : "invisible group-hover:visible"}`}
-          title={node.visible === false ? "Mostrar" : "Ocultar"}
+          tabIndex={tabbable ? 0 : -1}
+          aria-label={`Ocultar «${name}»`}
+          aria-pressed={hidden}
+          title={hidden ? "Mostrar" : "Ocultar"}
+          className={`grid size-5 shrink-0 place-items-center rounded hover:bg-panel-hi focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${hidden ? "opacity-100" : "opacity-0"}`}
           onClick={(e) => {
             e.stopPropagation();
-            updateNode(node.id, { visible: node.visible === false ? null : false });
+            updateNode(node.id, { visible: hidden ? null : false });
           }}
         >
-          {node.visible === false ? <EyeOff size={12} /> : <Eye size={12} />}
+          {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
         </button>
       </div>
       {children}
@@ -146,6 +237,47 @@ function Row({ node, depth }: { node: JavNode; depth: number }) {
 export function LayersPanel() {
   const doc = useEditor((s) => s.doc);
   const panel = usePanelWidth("layers", 240, 200, 440);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const focusId = useTreeFocus((t) => t.focusId);
+  const open = useTreeFocus((t) => t.open);
+  const selection = useEditor((s) => s.selection);
+  const prevVisible = useRef<string[]>([]);
+  const hadFocus = useRef(false);
+  const docId = useEditor((s) => s.docId);
+  const lastDocId = useRef(docId);
+
+  // El plegado y la última fila enfocada son de cada documento: al cambiar de documento se reinician.
+  useEffect(() => {
+    if (lastDocId.current === docId) return;
+    lastDocId.current = docId;
+    hadFocus.current = false;
+    useTreeFocus.setState({ focusId: null, open: {} });
+  }, [docId]);
+
+  // Exactamente una fila tabbable, derivada en render: la última enfocada si sigue visible,
+  // si no la primera seleccionada visible, si no la primera.
+  const visible = doc ? visibleIds(doc.children, 0, open) : [];
+  const tabbableId = (focusId && visible.includes(focusId) ? focusId : visible.find((id) => selection.includes(id))) ?? visible[0] ?? null;
+
+  // Si la fila enfocada se borró del documento, el foco pasa a la vecina (siguiente visible, si no la anterior, si no el árbol).
+  useEffect(() => {
+    const tree = treeRef.current;
+    if (doc && tree && focusId && !visible.includes(focusId)) {
+      if (locate(doc, focusId)) {
+        hadFocus.current = false; // plegada, no borrada: el Tab ya cae en la fila de reserva
+      } else if (hadFocus.current && (!document.activeElement || document.activeElement === document.body)) {
+        const prev = prevVisible.current;
+        const i = prev.indexOf(focusId);
+        const candidates = i < 0 ? [] : [...prev.slice(i + 1), ...prev.slice(0, i).reverse()];
+        const next = candidates.find((id) => visible.includes(id));
+        hadFocus.current = false;
+        useTreeFocus.setState({ focusId: next ?? null });
+        const el = next ? tree.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(next)}"]`) : null;
+        (el ?? tree).focus();
+      }
+    }
+    prevVisible.current = visible;
+  });
   return (
     <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
       <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
@@ -153,8 +285,25 @@ export function LayersPanel() {
         <h2 className="text-[12px] font-semibold text-fg">Capas</h2>
         <span className="text-[11px] text-muted tabular-nums">{doc?.children.length ?? 0}</span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
-        {doc?.children.map((n) => <Row key={n.id} node={n} depth={0} />)}
+      <div
+        ref={treeRef}
+        role="tree"
+        aria-label="Capas"
+        aria-multiselectable
+        tabIndex={-1}
+        onFocus={() => (hadFocus.current = true)}
+        onBlur={(e) => {
+          // Mover el foco entre filas (↑/↓) dispara blur→focus síncronos: no es abandonar el árbol.
+          if (treeRef.current?.contains(e.relatedTarget as Node | null)) return;
+          const el = e.target as Element;
+          // Si la fila ya no está en el DOM fue borrada, no abandonada: se conserva para devolver el foco.
+          queueMicrotask(() => {
+            if (el.isConnected) hadFocus.current = false;
+          });
+        }}
+        className="min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
+      >
+        {doc?.children.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} tabbableId={tabbableId} />)}
       </div>
     </aside>
   );

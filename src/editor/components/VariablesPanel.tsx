@@ -47,7 +47,7 @@ export function VariablesPanel() {
           aria-label="Nueva variable"
           aria-expanded={adding}
           onClick={() => setAdding(!adding)}
-          className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors ${adding ? "bg-panel-hi text-fg" : "bg-accent text-white hover:bg-accent/90"}`}
+          className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors ${adding ? "bg-panel-hi text-fg" : "bg-accent text-white hover:bg-accent-hi"}`}
         >
           <Plus size={15} className={`transition-transform duration-150 ${adding ? "rotate-45" : ""}`} />
         </button>
@@ -96,11 +96,11 @@ function VariableRow({ name, variable: v }: { name: string; variable: Variable }
 
   // Rejilla fija: muestra · nombre y descripción · valor · borrar. El valor siempre cae en la misma columna.
   return (
-    <div className="group grid grid-cols-[28px_minmax(0,1fr)_72px] items-center gap-x-2.5 rounded-lg px-2 py-1.5 hover:bg-field focus-within:bg-field">
+    <div className="group grid grid-cols-[28px_minmax(0,1fr)_88px] items-center gap-x-2.5 rounded-lg px-2 py-1.5 hover:bg-field focus-within:bg-field">
       <Preview name={name} variable={v} onColor={(hex) => commit(hex)} />
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-0.5">
-          <span className="truncate font-mono text-[11.5px] leading-tight text-fg" title={`$${name}`}>
+          <span className="truncate font-mono text-[12px] leading-tight text-fg" title={`$${name}`}>
             {name}
           </span>
           <RowAction label={copied ? "Copiado" : `Copiar $${name}`} onClick={copy} active={copied}>
@@ -190,7 +190,7 @@ function HexInput({ value, onCommit }: { value: string; onCommit: (v: string) =>
     <input
       aria-label="Valor hexadecimal"
       spellCheck={false}
-      className="h-7 w-full min-w-0 rounded-md bg-field px-2 text-center font-mono text-[11px] text-fg uppercase outline-none group-hover:bg-panel-hi focus:ring-2 focus:ring-accent/60"
+      className="h-7 w-full min-w-0 rounded-md bg-field px-2 text-right font-mono text-[11.5px] text-fg uppercase outline-none group-hover:bg-panel-hi focus:ring-2 focus:ring-accent/60"
       {...draft}
     />
   );
@@ -204,13 +204,13 @@ function NumberValue({ value, onCommit }: { value: number; onCommit: (v: number)
   return (
     <label className="flex h-7 w-full min-w-0 items-center rounded-md bg-field px-2 group-hover:bg-panel-hi focus-within:ring-2 focus-within:ring-accent/60">
       <input aria-label="Valor" inputMode="decimal" className="w-full min-w-0 bg-transparent text-right font-mono text-[11.5px] text-fg tabular-nums outline-none" {...draft} />
-      <span className="pl-1 text-[11px] text-muted">px</span>
+      <span className="pl-1 text-[11px] text-muted group-hover:text-muted-hi">px</span>
     </label>
   );
 }
 
 function TextValue({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  return <input aria-label="Valor" className="h-7 w-full min-w-0 rounded-md bg-field px-2 text-[11.5px] text-fg outline-none group-hover:bg-panel-hi focus:ring-2 focus:ring-accent/60" {...useDraft(value, onCommit)} />;
+  return <input aria-label="Valor" title={value} className="h-7 w-full min-w-0 truncate rounded-md bg-field px-2 text-right font-mono text-[11.5px] text-fg outline-none group-hover:bg-panel-hi focus:ring-2 focus:ring-accent/60" {...useDraft(value, onCommit)} />;
 }
 
 function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDone: () => void }) {
@@ -282,7 +282,12 @@ function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDon
           placeholder={type === "string" ? "Valor" : undefined}
           className="h-8 min-w-0 flex-1 rounded-lg bg-field px-2.5 font-mono text-[12px] text-fg outline-none focus:ring-2 focus:ring-accent/60"
         />
-        <button type="submit" disabled={!canAdd} className="h-8 shrink-0 rounded-lg bg-accent px-3 text-[12px] font-medium text-white transition-opacity disabled:opacity-35">
+        <button
+          type="submit"
+          disabled={!canAdd}
+          title={canAdd ? "Añadir variable (Enter)" : clean ? "Corrige el error para añadir" : "Escribe un nombre para añadir"}
+          className="h-8 shrink-0 rounded-lg bg-accent px-3 text-[12px] font-medium text-white transition-colors hover:bg-accent-hi disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-accent"
+        >
           Añadir
         </button>
       </div>

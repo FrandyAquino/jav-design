@@ -1,3 +1,4 @@
+import { WifiOff, X } from "lucide-react";
 import { useEffect } from "react";
 import { locate } from "../core/tree.ts";
 import { Canvas } from "./components/Canvas.tsx";
@@ -9,7 +10,7 @@ import { parseClipboard } from "../core/edit.ts";
 import { addAutoLayout, copyPayload, deleteSelection, group, insertImages, paste, ungroup } from "./lib/actions.ts";
 import { isAbsolute } from "./lib/doc.ts";
 import { parentIdOf } from "./lib/dom.ts";
-import { publishSelection, redo, sendOps, undo } from "./lib/net.ts";
+import { publishSelection, redo, sendOps, showError, undo } from "./lib/net.ts";
 import { useEditor, type Tool } from "./lib/store.ts";
 
 const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", h: "hand" };
@@ -140,9 +141,22 @@ function useClipboard() {
   }, []);
 }
 
+/** Permite forzar el aviso de error desde fuera (capturas de ui-shots): window.dispatchEvent(new CustomEvent("jav:error", { detail })). */
+function useErrorEvent() {
+  useEffect(() => {
+    const onError = (e: Event) => {
+      const detail = (e as CustomEvent<unknown>).detail;
+      if (typeof detail === "string" && detail) showError(detail);
+    };
+    window.addEventListener("jav:error", onError);
+    return () => window.removeEventListener("jav:error", onError);
+  }, []);
+}
+
 export function App() {
   useShortcuts();
   useClipboard();
+  useErrorEvent();
   const selection = useEditor((s) => s.selection);
   const error = useEditor((s) => s.error);
   const connected = useEditor((s) => s.connected);
@@ -159,10 +173,34 @@ export function App() {
         <main className="relative min-w-0 flex-1">
           <Canvas />
           <Toolbar />
+          {!connected && doc && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute inset-x-0 top-0 z-30 flex h-8 items-center justify-center gap-2 border-b border-danger/50 bg-[color-mix(in_srgb,var(--color-danger)_15%,var(--color-panel))] px-3 text-[12px] text-fg"
+            >
+              <WifiOff size={13} className="shrink-0 text-danger" aria-hidden />
+              <span className="truncate">Sin conexión con el servidor Jav. Reintentando…</span>
+            </div>
+          )}
           {error && (
-            <div className="absolute top-3 left-1/2 max-w-[560px] -translate-x-1/2 rounded-lg border border-danger/40 bg-panel px-3 py-2 text-[12px] text-fg shadow-xl">
-              <span className="font-semibold text-danger">Error · </span>
-              {error}
+            <div
+              role="alert"
+              className={`absolute left-1/2 z-30 flex max-w-[min(560px,calc(100%-24px))] -translate-x-1/2 items-start gap-2 rounded-lg border border-danger/40 bg-panel py-2 pr-1.5 pl-3 text-[12px] text-fg shadow-xl ${!connected && doc ? "top-11" : "top-3"}`}
+            >
+              <p className="min-w-0 flex-1 py-0.5 break-words">
+                <span className="font-semibold text-danger">Error · </span>
+                {error}
+              </p>
+              <button
+                type="button"
+                aria-label="Cerrar aviso"
+                title="Cerrar"
+                onClick={() => useEditor.setState({ error: null })}
+                className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-panel-hi hover:text-fg"
+              >
+                <X size={13} aria-hidden />
+              </button>
             </div>
           )}
           {!connected && !doc && (
