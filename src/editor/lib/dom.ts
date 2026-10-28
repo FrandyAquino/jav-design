@@ -1,4 +1,4 @@
-import type { Bounds } from "../../core/edit.ts";
+import type { Bounds } from "../../core/operations/edit.ts";
 
 export interface ScreenRect {
   x: number;

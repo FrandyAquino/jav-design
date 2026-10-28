@@ -1,0 +1,256 @@
+import { create } from "zustand";
+import type { ProviderCapabilities } from "../../core/agents/settings.ts";
+import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
+import type { JavDocument, NodeProps } from "../../core/model/types.ts";
+import { openPage } from "../services/net.ts";
+
+export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "hand";
+
+export interface Camera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface ActivityEntry {
+  id: number;
+  at: string;
+  agent: string;
+  summary: string;
+  nodeIds: string[];
+  docId: string;
+  /** Página donde ocurrió (si el cambio fue en una página concreta). */
+  pageId?: string;
+}
+
+export interface AgentPresence {
+  agent: string;
+  /** "Mirando", "Capturando", "Diseñando"… */
+  action: string;
+  detail?: string;
+  nodeIds: string[];
+  docId: string;
+  pageId?: string;
+  /** Momento en que llegó (reloj del editor). */
+  at: number;
+}
+
+function loadFollow(): boolean {
+  try {
+    return localStorage.getItem("jav.follow") !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function loadPanels(): boolean {
+  try {
+    return localStorage.getItem("jav.panels.open") !== "0";
+  } catch {
+    return true;
+  }
+}
+
+const cameraKey = (docId: string, pageId: string) => `jav.camera.${docId}.${pageId}`;
+
+function isCamera(value: unknown): value is Camera {
+  if (!value || typeof value !== "object") return false;
+  const c = value as Record<string, unknown>;
+  return [c.x, c.y, c.zoom].every((n) => typeof n === "number" && Number.isFinite(n)) && (c.zoom as number) > 0;
+}
+
+/** Cámara guardada de una página, o null si nunca se visitó (o no hay almacenamiento). */
+export function loadCamera(docId: string, pageId: string): Camera | null {
+  if (!docId || !pageId) return null;
+  try {
+    const raw = localStorage.getItem(cameraKey(docId, pageId));
+    const value: unknown = raw ? JSON.parse(raw) : null;
+    return isCamera(value) ? { x: value.x, y: value.y, zoom: value.zoom } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCamera(docId: string, pageId: string, camera: Camera) {
+  if (!docId || !pageId) return;
+  try {
+    localStorage.setItem(cameraKey(docId, pageId), JSON.stringify({ x: camera.x, y: camera.y, zoom: camera.zoom }));
+  } catch {
+    // Sin almacenamiento: la cámara se recuerda solo mientras la página está abierta.
+  }
+}
+
+let cameraTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Cambios de estado al entrar en otra página (o documento): guarda la cámara de la saliente, vacía
+ * selección, hover, edición de texto y parches, y restaura la cámara de la entrante o pide ajustar la vista.
+ */
+export function enterPage(state: Pick<EditorState, "docId" | "pageId" | "camera" | "fitRequest">, docId: string, pageId: string): Partial<EditorState> {
+  clearTimeout(cameraTimer);
+  saveCamera(state.docId, state.pageId, state.camera);
+  const camera = loadCamera(docId, pageId);
+  return {
+    docId,
+    pageId,
+    selection: [],
+    hover: null,
+    editingText: null,
+    patches: {},
+    fitTarget: null,
+    ...(camera ? { camera } : { fitRequest: state.fitRequest + 1 }),
+    contextMenu: null,
+    renaming: null,
+  };
+}
+
+/** Menú contextual abierto: posición en pantalla y de dónde viene (cambia qué opciones tienen sentido). */
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  source: "canvas" | "layers";
+  /** Abierto con teclado: el foco entra a la primera opción y vuelve al cerrar. */
+  keyboard?: boolean;
+}
+
+export interface DocInfo {
+  id: string;
+  name: string;
+  updatedAt: string;
+}
+
+export type InspectorTab = "design" | "variables" | "agent";
+
+interface EditorState {
+  connected: boolean;
+  docId: string;
+  /** Página activa del documento abierto (la comparte el servidor con todas las ventanas). */
+  pageId: string;
+  doc: JavDocument | null;
+  documents: DocInfo[];
+  selection: string[];
+  hover: string | null;
+  tool: Tool;
+  camera: Camera;
+  editingText: string | null;
+  /** Cambios locales en curso (arrastre, redimensionado) antes de confirmarlos al servidor. */
+  patches: Record<string, Partial<NodeProps>>;
+  activity: ActivityEntry[];
+  flash: Record<string, { agent: string; until: number }>;
+  /** Qué hace ahora mismo cada agente y sobre qué nodos (para verlo en vivo en el canvas). */
+  presence: Record<string, AgentPresence>;
+  /** La cámara sigue al agente mientras trabaja. */
+  follow: boolean;
+  setFollow: (follow: boolean) => void;
+  error: string | null;
+  tab: InspectorTab;
+  /** Paneles laterales visibles (capas a la izquierda; diseño, variables y agente a la derecha). Se ocultan juntos. */
+  panels: boolean;
+  fitRequest: number;
+  /** Ids a encuadrar en la siguiente petición de ajuste; null = todo el documento. */
+  fitTarget: string[] | null;
+  contextMenu: ContextMenuState | null;
+  /** Capa con el campo de renombrar abierto en el panel de Capas. */
+  renaming: string | null;
+  providers: ProviderInfo[];
+  /** Modelos, esfuerzos y presupuesto que admite cada proveedor (llega del servidor). */
+  capabilities: Record<AgentProvider, ProviderCapabilities> | null;
+  threads: Record<string, ChatThread>;
+  /** Conversación abierta en el chat; null = nueva. */
+  activeThread: string | null;
+  /** Página que se pinta fuera de pantalla para capturarla sin cambiar la vista (`CaptureStage`). */
+  stage: { pageId: string; nonce: number } | null;
+
+  /** Cambia la página activa: estado local al momento y aviso al servidor. */
+  setPage: (pageId: string) => void;
+  /** Pinta (o deja de pintar, con null) una página fuera de pantalla para capturarla. */
+  setStage: (pageId: string | null) => void;
+  setSelection: (ids: string[]) => void;
+  setHover: (id: string | null) => void;
+  setTool: (tool: Tool) => void;
+  setCamera: (camera: Camera) => void;
+  setEditingText: (id: string | null) => void;
+  setPatches: (patches: Record<string, Partial<NodeProps>>) => void;
+  /** Cambiar de pestaña muestra los paneles si estaban ocultos. */
+  setTab: (tab: InspectorTab) => void;
+  setPanels: (open: boolean) => void;
+  togglePanels: () => void;
+  requestFit: (ids?: string[]) => void;
+  setActiveThread: (id: string | null) => void;
+}
+
+export const useEditor = create<EditorState>((set, get) => ({
+  connected: false,
+  docId: "",
+  pageId: "",
+  doc: null,
+  documents: [],
+  selection: [],
+  hover: null,
+  tool: "select",
+  camera: { x: 80, y: 80, zoom: 0.6 },
+  editingText: null,
+  patches: {},
+  activity: [],
+  flash: {},
+  presence: {},
+  follow: loadFollow(),
+  error: null,
+  tab: "design",
+  panels: loadPanels(),
+  fitRequest: 0,
+  fitTarget: null,
+  contextMenu: null,
+  renaming: null,
+  providers: [],
+  capabilities: null,
+  threads: {},
+  activeThread: null,
+  stage: null,
+
+  setPage: (pageId) => {
+    const state = get();
+    if (!pageId || pageId === state.pageId) return;
+    set(enterPage(state, state.docId, pageId));
+    openPage(pageId);
+  },
+  setStage: (pageId) => set((s) => ({ stage: pageId ? { pageId, nonce: (s.stage?.nonce ?? 0) + 1 } : null })),
+  setSelection: (selection) => set({ selection }),
+  setHover: (hover) => set({ hover }),
+  setTool: (tool) => set({ tool }),
+  setCamera: (camera) => {
+    set({ camera });
+    // Se guarda al rato (no en cada rueda) y siempre al salir de la página (`enterPage`).
+    clearTimeout(cameraTimer);
+    cameraTimer = setTimeout(() => {
+      const { docId, pageId } = get();
+      saveCamera(docId, pageId, camera);
+    }, 400);
+  },
+  setEditingText: (editingText) => set({ editingText }),
+  setPatches: (patches) => set({ patches }),
+  setTab: (tab) => {
+    set({ tab });
+    get().setPanels(true);
+  },
+  setPanels: (panels) => {
+    if (get().panels === panels) return;
+    try {
+      localStorage.setItem("jav.panels.open", panels ? "1" : "0");
+    } catch {
+      // Sin almacenamiento: se recuerda solo en esta sesión.
+    }
+    set({ panels });
+  },
+  togglePanels: () => get().setPanels(!get().panels),
+  requestFit: (ids) => set((s) => ({ fitRequest: s.fitRequest + 1, fitTarget: ids?.length ? ids : null })),
+  setFollow: (follow) => {
+    try {
+      localStorage.setItem("jav.follow", follow ? "1" : "0");
+    } catch {
+      // Sin almacenamiento: se recuerda solo en esta sesión.
+    }
+    set({ follow });
+  },
+  setActiveThread: (activeThread) => set({ activeThread }),
+}));

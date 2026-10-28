@@ -13,7 +13,7 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell, type MenuItemConstructorOptions } from "electron";
-import { exportTarget, writeGenerated } from "../src/server/exportFiles.ts";
+import { exportTarget, writeGenerated } from "../src/server/storage/exports.ts";
 
 /** Carpeta de documentos de la versión de desarrollo que se copia la primera vez (la define el build). */
 declare const JAV_SEED_DIR: string;

@@ -1,0 +1,68 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Rpc } from "../api/rpc.ts";
+import type { AttachmentStore } from "../storage/attachments.ts";
+import type { DocStore } from "../storage/documents.ts";
+import type { AccessPolicy } from "./access.ts";
+import { createAttachmentsHandler, isAttachmentRoute } from "./attachments.ts";
+import { createExportHandler } from "./exports.ts";
+import { errorMessage, json, readBody } from "./respond.ts";
+import { securityHeaders, serveStatic } from "./static.ts";
+
+interface Deps {
+  access: AccessPolicy;
+  rpc: Rpc;
+  store: DocStore;
+  attachments: AttachmentStore;
+  /** Carpeta del editor compilado (`dist/`). */
+  dist: string;
+  /** Se llama tras cada RPC que termina bien (presencia de agentes). */
+  onRpc?: (method: string, params: Record<string, unknown>, result: unknown) => void;
+}
+
+/** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/export, /api/health y el editor estático. */
+export function createHttpHandler({ access, rpc, store, attachments, dist, onRpc }: Deps) {
+  const handleAttachments = createAttachmentsHandler(attachments, access);
+  const handleExport = createExportHandler(rpc, store);
+
+  async function handleRpc(req: IncomingMessage, res: ServerResponse) {
+    // Header propio: un sitio de otro origen no puede mandarlo sin preflight CORS.
+    if (req.headers["x-jav-client"] === undefined) return json(res, 403, { ok: false, error: "falta x-jav-client" });
+    // Clientes sin navegador (MCP) no mandan Origin; si lo hay, tiene que ser el editor.
+    if (req.headers.origin !== undefined && !access.isAllowedOrigin(req.headers.origin)) return json(res, 403, { ok: false, error: "origen no permitido" });
+    const body = JSON.parse(await readBody(req)) as { method: string; params?: Record<string, unknown> | null };
+    const method = body.method;
+    const params = body.params ?? {};
+    const handler = Object.hasOwn(rpc, method) ? rpc[method] : undefined;
+    if (!handler) return json(res, 404, { ok: false, error: `método desconocido "${method}"` });
+    try {
+      const result = await handler(params);
+      onRpc?.(method, params, result);
+      return json(res, 200, { ok: true, result });
+    } catch (err) {
+      return json(res, 200, { ok: false, error: errorMessage(err) });
+    }
+  }
+
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    if (!access.isAllowedHost(req.headers.host)) {
+      res.writeHead(421, { "content-type": "text/plain; charset=utf-8" });
+      res.end("Jav Design solo acepta peticiones a localhost");
+      return;
+    }
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      securityHeaders(res, req.headers.host!);
+      if (url.pathname === "/api/rpc" && req.method === "POST") return await handleRpc(req, res);
+      if (isAttachmentRoute(req, url)) return await handleAttachments(req, res, url);
+      if (url.pathname === "/api/export" && req.method === "GET") return await handleExport(res, url);
+      if (url.pathname === "/api/health") return json(res, 200, await rpc.health({}));
+      return await serveStatic(dist, req, res, url.pathname);
+    } catch (err) {
+      if (res.headersSent || res.destroyed) {
+        res.destroy();
+        return;
+      }
+      json(res, 500, { ok: false, error: errorMessage(err) });
+    }
+  };
+}

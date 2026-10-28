@@ -1,0 +1,328 @@
+import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
+import type { AgentProvider, AgentRole, AttachmentType, ChatAttachment, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
+import { sniffImage } from "../../core/model/imageInfo.ts";
+import type { Op } from "../../core/operations/ops.ts";
+import { applyDocumentDelta, type DocumentDelta } from "../../core/operations/documentDelta.ts";
+import type { JavDocument, Variable } from "../../core/model/types.ts";
+import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "../state/store.ts";
+
+type ServerMessage =
+  | { type: "doc"; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[] }
+  | { type: "doc:delta"; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[] }
+  | { type: "page"; id: string; page: string }
+  | { type: "activity"; entry: ActivityEntry }
+  | { type: "activity:history"; entries: ActivityEntry[] }
+  | { type: "error"; message: string }
+  | { type: "screenshot"; reqId: number; id?: string; page: string; scale: number; context?: number }
+  | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
+  | { type: "agent:thread"; thread: ChatThread }
+  | { type: "agent:removed"; id: string }
+  | { type: "agent:started"; ref: string; threadId: string }
+  | { type: "agent:error"; ref: string; message: string }
+  | { type: "presence"; entry: Omit<AgentPresence, "at"> };
+
+let socket: WebSocket | null = null;
+let errorTimer: ReturnType<typeof setTimeout> | undefined;
+let disconnect: (() => void) | undefined;
+let captures: Promise<void> = Promise.resolve();
+let pendingCaptures = 0;
+let documentRevision: number | null = null;
+let awaitingSnapshot = false;
+let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
+
+function requestSnapshot() {
+  if (awaitingSnapshot) return;
+  awaitingSnapshot = true;
+  send({ type: "doc:resync" });
+  const current = socket;
+  snapshotTimer = setTimeout(() => {
+    // A failed recovery must not leave a connected editor silently stuck on old data.
+    if (awaitingSnapshot && current === socket) current?.close();
+  }, 10_000);
+}
+
+function send(message: unknown) {
+  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+/** Ops sobre la página activa del editor (el servidor la usa para insertar en la raíz y validar). */
+export const sendOps = (ops: Op[], intent?: string) => {
+  const page = useEditor.getState().pageId;
+  send({ type: "ops", ops, intent, ...(page ? { page } : {}) });
+};
+/** Cuánto se espera el eco `{type:"page"}` de un cambio de página local antes de volver a aceptar la del servidor. */
+const PAGE_ECHO_MS = 2000;
+/**
+ * Cambio de página local aún sin confirmar. Mientras dure, un `doc` del mismo documento que trae la página
+ * anterior (salió antes de que el servidor viera el cambio) no deshace la vista.
+ */
+let pendingPage: { docId: string; page: string; until: number } | null = null;
+const pagePending = (docId: string) => {
+  if (pendingPage && Date.now() > pendingPage.until) pendingPage = null;
+  return !!pendingPage && pendingPage.docId === docId;
+};
+
+/** Pide al servidor cambiar la página activa. Usa `useEditor.getState().setPage`, que además cambia la vista. */
+export const openPage = (id: string) => {
+  pendingPage = { docId: useEditor.getState().docId, page: id, until: Date.now() + PAGE_ECHO_MS };
+  send({ type: "page", id });
+};
+export const updateNode = (id: string, props: Record<string, unknown>) => sendOps([{ op: "update", id, props }]);
+export const undo = () => send({ type: "undo" });
+export const redo = () => send({ type: "redo" });
+export const openDocument = (id: string) => send({ type: "open", id });
+export const createDocument = (name: string, template: string) => send({ type: "create", name, template });
+export const importKit = (kit: string, includeDemo = true) => send({ type: "kit", kit, includeDemo });
+export const setVariables = (variables: Record<string, Variable | null>) => send({ type: "variables", variables });
+export const publishSelection = (ids: string[]) => send({ type: "selection", ids });
+
+let pendingRef = "";
+type AgentErrorListener = (ref: string, message: string) => void;
+const agentErrorListeners = new Set<AgentErrorListener>();
+/** Errores de un `agent:send` concreto (llevan su `ref`). El aviso visible llega aparte como `error`. */
+export function onAgentError(listener: AgentErrorListener): () => void {
+  agentErrorListeners.add(listener);
+  return () => agentErrorListeners.delete(listener);
+}
+
+/** Envía un mensaje al agente. Devuelve el `ref` con el que el servidor confirma (`agent:started`) o falla (`agent:error`). */
+export function sendToAgent(input: {
+  threadId: string | null;
+  provider: AgentProvider;
+  settings: AgentSettings;
+  prompt: string;
+  role: AgentRole;
+  review: number;
+  withSelection: boolean;
+  attachments?: ChatAttachment[];
+}): string {
+  pendingRef = Math.random().toString(36).slice(2);
+  // Del adjunto solo viajan id, nombre y origen: tipo y medidas los deriva el servidor del disco.
+  const attachments = input.attachments?.length
+    ? input.attachments.map((a) => ({ id: a.id, name: a.name, source: a.source }))
+    : undefined;
+  send({ type: "agent:send", ref: pendingRef, ...input, threadId: input.threadId ?? undefined, attachments });
+  return pendingRef;
+}
+
+/**
+ * Sube una imagen del chat (`POST /api/attachments`). Devuelve el adjunto con tipo y medidas del servidor.
+ * Lanza un `Error` con el texto listo para `showError` («No se pudo adjuntar «x»: …» o el de cuota llena).
+ */
+export async function uploadAttachment(
+  blob: Blob,
+  name: string,
+  source: "upload" | "capture" = "upload",
+  type?: AttachmentType,
+): Promise<ChatAttachment> {
+  const fail = (reason: string) => new Error(`No se pudo adjuntar «${name}»: ${reason}`);
+  let res: Response;
+  try {
+    // El servidor exige un Content-Type de imagen; `blob.type` puede venir vacío, así que manda el tipo detectado.
+    const detected = type ?? (await sniffType(blob));
+    res = await fetch(`/api/attachments?name=${encodeURIComponent(name)}&source=${source}`, {
+      method: "POST",
+      headers: { "x-jav-client": "editor", "Content-Type": detected ? `image/${detected}` : blob.type || "application/octet-stream" },
+      body: blob,
+    });
+  } catch {
+    throw fail("no hay conexión con el servidor Jav");
+  }
+  type UploadReply = { ok?: boolean; attachment?: ChatAttachment; error?: string };
+  // Respuesta sin JSON: se informa con el código.
+  const body = (await res.json().catch(() => null)) as UploadReply | null;
+  if (res.ok && body?.ok && body.attachment) return body.attachment;
+  const reason = typeof body?.error === "string" && body.error ? body.error : `el servidor respondió ${res.status}`;
+  // La cuota llena ya es una frase completa (B1).
+  if (res.status === 507) throw new Error(reason);
+  throw fail(reason);
+}
+/** Tipo de imagen por magic bytes (lo que basta para la cabecera); `null` si no se reconoce. */
+async function sniffType(blob: Blob): Promise<AttachmentType | null> {
+  try {
+    return sniffImage(new Uint8Array(await blob.slice(0, 64 * 1024).arrayBuffer()))?.type ?? null;
+  } catch {
+    return null;
+  }
+}
+export const stopAgent = (threadId: string) => send({ type: "agent:stop", threadId });
+/** Aprueba (y ejecuta) o descarta el plan que propuso el agente. */
+export const decidePlan = (threadId: string, approve: boolean, note = "") => send({ type: "agent:plan", threadId, approve, note });
+export const removeThread = (threadId: string) => send({ type: "agent:remove", threadId });
+
+export function showError(message: string) {
+  useEditor.setState({ error: message });
+  clearTimeout(errorTimer);
+  errorTimer = setTimeout(() => useEditor.setState({ error: null }), 6000);
+}
+
+function onMessage(msg: ServerMessage, ws: WebSocket) {
+  const state = useEditor.getState();
+  switch (msg.type) {
+    case "doc": {
+      documentRevision = Number.isSafeInteger(msg.revision) ? msg.revision! : null;
+      awaitingSnapshot = false;
+      clearTimeout(snapshotTimer);
+      const switched = msg.id !== state.docId;
+      // Con un cambio de página local sin confirmar, la página que trae este doc puede ser la vieja: se ignora.
+      const held = !switched && pagePending(msg.id) && msg.doc.pages.some((p) => p.id === state.pageId);
+      const page = held
+        ? state.pageId
+        : typeof msg.page === "string" && msg.page ? msg.page : (!switched && state.pageId) || msg.doc.pages[0]?.id || "";
+      const moved = switched || page !== state.pageId;
+      useEditor.setState({
+        doc: msg.doc,
+        documents: msg.documents,
+        patches: {},
+        ...(moved ? enterPage(state, msg.id, page) : {}),
+        ...(switched ? { flash: {}, presence: {} } : {}),
+      });
+      return;
+    }
+    case "doc:delta": {
+      if (awaitingSnapshot) return;
+      if (!state.doc || documentRevision === null || !Number.isSafeInteger(msg.baseRevision) || msg.id !== state.docId || msg.baseRevision !== documentRevision ||
+        !Number.isSafeInteger(msg.revision) || msg.revision <= msg.baseRevision) {
+        requestSnapshot();
+        return;
+      }
+      try {
+        const doc = applyDocumentDelta(state.doc, msg.delta);
+        documentRevision = msg.revision;
+        useEditor.setState({ doc, documents: msg.documents, patches: {} });
+      } catch {
+        requestSnapshot();
+      }
+      return;
+    }
+    case "page":
+      if (pagePending(msg.id)) {
+        // Eco del cambio local: desde aquí vuelve a mandar el servidor. Otro anterior: ya está superado.
+        if (msg.page !== pendingPage?.page) return;
+        pendingPage = null;
+      }
+      // De otro documento: llegará su "doc" con la página. Puede llegar antes del "doc" que la contiene.
+      if (msg.id !== state.docId || !msg.page || msg.page === state.pageId) return;
+      useEditor.setState(enterPage(state, state.docId, msg.page));
+      return;
+    case "activity:history":
+      useEditor.setState({ activity: msg.entries });
+      return;
+    case "activity": {
+      const flash = Object.fromEntries(Object.entries(state.flash).filter(([, f]) => f.until > Date.now()));
+      if (msg.entry.agent !== "Tú") {
+        const until = Date.now() + 2600;
+        for (const id of msg.entry.nodeIds) flash[id] = { agent: msg.entry.agent, until };
+      }
+      useEditor.setState({ activity: [...state.activity, msg.entry].slice(-60), flash });
+      return;
+    }
+    case "agents":
+      useEditor.setState({
+        providers: msg.providers,
+        capabilities: msg.capabilities ?? null,
+        threads: Object.fromEntries(msg.threads.map((t) => [t.id, t])),
+      });
+      return;
+    case "agent:thread":
+      useEditor.setState({ threads: { ...state.threads, [msg.thread.id]: msg.thread } });
+      return;
+    case "agent:removed": {
+      const { [msg.id]: _, ...threads } = state.threads;
+      useEditor.setState({ threads, activeThread: state.activeThread === msg.id ? null : state.activeThread });
+      return;
+    }
+    case "agent:started":
+      if (msg.ref === pendingRef) useEditor.setState({ activeThread: msg.threadId });
+      return;
+    case "presence":
+      // Solo cuenta lo que pasa en el documento que tienes abierto.
+      if (msg.entry.docId !== state.docId) return;
+      useEditor.setState({ presence: {
+        ...Object.fromEntries(Object.entries(state.presence).filter(([, p]) => Date.now() - p.at < 9000)),
+        [msg.entry.agent]: { ...msg.entry, at: Date.now() },
+      } });
+      return;
+    case "agent:error":
+      for (const listener of agentErrorListeners) listener(msg.ref, msg.message);
+      return;
+    case "error":
+      // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.
+      if (pendingPage && typeof msg.message === "string" && msg.message.includes(`"${pendingPage.page}"`)) pendingPage = null;
+      showError(msg.message);
+      return;
+    case "screenshot": {
+      if (pendingCaptures >= 16) {
+        ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: "hay demasiadas capturas pendientes" }));
+        return;
+      }
+      const docId = state.docId;
+      pendingCaptures++;
+      // Large canvas captures allocate image buffers; never run several in parallel.
+      captures = captures.then(async () => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        try {
+          if (useEditor.getState().docId !== docId) throw new Error("el documento cambió antes de la captura");
+          // El código de captura es grande y solo hace falta cuando un agente pide una captura.
+          const { screenshot } = await import("./screenshot.ts");
+          const data = await screenshot({ id: msg.id, page: msg.page, scale: msg.scale, context: msg.context });
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
+        } catch (err) {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) }));
+        }
+      }).finally(() => { pendingCaptures--; });
+      return;
+    }
+  }
+}
+
+export function connect() {
+  disconnect?.();
+  pendingPage = null;
+  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+  let stopped = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let current: WebSocket;
+  const open = () => {
+    if (stopped) return;
+    const ws = new WebSocket(url);
+    current = socket = ws;
+    ws.onopen = () => {
+      if (stopped || socket !== ws) return;
+      documentRevision = null;
+      awaitingSnapshot = false;
+      clearTimeout(snapshotTimer);
+      useEditor.setState({ connected: true });
+      publishSelection(useEditor.getState().selection);
+      send({ type: "doc:subscribe", protocol: 1 });
+    };
+    ws.onmessage = (event) => {
+      if (stopped || socket !== ws) return;
+      try { onMessage(JSON.parse(event.data as string) as ServerMessage, ws); }
+      catch { showError("Respuesta inválida del servidor Jav"); }
+    };
+    ws.onclose = () => {
+      if (stopped || socket !== ws) return;
+      clearTimeout(snapshotTimer);
+      useEditor.setState({ connected: false });
+      retry = setTimeout(open, 1200);
+    };
+  };
+  const dispose = () => {
+    stopped = true;
+    clearTimeout(retry);
+    clearTimeout(errorTimer);
+    clearTimeout(snapshotTimer);
+    current.onopen = current.onmessage = current.onclose = null;
+    current.close();
+    if (socket === current) {
+      socket = null;
+      useEditor.setState({ connected: false });
+    }
+  };
+  open();
+  disconnect = dispose;
+  return dispose;
+}
+
+if (import.meta.hot) import.meta.hot.dispose(() => disconnect?.());

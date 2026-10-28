@@ -1,0 +1,179 @@
+import type { WebSocket } from "ws";
+import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
+import type { JavDocument } from "../../core/model/types.ts";
+import type { EditorBridge } from "../api/rpc.ts";
+import type { DocStore } from "../storage/documents.ts";
+
+/** Lo máximo que se encola para un editor suspendido antes de cortarlo (no acumula documentos sin fin). */
+const MAX_BUFFERED = 32 * 1024 * 1024;
+/** Capturas (u otras peticiones) pendientes a la vez contra el editor. */
+const MAX_PENDING = 16;
+
+interface DocumentClient {
+  /** Pidió `doc:subscribe` protocol 1: recibe `doc:delta` en vez de snapshots. */
+  incremental: boolean;
+  /** Última revisión enviada a este cliente (null: necesita snapshot). */
+  revision: number | null;
+}
+
+interface PendingRequest {
+  target: WebSocket;
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+/**
+ * Editores conectados por WebSocket: difusión de mensajes, sincronización del documento activo
+ * (snapshot o delta por revisión) y peticiones al editor (capturas) con su respuesta `result`.
+ */
+export class EditorHub {
+  private editors = new Set<WebSocket>();
+  private clients = new Map<WebSocket, DocumentClient>();
+  private revision = 0;
+  /** Una sola base compartida para los deltas, no un documento por editor y revisión. */
+  private published: { id: string; revision: number; doc: JavDocument } | null = null;
+  private pending = new Map<number, PendingRequest>();
+  private reqSeq = 0;
+  private scheduled = false;
+
+  constructor(private store: DocStore) {
+    store.on("change", (id: string) => {
+      if (id !== store.active) return;
+      this.revision++;
+      this.scheduleDoc();
+    });
+    store.on("active", () => {
+      this.revision++;
+      this.published = null;
+      this.scheduleDoc();
+    });
+  }
+
+  get size() {
+    return this.editors.size;
+  }
+
+  /** Puente para el RPC: pide algo al último editor conectado y espera su `result`. */
+  readonly bridge: EditorBridge = {
+    connected: () => this.editors.size > 0,
+    request: (type, payload, timeoutMs = 15_000) => {
+      const target = [...this.editors].at(-1);
+      if (!target || target.readyState !== target.OPEN) return Promise.reject(new Error("no hay editor conectado"));
+      if (this.pending.size >= MAX_PENDING) return Promise.reject(new Error("hay demasiadas capturas pendientes; espera a que terminen"));
+      const reqId = ++this.reqSeq;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.pending.delete(reqId);
+          reject(new Error(`el editor no respondió a "${type}" a tiempo`));
+        }, timeoutMs);
+        this.pending.set(reqId, { target, resolve, reject, timer });
+        target.send(JSON.stringify({ type, reqId, ...payload }), (err) => {
+          if (!err || !this.pending.delete(reqId)) return;
+          clearTimeout(timer);
+          reject(err);
+        });
+      });
+    },
+  };
+
+  add(ws: WebSocket) {
+    this.editors.add(ws);
+    this.clients.set(ws, { incremental: false, revision: null });
+  }
+
+  remove(ws: WebSocket) {
+    this.editors.delete(ws);
+    this.clients.delete(ws);
+    if (!this.editors.size) this.published = null;
+    for (const [id, entry] of this.pending) {
+      if (entry.target !== ws) continue;
+      this.pending.delete(id);
+      clearTimeout(entry.timer);
+      entry.reject(new Error("el editor se desconectó"));
+    }
+  }
+
+  terminateAll() {
+    for (const ws of this.editors) ws.terminate();
+  }
+
+  subscribe(ws: WebSocket, protocol: number) {
+    const client = this.clients.get(ws);
+    if (client && protocol === 1) client.incremental = true;
+  }
+
+  /** El cliente perdió el hilo de revisiones: se le manda un snapshot. */
+  resync(ws: WebSocket) {
+    const client = this.clients.get(ws);
+    if (client) client.revision = null;
+    return this.sendDoc(ws, true);
+  }
+
+  /** Respuesta del editor a una petición del puente; solo vale si viene del editor al que se le pidió. */
+  resolve(ws: WebSocket, msg: { reqId: number; ok: boolean; data?: unknown; error?: string }) {
+    const entry = this.pending.get(msg.reqId);
+    if (!entry || entry.target !== ws) return;
+    this.pending.delete(msg.reqId);
+    clearTimeout(entry.timer);
+    if (msg.ok) entry.resolve(msg.data);
+    else entry.reject(new Error(msg.error ?? "error en el editor"));
+  }
+
+  broadcast(message: unknown) {
+    if (!this.editors.size) return;
+    const data = JSON.stringify(message);
+    for (const ws of this.editors) this.send(ws, data);
+  }
+
+  send(ws: WebSocket, data: string): boolean {
+    if (ws.readyState !== ws.OPEN) return false;
+    if (ws.bufferedAmount > MAX_BUFFERED) {
+      ws.terminate();
+      return false;
+    }
+    ws.send(data);
+    return true;
+  }
+
+  /** Envía el documento activo: delta a quien lo admite y está al día con la base, snapshot al resto. */
+  async sendDoc(ws?: WebSocket, forceSnapshot = false) {
+    const { store } = this;
+    const id = store.active;
+    const revision = this.revision;
+    const doc = await store.get(id);
+    const documents = await store.list();
+    const latest = await store.get(id);
+    // Una apertura o edición puede terminar mientras se listan los documentos: nunca se publica un snapshot obsoleto.
+    if (store.active !== id || this.revision !== revision || latest !== doc) {
+      this.scheduleDoc();
+      return;
+    }
+    const published = this.published;
+    let snapshot: string | undefined;
+    let delta: string | undefined;
+    for (const target of ws ? [ws] : this.editors) {
+      const client = this.clients.get(target);
+      if (!client || (!forceSnapshot && client.revision === revision)) continue;
+      let data: string;
+      if (!forceSnapshot && client.incremental && published?.id === id && client.revision === published.revision && published.revision !== revision) {
+        delta ??= JSON.stringify({ type: "doc:delta", id, baseRevision: published.revision, revision, delta: createDocumentDelta(published.doc, doc), documents });
+        data = delta;
+      } else {
+        snapshot ??= JSON.stringify({ type: "doc", id, page: store.activePage(id), revision, doc, documents });
+        data = snapshot;
+      }
+      if (this.send(target, data)) client.revision = revision;
+    }
+    if (this.editors.size && (!ws || !this.published)) this.published = { id, revision, doc };
+  }
+
+  private scheduleDoc() {
+    if (this.scheduled || !this.editors.size) return;
+    this.scheduled = true;
+    setImmediate(() => {
+      this.scheduled = false;
+      void this.sendDoc().catch((err) => console.error("[jav] no se pudo enviar el documento:", err));
+    });
+  }
+}

@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { blankDocument } from "../src/core/starter.ts";
+import { blankDocument } from "../src/core/library/starter.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const tmp = await mkdtemp(join(tmpdir(), "jav-electron-smoke-"));

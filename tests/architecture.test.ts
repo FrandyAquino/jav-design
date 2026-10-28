@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { test } from "node:test";
+
+// Reglas de dependencias entre capas (ver CLAUDE.md › Arquitectura). Si una falla, el import va en la
+// dirección prohibida: mueve el código a la capa correcta en vez de relajar la regla.
+
+const ROOT = resolve(import.meta.dirname, "..");
+const SRC = join(ROOT, "src");
+
+/** Capa de un archivo: core, server o editor/<subcapa>. */
+function layerOf(file: string): string {
+  const [top, sub] = relative(SRC, file).split("/");
+  if (top !== "editor") return top!;
+  return ["app", "features", "state", "services", "ui", "lib"].includes(sub!) ? `editor/${sub}` : "editor/entry";
+}
+
+/** Qué capas puede importar cada una (además de sí misma). */
+const ALLOWED: Record<string, string[]> = {
+  core: [],
+  server: ["core"],
+  "editor/lib": ["core"],
+  "editor/ui": ["core", "editor/lib", "editor/state"],
+  "editor/state": ["core", "editor/lib", "editor/services"],
+  "editor/services": ["core", "editor/lib", "editor/state"],
+  "editor/features": ["core", "editor/lib", "editor/ui", "editor/state", "editor/services"],
+  "editor/app": ["core", "editor/lib", "editor/ui", "editor/state", "editor/services", "editor/features"],
+  "editor/entry": ["core", "editor/lib", "editor/ui", "editor/state", "editor/services", "editor/features", "editor/app"],
+};
+
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = join(dir, e.name);
+    if (e.isDirectory()) return e.name === "public" ? [] : sources(full);
+    return /\.(ts|tsx)$/.test(e.name) ? [full] : [];
+  });
+}
+
+const IMPORT = /(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
+
+test("cada capa solo importa de las capas que tiene permitidas", () => {
+  const violations: string[] = [];
+  for (const file of sources(SRC)) {
+    const from = layerOf(file);
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(IMPORT)) {
+      const target = resolve(dirname(file), spec!);
+      if (!target.startsWith(SRC)) continue;
+      const to = layerOf(target);
+      if (to !== from && !ALLOWED[from]!.includes(to)) violations.push(`${relative(ROOT, file)} (${from}) → ${relative(ROOT, target)} (${to})`);
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test("core no depende de Node, del DOM ni de React", () => {
+  const offenders = sources(join(SRC, "core")).filter((file) =>
+    // Solo imports reales (inicio de línea): el export React genera `import … from "lucide-react"` como texto.
+    /^import\s[^\n]*from\s+["'](?:node:|react|react-dom|ws|lucide-react)/m.test(readFileSync(file, "utf8")),
+  );
+  assert.deepEqual(offenders.map((f) => relative(ROOT, f)), []);
+});
+
+test("las pruebas viven en tests/, no junto al código", () => {
+  assert.deepEqual(sources(SRC).filter((f) => f.endsWith(".test.ts")).map((f) => relative(ROOT, f)), []);
+});

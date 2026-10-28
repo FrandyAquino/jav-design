@@ -8,9 +8,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { applyOps } from "../src/core/ops.ts";
-import { blankDocument } from "../src/core/starter.ts";
-import { DocStore } from "../src/server/store.ts";
+import { applyOps } from "../src/core/operations/ops.ts";
+import { blankDocument } from "../src/core/library/starter.ts";
+import { DocStore } from "../src/server/storage/documents.ts";
 
 if (!global.gc) throw new Error("Run Node with --expose-gc");
 const heap = () => { global.gc!(); return process.memoryUsage().heapUsed / 1024 / 1024; };

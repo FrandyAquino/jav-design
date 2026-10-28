@@ -4,9 +4,9 @@ import { fileURLToPath } from "node:url";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./exportFiles.ts";
-import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/ops.ts";
-import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./guidelines.ts";
+import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./storage/exports.ts";
+import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/operations/ops.ts";
+import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./api/guidelines.ts";
 
 const PORT = Number(process.env.JAV_PORT ?? 4573);
 const BASE = `http://127.0.0.1:${PORT}`;

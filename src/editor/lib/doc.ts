@@ -1,7 +1,7 @@
-import { pageById } from "../../core/pages.ts";
-import { parentLayoutOf } from "../../core/style.ts";
-import { locate } from "../../core/tree.ts";
-import type { JavDocument, JavNode, JavPage } from "../../core/types.ts";
+import { pageById } from "../../core/model/pages.ts";
+import { parentLayoutOf } from "../../core/render/style.ts";
+import { locate } from "../../core/model/tree.ts";
+import type { JavDocument, JavNode, JavPage } from "../../core/model/types.ts";
 
 const NO_ROOTS: JavNode[] = [];
 

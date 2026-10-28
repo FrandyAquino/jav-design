@@ -1,0 +1,50 @@
+import { useEditor } from "../../state/store.ts";
+
+/** Measure only after canvas changes, coalescing invalidations into one animation frame.
+ * The callback can request a deadline for transient highlights, without an idle polling loop.
+ */
+export function observeCanvas(viewport: HTMLElement, measure: () => number | void) {
+  let frame = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+  const invalidate = () => {
+    if (disposed || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      clearTimeout(timer);
+      const deadline = measure();
+      if (deadline !== undefined) timer = setTimeout(invalidate, Math.max(1, deadline - Date.now()));
+    });
+  };
+  const world = viewport.querySelector("[data-jav-world]");
+  const resize = new ResizeObserver(invalidate);
+  const observeSizes = () => {
+    resize.disconnect();
+    resize.observe(viewport);
+    if (world) for (const child of world.children) resize.observe(child);
+  };
+  observeSizes();
+  const mutation = new MutationObserver((records) => {
+    if (records.some((r) => r.type === "childList" && r.target === world)) observeSizes();
+    invalidate();
+  });
+  if (world) mutation.observe(world, { subtree: true, childList: true, attributes: true, characterData: true });
+  const unsubscribe = useEditor.subscribe((s, prev) => {
+    if (s.doc !== prev.doc || s.camera !== prev.camera || s.patches !== prev.patches ||
+      s.selection !== prev.selection || s.hover !== prev.hover || s.flash !== prev.flash ||
+      s.presence !== prev.presence || s.editingText !== prev.editingText) invalidate();
+  });
+  viewport.addEventListener("load", invalidate, true);
+  document.fonts.addEventListener("loadingdone", invalidate);
+  invalidate();
+  return () => {
+    disposed = true;
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    unsubscribe();
+    mutation.disconnect();
+    resize.disconnect();
+    viewport.removeEventListener("load", invalidate, true);
+    document.fonts.removeEventListener("loadingdone", invalidate);
+  };
+}

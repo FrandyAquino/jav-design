@@ -35,8 +35,8 @@ Archivos y módulos afectados, cambios en el modelo/servidor/protocolo, riesgos 
 ## Tareas
 | Id | Rol | Qué | Archivos (propiedad exclusiva) | Depende de |
 |---|---|---|---|---|
-| T1 | ux | … | src/editor/components/X.tsx | — |
-| T2 | ui | … | src/editor/components/Y.tsx, src/editor/styles.css | — |
+| T1 | ux | … | src/editor/features/<área>/X.tsx | — |
+| T2 | ui | … | src/editor/features/<área>/Y.tsx, src/editor/styles.css | — |
 | T3 | motion | … | (solo clases en archivos de T1/T2 → depende de T1,T2) | T1, T2 |
 
 ## Criterios de aceptación
@@ -48,6 +48,6 @@ Archivos y módulos afectados, cambios en el modelo/servidor/protocolo, riesgos 
 ## Reglas del reparto
 - Roles posibles: `ux` (flujos, estructura, estados, copy, a11y), `ui` (implementación visual y componentes), `motion` (animaciones y transiciones), `security` (cambios de endurecimiento en server). Un rol por tarea.
 - **Cada archivo pertenece a una sola tarea por fase.** Si dos roles necesitan el mismo archivo, la segunda tarea depende de la primera (se hace después) o se extrae un componente nuevo.
-- `styles.css`, `lib/store.ts`, `lib/net.ts`, `core/*` y `server/*` son compartidos: asígnalos a una sola tarea explícitamente.
+- `styles.css`, `state/store.ts`, `services/net.ts`, `core/*` y `server/*` son compartidos: asígnalos a una sola tarea explícitamente.
 - Tareas pequeñas (≤ ~300 líneas de cambio). Si es más, divide.
 - Las tareas sin dependencias entre sí se ejecutan en paralelo; dilo explícitamente al final: "Fase A en paralelo: T1, T2 · Fase B: T3".
