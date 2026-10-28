@@ -2,7 +2,7 @@ import { Bot, Circle, Frame, Hand, MousePointer2, ScanEye, Square, Type } from "
 import { useEffect, useState } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { useEditor, type Tool } from "../../state/store.ts";
-import { ROLE_TONE, runningRole } from "../agent/AgentChat.tsx";
+import { ROLE_TONE, runningRole } from "../agent/roles.ts";
 
 const TOOLS: { id: Tool; icon: typeof Frame; label: string; key: string }[] = [
   { id: "select", icon: MousePointer2, label: "Seleccionar", key: "V" },
