@@ -1,5 +1,13 @@
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalDistributeCenter,
   AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalDistributeCenter,
   ArrowDown,
   ArrowRight,
   Check,
@@ -9,14 +17,17 @@ import {
   Plus,
   Square,
   Trash2,
+  type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { type AlignMode, type DistributeAxis, alignBlocker, alignOps, distributeOps } from "../../core/edit.ts";
+import type { Op } from "../../core/ops.ts";
 import { findResolved } from "../../core/resolve.ts";
 import { defaultSize } from "../../core/style.ts";
 import { locate } from "../../core/tree.ts";
 import type { JavNode, NodeProps, NumValue } from "../../core/types.ts";
 import { NODE_TYPE_LABEL, isAbsolute } from "../lib/doc.ts";
-import { nodeEl } from "../lib/dom.ts";
+import { boundsOf, nodeEl } from "../lib/dom.ts";
 import { importKit, sendOps, showError, updateNode } from "../lib/net.ts";
 import { useEditor, type InspectorTab } from "../lib/store.ts";
 import { AgentChat, ROLE_DOT, runningRole } from "./AgentChat.tsx";
@@ -77,6 +88,7 @@ function DesignTab() {
   if (selection.length > 1) {
     return (
       <Section title={`${selection.length} capas seleccionadas`}>
+        <AlignRow />
         <button
           className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg hover:bg-panel-hi"
           onClick={() => sendOps(selection.filter((id) => !id.includes("/")).map((id) => ({ op: "delete", id })), "Borrar")}
@@ -90,6 +102,88 @@ function DesignTab() {
   const node = findResolved(doc, id);
   if (!node) return null;
   return <NodeInspector key={id} id={id} node={node} />;
+}
+
+const ALIGN_ACTIONS: { mode: AlignMode; label: string; Icon: LucideIcon }[] = [
+  { mode: "left", label: "Alinear a la izquierda", Icon: AlignStartVertical },
+  { mode: "hcenter", label: "Centrar horizontalmente", Icon: AlignCenterVertical },
+  { mode: "right", label: "Alinear a la derecha", Icon: AlignEndVertical },
+  { mode: "top", label: "Alinear arriba", Icon: AlignStartHorizontal },
+  { mode: "vcenter", label: "Centrar verticalmente", Icon: AlignCenterHorizontal },
+  { mode: "bottom", label: "Alinear abajo", Icon: AlignEndHorizontal },
+];
+
+const DISTRIBUTE_ACTIONS: { axis: DistributeAxis; label: string; Icon: LucideIcon }[] = [
+  { axis: "h", label: "Distribuir horizontalmente", Icon: AlignHorizontalDistributeCenter },
+  { axis: "v", label: "Distribuir verticalmente", Icon: AlignVerticalDistributeCenter },
+];
+
+/** Alinear y distribuir la selección múltiple (solo hermanos libres; ver `alignBlocker`). */
+function AlignRow() {
+  const doc = useEditor((s) => s.doc);
+  const selection = useEditor((s) => s.selection);
+  const blocker = useMemo(() => (doc ? alignBlocker(doc, selection) : "Sin documento"), [doc, selection]);
+  const count = selection.filter((id) => !id.includes("/")).length;
+
+  const run = (label: string, build: (d: NonNullable<typeof doc>, ids: string[], bounds: ReturnType<typeof boundsOf>) => Op[]) => {
+    const { doc: current, selection: ids, camera } = useEditor.getState();
+    if (!current) return;
+    try {
+      const ops = build(current, ids, boundsOf(ids.filter((id) => !id.includes("/")), camera.zoom));
+      if (ops.length) sendOps(ops, label);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const btn =
+    "grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-field hover:text-fg active:bg-panel-hi disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted";
+
+  const separator = <span role="separator" aria-orientation="vertical" className="mx-1 h-4 w-px shrink-0 bg-line" />;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div role="group" aria-label="Alinear y distribuir" className="flex min-w-0 items-center gap-1">
+        {ALIGN_ACTIONS.map(({ mode, label, Icon }) => (
+          <Fragment key={mode}>
+            {mode === "top" && separator}
+            <button
+              type="button"
+              aria-label={label}
+              title={blocker ?? label}
+              disabled={!!blocker}
+              onClick={() => run("Alinear", (d, ids, b) => alignOps(d, ids, b, mode))}
+              className={btn}
+            >
+              <Icon size={14} />
+            </button>
+          </Fragment>
+        ))}
+        {separator}
+        {DISTRIBUTE_ACTIONS.map(({ axis, label, Icon }) => {
+          const reason = blocker ?? (count < 3 ? "Selecciona al menos tres capas para distribuir" : null);
+          return (
+            <button
+              key={axis}
+              type="button"
+              aria-label={label}
+              title={reason ?? label}
+              disabled={!!reason}
+              onClick={() => run("Distribuir", (d, ids, b) => distributeOps(d, ids, b, axis))}
+              className={btn}
+            >
+              <Icon size={14} />
+            </button>
+          );
+        })}
+      </div>
+      {blocker ? (
+        <p className="text-[11px] leading-snug text-muted">{blocker}.</p>
+      ) : (
+        count < 3 && <p className="text-[11px] leading-snug text-muted">Distribuir necesita al menos tres capas.</p>
+      )}
+    </div>
+  );
 }
 
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
@@ -383,6 +477,7 @@ const SHORTCUTS: [string, string][] = [
   ["H / Espacio", "Mover lienzo"],
   ["⌘ + rueda", "Zoom"],
   ["Doble clic", "Entrar en grupo / editar texto"],
+  ["F2 · doble clic en Capas", "Renombrar capa"],
   ["⌘ clic", "Seleccionar lo más profundo"],
   ["Arrastre en vacío", "Selección múltiple"],
   ["⌘C · ⌘X · ⌘V", "Copiar, cortar, pegar"],

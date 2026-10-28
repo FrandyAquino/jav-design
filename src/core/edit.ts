@@ -162,3 +162,120 @@ export function reorderIndex(siblings: JavNode[], movingId: string, targetIndex:
   const from = siblings.findIndex((s) => s.id === movingId);
   return from >= 0 && from < targetIndex ? targetIndex - 1 : targetIndex;
 }
+
+export type AlignMode = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
+export type DistributeAxis = "h" | "v";
+
+/**
+ * Por qué una selección no se puede alinear, o null si se puede.
+ * Regla: x/y son relativas al padre y un auto-layout las ignora, así que solo se
+ * alinean nodos libres (raíz o frame sin layout) que compartan el mismo padre.
+ * Los ids internos de instancias (`a/b`) se descartan antes de comprobar.
+ */
+export function alignBlocker(doc: JavDocument, ids: string[]): string | null {
+  const own = ids.filter((id) => !id.includes("/"));
+  if (own.length < 2) return "Selecciona al menos dos capas que no estén dentro de una instancia";
+  const located = own.map((id) => locate(doc, id));
+  if (located.some((l) => !l)) return "Alguna capa seleccionada ya no existe";
+  const parent = located[0]!.parent;
+  if (located.some((l) => l!.parent?.id !== parent?.id)) return "Para alinear, las capas deben tener el mismo padre";
+  const layout = parentLayoutOf(parent);
+  if (layout !== "root" && layout !== "none") return "Están en un auto layout: su posición la decide el layout";
+  return null;
+}
+
+/**
+ * Nodos alineables con su caja (medida si existe; si no, x/y/width/height numéricos).
+ * Todo o nada: si a algún nodo le falta la medida y no tiene las cuatro props
+ * numéricas ("fill", "hug", "$var"…), devuelve [] en vez de alinear con cajas falsas.
+ */
+function alignTargets(doc: JavDocument, ids: string[], bounds: Record<string, Bounds>) {
+  if (alignBlocker(doc, ids)) return [];
+  const items: { node: JavNode; box: Bounds }[] = [];
+  for (const id of ids) {
+    if (id.includes("/")) continue;
+    const node = locate(doc, id)!.node;
+    let box = bounds[id];
+    if (!box) {
+      const { x, y, width, height } = node as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
+      if (typeof x !== "number" || typeof y !== "number" || typeof width !== "number" || typeof height !== "number") return [];
+      box = { x, y, w: width, h: height };
+    }
+    items.push({ node, box });
+  }
+  return items;
+}
+
+/** Ops que llevan el borde de cada caja a `x`/`y` (unidades locales del padre); omite las que no cambian nada. */
+function moveOps(moves: { node: JavNode; box: Bounds; x?: number; y?: number }[]): Op[] {
+  const ops: Op[] = [];
+  for (const m of moves) {
+    const props: { x?: number; y?: number } = {};
+    if (m.x !== undefined) {
+      const x = Math.round((m.node.x ?? m.box.x) + (m.x - m.box.x));
+      if (x !== m.node.x) props.x = x;
+    }
+    if (m.y !== undefined) {
+      const y = Math.round((m.node.y ?? m.box.y) + (m.y - m.box.y));
+      if (y !== m.node.y) props.y = y;
+    }
+    if (Object.keys(props).length) ops.push({ op: "update", id: m.node.id, props });
+  }
+  return ops;
+}
+
+/**
+ * Alinea la selección al rectángulo que la envuelve. Devuelve [] si la selección
+ * no es alineable (ver `alignBlocker`) o si ya está alineada.
+ */
+export function alignOps(doc: JavDocument, ids: string[], bounds: Record<string, Bounds>, mode: AlignMode): Op[] {
+  const items = alignTargets(doc, ids, bounds);
+  if (items.length < 2) return [];
+  const minX = Math.min(...items.map((i) => i.box.x));
+  const minY = Math.min(...items.map((i) => i.box.y));
+  const maxX = Math.max(...items.map((i) => i.box.x + i.box.w));
+  const maxY = Math.max(...items.map((i) => i.box.y + i.box.h));
+  return moveOps(
+    items.map(({ node, box }) => {
+      switch (mode) {
+        case "left":
+          return { node, box, x: minX };
+        case "hcenter":
+          return { node, box, x: (minX + maxX) / 2 - box.w / 2 };
+        case "right":
+          return { node, box, x: maxX - box.w };
+        case "top":
+          return { node, box, y: minY };
+        case "vcenter":
+          return { node, box, y: (minY + maxY) / 2 - box.h / 2 };
+        case "bottom":
+          return { node, box, y: maxY - box.h };
+      }
+    }),
+  );
+}
+
+/**
+ * Reparte la selección con el mismo espacio entre bordes a lo largo de un eje,
+ * dentro del tramo que ya ocupa (el primero y el último no se mueven). Necesita
+ * ≥ 3 nodos alineables; si no, devuelve [].
+ */
+export function distributeOps(doc: JavDocument, ids: string[], bounds: Record<string, Bounds>, axis: DistributeAxis): Op[] {
+  const items = alignTargets(doc, ids, bounds);
+  if (items.length < 3) return [];
+  const start = (b: Bounds) => (axis === "h" ? b.x : b.y);
+  const size = (b: Bounds) => (axis === "h" ? b.w : b.h);
+  const sorted = [...items].sort((a, b) => start(a.box) - start(b.box) || size(a.box) - size(b.box));
+  const first = start(sorted[0].box);
+  const end = Math.max(...sorted.map((i) => start(i.box) + size(i.box)));
+  const total = sorted.reduce((sum, i) => sum + size(i.box), 0);
+  const gap = (end - first - total) / (sorted.length - 1);
+  let cursor = first;
+  return moveOps(
+    sorted.map(({ node, box }) => {
+      const at = cursor;
+      cursor += size(box) + gap;
+      return axis === "h" ? { node, box, x: at } : { node, box, y: at };
+    }),
+  );
+}
