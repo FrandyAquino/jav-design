@@ -3,37 +3,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { locate } from "../../core/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
+import { Popover } from "./Popover.tsx";
 
 export function JavLogo({ size = 22 }: { size?: number }) {
   return <img src="/jav.svg" alt="" width={size} height={size} className="rounded-[6px]" />;
 }
 
-/** Menú desplegable mínimo que se cierra al hacer clic fuera o con Esc. */
-function Popover({ trigger, children, align = "right" }: { trigger: (open: boolean) => ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right" }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  return (
-    <div ref={ref} className="relative">
-      <div onClick={() => setOpen(!open)}>{trigger(open)}</div>
-      {open && (
-        <div className={`absolute top-full z-50 mt-1.5 min-w-[260px] rounded-lg border border-line bg-panel p-1.5 shadow-2xl shadow-black/50 ${align === "right" ? "right-0" : "left-0"}`}>
-          {children(() => setOpen(false))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function MenuItem({ icon, title, detail, href, onClick, disabled }: { icon: ReactNode; title: string; detail: string; href?: string; onClick?: () => void; disabled?: boolean }) {
   const cls = `flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left ${disabled ? "cursor-not-allowed opacity-40" : "hover:bg-field"}`;

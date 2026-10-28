@@ -1,5 +1,5 @@
 import { toPng } from "html-to-image";
-import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/chat.ts";
+import type { AgentProvider, AgentRole, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { Op } from "../../core/ops.ts";
 import type { JavDocument, Variable } from "../../core/types.ts";
 import { useEditor, type ActivityEntry, type DocInfo } from "./store.ts";
@@ -33,7 +33,15 @@ export const setVariables = (variables: Record<string, Variable | null>) => send
 export const publishSelection = (ids: string[]) => send({ type: "selection", ids });
 
 let pendingRef = "";
-export function sendToAgent(input: { threadId: string | null; provider: AgentProvider; model: string; prompt: string }) {
+export function sendToAgent(input: {
+  threadId: string | null;
+  provider: AgentProvider;
+  model: string;
+  prompt: string;
+  role: AgentRole;
+  review: number;
+  withSelection: boolean;
+}) {
   pendingRef = Math.random().toString(36).slice(2);
   send({ type: "agent:send", ref: pendingRef, ...input, threadId: input.threadId ?? undefined });
 }

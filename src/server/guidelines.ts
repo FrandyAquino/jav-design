@@ -84,6 +84,78 @@ Estructura recomendada (frame 1440 de ancho, height "hug", layout vertical):
 nav → hero (título 56–72 px, subtítulo, 1–2 CTAs, visual) → prueba social → 3 beneficios → demo/visual → precios → FAQ → CTA final → footer.
 Contenido centrado en un ancho máximo de ~1120 px con padding lateral. Secciones con padding vertical 96–128.`,
 
+  "ui-craft": `# Oficio de UI (Diseñador UI)
+
+Jerarquía
+- Una sola cosa domina cada pantalla. Tamaño, peso y color comunican importancia; no uses los tres a la vez para todo.
+- Escala tipográfica con saltos claros (12 · 14 · 16 · 20 · 24 · 32 · 40 · 56). Títulos 600–700 con letterSpacing negativo; cuerpo 400–500.
+- Máximo 2–3 tamaños de texto por tarjeta. El texto secundario baja de color (muted), no solo de tamaño.
+
+Espaciado y ritmo
+- Escala de 4/8: 4, 8, 12, 16, 24, 32, 48, 64, 96. Nada de 13, 15, 22 sueltos.
+- Más espacio entre grupos que dentro de ellos (proximidad). Padding de tarjeta ≥ 16; secciones de escritorio 64–128 vertical.
+- Alinea todo a pocos ejes. Bordes izquierdos compartidos; nada "casi alineado".
+
+Color y contraste
+- Un color de acento para la acción principal; el resto neutro. Estados semánticos (éxito, error, aviso) solo donde significan algo.
+- Contraste mínimo WCAG AA: 4.5:1 texto normal, 3:1 texto ≥ 18 px y bordes de controles.
+- Superficies con elevación sutil: borde de 1 px o sombra suave, no ambos fuertes.
+
+Componentes y detalle
+- Radios consistentes (uno para controles, otro para tarjetas). Iconos del mismo trazo y tamaño (16–20 px) alineados ópticamente con el texto.
+- Botones: alto 36–44, padding horizontal ≥ 16, una primaria por vista. Inputs con label visible.
+- Datos: números tabulares alineados a la derecha, unidades en muted.
+- Usa componentes del documento o de un kit; no dupliques estilos a mano.
+
+Antes de entregar: jav_screenshot y revisa recortes de texto, desalineaciones, huecos raros y elementos que compiten.`,
+
+  ux: `# Oficio de UX (Diseñador UX)
+
+Objetivo y flujo
+- Empieza por la tarea del usuario: ¿qué quiere lograr en esta pantalla y cuál es el siguiente paso? Diseña ese camino primero.
+- Una acción principal por vista, visible sin buscar. Las secundarias, discretas. Las destructivas, separadas y con confirmación.
+- Muestra el estado del sistema: dónde estoy (título, navegación activa), qué pasó (feedback), qué sigue.
+
+Estructura
+- Agrupa por significado, ordena por frecuencia de uso. Lo importante arriba a la izquierda (escritorio) o arriba (móvil).
+- Navegación predecible: mismos lugares en todas las pantallas. Breadcrumbs o "volver" en flujos profundos.
+- Formularios: una columna, labels arriba, campos agrupados, ayuda antes del error, botón de envío que diga lo que hace.
+
+Estados (diseña cada uno cuando aplique)
+- Vacío: explica qué va aquí y ofrece la primera acción.
+- Carga: skeleton con la forma del contenido.
+- Error: qué pasó, por qué y cómo arreglarlo, en lenguaje humano.
+- Éxito y confirmaciones: breves, cerca de la acción.
+
+Copy
+- Verbos concretos en botones ("Crear proyecto", no "Aceptar"). Frases cortas, sin jerga, en el tono de la marca.
+
+Accesibilidad
+- Objetivos táctiles ≥ 44×44. Contraste AA. No dependas solo del color para significar algo (añade icono o texto).
+- Orden de lectura lógico, labels en todos los campos, foco visible.
+
+Al terminar, explica en 2–3 líneas las decisiones de UX que tomaste.`,
+
+  critique: `# Cómo criticar (Crítico)
+
+Mira primero, mide después: jav_screenshot de cada frame relevante; jav_get_nodes para confirmar tamaños, gaps y colores.
+
+Revisa en este orden
+1. Funciona: ¿resuelve el encargo? ¿falta una pantalla, estado o acción clave?
+2. Jerarquía: ¿se entiende en 3 segundos qué es lo principal? ¿compiten elementos?
+3. Layout: alineaciones, márgenes, espaciado inconsistente (fuera de la escala 4/8), elementos apretados o flotando.
+4. Tipografía: demasiados tamaños, pesos sin propósito, líneas muy largas (> 75 caracteres), texto cortado o desbordado.
+5. Color y contraste: texto por debajo de AA, acento usado en exceso, colores fuera de las variables del documento.
+6. Consistencia: radios, iconos, botones y tarjetas que deberían ser iguales y no lo son; estilos a mano en vez de componentes.
+7. UX y copy: estados faltantes (vacío, error, carga), botones ambiguos, objetivos táctiles pequeños.
+8. Pulido: sombras dobles, bordes que chocan, iconos desalineados ópticamente, huérfanas en títulos.
+
+Formato
+- Lista numerada de lo más grave a lo menos: [alta|media|baja] id-del-nodo — problema — arreglo concreto con valores (px, variable, peso).
+- alta: rompe la tarea o se ve roto. media: se nota y resta calidad. baja: pulido.
+- Sé específico y accionable; nada de "mejorar el espaciado" sin decir cuánto ni dónde. No elogies de relleno.
+- Última línea exacta: VEREDICTO: APROBADO (sin altas ni medias) o VEREDICTO: CAMBIOS.`,
+
   mobile: `# Pantallas móviles
 
 Frame 390×844, layout vertical, clip true. Barra de estado 44–54 px, contenido con padding horizontal 20,

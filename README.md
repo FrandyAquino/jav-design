@@ -15,10 +15,12 @@ npm run dev        # http://localhost:5173
 
 La pestaña **Agente** del editor es un chat: escribes lo que quieres y Jav Design lanza Claude Code (`claude -p`) o Codex (`codex exec`) con el MCP de Jav ya conectado. Ves cada paso (guías, diseño, capturas) en el chat y cada cambio en el canvas.
 
-- Lo que tengas seleccionado se manda como contexto.
+- **Roles**: *Diseñador UI* (jerarquía, tipografía, color, detalle), *Diseñador UX* (flujos, estados, copy, accesibilidad) y *Crítico* (revisa con capturas y no edita). Cada rol tiene su propia skill (`jav_get_guidelines`: `ui-craft`, `ux`, `critique`) y su propia sesión.
+- **Crítica automática** (0–3 rondas): al terminar un diseñador, el Crítico revisa su trabajo con capturas y entrega hallazgos con severidad (alta/media/baja) y un veredicto. Si pide cambios, el diseñador los corrige; se repite hasta que lo apruebe o se acaben las rondas.
+- Lo que tengas seleccionado se manda como contexto (quítalo con la ✕ del chip o desde el botón +).
 - Cada conversación recuerda las anteriores (reanuda la sesión del agente). El historial se guarda en `documents/.agents.json`.
 - Elige agente y modelo abajo del cuadro de texto; ■ detiene al agente.
-- Los agentes del chat solo tienen las herramientas `jav_*`: Claude corre con `--allowedTools mcp__jav-design --permission-mode dontAsk` y Codex con sandbox de solo lectura.
+- Los agentes del chat solo tienen las herramientas `jav_*`: Claude corre con `--allowedTools mcp__jav-design --permission-mode dontAsk` y Codex con sandbox de solo lectura. El Crítico además solo recibe herramientas de lectura (estado, nodos, variables, capturas, guías).
 - Necesita `claude` o `codex` instalado y con sesión iniciada en la máquina.
 
 ## Conectar un agente externo
@@ -44,7 +46,7 @@ El MCP arranca el servidor de Jav Design si no está corriendo. Para las captura
 | Herramienta | Para qué |
 |---|---|
 | `jav_get_state` | Documento activo, selección del usuario, pantallas y componentes |
-| `jav_get_guidelines` | Guías: `workflow`, `jav-style`, `layout`, `components`, `landing`, `mobile`, `ops` |
+| `jav_get_guidelines` | Guías: `workflow`, `jav-style`, `layout`, `components`, `kits`, `ui-craft`, `ux`, `critique`, `landing`, `mobile`, `ops` |
 | `jav_batch_design` | Insertar, actualizar, reemplazar, borrar, mover y duplicar nodos en un lote atómico |
 | `jav_get_nodes` / `jav_search_nodes` | Leer el árbol o buscar por nombre/texto |
 | `jav_get_variables` / `jav_set_variables` | Tokens de diseño (`$jav.violet`, `$jav.space.md`…) |
@@ -64,6 +66,7 @@ El MCP arranca el servidor de Jav Design si no está corriendo. Para las captura
 - ⌘C / ⌘X / ⌘V (también entre documentos), ⌘D duplicar, ⌘G agrupar, ⇧⌘G desagrupar, ⇧A auto layout, ⌘⌥K convertir en componente, ⇧1 ajustar a pantalla, flechas para mover (⇧ = 10 px), ⌘Z / ⇧⌘Z.
 - Pega o arrastra imágenes (hasta 3 MB) directamente al lienzo.
 - Capas: arrastra filas para reordenar o meter dentro de un frame.
+- Los paneles laterales se redimensionan arrastrando su borde (doble clic restablece; también con flechas del teclado). Cada uno recuerda su ancho.
 - Panel derecho: **Diseño** (propiedades, auto-layout, relleno, borde, efectos, componente), **Variables** y **Agente** (chat con agentes y feed de actividad).
 - Exportar: React + Tailwind (.tsx), tema Tailwind (.css) o HTML, desde la barra superior.
 - Documento nuevo con plantilla Jav Kit, shadcn/ui o en blanco; o importa un kit en el documento actual desde el panel Diseño (sin selección).

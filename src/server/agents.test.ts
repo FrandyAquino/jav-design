@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ChatThread } from "../core/chat.ts";
-import { applyClaudeEvent, applyCodexEvent } from "./agents.ts";
+import { threadTitle, type ChatThread } from "../core/chat.ts";
+import { applyClaudeEvent, applyCodexEvent, lastAssistant, shortError, VERDICT_OK } from "./agents.ts";
 
 const thread = (provider: ChatThread["provider"]): ChatThread => ({
   id: "t1",
@@ -10,6 +10,7 @@ const thread = (provider: ChatThread["provider"]): ChatThread => ({
   title: "x",
   status: "running",
   items: [],
+  sessions: {},
   createdAt: "",
   updatedAt: "",
 });
@@ -26,7 +27,7 @@ test("stream de Claude: sesión, herramientas, texto y costo", () => {
   applyClaudeEvent(t, { type: "assistant", message: { content: [{ type: "text", text: "Listo: hero creado." }] } });
   applyClaudeEvent(t, { type: "result", is_error: false, total_cost_usd: 0.02, session_id: "s1" });
 
-  assert.equal(t.sessionId, "s1");
+  assert.equal(t.sessions.ui, "s1");
   assert.deepEqual(
     t.items.map((i) => [i.kind, i.tool ?? "", i.text, i.status ?? ""]),
     [
@@ -57,7 +58,7 @@ test("stream de Codex: hilo, herramientas MCP y avisos ignorados", () => {
   applyCodexEvent(t, { type: "item.completed", item: { id: "2", type: "mcp_tool_call", status: "failed", error: { message: "sin editor" } } });
   applyCodexEvent(t, { type: "item.completed", item: { id: "3", type: "agent_message", text: "Hecho." } });
 
-  assert.equal(t.sessionId, "th");
+  assert.equal(t.sessions.ui, "th");
   assert.deepEqual(
     t.items.map((i) => [i.kind, i.status ?? ""]),
     [
@@ -67,4 +68,32 @@ test("stream de Codex: hilo, herramientas MCP y avisos ignorados", () => {
     ],
   );
   assert.match(t.items[1]!.text, /sin editor/);
+});
+
+test("la crítica se lee completa y el veredicto se detecta", () => {
+  const t = thread("claude");
+  applyClaudeEvent(t, { type: "assistant", message: { content: [{ type: "text", text: "Hice el hero." }] } }, "ui");
+  t.items.at(-1)!.role = "ui";
+  t.items.push({ id: 9, kind: "status", text: "Crítico revisando", role: "critic", at: "" });
+  applyClaudeEvent(t, { type: "system", subtype: "init", session_id: "c1" }, "critic");
+  applyClaudeEvent(t, { type: "assistant", message: { content: [{ type: "text", text: "1. [alta] hero — título pequeño — 48px" }] } }, "critic");
+  applyClaudeEvent(t, { type: "assistant", message: { content: [{ type: "tool_use", id: "x", name: "mcp__jav-design__jav_screenshot", input: { id: "hero" } }] } }, "critic");
+  applyClaudeEvent(t, { type: "assistant", message: { content: [{ type: "text", text: "VEREDICTO: CAMBIOS" }] } }, "critic");
+  for (const i of t.items) i.role ??= "critic";
+  assert.equal(t.sessions.critic, "c1");
+  const critique = lastAssistant(t, "critic");
+  assert.match(critique, /título pequeño[\s\S]*VEREDICTO: CAMBIOS/);
+  assert.equal(VERDICT_OK.test(critique), false);
+  assert.equal(lastAssistant(t, "ui"), "Hice el hero.");
+  assert.ok(VERDICT_OK.test("bien.\nVEREDICTO: APROBADO"));
+});
+
+test("el título de la conversación no filtra nombres de herramientas", () => {
+  assert.equal(threadTitle("Crea en un espacio libre (jav_find_space) una tarjeta 'Plan Pro' de 320 de ancho"), "Crea en un espacio libre una tarjeta 'Plan…");
+  assert.equal(threadTitle("Usa `jav_import_kit` y diseña un login"), "Usa y diseña un login");
+});
+
+test("los errores de herramienta se resumen", () => {
+  const raw = '<tool_use_error>InputValidationError: mcp__jav-design__jav_batch_design was called with input that could not be parsed as JSON. You sent (first 200 of 1708 bytes): {"intent":"x"}</tool_use_error>';
+  assert.equal(shortError(raw), "InputValidationError: mcp__jav-design__jav_batch_design was called with input that could not be parsed as JSON.");
 });

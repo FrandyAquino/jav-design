@@ -5,19 +5,63 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
-import { PROVIDERS, type AgentProvider, type ChatItem, type ChatThread, type ProviderInfo } from "../core/chat.ts";
+import {
+  MAX_REVIEW_ROUNDS,
+  PROVIDERS,
+  ROLES,
+  threadTitle,
+  type AgentProvider,
+  type AgentRole,
+  type ChatItem,
+  type ChatThread,
+  type ProviderInfo,
+} from "../core/chat.ts";
 
 const MCP_PREFIX = "mcp__jav-design__";
 const MAX_THREADS = 30;
 const MAX_ITEMS = 400;
 
-const SYSTEM_PROMPT = [
+const BASE_PROMPT = [
   "Trabajas dentro de Jav Design, el canvas de diseño local del usuario, que te habla desde el chat del propio editor.",
-  "Diseña solo con las herramientas jav_* (MCP jav-design); el usuario ve cada cambio en vivo.",
-  "La primera vez llama jav_get_state y jav_get_guidelines('workflow'). Construye por secciones con jav_batch_design (intent corto) y verifica cada sección con jav_screenshot.",
+  "Usa solo las herramientas jav_* (MCP jav-design); el usuario ve cada cambio en vivo.",
+  "La primera vez llama jav_get_state y jav_get_guidelines('workflow').",
   "Si el usuario seleccionó nodos, trabaja sobre ellos salvo que pida otra cosa.",
-  "Responde en español, breve: qué hiciste y los ids principales. No pegues JSON ni el árbol de nodos.",
+  "Responde en español, breve. No pegues JSON ni el árbol de nodos.",
 ].join("\n");
+
+const ROLE_PROMPTS: Record<AgentRole, string> = {
+  ui: [
+    "Eres el Diseñador UI del equipo Jav: obsesivo con la jerarquía visual, la tipografía, el color, el ritmo de espaciado y el detalle fino.",
+    "Antes de diseñar lee jav_get_guidelines('ui-craft'). Construye por secciones con jav_batch_design (intent corto) y verifica cada sección con jav_screenshot.",
+    "Al terminar resume qué hiciste y los ids de los frames principales: el Crítico revisará tu trabajo con esos ids.",
+  ].join("\n"),
+  ux: [
+    "Eres el Diseñador UX del equipo Jav: piensas en el objetivo del usuario, el flujo, la arquitectura de información, los estados (vacío, carga, error, éxito), el copy y la accesibilidad.",
+    "Antes de diseñar lee jav_get_guidelines('ux'). Construye por secciones con jav_batch_design (intent corto) y verifica cada sección con jav_screenshot.",
+    "Al terminar resume qué hiciste, qué decisiones de UX tomaste y los ids de los frames principales: el Crítico revisará tu trabajo con esos ids.",
+  ].join("\n"),
+  critic: [
+    "Eres el Crítico de diseño del equipo Jav: exigente, concreto y justo. No editas nada; tus herramientas son de solo lectura.",
+    "Lee jav_get_guidelines('critique'). Mira el trabajo con jav_screenshot (de cada frame relevante) y mide con jav_get_nodes cuando haga falta.",
+    "Entrega una lista numerada, de lo más grave a lo menos: `[alta|media|baja] id-del-nodo — problema — arreglo concreto (valores exactos)`.",
+    "Termina SIEMPRE con una línea exacta: `VEREDICTO: APROBADO` si no quedan problemas de severidad alta ni media, o `VEREDICTO: CAMBIOS` si los hay.",
+  ].join("\n"),
+};
+
+/** Herramientas que puede usar el Crítico. */
+const READ_TOOLS = [
+  "jav_get_state",
+  "jav_get_guidelines",
+  "jav_get_nodes",
+  "jav_search_nodes",
+  "jav_get_variables",
+  "jav_screenshot",
+  "jav_list_documents",
+  "jav_list_kits",
+];
+
+const systemPrompt = (role: AgentRole) => `${BASE_PROMPT}\n\n${ROLE_PROMPTS[role]}`;
+const roleLabel = (role: AgentRole) => ROLES.find((r) => r.id === role)?.label ?? role;
 
 export interface AgentContext {
   docId: string;
@@ -30,7 +74,22 @@ export interface SendInput {
   provider: AgentProvider;
   model: string;
   prompt: string;
+  role?: AgentRole;
+  /** Rondas de crítica automática tras el encargo (0 = sin crítica). */
+  review?: number;
+  /** false = no mandar la selección del usuario como contexto. */
+  withSelection?: boolean;
 }
+
+/** Encargo a un diseñador con crítica automática: diseñador → crítico → diseñador… */
+interface ReviewPlan {
+  designer: AgentRole;
+  task: string;
+  rounds: number;
+  round: number;
+}
+
+export const VERDICT_OK = /VEREDICTO:\s*APROBADO/i;
 
 // ── Interpretación de los streams ─────────────────────────────────────
 
@@ -44,7 +103,18 @@ function closeTool(thread: ChatThread, ref: string, ok: boolean, detail?: string
   const item = thread.items.findLast((i) => i.ref === ref);
   if (!item) return;
   item.status = ok ? "done" : "error";
-  if (!ok && detail) item.text = `${item.text ? `${item.text} · ` : ""}${detail.slice(0, 300)}`;
+  if (!ok && detail) item.text = `${item.text ? `${item.text} · ` : ""}${shortError(detail)}`;
+}
+
+/** Primera frase útil de un error de herramienta, sin etiquetas ni volcados JSON. */
+export function shortError(detail: string): string {
+  const clean = detail
+    .replace(/<\/?[\w_]+>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const cut = clean.search(/ You sent| \{|\[\{|: \{/);
+  const text = cut > 20 ? clean.slice(0, cut) : clean;
+  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
 }
 
 /** Resumen corto de los argumentos de una herramienta para el chat. */
@@ -75,10 +145,10 @@ function resultText(content: unknown): string {
 type Json = Record<string, any>;
 
 /** Aplica una línea de `claude -p --output-format stream-json` a la conversación. */
-export function applyClaudeEvent(thread: ChatThread, ev: Json) {
+export function applyClaudeEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui") {
   switch (ev.type) {
     case "system":
-      if (ev.subtype === "init" && ev.session_id) thread.sessionId = ev.session_id;
+      if (ev.subtype === "init" && ev.session_id) thread.sessions[role] = ev.session_id;
       return;
     case "assistant":
       for (const block of ev.message?.content ?? []) {
@@ -95,7 +165,7 @@ export function applyClaudeEvent(thread: ChatThread, ev: Json) {
       }
       return;
     case "result":
-      if (ev.session_id) thread.sessionId = ev.session_id;
+      if (ev.session_id) thread.sessions[role] = ev.session_id;
       if (typeof ev.total_cost_usd === "number") thread.costUsd = (thread.costUsd ?? 0) + ev.total_cost_usd;
       if (ev.is_error) push(thread, { kind: "error", text: String(ev.result || ev.subtype || "el agente terminó con error") });
       return;
@@ -103,11 +173,11 @@ export function applyClaudeEvent(thread: ChatThread, ev: Json) {
 }
 
 /** Aplica una línea de `codex exec --json` a la conversación. */
-export function applyCodexEvent(thread: ChatThread, ev: Json) {
+export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui") {
   const item = ev.item as Json | undefined;
   switch (ev.type) {
     case "thread.started":
-      thread.sessionId = ev.thread_id;
+      thread.sessions[role] = ev.thread_id;
       return;
     case "item.started":
       if (item?.type === "mcp_tool_call") {
@@ -156,6 +226,7 @@ function contextBlock(ctx: AgentContext): string {
 export class AgentRunner extends EventEmitter {
   threads = new Map<string, ChatThread>();
   private procs = new Map<string, ChildProcess>();
+  private plans = new Map<string, ReviewPlan>();
   private stopped = new Set<string>();
   private saveTimer?: NodeJS.Timeout;
   private bins: Record<AgentProvider, string | null> = { claude: findBinary("claude"), codex: findBinary("codex") };
@@ -173,10 +244,16 @@ export class AgentRunner extends EventEmitter {
   async init() {
     await mkdir(this.workdir, { recursive: true });
     try {
-      const saved = JSON.parse(await readFile(this.file, "utf8")) as ChatThread[];
+      const saved = JSON.parse(await readFile(this.file, "utf8")) as (ChatThread & { sessionId?: string })[];
       for (const t of saved) {
+        // Historial anterior a los roles: una sola sesión, del diseñador UI.
+        t.sessions ??= t.sessionId ? { ui: t.sessionId } : {};
+        delete t.sessionId;
         // Un proceso que corría cuando se apagó el servidor ya no existe.
         if (t.status === "running") t.status = "idle";
+        delete t.reviewLeft;
+        const first = t.items.find((i) => i.kind === "user");
+        if (first) t.title = threadTitle(first.text);
         for (const i of t.items) if (i.status === "running") i.status = "error";
         this.threads.set(t.id, t);
       }
@@ -198,8 +275,9 @@ export class AgentRunner extends EventEmitter {
     if (!prompt) throw new Error("escribe un mensaje");
     const provider = PROVIDERS.find((p) => p.id === input.provider);
     if (!provider) throw new Error(`proveedor desconocido "${input.provider}"`);
-    const bin = this.bins[provider.id];
-    if (!bin) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
+    if (!this.bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
+    const role: AgentRole = ROLES.some((r) => r.id === input.role) ? input.role! : "ui";
+    const rounds = role === "critic" ? 0 : Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(input.review ?? 0)));
 
     let thread = input.threadId ? this.threads.get(input.threadId) : undefined;
     if (input.threadId && !thread) throw new Error("la conversación ya no existe");
@@ -211,9 +289,10 @@ export class AgentRunner extends EventEmitter {
         id: `t${Date.now().toString(36)}`,
         provider: provider.id,
         model: input.model,
-        title: prompt.replace(/\s+/g, " ").slice(0, 60),
+        title: threadTitle(prompt),
         status: "idle",
         items: [],
+        sessions: {},
         createdAt: now,
         updatedAt: now,
       };
@@ -221,18 +300,19 @@ export class AgentRunner extends EventEmitter {
       this.prune();
     }
     thread.model = input.model;
-    thread.status = "running";
-    thread.updatedAt = now;
-    push(thread, { kind: "user", text: prompt });
+    push(thread, { kind: "user", text: prompt, role });
+    if (rounds > 0) this.plans.set(thread.id, { designer: role, task: prompt, rounds, round: 0 });
+    else this.plans.delete(thread.id);
+    thread.reviewLeft = rounds || undefined;
 
-    const full = `${contextBlock(await this.opts.context())}\n\n${prompt}`;
-    const { args, stdin } = provider.id === "claude" ? this.claudeArgs(thread, full) : this.codexArgs(thread, full);
-    this.launch(thread, bin, args, stdin);
-    this.touch(thread);
+    const ctx = await this.opts.context();
+    if (input.withSelection === false) ctx.selection = [];
+    await this.turn(thread, role, `${contextBlock(ctx)}\n\n${prompt}`);
     return thread;
   }
 
   stop(threadId: string) {
+    this.plans.delete(threadId);
     const proc = this.procs.get(threadId);
     if (!proc?.pid) return;
     this.stopped.add(threadId);
@@ -254,35 +334,104 @@ export class AgentRunner extends EventEmitter {
     for (const id of this.procs.keys()) this.stop(id);
   }
 
+  /** Lanza un turno de un rol dentro de la conversación. */
+  private async turn(thread: ChatThread, role: AgentRole, prompt: string) {
+    const bin = this.bins[thread.provider]!;
+    const { args, stdin } = thread.provider === "claude" ? this.claudeArgs(thread, role, prompt) : this.codexArgs(thread, role, prompt);
+    thread.status = "running";
+    this.launch(thread, role, bin, args, stdin);
+    this.touch(thread);
+  }
+
+  /** Tras un turno exitoso, decide si sigue la crítica o la corrección. Devuelve true si lanzó otro turno. */
+  private async advance(thread: ChatThread, role: AgentRole): Promise<boolean> {
+    const plan = this.plans.get(thread.id);
+    if (!plan) return false;
+    if (role === plan.designer) {
+      if (plan.round >= plan.rounds) {
+        this.plans.delete(thread.id);
+        thread.reviewLeft = undefined;
+        return false;
+      }
+      plan.round++;
+      thread.reviewLeft = plan.rounds - plan.round + 1;
+      push(thread, { kind: "status", text: `Revisión · ronda ${plan.round} de ${plan.rounds}`, role: "critic" });
+      const summary = lastAssistant(thread, plan.designer);
+      await this.turn(
+        thread,
+        "critic",
+        [
+          `${contextBlock(await this.opts.context())}`,
+          `Revisa el trabajo del ${roleLabel(plan.designer)}.`,
+          `Encargo del usuario: «${plan.task}»`,
+          summary ? `Resumen del diseñador: «${summary}»` : "",
+          "Haz jav_screenshot de los frames que tocó y critica todo lo que veas: jerarquía, alineación, espaciado, tipografía, contraste, consistencia, estados y copy.",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+      return true;
+    }
+    if (role === "critic") {
+      const critique = lastAssistant(thread, "critic");
+      if (VERDICT_OK.test(critique)) {
+        push(thread, { kind: "status", text: "El Crítico aprobó el diseño", role: "critic" });
+        this.plans.delete(thread.id);
+        thread.reviewLeft = undefined;
+        return false;
+      }
+      push(thread, { kind: "status", text: `Corrección · ronda ${plan.round} de ${plan.rounds}`, role: plan.designer });
+      await this.turn(
+        thread,
+        plan.designer,
+        [
+          "El Crítico revisó tu trabajo y encontró esto:",
+          critique,
+          "Corrige los problemas de severidad alta y media (y las bajas si son rápidas). Verifica con jav_screenshot.",
+          "Si discrepas de algún punto, explica por qué en una línea. Termina con un resumen corto y los ids que cambiaste.",
+        ].join("\n\n"),
+      );
+      return true;
+    }
+    return false;
+  }
+
   private mcpEnv(agentName: string) {
     return { JAV_AGENT_NAME: agentName, JAV_PORT: String(this.opts.port) };
   }
 
-  private claudeArgs(thread: ChatThread, prompt: string) {
+  /** Nombre con que el rol aparece en el canvas y en la actividad. */
+  private agentName(role: AgentRole) {
+    return roleLabel(role);
+  }
+
+  private claudeArgs(thread: ChatThread, role: AgentRole, prompt: string) {
     const config = {
       mcpServers: {
-        "jav-design": { command: this.opts.tsx, args: [this.opts.mcpEntry], env: this.mcpEnv("Claude") },
+        "jav-design": { command: this.opts.tsx, args: [this.opts.mcpEntry], env: this.mcpEnv(this.agentName(role)) },
       },
     };
+    const allowed = role === "critic" ? READ_TOOLS.map((t) => `mcp__jav-design__${t}`) : ["mcp__jav-design"];
     const args = [
       "-p",
       "--output-format", "stream-json",
       "--verbose",
       "--mcp-config", JSON.stringify(config),
       "--strict-mcp-config",
-      "--allowedTools", "mcp__jav-design",
+      "--allowedTools", ...allowed,
       "--permission-mode", "dontAsk",
-      "--append-system-prompt", SYSTEM_PROMPT,
+      "--append-system-prompt", systemPrompt(role),
     ];
     if (thread.model) args.push("--model", thread.model);
-    if (thread.sessionId) args.push("--resume", thread.sessionId);
+    const session = thread.sessions[role];
+    if (session) args.push("--resume", session);
     // El prompt va por stdin: --allowedTools es variádico y se tragaría un argumento posicional.
     return { args, stdin: prompt };
   }
 
-  private codexArgs(thread: ChatThread, prompt: string) {
+  private codexArgs(thread: ChatThread, role: AgentRole, prompt: string) {
     const toml = (v: string) => JSON.stringify(v);
-    const env = Object.entries(this.mcpEnv("Codex")).map(([k, v]) => `${k}=${toml(v)}`).join(",");
+    const env = Object.entries(this.mcpEnv(this.agentName(role))).map(([k, v]) => `${k}=${toml(v)}`).join(",");
     const options = [
       "--json",
       "--skip-git-repo-check",
@@ -292,16 +441,18 @@ export class AgentRunner extends EventEmitter {
       "-c", `mcp_servers.jav-design.default_tools_approval_mode="approve"`,
       "-c", "suppress_unstable_features_warning=true",
     ];
+    if (role === "critic") options.push("-c", `mcp_servers.jav-design.enabled_tools=[${READ_TOOLS.map(toml).join(",")}]`);
     if (thread.model) options.push("-m", thread.model);
-    const text = thread.sessionId ? prompt : `${SYSTEM_PROMPT}\n\n${prompt}`;
+    const session = thread.sessions[role];
+    const text = session ? prompt : `${systemPrompt(role)}\n\n${prompt}`;
     // `resume` no admite -s ni -C: el sandbox de solo lectura se fija por config.
-    const args = thread.sessionId
-      ? ["exec", "resume", ...options, "-c", 'sandbox_mode="read-only"', thread.sessionId, "-"]
+    const args = session
+      ? ["exec", "resume", ...options, "-c", 'sandbox_mode="read-only"', session, "-"]
       : ["exec", ...options, "-s", "read-only", "-"];
     return { args, stdin: text };
   }
 
-  private launch(thread: ChatThread, bin: string, args: string[], stdin: string) {
+  private launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string) {
     const apply = thread.provider === "claude" ? applyClaudeEvent : applyCodexEvent;
     const proc = spawn(bin, args, { cwd: this.workdir, env: process.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     this.procs.set(thread.id, proc);
@@ -317,24 +468,41 @@ export class AgentRunner extends EventEmitter {
       } catch {
         return;
       }
-      apply(thread, ev);
+      const before = thread.items.length;
+      apply(thread, ev, role);
+      for (const item of thread.items.slice(before)) item.role ??= role;
       this.touch(thread);
     });
     proc.on("error", (err) => {
-      push(thread, { kind: "error", text: `no se pudo iniciar ${bin}: ${err.message}` });
+      push(thread, { kind: "error", text: `no se pudo iniciar ${bin}: ${err.message}`, role });
+      this.plans.delete(thread.id);
       this.finish(thread, true);
     });
-    proc.on("close", (code) => {
+    proc.on("close", async (code) => {
       if (this.procs.get(thread.id) !== proc) return;
+      this.procs.delete(thread.id);
       const stopped = this.stopped.delete(thread.id);
       for (const i of thread.items) if (i.status === "running") i.status = stopped ? "error" : "done";
       const lastError = thread.items.at(-1)?.kind === "error";
-      if (stopped) push(thread, { kind: "status", text: "Detenido" });
+      if (stopped) push(thread, { kind: "status", text: "Detenido", role });
       else if (code !== 0 && !lastError) {
         const tail = stderr.trim().split("\n").filter((l) => !/^\s*$/.test(l)).slice(-3).join("\n");
-        push(thread, { kind: "error", text: tail || `el agente terminó con código ${code}` });
+        push(thread, { kind: "error", text: tail || `el agente terminó con código ${code}`, role });
       }
-      this.finish(thread, !stopped && code !== 0);
+      const failed = !stopped && (code !== 0 || lastError);
+      if (failed || stopped) {
+        this.plans.delete(thread.id);
+        thread.reviewLeft = undefined;
+        return this.finish(thread, failed);
+      }
+      try {
+        if (await this.advance(thread, role)) return;
+      } catch (err) {
+        push(thread, { kind: "error", text: err instanceof Error ? err.message : String(err), role });
+        this.plans.delete(thread.id);
+        return this.finish(thread, true);
+      }
+      this.finish(thread, false);
     });
   }
 
@@ -367,4 +535,16 @@ export class AgentRunner extends EventEmitter {
     await writeFile(tmp, JSON.stringify(this.list(), null, 1));
     await rename(tmp, this.file);
   }
+}
+
+/** Texto que escribió un rol en su último turno (puede llegar en varios bloques). */
+export function lastAssistant(thread: ChatThread, role: AgentRole): string {
+  const parts: string[] = [];
+  for (let i = thread.items.length - 1; i >= 0; i--) {
+    const item = thread.items[i]!;
+    if (item.kind === "user" || (item.kind === "status" && parts.length)) break;
+    if (item.kind === "assistant" && item.role === role) parts.unshift(item.text);
+    else if (parts.length && item.kind === "assistant") break;
+  }
+  return parts.join("\n\n");
 }

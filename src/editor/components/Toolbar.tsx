@@ -1,6 +1,8 @@
 import { Bot, Circle, Frame, Hand, MousePointer2, Square, Type } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ROLES } from "../../core/chat.ts";
 import { useEditor, type Tool } from "../lib/store.ts";
+import { ROLE_TONE, runningRole } from "./AgentChat.tsx";
 
 const TOOLS: { id: Tool; icon: typeof Frame; label: string; key: string }[] = [
   { id: "select", icon: MousePointer2, label: "Seleccionar", key: "V" },
@@ -15,7 +17,7 @@ export function Toolbar() {
   const tool = useEditor((s) => s.tool);
   const setTool = useEditor((s) => s.setTool);
   const last = useEditor((s) => [...s.activity].reverse().find((a) => a.agent !== "Tú"));
-  const chat = useEditor((s) => Object.values(s.threads).find((t) => t.status === "running"));
+  const role = useEditor((s) => runningRole(s.threads));
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -23,9 +25,12 @@ export function Toolbar() {
     return () => clearInterval(t);
   }, []);
 
-  // Un agente del chat cuenta como trabajando aunque todavía no haya tocado el canvas.
-  const busyAgent = chat ? (chat.provider === "claude" ? "Claude" : "Codex") : last && now - new Date(last.at).getTime() < 8000 ? last.agent : null;
+  // El chat manda: su estado es la única fuente de "trabajando" para sus roles.
+  // La actividad reciente solo cuenta para agentes externos (MCP desde la terminal).
+  const external = !role && last && !ROLES.some((r) => r.label === last.agent) && now - new Date(last.at).getTime() < 8000 ? last.agent : null;
+  const busyAgent = role ? ROLES.find((r) => r.id === role)!.label : external;
   const working = !!busyAgent;
+  const tone = role ? ROLE_TONE[role] : "bg-agent/15 text-agent";
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
@@ -44,9 +49,9 @@ export function Toolbar() {
         <button
           title="Chat con agentes"
           onClick={() => useEditor.getState().setTab("agent")}
-          className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${working ? "bg-agent/20 text-agent" : "text-muted hover:bg-field hover:text-fg"}`}
+          className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${working ? tone : "text-muted hover:bg-field hover:text-fg"}`}
         >
-          <Bot size={15} className={working ? "animate-pulse" : ""} />
+          <Bot size={15} className={working ? "animate-pulse motion-reduce:animate-none" : ""} />
           {working ? `${busyAgent} trabajando…` : "Jav Agent"}
         </button>
       </div>

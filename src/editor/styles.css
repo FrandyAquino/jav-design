@@ -10,11 +10,16 @@
   --color-line: #2a2a32;
   --color-fg: #ecebf3;
   --color-muted: #8f8d9e;
+  /* Texto secundario sobre panel-hi: muted no llega a AA ahí. */
+  --color-muted-hi: #a8a6b8;
   --color-accent: #7c6cff;
   --color-component: #b98cff;
   --color-agent: #ff7a45;
   --color-ok: #1fb98a;
   --color-danger: #ff5a6a;
+  --color-role-ui: #9b8cff;
+  --color-role-ux: #4cc2ff;
+  --color-role-critic: #f5b042;
 }
 
 html,
@@ -27,6 +32,15 @@ body,
   color: var(--color-fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Foco visible y consistente en todo el chrome (el teclado lo necesita; el ratón no lo ve).
+   En la capa base para que las utilidades de cada componente puedan ajustarlo. */
+@layer base {
+  :where(button, a, [role="separator"], [role="radio"], [role="tab"], summary):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
 }
 
 select option {

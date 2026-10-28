@@ -9,38 +9,47 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { findResolved } from "../../core/resolve.ts";
 import { defaultSize } from "../../core/style.ts";
 import { locate } from "../../core/tree.ts";
-import type { JavNode, NodeProps, NumValue, Variable } from "../../core/types.ts";
+import type { JavNode, NodeProps, NumValue } from "../../core/types.ts";
 import { isAbsolute } from "../lib/doc.ts";
 import { nodeEl } from "../lib/dom.ts";
-import { importKit, sendOps, setVariables, updateNode } from "../lib/net.ts";
+import { importKit, sendOps, updateNode } from "../lib/net.ts";
 import { useEditor, type InspectorTab } from "../lib/store.ts";
-import { AgentChat } from "./AgentChat.tsx";
+import { AgentChat, ROLE_DOT, runningRole } from "./AgentChat.tsx";
+import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
+import { VariablesPanel } from "./VariablesPanel.tsx";
 import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, TextArea, TextInput } from "./fields.tsx";
 
 export function Inspector() {
   const tab = useEditor((s) => s.tab);
   const setTab = useEditor((s) => s.setTab);
-  const agentBusy = useEditor((s) => Object.values(s.threads).some((t) => t.status === "running"));
+  const busyRole = useEditor((s) => runningRole(s.threads));
+  // El chat necesita más aire que las propiedades: cada uno recuerda su ancho.
+  const designPanel = usePanelWidth("inspector", 300, 248, 520);
+  const agentPanel = usePanelWidth("agent", 380, 320, 680);
+  const panel = tab === "agent" ? agentPanel : designPanel;
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
     { id: "agent", label: "Agente" },
   ];
   return (
-    <aside className={`flex shrink-0 flex-col border-l border-line bg-panel ${tab === "agent" ? "w-[340px]" : "w-[268px]"}`}>
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
+    <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-l border-line bg-panel">
+      <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />
+      <div role="tablist" aria-label="Panel" className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
         {tabs.map((t) => (
           <button
             key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:text-fg"}`}
           >
             {t.label}
-            {t.id === "agent" && agentBusy && <span className="size-1.5 rounded-full bg-agent" aria-label="trabajando" />}
+            {t.id === "agent" && busyRole && <span role="status" aria-label="Agente trabajando" className={`size-1.5 rounded-full ${ROLE_DOT[busyRole]}`} />}
           </button>
         ))}
       </div>
@@ -51,7 +60,7 @@ export function Inspector() {
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
           {tab === "design" && <DesignTab />}
-          {tab === "variables" && <VariablesTab />}
+          {tab === "variables" && <VariablesPanel />}
         </div>
       )}
     </aside>
@@ -427,62 +436,3 @@ function Stat({ value, label }: { value: number; label: string }) {
 
 // ── Variables ─────────────────────────────────────────────────────────
 
-function VariablesTab() {
-  const doc = useEditor((s) => s.doc);
-  const [name, setName] = useState("");
-  const [type, setType] = useState<Variable["type"]>("color");
-  if (!doc) return null;
-  const entries = Object.entries(doc.variables).sort(([a], [b]) => a.localeCompare(b));
-  const add = () => {
-    const clean = name.trim();
-    if (!/^[\w.-]+$/.test(clean)) return;
-    setVariables({ [clean]: { type, value: type === "color" ? "#5B4BFF" : type === "number" ? 0 : "" } });
-    setName("");
-  };
-  return (
-    <div>
-      <Section title="Nueva variable">
-        <div className="flex gap-1.5">
-          <input
-            className="h-7 min-w-0 flex-1 rounded-md bg-field px-2 font-mono text-[11px] text-fg outline-none focus:ring-1 focus:ring-accent"
-            placeholder="jav.nombre"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && add()}
-          />
-          <select className="h-7 rounded-md bg-field px-1 text-[11px] text-muted" value={type} onChange={(e) => setType(e.target.value as Variable["type"])}>
-            <option value="color">Color</option>
-            <option value="number">Número</option>
-            <option value="string">Texto</option>
-          </select>
-          <button className="grid size-7 place-items-center rounded-md bg-accent text-white" onClick={add} title="Añadir">
-            <Plus size={13} />
-          </button>
-        </div>
-      </Section>
-      <div className="px-2 py-2">
-        {entries.map(([key, v]) => (
-          <div key={key} className="group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-field">
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-mono text-[11px] text-fg">${key}</div>
-              {v.description && <div className="truncate text-[10px] text-muted">{v.description}</div>}
-            </div>
-            <div className="w-[118px] shrink-0">
-              {v.type === "color" ? (
-                <ColorInput value={String(v.value)} allowEmpty={false} onCommit={(value) => value && !value.startsWith("$") && setVariables({ [key]: { ...v, value } })} />
-              ) : (
-                <TextInput
-                  value={String(v.value)}
-                  onCommit={(raw) => setVariables({ [key]: { ...v, value: v.type === "number" ? Number.parseFloat(raw) || 0 : raw } })}
-                />
-              )}
-            </div>
-            <button className="invisible text-muted group-hover:visible hover:text-danger" title="Borrar" onClick={() => setVariables({ [key]: null })}>
-              <Trash2 size={12} />
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { AgentProvider } from "../core/chat.ts";
+import type { AgentProvider, AgentRole } from "../core/chat.ts";
 import type { Op } from "../core/ops.ts";
 import { findResolved } from "../core/resolve.ts";
 import type { Variable } from "../core/types.ts";
@@ -82,7 +82,7 @@ type EditorMessage =
   | { type: "redo" }
   | { type: "selection"; ids: string[] }
   | { type: "variables"; variables: Record<string, Variable | null> }
-  | { type: "agent:send"; ref: string; threadId?: string; provider: AgentProvider; model: string; prompt: string }
+  | { type: "agent:send"; ref: string; threadId?: string; provider: AgentProvider; model: string; prompt: string; role?: AgentRole; review?: number; withSelection?: boolean }
   | { type: "agent:stop"; threadId: string }
   | { type: "agent:remove"; threadId: string }
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };

@@ -1,4 +1,5 @@
-import { icons, type LucideIcon } from "lucide-react";
+import * as Lucide from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../core/resolve.ts";
 import { iconKey, nodeStyle } from "../../core/style.ts";
@@ -6,7 +7,8 @@ import type { JavNode, ParentLayout } from "../../core/types.ts";
 import { updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 
-const ICONS = icons as Record<string, LucideIcon>;
+// El namespace trae también los alias (circle-help, alert-circle); `icons` solo los nombres actuales.
+const ICONS = Lucide as unknown as Record<string, LucideIcon | undefined>;
 
 export function NodeView({ node, parentLayout, instance }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean }) {
   const doc = useEditor((s) => s.doc)!;
@@ -30,7 +32,7 @@ export function NodeView({ node, parentLayout, instance }: { node: JavNode; pare
     return <div {...attrs}>{n.text}</div>;
   }
   if (n.type === "icon") {
-    const Icon = ICONS[iconKey(n.icon ?? "")] ?? ICONS.CircleHelp;
+    const Icon = ICONS[iconKey(n.icon ?? "")] ?? Lucide.CircleQuestionMark;
     return (
       <div {...attrs}>
         <Icon width="100%" height="100%" />

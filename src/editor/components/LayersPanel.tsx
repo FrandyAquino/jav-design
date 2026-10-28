@@ -6,6 +6,7 @@ import { locate } from "../../core/tree.ts";
 import type { JavNode } from "../../core/types.ts";
 import { sendOps, updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
+import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
 
 type DropPos = "before" | "after" | "inside";
 const useDnd = create<{ dragging: string | null; over: { id: string; pos: DropPos } | null }>(() => ({ dragging: null, over: null }));
@@ -144,8 +145,10 @@ function Row({ node, depth }: { node: JavNode; depth: number }) {
 
 export function LayersPanel() {
   const doc = useEditor((s) => s.doc);
+  const panel = usePanelWidth("layers", 240, 200, 440);
   return (
-    <aside className="flex w-[240px] shrink-0 flex-col border-r border-line bg-panel">
+    <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
+      <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-line px-4">
         <h2 className="text-[12px] font-semibold text-fg">Capas</h2>
         <span className="text-[11px] text-muted tabular-nums">{doc?.children.length ?? 0}</span>

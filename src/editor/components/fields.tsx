@@ -23,7 +23,7 @@ const inputClass =
   "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors hover:border-line focus:border-accent";
 
 /** Input con estado local que confirma al salir o con Enter. */
-function useDraft(value: string, onCommit: (v: string) => void) {
+export function useDraft(value: string, onCommit: (v: string) => void) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return {
