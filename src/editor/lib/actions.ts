@@ -1,11 +1,13 @@
-import { CLIPBOARD_MARK, groupOps, pasteOps, ungroupOps, type ClipboardPayload } from "../../core/edit.ts";
+import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, parseClipboard, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload } from "../../core/edit.ts";
 import type { AttachmentType } from "../../core/chat.ts";
 import { MAX_CANVAS_IMAGE_BYTES } from "../../core/chat.ts";
 import { newId } from "../../core/id.ts";
 import { sniffImage, type ImageInfo } from "../../core/imageInfo.ts";
 import type { Op } from "../../core/ops.ts";
 import { collectIds, locate } from "../../core/tree.ts";
-import { boundsOf } from "./dom.ts";
+import { isAbsolute, isLocked } from "./doc.ts";
+import { boundsOf, nodeEl, parentIdOf } from "./dom.ts";
+import { screenshot } from "./screenshot.ts";
 import { sendOps, showError } from "./net.ts";
 import { useEditor } from "./store.ts";
 
@@ -20,12 +22,191 @@ function attempt(fn: () => void) {
   }
 }
 
+/** Lo último copiado en el editor: el menú contextual pega desde aquí si el sistema no deja leer el portapapeles. */
+let lastCopy: ClipboardPayload | null = null;
+
 export function copyPayload(): ClipboardPayload | null {
   const { doc, camera } = useEditor.getState();
   const ids = editableSelection();
   if (!doc || ids.length === 0) return null;
   const nodes = ids.map((id) => locate(doc, id)?.node).filter((n) => !!n);
-  return { kind: CLIPBOARD_MARK, nodes, bounds: boundsOf(ids, camera.zoom) };
+  lastCopy = { kind: CLIPBOARD_MARK, nodes, bounds: boundsOf(ids, camera.zoom) };
+  return lastCopy;
+}
+
+/** Copiar/cortar desde el menú: no hay evento `copy`, se escribe con la API del portapapeles. */
+export async function copySelection(cut: boolean) {
+  const payload = copyPayload();
+  if (!payload) return;
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(payload));
+  } catch {
+    // Sin permiso: queda en lastCopy y se puede pegar dentro del editor.
+  }
+  if (cut) deleteSelection();
+}
+
+/** Pegar desde el menú: el portapapeles del sistema si deja leerlo, si no lo último copiado aquí. */
+export async function pasteFromMenu() {
+  let payload: ClipboardPayload | null;
+  try {
+    // Si el sistema deja leer y hay otra cosa (texto de otra app), no se pega una copia vieja de Jav.
+    payload = parseClipboard(await navigator.clipboard.readText());
+  } catch {
+    // Lectura bloqueada (permiso o app de escritorio): lo último copiado en el editor.
+    payload = lastCopy;
+  }
+  if (payload) paste(payload);
+  else showError("No hay nada que pegar: copia capas de Jav primero");
+}
+
+export function duplicateSelection() {
+  const ids = editableSelection();
+  if (ids.length) sendOps(ids.map((id) => ({ op: "duplicate", id })), "Duplicar");
+}
+
+/** Mostrar u ocultar: si alguna está visible se ocultan todas; si todas están ocultas se muestran. */
+export function toggleVisibility() {
+  const { doc } = useEditor.getState();
+  const ids = editableSelection();
+  if (!doc || !ids.length) return;
+  const show = ids.every((id) => locate(doc, id)?.node.visible === false);
+  sendOps(ids.map((id) => ({ op: "update", id, props: { visible: show ? null : false } })), show ? "Mostrar" : "Ocultar");
+}
+
+/** Bloquear o desbloquear, con la misma regla que mostrar/ocultar. */
+export function toggleLock() {
+  const { doc } = useEditor.getState();
+  const ids = editableSelection();
+  if (!doc || !ids.length) return;
+  const unlock = ids.every((id) => locate(doc, id)?.node.locked === true);
+  sendOps(ids.map((id) => ({ op: "update", id, props: { locked: unlock ? null : true } })), unlock ? "Desbloquear" : "Bloquear");
+}
+
+export function arrange(mode: ArrangeMode) {
+  const { doc } = useEditor.getState();
+  if (!doc) return;
+  const ops = arrangeOps(doc, editableSelection(), mode);
+  if (ops.length) sendOps(ops, "Ordenar");
+}
+
+export function makeComponent() {
+  const { doc } = useEditor.getState();
+  const frames = editableSelection().filter((id) => doc && locate(doc, id)?.node.type === "frame" && !locate(doc, id)?.node.reusable);
+  if (frames.length) sendOps(frames.map((id) => ({ op: "update", id, props: { reusable: true } })), "Crear componente");
+}
+
+/** Instancia seleccionada (una sola), o null. */
+function selectedInstance() {
+  const { doc, selection } = useEditor.getState();
+  const node = doc && selection.length === 1 ? locate(doc, selection[0]!)?.node : null;
+  return node?.type === "instance" ? node : null;
+}
+
+export function detachInstance() {
+  const inst = selectedInstance();
+  if (inst) attempt(() => sendOps(detachOps(useEditor.getState().doc!, inst.id), "Desvincular instancia"));
+}
+
+export function resetInstance() {
+  const inst = selectedInstance();
+  if (inst?.overrides) sendOps([{ op: "update", id: inst.id, props: { overrides: null } }], "Restablecer instancia");
+}
+
+export function goToMainComponent() {
+  const inst = selectedInstance();
+  const { doc } = useEditor.getState();
+  const found = inst?.ref && doc ? locate(doc, inst.ref) : null;
+  if (!found) {
+    showError("El componente de esta instancia ya no existe");
+    return;
+  }
+  // Puede vivir en otra página: se entra en ella (enterPage vacía la selección) y luego se elige y encuadra.
+  useEditor.getState().setPage(found.page.id);
+  useEditor.getState().setSelection([found.node.id]);
+  useEditor.getState().requestFit([found.node.id]);
+}
+
+/** Esc: de un hijo a su contenedor; sin contenedor (o con varias capas), vacía la selección. */
+export function selectParent() {
+  const { selection, setSelection } = useEditor.getState();
+  const parent = selection.length === 1 ? parentIdOf(selection[0]!) : null;
+  setSelection(parent ? [parent] : []);
+}
+
+export function selectChildren() {
+  const { doc, selection, setSelection } = useEditor.getState();
+  const node = doc && selection.length === 1 ? locate(doc, selection[0]!)?.node : null;
+  if (node?.children?.length) setSelection(node.children.map((c) => c.id));
+}
+
+export function zoomToSelection() {
+  const { selection, requestFit } = useEditor.getState();
+  if (selection.length) requestFit(selection);
+}
+
+/** Abre el renombrado en Capas (muestra los paneles si estaban ocultos). */
+export function renameSelection() {
+  const { selection, setPanels } = useEditor.getState();
+  if (selection.length !== 1 || selection[0]!.includes("/")) return;
+  setPanels(true);
+  useEditor.setState({ renaming: selection[0]! });
+}
+
+export async function copyAsPng() {
+  const { selection } = useEditor.getState();
+  if (selection.length !== 1) return;
+  try {
+    const shot = await screenshot({ id: selection[0]!, scale: 2 });
+    const blob = await (await fetch(`data:image/png;base64,${shot.data}`)).blob();
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  } catch (err) {
+    showError(`No se pudo copiar como PNG: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export async function copyAsReact() {
+  const ids = editableSelection();
+  if (ids.length !== 1) return;
+  try {
+    const res = await fetch(`/api/export?format=react&node=${encodeURIComponent(ids[0]!)}`);
+    if (!res.ok) throw new Error(`el servidor respondió ${res.status}`);
+    await navigator.clipboard.writeText(await res.text());
+  } catch (err) {
+    showError(`No se pudo copiar como React: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** Abre el chat con la selección como contexto y el foco en el mensaje. */
+export function askAgent() {
+  useEditor.getState().setTab("agent");
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje para el agente"]')?.focus());
+}
+
+/** Flechas: mueve lo que se puede mover libremente y no está bloqueado. */
+export function nudgeSelection(dx: number, dy: number): boolean {
+  const { doc } = useEditor.getState();
+  if (!doc) return false;
+  const movable = editableSelection().filter((id) => isAbsolute(doc, id) && !isLocked(doc, id));
+  if (!movable.length) return false;
+  sendOps(
+    movable.map((id) => {
+      const n = locate(doc, id)!.node;
+      return { op: "update", id, props: { x: (n.x ?? 0) + dx, y: (n.y ?? 0) + dy } };
+    }),
+    "Mover",
+  );
+  return true;
+}
+
+/** Abre el menú contextual junto a la selección (⇧F10 o la tecla de menú). */
+export function openContextMenuAtSelection(source: "canvas" | "layers", anchor?: Element | null) {
+  const { selection } = useEditor.getState();
+  const el = anchor ?? (selection.length ? nodeEl(selection[0]!) : null);
+  const r = el?.getBoundingClientRect();
+  const x = r ? Math.round(r.left + Math.min(r.width / 2, 120)) : Math.round(window.innerWidth / 2);
+  const y = r ? Math.round(r.top + Math.min(r.height / 2, 24)) : Math.round(window.innerHeight / 2);
+  useEditor.setState({ contextMenu: { x, y, source, keyboard: true } });
 }
 
 export function deleteSelection() {

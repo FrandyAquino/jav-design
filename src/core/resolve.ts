@@ -27,7 +27,7 @@ export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0): n
 }
 
 const INSTANCE_PROPS: (keyof NodeProps)[] = [
-  "name", "x", "y", "width", "height", "visible", "opacity", "fill", "stroke", "radius",
+  "name", "x", "y", "width", "height", "visible", "locked", "opacity", "fill", "stroke", "radius",
   "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap",
 ];
 

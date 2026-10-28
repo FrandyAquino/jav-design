@@ -238,6 +238,24 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     about: "Paneles ocultos con el botón de la barra superior: el canvas ocupa todo el ancho",
     run: async (p) => void (await p.click('button[aria-label="Ocultar paneles"]')),
   },
+  "context-menu": {
+    about: "Clic derecho sobre un frame del canvas: menú de acciones con atajos",
+    run: async (p) => {
+      await p.eval(`(() => { const el = [...document.querySelectorAll('[data-jav-world] > [data-jav-id]')].find((n) => n.getBoundingClientRect().width > 0); const r = el?.getBoundingClientRect(); if (!r) return; const x = r.left + Math.min(60, r.width / 2), y = r.top + Math.min(60, r.height / 2); document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); })()`);
+    },
+  },
+  "context-menu-layers": {
+    about: "Clic derecho sobre una capa: misma lista, junto a la fila",
+    run: async (p) => {
+      await p.eval(`(() => { const el = document.querySelectorAll('[role="tree"] [data-layer-id]')[1]; const r = el?.getBoundingClientRect(); if (!r) return; el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 80, clientY: r.top + 14, button: 2 })); })()`);
+    },
+  },
+  "context-menu-empty": {
+    about: "Clic derecho en el lienzo vacío: pegar, seleccionar todo, ajustar, paneles",
+    run: async (p) => {
+      await p.eval(`(() => { const v = document.querySelector('[data-jav-world]')?.parentElement; const r = v?.getBoundingClientRect(); if (!r) return; const x = r.right - 40, y = r.bottom - 120; document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); })()`);
+    },
+  },
   variables: { about: "Pestaña Variables", run: async (p) => void (await p.tab("Variables")) },
   "agent-empty": {
     about: "Chat de agentes vacío",
@@ -1047,6 +1065,9 @@ const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s
 
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
 const KEEP_FOCUS = new Set([
+  "context-menu",
+  "context-menu-layers",
+  "context-menu-empty",
   "tooltip-keyboard",
   "layers-keyboard",
   "agent-role-menu",

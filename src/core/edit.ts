@@ -1,4 +1,5 @@
 import type { Op } from "./ops.ts";
+import { expandInstance } from "./resolve.ts";
 import { parentLayoutOf } from "./style.ts";
 import { locate } from "./tree.ts";
 import type { JavDocument, JavNode, Layout } from "./types.ts";
@@ -161,6 +162,61 @@ export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<str
 export function reorderIndex(siblings: JavNode[], movingId: string, targetIndex: number): number {
   const from = siblings.findIndex((s) => s.id === movingId);
   return from >= 0 && from < targetIndex ? targetIndex - 1 : targetIndex;
+}
+
+export type ArrangeMode = "front" | "forward" | "backward" | "back";
+
+/**
+ * Orden de apilado: lo último de la lista se pinta encima. Mueve la selección dentro de su padre
+ * (cada grupo de hermanos por separado) y devuelve los `move` mínimos para llegar al orden final.
+ */
+export function arrangeOps(doc: JavDocument, ids: string[], mode: ArrangeMode): Op[] {
+  // Por grupo de hermanos: el padre, o la raíz de la página si no tiene padre.
+  const groups = new Map<string, { parent: string | null; siblings: JavNode[]; moving: Set<string> }>();
+  for (const id of ids) {
+    const found = locate(doc, id);
+    if (!found) continue;
+    const key = found.parent ? `node:${found.parent.id}` : `page:${found.page.id}`;
+    const group = groups.get(key) ?? { parent: found.parent?.id ?? null, siblings: found.siblings, moving: new Set<string>() };
+    group.moving.add(id);
+    groups.set(key, group);
+  }
+  const ops: Op[] = [];
+  for (const { parent, siblings, moving } of groups.values()) {
+    const current = siblings.map((n) => n.id);
+    let final: string[];
+    if (mode === "front") final = [...current.filter((id) => !moving.has(id)), ...current.filter((id) => moving.has(id))];
+    else if (mode === "back") final = [...current.filter((id) => moving.has(id)), ...current.filter((id) => !moving.has(id))];
+    else {
+      final = [...current];
+      // Un paso: cada seleccionado salta al hermano no seleccionado de al lado (de lejos a cerca para no chocar).
+      const order = mode === "forward" ? [...final.keys()].reverse() : [...final.keys()];
+      for (const i of order) {
+        const j = mode === "forward" ? i + 1 : i - 1;
+        if (moving.has(final[i]!) && j >= 0 && j < final.length && !moving.has(final[j]!)) [final[i], final[j]] = [final[j]!, final[i]!];
+      }
+    }
+    // Recolocar en orden ascendente: lo anterior ya está en su sitio, así el índice tras quitar el nodo es exacto.
+    const work = [...current];
+    for (let i = 0; i < final.length; i++) {
+      if (work[i] === final[i]) continue;
+      const id = final[i]!;
+      work.splice(work.indexOf(id), 1);
+      work.splice(i, 0, id);
+      ops.push({ op: "move", id, parent, index: i });
+    }
+  }
+  return ops;
+}
+
+/** Desvincular una instancia: la sustituye por una copia normal del componente con sus cambios aplicados. */
+export function detachOps(doc: JavDocument, id: string): Op[] {
+  const inst = locate(doc, id)?.node;
+  if (inst?.type !== "instance") throw new Error("solo se puede desvincular una instancia");
+  const expanded = expandInstance(doc, inst);
+  if (!expanded) throw new Error("el componente de esta instancia ya no existe");
+  // Sin ids: el replace conserva el de la instancia y genera ids nuevos para los hijos.
+  return [{ op: "replace", id, node: withoutIds(expanded) }];
 }
 
 export type AlignMode = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";

@@ -2,6 +2,7 @@ import { WifiOff, X } from "lucide-react";
 import { useEffect } from "react";
 import { locate } from "../core/tree.ts";
 import { Canvas } from "./components/Canvas.tsx";
+import { ContextMenu } from "./components/ContextMenu.tsx";
 import { CaptureStage } from "./components/CaptureStage.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { LayersPanel } from "./components/LayersPanel.tsx";
@@ -9,10 +10,28 @@ import { Toolbar } from "./components/Toolbar.tsx";
 import { TooltipLayer } from "./components/Tooltip.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { parseClipboard } from "../core/edit.ts";
-import { addAutoLayout, copyPayload, deleteSelection, group, insertImages, paste, ungroup } from "./lib/actions.ts";
-import { activePage, isAbsolute, pageRoots } from "./lib/doc.ts";
-import { parentIdOf } from "./lib/dom.ts";
-import { publishSelection, redo, sendOps, showError, undo } from "./lib/net.ts";
+import {
+  addAutoLayout,
+  arrange,
+  copyPayload,
+  deleteSelection,
+  detachInstance,
+  duplicateSelection,
+  group,
+  insertImages,
+  makeComponent,
+  nudgeSelection,
+  openContextMenuAtSelection,
+  paste,
+  renameSelection,
+  selectParent,
+  toggleLock,
+  toggleVisibility,
+  ungroup,
+  zoomToSelection,
+} from "./lib/actions.ts";
+import { activePage, pageRoots } from "./lib/doc.ts";
+import { publishSelection, redo, showError, undo } from "./lib/net.ts";
 import { useEditor, type Tool } from "./lib/store.ts";
 
 const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", h: "hand" };
@@ -23,11 +42,36 @@ function useShortcuts() {
       const t = e.target as HTMLElement;
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
       const s = useEditor.getState();
+      // Con el menú contextual abierto, las teclas son suyas (Enter activa la opción, no entra en el grupo).
+      if (s.contextMenu) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const editable = s.selection.filter((id) => !id.includes("/"));
 
-      if (mod && e.code === "Backslash") {
+      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+        e.preventDefault();
+        openContextMenuAtSelection("canvas");
+      } else if (mod && (e.code === "BracketRight" || e.code === "BracketLeft")) {
+        // Por código: ⌥ cambia e.key en Mac. ⌘] sube, ⌘[ baja; con ⌥, al frente o al fondo.
+        e.preventDefault();
+        const up = e.code === "BracketRight";
+        arrange(e.altKey ? (up ? "front" : "back") : up ? "forward" : "backward");
+      } else if (mod && e.shiftKey && e.code === "KeyH") {
+        e.preventDefault();
+        toggleVisibility();
+      } else if (mod && e.shiftKey && e.code === "KeyL") {
+        e.preventDefault();
+        toggleLock();
+      } else if (mod && e.altKey && e.code === "KeyB") {
+        e.preventDefault();
+        detachInstance();
+      } else if (!mod && !e.altKey && e.shiftKey && e.code === "Digit2") {
+        e.preventDefault();
+        zoomToSelection();
+      } else if (!mod && e.key === "F2" && s.selection.length === 1) {
+        e.preventDefault();
+        renameSelection();
+      } else if (mod && e.code === "Backslash") {
         // Por código: la tecla \ cambia de e.key según la distribución del teclado.
         e.preventDefault();
         s.togglePanels();
@@ -40,11 +84,10 @@ function useShortcuts() {
         redo();
       } else if (mod && key === "d") {
         e.preventDefault();
-        if (editable.length) sendOps(editable.map((id) => ({ op: "duplicate", id })), "Duplicar");
+        duplicateSelection();
       } else if (mod && e.altKey && key === "k") {
         e.preventDefault();
-        const frames = editable.filter((id) => s.doc && locate(s.doc, id)?.node.type === "frame");
-        if (frames.length) sendOps(frames.map((id) => ({ op: "update", id, props: { reusable: true } })), "Crear componente");
+        makeComponent();
       } else if (mod && key === "g") {
         e.preventDefault();
         if (e.shiftKey) ungroup();
@@ -79,28 +122,16 @@ function useShortcuts() {
         }
       } else if (key === "escape") {
         if (s.tool !== "select") s.setTool("select");
-        else if (s.selection.length === 1) {
-          const parent = parentIdOf(s.selection[0]);
-          s.setSelection(parent ? [parent] : []);
-        } else s.setSelection([]);
+        else selectParent();
       } else if (key === "enter" && s.selection.length === 1) {
         const node = s.doc && locate(s.doc, s.selection[0])?.node;
         if (node?.type === "text") s.setEditingText(node.id);
         else if (node?.children?.length) s.setSelection([node.children[0].id]);
       } else if (key.startsWith("arrow") && s.doc) {
-        const movable = editable.filter((id) => isAbsolute(s.doc!, id));
-        if (!movable.length) return;
-        e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
         const dx = key === "arrowleft" ? -step : key === "arrowright" ? step : 0;
         const dy = key === "arrowup" ? -step : key === "arrowdown" ? step : 0;
-        sendOps(
-          movable.map((id) => {
-            const n = locate(s.doc!, id)!.node;
-            return { op: "update", id, props: { x: (n.x ?? 0) + dx, y: (n.y ?? 0) + dy } };
-          }),
-          "Mover",
-        );
+        if (nudgeSelection(dx, dy)) e.preventDefault();
       } else if (!mod && !e.altKey && TOOL_KEYS[key]) {
         s.setTool(TOOL_KEYS[key]);
       }
@@ -228,6 +259,7 @@ export function App() {
         </main>
         <Inspector />
       </div>
+      <ContextMenu />
       <TooltipLayer />
     </div>
   );

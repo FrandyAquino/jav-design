@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Diamond } from "lucide-react";
 import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
-import { isAbsolute, layerName, pageRoots } from "../lib/doc.ts";
+import { isAbsolute, isLocked, layerName, pageRoots } from "../lib/doc.ts";
 import { useEditor } from "../lib/store.ts";
 import { observeCanvas } from "../lib/observeCanvas.ts";
 import { AgentCursors, agentColor } from "./AgentPresence.tsx";
@@ -71,7 +71,8 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
 
   const single = m.selection.length === 1 && !editingText ? m.selection[0] : null;
   const absolute = single && doc ? isAbsolute(doc, single.id) : false;
-  const handles = single ? (absolute ? (["nw", "ne", "sw", "se"] as const) : (["se"] as const)) : [];
+  // Bloqueado: se ve seleccionado pero sin tiradores.
+  const handles = !single || (doc && isLocked(doc, single.id)) ? [] : absolute ? (["nw", "ne", "sw", "se"] as const) : (["se"] as const);
 
   return (
     <div className="pointer-events-none absolute inset-0">

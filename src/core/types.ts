@@ -36,6 +36,8 @@ export interface NodeProps {
   width?: Size;
   height?: Size;
   visible?: boolean;
+  /** Bloqueado: el canvas no lo selecciona ni lo mueve (se sigue eligiendo desde Capas). Solo editor. */
+  locked?: boolean;
   opacity?: number;
   fill?: string;
   stroke?: Stroke;

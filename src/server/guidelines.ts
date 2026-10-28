@@ -30,7 +30,7 @@ y warnings trae parecidos. Lucide no tiene logotipos de marcas (chrome, github, 
 
 Tipos de nodo: frame, rect, ellipse, text, image, icon, instance.
 Props comunes: name, x, y (solo en raíz o en frames con layout "none"), width/height (número | "fill" | "hug"),
-visible, opacity, fill (color, gradiente CSS o $variable), stroke {color,width,sides?}, radius (n | [tl,tr,br,bl]),
+visible, locked (solo editor: la persona no lo selecciona en el canvas; no lo quites sin que te lo pida), opacity, fill (color, gradiente CSS o $variable), stroke {color,width,sides?}, radius (n | [tl,tr,br,bl]),
 shadow {x,y,blur,spread,color}, clip.
 stroke es interior y no ocupa espacio; sides (["top"|"right"|"bottom"|"left"], sin repetir) lo limita a esos lados:
 {"color":"$jav.line","width":1,"sides":["bottom"]}. Sin sides, los cuatro. Para quitarlo, stroke: null.

@@ -512,6 +512,10 @@ const SHORTCUTS: [string, string][] = [
   ["⌘⌥K", "Convertir en componente"],
   ["⇧1", "Ajustar a pantalla"],
   ["⌘\\", "Mostrar u ocultar paneles"],
+  ["⌘] · ⌘[", "Subir · bajar una capa (⌥ al frente · al fondo)"],
+  ["⇧⌘H · ⇧⌘L", "Ocultar · bloquear"],
+  ["⇧2", "Zoom a la selección"],
+  ["Clic derecho · ⇧F10", "Menú de acciones"],
 ];
 
 function DocumentInfo() {

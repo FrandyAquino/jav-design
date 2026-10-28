@@ -7,11 +7,12 @@ import type { Op } from "../../core/ops.ts";
 import { collectIds, locate } from "../../core/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../core/types.ts";
 import { insertImages } from "../lib/actions.ts";
-import { isAbsolute, pageRoots } from "../lib/doc.ts";
+import { isAbsolute, isLocked, pageRoots, unlockedPath } from "../lib/doc.ts";
 import { idPath, nodeEl, parentIdOf, type ScreenRect } from "../lib/dom.ts";
 import { LIBRARY_MIME, clearLibraryDrag, currentLibraryDrag, insertLibraryItem, readLibraryDrag } from "../lib/libraryInsert.ts";
 import { sendOps } from "../lib/net.ts";
 import { useEditor, type Camera, type Tool } from "../lib/store.ts";
+import { isMac } from "../lib/tooltip.ts";
 import { NodeView } from "./NodeView.tsx";
 import { Overlay, type Guide } from "./Overlay.tsx";
 
@@ -115,14 +116,17 @@ export function Canvas() {
     const vp = viewportRef.current;
     const s = useEditor.getState();
     const kids = pageRoots(s.doc, s.pageId);
+    const fitTarget = s.fitTarget;
     if (!vp) return;
     // Página vacía: vista por defecto (no se hereda la cámara de la página anterior).
     if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 0.6 });
     const r = vp.getBoundingClientRect();
-    const box = union(kids.map((n) => nodeEl(n.id)).filter((el) => !!el).map(worldRectOf));
+    const ids = fitTarget ?? kids.map((n) => n.id);
+    const box = union(ids.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
     if (!box) return;
     const pad = 80;
-    const zoom = clampZoom(Math.min((r.width - pad * 2) / box.w, (r.height - pad * 2) / box.h, 1));
+    // Todo el documento no pasa del 100 %; una selección pequeña puede acercarse más.
+    const zoom = clampZoom(Math.min((r.width - pad * 2) / Math.max(box.w, 1), (r.height - pad * 2) / Math.max(box.h, 1), fitTarget ? 4 : 1));
     useEditor.getState().setCamera({ zoom, x: (r.width - box.w * zoom) / 2 - box.x * zoom, y: (r.height - box.h * zoom) / 2 - box.y * zoom });
   }, [worldRectOf]);
 
@@ -300,6 +304,8 @@ export function Canvas() {
     if (!state.doc) return;
     const target = e.target as HTMLElement;
     if (target.closest("[data-jav-ignore]")) return;
+    // Botón derecho (o ⌃clic en Mac): lo resuelve onContextMenu, sin capturar el puntero ni empezar arrastres.
+    if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey && isMac())) return;
     if (state.editingText) state.setEditingText(null);
     viewportRef.current!.setPointerCapture(e.pointerId);
     const world = toWorld(e.clientX, e.clientY);
@@ -347,7 +353,7 @@ export function Canvas() {
     }
 
     const label = target.closest<HTMLElement>("[data-jav-label]");
-    const path = label ? [label.dataset.javLabel!] : idPath(target);
+    const path = unlockedPath(state.doc, label ? [label.dataset.javLabel!] : idPath(target));
     if (path.length === 0) {
       const base = e.shiftKey ? state.selection : [];
       if (!e.shiftKey) state.setSelection([]);
@@ -364,7 +370,7 @@ export function Canvas() {
     state.setSelection(selection);
     if (!selection.includes(picked)) return;
 
-    const movable = selection.filter((id) => isAbsolute(state.doc!, id));
+    const movable = selection.filter((id) => isAbsolute(state.doc!, id) && !isLocked(state.doc!, id));
     if (movable.length) {
       const items = movable.map((id) => {
         const n = locate(state.doc!, id)!.node;
@@ -375,7 +381,7 @@ export function Canvas() {
       return;
     }
     // Hijo de un auto-layout: arrastrar lo reordena.
-    if (selection.length === 1 && !picked.includes("/")) {
+    if (selection.length === 1 && !picked.includes("/") && !isLocked(state.doc, picked)) {
       const parent = locate(state.doc, picked)?.parent;
       if (parent && (parent.layout ?? "none") !== "none") {
         drag.current = { kind: "reorder", id: picked, parent: parent.id, horizontal: parent.layout === "horizontal", start: world, moved: false, index: null };
@@ -389,7 +395,7 @@ export function Canvas() {
     if (!d) {
       if (state.tool !== "select" || !state.doc) return;
       const label = (e.target as HTMLElement).closest<HTMLElement>("[data-jav-label]");
-      const path = label ? [label.dataset.javLabel!] : idPath(e.target as HTMLElement);
+      const path = unlockedPath(state.doc, label ? [label.dataset.javLabel!] : idPath(e.target as HTMLElement));
       const hover = path.length ? pick(state.doc, path, state.selection, e.metaKey || e.ctrlKey) : null;
       if (hover !== state.hover) state.setHover(hover);
       return;
@@ -434,6 +440,7 @@ export function Canvas() {
       if (d.kind === "marquee" && state.doc) {
         const hits = pageRoots(state.doc, state.pageId)
           .filter((n) => {
+            if (n.locked) return false;
             const el = nodeEl(n.id);
             if (!el) return false;
             const br = el.getBoundingClientRect();
@@ -495,11 +502,32 @@ export function Canvas() {
     }
   };
 
+  /** Clic derecho: elige lo que hay bajo el puntero (si no estaba ya en la selección) y abre el menú. */
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const state = useEditor.getState();
+    if (!state.doc || drag.current) return;
+    // Con pointer capture el target es el viewport: se mira lo que hay bajo el cursor.
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    if (under?.closest("[data-jav-ignore]")) return;
+    if (state.tool !== "select") state.setTool("select");
+    if (state.editingText) state.setEditingText(null);
+    const label = under?.closest<HTMLElement>("[data-jav-label]");
+    const path = unlockedPath(state.doc, label ? [label.dataset.javLabel!] : idPath(under));
+    if (path.length === 0) state.setSelection([]);
+    else {
+      // ⌃clic en Mac es el clic derecho, no el modo profundo.
+      const picked = pick(state.doc, path, state.selection, e.metaKey || (e.ctrlKey && !isMac()));
+      if (!state.selection.includes(picked)) state.setSelection([picked]);
+    }
+    useEditor.setState({ contextMenu: { x: e.clientX, y: e.clientY, source: "canvas" } });
+  };
+
   const onDoubleClick = (e: React.MouseEvent) => {
     const state = useEditor.getState();
     if (!state.doc || state.tool !== "select") return;
     // El pointer capture hace que e.target sea el viewport; se busca el nodo bajo el cursor.
-    const path = idPath(document.elementFromPoint(e.clientX, e.clientY));
+    const path = unlockedPath(state.doc, idPath(document.elementFromPoint(e.clientX, e.clientY)));
     if (!path.length) return;
     const current = state.selection[0];
     const i = current ? path.indexOf(current) : -1;
@@ -555,6 +583,7 @@ export function Canvas() {
       onPointerUp={onPointerUp}
       onPointerLeave={() => !drag.current && useEditor.getState().setHover(null)}
       onDoubleClick={onDoubleClick}
+      onContextMenu={onContextMenu}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes(LIBRARY_MIME)) {
           e.preventDefault();

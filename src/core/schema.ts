@@ -57,6 +57,7 @@ export const propsShape = {
   width: size,
   height: size,
   visible: z.boolean(),
+  locked: z.boolean(),
   opacity: z.number().min(0).max(1),
   fill: color,
   stroke: z.object({ color, width: num, sides: strokeSides.optional() }).strict(),

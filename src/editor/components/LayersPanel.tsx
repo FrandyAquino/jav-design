@@ -1,9 +1,10 @@
-import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Image, Smile, Square, Type } from "lucide-react";
+import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Image, Lock, Smile, Square, Type, Unlock } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { reorderIndex } from "../../core/edit.ts";
 import { locate } from "../../core/tree.ts";
 import type { JavNode } from "../../core/types.ts";
+import { openContextMenuAtSelection } from "../lib/actions.ts";
 import { layerLabel, pageRoots } from "../lib/doc.ts";
 import { sendOps, updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
@@ -142,7 +143,10 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
   const hasChildren = !!node.children?.length;
   const over = useDnd((d) => (d.over?.id === node.id ? d.over.pos : null));
 
-  const [editing, setEditing] = useState(false);
+  // El renombrado vive en el store para que el menú contextual (y F2 en el canvas) lo abra.
+  const editing = useEditor((s) => s.renaming === node.id);
+  const setEditing = (v: boolean) => useEditor.setState({ renaming: v ? node.id : null });
+  const locked = node.locked === true;
   const rowRef = useRef<HTMLDivElement>(null);
   const finish = (value: string | null, byKeyboard: boolean) => {
     setEditing(false);
@@ -162,6 +166,13 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!selected) select(false);
+      openContextMenuAtSelection("layers", e.currentTarget);
+      return;
+    }
     const rows = Array.from(e.currentTarget.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
     const i = rows.indexOf(e.currentTarget);
     let target: HTMLElement | undefined;
@@ -255,6 +266,12 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
         onPointerEnter={() => useEditor.getState().setHover(node.id)}
         onPointerLeave={() => useEditor.getState().setHover(null)}
         onClick={(e) => select(e.shiftKey)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          // Clic derecho fuera de la selección: primero se elige esa capa (como en Figma).
+          if (!selected) select(false);
+          useEditor.setState({ contextMenu: { x: e.clientX, y: e.clientY, source: "layers" } });
+        }}
         onDoubleClick={() => {
           select(false);
           setEditing(true);
@@ -288,6 +305,20 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
         {flashing && <span className="size-1.5 shrink-0 rounded-full bg-agent" data-tip="Editado por un agente" />}
         <button
           tabIndex={tabbable ? 0 : -1}
+          aria-label={`Bloquear «${name}»`}
+          aria-pressed={locked}
+          data-tip={locked ? "Desbloquear" : "Bloquear"}
+          className={`grid size-5 shrink-0 place-items-center rounded hover:bg-panel-hi focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${locked ? "opacity-100" : "opacity-0"}`}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            updateNode(node.id, { locked: locked ? null : true });
+          }}
+        >
+          {locked ? <Lock size={12} /> : <Unlock size={12} />}
+        </button>
+        <button
+          tabIndex={tabbable ? 0 : -1}
           aria-label={`Ocultar «${name}»`}
           aria-pressed={hidden}
           data-tip={hidden ? "Mostrar" : "Ocultar"}
@@ -311,6 +342,9 @@ export function LayersPanel() {
   const shown = useEditor((s) => s.panels);
   const count = useEditor((s) => pageRoots(s.doc, s.pageId || s.doc?.pages[0]?.id || "").length);
   const [tab, setTabState] = useState<LeftTab>(readLeftTab);
+  // Renombrar desde el menú contextual con Librerías abierta: vuelve a Capas para mostrar el campo.
+  const renaming = useEditor((s) => s.renaming);
+  if (renaming && tab !== "layers") setTabState("layers");
   const tabRefs = useRef<Record<LeftTab, HTMLButtonElement | null>>({ layers: null, libraries: null });
   const setTab = (next: LeftTab) => {
     setTabState(next);

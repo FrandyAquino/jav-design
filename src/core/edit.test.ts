@@ -5,6 +5,8 @@ import {
   type ClipboardPayload,
   alignBlocker,
   alignOps,
+  arrangeOps,
+  detachOps,
   distributeOps,
   groupOps,
   pasteOps,
@@ -153,4 +155,40 @@ test("reorderIndex compensa al mover hacia abajo", () => {
   const sibs = [{ id: "x" }, { id: "y" }, { id: "z" }] as never;
   assert.equal(reorderIndex(sibs, "x", 3), 2);
   assert.equal(reorderIndex(sibs, "z", 0), 0);
+});
+
+test("orden de apilado: al frente, al fondo y un paso, por grupo de hermanos", () => {
+  const base = applyOps(freeDoc(), [
+    { op: "insert", node: { id: "c", type: "rect", x: 0, y: 0, width: 10, height: 10 } },
+    { op: "insert", node: { id: "d", type: "rect", x: 0, y: 0, width: 10, height: 10 } },
+  ]).doc;
+  const order = (doc: JavDocument) => doc.pages[0]!.children.map((n) => n.id).filter((id) => ["a", "b", "c", "d"].includes(id));
+  const run = (ids: string[], mode: Parameters<typeof arrangeOps>[2]) => order(applyOps(base, arrangeOps(base, ids, mode)).doc);
+  assert.deepEqual(order(base), ["a", "b", "c", "d"]);
+  assert.deepEqual(run(["a", "c"], "front"), ["b", "d", "a", "c"]);
+  assert.deepEqual(run(["b", "d"], "back"), ["b", "d", "a", "c"]);
+  assert.deepEqual(run(["a"], "forward"), ["b", "a", "c", "d"]);
+  assert.deepEqual(arrangeOps(base, ["c", "d"], "forward"), [], "ya están encima: nada que mover");
+  assert.deepEqual(run(["b", "c"], "backward"), ["b", "c", "a", "d"]);
+  assert.deepEqual(arrangeOps(base, ["d"], "front"), []);
+});
+
+test("desvincular una instancia la convierte en frame con sus cambios e ids nuevos", () => {
+  const doc = starterDocument();
+  const { doc: next } = applyOps(doc, detachOps(doc, "cta"));
+  const node = locate(next, "cta")!.node;
+  assert.equal(node.type, "frame");
+  assert.equal(node.reusable, undefined);
+  assert.equal(node.ref, undefined);
+  const label = node.children!.find((c) => c.type === "text")!;
+  assert.equal(label.text, "Nuevo diseño");
+  assert.ok(!label.id.includes("/"));
+  assert.notEqual(label.id, "btn-label");
+  assert.throws(() => detachOps(doc, "jav-button"), /instancia/);
+});
+
+test("locked se valida como booleano y pasa a la instancia", () => {
+  const doc = applyOps(starterDocument(), [{ op: "update", id: "cta", props: { locked: true } }]).doc;
+  assert.equal(locate(doc, "cta")!.node.locked, true);
+  assert.throws(() => applyOps(doc, [{ op: "update", id: "cta", props: { locked: "sí" } }]));
 });

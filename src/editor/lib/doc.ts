@@ -48,3 +48,24 @@ export function layerLabel(node: JavNode): string {
   if (node.type === "icon") return node.icon ?? NODE_TYPE_LABEL.icon;
   return NODE_TYPE_LABEL[node.type];
 }
+
+/** Corta una ruta de ids (de `idPath`) en la primera capa bloqueada: en el canvas, lo bloqueado y su contenido no se eligen. */
+export function unlockedPath(doc: JavDocument, path: string[]): string[] {
+  const i = path.findIndex((id) => !id.includes("/") && locate(doc, id)?.node.locked === true);
+  return i < 0 ? path : path.slice(0, i);
+}
+
+/** ¿Está bloqueado el nodo o alguno de sus ancestros? */
+export function isLocked(doc: JavDocument, id: string): boolean {
+  const visit = (nodes: JavNode[], inherited: boolean): boolean | null => {
+    for (const n of nodes) {
+      const locked = inherited || n.locked === true;
+      if (n.id === id) return locked;
+      const hit = n.children ? visit(n.children, locked) : null;
+      if (hit !== null) return hit;
+    }
+    return null;
+  };
+  // Los hijos de instancia (`inst/hijo`) heredan de la instancia.
+  return doc.pages.map((p) => visit(p.children, false)).find((v) => v !== null) ?? (id.includes("/") ? isLocked(doc, id.split("/")[0]!) : false);
+}

@@ -1,0 +1,127 @@
+import { locate } from "../../core/tree.ts";
+import type { JavDocument } from "../../core/types.ts";
+
+export type MenuAction =
+  | "copy"
+  | "cut"
+  | "paste"
+  | "duplicate"
+  | "delete"
+  | "rename"
+  | "selectParent"
+  | "selectChildren"
+  | "selectAll"
+  | "group"
+  | "ungroup"
+  | "autoLayout"
+  | "front"
+  | "forward"
+  | "backward"
+  | "back"
+  | "makeComponent"
+  | "goToComponent"
+  | "resetInstance"
+  | "detach"
+  | "toggleVisible"
+  | "toggleLock"
+  | "zoomSelection"
+  | "fit"
+  | "togglePanels"
+  | "copyPng"
+  | "copyReact"
+  | "askAgent";
+
+export interface MenuItem {
+  action: MenuAction;
+  label: string;
+  /** Formato `aria-keyshortcuts` ("Shift+Meta+H"); el menú lo muestra con símbolos. */
+  keys?: string;
+  /** Por qué no se puede, si no se puede (se ve como tooltip de la opción desactivada). */
+  disabled?: string;
+  danger?: boolean;
+}
+
+/**
+ * Opciones del menú contextual según la selección. Sin selección, las del lienzo vacío.
+ * `parentOf` resuelve el contenedor de un id (en el editor sale del DOM: incluye hijos de instancia).
+ */
+export function buildMenu(doc: JavDocument, selection: string[], parentOf: (id: string) => string | null, panels: boolean): MenuItem[][] {
+  if (selection.length === 0) {
+    return [
+      [{ action: "paste", label: "Pegar", keys: "Meta+V" }, { action: "selectAll", label: "Seleccionar todo", keys: "Meta+A" }],
+      [
+        { action: "fit", label: "Ajustar a pantalla", keys: "Shift+1" },
+        { action: "togglePanels", label: panels ? "Ocultar paneles" : "Mostrar paneles", keys: "Meta+\\" },
+      ],
+    ];
+  }
+
+  // Hijos de instancia (`inst/hijo`): solo se pueden mirar; los cambios van por el Inspector como overrides.
+  const editable = selection.filter((id) => !id.includes("/"));
+  const nodes = editable.map((id) => locate(doc, id)?.node).filter((n) => !!n);
+  const single = selection.length === 1 ? selection[0]! : null;
+  const node = single && !single.includes("/") ? (locate(doc, single)?.node ?? null) : null;
+  const inside = editable.length === 0 ? "Es parte de una instancia: edítalo desde el Inspector o desvincula la instancia" : undefined;
+  const parent = single ? parentOf(single) : null;
+  const allHidden = nodes.length > 0 && nodes.every((n) => n.visible === false);
+  const allLocked = nodes.length > 0 && nodes.every((n) => n.locked === true);
+
+  const parents = new Set(editable.map((id) => locate(doc, id)?.parent?.id ?? null));
+  const sameParent = parents.size === 1 ? undefined : "Elige capas del mismo contenedor";
+
+  const sections: MenuItem[][] = [
+    [
+      { action: "copy", label: "Copiar", keys: "Meta+C", disabled: inside },
+      { action: "cut", label: "Cortar", keys: "Meta+X", disabled: inside },
+      { action: "paste", label: "Pegar", keys: "Meta+V" },
+      { action: "duplicate", label: "Duplicar", keys: "Meta+D", disabled: inside },
+    ],
+    [
+      { action: "rename", label: "Renombrar", keys: "F2", disabled: inside ?? (node ? undefined : "Elige una sola capa") },
+      {
+        action: "selectParent",
+        label: "Seleccionar contenedor",
+        keys: "Escape",
+        disabled: !single ? "Elige una sola capa" : parent ? undefined : "Ya está en la raíz de la página",
+      },
+      ...(node?.children?.length ? [{ action: "selectChildren" as const, label: "Seleccionar hijos" }] : []),
+    ],
+    [
+      { action: "group", label: "Agrupar", keys: "Meta+G", disabled: inside ?? sameParent },
+      ...(node?.type === "frame" && node.children?.length ? [{ action: "ungroup" as const, label: "Desagrupar", keys: "Shift+Meta+G" }] : []),
+      { action: "autoLayout", label: node?.type === "frame" && (node.layout ?? "none") === "none" ? "Añadir auto layout" : "Envolver en auto layout", keys: "Shift+A", disabled: inside ?? sameParent },
+    ],
+    [
+      { action: "front", label: "Traer al frente", keys: "Alt+Meta+]", disabled: inside },
+      { action: "forward", label: "Subir una capa", keys: "Meta+]", disabled: inside },
+      { action: "backward", label: "Bajar una capa", keys: "Meta+[", disabled: inside },
+      { action: "back", label: "Enviar al fondo", keys: "Alt+Meta+[", disabled: inside },
+    ],
+  ];
+
+  const component: MenuItem[] = [];
+  if (node?.type === "instance") {
+    const main = node.ref ? locate(doc, node.ref)?.node : null;
+    component.push(
+      { action: "goToComponent", label: "Ir al componente principal", disabled: main ? undefined : "El componente ya no existe" },
+      { action: "resetInstance", label: "Restablecer cambios", disabled: node.overrides && Object.keys(node.overrides).length ? undefined : "La instancia no tiene cambios" },
+      { action: "detach", label: "Desvincular instancia", keys: "Alt+Meta+B", disabled: main ? undefined : "El componente ya no existe" },
+    );
+  } else if (nodes.some((n) => n.type === "frame" && !n.reusable)) {
+    component.push({ action: "makeComponent", label: "Crear componente", keys: "Alt+Meta+K" });
+  }
+  if (component.length) sections.push(component);
+
+  sections.push([
+    { action: "toggleVisible", label: allHidden ? "Mostrar" : "Ocultar", keys: "Shift+Meta+H", disabled: inside },
+    { action: "toggleLock", label: allLocked ? "Desbloquear" : "Bloquear", keys: "Shift+Meta+L", disabled: inside },
+  ]);
+  sections.push([
+    { action: "zoomSelection", label: "Zoom a la selección", keys: "Shift+2" },
+    { action: "copyPng", label: "Copiar como PNG", disabled: single ? undefined : "Elige una sola capa" },
+    { action: "copyReact", label: "Copiar como React", disabled: inside ?? (node ? undefined : "Elige una sola capa") },
+    { action: "askAgent", label: "Preguntar al agente" },
+  ]);
+  sections.push([{ action: "delete", label: "Borrar", keys: "Backspace", disabled: inside, danger: true }]);
+  return sections;
+}

@@ -97,8 +97,20 @@ export function enterPage(state: Pick<EditorState, "docId" | "pageId" | "camera"
     hover: null,
     editingText: null,
     patches: {},
+    fitTarget: null,
     ...(camera ? { camera } : { fitRequest: state.fitRequest + 1 }),
+    contextMenu: null,
+    renaming: null,
   };
+}
+
+/** Menú contextual abierto: posición en pantalla y de dónde viene (cambia qué opciones tienen sentido). */
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  source: "canvas" | "layers";
+  /** Abierto con teclado: el foco entra a la primera opción y vuelve al cerrar. */
+  keyboard?: boolean;
 }
 
 export interface DocInfo {
@@ -135,6 +147,11 @@ interface EditorState {
   /** Paneles laterales visibles (capas a la izquierda; diseño, variables y agente a la derecha). Se ocultan juntos. */
   panels: boolean;
   fitRequest: number;
+  /** Ids a encuadrar en la siguiente petición de ajuste; null = todo el documento. */
+  fitTarget: string[] | null;
+  contextMenu: ContextMenuState | null;
+  /** Capa con el campo de renombrar abierto en el panel de Capas. */
+  renaming: string | null;
   providers: ProviderInfo[];
   /** Modelos, esfuerzos y presupuesto que admite cada proveedor (llega del servidor). */
   capabilities: Record<AgentProvider, ProviderCapabilities> | null;
@@ -158,7 +175,7 @@ interface EditorState {
   setTab: (tab: InspectorTab) => void;
   setPanels: (open: boolean) => void;
   togglePanels: () => void;
-  requestFit: () => void;
+  requestFit: (ids?: string[]) => void;
   setActiveThread: (id: string | null) => void;
 }
 
@@ -182,6 +199,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   tab: "design",
   panels: loadPanels(),
   fitRequest: 0,
+  fitTarget: null,
+  contextMenu: null,
+  renaming: null,
   providers: [],
   capabilities: null,
   threads: {},
@@ -223,7 +243,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     set({ panels });
   },
   togglePanels: () => get().setPanels(!get().panels),
-  requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
+  requestFit: (ids) => set((s) => ({ fitRequest: s.fitRequest + 1, fitTarget: ids?.length ? ids : null })),
   setFollow: (follow) => {
     try {
       localStorage.setItem("jav.follow", follow ? "1" : "0");
