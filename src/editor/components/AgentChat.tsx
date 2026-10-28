@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_REVIEW_ROUNDS, ROLES, humanizeToolNames, toolLabel, type AgentProvider, type AgentRole, type ChatItem, type ChatThread } from "../../core/chat.ts";
+import { MAX_REVIEW_ROUNDS, PICKABLE_ROLES, ROLES, humanizeToolNames, toolLabel, type AgentProvider, type AgentRole, type ChatItem, type ChatThread } from "../../core/chat.ts";
 import { defaultSettings, type AgentSettings } from "../../core/agentSettings.ts";
 import { findResolved } from "../../core/resolve.ts";
 import { layerName } from "../lib/doc.ts";
@@ -30,21 +30,27 @@ const PREFS_KEY = "jav.agent.prefs";
 
 /** Clases por rol. Escritas completas para que Tailwind las genere. */
 const ROLE_STYLE: Record<AgentRole, { dot: string; text: string; border: string; soft: string; rail: string }> = {
+  designer: { dot: "bg-role-ui", text: "text-role-ui", border: "border-role-ui/40", soft: "bg-role-ui/10", rail: "border-role-ui/30" },
   ui: { dot: "bg-role-ui", text: "text-role-ui", border: "border-role-ui/40", soft: "bg-role-ui/10", rail: "border-role-ui/30" },
   ux: { dot: "bg-role-ux", text: "text-role-ux", border: "border-role-ux/40", soft: "bg-role-ux/10", rail: "border-role-ux/30" },
   critic: { dot: "bg-role-critic", text: "text-role-critic", border: "border-role-critic/40", soft: "bg-role-critic/10", rail: "border-role-critic/30" },
 };
 
-export const ROLE_DOT: Record<AgentRole, string> = { ui: "bg-role-ui", ux: "bg-role-ux", critic: "bg-role-critic" };
-export const ROLE_TONE: Record<AgentRole, string> = { ui: "bg-role-ui/15 text-role-ui", ux: "bg-role-ux/15 text-role-ux", critic: "bg-role-critic/15 text-role-critic" };
+export const ROLE_DOT: Record<AgentRole, string> = { designer: "bg-role-ui", ui: "bg-role-ui", ux: "bg-role-ux", critic: "bg-role-critic" };
+export const ROLE_TONE: Record<AgentRole, string> = { designer: "bg-role-ui/15 text-role-ui", ui: "bg-role-ui/15 text-role-ui", ux: "bg-role-ux/15 text-role-ux", critic: "bg-role-critic/15 text-role-critic" };
 
 /** Rol que está trabajando ahora en alguna conversación (única fuente de "trabajando"). */
 export function runningRole(threads: Record<string, ChatThread>): AgentRole | null {
   const t = Object.values(threads).find((x) => x.status === "running");
-  return t ? (t.items.at(-1)?.role ?? "ui") : null;
+  return t ? (t.items.at(-1)?.role ?? "designer") : null;
 }
 
 const SUGGESTIONS: Record<AgentRole, string[]> = {
+  designer: [
+    "Diseña una pantalla de login móvil con el estilo Jav",
+    "Crea una landing de producto con el kit shadcn",
+    "Añade a la selección sus estados vacío, carga y error",
+  ],
   ui: ["Diseña una pantalla de login móvil con el estilo Jav", "Crea una landing de producto con el kit shadcn"],
   ux: ["Diseña un onboarding de 3 pasos para una app de finanzas", "Añade a la selección sus estados vacío, carga y error"],
   critic: ["Critica la pantalla seleccionada", "Revisa todo el documento y lista los problemas"],
@@ -61,7 +67,7 @@ interface Prefs {
 
 const DEFAULT_PREFS: Prefs = {
   provider: "claude",
-  role: "ui",
+  role: "designer",
   review: 1,
   withSelection: true,
   settings: { claude: defaultSettings("claude"), codex: defaultSettings("codex") },
@@ -77,6 +83,8 @@ function loadPrefs(): Prefs {
       ...DEFAULT_PREFS,
       ...saved,
       provider,
+      // UI y UX ya no se eligen: el Diseñador los cubre.
+      role: saved.role === "critic" ? "critic" : "designer",
       settings: {
         claude: normalizeSettings("claude", saved.settings?.claude, legacy("claude")),
         codex: normalizeSettings("codex", saved.settings?.codex, legacy("codex")),
@@ -134,7 +142,7 @@ export function AgentChat() {
         <ActivityList />
       ) : (
         <>
-          {thread ? <Conversation key={thread.id} thread={thread} /> : <EmptyChat role={prefs.role} onRole={(role) => setPrefs({ role })} />}
+          {thread ? <Conversation key={thread.id} thread={thread} /> : <EmptyChat role={prefs.role} />}
           <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} />
         </>
       )}
@@ -593,7 +601,7 @@ function Working({ thread }: { thread: ChatThread }) {
   );
 }
 
-function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole) => void }) {
+function EmptyChat({ role }: { role: AgentRole }) {
   const providers = useEditor((s) => s.providers);
   const none = providers.length > 0 && providers.every((p) => !p.available);
   return (
@@ -603,7 +611,7 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
           <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={32} height={32} className="mb-3" draggable={false} />
           <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">¿Qué diseñamos hoy?</p>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">
-            Elige quién trabaja y describe lo que necesitas.
+            Describe lo que necesitas. El Diseñador lo construye y el Crítico lo revisa con capturas antes de dártelo.
           </p>
         </div>
         {none && (
@@ -611,26 +619,6 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
             No encontré <code>claude</code> ni <code>codex</code> en el PATH del servidor. Instala uno y reinicia Jav Design.
           </p>
         )}
-        <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Rol del agente">
-          {ROLES.map((r) => (
-            <button
-              key={r.id}
-              role="radio"
-              aria-checked={role === r.id}
-              onClick={() => onRole(r.id)}
-              className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors duration-150 motion-reduce:transition-none ${
-                role === r.id ? `${ROLE_STYLE[r.id].border} ${ROLE_STYLE[r.id].soft}` : "border-line hover:border-muted/40"
-              }`}
-            >
-              <span className={`mt-1 size-2 shrink-0 rounded-full ${ROLE_STYLE[r.id].dot}`} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[12.5px] font-medium text-fg">{r.label}</span>
-                <span className="block text-[11.5px] leading-snug text-muted">{r.description}</span>
-              </span>
-              {role === r.id && <Check size={14} className={`mt-0.5 shrink-0 ${ROLE_STYLE[r.id].text}`} />}
-            </button>
-          ))}
-        </div>
         <div className="flex flex-col gap-1.5">
           <p className="text-[11px] font-medium text-muted">Prueba con</p>
           {SUGGESTIONS[role].map((s) => (
@@ -865,7 +853,12 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
 }
 
 /** Abreviatura del rol en la píldora cuando el compositor es estrecho. */
-const ROLE_SHORT: Record<AgentRole, string> = { ui: "UI", ux: "UX", critic: "Crít." };
+const ROLE_SHORT: Record<AgentRole, string> = { designer: "Diseñar", ui: "UI", ux: "UX", critic: "Revisar" };
+/** Cómo se presenta cada modo en el selector. */
+const MODE_LABEL: Partial<Record<AgentRole, { label: string; hint: string }>> = {
+  designer: { label: "Diseñar", hint: "Construye de punta a punta: flujo, estructura, visual y copy" },
+  critic: { label: "Solo revisar", hint: "El Crítico revisa con capturas y no edita nada" },
+};
 
 function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
   const role = roleInfo(prefs.role);
@@ -877,7 +870,7 @@ function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<P
         side="top"
         align="left"
         anchored
-        label="Rol del agente"
+        label="Modo del agente"
         className="w-[280px] max-h-[min(440px,70vh)] overflow-y-auto"
         trigger={(open) => (
           <button
@@ -889,7 +882,7 @@ function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<P
             <span className="whitespace-nowrap @max-[600px]:hidden">{role.label}</span>
             <span className="text-[11px] font-medium whitespace-nowrap @min-[600px]:hidden">{ROLE_SHORT[prefs.role]}</span>
             {review > 0 && (
-              <span aria-hidden className="flex shrink-0 items-center gap-0.5 rounded-full bg-panel-hi px-1.5 py-px text-[11px] font-medium text-muted-hi tabular-nums @max-[600px]:hidden">
+              <span aria-hidden className="flex shrink-0 items-center gap-0.5 rounded-full bg-panel-hi px-1.5 py-px text-[11px] font-medium text-muted-hi tabular-nums">
                 <RefreshCw size={10} />
                 {review}
               </span>
@@ -900,8 +893,8 @@ function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<P
       >
         {(close) => (
           <>
-            <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Quién trabaja</p>
-            {ROLES.map((r) => (
+            <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Modo</p>
+            {PICKABLE_ROLES.map((r) => (
               <button
                 key={r.id}
                 role="menuitemradio"
@@ -912,8 +905,11 @@ function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<P
                   close();
                 }}
               >
-                <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[r.id].dot}`} />
-                <span className="min-w-0 flex-1">{r.label}</span>
+                <span className={`size-2 shrink-0 self-start mt-1.5 rounded-full ${ROLE_STYLE[r.id].dot}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block">{MODE_LABEL[r.id]?.label ?? r.label}</span>
+                  <span className="block text-[11px] leading-snug text-muted">{MODE_LABEL[r.id]?.hint ?? r.description}</span>
+                </span>
                 {prefs.role === r.id && <Check size={14} className="shrink-0 text-accent-soft" />}
               </button>
             ))}

@@ -22,6 +22,16 @@ function visibleIds(nodes: JavNode[], depth: number, open: Record<string, boolea
   }
   return out;
 }
+/** Ids de los ancestros de `id` (de la raíz hacia abajo), o null si no está en el árbol. */
+function pathTo(nodes: JavNode[], id: string): string[] | null {
+  for (const n of nodes) {
+    if (n.id === id) return [];
+    const sub = n.children ? pathTo(n.children, id) : null;
+    if (sub) return [n.id, ...sub];
+  }
+  return null;
+}
+
 const useDnd = create<{ dragging: string | null; over: { id: string; pos: DropPos } | null }>(() => ({ dragging: null, over: null }));
 
 function dropPosition(e: DragEvent<HTMLElement>, node: JavNode): DropPos {
@@ -299,6 +309,21 @@ export function LayersPanel() {
     hadFocus.current = false;
     useTreeFocus.setState({ focusId: null, open: {} });
   }, [docId]);
+
+  // Lo que se selecciona en el canvas se revela aquí: se despliegan sus ancestros y la fila entra en vista.
+  useEffect(() => {
+    if (!doc || selection.length === 0) return;
+    const target = selection[selection.length - 1]!.split("/")[0]!;
+    const ancestors = pathTo(doc.children, target);
+    if (!ancestors) return;
+    const { open } = useTreeFocus.getState();
+    if (ancestors.some((id, d) => !isOpen(open, id, d))) {
+      useTreeFocus.setState({ open: { ...open, ...Object.fromEntries(ancestors.map((id) => [id, true])) } });
+    }
+    requestAnimationFrame(() => {
+      treeRef.current?.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(target)}"]`)?.scrollIntoView({ block: "nearest" });
+    });
+  }, [selection, doc]);
 
   // Exactamente una fila tabbable, derivada en render: la última enfocada si sigue visible,
   // si no la primera seleccionada visible, si no la primera.

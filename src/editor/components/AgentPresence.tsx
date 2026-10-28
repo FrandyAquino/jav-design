@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { ROLES, type ChatThread } from "../../core/chat.ts";
 import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
 import { useEditor, type AgentPresence } from "../lib/store.ts";
 import { observeCanvas } from "../lib/observeCanvas.ts";
@@ -8,10 +9,24 @@ const LIVE_MS = 9000;
 /** Si tocaste el canvas hace menos de esto, la cámara no te quita el control. */
 const USER_GRACE_MS = 3000;
 const LOOK_ACTIONS = new Set(["Mirando", "Capturando", "Buscando", "Revisando variables"]);
+/** Solo lo que cambia el lienzo mueve la cámara: mirar o capturar no debe arrastrarte a otro sitio. */
+const FOLLOW_ACTIONS = new Set(["Diseñando", "Importando kit", "Deshaciendo"]);
+
+/** Agentes del chat con un encargo en curso (por la etiqueta de su rol): siguen "vivos" mientras piensan. */
+function workingAgents(threads: Record<string, ChatThread>): Set<string> {
+  const out = new Set<string>();
+  for (const t of Object.values(threads)) {
+    if (t.status !== "running") continue;
+    const role = t.items.findLast((i) => i.role)?.role;
+    const label = ROLES.find((r) => r.id === role)?.label;
+    if (label) out.add(label);
+  }
+  return out;
+}
 
 /** Color por agente: el de su rol en el chat; el naranja de "agente" para los externos. */
 export function agentColor(agent: string): string {
-  if (agent === "Diseñador UI") return "var(--color-role-ui)";
+  if (agent === "Diseñador" || agent === "Diseñador UI") return "var(--color-role-ui)";
   if (agent === "Diseñador UX") return "var(--color-role-ux)";
   if (agent === "Crítico") return "var(--color-role-critic)";
   return "var(--color-agent)";
@@ -39,6 +54,7 @@ interface Cursor {
   detail?: string;
   r: ScreenRect;
   fading: boolean;
+  instant: boolean;
 }
 
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -58,6 +74,7 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
     if (!vp) return;
     let last = "";
     let docId = "";
+    let camera = useEditor.getState().camera;
     return observeCanvas(vp, () => {
       const state = useEditor.getState();
       if (docId !== state.docId) {
@@ -65,25 +82,33 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
         lastIds.current.clear();
         docId = state.docId;
       }
-      const box = vp.getBoundingClientRect();
+      // Si se movió la cámara, el cursor va pegado al nodo (sin transición que lo haga flotar detrás).
+      const panning = state.camera !== camera;
+      camera = state.camera;
+      // Mientras el agente tenga un encargo en curso sigue vivo aunque tarde en su próxima llamada.
+      const working = workingAgents(state.threads);
       const now = Date.now();
+      const alive = (p: AgentPresence) => working.has(p.agent) || now - p.at < LIVE_MS;
+      const box = vp.getBoundingClientRect();
       const next: Cursor[] = [];
       let deadline: number | undefined;
-      for (const agent of lastRect.current.keys()) {
-        if (!state.presence[agent] || now - state.presence[agent].at >= LIVE_MS) {
+      for (const agent of new Set([...lastRect.current.keys(), ...lastIds.current.keys()])) {
+        if (!state.presence[agent] || !alive(state.presence[agent])) {
           lastRect.current.delete(agent);
           lastIds.current.delete(agent);
         }
       }
       for (const p of Object.values(state.presence)) {
-        if (now - p.at >= LIVE_MS) continue;
-        const fading = now - p.at >= LIVE_MS - 2500;
-        deadline = Math.min(deadline ?? Infinity, p.at + LIVE_MS - (fading ? 0 : 2500));
+        if (!alive(p)) continue;
+        const fading = !working.has(p.agent) && now - p.at >= LIVE_MS - 2500;
+        // Con encargo en curso se revisa cada segundo si terminó (para empezar a desvanecerse).
+        const due = working.has(p.agent) ? now + 1000 : p.at + LIVE_MS - (fading ? 0 : 2500);
+        deadline = Math.min(deadline ?? Infinity, due);
         const measured = p.nodeIds.length ? unionRect(p.nodeIds, box) : null;
         if (measured) lastRect.current.set(p.agent, measured);
         const r = measured ?? lastRect.current.get(p.agent);
         if (!r) continue;
-        next.push({ agent: p.agent, action: p.action, detail: p.detail, r, fading });
+        next.push({ agent: p.agent, action: p.action, detail: p.detail, r, fading, instant: panning });
       }
       const key = JSON.stringify(next);
       if (key !== last) {
@@ -109,14 +134,14 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
             {look && (
               <div
                 aria-hidden
-                className="absolute rounded-sm border border-dashed transition-[left,top,width,height] duration-300 ease-jav-in-out motion-reduce:transition-none"
+                className={`absolute rounded-sm border border-dashed ${c.instant ? "" : "transition-[left,top,width,height] duration-300 ease-jav-in-out motion-reduce:transition-none"}`}
                 style={{ left: c.r.x - 3, top: c.r.y - 3, width: c.r.w + 6, height: c.r.h + 6, borderColor: color }}
               />
             )}
             <div
               role="status"
               aria-label={`${c.agent}: ${c.action}${c.detail ? `, ${c.detail}` : ""}`}
-              className="absolute top-0 left-0 flex items-start transition-transform duration-[450ms] ease-jav-in-out motion-reduce:transition-none"
+              className={`absolute top-0 left-0 flex items-start ${c.instant ? "" : "transition-transform duration-[450ms] ease-jav-in-out motion-reduce:transition-none"}`}
               style={{ transform: `translate(${x}px, ${y}px)` }}
             >
               <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
@@ -162,17 +187,21 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
     let anim = 0;
     let retry = 0;
     const unsub = useEditor.subscribe((s, prev) => {
-      if (s.docId !== prev.docId || !s.follow || s.presence !== prev.presence) {
+      if (s.docId !== prev.docId || !s.follow) {
         cancelAnimationFrame(anim);
         cancelAnimationFrame(retry);
       }
       if (s.presence === prev.presence || !s.follow) return;
       const latest = Object.values(s.presence).sort((a, b) => b.at - a.at)[0] as AgentPresence | undefined;
-      if (!latest || latest.nodeIds.length === 0) return;
+      // Mirar, buscar o capturar no mueve la cámara (ni corta un seguimiento en curso).
+      if (!latest || latest.nodeIds.length === 0 || !FOLLOW_ACTIONS.has(latest.action)) return;
       const key = latest.nodeIds.join(",");
       if (lastIds.current.get(latest.agent) === key) return;
       lastIds.current.set(latest.agent, key);
       if (Date.now() - lastUser.current < USER_GRACE_MS) return;
+      // Un objetivo nuevo sustituye al anterior.
+      cancelAnimationFrame(anim);
+      cancelAnimationFrame(retry);
       // La presencia llega antes que el documento actualizado: se reintenta unos frames hasta que
       // los nodos nuevos estén en el DOM (máx. ~1 s).
       let tries = 0;

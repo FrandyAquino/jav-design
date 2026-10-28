@@ -3,20 +3,29 @@ import type { AgentSettings } from "./agentSettings.ts";
 
 export type AgentProvider = "claude" | "codex";
 
-/** Rol con que trabaja el agente. El Crítico solo lee y revisa; los diseñadores construyen. */
-export type AgentRole = "ui" | "ux" | "critic";
+/**
+ * Rol con que trabaja el agente. El Diseñador construye de punta a punta (UI + UX); el Crítico solo lee
+ * y revisa. `ui` y `ux` son los diseñadores especializados de antes: se conservan para leer hilos antiguos.
+ */
+export type AgentRole = "designer" | "critic" | "ui" | "ux";
 
 export interface RoleInfo {
   id: AgentRole;
   label: string;
   description: string;
+  /** Ya no se ofrece al elegir; solo existe para mostrar conversaciones anteriores. */
+  legacy?: boolean;
 }
 
 export const ROLES: RoleInfo[] = [
-  { id: "ui", label: "Diseñador UI", description: "Jerarquía visual, tipografía, color, espaciado y detalle" },
-  { id: "ux", label: "Diseñador UX", description: "Flujos, estructura, estados, copy y accesibilidad" },
-  { id: "critic", label: "Crítico", description: "Revisa con capturas y señala cada problema; no edita" },
+  { id: "designer", label: "Diseñador", description: "Diseña de punta a punta: estructura, flujo, visual y copy" },
+  { id: "critic", label: "Crítico", description: "Solo revisa con capturas y señala cada problema; no edita" },
+  { id: "ui", label: "Diseñador UI", description: "Jerarquía visual, tipografía, color, espaciado y detalle", legacy: true },
+  { id: "ux", label: "Diseñador UX", description: "Flujos, estructura, estados, copy y accesibilidad", legacy: true },
 ];
+
+/** Modos que se ofrecen en el chat. */
+export const PICKABLE_ROLES = ROLES.filter((r) => !r.legacy);
 
 /** Título corto de una conversación a partir del primer mensaje. */
 export function threadTitle(prompt: string): string {

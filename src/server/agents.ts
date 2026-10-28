@@ -3,12 +3,13 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { parseSettings, toolsFor, type AgentSettings } from "../core/agentSettings.ts";
 import {
   MAX_REVIEW_ROUNDS,
   PROVIDERS,
+  PICKABLE_ROLES,
   ROLES,
   threadTitle,
   type AgentProvider,
@@ -33,6 +34,12 @@ const BASE_PROMPT = [
 ].join("\n");
 
 const ROLE_PROMPTS: Record<AgentRole, string> = {
+  designer: [
+    "Eres el Diseñador del equipo Jav y llevas el encargo de punta a punta, como un diseñador de producto sénior.",
+    "Primero la UX: entiende el objetivo del usuario, el flujo, la arquitectura de información, los estados (vacío, carga, error, éxito), el copy y la accesibilidad. Después la UI: jerarquía visual, tipografía, color, ritmo de espaciado y detalle fino.",
+    "Antes de diseñar lee jav_get_guidelines('ux') y jav_get_guidelines('ui-craft'). Construye por secciones con jav_batch_design (intent corto) y verifica cada sección con jav_screenshot.",
+    "Al terminar resume qué hiciste, las decisiones clave y los ids de los frames principales: el Crítico revisará tu trabajo con esos ids.",
+  ].join("\\n"),
   ui: [
     "Eres el Diseñador UI del equipo Jav: obsesivo con la jerarquía visual, la tipografía, el color, el ritmo de espaciado y el detalle fino.",
     "Antes de diseñar lee jav_get_guidelines('ui-craft'). Construye por secciones con jav_batch_design (intent corto) y verifica cada sección con jav_screenshot.",
@@ -229,6 +236,9 @@ export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = 
 function findBinary(name: string): string | null {
   const dirs = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"];
   for (const dir of dirs) {
+    // `npm run` antepone node_modules/.bin de cada carpeta ancestro: ahí suele haber CLIs viejos
+    // (o ajenos al proyecto) que taparían el instalado globalmente.
+    if (dir.split(sep).includes("node_modules")) continue;
     const file = join(dir, name);
     if (dir && existsSync(file)) return file;
   }
@@ -310,7 +320,8 @@ export class AgentRunner extends EventEmitter {
     if (!provider) throw new Error(`proveedor desconocido "${input.provider}"`);
     if (!this.bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
     const settings = parseSettings(provider.id, input.settings, input.model);
-    const role: AgentRole = ROLES.some((r) => r.id === input.role) ? input.role! : "ui";
+    // Los roles antiguos (UI/UX) los envía un editor sin actualizar: hoy los cubre el Diseñador.
+    const role: AgentRole = PICKABLE_ROLES.some((r) => r.id === input.role) ? input.role! : "designer";
     const rounds = role === "critic" ? 0 : Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(input.review ?? 0)));
 
     let thread = input.threadId ? this.threads.get(input.threadId) : undefined;

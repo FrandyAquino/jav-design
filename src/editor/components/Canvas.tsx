@@ -34,15 +34,19 @@ const MAX_ZOOM = 8;
 const SNAP_PX = 6;
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
-function pick(path: string[], selection: string[], deep: boolean): string {
+function pick(doc: JavDocument, path: string[], selection: string[], deep: boolean): string {
   if (deep) return path[path.length - 1];
+  // Los marcos de primer nivel son contenedores (como en Figma): un clic sobre su contenido elige
+  // el hijo directo; el marco se elige por su etiqueta o por su fondo vacío.
+  const container = path.length > 1 && doc.children.some((n) => n.id === path[0] && n.type === "frame");
+  if (container) selection = selection.filter((s) => s !== path[0]);
   for (const sel of selection) if (path.includes(sel)) return sel;
   for (const sel of selection) {
     const selParent = parentIdOf(sel);
     const j = path.findIndex((_, k) => (k === 0 ? null : path[k - 1]) === selParent);
     if (j >= 0) return path[j];
   }
-  return path[0];
+  return container ? path[1] : path[0];
 }
 
 function newNode(tool: Tool, doc: JavDocument, size: { w: number; h: number } | null): Omit<JavNode, "id"> {
@@ -305,7 +309,7 @@ export function Canvas() {
       drag.current = { kind: "marquee", start: world, base };
       return;
     }
-    const picked = pick(path, state.selection, e.metaKey || e.ctrlKey);
+    const picked = pick(state.doc, path, state.selection, e.metaKey || e.ctrlKey);
     let selection: string[];
     if (e.shiftKey) {
       selection = state.selection.includes(picked) ? state.selection.filter((s) => s !== picked) : [...state.selection, picked];
@@ -341,7 +345,7 @@ export function Canvas() {
       if (state.tool !== "select" || !state.doc) return;
       const label = (e.target as HTMLElement).closest<HTMLElement>("[data-jav-label]");
       const path = label ? [label.dataset.javLabel!] : idPath(e.target as HTMLElement);
-      const hover = path.length ? pick(path, state.selection, e.metaKey || e.ctrlKey) : null;
+      const hover = path.length ? pick(state.doc, path, state.selection, e.metaKey || e.ctrlKey) : null;
       if (hover !== state.hover) state.setHover(hover);
       return;
     }
