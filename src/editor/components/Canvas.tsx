@@ -1,3 +1,4 @@
+import { Bot, Frame } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { reorderIndex } from "../../core/edit.ts";
 import { newId } from "../../core/id.ts";
@@ -148,8 +149,12 @@ export function Canvas() {
   useEffect(() => {
     const isTyping = (t: EventTarget | null) =>
       t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
+    // Controles que Espacio debe poder activar: el lienzo no intercepta la tecla sobre ellos.
+    const activatable = (t: EventTarget | null) =>
+      t instanceof Element &&
+      !!t.closest("button, [role=switch], [role^=menuitem], [role=radio], [role=tab], [role=option], a[href], summary");
     const down = (e: KeyboardEvent) => {
-      if (e.code === "Space" && !isTyping(e.target)) {
+      if (e.code === "Space" && !isTyping(e.target) && !activatable(e.target)) {
         e.preventDefault();
         setSpace(true);
       }
@@ -468,6 +473,25 @@ export function Canvas() {
     if (next === deepest && nodeEl(next)?.dataset.javType === "text" && i >= 0) state.setEditingText(next);
   };
 
+  const createCenteredFrame = () => {
+    const st = useEditor.getState();
+    const vp = viewportRef.current;
+    if (!st.doc || !vp) return;
+    const r = vp.getBoundingClientRect();
+    const c = toWorld(r.left + r.width / 2, r.top + r.height / 2);
+    const id = newId(collectIds(st.doc));
+    const [w, h] = [390, 844];
+    const node = { ...newNode("frame", st.doc, { w, h }), id, x: Math.round(c.x - w / 2), y: Math.round(c.y - h / 2) };
+    sendOps([{ op: "insert", parent: null, node }], "Crear");
+    st.setTool("select");
+    st.setSelection([id]);
+  };
+
+  const askAgent = () => {
+    useEditor.getState().setTab("agent");
+    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje para el agente"]')?.focus()));
+  };
+
   const cursor = panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair";
   const grid = 24 * camera.zoom;
   // Con la cuadrícula muy apretada los puntos taparían el fondo: por debajo de 8 px no se dibujan.
@@ -508,9 +532,32 @@ export function Canvas() {
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} />
       {doc && doc.children.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <div className="text-center text-sm text-muted">
-            <p className="text-base font-medium text-fg">Lienzo vacío</p>
-            <p className="mt-1">Dibuja un frame con F, arrastra una imagen o pídele a tu agente que diseñe algo en Jav Design.</p>
+          <div className="flex max-w-[360px] animate-fade-in flex-col items-center px-6 text-center motion-reduce:animate-none">
+            <p className="text-[15px] font-semibold text-fg">Lienzo vacío</p>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">
+              Crea un frame para empezar, dibújalo con <kbd className="rounded border border-line px-1 font-mono text-[11px] text-muted-hi">F</kbd> o arrastra una imagen aquí.
+            </p>
+            {tool === "select" || tool === "hand" ? (
+              <div className="pointer-events-auto mt-4 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  data-tip="Frame de 390 × 844 en el centro de la vista"
+                  onClick={createCenteredFrame}
+                  className="flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-[12px] font-medium text-white transition-[background-color,transform] duration-150 hover:bg-accent-hi active:scale-[0.97] active:duration-100 motion-reduce:transition-none"
+                >
+                  <Frame size={14} /> Crear frame
+                </button>
+                <button
+                  type="button"
+                  onClick={askAgent}
+                  className="flex h-8 items-center gap-1.5 rounded-md bg-field px-3 text-[12px] font-medium text-fg transition-colors duration-150 hover:bg-panel-hi motion-reduce:transition-none"
+                >
+                  <Bot size={14} /> Pedir al agente
+                </button>
+              </div>
+            ) : (
+              <p className="mt-4 text-[12px] text-muted-hi">Haz clic o arrastra para dibujar. Esc cancela.</p>
+            )}
           </div>
         </div>
       )}

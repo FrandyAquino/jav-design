@@ -9,7 +9,7 @@
  * Sale con código 1 si la página lanzó errores de JavaScript.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -302,6 +302,62 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.tab("Agente");
     },
   },
+  "agent-markdown": {
+    about: "Conversación «Formato del chat»: párrafo + viñetas reales, encabezado, numerada desde 3, hallazgos del Crítico con insignias",
+    run: async (p) => {
+      await openMarkdownThread(p);
+      await p.eval(`(() => {
+        const p = [...document.querySelectorAll("p")].find((x) => x.textContent.startsWith("Corregido:"));
+        const sc = p?.closest(".overflow-y-auto");
+        if (!p || !sc) return;
+        sc.scrollTop += p.getBoundingClientRect().top - sc.getBoundingClientRect().top - 16;
+      })()`);
+      await p.wait(300);
+    },
+  },
+  "agent-markdown-away": {
+    about: "Hilo desplazado 240 px sobre el final: píldora «Ir al final» a 12 px del borde y borde inferior desvanecido",
+    run: async (p) => {
+      await openMarkdownThread(p);
+      await p.eval(`(() => {
+        const p = [...document.querySelectorAll("p")].find((x) => x.textContent.startsWith("Corregido:"));
+        const sc = p?.closest(".overflow-y-auto");
+        if (sc) sc.scrollTop = sc.scrollHeight - sc.clientHeight - 240;
+      })()`);
+      await p.wait(400);
+    },
+  },
+  "inspector-frame": {
+    about: "Inspector de un frame con auto layout: switches (Envolver encendido, Recortar apagado), Gap/Padding y dirección con texto",
+    run: async (p) => {
+      await selectShotLayout(p);
+    },
+  },
+  "inspector-frame-lower": {
+    about: "Mismo frame, panel desplazado al final: Apariencia, Sombra sin sombra y Componente con «Reutilizable» apagado",
+    run: async (p) => {
+      await selectShotLayout(p);
+      await p.eval(`(() => { for (const sc of document.querySelectorAll("aside .overflow-y-auto, aside.overflow-y-auto")) if (!sc.querySelector('[role="tree"]')) sc.scrollTop = sc.scrollHeight; })()`);
+      await p.wait(300);
+    },
+  },
+  "inspector-select-menu": {
+    about: "Menú «Alinear» abierto con teclado: 4 opciones, check y foco en la marcada",
+    run: async (p) => {
+      await selectShotLayout(p);
+      const ok = await p.eval<boolean>(`(() => {
+        const b = [...document.querySelectorAll("aside button")].find((x) => (x.textContent ?? "").trim().startsWith("Alinear:"));
+        if (!b) return false;
+        b.scrollIntoView({ block: "center" });
+        b.focus();
+        // detail 0 = activación por teclado (Enter/Espacio): el Popover mete el foco en la opción marcada.
+        b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }));
+        return true;
+      })()`);
+      if (!ok) console.warn("inspector-select-menu: no hay botón «Alinear:» (¿T2 aún no está?)");
+      await p.wait(250);
+    },
+  },
   "frame-labels": {
     about: "Etiquetas de frame: componente con ◇ y frame sin nombre pegados al borde superior (inserta en el servidor aislado)",
     run: async (p) => {
@@ -321,14 +377,26 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
     },
   },
   "canvas-empty": {
-    about: "Documento nuevo en blanco (Lienzo vacío), en el servidor aislado",
+    about: "Documento nuevo en blanco (Lienzo vacío): título, texto con «F», «Crear frame» y «Pedir al agente»; Capas con «Aún no hay capas»",
     run: async (p) => {
-      await p.key("Escape", "Escape", 27);
-      await p.click('button[aria-label="Nuevo documento"]');
-      await p.eval(`(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent.includes("En blanco")); l?.querySelector("input")?.click(); })()`);
-      await p.wait(150);
-      await p.clickText("Crear");
-      await p.wait(1200);
+      await createBlankDocument(p);
+    },
+  },
+  "canvas-empty-agent": {
+    about: "Tras «Pedir al agente» en el lienzo vacío: pestaña Agente activa y compositor enfocado",
+    run: async (p) => {
+      await p.tab("Diseño");
+      if (!(await p.clickText("Pedir al agente"))) throw new Error('canvas-empty-agent: no encontré el botón «Pedir al agente» (¿el lienzo está vacío?)');
+      await p.wait(200); // el foco se pone en el siguiente frame de pintura
+    },
+  },
+  "canvas-empty-created": {
+    about: "Documento en blanco nuevo tras «Crear frame»: frame de 390 × 844 centrado y seleccionado; Capas con una fila",
+    run: async (p) => {
+      await createBlankDocument(p);
+      if (!(await p.clickText("Crear frame"))) throw new Error('canvas-empty-created: no encontré el botón «Crear frame»');
+      await p.wait(600);
+      await p.tab("Diseño");
     },
   },
   "tooltip-toolbar": {
@@ -381,16 +449,115 @@ async function setAgentPrefs(p: Page, provider: "claude" | "codex", patch: Recor
   await p.reload();
 }
 
+/** Operaciones por RPC contra el servidor aislado (como hace el MCP). */
+async function rpcBatch(ops: object[]) {
+  const res = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "ui-shots" }, body: JSON.stringify({ method: "batch", params: { ops, agent: "ui-shots" } }) });
+  const body = (await res.json()) as { ok: boolean; error?: string };
+  if (!body.ok) throw new Error(`batch: ${body.error}`);
+}
+
+/** Abre el menú «Nuevo documento», elige «En blanco» y lo crea. */
+async function createBlankDocument(p: Page) {
+  await p.key("Escape", "Escape", 27);
+  await p.click('button[aria-label="Nuevo documento"]');
+  await p.eval(`(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent.includes("En blanco")); l?.querySelector("input")?.click(); })()`);
+  await p.wait(150);
+  await p.clickText("Crear");
+  await p.wait(1200);
+}
+
+/** Pestaña Agente y conversación sembrada «Formato del chat…» (ver seedMarkdownThread). */
+async function openMarkdownThread(p: Page) {
+  await p.key("Escape", "Escape", 27);
+  await p.tab("Agente");
+  await p.wait(400);
+  // El historial llega por WebSocket: si el menú aún no la trae, se cierra y se reintenta (hasta ~2 s).
+  let ok = false;
+  for (let i = 0; i < 5 && !ok; i++) {
+    if (i) {
+      await p.key("Escape", "Escape", 27);
+      await p.wait(400);
+    }
+    await p.click('[aria-label="Cambiar de conversación"]');
+    ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => (b.textContent ?? "").includes("Formato del chat")); if (!el) return false; ${CLICK} return true; })()`);
+  }
+  if (!ok) throw new Error("no encontré la conversación sembrada «Formato del chat»");
+  await p.wait(900); // deja terminar el scroll suave al final del hilo
+}
+
+// Nodo de prueba del Inspector: se siembra una vez y se borra antes de los estados que cambian de documento.
+let layoutSeeded = false;
+async function selectShotLayout(p: Page) {
+  await p.key("Escape", "Escape", 27);
+  if (!layoutSeeded) {
+    await rpcBatch([
+      { op: "insert", node: { id: "shot-layout", type: "frame", name: "Prueba de inspector", x: 0, y: 3000, width: 480, height: 320, layout: "vertical", gap: 12, padding: [16, 24], wrap: true, radius: 12, opacity: 0.9, fill: "#ffffff", children: [] } },
+    ]);
+    layoutSeeded = true;
+    await p.wait(2900); // deja pasar el resaltado de agente
+  }
+  await p.tab("Diseño");
+  if (!(await p.click('[data-layer-id="shot-layout"]'))) throw new Error("no encontré la capa shot-layout");
+  await p.wait(300);
+}
+async function dropShotLayout() {
+  if (!layoutSeeded) return;
+  layoutSeeded = false;
+  await rpcBatch([{ op: "delete", id: "shot-layout" }]);
+}
+
+/** Hilo con Markdown y hallazgos del Crítico para los estados agent-markdown*. */
+function seedMarkdownThread(file: string) {
+  let threads: unknown[] = [];
+  if (existsSync(file)) {
+    try {
+      const saved = JSON.parse(readFileSync(file, "utf8"));
+      if (Array.isArray(saved)) threads = saved;
+    } catch {
+      // Historial ilegible: se parte de cero en la copia aislada.
+    }
+  }
+  const now = new Date().toISOString();
+  const filler = [
+    "El ritmo vertical se sostiene bien en las secciones centrales. Las tarjetas comparten el mismo radio y la misma sombra, lo que da coherencia. Mantengo el espaciado de 24 px entre ellas.",
+    "Revisé la jerarquía tipográfica de punta a punta. El titular usa 56 px y el subtítulo 20 px, con un contraste claro entre ambos. Los textos secundarios quedan en un gris legible.",
+    "La cuadrícula del bloque de beneficios pasa de tres columnas a una en vista estrecha. Cada tarjeta conserva su icono y su título. No hay desbordes a 390 px.",
+    "Ajusté el pie de página para que los enlaces respiren. Hay tres grupos con encabezado y una línea legal debajo. El color de los enlaces sigue la paleta definida.",
+    "El botón principal mantiene el mismo alto en todas las secciones. El estado hover está definido y el foco visible usa el color de acento. Falta probar el estado deshabilitado.",
+    "Terminé con una pasada general de alineaciones. Todo cae sobre múltiplos de 4 px y los márgenes laterales son simétricos. Si quieres, sigo con la versión móvil.",
+  ];
+  const texts: { role: "ui" | "critic"; kind: "user" | "assistant"; text: string }[] = [
+    { kind: "user", role: "ui", text: "Formato del chat: listas y hallazgos" },
+    { kind: "assistant", role: "ui", text: "Corregido: separé las secciones 80 px y ajusté el CTA.\nFrames para revisión:\n- Landing completa\n- Hero con titular editorial\n  y subtítulo en dos líneas\n- Pie de página\n\n## Siguientes pasos\n3. Revisar el contraste del CTA secundario\n4. Probar a 390 px" },
+    { kind: "assistant", role: "critic", text: "- [alta] El CTA secundario no llega a AA sobre el fondo cálido. Usa `$jav.ink` en el texto.\nEl resto de la jerarquía funciona.\nVEREDICTO: CAMBIOS" },
+    { kind: "assistant", role: "critic", text: "1) [media] El titular y el subtítulo quedan muy juntos.\nRevisé también el pie.\n2) baja: el icono del pie es 2 px más pequeño que el resto.\nVEREDICTO: CAMBIOS" },
+    ...filler.map((text) => ({ kind: "assistant" as const, role: "ui" as const, text })),
+  ];
+  threads.push({
+    id: "shot-markdown",
+    provider: "claude",
+    model: "sonnet",
+    title: "Formato del chat: listas y hallazgos",
+    status: "idle",
+    items: texts.map((t, i) => ({ id: i + 1, kind: t.kind, role: t.role, text: t.text, at: now })),
+    sessions: {},
+    // Antiguo a propósito: los estados agent-thread/agent-steps siguen abriendo la conversación más reciente real.
+    createdAt: "2000-01-01T00:00:00.000Z",
+    updatedAt: "2000-01-01T00:00:00.000Z",
+  });
+  writeFileSync(file, JSON.stringify(threads, null, 2));
+}
+
 // Estados que cambian el documento (activo o su contenido) o tumban el servidor: siempre van al final y en este orden.
-const LAST = ["frame-labels", "canvas-empty", "disconnected"];
+const LAST = ["frame-labels", "canvas-empty", "canvas-empty-agent", "canvas-empty-created", "disconnected"];
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
 
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
-const KEEP_FOCUS = new Set(["tooltip-keyboard", "layers-keyboard", "agent-role-menu", "agent-model-menu", "agent-model-effort", "agent-model-keyboard", "agent-permissions-menu", "agent-long-menu", "agent-plan", "export-menu", "layer-rename"]);
+const KEEP_FOCUS = new Set(["tooltip-keyboard", "layers-keyboard", "agent-role-menu", "agent-model-menu", "agent-model-effort", "agent-model-keyboard", "agent-permissions-menu", "agent-long-menu", "agent-plan", "export-menu", "layer-rename", "inspector-select-menu", "canvas-empty-agent"]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["panels-closed", "narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide"]);
+const DIRTY = new Set(["panels-closed", "narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-markdown", "agent-markdown-away"]);
 
 const children: ChildProcess[] = [];
 const tmp = mkdtempSync(join(tmpdir(), "jav-shots-"));
@@ -446,6 +613,7 @@ if (!args.includes("--no-build")) {
 const docs = join(tmp, "documents");
 mkdirSync(docs);
 for (const f of readdirSync(join(ROOT, "documents"))) if (f.endsWith(".jav") || f === ".agents.json") cpSync(join(ROOT, "documents", f), join(docs, f));
+if (requested.some((s) => s.startsWith("agent-markdown"))) seedMarkdownThread(join(docs, ".agents.json"));
 children.push(
   spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
@@ -560,6 +728,7 @@ for (const name of wanted) {
     widthsDirty = false;
   }
   if (DIRTY.has(name)) widthsDirty = true;
+  if (LAST.includes(name)) await dropShotLayout();
   await STATES[name]!.run(page);
   await sleep(350);
   if (!KEEP_FOCUS.has(name)) await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
@@ -567,6 +736,10 @@ for (const name of wanted) {
   const file = join(OUT, `${name}.png`);
   writeFileSync(file, Buffer.from(String(shot.result?.data), "base64"));
   report.push({ state: name, about: STATES[name]!.about, file });
+  if (name === "inspector-select-menu") {
+    await page.key("Escape", "Escape", 27);
+    await dropShotLayout(); // no altera los estados siguientes
+  }
   // Los estados de tooltip dejan el puntero o el foco encima de un control: lo apartan para no ensuciar los siguientes.
   if (name.startsWith("tooltip-")) {
     await page.move(4, 4);

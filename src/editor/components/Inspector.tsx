@@ -4,7 +4,6 @@ import {
   AlignEndHorizontal,
   AlignEndVertical,
   AlignHorizontalDistributeCenter,
-  AlignHorizontalSpaceAround,
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
@@ -37,7 +36,7 @@ import { useEditor, type InspectorTab } from "../lib/store.ts";
 import { AgentChat, ROLE_DOT, runningRole } from "./AgentChat.tsx";
 import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
-import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, TextArea, TextInput, ToggleGroup, type ToggleOption } from "./fields.tsx";
+import { ColorInput, Field, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, Switch, TextArea, TextInput, ToggleGroup, type ToggleOption } from "./fields.tsx";
 
 export function Inspector() {
   const tab = useEditor((s) => s.tab);
@@ -239,19 +238,20 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
             value={layout}
             onChange={(v) => commit({ layout: v === "none" ? null : v })}
             options={[
-              { value: "none", label: <Square size={13} />, title: "Libre" },
-              { value: "horizontal", label: <ArrowRight size={13} />, title: "Horizontal" },
-              { value: "vertical", label: <ArrowDown size={13} />, title: "Vertical" },
+              { value: "none", label: <><Square size={12} aria-hidden className="shrink-0" /><span className="truncate">Libre</span></>, title: "Libre" },
+              { value: "horizontal", label: <><ArrowRight size={12} aria-hidden className="shrink-0" /><span className="truncate">Horizontal</span></>, title: "Horizontal" },
+              { value: "vertical", label: <><ArrowDown size={12} aria-hidden className="shrink-0" /><span className="truncate">Vertical</span></>, title: "Vertical" },
             ]}
           />
           {layout !== "none" && (
             <>
               <Grid>
-                <NumberInput label="↔" title="Espacio entre hijos (gap)" value={node.gap} placeholder="0" onCommit={(v) => commit({ gap: v })} />
+                <NumberInput label="Gap" title="Espacio entre hijos" value={node.gap} placeholder="0" onCommit={(v) => commit({ gap: v })} />
                 <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />
               </Grid>
               <Grid>
                 <SelectInput
+                  label="Alinear"
                   value={node.align ?? "start"}
                   onChange={(v) => commit({ align: v })}
                   options={[
@@ -262,6 +262,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
                   ]}
                 />
                 <SelectInput
+                  label="Justificar"
                   value={node.justify ?? "start"}
                   onChange={(v) => commit({ justify: v })}
                   options={[
@@ -272,11 +273,11 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
                   ]}
                 />
               </Grid>
-              <Toggle label="Envolver (wrap)" checked={!!node.wrap} onChange={(v) => commit({ wrap: v || null })} />
+              <Switch label="Envolver" tip="Los hijos pasan a otra línea cuando no caben" checked={!!node.wrap} onChange={(v) => commit({ wrap: v || null })} />
             </>
           )}
           {layout === "none" && <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />}
-          <Toggle label="Recortar contenido" checked={!!node.clip} onChange={(v) => commit({ clip: v || null })} />
+          <Switch label="Recortar contenido" tip="Oculta lo que sobresale del frame" checked={!!node.clip} onChange={(v) => commit({ clip: v || null })} />
         </Section>
       )}
 
@@ -286,6 +287,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
           <Grid>
             <NumberInput label="T" value={node.fontSize ?? 16} onCommit={(v) => commit({ fontSize: v })} />
             <SelectInput
+              label="Peso de la fuente"
               value={String(node.fontWeight ?? 400)}
               onChange={(v) => commit({ fontWeight: Number(v) })}
               options={["300", "400", "500", "600", "700", "800"].map((w) => ({ value: w, label: `Peso ${w}` }))}
@@ -361,8 +363,22 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         </Section>
       )}
 
+      <Section title="Apariencia">
+        <Grid>
+          {node.type !== "text" && node.type !== "icon" && node.type !== "ellipse" && (
+            <NumberInput label="Radio" title="Radio de esquina" value={Array.isArray(node.radius) ? node.radius[0] : node.radius} placeholder="0" onCommit={(v) => commit({ radius: v })} />
+          )}
+          <NumberInput
+            label="Opacidad"
+            title="Opacidad en %"
+            value={Math.round((node.opacity ?? 1) * 100)}
+            onCommit={(v) => typeof v === "number" && commit({ opacity: v >= 100 ? null : Math.max(0, v) / 100 })}
+          />
+        </Grid>
+      </Section>
+
       <Section
-        title="Efectos"
+        title="Sombra"
         action={
           node.shadow ? (
             <IconButton title="Quitar sombra" onClick={() => commit({ shadow: null })}><Minus size={12} /></IconButton>
@@ -373,21 +389,11 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
           )
         }
       >
-        <Grid>
-          {node.type !== "text" && node.type !== "icon" && node.type !== "ellipse" && (
-            <NumberInput label="R" title="Radio de esquina" value={Array.isArray(node.radius) ? node.radius[0] : node.radius} placeholder="0" onCommit={(v) => commit({ radius: v })} />
-          )}
-          <NumberInput
-            label="%"
-            value={Math.round((node.opacity ?? 1) * 100)}
-            onCommit={(v) => typeof v === "number" && commit({ opacity: v >= 100 ? null : Math.max(0, v) / 100 })}
-          />
-        </Grid>
         {node.shadow && (
           <>
             <Grid>
-              <NumberInput label="Y" value={node.shadow.y} onCommit={(v) => typeof v === "number" && commit({ shadow: { ...node.shadow!, y: v } })} />
-              <NumberInput label="B" value={node.shadow.blur} onCommit={(v) => typeof v === "number" && commit({ shadow: { ...node.shadow!, blur: Math.max(0, v) } })} />
+              <NumberInput label="Y" title="Desplazamiento vertical" value={node.shadow.y} onCommit={(v) => typeof v === "number" && commit({ shadow: { ...node.shadow!, y: v } })} />
+              <NumberInput label="Desenfoque" value={node.shadow.blur} onCommit={(v) => typeof v === "number" && commit({ shadow: { ...node.shadow!, blur: Math.max(0, v) } })} />
             </Grid>
             <ColorInput value={node.shadow.color} allowEmpty={false} onCommit={(v) => commit({ shadow: { ...node.shadow!, color: v } })} />
           </>
@@ -396,7 +402,12 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
 
       {isFrame && !insideInstance && (
         <Section title="Componente">
-          <Toggle label="Reutilizable (componente Jav)" checked={!!source?.reusable} onChange={(v) => commit({ reusable: v || null })} />
+          <Switch
+            label="Reutilizable"
+            tip="Conviértelo en componente Jav para crear instancias"
+            checked={!!source?.reusable}
+            onChange={(v) => commit({ reusable: v || null })}
+          />
           {source?.reusable && (
             <button
               className="flex h-7 items-center justify-center gap-1.5 rounded-md bg-component/15 text-[12px] text-component hover:bg-component/25"
@@ -414,10 +425,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
 function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onCommit: (v: NodeProps["padding"] | null) => void }) {
   const text = value === undefined ? "" : Array.isArray(value) ? value.join(" ") : String(value);
   return (
-    <label className="flex min-w-0 items-center gap-1.5" data-tip="Padding: 16 · 12 24 · 8 16 8 16">
-      <span className="w-4 shrink-0 text-muted">
-        <AlignHorizontalSpaceAround size={12} />
-      </span>
+    <Field label="Padding" title="Uno, dos o cuatro valores: 16 · 12 24 · 8 16 8 16">
       <TextInput
         value={text}
         placeholder="0"
@@ -430,7 +438,7 @@ function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onComm
           else if (parts.length === 4) onCommit([parts[0], parts[1], parts[2], parts[3]]);
         }}
       />
-    </label>
+    </Field>
   );
 }
 
@@ -462,15 +470,6 @@ function CopyIdButton({ id }: { id: string }) {
       <span className="min-w-0 truncate">{copied ? "Copiado" : id}</span>
       {copied ? <Check size={12} className="shrink-0" /> : <Copy size={12} className="shrink-0" />}
     </button>
-  );
-}
-
-function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <label className="flex cursor-pointer items-center justify-between text-[12px] text-muted hover:text-fg">
-      {label}
-      <input type="checkbox" className="accent-[var(--color-accent)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-    </label>
   );
 }
 

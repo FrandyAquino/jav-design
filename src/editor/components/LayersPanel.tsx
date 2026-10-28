@@ -350,6 +350,7 @@ export function LayersPanel() {
     }
     prevVisible.current = visible;
   });
+  const empty = !!doc && doc.children.length === 0;
   return (
     // Cerrado se oculta sin desmontar: conserva plegado, foco y scroll del árbol.
     <aside hidden={!shown} aria-label="Capas" style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
@@ -374,10 +375,16 @@ export function LayersPanel() {
             if (el.isConnected) hadFocus.current = false;
           });
         }}
+        hidden={empty}
         className="min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
       >
         {doc?.children.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} tabbableId={tabbableId} />)}
       </div>
+      {empty && (
+        <p className="px-4 py-6 text-[12px] leading-relaxed text-muted">
+          Aún no hay capas. Crea un frame <span className="whitespace-nowrap">con <kbd className="rounded border border-line px-1 font-mono text-[11px] text-muted-hi">F</kbd>.</span>
+        </p>
+      )}
     </aside>
   );
 }
