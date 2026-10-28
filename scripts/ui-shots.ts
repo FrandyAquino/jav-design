@@ -135,6 +135,22 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.key("ArrowRight", "ArrowRight", 39);
     },
   },
+  "multi-select": {
+    about: "Dos capas raíz seleccionadas (Mayús + clic en Capas): alinear y distribuir",
+    run: async (p) => {
+      await p.tab("Diseño");
+      await p.eval(`(() => { const rows = [...document.querySelectorAll('[role="treeitem"][aria-level="1"]')].slice(0, 2); rows.forEach((el, i) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: i > 0 }))); })()`);
+      await p.wait(300);
+    },
+  },
+  "layer-rename": {
+    about: "Doble clic en una capa: renombrado en línea",
+    run: async (p) => {
+      await p.tab("Diseño");
+      await p.eval(`(() => { const el = document.querySelector('[role="treeitem"][aria-level="1"]'); for (const type of ["click", "dblclick"]) el?.dispatchEvent(new MouseEvent(type, { bubbles: true })); })()`);
+      await p.wait(300);
+    },
+  },
   "design-empty-selection": {
     about: "Pestaña Diseño sin selección (información del documento)",
     run: async (p) => {
@@ -201,7 +217,7 @@ for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
 
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
-const KEEP_FOCUS = new Set(["layers-keyboard", "agent-role-menu", "agent-model-menu", "export-menu"]);
+const KEEP_FOCUS = new Set(["layers-keyboard", "agent-role-menu", "agent-model-menu", "export-menu", "layer-rename"]);
 
 const children: ChildProcess[] = [];
 const tmp = mkdtempSync(join(tmpdir(), "jav-shots-"));

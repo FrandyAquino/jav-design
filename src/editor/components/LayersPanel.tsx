@@ -1,5 +1,5 @@
 import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Image, Smile, Square, Type } from "lucide-react";
-import { useEffect, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { reorderIndex } from "../../core/edit.ts";
 import { locate } from "../../core/tree.ts";
@@ -67,6 +67,43 @@ function TypeIcon({ node }: { node: JavNode }) {
   }
 }
 
+function RenameInput({ initial, onDone }: { initial: string; onDone: (value: string | null, byKeyboard: boolean) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const end = (value: string | null, byKeyboard: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(value, byKeyboard);
+  };
+  return (
+    <input
+      ref={ref}
+      defaultValue={initial}
+      aria-label="Renombrar capa"
+      spellCheck={false}
+      className="h-6 min-w-0 flex-1 rounded-md border border-accent bg-field px-1.5 text-[12px] text-fg outline-none"
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onBlur={(e) => end(e.currentTarget.value, false)}
+      onKeyDown={(e) => {
+        // Nada de lo que se teclea aquí llega a los atajos globales ni a la navegación de la fila.
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          end(e.currentTarget.value, true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          end(null, true);
+        }
+      }}
+    />
+  );
+}
+
 function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: number; pos: number; size: number; tabbableId: string | null }) {
   const selected = useEditor((s) => s.selection.includes(node.id));
   const hovered = useEditor((s) => s.hover === node.id);
@@ -78,6 +115,16 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
   const tabbable = tabbableId === node.id;
   const hasChildren = !!node.children?.length;
   const over = useDnd((d) => (d.over?.id === node.id ? d.over.pos : null));
+
+  const [editing, setEditing] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const finish = (value: string | null, byKeyboard: boolean) => {
+    setEditing(false);
+    const next = value?.trim();
+    if (next && next !== name && next !== node.name) updateNode(node.id, { name: next });
+    // Con Enter/Esc el foco vuelve a la fila; si se cerró por blur, el foco ya está donde el usuario hizo clic.
+    if (byKeyboard) queueMicrotask(() => rowRef.current?.focus());
+  };
 
   let children: ReactNode = null;
   if (open && hasChildren) children = node.children!.map((c, i, all) => <Row key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} tabbableId={tabbableId} />);
@@ -123,6 +170,10 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
       case " ":
         select(e.shiftKey);
         break;
+      case "F2":
+        select(false);
+        setEditing(true);
+        break;
       default:
         return;
     }
@@ -134,7 +185,9 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
   return (
     <>
       <div
+        ref={rowRef}
         role="treeitem"
+        aria-keyshortcuts="F2"
         data-layer-id={node.id}
         aria-level={depth + 1}
         aria-selected={selected}
@@ -146,7 +199,7 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
           if (e.target === e.currentTarget) useTreeFocus.setState({ focusId: node.id });
         }}
         onKeyDown={onKeyDown}
-        draggable
+        draggable={!editing}
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/x-jav-layer", node.id);
@@ -176,7 +229,10 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
         onPointerEnter={() => useEditor.getState().setHover(node.id)}
         onPointerLeave={() => useEditor.getState().setHover(null)}
         onClick={(e) => select(e.shiftKey)}
-        onDoubleClick={() => useEditor.getState().requestFit()}
+        onDoubleClick={() => {
+          select(false);
+          setEditing(true);
+        }}
       >
         {over === "before" && <span className="pointer-events-none absolute inset-x-2 top-0 h-0.5 rounded bg-accent" />}
         {over === "after" && <span className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 rounded bg-accent" />}
@@ -185,6 +241,7 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
           tabIndex={-1}
           aria-label={`${open ? "Plegar" : "Desplegar"} «${name}»`}
           className={`grid size-4 shrink-0 place-items-center ${hasChildren ? "" : "invisible"}`}
+          onDoubleClick={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             setOpen(!open);
@@ -195,9 +252,13 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
         <span className="shrink-0">
           <TypeIcon node={node} />
         </span>
-        <span title={name} className={`min-w-0 flex-1 truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
-          {name}
-        </span>
+        {editing ? (
+          <RenameInput initial={name} onDone={finish} />
+        ) : (
+          <span title={name} className={`min-w-0 flex-1 truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
+            {name}
+          </span>
+        )}
         {flashing && <span className="size-1.5 shrink-0 rounded-full bg-agent" title="Editado por un agente" />}
         <button
           tabIndex={tabbable ? 0 : -1}
@@ -205,6 +266,7 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
           aria-pressed={hidden}
           title={hidden ? "Mostrar" : "Ocultar"}
           className={`grid size-5 shrink-0 place-items-center rounded hover:bg-panel-hi focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${hidden ? "opacity-100" : "opacity-0"}`}
+          onDoubleClick={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             updateNode(node.id, { visible: hidden ? null : false });
