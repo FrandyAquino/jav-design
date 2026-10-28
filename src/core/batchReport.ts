@@ -1,5 +1,6 @@
+import { pageById } from "./pages.ts";
 import { locate } from "./tree.ts";
-import type { JavDocument, JavNode, NodeType } from "./types.ts";
+import type { JavDocument, JavNode, JavPage, NodeType } from "./types.ts";
 
 /** Lo mínimo para nombrar un nodo en la respuesta de un lote (se toma antes de borrarlo o reemplazarlo). */
 export interface NodeLabel {
@@ -9,10 +10,27 @@ export interface NodeLabel {
   text?: string;
 }
 
+/** Página tal como estaba al aplicar la op (el nombre puede cambiar después en el mismo lote). */
+export interface PageLabel {
+  id: string;
+  name: string;
+}
+
 /** Qué hizo cada op del lote; lo rellena `applyOps` y lo formatea `describeBatch`. */
 export interface OpEntry {
   index: number;
-  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat";
+  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat" | "addPage" | "renamePage" | "movePage" | "duplicatePage" | "deletePage";
+  /**
+   * Ops de nodo: página donde ocurrió (la de destino en insert/move/duplicate/repeat), para el feed y `{p}`.
+   * Ops de página: la página afectada (renamePage: con el nombre anterior).
+   */
+  page?: PageLabel;
+  /** renamePage: nombre nuevo. */
+  name?: string;
+  /** duplicatePage: la página nueva. */
+  copy?: PageLabel;
+  /** movePage: posición final (base 0). */
+  position?: number;
   /** update/delete/move/duplicate/repeat: nodo origen; replace: el anterior. */
   target?: NodeLabel;
   /** Destino; null = canvas; undefined = no aplica. */
@@ -23,9 +41,9 @@ export interface OpEntry {
   keys?: string[];
   /** update sobre "instancia/hijo": la parte "hijo". */
   child?: string;
-  /** delete: nodos borrados (incluido él). */
+  /** delete: nodos borrados (incluido él); deletePage: nodos que tenía la página. */
   removed?: number;
-  /** insert/replace/duplicate/repeat: nodos creados al aplicar la op (ops posteriores pueden añadir más). */
+  /** insert/replace/duplicate/repeat/duplicatePage: nodos creados al aplicar la op (ops posteriores pueden añadir más). */
   nodes?: number;
 }
 
@@ -110,13 +128,18 @@ export function describeBatch(
     return node ? fmt(labelOf(node, doc)) : ids ? `nodo (${id})` : "un nodo";
   };
   const target = (e: OpEntry): string => (e.target ? fmt(e.target) : "un nodo");
-  const where = (p: NodeLabel | null | undefined, rootId?: string): string | null => {
-    if (p === null) return "el canvas";
+  /** Nombre actual de la página (o el que tenía si ya no existe). */
+  const pageName = (p: PageLabel): string => pageById(doc, p.id)?.name ?? p.name;
+  /** Raíz: «el canvas» con una sola página; con varias, «la página «X»». */
+  const canvas = (page: PageLabel | JavPage | undefined): string =>
+    doc.pages.length > 1 && page ? `la página «${pageName(page)}»` : "el canvas";
+  const where = (p: NodeLabel | null | undefined, rootId?: string, page?: PageLabel): string | null => {
+    if (p === null) return canvas(page);
     if (p) return fmt(p);
     if (!rootId) return null;
     const found = locate(doc, rootId);
     if (!found) return null;
-    return found.parent ? fmt(labelOf(found.parent, doc)) : "el canvas";
+    return found.parent ? fmt(labelOf(found.parent, doc)) : canvas(found.page);
   };
   const total = (ids: string[] | undefined, nodes?: number): number =>
     nodes ?? (ids ?? []).reduce((sum, id) => {
@@ -130,7 +153,7 @@ export function describeBatch(
       case "insert": {
         const n = roots[0] ? label(roots[0]) : "un nodo";
         const k = total(roots, e.nodes);
-        const p = where(e.parent, roots[0]);
+        const p = where(e.parent, roots[0], e.page);
         const dest = p ? ` en ${p}` : "";
         return k > 1 ? `insertó ${n} con ${k} nodos${dest}` : `insertó ${n}${dest}`;
       }
@@ -153,7 +176,7 @@ export function describeBatch(
         return rest === 1 ? `borró ${target(e)} y su descendiente` : `borró ${target(e)} y sus ${rest} descendientes`;
       }
       case "move": {
-        const p = where(e.parent, e.target?.id) ?? "el canvas";
+        const p = where(e.parent, e.target?.id, e.page) ?? canvas(e.page);
         return `movió ${target(e)} a ${p}`;
       }
       case "duplicate": {
@@ -164,6 +187,24 @@ export function describeBatch(
       case "repeat": {
         const k = roots.length;
         return `repitió ${target(e)} ${k === 1 ? "1 vez" : `${k} veces`} (${plural(total(roots, e.nodes), "nodo", "nodos")})`;
+      }
+      case "addPage": {
+        if (!e.page) return `op[${e.index}]`;
+        return ids ? `creó la página «${e.page.name}» (${e.page.id})` : `creó la página «${e.page.name}»`;
+      }
+      case "renamePage":
+        return e.page ? `renombró la página «${e.page.name}» a «${e.name ?? pageName(e.page)}»` : `op[${e.index}]`;
+      case "movePage":
+        return e.page ? `movió la página «${e.page.name}» a la posición ${(e.position ?? 0) + 1}` : `op[${e.index}]`;
+      case "duplicatePage": {
+        if (!e.page || !e.copy) return `op[${e.index}]`;
+        return `duplicó la página «${e.page.name}» → «${e.copy.name}» (${plural(e.nodes ?? 0, "nodo", "nodos")})`;
+      }
+      case "deletePage": {
+        if (!e.page) return `op[${e.index}]`;
+        const k = e.removed ?? 0;
+        if (k <= 0) return `borró la página «${e.page.name}»`;
+        return k === 1 ? `borró la página «${e.page.name}» y su nodo` : `borró la página «${e.page.name}» y sus ${k} nodos`;
       }
       default:
         return `op[${e.index}]`;

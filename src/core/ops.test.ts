@@ -4,7 +4,9 @@ import { describeBatch } from "./batchReport.ts";
 import { applyOps, MAX_CREATED_PER_BATCH, MAX_REPEAT, type Op } from "./ops.ts";
 import { starterDocument } from "./starter.ts";
 import { locate, walk } from "./tree.ts";
-import type { JavNode } from "./types.ts";
+import type { JavDocument, JavNode } from "./types.ts";
+
+const PAGE1 = { id: "page-1", name: "Página 1" };
 
 const card = (as = "t1"): Op => ({
   op: "insert",
@@ -56,7 +58,7 @@ test("repeat crea tres tarjetas con textos distintos", () => {
   assert.equal(locate(doc, bindings["t3.Cita"])!.node.text, "Por fin coinciden.");
   // Ids únicos en todo el documento.
   const seen = new Set<string>();
-  walk(doc.children, (n) => {
+  walk(doc.pages[0].children, (n) => {
     assert.ok(!seen.has(n.id), `id repetido ${n.id}`);
     seen.add(n.id);
   });
@@ -65,6 +67,7 @@ test("repeat crea tres tarjetas con textos distintos", () => {
     op: "repeat",
     target: { id: bindings.t1, type: "frame", name: "Tarjeta testimonio" },
     parent: null,
+    page: PAGE1,
     created: [bindings.t2, bindings.t3],
     nodes: 12,
     keys: ["Cita", "Autor"],
@@ -230,18 +233,19 @@ test("entries describen cada op", () => {
     { op: "delete", id: "stat-1" },
   ]);
   const stats = { id: "stats", type: locate(doc, "stats")!.node.type, ...(locate(doc, "stats")!.node.name ? { name: locate(doc, "stats")!.node.name } : {}) };
-  assert.deepEqual(entries[0], { index: 0, op: "insert", parent: stats, created: [bindings.h], nodes: 1 });
-  assert.deepEqual(entries[1], { index: 1, op: "update", target: { id: bindings.h, type: "text", text: "Adiós" }, keys: ["text", "color"] });
+  assert.deepEqual(entries[0], { index: 0, op: "insert", parent: stats, page: PAGE1, created: [bindings.h], nodes: 1 });
+  assert.deepEqual(entries[1], { index: 1, op: "update", target: { id: bindings.h, type: "text", text: "Adiós" }, page: PAGE1, keys: ["text", "color"] });
   assert.equal(entries[2].op, "update");
   assert.equal(entries[2].target?.id, "cta");
   assert.equal(entries[2].child, "btn-label");
-  assert.deepEqual(entries[3], { index: 3, op: "duplicate", target: { id: bindings.h, type: "text", text: "Adiós" }, parent: stats, created: [bindings.h2], nodes: 1 });
-  assert.deepEqual(entries[4], { index: 4, op: "move", target: { id: bindings.h2, type: "text", text: "Adiós" }, parent: null });
+  assert.deepEqual(entries[3], { index: 3, op: "duplicate", target: { id: bindings.h, type: "text", text: "Adiós" }, parent: stats, page: PAGE1, created: [bindings.h2], nodes: 1 });
+  assert.deepEqual(entries[4], { index: 4, op: "move", target: { id: bindings.h2, type: "text", text: "Adiós" }, parent: null, page: PAGE1 });
   assert.deepEqual(entries[5], {
     index: 5,
     op: "replace",
     target: { id: bindings.h2, type: "text", text: "Adiós" },
     parent: null,
+    page: PAGE1,
     created: [bindings.box],
     nodes: 1,
   });
@@ -317,4 +321,284 @@ test("repeat y duplicate con destino dentro del original no anidan las copias", 
   const dupInner = locate(dup.doc, dup.bindings.inner)!.node;
   assert.equal(dupInner.children!.length, 2);
   assert.equal(dupInner.children![1].children![0].children!.length, 1);
+});
+
+// ---------- Páginas ----------
+
+/** Documento de dos páginas: «Componentes» (un componente) y «Pantallas» (una instancia suya). */
+function twoPages(): JavDocument {
+  const now = "2026-01-01T00:00:00.000Z";
+  return {
+    format: "jav",
+    version: 2,
+    name: "Páginas",
+    variables: {},
+    pages: [
+      {
+        id: "p-comp",
+        name: "Componentes",
+        children: [
+          { id: "btn", type: "frame", name: "Botón", reusable: true, children: [{ id: "btn-label", type: "text", text: "OK" }] },
+          { id: "tag", type: "frame", name: "Etiqueta", reusable: true, children: [] },
+          { id: "box", type: "frame", name: "Caja", children: [] },
+        ],
+      },
+      {
+        id: "p-screens",
+        name: "Pantallas",
+        children: [
+          {
+            id: "home",
+            type: "frame",
+            name: "Inicio",
+            children: [
+              { id: "home-btn", type: "instance", ref: "btn" },
+              { id: "card-1", type: "frame", name: "Tarjeta", children: [{ id: "card-1-t", type: "text", text: "Hola" }] },
+            ],
+          },
+        ],
+      },
+    ],
+    meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
+  };
+}
+
+const ids = (nodes: JavNode[]) => nodes.map((n) => n.id);
+
+test("componente en «Componentes» e instancia en «Pantallas» en el mismo lote", () => {
+  const { doc, bindings, entries } = applyOps(
+    twoPages(),
+    [
+      { op: "insert", page: "Componentes", as: "card", node: { id: "card-comp", type: "frame", name: "Card", reusable: true, children: [{ type: "text", text: "x" }] } },
+      { op: "insert", node: { type: "instance", ref: "card-comp" }, as: "i" },
+    ],
+    { page: "pantallas" },
+  );
+  assert.equal(locate(doc, bindings.card)!.page.id, "p-comp");
+  const inst = locate(doc, bindings.i)!;
+  assert.equal(inst.page.id, "p-screens", "opts.page (por nombre, sin mayúsculas) es la página por defecto");
+  assert.equal(inst.node.ref, bindings.card);
+  assert.deepEqual(entries[0].page, { id: "p-comp", name: "Componentes" });
+  assert.deepEqual(entries[1].page, { id: "p-screens", name: "Pantallas" });
+  // Sin opts.page, la primera.
+  const first = applyOps(twoPages(), [{ op: "insert", node: { type: "rect" }, as: "r" }]);
+  assert.equal(locate(first.doc, first.bindings.r)!.page.id, "p-comp");
+  // Por id.
+  const byId = applyOps(twoPages(), [{ op: "insert", node: { type: "rect" }, as: "r" }], { page: "p-screens" });
+  assert.equal(locate(byId.doc, byId.bindings.r)!.page.id, "p-screens");
+  assert.deepEqual(first.pages, [], "las ops de nodo no tocan BatchResult.pages");
+});
+
+test("opts.page inexistente: error sin prefijo op[n]", () => {
+  assert.throws(() => applyOps(twoPages(), [{ op: "insert", node: { type: "rect" } }], { page: "Nada" }), {
+    message: 'página "Nada" no existe; usa el id o el nombre que da jav_get_state',
+  });
+});
+
+test("addPage, renamePage, movePage y @alias de página", () => {
+  const { doc, bindings, entries, pages } = applyOps(twoPages(), [
+    { op: "addPage", name: "  Flujos  ", index: 0, as: "f" },
+    { op: "renamePage", page: "@f", name: "Sistema" },
+    { op: "insert", page: "@f", node: { type: "rect" }, as: "r" },
+    { op: "movePage", page: "PANTALLAS", index: 0 },
+    { op: "addPage", name: "Borrador" },
+  ]);
+  const f = bindings.f;
+  assert.deepEqual(
+    doc.pages.map((p) => p.name),
+    ["Pantallas", "Sistema", "Componentes", "Borrador"],
+  );
+  assert.equal(locate(doc, bindings.r)!.page.id, f);
+  assert.ok(!["p-comp", "p-screens"].includes(f));
+  const borrador = doc.pages[3].id;
+  assert.deepEqual(pages, [f, "p-screens", borrador]);
+  assert.deepEqual(entries[0], { index: 0, op: "addPage", page: { id: f, name: "Flujos" } });
+  assert.deepEqual(entries[1], { index: 1, op: "renamePage", page: { id: f, name: "Flujos" }, name: "Sistema" });
+  assert.deepEqual(entries[3], { index: 3, op: "movePage", page: { id: "p-screens", name: "Pantallas" }, position: 0 });
+  // movePage fuera de rango va al final.
+  const end = applyOps(twoPages(), [{ op: "movePage", page: "p-comp", index: 99 }]);
+  assert.deepEqual(ids(end.doc.pages as unknown as JavNode[]), ["p-screens", "p-comp"]);
+  assert.equal(end.entries[0].position, 1);
+  assert.throws(() => applyOps(twoPages(), [{ op: "movePage", page: "p-comp" } as unknown as Op]), /op\[0\]: movePage necesita "index"/);
+  // Renombrar a su propio nombre con otras mayúsculas vale.
+  const self = applyOps(twoPages(), [{ op: "renamePage", page: "Pantallas", name: "pantallas" }]);
+  assert.equal(self.doc.pages[1].name, "pantallas");
+  // Un id de página no se puede reutilizar como id de nodo.
+  assert.throws(() => applyOps(twoPages(), [{ op: "insert", node: { type: "rect", id: "p-comp" } }]), /el id "p-comp" ya existe/);
+});
+
+test("errores de página con el texto exacto de A2", () => {
+  const cases: [Op[], string][] = [
+    [[{ op: "renamePage", page: "Nada", name: "X" }], 'op[0]: página "Nada" no existe; usa el id o el nombre que da jav_get_state'],
+    [[{ op: "insert", page: "@nope", node: { type: "rect" } }], 'op[0]: página "@nope" no existe; usa el id o el nombre que da jav_get_state'],
+    [[{ op: "addPage", name: "componentes" }], "op[0]: ya existe una página «componentes»; usa otro nombre"],
+    [[{ op: "addPage", name: "   " }], "op[0]: el nombre de la página no puede estar vacío"],
+    [[{ op: "addPage", name: "x".repeat(61) }], "op[0]: el nombre de la página admite como máximo 60 caracteres"],
+    [[{ op: "addPage", name: "@a" }], "op[0]: el nombre de la página no puede empezar por @ ni ser *"],
+    [[{ op: "addPage", name: "*" }], "op[0]: el nombre de la página no puede empezar por @ ni ser *"],
+    [[{ op: "addPage", name: "a<b>" }], "op[0]: el nombre de la página no admite saltos de línea ni los caracteres < > { } ` \\"],
+    [[{ op: "renamePage", page: "Pantallas", name: "a\nb" }], "op[0]: el nombre de la página no admite saltos de línea ni los caracteres < > { } ` \\"],
+    [[{ op: "duplicatePage", page: "Pantallas", name: "Componentes" }], "op[0]: ya existe una página «Componentes»; usa otro nombre"],
+    [[{ op: "deletePage", page: "Componentes" }, { op: "deletePage", page: "Pantallas" }], "op[1]: un documento necesita al menos una página"],
+    [[{ op: "insert", parent: "home", page: "Componentes", node: { type: "rect" } }], 'op[0]: "home" está en la página «Pantallas», no en «Componentes»'],
+    [[{ op: "move", id: "box", parent: "home", page: "p-comp" }], 'op[0]: "home" está en la página «Pantallas», no en «Componentes»'],
+    [[{ op: "duplicate", id: "box", parent: "home", page: "Componentes" }], 'op[0]: "home" está en la página «Pantallas», no en «Componentes»'],
+    [[{ op: "repeat", id: "box", parent: "home", page: "Componentes", items: [{}] }], 'op[0]: "home" está en la página «Pantallas», no en «Componentes»'],
+  ];
+  for (const [ops, message] of cases) assert.throws(() => applyOps(twoPages(), ops), { message }, JSON.stringify(ops));
+  // Borrar la única página.
+  const single = applyOps(twoPages(), [{ op: "deletePage", page: "Pantallas" }]).doc;
+  assert.throws(() => applyOps(single, [{ op: "deletePage", page: "Componentes" }]), { message: "op[0]: un documento necesita al menos una página" });
+  // Un insert a la página por defecto borrada en el mismo lote falla.
+  assert.throws(
+    () => applyOps(twoPages(), [{ op: "deletePage", page: "Componentes" }, { op: "insert", node: { type: "rect" } }]),
+    { message: 'op[1]: página "p-comp" no existe; usa el id o el nombre que da jav_get_state' },
+  );
+});
+
+test("la página 51 es error", () => {
+  const ops: Op[] = Array.from({ length: 38 }, (_, i) => ({ op: "addPage", name: `P${i}` }));
+  const at40 = applyOps(twoPages(), ops).doc; // 40 páginas
+  const ten = applyOps(at40, Array.from({ length: 10 }, (_, i) => ({ op: "addPage", name: `Q${i}` }) as Op)).doc;
+  assert.equal(ten.pages.length, 50);
+  assert.throws(() => applyOps(ten, [{ op: "addPage", name: "Otra" }]), { message: "op[0]: máximo 50 páginas por documento" });
+  assert.throws(() => applyOps(ten, [{ op: "duplicatePage", page: "Pantallas" }]), { message: "op[0]: máximo 50 páginas por documento" });
+});
+
+test("move entre páginas y move sin page ni parent se queda en su página", () => {
+  const { doc, entries } = applyOps(twoPages(), [
+    { op: "move", id: "card-1", page: "Componentes", index: 0 },
+    { op: "move", id: "home-btn" },
+    { op: "move", id: "btn", parent: "root", index: 0 },
+  ]);
+  assert.deepEqual(ids(doc.pages[0].children), ["btn", "card-1", "tag", "box"]);
+  assert.equal(locate(doc, "card-1")!.page.id, "p-comp");
+  const hb = locate(doc, "home-btn")!;
+  assert.equal(hb.page.id, "p-screens", "sin page ni parent: raíz de su página");
+  assert.equal(hb.parent, null);
+  assert.equal(locate(doc, "btn")!.page.id, "p-comp");
+  assert.deepEqual(entries[0].page, { id: "p-comp", name: "Componentes" });
+  assert.deepEqual(entries[1].page, { id: "p-screens", name: "Pantallas" });
+  // Mover a un padre de otra página sin `page` sí vale.
+  const across = applyOps(twoPages(), [{ op: "move", id: "box", parent: "home" }]);
+  assert.equal(locate(across.doc, "box")!.page.id, "p-screens");
+  // Con parent y page de la misma página vale.
+  const same = applyOps(twoPages(), [{ op: "move", id: "box", parent: "home", page: "Pantallas" }]);
+  assert.equal(locate(same.doc, "box")!.parent!.id, "home");
+});
+
+test("duplicate y repeat con page van a la raíz de esa página; sin page junto al original", () => {
+  const { doc, bindings } = applyOps(twoPages(), [
+    { op: "duplicate", id: "card-1", page: "Componentes", as: "d" },
+    { op: "repeat", id: "card-1", page: "Componentes", index: 0, items: [{ as: "r" }] },
+    { op: "duplicate", id: "card-1", as: "near" },
+  ]);
+  assert.equal(locate(doc, bindings.d)!.page.id, "p-comp");
+  assert.equal(locate(doc, bindings.d)!.parent, null);
+  assert.equal(doc.pages[0].children[0].id, bindings.r);
+  const near = locate(doc, bindings.near)!;
+  assert.equal(near.page.id, "p-screens");
+  assert.equal(near.parent!.id, "home");
+});
+
+test("borrar una página con componentes usados en otras avisa y el lote se aplica", () => {
+  const { doc, warnings, entries, pages } = applyOps(twoPages(), [{ op: "deletePage", page: "Componentes" }]);
+  assert.deepEqual(ids(doc.pages as unknown as JavNode[]), ["p-screens"]);
+  assert.deepEqual(warnings, ["op[0] · se borró la página «Componentes» con 1 componente usado en otras páginas; sus instancias quedan vacías"]);
+  assert.deepEqual(entries[0], { index: 0, op: "deletePage", page: { id: "p-comp", name: "Componentes" }, removed: 4 });
+  assert.deepEqual(pages, ["p-comp"]);
+  // Dos componentes usados → plural; una página sin componentes usados no avisa.
+  const withTag = applyOps(twoPages(), [{ op: "insert", page: "Pantallas", node: { type: "instance", ref: "tag" } }]).doc;
+  const two = applyOps(withTag, [{ op: "deletePage", page: "Componentes" }]);
+  assert.match(two.warnings[0], /^op\[0\] · se borró la página «Componentes» con 2 componentes usados en otras páginas; sus instancias quedan vacías$/);
+  assert.deepEqual(applyOps(twoPages(), [{ op: "deletePage", page: "Pantallas" }]).warnings, []);
+  // Una instancia creada en el lote que apunta a un componente borrado sí es error.
+  assert.throws(
+    () => applyOps(twoPages(), [{ op: "insert", page: "Pantallas", node: { type: "instance", ref: "tag" } }, { op: "deletePage", page: "Componentes" }]),
+    { message: 'op[0]: componente "tag" no existe' },
+  );
+});
+
+test("duplicatePage: ids nuevos, reusable fuera, instancias a los originales", () => {
+  const source = twoPages();
+  const { doc, bindings, warnings, entries, pages, changed } = applyOps(source, [
+    { op: "duplicatePage", page: "Componentes", as: "c2" },
+    { op: "duplicatePage", page: "Pantallas", name: "Pantallas v2", as: "v2" },
+    { op: "duplicatePage", page: "Componentes" },
+    { op: "insert", page: "@v2", node: { type: "rect" }, as: "r" },
+  ]);
+  assert.deepEqual(
+    doc.pages.map((p) => p.name),
+    ["Componentes", "Componentes (copia 2)", "Componentes (copia)", "Pantallas", "Pantallas v2"],
+  );
+  const copy = doc.pages.find((p) => p.id === bindings.c2)!;
+  assert.equal(copy.name, "Componentes (copia)");
+  const original = new Set<string>();
+  for (const p of source.pages) {
+    original.add(p.id);
+    walk(p.children, (n) => {
+      original.add(n.id);
+    });
+  }
+  walk(copy.children, (n) => {
+    assert.ok(!original.has(n.id), `id copiado ${n.id}`);
+    assert.equal(n.reusable, undefined, "los componentes copiados pierden reusable");
+  });
+  assert.equal(copy.children.length, 3);
+  // Los originales siguen siendo componentes.
+  assert.equal(locate(doc, "btn")!.node.reusable, true);
+  // La instancia copiada apunta al original.
+  const v2 = doc.pages.find((p) => p.id === bindings.v2)!;
+  assert.equal(v2.children[0].children![0].type, "instance");
+  assert.equal(v2.children[0].children![0].ref, "btn");
+  assert.notEqual(v2.children[0].id, "home");
+  assert.equal(locate(doc, bindings.r)!.page.id, bindings.v2, "@alias de la página duplicada");
+  // Ids únicos en todo el documento.
+  const seen = new Set<string>();
+  for (const p of doc.pages) {
+    assert.ok(!seen.has(p.id));
+    seen.add(p.id);
+    walk(p.children, (n) => {
+      assert.ok(!seen.has(n.id), `id repetido ${n.id}`);
+      seen.add(n.id);
+    });
+  }
+  assert.deepEqual(warnings, [
+    "op[0] · los componentes de «Componentes» se copiaron como frames normales; las instancias siguen apuntando a los originales",
+    "op[2] · los componentes de «Componentes» se copiaron como frames normales; las instancias siguen apuntando a los originales",
+  ]);
+  assert.deepEqual(entries[0], { index: 0, op: "duplicatePage", page: { id: "p-comp", name: "Componentes" }, copy: { id: bindings.c2, name: "Componentes (copia)" }, nodes: 4 });
+  assert.equal(entries[1].nodes, 4);
+  assert.deepEqual(pages.slice(0, 2), [bindings.c2, bindings.v2]);
+  assert.ok(changed.includes(v2.children[0].id));
+  assert.deepEqual(source, twoPages(), "el original no cambia");
+});
+
+test("atomicidad: un error tras ops de página no aplica nada", () => {
+  const original = twoPages();
+  const before = JSON.stringify(original);
+  assert.throws(
+    () =>
+      applyOps(original, [
+        { op: "addPage", name: "Nueva", as: "n" },
+        { op: "renamePage", page: "Componentes", name: "Sistema" },
+        { op: "movePage", page: "Pantallas", index: 0 },
+        { op: "duplicatePage", page: "Pantallas" },
+        { op: "deletePage", page: "@n" },
+        { op: "move", id: "card-1", page: "Sistema" },
+        { op: "update", id: "nada", props: { fill: "#000" } },
+      ]),
+    /^Error: op\[6\]: nodo "nada" no existe$/,
+  );
+  assert.equal(JSON.stringify(original), before);
+});
+
+test("claves reservadas como alias de página", () => {
+  assert.throws(() => applyOps(twoPages(), [{ op: "addPage", name: "X", as: "__proto__" }]), /es un nombre reservado/);
+  assert.throws(() => applyOps(twoPages(), [{ op: "insert", page: "@constructor", node: { type: "rect" } }]), /es un nombre reservado/);
+  assert.throws(() => applyOps(twoPages(), [{ op: "addPage", name: "__proto__" }, { op: "insert", page: "@__proto__", node: { type: "rect" } }]), /es un nombre reservado/);
+});
+
+test("op desconocida menciona las ops de página", () => {
+  assert.throws(() => applyOps(twoPages(), [{ op: "clonePage", page: "x" } as unknown as Op]), /addPage, renamePage, movePage, duplicatePage, deletePage/);
 });

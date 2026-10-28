@@ -7,9 +7,9 @@ import type { JavDocument, JavNode } from "./types.ts";
 function doc(children: JavNode[] = []): JavDocument {
   return {
     format: "jav",
-    version: 1,
+    version: 2,
     variables: { "jav.line": { type: "color", value: "#E7E4DC" }, "jav.hair": { type: "number", value: 2 } },
-    children,
+    pages: [{ id: "page-1", name: "Página 1", children }],
   } as unknown as JavDocument;
 }
 
@@ -91,8 +91,8 @@ test("repairDocument descarta un stroke con sides inválido y conserva el válid
   ]);
   const dropped = repairDocument(d);
   assert.deepEqual(dropped, ["a.stroke"]);
-  assert.equal(d.children[0].stroke, undefined);
-  assert.deepEqual(d.children[1].stroke?.sides, ["bottom"]);
+  assert.equal(d.pages[0].children[0].stroke, undefined);
+  assert.deepEqual(d.pages[0].children[1].stroke?.sides, ["bottom"]);
 });
 
 test("withSides normaliza: lados únicos en orden canónico; [] o los cuatro → sin sides", () => {

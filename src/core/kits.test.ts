@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exportReact } from "./exportReact.ts";
 import { importKit, KIT_IDS, kitById, kitDocument } from "./kits/index.ts";
-import { applyOps } from "./ops.ts";
+import { applyOps, type Op } from "./ops.ts";
 import { expandInstance, findResolved } from "./resolve.ts";
 import { blankDocument, starterDocument } from "./starter.ts";
 import { walk } from "./tree.ts";
@@ -12,7 +12,7 @@ test("cada kit tiene ids únicos y todas sus instancias resuelven", () => {
   for (const id of KIT_IDS) {
     const doc = kitDocument(id, id);
     const seen = new Set<string>();
-    walk(doc.children, (n) => {
+    walk(doc.pages[0].children, (n) => {
       assert.ok(!seen.has(n.id), `${id}: id repetido ${n.id}`);
       seen.add(n.id);
       if (n.type === "instance") assert.ok(expandInstance(doc, n), `${id}: instancia rota ${n.id}`);
@@ -23,7 +23,7 @@ test("cada kit tiene ids únicos y todas sus instancias resuelven", () => {
 test("las variables usadas por los kits existen", () => {
   for (const id of KIT_IDS) {
     const doc = kitDocument(id, id);
-    walk(doc.children, (n) => {
+    walk(doc.pages[0].children, (n) => {
       for (const v of Object.values(n)) {
         if (typeof v === "string" && v.startsWith("$")) assert.ok(doc.variables[v.slice(1)], `${id}: falta ${v} en ${n.id}`);
       }
@@ -110,7 +110,7 @@ test("cada kit trae el Encabezado de sección con sus 3 textos", () => {
   for (const [kitId, spec] of Object.entries(SECTION_HEADINGS)) {
     const doc = kitDocument(kitId, kitId);
     let found: JavNode | undefined;
-    walk(doc.children, (n) => {
+    walk(doc.pages[0].children, (n) => {
       if (n.id === spec.id) found = n;
     });
     assert.ok(found, `${kitId}: falta ${spec.id}`);
@@ -122,13 +122,13 @@ test("cada kit trae el Encabezado de sección con sus 3 textos", () => {
     );
     assert.ok(importKit(blankDocument("x"), kitId).components.some((c) => c.id === spec.id));
   }
-  assert.ok(starterDocument().children.some((n) => n.id === "jav-kit" && n.children?.some((c) => c.id === "jav-section-heading")));
+  assert.ok(starterDocument().pages[0].children.some((n) => n.id === "jav-kit" && n.children?.some((c) => c.id === "jav-section-heading")));
 });
 
 test("ningún fontSize/fontWeight/lineHeight/letterSpacing literal de los kits coincide con un token", () => {
   const props = { fontSize: "size", fontWeight: "weight", lineHeight: "leading", letterSpacing: "tracking" } as const;
   for (const [kitId, spec] of Object.entries(TYPE_TOKENS)) {
-    walk(kitDocument(kitId, kitId).children, (n) => {
+    walk(kitDocument(kitId, kitId).pages[0].children, (n) => {
       for (const [prop, group] of Object.entries(props)) {
         const v = n[prop as keyof typeof props];
         const values = new Set(Object.values(spec[group]));
@@ -144,7 +144,7 @@ test("importar cada kit crea menos de 2000 nodos", () => {
     const kit = importKit(doc, kitId);
     const next = applyOps({ ...doc, variables: { ...doc.variables, ...kit.variables } }, kit.ops).doc;
     let count = 0;
-    walk(next.children, () => {
+    walk(next.pages[0].children, () => {
       count++;
     });
     assert.ok(count > 0 && count < 2000, `${kitId}: ${count} nodos`);
@@ -163,8 +163,44 @@ test("lineHeight y letterSpacing aceptan variables en las ops", () => {
   const next = applyOps(doc, [
     { op: "insert", node: { id: "lh-txt", type: "text", text: "Hola", lineHeight: "$jav.text.leading.tight", letterSpacing: "$jav.text.tracking.tight" } },
   ]).doc;
-  const n = next.children.find((c) => c.id === "lh-txt");
+  const n = next.pages[0].children.find((c) => c.id === "lh-txt");
   assert.equal(n?.lineHeight, "$jav.text.leading.tight");
   assert.throws(() => applyOps(doc, [{ op: "insert", node: { id: "lh-bad", type: "text", text: "a", lineHeight: "1.5" } }]));
   assert.throws(() => applyOps(doc, [{ op: "insert", node: { id: "lh-neg", type: "text", text: "a", lineHeight: -1 } }]));
+});
+
+test("las plantillas son v2 con una sola «Página 1»", () => {
+  for (const doc of [starterDocument(), blankDocument("x"), ...KIT_IDS.map((id) => kitDocument(id, id))]) {
+    assert.equal(doc.version, 2);
+    assert.deepEqual(
+      doc.pages.map((p) => [p.id, p.name]),
+      [["page-1", "Página 1"]],
+    );
+    assert.equal("children" in doc, false);
+  }
+  assert.equal(blankDocument("x").pages[0].children.length, 0);
+});
+
+/** `x` del nodo de una op `insert` del kit. */
+const insertX = (op: Op | undefined) => (op?.op === "insert" ? (op.node as { x?: number }).x : undefined);
+
+test("importKit en la página 2 se coloca a la derecha de las raíces de esa página", () => {
+  const kitX = kitById("shadcn")?.kit.x ?? 0;
+  const doc = starterDocument();
+  doc.pages.push({
+    id: "pg-two",
+    name: "Pantallas",
+    children: [{ id: "p2-a", type: "frame", x: 100, y: 0, width: 300, height: 200, children: [] }],
+  });
+  // Raíces de la página 2: borde derecho 100 + 300 = 400, más el hueco de 50. La página 1 (más ancha) no cuenta.
+  const onSecond = insertX(importKit(doc, "shadcn", false, 50, "pg-two").ops[0]);
+  assert.equal(onSecond, kitX + 450);
+  // Sin pageId se usa la primera página, cuyo borde derecho es distinto.
+  const onFirst = insertX(importKit(doc, "shadcn", false, 50).ops[0]);
+  assert.equal(typeof onFirst, "number");
+  assert.notEqual(onFirst, onSecond);
+  // Página vacía: el kit va al origen (dx = 0).
+  doc.pages.push({ id: "pg-empty", name: "Vacía", children: [] });
+  assert.equal(insertX(importKit(doc, "shadcn", false, 50, "pg-empty").ops[0]), kitX);
+  assert.throws(() => importKit(doc, "shadcn", false, 50, "no-existe"), /página "no-existe" no existe/);
 });

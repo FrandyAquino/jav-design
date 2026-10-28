@@ -8,7 +8,7 @@ import { locate, walk } from "./tree.ts";
 
 test("el documento inicial no repite ids", () => {
   const seen = new Map<string, number>();
-  walk(starterDocument().children, (n) => {
+  walk(starterDocument().pages[0].children, (n) => {
     seen.set(n.id, (seen.get(n.id) ?? 0) + 1);
   });
   assert.deepEqual([...seen].filter(([, n]) => n > 1), []);
@@ -30,7 +30,7 @@ test("lote atómico: un error no deja cambios", () => {
     () => applyOps(original, [{ op: "insert", node: { type: "rect" } }, { op: "delete", id: "no-existe" }]),
     /op\[1\]/,
   );
-  assert.equal(original.children.length, 2);
+  assert.equal(original.pages[0].children.length, 2);
 });
 
 test("props inválidas dan error claro", () => {

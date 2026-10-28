@@ -8,10 +8,10 @@ import { starterDocument } from "./starter.ts";
 function makeDoc(children: JavNode[]): JavDocument {
   return {
     format: "jav",
-    version: 1,
+    version: 2,
     name: "Prueba",
     variables: {},
-    children,
+    pages: [{ id: "page-1", name: "Página 1", children }],
     meta: { createdWith: "Jav Design", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" },
   };
 }
@@ -241,4 +241,82 @@ test("sin ids, el resumen se lee como texto para personas", () => {
   assert.equal(summary[0], "insertó frame «Sección» con 2 nodos en el canvas");
   assert.equal(summary[1], "cambió fill de frame «Sección»");
   assert.ok(summary.every((l) => !/\([a-z0-9]{6}\)/.test(l)));
+});
+
+// ---------- Páginas ----------
+
+function twoPageDoc(): JavDocument {
+  const doc = landing();
+  doc.pages.push({ id: "p-2", name: "Pantallas", children: [{ id: "scr", type: "frame", name: "Inicio", children: [] }] });
+  return doc;
+}
+
+test("frases de las ops de página", () => {
+  const doc = twoPageDoc();
+  const entries: OpEntry[] = [
+    { index: 0, op: "addPage", page: { id: "k2", name: "Componentes" } },
+    { index: 1, op: "renamePage", page: { id: "k2", name: "Componentes" }, name: "Sistema" },
+    { index: 2, op: "movePage", page: { id: "p-2", name: "Pantallas" }, position: 0 },
+    { index: 3, op: "duplicatePage", page: { id: "p-2", name: "Pantallas" }, copy: { id: "k3", name: "Pantallas (copia)" }, nodes: 12 },
+    { index: 4, op: "duplicatePage", page: { id: "p-2", name: "Vacía" }, copy: { id: "k4", name: "Vacía (copia)" }, nodes: 1 },
+    { index: 5, op: "deletePage", page: { id: "k5", name: "Borrador" }, removed: 0 },
+    { index: 6, op: "deletePage", page: { id: "k6", name: "Viejo" }, removed: 7 },
+    { index: 7, op: "deletePage", page: { id: "k7", name: "Uno" }, removed: 1 },
+  ];
+  const out = describeBatch(doc, entries, { comp: "k2" });
+  assert.deepEqual(out.summary, [
+    "creó la página «Componentes» (k2)",
+    "renombró la página «Componentes» a «Sistema»",
+    "movió la página «Pantallas» a la posición 1",
+    "duplicó la página «Pantallas» → «Pantallas (copia)» (12 nodos)",
+    "duplicó la página «Vacía» → «Vacía (copia)» (1 nodo)",
+    "borró la página «Borrador»",
+    "borró la página «Viejo» y sus 7 nodos",
+    "borró la página «Uno» y su nodo",
+  ]);
+  assert.equal(out.created, "", "las páginas no aparecen en el árbol de nodos creados");
+  // Sin ids (feed de actividad).
+  assert.equal(describeBatch(doc, entries.slice(0, 1), {}, { ids: false }).summary[0], "creó la página «Componentes»");
+});
+
+test("{p}: «el canvas» con una página y «la página «X»» con varias", () => {
+  const single = landing();
+  const multi = twoPageDoc();
+  const entries: OpEntry[] = [
+    { index: 0, op: "insert", parent: null, page: { id: "p-2", name: "Pantallas" }, created: ["box"] },
+    { index: 1, op: "move", target: { id: "ico", type: "icon" }, parent: null, page: { id: "p-2", name: "Pantallas" } },
+    { index: 2, op: "insert", created: ["scr"] },
+  ];
+  assert.deepEqual(describeBatch(single, entries.slice(0, 2), {}).summary, [
+    "insertó rectángulo (box) en el canvas",
+    "movió icono (ico) a el canvas",
+  ]);
+  assert.deepEqual(describeBatch(multi, entries, {}).summary, [
+    "insertó rectángulo (box) en la página «Pantallas»",
+    "movió icono (ico) a la página «Pantallas»",
+    "insertó frame «Inicio» (scr) en la página «Pantallas»",
+  ]);
+  // Nombre actual de la página si cambió después en el lote.
+  multi.pages[1].name = "Vistas";
+  assert.equal(describeBatch(multi, entries.slice(0, 1), {}).summary[0], "insertó rectángulo (box) en la página «Vistas»");
+});
+
+test("resumen de un lote real con páginas", () => {
+  const { doc, entries, bindings, warnings } = applyOps(starterDocument(), [
+    { op: "addPage", name: "Pantallas", as: "s" },
+    { op: "insert", page: "@s", node: { type: "frame", name: "Inicio", children: [{ type: "instance", ref: "jav-button" }] } },
+    { op: "renamePage", page: "@s", name: "Vistas" },
+    { op: "duplicatePage", page: "Página 1", name: "Kit" },
+    { op: "movePage", page: "Kit", index: 0 },
+    { op: "deletePage", page: "Kit" },
+  ]);
+  const { summary } = describeBatch(doc, entries, bindings);
+  assert.equal(summary[0], `creó la página «Pantallas» (${bindings.s})`);
+  assert.match(summary[1], /^insertó frame «Inicio» \(\w+\) con 2 nodos en la página «Vistas»$/);
+  assert.equal(summary[2], "renombró la página «Pantallas» a «Vistas»");
+  assert.match(summary[3], /^duplicó la página «Página 1» → «Kit» \(\d+ nodos\)$/);
+  assert.equal(summary[4], "movió la página «Kit» a la posición 1");
+  assert.match(summary[5], /^borró la página «Kit» y sus \d+ nodos$/);
+  assert.equal(warnings.length, 1, "el aviso de componentes copiados");
+  assert.deepEqual(doc.pages.map((p) => p.name), ["Página 1", "Vistas"]);
 });

@@ -1,5 +1,7 @@
 import { canonicalIcon, FALLBACK_ICON } from "./icons.ts";
+import { resolvePage } from "./pages.ts";
 import { expandInstance } from "./resolve.ts";
+import { commentSafe } from "./safe.ts";
 import { cssText, nodeStyle, parentLayoutOf } from "./style.ts";
 import { locate } from "./tree.ts";
 import type { JavDocument, JavNode, ParentLayout } from "./types.ts";
@@ -10,6 +12,9 @@ const LUCIDE_SRI = "sha384-KbBG+Cdzk6eN6IszNtkSQeU6IJq84TBpyLQN+W8Fn8y0QNsTNiB+j
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Texto seguro dentro de `<!-- … -->`: una línea, escapado y sin `--` (que podría cerrar o invalidar el comentario). */
+const htmlComment = (s: string) => escapeHtml(commentSafe(s)).replace(/-{2,}/g, (m) => m.split("").join(" "));
 
 function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string): string {
   const concrete = node.type === "instance" ? expandInstance(doc, node) : node;
@@ -33,9 +38,18 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     : `${indent}<div style="${escapeHtml(style)}"${name}></div>`;
 }
 
-/** HTML autocontenido de un nodo (o de todo el documento si no se pasa id). */
-export function exportHtml(doc: JavDocument, nodeId?: string): string {
+export type HtmlTarget = string | { id?: string; page?: string };
+
+/**
+ * HTML autocontenido de un nodo o de una página entera.
+ * - `string` o `{ id }`: el nodo (en cualquier página), colocado en el origen.
+ * - `{ page }`: las raíces de esa página (id o nombre sin distinguir mayúsculas).
+ * - Sin destino: la primera página.
+ */
+export function exportHtml(doc: JavDocument, target?: HtmlTarget): string {
+  const { id: nodeId, page: pageRef } = typeof target === "string" ? { id: target, page: undefined } : (target ?? {});
   let body: string;
+  let title = doc.name;
   if (nodeId) {
     const found = locate(doc, nodeId);
     if (!found) throw new Error(`nodo "${nodeId}" no existe`);
@@ -44,7 +58,10 @@ export function exportHtml(doc: JavDocument, nodeId?: string): string {
     const layout = parentLayoutOf(found.parent) === "root" ? "root" : "none";
     body = render(doc, placed, layout, "    ");
   } else {
-    body = doc.children.map((n) => render(doc, n, "root", "    ")).join("\n");
+    const page = pageRef === undefined ? doc.pages[0] : resolvePage(doc, pageRef);
+    if (!page) throw new Error(`página "${pageRef}" no existe; usa el id o el nombre que da jav_get_state`);
+    title = `${doc.name} · ${page.name}`;
+    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    "))].join("\n");
   }
   return `<!doctype html>
 <html lang="es">
@@ -52,7 +69,7 @@ export function exportHtml(doc: JavDocument, nodeId?: string): string {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="generator" content="Jav Design">
-  <title>${escapeHtml(doc.name)}</title>
+  <title>${escapeHtml(title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>body{margin:0;background:#f4f3ef;font-family:Inter,system-ui,sans-serif}</style>

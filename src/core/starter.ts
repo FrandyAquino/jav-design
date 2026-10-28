@@ -1,4 +1,4 @@
-import type { JavDocument, JavNode, Variable } from "./types.ts";
+import type { JavDocument, JavNode, JavPage, Variable } from "./types.ts";
 
 export const JAV_VARIABLES: Record<string, Variable> = {
   "jav.ink": { type: "color", value: "#14131A", description: "Texto principal" },
@@ -347,14 +347,22 @@ export const JAV_DEMO: JavNode = {
   ],
 };
 
+/**
+ * Página única de una plantilla: «Página 1» con id `page-1`. Ningún nodo de las plantillas ni de los kits
+ * usa ese id (lo comprueba kits.test.ts).
+ */
+export function firstPage(children: JavNode[]): JavPage {
+  return { id: "page-1", name: "Página 1", children };
+}
+
 export function starterDocument(name = "Jav Starter"): JavDocument {
   const now = new Date().toISOString();
   return {
     format: "jav",
-    version: 1,
+    version: 2,
     name,
     variables: structuredClone(JAV_VARIABLES),
-    children: structuredClone([JAV_KIT, JAV_DEMO]),
+    pages: [firstPage(structuredClone([JAV_KIT, JAV_DEMO]))],
     meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
   };
 }
@@ -363,10 +371,10 @@ export function blankDocument(name: string): JavDocument {
   const now = new Date().toISOString();
   return {
     format: "jav",
-    version: 1,
+    version: 2,
     name,
     variables: structuredClone(JAV_VARIABLES),
-    children: [],
+    pages: [firstPage([])],
     meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
   };
 }

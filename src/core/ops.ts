@@ -1,22 +1,36 @@
-import { countNodes, labelOf, type NodeLabel, type OpEntry } from "./batchReport.ts";
+import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
 import { FALLBACK_ICON, iconWarning } from "./icons.ts";
 import { newId } from "./id.ts";
+import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "./pages.ts";
 import { JavValidationError, parseNodeInput, parseUpdateProps, reservedKeyMessage, reservedSegment, type NodeInput } from "./schema.ts";
 import { collectIds, isDescendant, locate, walk } from "./tree.ts";
-import type { JavDocument, JavNode } from "./types.ts";
+import type { JavDocument, JavNode, JavPage } from "./types.ts";
 
 /**
  * Operaciones de diseño. Un id que empieza por `@` apunta a un alias creado
  * con `as` en una operación anterior del mismo lote.
+ *
+ * `page` (id, nombre sin distinguir mayúsculas o `@alias` del lote) elige la página de destino
+ * cuando no hay `parent` (o es `"root"`). Con `parent` en otra página es error.
  */
 export type Op =
-  | { op: "insert"; parent?: string | null; index?: number; node: unknown; as?: string }
+  | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
   | { op: "update"; id: string; props: unknown }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
-  | { op: "move"; id: string; parent?: string | null; index?: number }
-  | { op: "duplicate"; id: string; parent?: string | null; index?: number; props?: unknown; overrides?: unknown; as?: string }
-  | { op: "repeat"; id: string; parent?: string | null; index?: number; items: unknown };
+  | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
+  | { op: "duplicate"; id: string; parent?: string | null; page?: string; index?: number; props?: unknown; overrides?: unknown; as?: string }
+  | { op: "repeat"; id: string; parent?: string | null; page?: string; index?: number; items: unknown }
+  | { op: "addPage"; name: string; index?: number; as?: string }
+  | { op: "renamePage"; page: string; name: string }
+  | { op: "movePage"; page: string; index: number }
+  | { op: "duplicatePage"; page: string; name?: string; as?: string }
+  | { op: "deletePage"; page: string };
+
+export interface ApplyOptions {
+  /** Página por defecto de los `insert` sin `parent` ni `page`: id o nombre. Sin ella, la primera. */
+  page?: string;
+}
 
 export interface BatchResult {
   doc: JavDocument;
@@ -25,6 +39,8 @@ export interface BatchResult {
   warnings: string[];
   /** Qué hizo cada op, para `describeBatch` (batchReport.ts). */
   entries: OpEntry[];
+  /** Ids de páginas creadas, duplicadas, renombradas, movidas o borradas, en orden y sin repetir. */
+  pages: string[];
 }
 
 export const MAX_OPS_PER_BATCH = 40;
@@ -47,12 +63,19 @@ export class JavOpError extends Error {
 /** Límite global del lote: no lleva prefijo `op[n]`. */
 class BatchLimitError extends JavValidationError {}
 
-export function applyOps(source: JavDocument, ops: Op[]): BatchResult {
+/** Error de página inexistente (sin prefijo `op[n]`; dentro de un lote lo añade `JavOpError`). */
+export function pageNotFoundMessage(ref: unknown): string {
+  return `página "${String(ref)}" no existe; usa el id o el nombre que da jav_get_state`;
+}
+
+export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}): BatchResult {
   if (!Array.isArray(ops) || ops.length === 0) throw new JavValidationError("ops debe ser un arreglo no vacío");
   if (ops.length > MAX_OPS_PER_BATCH) {
     throw new JavValidationError(`máximo ${MAX_OPS_PER_BATCH} operaciones por lote; divide el trabajo`);
   }
   const doc = structuredClone(source);
+  const start = opts.page === undefined ? doc.pages[0] : resolvePage(doc, opts.page);
+  if (!start) throw new JavValidationError(pageNotFoundMessage(opts.page));
   const ctx: Ctx = {
     taken: collectIds(doc),
     bindings: {},
@@ -63,6 +86,8 @@ export function applyOps(source: JavDocument, ops: Op[]): BatchResult {
     entries: [],
     created: 0,
     opIndex: 0,
+    defaultPage: start.id,
+    pages: [],
   };
   ops.forEach((op, i) => {
     ctx.opIndex = i;
@@ -81,7 +106,7 @@ export function applyOps(source: JavDocument, ops: Op[]): BatchResult {
   }
 
   doc.meta.updatedAt = new Date().toISOString();
-  return { doc, bindings: ctx.bindings, changed: [...ctx.changed], warnings: ctx.warnings, entries: ctx.entries };
+  return { doc, bindings: ctx.bindings, changed: [...ctx.changed], warnings: ctx.warnings, entries: ctx.entries, pages: ctx.pages };
 }
 
 interface Ctx {
@@ -96,6 +121,10 @@ interface Ctx {
   /** Nodos creados en el lote, para MAX_CREATED_PER_BATCH. */
   created: number;
   opIndex: number;
+  /** Id de la página por defecto del lote (opts.page o la primera). */
+  defaultPage: string;
+  /** Páginas tocadas por ops de página, para BatchResult.pages. */
+  pages: string[];
 }
 
 /** Rechaza `__proto__`, `constructor` y `prototype` como id, alias o clave (también como segmento). */
@@ -127,15 +156,69 @@ function countCreated(ctx: Ctx) {
   }
 }
 
-function containerOf(doc: JavDocument, ctx: Ctx, parent: string | null | undefined): { list: JavNode[]; node: JavNode | null } {
+// ---------- Páginas ----------
+
+/** Página por referencia del lote: `@alias`, id o nombre. */
+function pageRef(doc: JavDocument, ctx: Ctx, value: unknown): JavPage {
+  if (typeof value === "string" && value.startsWith("@")) assertSafeKey(value.slice(1));
+  const page = typeof value === "string" ? resolvePage(doc, value, ctx.bindings) : undefined;
+  if (!page) throw new Error(pageNotFoundMessage(value));
+  return page;
+}
+
+function defaultPage(doc: JavDocument, ctx: Ctx): JavPage {
+  const page = pageById(doc, ctx.defaultPage);
+  if (!page) throw new Error(pageNotFoundMessage(ctx.defaultPage));
+  return page;
+}
+
+function pageLabel(page: JavPage): PageLabel {
+  return { id: page.id, name: page.name };
+}
+
+function touchPage(ctx: Ctx, id: string) {
+  if (!ctx.pages.includes(id)) ctx.pages.push(id);
+}
+
+function checkPageName(doc: JavDocument, name: unknown, exceptId?: string): string {
+  const error = pageNameError(typeof name === "string" ? name : "", doc, exceptId);
+  if (error) throw new Error(error);
+  return (name as string).trim();
+}
+
+function checkPageLimit(doc: JavDocument) {
+  if (doc.pages.length >= MAX_PAGES) throw new Error(`máximo ${MAX_PAGES} páginas por documento`);
+}
+
+/** Índice de inserción: fuera de rango o no entero → al final. */
+function clampIndex(index: unknown, length: number): number {
+  return typeof index === "number" && Number.isInteger(index) && index >= 0 && index <= length ? index : length;
+}
+
+/**
+ * Contenedor de destino. Sin `parent` (o `"root"`) es la raíz de `page`, o de `fallback()` si no se da
+ * `page`. Con `parent` y `page`, el padre tiene que estar en esa página.
+ */
+function containerOf(
+  doc: JavDocument,
+  ctx: Ctx,
+  parent: string | null | undefined,
+  page: string | undefined,
+  fallback: () => JavPage,
+): { list: JavNode[]; node: JavNode | null; page: JavPage } {
+  const wanted = page === undefined ? undefined : pageRef(doc, ctx, page);
   if (parent === undefined || parent === null || parent === "root") {
-    return { list: doc.children, node: null };
+    const target = wanted ?? fallback();
+    return { list: target.children, node: null, page: target };
   }
   const found = locate(doc, ref(ctx, parent));
   if (!found) throw new Error(`padre "${parent}" no existe`);
+  if (wanted && found.page.id !== wanted.id) {
+    throw new Error(`"${parent}" está en la página «${found.page.name}», no en «${wanted.name}»`);
+  }
   if (found.node.type !== "frame") throw new Error(`"${parent}" es ${found.node.type}; solo los frames contienen hijos`);
   found.node.children ??= [];
-  return { list: found.node.children, node: found.node };
+  return { list: found.node.children, node: found.node, page: found.page };
 }
 
 // ---------- Avisos de iconos ----------
@@ -388,10 +471,10 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const input = parseNodeInput(op.node);
       if (op.as) input.as = op.as;
       checkInputIcons(ctx, input);
-      const { list, node: parent } = containerOf(doc, ctx, op.parent);
+      const { list, node: parent, page } = containerOf(doc, ctx, op.parent, op.page, () => defaultPage(doc, ctx));
       const node = materialize(doc, ctx, input);
       insertAt(list, node, op.index);
-      ctx.entries.push({ index, op: "insert", parent: label(doc, parent), created: [node.id], nodes: countNodes(node) });
+      ctx.entries.push({ index, op: "insert", parent: label(doc, parent), page: pageLabel(page), created: [node.id], nodes: countNodes(node) });
       return;
     }
     case "update": {
@@ -403,18 +486,19 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       if (found) {
         applyProps(found.node, props);
         ctx.changed.add(id);
-        ctx.entries.push({ index, op: "update", target: labelOf(found.node, doc), keys });
+        ctx.entries.push({ index, op: "update", target: labelOf(found.node, doc), page: pageLabel(found.page), keys });
         return;
       }
       // `instancia/hijo` → override dentro de la instancia.
       const slash = id.indexOf("/");
       if (slash > 0) {
-        const inst = locate(doc, id.slice(0, slash))?.node;
-        if (inst?.type === "instance") {
+        const located = locate(doc, id.slice(0, slash));
+        const inst = located?.node;
+        if (located && inst?.type === "instance") {
           const key = id.slice(slash + 1);
           patchOverride(inst, key, props);
           ctx.changed.add(inst.id);
-          ctx.entries.push({ index, op: "update", target: labelOf(inst, doc), keys, child: key });
+          ctx.entries.push({ index, op: "update", target: labelOf(inst, doc), page: pageLabel(located.page), keys, child: key });
           return;
         }
       }
@@ -435,7 +519,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       input.id ??= id;
       const node = materialize(doc, ctx, input);
       found.siblings[found.index] = node;
-      ctx.entries.push({ index, op: "replace", target: previous, parent: label(doc, found.parent), created: [node.id], nodes: countNodes(node) });
+      ctx.entries.push({ index, op: "replace", target: previous, parent: label(doc, found.parent), page: pageLabel(found.page), created: [node.id], nodes: countNodes(node) });
       return;
     }
     case "delete": {
@@ -447,7 +531,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const removed = countSubtree(found.node);
       found.siblings.splice(found.index, 1);
       ctx.changed.add(found.parent?.id ?? id);
-      ctx.entries.push({ index, op: "delete", target, parent: label(doc, found.parent), removed });
+      ctx.entries.push({ index, op: "delete", target, parent: label(doc, found.parent), page: pageLabel(found.page), removed });
       return;
     }
     case "move": {
@@ -458,11 +542,12 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       if (parentId && (parentId === id || isDescendant(found.node, parentId))) {
         throw new Error("no se puede mover un nodo dentro de sí mismo");
       }
+      // Sin parent ni page se queda en la raíz de su página actual.
+      const { list, node: parent, page } = containerOf(doc, ctx, parentId, op.page, () => found.page);
       found.siblings.splice(found.index, 1);
-      const { list, node: parent } = containerOf(doc, ctx, parentId);
       insertAt(list, found.node, op.index);
       ctx.changed.add(id);
-      ctx.entries.push({ index, op: "move", target: labelOf(found.node, doc), parent: label(doc, parent) });
+      ctx.entries.push({ index, op: "move", target: labelOf(found.node, doc), parent: label(doc, parent), page: pageLabel(page) });
       return;
     }
     case "duplicate": {
@@ -471,15 +556,18 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       if (!found) throw new Error(`nodo "${op.id}" no existe`);
       const { copy, keys } = makeCopy(doc, ctx, found.node, { as: op.as, props: op.props ?? undefined, overrides: op.overrides }, "");
       let parent: JavNode | null;
-      if (op.parent === undefined) {
+      let page: JavPage;
+      if (op.parent === undefined && op.page === undefined) {
         insertAt(found.siblings, copy, op.index ?? found.index + 1);
         parent = found.parent;
+        page = found.page;
       } else {
-        const container = containerOf(doc, ctx, op.parent);
+        const container = containerOf(doc, ctx, op.parent, op.page, () => found.page);
         insertAt(container.list, copy, op.index);
         parent = container.node;
+        page = container.page;
       }
-      ctx.entries.push({ index, op: "duplicate", target: labelOf(found.node, doc), parent: label(doc, parent), created: [copy.id], nodes: countNodes(copy), ...(keys.length ? { keys } : {}) });
+      ctx.entries.push({ index, op: "duplicate", target: labelOf(found.node, doc), parent: label(doc, parent), page: pageLabel(page), created: [copy.id], nodes: countNodes(copy), ...(keys.length ? { keys } : {}) });
       return;
     }
     case "repeat": {
@@ -493,15 +581,18 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       // Contenedor y posición inicial; las copias quedan consecutivas en el orden de items.
       let list: JavNode[];
       let parent: JavNode | null;
+      let page: JavPage;
       let at: number;
-      if (op.parent === undefined) {
+      if (op.parent === undefined && op.page === undefined) {
         list = found.siblings;
         parent = found.parent;
+        page = found.page;
         at = op.index ?? found.index + 1;
       } else {
-        const container = containerOf(doc, ctx, op.parent);
+        const container = containerOf(doc, ctx, op.parent, op.page, () => found.page);
         list = container.list;
         parent = container.node;
+        page = container.page;
         at = op.index ?? list.length;
       }
       if (at < 0 || at > list.length) at = list.length;
@@ -515,12 +606,90 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         nodes += countNodes(copy);
         for (const k of keys) if (!allKeys.includes(k)) allKeys.push(k);
       });
-      ctx.entries.push({ index, op: "repeat", target: labelOf(found.node, doc), parent: label(doc, parent), created, nodes, ...(allKeys.length ? { keys: allKeys } : {}) });
+      ctx.entries.push({ index, op: "repeat", target: labelOf(found.node, doc), parent: label(doc, parent), page: pageLabel(page), created, nodes, ...(allKeys.length ? { keys: allKeys } : {}) });
+      return;
+    }
+    case "addPage": {
+      checkPageLimit(doc);
+      const name = checkPageName(doc, op.name);
+      const page: JavPage = { id: newId(ctx.taken), name, children: [] };
+      if (op.as) bind(ctx, op.as, page.id);
+      doc.pages.splice(clampIndex(op.index, doc.pages.length), 0, page);
+      touchPage(ctx, page.id);
+      ctx.entries.push({ index, op: "addPage", page: pageLabel(page) });
+      return;
+    }
+    case "renamePage": {
+      const page = pageRef(doc, ctx, op.page);
+      const before = pageLabel(page);
+      page.name = checkPageName(doc, op.name, page.id);
+      touchPage(ctx, page.id);
+      ctx.entries.push({ index, op: "renamePage", page: before, name: page.name });
+      return;
+    }
+    case "movePage": {
+      const page = pageRef(doc, ctx, op.page);
+      if (typeof op.index !== "number" || !Number.isInteger(op.index)) throw new Error('movePage necesita "index" (entero, 0 = la primera)');
+      doc.pages.splice(doc.pages.indexOf(page), 1);
+      const at = clampIndex(op.index, doc.pages.length);
+      doc.pages.splice(at, 0, page);
+      touchPage(ctx, page.id);
+      ctx.entries.push({ index, op: "movePage", page: pageLabel(page), position: at });
+      return;
+    }
+    case "duplicatePage": {
+      const page = pageRef(doc, ctx, op.page);
+      checkPageLimit(doc);
+      const name = op.name === undefined ? copyPageName(doc, page.name) : checkPageName(doc, op.name);
+      const id = newId(ctx.taken);
+      const map = new Map<string, string>();
+      const children = page.children.map((c) => cloneWithNewIds(c, ctx, map));
+      // Las copias de componentes pasan a frames normales; las instancias siguen apuntando a los originales.
+      let demoted = 0;
+      walk(children, (n) => {
+        if (n.reusable) {
+          delete n.reusable;
+          demoted++;
+        }
+        ctx.changed.add(n.id);
+      });
+      if (demoted > 0) {
+        ctx.warnings.push(`op[${index}] · los componentes de «${page.name}» se copiaron como frames normales; las instancias siguen apuntando a los originales`);
+      }
+      const copy: JavPage = { id, name, children };
+      if (op.as) bind(ctx, op.as, id);
+      doc.pages.splice(doc.pages.indexOf(page) + 1, 0, copy);
+      touchPage(ctx, id);
+      ctx.entries.push({ index, op: "duplicatePage", page: pageLabel(page), copy: pageLabel(copy), nodes: map.size });
+      return;
+    }
+    case "deletePage": {
+      const page = pageRef(doc, ctx, op.page);
+      if (doc.pages.length <= 1) throw new Error("un documento necesita al menos una página");
+      const own = new Set<string>();
+      let removed = 0;
+      walk(page.children, (n) => {
+        removed++;
+        if (n.reusable) own.add(n.id);
+      });
+      doc.pages.splice(doc.pages.indexOf(page), 1);
+      const used = new Set<string>();
+      for (const other of doc.pages) {
+        walk(other.children, (n) => {
+          if (n.type === "instance" && n.ref && own.has(n.ref)) used.add(n.ref);
+        });
+      }
+      if (used.size > 0) {
+        const k = used.size === 1 ? "1 componente usado" : `${used.size} componentes usados`;
+        ctx.warnings.push(`op[${index}] · se borró la página «${page.name}» con ${k} en otras páginas; sus instancias quedan vacías`);
+      }
+      touchPage(ctx, page.id);
+      ctx.entries.push({ index, op: "deletePage", page: pageLabel(page), removed });
       return;
     }
     default:
       throw new Error(
-        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat`,
+        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat, o una op de página (addPage, renamePage, movePage, duplicatePage, deletePage)`,
       );
   }
 }
