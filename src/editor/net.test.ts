@@ -125,7 +125,11 @@ test("el setPage pendiente caduca a los 2 s o con un error", () => {
     Date.now = realNow;
   }
   useEditor.getState().setPage("page-2");
-  socket().receive({ type: "error", message: "no existe la página" });
+  // Un error ajeno (p. ej. el aviso de un envío al agente) no suelta la página pendiente.
+  socket().receive({ type: "error", message: "adjuntos inválidos" });
+  socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
+  assert.equal(useEditor.getState().pageId, "page-2");
+  socket().receive({ type: "error", message: 'página "page-2" no existe; usa el id o el nombre que da jav_get_state' });
   socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
   assert.equal(useEditor.getState().pageId, "page-1");
 });

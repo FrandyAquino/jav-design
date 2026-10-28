@@ -193,16 +193,15 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
       if (latest.docId && latest.docId !== s.docId) return;
       const key = latest.nodeIds.join(",");
       if (lastIds.current.get(latest.agent) === key) return;
+      const found = presencePage(s.doc, latest);
+      const page = found && s.doc?.pages.some((p) => p.id === found) ? found : s.pageId;
+      // Solo mirar (p. ej. «Capturando») en otra página no te saca de la tuya: la captura se hace fuera de pantalla.
+      // No se recuerda la clave, para seguirle si luego edita esos mismos nodos.
+      if (page !== s.pageId && LOOK_ACTIONS.has(latest.action)) return;
       lastIds.current.set(latest.agent, key);
       if (Date.now() - lastUser.current < USER_GRACE_MS) return;
       // Trabaja en otra página: se cambia a ella y después se centra cuando sus nodos estén en el DOM.
-      const found = presencePage(s.doc, latest);
-      const page = found && s.doc?.pages.some((p) => p.id === found) ? found : s.pageId;
-      if (page !== s.pageId) {
-        // Solo mirar (p. ej. «Capturando») en otra página no te saca de la tuya: la captura se hace fuera de pantalla.
-        if (LOOK_ACTIONS.has(latest.action)) return;
-        s.setPage(page);
-      }
+      if (page !== s.pageId) s.setPage(page);
       // La presencia llega antes que el documento actualizado: se reintenta unos frames hasta que
       // los nodos nuevos estén en el DOM (máx. ~1 s).
       let tries = 0;

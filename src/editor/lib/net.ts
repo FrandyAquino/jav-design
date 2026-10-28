@@ -210,8 +210,8 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       for (const listener of agentErrorListeners) listener(msg.ref, msg.message);
       return;
     case "error":
-      // Si el cambio de página falló no llegará su eco.
-      pendingPage = null;
+      // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.
+      if (pendingPage && typeof msg.message === "string" && msg.message.includes(`"${pendingPage.page}"`)) pendingPage = null;
       showError(msg.message);
       return;
     case "screenshot":
