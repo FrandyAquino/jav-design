@@ -1,6 +1,20 @@
+import { pageById } from "../../core/pages.ts";
 import { parentLayoutOf } from "../../core/style.ts";
 import { locate } from "../../core/tree.ts";
-import type { JavDocument, JavNode } from "../../core/types.ts";
+import type { JavDocument, JavNode, JavPage } from "../../core/types.ts";
+
+const NO_ROOTS: JavNode[] = [];
+
+/** Página activa: la de `pageId` si existe; si no (p. ej. aún no llegó el doc nuevo), la primera. */
+export function activePage(state: { doc: JavDocument | null; pageId: string }): JavPage | undefined {
+  if (!state.doc) return undefined;
+  return pageById(state.doc, state.pageId) ?? state.doc.pages[0];
+}
+
+/** Hijos raíz de una página. Devuelve el array del documento (o uno vacío constante): estable para selectores. */
+export function pageRoots(doc: JavDocument | null, pageId: string): JavNode[] {
+  return (doc && pageById(doc, pageId)?.children) || NO_ROOTS;
+}
 
 /** ¿Se puede mover libremente (x/y)? Solo en la raíz o dentro de frames sin auto-layout. */
 export function isAbsolute(doc: JavDocument, id: string): boolean {

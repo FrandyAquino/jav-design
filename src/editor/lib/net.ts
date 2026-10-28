@@ -1,15 +1,16 @@
 import type { AgentSettings, ProviderCapabilities } from "../../core/agentSettings.ts";
-import type { AgentProvider, AgentRole, ChatThread, ProviderInfo } from "../../core/chat.ts";
+import type { AgentProvider, AgentRole, ChatAttachment, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { Op } from "../../core/ops.ts";
 import type { JavDocument, Variable } from "../../core/types.ts";
-import { useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "./store.ts";
+import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "./store.ts";
 
 type ServerMessage =
-  | { type: "doc"; id: string; doc: JavDocument; documents: DocInfo[] }
+  | { type: "doc"; id: string; page?: string; doc: JavDocument; documents: DocInfo[] }
+  | { type: "page"; id: string; page: string }
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
-  | { type: "screenshot"; reqId: number; id: string; scale: number; context?: number }
+  | { type: "screenshot"; reqId: number; id?: string; page: string; scale: number; context?: number }
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
   | { type: "agent:thread"; thread: ChatThread }
   | { type: "agent:removed"; id: string }
@@ -24,7 +25,13 @@ function send(message: unknown) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
 
-export const sendOps = (ops: Op[], intent?: string) => send({ type: "ops", ops, intent });
+/** Ops sobre la página activa del editor (el servidor la usa para insertar en la raíz y validar). */
+export const sendOps = (ops: Op[], intent?: string) => {
+  const page = useEditor.getState().pageId;
+  send({ type: "ops", ops, intent, ...(page ? { page } : {}) });
+};
+/** Pide al servidor cambiar la página activa. Usa `useEditor.getState().setPage`, que además cambia la vista. */
+export const openPage = (id: string) => send({ type: "page", id });
 export const updateNode = (id: string, props: Record<string, unknown>) => sendOps([{ op: "update", id, props }]);
 export const undo = () => send({ type: "undo" });
 export const redo = () => send({ type: "redo" });
@@ -43,9 +50,40 @@ export function sendToAgent(input: {
   role: AgentRole;
   review: number;
   withSelection: boolean;
+  attachments?: ChatAttachment[];
 }) {
   pendingRef = Math.random().toString(36).slice(2);
-  send({ type: "agent:send", ref: pendingRef, ...input, threadId: input.threadId ?? undefined });
+  // Del adjunto solo viajan id, nombre y origen: tipo y medidas los deriva el servidor del disco.
+  const attachments = input.attachments?.length
+    ? input.attachments.map((a) => ({ id: a.id, name: a.name, source: a.source }))
+    : undefined;
+  send({ type: "agent:send", ref: pendingRef, ...input, threadId: input.threadId ?? undefined, attachments });
+}
+
+/**
+ * Sube una imagen del chat (`POST /api/attachments`). Devuelve el adjunto con tipo y medidas del servidor.
+ * Lanza un `Error` con el texto listo para `showError` («No se pudo adjuntar «x»: …» o el de cuota llena).
+ */
+export async function uploadAttachment(blob: Blob, name: string, source: "upload" | "capture" = "upload"): Promise<ChatAttachment> {
+  const fail = (reason: string) => new Error(`No se pudo adjuntar «${name}»: ${reason}`);
+  let res: Response;
+  try {
+    res = await fetch(`/api/attachments?name=${encodeURIComponent(name)}&source=${source}`, {
+      method: "POST",
+      headers: { "x-jav-client": "editor", "Content-Type": blob.type || "application/octet-stream" },
+      body: blob,
+    });
+  } catch {
+    throw fail("no hay conexión con el servidor Jav");
+  }
+  type UploadReply = { ok?: boolean; attachment?: ChatAttachment; error?: string };
+  // Respuesta sin JSON: se informa con el código.
+  const body = (await res.json().catch(() => null)) as UploadReply | null;
+  if (res.ok && body?.ok && body.attachment) return body.attachment;
+  const reason = typeof body?.error === "string" && body.error ? body.error : `el servidor respondió ${res.status}`;
+  // La cuota llena ya es una frase completa (B1).
+  if (res.status === 507) throw new Error(reason);
+  throw fail(reason);
 }
 export const stopAgent = (threadId: string) => send({ type: "agent:stop", threadId });
 /** Aprueba (y ejecuta) o descarta el plan que propuso el agente. */
@@ -63,15 +101,22 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
   switch (msg.type) {
     case "doc": {
       const switched = msg.id !== state.docId;
+      const page = typeof msg.page === "string" && msg.page ? msg.page : (!switched && state.pageId) || msg.doc.pages[0]?.id || "";
+      const moved = switched || page !== state.pageId;
       useEditor.setState({
         doc: msg.doc,
-        docId: msg.id,
         documents: msg.documents,
         patches: {},
-        ...(switched ? { selection: [], editingText: null, hover: null, flash: {}, presence: {}, fitRequest: state.fitRequest + 1 } : {}),
+        ...(moved ? enterPage(state, msg.id, page) : {}),
+        ...(switched ? { flash: {}, presence: {} } : {}),
       });
       return;
     }
+    case "page":
+      // De otro documento: llegará su "doc" con la página. Puede llegar antes del "doc" que la contiene.
+      if (msg.id !== state.docId || !msg.page || msg.page === state.pageId) return;
+      useEditor.setState(enterPage(state, state.docId, msg.page));
+      return;
     case "activity:history":
       useEditor.setState({ activity: msg.entries });
       return;
@@ -115,7 +160,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "screenshot":
       // Capture code is substantial and only needed when an agent requests a screenshot.
-      import("./screenshot.ts").then(({ screenshot }) => screenshot(msg.id, msg.scale, msg.context))
+      import("./screenshot.ts").then(({ screenshot }) => screenshot({ id: msg.id, page: msg.page, scale: msg.scale, context: msg.context }))
         .then((data) => {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
         })
