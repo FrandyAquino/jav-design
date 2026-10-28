@@ -1,0 +1,37 @@
+import type { ServerResponse } from "node:http";
+import { pageParam, type Rpc } from "../api/rpc.ts";
+import type { DocStore } from "../storage/documents.ts";
+import { errorMessage, json } from "./respond.ts";
+
+/** GET /api/export?format=html|react|theme&node=<id>&page=<ref>: descarga desde el menú Exportar del editor. */
+export function createExportHandler(rpc: Rpc, store: DocStore) {
+  return async (res: ServerResponse, url: URL) => {
+    const node = url.searchParams.get("node") ?? undefined;
+    const pageRef = url.searchParams.get("page") || undefined;
+    const format = url.searchParams.get("format") ?? "html";
+    const doc = await store.get();
+    const download = (body: string, type: string, filename: string) => {
+      res.writeHead(200, { "content-type": `${type}; charset=utf-8`, "content-disposition": `attachment; filename="${filename}"` });
+      res.end(body);
+    };
+    if (format === "html") {
+      // Sin nodo: la página pedida (id, nombre o @alias) o, sin ella, la activa.
+      let pageName = "";
+      if (!node && pageRef) {
+        try {
+          pageName = pageParam(doc, { page: pageRef }, store.activePage()).name;
+        } catch (err) {
+          return json(res, 404, { ok: false, error: errorMessage(err) });
+        }
+      }
+      const { html } = (await rpc.exportHtml(node ? { id: node } : { page: pageRef })) as { html: string };
+      const base = pageName && doc.pages.length > 1 ? `${doc.name}-${pageName}` : doc.name;
+      return download(html, "text/html", `${base.replace(/[^\w.-]+/g, "-")}.html`);
+    }
+    if (!node) return json(res, 400, { ok: false, error: "selecciona un frame para exportar a React" });
+    const out = (await rpc.exportReact({ id: node })) as { name: string; tsx: string; css: string; themeFile: string };
+    if (format === "react") return download(out.tsx, "text/plain", `${out.name}.tsx`);
+    if (format === "theme") return download(out.css, "text/css", out.themeFile);
+    return json(res, 400, { ok: false, error: `formato desconocido "${format}"` });
+  };
+}

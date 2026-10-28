@@ -85,7 +85,10 @@ export function pageParam(doc: JavDocument, p: Params, active?: string): JavPage
 
 const pageRef = (page: JavPage) => ({ id: page.id, name: page.name });
 
-export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource): Record<string, Handler> {
+/** Métodos RPC por nombre: los comparten el MCP (`POST /api/rpc`), el editor (WebSocket) y la exportación HTTP. */
+export type Rpc = Record<string, Handler>;
+
+export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource): Rpc {
   const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : store.active);
   const pageFor = (doc: JavDocument, id: string, p: Params) => pageParam(doc, p, store.activePage(id));
   // Las mutaciones de un documento (leer → aplicar → commit) van en cola: dos lotes concurrentes
