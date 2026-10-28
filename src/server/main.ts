@@ -3,12 +3,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { CAPABILITIES } from "../core/agentSettings.ts";
-import type { AgentProvider, AgentRole } from "../core/chat.ts";
+import { ATTACHMENT_EXT, cleanAttachmentName, MAX_ATTACHMENT_BYTES, type AgentProvider, type AgentRole, type ChatAttachment } from "../core/chat.ts";
 import type { Op } from "../core/ops.ts";
+import { pageById, pageOf, resolvePage } from "../core/pages.ts";
 import { findResolved } from "../core/resolve.ts";
 import type { Variable } from "../core/types.ts";
-import { AgentRunner } from "./agents.ts";
-import { createRpc, type EditorBridge } from "./rpc.ts";
+import { AgentRunner, type AttachmentInput } from "./agents.ts";
+import { ATTACHMENT_ERRORS, ATTACHMENT_MIME, AttachmentError, AttachmentStore } from "./attachments.ts";
+import { createRpc, pageParam, type EditorBridge } from "./rpc.ts";
 import { DocStore } from "./store.ts";
 import { securityHeaders, serveStatic } from "./static.ts";
 
@@ -23,6 +25,9 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DIST = process.env.JAV_DIST_DIR ?? join(ROOT, "dist");
 const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"));
 await store.init();
+// Imágenes del chat en `documents/.attachments` (0700). Las usan el RPC (`attachment:` → canvas) y los agentes.
+const attachments = new AttachmentStore(store.dir);
+await attachments.init();
 
 const agents = new AgentRunner(store.dir, {
   port: JAV_PORT,
@@ -30,10 +35,12 @@ const agents = new AgentRunner(store.dir, {
     ? // Dentro de Electron: el propio ejecutable hace de Node.
       { command: process.execPath, args: [process.env.JAV_MCP_BUNDLE], env: { ELECTRON_RUN_AS_NODE: "1" } }
     : { command: join(ROOT, "node_modules/.bin/tsx"), args: [fileURLToPath(new URL("./mcp.ts", import.meta.url))] },
+  attachments,
   async context() {
     const doc = await store.get();
+    const pageId = store.activePage();
     const selection = store.selection.slice(0, 12).map((id) => ({ id, name: findResolved(doc, id)?.name ?? id }));
-    return { docId: store.active, docName: doc.name, selection };
+    return { docId: store.active, docName: doc.name, page: { id: pageId, name: pageById(doc, pageId)?.name ?? pageId }, selection };
   },
 });
 await agents.init();
@@ -65,7 +72,7 @@ const bridge: EditorBridge = {
   },
 };
 
-const rpc = createRpc(store, bridge);
+const rpc = createRpc(store, bridge, attachments);
 
 // ── Presencia de agentes: qué hace cada uno y sobre qué nodos (para verlos trabajar en vivo) ──
 const PRESENCE: Record<string, string> = {
@@ -86,14 +93,33 @@ const PRESENCE: Record<string, string> = {
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : typeof v === "string" ? [v] : []);
 
-function reportPresence(method: string, params: Record<string, unknown>, result: unknown) {
+async function reportPresence(method: string, params: Record<string, unknown>, result: unknown) {
   const agent = typeof params.agent === "string" ? params.agent.slice(0, 60) : null;
   const action = PRESENCE[method];
   if (!agent || agent === "Tú" || !action) return;
   const changed = result && typeof result === "object" && "changed" in result ? strings((result as { changed: unknown }).changed) : [];
   const nodeIds = [...new Set([...strings(params.ids), ...strings(params.id), ...changed])].slice(0, 40);
   const detail = typeof params.intent === "string" ? params.intent : typeof params.query === "string" ? params.query : undefined;
-  broadcast({ type: "presence", entry: { agent, action, detail: detail?.slice(0, 80), nodeIds, docId: store.active } });
+  const docId = typeof params.docId === "string" && params.docId ? params.docId : store.active;
+  broadcast({ type: "presence", entry: { agent, action, detail: detail?.slice(0, 80), nodeIds, docId, pageId: await presencePage(docId, params, nodeIds) } });
+}
+
+/** Página donde trabaja el agente: la del primer nodo que toca; si no, la del parámetro `page`; si no, la activa. */
+async function presencePage(docId: string, params: Record<string, unknown>, nodeIds: string[]): Promise<string | undefined> {
+  try {
+    const doc = await store.get(docId);
+    for (const id of nodeIds) {
+      const page = pageOf(doc, id);
+      if (page) return page.id;
+    }
+    if (typeof params.page === "string" && params.page) {
+      const page = resolvePage(doc, params.page);
+      if (page) return page.id;
+    }
+    return store.activePage(docId) || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function broadcast(message: unknown) {
@@ -110,7 +136,9 @@ function send(ws: WebSocket, data: string) {
 }
 
 async function sendDoc(ws?: WebSocket) {
-  const message = { type: "doc", id: store.active, doc: await store.get(), documents: await store.list() };
+  const id = store.active;
+  const doc = await store.get(id);
+  const message = { type: "doc", id, page: store.activePage(id), doc, documents: await store.list() };
   if (ws) send(ws, JSON.stringify(message));
   else broadcast(message);
 }
@@ -127,6 +155,8 @@ function scheduleDoc() {
 store.on("change", (id: string) => { if (id === store.active) scheduleDoc(); });
 store.on("active", scheduleDoc);
 store.on("activity", (entry) => broadcast({ type: "activity", entry }));
+// Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
+store.on("page", (docId: string, page: string) => broadcast({ type: "page", id: docId, page }));
 agents.on("thread", (thread) => broadcast({ type: "agent:thread", thread }));
 agents.on("removed", (id: string) => broadcast({ type: "agent:removed", id }));
 
@@ -134,7 +164,8 @@ type EditorMessage =
   | { type: "open"; id: string }
   | { type: "create"; name: string; template?: string }
   | { type: "kit"; kit: string; includeDemo?: boolean }
-  | { type: "ops"; ops: Op[]; intent?: string }
+  | { type: "page"; id: string }
+  | { type: "ops"; ops: Op[]; intent?: string; page?: string }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "selection"; ids: string[] }
@@ -150,6 +181,7 @@ type EditorMessage =
       role?: AgentRole;
       review?: number;
       withSelection?: boolean;
+      attachments?: AttachmentInput[];
     }
   | { type: "agent:plan"; threadId: string; approve: boolean; note?: string }
   | { type: "agent:stop"; threadId: string }
@@ -162,8 +194,12 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
       return rpc.openDocument({ id: msg.id });
     case "create":
       return rpc.createDocument({ name: msg.name, template: msg.template });
+    case "page":
+      if (typeof msg.id !== "string" || !msg.id) throw new Error("falta el id de la página");
+      return store.setActivePage(store.active, msg.id);
     case "ops":
-      return rpc.batch({ ops: msg.ops, intent: msg.intent, agent: "Tú" });
+      // Sin `page`, la activa (la que resuelve rpc.batch).
+      return rpc.batch({ ops: msg.ops, intent: msg.intent, agent: "Tú", ...(typeof msg.page === "string" && msg.page ? { page: msg.page } : {}) });
     case "kit":
       return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: "Tú" });
     case "undo":
@@ -176,7 +212,16 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
     case "variables":
       return rpc.setVariables({ variables: msg.variables, agent: "Tú" });
     case "agent:send": {
-      const thread = await agents.send(msg);
+      // Del cliente solo se toman id, nombre y origen; tipo y medidas los deriva el servidor del disco.
+      const attachments = Array.isArray(msg.attachments)
+        ? msg.attachments.map((a): AttachmentInput => ({
+            id: typeof a?.id === "string" ? a.id : "",
+            ...(typeof a?.name === "string" ? { name: a.name.slice(0, 200) } : {}),
+            ...(a?.source === "capture" ? { source: "capture" } : {}),
+          }))
+        : undefined;
+      if (msg.attachments !== undefined && !attachments) throw new Error("adjuntos inválidos");
+      const thread = await agents.send({ ...msg, attachments });
       // Solo quien lo pidió abre la conversación nueva.
       ws.send(JSON.stringify({ type: "agent:started", ref: msg.ref, threadId: thread.id }));
       return;
@@ -226,6 +271,105 @@ const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
 export const isAllowedHost = (host: string | undefined) => !!host && ALLOWED_HOSTS.has(host.toLowerCase());
 export const isAllowedOrigin = (origin: string | undefined) => !!origin && ALLOWED_ORIGINS.has(origin.toLowerCase());
 
+// ── Adjuntos del chat ────────────────────────────────────────────────
+/** Solo imágenes; el tipo real lo decide `sniffImage` (magic bytes), nunca la cabecera. Exigirla además fuerza preflight CORS. */
+const UPLOAD_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+/** Ruta exacta servible: 32 hex minúsculos + extensión del enum. Se compara con la ruta cruda, sin decodificar. */
+const ATTACHMENT_PATH = /^\/api\/attachments\/([a-f0-9]{32})\.(png|jpg|webp|gif)$/;
+const EXT_TYPE = Object.fromEntries(Object.entries(ATTACHMENT_EXT).map(([type, ext]) => [ext, type])) as Record<string, ChatAttachment["type"]>;
+
+/** Ruta tal como llegó (sin query): `new URL` normaliza `..` y `%2e%2e`, y aquí no se quiere eso. */
+const rawPath = (req: IncomingMessage) => (req.url ?? "/").split("?")[0];
+
+class TooLarge extends Error {}
+
+/** Lo que se descarta tras pasar el tope para poder contestar 413 limpio (el navegador ve la respuesta, no un reset). */
+const DRAIN_MAX = 16 * 1024 * 1024;
+
+/**
+ * Cuerpo binario con tope: en cuanto pasa de `max` deja de guardarlo. Sigue descartando hasta `DRAIN_MAX`
+ * para que el cliente reciba el 413; más allá (o si `content-length` ya lo pasa) corta la conexión.
+ */
+async function readBinary(req: IncomingMessage, max: number): Promise<Buffer> {
+  const declared = Number(req.headers["content-length"]);
+  if (Number.isFinite(declared) && declared > DRAIN_MAX) throw new TooLarge("cortar");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > DRAIN_MAX) throw new TooLarge("cortar");
+    if (size <= max) chunks.push(chunk as Buffer);
+  }
+  if (size > max) throw new TooLarge();
+  return Buffer.concat(chunks, size);
+}
+
+function notFound(res: ServerResponse) {
+  res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+  res.end("no encontrado");
+}
+
+async function handleAttachments(req: IncomingMessage, res: ServerResponse, url: URL) {
+  const raw = rawPath(req);
+  if (req.method === "POST" && raw === "/api/attachments") {
+    res.setHeader("cache-control", "no-store");
+    // Solo el editor: Origin presente y exacto (un agente o un script sin navegador no sube archivos) + cabecera propia.
+    if (req.headers["x-jav-client"] !== "editor") return json(res, 403, { ok: false, error: "falta x-jav-client" });
+    if (!isAllowedOrigin(req.headers.origin)) return json(res, 403, { ok: false, error: "origen no permitido" });
+    const contentType = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    if (!UPLOAD_TYPES.has(contentType)) return json(res, 415, { ok: false, error: ATTACHMENT_ERRORS.type });
+    let bytes: Buffer;
+    try {
+      bytes = await readBinary(req, MAX_ATTACHMENT_BYTES);
+    } catch (err) {
+      if (!(err instanceof TooLarge)) throw err;
+      res.setHeader("connection", "close");
+      // Cuerpo enorme: no se drena; se cierra la conexión tras responder.
+      if (err.message === "cortar") res.once("finish", () => req.destroy());
+      return json(res, 413, { ok: false, error: ATTACHMENT_ERRORS.size });
+    }
+    let stored;
+    try {
+      stored = await attachments.save(bytes);
+    } catch (err) {
+      if (!(err instanceof AttachmentError)) throw err;
+      const status = err.message === ATTACHMENT_ERRORS.size ? 413 : err.message === ATTACHMENT_ERRORS.quota ? 507 : 400;
+      return json(res, status, { ok: false, error: err.message });
+    }
+    const source: ChatAttachment["source"] = url.searchParams.get("source") === "capture" ? "capture" : "upload";
+    const attachment: ChatAttachment = {
+      id: stored.id,
+      type: stored.type,
+      width: stored.width,
+      height: stored.height,
+      bytes: stored.bytes,
+      name: cleanAttachmentName((url.searchParams.get("name") ?? "").slice(0, 200), stored.type),
+      source,
+    };
+    // Nunca la ruta en disco.
+    return json(res, 200, { ok: true, attachment });
+  }
+  if (req.method !== "GET" && req.method !== "HEAD") return notFound(res);
+  const match = ATTACHMENT_PATH.exec(raw);
+  if (!match) return notFound(res);
+  const [, id, ext] = match;
+  const info = await attachments.info(id);
+  // La extensión tiene que ser la del tipo detectado (un PNG no se sirve como .gif).
+  if (!info || EXT_TYPE[ext] !== info.type) return notFound(res);
+  const body = req.method === "HEAD" ? null : await attachments.read(id);
+  if (req.method === "GET" && !body) return notFound(res);
+  res.writeHead(200, {
+    "content-type": ATTACHMENT_MIME[info.type],
+    "content-length": String(info.bytes),
+    "cache-control": "private, max-age=31536000, immutable",
+    "cross-origin-resource-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    // Una imagen abierta sola no carga nada ni ejecuta nada.
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+  });
+  res.end(body ?? undefined);
+}
+
 const server = createServer(async (req, res) => {
   if (!isAllowedHost(req.headers.host)) {
     res.writeHead(421, { "content-type": "text/plain; charset=utf-8" });
@@ -245,14 +389,18 @@ const server = createServer(async (req, res) => {
       if (!handler) return json(res, 404, { ok: false, error: `método desconocido "${method}"` });
       try {
         const result = await handler(params ?? {});
-        reportPresence(method, params ?? {}, result);
+        void reportPresence(method, params ?? {}, result).catch(() => {});
         return json(res, 200, { ok: true, result });
       } catch (err) {
         return json(res, 200, { ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     }
+    if (url.pathname.startsWith("/api/attachments") || rawPath(req).startsWith("/api/attachments")) {
+      return await handleAttachments(req, res, url);
+    }
     if (url.pathname === "/api/export" && req.method === "GET") {
       const node = url.searchParams.get("node") ?? undefined;
+      const pageRef = url.searchParams.get("page") || undefined;
       const format = url.searchParams.get("format") ?? "html";
       const doc = await store.get();
       const download = (body: string, type: string, filename: string) => {
@@ -260,8 +408,18 @@ const server = createServer(async (req, res) => {
         res.end(body);
       };
       if (format === "html") {
-        const { html } = (await rpc.exportHtml({ id: node })) as { html: string };
-        return download(html, "text/html", `${doc.name.replace(/[^\w.-]+/g, "-")}.html`);
+        // Sin nodo: la página pedida (id, nombre o @alias) o, sin ella, la activa.
+        let pageName = "";
+        if (!node && pageRef) {
+          try {
+            pageName = pageParam(doc, { page: pageRef }, store.activePage()).name;
+          } catch (err) {
+            return json(res, 404, { ok: false, error: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        const { html } = (await rpc.exportHtml(node ? { id: node } : { page: pageRef })) as { html: string };
+        const base = pageName && doc.pages.length > 1 ? `${doc.name}-${pageName}` : doc.name;
+        return download(html, "text/html", `${base.replace(/[^\w.-]+/g, "-")}.html`);
       }
       if (!node) return json(res, 400, { ok: false, error: "selecciona un frame para exportar a React" });
       const out = (await rpc.exportReact({ id: node })) as { name: string; tsx: string; css: string; themeFile: string };
