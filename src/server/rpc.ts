@@ -87,6 +87,17 @@ const pageRef = (page: JavPage) => ({ id: page.id, name: page.name });
 export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource): Record<string, Handler> {
   const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : store.active);
   const pageFor = (doc: JavDocument, id: string, p: Params) => pageParam(doc, p, store.activePage(id));
+  // Las mutaciones de un documento (leer → aplicar → commit) van en cola: dos lotes concurrentes
+  // (editor por WS, otro agente) no pueden partir del mismo documento y pisarse. La E/S previa
+  // (adjuntos) se hace fuera de la cola, para no bloquear al resto mientras tanto.
+  const queues = new Map<string, Promise<unknown>>();
+  const exclusive = <T>(id: string, fn: () => Promise<T> | T): Promise<T> => {
+    const run = (queues.get(id) ?? Promise.resolve()).then(fn, fn);
+    const tail = run.then(() => undefined, () => undefined);
+    queues.set(id, tail);
+    void tail.then(() => { if (queues.get(id) === tail) queues.delete(id); });
+    return run;
+  };
 
   return {
     async health() {
@@ -183,21 +194,24 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     async batch(p) {
       const id = docId(p);
-      const doc = await store.get(id);
-      const page = pageFor(doc, id, p);
-      // Adjuntos antes de aplicar: un error descarta el lote entero.
+      // Adjuntos antes de leer el documento: un error descarta el lote entero y la E/S
+      // no queda entre la lectura y el commit.
       const ops = await resolveAttachmentSources(p.ops as Op[], attachments);
-      const result = applyOps(doc, ops, { page: page.id });
-      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
-      const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
-      const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
-      await store.commit(id, result.doc, {
-        agent,
-        summary: intent + feedSummary(result.doc, result.entries, result.bindings),
-        nodeIds: result.changed,
-        pageId: feedPage(result.doc, result.changed, result.pages, page.id),
+      return exclusive(id, async () => {
+        const doc = await store.get(id);
+        const page = pageFor(doc, id, p);
+        const result = applyOps(doc, ops, { page: page.id });
+        const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+        const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
+        const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
+        await store.commit(id, result.doc, {
+          agent,
+          summary: intent + feedSummary(result.doc, result.entries, result.bindings),
+          nodeIds: result.changed,
+          pageId: feedPage(result.doc, result.changed, result.pages, page.id),
+        });
+        return { summary, created, bindings: result.bindings, changed: result.changed, warnings: result.warnings, pages: result.pages };
       });
-      return { summary, created, bindings: result.bindings, changed: result.changed, warnings: result.warnings, pages: result.pages };
     },
 
     async getVariables(p) {
@@ -212,7 +226,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         if (reservedSegment(name)) throw new Error(reservedKeyMessage(name));
         clean[name] = v === null ? null : parseVariable(v, name);
       }
-      await store.setVariables(docId(p), clean, typeof p.agent === "string" ? p.agent : "Jav Agent");
+      const id = docId(p);
+      await exclusive(id, () => store.setVariables(id, clean, typeof p.agent === "string" ? p.agent : "Jav Agent"));
       return { ok: true };
     },
 
@@ -271,24 +286,28 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     async importKit(p) {
       const id = docId(p);
-      const doc = await store.get(id);
-      const page = pageFor(doc, id, p);
-      const kit = importKit(doc, str(p.kit, "kit"), p.includeDemo !== false, 120, page.id);
-      // Variables y nodos en un solo cambio, para que deshacer lo revierta entero.
-      const withVars = structuredClone(doc);
-      Object.assign(withVars.variables, kit.variables);
-      const result = applyOps(withVars, kit.ops, { page: page.id });
-      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
-      await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(str(p.kit, "kit"))?.name}`, nodeIds: result.changed, pageId: page.id });
-      return { components: kit.components, addedVariables: Object.keys(kit.variables), topLevel: kitRoots(result.doc, page.id, result.changed), page: page.id };
+      return exclusive(id, async () => {
+        const doc = await store.get(id);
+        const page = pageFor(doc, id, p);
+        const kit = importKit(doc, str(p.kit, "kit"), p.includeDemo !== false, 120, page.id);
+        // Variables y nodos en un solo cambio, para que deshacer lo revierta entero.
+        const withVars = structuredClone(doc);
+        Object.assign(withVars.variables, kit.variables);
+        const result = applyOps(withVars, kit.ops, { page: page.id });
+        const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+        await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(str(p.kit, "kit"))?.name}`, nodeIds: result.changed, pageId: page.id });
+        return { components: kit.components, addedVariables: Object.keys(kit.variables), topLevel: kitRoots(result.doc, page.id, result.changed), page: page.id };
+      });
     },
 
     async undo(p) {
-      return { undone: store.undo(docId(p), typeof p.agent === "string" ? p.agent : "Jav Agent") };
+      const id = docId(p);
+      return { undone: await exclusive(id, () => store.undo(id, typeof p.agent === "string" ? p.agent : "Jav Agent")) };
     },
 
     async redo(p) {
-      return { redone: store.redo(docId(p), typeof p.agent === "string" ? p.agent : "Jav Agent") };
+      const id = docId(p);
+      return { redone: await exclusive(id, () => store.redo(id, typeof p.agent === "string" ? p.agent : "Jav Agent")) };
     },
 
     async guidelines(p) {

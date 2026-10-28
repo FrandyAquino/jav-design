@@ -102,9 +102,9 @@ export async function checkImage(file: Blob, name: string): Promise<ImageInfo | 
 
 // ── Subida ───────────────────────────────────────────────────────────────
 
-async function upload(key: string, blob: Blob, name: string, source: "upload" | "capture") {
+async function upload(key: string, blob: Blob, name: string, source: "upload" | "capture", type?: AttachmentType) {
   try {
-    const attachment = await uploadAttachment(blob, name, source);
+    const attachment = await uploadAttachment(blob, name, source, type);
     // Si la quitaron mientras subía, no reaparece.
     setItems((prev) => prev.map((i) => (i.key === key ? { ...i, attachment, name: attachment.name } : i)));
   } catch (err) {
@@ -134,7 +134,8 @@ export async function addFiles(files: File[]) {
     const name = cleanAttachmentName(original, checked.type);
     const key = nextKey();
     setItems((prev) => [...prev, { key, name, preview: URL.createObjectURL(file) }]);
-    void upload(key, file, name, "upload");
+    // `File.type` puede venir vacío (o mal): se sube con el tipo detectado por magic bytes.
+    void upload(key, file, name, "upload", checked.type);
   }
   if (over) showError(MAX_MESSAGE);
 }
@@ -159,7 +160,7 @@ function reserve(names: string[]): string[] {
 function fill(key: string, blob: Blob, name: string) {
   if (!items().some((i) => i.key === key)) return;
   setItems((prev) => prev.map((i) => (i.key === key ? { ...i, name, preview: URL.createObjectURL(blob) } : i)));
-  void upload(key, blob, name, "capture");
+  void upload(key, blob, name, "capture", "png");
 }
 
 const drop = (keys: string[]) => setItems((prev) => prev.filter((i) => !keys.includes(i.key)));

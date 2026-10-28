@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { blankDocument } from "../core/starter.ts";
-import { AttachmentStore } from "./attachments.ts";
+import { AttachmentStore, type AttachmentSource } from "./attachments.ts";
 import { createRpc, type EditorBridge } from "./rpc.ts";
 import { DocStore } from "./store.ts";
 
@@ -177,6 +177,45 @@ test("attachment: inexistente descarta el lote", async () => {
     { message: `el adjunto "${"a".repeat(32)}" no existe (¿se borró la conversación?)` },
   );
   assert.equal(await store.get(), before);
+});
+
+test("un batch concurrente durante la E/S de adjuntos no se pierde", async () => {
+  const saved = await attachments.save(png(4, 3));
+  // Adjuntos lentos: `info` no responde hasta que la prueba lo libera.
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let waiting = () => {};
+  const started = new Promise<void>((resolve) => { waiting = resolve; });
+  const slow: AttachmentSource = {
+    async info(id) {
+      waiting();
+      await gate;
+      return attachments.info(id);
+    },
+    dataUri: (id, max) => attachments.dataUri(id, max),
+  };
+  const slowRpc = createRpc(store, bridge, slow);
+  const first = slowRpc.batch({ ops: [{ op: "insert", node: { type: "image", id: "lenta", src: `attachment:${saved.id}`, width: 4, height: 3 } }] });
+  await started;
+  // Mientras el primero espera, otro lote (editor u otro agente) hace commit.
+  await slowRpc.batch({ ops: [{ op: "insert", node: frame("rapido") }], agent: "Tú" });
+  release();
+  await first;
+  const ids = (await store.get()).pages[0].children.map((n) => n.id);
+  assert.ok(ids.includes("rapido"), "falta el cambio intermedio");
+  assert.ok(ids.includes("lenta"), "falta el cambio del lote lento");
+});
+
+test("batches concurrentes sin E/S se aplican en serie sin pisarse", async () => {
+  await Promise.all([
+    rpc.batch({ ops: [{ op: "insert", node: frame("a") }] }),
+    rpc.batch({ ops: [{ op: "insert", node: frame("b") }] }),
+    rpc.importKit({ kit: "shadcn", includeDemo: false }),
+    rpc.batch({ ops: [{ op: "insert", node: frame("c") }] }),
+  ]);
+  const ids = (await store.get()).pages[0].children.map((n) => n.id);
+  for (const id of ["a", "b", "c"]) assert.ok(ids.includes(id), `falta ${id}`);
+  assert.ok(ids.length > 3, "falta el kit");
 });
 
 test("exportHtml sin id exporta la página; importKit coloca el kit en la página pedida", async () => {

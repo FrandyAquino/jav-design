@@ -23,7 +23,7 @@ import { pageById } from "../../core/pages.ts";
 import { findResolved } from "../../core/resolve.ts";
 import { MAX_MESSAGE, addCapture, addFiles, detachTray, filesOf, isUploading, releaseTray, restoreTray, useTray, type TrayItem } from "../lib/attachments.ts";
 import { layerName } from "../lib/doc.ts";
-import { removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
+import { onAgentError, removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { normalizeSettings, PlanCard, SettingsButton, settingsSummary, useCapabilities } from "./AgentSettings.tsx";
 import { AttachButton, AttachmentTray, DropZone, MessageImages } from "./ChatAttachments.tsx";
@@ -664,8 +664,9 @@ const MENU_ITEM =
 const MENU_ITEM_COMPACT =
   "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
-/** Envío a la espera de confirmación: si el servidor responde con error, texto y adjuntos vuelven al compositor. */
+/** Envío a la espera de confirmación: si el servidor rechaza ese envío (`agent:error` con su `ref`), texto y adjuntos vuelven al compositor. */
 interface PendingSend {
+  ref: string;
   text: string;
   items: TrayItem[];
   at: number;
@@ -731,7 +732,8 @@ function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
 
-  // Confirmación del último envío: llega su mensaje al hilo (éxito) o un aviso de error (se restaura).
+  // Confirmación del último envío: llega su mensaje al hilo (éxito) o su propio `agent:error` (se restaura).
+  // Otros avisos de error (de otra acción del editor) no cuentan: restaurar entonces duplicaría el envío.
   useEffect(() => {
     const settle = () => {
       const p = pending.current;
@@ -749,15 +751,18 @@ function Composer({
         );
         if (arrived) return settle();
       }
-      if (s.error && s.error !== prev.error) {
-        pending.current = null;
-        setText((cur) => (cur.trim() ? cur : p.text));
-        restoreTray(p.items);
-      }
+    });
+    const unsubError = onAgentError((ref) => {
+      const p = pending.current;
+      if (!p || p.ref !== ref) return;
+      pending.current = null;
+      setText((cur) => (cur.trim() ? cur : p.text));
+      restoreTray(p.items);
     });
     const timer = setInterval(() => pending.current && Date.now() - pending.current.at > 20000 && settle(), 5000);
     return () => {
       unsub();
+      unsubError();
       clearInterval(timer);
       settle();
     };
@@ -766,9 +771,9 @@ function Composer({
   const submit = () => {
     if (!canSend) return;
     const attachments = tray.flatMap((i) => (i.attachment ? [i.attachment] : []));
-    sendToAgent({ threadId: thread?.id ?? null, provider, settings, prompt: text, role: prefs.role, review, withSelection: prefs.withSelection, attachments });
+    const ref = sendToAgent({ threadId: thread?.id ?? null, provider, settings, prompt: text, role: prefs.role, review, withSelection: prefs.withSelection, attachments });
     if (pending.current) releaseTray(pending.current.items);
-    pending.current = { text, items: detachTray(), at: Date.now() };
+    pending.current = { ref, text, items: detachTray(), at: Date.now() };
     setText("");
   };
 

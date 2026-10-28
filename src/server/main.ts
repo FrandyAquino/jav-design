@@ -220,8 +220,16 @@ async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
             ...(a?.source === "capture" ? { source: "capture" } : {}),
           }))
         : undefined;
-      if (msg.attachments !== undefined && !attachments) throw new Error("adjuntos inválidos");
-      const thread = await agents.send({ ...msg, attachments });
+      let thread: Awaited<ReturnType<typeof agents.send>>;
+      try {
+        if (msg.attachments !== undefined && !attachments) throw new Error("adjuntos inválidos");
+        thread = await agents.send({ ...msg, attachments });
+      } catch (err) {
+        // Con su `ref`, para que el compositor que lo envió (y solo ese) recupere texto y adjuntos.
+        // El `throw` mantiene el aviso visible de siempre (`{type:"error"}`).
+        ws.send(JSON.stringify({ type: "agent:error", ref: msg.ref, message: err instanceof Error ? err.message : String(err) }));
+        throw err;
+      }
       // Solo quien lo pidió abre la conversación nueva.
       ws.send(JSON.stringify({ type: "agent:started", ref: msg.ref, threadId: thread.id }));
       return;
