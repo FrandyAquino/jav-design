@@ -25,7 +25,6 @@ import { useEditor } from "./store.ts";
 
 export const ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 export const MAX_MESSAGE = `Máximo ${MAX_ATTACHMENTS} imágenes por mensaje`;
-export const TOO_HEAVY_FOR_CANVAS = "Pesa más de 3 MB; no se puede colocar en el canvas";
 
 /** Miniatura de la bandeja. Sin `attachment` está subiendo (o capturándose, si además no hay `preview`). */
 export interface TrayItem {

@@ -1,9 +1,9 @@
 /** Imágenes del chat (spec 007, B1–B3): clip, bandeja, capa de soltar, imágenes del historial y vista previa. */
-import { ImageOff, Loader2, Paperclip, X } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { ImageOff, Loader2, Paperclip, TriangleAlert, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { MAX_ATTACHMENTS, attachmentUrl, type ChatAttachment } from "../../core/chat.ts";
-import { ACCEPT, MAX_MESSAGE, TOO_HEAVY_FOR_CANVAS, addFiles, canPlace, describeAttachment, filesOf, placeAttachment, removeFromTray, useTray } from "../lib/attachments.ts";
+import { ACCEPT, MAX_MESSAGE, addFiles, canPlace, describeAttachment, filesOf, placeAttachment, removeFromTray, useTray } from "../lib/attachments.ts";
 import { useEditor } from "../lib/store.ts";
 
 // ── Clip ─────────────────────────────────────────────────────────────────
@@ -15,7 +15,7 @@ export function AttachButton() {
   return (
     <>
       <button
-        aria-label="Adjuntar imagen"
+        aria-label={full ? `Adjuntar imagen. ${MAX_MESSAGE}` : "Adjuntar imagen"}
         title={full ? MAX_MESSAGE : "Adjuntar imagen (PNG, JPG, WebP o GIF)"}
         aria-disabled={full || undefined}
         onClick={() => !full && input.current?.click()}
@@ -47,7 +47,7 @@ export function AttachmentTray() {
   const items = useTray((s) => s.items);
   if (!items.length) return null;
   return (
-    <ul aria-label="Imágenes adjuntas" className="flex gap-2 overflow-x-auto px-2.5 pt-2.5 pb-0.5">
+    <ul aria-label="Imágenes adjuntas" className="flex flex-wrap gap-2 px-2.5 pt-2.5 pb-0.5">
       {items.map((item) => {
         const uploading = !item.attachment;
         return (
@@ -217,7 +217,14 @@ export function ImagePreview({ attachment: a, keyboard = false, onClose }: { att
   const connected = useEditor((s) => s.connected);
   const heavy = !canPlace(a);
   const blocked = heavy || !hasDoc || !connected;
-  const blockedTitle = heavy ? TOO_HEAVY_FOR_CANVAS : !connected ? "Sin conexión con el servidor Jav" : !hasDoc ? "No hay ningún documento abierto" : undefined;
+  const reason = heavy
+    ? "Pesa más de 3 MB: no se puede colocar en el canvas"
+    : !connected
+      ? "Sin conexión con el servidor Jav: no se puede colocar en el canvas"
+      : !hasDoc
+        ? "No hay ningún documento abierto: no se puede colocar en el canvas"
+        : undefined;
+  const reasonId = useId();
   const close = useRef(onClose);
   close.current = onClose;
 
@@ -271,16 +278,24 @@ export function ImagePreview({ attachment: a, keyboard = false, onClose }: { att
           <button
             ref={primary}
             aria-disabled={blocked || undefined}
-            title={blockedTitle}
+            aria-describedby={reason ? reasonId : undefined}
+            title={reason}
             onClick={() => {
               if (blocked) return;
               if (placeAttachment(a)) onClose();
             }}
-            className={`h-8 shrink-0 rounded-md bg-accent px-3 text-[12px] font-medium text-white transition-[background-color,transform] duration-100 motion-reduce:transition-none ${blocked ? "cursor-not-allowed opacity-40" : "hover:bg-accent-hi active:scale-[0.97] motion-reduce:active:scale-100"}`}
+            className={`h-8 shrink-0 rounded-md px-3 text-[12px] font-medium transition-[background-color,transform] duration-100 motion-reduce:transition-none ${blocked ? "cursor-not-allowed border border-line bg-field text-muted" : "bg-accent text-white hover:bg-accent-hi active:scale-[0.97] motion-reduce:active:scale-100"}`}
           >
             Colocar en el canvas
           </button>
         </div>
+        {reason && (
+          // Sin token de aviso con contraste AA para texto pequeño: muted (5,5:1 sobre panel) + icono.
+          <p id={reasonId} className="-mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
+            <TriangleAlert size={12} className="shrink-0" aria-hidden />
+            <span className="min-w-0">{reason}</span>
+          </p>
+        )}
       </div>
     </div>,
     document.body,

@@ -506,7 +506,7 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.wait(250);
       const state = await p.eval<string>(`(() => {
         const n = document.querySelectorAll('ul[aria-label="Imágenes adjuntas"] li').length;
-        const clip = document.querySelector('button[aria-label="Adjuntar imagen"]')?.getAttribute("aria-disabled");
+        const clip = document.querySelector('button[aria-label^="Adjuntar imagen"]')?.getAttribute("aria-disabled");
         const cap = [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent.includes("Adjuntar captura"))?.getAttribute("aria-disabled");
         return n + "/" + clip + "/" + cap;
       })()`);
@@ -557,6 +557,18 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
   "agent-image-preview": {
     about: "Vista previa de un adjunto con Colocar en el canvas / Cerrar",
     run: async (p) => {
+      // El menú + del estado anterior puede seguir abierto: ciérralo y suelta el foco.
+      await p.key("Escape", "Escape", 27);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      // Sin el hilo sembrado a la vista (estado lanzado suelto), lo abre.
+      if (!(await p.eval<boolean>(`!!document.querySelector('button[aria-label^="Ver «captura-login"]')`))) {
+        await p.tab("Agente");
+        await p.click('button[aria-label="Volver al chat"]');
+        await p.wait(300);
+        await p.click('[aria-label="Cambiar de conversación"]');
+        await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => b.textContent.includes("Rehaz este login")); el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!el; })()`);
+        await p.wait(1000);
+      }
       if (!(await p.click('button[aria-label^="Ver «captura-login"]'))) console.warn("agent-image-preview: no encontré la miniatura");
       await p.wait(800);
     },

@@ -650,9 +650,9 @@ export function PagesPanel() {
             aria-controls={listId}
             title={open ? "Plegar páginas" : `Desplegar páginas · ${activeName}`}
             onClick={() => setOpen(!open)}
-            className="flex h-7 w-full min-w-0 items-center rounded-md pr-1.5 pl-0 text-left text-[12px] font-semibold text-fg hover:bg-field"
+            className="flex h-7 w-full min-w-0 items-center gap-0.5 rounded-md pr-1.5 pl-0 text-left text-[12px] font-semibold text-fg hover:bg-field"
           >
-            <ChevronDown size={12} className={`shrink-0 text-muted transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
+            <ChevronDown size={12} className={`-ml-0.5 shrink-0 text-muted transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
             <span className="min-w-0 truncate">
               Páginas
               {!open && activeName && <span className="font-normal text-muted"> · {activeName}</span>}

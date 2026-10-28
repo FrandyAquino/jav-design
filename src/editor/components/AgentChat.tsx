@@ -858,7 +858,8 @@ function Composer({
                   role="menuitem"
                   aria-disabled={full || !doc || undefined}
                   title={full ? MAX_MESSAGE : !doc ? "No hay ningún documento abierto" : undefined}
-                  className={`${MENU_ITEM} ${full || !doc ? "cursor-not-allowed opacity-50" : ""}`}
+                  // Deshabilitada: se atenúa la opción pero no el motivo, que debe leerse (AA).
+                  className={`${MENU_ITEM} ${full || !doc ? "cursor-not-allowed" : ""}`}
                   onClick={() => {
                     if (full || !doc) return;
                     close();
@@ -866,8 +867,11 @@ function Composer({
                     input.current?.focus();
                   }}
                 >
-                  <Camera size={14} className="text-muted" />
-                  <span className="flex-1">{selection.length ? "Adjuntar captura de la selección" : "Adjuntar captura del canvas"}</span>
+                  <Camera size={14} className={`text-muted ${full || !doc ? "opacity-50" : ""}`} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={full || !doc ? "opacity-50" : undefined}>{selection.length ? "Adjuntar captura de la selección" : "Adjuntar captura del canvas"}</span>
+                    {(full || !doc) && <span className="text-[11px] text-muted">{full ? MAX_MESSAGE : "No hay ningún documento abierto"}</span>}
+                  </span>
                 </button>
                 <button role="menuitemcheckbox" aria-checked={prefs.withSelection} className={MENU_ITEM} onClick={() => setPrefs({ withSelection: !prefs.withSelection })}>
                   <Crosshair size={14} className="text-muted" />
