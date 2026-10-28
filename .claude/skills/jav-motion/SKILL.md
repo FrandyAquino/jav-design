@@ -1,0 +1,37 @@
+---
+name: jav-motion
+description: Sistema de movimiento de Jav Design — tokens de duración y easing, cuándo animar, patrones de entrada/salida para menús, paneles, listas y estados, rendimiento en el canvas y reduced motion. Úsalo al añadir o revisar animaciones, transiciones o micro-interacciones del editor.
+user-invocable: false
+---
+
+# Motion en Jav Design
+
+El movimiento explica causa y efecto: de dónde viene algo, qué cambió, qué está vivo. Si no explica nada, sobra. Debe sentirse rápido y preciso, nunca "juguetón".
+
+## Tokens (src/editor/styles.css)
+| Token | Clase Tailwind | Uso |
+|---|---|---|
+| `--ease-jav-out` cubic-bezier(.22,1,.36,1) | `ease-jav-out` | entradas, respuestas a una acción |
+| `--ease-jav-in-out` cubic-bezier(.65,0,.35,1) | `ease-jav-in-out` | cambios de tamaño/posición de algo que ya estaba |
+| `--animate-pop-in` 160 ms | `animate-pop-in` | menús, popovers, tooltips (fade + 4 px + scale .98) |
+| `--animate-fade-in` 140 ms | `animate-fade-in` | contenido que reemplaza a otro |
+
+Duraciones: **100–150 ms** hover/press/colores · **150–200 ms** menús y chips · **200–280 ms** paneles y cambios de layout · **> 300 ms** casi nunca. Salidas un 25 % más rápidas que entradas (o instantáneas).
+
+## Patrones
+- **Menús/popovers:** `animate-pop-in` con `origin-bottom` si abren hacia arriba (`side="top"`), `origin-top` hacia abajo. Sin animación de salida (desmontar es inmediato).
+- **Hover/press:** `transition-colors duration-150`; press en botones primarios `active:scale-[0.97]` con `transition-transform duration-100`.
+- **Paneles redimensionables:** sin transición mientras se arrastra (seguir el puntero 1:1); restablecer con doble clic sí puede animar 200 ms `ease-jav-in-out`.
+- **Listas que crecen (chat, actividad):** el elemento nuevo entra con `animate-fade-in`; el scroll al final usa `behavior: "smooth"` solo si el usuario ya estaba abajo.
+- **Estado vivo (agente trabajando):** un solo indicador pulsante pequeño (`animate-ping` en un punto), nunca varios a la vez, nunca bloques enteros pulsando.
+- **Selección/flash en canvas:** el resaltado de agente usa `.jav-flash` (2.6 s). No añadas más animaciones dentro del canvas.
+
+## Reglas duras
+- Solo anima `opacity` y `transform` (y colores). Nunca `width/height/top/left` en bucle, nunca layout del canvas.
+- Nada se anima durante arrastre, zoom o pan del canvas, ni mientras el usuario escribe.
+- `prefers-reduced-motion`: toda animación no esencial se desactiva (`motion-reduce:animate-none`, `motion-reduce:transition-none`). Los spinners pueden quedarse; los pulsos y desplazamientos no.
+- Sin librerías nuevas de animación salvo aprobación en la spec: CSS + Tailwind cubren el chrome.
+- Una animación nueva = un token o patrón de esta lista. Si necesitas otro, añádelo aquí y en `@theme` en el mismo cambio.
+
+## Verificación
+Describe en el informe qué se anima, duración, easing y qué pasa con reduced motion. Las capturas estáticas no muestran movimiento: revisa el código además de `scripts/ui-shots.ts`.

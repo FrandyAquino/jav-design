@@ -6,7 +6,7 @@ import { useEditor } from "../lib/store.ts";
 import { Popover } from "./Popover.tsx";
 
 export function JavLogo({ size = 22 }: { size?: number }) {
-  return <img src="/jav.svg" alt="" width={size} height={size} className="rounded-[6px]" />;
+  return <img src="/brand/icon-dark-64.png" alt="" width={size} height={size} draggable={false} />;
 }
 
 

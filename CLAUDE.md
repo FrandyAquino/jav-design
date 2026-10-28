@@ -29,3 +29,9 @@ Canvas de diseño local para trabajar con agentes vía MCP. Código original (no
 - Los agentes del chat solo deben tener herramientas `jav_*`: no quites `--allowedTools`/`dontAsk` (Claude) ni el sandbox de solo lectura (Codex). El Crítico solo recibe `READ_TOOLS` (`enabled_tools` en Codex).
 - Para probar el chat sin tocar los documentos reales: `JAV_PORT=4574 JAV_DOCS_DIR=<copia> tsx src/server/main.ts`.
 - Textos de UI y mensajes de error en español.
+
+## Fábrica de diseño (equipo interno)
+
+Para construir o pulir la UI/UX de la propia app usa `/jav-factory <pedido>` (o `review`, `audit <área>`). Equipo en `.claude/agents/` (spec writer, UX, UI, motion, crítico, revisor de código, seguridad, QA) con skills en `.claude/skills/` (`jav-app-ui`, `jav-app-ux`, `jav-motion`, `jav-security`, `jav-critique-app`, `jav-spec`). Specs en `docs/specs/`.
+- `npx tsx scripts/ui-shots.ts [--states design,variables,agent-empty,…]` — capturas del editor con servidor y documentos aislados en `.factory/shots/` (sale con 1 si hay errores de JS). Los agentes la usan para ver la app.
+- Las skills describen el sistema real: si cambias tokens, primitivas o patrones, actualiza la skill en el mismo cambio.

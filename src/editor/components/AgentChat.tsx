@@ -499,7 +499,7 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5">
       <div className="mt-4 flex flex-col gap-4">
         <div>
-          <img src="/jav.svg" alt="" width={28} height={28} className="mb-3 rounded-lg" />
+          <img src="/brand/icon-dark-64.png" alt="" width={32} height={32} className="mb-3" draggable={false} />
           <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">¿Qué diseñamos hoy?</p>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">
             Elige quién trabaja. Los diseñadores construyen en el canvas y el Crítico revisa cada resultado hasta que esté bien.

@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/editor/public/brand/wordmark-light.png" />
+    <img src="src/editor/public/brand/wordmark-dark.png" alt="Jav" width="260" />
+  </picture>
+</p>
+
 # Jav Design
 
 Canvas de diseño local donde tú y tus agentes (Claude Code, Codex, Cursor…) diseñan juntos. Los agentes trabajan vía MCP y tú ves cada cambio en vivo, con el nombre del agente resaltado sobre lo que tocó.

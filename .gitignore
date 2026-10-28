@@ -4,3 +4,4 @@ dist
 documents/*.jav
 !documents/.gitkeep
 documents/.agents.json*
+.factory/

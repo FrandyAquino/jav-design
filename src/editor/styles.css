@@ -20,6 +20,24 @@
   --color-role-ui: #9b8cff;
   --color-role-ux: #4cc2ff;
   --color-role-critic: #f5b042;
+
+  /* Movimiento (ver .claude/skills/jav-motion). Clases: ease-jav-out, ease-jav-in-out, animate-pop-in, animate-fade-in. */
+  --ease-jav-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-jav-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --animate-pop-in: jav-pop-in 160ms var(--ease-jav-out);
+  --animate-fade-in: jav-fade-in 140ms ease-out;
+
+  @keyframes jav-pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+  }
+  @keyframes jav-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 html,

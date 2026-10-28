@@ -166,7 +166,10 @@ export function App() {
             </div>
           )}
           {!connected && !doc && (
-            <div className="absolute inset-0 grid place-items-center text-sm text-muted">Conectando con el servidor Jav…</div>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-5">
+              <img src="/brand/wordmark-light.png" alt="Jav" width={240} height={113} className="animate-fade-in motion-reduce:animate-none" draggable={false} />
+              <p className="text-[12px] text-muted">Conectando con el servidor Jav…</p>
+            </div>
           )}
         </main>
         <Inspector />
