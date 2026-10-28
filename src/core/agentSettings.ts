@@ -60,7 +60,7 @@ export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
   },
   codex: {
     models: [
-      { id: "", label: "Codex por defecto", hint: "El modelo de tu configuración de Codex" },
+      { id: "", label: "Codex por defecto", hint: "Tu modelo de Codex" },
       { id: "gpt-6-astra", label: "GPT-6 Astra", hint: "Razonamiento profundo" },
       { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", hint: "Equilibrado" },
       { id: "gpt-6-luna", label: "GPT-6 Luna", hint: "Rápido y económico" },

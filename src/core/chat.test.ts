@@ -29,7 +29,7 @@ test("humanizeToolNames deja intacto el texto sin herramientas y conserva saltos
 
 test("Codex por defecto explica de dónde sale el modelo", () => {
   const codex = PROVIDERS.find((p) => p.id === "codex")!;
-  assert.equal(codex.models[0].hint, "Usa el modelo de tu configuración");
+  assert.equal(codex.models[0].hint, "Tu modelo de Codex");
 });
 
 test("humanizeToolNames conserva sangría de listas y espacios dobles fuera de herramientas", () => {

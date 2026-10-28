@@ -92,7 +92,7 @@ export const PROVIDERS: Omit<ProviderInfo, "available">[] = [
     label: "Codex",
     agentName: "Codex",
     models: [
-      { id: "", label: "Codex por defecto", hint: "Usa el modelo de tu configuración" },
+      { id: "", label: "Codex por defecto", hint: "Tu modelo de Codex" },
       { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", hint: "Equilibrado" },
       { id: "gpt-6-luna", label: "GPT-6 Luna", hint: "Rápido y económico" },
     ],
