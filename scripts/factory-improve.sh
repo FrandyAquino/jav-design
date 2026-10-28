@@ -56,12 +56,13 @@ claude -p "/jav-factory improve $N $AREA" \
   --max-budget-usd "$BUDGET" \
   --allowedTools Read Grep Glob Agent \
     "Edit(/$WT/**)" "Write(/$WT/**)" \
-    "Bash(npm run typecheck)" "Bash(npm test)" "Bash(npm run build)" \
+    "Bash(npm run typecheck:*)" "Bash(npm test:*)" "Bash(npm run build:*)" \
     "Bash(npx tsx scripts/ui-shots.ts:*)" "Bash(npm audit:*)" \
-    "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git add -- :*)" "Bash(git commit -m:*)" "Bash(ls:*)" \
+    "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git add -- :*)" "Bash(git commit:*)" "Bash(ls:*)" \
   --disallowedTools \
     "Edit(/$WT/.git/**)" "Write(/$WT/.git/**)" "Edit(/$WT/node_modules/**)" "Write(/$WT/node_modules/**)" \
     "Bash(git push:*)" "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git merge:*)" \
+    "Bash(git commit --no-verify:*)" "Bash(git commit -n:*)" "Bash(git add -A:*)" "Bash(git add .:*)" \
   < /dev/null 2>&1 | tee -a "$LOG" || rc=$?
 
 # El informe vuelve al repo principal; la rama queda para revisión (también si se agotó el presupuesto).
