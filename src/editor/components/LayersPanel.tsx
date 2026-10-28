@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { reorderIndex } from "../../core/edit.ts";
 import { locate } from "../../core/tree.ts";
 import type { JavNode } from "../../core/types.ts";
+import { layerLabel } from "../lib/doc.ts";
 import { sendOps, updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
@@ -66,30 +67,13 @@ function TypeIcon({ node }: { node: JavNode }) {
   }
 }
 
-const TYPE_LABEL: Record<JavNode["type"], string> = {
-  frame: "Frame",
-  rect: "Rectángulo",
-  ellipse: "Elipse",
-  text: "Texto",
-  image: "Imagen",
-  icon: "Icono",
-  instance: "Instancia",
-};
-
-function label(node: JavNode): string {
-  if (node.name) return node.name;
-  if (node.type === "text") return node.text?.slice(0, 32) || TYPE_LABEL.text;
-  if (node.type === "icon") return node.icon ?? TYPE_LABEL.icon;
-  return TYPE_LABEL[node.type];
-}
-
 function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: number; pos: number; size: number; tabbableId: string | null }) {
   const selected = useEditor((s) => s.selection.includes(node.id));
   const hovered = useEditor((s) => s.hover === node.id);
   const flashing = useEditor((s) => (s.flash[node.id]?.until ?? 0) > Date.now());
   const open = useTreeFocus((t) => isOpen(t.open, node.id, depth));
   const setOpen = (v: boolean) => useTreeFocus.setState((t) => ({ open: { ...t.open, [node.id]: v } }));
-  const name = label(node);
+  const name = layerLabel(node);
   const hidden = node.visible === false;
   const tabbable = tabbableId === node.id;
   const hasChildren = !!node.children?.length;
@@ -206,7 +190,7 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
             setOpen(!open);
           }}
         >
-          <ChevronRight size={11} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+          <ChevronRight size={11} className={`transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
         </button>
         <span className="shrink-0">
           <TypeIcon node={node} />
@@ -214,7 +198,7 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
         <span title={name} className={`min-w-0 flex-1 truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
           {name}
         </span>
-        {flashing && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-agent" title="Editado por un agente" />}
+        {flashing && <span className="size-1.5 shrink-0 rounded-full bg-agent" title="Editado por un agente" />}
         <button
           tabIndex={tabbable ? 0 : -1}
           aria-label={`Ocultar «${name}»`}

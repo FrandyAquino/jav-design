@@ -87,9 +87,54 @@ export const PROVIDERS: Omit<ProviderInfo, "available">[] = [
     label: "Codex",
     agentName: "Codex",
     models: [
-      { id: "", label: "Codex por defecto", hint: "El modelo de tu config de Codex" },
+      { id: "", label: "Codex por defecto", hint: "Usa el modelo de tu configuración" },
       { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", hint: "Equilibrado" },
       { id: "gpt-6-luna", label: "GPT-6 Luna", hint: "Rápido y económico" },
     ],
   },
 ];
+
+/** Etiquetas en español de las herramientas de Jav (sin el prefijo MCP). */
+export const TOOL_LABELS: Record<string, string> = {
+  jav_get_state: "Leyendo el estado",
+  jav_get_guidelines: "Guías",
+  jav_batch_design: "Diseñando",
+  jav_get_nodes: "Midiendo nodos",
+  jav_search_nodes: "Buscando",
+  jav_get_variables: "Variables",
+  jav_set_variables: "Ajustando variables",
+  jav_screenshot: "Captura",
+  jav_find_space: "Buscando espacio",
+  jav_export_react: "Exportando React",
+  jav_export_html: "Exportando HTML",
+  jav_list_kits: "Kits",
+  jav_import_kit: "Importando kit",
+  jav_undo: "Deshaciendo",
+  jav_list_documents: "Documentos",
+  jav_open_document: "Abriendo documento",
+  jav_create_document: "Creando documento",
+};
+
+/** Etiqueta en español; nunca devuelve un nombre jav_* crudo. */
+export function toolLabel(tool: string | undefined): string {
+  if (!tool) return "Paso";
+  if (Object.hasOwn(TOOL_LABELS, tool)) return TOOL_LABELS[tool];
+  return tool.startsWith("jav_") ? "Paso de Jav" : tool;
+}
+
+/**
+ * Quita "(jav_x)" y "(`jav_x`)" (consumiendo el espacio previo) y sustituye "jav_x" / "`jav_x`" sueltos por «Etiqueta».
+ * No toca los bloques ``` (tampoco uno aún sin cerrar, como durante el streaming) ni colapsa espacios en el resto.
+ */
+export function humanizeToolNames(text: string): string {
+  return text
+    .split(/(```[\s\S]*?(?:```|$))/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part
+            .replace(/[ \t]*\(\s*`?\bjav_\w+`?\s*\)/g, "")
+            .replace(/`?\b(jav_\w+)`?/g, (_, name: string) => `«${toolLabel(name)}»`),
+    )
+    .join("");
+}

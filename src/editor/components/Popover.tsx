@@ -1,5 +1,16 @@
 import { cloneElement, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 
+type Side = "top" | "bottom";
+type Align = "left" | "right";
+
+// Clases literales completas para que Tailwind las genere.
+const ORIGIN: Record<`${Side}-${Align}`, string> = {
+  "top-left": "origin-bottom-left",
+  "top-right": "origin-bottom-right",
+  "bottom-left": "origin-top-left",
+  "bottom-right": "origin-top-right",
+};
+
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), textarea, select, [tabindex="0"]';
 
 /**
@@ -21,8 +32,8 @@ export function Popover({
 }: {
   trigger: (open: boolean) => ReactElement<Record<string, unknown>>;
   children: (close: () => void) => ReactNode;
-  align?: "left" | "right";
-  side?: "top" | "bottom";
+  align?: Align;
+  side?: Side;
   anchored?: boolean;
   className?: string;
   label?: string;
@@ -108,7 +119,7 @@ export function Popover({
           aria-label={label}
           onKeyDown={onKeyDown}
           onBlur={(e) => e.relatedTarget && !root.current?.contains(e.relatedTarget as Node) && setOpen(false)}
-          className={`absolute z-50 max-h-[min(440px,70vh)] overflow-y-auto rounded-xl border border-line bg-panel p-1.5 shadow-2xl shadow-black/50 ${side === "top" ? "bottom-full mb-2" : "top-full mt-1.5"} ${align === "right" ? "right-0" : "left-0"} ${className}`}
+          className={`absolute z-50 max-h-[min(440px,70vh)] animate-pop-in motion-reduce:animate-none overflow-y-auto rounded-xl border border-line bg-panel p-1.5 shadow-2xl shadow-black/50 ${ORIGIN[`${side}-${align}`]} ${side === "top" ? "bottom-full mb-2" : "top-full mt-1.5"} ${align === "right" ? "right-0" : "left-0"} ${className}`}
         >
           {children(() => close())}
         </div>

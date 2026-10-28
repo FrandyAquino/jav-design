@@ -19,11 +19,13 @@ El movimiento explica causa y efecto: de dónde viene algo, qué cambió, qué e
 Duraciones: **100–150 ms** hover/press/colores · **150–200 ms** menús y chips · **200–280 ms** paneles y cambios de layout · **> 300 ms** casi nunca. Salidas un 25 % más rápidas que entradas (o instantáneas).
 
 ## Patrones
-- **Menús/popovers:** `animate-pop-in` con `origin-bottom` si abren hacia arriba (`side="top"`), `origin-top` hacia abajo. Sin animación de salida (desmontar es inmediato).
+- **Menús/popovers:** `animate-pop-in` con `origin-bottom` si abren hacia arriba (`side="top"`), `origin-top` hacia abajo. Sin animación de salida (desmontar es inmediato). El origen sigue la alineación: `side="top"` → `origin-bottom-left`/`origin-bottom-right`; hacia abajo → `origin-top-left`/`origin-top-right` (clases literales completas para que Tailwind las genere).
 - **Hover/press:** `transition-colors duration-150`; press en botones primarios `active:scale-[0.97]` con `transition-transform duration-100`.
 - **Paneles redimensionables:** sin transición mientras se arrastra (seguir el puntero 1:1); restablecer con doble clic sí puede animar 200 ms `ease-jav-in-out`.
 - **Listas que crecen (chat, actividad):** el elemento nuevo entra con `animate-fade-in`; el scroll al final usa `behavior: "smooth"` solo si el usuario ya estaba abajo.
 - **Estado vivo (agente trabajando):** un solo indicador pulsante pequeño (`animate-ping` en un punto), nunca varios a la vez, nunca bloques enteros pulsando.
+- **Estados que caducan:** un `setTimeout` hasta el vencimiento (`plazo - (Date.now() - at)`), reprogramado cuando cambia el dato; nunca un `setInterval` que re-renderice solo para comparar fechas.
+- **Solo lo vivo pulsa:** desconectado o "editado por un agente" son estados estáticos (color/punto fijo); únicamente un agente trabajando usa `animate-ping`.
 - **Selección/flash en canvas:** el resaltado de agente usa `.jav-flash` (2.6 s). No añadas más animaciones dentro del canvas.
 
 ## Reglas duras

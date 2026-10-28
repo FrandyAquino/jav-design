@@ -1,7 +1,6 @@
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpRight,
   Check,
   ChevronDown,
   Crosshair,
@@ -16,34 +15,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { MAX_REVIEW_ROUNDS, ROLES, type AgentProvider, type AgentRole, type ChatItem, type ChatThread } from "../../core/chat.ts";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { MAX_REVIEW_ROUNDS, ROLES, humanizeToolNames, toolLabel, type AgentProvider, type AgentRole, type ChatItem, type ChatThread } from "../../core/chat.ts";
 import { findResolved } from "../../core/resolve.ts";
+import { layerName } from "../lib/doc.ts";
 import { removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { Popover } from "./Popover.tsx";
 
 const PREFS_KEY = "jav.agent.prefs";
-
-const TOOL_LABELS: Record<string, string> = {
-  jav_get_state: "Leyendo el estado",
-  jav_get_guidelines: "Guías",
-  jav_batch_design: "Diseñando",
-  jav_get_nodes: "Midiendo nodos",
-  jav_search_nodes: "Buscando",
-  jav_get_variables: "Variables",
-  jav_set_variables: "Ajustando variables",
-  jav_screenshot: "Captura",
-  jav_find_space: "Buscando espacio",
-  jav_export_react: "Exportando React",
-  jav_export_html: "Exportando HTML",
-  jav_list_kits: "Kits",
-  jav_import_kit: "Importando kit",
-  jav_undo: "Deshaciendo",
-  jav_list_documents: "Documentos",
-  jav_open_document: "Abriendo documento",
-  jav_create_document: "Creando documento",
-};
 
 /** Clases por rol. Escritas completas para que Tailwind las genere. */
 const ROLE_STYLE: Record<AgentRole, { dot: string; text: string; border: string; soft: string; rail: string }> = {
@@ -132,7 +112,7 @@ export function AgentChat() {
         <ActivityList />
       ) : (
         <>
-          {thread ? <Conversation thread={thread} /> : <EmptyChat role={prefs.role} onRole={(role) => setPrefs({ role })} />}
+          {thread ? <Conversation key={thread.id} thread={thread} /> : <EmptyChat role={prefs.role} onRole={(role) => setPrefs({ role })} />}
           <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} />
         </>
       )}
@@ -146,7 +126,7 @@ function HeaderButton({ title, onClick, active, children }: { title: string; onC
       title={title}
       aria-label={title}
       onClick={onClick}
-      className={`grid size-8 place-items-center rounded-lg transition-colors ${active ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
+      className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${active ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
     >
       {children}
     </button>
@@ -165,8 +145,9 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
     const t = setTimeout(() => setConfirming(null), 3000);
     return () => clearTimeout(t);
   }, [confirming]);
-  const title = <span className="truncate">{thread?.title ?? "Nueva conversación"}</span>;
-  if (list.length === 0) return <div className="flex min-w-0 px-2 text-[13px] font-medium text-fg">{title}</div>;
+  const fullTitle = thread?.title ?? "Nueva conversación";
+  const title = <span className="truncate">{fullTitle}</span>;
+  if (list.length === 0) return <div title={fullTitle} className="flex min-w-0 px-2 text-[13px] font-medium text-fg">{title}</div>;
   return (
     <div className="min-w-0">
       <Popover
@@ -174,7 +155,11 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
         className="w-[300px]"
         label="Conversaciones"
         trigger={(open) => (
-          <button aria-label="Cambiar de conversación" className={`flex max-w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-fg hover:bg-field ${open ? "bg-field" : ""}`}>
+          <button
+            aria-label="Cambiar de conversación"
+            title={fullTitle}
+            className={`flex max-w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-fg hover:bg-field focus-visible:outline-offset-[-2px] ${open ? "bg-field" : ""}`}
+          >
             {title}
             <ChevronDown size={13} className="shrink-0 text-muted" />
           </button>
@@ -215,7 +200,7 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                     title="Borrar conversación"
                     aria-label={`Borrar «${t.title}»`}
                     onClick={() => setConfirming(t.id)}
-                    className="grid size-6 shrink-0 place-items-center rounded-md text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
+                    className="grid size-6 shrink-0 place-items-center rounded-md text-muted opacity-0 transition-opacity duration-150 motion-reduce:transition-none group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
                   >
                     <Trash2 size={12} />
                   </button>
@@ -229,6 +214,8 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
   );
 }
 
+const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 function Conversation({ thread }: { thread: ChatThread }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -236,9 +223,41 @@ function Conversation({ thread }: { thread: ChatThread }) {
   const count = thread.items.length;
   const lastStatus = thread.items.at(-1)?.status;
 
+  // Entradas ya presentes al abrir el hilo: no se animan (solo las nuevas).
+  const seen = useRef<{ id: string; ids: Set<number> }>({ id: "", ids: new Set() });
+  if (seen.current.id !== thread.id) seen.current = { id: thread.id, ids: new Set(thread.items.map((i) => i.id)) };
+  // Marca de tiempo hasta la que el scroll suave en curso no cuenta como "el usuario se alejó".
+  // Termina con `scrollend` si el navegador lo tiene (tope de seguridad 1,5 s); si no, a los 450 ms.
+  const autoUntil = useRef(0);
+  const stopAutoEnd = useRef<(() => void) | null>(null);
+  const lastThread = useRef("");
+
+  const cancelAuto = () => {
+    autoUntil.current = 0;
+    stopAutoEnd.current?.();
+    stopAutoEnd.current = null;
+  };
+
+  const smoothToBottom = (el: HTMLDivElement) => {
+    cancelAuto();
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 1) return;
+    if ("onscrollend" in el) {
+      autoUntil.current = Date.now() + 1500;
+      el.addEventListener("scrollend", cancelAuto, { once: true });
+      stopAutoEnd.current = () => el.removeEventListener("scrollend", cancelAuto);
+    } else autoUntil.current = Date.now() + 450;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+
+  useEffect(() => cancelAuto, []);
+
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (!el || !stick.current) return;
+    const switched = lastThread.current !== thread.id;
+    lastThread.current = thread.id;
+    if (switched || prefersReducedMotion()) el.scrollTop = el.scrollHeight;
+    else smoothToBottom(el);
   }, [thread.id, count, lastStatus, thread.status]);
 
   useEffect(() => {
@@ -251,17 +270,27 @@ function Conversation({ thread }: { thread: ChatThread }) {
     if (!el) return;
     stick.current = true;
     setAway(false);
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (prefersReducedMotion()) {
+      cancelAuto();
+      el.scrollTop = el.scrollHeight;
+    } else smoothToBottom(el);
   };
 
+  // Nueva = no estaba al abrir el hilo y se creó hace pocos segundos (evita animar cargas tardías).
+  const isNew = (i: ChatItem) => !seen.current.ids.has(i.id) && (!i.at || Date.now() - Date.parse(i.at) < 5000);
   let lastRole: AgentRole | null = null;
   let lastUserRole: AgentRole | null = null;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
     <div
       ref={scroller}
+      // Si el usuario toma el control durante un scroll automático, deja de ignorar sus movimientos.
+      onWheel={cancelAuto}
+      onTouchMove={cancelAuto}
+      onKeyDown={cancelAuto}
       onScroll={(e) => {
         const el = e.currentTarget;
+        if (Date.now() < autoUntil.current) return;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         setAway(!stick.current);
       }}
@@ -278,10 +307,10 @@ function Conversation({ thread }: { thread: ChatThread }) {
           const showTarget = first.kind === "user" && role !== lastUserRole;
           if (first.kind === "user") lastUserRole = role;
           return (
-            <Fragment key={first.id}>
+            <div key={first.id} className={`flex flex-col gap-2.5 ${isNew(first) ? "animate-fade-in motion-reduce:animate-none" : ""}`}>
               {header && <RoleHeader role={role} />}
               {Array.isArray(entry) ? <ToolGroup items={entry} /> : <Message item={entry} showTarget={showTarget} />}
-            </Fragment>
+            </div>
           );
         })}
         {thread.status === "running" && <Working thread={thread} />}
@@ -293,7 +322,7 @@ function Conversation({ thread }: { thread: ChatThread }) {
       {away && (
         <button
           onClick={toBottom}
-          className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-panel-hi px-3 text-[11.5px] text-fg shadow-lg shadow-black/40 hover:bg-field"
+          className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-panel-hi px-3 text-[11.5px] text-fg shadow-lg shadow-black/40 transition-colors duration-150 hover:bg-field motion-reduce:transition-none"
         >
           <ArrowDown size={12} />
           {thread.status === "running" ? "Nuevos mensajes" : "Ir al final"}
@@ -321,6 +350,19 @@ function RoleHeader({ role }: { role: AgentRole }) {
         <span className={`size-2 rounded-full ${ROLE_STYLE[role].dot}`} />
       </span>
       <span className={ROLE_STYLE[role].text}>{roleInfo(role).label}</span>
+    </div>
+  );
+}
+
+/** Cuerpo de un mensaje: solo depende del texto. Los ids se resuelven dentro de chips pequeños con selectores propios. */
+const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return <>{renderMarkdown(text)}</>;
+});
+
+function AgentText({ item }: { item: ChatItem }) {
+  return (
+    <div className={`border-l-2 pl-3 text-[12.5px] leading-relaxed text-fg ${ROLE_STYLE[item.role ?? "ui"].rail}`}>
+      <Markdown text={humanizeToolNames(item.text)} />
     </div>
   );
 }
@@ -360,8 +402,8 @@ function Message({ item, showTarget = false }: { item: ChatItem; showTarget?: bo
       </div>
     );
   }
-  if (item.role === "critic") return <Critique text={item.text} />;
-  return <div className={`border-l-2 pl-3 text-[12.5px] leading-relaxed text-fg ${ROLE_STYLE[item.role ?? "ui"].rail}`}>{renderMarkdown(item.text)}</div>;
+  if (item.role === "critic") return <Critique text={humanizeToolNames(item.text)} />;
+  return <AgentText item={item} />;
 }
 
 const SEVERITY: Record<string, string> = {
@@ -371,7 +413,7 @@ const SEVERITY: Record<string, string> = {
 };
 
 /** Mensaje del Crítico: hallazgos con severidad y veredicto destacado. */
-function Critique({ text }: { text: string }) {
+const Critique = memo(function Critique({ text }: { text: string }) {
   const verdict = /VEREDICTO:\s*(APROBADO|CAMBIOS)/i.exec(text)?.[1]?.toUpperCase();
   const body = text.replace(/\n?.*VEREDICTO:\s*(APROBADO|CAMBIOS).*$/im, "").trim();
   const lines = body.split("\n");
@@ -416,7 +458,7 @@ function Critique({ text }: { text: string }) {
       )}
     </div>
   );
-}
+});
 
 function ToolGroup({ items }: { items: ChatItem[] }) {
   const [open, setOpen] = useState(false);
@@ -427,8 +469,8 @@ function ToolGroup({ items }: { items: ChatItem[] }) {
   return (
     <div className="rounded-xl border border-line px-2 py-1.5">
       {collapsible && (
-        <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-1 rounded-md px-1 py-0.5 text-[11px] text-muted hover:text-fg">
-          <ChevronDown size={12} className={`transition-transform duration-150 ${open ? "" : "-rotate-90"}`} />
+        <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-1 rounded-md px-1 py-0.5 text-[11px] text-muted transition-colors duration-150 hover:text-fg motion-reduce:transition-none">
+          <ChevronDown size={12} className={`transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
           {items.length} pasos
           {failed > 0 && <span className="text-danger"> · {failed} {failed === 1 ? "falló" : "fallaron"}</span>}
           <span className="ml-auto">{open ? "Plegar" : "Ver todo"}</span>
@@ -442,13 +484,17 @@ function ToolGroup({ items }: { items: ChatItem[] }) {
 }
 
 function ToolRow({ item }: { item: ChatItem }) {
-  const setSelection = useEditor((s) => s.setSelection);
-  const doc = useEditor((s) => s.doc);
-  const label = TOOL_LABELS[item.tool ?? ""] ?? item.tool;
-  // Si el resumen es un id del documento, se puede seleccionar con un clic.
-  const nodeId = item.text && doc && !item.text.includes(" ") && findResolved(doc, item.text) ? item.text : null;
+  const label = toolLabel(item.tool);
+  // Un resumen que empieza por un id ("fo5ha6" o "fo5ha6 · Error: …"): si la capa existe, chip con su nombre;
+  // si no existe y tiene forma de id generado, se oculta; cualquier otro texto se muestra tal cual.
+  const m = item.text ? ID_LEAD.exec(item.text) : null;
+  const id = m?.[1] ?? "";
+  const name = useLayerName(id);
+  const hidden = !!id && !name && GENERATED_ID.test(id);
+  const rest = name || hidden ? (m?.[2] ?? "") : (item.text ?? "");
+  const parts = [name ? "chip" : null, rest || null].filter(Boolean).length;
   return (
-    <div className="flex items-start gap-2 px-1 py-[3px] text-[11.5px]">
+    <div className="flex items-start gap-2 px-1 py-[3px] text-[11.5px]" title={hidden ? `Id: ${id}` : undefined}>
       <span className="mt-[2px] shrink-0">
         {item.status === "running" && <LoaderCircle size={12} className="animate-spin text-agent motion-reduce:animate-none" />}
         {item.status === "done" && <Check size={12} className="text-ok" />}
@@ -456,25 +502,57 @@ function ToolRow({ item }: { item: ChatItem }) {
       </span>
       <span className="min-w-0 flex-1 text-muted">
         <span className="text-fg">{label}</span>
-        {item.text && " · "}
-        {nodeId ? (
-          <button className="underline decoration-dotted underline-offset-2 hover:text-fg" onClick={() => setSelection([nodeId])}>
-            {nodeId}
-          </button>
-        ) : (
-          <span className="break-words">{item.text}</span>
-        )}
+        {parts > 0 && " · "}
+        {name && <LayerChip id={id} name={name} />}
+        {name && rest && " · "}
+        {rest && <span className="break-words">{rest}</span>}
       </span>
     </div>
   );
 }
 
+/** Posible id al inicio del resumen (sin espacios), opcionalmente seguido de " · detalle". */
+const ID_LEAD = /^([\w/-]+)(?: · ([\s\S]*))?$/;
+
+/** Forma de un id generado por Jav (src/core/id.ts): 6 caracteres [a-z0-9], empieza por letra y, para no confundirlo con una palabra, con algún dígito. */
+const GENERATED_ID = /^(?=[a-z0-9]*\d)[a-z][a-z0-9]{5}$/;
+
+/** Nombre de la capa `id` (o su tipo en español si no tiene nombre); null si no existe. Devuelve string: nunca objetos en el selector. */
+function useLayerName(id: string): string | null {
+  return useEditor((s) => {
+    if (!id || !s.doc || !/^[\w/-]+$/.test(id)) return null;
+    const node = findResolved(s.doc, id);
+    return node ? layerName(node) : null;
+  });
+}
+
+/** ¿Hay que ocultar este id? Solo si no existe en el documento y tiene forma de id generado. Devuelve boolean estable. */
+function useHiddenId(id: string): boolean {
+  return useEditor((s) => GENERATED_ID.test(id) && !(s.doc && findResolved(s.doc, id)));
+}
+
+/** Chip clicable con el nombre de una capa; selecciona la capa en el lienzo. */
+function LayerChip({ id, name }: { id: string; name: string }) {
+  const label = `Seleccionar «${name}» en el lienzo`;
+  return (
+    <button
+      title={label}
+      aria-label={label}
+      onClick={() => useEditor.getState().setSelection([id])}
+      className="mx-px inline-flex max-w-full items-baseline rounded-md bg-accent/15 px-1.5 font-medium text-accent-soft transition-colors duration-150 hover:bg-accent/25 motion-reduce:transition-none"
+    >
+      <span className="truncate">{name}</span>
+    </button>
+  );
+}
+
 function Working({ thread }: { thread: ChatThread }) {
+  // Contador de tiempo transcurrido: solo este componente se re-renderiza; un setTimeout por tick, alineado al siguiente segundo.
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+    const t = setTimeout(() => setNow(Date.now()), 1000 - (now % 1000) + 5);
+    return () => clearTimeout(t);
+  }, [now]);
   const last = thread.items.findLast((i) => i.kind === "user" || i.kind === "status");
   const role = thread.items.at(-1)?.role ?? last?.role ?? "ui";
   const secs = Math.max(0, Math.round((now - Date.parse(last?.at ?? thread.updatedAt)) / 1000));
@@ -502,7 +580,7 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
           <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={32} height={32} className="mb-3" draggable={false} />
           <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">¿Qué diseñamos hoy?</p>
           <p className="mt-1 text-[12px] leading-relaxed text-muted">
-            Elige quién trabaja. Los diseñadores construyen en el canvas y el Crítico revisa cada resultado hasta que esté bien.
+            Elige quién trabaja y describe lo que necesitas.
           </p>
         </div>
         {none && (
@@ -517,15 +595,16 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
               role="radio"
               aria-checked={role === r.id}
               onClick={() => onRole(r.id)}
-              className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+              className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors duration-150 motion-reduce:transition-none ${
                 role === r.id ? `${ROLE_STYLE[r.id].border} ${ROLE_STYLE[r.id].soft}` : "border-line hover:border-muted/40"
               }`}
             >
               <span className={`mt-1 size-2 shrink-0 rounded-full ${ROLE_STYLE[r.id].dot}`} />
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block text-[12.5px] font-medium text-fg">{r.label}</span>
                 <span className="block text-[11.5px] leading-snug text-muted">{r.description}</span>
               </span>
+              {role === r.id && <Check size={14} className={`mt-0.5 shrink-0 ${ROLE_STYLE[r.id].text}`} />}
             </button>
           ))}
         </div>
@@ -535,10 +614,11 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
             <button
               key={s}
               onClick={() => window.dispatchEvent(new CustomEvent("jav:prompt", { detail: s }))}
-              className="group flex items-center gap-2 rounded-xl bg-field px-3 py-2 text-left text-[12px] text-fg/80 transition-colors hover:bg-panel-hi hover:text-fg"
+              title="Usar esta sugerencia"
+              className="flex items-center gap-2 rounded-xl bg-field px-3 py-2 text-left text-[12px] text-fg/80 transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg"
             >
+              <Sparkles size={13} className="shrink-0 text-muted" />
               <span className="min-w-0 flex-1">{s}</span>
-              <ArrowUpRight size={13} className="shrink-0 text-muted transition-colors group-hover:text-fg" />
             </button>
           ))}
         </div>
@@ -549,9 +629,11 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
 
 // ── Compositor ────────────────────────────────────────────────────────
 
-const PILL = "flex h-8 min-w-0 max-w-[170px] items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted transition-colors hover:bg-panel-hi hover:text-fg";
+const PILL = "flex h-8 min-w-0 max-w-[170px] items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg";
 const MENU_ITEM =
-  "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-fg transition-colors outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+  "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+const MENU_ITEM_COMPACT =
+  "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
 function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined; prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
   const providers = useEditor((s) => s.providers);
@@ -597,11 +679,11 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
 
   return (
     <div className="shrink-0 px-3 pt-2 pb-3">
-      <div className="@container relative rounded-[22px] border border-line bg-field shadow-[0_2px_12px_rgba(0,0,0,0.25)] transition-[border-color,box-shadow] focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/15">
+      <div className="@container relative rounded-[22px] border border-line bg-field shadow-[0_2px_12px_rgba(0,0,0,0.25)] transition-[border-color] has-[textarea:focus]:border-accent/50">
         {selected.length > 0 && prefs.withSelection && (
           <div className="flex px-2.5 pt-2.5">
             <span className="flex max-w-full items-center gap-1.5 rounded-full bg-panel-hi py-1 pr-1 pl-2.5 text-[11px] text-fg">
-              <Crosshair size={11} className="shrink-0 text-accent" />
+              <Crosshair size={11} className="shrink-0 text-accent-soft" />
               <span className="truncate">
                 {selected.slice(0, 2).join(", ")}
                 {selected.length > 2 && <span className="text-muted"> +{selected.length - 2}</span>}
@@ -640,7 +722,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
             label="Contexto y sugerencias"
             className="w-[260px]"
             trigger={(open) => (
-              <button aria-label="Contexto y sugerencias" title="Contexto y sugerencias" className={`grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-panel-hi hover:text-fg ${open ? "bg-panel-hi text-fg" : ""}`}>
+              <button aria-label="Contexto y sugerencias" title="Contexto y sugerencias" className={`grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg ${open ? "bg-panel-hi text-fg" : ""}`}>
                 <Plus size={17} />
               </button>
             )}
@@ -650,7 +732,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                 <button role="menuitemcheckbox" aria-checked={prefs.withSelection} className={MENU_ITEM} onClick={() => setPrefs({ withSelection: !prefs.withSelection })}>
                   <Crosshair size={14} className="text-muted" />
                   <span className="flex-1">Enviar la selección como contexto</span>
-                  {prefs.withSelection && <Check size={14} className="text-accent" />}
+                  {prefs.withSelection && <Check size={14} className="text-accent-soft" />}
                 </button>
                 <div className="mx-2 my-1 h-px bg-line" />
                 <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Sugerencias</p>
@@ -681,7 +763,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
               align="right"
               anchored
               label="Agente y modelo"
-              className="w-[240px]"
+              className="w-[280px] max-h-[min(440px,70vh)] overflow-y-auto"
               trigger={(open) => (
                 <button aria-label={`Modelo: ${modelLabel}`} className={`${PILL} ${open ? "bg-panel-hi text-fg" : ""}`}>
                   <span className="truncate">{modelLabel}</span>
@@ -706,8 +788,8 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                           role="menuitemradio"
                           aria-checked={provider === p.id && model === m.id}
                           disabled={!p.available || locked}
-                          title={locked ? "Cada conversación sigue con su agente; abre una nueva para cambiarlo" : undefined}
-                          className={MENU_ITEM}
+                          title={!p.available ? `No instalado. Instala ${p.id === "claude" ? "Claude Code" : "Codex"} y reinicia Jav Design.` : locked ? "Cada conversación sigue con su agente; abre una nueva para cambiarlo" : undefined}
+                          className={MENU_ITEM_COMPACT}
                           onClick={() => {
                             setPrefs({ provider: p.id, model: m.id });
                             close();
@@ -717,7 +799,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                             <span className="block">{m.label}</span>
                             <span className="block text-[11px] text-muted">{m.hint}</span>
                           </span>
-                          {provider === p.id && model === m.id && <Check size={14} className="text-accent" />}
+                          {provider === p.id && model === m.id && <Check size={14} className="text-accent-soft" />}
                         </button>
                       ))}
                     </div>
@@ -730,7 +812,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                 title="Detener"
                 aria-label="Detener"
                 onClick={() => stopAgent(thread.id)}
-                className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-opacity hover:opacity-85"
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
               >
                 <Square size={11} fill="currentColor" />
               </button>
@@ -740,7 +822,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                 aria-label="Enviar"
                 disabled={!canSend}
                 onClick={submit}
-                className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color] hover:opacity-85 disabled:bg-fg/15 disabled:text-fg/40 disabled:hover:opacity-100"
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 active:scale-[0.97] disabled:bg-fg/15 disabled:text-fg/40 disabled:hover:opacity-100 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100"
               >
                 <ArrowUp size={16} strokeWidth={2.25} />
               </button>
@@ -761,13 +843,13 @@ function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<P
       align="left"
       anchored
       label="Rol del agente"
-      className="w-[272px]"
+      className="w-[280px] max-h-[min(440px,70vh)] overflow-y-auto"
       trigger={(open) => (
-        <button aria-label={`Rol: ${role.label}`} className={`${PILL} ${open ? "bg-panel-hi text-fg" : ""}`}>
+        <button aria-label={review > 0 ? `Rol: ${role.label}. Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}` : `Rol: ${role.label}`} className={`${PILL} ${open ? "bg-panel-hi text-fg" : ""}`}>
           <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[prefs.role].dot}`} />
           <span className="truncate @max-[330px]:hidden">{role.label}</span>
           {review > 0 && (
-            <span title={`Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`} className="flex shrink-0 items-center gap-0.5 rounded-full bg-role-critic/15 px-1.5 py-px text-[11px] font-medium text-role-critic tabular-nums">
+            <span title={`Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`} aria-label={`Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`} className="flex shrink-0 items-center gap-0.5 rounded-full bg-panel-hi px-1.5 py-px text-[11px] font-medium text-muted-hi tabular-nums">
               <RefreshCw size={10} />
               {review}
             </span>
@@ -792,7 +874,7 @@ function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<P
             >
               <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[r.id].dot}`} />
               <span className="min-w-0 flex-1">{r.label}</span>
-              {prefs.role === r.id && <Check size={14} className="shrink-0 text-accent" />}
+              {prefs.role === r.id && <Check size={14} className="shrink-0 text-accent-soft" />}
             </button>
           ))}
           <div className="mx-2 my-1 h-px bg-line" />
@@ -884,6 +966,9 @@ function renderMarkdown(text: string): ReactNode {
           .split(/\n{2,}/)
           .filter((p) => p.trim())
           .map((para, j) => {
+            // Párrafo que es solo un id (con backticks balanceados o sin ellos): chip si existe, oculto si es un id generado que ya no existe.
+            const lone = /^(`?)([\w/-]+)\1$/.exec(para.trim());
+            if (lone) return <IdParagraph key={j} id={lone[2]!} raw={para.trim()} />;
             const lines = para.split("\n");
             if (lines.every((l) => /^\s*([-*]|\d+\.)\s/.test(l))) {
               return (
@@ -910,31 +995,62 @@ function renderMarkdown(text: string): ReactNode {
   );
 }
 
-function inline(text: string): ReactNode {
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\b[a-z0-9]{6}\b(?=\s*$))/g).map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) return <b key={i} className="font-semibold">{part.slice(2, -2)}</b>;
-    if (part.startsWith("`") && part.endsWith("`")) return <CodeSpan key={i} text={part.slice(1, -1)} />;
-    if (/^[a-z0-9]{6}$/.test(part)) return <CodeSpan key={i} text={part} bare />;
-    return part;
-  });
+function IdParagraph({ id, raw }: { id: string; raw: string }) {
+  const hidden = useHiddenId(id);
+  if (hidden) return null;
+  return <p className="my-1.5 first:mt-0 last:mb-0">{raw.startsWith("`") ? inline(raw) : <CodeSpan text={id} bare />}</p>;
 }
 
-/** `código` en mensajes: si es un id del documento, se vuelve un chip que selecciona el nodo. */
-function CodeSpan({ text, bare = false }: { text: string; bare?: boolean }) {
-  // El selector devuelve un string: findResolved crea objetos nuevos para instancias y haría re-render infinito.
-  const name = useEditor((s) => {
-    if (!s.doc || !/^[\w/-]+$/.test(text)) return null;
-    const node = findResolved(s.doc, text);
-    return node ? (node.name ?? text) : null;
-  });
-  if (!name) return bare ? text : <code className="rounded bg-canvas px-1 py-px font-mono text-[11px]">{text}</code>;
+function inline(text: string): ReactNode {
+  // Partes impares: **negrita**, `código` (backticks balanceados) o un posible id suelto al final de la línea; pares: texto.
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\b[a-z0-9]{6}\b(?=\s*$))/g);
+  const out: ReactNode[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    if (i % 2 === 0) {
+      if (part) out.push(part);
+      continue;
+    }
+    if (part.startsWith("**") && part.endsWith("**")) out.push(<b key={i} className="font-semibold">{part.slice(2, -2)}</b>);
+    else if (part.startsWith("`") && part.endsWith("`")) {
+      const before = parts[i - 1] ?? "";
+      const after = parts[i + 1] ?? "";
+      // "Nombre (`id`)": el chip ya muestra el nombre, así que se decide al resolver (ParenCodeSpan).
+      if (/\(\s*$/.test(before) && /^\s*\)/.test(after) && out.at(-1) === before && before) {
+        out.pop();
+        out.push(<ParenCodeSpan key={i} text={part.slice(1, -1)} before={before} after={after} />);
+        i++;
+      } else out.push(<CodeSpan key={i} text={part.slice(1, -1)} />);
+    } else out.push(<CodeSpan key={i} text={part} bare />);
+  }
+  return out;
+}
+
+/** "… Nombre (`id`) …": si el id es una capa llamada así, solo el chip (sin nombre repetido ni paréntesis). */
+function ParenCodeSpan({ text, before, after }: { text: string; before: string; after: string }) {
+  const name = useLayerName(text);
+  const lead = before.replace(/\s*\(\s*$/, "");
+  if (name && lead.endsWith(name)) {
+    return (
+      <>
+        {lead.slice(0, lead.length - name.length)}
+        <LayerChip id={text} name={name} />
+        {after.replace(/^\s*\)/, "")}
+      </>
+    );
+  }
   return (
-    <button
-      title={`Seleccionar ${text}`}
-      onClick={() => useEditor.getState().setSelection([text])}
-      className="mx-px inline-flex max-w-full items-baseline rounded bg-accent/15 px-1 font-medium text-accent-soft transition-colors hover:bg-accent/25"
-    >
-      <span className="truncate">{name}</span>
-    </button>
+    <>
+      {before}
+      <CodeSpan text={text} />
+      {after}
+    </>
   );
+}
+
+/** `código` en mensajes: si es un id del documento, se vuelve un chip con el nombre de la capa. */
+function CodeSpan({ text, bare = false }: { text: string; bare?: boolean }) {
+  const name = useLayerName(text);
+  if (!name) return bare ? text : <code className="rounded bg-canvas px-1 py-px font-mono text-[11px]">{text}</code>;
+  return <LayerChip id={text} name={name} />;
 }

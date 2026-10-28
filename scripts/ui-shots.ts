@@ -84,8 +84,36 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
     about: "Última conversación guardada (si existe)",
     run: async (p) => {
       await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.wait(400);
       await p.click('[aria-label="Cambiar de conversación"]');
       await p.click('[role="menuitemradio"]');
+    },
+  },
+  "agent-steps": {
+    about: "Hilo con el primer grupo de pasos desplegado y visible al inicio del contenedor de mensajes (con chips si el id existe en el documento)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.wait(400);
+      await p.click('[aria-label="Cambiar de conversación"]');
+      await p.click('[role="menuitemradio"]');
+      await p.wait(800); // deja terminar el scroll suave al final del hilo
+      const ok = await p.eval<boolean>(`(() => {
+        const t = [...document.querySelectorAll('button[aria-expanded]')].find((b) => /^\\d+ pasos/.test((b.textContent ?? "").trim()));
+        if (!t) return false;
+        if (t.getAttribute("aria-expanded") === "false") t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+        return true;
+      })()`);
+      if (!ok) console.warn("agent-steps: el hilo no tiene grupos de más de 3 pasos; la captura no mostrará filas desplegadas");
+      await p.wait(300);
+      await p.eval(`(() => {
+        const t = [...document.querySelectorAll('button[aria-expanded]')].find((b) => /^\\d+ pasos/.test((b.textContent ?? "").trim()));
+        const box = t?.parentElement;
+        const sc = box?.closest(".overflow-y-auto");
+        if (!box || !sc) return;
+        sc.scrollTop += box.getBoundingClientRect().top - sc.getBoundingClientRect().top - 24;
+      })()`);
     },
   },
   "export-menu": {
@@ -128,6 +156,24 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.tab("Agente");
     },
   },
+  "frame-labels": {
+    about: "Etiquetas de frame: componente con ◇ y frame sin nombre pegados al borde superior (inserta en el servidor aislado)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      // Coordenadas de mundo que caen justo bajo el borde superior del lienzo con la cámara inicial.
+      const top = await p.eval<number>(`(() => { const w = document.querySelector('[data-jav-world] [data-jav-id="jav-dashboard"]'); const v = w?.closest('[data-jav-world]')?.parentElement?.getBoundingClientRect(); const r = w?.getBoundingClientRect(); return r && v ? r.top - v.top : 0; })()`);
+      const zoom = (await p.eval<number>(`(() => { const w = document.querySelector('[data-jav-world] [data-jav-id="jav-dashboard"]'); return (w?.getBoundingClientRect().width ?? 1280) / 1280; })()`)) || 1;
+      const y = Math.round(-(top - 6) / zoom);
+      const ops = [
+        { op: "insert", node: { id: "shot-card", type: "frame", name: "Tarjeta de plan con un nombre largo que se trunca", reusable: true, x: 520, y, width: 1280, height: 240, fill: "#ffffff" } },
+        { op: "insert", node: { id: "shot-blank", type: "frame", x: 0, y: y + 900, width: 900, height: 400, fill: "#ffffff" } },
+      ];
+      const res = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "ui-shots" }, body: JSON.stringify({ method: "batch", params: { ops, agent: "ui-shots" } }) });
+      const body = (await res.json()) as { ok: boolean; error?: string };
+      if (!body.ok) throw new Error(`frame-labels: ${body.error}`);
+      await p.wait(2900); // deja pasar el resaltado de agente (.jav-flash, 2,6 s)
+    },
+  },
   "canvas-empty": {
     about: "Documento nuevo en blanco (Lienzo vacío), en el servidor aislado",
     run: async (p) => {
@@ -148,8 +194,8 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
   },
 };
 
-// Estados que cambian el documento activo o tumban el servidor: siempre van al final y en este orden.
-const LAST = ["canvas-empty", "disconnected"];
+// Estados que cambian el documento (activo o su contenido) o tumban el servidor: siempre van al final y en este orden.
+const LAST = ["frame-labels", "canvas-empty", "disconnected"];
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
@@ -260,16 +306,19 @@ const send = (method: string, params: object = {}) =>
     ws.send(JSON.stringify({ id, method, params }));
   });
 
+// Clic de puntero real (detail 1): `el.click()` da detail 0, que Popover trata como teclado y deja el anillo de foco en las capturas.
+const CLICK = `el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));`;
+
 const page: Page = {
   eval: async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value,
   click: async (selector) => {
-    const ok = await page.eval<boolean>(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+    const ok = await page.eval<boolean>(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; ${CLICK} return true; })()`);
     await sleep(250);
     return ok;
   },
   clickText: async (text) => {
     const ok = await page.eval<boolean>(
-      `(() => { const el = [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(text)})); if (!el) return false; el.click(); return true; })()`,
+      `(() => { const el = [...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(text)})); if (!el) return false; ${CLICK} return true; })()`,
     );
     await sleep(250);
     return ok;
@@ -280,7 +329,7 @@ const page: Page = {
   },
   tab: async (name) => {
     const ok = await page.eval<boolean>(
-      `(() => { const el = [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent.trim() === ${JSON.stringify(name)}); if (!el) return false; el.click(); return true; })()`,
+      `(() => { const el = [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent.trim() === ${JSON.stringify(name)}); if (!el) return false; ${CLICK} return true; })()`,
     );
     await sleep(250);
     return ok;
@@ -301,7 +350,16 @@ await page.reload();
 // 4. Estados.
 mkdirSync(OUT, { recursive: true });
 const report: { state: string; about: string; file: string }[] = [];
+let widthsDirty = false;
 for (const name of wanted) {
+  // `narrow` deja anchos de panel en localStorage; el resto de estados parte de los anchos por defecto.
+  if (widthsDirty && name !== "narrow") {
+    await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.")) localStorage.removeItem(k); })()`);
+    await page.reload();
+    await page.tab("Agente");
+    widthsDirty = false;
+  }
+  if (name === "narrow") widthsDirty = true;
   await STATES[name]!.run(page);
   await sleep(350);
   if (!KEEP_FOCUS.has(name)) await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);

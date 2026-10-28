@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
+import { Diamond } from "lucide-react";
 import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
-import { isAbsolute } from "../lib/doc.ts";
+import { isAbsolute, layerName } from "../lib/doc.ts";
 import { useEditor } from "../lib/store.ts";
 
 interface Measured {
@@ -55,7 +56,7 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
       }
       for (const n of s.doc.children) {
         const el = nodeEl(n.id);
-        if (el && n.type !== "text") next.labels.push({ id: n.id, r: rectIn(el, box), name: n.name ?? n.type, component: !!n.reusable });
+        if (el && n.type !== "text") next.labels.push({ id: n.id, r: rectIn(el, box), name: layerName(n), component: !!n.reusable });
       }
       const key = JSON.stringify(next);
       if (key !== last) {
@@ -73,19 +74,24 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
 
   return (
     <div className="pointer-events-none absolute inset-0">
-      {m.labels.map((l) => (
+      {m.labels.map((l) => {
+        // Recortada arriba del todo, la etiqueta queda sobre el propio frame: fondo de lienzo para mantener el contraste. Solo mientras el frame siga asomando en el viewport.
+        const clamped = l.r.y - 20 < 4 && l.r.y + l.r.h > 24;
+        return (
         <div
           key={l.id}
           data-jav-label={l.id}
-          className={`pointer-events-auto absolute max-w-[320px] truncate pb-1 text-[11px] font-medium ${
+          title={l.name}
+          className={`pointer-events-auto absolute flex min-w-0 items-center gap-1 text-[11px] leading-4 font-medium transition-colors duration-150 motion-reduce:transition-none ${clamped ? "rounded bg-canvas/85 px-1" : "pb-1"} ${
             l.component ? "text-component" : selection.includes(l.id) ? "text-accent-soft" : "text-muted hover:text-fg"
           }`}
-          style={{ left: l.r.x, top: l.r.y - 20, maxWidth: Math.max(l.r.w, 60) }}
+          style={{ left: l.r.x, top: clamped ? 4 : l.r.y - 20, maxWidth: Math.min(Math.max(l.r.w, 60), 320) }}
         >
-          {l.component ? "◆ " : ""}
-          {l.name}
+          {l.component && <Diamond size={11} aria-hidden className="shrink-0" />}
+          <span className="min-w-0 truncate">{l.name}</span>
         </div>
-      ))}
+        );
+      })}
 
       {m.hover && <Box r={m.hover} className="border border-accent/70" />}
 

@@ -116,7 +116,7 @@ export function TopBar() {
           <button
             title={currentName}
             aria-label={`Documento: ${currentName}`}
-            className="flex h-8 max-w-[200px] items-center gap-2 rounded-md bg-field pr-2 pl-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi"
+            className="flex h-8 max-w-[200px] items-center gap-2 rounded-md bg-field pr-2 pl-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi transition-colors duration-150 motion-reduce:transition-none"
           >
             <span className="min-w-0 truncate">{currentName}</span>
             <ChevronDown size={12} className="shrink-0 text-muted" />
@@ -149,7 +149,7 @@ export function TopBar() {
         role="dialog"
         label="Nuevo documento"
         trigger={() => (
-          <button title="Nuevo documento" aria-label="Nuevo documento" className="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
+          <button title="Nuevo documento" aria-label="Nuevo documento" className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
             <FilePlus2 size={14} />
           </button>
         )}
@@ -159,24 +159,24 @@ export function TopBar() {
 
       <div className="flex-1" />
 
-      <button title="Deshacer (⌘Z)" aria-label="Deshacer" aria-keyshortcuts="Meta+Z" onClick={undo} className="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
+      <button title="Deshacer (⌘Z)" aria-label="Deshacer" aria-keyshortcuts="Meta+Z" onClick={undo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
         <Undo2 size={14} />
       </button>
-      <button title="Rehacer (⇧⌘Z)" aria-label="Rehacer" aria-keyshortcuts="Shift+Meta+Z" onClick={redo} className="grid size-8 place-items-center rounded-md text-muted hover:bg-field hover:text-fg">
+      <button title="Rehacer (⇧⌘Z)" aria-label="Rehacer" aria-keyshortcuts="Shift+Meta+Z" onClick={redo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
         <Redo2 size={14} />
       </button>
       <button
         title="Ajustar a pantalla (⇧1)"
         aria-label={`Zoom ${Math.round(zoom * 100)} %. Ajustar a pantalla`}
         onClick={() => useEditor.getState().requestFit()}
-        className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted tabular-nums hover:bg-field hover:text-fg"
+        className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted tabular-nums transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
       >
         <Scan size={13} />
         {Math.round(zoom * 100)}%
       </button>
       <Popover
         trigger={(open) => (
-          <button className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium text-white hover:bg-accent-hi ${open ? "bg-accent-hi" : "bg-accent"}`}>
+          <button className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium text-white transition-[background-color,transform] duration-100 hover:bg-accent-hi active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${open ? "bg-accent-hi" : "bg-accent"}`}>
             <Download size={13} /> Exportar <ChevronDown size={12} />
           </button>
         )}
@@ -196,7 +196,7 @@ export function TopBar() {
         )}
       </Popover>
       <span
-        className={`size-2 rounded-full ${connected ? "bg-ok" : "animate-pulse bg-danger"}`}
+        className={`size-2 rounded-full ${connected ? "bg-ok" : "bg-danger"}`}
         title={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
       />
     </header>

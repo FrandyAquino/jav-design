@@ -15,7 +15,7 @@ import { findResolved } from "../../core/resolve.ts";
 import { defaultSize } from "../../core/style.ts";
 import { locate } from "../../core/tree.ts";
 import type { JavNode, NodeProps, NumValue } from "../../core/types.ts";
-import { isAbsolute } from "../lib/doc.ts";
+import { NODE_TYPE_LABEL, isAbsolute } from "../lib/doc.ts";
 import { nodeEl } from "../lib/dom.ts";
 import { importKit, sendOps, showError, updateNode } from "../lib/net.ts";
 import { useEditor, type InspectorTab } from "../lib/store.ts";
@@ -69,16 +69,6 @@ export function Inspector() {
 
 // ── Diseño ────────────────────────────────────────────────────────────
 
-const TYPE_LABEL: Record<string, string> = {
-  frame: "Frame",
-  rect: "Rectángulo",
-  ellipse: "Elipse",
-  text: "Texto",
-  image: "Imagen",
-  icon: "Icono",
-  instance: "Instancia",
-};
-
 function DesignTab() {
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
@@ -119,10 +109,10 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   return (
     <div>
       <Section
-        title={TYPE_LABEL[source?.type ?? node.type] ?? node.type}
+        title={NODE_TYPE_LABEL[source?.type ?? node.type] ?? node.type}
         action={<CopyIdButton key={id} id={id} />}
       >
-        <TextInput value={node.name ?? ""} placeholder={TYPE_LABEL[node.type]} onCommit={(v) => commit({ name: v || null })} />
+        <TextInput value={node.name ?? ""} placeholder={NODE_TYPE_LABEL[node.type]} onCommit={(v) => commit({ name: v || null })} />
         {component && (
           <div className="flex items-center gap-2 rounded-md bg-component/12 px-2 py-1.5 text-[11px] text-component">
             <Component size={12} /> Instancia de <b className="font-semibold">{component.name ?? component.id}</b>

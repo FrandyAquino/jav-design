@@ -18,16 +18,21 @@ export function Toolbar() {
   const setTool = useEditor((s) => s.setTool);
   const last = useEditor((s) => [...s.activity].reverse().find((a) => a.agent !== "Tú"));
   const role = useEditor((s) => runningRole(s.threads));
-  const [now, setNow] = useState(Date.now());
+  const lastAt = last?.at;
+  const [fresh, setFresh] = useState(false);
 
+  // La actividad externa caduca a los 8 s: un solo temporizador hasta el vencimiento, sin re-renderizar cada segundo.
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+    const remaining = lastAt ? 8000 - (Date.now() - new Date(lastAt).getTime()) : 0;
+    setFresh(remaining > 0);
+    if (remaining <= 0) return;
+    const t = setTimeout(() => setFresh(false), remaining);
+    return () => clearTimeout(t);
+  }, [lastAt]);
 
   // El chat manda: su estado es la única fuente de "trabajando" para sus roles.
   // La actividad reciente solo cuenta para agentes externos (MCP desde la terminal).
-  const external = !role && last && !ROLES.some((r) => r.label === last.agent) && now - new Date(last.at).getTime() < 8000 ? last.agent : null;
+  const external = !role && last && !ROLES.some((r) => r.label === last.agent) && fresh ? last.agent : null;
   const busyAgent = role ? ROLES.find((r) => r.id === role)!.label : external;
   const working = !!busyAgent;
   const tone = role ? ROLE_TONE[role] : "bg-agent/15 text-agent";
@@ -43,7 +48,7 @@ export function Toolbar() {
             aria-pressed={tool === t.id}
             aria-keyshortcuts={t.key}
             onClick={() => setTool(t.id)}
-            className={`grid size-8 place-items-center rounded-lg transition-colors ${tool === t.id ? "bg-accent text-white" : "text-muted hover:bg-field hover:text-fg"}`}
+            className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${tool === t.id ? "bg-accent text-white" : "text-muted hover:bg-field hover:text-fg"}`}
           >
             <t.icon size={16} />
           </button>
@@ -53,9 +58,15 @@ export function Toolbar() {
           title="Chat con agentes"
           aria-label={working ? `${busyAgent} trabajando… Abrir chat` : "Abrir chat con agentes"}
           onClick={() => useEditor.getState().setTab("agent")}
-          className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors ${working ? tone : "text-muted hover:bg-field hover:text-fg"}`}
+          className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors duration-150 motion-reduce:transition-none ${working ? tone : "text-muted hover:bg-field hover:text-fg"}`}
         >
-          <Bot size={15} className={working ? "animate-pulse motion-reduce:animate-none" : ""} />
+          <Bot size={15} />
+          {working && (
+            <span className="relative flex size-1.5" aria-hidden="true">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-60 motion-reduce:animate-none" />
+              <span className="relative inline-flex size-1.5 rounded-full bg-current" />
+            </span>
+          )}
           {working ? `${busyAgent} trabajando…` : "Agente"}
         </button>
       </div>
