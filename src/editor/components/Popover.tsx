@@ -1,4 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { hideTooltip } from "./Tooltip.tsx";
 
 type Side = "top" | "bottom";
 type Align = "left" | "right";
@@ -50,11 +51,16 @@ export function Popover({
 
   const close = () => {
     setOpen(false);
-    if (keyboard.current) button.current?.focus();
+    // Al volver el foco al disparador, su tooltip no reaparece: el usuario acaba de usarlo.
+    if (keyboard.current) {
+      hideTooltip(button.current);
+      button.current?.focus();
+    }
   };
 
   useEffect(() => {
     if (!open) return;
+    hideTooltip();
     const onDown = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
     // Esc en captura: cierra aunque el foco no esté en el menú y no llega a los atajos del canvas.
     const onEsc = (e: globalThis.KeyboardEvent) => {

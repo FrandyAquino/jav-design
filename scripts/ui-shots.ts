@@ -1,7 +1,7 @@
 /**
  * Capturas de la interfaz de Jav Design para revisión de diseño (lo usan los agentes de .claude/agents).
  *
- *   npx tsx scripts/ui-shots.ts [--states design,variables,…] [--out dir] [--width 1600] [--height 1000] [--no-build]
+ *   npx tsx scripts/ui-shots.ts [--states design,variables,…] [--out dir] [--width 1600] [--height 1000] [--clip x,y,w,h] [--port 4590] [--no-build]
  *
  * Levanta un servidor aislado (copia de documents/ en un directorio temporal, puerto propio) y Chrome
  * headless, recorre los estados pedidos y guarda un PNG por estado en .factory/shots/<fecha>/.
@@ -37,6 +37,17 @@ const WIDTH = Number(flag("width", "1600"));
 const HEIGHT = Number(flag("height", "1000"));
 const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 const OUT = flag("out", join(ROOT, ".factory", "shots", stamp));
+// --clip x,y,w,h: captura solo esa región a 2× (p. ej. --clip 1240,640,360,360 para el compositor del chat).
+const CLIP = (() => {
+  const raw = flag("clip", "");
+  if (!raw) return null;
+  const [x, y, width, height] = raw.split(",").map(Number);
+  if (![x, y, width, height].every((n) => Number.isFinite(n) && n! >= 0) || !width || !height) {
+    console.error(`--clip no válido: "${raw}". Usa x,y,ancho,alto en píxeles.`);
+    process.exit(2);
+  }
+  return { x: x!, y: y!, width, height };
+})();
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 type Page = {
@@ -46,6 +57,10 @@ type Page = {
   tab: (name: string) => Promise<boolean>;
   killServer: () => void;
   key: (key: string, code?: string, vk?: number) => Promise<void>;
+  /** Mueve el puntero real (CDP) al centro del elemento; devuelve false si no existe. */
+  hover: (selector: string) => Promise<boolean>;
+  /** Mueve el puntero real a unas coordenadas del viewport. */
+  move: (x: number, y: number) => Promise<void>;
   wait: (ms: number) => Promise<void>;
   reload: () => Promise<void>;
 };
@@ -239,6 +254,117 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
     run: async (p) => {
       await p.key("Escape", "Escape", 27);
       await p.click('button[aria-label^="Modelo:"]');
+    },
+  },
+  "agent-model-effort": {
+    about: "Menú de modelo con el esfuerzo dentro: elige «Alto» (cierra) y lo reabre; píldora «Sonnet 5.5 · Alto»",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.click('button[aria-label^="Modelo:"]');
+      await p.eval(`(() => { const b = [...document.querySelectorAll('[role="group"][aria-label="Esfuerzo"] [role="menuitemradio"]')].find((x) => x.textContent.trim() === "Alto"); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); })()`);
+      await p.wait(200);
+      await p.click('button[aria-label^="Modelo:"]');
+    },
+  },
+  "agent-model-keyboard": {
+    about: "Menú de modelo abierto con teclado (Enter) y foco en el esfuerzo con flechas: anillo interior visible",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      // Click con detail 0 = activación por teclado (Enter/Espacio): el Popover mete el foco en la opción marcada.
+      await p.eval(`(() => { const b = document.querySelector('button[aria-label^="Modelo:"]'); b?.focus(); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 })); })()`);
+      await p.wait(150);
+      for (let i = 0; i < 9; i++) await p.key("ArrowDown", "ArrowDown", 40);
+    },
+  },
+  "agent-permissions-menu": {
+    about: "Menú de permisos del compositor: Solo lectura / Editar / Acceso completo",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      // El estado anterior (agent-model-keyboard) deja el foco de teclado en la píldora del modelo; los clics
+      // sintéticos no mueven el foco, así que sin blur la captura mostraba un anillo residual fuera del menú.
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.click('button[aria-label^="Permisos:"]');
+    },
+  },
+  "agent-plan": {
+    about: "Modo plan activado con Mayús+Tab en el mensaje: «Plan» resaltado en la fila del compositor",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.eval(`(() => {
+        const t = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
+        if (!t || document.querySelector('button[aria-label="Modo plan"][aria-pressed="true"]')) return;
+        t.focus();
+        t.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
+      })()`);
+    },
+  },
+  "agent-read-only": {
+    about: "Compositor en Solo lectura: píldora «Solo lectura» y Plan visible pero deshabilitado",
+    run: async (p) => {
+      await setAgentPrefs(p, "claude", { permissions: { level: "read", export: false, remoteImages: false }, plan: false });
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+    },
+  },
+  "agent-narrow": {
+    about: "Chat a 320 px con Plan, Acceso completo y «Opus 5.5 · Máximo» a la vez",
+    run: async (p) => {
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await setAgentPrefs(p, "claude", { model: "claude-opus-5-5", effort: "max", plan: true, permissions: { level: "documents", export: true, remoteImages: false } });
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+    },
+  },
+  "agent-full-access": {
+    about: "Ancho por defecto (340 px) con «Completo» en ámbar, Plan activo y «Sonnet 5.5 · Alto»: el esfuerzo se esconde antes que truncar el modelo",
+    run: async (p) => {
+      await setAgentPrefs(p, "claude", { effort: "high", plan: true, permissions: { level: "documents", export: true, remoteImages: false } });
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+    },
+  },
+  "agent-narrow-320": {
+    about: "Chat a 320 px con el Crítico en Solo lectura: «Crít.», «Solo lectura» y Plan deshabilitado sin saltos",
+    run: async (p) => {
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.role = "critic"; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+      await setAgentPrefs(p, "claude", { plan: true, permissions: { level: "read", export: false, remoteImages: false } });
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+    },
+  },
+  "agent-long": {
+    about: "Caso más largo a ancho por defecto: Codex «GPT-6.1 Sol · Muy alto» con Acceso completo",
+    run: async (p) => {
+      await setAgentPrefs(p, "codex", { model: "gpt-6.1-sol", effort: "xhigh", plan: false, permissions: { level: "documents", export: true, remoteImages: false } });
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+    },
+  },
+  "agent-long-menu": {
+    about: "Menú de modelo de Codex (esfuerzo con 5 niveles, sin límite por turno)",
+    run: async (p) => {
+      await setAgentPrefs(p, "codex", { model: "gpt-6.1-sol", effort: "xhigh" });
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.click('button[aria-label^="Modelo:"]');
+    },
+  },
+  "agent-wide": {
+    about: "Chat al máximo (680 px) con Plan: etiquetas completas de rol, permisos y Plan",
+    run: async (p) => {
+      await p.eval(`localStorage.setItem("jav.panel.right", "680")`);
+      await setAgentPrefs(p, "claude", { effort: "high", plan: true });
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
     },
   },
   "agent-thread": {
@@ -603,6 +729,35 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.wait(1500);
     },
   },
+  "tooltip-toolbar": {
+    about: "Tooltip de la barra de herramientas: puntero sobre «Frame» 550 ms («Frame  F», arriba)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.move(4, 4);
+      await p.hover('[aria-label="Herramientas"] button[aria-label="Frame"]');
+      await p.wait(550);
+    },
+  },
+  "tooltip-warm": {
+    about: "Warm-up: tras ver «Frame», el puntero pasa a «Rectángulo» y su tooltip sale sin esperar (captura a los 60 ms)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.move(4, 4);
+      await p.hover('[aria-label="Herramientas"] button[aria-label="Frame"]');
+      await p.wait(550);
+      await p.hover('[aria-label="Herramientas"] button[aria-label="Rectángulo"]');
+      await p.wait(60);
+    },
+  },
+  "tooltip-keyboard": {
+    about: "Tooltip con foco de teclado: Tab desde «Nuevo documento» llega a «Deshacer» («Deshacer  ⌘Z», debajo)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.move(4, 4);
+      await p.eval(`(document.querySelector('button[aria-label="Nuevo documento"]')?.focus(), true)`);
+      await p.key("Tab", "Tab", 9);
+    },
+  },
   disconnected: {
     about: "Servidor caído: banda «Sin conexión»",
     run: async (p) => {
@@ -612,6 +767,18 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
   },
 };
 
+/** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
+async function setAgentPrefs(p: Page, provider: "claude" | "codex", patch: Record<string, unknown>) {
+  await p.eval(`(() => {
+    const k = "jav.agent.prefs";
+    const prefs = JSON.parse(localStorage.getItem(k) ?? "{}");
+    prefs.provider = ${JSON.stringify(provider)};
+    prefs.settings = { ...prefs.settings, [${JSON.stringify(provider)}]: { ...(prefs.settings?.[${JSON.stringify(provider)}] ?? {}), ...${JSON.stringify(patch)} } };
+    localStorage.setItem(k, JSON.stringify(prefs));
+  })()`);
+  await p.reload();
+}
+
 // Estados que cambian el documento (activo o su contenido) o tumban el servidor: siempre van al final y en este orden.
 const LAST = ["frame-labels", "canvas-empty", "disconnected"];
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
@@ -619,9 +786,28 @@ for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
 
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
-const KEEP_FOCUS = new Set(["agent-attach-full", "agent-plus-menu", "agent-image-heavy", "layers-keyboard", "agent-role-menu", "agent-model-menu", "export-menu", "layer-rename", "page-menu", "page-rename-error", "page-delete", "agent-image-preview"]);
-/** Estados que dejan anchos de panel en localStorage. */
-const NARROW = new Set(["narrow", "agent-narrow-attachments"]);
+const KEEP_FOCUS = new Set([
+  "tooltip-keyboard",
+  "layers-keyboard",
+  "agent-role-menu",
+  "agent-model-menu",
+  "agent-model-effort",
+  "agent-model-keyboard",
+  "agent-permissions-menu",
+  "agent-long-menu",
+  "agent-plan",
+  "export-menu",
+  "layer-rename",
+  "agent-attach-full",
+  "agent-plus-menu",
+  "agent-image-heavy",
+  "page-menu",
+  "page-rename-error",
+  "page-delete",
+  "agent-image-preview",
+]);
+// Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
+const DIRTY = new Set(["narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many"]);
 
@@ -810,6 +996,17 @@ const page: Page = {
     await sleep(250);
     return ok;
   },
+  hover: async (selector) => {
+    const c = await page.eval<{ x: number; y: number } | null>(
+      `(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`,
+    );
+    if (!c) return false;
+    await page.move(c.x, c.y);
+    return true;
+  },
+  move: async (x, y) => {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", pointerType: "mouse" });
+  },
   killServer,
   wait: sleep,
   reload: async () => {
@@ -834,14 +1031,14 @@ for (const name of wanted) {
   // pages-collapsed se guarda en localStorage: el resto de estados ven la sección desplegada.
   if (name !== "pages-collapsed")
     await page.eval(`(() => { const b = document.querySelector('${PAGES_TOGGLE}'); if (b?.getAttribute("aria-expanded") === "false") b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
-  // `narrow` deja anchos de panel en localStorage; el resto de estados parte de los anchos por defecto.
-  if (widthsDirty && !NARROW.has(name)) {
-    await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.")) localStorage.removeItem(k); })()`);
+  // Los estados de DIRTY dejan anchos o ajustes en localStorage; los demás parten de los valores por defecto.
+  if (widthsDirty) {
+    await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.") || k === "jav.agent.prefs") localStorage.removeItem(k); })()`);
     await page.reload();
     await page.tab("Agente");
     widthsDirty = false;
   }
-  if (NARROW.has(name)) widthsDirty = true;
+  if (DIRTY.has(name)) widthsDirty = true;
   // Tras ver otra página, el resto de estados (y las coordenadas de frame-labels) vuelven a la primera.
   if (pageMoved && !name.startsWith("page")) {
     await page.key("Escape", "Escape", 27);
@@ -853,10 +1050,15 @@ for (const name of wanted) {
   await STATES[name]!.run(page);
   await sleep(350);
   if (!KEEP_FOCUS.has(name)) await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-  const shot = await send("Page.captureScreenshot", { format: "png" });
+  const shot = await send("Page.captureScreenshot", { format: "png", ...(CLIP ? { clip: { ...CLIP, scale: 2 } } : {}) });
   const file = join(OUT, `${name}.png`);
   writeFileSync(file, Buffer.from(String(shot.result?.data), "base64"));
   report.push({ state: name, about: STATES[name]!.about, file });
+  // Los estados de tooltip dejan el puntero o el foco encima de un control: lo apartan para no ensuciar los siguientes.
+  if (name.startsWith("tooltip-")) {
+    await page.move(4, 4);
+    await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  }
 }
 writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report, errors }, null, 2));
 ws.close();

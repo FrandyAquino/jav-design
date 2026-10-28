@@ -16,7 +16,7 @@ export function AttachButton() {
     <>
       <button
         aria-label={full ? `Adjuntar imagen. ${MAX_MESSAGE}` : "Adjuntar imagen"}
-        title={full ? MAX_MESSAGE : "Adjuntar imagen (PNG, JPG, WebP o GIF)"}
+        data-tip={full ? MAX_MESSAGE : "Adjuntar imagen (PNG, JPG, WebP o GIF)"}
         aria-disabled={full || undefined}
         onClick={() => !full && input.current?.click()}
         className={`grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none ${full ? "cursor-not-allowed opacity-40" : "hover:bg-panel-hi hover:text-fg"}`}
@@ -53,7 +53,7 @@ export function AttachmentTray() {
         return (
           <li
             key={item.key}
-            title={uploading ? `Subiendo «${item.name}»…` : item.name}
+            data-tip={uploading ? `Subiendo «${item.name}»…` : item.name}
             aria-busy={uploading || undefined}
             className="group relative size-14 shrink-0 animate-pop-in motion-reduce:animate-none"
           >
@@ -75,7 +75,7 @@ export function AttachmentTray() {
             )}
             <button
               aria-label={`Quitar «${item.name}»`}
-              title="Quitar"
+              data-tip="Quitar"
               onClick={() => removeFromTray(item.key)}
               className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded-full bg-canvas/80 text-fg opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:bg-canvas focus-visible:opacity-100 motion-reduce:transition-none"
             >
@@ -189,7 +189,7 @@ function Thumb({ attachment: a, onOpen }: { attachment: ChatAttachment; onOpen: 
   const [missing, setMissing] = useState(false);
   if (missing) {
     return (
-      <span role="img" aria-label={`${a.name}: imagen no disponible`} title="Imagen no disponible" className="grid size-[72px] place-items-center rounded-lg border border-line bg-field text-muted">
+      <span role="img" aria-label={`${a.name}: imagen no disponible`} data-tip="Imagen no disponible" className="grid size-[72px] place-items-center rounded-lg border border-line bg-field text-muted">
         <ImageOff size={16} />
       </span>
     );
@@ -197,7 +197,7 @@ function Thumb({ attachment: a, onOpen }: { attachment: ChatAttachment; onOpen: 
   return (
     <button
       aria-label={`Ver «${a.name}»`}
-      title={a.name}
+      data-tip={a.name}
       aria-haspopup="dialog"
       onClick={(e) => onOpen(e.currentTarget, e.detail === 0)}
       className="block size-[72px] overflow-hidden rounded-lg border border-line bg-field transition-[border-color] duration-150 hover:border-muted/60 motion-reduce:transition-none"
@@ -269,7 +269,7 @@ export function ImagePreview({ attachment: a, keyboard = false, onClose }: { att
       >
         <img src={attachmentUrl(a)} alt={a.name} draggable={false} className="max-h-[80vh] max-w-[80vw] min-w-0 self-center rounded-lg bg-canvas object-contain" />
         <div className="flex min-w-0 items-center gap-2">
-          <p className="min-w-0 flex-1 truncate text-[12px] text-muted tabular-nums" title={describeAttachment(a)}>
+          <p className="min-w-0 flex-1 truncate text-[12px] text-muted tabular-nums" data-tip={describeAttachment(a)}>
             {describeAttachment(a)}
           </p>
           <button onClick={onClose} className="h-8 shrink-0 rounded-md px-3 text-[12px] text-fg transition-colors duration-150 hover:bg-field motion-reduce:transition-none">
@@ -279,7 +279,7 @@ export function ImagePreview({ attachment: a, keyboard = false, onClose }: { att
             ref={primary}
             aria-disabled={blocked || undefined}
             aria-describedby={reason ? reasonId : undefined}
-            title={reason}
+            data-tip={reason}
             onClick={() => {
               if (blocked) return;
               if (placeAttachment(a)) onClose();

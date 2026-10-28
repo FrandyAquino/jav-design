@@ -220,7 +220,7 @@ function MenuItem({ icon, label, hint, disabledTitle, danger, onSelect }: { icon
     <button
       role="menuitem"
       aria-disabled={disabled || undefined}
-      title={disabledTitle ?? undefined}
+      data-tip={disabledTitle ?? undefined}
       onClick={(e) => {
         e.preventDefault();
         if (!disabled) onSelect();
@@ -496,7 +496,7 @@ function PageRow({ page, index, total, active, tabbable, agents }: { page: JavPa
       aria-posinset={index + 1}
       aria-keyshortcuts="F2 Alt+ArrowUp Alt+ArrowDown Shift+F10"
       tabIndex={tabbable ? 0 : -1}
-      title={renaming ? undefined : page.name}
+      data-tip={renaming ? undefined : page.name}
       draggable={!renaming}
       onFocus={(e) => e.target === e.currentTarget && usePagesUi.setState({ focusId: page.id })}
       onKeyDown={onKeyDown}
@@ -529,7 +529,7 @@ function PageRow({ page, index, total, active, tabbable, agents }: { page: JavPa
       ) : (
         <span className={`min-w-0 flex-1 truncate ${active ? "font-medium" : ""}`}>{page.name}</span>
       )}
-      {agents.length > 0 && !renaming && <span role="img" aria-label={agentTitle} title={agentTitle} className="size-1.5 shrink-0 rounded-full bg-agent" />}
+      {agents.length > 0 && !renaming && <span role="img" aria-label={agentTitle} data-tip={agentTitle} className="size-1.5 shrink-0 rounded-full bg-agent" />}
       {!renaming && (
         <button
           tabIndex={tabbable ? 0 : -1}
@@ -537,7 +537,7 @@ function PageRow({ page, index, total, active, tabbable, agents }: { page: JavPa
           data-page-menu-trigger
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          title="Opciones de la página"
+          data-tip="Opciones de la página"
           className={`-my-0.5 grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-panel-hi hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${menuOpen ? "opacity-100" : "opacity-0"}`}
           onDoubleClick={(e) => e.stopPropagation()}
           onClick={(e) => {
@@ -648,7 +648,7 @@ export function PagesPanel() {
           <button
             aria-expanded={open}
             aria-controls={listId}
-            title={open ? "Plegar páginas" : `Desplegar páginas · ${activeName}`}
+            data-tip={open ? "Plegar páginas" : `Desplegar páginas · ${activeName}`}
             onClick={() => setOpen(!open)}
             className="flex h-7 w-full min-w-0 items-center gap-0.5 rounded-md pr-1.5 pl-0 text-left text-[12px] font-semibold text-fg hover:bg-field"
           >
@@ -664,7 +664,7 @@ export function PagesPanel() {
         </span>
         <button
           aria-label="Nueva página"
-          title={full ? `Máximo ${MAX_PAGES} páginas por documento` : "Nueva página"}
+          data-tip={full ? `Máximo ${MAX_PAGES} páginas por documento` : "Nueva página"}
           disabled={!doc || full}
           onClick={() => {
             if (!open) setOpen(true);

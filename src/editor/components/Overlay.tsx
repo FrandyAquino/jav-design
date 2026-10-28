@@ -83,7 +83,7 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
         <div
           key={l.id}
           data-jav-label={l.id}
-          title={l.name}
+          data-tip={l.name}
           className={`pointer-events-auto absolute flex min-w-0 items-center gap-1 text-[11px] leading-4 font-medium transition-colors duration-150 motion-reduce:transition-none ${clamped ? "rounded bg-canvas/85 px-1" : "pb-1"} ${
             l.component ? "text-component" : selection.includes(l.id) ? "text-accent-soft" : "text-muted hover:text-fg"
           }`}

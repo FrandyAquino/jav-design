@@ -18,14 +18,15 @@ import {
 } from "lucide-react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, ROLES, humanizeToolNames, toolLabel, type AgentProvider, type AgentRole, type ChatItem, type ChatThread } from "../../core/chat.ts";
-import { CAPABILITIES, defaultSettings, type AgentSettings } from "../../core/agentSettings.ts";
+import { defaultSettings, type AgentSettings } from "../../core/agentSettings.ts";
 import { pageById } from "../../core/pages.ts";
 import { findResolved } from "../../core/resolve.ts";
 import { MAX_MESSAGE, addCapture, addFiles, detachTray, filesOf, isUploading, pruneTrays, releaseTray, restoreTray, setDraft, switchTray, trayKeyOf, useTray, type TrayItem } from "../lib/attachments.ts";
 import { layerName } from "../lib/doc.ts";
 import { onAgentError, removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
-import { normalizeSettings, PlanCard, SettingsButton, settingsSummary, useCapabilities } from "./AgentSettings.tsx";
+import { DEFAULT_MODE, normalizeSettings, permissionMode, planAllowed, settingsToSend, togglePlan } from "../lib/agentModes.ts";
+import { ModelPicker, PermissionsPicker, PILL, PlanCard, PlanToggle } from "./AgentSettings.tsx";
 import { AttachButton, AttachmentTray, DropZone, MessageImages } from "./ChatAttachments.tsx";
 import { Popover } from "./Popover.tsx";
 
@@ -155,7 +156,7 @@ export function AgentChat() {
 function HeaderButton({ title, onClick, active, children }: { title: string; onClick: () => void; active?: boolean; children: ReactNode }) {
   return (
     <button
-      title={title}
+      data-tip={title}
       aria-label={title}
       onClick={onClick}
       className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${active ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
@@ -179,7 +180,7 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
   }, [confirming]);
   const fullTitle = thread?.title ?? "Nueva conversación";
   const title = <span className="truncate">{fullTitle}</span>;
-  if (list.length === 0) return <div title={fullTitle} className="flex min-w-0 px-2 text-[13px] font-medium text-fg">{title}</div>;
+  if (list.length === 0) return <div data-tip={fullTitle} className="flex min-w-0 px-2 text-[13px] font-medium text-fg">{title}</div>;
   return (
     <div className="min-w-0">
       <Popover
@@ -189,7 +190,7 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
         trigger={(open) => (
           <button
             aria-label="Cambiar de conversación"
-            title={fullTitle}
+            data-tip={fullTitle}
             className={`flex max-w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-fg hover:bg-field focus-visible:outline-offset-[-2px] ${open ? "bg-field" : ""}`}
           >
             {title}
@@ -229,7 +230,7 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                   </button>
                 ) : (
                   <button
-                    title="Borrar conversación"
+                    data-tip="Borrar conversación"
                     aria-label={`Borrar «${t.title}»`}
                     onClick={() => setConfirming(t.id)}
                     className="grid size-6 shrink-0 place-items-center rounded-md text-muted opacity-0 transition-opacity duration-150 motion-reduce:transition-none group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
@@ -528,7 +529,7 @@ function ToolRow({ item }: { item: ChatItem }) {
   const rest = name || hidden ? (m?.[2] ?? "") : (item.text ?? "");
   const parts = [name ? "chip" : null, rest || null].filter(Boolean).length;
   return (
-    <div className="flex items-start gap-2 px-1 py-[3px] text-[11.5px]" title={hidden ? `Id: ${id}` : undefined}>
+    <div className="flex items-start gap-2 px-1 py-[3px] text-[11.5px]" data-tip={hidden ? `Id: ${id}` : undefined}>
       <span className="mt-[2px] shrink-0">
         {item.status === "running" && <LoaderCircle size={12} className="animate-spin text-agent motion-reduce:animate-none" />}
         {item.status === "done" && <Check size={12} className="text-ok" />}
@@ -570,7 +571,7 @@ function LayerChip({ id, name }: { id: string; name: string }) {
   const label = `Seleccionar «${name}» en el lienzo`;
   return (
     <button
-      title={label}
+      data-tip={label}
       aria-label={label}
       onClick={() => useEditor.getState().setSelection([id])}
       className="mx-px inline-flex max-w-full items-baseline rounded-md bg-accent/15 px-1.5 font-medium text-accent-soft transition-colors duration-150 hover:bg-accent/25 motion-reduce:transition-none"
@@ -648,7 +649,7 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
             <button
               key={s}
               onClick={() => window.dispatchEvent(new CustomEvent("jav:prompt", { detail: s }))}
-              title="Usar esta sugerencia"
+              data-tip="Usar esta sugerencia"
               className="flex items-center gap-2 rounded-xl bg-field px-3 py-2 text-left text-[12px] text-fg/80 transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg"
             >
               <Sparkles size={13} className="shrink-0 text-muted" />
@@ -663,11 +664,8 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
 
 // ── Compositor ────────────────────────────────────────────────────────
 
-const PILL = "flex h-8 min-w-0 max-w-[170px] items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg";
 const MENU_ITEM =
   "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
-const MENU_ITEM_COMPACT =
-  "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
 /** Envío a la espera de confirmación: si el servidor rechaza ese envío (`agent:error` con su `ref`), texto y adjuntos vuelven al compositor. */
 interface PendingSend {
@@ -695,14 +693,14 @@ function Composer({
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
   const tray = useTray((s) => s.items);
+  // Aviso para lectores de pantalla solo cuando el plan cambia con el atajo (con el botón ya lo dice aria-pressed).
+  const [planNotice, setPlanNotice] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const pending = useRef<PendingSend | null>(null);
 
   // Una conversación existente sigue con su agente; las nuevas usan la preferencia.
   const provider = thread?.provider ?? prefs.provider;
   const info = providers.find((p) => p.id === provider);
-  const caps = useCapabilities(provider);
-  const capabilities = useEditor((s) => s.capabilities);
   const settings = prefs.settings[provider];
   const setSettings = (next: AgentSettings) => setPrefs({ settings: { ...prefs.settings, [provider]: next } });
   const running = thread?.status === "running";
@@ -717,7 +715,7 @@ function Composer({
         ? "Escribe un mensaje para enviar las imágenes"
         : "Escribe un mensaje"
       : canSend
-        ? "Enviar (Enter)"
+        ? "Enviar"
         : "No disponible";
   const review = prefs.role === "critic" ? 0 : prefs.review;
 
@@ -776,7 +774,7 @@ function Composer({
   const submit = () => {
     if (!canSend) return;
     const attachments = tray.flatMap((i) => (i.attachment ? [i.attachment] : []));
-    const ref = sendToAgent({ threadId: thread?.id ?? null, provider, settings, prompt: text, role: prefs.role, review, withSelection: prefs.withSelection, attachments });
+    const ref = sendToAgent({ threadId: thread?.id ?? null, provider, settings: settingsToSend(settings, prefs.role), prompt: text, role: prefs.role, review, withSelection: prefs.withSelection, attachments });
     if (pending.current) releaseTray(pending.current.items);
     const sent = detachTray();
     pending.current = { ref, tray: sent.tray, text, items: sent.items, at: Date.now() };
@@ -784,7 +782,13 @@ function Composer({
   };
 
   const selected = doc ? selection.map((id) => findResolved(doc, id)?.name ?? id) : [];
-  const modelLabel = settingsSummary(caps, settings);
+  // El plan solo tiene sentido si el agente puede cambiar algo: ni en Solo lectura ni con el Crítico.
+  const planAvailable = planAllowed(settings, prefs.role);
+  const planOn = planAvailable && settings.plan;
+  const switchPlan = () => planAvailable && setSettings(togglePlan(settings));
+  // Permisos o plan con texto en la fila: el esfuerzo del modelo se esconde antes para no truncar el modelo.
+  const permsLabeled = permissionMode(settings.permissions) !== DEFAULT_MODE && prefs.role !== "critic";
+  const crowded = planOn || permsLabeled;
 
   return (
     <div className="shrink-0 px-3 pt-2 pb-3">
@@ -799,7 +803,7 @@ function Composer({
                 {selected.length > 2 && <span className="text-muted"> +{selected.length - 2}</span>}
               </span>
               <button
-                title="No enviar la selección"
+                data-tip="No enviar la selección"
                 aria-label="No enviar la selección como contexto"
                 onClick={() => setPrefs({ withSelection: false })}
                 className="grid size-4 shrink-0 place-items-center rounded-full text-muted hover:bg-field hover:text-fg"
@@ -817,13 +821,18 @@ function Composer({
           placeholder={
             planPending
               ? "Aprueba el plan o escribe otro encargo…"
-              : thread
-                ? "Responde o pide un cambio…"
-                : prefs.role === "critic"
-                  ? "¿Qué reviso?"
-                  : "Describe lo que quieres diseñar…"
+              : planOn
+                ? thread
+                  ? "Pide un cambio: primero verás un plan…"
+                  : "Pide algo: primero verás un plan…"
+                : thread
+                  ? "Responde o pide un cambio…"
+                  : prefs.role === "critic"
+                    ? "¿Qué reviso?"
+                    : "Describe lo que quieres diseñar…"
           }
           onChange={(e) => setText(e.target.value)}
+          aria-keyshortcuts={planAvailable ? "Shift+Tab" : undefined}
           onPaste={(e) => {
             // Imágenes del portapapeles: se adjuntan. Texto sin imágenes: pegado normal.
             const files = filesOf(e.clipboardData);
@@ -832,144 +841,130 @@ function Composer({
             void addFiles(files);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            const composing = e.nativeEvent.isComposing || e.keyCode === 229;
+            // Mayús+Tab alterna el plan (como Claude Code), pero solo con el campo vacío: con texto, o sin plan
+            // disponible, navega hacia atrás como siempre y el foco nunca queda atrapado.
+            if (e.key === "Tab" && e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !composing && planAvailable && text === "") {
+              e.preventDefault();
+              if (e.repeat) return;
+              setPlanNotice(settings.plan ? "Modo plan desactivado" : "Modo plan activado");
+              switchPlan();
+              return;
+            }
+            if (e.key === "Enter" && !e.shiftKey && !composing) {
               e.preventDefault();
               submit();
             }
           }}
           className="block max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-muted"
         />
-        <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
-          <Popover
-            side="top"
-            align="left"
-            anchored
-            label="Contexto y sugerencias"
-            className="w-[260px]"
-            trigger={(open) => (
-              <button aria-label="Contexto y sugerencias" title="Contexto y sugerencias" className={`grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg ${open ? "bg-panel-hi text-fg" : ""}`}>
-                <Plus size={17} />
-              </button>
-            )}
-          >
-            {(close) => (
-              <>
-                <button
-                  role="menuitem"
-                  aria-disabled={full || !doc || undefined}
-                  title={full ? MAX_MESSAGE : !doc ? "No hay ningún documento abierto" : undefined}
-                  // Deshabilitada: se atenúa la opción pero no el motivo, que debe leerse (AA).
-                  className={`${MENU_ITEM} ${full || !doc ? "cursor-not-allowed" : ""}`}
-                  onClick={() => {
-                    if (full || !doc) return;
-                    close();
-                    void addCapture();
-                    input.current?.focus();
-                  }}
-                >
-                  <Camera size={14} className={`text-muted ${full || !doc ? "opacity-50" : ""}`} />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className={full || !doc ? "opacity-50" : undefined}>{selection.length ? "Adjuntar captura de la selección" : "Adjuntar captura del canvas"}</span>
-                    {(full || !doc) && <span className="text-[11px] text-muted">{full ? MAX_MESSAGE : "No hay ningún documento abierto"}</span>}
-                  </span>
-                </button>
-                <button role="menuitemcheckbox" aria-checked={prefs.withSelection} className={MENU_ITEM} onClick={() => setPrefs({ withSelection: !prefs.withSelection })}>
-                  <Crosshair size={14} className="text-muted" />
-                  <span className="flex-1">Enviar la selección como contexto</span>
-                  {prefs.withSelection && <Check size={14} className="text-accent-soft" />}
-                </button>
-                <div className="mx-2 my-1 h-px bg-line" />
-                <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Sugerencias</p>
-                {SUGGESTIONS[prefs.role].map((s) => (
-                  <button
-                    key={s}
-                    role="menuitem"
-                    className={MENU_ITEM}
-                    onClick={() => {
-                      setText(s);
-                      close();
-                      input.current?.focus();
-                    }}
-                  >
-                    <Sparkles size={14} className="shrink-0 text-muted" />
-                    <span className="line-clamp-2">{s}</span>
-                  </button>
-                ))}
-              </>
-            )}
-          </Popover>
-
-          <AttachButton />
-
-          <RolePicker prefs={prefs} setPrefs={setPrefs} />
-
-          <div className="ml-auto flex min-w-0 items-center gap-1">
+        <div className="flex items-center gap-0.5 px-1.5 pb-1.5 @max-[340px]:gap-0 @max-[340px]:px-1">
+          <div className="shrink-0">
             <Popover
               side="top"
-              align="right"
+              align="left"
               anchored
-              label="Agente y modelo"
-              className="w-[280px] max-h-[min(440px,70vh)] overflow-y-auto"
+              label="Contexto y sugerencias"
+              className="w-[260px]"
               trigger={(open) => (
-                <button aria-label={`Modelo: ${modelLabel}`} className={`${PILL} ${open ? "bg-panel-hi text-fg" : ""}`}>
-                  <span className="truncate">{modelLabel}</span>
-                  <ChevronDown size={13} className="-mr-0.5 shrink-0" />
+                <button
+                  aria-label="Contexto y sugerencias"
+                  data-tip="Contexto y sugerencias"
+                  className={`grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:outline-offset-0 @max-[340px]:size-7 ${open ? "bg-panel-hi text-fg" : ""}`}
+                >
+                  <Plus size={17} />
                 </button>
               )}
             >
-              {(close) =>
-                providers.map((p, i) => {
-                  const locked = !!thread && thread.provider !== p.id;
-                  return (
-                    <div key={p.id}>
-                      {i > 0 && <div className="mx-2 my-1 h-px bg-line" />}
-                      <p className="flex items-center justify-between px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-muted">
-                        {p.label}
-                        {!p.available && <span>No instalado</span>}
-                        {p.available && locked && <span>Fijo en esta conversación</span>}
-                      </p>
-                      {(capabilities?.[p.id].models ?? CAPABILITIES[p.id].models).map((m) => (
-                        <button
-                          key={m.id}
-                          role="menuitemradio"
-                          aria-checked={provider === p.id && settings.model === m.id}
-                          disabled={!p.available || locked}
-                          title={!p.available ? `No instalado. Instala ${p.id === "claude" ? "Claude Code" : "Codex"} y reinicia Jav Design.` : locked ? "Cada conversación sigue con su agente; abre una nueva para cambiarlo" : undefined}
-                          className={MENU_ITEM_COMPACT}
-                          onClick={() => {
-                            setPrefs({ provider: p.id, settings: { ...prefs.settings, [p.id]: { ...prefs.settings[p.id], model: m.id } } });
-                            close();
-                          }}
-                        >
-                          <span className="min-w-0 flex-1">
-                            <span className="block">{m.label}</span>
-                            <span className="block text-[11px] text-muted">{m.hint}</span>
-                          </span>
-                          {provider === p.id && settings.model === m.id && <Check size={14} className="text-accent-soft" />}
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })
-              }
+              {(close) => (
+                <>
+                  <button
+                    role="menuitem"
+                    aria-disabled={full || !doc || undefined}
+                    data-tip={full ? MAX_MESSAGE : !doc ? "No hay ningún documento abierto" : undefined}
+                    // Deshabilitada: se atenúa la opción pero no el motivo, que debe leerse (AA).
+                    className={`${MENU_ITEM} ${full || !doc ? "cursor-not-allowed" : ""}`}
+                    onClick={() => {
+                      if (full || !doc) return;
+                      close();
+                      void addCapture();
+                      input.current?.focus();
+                    }}
+                  >
+                    <Camera size={14} className={`text-muted ${full || !doc ? "opacity-50" : ""}`} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={full || !doc ? "opacity-50" : undefined}>{selection.length ? "Adjuntar captura de la selección" : "Adjuntar captura del canvas"}</span>
+                      {(full || !doc) && <span className="text-[11px] text-muted">{full ? MAX_MESSAGE : "No hay ningún documento abierto"}</span>}
+                    </span>
+                  </button>
+                  <button role="menuitemcheckbox" aria-checked={prefs.withSelection} className={MENU_ITEM} onClick={() => setPrefs({ withSelection: !prefs.withSelection })}>
+                    <Crosshair size={14} className="text-muted" />
+                    <span className="flex-1">Enviar la selección como contexto</span>
+                    {prefs.withSelection && <Check size={14} className="text-accent-soft" />}
+                  </button>
+                  <div className="mx-2 my-1 h-px bg-line" />
+                  <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Sugerencias</p>
+                  {SUGGESTIONS[prefs.role].map((s) => (
+                    <button
+                      key={s}
+                      role="menuitem"
+                      className={MENU_ITEM}
+                      onClick={() => {
+                        setText(s);
+                        close();
+                        input.current?.focus();
+                      }}
+                    >
+                      <Sparkles size={14} className="shrink-0 text-muted" />
+                      <span className="line-clamp-2">{s}</span>
+                    </button>
+                  ))}
+                </>
+              )}
             </Popover>
-            <SettingsButton provider={provider} settings={settings} onChange={setSettings} />
+          </div>
+          <AttachButton />
+          <RolePicker prefs={prefs} setPrefs={setPrefs} />
+          <ModelPicker
+            provider={provider}
+            settings={settings}
+            lockedTo={thread?.provider ?? null}
+            crowded={crowded}
+            onPickModel={(p, model) => setPrefs({ provider: p, settings: { ...prefs.settings, [p]: { ...prefs.settings[p], model } } })}
+            onChange={setSettings}
+          />
+          <PermissionsPicker settings={settings} critic={prefs.role === "critic"} onChange={setSettings} />
+          <PlanToggle
+            on={settings.plan}
+            available={planAvailable}
+            squeeze={permsLabeled}
+            onToggle={() => {
+              setPlanNotice("");
+              switchPlan();
+            }}
+          />
+          <span className="sr-only" aria-live="polite">
+            {planNotice}
+          </span>
+
+          <div className="ml-auto flex shrink-0 items-center">
             {running ? (
               <button
-                title="Detener"
+                data-tip="Detener"
                 aria-label="Detener"
                 onClick={() => stopAgent(thread.id)}
-                className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 focus-visible:outline-offset-0 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
               >
                 <Square size={11} fill="currentColor" />
               </button>
             ) : (
               <button
-                title={sendTitle}
+                data-tip={sendTitle}
+                data-tip-key={canSend ? "↵" : undefined}
                 aria-label="Enviar"
                 disabled={!canSend}
                 onClick={submit}
-                className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 active:scale-[0.97] disabled:bg-fg/15 disabled:text-fg/40 disabled:hover:opacity-100 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100"
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 focus-visible:outline-offset-0 active:scale-[0.97] disabled:bg-fg/15 disabled:text-fg/40 disabled:hover:opacity-100 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100"
               >
                 <ArrowUp size={16} strokeWidth={2.25} />
               </button>
@@ -981,80 +976,91 @@ function Composer({
   );
 }
 
+/** Abreviatura del rol en la píldora cuando el compositor es estrecho. */
+const ROLE_SHORT: Record<AgentRole, string> = { ui: "UI", ux: "UX", critic: "Crít." };
+
 function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
   const role = roleInfo(prefs.role);
   const review = prefs.role === "critic" ? 0 : prefs.review;
+  const rounds = `Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`;
   return (
-    <Popover
-      side="top"
-      align="left"
-      anchored
-      label="Rol del agente"
-      className="w-[280px] max-h-[min(440px,70vh)] overflow-y-auto"
-      trigger={(open) => (
-        <button aria-label={review > 0 ? `Rol: ${role.label}. Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}` : `Rol: ${role.label}`} className={`${PILL} ${open ? "bg-panel-hi text-fg" : ""}`}>
-          <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[prefs.role].dot}`} />
-          <span className="truncate @max-[330px]:hidden">{role.label}</span>
-          {review > 0 && (
-            <span title={`Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`} aria-label={`Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`} className="flex shrink-0 items-center gap-0.5 rounded-full bg-panel-hi px-1.5 py-px text-[11px] font-medium text-muted-hi tabular-nums">
-              <RefreshCw size={10} />
-              {review}
-            </span>
-          )}
-          <ChevronDown size={13} className="-mr-0.5 shrink-0" />
-        </button>
-      )}
-    >
-      {(close) => (
-        <>
-          <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Quién trabaja</p>
-          {ROLES.map((r) => (
-            <button
-              key={r.id}
-              role="menuitemradio"
-              aria-checked={prefs.role === r.id}
-              className={MENU_ITEM}
-              onClick={() => {
-                setPrefs({ role: r.id });
-                close();
-              }}
-            >
-              <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[r.id].dot}`} />
-              <span className="min-w-0 flex-1">{r.label}</span>
-              {prefs.role === r.id && <Check size={14} className="shrink-0 text-accent-soft" />}
-            </button>
-          ))}
-          <div className="mx-2 my-1 h-px bg-line" />
-          <div className={`flex items-center gap-2 px-2.5 py-2 ${prefs.role === "critic" ? "opacity-40" : ""}`}>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[12px] text-fg">Crítica automática</span>
-              <span className="block text-[11px] leading-snug text-muted">
-                {prefs.role === "critic" ? "No aplica al Crítico" : review === 0 ? "Desactivada" : `${review} ${review === 1 ? "ronda" : "rondas"} de revisión y corrección`}
+    <div className="shrink-0">
+      <Popover
+        side="top"
+        align="left"
+        anchored
+        label="Rol del agente"
+        className="w-[280px] max-h-[min(440px,70vh)] overflow-y-auto"
+        trigger={(open) => (
+          <button
+            aria-label={review > 0 ? `Rol: ${role.label}. ${rounds}` : `Rol: ${role.label}`}
+            data-tip={review > 0 ? `${role.label} · ${rounds}` : role.label}
+            className={`${PILL} ${open ? "bg-panel-hi text-fg" : ""}`}
+          >
+            <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[prefs.role].dot}`} />
+            <span className="whitespace-nowrap @max-[600px]:hidden">{role.label}</span>
+            <span className="text-[11px] font-medium whitespace-nowrap @min-[600px]:hidden">{ROLE_SHORT[prefs.role]}</span>
+            {review > 0 && (
+              <span aria-hidden className="flex shrink-0 items-center gap-0.5 rounded-full bg-panel-hi px-1.5 py-px text-[11px] font-medium text-muted-hi tabular-nums @max-[600px]:hidden">
+                <RefreshCw size={10} />
+                {review}
               </span>
-            </span>
-            <div className="flex items-center rounded-full bg-field">
+            )}
+            <ChevronDown size={13} aria-hidden className="-mr-0.5 shrink-0 @max-[440px]:hidden" />
+          </button>
+        )}
+      >
+        {(close) => (
+          <>
+            <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Quién trabaja</p>
+            {ROLES.map((r) => (
               <button
-                aria-label="Menos rondas de crítica"
-                disabled={prefs.role === "critic" || prefs.review <= 0}
-                onClick={() => setPrefs({ review: prefs.review - 1 })}
-                className="grid size-7 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-30"
+                key={r.id}
+                role="menuitemradio"
+                aria-checked={prefs.role === r.id}
+                className={MENU_ITEM}
+                onClick={() => {
+                  setPrefs({ role: r.id });
+                  close();
+                }}
               >
-                <Minus size={12} />
+                <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[r.id].dot}`} />
+                <span className="min-w-0 flex-1">{r.label}</span>
+                {prefs.role === r.id && <Check size={14} className="shrink-0 text-accent-soft" />}
               </button>
-              <span className="w-4 text-center text-[12px] text-fg tabular-nums">{review}</span>
-              <button
-                aria-label="Más rondas de crítica"
-                disabled={prefs.role === "critic" || prefs.review >= MAX_REVIEW_ROUNDS}
-                onClick={() => setPrefs({ review: prefs.review + 1 })}
-                className="grid size-7 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-30"
-              >
-                <Plus size={12} />
-              </button>
+            ))}
+            <div className="mx-2 my-1 h-px bg-line" />
+            <div className={`flex items-center gap-2 px-2.5 py-2 ${prefs.role === "critic" ? "opacity-40" : ""}`}>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12px] text-fg">Crítica automática</span>
+                <span className="block text-[11px] leading-snug text-muted">
+                  {prefs.role === "critic" ? "No aplica al Crítico" : review === 0 ? "Desactivada" : `${review} ${review === 1 ? "ronda" : "rondas"} de revisión y corrección`}
+                </span>
+              </span>
+              <div className="flex items-center rounded-full bg-field">
+                <button
+                  aria-label="Menos rondas de crítica"
+                  disabled={prefs.role === "critic" || prefs.review <= 0}
+                  onClick={() => setPrefs({ review: prefs.review - 1 })}
+                  className="grid size-7 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-30"
+                >
+                  <Minus size={12} />
+                </button>
+                <span className="w-4 text-center text-[12px] text-fg tabular-nums">{review}</span>
+                <button
+                  aria-label="Más rondas de crítica"
+                  disabled={prefs.role === "critic" || prefs.review >= MAX_REVIEW_ROUNDS}
+                  onClick={() => setPrefs({ review: prefs.review + 1 })}
+                  className="grid size-7 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-30"
+                >
+                  <Plus size={12} />
+                </button>
+              </div>
             </div>
-          </div>
-        </>
-      )}
-    </Popover>
+          </>
+        )}
+      </Popover>
+    </div>
   );
 }
 
@@ -1083,7 +1089,7 @@ function ActivityList() {
         return (
           <button
             key={a.id}
-            title={page ? `Ir a la página «${page.name}»` : undefined}
+            data-tip={page ? `Ir a la página «${page.name}»` : undefined}
             className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-field focus-visible:outline-offset-[-2px]"
             onClick={() => open(a)}
           >

@@ -256,16 +256,16 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
         {editing ? (
           <RenameInput initial={name} onDone={finish} />
         ) : (
-          <span title={name} className={`min-w-0 flex-1 truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
+          <span data-tip={name} className={`min-w-0 flex-1 truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
             {name}
           </span>
         )}
-        {flashing && <span className="size-1.5 shrink-0 rounded-full bg-agent" title="Editado por un agente" />}
+        {flashing && <span className="size-1.5 shrink-0 rounded-full bg-agent" data-tip="Editado por un agente" />}
         <button
           tabIndex={tabbable ? 0 : -1}
           aria-label={`Ocultar «${name}»`}
           aria-pressed={hidden}
-          title={hidden ? "Mostrar" : "Ocultar"}
+          data-tip={hidden ? "Mostrar" : "Ocultar"}
           className={`grid size-5 shrink-0 place-items-center rounded hover:bg-panel-hi focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${hidden ? "opacity-100" : "opacity-0"}`}
           onDoubleClick={(e) => e.stopPropagation()}
           onClick={(e) => {

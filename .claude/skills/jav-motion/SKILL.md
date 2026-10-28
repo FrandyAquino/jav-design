@@ -14,12 +14,14 @@ El movimiento explica causa y efecto: de dónde viene algo, qué cambió, qué e
 | `--ease-jav-out` cubic-bezier(.22,1,.36,1) | `ease-jav-out` | entradas, respuestas a una acción |
 | `--ease-jav-in-out` cubic-bezier(.65,0,.35,1) | `ease-jav-in-out` | cambios de tamaño/posición de algo que ya estaba |
 | `--animate-pop-in` 160 ms | `animate-pop-in` | menús, popovers, tooltips (fade + 4 px + scale .98) |
+| `--animate-pop-in-down` 160 ms | `animate-pop-in-down` | lo mismo entrando desde arriba: tooltips que salen por debajo de su elemento |
 | `--animate-fade-in` 140 ms | `animate-fade-in` | contenido que reemplaza a otro |
 
 Duraciones: **100–150 ms** hover/press/colores · **150–200 ms** menús y chips · **200–280 ms** paneles y cambios de layout · **> 300 ms** casi nunca. Salidas un 25 % más rápidas que entradas (o instantáneas).
 
 ## Patrones
 - **Menús/popovers:** `animate-pop-in` con `origin-bottom` si abren hacia arriba (`side="top"`), `origin-top` hacia abajo. Sin animación de salida (desmontar es inmediato). El origen sigue la alineación: `side="top"` → `origin-bottom-left`/`origin-bottom-right`; hacia abajo → `origin-top-left`/`origin-top-right` (clases literales completas para que Tailwind las genere).
+- **Tooltips:** entrada `animate-pop-in` (arriba, `origin-bottom`) o `animate-pop-in-down` (abajo, `origin-top`); salida instantánea. En warm-up (pasar de un control a otro con uno visible) el siguiente aparece sin animación, solo se recoloca. `motion-reduce:animate-none`.
 - **Hover/press:** `transition-colors duration-150`; press en botones primarios `active:scale-[0.97]` con `transition-transform duration-100`.
 - **Paneles redimensionables:** sin transición mientras se arrastra (seguir el puntero 1:1); restablecer con doble clic sí puede animar 200 ms `ease-jav-in-out`.
 - **Listas que crecen (chat, actividad):** el elemento nuevo entra con `animate-fade-in`; el scroll al final usa `behavior: "smooth"` solo si el usuario ya estaba abajo.

@@ -43,7 +43,7 @@ export function VariablesPanel() {
           )}
         </label>
         <button
-          title="Nueva variable"
+          data-tip="Nueva variable"
           aria-label="Nueva variable"
           aria-expanded={adding}
           onClick={() => setAdding(!adding)}
@@ -100,18 +100,18 @@ function VariableRow({ name, variable: v }: { name: string; variable: Variable }
       <Preview name={name} variable={v} onColor={(hex) => commit(hex)} />
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-0.5">
-          <span className="truncate font-mono text-[12px] leading-tight text-fg" title={`$${name}`}>
+          <span className="truncate font-mono text-[12px] leading-tight text-fg" data-tip={`$${name}`}>
             {name}
           </span>
           <RowAction label={copied ? "Copiado" : `Copiar $${name}`} onClick={copy} active={copied}>
             {copied ? <Check size={11} /> : <Copy size={11} />}
           </RowAction>
-          <RowAction label={`Borrar $${name} (⌘Z deshace)`} onClick={() => setVariables({ [name]: null })} danger>
+          <RowAction label={`Borrar $${name}`} hint={`Borrar $${name}. Se puede deshacer`} onClick={() => setVariables({ [name]: null })} danger>
             <Trash2 size={11} />
           </RowAction>
         </div>
         {v.description && (
-          <div className="mt-0.5 truncate text-[11px] leading-tight text-muted" title={v.description}>
+          <div className="mt-0.5 truncate text-[11px] leading-tight text-muted" data-tip={v.description}>
             {v.description}
           </div>
         )}
@@ -124,10 +124,10 @@ function VariableRow({ name, variable: v }: { name: string; variable: Variable }
 }
 
 /** Acción pequeña de la fila: visible al pasar el ratón o con foco de teclado. */
-function RowAction({ label, onClick, active = false, danger = false, children }: { label: string; onClick: () => void; active?: boolean; danger?: boolean; children: ReactNode }) {
+function RowAction({ label, hint, onClick, active = false, danger = false, children }: { label: string; hint?: string; onClick: () => void; active?: boolean; danger?: boolean; children: ReactNode }) {
   return (
     <button
-      title={label}
+      data-tip={hint ?? label}
       aria-label={label}
       onClick={onClick}
       className={`grid size-5 shrink-0 place-items-center rounded transition-opacity hover:bg-panel-hi focus-visible:opacity-100 ${
@@ -145,10 +145,11 @@ function Preview({ name, variable: v, onColor }: { name: string; variable: Varia
   if (v.type === "color") {
     const value = String(v.value);
     return (
-      <label className={`${box} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent`} style={{ background: value }} title="Cambiar color">
+      <label className={`${box} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent`} style={{ background: value }}>
         <input
           type="color"
           aria-label={`Color de $${name}`}
+          data-tip="Cambiar color"
           className="absolute inset-0 cursor-pointer opacity-0"
           value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#000000"}
           onChange={(e) => onColor(e.target.value.toUpperCase())}
@@ -210,7 +211,7 @@ function NumberValue({ value, onCommit }: { value: number; onCommit: (v: number)
 }
 
 function TextValue({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  return <input aria-label="Valor" title={value} className="h-7 w-full min-w-0 truncate rounded-md bg-field px-2 text-right font-mono text-[11.5px] text-fg outline-none group-hover:bg-panel-hi focus:ring-2 focus:ring-accent/60" {...useDraft(value, onCommit)} />;
+  return <input aria-label="Valor" data-tip={value} className="h-7 w-full min-w-0 truncate rounded-md bg-field px-2 text-right font-mono text-[11.5px] text-fg outline-none group-hover:bg-panel-hi focus:ring-2 focus:ring-accent/60" {...useDraft(value, onCommit)} />;
 }
 
 function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDone: () => void }) {
@@ -261,6 +262,7 @@ function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDon
         className="h-8 rounded-lg bg-field px-2.5 font-mono text-[12px] text-fg outline-none placeholder:font-sans placeholder:text-muted focus:ring-2 focus:ring-accent/60"
       />
       <Segmented
+        label="Tipo de variable"
         value={type}
         onChange={changeType}
         options={[
@@ -285,7 +287,8 @@ function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDon
         <button
           type="submit"
           disabled={!canAdd}
-          title={canAdd ? "Añadir variable (Enter)" : clean ? "Corrige el error para añadir" : "Escribe un nombre para añadir"}
+          data-tip-key={canAdd ? "↵" : undefined}
+          data-tip={canAdd ? "Añadir variable" : clean ? "Corrige el error para añadir" : "Escribe un nombre para añadir"}
           className="h-8 shrink-0 rounded-lg bg-accent px-3 text-[12px] font-medium text-white transition-colors hover:bg-accent-hi disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-accent"
         >
           Añadir

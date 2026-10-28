@@ -49,20 +49,30 @@ Nunca escribas hex sueltos en componentes: si falta un color, añade el token en
 
 ## Primitivas (reutiliza antes de crear)
 - `components/Popover.tsx`: menús accesibles (aria, foco, flechas, Esc en captura, `anchored`, `side`, `role`). Por defecto `role="menu"`: opciones con `role="menuitem" | "menuitemradio" | "menuitemcheckbox"`. Si el popover contiene un formulario (crear documento, renombrar), usa `role="dialog"` con `label`: el disparador lleva `aria-haspopup="dialog"`, las flechas no se interceptan y Tab recorre los campos. Nunca un `<select>` nativo en el chrome cuando hay que mostrar más que texto: usa Popover con `menuitemradio`.
-- Opción no disponible en un menú: `aria-disabled="true"` (no `disabled`, para que siga recorriéndose con flechas y muestre su `title`), `opacity-50 cursor-not-allowed`, `title` con el motivo; activarla no hace nada.
+- Opción no disponible en un menú: `aria-disabled="true"` (no `disabled`, para que siga recorriéndose con flechas y muestre su tooltip), `opacity-50 cursor-not-allowed`, `data-tip` con el motivo; activarla no hace nada.
+- `components/Tooltip.tsx`: capa global de tooltips (`<TooltipLayer />`, montada una vez en `App.tsx`, portal a `body`, delegación de eventos). No envuelvas nada: basta con atributos.
+  - Texto: **siempre `data-tip="…"`; nunca `title` en el chrome** (saldría el nativo duplicado). Condicional: `data-tip={motivo ?? undefined}`. Sin `data-tip`, un botón de solo icono usa su `aria-label`. La capa solo lee atributos: nunca escribe `title` ni `aria-label`. Si topa con un `title` (componente no migrado, p. ej. `AgentPresence`), no lo toca y no muestra el suyo: queda el nativo.
+  - Nombre accesible propio e independiente del tooltip: todo botón de solo icono lleva `aria-label`; un indicador sin texto (punto de conexión) lleva `role="img"` + `aria-label`. La capa enlaza el texto como `aria-describedby` en el elemento enfocado solo si añade algo a su nombre (compara sin puntuación ni mayúsculas).
+  - Atajo: `aria-keyshortcuts="Shift+Meta+Z"` → chip «⇧⌘Z» (en Windows/Linux «Ctrl+Mayús+Z»). Nunca el atajo entre paréntesis en el texto. Atajos que solo valen en contexto (Enter en un campo): `data-tip-key="↵"`, no `aria-keyshortcuts`.
+  - Botones que pueden estar `disabled`: `data-tip` con el motivo. Chromium (Chrome y Electron) sí emite `pointerover` en un `disabled`, así que el tooltip sale (comprobado en `tip-e2e`); no hace falta envolverlo. Opciones de menú no disponibles: `aria-disabled`, no `disabled`.
+  - Atajos en el texto, no: «Borrar $x. Se puede deshacer», no «Se deshace con ⌘Z» (el chip es solo para el atajo del propio control).
+  - Opciones: `data-tip-side="bottom"` (arriba por defecto; si no cabe, al contrario), `data-tip-off` para excluir un elemento y sus hijos. Nunca sale sobre `[data-jav-id]` (contenido del lienzo), al enfocar campos de texto, al recorrer un menú con flechas (salvo opción no disponible o texto truncado), ni si el texto visible ya dice lo mismo (salvo truncado o con atajo).
+  - Estilo: `bg-panel-hi` con borde `muted/20`, texto 12 px `text-fg`, chip `kbd` 11 px `text-muted-hi` con borde, `rounded-md`, máx. 240 px con salto de línea, 8 px del elemento y 8 px de margen al viewport.
+  - Regla: **todo botón de solo icono lleva tooltip** (`data-tip` + `aria-label`) y, si tiene atajo, `aria-keyshortcuts`. Textos cortos en sentence case: verbo + objeto («Nuevo documento», «Ajustar a pantalla»); el estado va tras un punto («Siguiendo al agente. Clic para dejar de seguir»).
+  - `hideTooltip(el?)` lo oculta desde código (Popover lo llama al abrir y al devolver el foco al disparador).
 - `components/ResizeHandle.tsx`: `usePanelWidth(key, inicial, min, max)` + `<ResizeHandle>` para paneles laterales.
-- `components/fields.tsx`: `Section`, `Grid`, `TextInput`, `TextArea`, `NumberInput`, `SizeInput`, `ColorInput`, `Segmented` (una opción), `ToggleGroup` (conmutadores de icono con selección múltiple, `aria-pressed`; `requiredTitle` impide apagar el último), `SelectInput`, `useDraft`.
+- `components/fields.tsx`: `Section`, `Grid`, `TextInput`, `TextArea`, `NumberInput`, `SizeInput`, `ColorInput`, `Segmented` (una opción: `radiogroup` + `radio`/`aria-checked`, una parada de Tab y flechas; pásale `label`), `ToggleGroup` (conmutadores de icono con selección múltiple, `aria-pressed`; `requiredTitle` impide apagar el último), `SelectInput`, `useDraft`.
 - Estado global en `lib/store.ts` (zustand). Selectores de zustand deben devolver valores estables (strings, ids, objetos ya existentes): nunca construyas objetos nuevos dentro del selector (provoca bucles de render, error React #185).
 
 ## Estados de interacción (todos los controles)
 - hover: `hover:bg-field` o `hover:bg-panel-hi` + `hover:text-fg`.
 - foco de teclado: anillo global (`@layer base`, 2 px accent). No lo quites; si un control lo dibuja distinto, usa `focus-visible:` explícito. Dentro de menús y listas con fondo, un solo anillo interior: `focus-visible:outline-offset-[-2px]`.
 - activo/seleccionado: `bg-panel-hi text-fg` o acento suave `bg-accent/15 text-accent-soft`.
-- deshabilitado: `disabled:opacity-40` + `cursor-not-allowed`, y `title` que explique por qué.
+- deshabilitado: `disabled:opacity-40` + `cursor-not-allowed`, y `data-tip` que explique por qué.
 - Acciones solo-hover (borrar, copiar) también visibles con `focus-visible:opacity-100`.
 
 ## Calidad mínima antes de entregar
 - Contraste AA: `text-muted` sobre `bg-panel`/`bg-field` sí; sobre `bg-panel-hi` usa `text-muted-hi`. Texto de acento pequeño: `text-accent-soft`. Ver "Texto sobre fondos de color".
-- Nada se corta ni desborda a los anchos mínimos (capas 200, panel derecho 320: un solo ancho `usePanelWidth("right", 340, 320, 680)` para Diseño, Variables y Agente, así cambiar de pestaña no mueve el canvas): `min-w-0` + `truncate` en filas flex, `title` con el texto completo.
-- Copy en español, frases cortas, verbos concretos ("Exportar React", no "Aceptar"). Tooltips con el atajo: "Deshacer (⌘Z)".
+- Nada se corta ni desborda a los anchos mínimos (capas 200, panel derecho 320: un solo ancho `usePanelWidth("right", 340, 320, 680)` para Diseño, Variables y Agente, así cambiar de pestaña no mueve el canvas): `min-w-0` + `truncate` en filas flex, `data-tip` con el texto completo (la capa solo lo muestra si de verdad está cortado).
+- Copy en español, frases cortas, verbos concretos ("Exportar React", no "Aceptar"). Tooltips: texto «Deshacer» + `aria-keyshortcuts="Meta+Z"` (el chip ⌘Z lo pone la capa), nunca "Deshacer (⌘Z)".
 - Verifica con capturas reales: `npx tsx scripts/ui-shots.ts --states <estados>` y mira los PNG.

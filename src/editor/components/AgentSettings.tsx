@@ -1,234 +1,377 @@
-import { Check, ListChecks, Lock, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import {
-  CAPABILITIES,
-  defaultSettings,
-  parseSettings,
-  type AgentSettings,
-  type PermissionLevel,
-  type ProviderCapabilities,
-} from "../../core/agentSettings.ts";
+import { Check, ChevronDown, Eye, ListChecks, LockOpen, PencilLine, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from "../../core/agentSettings.ts";
 import { ROLES, type AgentProvider, type ChatThread } from "../../core/chat.ts";
+import { DEFAULT_MODE, permissionMode, withMode, type PermissionMode } from "../lib/agentModes.ts";
 import { decidePlan } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { Popover } from "./Popover.tsx";
 
 /** Capacidades del proveedor: las del servidor si ya llegaron; si no, el catálogo compartido. */
-export function useCapabilities(provider: AgentProvider): ProviderCapabilities {
+function useCapabilities(provider: AgentProvider): ProviderCapabilities {
   return useEditor((s) => s.capabilities?.[provider]) ?? CAPABILITIES[provider];
 }
 
-/** Ajustes guardados (localStorage) normalizados; si no son válidos, los de por defecto. */
-export function normalizeSettings(provider: AgentProvider, raw: unknown, legacyModel?: string): AgentSettings {
-  try {
-    return parseSettings(provider, raw, legacyModel);
-  } catch {
-    return defaultSettings(provider);
-  }
-}
+/** Etiquetas cortas del esfuerzo en la píldora (el menú y el title usan la completa). */
+const EFFORT_SHORT: Record<string, string> = { max: "Máx." };
 
-const LEVELS: { id: PermissionLevel; label: string; hint: string }[] = [
-  { id: "read", label: "Solo mirar", hint: "Lee, mide y hace capturas; no cambia nada" },
-  { id: "design", label: "Editar este documento", hint: "Diseña y ajusta variables en el documento activo" },
-  { id: "documents", label: "Editar y crear documentos", hint: "Además puede crear y abrir otros documentos" },
-];
-
-/** Resumen corto para la píldora del modelo: "Opus 5.5 · Alto". */
-export function settingsSummary(caps: ProviderCapabilities, settings: AgentSettings): string {
+/** Partes de la píldora del modelo: "Sonnet 5.5" y, si no es el de por defecto, el esfuerzo ("Alto"). */
+function settingsSummary(caps: ProviderCapabilities, settings: AgentSettings): { model: string; effort: string | null; effortShort: string | null } {
   const model = caps.models.find((m) => m.id === settings.model)?.label ?? "Modelo";
-  const effort = settings.effort ? caps.efforts.find((e) => e.id === settings.effort)?.label : null;
-  return effort ? `${model} · ${effort}` : model;
+  const effort = settings.effort ? (caps.efforts.find((e) => e.id === settings.effort)?.label ?? null) : null;
+  return { model, effort, effortShort: settings.effort && effort ? (EFFORT_SHORT[settings.effort] ?? effort) : null };
 }
 
-const SECTION_TITLE = "px-1 pb-1.5 text-[11px] font-medium text-muted";
+// ── Clases compartidas por los controles del compositor ──────────────
 
 /**
- * Panel de ajustes del agente (diálogo anclado al compositor): esfuerzo, planificar primero,
- * permisos y presupuesto. Se aplican al enviar el siguiente mensaje.
+ * Píldora de la fila del compositor (h-8). El anillo de foco va pegado al borde (offset 0), como el resto de
+ * controles redondeados del compositor: con el desfase global de 2 px se leía como un anillo doble.
+ *
+ * Anchos del compositor (container queries, ancho del propio compositor; el panel mide ~26 px más):
+ *   ≥ 600 etiquetas completas · < 600 compactas (rol abreviado, «Completo», Editar en icono) ·
+ *   < 440 sin chevrons de rol y permisos, Plan apagado en icono · < 340 espaciado mínimo (ancho por defecto).
  */
-export function SettingsButton({
+export const PILL =
+  "flex h-8 max-w-full min-w-0 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:text-fg focus-visible:outline-offset-0 @max-[440px]:gap-1 @max-[440px]:px-2 @max-[340px]:px-1.5";
+/** Píldora reducida a su icono (32 × 32) por debajo de 600 o 440 px. Clases literales para que Tailwind las genere. */
+const ICON_ONLY_600 = "@max-[600px]:w-8 @max-[600px]:justify-center @max-[600px]:gap-0 @max-[600px]:px-0!";
+const ICON_ONLY_440 = "@max-[440px]:w-8 @max-[440px]:justify-center @max-[440px]:gap-0 @max-[440px]:px-0!";
+const ICON_ONLY_340 = "@max-[340px]:w-8 @max-[340px]:justify-center @max-[340px]:gap-0 @max-[340px]:px-0!";
+const PILL_OPEN = "bg-panel-hi text-fg";
+/** Opción de menú: un solo anillo interior con foco de teclado (sin disposición: la pone cada fila). */
+const ROW_STATES =
+  "w-full rounded-lg px-2.5 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none hover:bg-field focus-visible:bg-field focus-visible:outline-offset-[-2px] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent";
+const ROW = `flex items-center gap-2 ${ROW_STATES}`;
+const TITLE = "px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-muted";
+const DIVIDER = "mx-2 my-1 h-px bg-line";
+
+// ── Modelo + esfuerzo ────────────────────────────────────────────────
+
+/**
+ * Selector de modelo con el esfuerzo dentro (como ChatGPT o Cursor). La píldora dice "Sonnet 5.5 · Alto"
+ * (solo el modelo con esfuerzo Auto). Elegir modelo deja el menú abierto para afinar el esfuerzo; elegir
+ * esfuerzo lo cierra. Al pie, el límite de gasto por turno si el proveedor lo admite (Claude).
+ */
+export function ModelPicker({
   provider,
   settings,
+  lockedTo,
+  onPickModel,
   onChange,
+  crowded = false,
 }: {
+  /** Proveedor en uso (el de la conversación o el preferido). */
   provider: AgentProvider;
   settings: AgentSettings;
+  /** Proveedor fijo de la conversación abierta (los demás no se pueden elegir). */
+  lockedTo: AgentProvider | null;
+  onPickModel: (provider: AgentProvider, model: string) => void;
   onChange: (next: AgentSettings) => void;
+  /** La fila ya muestra permisos o plan con texto: el esfuerzo se esconde antes para no truncar el modelo. */
+  crowded?: boolean;
 }) {
+  const providers = useEditor((s) => s.providers);
+  const capabilities = useEditor((s) => s.capabilities);
   const caps = useCapabilities(provider);
-  const custom = settings.effort !== null || settings.plan || settings.permissions.level !== "design" || settings.permissions.export || settings.permissions.remoteImages || settings.budgetUsd !== null;
-  const set = (patch: Partial<AgentSettings>) => onChange({ ...settings, ...patch });
-  const setPerm = (patch: Partial<AgentSettings["permissions"]>) => onChange({ ...settings, permissions: { ...settings.permissions, ...patch } });
+  const { model, effort, effortShort } = settingsSummary(caps, settings);
+  const full = effort ? `${model} · esfuerzo ${effort.toLowerCase()}` : model;
 
   return (
-    <Popover
-      side="top"
-      align="right"
-      anchored
-      role="dialog"
-      label="Ajustes del agente"
-      className="w-[300px] max-h-[min(520px,75vh)] overflow-y-auto"
-      trigger={(open) => (
-        <button
-          aria-label="Ajustes del agente: esfuerzo, plan y permisos"
-          title="Esfuerzo, planificar primero y permisos"
-          className={`relative grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg ${open ? "bg-panel-hi text-fg" : ""}`}
-        >
-          {settings.permissions.level === "read" ? <Lock size={15} /> : <SlidersHorizontal size={15} />}
-          {custom && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent-soft" />}
-        </button>
-      )}
-    >
-      {() => (
-        <div className="flex flex-col gap-3 p-1">
-          <Section title="Esfuerzo">
-            <div role="radiogroup" aria-label="Esfuerzo" className="flex flex-wrap gap-1">
-              {[{ id: null, label: "Auto" }, ...caps.efforts].map((e) => (
-                <Chip key={e.id ?? "auto"} checked={settings.effort === e.id} onClick={() => set({ effort: e.id })}>
-                  {e.label}
-                </Chip>
-              ))}
-            </div>
-            <p className="px-1 pt-1.5 text-[11px] leading-snug text-muted">Más esfuerzo da mejores resultados, pero tarda más y gasta más.</p>
-          </Section>
-
-          <Section title="Cómo trabaja">
-            <Toggle
-              checked={settings.plan}
-              onChange={(plan) => set({ plan })}
-              icon={<ListChecks size={14} />}
-              label="Planificar primero"
-              hint="Propone un plan sin tocar nada; lo ejecuta cuando lo apruebas"
-              disabled={settings.permissions.level === "read"}
+    // Es lo único de la fila que se encoge. Antes de truncar el modelo se esconde el esfuerzo (sigue en el
+    // title y en el menú); el chevron no desaparece nunca: es lo que dice que esto es un selector.
+    <div className="min-w-14">
+      <Popover
+        side="top"
+        align="left"
+        anchored
+        label="Modelo y esfuerzo"
+        className="w-[288px] max-h-[min(560px,80vh)]!"
+        trigger={(open) => (
+          <button aria-label={`Modelo: ${full}`} data-tip={`${full}. Cambiar modelo y esfuerzo`} className={`${PILL} max-w-[min(220px,100%)] ${open ? PILL_OPEN : ""}`}>
+            <span className="min-w-0 truncate">{model}</span>
+            {effortShort && (
+              <span className={`-ml-0.5 shrink-0 whitespace-nowrap ${crowded ? "@max-[460px]:hidden" : "@max-[340px]:hidden"}`}>· {effortShort}</span>
+            )}
+            <ChevronDown size={13} aria-hidden className="-mr-0.5 shrink-0" />
+          </button>
+        )}
+      >
+        {(close) => (
+          <>
+            {providers.map((p, i) => {
+              const locked = lockedTo !== null && lockedTo !== p.id;
+              const unavailable = !p.available || locked;
+              const reason = !p.available
+                ? `No instalado. Instala ${p.id === "claude" ? "Claude Code" : "Codex"} y reinicia Jav Design.`
+                : locked
+                  ? "Cada conversación sigue con su agente; abre una nueva para cambiarlo"
+                  : undefined;
+              return (
+                // Rejilla por proveedor: la columna de nombres mide lo que el más largo, así las pistas quedan alineadas.
+                <div key={p.id} role="group" aria-label={p.label} className="grid grid-cols-[auto_minmax(0,1fr)_auto]">
+                  {i > 0 && <div role="separator" className={`col-span-3 ${DIVIDER}`} />}
+                  <p className={`col-span-3 flex items-center justify-between gap-2 ${TITLE}`}>
+                    <span>{p.label}</span>
+                    {!p.available && <span className="font-normal">No instalado</span>}
+                    {p.available && locked && <span className="truncate font-normal">Fijo en esta conversación</span>}
+                  </p>
+                  {(capabilities?.[p.id] ?? CAPABILITIES[p.id]).models.map((m) => {
+                    const checked = provider === p.id && settings.model === m.id;
+                    return (
+                      <button
+                        key={m.id || "default"}
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        aria-disabled={unavailable || undefined}
+                        data-tip={reason ?? `${m.label}: ${m.hint}`}
+                        className={`col-span-3 grid h-7 grid-cols-subgrid items-center gap-x-2 ${ROW_STATES}`}
+                        onClick={() => !unavailable && onPickModel(p.id, m.id)}
+                      >
+                        <span className="whitespace-nowrap">{m.label}</span>
+                        <span className="min-w-0 truncate text-[11px] text-muted">{m.hint}</span>
+                        <Check size={14} aria-hidden className={`shrink-0 text-accent-soft ${checked ? "" : "invisible"}`} />
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            <div role="separator" className={DIVIDER} />
+            <EffortControl
+              caps={caps}
+              value={settings.effort}
+              onChange={(e) => {
+                onChange({ ...settings, effort: e });
+                close();
+              }}
             />
-          </Section>
+            {caps.supportsBudget && (
+              <>
+                <div role="separator" className={DIVIDER} />
+                <BudgetField value={settings.budgetUsd} onChange={(budgetUsd) => onChange({ ...settings, budgetUsd })} />
+              </>
+            )}
+          </>
+        )}
+      </Popover>
+    </div>
+  );
+}
 
-          <Section title="Permisos">
-            <div role="radiogroup" aria-label="Nivel de permisos" className="flex flex-col gap-0.5">
-              {LEVELS.map((l) => (
-                <button
-                  key={l.id}
-                  role="radio"
-                  aria-checked={settings.permissions.level === l.id}
-                  onClick={() => setPerm({ level: l.id })}
-                  className={`flex items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 motion-reduce:transition-none ${settings.permissions.level === l.id ? "bg-panel-hi" : "hover:bg-field"}`}
-                >
-                  <span className={`mt-[3px] grid size-3.5 shrink-0 place-items-center rounded-full border ${settings.permissions.level === l.id ? "border-accent-soft" : "border-muted"}`}>
-                    {settings.permissions.level === l.id && <span className="size-1.5 rounded-full bg-accent-soft" />}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-[12px] text-fg">{l.label}</span>
-                    <span className="block text-[11px] leading-snug text-muted">{l.hint}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div className="mt-1.5 flex flex-col gap-0.5">
-              <Toggle
-                checked={settings.permissions.export}
-                onChange={(v) => setPerm({ export: v })}
-                label="Exportar a disco"
-                hint="Solo dentro de ~/.jav-design/exports"
-                disabled={settings.permissions.level === "read"}
-              />
-              <Toggle
-                checked={settings.permissions.remoteImages}
-                onChange={(v) => setPerm({ remoteImages: v })}
-                icon={<ShieldAlert size={14} />}
-                label="Imágenes remotas"
-                hint="Permite URLs externas: un documento malicioso podría usarlas para sacar datos"
-                warn
-                disabled={settings.permissions.level === "read"}
-              />
-            </div>
-          </Section>
+/** Máximo de niveles (con Auto) que caben en una fila a 288 px (12 px); con más, lista vertical con check. */
+const SEGMENTED_MAX = 6;
 
-          {caps.supportsBudget && (
-            <Section title="Presupuesto por turno">
-              <label className="flex h-8 items-center gap-2 rounded-lg bg-field px-2.5 focus-within:ring-2 focus-within:ring-accent/60">
-                <span className="text-[12px] text-muted">USD</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0.05}
-                  max={100}
-                  step={0.5}
-                  placeholder="Sin límite"
-                  aria-label="Presupuesto máximo por turno en dólares"
-                  value={settings.budgetUsd ?? ""}
-                  onChange={(e) => {
-                    const n = Number.parseFloat(e.target.value);
-                    set({ budgetUsd: Number.isFinite(n) && n >= 0.05 ? Math.min(n, 100) : null });
-                  }}
-                  className="min-w-0 flex-1 bg-transparent text-[12px] text-fg tabular-nums outline-none placeholder:text-muted"
-                />
-              </label>
-            </Section>
-          )}
-
-          <p className="px-1 text-[11px] leading-snug text-muted">Se aplican al enviar el próximo mensaje. Los permisos quitan herramientas al agente: no son solo instrucciones.</p>
+/** Esfuerzo del proveedor activo: una fila segmentada compacta (o lista si no cabe), con una línea de ayuda. */
+function EffortControl({ caps, value, onChange }: { caps: ProviderCapabilities; value: string | null; onChange: (effort: string | null) => void }) {
+  const options = [{ id: null as string | null, label: "Auto" }, ...caps.efforts];
+  const title = (id: string | null, label: string) => (id === null ? "Auto: el esfuerzo por defecto del modelo" : `Esfuerzo ${label.toLowerCase()}`);
+  return (
+    <div role="group" aria-label="Esfuerzo" className="pb-1">
+      <p className={TITLE}>Esfuerzo</p>
+      {options.length <= SEGMENTED_MAX ? (
+        <div
+          className="mx-1 flex h-8 gap-px rounded-md bg-field p-0.5"
+          // Fila horizontal: ← / → también recorren los niveles (↑ / ↓ siguen recorriendo todo el menú).
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+            const i = items.indexOf(document.activeElement as HTMLElement);
+            if (i < 0) return;
+            e.preventDefault();
+            items[(i + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length]!.focus();
+          }}
+        >
+          {options.map((o) => {
+            const checked = value === o.id;
+            return (
+              <button
+                key={o.id ?? "auto"}
+                role="menuitemradio"
+                aria-checked={checked}
+                data-tip={title(o.id, o.label)}
+                onClick={() => onChange(o.id)}
+                className={`flex min-w-0 flex-auto items-center justify-center rounded-[5px] px-1 text-[12px] whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-offset-[-2px] ${
+                  checked ? "bg-accent/15 font-medium text-accent-soft" : "text-muted hover:bg-panel-hi hover:text-fg"
+                }`}
+              >
+                {o.label}
+              </button>
+            );
+          })}
         </div>
+      ) : (
+        options.map((o) => (
+          <button key={o.id ?? "auto"} role="menuitemradio" aria-checked={value === o.id} data-tip={title(o.id, o.label)} onClick={() => onChange(o.id)} className={`${ROW} h-7`}>
+            <span className="min-w-0 flex-1 truncate">{o.label}</span>
+            <Check size={14} aria-hidden className={`shrink-0 text-accent-soft ${value === o.id ? "" : "invisible"}`} />
+          </button>
+        ))
       )}
-    </Popover>
+      <p className="px-2.5 pt-1.5 text-[11px] text-muted">Más esfuerzo: más calidad, más lento</p>
+    </div>
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** Límite de gasto por turno (solo Claude). Vacío = sin límite; se guarda solo un valor válido (0,05–100). */
+function BudgetField({ value, onChange }: { value: number | null; onChange: (usd: number | null) => void }) {
+  const [draft, setDraft] = useState(value === null ? "" : String(value));
+  useEffect(() => setDraft(value === null ? "" : String(value)), [value]);
   return (
-    <section>
-      <h3 className={SECTION_TITLE}>{title}</h3>
-      {children}
-    </section>
+    <label className="flex h-9 items-center gap-2 px-2.5" data-tip="Gasto máximo de cada turno de Claude, en dólares. Vacío: sin límite.">
+      <span className="min-w-0 flex-1 truncate text-[12px] text-muted">Límite por turno</span>
+      <span className="flex h-7 w-[104px] shrink-0 items-center gap-1 rounded-md border border-line bg-field px-2 focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-accent">
+        {draft !== "" && <span className="text-[11px] text-muted">US$</span>}
+        <input
+          type="number"
+          inputMode="decimal"
+          min={0.05}
+          max={100}
+          step={0.5}
+          placeholder="Sin límite"
+          aria-label="Límite de gasto por turno, en dólares"
+          value={draft}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const raw = e.target.value.trim();
+            if (raw === "") return onChange(null);
+            const n = Number.parseFloat(raw.replace(",", "."));
+            if (Number.isFinite(n) && n >= 0.05) onChange(Math.min(Math.round(n * 100) / 100, 100));
+          }}
+          onBlur={() => setDraft(value === null ? "" : String(value))}
+          className="min-w-0 flex-1 bg-transparent text-right text-[12px] text-fg tabular-nums outline-none [appearance:textfield] placeholder:text-muted focus-visible:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        />
+      </span>
+    </label>
   );
 }
 
-function Chip({ checked, onClick, children }: { checked: boolean; onClick: () => void; children: ReactNode }) {
+// ── Permisos ─────────────────────────────────────────────────────────
+
+const EXPORTS_DIR = "~/.jav-design/exports";
+
+const MODES: { id: PermissionMode; label: string; short: string; hint: string; title?: string; icon: LucideIcon }[] = [
+  { id: "read", label: "Solo lectura", short: "Solo lectura", hint: "Mira el documento y hace capturas", icon: Eye },
+  { id: "edit", label: "Editar", short: "Editar", hint: "Diseña en el documento activo", icon: PencilLine },
+  {
+    id: "full",
+    label: "Acceso completo",
+    short: "Completo",
+    hint: "Además crea y abre documentos, y exporta archivos",
+    title: `Acceso completo: además crea y abre documentos, y exporta archivos a ${EXPORTS_DIR}`,
+    icon: LockOpen,
+  },
+];
+
+/**
+ * Permisos en tres modos con nombre (como Codex o Claude Code). Se aplican al enviar el siguiente mensaje.
+ * En la píldora, el modo predeterminado (Editar) se queda en icono cuando falta sitio; los otros dos llevan
+ * siempre su nombre para que el estado se lea sin abrir el menú. Acceso completo va en ámbar (más poder).
+ */
+export function PermissionsPicker({ settings, critic, onChange }: { settings: AgentSettings; critic: boolean; onChange: (next: AgentSettings) => void }) {
+  const mode = permissionMode(settings.permissions);
+  const current = MODES.find((m) => m.id === mode)!;
+  const Icon = current.icon;
+  // El Crítico siempre solo mira: su modo no cambia nada en este turno, así que no ocupa sitio con texto.
+  const compact = mode === DEFAULT_MODE || critic;
+  const tone = mode === "full" ? "text-role-critic hover:text-role-critic focus-visible:text-role-critic" : mode === "read" ? "text-fg" : "";
+  return (
+    // Último recurso para no desbordar a 320 px: la etiqueta se trunca solo cuando el modelo ya está en su mínimo.
+    <div className="min-w-8 shrink-[0.01]">
+      <Popover
+        side="top"
+        align="left"
+        anchored
+        label="Permisos del agente"
+        className="w-[280px]"
+        trigger={(open) => (
+          <button
+            aria-label={`Permisos: ${current.label}`}
+            data-tip={`Permisos: ${current.label}. ${critic ? "El Crítico siempre solo mira; se aplican a los diseñadores" : "Se aplican al enviar el próximo mensaje"}`}
+            className={`${PILL} ${compact ? ICON_ONLY_600 : ""} ${open ? PILL_OPEN : ""} ${tone}`}
+          >
+            {/* Con la etiqueta a la vista y poco sitio, el icono sobra antes que el modelo: «Solo lectura» se
+                entiende sola bajo 340 px; el candado de «Completo» solo cae en el ancho mínimo (< 300). */}
+            <Icon size={14} aria-hidden className={`shrink-0 ${compact ? "" : mode === "read" ? "@max-[340px]:hidden" : "@max-[300px]:hidden"}`} />
+            <span className={`min-w-0 truncate ${compact ? "@max-[600px]:hidden" : ""}`}>
+              <span className="@max-[600px]:hidden">{current.label}</span>
+              <span className="@min-[600px]:hidden">{current.short}</span>
+            </span>
+            <ChevronDown size={13} aria-hidden className={`-mr-0.5 shrink-0 @max-[440px]:hidden ${compact ? "@max-[600px]:hidden" : ""}`} />
+          </button>
+        )}
+      >
+        {(close) => (
+          <>
+            <p className={TITLE}>Permisos</p>
+            {MODES.map((m) => {
+              const checked = m.id === mode;
+              return (
+                <button
+                  key={m.id}
+                  role="menuitemradio"
+                  aria-checked={checked}
+                  data-tip={m.title}
+                  className={`${ROW} items-start py-2`}
+                  onClick={() => {
+                    onChange(withMode(settings, m.id));
+                    close();
+                  }}
+                >
+                  <m.icon size={14} aria-hidden className={`mt-px shrink-0 ${checked ? "text-accent-soft" : "text-muted"}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{m.label}</span>
+                    <span className="block text-[11px] leading-snug text-muted">{m.hint}</span>
+                  </span>
+                  <Check size={14} aria-hidden className={`mt-px shrink-0 text-accent-soft ${checked ? "" : "invisible"}`} />
+                </button>
+              );
+            })}
+          </>
+        )}
+      </Popover>
+    </div>
+  );
+}
+
+// ── Plan ─────────────────────────────────────────────────────────────
+
+/** El atajo (⇧Tab, chip del tooltip vía aria-keyshortcuts) solo alterna el plan con el mensaje vacío. */
+const PLAN_HINT = "Atajo con el mensaje vacío";
+
+/**
+ * Conmutador del modo plan en la fila del compositor (también Mayús+Tab con el mensaje vacío). En Solo
+ * lectura y con el Crítico sigue en su sitio, deshabilitado (la fila no salta). Apagado se queda en icono si
+ * falta sitio; encendido dice "Plan" (el estado no depende solo del color). Única excepción, `squeeze`: con
+ * los permisos también en texto y el compositor por debajo de 340 px, encendido se queda en icono sobre fondo
+ * de acento (con aria-pressed, title y el placeholder «primero verás un plan…») para no truncar el modelo.
+ */
+export function PlanToggle({ on, available, squeeze, onToggle }: { on: boolean; available: boolean; squeeze: boolean; onToggle: () => void }) {
+  const active = available && on;
   return (
     <button
-      role="radio"
-      aria-checked={checked}
-      onClick={onClick}
-      className={`h-7 rounded-full px-2.5 text-[12px] transition-colors duration-150 motion-reduce:transition-none ${checked ? "bg-accent text-white" : "bg-field text-muted hover:bg-panel-hi hover:text-fg"}`}
+      aria-pressed={active}
+      aria-disabled={!available || undefined}
+      aria-keyshortcuts={available ? "Shift+Tab" : undefined}
+      aria-label="Modo plan"
+      data-tip={
+        !available
+          ? "El plan solo sirve cuando el agente puede cambiar cosas"
+          : active
+            ? `Modo plan: propone un plan y espera tu aprobación. ${PLAN_HINT}`
+            : `Modo plan: primero un plan que apruebas. ${PLAN_HINT}`
+      }
+      onClick={() => available && onToggle()}
+      className={`${PILL} ${
+        !available
+          ? `cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted ${ICON_ONLY_440}`
+          : active
+            ? `bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft ${squeeze ? ICON_ONLY_340 : ""}`
+            : ICON_ONLY_440
+      }`}
     >
-      {children}
-    </button>
-  );
-}
-
-function Toggle({
-  checked,
-  onChange,
-  label,
-  hint,
-  icon,
-  warn = false,
-  disabled = false,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-  hint: string;
-  icon?: ReactNode;
-  warn?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      title={disabled ? "No aplica con «Solo mirar»" : undefined}
-      onClick={() => onChange(!checked)}
-      className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-field disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent motion-reduce:transition-none"
-    >
-      {icon && <span className={`mt-px shrink-0 ${warn && checked ? "text-danger" : "text-muted"}`}>{icon}</span>}
-      <span className="min-w-0 flex-1">
-        <span className="block text-[12px] text-fg">{label}</span>
-        <span className={`block text-[11px] leading-snug ${warn && checked ? "text-danger" : "text-muted"}`}>{hint}</span>
-      </span>
-      <span className={`mt-0.5 flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors duration-150 motion-reduce:transition-none ${checked ? (warn ? "bg-danger" : "bg-accent") : "bg-panel-hi"}`}>
-        <span className={`size-3 rounded-full bg-white transition-transform duration-150 motion-reduce:transition-none ${checked ? "translate-x-3" : ""}`} />
-      </span>
+      <ListChecks size={14} aria-hidden className="shrink-0" />
+      <span className={!active ? "@max-[440px]:hidden" : squeeze ? "@max-[340px]:hidden" : ""}>Plan</span>
     </button>
   );
 }
@@ -245,7 +388,9 @@ export function PlanCard({ thread }: { thread: ChatThread }) {
         <ListChecks size={14} className="text-accent-soft" />
         Plan de {role}
       </p>
-      <p className="mt-0.5 text-[11px] leading-snug text-muted">Todavía no ha cambiado nada. Apruébalo para que lo ejecute{plan.rounds > 0 ? ` (con ${plan.rounds} ${plan.rounds === 1 ? "ronda" : "rondas"} de crítica)` : ""}.</p>
+      <p className="mt-0.5 text-[11px] leading-snug text-muted">
+        Todavía no ha cambiado nada. Apruébalo para que lo ejecute{plan.rounds > 0 ? ` (con ${plan.rounds} ${plan.rounds === 1 ? "ronda" : "rondas"} de crítica)` : ""}.
+      </p>
       <textarea
         rows={2}
         value={note}
@@ -257,7 +402,7 @@ export function PlanCard({ thread }: { thread: ChatThread }) {
       <div className="mt-2 flex gap-1.5">
         <button
           onClick={() => decidePlan(thread.id, true, note)}
-          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent text-[12px] font-medium text-white transition-[opacity,transform] duration-100 hover:opacity-90 active:scale-[0.97] motion-reduce:transition-none"
+          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent text-[12px] font-medium text-white transition-[background-color,transform] duration-100 hover:bg-accent-hi active:scale-[0.97] motion-reduce:transition-none"
         >
           <Check size={14} />
           Aprobar y ejecutar
