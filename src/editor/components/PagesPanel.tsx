@@ -522,7 +522,7 @@ function PageRow({ page, index, total, active, tabbable, agents }: { page: JavPa
       onDragLeave={() => usePagesUi.getState().dnd.over?.id === page.id && usePagesUi.setState((u) => ({ dnd: { ...u.dnd, over: null } }))}
       onDrop={onDrop}
       onDragEnd={() => usePagesUi.setState({ dnd: { dragging: null, over: null } })}
-      className={`group relative flex min-h-7 cursor-default items-center gap-1.5 pr-1.5 pl-4 text-[12px] focus-visible:outline-offset-[-2px] ${
+      className={`group relative flex min-h-7 cursor-default items-center gap-1.5 pr-1.5 pl-4 text-[12px] animate-fade-in transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:animate-none motion-reduce:transition-none ${
         active ? "bg-accent/15 text-fg" : "text-muted hover:bg-field hover:text-fg"
       }`}
     >

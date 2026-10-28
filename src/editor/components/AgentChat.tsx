@@ -777,7 +777,7 @@ function Composer({
 
   return (
     <div className="shrink-0 px-3 pt-2 pb-3">
-      <DropZone className="@container relative rounded-[22px] border border-line bg-field shadow-[0_2px_12px_rgba(0,0,0,0.25)] transition-[border-color] has-[textarea:focus]:border-accent/50">
+      <DropZone className="@container relative rounded-[22px] border border-line bg-field shadow-[0_2px_12px_rgba(0,0,0,0.25)] transition-[border-color] duration-150 motion-reduce:transition-none has-[textarea:focus]:border-accent/50">
         <AttachmentTray />
         {selected.length > 0 && prefs.withSelection && (
           <div className="flex px-2.5 pt-2.5">
