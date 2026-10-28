@@ -5,21 +5,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parseSettings } from "../../../src/core/agents/settings.ts";
 import { threadTitle, type AgentRole, type ChatAttachment, type ChatThread } from "../../../src/core/agents/chat.ts";
-import {
-  AgentRunner,
-  applyClaudeEvent,
-  applyCodexEvent,
-  attachmentsBlock,
-  buildClaudeArgs,
-  buildCodexArgs,
-  contextBlock,
-  lastAssistant,
-  safeSession,
-  shortError,
-  VERDICT_OK,
-  type AttachmentAccess,
-  type TurnArgsInput,
-} from "../../../src/server/agents/runner.ts";
+import { buildClaudeArgs, buildCodexArgs, safeSession, type TurnArgsInput } from "../../../src/server/agents/cli.ts";
+import { attachmentsBlock, contextBlock, VERDICT_OK } from "../../../src/server/agents/prompts.ts";
+import { AgentRunner, type AttachmentAccess } from "../../../src/server/agents/runner.ts";
+import { applyClaudeEvent, applyCodexEvent, lastAssistant, shortError } from "../../../src/server/agents/transcript.ts";
 import type { StoredAttachment } from "../../../src/server/storage/attachments.ts";
 
 const thread = (provider: ChatThread["provider"]): ChatThread => ({
