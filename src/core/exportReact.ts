@@ -1,5 +1,6 @@
-import { expandInstance, resolveNumber, resolveValue } from "./resolve.ts";
-import { defaultSize, iconKey } from "./style.ts";
+import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
+import { commentSafe, cssSafe } from "./safe.ts";
+import { DEFAULT_FONT, defaultSize, iconKey, safeFont, safeSrc } from "./style.ts";
 import { locate, walk } from "./tree.ts";
 import type { JavDocument, JavNode, NodeProps, NumValue, ParentLayout, Size } from "./types.ts";
 
@@ -44,19 +45,20 @@ export function themeCss(doc: JavDocument): string {
   const theme: string[] = [];
   const root: string[] = [];
   for (const [name, v] of Object.entries(doc.variables).sort(([a], [b]) => a.localeCompare(b))) {
-    const value = typeof v.value === "number" ? `${v.value}px` : v.value;
+    const value = typeof v.value === "number" ? `${v.value}px` : cssSafe(String(v.value));
     const kind = tokenKind(doc, name);
     if (kind === "raw") root.push(`  --${slug(name)}: ${v.type === "string" ? JSON.stringify(String(v.value)) : value};`);
     else theme.push(`  --${kind}-${tokenSlug(name, kind)}: ${value};`);
   }
-  let css = `/* Tokens de ${doc.name} · generado por Jav Design */\n@theme {\n${theme.join("\n")}\n}\n`;
+  let css = `/* Tokens de ${commentSafe(doc.name)} · generado por Jav Design */\n@theme {\n${theme.join("\n")}\n}\n`;
   if (root.length) css += `\n:root {\n${root.join("\n")}\n}\n`;
   return css;
 }
 
 // ── Utilidades de clases ───────────────────────────────────────────────
 
-const arb = (v: string) => v.trim().replace(/,\s+/g, ",").replace(/\s+/g, "_");
+/** Valor arbitrario de Tailwind (`bg-[…]`): sin caracteres que escapen del className ni del template literal. */
+const arb = (v: string) => cssSafe(v).trim().replace(/,\s+/g, ",").replace(/\s+/g, "_");
 const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 
 class Builder {
@@ -84,8 +86,7 @@ class Builder {
       const kind = tokenKind(this.doc, name);
       return kind === "color" ? `${prefix}-${slug(name)}` : `${prefix}-[var(--${kind === "raw" ? "" : kind + "-"}${tokenSlug(name, kind)})]`;
     }
-    const resolved = String(resolveValue(this.doc, v) ?? v);
-    if (prefix === "bg" && /gradient\(|url\(/.test(resolved)) return `bg-[${arb(resolved)}]`;
+    const resolved = resolveColor(this.doc, v) ?? MISSING_COLOR;
     return `${prefix}-[${arb(resolved)}]`;
   }
 
@@ -163,7 +164,7 @@ class Builder {
     }
     if (node.shadow) {
       const s = node.shadow;
-      const color = String(resolveValue(this.doc, s.color) ?? s.color);
+      const color = resolveColor(this.doc, s.color) ?? MISSING_COLOR;
       c.push(`shadow-[${arb(`${px(s.x)} ${px(s.y)} ${px(s.blur)} ${px(s.spread ?? 0)} ${color}`)}]`);
     }
 
@@ -176,7 +177,8 @@ class Builder {
       const weight = resolveNumber(this.doc, node.fontWeight ?? 400, 400);
       const named: Record<number, string> = { 100: "thin", 200: "extralight", 300: "light", 400: "normal", 500: "medium", 600: "semibold", 700: "bold", 800: "extrabold", 900: "black" };
       if (weight !== 400) c.push(named[weight] ? `font-${named[weight]}` : `font-[${weight}]`);
-      if (node.fontFamily && node.fontFamily !== "Inter") c.push(`font-['${arb(node.fontFamily)}']`);
+      const font = safeFont(this.doc, node.fontFamily);
+      if (font !== DEFAULT_FONT) c.push(`font-['${arb(font)}']`);
       c.push(`leading-[${node.lineHeight ?? 1.4}]`);
       if (node.letterSpacing) c.push(`tracking-[${px(node.letterSpacing)}]`);
       c.push(this.color("text", node.color ?? node.fill ?? "#111111"));
@@ -215,7 +217,14 @@ const camel = (id: string) => {
 };
 
 const jsxText = (text: string) => (/[{}<>&\n]/.test(text) || text !== text.trim() ? `{${JSON.stringify(text)}}` : text);
-const attr = (classes: string[]) => `className="${[...new Set(classes.filter(Boolean))].join(" ")}"`;
+/** Clase sin comillas, llaves, $ ni barras: va dentro de className="…" y de template literals. */
+const cleanClass = (c: string) => c.replace(/["`$\\{}<>]/g, "");
+const attr = (classes: string[]) => `className="${[...new Set(classes.filter(Boolean).map(cleanClass))].join(" ")}"`;
+/**
+ * Atributo JSX. JSX no admite escapes con \ dentro de "…": si el valor trae comillas, & o saltos
+ * de línea se emite como expresión `{"…"}`; si no, como cadena normal (más legible).
+ */
+const jsxAttr = (name: string, value: string) => (/["&\\\n\r]/.test(value) ? `${name}={${JSON.stringify(value)}}` : `${name}="${value}"`);
 
 interface ComponentSpec {
   id: string;
@@ -284,17 +293,17 @@ class Generator {
         const sized = { ...comp, x: node.x, y: node.y, width: node.width ?? comp.width, height: node.height ?? comp.height };
         const props = [...spec.textProps].flatMap(([childId, prop]) => {
           const text = node.overrides?.[childId]?.text;
-          return typeof text === "string" ? [`${prop}=${JSON.stringify(text)}`] : [];
+          return typeof text === "string" ? [jsxAttr(prop, text)] : [];
         });
         return `${indent}<${spec.fn} ${[...props, attr(this.b.box(sized, ctx))].join(" ")} />`;
       }
       const expanded = expandInstance(this.doc, node);
-      if (!expanded) return `${indent}{/* componente "${node.ref}" no encontrado */}`;
+      if (!expanded) return `${indent}{/* componente "${commentSafe(node.ref ?? "")}" no encontrado */}`;
       return this.node(expanded, ctx, indent);
     }
 
     const classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node)];
-    const label = node.name && node.type === "frame" ? ` data-name=${JSON.stringify(node.name)}` : "";
+    const label = node.name && node.type === "frame" ? ` ${jsxAttr("data-name", node.name)}` : "";
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
       return `${indent}<p ${attr(classes)}>${prop ? `{${prop}}` : jsxText(node.text ?? "")}</p>`;
@@ -305,7 +314,7 @@ class Generator {
       return `${indent}<${icon} ${attr(classes)} aria-hidden />`;
     }
     if (node.type === "image") {
-      return `${indent}<img src=${JSON.stringify(node.src ?? "")} alt=${JSON.stringify(node.name ?? "")} ${attr(classes)} />`;
+      return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)} />`;
     }
     const kids = node.children ?? [];
     if (!kids.length) return `${indent}<div ${attr(classes)}${label} />`;
@@ -325,7 +334,7 @@ class Generator {
       return { prop, def: JSON.stringify(text) };
     });
     // La raíz combina sus clases propias con las de tamaño/posición que decide quien la usa.
-    const rootClasses = this.b.intrinsic({ ...comp, reusable: false }).join(" ");
+    const rootClasses = this.b.intrinsic({ ...comp, reusable: false }).map(cleanClass).join(" ");
     const inner = (comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps)).join("\n");
     const sig = [...params.map((p) => `${p.prop} = ${p.def}`), `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
     const types = [...params.map((p) => `${p.prop}?: string`), "className?: string"].join("; ");
@@ -352,7 +361,7 @@ export function exportReact(doc: JavDocument, nodeId: string): ReactExport {
   const imports = g.b.icons.size ? `import { ${[...g.b.icons].sort().join(", ")} } from "lucide-react";\n\n` : "";
   const components = g.order.map((id) => sources.get(id)).join("\n\n");
   const tsx =
-    `// Generado por Jav Design · ${doc.name} · ${root.name ?? root.id}\n` +
+    `// Generado por Jav Design · ${commentSafe(doc.name)} · ${commentSafe(root.name ?? root.id)}\n` +
     `// Estilos: Tailwind CSS v4. Importa ${themeFileName(doc)} en tu CSS global, después de @import "tailwindcss".\n` +
     imports +
     (components ? `${components}\n\n` : "") +

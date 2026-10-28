@@ -1,3 +1,4 @@
+import { isSafeColor } from "./safe.ts";
 import type { JavDocument, JavNode, NodeProps } from "./types.ts";
 import { locate, walk } from "./tree.ts";
 
@@ -13,7 +14,8 @@ export function resolveValue(doc: JavDocument, value: unknown): unknown {
 export function resolveColor(doc: JavDocument, value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const v = resolveValue(doc, value);
-  return typeof v === "string" ? v : MISSING_COLOR;
+  // Un color que no pasa la validación (documento manipulado) se muestra como "falta", nunca se inserta.
+  return typeof v === "string" && isSafeColor(v) ? v : MISSING_COLOR;
 }
 
 export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0): number {

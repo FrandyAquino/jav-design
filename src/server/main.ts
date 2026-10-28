@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { AgentProvider, AgentRole } from "../core/chat.ts";
@@ -13,6 +13,11 @@ import { createRpc, type EditorBridge } from "./rpc.ts";
 import { DocStore } from "./store.ts";
 
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
+/**
+ * Puerto del editor en desarrollo (Vite hace de proxy y conserva Host/Origin del navegador).
+ * Solo se acepta con `npm run dev` (JAV_DEV=1): con `npm start` otra app en :5173 no puede entrar.
+ */
+const DEV_PORT = process.env.JAV_DEV === "1" ? Number(process.env.JAV_DEV_PORT ?? 5173) : null;
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DIST = join(ROOT, "dist");
 const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"));
@@ -163,19 +168,36 @@ async function serveStatic(res: ServerResponse, pathname: string) {
   }
   const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, "");
   let file = join(DIST, safe);
-  if (!file.startsWith(DIST) || !existsSync(file) || extname(file) === "") file = join(DIST, "index.html");
+  if (!file.startsWith(DIST + sep) || !existsSync(file) || extname(file) === "") file = join(DIST, "index.html");
   res.writeHead(200, { "content-type": MIME[extname(file)] ?? "application/octet-stream" });
   res.end(await readFile(file));
 }
 
+// ── Quién puede hablar con el servidor ───────────────────────────────
+// Host: contra DNS rebinding (una web que apunta su dominio a 127.0.0.1 tendría Host "evil.com").
+// Origin: solo el propio editor (no cualquier app de localhost en otro puerto).
+const LOCAL_NAMES = ["localhost", "127.0.0.1", "[::1]"];
+const ALLOWED_HOSTS = new Set(LOCAL_NAMES.flatMap((h) => [`${h}:${JAV_PORT}`, ...(DEV_PORT ? [`${h}:${DEV_PORT}`] : [])]));
+const ALLOWED_ORIGINS = new Set([...ALLOWED_HOSTS].map((h) => `http://${h}`));
+
+export const isAllowedHost = (host: string | undefined) => !!host && ALLOWED_HOSTS.has(host.toLowerCase());
+export const isAllowedOrigin = (origin: string | undefined) => !!origin && ALLOWED_ORIGINS.has(origin.toLowerCase());
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
+  if (!isAllowedHost(req.headers.host)) {
+    res.writeHead(421, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Jav Design solo acepta peticiones a localhost");
+    return;
+  }
   try {
     if (url.pathname === "/api/rpc" && req.method === "POST") {
       // Header propio: un sitio de otro origen no puede mandarlo sin preflight CORS.
       if (req.headers["x-jav-client"] === undefined) return json(res, 403, { ok: false, error: "falta x-jav-client" });
+      // Clientes sin navegador (MCP) no mandan Origin; si lo hay, tiene que ser el editor.
+      if (req.headers.origin !== undefined && !isAllowedOrigin(req.headers.origin)) return json(res, 403, { ok: false, error: "origen no permitido" });
       const { method, params } = JSON.parse(await readBody(req)) as { method: string; params?: Record<string, unknown> };
-      const handler = rpc[method];
+      const handler = Object.hasOwn(rpc, method) ? rpc[method] : undefined;
       if (!handler) return json(res, 404, { ok: false, error: `método desconocido "${method}"` });
       try {
         return json(res, 200, { ok: true, result: await handler(params ?? {}) });
@@ -208,12 +230,10 @@ const server = createServer(async (req, res) => {
   }
 });
 
-const isLocalOrigin = (origin: string | undefined) =>
-  !origin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
-
-const wss = new WebSocketServer({ server, path: "/ws" });
+const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 25 * 1024 * 1024 });
 wss.on("connection", (ws, req) => {
-  if (!isLocalOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
+  // El WS lanza agentes con tus cuentas: solo el editor, nunca otra página ni otra app local.
+  if (!isAllowedHost(req.headers.host) || !isAllowedOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
   editors.add(ws);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
   ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), threads: agents.list() }));

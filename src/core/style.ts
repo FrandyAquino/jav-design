@@ -1,4 +1,5 @@
-import { resolveColor, resolveNumber } from "./resolve.ts";
+import { resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
+import { isSafeFont, isSafeSrc } from "./safe.ts";
 import type { JavDocument, JavNode, ParentLayout, Size } from "./types.ts";
 
 export type Css = Record<string, string | number>;
@@ -87,8 +88,9 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     const fill = resolveColor(doc, node.fill)!;
     s.background = fill;
   }
-  if (node.type === "image" && node.src) {
-    s.backgroundImage = `url("${node.src.replace(/"/g, "%22")}")`;
+  const src = safeSrc(doc, node.src);
+  if (node.type === "image" && src) {
+    s.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
     s.backgroundSize = node.fit ?? "cover";
     s.backgroundPosition = "center";
     s.backgroundRepeat = "no-repeat";
@@ -112,7 +114,7 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
   if (shadows.length) s.boxShadow = shadows.join(", ");
 
   if (node.type === "text") {
-    s.fontFamily = `"${node.fontFamily ?? DEFAULT_FONT}", "Inter Variable", system-ui, sans-serif`;
+    s.fontFamily = `"${safeFont(doc, node.fontFamily)}", "Inter Variable", system-ui, sans-serif`;
     s.fontSize = px(num(node.fontSize, 16));
     s.fontWeight = num(node.fontWeight, 400);
     s.lineHeight = node.lineHeight ?? 1.4;
@@ -135,11 +137,26 @@ export function cssText(style: Css): string {
     .join(";");
 }
 
-/** PascalCase de lucide a partir de `arrow-right` o `ArrowRight`. */
+/** PascalCase de lucide a partir de `arrow-right` o `ArrowRight`. Solo letras y números: se usa como identificador en el TSX. */
 export function iconKey(name: string): string {
-  return name
+  const key = name
+    .replace(/[^A-Za-z0-9\s_-]/g, "")
     .split(/[-_\s]+/)
     .filter(Boolean)
     .map((p) => p[0].toUpperCase() + p.slice(1))
     .join("");
+  return /^[A-Z][A-Za-z0-9]*$/.test(key) ? key : "CircleHelp";
+}
+
+/** Familia tipográfica segura (resuelve $variables); si no es válida, la de por defecto. */
+export function safeFont(doc: JavDocument, value: string | undefined): string {
+  const v = value === undefined ? DEFAULT_FONT : resolveValue(doc, value);
+  return typeof v === "string" && isSafeFont(v) && !v.startsWith("$") ? v : DEFAULT_FONT;
+}
+
+/** URL de imagen segura (resuelve $variables) o undefined. */
+export function safeSrc(doc: JavDocument, value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const v = resolveValue(doc, value);
+  return typeof v === "string" && isSafeSrc(v) && !v.startsWith("$") ? v : undefined;
 }

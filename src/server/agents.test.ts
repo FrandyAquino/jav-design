@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { threadTitle, type ChatThread } from "../core/chat.ts";
-import { applyClaudeEvent, applyCodexEvent, lastAssistant, shortError, VERDICT_OK } from "./agents.ts";
+import { applyClaudeEvent, applyCodexEvent, lastAssistant, safeSession, shortError, VERDICT_OK } from "./agents.ts";
 
 const thread = (provider: ChatThread["provider"]): ChatThread => ({
   id: "t1",
@@ -96,4 +96,11 @@ test("el título de la conversación no filtra nombres de herramientas", () => {
 test("los errores de herramienta se resumen", () => {
   const raw = '<tool_use_error>InputValidationError: mcp__jav-design__jav_batch_design was called with input that could not be parsed as JSON. You sent (first 200 of 1708 bytes): {"intent":"x"}</tool_use_error>';
   assert.equal(shortError(raw), "InputValidationError: mcp__jav-design__jav_batch_design was called with input that could not be parsed as JSON.");
+});
+
+test("las sesiones que parecen opciones no se pasan a la línea de comandos", () => {
+  assert.equal(safeSession("01a17eb6-80ec-72f2-9ed8-8bcb7524322e"), "01a17eb6-80ec-72f2-9ed8-8bcb7524322e");
+  assert.equal(safeSession("--dangerously-bypass-approvals-and-sandbox"), undefined);
+  assert.equal(safeSession("-c"), undefined);
+  assert.equal(safeSession("a b"), undefined);
 });

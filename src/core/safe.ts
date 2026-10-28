@@ -1,0 +1,56 @@
+/**
+ * Validación de valores que acaban dentro de CSS, atributos o código generado (canvas, HTML y TSX exportados).
+ * Los documentos, kits y agentes son entrada no confiable: un color o un icono no pueden traer comillas,
+ * llaves, `;` ni `url(` que permitan romper el contexto donde se insertan.
+ */
+
+const VAR_REF = /^\$[\w.-]+$/;
+const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const NAMED = /^[a-z]{3,20}$/i;
+const COLOR_FN =
+  /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient)\([\w#%.,()\s/+-]*\)$/i;
+/** Funciones CSS que cargan recursos o ejecutan algo: nunca dentro de un color. */
+const FORBIDDEN_FN = /\b(?:url|src|image|image-set|element|cross-fade|expression|paint|env|attr)\s*\(/i;
+
+/** Paréntesis equilibrados: un "(" sin cerrar se comería el resto del CSS donde se inserta. */
+function balanced(v: string): boolean {
+  let depth = 0;
+  for (const ch of v) {
+    if (ch === "(") depth++;
+    else if (ch === ")" && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/** Color CSS seguro: `$variable`, hex, nombre, función de color o degradado sin recursos externos. */
+export function isSafeColor(value: string): boolean {
+  const v = value.trim();
+  if (v.length === 0 || v.length > 300) return false;
+  if (VAR_REF.test(v) || HEX.test(v) || NAMED.test(v)) return true;
+  return COLOR_FN.test(v) && !FORBIDDEN_FN.test(v) && balanced(v);
+}
+
+/** Nombre de icono Lucide: letras, números, espacios, _ y -. */
+export const isSafeIdent = (value: string) => /^[A-Za-z0-9 _-]{1,64}$/.test(value) || VAR_REF.test(value);
+
+/** Familia tipográfica: como un identificador, más el punto ("Inter 4.0"). */
+export const isSafeFont = (value: string) => /^[A-Za-z0-9 ._-]{1,64}$/.test(value) || VAR_REF.test(value);
+
+/** Texto que va dentro de un comentario de código (// o /* *\/): una sola línea y sin cerrar el comentario. */
+export const commentSafe = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ").replace(/\*\//g, "*").slice(0, 120);
+
+const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif|svg\+xml|bmp|x-icon|vnd\.microsoft\.icon|tiff|heic|heif);base64,[A-Za-z0-9+/=]+$/;
+const HTTP_URL = /^https?:\/\/[^\s"'`<>\\{}]+$/;
+const RELATIVE = /^(?!\/\/)[\w./-]+$/;
+
+/** URL de imagen: http(s), data:image en base64 o ruta relativa. Nada de javascript:, data:text…, ni comillas. */
+export function isSafeSrc(value: string): boolean {
+  if (value.length > 4_500_000) return false;
+  return VAR_REF.test(value) || DATA_IMAGE.test(value) || HTTP_URL.test(value) || RELATIVE.test(value);
+}
+
+/** Valor de variable de tipo texto: sin caracteres que rompan CSS o código. */
+export const isSafeText = (value: string) => value.length <= 500 && !/[{}<>`\\;]/.test(value);
+
+/** Último filtro en el punto de salida: quita lo que podría escapar de un valor CSS o de una cadena. */
+export const cssSafe = (value: string) => value.replace(/["'`\\;{}<>$]/g, "").replace(new RegExp(FORBIDDEN_FN.source, "gi"), "");

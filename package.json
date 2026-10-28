@@ -5,7 +5,7 @@
   "description": "Jav Design: canvas de diseño para trabajar con agentes vía MCP",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n server,editor -c magenta,cyan \"tsx watch src/server/main.ts\" \"vite\"",
+    "dev": "concurrently -k -n server,editor -c magenta,cyan \"JAV_DEV=1 tsx watch src/server/main.ts\" \"vite\"",
     "build": "vite build",
     "start": "vite build && tsx src/server/main.ts",
     "server": "tsx src/server/main.ts",
@@ -32,6 +32,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.2",
     "concurrently": "^10.0.6",
+    "esbuild": "0.28.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

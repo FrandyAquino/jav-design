@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./exportFiles.ts";
 import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./guidelines.ts";
 
 const PORT = Number(process.env.JAV_PORT ?? 4573);
@@ -133,7 +133,11 @@ server.registerTool(
       ops: z.array(z.looseObject({ op: z.enum(["insert", "update", "replace", "delete", "move", "duplicate"]) })).min(1).max(40),
     },
   },
-  (args) => run(() => call("batch", { ...args, agent: AGENT })),
+  (args) =>
+    run(() => {
+      if (sandboxed()) assertNoRemoteUrls(args.ops);
+      return call("batch", { ...args, agent: AGENT });
+    }),
 );
 
 server.registerTool(
@@ -156,7 +160,11 @@ server.registerTool(
       ),
     },
   },
-  (args) => run(() => call("setVariables", { ...args, agent: AGENT })),
+  (args) =>
+    run(() => {
+      if (sandboxed()) assertNoRemoteUrls(args.variables);
+      return call("setVariables", { ...args, agent: AGENT });
+    }),
 );
 
 server.registerTool(
@@ -192,16 +200,18 @@ server.registerTool(
 server.registerTool(
   "jav_export_html",
   {
-    description: "Exporta un nodo (o todo el documento) como HTML autocontenido. Con path absoluto lo escribe en disco; si no, devuelve el HTML.",
-    inputSchema: { docId, id: z.string().optional(), path: z.string().optional() },
+    description:
+      "Exporta un nodo (o todo el documento) como HTML autocontenido. Con path (.html) lo escribe en disco; si no, devuelve el HTML. " +
+      (sandboxed() ? `Solo puedes escribir dentro de ${EXPORT_ROOT} (path relativo a esa carpeta).` : "path absoluto; no pisa archivos ajenos salvo overwrite: true."),
+    inputSchema: { docId, id: z.string().optional(), path: z.string().optional(), overwrite: z.boolean().optional() },
   },
   (args) =>
     run(async () => {
-      const { html } = (await call("exportHtml", args)) as { html: string };
+      const { html } = (await call("exportHtml", { docId: args.docId, id: args.id })) as { html: string };
       if (!args.path) return html;
-      if (!isAbsolute(args.path)) throw new Error("path debe ser absoluto");
-      await writeFile(args.path, html);
-      return `HTML escrito en ${args.path} (${html.length} bytes)`;
+      const target = exportTarget(args.path, { sandbox: sandboxed() });
+      await writeGenerated(target, html, { allowedExt: [".html", ".htm"], overwrite: args.overwrite });
+      return `HTML escrito en ${target} (${html.length} bytes)`;
     }),
 );
 
@@ -210,19 +220,19 @@ server.registerTool(
   {
     description:
       "Exporta un frame como componente React + Tailwind CSS v4 (.tsx) más el tema del documento (@theme con sus tokens). " +
-      "Los componentes Jav usados se generan como funciones con props para sus textos. Con dir absoluto escribe <Nombre>.tsx y <documento>.theme.css.",
-    inputSchema: { docId, id: z.string(), dir: z.string().optional() },
+      "Los componentes Jav usados se generan como funciones con props para sus textos. Con dir escribe <Nombre>.tsx y <documento>.theme.css. " +
+      (sandboxed() ? `Solo puedes escribir dentro de ${EXPORT_ROOT} (dir relativo a esa carpeta).` : "dir absoluto; no pisa archivos ajenos salvo overwrite: true."),
+    inputSchema: { docId, id: z.string(), dir: z.string().optional(), overwrite: z.boolean().optional() },
   },
   (args) =>
     run(async () => {
-      const out = (await call("exportReact", args)) as { name: string; tsx: string; css: string; themeFile: string };
+      const out = (await call("exportReact", { docId: args.docId, id: args.id })) as { name: string; tsx: string; css: string; themeFile: string };
       if (!args.dir) return `${out.tsx}\n/* ── ${out.themeFile} ── */\n${out.css}`;
-      if (!isAbsolute(args.dir)) throw new Error("dir debe ser absoluto");
-      await mkdir(args.dir, { recursive: true });
-      const tsxPath = join(args.dir, `${out.name}.tsx`);
-      const cssPath = join(args.dir, out.themeFile);
-      await writeFile(tsxPath, out.tsx);
-      await writeFile(cssPath, out.css);
+      const dir = exportTarget(args.dir, { sandbox: sandboxed() });
+      const tsxPath = join(dir, `${out.name}.tsx`);
+      const cssPath = join(dir, out.themeFile);
+      await writeGenerated(tsxPath, out.tsx, { allowedExt: [".tsx"], overwrite: args.overwrite });
+      await writeGenerated(cssPath, out.css, { allowedExt: [".css"], overwrite: args.overwrite });
       return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos.`;
     }),
 );

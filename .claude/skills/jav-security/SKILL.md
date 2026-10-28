@@ -13,11 +13,16 @@ Jav Design corre en la máquina del usuario y **lanza agentes con acceso a sus c
 |---|---|
 | Servidor HTTP/WS (`src/server/main.ts`) | Escucha solo en `127.0.0.1`. |
 | `POST /api/rpc` | Exige cabecera `x-jav-client` (bloquea CSRF de formularios/fetch simples sin preflight). |
-| WebSocket `/ws` | Rechaza `Origin` que no sea localhost/127.0.0.1 (ws no tiene CORS). |
-| Archivos estáticos | `normalize` + comprobación de prefijo `DIST`. |
+| WebSocket `/ws` | Solo el Origin exacto del editor (puerto de Jav o de Vite); sin Origin, se cierra (ws no tiene CORS). |
+| Archivos estáticos | `normalize` + comprobación de prefijo `DIST + sep`. RPC con `Object.hasOwn` (sin métodos del prototipo). |
 | Ids de documento | `ID_RE` en `store.ts` antes de construir rutas. |
 | Agentes del chat (`src/server/agents.ts`) | `spawn` con arreglo de argumentos (sin shell), prompt por stdin; Claude con `--allowedTools` solo `mcp__jav-design` + `--permission-mode dontAsk` + `--strict-mcp-config`; Codex con sandbox `read-only`; el Crítico solo `READ_TOOLS`. |
-| Cuerpo de peticiones | Límite 20 MB; imágenes pegadas ≤ 3 MB. |
+| Cuerpo de peticiones | Límite 20 MB; WS `maxPayload` 25 MB; imágenes pegadas ≤ 3 MB; prompts ≤ 20 000 caracteres. |
+| Host / Origin (`main.ts`) | `Host` debe ser localhost/127.0.0.1/[::1] en el puerto de Jav o de Vite (421 si no: DNS rebinding). Origin exacto del editor en WS (obligatorio) y en RPC (si viene). |
+| Valores del documento (`src/core/safe.ts`) | `isSafeColor`, `isSafeIdent`, `isSafeSrc`, `isSafeText` en zod (props, overrides, variables) y `validateDocument` al cargar un `.jav`. En los puntos de salida, `resolveColor`/`safeFont`/`safeSrc`/`iconKey`/`cssSafe`; en el TSX, `jsxAttr` y `cleanClass`. |
+| Exportaciones (`src/server/exportFiles.ts`) | Agentes del chat (`JAV_EXPORT_SANDBOX=1`) solo escriben en `~/.jav-design/exports` y no pueden usar URLs remotas (imágenes/variables). Externos: ruta absoluta sin carpetas ocultas, extensión fija, sin enlaces simbólicos y sin pisar archivos que no generó Jav salvo `overwrite`. |
+| Aislamiento de agentes | Claude: `--tools ""` (sin herramientas integradas) y `--setting-sources project` (sin tu allowlist ni hooks). Codex: `--ignore-user-config`, web y navegador/apps/subagentes desactivados; la shell sí puede **leer** el disco (limitación conocida), por eso se cierran los canales de salida. Modelos validados contra `PROVIDERS`, sesiones con `safeSession`. |
+| HTML exportado | lucide con versión fija + SRI. |
 
 ## Checklist de revisión
 1. **Red:** ¿algún endpoint o mensaje WS nuevo? ¿Valida origen/cabecera? ¿Expone datos o acciones (lanzar agentes, escribir disco) a otros orígenes? ¿Algo escucha fuera de 127.0.0.1?

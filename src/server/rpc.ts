@@ -2,6 +2,7 @@ import { exportHtml } from "../core/exportHtml.ts";
 import { exportReact } from "../core/exportReact.ts";
 import { importKit, KITS } from "../core/kits/index.ts";
 import { applyOps, type Op } from "../core/ops.ts";
+import { parseVariable } from "../core/schema.ts";
 import { findResolved } from "../core/resolve.ts";
 import { components, locate, truncate, walk } from "../core/tree.ts";
 import type { JavNode, Variable } from "../core/types.ts";
@@ -118,13 +119,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
     async setVariables(p) {
       const patch = p.variables as Record<string, Variable | null>;
       if (!patch || typeof patch !== "object") throw new Error('falta "variables"');
-      for (const [name, v] of Object.entries(patch)) {
-        if (!/^[\w.-]+$/.test(name)) throw new Error(`nombre de variable inválido: "${name}"`);
-        if (v !== null && !["color", "number", "string"].includes(v?.type)) {
-          throw new Error(`"${name}": type debe ser color, number o string`);
-        }
-      }
-      await store.setVariables(docId(p), patch, typeof p.agent === "string" ? p.agent : "Jav Agent");
+      const clean: Record<string, Variable | null> = {};
+      for (const [name, v] of Object.entries(patch)) clean[name] = v === null ? null : parseVariable(v, name);
+      await store.setVariables(docId(p), clean, typeof p.agent === "string" ? p.agent : "Jav Agent");
       return { ok: true };
     },
 

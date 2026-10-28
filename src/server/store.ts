@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { slugify } from "../core/id.ts";
+import { repairDocument, validateDocument } from "../core/schema.ts";
 import { KITS, kitDocument } from "../core/kits/index.ts";
 import { blankDocument, starterDocument } from "../core/starter.ts";
 import type { JavDocument, Variable } from "../core/types.ts";
@@ -76,8 +77,29 @@ export class DocStore extends EventEmitter {
     } catch {
       throw new Error(`el documento "${id}" no existe; usa jav_list_documents`);
     }
-    const doc = JSON.parse(raw) as JavDocument;
-    if (doc.format !== "jav" || !Array.isArray(doc.children)) throw new Error(`"${id}.jav" no es un documento Jav válido`);
+    let doc: JavDocument;
+    try {
+      // Un .jav puede venir de fuera (descargado, compartido): pasa por las mismas reglas que las ops.
+      // Si trae valores inválidos se descartan esos valores (con aviso) en vez de impedir abrirlo.
+      const parsed = JSON.parse(raw) as JavDocument;
+      let dropped: string[] = [];
+      try {
+        doc = validateDocument(parsed, `${id}.jav`);
+      } catch {
+        dropped = repairDocument(parsed);
+        doc = validateDocument(parsed, `${id}.jav`);
+      }
+      if (dropped.length) {
+        this.log({
+          agent: "Jav Design",
+          summary: `Se descartaron ${dropped.length} valores no válidos al abrir: ${dropped.slice(0, 5).join(", ")}${dropped.length > 5 ? "…" : ""}`,
+          nodeIds: [],
+          docId: id,
+        });
+      }
+    } catch (err) {
+      throw new Error(`"${id}.jav" no se puede abrir: ${err instanceof Error ? err.message : String(err)}`);
+    }
     doc.variables ??= {};
     this.docs.set(id, doc);
     return doc;

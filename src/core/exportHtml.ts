@@ -4,6 +4,8 @@ import { locate } from "./tree.ts";
 import type { JavDocument, JavNode, ParentLayout } from "./types.ts";
 
 const LUCIDE_CDN = "https://unpkg.com/lucide@1.62.0/dist/umd/lucide.min.js";
+/** SRI del archivo exacto: si el CDN sirviera otra cosa, el navegador no lo ejecuta. Recalcúlalo al cambiar de versión. */
+const LUCIDE_SRI = "sha384-KbBG+Cdzk6eN6IszNtkSQeU6IJq84TBpyLQN+W8Fn8y0QNsTNiB+j8vFW5Rn1SGZ";
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -56,7 +58,7 @@ export function exportHtml(doc: JavDocument, nodeId?: string): string {
   <div style="position:relative;min-height:100vh">
 ${body}
   </div>
-  <script src="${LUCIDE_CDN}"></script>
+  <script src="${LUCIDE_CDN}" integrity="${LUCIDE_SRI}" crossorigin="anonymous"></script>
   <script>window.lucide && lucide.createIcons();</script>
 </body>
 </html>

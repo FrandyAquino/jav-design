@@ -15,7 +15,7 @@ Canvas de diseño local donde tú y tus agentes (Claude Code, Codex, Cursor…) 
 cd ~/jav-design
 npm start          # compila y abre el editor en http://localhost:4573
 # o, para desarrollar el propio editor:
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:5173 (si Vite usa otro puerto: JAV_DEV_PORT=<puerto> npm run dev)
 ```
 
 ## Chat con agentes
@@ -27,7 +27,8 @@ La pestaña **Agente** del editor es un chat: escribes lo que quieres y Jav Desi
 - Lo que tengas seleccionado se manda como contexto (quítalo con la ✕ del chip o desde el botón +).
 - Cada conversación recuerda las anteriores (reanuda la sesión del agente). El historial se guarda en `documents/.agents.json`.
 - Elige agente y modelo abajo del cuadro de texto; ■ detiene al agente.
-- Los agentes del chat solo tienen las herramientas `jav_*`: Claude corre con `--allowedTools mcp__jav-design --permission-mode dontAsk` y Codex con sandbox de solo lectura. El Crítico además solo recibe herramientas de lectura (estado, nodos, variables, capturas, guías).
+- Los agentes del chat solo tienen las herramientas `jav_*`. Claude corre sin herramientas integradas ni tu configuración global (`--tools ""`, `--setting-sources project`). Codex corre en sandbox de solo lectura, sin tu config, sin web ni navegador. El Crítico además solo recibe herramientas de lectura (estado, nodos, variables, capturas, guías).
+- Lo que exportan los agentes del chat va a `~/.jav-design/exports/`, y no pueden usar imágenes remotas. Codex puede leer archivos de tu disco con su shell, así que con documentos de origen dudoso usa Claude.
 - Necesita `claude` o `codex` instalado y con sesión iniciada en la máquina.
 
 ## Conectar un agente externo
@@ -61,6 +62,8 @@ El MCP arranca el servidor de Jav Design si no está corriendo. Para las captura
 | `jav_find_space` | Posición libre para una pantalla nueva |
 | `jav_export_react` | Componente React + Tailwind v4 (.tsx) y tema `@theme` del documento |
 | `jav_export_html` | HTML autocontenido de un nodo o del documento |
+
+Las exportaciones a disco solo reemplazan archivos que generó Jav Design (si no, pide `overwrite: true`) y nunca escriben en carpetas ocultas (`~/.ssh`, `~/.config`…).
 | `jav_list_kits` / `jav_import_kit` | Kits de componentes (`shadcn`, `jav`) listos para instanciar |
 | `jav_list_documents` / `jav_open_document` / `jav_create_document` | Gestión de documentos `.jav` |
 | `jav_undo` | Deshacer el último cambio |
