@@ -2,12 +2,14 @@ import { Bot, Frame } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { reorderIndex } from "../../core/edit.ts";
 import { newId } from "../../core/id.ts";
+import { dropTarget } from "../../core/library.ts";
 import type { Op } from "../../core/ops.ts";
 import { collectIds, locate } from "../../core/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../core/types.ts";
 import { insertImages } from "../lib/actions.ts";
 import { isAbsolute, pageRoots } from "../lib/doc.ts";
 import { idPath, nodeEl, parentIdOf, type ScreenRect } from "../lib/dom.ts";
+import { LIBRARY_MIME, clearLibraryDrag, currentLibraryDrag, insertLibraryItem, readLibraryDrag } from "../lib/libraryInsert.ts";
 import { sendOps } from "../lib/net.ts";
 import { useEditor, type Camera, type Tool } from "../lib/store.ts";
 import { NodeView } from "./NodeView.tsx";
@@ -260,6 +262,39 @@ export function Canvas() {
     return { index, line };
   };
 
+  /** Arrastre desde Librerías: resalta el frame destino y, en auto layout, muestra la línea de inserción. */
+  const libraryDragOver = (clientX: number, clientY: number) => {
+    const state = useEditor.getState();
+    if (!state.doc) return;
+    // `getData` no está disponible en dragover: se usa un tamaño provisional.
+    const t = dropTarget(
+      state.doc,
+      idPath(document.elementFromPoint(clientX, clientY)),
+      toWorld(clientX, clientY),
+      { w: 24, h: 24 },
+      (id) => {
+        const el = nodeEl(id);
+        return el ? worldRectOf(el) : null;
+      },
+      // Con la ref se evita resaltar un frame que el drop rechazará por ciclo.
+      (() => {
+        const d = currentLibraryDrag();
+        return d?.kind === "component" ? d.ref : undefined;
+      })(),
+    );
+    if (t.parent !== state.hover) state.setHover(t.parent);
+    if (t.marker) {
+      const a = toScreen(t.marker);
+      const z = state.camera.zoom;
+      setDropLine({ x: a.x, y: a.y, w: t.marker.w * z, h: t.marker.h * z });
+    } else setDropLine(null);
+  };
+
+  const clearLibraryDrop = () => {
+    setDropLine(null);
+    useEditor.getState().setHover(null);
+  };
+
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const state = useEditor.getState();
     if (!state.doc) return;
@@ -505,7 +540,9 @@ export function Canvas() {
   return (
     <div
       ref={viewportRef}
-      className="relative h-full w-full overflow-hidden select-none"
+      tabIndex={-1}
+      aria-label="Canvas de diseño"
+      className="relative h-full w-full overflow-hidden select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       style={{
         cursor,
         backgroundColor: "var(--color-stage)",
@@ -519,9 +556,27 @@ export function Canvas() {
       onPointerLeave={() => !drag.current && useEditor.getState().setHover(null)}
       onDoubleClick={onDoubleClick}
       onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(LIBRARY_MIME)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          libraryDragOver(e.clientX, e.clientY);
+          return;
+        }
         if (e.dataTransfer.types.includes("Files")) e.preventDefault();
       }}
+      onDragLeave={(e) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        clearLibraryDrop();
+      }}
       onDrop={(e) => {
+        if (e.dataTransfer.types.includes(LIBRARY_MIME)) {
+          e.preventDefault();
+          clearLibraryDrop();
+          clearLibraryDrag();
+          const item = readLibraryDrag(e);
+          if (item) insertLibraryItem(item, { clientX: e.clientX, clientY: e.clientY });
+          return;
+        }
         if (!e.dataTransfer.files.length) return;
         e.preventDefault();
         void insertImages([...e.dataTransfer.files], toWorld(e.clientX, e.clientY));

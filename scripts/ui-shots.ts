@@ -225,7 +225,7 @@ const PAGES_TOGGLE = `section[aria-label="Páginas"] button[aria-expanded]`;
 let manySeeded = false;
 
 /** Cada estado deja la interfaz lista para la captura. Se ejecutan en orden, sobre la misma página. */
-const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }> = {
+const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; after?: (p: Page) => Promise<void> }> = {
   design: {
     about: "Canvas con un frame seleccionado y la pestaña Diseño",
     run: async (p) => {
@@ -837,6 +837,78 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.wait(1800);
     },
   },
+  libraries: {
+    about: "Pestaña Librerías con el documento inicial: componentes con miniatura, kits e iconos",
+    run: async (p) => {
+      await p.tab("Librerías");
+      await setSearch(p, "");
+      await p.wait(600);
+    },
+    after: backToLayers,
+  },
+  "libraries-icons": {
+    about: "Librerías con la búsqueda «arrow» y la sección Iconos visible",
+    run: async (p) => {
+      await p.tab("Librerías");
+      await setSearch(p, "arrow");
+      await p.wait(800); // el import() dinámico de los iconos
+      await p.eval(`document.querySelector('[role="listbox"][aria-label="Iconos"]')?.scrollIntoView({ block: "center" })`);
+      await p.wait(200);
+    },
+    after: backToLayers,
+  },
+  "libraries-narrow": {
+    about: "Librerías con la columna izquierda al mínimo (200 px); se restaura después",
+    run: async (p) => {
+      await p.eval(`localStorage.setItem("jav.panel.layers", "200")`);
+      await p.reload();
+      await p.tab("Librerías");
+      await setSearch(p, "");
+      await p.wait(600);
+    },
+    after: async (p) => {
+      await backToLayers(p);
+      await p.eval(`localStorage.removeItem("jav.panel.layers")`);
+      await p.reload();
+    },
+  },
+  "libraries-noresults": {
+    about: "Librerías con la búsqueda «zzzz»: sin coincidencias en ninguna sección",
+    run: async (p) => {
+      await p.tab("Librerías");
+      await setSearch(p, "zzzz");
+      await p.wait(600);
+    },
+    after: backToLayers,
+  },
+  "libraries-focus": {
+    about: "Librerías con foco de teclado: buscador y ArrowDown hacia la primera opción (foco visible)",
+    run: async (p) => {
+      await p.tab("Librerías");
+      await setSearch(p, "");
+      await p.wait(600);
+      await p.eval(`document.querySelector('input[aria-label="Buscar en librerías"]')?.focus()`);
+      await p.wait(150);
+      await p.key("ArrowDown", "ArrowDown", 40);
+      await p.wait(150);
+    },
+    after: backToLayers,
+  },
+  "libraries-empty": {
+    about: "Librerías en un documento nuevo sin componentes: estado vacío con «Añadir el kit Jav» (crea un documento en el servidor aislado)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.click('button[aria-label="Nuevo documento"]');
+      await p.eval(`(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent.includes("En blanco")); l?.querySelector("input")?.click(); })()`);
+      await p.wait(150);
+      await p.clickText("Crear");
+      await p.wait(1200);
+      await p.tab("Librerías");
+      await setSearch(p, "");
+      await p.wait(600);
+    },
+    after: backToLayers,
+  },
 };
 
 /** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
@@ -951,7 +1023,24 @@ function seedMarkdownThread(file: string) {
 }
 
 // Estados que cambian el documento (activo o su contenido) o tumban el servidor: siempre van al final y en este orden.
-const LAST = ["frame-labels", "canvas-empty", "canvas-empty-agent", "canvas-empty-created", "disconnected"];
+const LAST = ["frame-labels", "canvas-empty", "canvas-empty-agent", "canvas-empty-created", "libraries-empty", "disconnected"];
+/** Escribe en el buscador de Librerías como lo haría el usuario (setter nativo + evento input). */
+async function setSearch(p: Page, q: string) {
+  await p.eval(`(() => {
+    const el = document.querySelector('input[aria-label="Buscar en librerías"]');
+    if (!el) return;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(q)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await p.wait(250);
+}
+
+/** Deja la columna izquierda en Capas (la pestaña se recuerda en localStorage). */
+async function backToLayers(p: Page) {
+  await p.tab("Capas");
+  await p.eval(`localStorage.setItem("jav.leftTab", "layers")`);
+}
+
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
@@ -978,6 +1067,7 @@ const KEEP_FOCUS = new Set([
   "agent-image-preview",
   "inspector-select-menu",
   "canvas-empty-agent",
+  "libraries-focus",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
 const DIRTY = new Set(["panels-closed", "narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away"]);
@@ -1238,6 +1328,7 @@ for (const name of wanted) {
     await page.move(4, 4);
     await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
   }
+  await STATES[name]!.after?.(page); // limpieza tras la captura (pestaña, anchos)
 }
 writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report, errors }, null, 2));
 ws.close();

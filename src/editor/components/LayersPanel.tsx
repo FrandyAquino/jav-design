@@ -9,6 +9,21 @@ import { sendOps, updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { PagesPanel } from "./PagesPanel.tsx";
 import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
+import { LibrariesPanel } from "./libraries/LibrariesPanel.tsx";
+
+type LeftTab = "layers" | "libraries";
+const LEFT_TABS: { id: LeftTab; label: string }[] = [
+  { id: "layers", label: "Capas" },
+  { id: "libraries", label: "Librerías" },
+];
+
+function readLeftTab(): LeftTab {
+  try {
+    return localStorage.getItem("jav.leftTab") === "libraries" ? "libraries" : "layers";
+  } catch {
+    return "layers";
+  }
+}
 
 type DropPos = "before" | "after" | "inside";
 // focusId: última fila enfocada. open: plegado manual por id (por defecto solo el nivel 0 está desplegado).
@@ -292,9 +307,81 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
 }
 
 export function LayersPanel() {
-  const doc = useEditor((s) => s.doc);
   const panel = usePanelWidth("layers", 240, 200, 440);
   const shown = useEditor((s) => s.panels);
+  const count = useEditor((s) => pageRoots(s.doc, s.pageId || s.doc?.pages[0]?.id || "").length);
+  const [tab, setTabState] = useState<LeftTab>(readLeftTab);
+  const tabRefs = useRef<Record<LeftTab, HTMLButtonElement | null>>({ layers: null, libraries: null });
+  const setTab = (next: LeftTab) => {
+    setTabState(next);
+    try {
+      localStorage.setItem("jav.leftTab", next);
+    } catch {
+      // Sin almacenamiento disponible.
+    }
+  };
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = LEFT_TABS.findIndex((t) => t.id === tab);
+    const n = LEFT_TABS.length;
+    const j = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + n) % n;
+    const next = LEFT_TABS[j]!.id;
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  };
+  return (
+    // Cerrado se oculta sin desmontar: conserva plegado, foco y scroll del árbol.
+    <aside hidden={!shown} aria-label="Capas y librerías" style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
+      <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
+      <PagesPanel />
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-1.5 pr-4">
+        <div role="tablist" aria-label="Panel izquierdo" className="flex min-w-0 items-center gap-1">
+          {LEFT_TABS.map((t) => (
+            <button
+              key={t.id}
+              ref={(el) => {
+                tabRefs.current[t.id] = el;
+              }}
+              id={`left-tab-${t.id}`}
+              role="tab"
+              aria-selected={tab === t.id}
+              aria-controls={`left-panel-${t.id}`}
+              tabIndex={tab === t.id ? 0 : -1}
+              onClick={() => setTab(t.id)}
+              onKeyDown={onTabKey}
+              className={`flex h-7 shrink-0 items-center rounded-md px-2.5 text-[12px] font-medium transition-colors duration-150 ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {tab === "layers" && (
+          <span className="ml-auto text-[11px] text-muted tabular-nums" title={`${count} capas en la raíz de la página`}>
+            {count}
+          </span>
+        )}
+      </div>
+      {/* Solo la pestaña activa monta contenido y suscripciones al documento. */}
+      {LEFT_TABS.map((t) => (
+        <div
+          key={t.id}
+          id={`left-panel-${t.id}`}
+          role="tabpanel"
+          aria-labelledby={`left-tab-${t.id}`}
+          hidden={tab !== t.id}
+          className={`min-h-0 flex-1 flex-col ${tab === t.id ? "flex animate-fade-in motion-reduce:animate-none" : "hidden"}`}
+        >
+          {tab === t.id && (t.id === "layers" ? <LayersTree /> : <LibrariesPanel />)}
+        </div>
+      ))}
+    </aside>
+  );
+}
+
+function LayersTree() {
+  const doc = useEditor((s) => s.doc);
   const treeRef = useRef<HTMLDivElement>(null);
   const focusId = useTreeFocus((t) => t.focusId);
   const open = useTreeFocus((t) => t.open);
@@ -365,15 +452,7 @@ export function LayersPanel() {
   });
   const empty = !!doc && roots.length === 0;
   return (
-    // Cerrado se oculta sin desmontar: conserva plegado, foco y scroll del árbol.
-    <aside hidden={!shown} aria-label="Capas" style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
-      <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
-      <PagesPanel />
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line pr-10 pl-4">
-        {/* pr-10: el contador cae en la misma columna que el de «Páginas» (pr-2 + botón + gap + px-1). */}
-        <h2 className="min-w-0 truncate text-[12px] font-semibold text-fg">Capas</h2>
-        <span className="shrink-0 text-[11px] text-muted tabular-nums">{roots.length}</span>
-      </div>
+    <>
       <div
         ref={treeRef}
         role="tree"
@@ -400,6 +479,6 @@ export function LayersPanel() {
           Aún no hay capas. Crea un frame <span className="whitespace-nowrap">con <kbd className="rounded border border-line px-1 font-mono text-[11px] text-muted-hi">F</kbd>.</span>
         </p>
       )}
-    </aside>
+    </>
   );
 }
