@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { isSafeColor, isSafeFont, isSafeIdent, isSafeSrc, isSafeText } from "./safe.ts";
-import type { JavDocument, JavNode, NodeType, StrokeSide, Variable } from "./types.ts";
+import { MAX_PAGES, migrateDocument } from "./pages.ts";
+import { isSafeColor, isSafeFont, isSafeIdent, isSafePageName, isSafeSrc, isSafeText } from "./safe.ts";
+import { walk } from "./tree.ts";
+import type { JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, Variable } from "./types.ts";
 
 /**
  * Claves que nunca pueden venir del documento ni de un agente: escritas con `obj[clave]` en un objeto
@@ -193,12 +195,20 @@ export function parseVariable(raw: unknown, name: string): Variable {
   return parsed.data;
 }
 
+const PAGE_ID = /^[\w-]+$/;
+const isPageObject = (p: unknown): p is JavPage => !!p && typeof p === "object" && !Array.isArray(p);
+const pageKey = (name: string) => name.trim().normalize("NFC").toLowerCase();
+
 /**
  * Repara un documento guardado con valores que ya no son válidos (versiones anteriores o editado a mano):
  * descarta solo las props, overrides y variables que no pasan la validación, en vez de impedir abrirlo.
- * Devuelve la lista de lo descartado ("nodo.prop") para avisar al usuario.
+ * Antes migra v1 → v2. En las páginas, un id inválido o repetido pasa a `page-N` y un nombre inválido a
+ * «Página N»; uno repetido a «{nombre} 2». Devuelve la lista de lo descartado o cambiado ("nodo.prop",
+ * "página id.name") para avisar al usuario.
  */
-export function repairDocument(doc: JavDocument): string[] {
+export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
+  migrateDocument(raw);
+  const doc = raw as JavDocument;
   const dropped: string[] = [];
   for (const [name, v] of Object.entries(doc.variables ?? {})) {
     if (!VARIABLE_NAME.test(name) || reservedSegment(name) || !VariableSchema.safeParse(v).success) {
@@ -206,6 +216,8 @@ export function repairDocument(doc: JavDocument): string[] {
       dropped.push(`$${name}`);
     }
   }
+  const pages = Array.isArray(doc.pages) ? doc.pages.filter(isPageObject) : [];
+  repairPages(pages, dropped);
   const shape = propsShape as Record<string, z.ZodType>;
   const clean = (target: Record<string, unknown>, where: string) => {
     for (const [key, value] of Object.entries(target)) {
@@ -222,19 +234,76 @@ export function repairDocument(doc: JavDocument): string[] {
     for (const [child, patch] of Object.entries(node.overrides ?? {})) clean(patch, `${node.id}/${child}`);
     node.children?.forEach(visit);
   };
-  doc.children.forEach(visit);
+  for (const page of pages) if (Array.isArray(page.children)) page.children.forEach(visit);
   return dropped;
+}
+
+/** Ids y nombres de página: inválidos o repetidos se sustituyen por el primero libre. */
+function repairPages(pages: JavPage[], dropped: string[]) {
+  const ids = new Set<string>();
+  for (const page of pages) {
+    if (Array.isArray(page.children)) {
+      walk(page.children, (n) => {
+        if (n && typeof n.id === "string") ids.add(n.id);
+      });
+    }
+  }
+  const pageIds = new Set<string>();
+  for (const page of pages) {
+    const id = page.id;
+    if (typeof id === "string" && PAGE_ID.test(id) && !reservedSegment(id) && !ids.has(id) && !pageIds.has(id)) {
+      pageIds.add(id);
+      continue;
+    }
+    let n = 1;
+    while (ids.has(`page-${n}`) || pageIds.has(`page-${n}`)) n++;
+    page.id = `page-${n}`;
+    pageIds.add(page.id);
+    dropped.push(`página ${typeof id === "string" ? id : "?"}.id`);
+  }
+  const names = new Set<string>();
+  const free = (name: string) => !names.has(pageKey(name)) && !pages.some((p) => p.name === name);
+  // Primero se reservan los nombres válidos y únicos, para que una página renombrada no robe el de otra.
+  const bad = new Set<JavPage>();
+  for (const page of pages) {
+    const ok = typeof page.name === "string" && isSafePageName(page.name);
+    if (ok && !names.has(pageKey(page.name))) names.add(pageKey(page.name));
+    else bad.add(page);
+  }
+  for (const page of bad) {
+    let name: string;
+    if (typeof page.name === "string" && isSafePageName(page.name)) {
+      const base = page.name.trim().slice(0, 58).trimEnd();
+      let n = 2;
+      while (!free(`${base} ${n}`)) n++;
+      name = `${base} ${n}`;
+    } else {
+      let n = 1;
+      while (!free(`Página ${n}`)) n++;
+      name = `Página ${n}`;
+    }
+    page.name = name;
+    names.add(pageKey(name));
+    dropped.push(`página ${page.id}.name`);
+  }
 }
 
 /**
  * Valida un documento completo (al cargarlo del disco o importarlo): mismas reglas que las ops.
- * Devuelve el documento tal cual; lanza JavValidationError con la ruta del primer problema.
+ * Migra antes un v1 a v2 en memoria (el archivo no se reescribe). Devuelve el documento; lanza
+ * JavValidationError con la ruta del primer problema.
  */
 export function validateDocument(raw: unknown, where = "documento"): JavDocument {
+  migrateDocument(raw);
   const doc = raw as JavDocument;
-  if (!doc || typeof doc !== "object" || doc.format !== "jav" || !Array.isArray(doc.children)) {
+  if (!doc || typeof doc !== "object" || doc.format !== "jav" || !Array.isArray(doc.pages)) {
     throw new JavValidationError(`${where}: no es un documento Jav válido`);
   }
+  if (Object.hasOwn(doc, "children")) {
+    throw new JavValidationError(`${where}: un documento con "pages" no puede tener "children" en la raíz`);
+  }
+  if (doc.pages.length < 1) throw new JavValidationError(`${where}.pages: un documento necesita al menos una página`);
+  if (doc.pages.length > MAX_PAGES) throw new JavValidationError(`${where}.pages: máximo ${MAX_PAGES} páginas por documento`);
   for (const [name, v] of Object.entries(doc.variables ?? {})) parseVariable(v, name);
   const check = (node: unknown, path: string) => {
     const { children, id, ...rest } = node as JavNode;
@@ -243,6 +312,29 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
     parseNodeInput({ ...rest, id }, path);
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
   };
-  doc.children.forEach((n, i) => check(n, `${where}.children[${i}]`));
+  const pageIds = new Map<string, string>();
+  const names = new Map<string, string>();
+  doc.pages.forEach((page: unknown, i) => {
+    const path = `${where}.pages[${i}]`;
+    if (!isPageObject(page)) throw new JavValidationError(`${path}: no es una página válida`);
+    const { id, name, children } = page;
+    if (typeof id !== "string" || !PAGE_ID.test(id)) throw new JavValidationError(`${path}: id de página inválido`);
+    if (reservedSegment(id)) throw new JavValidationError(`${path}: ${reservedKeyMessage(id)}`);
+    if (pageIds.has(id)) throw new JavValidationError(`${path}: el id de página "${id}" se repite (${pageIds.get(id)})`);
+    pageIds.set(id, path);
+    if (typeof name !== "string" || !isSafePageName(name)) {
+      throw new JavValidationError(`${path}.name: nombre de página inválido (1–60 caracteres, sin saltos de línea ni < > { } \` \\, sin empezar por @ ni ser *)`);
+    }
+    if (names.has(pageKey(name))) throw new JavValidationError(`${path}.name: ya existe una página «${name.trim()}»`);
+    names.set(pageKey(name), path);
+    if (!Array.isArray(children)) throw new JavValidationError(`${path}.children: debe ser una lista de nodos`);
+    children.forEach((n, j) => check(n, `${path}.children[${j}]`));
+  });
+  // Los ids de página comparten espacio con los de nodo.
+  for (const page of doc.pages) {
+    walk(page.children, (n) => {
+      if (pageIds.has(n.id)) throw new JavValidationError(`${pageIds.get(n.id)}: el id de página "${n.id}" ya lo usa un nodo`);
+    });
+  }
   return doc;
 }

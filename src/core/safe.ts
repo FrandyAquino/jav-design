@@ -64,3 +64,13 @@ export function cssSafe(value: string): string {
   }
   return v;
 }
+
+/**
+ * Nombre de página: 1–60 caracteres tras recortar, sin saltos de línea ni control, sin `< > { } \` \\`,
+ * sin empezar por `@` (alias del lote) y distinto de `*` (todas las páginas en búsquedas).
+ */
+export function isSafePageName(value: string): boolean {
+  if (typeof value !== "string") return false;
+  const v = value.trim();
+  return v.length > 0 && v.length <= 60 && !v.startsWith("@") && v !== "*" && !/[\u0000-\u001f\u007f\u2028\u2029<>{}`\\]/.test(v);
+}

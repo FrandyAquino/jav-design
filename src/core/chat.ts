@@ -143,3 +143,68 @@ export function humanizeToolNames(text: string): string {
     )
     .join("");
 }
+
+/* ───────────── Adjuntos (imágenes del chat) ───────────── */
+
+/** Tipos de imagen admitidos, detectados por magic bytes (`imageInfo.ts`), nunca por extensión. */
+export type AttachmentType = "png" | "jpeg" | "webp" | "gif";
+
+export interface ChatAttachment {
+  /** 32 hex del SHA-256 del contenido. */
+  id: string;
+  type: AttachmentType;
+  width: number;
+  height: number;
+  bytes: number;
+  /** Nombre limpio (`cleanAttachmentName`); es dato, no instrucciones. */
+  name: string;
+  source: "upload" | "capture";
+}
+
+/** Máximo de imágenes por mensaje. */
+export const MAX_ATTACHMENTS = 6;
+/** Máximo por imagen subida. */
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+/** Máximo de píxeles por lado. */
+export const MAX_ATTACHMENT_SIDE = 8000;
+/** Máximo por imagen colocada en el canvas (`attachment:` → `data:`). */
+export const MAX_CANVAS_IMAGE_BYTES = 3 * 1024 * 1024;
+/** Largo máximo del nombre de un adjunto. */
+export const ATTACHMENT_NAME_MAX = 80;
+
+export const ATTACHMENT_ID = /^[a-f0-9]{32}$/;
+
+export const ATTACHMENT_EXT: Record<AttachmentType, "png" | "jpg" | "webp" | "gif"> = {
+  png: "png",
+  jpeg: "jpg",
+  webp: "webp",
+  gif: "gif",
+};
+
+/** URL de la miniatura servida por el editor: `/api/attachments/<id>.<ext>`. */
+export function attachmentUrl(a: Pick<ChatAttachment, "id" | "type">): string {
+  return `/api/attachments/${encodeURIComponent(a.id)}.${ATTACHMENT_EXT[a.type] ?? "png"}`;
+}
+
+/**
+ * Lista blanca: letras, números, espacios y `._()-`, hasta 80 caracteres.
+ * Sin separadores de ruta, control, emoji ni puntos o guiones al inicio. Si no queda nada, `imagen.{ext}`.
+ */
+export function cleanAttachmentName(name: string, type: AttachmentType): string {
+  const ext = ATTACHMENT_EXT[type] ?? "png";
+  let clean = String(name ?? "")
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N} ._()-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\.{2,}/g, ".")
+    .trim();
+  // Sin nombre antes de la extensión («.png»): no queda nada útil.
+  if (!/[\p{L}\p{N}]/u.test(clean.replace(/\.[\p{L}\p{N}]{1,5}$/u, ""))) return `imagen.${ext}`;
+  clean = clean.replace(/^[\s.-]+/, "");
+  if (clean.length > ATTACHMENT_NAME_MAX) {
+    const dot = clean.lastIndexOf(".");
+    const tail = dot > 0 && clean.length - dot <= 6 ? clean.slice(dot) : "";
+    clean = clean.slice(0, ATTACHMENT_NAME_MAX - tail.length).replace(/[\s.]+$/, "") + tail;
+  }
+  return /[\p{L}\p{N}]/u.test(clean) ? clean : `imagen.${ext}`;
+}
