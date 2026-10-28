@@ -44,6 +44,8 @@ export interface ChatItem {
   role?: AgentRole;
   /** Id de la llamada en el stream del proveedor, para cerrar la herramienta. */
   ref?: string;
+  /** Imágenes adjuntas a un mensaje del usuario (metadatos validados por el servidor). */
+  attachments?: ChatAttachment[];
   at: string;
 }
 

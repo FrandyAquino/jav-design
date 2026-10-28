@@ -1,18 +1,35 @@
 import { exportHtml } from "../core/exportHtml.ts";
 import { exportReact } from "../core/exportReact.ts";
 import { importKit, kitById, KITS } from "../core/kits/index.ts";
-import { describeBatch } from "../core/batchReport.ts";
-import { applyOps, type Op } from "../core/ops.ts";
+import { countNodes, describeBatch } from "../core/batchReport.ts";
+import { applyOps, pageNotFoundMessage, type Op } from "../core/ops.ts";
+import { pageById, pageOf, resolvePage } from "../core/pages.ts";
 import { parseVariable, reservedKeyMessage, reservedSegment } from "../core/schema.ts";
 import { findResolved } from "../core/resolve.ts";
 import { components, locate, truncate, walk } from "../core/tree.ts";
-import type { JavNode, Variable } from "../core/types.ts";
+import type { JavDocument, JavNode, JavPage, Variable } from "../core/types.ts";
+import { resolveAttachmentSources, type AttachmentSource } from "./attachments.ts";
 import { guidelines } from "./guidelines.ts";
 import type { DocStore } from "./store.ts";
 
+/**
+ * Canal con el editor abierto. `request("screenshot", payload)` recibe `ScreenshotRequest`:
+ * - con `id`: captura ese nodo; `page` es la página donde vive (puede no ser la visible).
+ * - sin `id`: captura la página `page` entera (unión de sus raíces; `context` no aplica).
+ */
 export interface EditorBridge {
   connected(): boolean;
   request(type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+}
+
+/** Carga de `bridge.request("screenshot", …)`. */
+export interface ScreenshotRequest {
+  [key: string]: unknown;
+  id?: string;
+  /** Id de página (siempre presente). */
+  page: string;
+  scale: number;
+  context: number;
 }
 
 type Params = Record<string, unknown>;
@@ -32,8 +49,44 @@ function feedSummary(...args: Parameters<typeof describeBatch>): string {
 
 const sizeOf = (n: JavNode) => ({ width: n.width, height: n.height });
 
-export function createRpc(store: DocStore, bridge: EditorBridge): Record<string, Handler> {
+/**
+ * Página de una entrada del feed: la del primer nodo cambiado que siga existiendo; si no, la última página
+ * creada o tocada que exista; si no, la de destino del lote.
+ */
+function feedPage(doc: JavDocument, changed: string[], pages: string[], fallback: string): string {
+  for (const id of changed) {
+    const page = pageOf(doc, id);
+    if (page) return page.id;
+  }
+  for (const id of [...pages].reverse()) if (pageById(doc, id)) return id;
+  return pageById(doc, fallback) ? fallback : (doc.pages[0]?.id ?? fallback);
+}
+
+/** Raíces que dejó el kit en la página (`changed` incluye también los descendientes). */
+function kitRoots(doc: JavDocument, pageId: string, changed: string[]): string[] {
+  const roots = new Set(pageById(doc, pageId)?.children.map((n) => n.id));
+  return changed.filter((id) => roots.has(id));
+}
+
+/**
+ * Página del parámetro `page` (id, nombre sin distinguir mayúsculas o `@alias`); sin él, la activa del
+ * documento (o la primera). Lanza el error de A2 si no existe.
+ */
+export function pageParam(doc: JavDocument, p: Params, active?: string): JavPage {
+  const ref = p.page;
+  if (ref === undefined || ref === null || ref === "") {
+    return (active ? pageById(doc, active) : undefined) ?? doc.pages[0];
+  }
+  const page = typeof ref === "string" ? resolvePage(doc, ref) : undefined;
+  if (!page) throw new Error(pageNotFoundMessage(ref));
+  return page;
+}
+
+const pageRef = (page: JavPage) => ({ id: page.id, name: page.name });
+
+export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource): Record<string, Handler> {
   const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : store.active);
+  const pageFor = (doc: JavDocument, id: string, p: Params) => pageParam(doc, p, store.activePage(id));
 
   return {
     async health() {
@@ -65,11 +118,21 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
     async getState(p) {
       const id = docId(p);
       const doc = await store.get(id);
+      const page = pageFor(doc, id, p);
+      const active = pageById(doc, store.activePage(id)) ?? doc.pages[0];
       return {
         document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
         editorConnected: bridge.connected(),
         selection: id === store.active ? store.selection : [],
-        topLevel: doc.children.map((n) => ({
+        pages: doc.pages.map((pg) => ({
+          id: pg.id,
+          name: pg.name,
+          topLevel: pg.children.length,
+          nodes: pg.children.reduce((sum, n) => sum + countNodes(n), 0),
+        })),
+        activePage: pageRef(active),
+        page: pageRef(page),
+        topLevel: page.children.map((n) => ({
           id: n.id,
           name: n.name,
           type: n.type,
@@ -78,48 +141,63 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
           ...sizeOf(n),
           childCount: n.children?.length ?? 0,
         })),
-        components: components(doc).map((c) => ({ id: c.id, name: c.name, children: c.children?.map((k) => k.id) })),
+        components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id) })),
         variableCount: Object.keys(doc.variables).length,
       };
     },
 
     async getNodes(p) {
-      const doc = await store.get(docId(p));
+      const id = docId(p);
+      const doc = await store.get(id);
       const depth = typeof p.depth === "number" ? p.depth : 2;
       const ids = Array.isArray(p.ids) ? (p.ids as string[]) : null;
-      if (!ids?.length) return { nodes: doc.children.map((n) => truncate(n, depth)) };
+      // Sin ids: raíces de la página. Con ids (globales), `page` no filtra pero se valida igual.
+      const page = pageFor(doc, id, p);
+      if (!ids?.length) return { page: pageRef(page), nodes: page.children.map((n) => truncate(n, depth)) };
       return {
-        nodes: ids.map((id) => {
-          const node = p.resolveInstances ? findResolved(doc, id) : (locate(doc, id)?.node ?? findResolved(doc, id));
-          if (!node) return { id, error: "no existe" };
-          const located = locate(doc, id);
-          return { ...truncate(node, depth), parent: located?.parent?.id ?? null };
+        nodes: ids.map((nodeId) => {
+          const node = p.resolveInstances ? findResolved(doc, nodeId) : (locate(doc, nodeId)?.node ?? findResolved(doc, nodeId));
+          if (!node) return { id: nodeId, error: "no existe" };
+          const located = locate(doc, nodeId);
+          return { ...truncate(node, depth), parent: located?.parent?.id ?? null, page: pageOf(doc, nodeId)?.id ?? null };
         }),
       };
     },
 
     async searchNodes(p) {
-      const doc = await store.get(docId(p));
+      const id = docId(p);
+      const doc = await store.get(id);
       const q = str(p.query, "query").toLowerCase();
       const type = typeof p.type === "string" ? p.type : null;
-      const hits: { id: string; type: string; name?: string; text?: string; parent: string | null }[] = [];
-      walk(doc.children, (n, parent) => {
-        if (type && n.type !== type) return;
-        const hay = `${n.name ?? ""} ${n.text ?? ""} ${n.id}`.toLowerCase();
-        if (hay.includes(q)) hits.push({ id: n.id, type: n.type, name: n.name, text: n.text, parent: parent?.id ?? null });
-      });
+      const pages = p.page === "*" ? doc.pages : [pageFor(doc, id, p)];
+      const hits: { id: string; type: string; name?: string; text?: string; parent: string | null; page: string }[] = [];
+      for (const page of pages) {
+        walk(page.children, (n, parent) => {
+          if (type && n.type !== type) return;
+          const hay = `${n.name ?? ""} ${n.text ?? ""} ${n.id}`.toLowerCase();
+          if (hay.includes(q)) hits.push({ id: n.id, type: n.type, name: n.name, text: n.text, parent: parent?.id ?? null, page: page.id });
+        });
+      }
       return { results: hits.slice(0, 50), total: hits.length };
     },
 
     async batch(p) {
       const id = docId(p);
-      const ops = p.ops as Op[];
-      const result = applyOps(await store.get(id), ops);
+      const doc = await store.get(id);
+      const page = pageFor(doc, id, p);
+      // Adjuntos antes de aplicar: un error descarta el lote entero.
+      const ops = await resolveAttachmentSources(p.ops as Op[], attachments);
+      const result = applyOps(doc, ops, { page: page.id });
       const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
       const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
       const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
-      await store.commit(id, result.doc, { agent, summary: intent + feedSummary(result.doc, result.entries, result.bindings), nodeIds: result.changed });
-      return { summary, created, bindings: result.bindings, changed: result.changed, warnings: result.warnings };
+      await store.commit(id, result.doc, {
+        agent,
+        summary: intent + feedSummary(result.doc, result.entries, result.bindings),
+        nodeIds: result.changed,
+        pageId: feedPage(result.doc, result.changed, result.pages, page.id),
+      });
+      return { summary, created, bindings: result.bindings, changed: result.changed, warnings: result.warnings, pages: result.pages };
     },
 
     async getVariables(p) {
@@ -139,32 +217,47 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
     },
 
     async screenshot(p) {
-      const id = str(p.id, "id");
       const doc = await store.get(store.active);
-      if (!findResolved(doc, id)) throw new Error(`nodo "${id}" no existe en el documento activo "${store.active}"`);
+      const id = typeof p.id === "string" && p.id ? p.id : undefined;
+      let page: JavPage;
+      if (id) {
+        if (!findResolved(doc, id)) throw new Error(`nodo "${id}" no existe en el documento activo "${store.active}"`);
+        // El nodo manda: se captura en su página aunque no sea la visible (`page` del parámetro no filtra).
+        page = pageOf(doc, id) ?? pageFor(doc, store.active, p);
+      } else {
+        page = pageFor(doc, store.active, p);
+        if (!page.children.length) throw new Error(`la página «${page.name}» está vacía; no hay nada que capturar`);
+      }
       if (!bridge.connected()) {
         throw new Error("el editor no está abierto; abre http://localhost:4573 (o npm run dev) para poder hacer capturas");
       }
       const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 0.25), 3) : 1;
       // Px de canvas alrededor del nodo; se acota también en el MCP (zod) y en el editor.
       const context = typeof p.context === "number" && Number.isFinite(p.context) ? Math.min(Math.max(Math.round(p.context), 0), 800) : 0;
-      return bridge.request("screenshot", { id, scale, context }, 20_000);
+      const payload: ScreenshotRequest = id ? { id, page: page.id, scale, context } : { page: page.id, scale, context: 0 };
+      const shot = await bridge.request("screenshot", payload, 20_000);
+      // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
+      return shot && typeof shot === "object" && !Array.isArray(shot) ? { ...shot, page: pageRef(page) } : shot;
     },
 
     async findSpace(p) {
-      const doc = await store.get(docId(p));
+      const id = docId(p);
+      const doc = await store.get(id);
+      const page = pageFor(doc, id, p);
       const gap = typeof p.gap === "number" ? p.gap : 120;
       let right = 0;
-      for (const n of doc.children) {
+      for (const n of page.children) {
         const w = typeof n.width === "number" ? n.width : 400;
         right = Math.max(right, (n.x ?? 0) + w);
       }
-      return { x: doc.children.length ? right + gap : 0, y: 0, width: p.width, height: p.height };
+      return { x: page.children.length ? right + gap : 0, y: 0, width: p.width, height: p.height, page: page.id };
     },
 
     async exportHtml(p) {
-      const doc = await store.get(docId(p));
-      return { html: exportHtml(doc, typeof p.id === "string" ? p.id : undefined) };
+      const id = docId(p);
+      const doc = await store.get(id);
+      if (typeof p.id === "string" && p.id) return { html: exportHtml(doc, { id: p.id }) };
+      return { html: exportHtml(doc, { page: pageFor(doc, id, p).id }) };
     },
 
     async exportReact(p) {
@@ -179,14 +272,15 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
     async importKit(p) {
       const id = docId(p);
       const doc = await store.get(id);
-      const kit = importKit(doc, str(p.kit, "kit"), p.includeDemo !== false);
+      const page = pageFor(doc, id, p);
+      const kit = importKit(doc, str(p.kit, "kit"), p.includeDemo !== false, 120, page.id);
       // Variables y nodos en un solo cambio, para que deshacer lo revierta entero.
       const withVars = structuredClone(doc);
       Object.assign(withVars.variables, kit.variables);
-      const result = applyOps(withVars, kit.ops);
+      const result = applyOps(withVars, kit.ops, { page: page.id });
       const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
-      await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(str(p.kit, "kit"))?.name}`, nodeIds: result.changed });
-      return { components: kit.components, addedVariables: Object.keys(kit.variables), topLevel: result.changed };
+      await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(str(p.kit, "kit"))?.name}`, nodeIds: result.changed, pageId: page.id });
+      return { components: kit.components, addedVariables: Object.keys(kit.variables), topLevel: kitRoots(result.doc, page.id, result.changed), page: page.id };
     },
 
     async undo(p) {
