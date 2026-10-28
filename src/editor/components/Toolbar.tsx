@@ -45,7 +45,7 @@ export function Toolbar() {
         {TOOLS.map((t) => (
           <button
             key={t.id}
-            title={`${t.label} (${t.key})`}
+            data-tip={t.label}
             aria-label={t.label}
             aria-pressed={tool === t.id}
             aria-keyshortcuts={t.key}
@@ -57,7 +57,7 @@ export function Toolbar() {
         ))}
         <div className="mx-1 h-5 w-px bg-line" />
         <button
-          title="Chat con agentes"
+          data-tip={working ? `${busyAgent} trabajando… · Abrir chat` : "Abrir chat con agentes"}
           aria-label={working ? `${busyAgent} trabajando… Abrir chat` : "Abrir chat con agentes"}
           onClick={() => useEditor.getState().setTab("agent")}
           className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors duration-150 motion-reduce:transition-none ${working ? tone : "text-muted hover:bg-field hover:text-fg"}`}
@@ -72,7 +72,7 @@ export function Toolbar() {
           {working ? `${busyAgent} trabajando…` : "Agente"}
         </button>
         <button
-          title={follow ? "Siguiendo al agente: la cámara va a donde trabaja (clic para dejar de seguir)" : "Seguir al agente: la cámara va a donde trabaja"}
+          data-tip={follow ? "Siguiendo al agente. Clic para dejar de seguir" : "Seguir al agente con la cámara"}
           aria-label="Seguir al agente"
           aria-pressed={follow}
           onClick={() => setFollow(!follow)}

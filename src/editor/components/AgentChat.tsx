@@ -23,7 +23,7 @@ import { layerName } from "../lib/doc.ts";
 import { removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { DEFAULT_MODE, normalizeSettings, permissionMode, planAllowed, settingsToSend, togglePlan } from "../lib/agentModes.ts";
-import { ModelPicker, PermissionsPicker, PILL, PLAN_SHORTCUT, PlanCard, PlanToggle } from "./AgentSettings.tsx";
+import { ModelPicker, PermissionsPicker, PILL, PlanCard, PlanToggle } from "./AgentSettings.tsx";
 import { Popover } from "./Popover.tsx";
 
 const PREFS_KEY = "jav.agent.prefs";
@@ -145,7 +145,7 @@ export function AgentChat() {
 function HeaderButton({ title, onClick, active, children }: { title: string; onClick: () => void; active?: boolean; children: ReactNode }) {
   return (
     <button
-      title={title}
+      data-tip={title}
       aria-label={title}
       onClick={onClick}
       className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${active ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
@@ -169,7 +169,7 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
   }, [confirming]);
   const fullTitle = thread?.title ?? "Nueva conversación";
   const title = <span className="truncate">{fullTitle}</span>;
-  if (list.length === 0) return <div title={fullTitle} className="flex min-w-0 px-2 text-[13px] font-medium text-fg">{title}</div>;
+  if (list.length === 0) return <div data-tip={fullTitle} className="flex min-w-0 px-2 text-[13px] font-medium text-fg">{title}</div>;
   return (
     <div className="min-w-0">
       <Popover
@@ -179,7 +179,7 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
         trigger={(open) => (
           <button
             aria-label="Cambiar de conversación"
-            title={fullTitle}
+            data-tip={fullTitle}
             className={`flex max-w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-fg hover:bg-field focus-visible:outline-offset-[-2px] ${open ? "bg-field" : ""}`}
           >
             {title}
@@ -219,7 +219,7 @@ function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                   </button>
                 ) : (
                   <button
-                    title="Borrar conversación"
+                    data-tip="Borrar conversación"
                     aria-label={`Borrar «${t.title}»`}
                     onClick={() => setConfirming(t.id)}
                     className="grid size-6 shrink-0 place-items-center rounded-md text-muted opacity-0 transition-opacity duration-150 motion-reduce:transition-none group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
@@ -517,7 +517,7 @@ function ToolRow({ item }: { item: ChatItem }) {
   const rest = name || hidden ? (m?.[2] ?? "") : (item.text ?? "");
   const parts = [name ? "chip" : null, rest || null].filter(Boolean).length;
   return (
-    <div className="flex items-start gap-2 px-1 py-[3px] text-[11.5px]" title={hidden ? `Id: ${id}` : undefined}>
+    <div className="flex items-start gap-2 px-1 py-[3px] text-[11.5px]" data-tip={hidden ? `Id: ${id}` : undefined}>
       <span className="mt-[2px] shrink-0">
         {item.status === "running" && <LoaderCircle size={12} className="animate-spin text-agent motion-reduce:animate-none" />}
         {item.status === "done" && <Check size={12} className="text-ok" />}
@@ -559,7 +559,7 @@ function LayerChip({ id, name }: { id: string; name: string }) {
   const label = `Seleccionar «${name}» en el lienzo`;
   return (
     <button
-      title={label}
+      data-tip={label}
       aria-label={label}
       onClick={() => useEditor.getState().setSelection([id])}
       className="mx-px inline-flex max-w-full items-baseline rounded-md bg-accent/15 px-1.5 font-medium text-accent-soft transition-colors duration-150 hover:bg-accent/25 motion-reduce:transition-none"
@@ -637,7 +637,7 @@ function EmptyChat({ role, onRole }: { role: AgentRole; onRole: (role: AgentRole
             <button
               key={s}
               onClick={() => window.dispatchEvent(new CustomEvent("jav:prompt", { detail: s }))}
-              title="Usar esta sugerencia"
+              data-tip="Usar esta sugerencia"
               className="flex items-center gap-2 rounded-xl bg-field px-3 py-2 text-left text-[12px] text-fg/80 transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg"
             >
               <Sparkles size={13} className="shrink-0 text-muted" />
@@ -718,7 +718,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                 {selected.length > 2 && <span className="text-muted"> +{selected.length - 2}</span>}
               </span>
               <button
-                title="No enviar la selección"
+                data-tip="No enviar la selección"
                 aria-label="No enviar la selección como contexto"
                 onClick={() => setPrefs({ withSelection: false })}
                 className="grid size-4 shrink-0 place-items-center rounded-full text-muted hover:bg-field hover:text-fg"
@@ -748,7 +748,6 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
           }
           onChange={(e) => setText(e.target.value)}
           aria-keyshortcuts={planAvailable ? "Shift+Tab" : undefined}
-          title={planAvailable ? `${PLAN_SHORTCUT}: activa o quita el modo plan` : undefined}
           onKeyDown={(e) => {
             const composing = e.nativeEvent.isComposing || e.keyCode === 229;
             // Mayús+Tab alterna el plan (como Claude Code), pero solo con el campo vacío: con texto, o sin plan
@@ -778,7 +777,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
               trigger={(open) => (
                 <button
                   aria-label="Contexto y sugerencias"
-                  title="Contexto y sugerencias"
+                  data-tip="Contexto y sugerencias"
                   className={`grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:outline-offset-0 @max-[340px]:size-7 ${open ? "bg-panel-hi text-fg" : ""}`}
                 >
                   <Plus size={17} />
@@ -839,7 +838,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
           <div className="ml-auto flex shrink-0 items-center">
             {running ? (
               <button
-                title="Detener"
+                data-tip="Detener"
                 aria-label="Detener"
                 onClick={() => stopAgent(thread.id)}
                 className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 focus-visible:outline-offset-0 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
@@ -848,7 +847,8 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
               </button>
             ) : (
               <button
-                title={canSend ? "Enviar (Enter)" : text.trim() ? "No disponible" : "Escribe un mensaje"}
+                data-tip={canSend ? "Enviar" : text.trim() ? "No disponible" : "Escribe un mensaje"}
+                data-tip-key={canSend ? "↵" : undefined}
                 aria-label="Enviar"
                 disabled={!canSend}
                 onClick={submit}
@@ -882,7 +882,7 @@ function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<P
         trigger={(open) => (
           <button
             aria-label={review > 0 ? `Rol: ${role.label}. ${rounds}` : `Rol: ${role.label}`}
-            title={review > 0 ? `${role.label} · ${rounds}` : role.label}
+            data-tip={review > 0 ? `${role.label} · ${rounds}` : role.label}
             className={`${PILL} ${open ? "bg-panel-hi text-fg" : ""}`}
           >
             <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[prefs.role].dot}`} />

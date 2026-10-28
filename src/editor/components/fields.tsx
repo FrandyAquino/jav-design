@@ -8,7 +8,7 @@ export function Section({ title, children, action }: { title: string; children: 
   return (
     <section className="border-b border-line px-4 py-3.5">
       <div className="mb-2.5 flex h-5 items-center justify-between gap-2">
-        <h3 className="min-w-0 truncate text-[12px] font-semibold text-fg" title={title}>
+        <h3 className="min-w-0 truncate text-[12px] font-semibold text-fg" data-tip={title}>
           {title}
         </h3>
         {action}
@@ -45,7 +45,7 @@ export function useDraft(value: string, onCommit: (v: string) => void) {
 
 export function Field({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return (
-    <label className="flex min-w-0 items-center gap-1.5" title={title}>
+    <label className="flex min-w-0 items-center gap-1.5" data-tip={title}>
       <span className="w-4 shrink-0 text-[11px] text-muted">{label}</span>
       {children}
     </label>
@@ -106,7 +106,7 @@ export function SizeInput({ label, value, measured, onCommit }: { label: string;
           <select
             className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors hover:border-line hover:text-fg focus:border-accent"
             value={mode}
-            title="Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido"
+            data-tip="Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido"
             aria-label={`Modo de tamaño ${label}`}
             onChange={(e) => onCommit(e.target.value === "fixed" ? Math.round(measured) : (e.target.value as Size))}
           >
@@ -129,10 +129,12 @@ export function ColorInput({ value, onCommit, allowEmpty = true }: { value: stri
   const draft = useDraft(value ?? "", (v) => onCommit(v.trim() || (allowEmpty ? null : "#000000")));
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line" style={{ background: resolved ?? "transparent" }}>
+      <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent" style={{ background: resolved ?? "transparent" }}>
         {!resolved && <span className="absolute inset-0 grid place-items-center text-[11px] text-muted">∅</span>}
         <input
           type="color"
+          aria-label="Elegir color"
+          data-tip="Elegir color"
           className="absolute inset-0 cursor-pointer opacity-0"
           value={isHex ? resolved : "#5b4bff"}
           onChange={(e) => onCommit(e.target.value)}
@@ -143,7 +145,8 @@ export function ColorInput({ value, onCommit, allowEmpty = true }: { value: stri
         <select
           className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md border border-transparent bg-field text-center text-[12px] text-muted outline-none transition-colors hover:border-line hover:text-fg focus:border-accent"
           value=""
-          title="Usar variable"
+          data-tip="Usar variable"
+          aria-label="Usar variable"
           onChange={(e) => e.target.value && onCommit(`$${e.target.value}`)}
         >
           <option value="">$</option>
@@ -158,16 +161,45 @@ export function ColorInput({ value, onCommit, allowEmpty = true }: { value: stri
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: ReactNode; title?: string }[]; onChange: (v: T) => void }) {
+/**
+ * Una opción entre varias: `radiogroup` con `radio` + `aria-checked` y tabindex itinerante (una sola parada de Tab;
+ * ←/→ y ↑/↓ mueven y eligen, Inicio/Fin a los extremos). Las opciones de icono usan `title` como nombre y tooltip.
+ */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T;
+  options: { value: T; label: ReactNode; title?: string }[];
+  onChange: (v: T) => void;
+  /** Nombre del grupo para lectores de pantalla. */
+  label?: string;
+}) {
+  const current = Math.max(0, options.findIndex((o) => o.value === value));
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    const next = e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : step ? (current + step + options.length) % options.length : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onChange(options[next].value);
+    (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+  };
   return (
-    <div className="flex h-7 rounded-md bg-field p-0.5">
-      {options.map((o) => (
+    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className="flex h-7 rounded-md bg-field p-0.5">
+      {options.map((o, i) => (
         <button
           key={o.value}
           type="button"
-          title={o.title}
+          role="radio"
+          aria-checked={value === o.value}
+          tabIndex={i === current ? 0 : -1}
+          data-tip={o.title}
+          aria-label={typeof o.label === "string" ? undefined : o.title}
           onClick={() => onChange(o.value)}
-          className={`flex flex-1 items-center justify-center rounded-[5px] text-[11px] transition-colors ${
+          className={`flex flex-1 items-center justify-center rounded-[5px] text-[11px] transition-colors focus-visible:outline-offset-[-2px] ${
             value === o.value ? "bg-panel-hi text-fg shadow-sm" : "text-muted hover:text-fg"
           }`}
         >
@@ -202,7 +234,7 @@ export interface ToggleOption<T extends string> {
 
 /**
  * Grupo de conmutadores de icono con selección múltiple (p. ej. lados del borde). Cada botón lleva
- * `aria-pressed`; `required` impide apagar el último activo (queda `aria-disabled` con su motivo en `title`).
+ * `aria-pressed`; `required` impide apagar el último activo (queda `aria-disabled` con su motivo en `data-tip`).
  */
 export function ToggleGroup<T extends string>({
   label,
@@ -231,7 +263,7 @@ export function ToggleGroup<T extends string>({
             aria-label={o.label}
             aria-pressed={on}
             aria-disabled={locked || undefined}
-            title={locked ? `${o.label} · ${requiredTitle}` : o.label}
+            data-tip={locked ? `${o.label} · ${requiredTitle}` : o.label}
             onClick={() => {
               if (locked) return;
               onChange(on ? value.filter((v) => v !== o.value) : options.map((x) => x.value).filter((v) => v === o.value || value.includes(v)));

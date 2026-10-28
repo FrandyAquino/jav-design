@@ -68,7 +68,7 @@ export function ResizeHandle({ panel, edge, label }: { panel: ReturnType<typeof 
       aria-valuemin={panel.min}
       aria-valuemax={panel.max}
       tabIndex={0}
-      title="Arrastra para cambiar el ancho · doble clic para restablecer"
+      data-tip="Arrastra para cambiar el ancho · doble clic para restablecer"
       onPointerDown={onPointerDown}
       onDoubleClick={panel.reset}
       onKeyDown={(e) => {

@@ -55,6 +55,10 @@ type Page = {
   tab: (name: string) => Promise<boolean>;
   killServer: () => void;
   key: (key: string, code?: string, vk?: number) => Promise<void>;
+  /** Mueve el puntero real (CDP) al centro del elemento; devuelve false si no existe. */
+  hover: (selector: string) => Promise<boolean>;
+  /** Mueve el puntero real a unas coordenadas del viewport. */
+  move: (x: number, y: number) => Promise<void>;
   wait: (ms: number) => Promise<void>;
   reload: () => Promise<void>;
 };
@@ -323,6 +327,35 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.wait(1200);
     },
   },
+  "tooltip-toolbar": {
+    about: "Tooltip de la barra de herramientas: puntero sobre «Frame» 550 ms («Frame  F», arriba)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.move(4, 4);
+      await p.hover('[aria-label="Herramientas"] button[aria-label="Frame"]');
+      await p.wait(550);
+    },
+  },
+  "tooltip-warm": {
+    about: "Warm-up: tras ver «Frame», el puntero pasa a «Rectángulo» y su tooltip sale sin esperar (captura a los 60 ms)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.move(4, 4);
+      await p.hover('[aria-label="Herramientas"] button[aria-label="Frame"]');
+      await p.wait(550);
+      await p.hover('[aria-label="Herramientas"] button[aria-label="Rectángulo"]');
+      await p.wait(60);
+    },
+  },
+  "tooltip-keyboard": {
+    about: "Tooltip con foco de teclado: Tab desde «Nuevo documento» llega a «Deshacer» («Deshacer  ⌘Z», debajo)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.move(4, 4);
+      await p.eval(`(document.querySelector('button[aria-label="Nuevo documento"]')?.focus(), true)`);
+      await p.key("Tab", "Tab", 9);
+    },
+  },
   disconnected: {
     about: "Servidor caído: banda «Sin conexión»",
     run: async (p) => {
@@ -351,7 +384,7 @@ for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
 
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
-const KEEP_FOCUS = new Set(["layers-keyboard", "agent-role-menu", "agent-model-menu", "agent-model-effort", "agent-model-keyboard", "agent-permissions-menu", "agent-long-menu", "agent-plan", "export-menu", "layer-rename"]);
+const KEEP_FOCUS = new Set(["tooltip-keyboard", "layers-keyboard", "agent-role-menu", "agent-model-menu", "agent-model-effort", "agent-model-keyboard", "agent-permissions-menu", "agent-long-menu", "agent-plan", "export-menu", "layer-rename"]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
 const DIRTY = new Set(["narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide"]);
 
@@ -486,6 +519,17 @@ const page: Page = {
     await sleep(250);
     return ok;
   },
+  hover: async (selector) => {
+    const c = await page.eval<{ x: number; y: number } | null>(
+      `(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`,
+    );
+    if (!c) return false;
+    await page.move(c.x, c.y);
+    return true;
+  },
+  move: async (x, y) => {
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", pointerType: "mouse" });
+  },
   killServer,
   wait: sleep,
   reload: async () => {
@@ -519,6 +563,11 @@ for (const name of wanted) {
   const file = join(OUT, `${name}.png`);
   writeFileSync(file, Buffer.from(String(shot.result?.data), "base64"));
   report.push({ state: name, about: STATES[name]!.about, file });
+  // Los estados de tooltip dejan el puntero o el foco encima de un control: lo apartan para no ensuciar los siguientes.
+  if (name.startsWith("tooltip-")) {
+    await page.move(4, 4);
+    await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  }
 }
 writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report, errors }, null, 2));
 ws.close();

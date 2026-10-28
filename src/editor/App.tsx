@@ -5,6 +5,7 @@ import { Canvas } from "./components/Canvas.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { LayersPanel } from "./components/LayersPanel.tsx";
 import { Toolbar } from "./components/Toolbar.tsx";
+import { TooltipLayer } from "./components/Tooltip.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { parseClipboard } from "../core/edit.ts";
 import { addAutoLayout, copyPayload, deleteSelection, group, insertImages, paste, ungroup } from "./lib/actions.ts";
@@ -196,7 +197,7 @@ export function App() {
               <button
                 type="button"
                 aria-label="Cerrar aviso"
-                title="Cerrar"
+                data-tip="Cerrar"
                 onClick={() => useEditor.setState({ error: null })}
                 className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-panel-hi hover:text-fg"
               >
@@ -213,6 +214,7 @@ export function App() {
         </main>
         <Inspector />
       </div>
+      <TooltipLayer />
     </div>
   );
 }

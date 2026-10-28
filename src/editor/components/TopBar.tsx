@@ -23,7 +23,7 @@ function MenuItem({ icon, title, detail, href, onClick, disabled }: { icon: Reac
   );
   if (disabled) {
     return (
-      <button role="menuitem" aria-disabled="true" title="Selecciona un frame para exportar" className={cls} onClick={(e) => e.preventDefault()}>
+      <button role="menuitem" aria-disabled="true" data-tip="Selecciona un frame para exportar" className={cls} onClick={(e) => e.preventDefault()}>
         {body}
       </button>
     );
@@ -114,7 +114,7 @@ export function TopBar() {
         className="w-[260px]"
         trigger={() => (
           <button
-            title={currentName}
+            data-tip={currentName}
             aria-label={`Documento: ${currentName}`}
             className="flex h-8 max-w-[200px] items-center gap-2 rounded-md bg-field pr-2 pl-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi transition-colors duration-150 motion-reduce:transition-none"
           >
@@ -130,7 +130,7 @@ export function TopBar() {
                 key={d.id}
                 role="menuitemradio"
                 aria-checked={d.id === docId}
-                title={d.name}
+                data-tip={d.name}
                 onClick={() => {
                   if (d.id !== docId) openDocument(d.id);
                   close();
@@ -149,7 +149,7 @@ export function TopBar() {
         role="dialog"
         label="Nuevo documento"
         trigger={() => (
-          <button title="Nuevo documento" aria-label="Nuevo documento" className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
+          <button data-tip="Nuevo documento" aria-label="Nuevo documento" className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
             <FilePlus2 size={14} />
           </button>
         )}
@@ -159,14 +159,15 @@ export function TopBar() {
 
       <div className="flex-1" />
 
-      <button title="Deshacer (⌘Z)" aria-label="Deshacer" aria-keyshortcuts="Meta+Z" onClick={undo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
+      <button data-tip="Deshacer" aria-label="Deshacer" aria-keyshortcuts="Meta+Z" onClick={undo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
         <Undo2 size={14} />
       </button>
-      <button title="Rehacer (⇧⌘Z)" aria-label="Rehacer" aria-keyshortcuts="Shift+Meta+Z" onClick={redo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
+      <button data-tip="Rehacer" aria-label="Rehacer" aria-keyshortcuts="Shift+Meta+Z" onClick={redo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
         <Redo2 size={14} />
       </button>
       <button
-        title="Ajustar a pantalla (⇧1)"
+        data-tip="Ajustar a pantalla"
+        aria-keyshortcuts="Shift+1"
         aria-label={`Zoom ${Math.round(zoom * 100)} %. Ajustar a pantalla`}
         onClick={() => useEditor.getState().requestFit()}
         className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted tabular-nums transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
@@ -186,7 +187,7 @@ export function TopBar() {
       >
         {(close) => (
           <div className="flex flex-col">
-            <p className="truncate px-2.5 pt-1 pb-1.5 text-[11px] text-muted" title={selectedName ? `Exportar selección: ${selectedName}` : undefined}>
+            <p className="truncate px-2.5 pt-1 pb-1.5 text-[11px] text-muted" data-tip={selectedName ? `Exportar selección: ${selectedName}` : undefined}>
               {selectedName ? `Exportar selección: ${selectedName}` : "Exporta todo el documento como HTML"}
             </p>
             <MenuItem icon={<Code2 size={14} />} title="React + Tailwind (.tsx)" detail="Componente con los componentes Jav como funciones" href={q("react")} onClick={close} disabled={!selected} />
@@ -196,8 +197,10 @@ export function TopBar() {
         )}
       </Popover>
       <span
+        role="img"
+        aria-label={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
+        data-tip={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
         className={`size-2 rounded-full ${connected ? "bg-ok" : "bg-danger"}`}
-        title={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
       />
     </header>
   );

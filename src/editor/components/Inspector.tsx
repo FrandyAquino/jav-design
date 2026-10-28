@@ -154,7 +154,7 @@ function AlignRow() {
             <button
               type="button"
               aria-label={label}
-              title={blocker ?? label}
+              data-tip={blocker ?? label}
               disabled={!!blocker}
               onClick={() => run("Alinear", (d, ids, b) => alignOps(d, ids, b, mode))}
               className={btn}
@@ -171,7 +171,7 @@ function AlignRow() {
               key={axis}
               type="button"
               aria-label={label}
-              title={reason ?? label}
+              data-tip={reason ?? label}
               disabled={!!reason}
               onClick={() => run("Distribuir", (d, ids, b) => distributeOps(d, ids, b, axis))}
               className={btn}
@@ -233,6 +233,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {isFrame && (
         <Section title="Auto layout">
           <Segmented
+            label="Dirección del auto layout"
             value={layout}
             onChange={(v) => commit({ layout: v === "none" ? null : v })}
             options={[
@@ -291,6 +292,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
             <NumberInput label="LS" value={node.letterSpacing ?? 0} onCommit={(v) => typeof v === "number" && commit({ letterSpacing: v || null })} />
           </Grid>
           <Segmented
+            label="Alineación del texto"
             value={node.textAlign ?? "left"}
             onChange={(v) => commit({ textAlign: v })}
             options={[
@@ -316,7 +318,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {node.type === "image" && (
         <Section title="Imagen">
           <TextInput value={node.src ?? ""} placeholder="https://…" onCommit={(v) => commit({ src: v })} />
-          <Segmented value={node.fit ?? "cover"} onChange={(v) => commit({ fit: v })} options={[{ value: "cover", label: "Cubrir" }, { value: "contain", label: "Contener" }]} />
+          <Segmented label="Ajuste de la imagen" value={node.fit ?? "cover"} onChange={(v) => commit({ fit: v })} options={[{ value: "cover", label: "Cubrir" }, { value: "contain", label: "Contener" }]} />
         </Section>
       )}
 
@@ -410,7 +412,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
 function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onCommit: (v: NodeProps["padding"] | null) => void }) {
   const text = value === undefined ? "" : Array.isArray(value) ? value.join(" ") : String(value);
   return (
-    <label className="flex min-w-0 items-center gap-1.5" title="Padding: 16 · 12 24 · 8 16 8 16">
+    <label className="flex min-w-0 items-center gap-1.5" data-tip="Padding: 16 · 12 24 · 8 16 8 16">
       <span className="w-4 shrink-0 text-muted">
         <AlignHorizontalSpaceAround size={12} />
       </span>
@@ -448,7 +450,7 @@ function CopyIdButton({ id }: { id: string }) {
   return (
     <button
       type="button"
-      title={copied ? "Copiado" : `Copiar id: ${id}`}
+      data-tip={copied ? "Copiado" : `Copiar id: ${id}`}
       aria-label={`Copiar id ${id}`}
       onClick={copy}
       className={`-my-1 -mr-1.5 flex h-6 min-w-0 max-w-[60%] items-center gap-1 rounded-md px-1.5 font-mono text-[11px] transition-colors hover:bg-panel-hi ${
@@ -481,7 +483,7 @@ function IconButton({ title, onClick, children }: { title: string; onClick: () =
   return (
     <button
       type="button"
-      title={title}
+      data-tip={title}
       aria-label={title}
       onClick={onClick}
       className="-my-0.5 grid size-6 place-items-center rounded-md text-muted transition-colors hover:bg-panel-hi hover:text-fg active:bg-panel-hi/70"
@@ -538,7 +540,7 @@ function DocumentInfo() {
             <button
               key={k.id}
               disabled={present}
-              title={present ? `${k.name} ya está en este documento` : `Importar ${k.name}`}
+              data-tip={present ? `${k.name} ya está en este documento` : `Importar ${k.name}`}
               onClick={() => importKit(k.id)}
               className="flex items-center gap-2.5 rounded-md bg-field px-2.5 py-2 text-left transition-colors enabled:hover:bg-panel-hi disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -568,7 +570,7 @@ function Stat({ value, label }: { value: number; label: string }) {
   return (
     <div className="rounded-md bg-field py-2">
       <div className="text-[15px] font-semibold text-fg tabular-nums">{value}</div>
-      <div className="truncate px-1 text-[11px] text-muted" title={label}>{label}</div>
+      <div className="truncate px-1 text-[11px] text-muted" data-tip={label}>{label}</div>
     </div>
   );
 }

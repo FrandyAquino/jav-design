@@ -88,7 +88,7 @@ export function ModelPicker({
         label="Modelo y esfuerzo"
         className="w-[288px] max-h-[min(560px,80vh)]!"
         trigger={(open) => (
-          <button aria-label={`Modelo: ${full}`} title={`${full}. Cambiar modelo y esfuerzo`} className={`${PILL} max-w-[min(220px,100%)] ${open ? PILL_OPEN : ""}`}>
+          <button aria-label={`Modelo: ${full}`} data-tip={`${full}. Cambiar modelo y esfuerzo`} className={`${PILL} max-w-[min(220px,100%)] ${open ? PILL_OPEN : ""}`}>
             <span className="min-w-0 truncate">{model}</span>
             {effortShort && (
               <span className={`-ml-0.5 shrink-0 whitespace-nowrap ${crowded ? "@max-[460px]:hidden" : "@max-[340px]:hidden"}`}>· {effortShort}</span>
@@ -124,7 +124,7 @@ export function ModelPicker({
                         role="menuitemradio"
                         aria-checked={checked}
                         aria-disabled={unavailable || undefined}
-                        title={reason ?? `${m.label}: ${m.hint}`}
+                        data-tip={reason ?? `${m.label}: ${m.hint}`}
                         className={`col-span-3 grid h-7 grid-cols-subgrid items-center gap-x-2 ${ROW_STATES}`}
                         onClick={() => !unavailable && onPickModel(p.id, m.id)}
                       >
@@ -189,7 +189,7 @@ function EffortControl({ caps, value, onChange }: { caps: ProviderCapabilities; 
                 key={o.id ?? "auto"}
                 role="menuitemradio"
                 aria-checked={checked}
-                title={title(o.id, o.label)}
+                data-tip={title(o.id, o.label)}
                 onClick={() => onChange(o.id)}
                 className={`flex min-w-0 flex-auto items-center justify-center rounded-[5px] px-1 text-[12px] whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-offset-[-2px] ${
                   checked ? "bg-accent/15 font-medium text-accent-soft" : "text-muted hover:bg-panel-hi hover:text-fg"
@@ -202,7 +202,7 @@ function EffortControl({ caps, value, onChange }: { caps: ProviderCapabilities; 
         </div>
       ) : (
         options.map((o) => (
-          <button key={o.id ?? "auto"} role="menuitemradio" aria-checked={value === o.id} title={title(o.id, o.label)} onClick={() => onChange(o.id)} className={`${ROW} h-7`}>
+          <button key={o.id ?? "auto"} role="menuitemradio" aria-checked={value === o.id} data-tip={title(o.id, o.label)} onClick={() => onChange(o.id)} className={`${ROW} h-7`}>
             <span className="min-w-0 flex-1 truncate">{o.label}</span>
             <Check size={14} aria-hidden className={`shrink-0 text-accent-soft ${value === o.id ? "" : "invisible"}`} />
           </button>
@@ -218,7 +218,7 @@ function BudgetField({ value, onChange }: { value: number | null; onChange: (usd
   const [draft, setDraft] = useState(value === null ? "" : String(value));
   useEffect(() => setDraft(value === null ? "" : String(value)), [value]);
   return (
-    <label className="flex h-9 items-center gap-2 px-2.5" title="Gasto máximo de cada turno de Claude, en dólares. Vacío: sin límite.">
+    <label className="flex h-9 items-center gap-2 px-2.5" data-tip="Gasto máximo de cada turno de Claude, en dólares. Vacío: sin límite.">
       <span className="min-w-0 flex-1 truncate text-[12px] text-muted">Límite por turno</span>
       <span className="flex h-7 w-[104px] shrink-0 items-center gap-1 rounded-md border border-line bg-field px-2 focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-accent">
         {draft !== "" && <span className="text-[11px] text-muted">US$</span>}
@@ -287,7 +287,7 @@ export function PermissionsPicker({ settings, critic, onChange }: { settings: Ag
         trigger={(open) => (
           <button
             aria-label={`Permisos: ${current.label}`}
-            title={`Permisos: ${current.label}. ${critic ? "El Crítico siempre solo mira; se aplican a los diseñadores" : "Se aplican al enviar el próximo mensaje"}`}
+            data-tip={`Permisos: ${current.label}. ${critic ? "El Crítico siempre solo mira; se aplican a los diseñadores" : "Se aplican al enviar el próximo mensaje"}`}
             className={`${PILL} ${compact ? ICON_ONLY_600 : ""} ${open ? PILL_OPEN : ""} ${tone}`}
           >
             {/* Con la etiqueta a la vista y poco sitio, el icono sobra antes que el modelo: «Solo lectura» se
@@ -311,7 +311,7 @@ export function PermissionsPicker({ settings, critic, onChange }: { settings: Ag
                   key={m.id}
                   role="menuitemradio"
                   aria-checked={checked}
-                  title={m.title}
+                  data-tip={m.title}
                   className={`${ROW} items-start py-2`}
                   onClick={() => {
                     onChange(withMode(settings, m.id));
@@ -336,8 +336,8 @@ export function PermissionsPicker({ settings, critic, onChange }: { settings: Ag
 
 // ── Plan ─────────────────────────────────────────────────────────────
 
-/** Atajo del plan, tal como se describe en los title. */
-export const PLAN_SHORTCUT = "Mayús+Tab con el campo vacío";
+/** El atajo (⇧Tab, chip del tooltip vía aria-keyshortcuts) solo alterna el plan con el mensaje vacío. */
+const PLAN_HINT = "Atajo con el mensaje vacío";
 
 /**
  * Conmutador del modo plan en la fila del compositor (también Mayús+Tab con el mensaje vacío). En Solo
@@ -354,12 +354,12 @@ export function PlanToggle({ on, available, squeeze, onToggle }: { on: boolean; 
       aria-disabled={!available || undefined}
       aria-keyshortcuts={available ? "Shift+Tab" : undefined}
       aria-label="Modo plan"
-      title={
+      data-tip={
         !available
           ? "El plan solo sirve cuando el agente puede cambiar cosas"
           : active
-            ? `Modo plan: propone un plan y espera tu aprobación antes de cambiar nada (${PLAN_SHORTCUT})`
-            : `Modo plan: primero un plan que apruebas (${PLAN_SHORTCUT})`
+            ? `Modo plan: propone un plan y espera tu aprobación. ${PLAN_HINT}`
+            : `Modo plan: primero un plan que apruebas. ${PLAN_HINT}`
       }
       onClick={() => available && onToggle()}
       className={`${PILL} ${
