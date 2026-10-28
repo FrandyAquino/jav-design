@@ -98,7 +98,11 @@ export function TopBar() {
   const selected = selection.length === 1 && !selection[0].includes("/") ? selection[0] : null;
   const selectedName = selected && doc ? (locate(doc, selected)?.node.name ?? selected) : null;
   const currentName = documents.find((d) => d.id === docId)?.name ?? "Sin documento";
-  const q = (format: string) => `/api/export?format=${format}${selected ? `&node=${encodeURIComponent(selected)}` : ""}`;
+  const pageId = useEditor((s) => s.pageId);
+  const pageName = doc?.pages.find((p) => p.id === pageId)?.name;
+  const scope = selected ? `&node=${encodeURIComponent(selected)}` : pageId ? `&page=${encodeURIComponent(pageId)}` : "";
+  const q = (format: string) => `/api/export?format=${format}${scope}`;
+  const emptyHint = pageName ? `Exporta la página «${pageName}» como HTML` : "Exporta la página activa como HTML";
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-panel px-3">
@@ -186,12 +190,18 @@ export function TopBar() {
       >
         {(close) => (
           <div className="flex flex-col">
-            <p className="truncate px-2.5 pt-1 pb-1.5 text-[11px] text-muted" title={selectedName ? `Exportar selección: ${selectedName}` : undefined}>
-              {selectedName ? `Exportar selección: ${selectedName}` : "Exporta todo el documento como HTML"}
+            <p className="truncate px-2.5 pt-1 pb-1.5 text-[11px] text-muted" title={selectedName ? `Exportar selección: ${selectedName}` : emptyHint}>
+              {selectedName ? `Exportar selección: ${selectedName}` : emptyHint}
             </p>
             <MenuItem icon={<Code2 size={14} />} title="React + Tailwind (.tsx)" detail="Componente con los componentes Jav como funciones" href={q("react")} onClick={close} disabled={!selected} />
             <MenuItem icon={<Palette size={14} />} title="Tema Tailwind (.css)" detail="@theme con los tokens que usa la selección" href={q("theme")} onClick={close} disabled={!selected} />
-            <MenuItem icon={<FileCode2 size={14} />} title="HTML" detail={selected ? "Página con la selección" : "Página con todo el documento"} href={q("html")} onClick={close} />
+            <MenuItem
+              icon={<FileCode2 size={14} />}
+              title={selected ? "HTML" : "Exportar HTML de la página"}
+              detail={selected ? "Página con la selección" : `Todo lo que hay en ${pageName ? `«${pageName}»` : "la página activa"}`}
+              href={q("html")}
+              onClick={close}
+            />
           </div>
         )}
       </Popover>

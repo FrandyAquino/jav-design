@@ -1,11 +1,13 @@
 import { CLIPBOARD_MARK, groupOps, pasteOps, ungroupOps, type ClipboardPayload } from "../../core/edit.ts";
+import type { AttachmentType } from "../../core/chat.ts";
+import { MAX_CANVAS_IMAGE_BYTES } from "../../core/chat.ts";
 import { newId } from "../../core/id.ts";
+import { sniffImage, type ImageInfo } from "../../core/imageInfo.ts";
+import type { Op } from "../../core/ops.ts";
 import { collectIds, locate } from "../../core/tree.ts";
 import { boundsOf } from "./dom.ts";
 import { sendOps, showError } from "./net.ts";
 import { useEditor } from "./store.ts";
-
-const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 /** Selección editable: sin nodos internos de instancias. */
 const editableSelection = () => useEditor.getState().selection.filter((id) => !id.includes("/"));
@@ -35,7 +37,7 @@ export function deleteSelection() {
 
 export function paste(payload: ClipboardPayload) {
   attempt(() => {
-    const { doc, selection } = useEditor.getState();
+    const { doc, selection, pageId } = useEditor.getState();
     if (!doc) return;
     const copied = new Set(payload.nodes.map((n) => n.id));
     const target = selection.length === 1 && !selection[0].includes("/") ? locate(doc, selection[0]) : null;
@@ -45,8 +47,9 @@ export function paste(payload: ClipboardPayload) {
       parent = target.node.id;
       offset = 0;
     } else {
+      // Junto al original solo si sigue en la página activa; si no (cortar/copiar de otra página), en la raíz.
       const original = locate(doc, payload.nodes[0].id);
-      parent = original ? (original.parent?.id ?? null) : null;
+      parent = original && original.page.id === pageId ? (original.parent?.id ?? null) : null;
     }
     const taken = collectIds(doc);
     const ops = pasteOps(doc, payload, parent, offset);
@@ -112,53 +115,67 @@ export function ungroup() {
   });
 }
 
-function readAsDataUrl(file: File): Promise<string> {
+function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
 }
 
-function imageSize(src: string): Promise<{ w: number; h: number }> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
-    img.onerror = () => resolve({ w: 240, h: 160 });
-    img.src = src;
-  });
-}
+/** Bytes de cabecera que basta leer para detectar el tipo y las medidas (JPEG puede tener el SOF tras EXIF). */
+const SNIFF_BYTES = 64 * 1024;
 
-/** Inserta imágenes como nodos `image` (data URI) en la raíz, en la posición del canvas indicada. */
+const MIME: Record<AttachmentType, string> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+
+/**
+ * Inserta imágenes como nodos `image` (data URI) en la raíz de la página activa, en la posición del canvas indicada.
+ * El tipo se decide por magic bytes (`sniffImage`), nunca por la extensión ni por `File.type`.
+ */
 export async function insertImages(files: File[], at: { x: number; y: number }) {
-  const { doc } = useEditor.getState();
-  if (!doc) return;
-  const images = files.filter((f) => f.type.startsWith("image/"));
-  if (images.length === 0) return;
-  const taken = collectIds(doc);
+  if (!useEditor.getState().doc || files.length === 0) return;
   const ids: string[] = [];
-  const ops = [];
+  const ops: Op[] = [];
   let x = at.x;
-  for (const file of images) {
-    if (file.size > MAX_IMAGE_BYTES) {
+  for (const file of files) {
+    let info: ImageInfo | null = null;
+    try {
+      info = sniffImage(new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer()));
+    } catch {
+      info = null;
+    }
+    if (!info) {
+      showError(`«${file.name}» no es una imagen compatible; usa PNG, JPG, WebP o GIF`);
+      continue;
+    }
+    if (file.size > MAX_CANVAS_IMAGE_BYTES) {
       showError(`"${file.name}" pesa más de 3 MB; usa una imagen más ligera o una URL`);
       continue;
     }
-    const src = await readAsDataUrl(file);
-    const size = await imageSize(src);
-    const scale = Math.min(1, 800 / Math.max(size.w, size.h));
-    const id = newId(taken);
-    ids.push(id);
-    const w = Math.round(size.w * scale);
+    const src = await readAsDataUrl(new Blob([file], { type: MIME[info.type] }));
+    const width = info.width || 240;
+    const height = info.height || 160;
+    const scale = Math.min(1, 800 / Math.max(width, height));
+    const w = Math.max(1, Math.round(width * scale));
+    const h = Math.max(1, Math.round(height * scale));
     ops.push({
-      op: "insert" as const,
-      node: { id, type: "image", name: file.name.replace(/\.[^.]+$/, ""), src, x: Math.round(x), y: Math.round(at.y), width: w, height: Math.round(size.h * scale) },
+      op: "insert",
+      parent: null,
+      node: { type: "image", name: file.name.replace(/\.[^.]+$/, "") || "Imagen", src, x: Math.round(x), y: Math.round(at.y), width: w, height: h },
     });
     x += w + 24;
   }
-  if (ops.length) {
-    sendOps(ops, "Imagen");
-    useEditor.getState().setSelection(ids);
+  // Los ids se reservan al final: el documento pudo cambiar mientras se leían los archivos.
+  const doc = useEditor.getState().doc;
+  if (!doc || ops.length === 0) return;
+  const taken = collectIds(doc);
+  for (const op of ops) {
+    if (op.op !== "insert") continue;
+    const id = newId(taken);
+    (op.node as Record<string, unknown>).id = id;
+    ids.push(id);
   }
+  sendOps(ops, "Imagen");
+  useEditor.getState().setSelection(ids);
 }

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
 import { useEditor, type AgentPresence } from "../lib/store.ts";
 import { observeCanvas } from "../lib/observeCanvas.ts";
+import { pageOf } from "../../core/pages.ts";
+import type { JavDocument } from "../../core/types.ts";
 
 /** Cuánto tiempo sigue visible un agente tras su última acción. */
 const LIVE_MS = 9000;
@@ -33,6 +35,13 @@ function unionRect(ids: string[], box: DOMRect): ScreenRect | null {
   return r;
 }
 
+/** Página donde trabaja el agente: la que trae la presencia o, si no, la del primer nodo que toca. */
+export function presencePage(doc: JavDocument | null, p: Pick<AgentPresence, "pageId" | "nodeIds">): string | undefined {
+  if (p.pageId) return p.pageId;
+  const first = p.nodeIds[0];
+  return doc && first ? pageOf(doc, first)?.id : undefined;
+}
+
 interface Cursor {
   agent: string;
   action: string;
@@ -58,12 +67,18 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
     if (!vp) return;
     let last = "";
     let docId = "";
+    let pageId = "";
     return observeCanvas(vp, () => {
       const state = useEditor.getState();
       if (docId !== state.docId) {
         lastRect.current.clear();
         lastIds.current.clear();
         docId = state.docId;
+      }
+      // Las posiciones recordadas son de la página anterior: no valen en esta.
+      if (pageId !== state.pageId) {
+        lastRect.current.clear();
+        pageId = state.pageId;
       }
       const box = vp.getBoundingClientRect();
       const now = Date.now();
@@ -77,6 +92,12 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
       }
       for (const p of Object.values(state.presence)) {
         if (now - p.at >= LIVE_MS) continue;
+        // Solo los agentes de la página activa; los demás se ven como punto en el panel de páginas.
+        const page = presencePage(state.doc, p);
+        if (page && page !== state.pageId) {
+          lastRect.current.delete(p.agent);
+          continue;
+        }
         const fading = now - p.at >= LIVE_MS - 2500;
         deadline = Math.min(deadline ?? Infinity, p.at + LIVE_MS - (fading ? 0 : 2500));
         const measured = p.nodeIds.length ? unionRect(p.nodeIds, box) : null;
@@ -139,7 +160,7 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
 
 /**
  * Seguir al agente: cuando toca nodos fuera de la vista, la cámara se desplaza (y aleja si no caben)
- * para mostrarlos. Nunca mientras tú estás usando el canvas.
+ * para mostrarlos; si trabaja en otra página, primero cambia a ella. Nunca mientras tú estás usando el canvas.
  */
 function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: RefObject<Map<string, string>>) {
   const lastUser = useRef(0);
@@ -169,15 +190,22 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
       if (s.presence === prev.presence || !s.follow) return;
       const latest = Object.values(s.presence).sort((a, b) => b.at - a.at)[0] as AgentPresence | undefined;
       if (!latest || latest.nodeIds.length === 0) return;
+      if (latest.docId && latest.docId !== s.docId) return;
       const key = latest.nodeIds.join(",");
       if (lastIds.current.get(latest.agent) === key) return;
       lastIds.current.set(latest.agent, key);
       if (Date.now() - lastUser.current < USER_GRACE_MS) return;
+      // Trabaja en otra página: se cambia a ella y después se centra cuando sus nodos estén en el DOM.
+      const found = presencePage(s.doc, latest);
+      const page = found && s.doc?.pages.some((p) => p.id === found) ? found : s.pageId;
+      if (page !== s.pageId) s.setPage(page);
       // La presencia llega antes que el documento actualizado: se reintenta unos frames hasta que
       // los nodos nuevos estén en el DOM (máx. ~1 s).
       let tries = 0;
       const attempt = () => {
-        if (!useEditor.getState().follow || useEditor.getState().docId !== s.docId || Date.now() - lastUser.current < USER_GRACE_MS) return;
+        const cur = useEditor.getState();
+        // Si mientras tanto cambiaste de página o de documento, o tocaste el canvas, se abandona.
+        if (!cur.follow || cur.docId !== s.docId || cur.pageId !== page || Date.now() - lastUser.current < USER_GRACE_MS) return;
         const vp = viewportRef.current;
         if (!vp) return;
         const box = vp.getBoundingClientRect();

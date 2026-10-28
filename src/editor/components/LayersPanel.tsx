@@ -4,9 +4,10 @@ import { create } from "zustand";
 import { reorderIndex } from "../../core/edit.ts";
 import { locate } from "../../core/tree.ts";
 import type { JavNode } from "../../core/types.ts";
-import { layerLabel } from "../lib/doc.ts";
+import { layerLabel, pageRoots } from "../lib/doc.ts";
 import { sendOps, updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
+import { PagesPanel } from "./PagesPanel.tsx";
 import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
 
 type DropPos = "before" | "after" | "inside";
@@ -290,7 +291,11 @@ export function LayersPanel() {
   const prevVisible = useRef<string[]>([]);
   const hadFocus = useRef(false);
   const docId = useEditor((s) => s.docId);
+  const pageId = useEditor((s) => s.pageId);
+  // Raíces de la página activa: el array del documento (estable entre renders si no cambia).
+  const roots = useEditor((s) => pageRoots(s.doc, s.pageId || s.doc?.pages[0]?.id || ""));
   const lastDocId = useRef(docId);
+  const lastPageId = useRef(pageId);
 
   // El plegado y la última fila enfocada son de cada documento: al cambiar de documento se reinician.
   useEffect(() => {
@@ -300,9 +305,17 @@ export function LayersPanel() {
     useTreeFocus.setState({ focusId: null, open: {} });
   }, [docId]);
 
+  // Al cambiar de página, la última fila enfocada era de la otra página: no se intenta recolocar el foco.
+  useEffect(() => {
+    if (lastPageId.current === pageId) return;
+    lastPageId.current = pageId;
+    hadFocus.current = false;
+    useTreeFocus.setState({ focusId: null });
+  }, [pageId]);
+
   // Exactamente una fila tabbable, derivada en render: la última enfocada si sigue visible,
   // si no la primera seleccionada visible, si no la primera.
-  const visible = doc ? visibleIds(doc.children, 0, open) : [];
+  const visible = visibleIds(roots, 0, open);
   const tabbableId = (focusId && visible.includes(focusId) ? focusId : visible.find((id) => selection.includes(id))) ?? visible[0] ?? null;
 
   // Si la fila enfocada se borró del documento, el foco pasa a la vecina (siguiente visible, si no la anterior, si no el árbol).
@@ -327,9 +340,10 @@ export function LayersPanel() {
   return (
     <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
       <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-line px-4">
-        <h2 className="text-[12px] font-semibold text-fg">Capas</h2>
-        <span className="text-[11px] text-muted tabular-nums">{doc?.children.length ?? 0}</span>
+      <PagesPanel />
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+        <h2 className="min-w-0 truncate text-[12px] font-semibold text-fg">Capas</h2>
+        <span className="shrink-0 text-[11px] text-muted tabular-nums">{roots.length}</span>
       </div>
       <div
         ref={treeRef}
@@ -349,7 +363,7 @@ export function LayersPanel() {
         }}
         className="min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
       >
-        {doc?.children.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} tabbableId={tabbableId} />)}
+        {roots.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} tabbableId={tabbableId} />)}
       </div>
     </aside>
   );

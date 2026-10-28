@@ -1,7 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Diamond } from "lucide-react";
 import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
-import { isAbsolute, layerName } from "../lib/doc.ts";
+import { isAbsolute, layerName, pageRoots } from "../lib/doc.ts";
 import { useEditor } from "../lib/store.ts";
 import { observeCanvas } from "../lib/observeCanvas.ts";
 import { AgentCursors, agentColor } from "./AgentPresence.tsx";
@@ -56,7 +56,7 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
         const el = nodeEl(id);
         if (el) next.flash.push({ id, r: rectIn(el, box), agent: f.agent });
       }
-      for (const n of s.doc.children) {
+      for (const n of pageRoots(s.doc, s.pageId)) {
         const el = nodeEl(n.id);
         if (el && n.type !== "text") next.labels.push({ id: n.id, r: rectIn(el, box), name: layerName(n), component: !!n.reusable });
       }

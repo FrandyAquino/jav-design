@@ -2,13 +2,14 @@ import { WifiOff, X } from "lucide-react";
 import { useEffect } from "react";
 import { locate } from "../core/tree.ts";
 import { Canvas } from "./components/Canvas.tsx";
+import { CaptureStage } from "./components/CaptureStage.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { LayersPanel } from "./components/LayersPanel.tsx";
 import { Toolbar } from "./components/Toolbar.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { parseClipboard } from "../core/edit.ts";
 import { addAutoLayout, copyPayload, deleteSelection, group, insertImages, paste, ungroup } from "./lib/actions.ts";
-import { isAbsolute } from "./lib/doc.ts";
+import { activePage, isAbsolute, pageRoots } from "./lib/doc.ts";
 import { parentIdOf } from "./lib/dom.ts";
 import { publishSelection, redo, sendOps, showError, undo } from "./lib/net.ts";
 import { useEditor, type Tool } from "./lib/store.ts";
@@ -48,7 +49,14 @@ function useShortcuts() {
         addAutoLayout();
       } else if (mod && key === "a") {
         e.preventDefault();
-        s.setSelection(s.doc?.children.map((n) => n.id) ?? []);
+        s.setSelection(pageRoots(s.doc, s.pageId).map((n) => n.id));
+      } else if (!mod && !e.altKey && (e.key === "PageUp" || e.key === "PageDown") && s.doc) {
+        // RePág/AvPág: página anterior/siguiente (sin dar la vuelta).
+        e.preventDefault();
+        const pages = s.doc.pages;
+        const i = pages.findIndex((p) => p.id === activePage(s)?.id);
+        const next = pages[i + (e.key === "PageUp" ? -1 : 1)];
+        if (next) s.setPage(next.id);
       } else if (mod && (key === "=" || key === "+" || key === "-")) {
         e.preventDefault();
         const c = s.camera;
@@ -115,7 +123,8 @@ function useClipboard() {
     const onPaste = (e: ClipboardEvent) => {
       if (typing() || !e.clipboardData) return;
       const files = [...e.clipboardData.files];
-      if (files.some((f) => f.type.startsWith("image/"))) {
+      // Cualquier archivo pegado va a insertImages, que valida por magic bytes y avisa si no es una imagen compatible.
+      if (files.length) {
         e.preventDefault();
         const { camera } = useEditor.getState();
         // Centro aproximado del lienzo visible, en coordenadas del canvas.
@@ -173,6 +182,7 @@ export function App() {
         <LayersPanel />
         <main className="relative min-w-0 flex-1">
           <Canvas />
+          <CaptureStage />
           <Toolbar />
           {!connected && doc && (
             <div

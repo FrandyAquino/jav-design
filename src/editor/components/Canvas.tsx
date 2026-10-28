@@ -5,7 +5,7 @@ import type { Op } from "../../core/ops.ts";
 import { collectIds, locate } from "../../core/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../core/types.ts";
 import { insertImages } from "../lib/actions.ts";
-import { isAbsolute } from "../lib/doc.ts";
+import { isAbsolute, pageRoots } from "../lib/doc.ts";
 import { idPath, nodeEl, parentIdOf, type ScreenRect } from "../lib/dom.ts";
 import { sendOps } from "../lib/net.ts";
 import { useEditor, type Camera, type Tool } from "../lib/store.ts";
@@ -70,6 +70,8 @@ const intersects = (a: ScreenRect, b: ScreenRect) => a.x < b.x + b.w && a.x + a.
 
 export function Canvas() {
   const doc = useEditor((s) => s.doc);
+  const pageId = useEditor((s) => s.pageId);
+  const roots = useEditor((s) => pageRoots(s.doc, s.pageId));
   const camera = useEditor((s) => s.camera);
   const tool = useEditor((s) => s.tool);
   const fitRequest = useEditor((s) => s.fitRequest);
@@ -104,10 +106,13 @@ export function Canvas() {
 
   const fit = useCallback(() => {
     const vp = viewportRef.current;
-    const d = useEditor.getState().doc;
-    if (!vp || !d || d.children.length === 0) return;
+    const s = useEditor.getState();
+    const kids = pageRoots(s.doc, s.pageId);
+    if (!vp) return;
+    // Página vacía: vista por defecto (no se hereda la cámara de la página anterior).
+    if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 0.6 });
     const r = vp.getBoundingClientRect();
-    const box = union(d.children.map((n) => nodeEl(n.id)).filter((el) => !!el).map(worldRectOf));
+    const box = union(kids.map((n) => nodeEl(n.id)).filter((el) => !!el).map(worldRectOf));
     if (!box) return;
     const pad = 80;
     const zoom = clampZoom(Math.min((r.width - pad * 2) / box.w, (r.height - pad * 2) / box.h, 1));
@@ -164,7 +169,7 @@ export function Canvas() {
     const parents = new Set(ids.map((id) => locate(doc, id)?.parent?.id ?? null));
     if (parents.size !== 1) return null;
     const parentId = [...parents][0];
-    const siblings = parentId ? (locate(doc, parentId)?.node.children ?? []) : doc.children;
+    const siblings = parentId ? (locate(doc, parentId)?.node.children ?? []) : pageRoots(doc, useEditor.getState().pageId);
     const rects: WorldRect[] = [];
     for (const s of siblings) {
       if (ids.includes(s.id) || s.visible === false) continue;
@@ -383,7 +388,7 @@ export function Canvas() {
       const r = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
       setBoxRect({ r, kind: d.kind });
       if (d.kind === "marquee" && state.doc) {
-        const hits = state.doc.children
+        const hits = pageRoots(state.doc, state.pageId)
           .filter((n) => {
             const el = nodeEl(n.id);
             if (!el) return false;
@@ -493,18 +498,19 @@ export function Canvas() {
       }}
     >
       <div
+        key={pageId}
         data-jav-world=""
-        className="absolute top-0 left-0"
+        className="absolute top-0 left-0 animate-fade-in motion-reduce:animate-none"
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0" }}
       >
-        {doc?.children.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
+        {roots.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} />
-      {doc && doc.children.length === 0 && (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <div className="text-center text-sm text-muted">
-            <p className="text-base font-medium text-fg">Lienzo vacío</p>
-            <p className="mt-1">Dibuja un frame con F, arrastra una imagen o pídele a tu agente que diseñe algo en Jav Design.</p>
+      {doc && roots.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center px-6">
+          <div className="max-w-[360px] text-center text-[12.5px] text-muted">
+            <p className="text-[15px] font-semibold text-fg">Página vacía</p>
+            <p className="mt-1.5 text-pretty">Dibuja un frame con F, arrastra una imagen o pídele a tu agente que diseñe algo en esta página.</p>
           </div>
         </div>
       )}
