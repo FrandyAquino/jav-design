@@ -23,7 +23,7 @@ Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El u
 - Etiquetas en mayúscula inicial solamente ("Crítica automática").
 
 ## Accesibilidad
-- Controles nativos (`button`, `input`) o roles ARIA correctos (`tablist/tab`, `menu/menuitem*`, `dialog`, `tree/treeitem`, `group` (barra de herramientas sin flechas; `toolbar` solo si implementa navegación con flechas), `separator`, `radiogroup`). `aria-label` en botones de solo icono; `aria-pressed` en conmutadores (herramientas, ojo); `aria-keyshortcuts` cuando hay atajo (la capa de tooltips lo muestra como chip).
+- Controles nativos (`button`, `input`) o roles ARIA correctos (`tablist/tab`, `menu/menuitem*`, `dialog`, `tree/treeitem`, `group` (barra de herramientas sin flechas; `toolbar` solo si implementa navegación con flechas), `separator`, `radiogroup`, `switch` para on/off: nunca casillas nativas). `aria-label` en botones de solo icono; `aria-pressed` en conmutadores (herramientas, ojo); `aria-keyshortcuts` cuando hay atajo (la capa de tooltips lo muestra como chip).
 - Tooltips (`components/Tooltip.tsx`): salen a los 400 ms de hover y al instante con foco de teclado; pasar de un control a otro con uno visible no vuelve a esperar (warm-up 300 ms). Clic, cualquier tecla, scroll o abrir un menú los ocultan. Esc los cierra **sin consumir la tecla**: un tooltip no es una capa, así que no cuenta para «Esc cierra lo último abierto». `role="tooltip"` enlazado por `aria-describedby` solo cuando añade algo al nombre. Nada esencial vive solo en un tooltip: el nombre accesible va en `aria-label` o en el texto visible. En el chrome no se usa `title` (ver jav-app-ui: `data-tip`).
 - Objetivos clicables ≥ 24 px en el chrome denso, ≥ 32 px en acciones principales.
 - No dependas solo del color: el estado lleva icono o texto.
@@ -53,6 +53,19 @@ Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El u
 - **Lo que se envía** pasa por `settingsToSend(settings, role)`: el plan solo sale si el rol y el modo lo admiten; `remoteImages` siempre false. El plan guardado se conserva en las preferencias.
 - Prioridad al estrecharse (container queries, ancho del compositor ≈ panel − 26 px): ≥ 600 todo con etiqueta completa · < 600 rol abreviado, «Completo», Editar en icono · < 460 (o < 340 sin permisos/plan en texto) se esconde el esfuerzo antes de truncar el modelo · < 440 sin chevrons de rol y permisos, Plan apagado en icono · < 340 espaciado mínimo; «Solo lectura» sin icono y, si también hay permisos en texto, Plan encendido en icono sobre acento · < 300 «Completo» sin candado. Último recurso: el modelo se trunca (mín. 56 px) y nunca desborda.
 - Anillo de foco de las píldoras y botones redondos del compositor: `focus-visible:outline-offset-0`.
+
+### Estados vacíos (lienzo y capas)
+- **Lienzo vacío** (documento cargado sin hijos), centrado y sin capturar el puntero salvo los botones: título «Lienzo vacío» (15 px), texto «Crea un frame para empezar, dibújalo con <kbd>F</kbd> o arrastra una imagen aquí.» y dos botones (`flex-wrap`, `max-w-[360px] px-6`):
+  - Primario «Crear frame» (icono `Frame` 14): crea **directamente** un frame 390 × 844 (`newNode("frame")`) centrado en la vista, vía op `insert` etiquetada «Crear» (⌘Z lo deshace), lo selecciona y deja la herramienta en Seleccionar. Descartado activar la herramienta Frame: deja la misma pantalla vacía con un cursor en cruz, y F ya cubre ese camino.
+  - Secundario «Pedir al agente» (icono `Bot` 14): `setTab("agent")` y, tras pintar, enfoca `textarea[aria-label="Mensaje para el agente"]` (no cambies ese `aria-label`).
+  - Con una herramienta de dibujo activa (frame, rectángulo, elipse, texto) los botones se sustituyen por la pista «Haz clic o arrastra para dibujar. Esc cancela.», para no interceptar el arrastre en el centro.
+- **Capas vacío**: «Aún no hay capas. Crea un frame con <kbd>F</kbd>.» (`px-4 py-6`); el `role="tree"` sigue montado con `hidden` para no romper refs ni foco. Cargando (sin documento) no muestra el mensaje.
+- Patrón general: qué va aquí + la primera acción ejecutable en un clic + el atajo; nunca un «0» o un panel en blanco solos.
+
+### Mensajes del chat (markdown soportado)
+- Los agentes escriben markdown mínimo y se ve maquetado (`lib/markdown.ts`): párrafos, `#`–`###` (negrita), listas `-`/`*`/`•` y `1.`/`1)` aunque no haya línea en blanco tras la introducción (la numerada respeta su primer número), continuación con sangría, bloques ``` y ids sueltos como chips. Sin enlaces ni HTML: el texto viene de agentes que leen documentos.
+- Crítico: los hallazgos (numerados, o numerados con `alta:` o `[alta]`; viñetas solo con `[alta]`/`[media]`/`[baja]`) salen como lista con insignia de severidad; basta uno con severidad. El texto suelto conserva su posición (antes, entre o después de los hallazgos). Con un solo hallazgo no hay columna de número. Viñetas sin severidad = markdown normal.
+- Lejos del final, la píldora «Ir al final» / «Nuevos mensajes» va en `bottom-2` (`bg-panel-hi/95 backdrop-blur-sm`, `animate-fade-in`) y el hilo se desvanece 64 px abajo (la píldora, 8 + 28 px, cae en el tramo más transparente) (máscara), para que lo de debajo se lea como «hay más» y no como texto tapado. Al volver al final desaparecen ambas.
 
 ### Avisos y conexión
 - Errores: aviso `role="alert"` con "Error · {mensaje}" y botón X (`aria-label="Cerrar aviso"`); se cierra solo a los 6 s.

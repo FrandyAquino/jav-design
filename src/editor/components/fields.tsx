@@ -1,19 +1,22 @@
-import { ChevronDown, type LucideIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Check, ChevronDown, type LucideIcon } from "lucide-react";
+import { Children, useEffect, useState, type ReactNode } from "react";
 import { resolveColor } from "../../core/resolve.ts";
 import type { NumValue, Size } from "../../core/types.ts";
 import { useEditor } from "../lib/store.ts";
+import { Popover } from "./Popover.tsx";
 
-export function Section({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+/** Sección del Inspector. Sin contenido (p. ej. «Borde» o «Sombra» sin valor) queda solo la cabecera, sin hueco debajo. */
+export function Section({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  const empty = Children.toArray(children).length === 0;
   return (
     <section className="border-b border-line px-4 py-3.5">
-      <div className="mb-2.5 flex h-5 items-center justify-between gap-2">
+      <div className={`flex h-5 items-center justify-between gap-2 ${empty ? "" : "mb-2.5"}`}>
         <h3 className="min-w-0 truncate text-[12px] font-semibold text-fg" data-tip={title}>
           {title}
         </h3>
         {action}
       </div>
-      <div className="flex flex-col gap-2">{children}</div>
+      {!empty && <div className="flex flex-col gap-2">{children}</div>}
     </section>
   );
 }
@@ -43,10 +46,11 @@ export function useDraft(value: string, onCommit: (v: string) => void) {
   };
 }
 
+/** Campo con etiqueta corta a la izquierda: una letra (X, W, T) o una palabra (Gap, Opacidad); `title` va como tooltip. */
 export function Field({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return (
     <label className="flex min-w-0 items-center gap-1.5" data-tip={title}>
-      <span className="w-4 shrink-0 text-[11px] text-muted">{label}</span>
+      <span className="min-w-4 shrink-0 text-[11px] text-muted">{label}</span>
       {children}
     </label>
   );
@@ -163,7 +167,8 @@ export function ColorInput({ value, onCommit, allowEmpty = true }: { value: stri
 
 /**
  * Una opción entre varias: `radiogroup` con `radio` + `aria-checked` y tabindex itinerante (una sola parada de Tab;
- * ←/→ y ↑/↓ mueven y eligen, Inicio/Fin a los extremos). Las opciones de icono usan `title` como nombre y tooltip.
+ * ←/→ y ↑/↓ mueven y eligen, Inicio/Fin a los extremos). Las opciones de icono usan `title` como nombre y tooltip;
+ * `label` puede mezclar icono 12 y texto (se separan con gap-1.5).
  */
 export function Segmented<T extends string>({
   value,
@@ -199,7 +204,7 @@ export function Segmented<T extends string>({
           data-tip={o.title}
           aria-label={typeof o.label === "string" ? undefined : o.title}
           onClick={() => onChange(o.value)}
-          className={`flex flex-1 items-center justify-center rounded-[5px] text-[11px] transition-colors focus-visible:outline-offset-[-2px] ${
+          className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[5px] text-[11px] transition-colors focus-visible:outline-offset-[-2px] ${
             value === o.value ? "bg-panel-hi text-fg shadow-sm" : "text-muted hover:text-fg"
           }`}
         >
@@ -210,18 +215,95 @@ export function Segmented<T extends string>({
   );
 }
 
-export function SelectInput<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+/**
+ * Lista desplegable del chrome: disparador con aspecto de campo y menú `Popover` con opciones `menuitemradio`
+ * (check en la activa). Elegir cierra y confirma; Esc cierra sin cambiar. `label` nombra el menú.
+ */
+export function SelectInput<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
+  const current = options.find((o) => o.value === value)?.label ?? value;
   return (
-    <div className="relative min-w-0">
-      <select className={`${inputClass} cursor-pointer appearance-none truncate pr-6`} value={value} onChange={(e) => onChange(e.target.value as T)}>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown size={12} aria-hidden className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-muted" />
-    </div>
+    <Popover
+      align="left"
+      label={label}
+      className="w-full min-w-[150px]"
+      trigger={() => (
+        <button
+          type="button"
+          data-tip={current}
+          className={`${inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-accent`}
+        >
+          <span className="min-w-0 truncate">{current}</span>
+          <ChevronDown size={12} aria-hidden className="shrink-0 text-muted" />
+        </button>
+      )}
+    >
+      {(close) =>
+        options.map((o) => {
+          const on = o.value === value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={on}
+              data-tip={o.label}
+              onClick={() => {
+                close();
+                if (!on) onChange(o.value);
+              }}
+              className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
+                on ? "bg-panel-hi text-fg" : "text-fg hover:bg-field"
+              }`}
+            >
+              <span className="min-w-0 flex-1 truncate">{o.label}</span>
+              {on && <Check size={12} aria-hidden className="shrink-0 text-accent-soft" />}
+            </button>
+          );
+        })
+      }
+    </Popover>
+  );
+}
+
+/**
+ * Interruptor on/off: toda la fila es el control (`role="switch"` + `aria-checked`), texto a la izquierda y pista
+ * a la derecha. Clic, Espacio o Enter alternan. `tip` explica qué hace (la capa lo enlaza como descripción).
+ * La fila sobresale 6 px por cada lado (con el mismo padding) para que el anillo de foco no pegue al texto ni a la pista.
+ */
+export function Switch({ label, checked, onChange, tip }: { label: string; checked: boolean; onChange: (v: boolean) => void; tip?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      data-tip={tip}
+      onClick={() => onChange(!checked)}
+      className="group -mx-1.5 flex h-7 items-center justify-between gap-3 self-stretch rounded-md px-1.5 text-left text-[12px] text-muted transition-colors duration-150 hover:text-fg motion-reduce:transition-none"
+    >
+      <span className="min-w-0 truncate">{label}</span>
+      <span
+        aria-hidden
+        className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 motion-reduce:transition-none ${
+          checked ? "bg-accent" : "bg-field ring-1 ring-line ring-inset group-hover:ring-muted/40"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 left-0.5 size-3 rounded-full transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${
+            checked ? "translate-x-3 bg-white" : "bg-muted-hi"
+          }`}
+        />
+      </span>
+    </button>
   );
 }
 

@@ -20,6 +20,7 @@ import { MAX_REVIEW_ROUNDS, ROLES, humanizeToolNames, toolLabel, type AgentProvi
 import { defaultSettings, type AgentSettings } from "../../core/agentSettings.ts";
 import { findResolved } from "../../core/resolve.ts";
 import { layerName } from "../lib/doc.ts";
+import { parseCritique, parseMarkdown } from "../lib/markdown.ts";
 import { removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { DEFAULT_MODE, normalizeSettings, permissionMode, planAllowed, settingsToSend, togglePlan } from "../lib/agentModes.ts";
@@ -316,7 +317,7 @@ function Conversation({ thread }: { thread: ChatThread }) {
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         setAway(!stick.current);
       }}
-      className="min-h-0 flex-1 overflow-y-auto px-4 py-4 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]"
+      className={`min-h-0 flex-1 overflow-y-auto px-4 py-4 ${away ? "[mask-image:linear-gradient(to_bottom,transparent,black_14px,black_calc(100%-64px),transparent)]" : "[mask-image:linear-gradient(to_bottom,transparent,black_14px)]"}`}
     >
       <div className="flex flex-col gap-2.5">
         {groupTools(thread.items).map((entry) => {
@@ -345,7 +346,7 @@ function Conversation({ thread }: { thread: ChatThread }) {
       {away && (
         <button
           onClick={toBottom}
-          className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-panel-hi px-3 text-[11.5px] text-fg shadow-lg shadow-black/40 transition-colors duration-150 hover:bg-field motion-reduce:transition-none"
+          className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 animate-fade-in items-center gap-1.5 rounded-full border border-line bg-panel-hi/95 px-3 text-[11.5px] whitespace-nowrap text-fg shadow-lg shadow-black/40 backdrop-blur-sm transition-colors duration-150 hover:bg-field motion-reduce:animate-none motion-reduce:transition-none"
         >
           <ArrowDown size={12} />
           {thread.status === "running" ? "Nuevos mensajes" : "Ir al final"}
@@ -437,41 +438,32 @@ const SEVERITY: Record<string, string> = {
 
 /** Mensaje del Crítico: hallazgos con severidad y veredicto destacado. */
 const Critique = memo(function Critique({ text }: { text: string }) {
-  const verdict = /VEREDICTO:\s*(APROBADO|CAMBIOS)/i.exec(text)?.[1]?.toUpperCase();
-  const body = text.replace(/\n?.*VEREDICTO:\s*(APROBADO|CAMBIOS).*$/im, "").trim();
-  const lines = body.split("\n");
-  const findings = lines.filter((l) => /^\s*\d+[.)]\s/.test(l));
-  // Solo se maqueta como lista si casi todo el mensaje son hallazgos numerados.
-  const structured = findings.length >= 2 && findings.length >= lines.filter((l) => l.trim()).length - 2;
+  const { verdict, structured, segments } = parseCritique(text);
+  const total = segments.reduce((n, s) => n + (s.kind === "findings" ? s.items.length : 0), 0);
+  let index = 0;
   return (
     <div className={`rounded-xl border ${ROLE_STYLE.critic.border} ${ROLE_STYLE.critic.soft} px-3 py-2.5`}>
-      {structured ? (
-        <>
-          {lines
-            .filter((l) => l.trim() && !/^\s*\d+[.)]\s/.test(l))
-            .map((l, i) => (
-              <p key={i} className="mb-1.5 text-[12px] leading-relaxed text-fg">
-                {inline(l)}
-              </p>
-            ))}
-          <ol className="flex flex-col gap-1.5">
-            {findings.map((f, i) => {
-              const raw = f.replace(/^\s*\d+[.)]\s*/, "");
-              const sev = /^\[?\s*(alta|media|baja)\s*\]?\s*/i.exec(raw);
+      {segments.map((seg, si) =>
+        seg.kind === "text" ? (
+          <div key={si} className={structured ? "my-1.5 text-[12px] leading-relaxed text-fg first:mt-0 last:mb-0" : "text-[12.5px] leading-relaxed text-fg"}>
+            {renderMarkdown(seg.text)}
+          </div>
+        ) : (
+          <ol key={si} className="my-1.5 flex flex-col gap-1.5 first:mt-0 last:mb-0">
+            {seg.items.map((f) => {
+              const n = ++index;
               return (
-                <li key={i} className="flex items-start gap-2 text-[12px] leading-relaxed text-fg">
-                  <span className="mt-[2px] w-4 shrink-0 text-right text-[11px] text-muted tabular-nums">{i + 1}</span>
+                <li key={n} className="flex items-start gap-2 text-[12px] leading-relaxed text-fg">
+                  {total > 1 && <span className="mt-[2px] w-4 shrink-0 text-right text-[11px] text-muted tabular-nums">{n}</span>}
                   <span className="min-w-0 flex-1">
-                    {sev && <span className={`mr-1.5 rounded px-1.5 py-px text-[11px] font-semibold ${SEVERITY[sev[1]!.toLowerCase()]}`}>{sev[1]!.toLowerCase()}</span>}
-                    {inline(sev ? raw.slice(sev[0].length) : raw)}
+                    {f.severity && <span className={`mr-1.5 rounded px-1.5 py-px text-[11px] font-semibold ${SEVERITY[f.severity]}`}>{f.severity}</span>}
+                    {inline(f.text)}
                   </span>
                 </li>
               );
             })}
           </ol>
-        </>
-      ) : (
-        <div className="text-[12.5px] leading-relaxed text-fg">{renderMarkdown(body)}</div>
+        ),
       )}
       {verdict && (
         <div className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${verdict === "APROBADO" ? "bg-ok/15 text-ok" : "bg-role-critic/15 text-role-critic"}`}>
@@ -993,47 +985,51 @@ function relativeTime(iso: string) {
   return new Date(iso).toLocaleDateString("es", { day: "numeric", month: "short" });
 }
 
-/** Markdown mínimo: párrafos, listas, **negrita**, `código` y bloques ```. */
+/** Markdown mínimo: párrafos, listas (con viñeta o numeradas), encabezados, **negrita**, `código` y bloques ```. */
 function renderMarkdown(text: string): ReactNode {
-  const blocks = text.split(/```[\w-]*\n?([\s\S]*?)```/g);
-  return blocks.map((block, i) =>
-    i % 2 === 1 ? (
-      <pre key={i} className="my-1.5 overflow-x-auto rounded-lg bg-canvas p-2.5 font-mono text-[11px] leading-relaxed text-fg">
-        {block.trimEnd()}
-      </pre>
-    ) : (
-      <Fragment key={i}>
-        {block
-          .split(/\n{2,}/)
-          .filter((p) => p.trim())
-          .map((para, j) => {
-            // Párrafo que es solo un id (con backticks balanceados o sin ellos): chip si existe, oculto si es un id generado que ya no existe.
-            const lone = /^(`?)([\w/-]+)\1$/.exec(para.trim());
-            if (lone) return <IdParagraph key={j} id={lone[2]!} raw={para.trim()} />;
-            const lines = para.split("\n");
-            if (lines.every((l) => /^\s*([-*]|\d+\.)\s/.test(l))) {
-              return (
-                <ul key={j} className="my-1.5 list-disc space-y-1 pl-4 marker:text-muted">
-                  {lines.map((l, k) => (
-                    <li key={k}>{inline(l.replace(/^\s*([-*]|\d+\.)\s/, ""))}</li>
-                  ))}
-                </ul>
-              );
-            }
-            return (
-              <p key={j} className="my-1.5 first:mt-0 last:mb-0">
-                {lines.map((l, k) => (
-                  <Fragment key={k}>
-                    {k > 0 && <br />}
-                    {inline(l)}
-                  </Fragment>
-                ))}
-              </p>
-            );
-          })}
-      </Fragment>
-    ),
-  );
+  return parseMarkdown(text).map((block, i) => {
+    switch (block.kind) {
+      case "code":
+        return (
+          <pre key={i} className="my-1.5 overflow-x-auto rounded-lg bg-canvas p-2.5 font-mono text-[11px] leading-relaxed text-fg">
+            {block.text}
+          </pre>
+        );
+      case "id":
+        return <IdParagraph key={i} id={block.id} raw={block.raw} />;
+      case "heading":
+        return (
+          <p key={i} className="mt-2.5 mb-1 font-semibold text-fg first:mt-0">
+            {inline(block.text)}
+          </p>
+        );
+      case "list": {
+        const Tag = block.ordered ? "ol" : "ul";
+        return (
+          <Tag
+            key={i}
+            start={block.ordered && block.start !== 1 ? block.start : undefined}
+            className={`my-1.5 ${block.ordered ? "list-decimal" : "list-disc"} space-y-1 pl-4 marker:text-muted`}
+          >
+            {block.items.map((item, k) => (
+              <li key={k}>{inline(item)}</li>
+            ))}
+          </Tag>
+        );
+      }
+      case "para":
+        return (
+          <p key={i} className="my-1.5 first:mt-0 last:mb-0">
+            {block.lines.map((l, k) => (
+              <Fragment key={k}>
+                {k > 0 && <br />}
+                {inline(l)}
+              </Fragment>
+            ))}
+          </p>
+        );
+    }
+  });
 }
 
 function IdParagraph({ id, raw }: { id: string; raw: string }) {
