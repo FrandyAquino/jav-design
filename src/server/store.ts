@@ -30,6 +30,8 @@ export class DocStore extends EventEmitter {
   private undoStack = new Map<string, JavDocument[]>();
   private redoStack = new Map<string, JavDocument[]>();
   private saveTimers = new Map<string, NodeJS.Timeout>();
+  private writes = new Map<string, Promise<void>>();
+  private dirty = new Set<string>();
   private activitySeq = 0;
   active = "";
   selection: string[] = [];
@@ -46,7 +48,22 @@ export class DocStore extends EventEmitter {
       await this.write("jav-starter", starterDocument());
       ids = ["jav-starter"];
     }
-    this.active = ids.includes("jav-starter") ? "jav-starter" : ids[0];
+    const saved = await this.readActive();
+    this.active = saved && ids.includes(saved) ? saved : ids.includes("jav-starter") ? "jav-starter" : ids[0];
+  }
+
+  /** El documento activo se guarda aparte para que un reinicio del servidor no vuelva al de por defecto. */
+  private get stateFile() {
+    return join(this.dir, ".jav-state.json");
+  }
+
+  private async readActive(): Promise<string | null> {
+    try {
+      const { active } = JSON.parse(await readFile(this.stateFile, "utf8")) as { active?: unknown };
+      return typeof active === "string" && ID_RE.test(active) ? active : null;
+    } catch {
+      return null;
+    }
   }
 
   private async fileIds(): Promise<string[]> {
@@ -149,10 +166,11 @@ export class DocStore extends EventEmitter {
     const existing = new Set(await this.fileIds());
     const base = slugify(name);
     let id = base;
-    for (let n = 2; existing.has(id); n++) id = `${base}-${n}`;
+    for (let n = 2; existing.has(id) || this.docs.has(id); n++) id = `${base}-${n}`;
     const doc = template === "blank" ? blankDocument(name) : template === "starter" ? starterDocument(name) : kitDocument(template, name);
-    await this.write(id, doc);
     this.docs.set(id, doc);
+    try { await this.write(id, doc); }
+    catch (err) { this.docs.delete(id); throw err; }
     return id;
   }
 
@@ -161,6 +179,7 @@ export class DocStore extends EventEmitter {
     this.active = id;
     this.selection = [];
     this.emit("active", id);
+    writeFile(this.stateFile, JSON.stringify({ active: id }) + "\n").catch(() => {});
   }
 
   async commit(id: string, next: JavDocument, info: { agent: string; summary: string; nodeIds: string[] }) {
@@ -225,29 +244,39 @@ export class DocStore extends EventEmitter {
   }
 
   private scheduleSave(id: string) {
+    this.dirty.add(id);
     clearTimeout(this.saveTimers.get(id));
     this.saveTimers.set(
       id,
       setTimeout(() => {
+        this.saveTimers.delete(id);
         const doc = this.docs.get(id);
         if (doc) this.write(id, doc).catch((err) => console.error(`[jav] no se pudo guardar ${id}:`, err));
       }, 250),
     );
   }
 
-  private async write(id: string, doc: JavDocument) {
-    const file = this.path(id);
-    const tmp = `${file}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify(doc, null, 2) + "\n");
-    await rename(tmp, file);
+  private write(id: string, doc: JavDocument): Promise<void> {
+    // Serialize writes to the same temporary file, including shutdown flushes.
+    const write = (this.writes.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const file = this.path(id);
+      const tmp = `${file}.${process.pid}.tmp`;
+      await writeFile(tmp, JSON.stringify(doc, null, 2) + "\n");
+      await rename(tmp, file);
+      if (this.docs.get(id) === doc) this.dirty.delete(id);
+    });
+    this.writes.set(id, write);
+    void write.finally(() => { if (this.writes.get(id) === write) this.writes.delete(id); }).catch(() => {});
+    return write;
   }
 
   async flush() {
-    for (const [id, timer] of this.saveTimers) {
-      clearTimeout(timer);
+    for (const timer of this.saveTimers.values()) clearTimeout(timer);
+    this.saveTimers.clear();
+    for (const id of this.dirty) {
       const doc = this.docs.get(id);
       if (doc) await this.write(id, doc);
     }
-    this.saveTimers.clear();
+    await Promise.all(this.writes.values());
   }
 }

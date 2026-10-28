@@ -4,6 +4,7 @@ dist
 documents/*.jav
 !documents/.gitkeep
 documents/.agents.json*
+documents/.jav-state.json
 .factory/
 build/
 release/

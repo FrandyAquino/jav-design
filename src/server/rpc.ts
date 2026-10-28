@@ -23,10 +23,11 @@ const str = (v: unknown, name: string): string => {
   return v;
 };
 
-function summarizeOps(ops: Op[]): string {
-  const counts = new Map<string, number>();
-  for (const op of ops) counts.set(op.op, (counts.get(op.op) ?? 0) + 1);
-  return [...counts].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k)).join(", ");
+/** Línea del feed de actividad: la primera frase del lote, sin ids, y cuántos cambios más hubo. */
+function feedSummary(...args: Parameters<typeof describeBatch>): string {
+  const [first, ...rest] = describeBatch(args[0], args[1], args[2], { ids: false }).summary;
+  if (!first) return "sin cambios";
+  return rest.length ? `${first} y ${rest.length === 1 ? "1 cambio más" : `${rest.length} cambios más`}` : first;
 }
 
 const sizeOf = (n: JavNode) => ({ width: n.width, height: n.height });
@@ -116,8 +117,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
       const result = applyOps(await store.get(id), ops);
       const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
       const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
-      await store.commit(id, result.doc, { agent, summary: intent + summarizeOps(ops), nodeIds: result.changed });
       const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
+      await store.commit(id, result.doc, { agent, summary: intent + feedSummary(result.doc, result.entries, result.bindings), nodeIds: result.changed });
       return { summary, created, bindings: result.bindings, changed: result.changed, warnings: result.warnings };
     },
 

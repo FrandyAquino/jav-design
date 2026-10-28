@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clip, describeBatch, labelOf, MAX_CREATED_LINES, type OpEntry } from "./batchReport.ts";
 import type { JavDocument, JavNode } from "./types.ts";
+import { applyOps } from "./ops.ts";
+import { starterDocument } from "./starter.ts";
 
 function makeDoc(children: JavNode[]): JavDocument {
   return {
@@ -228,4 +230,15 @@ test("nodos creados que ya no existen se omiten sin romper", () => {
   const out = describeBatch(doc, [{ index: 0, op: "insert", parent: null, created: ["ido"] }], { a: "ido" });
   assert.equal(out.summary[0], "insertó nodo (ido) en el canvas");
   assert.equal(out.created, "");
+});
+
+test("sin ids, el resumen se lee como texto para personas", () => {
+  const { doc, entries, bindings } = applyOps(starterDocument(), [
+    { op: "insert", parent: null, as: "s", node: { type: "frame", name: "Sección", children: [{ type: "text", text: "Hola" }] } },
+    { op: "update", id: "@s", props: { fill: "#ffffff" } },
+  ]);
+  const { summary } = describeBatch(doc, entries, bindings, { ids: false });
+  assert.equal(summary[0], "insertó frame «Sección» con 2 nodos en el canvas");
+  assert.equal(summary[1], "cambió fill de frame «Sección»");
+  assert.ok(summary.every((l) => !/\([a-z0-9]{6}\)/.test(l)));
 });

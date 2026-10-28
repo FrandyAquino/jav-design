@@ -75,10 +75,11 @@ function caption(label: NodeLabel): string | null {
 }
 
 /** `{tipo} «{name | texto}» ({id})` o `{tipo} ({id})`. */
-export function formatLabel(label: NodeLabel): string {
+export function formatLabel(label: NodeLabel, withId = true): string {
   const type = TYPE_NAMES[label.type] ?? label.type;
   const cap = caption(label);
-  return cap ? `${type} «${cap}» (${label.id})` : `${type} (${label.id})`;
+  const id = withId ? ` (${label.id})` : "";
+  return cap ? `${type} «${cap}»${id}` : withId ? `${type}${id}` : type;
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -100,19 +101,22 @@ export function describeBatch(
   doc: JavDocument,
   entries: OpEntry[],
   bindings: Record<string, string>,
+  /** ids: false para textos que lee una persona (feed de actividad) en vez de un agente. */
+  { ids = true }: { ids?: boolean } = {},
 ): { summary: string[]; created: string } {
+  const fmt = (l: NodeLabel) => formatLabel(l, ids);
   const label = (id: string): string => {
     const node = locate(doc, id)?.node;
-    return node ? formatLabel(labelOf(node, doc)) : `nodo (${id})`;
+    return node ? fmt(labelOf(node, doc)) : ids ? `nodo (${id})` : "un nodo";
   };
-  const target = (e: OpEntry): string => (e.target ? formatLabel(e.target) : "un nodo");
+  const target = (e: OpEntry): string => (e.target ? fmt(e.target) : "un nodo");
   const where = (p: NodeLabel | null | undefined, rootId?: string): string | null => {
     if (p === null) return "el canvas";
-    if (p) return formatLabel(p);
+    if (p) return fmt(p);
     if (!rootId) return null;
     const found = locate(doc, rootId);
     if (!found) return null;
-    return found.parent ? formatLabel(labelOf(found.parent, doc)) : "el canvas";
+    return found.parent ? fmt(labelOf(found.parent, doc)) : "el canvas";
   };
   const total = (ids: string[] | undefined, nodes?: number): number =>
     nodes ?? (ids ?? []).reduce((sum, id) => {
@@ -134,7 +138,7 @@ export function describeBatch(
         const keys = list(e.keys) || "nada";
         if (e.child) {
           const childNode = locate(doc, e.child)?.node;
-          const child = childNode ? formatLabel(labelOf(childNode, doc)) : `«${clip(e.child)}»`;
+          const child = childNode ? fmt(labelOf(childNode, doc)) : `«${clip(e.child)}»`;
           return `cambió ${keys} de ${child} en la instancia ${target(e)}`;
         }
         return `cambió ${keys} de ${target(e)}`;
