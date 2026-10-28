@@ -1,11 +1,14 @@
 import type { AgentSettings, ProviderCapabilities } from "../../core/agentSettings.ts";
 import type { AgentProvider, AgentRole, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { Op } from "../../core/ops.ts";
+import { applyDocumentDelta, type DocumentDelta } from "../../core/document-delta.ts";
 import type { JavDocument, Variable } from "../../core/types.ts";
+import { screenshot } from "./screenshot.ts";
 import { useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "./store.ts";
 
 type ServerMessage =
-  | { type: "doc"; id: string; doc: JavDocument; documents: DocInfo[] }
+  | { type: "doc"; id: string; revision?: number; doc: JavDocument; documents: DocInfo[] }
+  | { type: "doc:delta"; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[] }
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
@@ -19,6 +22,22 @@ type ServerMessage =
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
 let disconnect: (() => void) | undefined;
+let captures: Promise<void> = Promise.resolve();
+let pendingCaptures = 0;
+let documentRevision: number | null = null;
+let awaitingSnapshot = false;
+let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
+
+function requestSnapshot() {
+  if (awaitingSnapshot) return;
+  awaitingSnapshot = true;
+  send({ type: "doc:resync" });
+  const current = socket;
+  snapshotTimer = setTimeout(() => {
+    // A failed recovery must not leave a connected editor silently stuck on old data.
+    if (awaitingSnapshot && current === socket) current?.close();
+  }, 10_000);
+}
 
 function send(message: unknown) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -62,6 +81,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
   const state = useEditor.getState();
   switch (msg.type) {
     case "doc": {
+      documentRevision = Number.isSafeInteger(msg.revision) ? msg.revision! : null;
+      awaitingSnapshot = false;
+      clearTimeout(snapshotTimer);
       const switched = msg.id !== state.docId;
       useEditor.setState({
         doc: msg.doc,
@@ -70,6 +92,22 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         patches: {},
         ...(switched ? { selection: [], editingText: null, hover: null, flash: {}, presence: {}, fitRequest: state.fitRequest + 1 } : {}),
       });
+      return;
+    }
+    case "doc:delta": {
+      if (awaitingSnapshot) return;
+      if (!state.doc || documentRevision === null || !Number.isSafeInteger(msg.baseRevision) || msg.id !== state.docId || msg.baseRevision !== documentRevision ||
+        !Number.isSafeInteger(msg.revision) || msg.revision <= msg.baseRevision) {
+        requestSnapshot();
+        return;
+      }
+      try {
+        const doc = applyDocumentDelta(state.doc, msg.delta);
+        documentRevision = msg.revision;
+        useEditor.setState({ doc, documents: msg.documents, patches: {} });
+      } catch {
+        requestSnapshot();
+      }
       return;
     }
     case "activity:history":
@@ -113,16 +151,26 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "error":
       showError(msg.message);
       return;
-    case "screenshot":
-      // Capture code is substantial and only needed when an agent requests a screenshot.
-      import("./screenshot.ts").then(({ screenshot }) => screenshot(msg.id, msg.scale, msg.context))
-        .then((data) => {
+    case "screenshot": {
+      if (pendingCaptures >= 16) {
+        ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: "hay demasiadas capturas pendientes" }));
+        return;
+      }
+      const docId = state.docId;
+      pendingCaptures++;
+      // Large canvas captures allocate image buffers; never run several in parallel.
+      captures = captures.then(async () => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        try {
+          if (useEditor.getState().docId !== docId) throw new Error("el documento cambió antes de la captura");
+          const data = await screenshot(msg.id, msg.scale, msg.context);
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
-        })
-        .catch((err: unknown) =>
-          ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) })),
-        );
+        } catch (err) {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) }));
+        }
+      }).finally(() => { pendingCaptures--; });
       return;
+    }
   }
 }
 
@@ -133,12 +181,17 @@ export function connect() {
   let retry: ReturnType<typeof setTimeout> | undefined;
   let current: WebSocket;
   const open = () => {
+    if (stopped) return;
     const ws = new WebSocket(url);
     current = socket = ws;
     ws.onopen = () => {
       if (stopped || socket !== ws) return;
+      documentRevision = null;
+      awaitingSnapshot = false;
+      clearTimeout(snapshotTimer);
       useEditor.setState({ connected: true });
       publishSelection(useEditor.getState().selection);
+      send({ type: "doc:subscribe", protocol: 1 });
     };
     ws.onmessage = (event) => {
       if (stopped || socket !== ws) return;
@@ -147,6 +200,7 @@ export function connect() {
     };
     ws.onclose = () => {
       if (stopped || socket !== ws) return;
+      clearTimeout(snapshotTimer);
       useEditor.setState({ connected: false });
       retry = setTimeout(open, 1200);
     };
@@ -155,6 +209,7 @@ export function connect() {
     stopped = true;
     clearTimeout(retry);
     clearTimeout(errorTimer);
+    clearTimeout(snapshotTimer);
     current.onopen = current.onmessage = current.onclose = null;
     current.close();
     if (socket === current) {

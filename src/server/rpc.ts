@@ -1,4 +1,5 @@
 import { exportHtml } from "../core/exportHtml.ts";
+import { cloneDocumentData } from "../core/clone.ts";
 import { exportReact } from "../core/exportReact.ts";
 import { importKit, kitById, KITS } from "../core/kits/index.ts";
 import { describeBatch } from "../core/batchReport.ts";
@@ -181,7 +182,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
       const doc = await store.get(id);
       const kit = importKit(doc, str(p.kit, "kit"), p.includeDemo !== false);
       // Variables y nodos en un solo cambio, para que deshacer lo revierta entero.
-      const withVars = structuredClone(doc);
+      const withVars = cloneDocumentData(doc);
       Object.assign(withVars.variables, kit.variables);
       const result = applyOps(withVars, kit.ops);
       const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";

@@ -1,0 +1,56 @@
+{
+  "runtime": "24.22.1",
+  "arch": "arm64",
+  "results": [
+    {
+      "nodes": 1000,
+      "images": 0,
+      "edits": 100,
+      "initialSnapshotBytes": 66196,
+      "fullUpdateBytes": 6619784,
+      "incrementalUpdateBytes": 33474,
+      "reductionPercent": 99.4943339540988,
+      "fullSend": {
+        "medianMs": 0.08662499999999795,
+        "p95Ms": 0.204166999999984
+      },
+      "incrementalSend": {
+        "medianMs": 0.5222500000000139,
+        "p95Ms": 0.8153750000000031
+      },
+      "fullReceive": {
+        "medianMs": 0.12970799999999372,
+        "p95Ms": 0.15537499999999227
+      },
+      "incrementalReceive": {
+        "medianMs": 0.19695799999999508,
+        "p95Ms": 0.2618750000000034
+      }
+    },
+    {
+      "nodes": 1004,
+      "images": 4,
+      "edits": 100,
+      "initialSnapshotBytes": 1464660,
+      "fullUpdateBytes": 146466784,
+      "incrementalUpdateBytes": 33574,
+      "reductionPercent": 99.97707739660619,
+      "fullSend": {
+        "medianMs": 0.5671249999999759,
+        "p95Ms": 0.6053749999999809
+      },
+      "incrementalSend": {
+        "medianMs": 0.5909169999999904,
+        "p95Ms": 0.9680000000000177
+      },
+      "fullReceive": {
+        "medianMs": 0.5742500000000064,
+        "p95Ms": 0.6414580000000001
+      },
+      "incrementalReceive": {
+        "medianMs": 0.22825000000000273,
+        "p95Ms": 0.33950000000001523
+      }
+    }
+  ]
+}

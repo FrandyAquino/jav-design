@@ -1,0 +1,98 @@
+servidor aislado en :4592 · documentos en /var/folders/1j/hv4ptltn1kv8mfn9cptl4b200000gn/T/jav-smoke-C4h9p3/documents · editor conectado
+[jav-mcp] listo (agente: Jav Smoke, servidor: http://127.0.0.1:4592)
+herramientas (17): jav_get_state, jav_list_documents, jav_open_document, jav_create_document, jav_get_nodes, jav_search_nodes, jav_batch_design, jav_get_variables, jav_set_variables, jav_screenshot, jav_find_space, jav_export_html, jav_export_react, jav_list_kits, jav_import_kit, jav_undo, jav_get_guidelines
+documento: Jav Starter · editor: true · componentes: Jav/Button, Jav/Badge, Jav/StatCard, Jav/Encabezado de sección
+
+· Login móvil
+lote aplicado · alias: { screen: 'bqg6sc', form: 'dgkbeo', cta: 'fm7ngi' }
+  ✓ summary con una frase por op (9)
+  ✓ created lista los alias del login
+  ✓ summary de update sobre instancia/hijo
+error esperado: Error: op[0]: node: Unrecognized key: "colour"
+  ✓ un lote inválido devuelve error
+búsqueda 'login': Jav Mobile · Login (bqg6sc)
+captura: /tmp/jav-review-smoke/login.png · bqg6sc: 390×844px
+  ✓ captura sin context: mismo texto y tamaño que antes
+captura: /tmp/jav-review-smoke/dashboard.png · jav-dashboard: 1280×800px
+HTML escrito en /tmp/jav-review-smoke/login.html (6805 bytes)
+
+· Testimonios (spec 006)
+summary:
+  insertó frame «Testimonios» (x4y9dd) en el canvas
+  insertó instancia «Encabezado de sección» (muycdn) en frame «Testimonios» (x4y9dd)
+  insertó frame «Tarjetas» (gpg53w) en frame «Testimonios» (x4y9dd)
+  insertó frame «Tarjeta testimonio» (fb4yo9) con 6 nodos en frame «Tarjetas» (gpg53w)
+  repitió frame «Tarjeta testimonio» (fb4yo9) 2 veces (12 nodos)
+  cambió color de texto «Cita» (f25ol2)
+created:
+  x4y9dd · frame «Testimonios» @sec
+    muycdn · instancia «Encabezado de sección» @head
+    gpg53w · frame «Tarjetas» @row
+      fb4yo9 · frame «Tarjeta testimonio» @t1
+        w5ncpx · frame «Cabecera»
+          e7ms6u · icono «Marca»
+          al75v3 · texto «Empresa»
+        zw3a8n · texto «Cita»
+        cdedsj · texto «Autor»
+      mp6bjs · frame «Tarjeta testimonio» @t2
+        xivoyn · frame «Cabecera»
+          zid6bq · icono «Marca»
+  …
+warnings: [
+  'op[3] · icono "chrome" no existe en Lucide 1.62.0; se verá como circle-question-mark. Parecidos: "home".'
+]
+bindings: {
+  sec: 'x4y9dd',
+  head: 'muycdn',
+  row: 'gpg53w',
+  t1: 'fb4yo9',
+  t2: 'mp6bjs',
+  't2.Cita': 'f25ol2',
+  't2.Autor': 'qxw4rc',
+  't2.Empresa': 'iw2ai7',
+  t3: 'cuuz4u',
+  't3.Cita': 'd9tr39',
+  't3.Autor': 'enefaz',
+  't3.Empresa': 'mgds56'
+}
+  ✓ summary con 6 frases
+  ✓ summary de repeat: «repitió … 2 veces (n nodos)»
+  ✓ summary del update sobre @t2.Cita
+  ✓ created incluye todos los alias
+  ✓ created nombra la instancia del Encabezado de sección
+  ✓ created lista los descendientes sin alias de las 3 tarjetas
+  ✓ bindings con alias @t2.Cita
+  ✓ bindings con alias @t3.Autor
+  ✓ changed conserva su forma (array de ids)
+  ✓ un warning por el icono «chrome» con sugerencia o nota de marcas
+  ✓ tres tarjetas con citas distintas
+  ✓ las tres cabeceras guardan stroke.sides ["bottom"]
+  ✓ el update sobre @t2.Cita se aplicó
+captura: /tmp/jav-review-smoke/testimonios.png · x4y9dd: 1200×451px
+captura: /tmp/jav-review-smoke/testimonio-contexto.png · mp6bjs: 581×398px con 120 px de contexto; el nodo ocupa x 120, y 120, 341×158 px dentro de la imagen
+  ✓ captura con context 120: texto con la posición del nodo
+  ✓ imagen = nodo + 2×120 px y el nodo en (120, 120)
+
+· Export React compilado
+Escrito /var/folders/1j/hv4ptltn1kv8mfn9cptl4b200000gn/T/jav-smoke-C4h9p3/react-app/src/Testimonios.tsx (componente Testimonios) y /var/folders/1j/hv4ptltn1kv8mfn9cptl4b200000gn/T/jav-smoke-C4h9p3/react-app/src/jav-starter.theme.css. Importa jav-starter.theme.css después de @import "tailwindcss". Requiere lucide-react si hay iconos.
+  ✓ el TSX importa CircleQuestionMark (y no Chrome) de lucide-react
+  ✓ el TSX usa <JavEncabezadoDeSeccion title=…>
+  ✓ el TSX lleva inset-shadow-[0_-1px_0_0_var(--color-jav-line)]
+  ✓ tokens tipográficos en el export (text-jav-h2 / --text-jav-h2)
+  ✓ el CSS compilado tiene la clase inset-shadow-[…] y --tw-inset-shadow
+  ✓ el CSS compilado tiene text-jav-h2
+  ✓ el JS compilado incluye el icono CircleQuestionMark
+captura: /tmp/jav-review-smoke/testimonios-react.png · 1200×451px (canvas: 1200×451px)
+  ✓ el React compilado mide lo mismo que la captura del canvas (±2/±4 px)
+HTML escrito en /tmp/jav-review-smoke/testimonios.html (8321 bytes)
+
+· Kits
+  ✓ kit Jav trae Jav/Encabezado de sección
+  ✓ kit shadcn trae sh-section-heading
+  ✓ kit shadcn añade text.size.h2 y text.weight.semibold
+  ✓ variables tipográficas en el documento (jav.text.size.h2 = 32, text.size.h2 = 30)
+# Flujo de trabajo Jav
+  ✓ el editor no lanzó errores de JavaScript
+
+Salida en /tmp/jav-review-smoke
+Todas las comprobaciones pasaron.

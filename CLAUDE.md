@@ -24,6 +24,8 @@ Canvas de diseño local para trabajar con agentes vía MCP. Código original (no
 ## Convenciones
 
 - Toda mutación pasa por `applyOps` (atómica, valida con zod). El editor también envía ops; no edites documentos a mano.
+- Para copiar documentos/nodos validados usa `cloneDocumentData`: aísla objetos y arreglos sin duplicar las cadenas de imágenes en cada paso del historial. Solo admite el modelo JSON de `.jav`, no clases ni ciclos. El store conserva 100 pasos de historial; solo expulsa de caché documentos inactivos sin cambios pendientes ni historial.
+- La sincronización del editor usa `doc:subscribe` (protocol 1) para recibir `doc:delta` con revisiones; un desajuste solicita `doc:resync`. Conexión inicial, cambio de documento y clientes antiguos reciben snapshots `doc`. Los deltas son datos autoritativos, no ops que deban volver a ejecutarse; conserva la recuperación por snapshot al cambiar el protocolo.
 - Ids de nodos dentro de instancias: `instancia/idHijo`; `update` sobre ellos escribe `overrides`.
 - Valores `$nombre` se resuelven contra `doc.variables`.
 - Los ids son únicos en todo el documento, también dentro de componentes (prefíjalos: `btn-label`, `sh-card-title`). Hay una prueba que lo exige para cada kit.

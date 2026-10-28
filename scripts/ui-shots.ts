@@ -73,6 +73,10 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.eval(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="jav-dashboard"]'); const r = el?.getBoundingClientRect(); if (!r) return; for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + 20, clientY: r.top + 20, button: 0, pointerId: 1 })); })()`);
     },
   },
+  "panels-closed": {
+    about: "Paneles ocultos con el botón de la barra superior: el canvas ocupa todo el ancho",
+    run: async (p) => void (await p.click('button[aria-label="Ocultar paneles"]')),
+  },
   variables: { about: "Pestaña Variables", run: async (p) => void (await p.tab("Variables")) },
   "agent-empty": {
     about: "Chat de agentes vacío",
@@ -386,7 +390,7 @@ const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
 const KEEP_FOCUS = new Set(["tooltip-keyboard", "layers-keyboard", "agent-role-menu", "agent-model-menu", "agent-model-effort", "agent-model-keyboard", "agent-permissions-menu", "agent-long-menu", "agent-plan", "export-menu", "layer-rename"]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide"]);
+const DIRTY = new Set(["panels-closed", "narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide"]);
 
 const children: ChildProcess[] = [];
 const tmp = mkdtempSync(join(tmpdir(), "jav-shots-"));

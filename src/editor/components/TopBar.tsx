@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, Palette, Redo2, Scan, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { locate } from "../../core/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../lib/net.ts";
@@ -38,6 +38,25 @@ function MenuItem({ icon, title, detail, href, onClick, disabled }: { icon: Reac
   return (
     <button role="menuitem" className={cls} onClick={onClick}>
       {body}
+    </button>
+  );
+}
+
+function PanelsToggle() {
+  const open = useEditor((s) => s.panels);
+  const togglePanels = useEditor((s) => s.togglePanels);
+  const label = open ? "Ocultar paneles" : "Mostrar paneles";
+  return (
+    <button
+      data-tip={label}
+      aria-label={label}
+      aria-pressed={!open}
+      aria-keyshortcuts="Meta+\\"
+      onClick={togglePanels}
+      // Márgenes negativos: el icono queda a la misma distancia del nombre y del separador.
+      className="-mr-2 -ml-1 grid size-8 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
+    >
+      {open ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
     </button>
   );
 }
@@ -106,6 +125,7 @@ export function TopBar() {
         <JavLogo />
         <span className="text-[13px] font-semibold tracking-tight text-fg">Jav Design</span>
       </div>
+      <PanelsToggle />
       <div className="mx-1 h-5 w-px bg-line" />
       <Popover
         align="left"

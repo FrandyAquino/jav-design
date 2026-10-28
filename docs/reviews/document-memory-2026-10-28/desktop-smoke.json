@@ -1,0 +1,11 @@
+{
+  "firstLoadMs": 896.4616249999999,
+  "electron": "44.10.0",
+  "node": "24.22.1",
+  "sandbox": true,
+  "isolated": true,
+  "nodeIntegration": false,
+  "shutdownSaved": true,
+  "serverStopped": true,
+  "cspBlockedInlineScript": true
+}

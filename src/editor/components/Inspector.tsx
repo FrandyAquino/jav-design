@@ -46,13 +46,15 @@ export function Inspector() {
   // Un solo ancho para las tres pestañas: cambiar de pestaña no mueve el canvas.
   // Mínimo 320 porque el chat no cabe en menos.
   const panel = usePanelWidth("right", 340, 320, 680);
+  const shown = useEditor((s) => s.panels);
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
     { id: "agent", label: "Agente" },
   ];
   return (
-    <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-l border-line bg-panel">
+    // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
+    <aside hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-l border-line bg-panel">
       <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />
       <div role="tablist" aria-label="Panel" className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-1.5">
         {tabs.map((t) => (
@@ -510,6 +512,7 @@ const SHORTCUTS: [string, string][] = [
   ["⌘Z · ⇧⌘Z", "Deshacer · rehacer"],
   ["⌘⌥K", "Convertir en componente"],
   ["⇧1", "Ajustar a pantalla"],
+  ["⌘\\", "Mostrar u ocultar paneles"],
 ];
 
 function DocumentInfo() {

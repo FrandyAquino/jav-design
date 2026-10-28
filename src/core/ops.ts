@@ -1,4 +1,5 @@
 import { countNodes, labelOf, type NodeLabel, type OpEntry } from "./batchReport.ts";
+import { cloneDocumentData } from "./clone.ts";
 import { FALLBACK_ICON, iconWarning } from "./icons.ts";
 import { newId } from "./id.ts";
 import { JavValidationError, parseNodeInput, parseUpdateProps, reservedKeyMessage, reservedSegment, type NodeInput } from "./schema.ts";
@@ -52,7 +53,7 @@ export function applyOps(source: JavDocument, ops: Op[]): BatchResult {
   if (ops.length > MAX_OPS_PER_BATCH) {
     throw new JavValidationError(`máximo ${MAX_OPS_PER_BATCH} operaciones por lote; divide el trabajo`);
   }
-  const doc = structuredClone(source);
+  const doc = cloneDocumentData(source);
   const ctx: Ctx = {
     taken: collectIds(doc),
     bindings: {},
@@ -200,7 +201,7 @@ function insertAt(list: JavNode[], node: JavNode, index: number | undefined) {
 
 /** Copia profunda con ids nuevos; `map` recibe id original → id de la copia. */
 function cloneWithNewIds(node: JavNode, ctx: Ctx, map: Map<string, string>): JavNode {
-  const copy = structuredClone(node);
+  const copy = cloneDocumentData(node);
   const renew = (n: JavNode) => {
     countCreated(ctx);
     const fresh = newId(ctx.taken);
@@ -489,7 +490,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const items = parseRepeatItems(op.items);
       // Se clona desde una instantánea: si el destino está dentro del original, las copias ya
       // insertadas no deben aparecer en las siguientes (quedarían anidadas). Igual que duplicate.
-      const snapshot = structuredClone(found.node);
+      const snapshot = cloneDocumentData(found.node);
       // Contenedor y posición inicial; las copias quedan consecutivas en el orden de items.
       let list: JavNode[];
       let parent: JavNode | null;

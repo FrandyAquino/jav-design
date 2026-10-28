@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { slugify } from "../core/id.ts";
+import { cloneDocumentData } from "../core/clone.ts";
 import { repairDocument, validateDocument } from "../core/schema.ts";
 import { KITS, kitById, kitDocument } from "../core/kits/index.ts";
 import { blankDocument, starterDocument } from "../core/starter.ts";
@@ -23,10 +24,14 @@ export interface DocInfo {
 }
 
 const HISTORY_LIMIT = 100;
+const READ_CACHE_LIMIT = 8;
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 
 export class DocStore extends EventEmitter {
   private docs = new Map<string, JavDocument>();
+  private loading = new Map<string, Promise<JavDocument>>();
+  private metadata = new Map<string, { signature: string; info: DocInfo }>();
+  private allocatedIds = new Set<string>();
   private undoStack = new Map<string, JavDocument[]>();
   private redoStack = new Map<string, JavDocument[]>();
   private saveTimers = new Map<string, NodeJS.Timeout>();
@@ -78,16 +83,60 @@ export class DocStore extends EventEmitter {
 
   async list(): Promise<DocInfo[]> {
     const out: DocInfo[] = [];
-    for (const id of await this.fileIds()) {
-      const doc = await this.get(id).catch(() => null);
-      if (doc) out.push({ id, name: doc.name, updatedAt: doc.meta.updatedAt });
+    const ids = await this.fileIds();
+    const present = new Set(ids);
+    for (const id of this.metadata.keys()) if (!present.has(id)) this.metadata.delete(id);
+    for (const id of ids) {
+      const cached = this.docs.get(id);
+      if (cached) {
+        out.push({ id, name: cached.name, updatedAt: cached.meta.updatedAt });
+        continue;
+      }
+      try {
+        const info = await stat(this.path(id));
+        const signature = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+        const known = this.metadata.get(id);
+        if (known?.signature === signature) { out.push({ ...known.info }); continue; }
+        // Validate external files as before, but do not retain their nodes/images just to list them.
+        const doc = await this.readDocument(id);
+        const entry = { id, name: doc.name, updatedAt: doc.meta.updatedAt };
+        this.metadata.set(id, { signature, info: entry });
+        out.push({ ...entry });
+      } catch {
+        this.metadata.delete(id);
+        // Invalid/deleted documents are omitted, as in the original listing.
+      }
     }
     return out;
   }
 
   async get(id = this.active): Promise<JavDocument> {
     const cached = this.docs.get(id);
-    if (cached) return cached;
+    if (cached) {
+      this.docs.delete(id);
+      this.docs.set(id, cached);
+      return cached;
+    }
+    const pending = this.loading.get(id);
+    if (pending) return pending;
+    const load = this.readDocument(id).then((doc) => {
+      this.docs.set(id, doc);
+      this.evictReadCache();
+      return doc;
+    });
+    this.loading.set(id, load);
+    try { return await load; }
+    finally { if (this.loading.get(id) === load) this.loading.delete(id); }
+  }
+
+  /** Only clean, read-only documents are evictable. Undo/redo and pending saves stay intact. */
+  private evictReadCache() {
+    const evictable = [...this.docs.keys()].filter((id) => id !== this.active && !this.dirty.has(id) && !this.writes.has(id) &&
+      !this.undoStack.get(id)?.length && !this.redoStack.get(id)?.length);
+    while (evictable.length > READ_CACHE_LIMIT) this.docs.delete(evictable.shift()!);
+  }
+
+  private async readDocument(id: string): Promise<JavDocument> {
     let raw: string;
     try {
       raw = await readFile(this.path(id), "utf8");
@@ -118,7 +167,6 @@ export class DocStore extends EventEmitter {
       throw new Error(`"${id}.jav" no se puede abrir: ${err instanceof Error ? err.message : String(err)}`);
     }
     doc.variables ??= {};
-    this.docs.set(id, doc);
     return doc;
   }
 
@@ -146,13 +194,15 @@ export class DocStore extends EventEmitter {
     const existing = new Set(await this.fileIds());
     const base = slugify(name) || "documento";
     let id = base;
-    for (let n = 2; existing.has(id) || this.docs.has(id); n++) id = `${base}-${n}`;
+    for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
     // Se reserva el id antes de escribir: dos importaciones a la vez no pueden elegir el mismo.
+    this.allocatedIds.add(id);
     this.docs.set(id, parsed);
     try {
       await this.write(id, parsed);
     } catch (err) {
       this.docs.delete(id);
+      this.allocatedIds.delete(id);
       throw err;
     }
     return { id, dropped };
@@ -166,17 +216,19 @@ export class DocStore extends EventEmitter {
     const existing = new Set(await this.fileIds());
     const base = slugify(name);
     let id = base;
-    for (let n = 2; existing.has(id) || this.docs.has(id); n++) id = `${base}-${n}`;
+    for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
     const doc = template === "blank" ? blankDocument(name) : template === "starter" ? starterDocument(name) : kitDocument(template, name);
+    this.allocatedIds.add(id);
     this.docs.set(id, doc);
     try { await this.write(id, doc); }
-    catch (err) { this.docs.delete(id); throw err; }
+    catch (err) { this.docs.delete(id); this.allocatedIds.delete(id); throw err; }
     return id;
   }
 
   async activate(id: string) {
     await this.get(id);
     this.active = id;
+    this.evictReadCache();
     this.selection = [];
     this.emit("active", id);
     writeFile(this.stateFile, JSON.stringify({ active: id }) + "\n").catch(() => {});
@@ -221,7 +273,7 @@ export class DocStore extends EventEmitter {
   }
 
   async setVariables(id: string, patch: Record<string, Variable | null>, agent: string) {
-    const doc = structuredClone(await this.get(id));
+    const doc = cloneDocumentData(await this.get(id));
     for (const [name, value] of Object.entries(patch)) {
       if (value === null) delete doc.variables[name];
       else doc.variables[name] = value;
@@ -263,10 +315,14 @@ export class DocStore extends EventEmitter {
       const tmp = `${file}.${process.pid}.tmp`;
       await writeFile(tmp, JSON.stringify(doc, null, 2) + "\n");
       await rename(tmp, file);
+      this.metadata.delete(id);
       if (this.docs.get(id) === doc) this.dirty.delete(id);
     });
     this.writes.set(id, write);
-    void write.finally(() => { if (this.writes.get(id) === write) this.writes.delete(id); }).catch(() => {});
+    void write.finally(() => {
+      if (this.writes.get(id) === write) this.writes.delete(id);
+      this.evictReadCache();
+    }).catch(() => {});
     return write;
   }
 

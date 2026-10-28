@@ -11,7 +11,9 @@ Estética: herramienta profesional oscura, densa pero respirable, precisa. Refer
 ## Tokens (src/editor/styles.css → clases Tailwind)
 | Uso | Token / clase |
 |---|---|
-| Fondo del canvas | `bg-canvas` #101014 |
+| Fondo de la app | `bg-canvas` #101014 |
+| Lienzo de diseño | `--color-stage` #2e2e35 con puntos `--color-stage-dot` #3c3c45 (se ocultan si la cuadrícula baja de 8 px). Texto sobre el lienzo: `text-muted-hi` (muted no llega a AA) |
+| Scroll | pulgar #44444f (hover #5a5a67), pista transparente: distinto del panel y del lienzo |
 | Paneles | `bg-panel` #17171c · elevado/hover/activo `bg-panel-hi` #2a2a33 |
 | Campos | `bg-field` #222229 |
 | Bordes y divisores | `border-line` #2a2a32 (1 px, nunca más gruesos) |

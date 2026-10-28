@@ -1,6 +1,7 @@
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
  * Dónde pueden escribir las exportaciones del MCP.
@@ -43,21 +44,47 @@ export function exportTarget(raw: string, opts: { sandbox: boolean; root?: strin
 }
 
 /** Escribe un archivo generado sin seguir enlaces simbólicos ni pisar archivos ajenos. */
-export async function writeGenerated(path: string, content: string, opts: { allowedExt: string[]; overwrite?: boolean }) {
+export async function writeGenerated(path: string, content: string, opts: { allowedExt: string[]; overwrite?: boolean; sandboxRoot?: string }) {
   if (!opts.allowedExt.includes(extname(path).toLowerCase())) {
     throw new ExportPathError(`extensión no permitida (${extname(path) || "sin extensión"}); usa ${opts.allowedExt.join(", ")}`);
   }
-  const info = await lstat(path).catch(() => null);
+  const dir = dirname(path);
+  if (opts.sandboxRoot) {
+    const root = resolve(opts.sandboxRoot);
+    const parts = relative(root, dir).split(sep).filter(Boolean);
+    if (parts.includes("..") || isAbsolute(relative(root, dir))) throw new ExportPathError("la exportación sale del sandbox");
+    await mkdir(root, { recursive: true });
+    let parent = root;
+    // Validate each existing parent before creating its descendants. A symlink must never
+    // turn a lexically safe agent path into a write outside the export directory.
+    for (const part of parts) {
+      parent = join(parent, part);
+      await mkdir(parent).catch((err: NodeJS.ErrnoException) => { if (err.code !== "EEXIST") throw err; });
+      const info = await lstat(parent);
+      if (info.isSymbolicLink() || !info.isDirectory()) throw new ExportPathError("no se exporta a través de enlaces simbólicos en el sandbox");
+    }
+  } else {
+    await mkdir(dir, { recursive: true });
+  }
+  const info = await lstat(path).catch((err: NodeJS.ErrnoException) => { if (err.code !== "ENOENT") throw err; return null; });
   if (info?.isSymbolicLink()) throw new ExportPathError(`${path} es un enlace simbólico; no se escribe a través de enlaces`);
   if (info && !info.isFile()) throw new ExportPathError(`${path} no es un archivo`);
-  if (info && !opts.overwrite) {
-    const head = (await readFile(path, "utf8").catch(() => "")).slice(0, 400);
-    if (!GENERATED_MARKERS.some((m) => head.includes(m))) {
-      throw new ExportPathError(`${path} ya existe y no lo generó Jav Design; usa overwrite: true para reemplazarlo`);
+  const file = await open(path, constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK | (info ? 0 : constants.O_CREAT | constants.O_EXCL));
+  try {
+    if (!(await file.stat()).isFile()) throw new ExportPathError(`${path} no es un archivo`);
+    if (info && !opts.overwrite) {
+      const buffer = Buffer.alloc(400);
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+      const head = buffer.subarray(0, bytesRead).toString("utf8");
+      if (!GENERATED_MARKERS.some((m) => head.includes(m))) {
+        throw new ExportPathError(`${path} ya existe y no lo generó Jav Design; usa overwrite: true para reemplazarlo`);
+      }
     }
+    await file.truncate(0);
+    await file.writeFile(content);
+  } finally {
+    await file.close();
   }
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content);
 }
 
 /**

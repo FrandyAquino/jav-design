@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -48,6 +48,18 @@ test("en sandbox se detectan imágenes y variables con URL remota (canal de exfi
   // Un texto que menciona una URL no se carga: está permitido.
   assert.equal(findRemoteUrl([{ op: "insert", node: { type: "text", text: "Visita https://jav.studio" } }]), null);
   assert.equal(findRemoteUrl([{ op: "insert", node: { type: "image", src: "data:image/png;base64,AAAA" } }]), null);
+});
+
+test("sandbox exports reject symlink parents before creating files or directories outside the root", async () => {
+  const sandboxRoot = mkdtempSync(join(tmpdir(), "jav-sandbox-"));
+  const outside = mkdtempSync(join(tmpdir(), "jav-outside-"));
+  symlinkSync(outside, join(sandboxRoot, "escape"));
+  await assert.rejects(writeGenerated(join(sandboxRoot, "escape", "new-folder", "App.tsx"), "x", { allowedExt: [".tsx"], sandboxRoot }), /enlaces simbólicos/);
+  assert.equal(existsSync(join(outside, "new-folder")), false);
+  await assert.rejects(writeGenerated(join(outside, "App.tsx"), "x", { allowedExt: [".tsx"], sandboxRoot }), /sandbox/);
+  const safe = join(sandboxRoot, "components", "App.tsx");
+  await writeGenerated(safe, "// Generado por Jav Design\n", { allowedExt: [".tsx"], sandboxRoot });
+  assert.match(readFileSync(safe, "utf8"), /Generado/);
 });
 
 test("en sandbox se bloquea una URL remota en overrides de repeat y duplicate", () => {

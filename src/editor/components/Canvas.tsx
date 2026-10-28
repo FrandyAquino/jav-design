@@ -470,6 +470,8 @@ export function Canvas() {
 
   const cursor = panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair";
   const grid = 24 * camera.zoom;
+  // Con la cuadrícula muy apretada los puntos taparían el fondo: por debajo de 8 px no se dibujan.
+  const dots = grid >= 8;
 
   return (
     <div
@@ -477,8 +479,8 @@ export function Canvas() {
       className="relative h-full w-full overflow-hidden select-none"
       style={{
         cursor,
-        backgroundColor: "var(--color-canvas)",
-        backgroundImage: "radial-gradient(var(--color-canvas-dot) 1px, transparent 1px)",
+        backgroundColor: "var(--color-stage)",
+        backgroundImage: dots ? "radial-gradient(var(--color-stage-dot) 1px, transparent 1px)" : "none",
         backgroundSize: `${grid}px ${grid}px`,
         backgroundPosition: `${camera.x}px ${camera.y}px`,
       }}

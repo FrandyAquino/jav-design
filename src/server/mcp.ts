@@ -270,7 +270,7 @@ server.registerTool(
       const { html } = (await call("exportHtml", { docId: args.docId, id: args.id })) as { html: string };
       if (!args.path) return html;
       const target = exportTarget(args.path, { sandbox: sandboxed() });
-      await writeGenerated(target, html, { allowedExt: [".html", ".htm"], overwrite: args.overwrite });
+      await writeGenerated(target, html, { allowedExt: [".html", ".htm"], overwrite: args.overwrite, sandboxRoot: sandboxed() ? EXPORT_ROOT : undefined });
       return `HTML escrito en ${target} (${html.length} bytes)`;
     }),
 );
@@ -291,8 +291,9 @@ server.registerTool(
       const dir = exportTarget(args.dir, { sandbox: sandboxed() });
       const tsxPath = join(dir, `${out.name}.tsx`);
       const cssPath = join(dir, out.themeFile);
-      await writeGenerated(tsxPath, out.tsx, { allowedExt: [".tsx"], overwrite: args.overwrite });
-      await writeGenerated(cssPath, out.css, { allowedExt: [".css"], overwrite: args.overwrite });
+      const sandboxRoot = sandboxed() ? EXPORT_ROOT : undefined;
+      await writeGenerated(tsxPath, out.tsx, { allowedExt: [".tsx"], overwrite: args.overwrite, sandboxRoot });
+      await writeGenerated(cssPath, out.css, { allowedExt: [".css"], overwrite: args.overwrite, sandboxRoot });
       return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos.`;
     }),
 );

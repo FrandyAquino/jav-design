@@ -39,6 +39,14 @@ function loadFollow(): boolean {
   }
 }
 
+function loadPanels(): boolean {
+  try {
+    return localStorage.getItem("jav.panels.open") !== "0";
+  } catch {
+    return true;
+  }
+}
+
 export interface DocInfo {
   id: string;
   name: string;
@@ -68,6 +76,8 @@ interface EditorState {
   setFollow: (follow: boolean) => void;
   error: string | null;
   tab: InspectorTab;
+  /** Paneles laterales visibles (capas a la izquierda; diseño, variables y agente a la derecha). Se ocultan juntos. */
+  panels: boolean;
   fitRequest: number;
   providers: ProviderInfo[];
   /** Modelos, esfuerzos y presupuesto que admite cada proveedor (llega del servidor). */
@@ -82,12 +92,15 @@ interface EditorState {
   setCamera: (camera: Camera) => void;
   setEditingText: (id: string | null) => void;
   setPatches: (patches: Record<string, Partial<NodeProps>>) => void;
+  /** Cambiar de pestaña muestra los paneles si estaban ocultos. */
   setTab: (tab: InspectorTab) => void;
+  setPanels: (open: boolean) => void;
+  togglePanels: () => void;
   requestFit: () => void;
   setActiveThread: (id: string | null) => void;
 }
 
-export const useEditor = create<EditorState>((set) => ({
+export const useEditor = create<EditorState>((set, get) => ({
   connected: false,
   docId: "",
   doc: null,
@@ -104,6 +117,7 @@ export const useEditor = create<EditorState>((set) => ({
   follow: loadFollow(),
   error: null,
   tab: "design",
+  panels: loadPanels(),
   fitRequest: 0,
   providers: [],
   capabilities: null,
@@ -116,7 +130,20 @@ export const useEditor = create<EditorState>((set) => ({
   setCamera: (camera) => set({ camera }),
   setEditingText: (editingText) => set({ editingText }),
   setPatches: (patches) => set({ patches }),
-  setTab: (tab) => set({ tab }),
+  setTab: (tab) => {
+    set({ tab });
+    get().setPanels(true);
+  },
+  setPanels: (panels) => {
+    if (get().panels === panels) return;
+    try {
+      localStorage.setItem("jav.panels.open", panels ? "1" : "0");
+    } catch {
+      // Sin almacenamiento: se recuerda solo en esta sesión.
+    }
+    set({ panels });
+  },
+  togglePanels: () => get().setPanels(!get().panels),
   requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
   setFollow: (follow) => {
     try {

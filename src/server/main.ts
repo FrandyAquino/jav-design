@@ -5,8 +5,9 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { CAPABILITIES } from "../core/agentSettings.ts";
 import type { AgentProvider, AgentRole } from "../core/chat.ts";
 import type { Op } from "../core/ops.ts";
+import { createDocumentDelta } from "../core/document-delta.ts";
 import { findResolved } from "../core/resolve.ts";
-import type { Variable } from "../core/types.ts";
+import type { JavDocument, Variable } from "../core/types.ts";
 import { AgentRunner } from "./agents.ts";
 import { createRpc, type EditorBridge } from "./rpc.ts";
 import { DocStore } from "./store.ts";
@@ -40,6 +41,9 @@ await agents.init();
 
 // ── Puente con el editor ──────────────────────────────────────────────
 const editors = new Set<WebSocket>();
+const documentClients = new Map<WebSocket, { incremental: boolean; revision: number | null }>();
+let documentRevision = 0;
+let published: { id: string; revision: number; doc: JavDocument } | null = null;
 const pending = new Map<number, { target: WebSocket; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
 let reqSeq = 0;
 
@@ -102,17 +106,40 @@ function broadcast(message: unknown) {
   for (const ws of editors) send(ws, data);
 }
 
-function send(ws: WebSocket, data: string) {
-  if (ws.readyState !== ws.OPEN) return;
+function send(ws: WebSocket, data: string): boolean {
+  if (ws.readyState !== ws.OPEN) return false;
   // A suspended editor must not accumulate an unbounded queue of full documents.
-  if (ws.bufferedAmount > 32 * 1024 * 1024) { ws.terminate(); return; }
+  if (ws.bufferedAmount > 32 * 1024 * 1024) { ws.terminate(); return false; }
   ws.send(data);
+  return true;
 }
 
-async function sendDoc(ws?: WebSocket) {
-  const message = { type: "doc", id: store.active, doc: await store.get(), documents: await store.list() };
-  if (ws) send(ws, JSON.stringify(message));
-  else broadcast(message);
+async function sendDoc(ws?: WebSocket, forceSnapshot = false) {
+  const id = store.active;
+  const revision = documentRevision;
+  const doc = await store.get(id);
+  const documents = await store.list();
+  const latest = await store.get(id);
+  // An open/edit can finish while listing documents. Never publish an obsolete snapshot.
+  if (store.active !== id || documentRevision !== revision || latest !== doc) { scheduleDoc(); return; }
+  let snapshot: string | undefined;
+  let delta: string | undefined;
+  for (const target of ws ? [ws] : editors) {
+    const client = documentClients.get(target);
+    if (!client || (!forceSnapshot && client.revision === revision)) continue;
+    let data: string;
+    if (!forceSnapshot && client.incremental && published?.id === id && client.revision === published.revision && published.revision !== revision) {
+      delta ??= JSON.stringify({ type: "doc:delta", id, baseRevision: published.revision, revision,
+        delta: createDocumentDelta(published.doc, doc), documents });
+      data = delta;
+    } else {
+      snapshot ??= JSON.stringify({ type: "doc", id, revision, doc, documents });
+      data = snapshot;
+    }
+    if (send(target, data)) client.revision = revision;
+  }
+  // Keep only one shared baseline, not one full document per editor/revision.
+  if (editors.size && (!ws || !published)) published = { id, revision, doc };
 }
 
 let docScheduled = false;
@@ -124,13 +151,15 @@ function scheduleDoc() {
     void sendDoc().catch((err) => console.error("[jav] no se pudo enviar el documento:", err));
   });
 }
-store.on("change", (id: string) => { if (id === store.active) scheduleDoc(); });
-store.on("active", scheduleDoc);
+store.on("change", (id: string) => { if (id === store.active) { documentRevision++; scheduleDoc(); } });
+store.on("active", () => { documentRevision++; published = null; scheduleDoc(); });
 store.on("activity", (entry) => broadcast({ type: "activity", entry }));
 agents.on("thread", (thread) => broadcast({ type: "agent:thread", thread }));
 agents.on("removed", (id: string) => broadcast({ type: "agent:removed", id }));
 
 type EditorMessage =
+  | { type: "doc:subscribe"; protocol: number }
+  | { type: "doc:resync" }
   | { type: "open"; id: string }
   | { type: "create"; name: string; template?: string }
   | { type: "kit"; kit: string; includeDemo?: boolean }
@@ -158,6 +187,16 @@ type EditorMessage =
 
 async function onEditorMessage(ws: WebSocket, msg: EditorMessage) {
   switch (msg.type) {
+    case "doc:subscribe": {
+      const client = documentClients.get(ws);
+      if (client && msg.protocol === 1) client.incremental = true;
+      return;
+    }
+    case "doc:resync": {
+      const client = documentClients.get(ws);
+      if (client) client.revision = null;
+      return sendDoc(ws, true);
+    }
     case "open":
       return rpc.openDocument({ id: msg.id });
     case "create":
@@ -284,6 +323,7 @@ wss.on("connection", (ws, req) => {
   // El WS lanza agentes con tus cuentas: solo el editor, nunca otra página ni otra app local.
   if (!isAllowedHost(req.headers.host) || !isAllowedOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
   editors.add(ws);
+  documentClients.set(ws, { incremental: false, revision: null });
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
   ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() }));
   void sendDoc(ws).catch(() => ws.close(1011, "no se pudo abrir el documento"));
@@ -302,6 +342,8 @@ wss.on("connection", (ws, req) => {
   });
   ws.on("close", () => {
     editors.delete(ws);
+    documentClients.delete(ws);
+    if (!editors.size) published = null;
     for (const [id, entry] of pending) {
       if (entry.target !== ws) continue;
       pending.delete(id);

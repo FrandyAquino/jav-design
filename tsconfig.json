@@ -13,5 +13,5 @@
     "verbatimModuleSyntax": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "desktop", "scripts/build-desktop.ts", "vite.config.ts"]
+  "include": ["src", "desktop", "scripts/build-desktop.ts", "scripts/benchmark-renderer.ts", "scripts/benchmark-documents.ts", "scripts/benchmark-document-sync.ts", "scripts/smoke-desktop.ts", "vite.config.ts"]
 }

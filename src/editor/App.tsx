@@ -26,7 +26,11 @@ function useShortcuts() {
       const key = e.key.toLowerCase();
       const editable = s.selection.filter((id) => !id.includes("/"));
 
-      if (mod && key === "z") {
+      if (mod && e.code === "Backslash") {
+        // Por código: la tecla \ cambia de e.key según la distribución del teclado.
+        e.preventDefault();
+        s.togglePanels();
+      } else if (mod && key === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();

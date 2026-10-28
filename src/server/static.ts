@@ -1,0 +1,56 @@
+import { createReadStream } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { extname, resolve, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
+  ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json",
+};
+
+export function securityHeaders(res: ServerResponse, host: string) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Content-Security-Policy", [
+    "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: http: https:", "font-src 'self' data:",
+    // Remote images are supported in documents and fetched by html-to-image for captures.
+    `connect-src 'self' http: https: ws://${host}`, "object-src 'none'", "base-uri 'none'",
+    "frame-ancestors 'none'", "form-action 'none'",
+  ].join("; "));
+}
+
+/** Stream files instead of retaining a complete buffer per request. Hashed assets survive reloads. */
+export async function serveStatic(root: string, req: IncomingMessage, res: ServerResponse, pathname: string) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405, { allow: "GET, HEAD" });
+    res.end();
+    return;
+  }
+  let dir: string;
+  try { dir = await realpath(root); }
+  catch {
+    res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Jav Design: el editor no está compilado. Ejecuta `npm run dev` o `npm start`.");
+    return;
+  }
+  let decoded: string;
+  try { decoded = decodeURIComponent(pathname); }
+  catch { res.writeHead(400); res.end(); return; }
+  const candidate = resolve(dir, `.${decoded}`);
+  if (candidate !== dir && !candidate.startsWith(dir + sep)) { res.writeHead(403); res.end(); return; }
+  const file = await realpath(extname(candidate) ? candidate : resolve(dir, "index.html")).catch(() => null);
+  if (!file) { res.writeHead(404); res.end(); return; }
+  if (!file.startsWith(dir + sep)) { res.writeHead(403); res.end(); return; }
+  const info = await stat(file);
+  if (!info.isFile()) { res.writeHead(404); res.end(); return; }
+  const etag = `W/"${info.size.toString(16)}-${info.mtimeMs.toString(16)}"`;
+  res.setHeader("ETag", etag);
+  res.setHeader("Cache-Control", /\/assets\/[^/]+-[\w-]{8,}\.[\w]+$/.test(file) ? "public, max-age=31536000, immutable" : "no-cache");
+  res.setHeader("Content-Type", MIME[extname(file)] ?? "application/octet-stream");
+  if (req.headers["if-none-match"] === etag) { res.writeHead(304); res.end(); return; }
+  res.setHeader("Content-Length", info.size);
+  if (req.method === "HEAD") { res.end(); return; }
+  await pipeline(createReadStream(file), res);
+}

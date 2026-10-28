@@ -1,0 +1,18 @@
+{
+  "workload": "1000 nodes; 2s idle; 120 wheel events",
+  "runtime": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+  "serverReadyMs": 223.04975000000002,
+  "idle": {
+    "rectReads": 0,
+    "frames": 0,
+    "taskMs": 1.3769999999999893,
+    "heapMB": 21.262428283691406
+  },
+  "pan": {
+    "rectReads": 12138,
+    "frames": 358,
+    "taskMs": 1213.179,
+    "heapMB": 39.197105407714844
+  },
+  "errors": []
+}

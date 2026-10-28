@@ -1,0 +1,21 @@
+{
+  "node": "24.22.1",
+  "arch": "arm64",
+  "fixture": {
+    "nodes": 1004,
+    "documentMiB": 1.3966522216796875,
+    "revisions": 100,
+    "libraryDocuments": 16
+  },
+  "history": {
+    "retainedHeapDeltaMiB": 148.75169372558594,
+    "editMedianMs": 0.6833330000000046,
+    "editP95Ms": 2.0582080000000076,
+    "undoRedoVerified": true
+  },
+  "library": {
+    "retainedHeapDeltaMiB": 21.136611938476562,
+    "firstListMs": 60.77458299999998,
+    "warmListMs": 0.200333999999998
+  }
+}

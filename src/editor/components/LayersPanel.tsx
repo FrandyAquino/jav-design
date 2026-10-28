@@ -293,6 +293,7 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
 export function LayersPanel() {
   const doc = useEditor((s) => s.doc);
   const panel = usePanelWidth("layers", 240, 200, 440);
+  const shown = useEditor((s) => s.panels);
   const treeRef = useRef<HTMLDivElement>(null);
   const focusId = useTreeFocus((t) => t.focusId);
   const open = useTreeFocus((t) => t.open);
@@ -350,7 +351,8 @@ export function LayersPanel() {
     prevVisible.current = visible;
   });
   return (
-    <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
+    // Cerrado se oculta sin desmontar: conserva plegado, foco y scroll del árbol.
+    <aside hidden={!shown} aria-label="Capas" style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
       <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-line px-4">
         <h2 className="text-[12px] font-semibold text-fg">Capas</h2>

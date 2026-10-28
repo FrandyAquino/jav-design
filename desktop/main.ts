@@ -125,7 +125,7 @@ async function startServer() {
   const log = dev ? undefined : serverLog();
   try {
     server = dev
-      ? spawn(join(repo, "node_modules/.bin/tsx"), [join(repo, "src/server/main.ts")], { env, stdio: "inherit", detached: process.platform !== "win32" })
+      ? spawn("node", ["--import", "tsx", join(repo, "src/server/main.ts")], { cwd: repo, env, stdio: "inherit", detached: process.platform !== "win32" })
       : spawn(process.execPath, [join(resources, "server", "server.mjs")], { env, stdio: ["ignore", log!, log!], detached: process.platform !== "win32" });
   } finally {
     // spawn duplicates the descriptor; the parent must release its copy.
@@ -254,7 +254,7 @@ async function openFiles(paths: string[]) {
     try {
       // Antes de leer: archivo normal (no enlace ni dispositivo), extensión .jav y tamaño razonable.
       if (!path.endsWith(".jav")) throw new Error("no es un archivo .jav");
-      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       let content: string;
       try {
         const info = await file.stat();
@@ -464,6 +464,7 @@ if (!app.requestSingleInstanceLock()) {
     app.on("web-contents-created", (_e, contents) => contents.on("will-attach-webview", (event) => event.preventDefault()));
     try {
       await Promise.all([loadShellPath(), seedDocuments()]);
+      if (quitting) return;
       await startServer();
       serverReady = true;
       buildMenu();
@@ -486,7 +487,10 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("before-quit", (event) => {
-    if (quitting) return;
+    if (quitting) {
+      if (server?.pid) event.preventDefault();
+      return;
+    }
     quitting = true;
     const child = server;
     if (!child?.pid) return;
@@ -498,7 +502,7 @@ if (!app.requestSingleInstanceLock()) {
       } catch { child.kill(signal); }
     };
     // Wait for the server's atomic saves, with a bounded fallback for a stuck child.
-    const timeout = setTimeout(() => { kill("SIGKILL"); app.quit(); }, 5000);
+    const timeout = setTimeout(() => { kill("SIGKILL"); server = null; app.quit(); }, 5000);
     child.once("exit", () => { clearTimeout(timeout); app.quit(); });
     kill("SIGTERM");
   });
