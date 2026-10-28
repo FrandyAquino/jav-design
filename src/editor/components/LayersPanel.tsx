@@ -8,6 +8,21 @@ import { layerLabel } from "../lib/doc.ts";
 import { sendOps, updateNode } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
 import { ResizeHandle, usePanelWidth } from "./ResizeHandle.tsx";
+import { LibrariesPanel } from "./libraries/LibrariesPanel.tsx";
+
+type LeftTab = "layers" | "libraries";
+const LEFT_TABS: { id: LeftTab; label: string }[] = [
+  { id: "layers", label: "Capas" },
+  { id: "libraries", label: "Librerías" },
+];
+
+function readLeftTab(): LeftTab {
+  try {
+    return localStorage.getItem("jav.leftTab") === "libraries" ? "libraries" : "layers";
+  } catch {
+    return "layers";
+  }
+}
 
 type DropPos = "before" | "after" | "inside";
 // focusId: última fila enfocada. open: plegado manual por id (por defecto solo el nivel 0 está desplegado).
@@ -281,8 +296,78 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
 }
 
 export function LayersPanel() {
-  const doc = useEditor((s) => s.doc);
   const panel = usePanelWidth("layers", 240, 200, 440);
+  const count = useEditor((s) => s.doc?.children.length ?? 0);
+  const [tab, setTabState] = useState<LeftTab>(readLeftTab);
+  const tabRefs = useRef<Record<LeftTab, HTMLButtonElement | null>>({ layers: null, libraries: null });
+  const setTab = (next: LeftTab) => {
+    setTabState(next);
+    try {
+      localStorage.setItem("jav.leftTab", next);
+    } catch {
+      // Sin almacenamiento disponible.
+    }
+  };
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = LEFT_TABS.findIndex((t) => t.id === tab);
+    const n = LEFT_TABS.length;
+    const j = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + n) % n;
+    const next = LEFT_TABS[j]!.id;
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  };
+  return (
+    <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
+      <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-1.5 pr-4">
+        <div role="tablist" aria-label="Panel izquierdo" className="flex min-w-0 items-center gap-1">
+          {LEFT_TABS.map((t) => (
+            <button
+              key={t.id}
+              ref={(el) => {
+                tabRefs.current[t.id] = el;
+              }}
+              id={`left-tab-${t.id}`}
+              role="tab"
+              aria-selected={tab === t.id}
+              aria-controls={`left-panel-${t.id}`}
+              tabIndex={tab === t.id ? 0 : -1}
+              onClick={() => setTab(t.id)}
+              onKeyDown={onTabKey}
+              className={`flex h-7 shrink-0 items-center rounded-md px-2.5 text-[12px] font-medium transition-colors duration-150 ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {tab === "layers" && (
+          <span className="ml-auto text-[11px] text-muted tabular-nums" title={`${count} capas en la raíz`}>
+            {count}
+          </span>
+        )}
+      </div>
+      {/* Solo la pestaña activa monta contenido y suscripciones al documento. */}
+      {LEFT_TABS.map((t) => (
+        <div
+          key={t.id}
+          id={`left-panel-${t.id}`}
+          role="tabpanel"
+          aria-labelledby={`left-tab-${t.id}`}
+          hidden={tab !== t.id}
+          className={`min-h-0 flex-1 flex-col ${tab === t.id ? "flex animate-fade-in motion-reduce:animate-none" : "hidden"}`}
+        >
+          {tab === t.id && (t.id === "layers" ? <LayersTree /> : <LibrariesPanel />)}
+        </div>
+      ))}
+    </aside>
+  );
+}
+
+function LayersTree() {
+  const doc = useEditor((s) => s.doc);
   const treeRef = useRef<HTMLDivElement>(null);
   const focusId = useTreeFocus((t) => t.focusId);
   const open = useTreeFocus((t) => t.open);
@@ -325,32 +410,25 @@ export function LayersPanel() {
     prevVisible.current = visible;
   });
   return (
-    <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
-      <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-line px-4">
-        <h2 className="text-[12px] font-semibold text-fg">Capas</h2>
-        <span className="text-[11px] text-muted tabular-nums">{doc?.children.length ?? 0}</span>
-      </div>
-      <div
-        ref={treeRef}
-        role="tree"
-        aria-label="Capas"
-        aria-multiselectable
-        tabIndex={-1}
-        onFocus={() => (hadFocus.current = true)}
-        onBlur={(e) => {
-          // Mover el foco entre filas (↑/↓) dispara blur→focus síncronos: no es abandonar el árbol.
-          if (treeRef.current?.contains(e.relatedTarget as Node | null)) return;
-          const el = e.target as Element;
-          // Si la fila ya no está en el DOM fue borrada, no abandonada: se conserva para devolver el foco.
-          queueMicrotask(() => {
-            if (el.isConnected) hadFocus.current = false;
-          });
-        }}
-        className="min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
-      >
-        {doc?.children.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} tabbableId={tabbableId} />)}
-      </div>
-    </aside>
+    <div
+      ref={treeRef}
+      role="tree"
+      aria-label="Capas"
+      aria-multiselectable
+      tabIndex={-1}
+      onFocus={() => (hadFocus.current = true)}
+      onBlur={(e) => {
+        // Mover el foco entre filas (↑/↓) dispara blur→focus síncronos: no es abandonar el árbol.
+        if (treeRef.current?.contains(e.relatedTarget as Node | null)) return;
+        const el = e.target as Element;
+        // Si la fila ya no está en el DOM fue borrada, no abandonada: se conserva para devolver el foco.
+        queueMicrotask(() => {
+          if (el.isConnected) hadFocus.current = false;
+        });
+      }}
+      className="min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
+    >
+      {doc?.children.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} tabbableId={tabbableId} />)}
+    </div>
   );
 }
