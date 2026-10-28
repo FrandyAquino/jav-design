@@ -21,7 +21,7 @@ import { MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, ROLES, humanizeToolNames, toolLabel
 import { CAPABILITIES, defaultSettings, type AgentSettings } from "../../core/agentSettings.ts";
 import { pageById } from "../../core/pages.ts";
 import { findResolved } from "../../core/resolve.ts";
-import { MAX_MESSAGE, addCapture, addFiles, detachTray, filesOf, isUploading, releaseTray, restoreTray, useTray, type TrayItem } from "../lib/attachments.ts";
+import { MAX_MESSAGE, addCapture, addFiles, detachTray, filesOf, isUploading, pruneTrays, releaseTray, restoreTray, setDraft, switchTray, trayKeyOf, useTray, type TrayItem } from "../lib/attachments.ts";
 import { layerName } from "../lib/doc.ts";
 import { onAgentError, removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
@@ -103,11 +103,16 @@ const roleInfo = (id: AgentRole) => ROLES.find((r) => r.id === id)!;
 export function AgentChat() {
   const [view, setView] = useState<"chat" | "activity">("chat");
   const [prefs, setPrefsState] = useState(loadPrefs);
-  // Vive aquí (no en el compositor) para no perder el borrador al pasar a la actividad y volver.
-  const [text, setText] = useState("");
   const threads = useEditor((s) => s.threads);
   const activeId = useEditor((s) => s.activeThread);
   const thread = activeId ? threads[activeId] : undefined;
+
+  // Bandeja y borrador son por hilo (viven en el store de adjuntos, fuera del compositor, para sobrevivir a la vista de
+  // actividad): al cambiar de conversación se muestra la de ese hilo y las imágenes no viajan a otro agente.
+  // Layout effect: el cambio se aplica antes de pintar, sin un fotograma con la bandeja del hilo anterior.
+  useLayoutEffect(() => switchTray(trayKeyOf(activeId)), [activeId]);
+  // Hilo borrado: se descartan su bandeja y su borrador (y se liberan sus object URLs).
+  useEffect(() => pruneTrays((key) => key in threads), [threads]);
 
   const setPrefs = (patch: Partial<Prefs>) =>
     setPrefsState((p) => {
@@ -140,7 +145,7 @@ export function AgentChat() {
       ) : (
         <>
           {thread ? <Conversation key={thread.id} thread={thread} /> : <EmptyChat role={prefs.role} onRole={(role) => setPrefs({ role })} />}
-          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} text={text} setText={setText} />
+          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} />
         </>
       )}
     </div>
@@ -667,6 +672,8 @@ const MENU_ITEM_COMPACT =
 /** Envío a la espera de confirmación: si el servidor rechaza ese envío (`agent:error` con su `ref`), texto y adjuntos vuelven al compositor. */
 interface PendingSend {
   ref: string;
+  /** Bandeja (hilo) desde la que se envió: si falla, texto e imágenes vuelven ahí aunque se haya cambiado de hilo. */
+  tray: string;
   text: string;
   items: TrayItem[];
   at: number;
@@ -676,15 +683,13 @@ function Composer({
   thread,
   prefs,
   setPrefs,
-  text,
-  setText,
 }: {
   thread: ChatThread | undefined;
   prefs: Prefs;
   setPrefs: (p: Partial<Prefs>) => void;
-  text: string;
-  setText: (t: string | ((prev: string) => string)) => void;
 }) {
+  const text = useTray((s) => s.draft);
+  const setText = setDraft;
   const providers = useEditor((s) => s.providers);
   const connected = useEditor((s) => s.connected);
   const selection = useEditor((s) => s.selection);
@@ -756,8 +761,8 @@ function Composer({
       const p = pending.current;
       if (!p || p.ref !== ref) return;
       pending.current = null;
-      setText((cur) => (cur.trim() ? cur : p.text));
-      restoreTray(p.items);
+      setDraft((cur) => (cur.trim() ? cur : p.text), p.tray);
+      restoreTray(p.items, p.tray);
     });
     const timer = setInterval(() => pending.current && Date.now() - pending.current.at > 20000 && settle(), 5000);
     return () => {
@@ -766,14 +771,15 @@ function Composer({
       clearInterval(timer);
       settle();
     };
-  }, [setText]);
+  }, []);
 
   const submit = () => {
     if (!canSend) return;
     const attachments = tray.flatMap((i) => (i.attachment ? [i.attachment] : []));
     const ref = sendToAgent({ threadId: thread?.id ?? null, provider, settings, prompt: text, role: prefs.role, review, withSelection: prefs.withSelection, attachments });
     if (pending.current) releaseTray(pending.current.items);
-    pending.current = { ref, text, items: detachTray(), at: Date.now() };
+    const sent = detachTray();
+    pending.current = { ref, tray: sent.tray, text, items: sent.items, at: Date.now() };
     setText("");
   };
 
@@ -893,7 +899,7 @@ function Composer({
 
           <RolePicker prefs={prefs} setPrefs={setPrefs} />
 
-          <div className="ml-auto flex min-w-0 items-center gap-0.5">
+          <div className="ml-auto flex min-w-0 items-center gap-1">
             <Popover
               side="top"
               align="right"

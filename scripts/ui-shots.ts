@@ -53,7 +53,7 @@ type Page = {
 // ——— Semillas (spec 007) ———
 
 /** PNG RGB sin dependencias: degradado de W×H. Sirve de adjunto real (magic bytes y tamaño válidos). */
-function makePng(W: number, H: number): Buffer {
+function makePng(W: number, H: number, noise = false): Buffer {
   const crc = (buf: Buffer) => {
     let c = ~0;
     for (const b of buf) {
@@ -71,7 +71,12 @@ function makePng(W: number, H: number): Buffer {
     return Buffer.concat([len, td, c]);
   };
   const raw = Buffer.alloc((W * 3 + 1) * H);
+  // Ruido pseudoaleatorio determinista (xorshift): deflate no lo comprime y el PNG pesa ≈ W·H·3 bytes.
+  let r = 0x9e3779b9;
+  const rnd = () => ((r ^= r << 13), (r ^= r >>> 17), (r ^= r << 5), r & 0xff);
   for (let y = 0; y < H; y++)
+    if (noise) for (let x = 1; x <= W * 3; x++) raw[y * (W * 3 + 1) + x] = rnd();
+    else
     for (let x = 0; x < W; x++) {
       const o = y * (W * 3 + 1) + 1 + x * 3;
       raw[o] = ((x * 255) / W) | 0;
@@ -89,6 +94,10 @@ const SEED_PNG = makePng(1280, 720);
 /** El servidor nombra el adjunto con los 32 primeros hex del SHA-256: el hilo sembrado lo conoce antes de subirlo. */
 const SEED_ID = createHash("sha256").update(SEED_PNG).digest("hex").slice(0, 32);
 const SEED_THREAD = "t-shots-img";
+/** Imagen > 3 MB (y < 5 MB, ≤ 8000 px) para «Colocar en el canvas» deshabilitado. */
+const HEAVY_PNG = makePng(1100, 1000, true);
+const HEAVY_ID = createHash("sha256").update(HEAVY_PNG).digest("hex").slice(0, 32);
+const HEAVY_THREAD = "t-shots-heavy";
 
 async function rpc<T = unknown>(method: string, params: Record<string, unknown>): Promise<T> {
   const res = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, {
@@ -157,6 +166,48 @@ const PASTE_IMAGES = `(async () => {
   ta.dispatchEvent(new ClipboardEvent("paste", { clipboardData: bad, bubbles: true, cancelable: true }));
   return true;
 })()`;
+
+/** Pega en el compositor `n` PNG generados en el navegador (suben de verdad por POST, salvo que `HOLD_UPLOADS` los retenga). */
+const PASTE_N = (n: number, from = 0) => `(async () => {
+  const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
+  if (!ta) return false;
+  ta.focus();
+  const dt = new DataTransfer();
+  for (let i = ${from}; i < ${from + n}; i++) {
+    const c = document.createElement("canvas"); c.width = 320; c.height = 200;
+    const g = c.getContext("2d"); g.fillStyle = "hsl(" + ((i * 55) % 360) + ",70%,55%)"; g.fillRect(0, 0, 320, 200);
+    g.fillStyle = "rgba(255,255,255,.85)"; g.font = "bold 72px sans-serif"; g.fillText(String(i + 1), 130, 125);
+    dt.items.add(await new Promise((r) => c.toBlob((b) => r(new File([b], "pantalla-" + (i + 1) + ".png", { type: "image/png" })))));
+  }
+  ta.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  return true;
+})()`;
+/** Retiene los POST a /api/attachments hasta `window.__javRelease()`: las miniaturas se quedan «subiendo». */
+const HOLD_UPLOADS = `(() => {
+  if (window.__javRelease) return true;
+  const original = window.fetch;
+  const held = [];
+  window.fetch = (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+    if (url.includes("/api/attachments") && (init?.method ?? "GET").toUpperCase() === "POST") return new Promise((ok, ko) => held.push(() => original(input, init).then(ok, ko)));
+    return original(input, init);
+  };
+  window.__javRelease = () => { window.fetch = original; delete window.__javRelease; for (const go of held.splice(0)) go(); };
+  return true;
+})()`;
+const RELEASE_UPLOADS = `(window.__javRelease?.(), true)`;
+/** Vacía la bandeja del compositor. */
+const CLEAR_TRAY = `(() => { for (const el of document.querySelectorAll('ul[aria-label="Imágenes adjuntas"] button[aria-label^="Quitar"]')) el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`;
+/** Escribe en el compositor como lo haría el usuario (onChange de React). */
+const TYPE_MESSAGE = (text: string) => `(() => {
+  const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
+  if (!ta) return false;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, ${JSON.stringify(text)});
+  ta.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+})()`;
+const PAGES_TOGGLE = `section[aria-label="Páginas"] button[aria-expanded]`;
+let manySeeded = false;
 
 /** Cada estado deja la interfaz lista para la captura. Se ejecutan en orden, sobre la misma página. */
 const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }> = {
@@ -372,6 +423,43 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.wait(600);
     },
   },
+  "pages-many": {
+    about: "14 páginas: la lista hace scroll en su 30 % y la última (activa) queda a la vista",
+    run: async (p) => {
+      await seedPages(p);
+      if (!manySeeded) {
+        manySeeded = true;
+        await rpc("batch", { agent: "ui-shots", intent: "Muchas páginas", ops: Array.from({ length: 10 }, (_, i) => ({ op: "addPage", name: `Pantalla ${String(i + 1).padStart(2, "0")}` })) });
+        await p.wait(2900); // deja pasar el resaltado de agente (.jav-flash)
+      }
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Diseño");
+      await p.eval(`(() => { const b = document.querySelector('${PAGES_TOGGLE}'); if (b?.getAttribute("aria-expanded") === "false") b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+      await p.wait(200);
+      await p.eval(`(() => { const el = ${PAGE_ROW("Pantalla 10")}; el?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); return !!el; })()`);
+      await p.wait(700);
+      const info = await p.eval<string>(`(() => {
+        const box = document.querySelector('[role="listbox"][aria-label="Páginas"]');
+        const row = ${PAGE_ROW("Pantalla 10")};
+        if (!box || !row) return "sin lista";
+        const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+        return [box.querySelectorAll('[role="option"]').length, box.scrollHeight > box.clientHeight, r.top >= b.top - 1 && r.bottom <= b.bottom + 1].join("/");
+      })()`);
+      if (!/^\d+\/true\/true$/.test(info) || Number(info.split("/")[0]) <= 12) console.warn(`pages-many: esperaba > 12 filas con scroll y la activa visible; hay ${info} (filas/scroll/visible)`);
+    },
+  },
+  "pages-collapsed": {
+    about: "Sección Páginas plegada: «Páginas · {activa}»",
+    run: async (p) => {
+      await seedPages(p);
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Diseño");
+      await p.eval(`(() => { const b = document.querySelector('${PAGES_TOGGLE}'); if (b?.getAttribute("aria-expanded") === "true") b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+      await p.wait(300);
+      const label = await p.eval<string>(`document.querySelector('${PAGES_TOGGLE}')?.textContent ?? ""`);
+      if (!label.includes("·")) console.warn(`pages-collapsed: la cabecera no muestra la página activa («${label}»)`);
+    },
+  },
   "agent-attachments": {
     about: "Bandeja del compositor con 2 imágenes pegadas (subidas por POST) y aviso por un SVG rechazado",
     run: async (p) => {
@@ -381,6 +469,63 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.click('button[aria-label="Nueva conversación"]');
       if (!(await p.eval<boolean>(PASTE_IMAGES))) console.warn("agent-attachments: no encontré el compositor");
       await p.wait(1500);
+    },
+  },
+  "agent-attach-uploading": {
+    about: "Bandeja con una imagen subida y otra subiendo (POST retenido): spinner y Enviar deshabilitado con texto escrito",
+    run: async (p) => {
+      await p.eval(RELEASE_UPLOADS);
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Volver al chat"]');
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.eval(CLEAR_TRAY);
+      if (!(await p.eval<boolean>(PASTE_N(1)))) console.warn("agent-attach-uploading: no encontré el compositor");
+      await p.wait(1200);
+      await p.eval(HOLD_UPLOADS);
+      await p.eval(PASTE_N(1, 1));
+      await p.eval(TYPE_MESSAGE("Usa estas dos pantallas como referencia"));
+      await p.wait(600);
+      const busy = await p.eval<boolean>(`!!document.querySelector('ul[aria-label="Imágenes adjuntas"] [aria-busy="true"]') && !!document.querySelector('button[aria-label="Enviar"]')?.disabled`);
+      if (!busy) console.warn("agent-attach-uploading: no hay miniatura subiendo o Enviar no está deshabilitado");
+    },
+  },
+  "agent-attach-full": {
+    about: "Bandeja con 6 adjuntos: clip deshabilitado y menú + con «Adjuntar captura» deshabilitado",
+    run: async (p) => {
+      await p.eval(RELEASE_UPLOADS);
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Volver al chat"]');
+      await p.eval(CLEAR_TRAY);
+      await p.eval(TYPE_MESSAGE(""));
+      if (!(await p.eval<boolean>(PASTE_N(6)))) console.warn("agent-attach-full: no encontré el compositor");
+      await p.wait(1800);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.click('button[aria-label="Contexto y sugerencias"]');
+      await p.wait(250);
+      const state = await p.eval<string>(`(() => {
+        const n = document.querySelectorAll('ul[aria-label="Imágenes adjuntas"] li').length;
+        const clip = document.querySelector('button[aria-label="Adjuntar imagen"]')?.getAttribute("aria-disabled");
+        const cap = [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent.includes("Adjuntar captura"))?.getAttribute("aria-disabled");
+        return n + "/" + clip + "/" + cap;
+      })()`);
+      if (state !== "6/true/true") console.warn(`agent-attach-full: esperaba 6 adjuntos con clip y captura deshabilitados; hay ${state} (adjuntos/clip/captura)`);
+    },
+  },
+  "agent-plus-menu": {
+    about: "Menú + del compositor abierto con «Adjuntar captura del canvas»",
+    run: async (p) => {
+      await p.eval(RELEASE_UPLOADS);
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Volver al chat"]');
+      await p.eval(CLEAR_TRAY);
+      await p.wait(200);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.click('button[aria-label="Contexto y sugerencias"]');
+      await p.wait(250);
+      if (!(await p.eval<boolean>(`[...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent.includes("Adjuntar captura"))`))) console.warn("agent-plus-menu: el menú no muestra «Adjuntar captura…»");
     },
   },
   "agent-attach-drop": {
@@ -416,6 +561,24 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void> }>
       await p.wait(800);
     },
   },
+  "agent-image-heavy": {
+    about: "Vista previa de una imagen de más de 3 MB: «Colocar en el canvas» deshabilitado",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.eval(`(window.dispatchEvent(new DragEvent("dragend")), true)`);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Volver al chat"]');
+      await p.wait(300);
+      await p.click('[aria-label="Cambiar de conversación"]');
+      const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => b.textContent.includes("Coloca esta foto")); el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!el; })()`);
+      if (!ok) console.warn("agent-image-heavy: no encontré el hilo sembrado");
+      await p.wait(1000);
+      if (!(await p.click('button[aria-label^="Ver «foto-pesada"]'))) console.warn("agent-image-heavy: no encontré la miniatura");
+      await p.wait(1000);
+      const dis = await p.eval<string | null>(`[...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent.includes("Colocar en el canvas"))?.getAttribute("aria-disabled") ?? null`);
+      if (dis !== "true") console.warn(`agent-image-heavy: «Colocar en el canvas» no está deshabilitado (aria-disabled=${dis})`);
+    },
+  },
   "agent-narrow-attachments": {
     about: "Paneles al mínimo (capas 200 px, chat 320 px) con páginas y bandeja de adjuntos",
     run: async (p) => {
@@ -444,11 +607,11 @@ for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
 
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
-const KEEP_FOCUS = new Set(["layers-keyboard", "agent-role-menu", "agent-model-menu", "export-menu", "layer-rename", "page-menu", "page-rename-error", "page-delete", "agent-image-preview"]);
+const KEEP_FOCUS = new Set(["agent-attach-full", "agent-plus-menu", "agent-image-heavy", "layers-keyboard", "agent-role-menu", "agent-model-menu", "export-menu", "layer-rename", "page-menu", "page-rename-error", "page-delete", "agent-image-preview"]);
 /** Estados que dejan anchos de panel en localStorage. */
 const NARROW = new Set(["narrow", "agent-narrow-attachments"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
-const MOVES_PAGE = new Set(["page-rename-error", "page-empty"]);
+const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many"]);
 
 const children: ChildProcess[] = [];
 const tmp = mkdtempSync(join(tmpdir(), "jav-shots-"));
@@ -527,6 +690,17 @@ for (const f of readdirSync(join(ROOT, "documents"))) if (f.endsWith(".jav") || 
       { id: 2, kind: "assistant", role: "ui", text: "Listo, rehice el login en la página activa.", at: now },
     ],
   });
+  // Hilo con una imagen de más de 3 MB; fecha antigua para no ser la «última conversación» de agent-thread.
+  const old = "2020-01-01T00:00:00.000Z";
+  threads.push({
+    id: HEAVY_THREAD, provider: "claude", model: "sonnet", title: "Coloca esta foto", status: "idle", sessions: {}, createdAt: old, updatedAt: old,
+    items: [
+      {
+        id: 1, kind: "user", role: "ui", text: "Coloca esta foto de fondo en la portada.", at: old,
+        attachments: [{ id: HEAVY_ID, type: "png", width: 1100, height: 1000, bytes: HEAVY_PNG.length, name: "foto-pesada.png", source: "upload" }],
+      },
+    ],
+  });
   writeFileSync(file, JSON.stringify(threads));
 }
 children.push(
@@ -548,6 +722,13 @@ await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok,
   });
   const body = (await res.json()) as { ok: boolean; error?: string; attachment?: { id: string } };
   if (!body.ok || body.attachment?.id !== SEED_ID) throw new Error(`subida del adjunto sembrado: ${res.status} ${body.error ?? body.attachment?.id}`);
+  const heavy = await fetch(`http://127.0.0.1:${PORT}/api/attachments?name=foto-pesada.png&source=upload`, {
+    method: "POST",
+    headers: { origin: `http://localhost:${PORT}`, "x-jav-client": "editor", "content-type": "image/png" },
+    body: new Uint8Array(HEAVY_PNG),
+  });
+  const hb = (await heavy.json()) as { ok: boolean; error?: string; attachment?: { id: string; bytes: number } };
+  if (!hb.ok || hb.attachment?.id !== HEAVY_ID) throw new Error(`subida del adjunto pesado (${HEAVY_PNG.length} B): ${heavy.status} ${hb.error ?? hb.attachment?.id}`);
 }
 
 // 2. Chrome headless.
@@ -636,6 +817,11 @@ const report: { state: string; about: string; file: string }[] = [];
 let widthsDirty = false;
 let pageMoved = false;
 for (const name of wanted) {
+  // Las subidas retenidas por agent-attach-uploading se liberan en cuanto se pasa a otro estado.
+  if (name !== "agent-attach-uploading") await page.eval(RELEASE_UPLOADS);
+  // pages-collapsed se guarda en localStorage: el resto de estados ven la sección desplegada.
+  if (name !== "pages-collapsed")
+    await page.eval(`(() => { const b = document.querySelector('${PAGES_TOGGLE}'); if (b?.getAttribute("aria-expanded") === "false") b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
   // `narrow` deja anchos de panel en localStorage; el resto de estados parte de los anchos por defecto.
   if (widthsDirty && !NARROW.has(name)) {
     await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.")) localStorage.removeItem(k); })()`);

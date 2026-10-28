@@ -3,7 +3,6 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Drag
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 import { copyPageName, MAX_PAGES, nextPageName, PAGE_NAME_MAX, pageNameError } from "../../core/pages.ts";
-import { walk } from "../../core/tree.ts";
 import type { JavDocument, JavPage } from "../../core/types.ts";
 import { activePage } from "../lib/doc.ts";
 import { sendOps } from "../lib/net.ts";
@@ -37,14 +36,6 @@ function loadOpen(): boolean {
   } catch {
     return true;
   }
-}
-
-function layerCount(page: JavPage): number {
-  let n = 0;
-  walk(page.children, () => {
-    n++;
-  });
-  return n;
 }
 
 /** Mensajes del núcleo (`pageNameError`) → copy de la UI (A1). `null` = vale. */
@@ -306,18 +297,19 @@ function PageMenu({ page, floating }: { page: JavPage; floating: Floating }) {
 function DeleteDialog({ page, floating }: { page: JavPage; floating: Floating }) {
   const titleId = useId();
   const bodyId = useId();
-  const n = layerCount(page);
+  // Mismo criterio que la cabecera de «Capas»: capas raíz de la página.
+  const n = page.children.length;
   const close = (restore: boolean) => {
     usePagesUi.setState({ floating: null });
     if (restore) queueMicrotask(() => rowEl(page.id)?.focus());
   };
   return (
-    <FloatingLayer anchor={floating.anchor} role="dialog" labelledBy={titleId} describedBy={bodyId} keyboard={floating.keyboard} onClose={close} className="w-[260px] p-3">
+    <FloatingLayer anchor={floating.anchor} role="dialog" labelledBy={titleId} describedBy={bodyId} keyboard={floating.keyboard} onClose={close} className="w-[280px] p-3">
       <h3 id={titleId} className="text-[12.5px] font-semibold break-words text-fg">
         ¿Borrar la página «{page.name}»?
       </h3>
       <p id={bodyId} className="mt-1 text-[12px] leading-snug text-muted">
-        Tiene {n} {n === 1 ? "capa" : "capas"}. Puedes deshacerlo con ⌘Z.
+        Tiene {n} {n === 1 ? "capa" : "capas"}. Puedes deshacerlo <span className="whitespace-nowrap">con ⌘Z.</span>
       </p>
       <div className="mt-3 flex justify-end gap-1.5">
         <button data-autofocus onClick={() => close(true)} className="h-7 rounded-md bg-field px-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi">
@@ -338,6 +330,10 @@ function DeleteDialog({ page, floating }: { page: JavPage; floating: Floating })
 }
 
 // ——— Filas ———
+
+// Campo de renombrado: misma piel que los campos de fields.tsx, pero con borde de foco/error propio.
+// `-ml-[9px]` compensa borde + px-2 para que el texto quede en el eje del nombre de la fila (pl-4).
+const RENAME_INPUT = "-ml-[9px] h-7 w-[calc(100%+9px)] min-w-0 rounded-md border bg-field px-2 text-[12px] text-fg outline-none";
 
 function RenameField({ page, onDone: done }: { page: JavPage; onDone: (byKeyboard: boolean) => void }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -382,7 +378,7 @@ function RenameField({ page, onDone: done }: { page: JavPage; onDone: (byKeyboar
         aria-invalid={!!error}
         aria-describedby={error ? errorId : undefined}
         spellCheck={false}
-        className={`h-7 w-full min-w-0 rounded-md border bg-field px-2 text-[12px] text-fg outline-none ${error ? "border-danger" : "border-accent"}`}
+        className={`${RENAME_INPUT} ${error ? "border-danger" : "border-accent"}`}
         onChange={(e) => {
           setValue(e.target.value);
           if (error) setError(null);
@@ -523,7 +519,7 @@ function PageRow({ page, index, total, active, tabbable, agents }: { page: JavPa
       onDrop={onDrop}
       onDragEnd={() => usePagesUi.setState({ dnd: { dragging: null, over: null } })}
       className={`group relative flex min-h-7 cursor-default items-center gap-1.5 pr-1.5 pl-4 text-[12px] animate-fade-in transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:animate-none motion-reduce:transition-none ${
-        active ? "bg-accent/15 text-fg" : "text-muted hover:bg-field hover:text-fg"
+        active ? "bg-accent/15 text-fg" : menuOpen ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
       }`}
     >
       {over === "before" && <span className="pointer-events-none absolute inset-x-2 top-0 h-0.5 rounded bg-accent" />}
@@ -542,7 +538,7 @@ function PageRow({ page, index, total, active, tabbable, agents }: { page: JavPa
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           title="Opciones de la página"
-          className={`grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-panel-hi hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${menuOpen ? "opacity-100" : "opacity-0"}`}
+          className={`-my-0.5 grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-panel-hi hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${menuOpen ? "opacity-100" : "opacity-0"}`}
           onDoubleClick={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
@@ -647,14 +643,14 @@ export function PagesPanel() {
 
   return (
     <section aria-label="Páginas" className="flex max-h-[calc(30%+2.5rem)] min-h-0 shrink-0 flex-col border-b border-line">
-      <div className="flex h-10 shrink-0 items-center gap-1 pr-2 pl-2.5">
+      <div className="flex h-10 shrink-0 items-center gap-1 pr-2 pl-1">
         <h2 className="min-w-0 flex-1">
           <button
             aria-expanded={open}
             aria-controls={listId}
             title={open ? "Plegar páginas" : `Desplegar páginas · ${activeName}`}
             onClick={() => setOpen(!open)}
-            className="flex h-7 w-full min-w-0 items-center gap-1 rounded-md px-1.5 text-left text-[12px] font-semibold text-fg hover:bg-field"
+            className="flex h-7 w-full min-w-0 items-center rounded-md pr-1.5 pl-0 text-left text-[12px] font-semibold text-fg hover:bg-field"
           >
             <ChevronDown size={12} className={`shrink-0 text-muted transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
             <span className="min-w-0 truncate">

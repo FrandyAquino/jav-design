@@ -154,7 +154,7 @@ export function DropZone({ className, children }: { className: string; children:
 
 /** Rejilla de miniaturas de 72 px sobre el texto del mensaje del usuario. */
 export function MessageImages({ attachments }: { attachments: ChatAttachment[] }) {
-  const [open, setOpen] = useState<ChatAttachment | null>(null);
+  const [open, setOpen] = useState<{ attachment: ChatAttachment; keyboard: boolean } | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   return (
     <>
@@ -163,9 +163,9 @@ export function MessageImages({ attachments }: { attachments: ChatAttachment[] }
           <li key={a.id}>
             <Thumb
               attachment={a}
-              onOpen={(el) => {
+              onOpen={(el, keyboard) => {
                 opener.current = el;
-                setOpen(a);
+                setOpen({ attachment: a, keyboard });
               }}
             />
           </li>
@@ -173,7 +173,8 @@ export function MessageImages({ attachments }: { attachments: ChatAttachment[] }
       </ul>
       {open && (
         <ImagePreview
-          attachment={open}
+          attachment={open.attachment}
+          keyboard={open.keyboard}
           onClose={() => {
             setOpen(null);
             opener.current?.focus();
@@ -184,7 +185,7 @@ export function MessageImages({ attachments }: { attachments: ChatAttachment[] }
   );
 }
 
-function Thumb({ attachment: a, onOpen }: { attachment: ChatAttachment; onOpen: (el: HTMLButtonElement) => void }) {
+function Thumb({ attachment: a, onOpen }: { attachment: ChatAttachment; onOpen: (el: HTMLButtonElement, keyboard: boolean) => void }) {
   const [missing, setMissing] = useState(false);
   if (missing) {
     return (
@@ -198,7 +199,7 @@ function Thumb({ attachment: a, onOpen }: { attachment: ChatAttachment; onOpen: 
       aria-label={`Ver «${a.name}»`}
       title={a.name}
       aria-haspopup="dialog"
-      onClick={(e) => onOpen(e.currentTarget)}
+      onClick={(e) => onOpen(e.currentTarget, e.detail === 0)}
       className="block size-[72px] overflow-hidden rounded-lg border border-line bg-field transition-[border-color] duration-150 hover:border-muted/60 motion-reduce:transition-none"
     >
       <img src={attachmentUrl(a)} alt={a.name} loading="lazy" draggable={false} onError={() => setMissing(true)} className="size-full object-cover" />
@@ -209,7 +210,7 @@ function Thumb({ attachment: a, onOpen }: { attachment: ChatAttachment; onOpen: 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), [tabindex="0"]';
 
 /** Vista previa centrada (diálogo modal): imagen, ficha y «Colocar en el canvas». Esc o clic fuera cierran. */
-export function ImagePreview({ attachment: a, onClose }: { attachment: ChatAttachment; onClose: () => void }) {
+export function ImagePreview({ attachment: a, keyboard = false, onClose }: { attachment: ChatAttachment; keyboard?: boolean; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const hasDoc = useEditor((s) => !!s.doc);
@@ -221,7 +222,8 @@ export function ImagePreview({ attachment: a, onClose }: { attachment: ChatAttac
   close.current = onClose;
 
   useEffect(() => {
-    (primary.current ?? box.current)?.focus();
+    // Con teclado, el foco va a la acción principal; con ratón (o si está bloqueada), al diálogo: sin anillo inesperado.
+    ((keyboard && !blocked ? primary.current : null) ?? box.current)?.focus();
     // Esc en captura: cierra solo la vista previa y no llega a los atajos del canvas.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

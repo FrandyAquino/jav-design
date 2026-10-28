@@ -36,15 +36,54 @@ export interface TrayItem {
   attachment?: ChatAttachment;
 }
 
+/** Clave de bandeja: el id del hilo o `"new"` para una conversación nueva. */
+export const NEW_TRAY = "new";
+export const trayKeyOf = (threadId: string | null | undefined) => threadId ?? NEW_TRAY;
+
 interface TrayState {
+  /** Bandeja del hilo activo (espejo de `trays[current]`, para leerla con un selector simple). */
   items: TrayItem[];
+  /** Borrador del hilo activo (espejo de `drafts[current]`). */
+  draft: string;
+  current: string;
+  /** Adjuntos pendientes por hilo: no viajan a otra conversación al cambiar de hilo. */
+  trays: Record<string, TrayItem[]>;
+  /** Texto sin enviar por hilo. */
+  drafts: Record<string, string>;
 }
 
-export const useTray = create<TrayState>(() => ({ items: [] }));
+const EMPTY: TrayItem[] = [];
 
-const items = () => useTray.getState().items;
-const setItems = (fn: (prev: TrayItem[]) => TrayItem[]) => useTray.setState({ items: fn(items()) });
-const free = () => MAX_ATTACHMENTS - items().length;
+export const useTray = create<TrayState>(() => ({ items: EMPTY, draft: "", current: NEW_TRAY, trays: {}, drafts: {} }));
+
+const trayOf = (key: string) => useTray.getState().trays[key] ?? EMPTY;
+
+/** Escribe bandejas y borradores y recalcula los espejos del hilo activo. */
+function commit(trays: Record<string, TrayItem[]>, drafts = useTray.getState().drafts) {
+  const { current } = useTray.getState();
+  useTray.setState({ trays, drafts, items: trays[current] ?? EMPTY, draft: drafts[current] ?? "" });
+}
+
+const setTray = (key: string, fn: (prev: TrayItem[]) => TrayItem[]) => {
+  const next = fn(trayOf(key));
+  const trays = { ...useTray.getState().trays };
+  if (next.length) trays[key] = next;
+  else delete trays[key];
+  commit(trays);
+};
+
+/** Cambia algo de una miniatura esté en la bandeja que esté (las claves son únicas en todas). */
+function mapAll(fn: (prev: TrayItem[]) => TrayItem[]) {
+  const trays: Record<string, TrayItem[]> = {};
+  for (const [k, list] of Object.entries(useTray.getState().trays)) {
+    const next = fn(list);
+    if (next.length) trays[k] = next;
+  }
+  commit(trays);
+}
+
+const findItem = (key: string) => Object.values(useTray.getState().trays).some((list) => list.some((i) => i.key === key));
+const free = (tray: string) => MAX_ATTACHMENTS - trayOf(tray).length;
 
 let seq = 0;
 const nextKey = () => `t${++seq}`;
@@ -53,28 +92,59 @@ function revoke(list: TrayItem[]) {
   for (const i of list) if (i.preview) URL.revokeObjectURL(i.preview);
 }
 
+/** Muestra la bandeja y el borrador del hilo `key` (las demás quedan guardadas). */
+export function switchTray(key: string) {
+  const s = useTray.getState();
+  if (s.current === key) return;
+  useTray.setState({ current: key, items: s.trays[key] ?? EMPTY, draft: s.drafts[key] ?? "" });
+}
+
+/** Borrador del hilo activo (o de `key`). */
+export function setDraft(text: string | ((prev: string) => string), key = useTray.getState().current) {
+  const drafts = { ...useTray.getState().drafts };
+  const next = typeof text === "function" ? text(drafts[key] ?? "") : text;
+  if (next) drafts[key] = next;
+  else delete drafts[key];
+  commit(useTray.getState().trays, drafts);
+}
+
+/** Descarta bandeja y borrador de hilos que ya no existen (p. ej. al borrarlos), liberando sus miniaturas. */
+export function pruneTrays(alive: (key: string) => boolean) {
+  const { trays, drafts } = useTray.getState();
+  const dead = [...new Set([...Object.keys(trays), ...Object.keys(drafts)])].filter((k) => k !== NEW_TRAY && !alive(k));
+  if (!dead.length) return;
+  const nextTrays = { ...trays };
+  const nextDrafts = { ...drafts };
+  for (const k of dead) {
+    revoke(nextTrays[k] ?? EMPTY);
+    delete nextTrays[k];
+    delete nextDrafts[k];
+  }
+  commit(nextTrays, nextDrafts);
+}
+
 /** Quita una miniatura (también si aún sube: su resultado se ignora). */
 export function removeFromTray(key: string) {
-  const gone = items().filter((i) => i.key === key);
-  revoke(gone);
-  setItems((prev) => prev.filter((i) => i.key !== key));
+  for (const list of Object.values(useTray.getState().trays)) revoke(list.filter((i) => i.key === key));
+  mapAll((prev) => prev.filter((i) => i.key !== key));
 }
 
 /** ¿Alguna miniatura sigue subiendo? */
 export const isUploading = (list: TrayItem[]) => list.some((i) => !i.attachment);
 
-/** Vacía la bandeja al enviar sin revocar las miniaturas: si el envío falla se devuelven con `restoreTray`. */
-export function detachTray(): TrayItem[] {
-  const out = items();
-  useTray.setState({ items: [] });
-  return out;
+/** Vacía la bandeja del hilo activo al enviar sin revocar las miniaturas: si el envío falla se devuelven con `restoreTray`. */
+export function detachTray(): { tray: string; items: TrayItem[] } {
+  const tray = useTray.getState().current;
+  const out = trayOf(tray);
+  setTray(tray, () => EMPTY);
+  return { tray, items: out };
 }
 
-/** Devuelve a la bandeja lo que se intentó enviar (delante de lo añadido después), hasta el máximo. */
-export function restoreTray(sent: TrayItem[]) {
-  const merged = [...sent, ...items()];
+/** Devuelve a la bandeja del hilo que envió lo que se intentó enviar (delante de lo añadido después), hasta el máximo. */
+export function restoreTray(sent: TrayItem[], tray: string) {
+  const merged = [...sent, ...trayOf(tray)];
   revoke(merged.slice(MAX_ATTACHMENTS));
-  useTray.setState({ items: merged.slice(0, MAX_ATTACHMENTS) });
+  setTray(tray, () => merged.slice(0, MAX_ATTACHMENTS));
 }
 
 /** El envío se confirmó: libera las miniaturas locales. */
@@ -106,9 +176,9 @@ async function upload(key: string, blob: Blob, name: string, source: "upload" | 
   try {
     const attachment = await uploadAttachment(blob, name, source, type);
     // Si la quitaron mientras subía, no reaparece.
-    setItems((prev) => prev.map((i) => (i.key === key ? { ...i, attachment, name: attachment.name } : i)));
+    mapAll((prev) => prev.map((i) => (i.key === key ? { ...i, attachment, name: attachment.name } : i)));
   } catch (err) {
-    if (items().some((i) => i.key === key)) {
+    if (findItem(key)) {
       removeFromTray(key);
       showError(err instanceof Error ? err.message : `No se pudo adjuntar «${name}»`);
     }
@@ -118,7 +188,9 @@ async function upload(key: string, blob: Blob, name: string, source: "upload" | 
 /** Archivos del clip, de ⌘V o soltados: valida cada uno, añade su miniatura y lo sube. */
 export async function addFiles(files: File[]) {
   if (!files.length) return;
-  if (free() <= 0) return showError(MAX_MESSAGE);
+  // Van a la bandeja del hilo donde se adjuntaron aunque se cambie de hilo mientras se validan.
+  const tray = useTray.getState().current;
+  if (free(tray) <= 0) return showError(MAX_MESSAGE);
   let over = false;
   for (const file of files) {
     const original = file.name || "imagen";
@@ -127,13 +199,13 @@ export async function addFiles(files: File[]) {
       showError(checked);
       continue;
     }
-    if (free() <= 0) {
+    if (free(tray) <= 0) {
       over = true;
       break;
     }
     const name = cleanAttachmentName(original, checked.type);
     const key = nextKey();
-    setItems((prev) => [...prev, { key, name, preview: URL.createObjectURL(file) }]);
+    setTray(tray, (prev) => [...prev, { key, name, preview: URL.createObjectURL(file) }]);
     // `File.type` puede venir vacío (o mal): se sube con el tipo detectado por magic bytes.
     void upload(key, file, name, "upload", checked.type);
   }
@@ -151,19 +223,19 @@ const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const captureError = (err: unknown) => showError(capitalize(err instanceof Error ? err.message : String(err)));
 
 /** Reserva huecos con spinner mientras se captura, para que la bandeja responda al instante. */
-function reserve(names: string[]): string[] {
+function reserve(tray: string, names: string[]): string[] {
   const keys = names.map(() => nextKey());
-  setItems((prev) => [...prev, ...names.map((name, i) => ({ key: keys[i]!, name }))]);
+  setTray(tray, (prev) => [...prev, ...names.map((name, i) => ({ key: keys[i]!, name }))]);
   return keys;
 }
 
 function fill(key: string, blob: Blob, name: string) {
-  if (!items().some((i) => i.key === key)) return;
-  setItems((prev) => prev.map((i) => (i.key === key ? { ...i, name, preview: URL.createObjectURL(blob) } : i)));
+  if (!findItem(key)) return;
+  mapAll((prev) => prev.map((i) => (i.key === key ? { ...i, name, preview: URL.createObjectURL(blob) } : i)));
   void upload(key, blob, name, "capture", "png");
 }
 
-const drop = (keys: string[]) => setItems((prev) => prev.filter((i) => !keys.includes(i.key)));
+const drop = (keys: string[]) => mapAll((prev) => prev.filter((i) => !keys.includes(i.key)));
 
 /**
  * «Adjuntar captura de la selección» (un PNG por nodo, hasta llenar los huecos) o, sin selección,
@@ -172,7 +244,8 @@ const drop = (keys: string[]) => setItems((prev) => prev.filter((i) => !keys.inc
 export async function addCapture() {
   const { doc, selection, pageId } = useEditor.getState();
   if (!doc) return;
-  const room = free();
+  const tray = useTray.getState().current;
+  const room = free(tray);
   if (room <= 0) return showError(MAX_MESSAGE);
   const { captureSelection, captureViewport } = await import("./screenshot.ts");
   if (selection.length) {
@@ -180,7 +253,7 @@ export async function addCapture() {
       const node = findResolved(doc, id);
       return cleanAttachmentName(`captura-${node ? layerName(node) : "capa"}.png`, "png");
     });
-    const keys = reserve(names);
+    const keys = reserve(tray, names);
     try {
       const shots = await captureSelection();
       shots.slice(0, keys.length).forEach((s, i) => fill(keys[i]!, s.blob, names[i]!));
@@ -193,7 +266,7 @@ export async function addCapture() {
   }
   const page = pageById(doc, pageId) ?? doc.pages[0];
   const name = cleanAttachmentName(`captura-${page?.name ?? "canvas"}.png`, "png");
-  const [key] = reserve([name]);
+  const [key] = reserve(tray, [name]);
   try {
     const shot = await captureViewport();
     fill(key!, shot.blob, name);

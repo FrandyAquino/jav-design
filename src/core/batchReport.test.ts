@@ -141,9 +141,11 @@ test("update: claves, y sobre instancia/hijo", () => {
     ],
     {},
   );
+  // Las claves de props se traducen («text» → «el texto») y el hijo de instancia va sin tipo, con la
+  // instancia nombrada una sola vez (antes: «cambió text de texto «…» en la instancia instancia «…»»).
   assert.deepEqual(out.summary, [
-    "cambió text, color de texto «Título» (t1-q)",
-    "cambió text de texto «Título» (jav-sechead-title) en la instancia instancia «Encabezado de sección» (head)",
+    "cambió el texto y el color de texto «Título» (t1-q)",
+    "cambió el texto de «Título» (jav-sechead-title) en la instancia «Encabezado de sección» (head)",
   ]);
   assert.equal(out.created, "");
 });
@@ -168,7 +170,7 @@ test("replace, delete y move", () => {
     "borró frame «Grupo» (grupo) y sus 4 descendientes",
     "borró frame (par) y su descendiente",
     "movió rectángulo (box) a frame «Testimonios» (sec)",
-    "movió icono (ico) a el canvas",
+    "movió icono (ico) al canvas", // antes «a el canvas»
   ]);
   assert.equal(out.created.split("\n")[0], "t1 · frame «Tarjeta testimonio»");
 });
@@ -188,7 +190,7 @@ test("duplicate con y sin overrides, y repeat", () => {
   );
   assert.deepEqual(out.summary, [
     "duplicó frame «Tarjeta testimonio» (t1) → frame «Tarjeta testimonio» (t2)",
-    "duplicó frame «Tarjeta testimonio» (t1) → frame «Tarjeta testimonio» (t3) cambiando Cita, Autor",
+    "duplicó frame «Tarjeta testimonio» (t1) → frame «Tarjeta testimonio» (t3) cambiando Cita y Autor", // claves de overrides: nombres de hijos, sin traducir
     "repitió frame «Tarjeta testimonio» (t1) 2 veces (6 nodos)",
     "repitió frame «Tarjeta testimonio» (t1) 1 vez (3 nodos)",
   ]);
@@ -239,8 +241,33 @@ test("sin ids, el resumen se lee como texto para personas", () => {
   ]);
   const { summary } = describeBatch(doc, entries, bindings, { ids: false });
   assert.equal(summary[0], "insertó frame «Sección» con 2 nodos en el canvas");
-  assert.equal(summary[1], "cambió fill de frame «Sección»");
+  assert.equal(summary[1], "cambió el relleno de frame «Sección»"); // antes «cambió fill»
   assert.ok(summary.every((l) => !/\([a-z0-9]{6}\)/.test(l)));
+});
+
+test("feed: cambio en hijo de instancia se lee sin tipos repetidos ni claves en inglés", () => {
+  const doc = makeDoc([
+    { id: "card", type: "frame", name: "Tarjeta de plan", reusable: true, children: [{ id: "card-title", type: "text", text: "Plan Pro" }] },
+    { id: "inst", type: "instance", ref: "card" },
+  ]);
+  const { summary } = describeBatch(
+    doc,
+    [{ index: 0, op: "update", target: labelOf(doc.pages[0].children[1], doc), child: "card-title", keys: ["text"] }],
+    {},
+    { ids: false },
+  );
+  assert.equal(summary[0], "cambió el texto de «Plan Pro» en la instancia «Tarjeta de plan»");
+});
+
+test("update traduce varias props y deja tal cual las desconocidas", () => {
+  const doc = makeDoc([{ id: "r", type: "rect", name: "Caja" }]);
+  const { summary } = describeBatch(
+    doc,
+    [{ index: 0, op: "update", target: { id: "r", type: "rect", name: "Caja" }, keys: ["fill", "radius", "rara"] }],
+    {},
+    { ids: false },
+  );
+  assert.equal(summary[0], "cambió el relleno, el radio y rara de rectángulo «Caja»");
 });
 
 // ---------- Páginas ----------
@@ -289,7 +316,7 @@ test("{p}: «el canvas» con una página y «la página «X»» con varias", () 
   ];
   assert.deepEqual(describeBatch(single, entries.slice(0, 2), {}).summary, [
     "insertó rectángulo (box) en el canvas",
-    "movió icono (ico) a el canvas",
+    "movió icono (ico) al canvas", // antes «a el canvas»
   ]);
   assert.deepEqual(describeBatch(multi, entries, {}).summary, [
     "insertó rectángulo (box) en la página «Pantallas»",

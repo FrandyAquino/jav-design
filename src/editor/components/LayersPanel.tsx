@@ -341,7 +341,8 @@ export function LayersPanel() {
     <aside style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
       <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
       <PagesPanel />
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line pr-10 pl-4">
+        {/* pr-10: el contador cae en la misma columna que el de «Páginas» (pr-2 + botón + gap + px-1). */}
         <h2 className="min-w-0 truncate text-[12px] font-semibold text-fg">Capas</h2>
         <span className="shrink-0 text-[11px] text-muted tabular-nums">{roots.length}</span>
       </div>

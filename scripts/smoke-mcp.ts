@@ -353,7 +353,7 @@ console.log("warnings:", sec.warnings);
 console.log("bindings:", sec.bindings);
 check(Array.isArray(sec.summary) && sec.summary.length === 6, "summary con 6 frases", sec.summary);
 check(sec.summary.some((s: string) => /^repitió frame «Tarjeta testimonio» \(\w+\) 2 veces \(\d+ nodos\)$/.test(s)), "summary de repeat: «repitió … 2 veces (n nodos)»", sec.summary);
-check(sec.summary.some((s: string) => s === `cambió color de texto «Cita» (${sec.bindings["t2.Cita"]})`), "summary del update sobre @t2.Cita", sec.summary);
+check(sec.summary.some((s: string) => s === `cambió el color de texto «Cita» (${sec.bindings["t2.Cita"]})`), "summary del update sobre @t2.Cita", sec.summary);
 check(typeof sec.created === "string" && ["@sec", "@head", "@row", "@t1", "@t2", "@t3"].every((a) => sec.created.includes(a)), "created incluye todos los alias", sec.created);
 check(sec.created.includes("instancia «Encabezado de sección»"), "created nombra la instancia del Encabezado de sección");
 const count = (needle: string) => sec.created.split("\n").filter((l: string) => l.includes(needle)).length;

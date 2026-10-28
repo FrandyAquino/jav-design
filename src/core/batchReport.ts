@@ -1,6 +1,6 @@
 import { pageById } from "./pages.ts";
 import { locate } from "./tree.ts";
-import type { JavDocument, JavNode, JavPage, NodeType } from "./types.ts";
+import type { JavDocument, JavNode, JavPage, NodeProps, NodeType } from "./types.ts";
 
 /** Lo mínimo para nombrar un nodo en la respuesta de un lote (se toma antes de borrarlo o reemplazarlo). */
 export interface NodeLabel {
@@ -110,8 +110,51 @@ export function countNodes(node: JavNode): number {
   return n;
 }
 
-function list(keys: string[] | undefined): string {
-  return (keys ?? []).map(clip).filter(Boolean).join(", ");
+/** Props de nodo en lenguaje de persona, con artículo (`text` → «el texto»). Claves desconocidas, tal cual. */
+const PROP_NAMES: Partial<Record<keyof NodeProps, string>> = {
+  name: "el nombre",
+  x: "la posición X",
+  y: "la posición Y",
+  width: "el ancho",
+  height: "el alto",
+  visible: "la visibilidad",
+  opacity: "la opacidad",
+  fill: "el relleno",
+  stroke: "el borde",
+  radius: "el radio",
+  shadow: "la sombra",
+  clip: "el recorte",
+  layout: "el auto layout",
+  gap: "el espacio entre hijos",
+  padding: "el padding",
+  align: "la alineación",
+  justify: "la distribución",
+  wrap: "el ajuste de línea",
+  text: "el texto",
+  fontSize: "el tamaño de letra",
+  fontWeight: "el peso de letra",
+  fontFamily: "la fuente",
+  color: "el color",
+  lineHeight: "el interlineado",
+  letterSpacing: "el espaciado entre letras",
+  textAlign: "la alineación del texto",
+  src: "la imagen",
+  fit: "el ajuste de imagen",
+  icon: "el icono",
+  reusable: "el estado de componente",
+  ref: "el componente",
+  overrides: "los cambios de la instancia",
+};
+
+/**
+ * «el texto», «el texto y el color», «a, b y c». `props`: las claves son props de nodo (update) y se
+ * traducen; si no (overrides de duplicate/repeat), son ids o nombres de hijos y van tal cual.
+ */
+function list(keys: string[] | undefined, props = false): string {
+  const words = (keys ?? [])
+    .map((k) => (props && Object.hasOwn(PROP_NAMES, k) ? PROP_NAMES[k as keyof NodeProps]! : clip(k)))
+    .filter(Boolean);
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} y ${words[words.length - 1]}` : (words[0] ?? "");
 }
 
 /** Describe un lote ya aplicado: una frase por op y el árbol de nodos creados (sobre el documento final). */
@@ -158,11 +201,20 @@ export function describeBatch(
         return k > 1 ? `insertó ${n} con ${k} nodos${dest}` : `insertó ${n}${dest}`;
       }
       case "update": {
-        const keys = list(e.keys) || "nada";
+        const keys = list(e.keys, true) || "nada";
         if (e.child) {
+          // El hijo va por su nombre o texto, sin tipo («de «Plan Pro»», no «de texto «Plan Pro»»), y la
+          // instancia una sola vez: `target` ya incluye el tipo, solo falta el artículo.
           const childNode = locate(doc, e.child)?.node;
-          const child = childNode ? fmt(labelOf(childNode, doc)) : `«${clip(e.child)}»`;
-          return `cambió ${keys} de ${child} en la instancia ${target(e)}`;
+          const childLabel = childNode ? labelOf(childNode, doc) : null;
+          const cap = childLabel && caption(childLabel);
+          const child = !childLabel
+            ? `«${clip(e.child)}»`
+            : cap
+              ? `«${cap}»${ids ? ` (${childLabel.id})` : ""}`
+              : fmt(childLabel);
+          const inst = e.target ? `la ${fmt(e.target)}` : "una instancia";
+          return `cambió ${keys} de ${child} en ${inst}`;
         }
         return `cambió ${keys} de ${target(e)}`;
       }
@@ -177,7 +229,8 @@ export function describeBatch(
       }
       case "move": {
         const p = where(e.parent, e.target?.id, e.page) ?? canvas(e.page);
-        return `movió ${target(e)} a ${p}`;
+        // «a el canvas» → «al canvas».
+        return `movió ${target(e)} ${p.startsWith("el ") ? `al ${p.slice(3)}` : `a ${p}`}`;
       }
       case "duplicate": {
         const copy = roots[0] ? label(roots[0]) : "una copia";

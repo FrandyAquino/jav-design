@@ -523,7 +523,7 @@ function DocumentInfo() {
   return (
     <div>
       <Section title={doc.name}>
-        <div className="grid grid-cols-4 gap-2 text-center">
+        <div className="grid grid-cols-2 gap-2 text-center">
           <Stat value={doc.pages.length} label="Páginas" />
           <Stat value={screens} label="Pantallas" />
           <Stat value={stats.comps} label="Componentes" />
@@ -570,7 +570,7 @@ function Stat({ value, label }: { value: number; label: string }) {
   return (
     <div className="rounded-md bg-field py-2">
       <div className="text-[15px] font-semibold text-fg tabular-nums">{value}</div>
-      <div className="truncate px-1 text-[11px] text-muted" title={label}>{label}</div>
+      <div className="truncate px-0.5 text-[11px] tracking-tight text-muted" title={label}>{label}</div>
     </div>
   );
 }
