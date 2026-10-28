@@ -19,14 +19,17 @@ export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
  */
 const DEV_PORT = process.env.JAV_DEV === "1" ? Number(process.env.JAV_DEV_PORT ?? 5173) : null;
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const DIST = join(ROOT, "dist");
+// La app de escritorio corre este servidor empaquetado y le indica dónde están el editor y el MCP.
+const DIST = process.env.JAV_DIST_DIR ?? join(ROOT, "dist");
 const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"));
 await store.init();
 
 const agents = new AgentRunner(store.dir, {
   port: JAV_PORT,
-  mcpEntry: fileURLToPath(new URL("./mcp.ts", import.meta.url)),
-  tsx: join(ROOT, "node_modules/.bin/tsx"),
+  mcp: process.env.JAV_MCP_BUNDLE
+    ? // Dentro de Electron: el propio ejecutable hace de Node.
+      { command: process.execPath, args: [process.env.JAV_MCP_BUNDLE], env: { ELECTRON_RUN_AS_NODE: "1" } }
+    : { command: join(ROOT, "node_modules/.bin/tsx"), args: [fileURLToPath(new URL("./mcp.ts", import.meta.url))] },
   async context() {
     const doc = await store.get();
     const selection = store.selection.slice(0, 12).map((id) => ({ id, name: findResolved(doc, id)?.name ?? id }));

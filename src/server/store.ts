@@ -105,6 +105,42 @@ export class DocStore extends EventEmitter {
     return doc;
   }
 
+  /**
+   * Importa un .jav de fuera (doble clic, Archivo › Abrir): lo valida (reparando valores inválidos)
+   * y lo guarda como documento nuevo, sin pisar ninguno existente. Devuelve el id.
+   */
+  async importDocument(raw: string, fallbackName: string): Promise<{ id: string; dropped: string[] }> {
+    if (raw.length > 50 * 1024 * 1024) throw new Error("el archivo es demasiado grande (máx. 50 MB)");
+    let parsed: JavDocument;
+    try {
+      parsed = JSON.parse(raw) as JavDocument;
+    } catch {
+      throw new Error("el archivo no es un documento Jav (JSON inválido)");
+    }
+    let dropped: string[] = [];
+    try {
+      validateDocument(parsed, fallbackName);
+    } catch {
+      dropped = repairDocument(parsed);
+      validateDocument(parsed, fallbackName);
+    }
+    const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim().slice(0, 120) : fallbackName;
+    parsed.name = name;
+    const existing = new Set(await this.fileIds());
+    const base = slugify(name) || "documento";
+    let id = base;
+    for (let n = 2; existing.has(id) || this.docs.has(id); n++) id = `${base}-${n}`;
+    // Se reserva el id antes de escribir: dos importaciones a la vez no pueden elegir el mismo.
+    this.docs.set(id, parsed);
+    try {
+      await this.write(id, parsed);
+    } catch (err) {
+      this.docs.delete(id);
+      throw err;
+    }
+    return { id, dropped };
+  }
+
   /** template: "blank", "starter" (Jav) o el id de un kit ("shadcn"…). */
   async create(name: string, template = "blank"): Promise<string> {
     if (template !== "blank" && template !== "starter" && !KITS[template]) {

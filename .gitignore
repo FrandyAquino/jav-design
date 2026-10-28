@@ -5,3 +5,5 @@ documents/*.jav
 !documents/.gitkeep
 documents/.agents.json*
 .factory/
+build/
+release/

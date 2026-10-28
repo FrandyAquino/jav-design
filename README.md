@@ -18,6 +18,24 @@ npm start          # compila y abre el editor en http://localhost:4573
 npm run dev        # http://localhost:5173 (si Vite usa otro puerto: JAV_DEV_PORT=<puerto> npm run dev)
 ```
 
+## App de escritorio (macOS)
+
+```bash
+npm run desktop:build      # genera release/mac-arm64/Jav Design.app
+npm run desktop            # la abre en modo desarrollo (usa documents/ del repo)
+```
+
+Arrastra `Jav Design.app` a Aplicaciones. Al abrirla arranca su propio servidor y muestra el editor en su ventana. Tus documentos viven en `~/Documents/Jav Design` (la primera vez se copian los de `documents/`).
+
+Usa la app **o** `npm start`, no los dos a la vez: si `npm start` ocupa el puerto 4573, la app arranca en otro puerto y tu Claude Code de la terminal seguiría hablando con el de `npm start` (otra carpeta de documentos). `npm run desktop` (desarrollo) sí reutiliza un `npm start` abierto.
+
+- Doble clic en un `.jav` (o Archivo › Abrir, ⌘O) lo importa como documento nuevo, validándolo.
+- Archivo › Nuevo documento (⌘N), Exportar selección a React (⇧⌘E) y Exportar como HTML con diálogos nativos.
+- El MCP sigue en `127.0.0.1:4573`: Claude Code y Codex desde la terminal trabajan con la app abierta, y el chat de agentes encuentra `claude`/`codex` aunque abras la app desde el Finder.
+- Registro del servidor: `~/Library/Application Support/Jav Design/server.log`.
+- La app está firmada solo localmente (ad-hoc): sirve en este Mac; para distribuirla a otros hace falta firmarla y notarizarla con una cuenta de Apple Developer.
+- Seguridad: ventana con `contextIsolation` + `sandbox`, navegación limitada al editor, fuses de Electron endurecidos (solo carga desde el asar con integridad, sin `NODE_OPTIONS` ni `--inspect`), y no acepta flags de depuración remota. `RunAsNode` sigue activo porque el MCP de los agentes se ejecuta con el propio binario.
+
 ## Chat con agentes
 
 La pestaña **Agente** del editor es un chat: escribes lo que quieres y Jav Design lanza Claude Code (`claude -p`) o Codex (`codex exec`) con el MCP de Jav ya conectado. Ves cada paso (guías, diseño, capturas) en el chat y cada cambio en el canvas.

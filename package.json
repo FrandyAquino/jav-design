@@ -2,7 +2,7 @@
   "name": "jav-design",
   "version": "0.1.0",
   "private": true,
-  "description": "Jav Design: canvas de diseño para trabajar con agentes vía MCP",
+  "description": "Canvas de diseño local donde tú y tus agentes diseñan juntos.",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,editor -c magenta,cyan \"JAV_DEV=1 tsx watch src/server/main.ts\" \"vite\"",
@@ -11,7 +11,9 @@
     "server": "tsx src/server/main.ts",
     "mcp": "tsx src/server/mcp.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/**/*.test.ts"
+    "test": "tsx --test src/**/*.test.ts",
+    "desktop": "vite build && tsx scripts/build-desktop.ts && electron .",
+    "desktop:build": "vite build && tsx scripts/build-desktop.ts && electron-builder --mac --dir && codesign --force --deep --sign - \"release/mac-arm64/Jav Design.app\""
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
@@ -32,6 +34,8 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.2",
     "concurrently": "^10.0.6",
+    "electron": "44.10.0",
+    "electron-builder": "26.17.0",
     "esbuild": "0.28.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
@@ -39,6 +43,68 @@
     "vite": "^8.3.5"
   },
   "allowScripts": {
-    "esbuild@0.28.2": true
+    "esbuild@0.28.2": true,
+    "electron@44.10.0": true
+  },
+  "productName": "Jav Design",
+  "main": "build/desktop/main.cjs",
+  "build": {
+    "appId": "studio.jav.design",
+    "productName": "Jav Design",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "build/desktop/main.cjs",
+      "package.json",
+      "!**/node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "dist",
+        "to": "editor"
+      },
+      {
+        "from": "build/desktop/server",
+        "to": "server"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "icon": "desktop/icon.png",
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null,
+      "darkModeSupport": true
+    },
+    "fileAssociations": [
+      {
+        "ext": "jav",
+        "name": "Documento Jav",
+        "description": "Documento de Jav Design",
+        "role": "Editor",
+        "icon": "desktop/icon.png"
+      }
+    ],
+    "electronLanguages": [
+      "es",
+      "en"
+    ],
+    "electronFuses": {
+      "runAsNode": true,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false,
+      "resetAdHocDarwinSignature": true
+    }
   }
 }

@@ -9,6 +9,7 @@ Canvas de diseño local para trabajar con agentes vía MCP. Código original (no
 - `src/server/agents.ts` — chat del editor: lanza `claude -p --output-format stream-json` o `codex exec --json` con el MCP de Jav, traduce sus streams a `ChatThread` (`src/core/chat.ts`) y los emite por WebSocket. Roles (`ui`, `ux`, `critic`) con prompt y sesión propios; con crítica automática encadena diseñador → crítico → diseñador hasta `VEREDICTO: APROBADO` o agotar rondas. Reanuda sesiones con `--resume` / `exec resume`. Historial en `documents/.agents.json`.
 - `src/server/mcp.ts` — servidor MCP stdio (`jav_*`). Habla con `main.ts` por `POST /api/rpc` y lo arranca solo si no está corriendo.
 - `src/editor/` — editor React 19 + Tailwind v4 + zustand. Renderiza nodos como HTML con el mismo `nodeStyle` que la exportación. Las capturas (`jav_screenshot`) se hacen en el editor con html-to-image.
+- `desktop/main.ts` — app de escritorio (Electron): lanza el servidor empaquetado como proceso hijo (`ELECTRON_RUN_AS_NODE`) o reutiliza uno sano en 4573, ventana con `contextIsolation` + `sandbox` sin preload, menú nativo vía RPC, `.jav` asociados. `scripts/build-desktop.ts` empaqueta main, servidor y MCP con esbuild; `npm run desktop:build` genera la `.app` (electron-builder + firma ad-hoc). El servidor admite `JAV_DIST_DIR` y `JAV_MCP_BUNDLE`.
 - `skills/jav-design/SKILL.md` — instrucciones para agentes.
 
 ## Comandos

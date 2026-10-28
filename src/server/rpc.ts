@@ -35,7 +35,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
 
   return {
     async health() {
-      return { ok: true, app: "Jav Design", active: store.active, editorConnected: bridge.connected() };
+      // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
+      return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };
     },
 
     async listDocuments() {
@@ -51,6 +52,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge): Record<string,
       const id = await store.create(str(p.name, "name"), typeof p.template === "string" ? p.template : "blank");
       await store.activate(id);
       return { id, active: id };
+    },
+
+    async importDocument(p) {
+      const { id, dropped } = await store.importDocument(str(p.content, "content"), str(p.name, "name"));
+      await store.activate(id);
+      return { id, active: id, dropped };
     },
 
     async getState(p) {

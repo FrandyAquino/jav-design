@@ -78,6 +78,13 @@ export interface AgentContext {
   selection: { id: string; name: string }[];
 }
 
+/** Cómo lanzar el servidor MCP de Jav para los agentes del chat (tsx en desarrollo, bundle en la app). */
+export interface McpLaunch {
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
 export interface SendInput {
   threadId?: string;
   provider: AgentProvider;
@@ -244,7 +251,7 @@ export class AgentRunner extends EventEmitter {
 
   constructor(
     dataDir: string,
-    private opts: { port: number; mcpEntry: string; tsx: string; context: () => Promise<AgentContext> },
+    private opts: { port: number; mcp: McpLaunch; context: () => Promise<AgentContext> },
   ) {
     super();
     this.file = join(dataDir, ".agents.json");
@@ -410,7 +417,7 @@ export class AgentRunner extends EventEmitter {
 
   private mcpEnv(agentName: string) {
     // JAV_EXPORT_SANDBOX: las exportaciones de estos agentes solo pueden escribir en ~/.jav-design/exports.
-    return { JAV_AGENT_NAME: agentName, JAV_PORT: String(this.opts.port), JAV_EXPORT_SANDBOX: "1" };
+    return { ...this.opts.mcp.env, JAV_AGENT_NAME: agentName, JAV_PORT: String(this.opts.port), JAV_EXPORT_SANDBOX: "1" };
   }
 
   /** Nombre con que el rol aparece en el canvas y en la actividad. */
@@ -421,7 +428,7 @@ export class AgentRunner extends EventEmitter {
   private claudeArgs(thread: ChatThread, role: AgentRole, prompt: string) {
     const config = {
       mcpServers: {
-        "jav-design": { command: this.opts.tsx, args: [this.opts.mcpEntry], env: this.mcpEnv(this.agentName(role)) },
+        "jav-design": { command: this.opts.mcp.command, args: this.opts.mcp.args, env: this.mcpEnv(this.agentName(role)) },
       },
     };
     const allowed = role === "critic" ? READ_TOOLS.map((t) => `mcp__jav-design__${t}`) : ["mcp__jav-design"];
@@ -451,8 +458,8 @@ export class AgentRunner extends EventEmitter {
     const options = [
       "--json",
       "--skip-git-repo-check",
-      "-c", `mcp_servers.jav-design.command=${toml(this.opts.tsx)}`,
-      "-c", `mcp_servers.jav-design.args=[${toml(this.opts.mcpEntry)}]`,
+      "-c", `mcp_servers.jav-design.command=${toml(this.opts.mcp.command)}`,
+      "-c", `mcp_servers.jav-design.args=[${this.opts.mcp.args.map(toml).join(",")}]`,
       "-c", `mcp_servers.jav-design.env={${env}}`,
       "-c", `mcp_servers.jav-design.default_tools_approval_mode="approve"`,
       "-c", "suppress_unstable_features_warning=true",
@@ -474,7 +481,9 @@ export class AgentRunner extends EventEmitter {
 
   private launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string) {
     const apply = thread.provider === "claude" ? applyClaudeEvent : applyCodexEvent;
-    const proc = spawn(bin, args, { cwd: this.workdir, env: process.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    // Sin ELECTRON_RUN_AS_NODE (lo hereda el servidor dentro de la app de escritorio): solo lo necesita el MCP.
+    const { ELECTRON_RUN_AS_NODE: _runAsNode, JAV_INSTANCE_ID: _instance, ...env } = process.env;
+    const proc = spawn(bin, args, { cwd: this.workdir, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
     this.procs.set(thread.id, proc);
     proc.stdin.end(stdin);
     let stderr = "";
