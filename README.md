@@ -93,6 +93,7 @@ Las exportaciones a disco solo reemplazan archivos que generó Jav Design (si no
 - Clic selecciona el nivel superior; doble clic entra un nivel; ⌘ clic va directo a lo más profundo; Esc sube un nivel. Arrastrar en vacío hace selección múltiple.
 - Al mover aparecen guías e imanes con bordes y centros de los hermanos (mantén ⌘ para desactivarlos). Dentro de un auto-layout, arrastrar reordena.
 - ⌘C / ⌘X / ⌘V (también entre documentos), ⌘D duplicar, ⌘G agrupar, ⇧⌘G desagrupar, ⇧A auto layout, ⌘⌥K convertir en componente, ⇧1 ajustar a pantalla, flechas para mover (⇧ = 10 px), ⌘Z / ⇧⌘Z.
+- **Agentes en vivo:** cada agente (del chat o de tu terminal) tiene un cursor con su nombre y lo que hace ("Mirando", "Capturando", "Diseñando · Hero") que se mueve hasta los nodos que toca; lo que edita se resalta con su color. Con **Seguir al agente** (ojo en la barra inferior) la cámara va a donde trabaja, sin quitarte el control si estás usando el canvas.
 - Pega o arrastra imágenes (hasta 3 MB) directamente al lienzo.
 - Capas: arrastra filas para reordenar o meter dentro de un frame.
 - Los paneles laterales se redimensionan arrastrando su borde (doble clic restablece; también con flechas del teclado). Cada uno recuerda su ancho.

@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
+import { useEditor, type AgentPresence } from "../lib/store.ts";
+
+/** Cuánto tiempo sigue visible un agente tras su última acción. */
+const LIVE_MS = 9000;
+/** Si tocaste el canvas hace menos de esto, la cámara no te quita el control. */
+const USER_GRACE_MS = 3000;
+const LOOK_ACTIONS = new Set(["Mirando", "Capturando", "Buscando", "Revisando variables"]);
+
+/** Color por agente: el de su rol en el chat; el naranja de "agente" para los externos. */
+export function agentColor(agent: string): string {
+  if (agent === "Diseñador UI") return "var(--color-role-ui)";
+  if (agent === "Diseñador UX") return "var(--color-role-ux)";
+  if (agent === "Crítico") return "var(--color-role-critic)";
+  return "var(--color-agent)";
+}
+
+function unionRect(ids: string[], box: DOMRect): ScreenRect | null {
+  let r: ScreenRect | null = null;
+  for (const id of ids) {
+    const el = nodeEl(id);
+    if (!el) continue;
+    const q = rectIn(el, box);
+    if (!r) r = { ...q };
+    else {
+      const x = Math.min(r.x, q.x);
+      const y = Math.min(r.y, q.y);
+      r = { x, y, w: Math.max(r.x + r.w, q.x + q.w) - x, h: Math.max(r.y + r.h, q.y + q.h) - y };
+    }
+  }
+  return r;
+}
+
+interface Cursor {
+  agent: string;
+  action: string;
+  detail?: string;
+  r: ScreenRect;
+  fading: boolean;
+}
+
+const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Agentes trabajando en vivo: un cursor con su nombre y lo que hace, sobre los nodos que toca,
+ * y (si está activado) la cámara los sigue cuando trabajan fuera de la vista.
+ */
+export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivElement | null> }) {
+  const [cursors, setCursors] = useState<Cursor[]>([]);
+  // Última posición conocida por agente: las acciones sin nodos (orientarse, leer guías) no lo mueven.
+  const lastRect = useRef(new Map<string, ScreenRect>());
+  const lastIds = useRef(new Map<string, string>());
+
+  // Medición por frame (como Overlay): sigue zoom, pan y cambios de layout.
+  useEffect(() => {
+    let raf = 0;
+    let last = "";
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const box = vp.getBoundingClientRect();
+      const now = Date.now();
+      const next: Cursor[] = [];
+      for (const p of Object.values(useEditor.getState().presence)) {
+        if (now - p.at > LIVE_MS) continue;
+        const measured = p.nodeIds.length ? unionRect(p.nodeIds, box) : null;
+        if (measured) lastRect.current.set(p.agent, measured);
+        const r = measured ?? lastRect.current.get(p.agent);
+        if (!r) continue;
+        next.push({ agent: p.agent, action: p.action, detail: p.detail, r, fading: now - p.at > LIVE_MS - 2500 });
+      }
+      const key = JSON.stringify(next);
+      if (key !== last) {
+        last = key;
+        setCursors(next);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [viewportRef]);
+
+  useFollowAgent(viewportRef, lastIds);
+
+  return (
+    <>
+      {cursors.map((c) => {
+        const color = agentColor(c.agent);
+        const look = LOOK_ACTIONS.has(c.action);
+        // El cursor se apoya en la esquina superior izquierda de lo que toca (un poco dentro).
+        const x = c.r.x + Math.min(20, c.r.w / 2);
+        const y = c.r.y + Math.min(20, c.r.h / 2);
+        return (
+          <div key={c.agent} className={`transition-opacity duration-500 motion-reduce:transition-none ${c.fading ? "opacity-0" : "opacity-100"}`}>
+            {look && (
+              <div
+                aria-hidden
+                className="absolute rounded-sm border border-dashed transition-[left,top,width,height] duration-300 ease-jav-in-out motion-reduce:transition-none"
+                style={{ left: c.r.x - 3, top: c.r.y - 3, width: c.r.w + 6, height: c.r.h + 6, borderColor: color }}
+              />
+            )}
+            <div
+              role="status"
+              aria-label={`${c.agent}: ${c.action}${c.detail ? `, ${c.detail}` : ""}`}
+              className="absolute top-0 left-0 flex items-start transition-transform duration-[450ms] ease-jav-in-out motion-reduce:transition-none"
+              style={{ transform: `translate(${x}px, ${y}px)` }}
+            >
+              <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
+                <path d="M1 1 L1 15 L5 11 L8 17 L10.5 16 L7.5 10 L13 10 Z" fill={color} stroke="white" strokeWidth="1.2" strokeLinejoin="round" />
+              </svg>
+              <span
+                className="mt-3 -ml-0.5 max-w-[260px] truncate rounded-md px-1.5 py-1 text-[11px] leading-none font-medium text-canvas shadow-lg shadow-black/30"
+                style={{ background: color }}
+              >
+                {c.agent} · {c.action}
+                {c.detail && <span className="font-normal opacity-80"> · {c.detail}</span>}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * Seguir al agente: cuando toca nodos fuera de la vista, la cámara se desplaza (y aleja si no caben)
+ * para mostrarlos. Nunca mientras tú estás usando el canvas.
+ */
+function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: RefObject<Map<string, string>>) {
+  const lastUser = useRef(0);
+
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const mark = () => (lastUser.current = Date.now());
+    vp.addEventListener("pointerdown", mark);
+    vp.addEventListener("wheel", mark, { passive: true });
+    window.addEventListener("keydown", mark);
+    return () => {
+      vp.removeEventListener("pointerdown", mark);
+      vp.removeEventListener("wheel", mark);
+      window.removeEventListener("keydown", mark);
+    };
+  }, [viewportRef]);
+
+  useEffect(() => {
+    let anim = 0;
+    const unsub = useEditor.subscribe((s, prev) => {
+      if (s.presence === prev.presence || !s.follow) return;
+      const latest = Object.values(s.presence).sort((a, b) => b.at - a.at)[0] as AgentPresence | undefined;
+      if (!latest || latest.nodeIds.length === 0) return;
+      const key = latest.nodeIds.join(",");
+      if (lastIds.current.get(latest.agent) === key) return;
+      lastIds.current.set(latest.agent, key);
+      if (Date.now() - lastUser.current < USER_GRACE_MS) return;
+      // La presencia llega antes que el documento actualizado: se reintenta unos frames hasta que
+      // los nodos nuevos estén en el DOM (máx. ~1 s).
+      let tries = 0;
+      const attempt = () => {
+        const vp = viewportRef.current;
+        if (!vp) return;
+        const box = vp.getBoundingClientRect();
+        const r = unionRect(latest.nodeIds, box);
+        if (!r) {
+          if (++tries < 60) requestAnimationFrame(attempt);
+          return;
+        }
+        const margin = 48;
+        const visible = r.x >= margin && r.y >= margin && r.x + r.w <= box.width - margin && r.y + r.h <= box.height - margin;
+        if (visible) return;
+        const cam = useEditor.getState().camera;
+        // Si no cabe, se aleja lo justo (nunca acerca: eso lo decides tú).
+        const fit = Math.min(1, ((box.width - margin * 2) / r.w) * 0.9, ((box.height - margin * 2) / r.h) * 0.9);
+        const zoom = fit < 1 ? Math.max(0.05, cam.zoom * fit) : cam.zoom;
+        // Centro del objetivo en coordenadas del mundo → misma posición centrada con el zoom nuevo.
+        const wx = (r.x + r.w / 2 - cam.x) / cam.zoom;
+        const wy = (r.y + r.h / 2 - cam.y) / cam.zoom;
+        const target = { zoom, x: box.width / 2 - wx * zoom, y: box.height / 2 - wy * zoom };
+        cancelAnimationFrame(anim);
+        if (reduceMotion()) return useEditor.getState().setCamera(target);
+        const from = { ...cam };
+        const start = performance.now();
+        const step = (t: number) => {
+          // Si el usuario toca el canvas a mitad, se detiene.
+          if (Date.now() - lastUser.current < 50) return;
+          const p = Math.min(1, (t - start) / 450);
+          const e = p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2;
+          useEditor.getState().setCamera({ x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, zoom: from.zoom + (target.zoom - from.zoom) * e });
+          if (p < 1) anim = requestAnimationFrame(step);
+        };
+        anim = requestAnimationFrame(step);
+      };
+      requestAnimationFrame(attempt);
+    });
+    return () => {
+      unsub();
+      cancelAnimationFrame(anim);
+    };
+  }, [viewportRef, lastIds]);
+}

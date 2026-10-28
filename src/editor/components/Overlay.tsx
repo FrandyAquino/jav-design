@@ -3,6 +3,7 @@ import { Diamond } from "lucide-react";
 import { nodeEl, rectIn, type ScreenRect } from "../lib/dom.ts";
 import { isAbsolute, layerName } from "../lib/doc.ts";
 import { useEditor } from "../lib/store.ts";
+import { AgentCursors, agentColor } from "./AgentPresence.tsx";
 
 interface Measured {
   selection: { id: string; r: ScreenRect; component: boolean; instance: boolean }[];
@@ -74,6 +75,7 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
 
   return (
     <div className="pointer-events-none absolute inset-0">
+      <AgentCursors viewportRef={viewportRef} />
       {m.labels.map((l) => {
         // Recortada arriba del todo, la etiqueta queda sobre el propio frame: fondo de lienzo para mantener el contraste. Solo mientras el frame siga asomando en el viewport.
         const clamped = l.r.y - 20 < 4 && l.r.y + l.r.h > 24;
@@ -95,13 +97,14 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
 
       {m.hover && <Box r={m.hover} className="border border-accent/70" />}
 
+      {/* Lo que acaba de editar un agente: contorno con su color (el nombre lo lleva su cursor). */}
       {m.flash.map((f) => (
-        <div key={f.id}>
-          <Box r={f.r} className="jav-flash border-2 border-dashed border-agent" />
-          <div className="jav-flash absolute rounded bg-agent px-1.5 py-1 text-[11px] leading-none font-medium text-canvas" style={{ left: f.r.x + f.r.w + 4, top: f.r.y }}>
-            {f.agent}
-          </div>
-        </div>
+        <div
+          key={f.id}
+          aria-hidden
+          className="jav-flash absolute rounded-sm border-2 border-dashed"
+          style={{ left: f.r.x, top: f.r.y, width: f.r.w, height: f.r.h, borderColor: agentColor(f.agent) }}
+        />
       ))}
 
       {m.selection.map((s) => (

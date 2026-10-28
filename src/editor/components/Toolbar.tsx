@@ -1,4 +1,4 @@
-import { Bot, Circle, Frame, Hand, MousePointer2, Square, Type } from "lucide-react";
+import { Bot, Circle, Frame, Hand, MousePointer2, ScanEye, Square, Type } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ROLES } from "../../core/chat.ts";
 import { useEditor, type Tool } from "../lib/store.ts";
@@ -15,6 +15,8 @@ const TOOLS: { id: Tool; icon: typeof Frame; label: string; key: string }[] = [
 
 export function Toolbar() {
   const tool = useEditor((s) => s.tool);
+  const follow = useEditor((s) => s.follow);
+  const setFollow = useEditor((s) => s.setFollow);
   const setTool = useEditor((s) => s.setTool);
   const last = useEditor((s) => [...s.activity].reverse().find((a) => a.agent !== "Tú"));
   const role = useEditor((s) => runningRole(s.threads));
@@ -68,6 +70,15 @@ export function Toolbar() {
             </span>
           )}
           {working ? `${busyAgent} trabajando…` : "Agente"}
+        </button>
+        <button
+          title={follow ? "Siguiendo al agente: la cámara va a donde trabaja (clic para dejar de seguir)" : "Seguir al agente: la cámara va a donde trabaja"}
+          aria-label="Seguir al agente"
+          aria-pressed={follow}
+          onClick={() => setFollow(!follow)}
+          className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${follow ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
+        >
+          <ScanEye size={16} />
         </button>
       </div>
     </div>

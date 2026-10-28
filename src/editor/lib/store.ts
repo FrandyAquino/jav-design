@@ -20,6 +20,25 @@ export interface ActivityEntry {
   docId: string;
 }
 
+export interface AgentPresence {
+  agent: string;
+  /** "Mirando", "Capturando", "Diseñando"… */
+  action: string;
+  detail?: string;
+  nodeIds: string[];
+  docId: string;
+  /** Momento en que llegó (reloj del editor). */
+  at: number;
+}
+
+function loadFollow(): boolean {
+  try {
+    return localStorage.getItem("jav.follow") !== "0";
+  } catch {
+    return true;
+  }
+}
+
 export interface DocInfo {
   id: string;
   name: string;
@@ -42,6 +61,11 @@ interface EditorState {
   patches: Record<string, Partial<NodeProps>>;
   activity: ActivityEntry[];
   flash: Record<string, { agent: string; until: number }>;
+  /** Qué hace ahora mismo cada agente y sobre qué nodos (para verlo en vivo en el canvas). */
+  presence: Record<string, AgentPresence>;
+  /** La cámara sigue al agente mientras trabaja. */
+  follow: boolean;
+  setFollow: (follow: boolean) => void;
   error: string | null;
   tab: InspectorTab;
   fitRequest: number;
@@ -76,6 +100,8 @@ export const useEditor = create<EditorState>((set) => ({
   patches: {},
   activity: [],
   flash: {},
+  presence: {},
+  follow: loadFollow(),
   error: null,
   tab: "design",
   fitRequest: 0,
@@ -92,5 +118,13 @@ export const useEditor = create<EditorState>((set) => ({
   setPatches: (patches) => set({ patches }),
   setTab: (tab) => set({ tab }),
   requestFit: () => set((s) => ({ fitRequest: s.fitRequest + 1 })),
+  setFollow: (follow) => {
+    try {
+      localStorage.setItem("jav.follow", follow ? "1" : "0");
+    } catch {
+      // Sin almacenamiento: se recuerda solo en esta sesión.
+    }
+    set({ follow });
+  },
   setActiveThread: (activeThread) => set({ activeThread }),
 }));

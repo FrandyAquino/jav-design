@@ -42,7 +42,8 @@ async function call(method: string, params: Record<string, unknown> = {}): Promi
   const res = await fetch(`${BASE}/api/rpc`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-jav-client": "mcp" },
-    body: JSON.stringify({ method, params }),
+    // El agente se identifica en todas las llamadas: el editor muestra en vivo qué hace y dónde.
+    body: JSON.stringify({ method, params: { ...params, agent: params.agent ?? AGENT } }),
   });
   const body = (await res.json()) as { ok: boolean; result?: unknown; error?: string };
   if (!body.ok) throw new Error(body.error);

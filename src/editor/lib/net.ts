@@ -3,7 +3,7 @@ import type { AgentProvider, AgentRole, ChatThread, ProviderInfo } from "../../c
 import type { Op } from "../../core/ops.ts";
 import type { JavDocument, Variable } from "../../core/types.ts";
 import { screenshot } from "./screenshot.ts";
-import { useEditor, type ActivityEntry, type DocInfo } from "./store.ts";
+import { useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "./store.ts";
 
 type ServerMessage =
   | { type: "doc"; id: string; doc: JavDocument; documents: DocInfo[] }
@@ -14,7 +14,8 @@ type ServerMessage =
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
   | { type: "agent:thread"; thread: ChatThread }
   | { type: "agent:removed"; id: string }
-  | { type: "agent:started"; ref: string; threadId: string };
+  | { type: "agent:started"; ref: string; threadId: string }
+  | { type: "presence"; entry: Omit<AgentPresence, "at"> };
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -100,6 +101,11 @@ function onMessage(msg: ServerMessage) {
     }
     case "agent:started":
       if (msg.ref === pendingRef) useEditor.setState({ activeThread: msg.threadId });
+      return;
+    case "presence":
+      // Solo cuenta lo que pasa en el documento que tienes abierto.
+      if (msg.entry.docId !== state.docId) return;
+      useEditor.setState({ presence: { ...state.presence, [msg.entry.agent]: { ...msg.entry, at: Date.now() } } });
       return;
     case "error":
       showError(msg.message);

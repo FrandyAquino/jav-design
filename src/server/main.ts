@@ -63,6 +63,35 @@ const bridge: EditorBridge = {
 
 const rpc = createRpc(store, bridge);
 
+// ── Presencia de agentes: qué hace cada uno y sobre qué nodos (para verlos trabajar en vivo) ──
+const PRESENCE: Record<string, string> = {
+  getState: "Orientándose",
+  guidelines: "Leyendo guías",
+  getNodes: "Mirando",
+  searchNodes: "Buscando",
+  getVariables: "Revisando variables",
+  setVariables: "Ajustando variables",
+  screenshot: "Capturando",
+  findSpace: "Buscando sitio",
+  batch: "Diseñando",
+  importKit: "Importando kit",
+  exportReact: "Exportando",
+  exportHtml: "Exportando",
+  undo: "Deshaciendo",
+};
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : typeof v === "string" ? [v] : []);
+
+function reportPresence(method: string, params: Record<string, unknown>, result: unknown) {
+  const agent = typeof params.agent === "string" ? params.agent.slice(0, 60) : null;
+  const action = PRESENCE[method];
+  if (!agent || agent === "Tú" || !action) return;
+  const changed = result && typeof result === "object" && "changed" in result ? strings((result as { changed: unknown }).changed) : [];
+  const nodeIds = [...new Set([...strings(params.ids), ...strings(params.id), ...changed])].slice(0, 40);
+  const detail = typeof params.intent === "string" ? params.intent : typeof params.query === "string" ? params.query : undefined;
+  broadcast({ type: "presence", entry: { agent, action, detail: detail?.slice(0, 80), nodeIds, docId: store.active } });
+}
+
 function broadcast(message: unknown) {
   const data = JSON.stringify(message);
   for (const ws of editors) ws.send(data);
@@ -218,7 +247,9 @@ const server = createServer(async (req, res) => {
       const handler = Object.hasOwn(rpc, method) ? rpc[method] : undefined;
       if (!handler) return json(res, 404, { ok: false, error: `método desconocido "${method}"` });
       try {
-        return json(res, 200, { ok: true, result: await handler(params ?? {}) });
+        const result = await handler(params ?? {});
+        reportPresence(method, params ?? {}, result);
+        return json(res, 200, { ok: true, result });
       } catch (err) {
         return json(res, 200, { ok: false, error: err instanceof Error ? err.message : String(err) });
       }

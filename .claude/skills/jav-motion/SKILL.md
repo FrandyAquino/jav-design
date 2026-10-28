@@ -26,6 +26,7 @@ Duraciones: **100–150 ms** hover/press/colores · **150–200 ms** menús y ch
 - **Estado vivo (agente trabajando):** un solo indicador pulsante pequeño (`animate-ping` en un punto), nunca varios a la vez, nunca bloques enteros pulsando.
 - **Estados que caducan:** un `setTimeout` hasta el vencimiento (`plazo - (Date.now() - at)`), reprogramado cuando cambia el dato; nunca un `setInterval` que re-renderice solo para comparar fechas.
 - **Solo lo vivo pulsa:** desconectado o "editado por un agente" son estados estáticos (color/punto fijo); únicamente un agente trabajando usa `animate-ping`.
+- **Agentes en vivo (`AgentPresence.tsx`):** el cursor del agente se desplaza con `transform` 450 ms `ease-jav-in-out`; el contorno de lo que mira, 300 ms. "Seguir al agente" anima la cámara 450 ms (ease in-out cúbico) y se cancela si el usuario toca el canvas; con reduced motion, salto directo. Es overlay, no contenido del canvas.
 - **Selección/flash en canvas:** el resaltado de agente usa `.jav-flash` (2.6 s). No añadas más animaciones dentro del canvas.
 
 ## Reglas duras
