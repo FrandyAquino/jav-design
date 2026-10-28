@@ -54,7 +54,11 @@ const ROLE_PROMPTS: Record<AgentRole, string> = {
 /** Capacidades de Codex que un agente de diseño no necesita (navegador, ordenador, apps, subagentes…). */
 const CODEX_DISABLED = ["browser_use", "computer_use", "in_app_browser", "apps", "multi_agent", "image_generation"];
 
-const MAX_PROMPT = 20_000;
+/**
+ * Tope del mensaje al agente. Va por stdin (sin límite de línea de comandos): solo protege de mensajes
+ * absurdos. ~500k caracteres ≈ 125k tokens, dentro de la ventana de contexto de los modelos.
+ */
+const MAX_PROMPT = 500_000;
 /** Sesiones y modelos van como argumentos: nunca pueden parecer una opción (`-…`). */
 const SAFE_ARG = /^[\w][\w.:/-]{0,99}$/;
 
@@ -301,7 +305,7 @@ export class AgentRunner extends EventEmitter {
   async send(input: SendInput): Promise<ChatThread> {
     const prompt = String(input.prompt ?? "").trim();
     if (!prompt) throw new Error("escribe un mensaje");
-    if (prompt.length > MAX_PROMPT) throw new Error(`el mensaje es demasiado largo (máx. ${MAX_PROMPT} caracteres)`);
+    if (prompt.length > MAX_PROMPT) throw new Error(`el mensaje es demasiado largo (${prompt.length.toLocaleString("es")} caracteres; máx. ${MAX_PROMPT.toLocaleString("es")})`);
     const provider = PROVIDERS.find((p) => p.id === input.provider);
     if (!provider) throw new Error(`proveedor desconocido "${input.provider}"`);
     if (!this.bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
