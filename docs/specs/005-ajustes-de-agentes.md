@@ -1,6 +1,6 @@
 # 005 · Ajustes de los agentes del chat (modelo, esfuerzo, plan, permisos)
 
-Estado: **servidor hecho** (`src/core/agentSettings.ts`, `src/server/agents.ts`, `src/server/mcp.ts`, `src/server/main.ts`). Falta la **UI del chat** (dueño: agente de UI, después de la spec 003).
+Estado: **hecho**. Servidor en `src/core/agentSettings.ts`, `src/server/{agents,mcp,main}.ts`; UI en `src/editor/components/AgentSettings.tsx` (panel de ajustes y tarjeta del plan) y `AgentChat.tsx` (menú de modelos del catálogo, píldora "Modelo · Esfuerzo"). Verificado E2E con Haiku: plan sin cambios → aprobar → ejecuta.
 
 ## Objetivo
 Que el usuario elija, por conversación, con qué modelo y esfuerzo trabaja el agente, si primero propone un plan que él aprueba, qué puede tocar y cuánto puede gastar. Los permisos se imponen con las herramientas que recibe el agente, no con el prompt.

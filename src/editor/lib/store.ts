@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import type { ChatThread, ProviderInfo } from "../../core/chat.ts";
+import type { ProviderCapabilities } from "../../core/agentSettings.ts";
+import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { JavDocument, NodeProps } from "../../core/types.ts";
 
 export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "hand";
@@ -45,6 +46,8 @@ interface EditorState {
   tab: InspectorTab;
   fitRequest: number;
   providers: ProviderInfo[];
+  /** Modelos, esfuerzos y presupuesto que admite cada proveedor (llega del servidor). */
+  capabilities: Record<AgentProvider, ProviderCapabilities> | null;
   threads: Record<string, ChatThread>;
   /** Conversación abierta en el chat; null = nueva. */
   activeThread: string | null;
@@ -77,6 +80,7 @@ export const useEditor = create<EditorState>((set) => ({
   tab: "design",
   fitRequest: 0,
   providers: [],
+  capabilities: null,
   threads: {},
   activeThread: null,
 

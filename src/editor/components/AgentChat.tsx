@@ -17,10 +17,12 @@ import {
 } from "lucide-react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { MAX_REVIEW_ROUNDS, ROLES, humanizeToolNames, toolLabel, type AgentProvider, type AgentRole, type ChatItem, type ChatThread } from "../../core/chat.ts";
+import { CAPABILITIES, defaultSettings, type AgentSettings } from "../../core/agentSettings.ts";
 import { findResolved } from "../../core/resolve.ts";
 import { layerName } from "../lib/doc.ts";
 import { removeThread, sendToAgent, stopAgent } from "../lib/net.ts";
 import { useEditor } from "../lib/store.ts";
+import { normalizeSettings, PlanCard, SettingsButton, settingsSummary, useCapabilities } from "./AgentSettings.tsx";
 import { Popover } from "./Popover.tsx";
 
 const PREFS_KEY = "jav.agent.prefs";
@@ -49,17 +51,36 @@ const SUGGESTIONS: Record<AgentRole, string[]> = {
 
 interface Prefs {
   provider: AgentProvider;
-  model: string;
   role: AgentRole;
   review: number;
   withSelection: boolean;
+  /** Ajustes recordados por proveedor (modelo, esfuerzo, plan, permisos, presupuesto). */
+  settings: Record<AgentProvider, AgentSettings>;
 }
 
-const DEFAULT_PREFS: Prefs = { provider: "claude", model: "sonnet", role: "ui", review: 1, withSelection: true };
+const DEFAULT_PREFS: Prefs = {
+  provider: "claude",
+  role: "ui",
+  review: 1,
+  withSelection: true,
+  settings: { claude: defaultSettings("claude"), codex: defaultSettings("codex") },
+};
 
 function loadPrefs(): Prefs {
   try {
-    return { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>) };
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs> & { model?: string };
+    const provider = saved.provider === "codex" ? "codex" : "claude";
+    // Preferencias anteriores solo guardaban `model` del proveedor elegido.
+    const legacy = (p: AgentProvider) => (p === provider ? saved.model : undefined);
+    return {
+      ...DEFAULT_PREFS,
+      ...saved,
+      provider,
+      settings: {
+        claude: normalizeSettings("claude", saved.settings?.claude, legacy("claude")),
+        codex: normalizeSettings("codex", saved.settings?.codex, legacy("codex")),
+      },
+    };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -314,6 +335,7 @@ function Conversation({ thread }: { thread: ChatThread }) {
           );
         })}
         {thread.status === "running" && <Working thread={thread} />}
+        <PlanCard key={`${thread.id}-${thread.items.length}`} thread={thread} />
         {thread.status !== "running" && typeof thread.costUsd === "number" && thread.costUsd > 0 && (
           <p className="pt-1 text-center text-[11px] text-muted">Costo de la conversación · ${thread.costUsd.toFixed(3)}</p>
         )}
@@ -646,9 +668,12 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
   // Una conversación existente sigue con su agente; las nuevas usan la preferencia.
   const provider = thread?.provider ?? prefs.provider;
   const info = providers.find((p) => p.id === provider);
-  const wanted = thread && prefs.provider !== provider ? thread.model : prefs.model;
-  const model = info?.models.some((m) => m.id === wanted) ? wanted : (info?.models[0]?.id ?? "");
+  const caps = useCapabilities(provider);
+  const capabilities = useEditor((s) => s.capabilities);
+  const settings = prefs.settings[provider];
+  const setSettings = (next: AgentSettings) => setPrefs({ settings: { ...prefs.settings, [provider]: next } });
   const running = thread?.status === "running";
+  const planPending = !!thread?.pendingPlan?.ready && !running;
   const canSend = connected && !!text.trim() && !running && !!info?.available;
   const review = prefs.role === "critic" ? 0 : prefs.review;
 
@@ -670,12 +695,12 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
 
   const submit = () => {
     if (!canSend) return;
-    sendToAgent({ threadId: thread?.id ?? null, provider, model, prompt: text, role: prefs.role, review, withSelection: prefs.withSelection });
+    sendToAgent({ threadId: thread?.id ?? null, provider, settings, prompt: text, role: prefs.role, review, withSelection: prefs.withSelection });
     setText("");
   };
 
   const selected = doc ? selection.map((id) => findResolved(doc, id)?.name ?? id) : [];
-  const modelLabel = info?.models.find((m) => m.id === model)?.label ?? "Modelo";
+  const modelLabel = settingsSummary(caps, settings);
 
   return (
     <div className="shrink-0 px-3 pt-2 pb-3">
@@ -704,7 +729,15 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
           rows={1}
           value={text}
           aria-label="Mensaje para el agente"
-          placeholder={thread ? "Responde o pide un cambio…" : prefs.role === "critic" ? "¿Qué reviso?" : "Describe lo que quieres diseñar…"}
+          placeholder={
+            planPending
+              ? "Aprueba el plan o escribe otro encargo…"
+              : thread
+                ? "Responde o pide un cambio…"
+                : prefs.role === "critic"
+                  ? "¿Qué reviso?"
+                  : "Describe lo que quieres diseñar…"
+          }
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -782,16 +815,16 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                         {!p.available && <span>No instalado</span>}
                         {p.available && locked && <span>Fijo en esta conversación</span>}
                       </p>
-                      {p.models.map((m) => (
+                      {(capabilities?.[p.id].models ?? CAPABILITIES[p.id].models).map((m) => (
                         <button
                           key={m.id}
                           role="menuitemradio"
-                          aria-checked={provider === p.id && model === m.id}
+                          aria-checked={provider === p.id && settings.model === m.id}
                           disabled={!p.available || locked}
                           title={!p.available ? `No instalado. Instala ${p.id === "claude" ? "Claude Code" : "Codex"} y reinicia Jav Design.` : locked ? "Cada conversación sigue con su agente; abre una nueva para cambiarlo" : undefined}
                           className={MENU_ITEM_COMPACT}
                           onClick={() => {
-                            setPrefs({ provider: p.id, model: m.id });
+                            setPrefs({ provider: p.id, settings: { ...prefs.settings, [p.id]: { ...prefs.settings[p.id], model: m.id } } });
                             close();
                           }}
                         >
@@ -799,7 +832,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                             <span className="block">{m.label}</span>
                             <span className="block text-[11px] text-muted">{m.hint}</span>
                           </span>
-                          {provider === p.id && model === m.id && <Check size={14} className="text-accent-soft" />}
+                          {provider === p.id && settings.model === m.id && <Check size={14} className="text-accent-soft" />}
                         </button>
                       ))}
                     </div>
@@ -807,6 +840,7 @@ function Composer({ thread, prefs, setPrefs }: { thread: ChatThread | undefined;
                 })
               }
             </Popover>
+            <SettingsButton provider={provider} settings={settings} onChange={setSettings} />
             {running ? (
               <button
                 title="Detener"

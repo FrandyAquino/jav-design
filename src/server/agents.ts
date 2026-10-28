@@ -64,12 +64,7 @@ const PLAN_PROMPT = [
   "Termina con la línea exacta: PLAN LISTO",
 ].join("\n");
 
-/** Hilo con los datos que solo maneja el servidor (ajustes y plan pendiente); viajan también al editor. */
-type Thread = ChatThread & {
-  settings?: AgentSettings;
-  /** Plan propuesto esperando aprobación: rol que lo ejecutará, encargo y rondas de crítica. */
-  pendingPlan?: { role: AgentRole; task: string; rounds: number; ready: boolean };
-};
+type Thread = ChatThread;
 
 const systemPrompt = (role: AgentRole) => `${BASE_PROMPT}\n\n${ROLE_PROMPTS[role]}`;
 const roleLabel = (role: AgentRole) => ROLES.find((r) => r.id === role)?.label ?? role;
@@ -423,6 +418,10 @@ export class AgentRunner extends EventEmitter {
   private async advance(thread: Thread, role: AgentRole): Promise<boolean> {
     if (this.planning.delete(thread.id) && thread.pendingPlan) {
       thread.pendingPlan.ready = true;
+      // "PLAN LISTO" es una marca para el servidor: no se muestra en el chat.
+      for (const item of thread.items) {
+        if (item.kind === "assistant" && item.role === role) item.text = item.text.replace(/\n*\s*PLAN LISTO\s*$/i, "").trimEnd();
+      }
       push(thread, { kind: "status", text: "Plan listo · apruébalo para ejecutarlo o descártalo", role });
       return false;
     }

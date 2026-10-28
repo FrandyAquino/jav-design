@@ -1,4 +1,5 @@
 import { toPng } from "html-to-image";
+import type { AgentSettings, ProviderCapabilities } from "../../core/agentSettings.ts";
 import type { AgentProvider, AgentRole, ChatThread, ProviderInfo } from "../../core/chat.ts";
 import type { Op } from "../../core/ops.ts";
 import type { JavDocument, Variable } from "../../core/types.ts";
@@ -10,7 +11,7 @@ type ServerMessage =
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
   | { type: "screenshot"; reqId: number; id: string; scale: number }
-  | { type: "agents"; providers: ProviderInfo[]; threads: ChatThread[] }
+  | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
   | { type: "agent:thread"; thread: ChatThread }
   | { type: "agent:removed"; id: string }
   | { type: "agent:started"; ref: string; threadId: string };
@@ -36,7 +37,7 @@ let pendingRef = "";
 export function sendToAgent(input: {
   threadId: string | null;
   provider: AgentProvider;
-  model: string;
+  settings: AgentSettings;
   prompt: string;
   role: AgentRole;
   review: number;
@@ -46,6 +47,8 @@ export function sendToAgent(input: {
   send({ type: "agent:send", ref: pendingRef, ...input, threadId: input.threadId ?? undefined });
 }
 export const stopAgent = (threadId: string) => send({ type: "agent:stop", threadId });
+/** Aprueba (y ejecuta) o descarta el plan que propuso el agente. */
+export const decidePlan = (threadId: string, approve: boolean, note = "") => send({ type: "agent:plan", threadId, approve, note });
 export const removeThread = (threadId: string) => send({ type: "agent:remove", threadId });
 
 export function showError(message: string) {
@@ -103,7 +106,11 @@ function onMessage(msg: ServerMessage) {
       return;
     }
     case "agents":
-      useEditor.setState({ providers: msg.providers, threads: Object.fromEntries(msg.threads.map((t) => [t.id, t])) });
+      useEditor.setState({
+        providers: msg.providers,
+        capabilities: msg.capabilities ?? null,
+        threads: Object.fromEntries(msg.threads.map((t) => [t.id, t])),
+      });
       return;
     case "agent:thread":
       useEditor.setState({ threads: { ...state.threads, [msg.thread.id]: msg.thread } });

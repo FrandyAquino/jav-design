@@ -1,4 +1,5 @@
 /** Conversaciones con agentes lanzados desde el editor (compartido por servidor y editor). */
+import type { AgentSettings } from "./agentSettings.ts";
 
 export type AgentProvider = "claude" | "codex";
 
@@ -58,6 +59,10 @@ export interface ChatThread {
   /** Rondas de crítica pendientes del encargo en curso. */
   reviewLeft?: number;
   costUsd?: number;
+  /** Ajustes con que se envió el último mensaje (modelo, esfuerzo, plan, permisos…). */
+  settings?: AgentSettings;
+  /** Plan propuesto (modo "planificar primero"): ready = terminado, esperando aprobación. */
+  pendingPlan?: { role: AgentRole; task: string; rounds: number; ready: boolean };
   createdAt: string;
   updatedAt: string;
 }
