@@ -1,7 +1,7 @@
 import { Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { Children, useEffect, useState, type ReactNode } from "react";
 import { resolveColor } from "../../core/render/resolve.ts";
-import type { NumValue, Size } from "../../core/model/types.ts";
+import type { NumValue, Size, ThemeModes } from "../../core/model/types.ts";
 import { useEditor } from "../state/store.ts";
 import { Popover } from "./Popover.tsx";
 
@@ -130,14 +130,17 @@ export function ColorInput({
   onCommit,
   allowEmpty = true,
   placeholder = "Sin color",
+  modes,
 }: {
   value: string | undefined;
   onCommit: (v: string | null) => void;
   allowEmpty?: boolean;
   placeholder?: string;
+  /** Modos de tema del nodo: la muestra resuelve `$variable` en ellos (sin modos, los predeterminados). */
+  modes?: ThemeModes;
 }) {
   const doc = useEditor((s) => s.doc)!;
-  const resolved = value ? resolveColor(doc, value) : undefined;
+  const resolved = value ? resolveColor(doc, value, modes) : undefined;
   const isHex = !!resolved && /^#[0-9a-f]{6}$/i.test(resolved);
   const colorVars = Object.entries(doc.variables).filter(([, v]) => v.type === "color");
   const draft = useDraft(value ?? "", (v) => onCommit(v.trim() || (allowEmpty ? null : "#000000")));
@@ -234,11 +237,14 @@ export function SelectInput<T extends string>({
   value,
   options,
   onChange,
+  muted = false,
 }: {
   label: string;
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
+  /** Texto del disparador en `text-muted`: el valor es heredado, no explícito. */
+  muted?: boolean;
 }) {
   const current = options.find((o) => o.value === value)?.label ?? value;
   return (
@@ -249,8 +255,9 @@ export function SelectInput<T extends string>({
       trigger={() => (
         <button
           type="button"
+          aria-label={`${label}: ${current}`}
           data-tip={current}
-          className={`${inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-accent`}
+          className={`${muted ? inputClass.replace("text-fg", "text-muted") : inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-accent`}
         >
           <span className="min-w-0 truncate">{current}</span>
           <ChevronDown size={12} aria-hidden className="shrink-0 text-muted" />

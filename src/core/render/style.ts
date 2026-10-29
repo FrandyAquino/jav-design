@@ -1,6 +1,7 @@
 import { resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
+import { applyTheme, defaultModes } from "./theme.ts";
 import { isSafeFont, isSafeSrc } from "../model/safe.ts";
-import type { JavDocument, JavNode, ParentLayout, Size, Stroke, StrokeSide } from "../model/types.ts";
+import type { JavDocument, JavNode, ParentLayout, Size, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
 
 export type Css = Record<string, string | number>;
 
@@ -31,10 +32,14 @@ export function parentLayoutOf(parent: JavNode | null): ParentLayout {
   return parent.layout ?? "none";
 }
 
-/** Traduce un nodo Jav a CSS. Lo usan el canvas y el exportador HTML. */
-export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentLayout): Css {
+/**
+ * Traduce un nodo Jav a CSS. Lo usan el canvas y el exportador HTML. `modes` son los modos heredados del
+ * padre (sin ellos, los predeterminados); el `theme` del propio nodo se aplica aquí.
+ */
+export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, modes?: ThemeModes): Css {
   const s: Css = { boxSizing: "border-box" };
-  const num = (v: unknown, fallback = 0) => resolveNumber(doc, v, fallback);
+  const m = node.theme ? applyTheme(doc, modes ?? defaultModes(doc), node.theme) : modes;
+  const num = (v: unknown, fallback = 0) => resolveNumber(doc, v, fallback, m);
   const absolute = parentLayout === "root" || parentLayout === "none";
 
   if (absolute) {
@@ -85,10 +90,10 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
   }
 
   if (node.type !== "text" && node.type !== "icon" && node.fill) {
-    const fill = resolveColor(doc, node.fill)!;
+    const fill = resolveColor(doc, node.fill, m)!;
     s.background = fill;
   }
-  const src = safeSrc(doc, node.src);
+  const src = safeSrc(doc, node.src, m);
   if (node.type === "image" && src) {
     s.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
     s.backgroundSize = node.fit ?? "cover";
@@ -106,13 +111,13 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
   const shadows: string[] = [];
   if (node.shadow) {
     const sh = node.shadow;
-    shadows.push(`${px(sh.x)} ${px(sh.y)} ${px(sh.blur)} ${px(sh.spread ?? 0)} ${resolveColor(doc, sh.color)}`);
+    shadows.push(`${px(sh.x)} ${px(sh.y)} ${px(sh.blur)} ${px(sh.spread ?? 0)} ${resolveColor(doc, sh.color, m)}`);
   }
-  if (node.stroke && node.type !== "text") shadows.push(...strokeShadows(doc, node.stroke));
+  if (node.stroke && node.type !== "text") shadows.push(...strokeShadows(doc, node.stroke, m));
   if (shadows.length) s.boxShadow = shadows.join(", ");
 
   if (node.type === "text") {
-    s.fontFamily = `"${safeFont(doc, node.fontFamily)}", "Inter Variable", system-ui, sans-serif`;
+    s.fontFamily = `"${safeFont(doc, node.fontFamily, m)}", "Inter Variable", system-ui, sans-serif`;
     s.fontSize = px(num(node.fontSize, 16));
     s.fontWeight = num(node.fontWeight, 400);
     const leading = num(node.lineHeight, 1.4);
@@ -120,13 +125,13 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     s.lineHeight = Number.isFinite(leading) && leading > 0 ? leading : 1.4;
     const tracking = num(node.letterSpacing);
     if (tracking) s.letterSpacing = px(tracking);
-    s.color = resolveColor(doc, node.color ?? node.fill) ?? "#111111";
+    s.color = resolveColor(doc, node.color ?? node.fill, m) ?? "#111111";
     s.textAlign = node.textAlign ?? "left";
     s.whiteSpace = width === "hug" ? "pre" : "pre-wrap";
     s.overflowWrap = "anywhere";
   }
   if (node.type === "icon") {
-    s.color = resolveColor(doc, node.color ?? node.fill) ?? "currentColor";
+    s.color = resolveColor(doc, node.color ?? node.fill, m) ?? "currentColor";
     s.display = s.display === "none" ? "none" : "flex";
   }
   return s;
@@ -168,9 +173,9 @@ export function withSides(stroke: Stroke, sides: readonly StrokeSide[]): Stroke 
  * Borde interior como sombras `inset` (no ocupa espacio): una para los cuatro lados
  * o una por lado en `stroke.sides` (top `inset 0 W 0 0 C`, bottom `inset 0 -W 0 0 C`, …).
  */
-export function strokeShadows(doc: JavDocument, stroke: Stroke): string[] {
-  const width = resolveNumber(doc, stroke.width, 1);
-  const color = resolveColor(doc, stroke.color);
+export function strokeShadows(doc: JavDocument, stroke: Stroke, modes?: ThemeModes): string[] {
+  const width = resolveNumber(doc, stroke.width, 1, modes);
+  const color = resolveColor(doc, stroke.color, modes);
   const sides = [...new Set((stroke.sides ?? []).filter((side) => Object.hasOwn(SIDE_OFFSET, side)))];
   if (sides.length === 0 || sides.length === 4) return [`inset 0 0 0 ${px(width)} ${color}`];
   // Por lado, un ancho negativo invertiría el lado: se trata como 0.
@@ -198,14 +203,14 @@ export function iconKey(name: string): string {
 }
 
 /** Familia tipográfica segura (resuelve $variables); si no es válida, la de por defecto. */
-export function safeFont(doc: JavDocument, value: string | undefined): string {
-  const v = value === undefined ? DEFAULT_FONT : resolveValue(doc, value);
+export function safeFont(doc: JavDocument, value: string | undefined, modes?: ThemeModes): string {
+  const v = value === undefined ? DEFAULT_FONT : resolveValue(doc, value, modes);
   return typeof v === "string" && isSafeFont(v) && !v.startsWith("$") ? v : DEFAULT_FONT;
 }
 
 /** URL de imagen segura (resuelve $variables) o undefined. */
-export function safeSrc(doc: JavDocument, value: string | undefined): string | undefined {
+export function safeSrc(doc: JavDocument, value: string | undefined, modes?: ThemeModes): string | undefined {
   if (!value) return undefined;
-  const v = resolveValue(doc, value);
+  const v = resolveValue(doc, value, modes);
   return typeof v === "string" && isSafeSrc(v) && !v.startsWith("$") ? v : undefined;
 }

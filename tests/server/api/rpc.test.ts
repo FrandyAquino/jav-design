@@ -266,3 +266,83 @@ test("batch con variables: variable y usos en un solo commit (un deshacer) y nad
   assert.equal((await store.get(id)).variables.x, undefined);
   await assert.rejects(rpc.batch({ ops: [{ op: "delete", id: "card" }], variables: { bad: { type: "color", value: "url(x)" } } }));
 });
+
+// ── Temas y alias (spec 010 · T7) ───────────────────────────────────────
+
+test("setVariables con themes y alias: un commit, getVariables/getState devuelven themes", async () => {
+  const id = store.active;
+  await rpc.setVariables({ themes: { modo: null } });
+  assert.equal((await store.get(id)).themes, undefined);
+  const res = await rpc.setVariables({
+    themes: { modo: { name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] } },
+    variables: {
+      "blue.600": { type: "color", value: "#2563EB" },
+      bg: { type: "color", axis: "modo", value: "#FFFFFF", values: { oscuro: "#0A0A0A" } },
+      "color.primary": { type: "color", value: "$blue.600" },
+      "gap.card": { type: "number", value: "$jav.space.md" },
+    },
+  });
+  assert.deepEqual(res, { ok: true, warnings: [] });
+  const doc = await store.get(id);
+  assert.equal(doc.variables.bg?.values?.oscuro, "#0A0A0A");
+  assert.equal(doc.variables["color.primary"]?.value, "$blue.600");
+  const vars = await rpc.getVariables({});
+  assert.deepEqual(at(vars, "themes", 0, "modes", 1), { id: "oscuro", name: "Oscuro" });
+  assert.deepEqual(at(await rpc.getState({}), "themes", 0, "id"), "modo");
+  // Deshacer revierte ejes y variables a la vez.
+  await store.undo(id, "Tú");
+  const undone = await store.get(id);
+  assert.equal(undone.themes, undefined);
+  assert.equal(undone.variables.bg, undefined);
+});
+
+test("setVariables: ciclo, alias inexistente o eje desconocido fallan sin tocar el documento", async () => {
+  const id = store.active;
+  const before = JSON.stringify(await store.get(id));
+  await assert.rejects(
+    rpc.setVariables({ variables: { a: { type: "color", value: "$b" }, b: { type: "color", value: "$a" } } }),
+    /alias circular: \$a → \$b → \$a|alias circular: \$b → \$a → \$b/,
+  );
+  await assert.rejects(rpc.setVariables({ variables: { a: { type: "color", value: "$nada" } } }), /el alias \$nada no existe/);
+  await assert.rejects(rpc.setVariables({ variables: { a: { type: "color", axis: "sepia", value: "#000000" } } }), /eje "sepia" no existe/);
+  await assert.rejects(rpc.setVariables({ themes: { 'x"]{}': { name: "X", modes: [{ id: "a", name: "A" }] } } }), /id de eje inválido/);
+  await assert.rejects(rpc.setVariables({ themes: JSON.parse('{"__proto__":{"name":"X","modes":[{"id":"a","name":"A"}]}}') }));
+  await assert.rejects(rpc.setVariables({}), /falta "variables" o "themes"/);
+  assert.equal(JSON.stringify(await store.get(id)), before);
+});
+
+test("setVariables: borrar el destino de un alias avisa; borrar un modo limpia el theme de los nodos", async () => {
+  const id = store.active;
+  await rpc.setVariables({ variables: { "blue.600": { type: "color", value: "#2563EB" }, primary: { type: "color", value: "$blue.600" } } });
+  const res = await rpc.setVariables({ variables: { "blue.600": null } });
+  assert.deepEqual(at(res, "warnings"), ["$primary apunta a $blue.600, que ya no existe"]);
+
+  await rpc.batch({ ops: [{ op: "insert", node: { id: "pantalla", type: "frame", width: 100, height: 100, theme: { modo: "oscuro" } } }] });
+  await rpc.setVariables({ themes: { modo: { name: "Modo", modes: [{ id: "claro", name: "Claro" }] } } });
+  const doc = await store.get(id);
+  assert.equal(doc.pages[0]!.children.find((n) => n.id === "pantalla")?.theme, undefined);
+});
+
+test("batch con variables usa las reglas de alias y devuelve sus avisos", async () => {
+  await assert.rejects(
+    rpc.batch({ ops: [{ op: "insert", node: { id: "r", type: "rect" } }], variables: { a: { type: "color", value: "$a" } } }),
+    /no puede ser alias de sí misma/,
+  );
+  await rpc.setVariables({ variables: { base: { type: "color", value: "#111111" }, alias: { type: "color", value: "$base" } } });
+  const res = await rpc.batch({ ops: [{ op: "insert", node: { id: "r", type: "rect", fill: "$alias" } }], variables: { base: null } });
+  assert.ok((at(res, "warnings") as string[]).includes("$alias apunta a $base, que ya no existe"));
+});
+
+test("importKit shadcn en un documento sin temas crea el eje en el mismo commit (un deshacer lo revierte)", async () => {
+  const id = store.active;
+  await rpc.setVariables({ themes: { modo: null } });
+  const res = await rpc.importKit({ kit: "shadcn", includeDemo: false });
+  assert.deepEqual(at(res, "addedThemes"), ["modo"]);
+  let doc = await store.get(id);
+  assert.deepEqual(doc.themes?.map((a) => a.id), ["modo"]);
+  const withAxis = Object.values(doc.variables).filter((v) => v.axis === "modo");
+  assert.ok(withAxis.length > 0 && withAxis.every((v) => v.values?.oscuro !== undefined || v.type !== "color"));
+  await store.undo(id, "Tú");
+  doc = await store.get(id);
+  assert.equal(doc.themes, undefined);
+});

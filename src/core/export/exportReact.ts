@@ -1,9 +1,24 @@
-import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "../render/resolve.ts";
-import { commentSafe, cssSafe } from "../model/safe.ts";
+import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable } from "../render/resolve.ts";
+import { commentSafe, cssSafe, isSafeThemeId } from "../model/safe.ts";
+import { aliasTarget, isDarkMode } from "../model/themes.ts";
+import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
 import { DEFAULT_FONT, defaultSize, safeFont, safeSrc, SIDE_OFFSET } from "../render/style.ts";
 import { locate, walk } from "../model/tree.ts";
-import type { JavDocument, JavNode, NodeProps, NumValue, ParentLayout, Size, Stroke } from "../model/types.ts";
+import type {
+  JavDocument,
+  JavNode,
+  NodeProps,
+  NumValue,
+  ParentLayout,
+  Size,
+  Stroke,
+  ThemeAxis,
+  ThemeMode,
+  ThemeModes,
+  Variable,
+  VariableValue,
+} from "../model/types.ts";
 
 /**
  * Exporta un nodo como componente React + Tailwind v4. Los componentes Jav usados
@@ -84,19 +99,135 @@ function tokenVar(name: string, kind: TokenKind): string {
   return kind === "raw" ? `var(--${slug(name)})` : `var(--${NAMESPACE[kind]}-${tokenSlug(name, kind)})`;
 }
 
+/** Pesos e interlineados son números sin unidad (600, 1.5); el resto de números son píxeles. */
+const unitless = (kind: TokenKind) => kind === "fontWeight" || kind === "lineHeight";
+
+/** Nombre de la custom property de un token (`--color-jav-ink`, `--jav-x` si es raw). */
+const tokenProp = (name: string, kind: TokenKind) => (kind === "raw" ? `--${slug(name)}` : `--${NAMESPACE[kind]}-${tokenSlug(name, kind)}`);
+
+/** Literal CSS de un valor ya resuelto (sin alias). */
+function literalCss(v: Variable, kind: TokenKind, value: VariableValue | undefined): string {
+  if (v.type === "color") return cssSafe(typeof value === "string" ? value : MISSING_COLOR) || MISSING_COLOR;
+  if (v.type === "number") {
+    const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
+    const safe = Number.isFinite(n) ? n : 0;
+    return unitless(kind) ? `${safe}` : `${safe}px`;
+  }
+  const text = String(value ?? "");
+  return kind === "raw" ? JSON.stringify(text) : cssSafe(text);
+}
+
+/**
+ * Valor CSS de la variable `name` cuando vale `raw` con los modos `modes`. Un alias sano se emite como
+ * `var(--destino)` (así sigue al tema del subárbol); uno roto, con ciclo, de otro tipo o con unidades
+ * distintas se emite resuelto (o como falta), nunca como una referencia que el navegador no resolvería.
+ */
+function cssValue(doc: JavDocument, name: string, v: Variable, raw: VariableValue, modes: ThemeModes): string {
+  const kind = tokenKind(doc, name);
+  const target = aliasTarget(raw);
+  if (target === null) return literalCss(v, kind, raw);
+  const dest = Object.hasOwn(doc.variables, target) ? doc.variables[target] : undefined;
+  const resolved = resolveVariable(doc, target, modes);
+  if (!dest || dest.type !== v.type || resolved.problem) return literalCss(v, kind, undefined);
+  const destKind = tokenKind(doc, target);
+  if (v.type === "number" && unitless(kind) !== unitless(destKind)) return literalCss(v, kind, resolved.value);
+  return `var(${tokenProp(target, destKind)})`;
+}
+
+/** Valor crudo de una variable en el modo `mode` del eje `axis` (sin valor propio, hereda `value`). */
+function rawIn(v: Variable, axis: string, mode: string): VariableValue {
+  return v.axis === axis && v.values && Object.hasOwn(v.values, mode) ? v.values[mode] : v.value;
+}
+
+/** Eje y modo oscuro detectados: el primer eje con un modo (que no sea el predeterminado) oscuro. */
+function darkModeOf(axes: ThemeAxis[]): { axis: ThemeAxis; mode: ThemeMode } | null {
+  for (const axis of axes) {
+    const mode = axis.modes.slice(1).find(isDarkMode);
+    if (mode) return { axis, mode };
+  }
+  return null;
+}
+
+/** Ejes con ids seguros para selectores y atributos (el documento ya los valida; aquí, por si acaso). */
+const safeAxes = (doc: JavDocument): ThemeAxis[] =>
+  (doc.themes ?? []).filter((a) => isSafeThemeId(a.id) && a.modes.length > 0 && a.modes.every((m) => isSafeThemeId(m.id)));
+
+/**
+ * Declaraciones del bloque del modo `mode` del eje `axis`: las variables del eje con valor propio en ese
+ * modo (en el predeterminado, las que tienen algún valor por modo) y todos los alias cuya cadena pasa
+ * por ellas, redeclarados: una custom property con `var()` se calcula donde se declara, así que sin
+ * redeclararla un alias de `:root` no vería el cambio del subárbol.
+ */
+function modeBlock(doc: JavDocument, axis: ThemeAxis, mode: string): string[] {
+  const isDefault = axis.modes[0].id === mode;
+  const modes: ThemeModes = { ...defaultModes(doc), [axis.id]: mode };
+  const declared = new Map<string, VariableValue>();
+  for (const [name, v] of Object.entries(doc.variables)) {
+    if (v.axis !== axis.id || !v.values) continue;
+    if (isDefault ? Object.keys(v.values).length > 0 : Object.hasOwn(v.values, mode)) declared.set(name, rawIn(v, axis.id, mode));
+  }
+  if (declared.size === 0) return [];
+  // Cierre de alias: hasta que no entre ninguna nueva (como mucho una pasada por variable).
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [name, v] of Object.entries(doc.variables)) {
+      if (declared.has(name)) continue;
+      const raw = rawIn(v, axis.id, mode);
+      const target = aliasTarget(raw);
+      if (target !== null && declared.has(target)) {
+        declared.set(name, raw);
+        grew = true;
+      }
+    }
+  }
+  return [...declared]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, raw]) => `  ${tokenProp(name, tokenKind(doc, name))}: ${cssValue(doc, name, doc.variables[name], raw, modes)};`);
+}
+
+const attrSelector = (axis: string, mode: string) => `[data-theme-${axis}="${mode}"]`;
+
 export function themeCss(doc: JavDocument): string {
   const theme: string[] = [];
   const root: string[] = [];
+  const defaults = defaultModes(doc);
   for (const [name, v] of Object.entries(doc.variables).sort(([a], [b]) => a.localeCompare(b))) {
     const kind = tokenKind(doc, name);
-    // Pesos e interlineados son números sin unidad (600, 1.5); el resto de números son píxeles.
-    const unitless = kind === "fontWeight" || kind === "lineHeight";
-    const value = typeof v.value === "number" ? (unitless ? `${v.value}` : `${v.value}px`) : cssSafe(String(v.value));
-    if (kind === "raw") root.push(`  --${slug(name)}: ${v.type === "string" ? JSON.stringify(String(v.value)) : value};`);
-    else theme.push(`  --${NAMESPACE[kind]}-${tokenSlug(name, kind)}: ${value};`);
+    const line = `  ${tokenProp(name, kind)}: ${cssValue(doc, name, v, v.value, defaults)};`;
+    (kind === "raw" ? root : theme).push(line);
   }
-  let css = `/* Tokens de ${commentSafe(doc.name)} · generado por Jav Design */\n@theme {\n${theme.join("\n")}\n}\n`;
+  const axes = safeAxes(doc);
+  const dark = darkModeOf(axes);
+  let header = `/* Tokens de ${commentSafe(doc.name)} · generado por Jav Design`;
+  const example = axes.find((a) => a.modes.length > 1);
+  if (example) {
+    const list = axes.map((a) => `${commentSafe(a.name)} (${a.modes.map((m) => commentSafe(m.name)).join(", ")})`).join(", ");
+    const sample = dark ?? { axis: example, mode: example.modes[1] };
+    header += `. Temas: ${list}. Aplica un tema con data-theme-${sample.axis.id}="${sample.mode.id}"`;
+    header += dark ? ` o la clase .dark; "auto" sigue al sistema.` : ".";
+  }
+  let css = `${header} */\n@theme {\n${theme.join("\n")}\n}\n`;
   if (root.length) css += `\n:root {\n${root.join("\n")}\n}\n`;
+
+  for (const axis of axes) {
+    if (axis.modes.length < 2) continue;
+    for (const mode of axis.modes) {
+      const lines = modeBlock(doc, axis, mode.id);
+      if (!lines.length) continue;
+      const selectors = [attrSelector(axis.id, mode.id)];
+      // "auto" vale el predeterminado salvo que el sistema pida oscuro (bloque @media de abajo).
+      if (dark && dark.axis === axis && mode === axis.modes[0]) selectors.push(attrSelector(axis.id, "auto"));
+      if (dark && dark.mode === mode) selectors.push(".dark");
+      css += `\n${selectors.join(", ")} {\n${lines.join("\n")}\n}\n`;
+    }
+  }
+  if (dark) {
+    const lines = modeBlock(doc, dark.axis, dark.mode.id);
+    if (lines.length) {
+      const nested = lines.map((l) => `  ${l}`).join("\n");
+      css += `\n@media (prefers-color-scheme: dark) {\n  ${attrSelector(dark.axis.id, "auto")} {\n${nested}\n  }\n}\n`;
+    }
+  }
   return css;
 }
 
@@ -108,7 +239,14 @@ const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 
 class Builder {
   icons = new Set<string>();
-  constructor(public doc: JavDocument) {}
+  /**
+   * Modos efectivos del nodo que se está generando. Los tokens van como clases (el tema lo resuelve el
+   * CSS); solo los valores que se escriben resueltos (variables de otro tipo, fuentes, imágenes) los usan.
+   */
+  modes: ThemeModes;
+  constructor(public doc: JavDocument) {
+    this.modes = defaultModes(doc);
+  }
 
   varName(v: unknown): string | null {
     return typeof v === "string" && v.startsWith("$") && Object.hasOwn(this.doc.variables, v.slice(1)) ? v.slice(1) : null;
@@ -121,7 +259,7 @@ class Builder {
       const kind = tokenKind(this.doc, name);
       return kind === "spacing" ? `${prefix}-${tokenSlug(name, kind)}` : `${prefix}-[${tokenVar(name, kind)}]`;
     }
-    const n = resolveNumber(this.doc, v);
+    const n = resolveNumber(this.doc, v, 0, this.modes);
     return Number.isInteger(n) && n >= 0 && n <= 384 ? `${prefix}-${n / 4}` : `${prefix}-[${px(n)}]`;
   }
 
@@ -131,7 +269,7 @@ class Builder {
       const kind = tokenKind(this.doc, name);
       return kind === "color" ? `${prefix}-${slug(name)}` : `${prefix}-[${tokenVar(name, kind)}]`;
     }
-    const resolved = resolveColor(this.doc, v) ?? MISSING_COLOR;
+    const resolved = resolveColor(this.doc, v, this.modes) ?? MISSING_COLOR;
     return `${prefix}-[${arb(resolved)}]`;
   }
 
@@ -139,7 +277,7 @@ class Builder {
   colorValue(v: string): string {
     const name = this.varName(v);
     if (name) return tokenVar(name, tokenKind(this.doc, name));
-    return arb(resolveColor(this.doc, v) ?? MISSING_COLOR);
+    return arb(resolveColor(this.doc, v, this.modes) ?? MISSING_COLOR);
   }
 
   /**
@@ -147,7 +285,7 @@ class Builder {
    * lado (Tailwind añade `inset` a cada una), igual que `strokeShadows` en el canvas y el HTML.
    */
   stroke(stroke: Stroke): string[] {
-    const raw = resolveNumber(this.doc, stroke.width, 1);
+    const raw = resolveNumber(this.doc, stroke.width, 1, this.modes);
     const w = Number.isFinite(raw) ? Math.max(0, raw) : 1;
     const sides = [...new Set((stroke.sides ?? []).filter((side) => Object.hasOwn(SIDE_OFFSET, side)))];
     if (sides.length === 0 || sides.length === 4) {
@@ -167,7 +305,7 @@ class Builder {
     const name = this.varName(v);
     if (name && tokenKind(this.doc, name) === kind) return `${prefix}-${tokenSlug(name, kind)}`;
     const fallback = kind === "lineHeight" ? 1.4 : 0;
-    const raw = resolveNumber(this.doc, v, fallback);
+    const raw = resolveNumber(this.doc, v, fallback, this.modes);
     // Mismo criterio que `nodeStyle`: un interlineado ≤ 0 o no finito vuelve al de por defecto.
     const valid = Number.isFinite(raw) && (kind !== "lineHeight" || raw > 0);
     return `${prefix}-[${literal(valid ? raw : fallback)}]`;
@@ -186,7 +324,7 @@ class Builder {
       const kind = tokenKind(this.doc, name);
       return kind === "radius" ? `${prefix}-${tokenSlug(name, kind)}` : `${prefix}-[${tokenVar(name, kind)}]`;
     }
-    const n = resolveNumber(this.doc, v);
+    const n = resolveNumber(this.doc, v, 0, this.modes);
     if (n === 0) return `${prefix}-none`;
     if (n >= 999) return `${prefix}-full`;
     return `${prefix}-[${px(n)}]`;
@@ -244,8 +382,8 @@ class Builder {
     if (node.stroke && node.type !== "text") c.push(...this.stroke(node.stroke));
     if (node.shadow) {
       const s = node.shadow;
-      const color = resolveColor(this.doc, s.color) ?? MISSING_COLOR;
-      c.push(`shadow-[${arb(`${px(s.x)} ${px(s.y)} ${px(s.blur)} ${px(s.spread ?? 0)} ${color}`)}]`);
+      // Color de token como `var(…)`: la sombra sigue al tema del subárbol, como el resto de colores.
+      c.push(`shadow-[${arb(`${px(s.x)} ${px(s.y)} ${px(s.blur)} ${px(s.spread ?? 0)} ${this.colorValue(s.color)}`)}]`);
     }
 
     if (node.type === "text") {
@@ -255,18 +393,18 @@ class Builder {
         const kind = tokenKind(this.doc, sizeVar);
         // Token tipográfico → `text-jav-h2`; cualquier otro número → la variable con el nombre que tiene en el tema.
         c.push(kind === "fontSize" ? `text-${tokenSlug(sizeVar, kind)}` : `text-[length:${tokenVar(sizeVar, kind)}]`);
-      } else c.push(`text-[${px(resolveNumber(this.doc, size, 16))}]`);
+      } else c.push(`text-[${px(resolveNumber(this.doc, size, 16, this.modes))}]`);
       const weightVar = this.varName(node.fontWeight);
       if (weightVar && tokenKind(this.doc, weightVar) === "fontWeight") c.push(`font-${tokenSlug(weightVar, "fontWeight")}`);
       else {
-        const weight = resolveNumber(this.doc, node.fontWeight ?? 400, 400);
+        const weight = resolveNumber(this.doc, node.fontWeight ?? 400, 400, this.modes);
         const named: Record<number, string> = { 100: "thin", 200: "extralight", 300: "light", 400: "normal", 500: "medium", 600: "semibold", 700: "bold", 800: "extrabold", 900: "black" };
         if (weight !== 400) c.push(named[weight] ? `font-${named[weight]}` : `font-[${weight}]`);
       }
-      const font = safeFont(this.doc, node.fontFamily);
+      const font = safeFont(this.doc, node.fontFamily, this.modes);
       if (font !== DEFAULT_FONT) c.push(`font-['${arb(font)}']`);
       c.push(this.typeToken("leading", "lineHeight", node.lineHeight ?? 1.4, String));
-      if (node.letterSpacing !== undefined && (this.varName(node.letterSpacing) || resolveNumber(this.doc, node.letterSpacing) !== 0)) {
+      if (node.letterSpacing !== undefined && (this.varName(node.letterSpacing) || resolveNumber(this.doc, node.letterSpacing, 0, this.modes) !== 0)) {
         c.push(this.typeToken("tracking", "letterSpacing", node.letterSpacing, px));
       }
       c.push(this.color("text", node.color ?? node.fill ?? "#111111"));
@@ -320,7 +458,16 @@ interface ComponentSpec {
   textProps: Map<string, string>; // id del hijo de texto → nombre de prop
 }
 
-const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = ["visible", "opacity", "fill", "stroke", "radius", "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap"];
+const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = ["visible", "opacity", "fill", "stroke", "radius", "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap", "theme"];
+
+interface ThemeMarks {
+  /** Atributos JSX `data-theme-<eje>="<modo>"` ya formados (con espacio delante). */
+  attrs: string;
+  /** Clase `dark` si el modo oscuro detectado entra aquí. */
+  dark: boolean;
+}
+
+const NO_MARKS: ThemeMarks = { attrs: "", dark: false };
 
 class Generator {
   b: Builder;
@@ -328,8 +475,32 @@ class Generator {
   order: string[] = [];
   names = new Set<string>();
 
+  axes: ThemeAxis[];
+  darkMode: { axis: ThemeAxis; mode: ThemeMode } | null;
+
   constructor(public doc: JavDocument) {
     this.b = new Builder(doc);
+    this.axes = safeAxes(doc);
+    this.darkMode = darkModeOf(this.axes);
+  }
+
+  /**
+   * Marcas de tema de un elemento: un `data-theme-<eje>` por cada eje cuyo modo en `own` difiere del de
+   * `from`, y `dark` si el modo oscuro detectado es uno de ellos. Solo ids validados (van a selectores).
+   */
+  marks(own: ThemeModes, from: ThemeModes): ThemeMarks {
+    if (own === from) return NO_MARKS;
+    let attrs = "";
+    let dark = false;
+    for (const axis of this.axes) {
+      if (!Object.hasOwn(own, axis.id)) continue;
+      const mode = own[axis.id];
+      if (Object.hasOwn(from, axis.id) && from[axis.id] === mode) continue;
+      if (!axis.modes.some((m) => m.id === mode) || !isSafeThemeId(mode)) continue;
+      attrs += ` ${jsxAttr(`data-theme-${axis.id}`, mode)}`;
+      if (this.darkMode?.axis === axis && this.darkMode.mode.id === mode) dark = true;
+    }
+    return attrs ? { attrs, dark } : NO_MARKS;
   }
 
   uniqueName(base: string): string {
@@ -372,47 +543,60 @@ class Generator {
     );
   }
 
-  node(node: JavNode, ctx: Context, indent: string, textBinding?: Map<string, string>): string {
+  /**
+   * JSX de un nodo. `modes` son los modos heredados; `from`, contra qué se comparan para marcar el tema
+   * (en la raíz exportada, los predeterminados; en el resto, los heredados).
+   */
+  node(node: JavNode, ctx: Context, indent: string, textBinding: Map<string, string> | undefined, modes: ThemeModes, from: ThemeModes = modes): string {
     if (node.type === "instance") {
       const comp = node.ref ? locate(this.doc, node.ref)?.node : null;
       const probe = node.ref ? this.spec(node.ref, false) : null;
-      const spec = comp && probe && this.callable(node, probe) ? this.spec(node.ref!) : null;
+      // Una instancia que tiene que marcar un tema no puede ser una llamada (el componente no recibe atributos).
+      const plain = this.marks(modes, from) === NO_MARKS;
+      const spec = comp && probe && plain && this.callable(node, probe) ? this.spec(node.ref!) : null;
       if (comp && spec) {
         const sized = { ...comp, x: node.x, y: node.y, width: node.width ?? comp.width, height: node.height ?? comp.height };
         const props = [...spec.textProps].flatMap(([childId, prop]) => {
           const text = node.overrides?.[childId]?.text;
           return typeof text === "string" ? [jsxAttr(prop, text)] : [];
         });
+        // `box` resuelve medidas con `this.b.modes`: fíjalos al sitio de la instancia, no al último nodo visitado.
+        this.b.modes = modes;
         return `${indent}<${spec.fn} ${[...props, attr(this.b.box(sized, ctx))].join(" ")} />`;
       }
       const expanded = expandInstance(this.doc, node);
       if (!expanded) return `${indent}{/* componente "${commentSafe(node.ref ?? "")}" no encontrado */}`;
-      return this.node(expanded, ctx, indent);
+      return this.node(expanded, ctx, indent, undefined, modes, from);
     }
 
-    const classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node)];
-    const label = node.name && node.type === "frame" ? ` ${jsxAttr("data-name", node.name)}` : "";
+    const own = applyTheme(this.doc, modes, node.theme);
+    const mark = this.marks(own, from);
+    this.b.modes = own;
+    const classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node), ...(mark.dark ? ["dark"] : [])];
+    const label = (node.name && node.type === "frame" ? ` ${jsxAttr("data-name", node.name)}` : "") + mark.attrs;
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
-      return `${indent}<p ${attr(classes)}>${prop ? `{${prop}}` : jsxText(node.text ?? "")}</p>`;
+      return `${indent}<p ${attr(classes)}${mark.attrs}>${prop ? `{${prop}}` : jsxText(node.text ?? "")}</p>`;
     }
     if (node.type === "icon") {
       // Solo nombres de la lista de Lucide: un icono inexistente rompería el import.
       const icon = iconComponent(node.icon);
       this.b.icons.add(icon);
-      return `${indent}<${icon} ${attr(classes)} aria-hidden />`;
+      return `${indent}<${icon} ${attr(classes)}${mark.attrs} aria-hidden />`;
     }
     if (node.type === "image") {
-      return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)} />`;
+      return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src, own) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)}${mark.attrs} />`;
     }
     const kids = node.children ?? [];
     if (!kids.length) return `${indent}<div ${attr(classes)}${label} />`;
-    const inner = kids.map((k) => this.node(k, node.layout ?? "none", indent + "  ", textBinding)).join("\n");
+    const inner = kids.map((k) => this.node(k, node.layout ?? "none", indent + "  ", textBinding, own)).join("\n");
     return `${indent}<div ${attr(classes)}${label}>\n${inner}\n${indent}</div>`;
   }
 
   componentSource(spec: ComponentSpec): string {
     const comp = locate(this.doc, spec.id)!.node;
+    const compModes = applyTheme(this.doc, defaultModes(this.doc), comp.theme);
+    this.b.modes = compModes;
     const defaults = this.b.box(comp, "standalone");
     const texts = new Map<string, string>();
     walk(comp.children ?? [], (n) => {
@@ -422,13 +606,16 @@ class Generator {
       const text = texts.get(childId) ?? "";
       return { prop, def: JSON.stringify(text) };
     });
+    // El `theme` de la raíz del componente vale en cualquier sitio donde se use: se marca siempre.
+    const empty: ThemeModes = {};
+    const mark = this.marks(applyTheme(this.doc, empty, comp.theme), empty);
     // La raíz combina sus clases propias con las de tamaño/posición que decide quien la usa.
-    const rootClasses = this.b.intrinsic({ ...comp, reusable: false }).map(cleanClass).join(" ");
-    const inner = (comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps)).join("\n");
+    const rootClasses = [...this.b.intrinsic({ ...comp, reusable: false }), ...(mark.dark ? ["dark"] : [])].map(cleanClass).join(" ");
+    const inner = (comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes)).join("\n");
     const sig = [...params.map((p) => `${p.prop} = ${p.def}`), `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
     const types = [...params.map((p) => `${p.prop}?: string`), "className?: string"].join("; ");
-    const open = `<div className={\`${rootClasses} \${className}\`}>`;
-    const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClasses} \${className}\`} />`;
+    const open = `<div className={\`${rootClasses} \${className}\`}${mark.attrs}>`;
+    const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClasses} \${className}\`}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
   }
 }
@@ -442,7 +629,10 @@ export function exportReact(doc: JavDocument, nodeId: string): ReactExport {
   const root = found.node;
   const name = g.uniqueName(pascal(root.name ?? root.id));
 
-  const body = g.node({ ...root, x: undefined, y: undefined }, "standalone", "    ");
+  // La raíz hereda los modos de su sitio en el documento y marca los que difieren de los predeterminados:
+  // exportar el hijo de un frame oscuro lo exporta en oscuro.
+  const inherited = found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
+  const body = g.node({ ...root, x: undefined, y: undefined }, "standalone", "    ", undefined, inherited, defaultModes(doc));
   // Los componentes pueden usar otros componentes: se generan hasta que no aparezcan nuevos.
   const sources = new Map<string, string>();
   for (let i = 0; i < g.order.length; i++) sources.set(g.order[i], g.componentSource(g.specs.get(g.order[i])!));

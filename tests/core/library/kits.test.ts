@@ -7,6 +7,8 @@ import { expandInstance, findResolved } from "../../../src/core/render/resolve.t
 import { blankDocument, starterDocument } from "../../../src/core/library/starter.ts";
 import { walk } from "../../../src/core/model/tree.ts";
 import type { JavNode } from "../../../src/core/model/types.ts";
+import { validateDocument } from "../../../src/core/model/schema.ts";
+import { applyVariablesPatch } from "../../../src/core/model/themes.ts";
 
 test("cada kit tiene ids únicos y todas sus instancias resuelven", () => {
   for (const id of KIT_IDS) {
@@ -203,4 +205,90 @@ test("importKit en la página 2 se coloca a la derecha de las raíces de esa pá
   doc.pages.push({ id: "pg-empty", name: "Vacía", children: [] });
   assert.equal(insertX(importKit(doc, "shadcn", false, 50, "pg-empty").ops[0]), kitX);
   assert.throws(() => importKit(doc, "shadcn", false, 50, "no-existe"), /página "no-existe" no existe/);
+});
+
+test("los kits traen Claro y Oscuro y todos sus colores tienen valor oscuro", () => {
+  for (const id of KIT_IDS) {
+    const kit = kitById(id)!;
+    assert.deepEqual(kit.themes.map((a) => [a.id, a.modes.map((m) => m.id)]), [["modo", ["claro", "oscuro"]]]);
+    for (const [name, v] of Object.entries(kit.variables)) {
+      if (v.axis !== undefined) assert.ok(kit.themes.some((a) => a.id === v.axis), `${id}: $${name} apunta a un eje que no existe`);
+      if (v.type === "color") assert.ok(v.values && Object.hasOwn(v.values, "oscuro"), `${id}: $${name} sin valor oscuro`);
+    }
+    const doc = kitDocument(id, id);
+    assert.deepEqual(doc.themes, kit.themes);
+    assert.notEqual(doc.themes, kit.themes);
+    validateDocument(doc);
+  }
+  for (const doc of [starterDocument(), blankDocument("x")]) {
+    assert.equal(doc.themes?.[0].id, "modo");
+    validateDocument(doc);
+  }
+});
+
+/** Contraste WCAG entre dos colores #RRGGBB. */
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => {
+      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+test("Oscuro de Jav y shadcn cumple AA en texto principal y secundario", () => {
+  const dark = (kit: string, name: string) => String(kitById(kit)!.variables[name].values!.oscuro);
+  const pairs: [string, string, string][] = [
+    ["jav", "jav.ink", "jav.paper"],
+    ["jav", "jav.ink", "jav.surface"],
+    ["jav", "jav.muted", "jav.surface"],
+    ["jav", "jav.muted", "jav.paper"],
+    ["shadcn", "foreground", "background"],
+    ["shadcn", "muted-foreground", "background"],
+    ["shadcn", "muted-foreground", "muted"],
+    ["shadcn", "primary-foreground", "primary"],
+  ];
+  for (const [kit, fg, bg] of pairs) {
+    const ratio = contrast(dark(kit, fg), dark(kit, bg));
+    assert.ok(ratio >= 4.5, `${kit}: ${fg}/${bg} = ${ratio.toFixed(2)}`);
+  }
+});
+
+test("importKit: en un documento sin temas devuelve el eje; con otro «Modo» añade los modos que faltan", () => {
+  const plain = blankDocument("x");
+  delete plain.themes;
+  plain.variables = {};
+  const first = importKit(plain, "shadcn", false);
+  assert.deepEqual(first.themes, { modo: { name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] } });
+  assert.deepEqual(first.variables.background, { type: "color", value: "#FFFFFF", axis: "modo", values: { oscuro: "#0A0A0A" } });
+  assert.deepEqual(first.warnings, []);
+
+  const other = blankDocument("y");
+  other.variables = {};
+  other.themes = [{ id: "modo", name: "Modo", modes: [{ id: "oscuro", name: "Oscuro" }, { id: "sepia", name: "Sepia" }] }];
+  const second = importKit(other, "shadcn", false);
+  assert.deepEqual(second.themes.modo.modes.map((m) => m.id), ["oscuro", "sepia", "claro"]);
+  // El primer modo del documento es Oscuro: su valor pasa a `value` y el de Claro a `values`.
+  assert.deepEqual(second.variables.background, { type: "color", value: "#0A0A0A", axis: "modo", values: { claro: "#FFFFFF" } });
+  const applied = applyVariablesPatch(other, { themes: second.themes, variables: second.variables });
+  validateDocument(applied.doc);
+
+  // Con los mismos modos no hay parche de ejes, y las variables existentes no se pisan.
+  const same = importKit(blankDocument("w"), "jav", false);
+  assert.deepEqual(same.themes, {});
+  assert.deepEqual(same.variables, {});
+});
+
+test("importKit avisa de los modos que no caben y los quita de los valores", () => {
+  const full = blankDocument("z");
+  full.variables = {};
+  full.themes = [{ id: "modo", name: "Modo", modes: Array.from({ length: 8 }, (_, i) => ({ id: i === 0 ? "claro" : `m${i}`, name: `M ${i}` })) }];
+  const r = importKit(full, "shadcn", false);
+  assert.deepEqual(r.themes, {});
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /«Oscuro»/);
+  assert.deepEqual(r.variables.background, { type: "color", value: "#FFFFFF", axis: "modo" });
 });

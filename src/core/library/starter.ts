@@ -1,15 +1,21 @@
-import type { JavDocument, JavNode, JavPage, Variable } from "../model/types.ts";
+import type { JavDocument, JavNode, JavPage, ThemeAxis, Variable } from "../model/types.ts";
+
+/** Eje «Modo» con Claro (predeterminado) y Oscuro: lo comparten el documento inicial y los kits. */
+export const MODE_THEMES: ThemeAxis[] = [
+  { id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] },
+];
+export const JAV_THEMES: ThemeAxis[] = MODE_THEMES;
 
 export const JAV_VARIABLES: Record<string, Variable> = {
-  "jav.ink": { type: "color", value: "#14131A", description: "Texto principal" },
-  "jav.paper": { type: "color", value: "#FAF9F6", description: "Fondo de pantallas" },
-  "jav.surface": { type: "color", value: "#FFFFFF", description: "Tarjetas y paneles" },
-  "jav.violet": { type: "color", value: "#5B4BFF", description: "Color de marca Jav" },
-  "jav.violet.soft": { type: "color", value: "#ECE9FF", description: "Fondo suave de marca" },
-  "jav.coral": { type: "color", value: "#FF7A45", description: "Acento cálido" },
-  "jav.mint": { type: "color", value: "#1FB98A", description: "Éxito / positivo" },
-  "jav.muted": { type: "color", value: "#6E6B7B", description: "Texto secundario" },
-  "jav.line": { type: "color", value: "#E7E4DC", description: "Bordes y divisores" },
+  "jav.ink": { type: "color", value: "#14131A", description: "Texto principal", axis: "modo", values: { oscuro: "#F4F3EF" } },
+  "jav.paper": { type: "color", value: "#FAF9F6", description: "Fondo de pantallas", axis: "modo", values: { oscuro: "#121117" } },
+  "jav.surface": { type: "color", value: "#FFFFFF", description: "Tarjetas y paneles", axis: "modo", values: { oscuro: "#1C1B22" } },
+  "jav.violet": { type: "color", value: "#5B4BFF", description: "Color de marca Jav", axis: "modo", values: { oscuro: "#8478FF" } },
+  "jav.violet.soft": { type: "color", value: "#ECE9FF", description: "Fondo suave de marca", axis: "modo", values: { oscuro: "#2A2550" } },
+  "jav.coral": { type: "color", value: "#FF7A45", description: "Acento cálido", axis: "modo", values: { oscuro: "#FF8A5C" } },
+  "jav.mint": { type: "color", value: "#1FB98A", description: "Éxito / positivo", axis: "modo", values: { oscuro: "#2BD49E" } },
+  "jav.muted": { type: "color", value: "#6E6B7B", description: "Texto secundario", axis: "modo", values: { oscuro: "#A09DAE" } },
+  "jav.line": { type: "color", value: "#E7E4DC", description: "Bordes y divisores", axis: "modo", values: { oscuro: "#2E2C36" } },
   "jav.radius.sm": { type: "number", value: 8 },
   "jav.radius.md": { type: "number", value: 14 },
   "jav.radius.lg": { type: "number", value: 22 },
@@ -362,6 +368,7 @@ export function starterDocument(name = "Jav Starter"): JavDocument {
     version: 2,
     name,
     variables: structuredClone(JAV_VARIABLES),
+    themes: structuredClone(JAV_THEMES),
     pages: [firstPage(structuredClone([JAV_KIT, JAV_DEMO]))],
     meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
   };
@@ -374,6 +381,7 @@ export function blankDocument(name: string): JavDocument {
     version: 2,
     name,
     variables: structuredClone(JAV_VARIABLES),
+    themes: structuredClone(JAV_THEMES),
     pages: [firstPage([])],
     meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
   };

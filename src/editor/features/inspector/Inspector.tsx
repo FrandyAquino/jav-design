@@ -26,6 +26,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { type AlignMode, type DistributeAxis, alignBlocker, alignOps, distributeOps } from "../../../core/operations/edit.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
+import { modesAt } from "../../../core/render/theme.ts";
 import { defaultSize, strokeSides, withSides } from "../../../core/render/style.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavNode, NodeProps, NumValue, StrokeSide } from "../../../core/model/types.ts";
@@ -38,6 +39,7 @@ import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
 import { PagePanel } from "./PagePanel.tsx";
+import { ThemeSection } from "./ThemeSection.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
 import { ColorInput, Field, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, Switch, TextArea, TextInput, ToggleGroup, type ToggleOption } from "../../ui/fields.tsx";
 
@@ -207,6 +209,9 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const component = source?.type === "instance" ? locate(doc, source.ref ?? "")?.node : null;
   const isFrame = node.type === "frame";
   const layout = node.layout ?? "none";
+  // Modos efectivos del nodo (incluido su `theme`): las muestras de color resuelven `$variable` en ellos.
+  const modes = useMemo(() => modesAt(doc, id), [doc, id]);
+  const themable = (source?.type ?? node.type) === "frame" || source?.type === "instance";
 
   return (
     <div>
@@ -222,6 +227,8 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         )}
         {insideInstance && <p className="text-[11px] leading-snug text-muted">Dentro de una instancia: los cambios se guardan como override.</p>}
       </Section>
+
+      {themable && <ThemeSection id={id} theme={source ? source.theme : node.theme} />}
 
       <Section title="Posición y tamaño">
         {absolute && (
@@ -308,14 +315,14 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
               { value: "right", label: "Der." },
             ]}
           />
-          <ColorInput value={node.color} onCommit={(v) => commit({ color: v })} />
+          <ColorInput modes={modes} value={node.color} onCommit={(v) => commit({ color: v })} />
         </Section>
       )}
 
       {node.type === "icon" && (
         <Section title="Icono">
           <TextInput value={node.icon ?? ""} placeholder="arrow-right" onCommit={(v) => commit({ icon: v })} />
-          <ColorInput value={node.color} onCommit={(v) => commit({ color: v })} />
+          <ColorInput modes={modes} value={node.color} onCommit={(v) => commit({ color: v })} />
           <a className="self-start rounded-sm text-[11px] text-accent-soft hover:underline" href="https://lucide.dev/icons" target="_blank" rel="noreferrer">
             Ver iconos Lucide
           </a>
@@ -331,7 +338,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
 
       {node.type !== "text" && node.type !== "icon" && (
         <Section title="Relleno">
-          <ColorInput value={node.fill} onCommit={(v) => commit({ fill: v })} />
+          <ColorInput modes={modes} value={node.fill} onCommit={(v) => commit({ fill: v })} />
         </Section>
       )}
 
@@ -350,7 +357,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         >
           {node.stroke && (
             <>
-              <ColorInput value={node.stroke.color} allowEmpty={false} onCommit={(v) => commit({ stroke: { ...node.stroke!, color: v } })} />
+              <ColorInput modes={modes} value={node.stroke.color} allowEmpty={false} onCommit={(v) => commit({ stroke: { ...node.stroke!, color: v } })} />
               <Grid>
                 <NumberInput label="W" title="Grosor del borde" value={node.stroke.width} onCommit={(v) => v !== null && commit({ stroke: { ...node.stroke!, width: v } })} />
                 <ToggleGroup
@@ -398,7 +405,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
               <NumberInput label="Y" title="Desplazamiento vertical" value={node.shadow.y} onCommit={(v) => typeof v === "number" && commit({ shadow: { ...node.shadow!, y: v } })} />
               <NumberInput label="Desenfoque" value={node.shadow.blur} onCommit={(v) => typeof v === "number" && commit({ shadow: { ...node.shadow!, blur: Math.max(0, v) } })} />
             </Grid>
-            <ColorInput value={node.shadow.color} allowEmpty={false} onCommit={(v) => commit({ shadow: { ...node.shadow!, color: v } })} />
+            <ColorInput modes={modes} value={node.shadow.color} allowEmpty={false} onCommit={(v) => commit({ shadow: { ...node.shadow!, color: v } })} />
           </>
         )}
       </Section>

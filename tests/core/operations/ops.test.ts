@@ -615,3 +615,42 @@ test("updatePage cambia y quita el fondo, valida el color y lo copia al duplicar
   assert.throws(() => applyOps(start, [{ op: "updatePage", page, props: { background: "url(x)" } }]), /background/);
   assert.throws(() => applyOps(start, [{ op: "updatePage", page, props: { name: "Otra" } }]), /renamePage/);
 });
+
+const MODO_AXIS = { id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] };
+const themedDoc = (): JavDocument => ({ ...starterDocument(), themes: [structuredClone(MODO_AXIS)] });
+
+test("theme: update válido, null lo quita y vale en overrides de instancias", () => {
+  const first = applyOps(themedDoc(), [
+    { op: "update", id: "jav-dashboard", props: { theme: { modo: "oscuro" } } },
+    { op: "insert", parent: "jav-dashboard", node: { id: "tema-inst", type: "instance", ref: "jav-button", theme: { modo: "claro" } } },
+    { op: "update", id: "tema-inst/btn-label", props: { theme: { modo: "oscuro" } } },
+  ]).doc;
+  assert.deepEqual(locate(first, "jav-dashboard")?.node.theme, { modo: "oscuro" });
+  assert.deepEqual(locate(first, "tema-inst")?.node.overrides, { "btn-label": { theme: { modo: "oscuro" } } });
+  const cleared = applyOps(first, [{ op: "update", id: "jav-dashboard", props: { theme: null } }]).doc;
+  assert.equal(locate(cleared, "jav-dashboard")?.node.theme, undefined);
+});
+
+test("theme: eje o modo inexistente y documento sin temas fallan con su mensaje", () => {
+  assert.throws(
+    () => applyOps(themedDoc(), [{ op: "update", id: "jav-dashboard", props: { theme: { modo: "sepia" } } }]),
+    /^Error: op\[0\]: theme\.modo: el modo "sepia" no existe en «Modo» \(modos: claro, oscuro\)$/,
+  );
+  assert.throws(
+    () => applyOps(themedDoc(), [{ op: "insert", node: { type: "frame", theme: { tam: "movil" } } }]),
+    /op\[0\]: theme: el eje "tam" no existe; ejes: modo/,
+  );
+  const plain = starterDocument();
+  delete plain.themes;
+  assert.throws(
+    () => applyOps(plain, [
+      { op: "insert", node: { type: "frame", name: "ok" } },
+      { op: "duplicate", id: "jav-dashboard", props: { theme: { modo: "oscuro" } } },
+    ]),
+    /op\[1\]: theme: el documento no tiene temas; créalos con jav_set_variables \(themes\)/,
+  );
+  assert.throws(
+    () => applyOps(themedDoc(), [{ op: "update", id: "jav-dashboard", props: { theme: { Modo: "oscuro" } } }]),
+    /op\[0\]/,
+  );
+});

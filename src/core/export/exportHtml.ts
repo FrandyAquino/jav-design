@@ -4,7 +4,8 @@ import { expandInstance, resolveColor } from "../render/resolve.ts";
 import { commentSafe } from "../model/safe.ts";
 import { cssText, nodeStyle, parentLayoutOf } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
-import type { JavDocument, JavNode, ParentLayout } from "../model/types.ts";
+import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
+import type { JavDocument, JavNode, ParentLayout, ThemeModes } from "../model/types.ts";
 
 const LUCIDE_CDN = "https://unpkg.com/lucide@1.62.0/dist/umd/lucide.min.js";
 /** SRI del archivo exacto: si el CDN sirviera otra cosa, el navegador no lo ejecuta. Recalcúlalo al cambiar de versión. */
@@ -16,10 +17,15 @@ const escapeHtml = (s: string) =>
 /** Texto seguro dentro de `<!-- … -->`: una línea, escapado y sin `--` (que podría cerrar o invalidar el comentario). */
 const htmlComment = (s: string) => escapeHtml(commentSafe(s)).replace(/-{2,}/g, (m) => m.split("").join(" "));
 
-function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string): string {
+/**
+ * HTML estático de un nodo. `modes` son los modos heredados del padre: cada nodo se resuelve con sus
+ * modos efectivos (los heredados ⊕ su `theme`), igual que en el canvas.
+ */
+function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes): string {
   const concrete = node.type === "instance" ? expandInstance(doc, node) : node;
   if (!concrete) return `${indent}<!-- instancia sin componente: ${escapeHtml(node.id)} -->`;
-  const style = cssText(nodeStyle(doc, concrete, parentLayout));
+  const style = cssText(nodeStyle(doc, concrete, parentLayout, modes));
+  const own = applyTheme(doc, modes, concrete.theme);
   const name = concrete.name ? ` data-name="${escapeHtml(concrete.name)}"` : "";
 
   if (concrete.type === "text") {
@@ -31,7 +37,7 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     return `${indent}<div style="${escapeHtml(style)}"${name}><i data-lucide="${escapeHtml(icon)}" style="width:100%;height:100%"></i></div>`;
   }
   const children = (concrete.children ?? [])
-    .map((c) => render(doc, c, concrete.layout ?? "none", indent + "  "))
+    .map((c) => render(doc, c, concrete.layout ?? "none", indent + "  ", own))
     .join("\n");
   return children
     ? `${indent}<div style="${escapeHtml(style)}"${name}>\n${children}\n${indent}</div>`
@@ -59,13 +65,15 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget): string {
     const placed = { ...found.node, x: 0, y: 0 };
     background = resolveColor(doc, found.page.background) ?? background;
     const layout = parentLayoutOf(found.parent) === "root" ? "root" : "none";
-    body = render(doc, placed, layout, "    ");
+    // Un nodo suelto se pinta con los modos que hereda en el documento (un hijo de un frame oscuro, en oscuro).
+    const inherited = found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
+    body = render(doc, placed, layout, "    ", inherited);
   } else {
     const page = pageRef === undefined ? doc.pages[0] : resolvePage(doc, pageRef);
     if (!page) throw new Error(`página "${pageRef}" no existe; usa el id o el nombre que da jav_get_state`);
     title = `${doc.name} · ${page.name}`;
     background = resolveColor(doc, page.background) ?? background;
-    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    "))].join("\n");
+    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc)))].join("\n");
   }
   return `<!doctype html>
 <html lang="es">

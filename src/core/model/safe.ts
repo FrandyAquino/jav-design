@@ -74,3 +74,21 @@ export function isSafePageName(value: string): boolean {
   const v = value.trim();
   return v.length > 0 && v.length <= 60 && !v.startsWith("@") && v !== "*" && !/[\u0000-\u001f\u007f\u2028\u2029<>{}`\\]/.test(v);
 }
+
+/** Claves que tocarían `Object.prototype` si se usaran como clave de un objeto normal. */
+const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Id de eje o de modo de tema: minúsculas ASCII, números y guiones, empezando por letra (máx. 32).
+ * Va tal cual a selectores CSS (`[data-theme-modo="oscuro"]`) y atributos JSX.
+ */
+export function isSafeThemeId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(value) && !RESERVED_IDS.has(value);
+}
+
+/** Nombre visible de eje o modo: 1–32 caracteres tras recortar, sin control ni `< > { } \` \\`. */
+export function isSafeThemeName(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const v = value.trim();
+  return v.length > 0 && v.length <= 32 && !/[\u0000-\u001f\u007f\u2028\u2029<>{}`\\]/.test(v);
+}

@@ -1,27 +1,67 @@
 import { isSafeColor } from "../model/safe.ts";
-import type { JavDocument, JavNode, NodeProps } from "../model/types.ts";
+import { aliasTarget, MAX_ALIAS_DEPTH } from "../model/themes.ts";
+import type { JavDocument, JavNode, NodeProps, ThemeModes, Variable, VariableValue } from "../model/types.ts";
 import { locate, walk } from "../model/tree.ts";
 
 /** Color que delata una variable inexistente en el canvas. */
 export const MISSING_COLOR = "#ff2fd6";
 
-export function resolveValue(doc: JavDocument, value: unknown): unknown {
-  if (typeof value !== "string" || !value.startsWith("$")) return value;
-  const name = value.slice(1);
-  const variable = Object.hasOwn(doc.variables, name) ? doc.variables[name] : undefined;
-  return variable ? variable.value : undefined;
+export interface ResolvedVariable {
+  /** Valor literal final; ausente si hay `problem`. */
+  value?: VariableValue;
+  /** Variables recorridas desde `name` (incluida); con `missing` o `type`, la última es la que falla. */
+  chain: string[];
+  problem?: "missing" | "type" | "cycle" | "depth";
 }
 
-export function resolveColor(doc: JavDocument, value: string | undefined): string | undefined {
+/** Valor de una variable en los modos activos: el de su modo si lo tiene; si no (o sin modos), `value`. */
+function valueIn(v: Variable, modes: ThemeModes | undefined): VariableValue {
+  if (modes && v.axis !== undefined && v.values && Object.hasOwn(modes, v.axis)) {
+    const mode = modes[v.axis];
+    if (Object.hasOwn(v.values, mode)) return v.values[mode];
+  }
+  return v.value;
+}
+
+/**
+ * Sigue la cadena de alias de `name` con los mismos modos activos en cada paso. Sin `modes` se usan los
+ * predeterminados (el primer modo de cada eje, que es `value`). Profundidad máxima MAX_ALIAS_DEPTH.
+ */
+export function resolveVariable(doc: JavDocument, name: string, modes?: ThemeModes): ResolvedVariable {
+  const chain: string[] = [];
+  let type: Variable["type"] | undefined;
+  let current = name;
+  for (let hops = 0; ; hops++) {
+    if (chain.includes(current)) return { chain, problem: "cycle" };
+    const v = Object.hasOwn(doc.variables, current) ? doc.variables[current] : undefined;
+    if (!v) return { chain: [...chain, current], problem: "missing" };
+    if (type !== undefined && v.type !== type) return { chain: [...chain, current], problem: "type" };
+    type = v.type;
+    chain.push(current);
+    const raw = valueIn(v, modes);
+    const target = aliasTarget(raw);
+    if (target === null) return { value: raw, chain };
+    if (hops >= MAX_ALIAS_DEPTH) return { chain, problem: "depth" };
+    current = target;
+  }
+}
+
+/** Resuelve `$nombre` (con alias y modos); cualquier otro valor se devuelve tal cual. */
+export function resolveValue(doc: JavDocument, value: unknown, modes?: ThemeModes): unknown {
+  if (typeof value !== "string" || !value.startsWith("$")) return value;
+  const resolved = resolveVariable(doc, value.slice(1), modes);
+  return resolved.problem ? undefined : resolved.value;
+}
+
+export function resolveColor(doc: JavDocument, value: string | undefined, modes?: ThemeModes): string | undefined {
   if (value === undefined) return undefined;
-  const v = resolveValue(doc, value);
+  const v = resolveValue(doc, value, modes);
   // Un color que no pasa la validación (documento manipulado) se muestra como "falta", nunca se inserta.
-  // Una variable que apunta a otra (`$a` → `$b`) no se encadena: se trata como falta.
   return typeof v === "string" && isSafeColor(v) && !v.startsWith("$") ? v : MISSING_COLOR;
 }
 
-export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0): number {
-  const v = resolveValue(doc, value);
+export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0, modes?: ThemeModes): number {
+  const v = resolveValue(doc, value, modes);
   if (typeof v === "number") return v;
   const n = typeof v === "string" ? Number.parseFloat(v) : Number.NaN;
   return Number.isFinite(n) ? n : fallback;
@@ -29,7 +69,7 @@ export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0): n
 
 const INSTANCE_PROPS: (keyof NodeProps)[] = [
   "name", "x", "y", "width", "height", "visible", "locked", "opacity", "fill", "stroke", "radius",
-  "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap",
+  "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap", "theme",
 ];
 
 /**
@@ -53,6 +93,8 @@ export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0): JavN
   for (const key of INSTANCE_PROPS) {
     if (inst[key] !== undefined) (root as unknown as Record<string, unknown>)[key] = inst[key];
   }
+  // El tema de la instancia se combina por eje con el del componente: los ejes que no fija se conservan.
+  if (inst.theme && comp.theme) root.theme = { ...comp.theme, ...inst.theme };
 
   // Las instancias anidadas se expanden ya, para que los overrides alcancen cualquier nivel.
   const expandNested = (nodes: JavNode[] | undefined) => {

@@ -501,7 +501,7 @@ check(v1State.activePage?.name === "Página 1" && v1State.topLevel?.some((n: { i
 check(JSON.parse(readFileSync(v1File, "utf8")).version === 1, "abrir el v1 no reescribe el archivo (sigue version 1)");
 
 const editorPage = () =>
-  evaluate<string | null>(`document.querySelector('[role="listbox"][aria-label="Páginas"] [aria-selected="true"]')?.getAttribute("title") ?? null`);
+  evaluate<string | null>(`document.querySelector('[role="listbox"][aria-label="Páginas"] [aria-selected="true"]')?.getAttribute("data-tip") ?? null`);
 await until(async () => (await editorPage()) === "Página 1", 5000, "que el editor muestre «Página 1»").catch(() => undefined);
 check((await editorPage()) === "Página 1", "el editor muestra «Página 1»", await editorPage());
 

@@ -125,7 +125,7 @@ server.registerTool(
   {
     description:
       "Estado actual: documento activo, páginas (pages, activePage), selección del usuario, nodos de primer nivel de la página, " +
-      "componentes de todo el documento (con su page) y si el editor está abierto. Llámalo primero.",
+      "componentes de todo el documento (con su page), ejes de tema (themes) y si el editor está abierto. Llámalo primero.",
     inputSchema: { docId, page },
   },
   (args) => run(() => call("getState", args)),
@@ -198,6 +198,7 @@ server.registerTool(
       "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
       "Los ids son globales: un componente en «Componentes» se usa con instancias en cualquier otra página, incluso en el mismo lote.\n" +
       "- Imágenes del chat: src \"attachment:<id>\" en un nodo image coloca un adjunto (máx. 3 MB por imagen y 12 MB por lote).\n" +
+      "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,
     inputSchema: {
@@ -237,27 +238,63 @@ server.registerTool(
 
 server.registerTool(
   "jav_get_variables",
-  { description: "Variables (tokens) del documento: colores, números y textos referenciables con $nombre.", inputSchema: { docId } },
+  {
+    description:
+      "Variables (tokens) del documento: colores, números y textos referenciables con $nombre, y themes (ejes de tema con sus modos; el primero es el predeterminado). " +
+      "Una variable con axis vale value en el primer modo y values[modo] en los demás (un modo sin valor hereda value). Un valor \"$otra\" es un alias.",
+    inputSchema: { docId },
+  },
   (args) => run(() => call("getVariables", args)),
 );
+
+const variableValue = z.union([z.string(), z.number()]);
+
+/** Valores que se guardan en variables, para buscar URLs remotas también en los de cada modo. */
+function variableValues(variables: Record<string, { value: unknown; values?: Record<string, unknown> } | null> | undefined) {
+  return Object.values(variables ?? {}).flatMap((v) => (v ? [{ value: v.value }, ...Object.values(v.values ?? {}).map((value) => ({ value }))] : []));
+}
 
 server.registerTool(
   "jav_set_variables",
   {
-    description: "Crea, cambia o borra (valor null) variables. Ej.: {\"jav.violet\":{\"type\":\"color\",\"value\":\"#5B4BFF\"}}",
+    description:
+      "Crea, cambia o borra (null) variables y ejes de tema en un solo cambio. Responde { ok, warnings } (p. ej. alias que quedan rotos). " +
+      "themes: { idEje: { name, modes: [{ id, name }] } | null }; la lista de modos es completa y ordenada, el primero es el predeterminado; null borra el eje. " +
+      "Ids de eje y modo: minúsculas, números y guiones. variables: { nombre: { type, value, axis?, values?, description? } | null }; " +
+      "value es el valor del primer modo del eje (o el único, sin axis); values da los demás modos. \"$otra\" como valor es un alias de otra variable del mismo tipo (sin ciclos). Ej.: " +
+      '{"themes":{"modo":{"name":"Modo","modes":[{"id":"claro","name":"Claro"},{"id":"oscuro","name":"Oscuro"}]}},' +
+      '"variables":{"bg":{"type":"color","axis":"modo","value":"#FFFFFF","values":{"oscuro":"#0A0A0A"}},"color.primary":{"type":"color","value":"$blue.600"}}}. ' +
+      'Guía: jav_get_guidelines("themes").',
     inputSchema: {
       docId,
-      variables: z.record(
-        z.string(),
-        z
-          .object({ type: z.enum(["color", "number", "string"]), value: z.union([z.string(), z.number()]), description: z.string().optional() })
-          .nullable(),
-      ),
+      variables: z
+        .record(
+          z.string(),
+          z
+            .object({
+              type: z.enum(["color", "number", "string"]),
+              value: variableValue,
+              axis: z.string().optional().describe("Id del eje de tema; sin él la variable vale lo mismo en todos los temas"),
+              values: z.record(z.string(), variableValue).optional().describe("Valor por id de modo (los modos del eje que no son el primero)"),
+              description: z.string().optional(),
+            })
+            .nullable(),
+        )
+        .optional(),
+      themes: z
+        .record(
+          z.string(),
+          z
+            .object({ name: z.string(), modes: z.array(z.object({ id: z.string(), name: z.string() })).min(1).max(8) })
+            .nullable(),
+        )
+        .optional()
+        .describe("Ejes de tema: { idEje: { name, modes } | null }"),
     },
   },
   (args) =>
     run(() => {
-      if (blockRemote()) assertNoRemoteUrls(args.variables);
+      if (blockRemote()) assertNoRemoteUrls(variableValues(args.variables));
       return call("setVariables", { ...args, agent: AGENT });
     }),
 );
@@ -351,7 +388,7 @@ server.registerTool(
   "jav_import_kit",
   {
     description:
-      "Trae un kit de componentes al documento: añade sus variables (sin pisar las existentes) y coloca el kit, y opcionalmente su pantalla de ejemplo, " +
+      "Trae un kit de componentes al documento: añade sus variables (sin pisar las existentes) y sus temas (ejes o modos que falten), y coloca el kit, y opcionalmente su pantalla de ejemplo, " +
       "a la derecha de las raíces de la página (page, o la activa). Después usa sus componentes con instancias desde cualquier página.",
     inputSchema: { docId, page, kit: z.string(), includeDemo: z.boolean().optional() },
   },

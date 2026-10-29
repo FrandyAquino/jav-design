@@ -119,3 +119,21 @@ test("interlineado resuelto ≤ 0 o no finito vuelve a 1.4", () => {
   }
   assert.equal(nodeStyle(d, { id: "t", type: "text", text: "a", lineHeight: 1.234567 }, "root").lineHeight, 1.234567);
 });
+
+test("nodeStyle y strokeShadows resuelven con los modos heredados y el theme propio", () => {
+  const d = {
+    ...doc(),
+    themes: [{ id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] }],
+    variables: {
+      line: { type: "color", value: "#E7E4DC", axis: "modo", values: { oscuro: "#2E2C36" } },
+      surface: { type: "color", value: "$line" },
+    },
+  } as unknown as JavDocument;
+  const node: JavNode = { id: "a", type: "frame", fill: "$surface", stroke: { color: "$line", width: 1 } };
+  assert.equal(nodeStyle(d, node, "root").background, "#E7E4DC");
+  const dark = nodeStyle(d, node, "root", { modo: "oscuro" });
+  assert.equal(dark.background, "#2E2C36");
+  assert.equal(dark.boxShadow, "inset 0 0 0 1px #2E2C36");
+  assert.equal(nodeStyle(d, { ...node, theme: { modo: "oscuro" } }, "root").background, "#2E2C36");
+  assert.deepEqual(strokeShadows(d, { color: "$line", width: 1 }, { modo: "oscuro" }), ["inset 0 0 0 1px #2E2C36"]);
+});

@@ -3,7 +3,7 @@ import { cloneDocumentData } from "../model/clone.ts";
 import { FALLBACK_ICON, iconWarning } from "../render/icons.ts";
 import { newId } from "../model/id.ts";
 import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "../model/pages.ts";
-import { JavValidationError, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, type NodeInput } from "../model/schema.ts";
+import { JavValidationError, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, themeProblem, type NodeInput } from "../model/schema.ts";
 import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
 
@@ -82,6 +82,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     taken: collectIds(doc),
     bindings: {},
     changed: new Set(),
+    marked: new Map(),
     warnings: [],
     warnedIcons: new Set(),
     refs: [],
@@ -106,6 +107,8 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     if (!comp) throw new JavOpError(opIndex, `componente "${id}" no existe`);
     if (!comp.reusable) throw new JavOpError(opIndex, `"${id}" no es un componente (reusable: true)`);
   }
+  // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
+  checkThemes(doc, ctx);
 
   doc.meta.updatedAt = new Date().toISOString();
   return { doc, bindings: ctx.bindings, changed: [...ctx.changed], warnings: ctx.warnings, entries: ctx.entries, pages: ctx.pages };
@@ -115,6 +118,8 @@ interface Ctx {
   taken: Set<string>;
   bindings: Record<string, string>;
   changed: Set<string>;
+  /** Nodos tocados → última op que los tocó, para validar `theme` al final del lote. */
+  marked: Map<string, number>;
   warnings: string[];
   /** Iconos ya avisados en este lote (un aviso por nombre). */
   warnedIcons: Set<string>;
@@ -127,6 +132,27 @@ interface Ctx {
   defaultPage: string;
   /** Páginas tocadas por ops de página, para BatchResult.pages. */
   pages: string[];
+}
+
+function mark(ctx: Ctx, id: string) {
+  ctx.changed.add(id);
+  ctx.marked.set(id, ctx.opIndex);
+}
+
+/** `theme` de los nodos tocados y de sus overrides: ejes y modos que existen en el documento. */
+function checkThemes(doc: JavDocument, ctx: Ctx) {
+  const check = (theme: Record<string, string> | undefined, opIndex: number) => {
+    const problem = theme ? themeProblem(doc.themes, theme) : null;
+    if (problem) throw new JavOpError(opIndex, `theme${problem.key ? `.${problem.key}` : ""}: ${problem.message}`);
+  };
+  for (const page of doc.pages) {
+    walk(page.children, (n) => {
+      const opIndex = ctx.marked.get(n.id);
+      if (opIndex === undefined) return;
+      check(n.theme, opIndex);
+      for (const sub of Object.values(n.overrides ?? {})) check(sub.theme, opIndex);
+    });
+  }
 }
 
 /** Rechaza `__proto__`, `constructor` y `prototype` como id, alias o clave (también como segmento). */
@@ -274,7 +300,7 @@ function materialize(doc: JavDocument, ctx: Ctx, input: NodeInput): JavNode {
   }
   if (children) node.children = children.map((c) => materialize(doc, ctx, c));
   else if (node.type === "frame") node.children = [];
-  ctx.changed.add(id);
+  mark(ctx, id);
   return node;
 }
 
@@ -428,7 +454,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
     if (spec.as) bind(ctx, `${spec.as}.${key.startsWith("@") ? key.slice(1) : key}`, bound);
   }
   walk([copy], (n) => {
-    ctx.changed.add(n.id);
+    mark(ctx, n.id);
   });
   return { copy, keys: patches.map((p) => p.key) };
 }
@@ -487,7 +513,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const found = locate(doc, id);
       if (found) {
         applyProps(found.node, props);
-        ctx.changed.add(id);
+        mark(ctx, id);
         ctx.entries.push({ index, op: "update", target: labelOf(found.node, doc), page: pageLabel(found.page), keys });
         return;
       }
@@ -499,7 +525,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         if (located && inst?.type === "instance") {
           const key = id.slice(slash + 1);
           patchOverride(inst, key, props);
-          ctx.changed.add(inst.id);
+          mark(ctx, inst.id);
           ctx.entries.push({ index, op: "update", target: labelOf(inst, doc), page: pageLabel(located.page), keys, child: key });
           return;
         }
@@ -532,7 +558,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const target = labelOf(found.node, doc);
       const removed = countSubtree(found.node);
       found.siblings.splice(found.index, 1);
-      ctx.changed.add(found.parent?.id ?? id);
+      mark(ctx, found.parent?.id ?? id);
       ctx.entries.push({ index, op: "delete", target, parent: label(doc, found.parent), page: pageLabel(found.page), removed });
       return;
     }
@@ -548,7 +574,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const { list, node: parent, page } = containerOf(doc, ctx, parentId, op.page, () => found.page);
       found.siblings.splice(found.index, 1);
       insertAt(list, found.node, op.index);
-      ctx.changed.add(id);
+      mark(ctx, id);
       ctx.entries.push({ index, op: "move", target: labelOf(found.node, doc), parent: label(doc, parent), page: pageLabel(page) });
       return;
     }
@@ -668,7 +694,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
           delete n.reusable;
           demoted++;
         }
-        ctx.changed.add(n.id);
+        mark(ctx, n.id);
       });
       if (demoted > 0) {
         ctx.warnings.push(`op[${index}] · los componentes de «${page.name}» se copiaron como frames normales; las instancias siguen apuntando a los originales`);

@@ -245,6 +245,204 @@ const TYPE_MESSAGE = (text: string) => `(() => {
 const PAGES_TOGGLE = `section[aria-label="Páginas"] button[aria-expanded]`;
 let manySeeded = false;
 
+// ——— Temas y alias de variables (spec 010) ———
+// Los documentos aislados son anteriores a los temas: los estados de abajo siembran el eje «Modo» por RPC y,
+// al pasar a un estado que no es de temas, dejan variables, ejes y frames como estaban (`leaveThemes`).
+
+type ShotVariable = { type: "color" | "number" | "string"; value: string | number; description?: string; axis?: string; values?: Record<string, string | number> };
+type ShotAxis = { id: string; name: string; modes: { id: string; name: string }[] };
+
+/** Valores de Oscuro del kit Jav (spec 010 · T5). */
+const JAV_DARK: Record<string, string> = {
+  "jav.ink": "#F4F3EF",
+  "jav.paper": "#121117",
+  "jav.surface": "#1C1B22",
+  "jav.violet": "#8478FF",
+  "jav.violet.soft": "#2A2550",
+  "jav.coral": "#FF8A5C",
+  "jav.mint": "#2BD49E",
+  "jav.muted": "#A09DAE",
+  "jav.line": "#2E2C36",
+};
+const LIGHT_DARK = [
+  { id: "claro", name: "Claro" },
+  { id: "oscuro", name: "Oscuro" },
+];
+const THEME_STATES = new Set([
+  "variables",
+  "variables-themes-empty",
+  "variables-add-themes",
+  "variables-alias",
+  "variables-cell-combobox",
+  "variables-cell-error",
+  "variables-modes-scroll",
+  "variables-axis-menu",
+  "inspector-theme",
+  "inspector-theme-menu",
+  "theme-frame-dark",
+  "theme-instance-dark",
+  "inspector-theme-child",
+]);
+/** Variables y ejes antes del primer estado de temas, para restaurarlos al salir. */
+let themeSnapshot: { variables: Record<string, ShotVariable>; themes: ShotAxis[] } | null = null;
+
+const getVariables = () => rpc<{ variables: Record<string, ShotVariable>; themes: ShotAxis[] }>("getVariables", {});
+
+/** Parche que lleva las variables de ahora a `target`: cambia las distintas y borra las que sobran. */
+function variablesDiff(now: Record<string, ShotVariable>, target: Record<string, ShotVariable>) {
+  const patch: Record<string, ShotVariable | null> = {};
+  for (const name of Object.keys(now)) if (!Object.hasOwn(target, name)) patch[name] = null;
+  for (const [name, v] of Object.entries(target)) if (JSON.stringify(now[name]) !== JSON.stringify(v)) patch[name] = v;
+  return patch;
+}
+
+/**
+ * Parte del documento original con el eje «Modo» (Claro, Oscuro y `extra`) y los colores jav.* en él con sus
+ * valores de Oscuro; deshace lo que dejaron otros estados de temas (alias de prueba, colores movidos).
+ */
+async function ensureThemes(p: Page, extra: { id: string; name: string }[] = []) {
+  const now = await getVariables();
+  themeSnapshot ??= { variables: structuredClone(now.variables), themes: structuredClone(now.themes) };
+  const target = structuredClone(themeSnapshot.variables);
+  for (const [name, dark] of Object.entries(JAV_DARK)) {
+    const base = target[name];
+    if (base) target[name] = { type: base.type, value: base.value, ...(base.description ? { description: base.description } : {}), axis: "modo", values: { oscuro: dark } };
+  }
+  // Primero el eje (con los modos completos y en orden), luego las variables: un solo commit.
+  await rpc("setVariables", { agent: "ui-shots", themes: { modo: { name: "Modo", modes: [...LIGHT_DARK, ...extra] } }, variables: variablesDiff(now.variables, target) });
+  await p.wait(400);
+}
+
+/** Documento sin el eje «Modo» (como un documento anterior a los temas). */
+async function dropThemes(p: Page) {
+  const now = await getVariables();
+  themeSnapshot ??= { variables: structuredClone(now.variables), themes: structuredClone(now.themes) };
+  const themes = now.themes.some((a) => a.id === "modo") ? { modo: null } : undefined;
+  // Al borrar el eje, las variables pierden axis/values; después se vuelve a los valores originales.
+  if (themes) await rpc("setVariables", { agent: "ui-shots", themes });
+  const after = await getVariables();
+  const variables = variablesDiff(after.variables, themeSnapshot.variables);
+  if (Object.keys(variables).length) await rpc("setVariables", { agent: "ui-shots", variables });
+  await p.wait(400);
+}
+
+const THEME_LIGHT = "shot-theme-light";
+const THEME_DARK = "shot-theme-dark";
+let themeFramesSeeded = false;
+/** Frame de prueba: título, tarjeta anidada (frame) con dos textos y una instancia de Jav/Button. */
+const themeFrame = (id: string, name: string, x: number) => ({
+  id, type: "frame", name, x, y: -6000, width: 320, layout: "vertical", gap: 12, padding: 24, radius: 16, fill: "$jav.paper",
+  children: [
+    { id: `${id}-title`, type: "text", text: "Resumen", fontSize: 20, fontWeight: 600, color: "$jav.ink" },
+    {
+      id: `${id}-card`, type: "frame", name: "Tarjeta", width: "fill", layout: "vertical", gap: 4, padding: 16, radius: 12, fill: "$jav.surface",
+      children: [
+        { id: `${id}-label`, type: "text", text: "Ingresos del mes", fontSize: 13, color: "$jav.muted" },
+        { id: `${id}-value`, type: "text", text: "12.480 €", fontSize: 24, fontWeight: 600, color: "$jav.ink" },
+      ],
+    },
+    { id: `${id}-btn`, type: "instance", ref: "jav-button" },
+  ],
+});
+
+/** Eje «Modo» y dos frames hermanos (Claro / Oscuro). `dark`: el segundo con `theme: { modo: "oscuro" }` (si no, sin tema). */
+async function ensureThemeFrames(p: Page, dark: boolean) {
+  await ensureThemes(p);
+  // Sin `agent`: no hay cursor de presencia que tape el frame en las capturas.
+  if (!themeFramesSeeded) {
+    await rpc("batch", {
+      ops: [
+        { op: "insert", node: themeFrame(THEME_LIGHT, "Tema · Claro", 0) },
+        { op: "insert", node: themeFrame(THEME_DARK, "Tema · Oscuro", 360) },
+      ],
+    });
+    themeFramesSeeded = true;
+  }
+  await rpc("batch", { ops: [{ op: "update", id: THEME_DARK, props: { theme: dark ? { modo: "oscuro" } : null } }] });
+  await p.wait(2900); // deja pasar el resaltado de agente
+}
+
+/** Quita los frames, el eje y las variables de prueba: el documento queda como antes del primer estado de temas. */
+async function leaveThemes(p: Page) {
+  if (themeFramesSeeded) {
+    themeFramesSeeded = false;
+    await rpc("batch", { ops: [{ op: "delete", id: THEME_LIGHT }, { op: "delete", id: THEME_DARK }] }).catch(() => undefined);
+    // La cámara quedó encuadrando los frames borrados: vuelve a «Ajustar a pantalla» (⇧1), como al abrir.
+    await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+    await p.keyMod("!", "Digit1", 49, 8);
+    await p.wait(300);
+  }
+  if (!themeSnapshot) return;
+  const before = themeSnapshot;
+  themeSnapshot = null;
+  const now = await getVariables();
+  const themes: Record<string, { name: string; modes: { id: string; name: string }[] } | null> = {};
+  for (const a of now.themes) if (!before.themes.some((b) => b.id === a.id)) themes[a.id] = null;
+  for (const a of before.themes) themes[a.id] = { name: a.name, modes: a.modes };
+  const variables = variablesDiff(now.variables, before.variables);
+  await rpc("setVariables", { agent: "ui-shots", variables, ...(Object.keys(themes).length ? { themes } : {}) });
+}
+
+/** Selecciona una capa por id desde Capas, desplegando antes sus `ancestors` si hace falta. */
+async function selectLayer(p: Page, id: string, ancestors: string[] = [], shift = false) {
+  await p.tab("Capas");
+  for (const a of ancestors) {
+    if (await p.eval<boolean>(`!!document.querySelector('[data-layer-id="${id}"]')`)) break;
+    await p.eval(`(() => { const b = document.querySelector('[data-layer-id="${a}"] button[aria-label^="Desplegar"]'); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!b; })()`);
+    await p.wait(150);
+  }
+  const ok = await p.eval<boolean>(
+    `(() => { const el = document.querySelector('[data-layer-id="${id}"]'); if (!el) return false; el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, shiftKey: ${shift} })); return true; })()`,
+  );
+  if (!ok) throw new Error(`no encontré la capa ${id} en Capas`);
+  await p.wait(250);
+}
+
+/** Encuadra los dos frames de prueba (⇧2 con ambos seleccionados) y deja seleccionado `id`. */
+async function frameThemeShots(p: Page, id: string, ancestors: string[] = []) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await selectLayer(p, THEME_LIGHT);
+  await selectLayer(p, THEME_DARK, [], true);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  await selectLayer(p, id, ancestors);
+  await p.tab("Diseño");
+}
+
+/** Propiedad calculada de un nodo del canvas (`color`, `backgroundColor`). */
+const canvasStyle = (p: Page, id: string, prop: "color" | "backgroundColor") =>
+  p.eval<string>(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]'); return el ? getComputedStyle(el).${prop} : ""; })()`);
+
+/** Disparador del menú «Tema: <eje>» de la sección Tema del Inspector (el de la fila con la etiqueta del eje). */
+const THEME_TRIGGER = (axis: string) => `[...document.querySelectorAll('span[data-tip=${JSON.stringify(axis)}]')].map((s) => s.nextElementSibling?.querySelector('button[aria-haspopup="menu"]')).find(Boolean)`;
+const themeTriggerText = (p: Page, axis = "Modo") => p.eval<string>(`(${THEME_TRIGGER(axis)})?.textContent.trim() ?? ""`);
+
+/** Escribe en el campo enfocado (setter nativo + input), como lo haría el usuario. */
+const TYPE_FOCUSED = (text: string) => `(() => {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLInputElement)) return false;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(text)});
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+})()`;
+
+/** Abre la edición de una celda de la tabla de variables (`$jav.ink en «Oscuro»`). */
+async function editCell(p: Page, label: string) {
+  if (!(await p.click(`[role="group"][aria-label=${JSON.stringify(label)}] button`))) throw new Error(`no encontré la celda «${label}»`);
+  await p.wait(150);
+}
+
+/** Pestaña Variables con el buscador en `query` (vacío por defecto: el buscador conserva lo del estado anterior). */
+async function openVariables(p: Page, query = "") {
+  await p.tab("Variables");
+  await p.eval(`(() => { const el = document.querySelector('input[aria-label="Buscar variables"]'); if (!el) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(query)}); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  await p.wait(250);
+}
+
+/** Cabeceras de columna (modos) visibles en la tabla de variables. */
+const modeHeaders = (p: Page) => p.eval<string[]>(`[...document.querySelectorAll('button[aria-label^="Opciones del modo"]')].map((b) => b.textContent.trim())`);
+
 /** Cada estado deja la interfaz lista para la captura. Se ejecutan en orden, sobre la misma página. */
 const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; after?: (p: Page) => Promise<void> }> = {
   design: {
@@ -302,7 +500,268 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     // Cerrarlo: si no, tapa las capturas de los estados siguientes.
     after: async (p) => void (await p.key("Escape", "Escape", 27)),
   },
-  variables: { about: "Pestaña Variables", run: async (p) => void (await p.tab("Variables")) },
+  variables: {
+    about: "Pestaña Variables con el eje «Modo» (spec 010): columnas Claro y Oscuro",
+    run: async (p) => {
+      await ensureThemes(p);
+      await openVariables(p);
+      const heads = await modeHeaders(p);
+      expect("variables", heads.includes("Claro") && heads.includes("Oscuro"), `cabeceras de modo: ${JSON.stringify(heads)} (esperaba Claro y Oscuro)`);
+      const def = await p.eval<boolean>(`!!document.querySelector('button[aria-label="Opciones del modo «Claro», predeterminado"]')`);
+      expect("variables", def, "Claro no se anuncia como predeterminado");
+      const fits = await p.eval<boolean>(`(() => { const s = document.querySelector('section[aria-label="Tema «Modo»"]'); return !!s && !s.querySelector(".overflow-x-auto"); })()`);
+      expect("variables", fits, "con 2 modos a 340 px la sección «Modo» no debería hacer scroll horizontal");
+    },
+  },
+  "variables-themes-empty": {
+    about: "Variables sin temas: bloque «Temas» con «Añadir claro y oscuro»",
+    run: async (p) => {
+      await dropThemes(p);
+      await openVariables(p);
+      const info = await p.eval<{ title: boolean; button: boolean; headers: number }>(`({
+        title: [...document.querySelectorAll("h2")].some((h) => h.textContent.trim() === "Temas"),
+        button: [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Añadir claro y oscuro"),
+        headers: document.querySelectorAll('button[aria-label^="Opciones del modo"]').length,
+      })`);
+      expect("variables-themes-empty", info.title, "no veo el bloque «Temas»");
+      expect("variables-themes-empty", info.button, "no veo el botón «Añadir claro y oscuro»");
+      expect("variables-themes-empty", info.headers === 0, `sin ejes no debería haber columnas de modo (hay ${info.headers})`);
+    },
+  },
+  "variables-add-themes": {
+    about: "Clic en «Añadir claro y oscuro»: columnas Claro | Oscuro y los colores (jav.ink) en la sección «Modo»",
+    run: async (p) => {
+      await dropThemes(p);
+      await openVariables(p);
+      if (!(await p.clickText("Añadir claro y oscuro"))) throw new Error("no encontré «Añadir claro y oscuro»");
+      await p.wait(600);
+      const heads = await modeHeaders(p);
+      expect("variables-add-themes", heads.join("|") === "Claro|Oscuro", `columnas tras crear el eje: ${JSON.stringify(heads)}`);
+      const inModo = await p.eval<boolean>(`!!document.querySelector('section[aria-label="Tema «Modo»"] [role="group"][aria-label="$jav.ink en «Oscuro»"]')`);
+      expect("variables-add-themes", inModo, "jav.ink no está en la sección «Modo»");
+      const inherited = await p.eval<string>(`document.querySelector('[role="group"][aria-label="$jav.ink en «Oscuro»"] button')?.getAttribute("data-tip") ?? ""`);
+      expect("variables-add-themes", inherited === "Hereda de «Claro»", `la celda Oscuro de jav.ink debería heredar (data-tip «${inherited}»)`);
+      const intro = await p.eval<boolean>(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Añadir claro y oscuro")`);
+      expect("variables-add-themes", !intro, "el bloque «Temas» sigue a la vista con el eje creado");
+    },
+  },
+  "variables-alias": {
+    about: "Alias (→ blue.600) y alias roto (Unlink + $blue.700) en la tabla, filtrada por «color.»",
+    run: async (p) => {
+      await ensureThemes(p);
+      await rpc("setVariables", {
+        agent: "ui-shots",
+        variables: {
+          "blue.600": { type: "color", value: "#2563EB" },
+          "blue.700": { type: "color", value: "#1D4ED8" },
+          "color.primary": { type: "color", axis: "modo", value: "$blue.600", description: "Acción principal" },
+          "color.link": { type: "color", axis: "modo", value: "#2563EB", values: { oscuro: "$blue.700" } },
+        },
+      });
+      // Borrar el destino de un alias se permite (con aviso): así queda roto.
+      await rpc("setVariables", { agent: "ui-shots", variables: { "blue.700": null } });
+      await p.wait(400);
+      await openVariables(p, "color.");
+      const info = await p.eval<{ alias: boolean; aliasTip: string; broken: string; unlink: boolean }>(`(() => {
+        const alias = document.querySelector('[role="group"][aria-label="$color.primary en «Claro»"] button');
+        const broken = document.querySelector('[role="group"][aria-label="$color.link en «Oscuro»"] button');
+        return {
+          alias: (alias?.textContent ?? "").includes("→ blue.600"),
+          aliasTip: alias?.getAttribute("data-tip") ?? "",
+          broken: broken?.getAttribute("data-tip") ?? "",
+          unlink: !!broken?.querySelector("svg.lucide-unlink"),
+        };
+      })()`);
+      expect("variables-alias", info.alias, "la celda Claro de color.primary no muestra «→ blue.600»");
+      expect("variables-alias", info.aliasTip.startsWith("Alias de $blue.600"), `tooltip del alias: «${info.aliasTip}»`);
+      expect("variables-alias", info.broken.startsWith("Alias roto"), `tooltip del alias roto: «${info.broken}»`);
+      expect("variables-alias", info.unlink, "el alias roto no lleva el icono Unlink");
+    },
+  },
+  "variables-cell-combobox": {
+    about: "Editando la celda Oscuro de jav.ink con «$jav.»: combobox con la lista de variables de color",
+    run: async (p) => {
+      await ensureThemes(p);
+      await openVariables(p);
+      await editCell(p, "$jav.ink en «Oscuro»");
+      await p.eval(TYPE_FOCUSED("$jav."));
+      await p.wait(250);
+      const info = await p.eval<{ role: string; expanded: string; options: number; visible: boolean; active: string }>(`(() => {
+        const input = document.activeElement;
+        const list = document.querySelector('[role="listbox"][aria-label="Variables para alias"]');
+        const r = list?.getBoundingClientRect();
+        return {
+          role: input?.getAttribute("role") ?? "",
+          expanded: input?.getAttribute("aria-expanded") ?? "",
+          options: list?.querySelectorAll('[role="option"]').length ?? 0,
+          visible: !!r && r.width > 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+          active: input?.getAttribute("aria-activedescendant") ?? "",
+        };
+      })()`);
+      expect("variables-cell-combobox", info.role === "combobox" && info.expanded === "true", `campo: role «${info.role}», aria-expanded «${info.expanded}»`);
+      expect("variables-cell-combobox", info.options > 0 && info.options <= 8, `opciones en la lista: ${info.options} (entre 1 y 8)`);
+      expect("variables-cell-combobox", info.visible, "la lista de alias no se ve entera en el viewport");
+      expect("variables-cell-combobox", !!info.active, "sin aria-activedescendant en el combobox");
+    },
+    after: async (p) => {
+      await p.key("Escape", "Escape", 27); // cierra la lista
+      await p.key("Escape", "Escape", 27); // cancela la edición
+    },
+  },
+  "variables-cell-error": {
+    about: "Celda de color con «$jav.space.md»: anillo de peligro y «$jav.space.md es un número, no un color»",
+    run: async (p) => {
+      await ensureThemes(p);
+      await openVariables(p);
+      await editCell(p, "$jav.ink en «Oscuro»");
+      await p.eval(TYPE_FOCUSED("$jav.space.md"));
+      await p.wait(150);
+      await p.key("Enter", "Enter", 13);
+      await p.wait(200);
+      const info = await p.eval<{ alert: string; invalid: string }>(`(() => {
+        const cell = document.querySelector('[role="group"][aria-label="$jav.ink en «Oscuro»"]');
+        return { alert: cell?.querySelector('[role="alert"]')?.textContent.trim() ?? "", invalid: cell?.querySelector("input[role=combobox]")?.getAttribute("aria-invalid") ?? "" };
+      })()`);
+      expect("variables-cell-error", info.alert === "$jav.space.md es un número, no un color", `mensaje de error: «${info.alert}»`);
+      expect("variables-cell-error", info.invalid === "true", "el campo no queda aria-invalid");
+    },
+    after: async (p) => void (await p.key("Escape", "Escape", 27)),
+  },
+  "variables-modes-scroll": {
+    about: "Modo con 4 modos a 320 px: scroll horizontal en la sección, nombre fijo con borde y menú del último modo hacia la izquierda",
+    run: async (p) => {
+      await ensureThemes(p, [
+        { id: "sepia", name: "Sepia" },
+        { id: "alto-contraste", name: "Alto contraste" },
+      ]);
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      await openVariables(p);
+      await p.wait(300);
+      // Al final del scroll: la columna fija enseña su borde.
+      await p.eval(`(() => { const s = document.querySelector('section[aria-label="Tema «Modo»"] .overflow-x-auto'); if (s) { s.scrollLeft = s.scrollWidth; s.dispatchEvent(new Event("scroll")); } })()`);
+      await p.wait(200);
+      const info = await p.eval<{ scroller: boolean; sw: number; cw: number; sticky: string; border: string; page: number; vw: number }>(`(() => {
+        const s = document.querySelector('section[aria-label="Tema «Modo»"] .overflow-x-auto');
+        const name = s?.querySelector('[role="group"]')?.parentElement?.parentElement?.firstElementChild;
+        return {
+          scroller: !!s,
+          sw: s?.scrollWidth ?? 0,
+          cw: s?.clientWidth ?? 0,
+          sticky: name ? getComputedStyle(name).position : "",
+          border: name ? getComputedStyle(name).borderRightWidth : "",
+          page: document.documentElement.scrollWidth,
+          vw: innerWidth,
+        };
+      })()`);
+      expect("variables-modes-scroll", info.scroller && info.sw > info.cw, `la sección no hace scroll horizontal (scrollWidth ${info.sw}, clientWidth ${info.cw})`);
+      expect("variables-modes-scroll", info.sticky === "sticky", `la columna del nombre no es sticky (${info.sticky})`);
+      expect("variables-modes-scroll", info.border === "1px", `sin borde en la columna fija con scroll (${info.border})`);
+      expect("variables-modes-scroll", info.page <= info.vw, `la página desborda (${info.page} > ${info.vw})`);
+      // El menú de una columna que no es la primera abre hacia la izquierda y no lo corta el scroll ni el panel.
+      await p.click('button[aria-label="Opciones del modo «Alto contraste»"]');
+      const menu = await p.eval<{ open: boolean; inside: boolean; rect: string } | null>(`(() => {
+        const m = document.querySelector('[role="menu"][aria-label="Opciones del modo «Alto contraste»"]');
+        const s = document.querySelector('section[aria-label="Tema «Modo»"] .overflow-x-auto');
+        if (!m || !s) return null;
+        const r = m.getBoundingClientRect(), b = s.getBoundingClientRect();
+        return { open: true, inside: r.left >= b.left - 0.5 && r.right <= b.right + 0.5, rect: Math.round(r.left) + "–" + Math.round(r.right) + " en " + Math.round(b.left) + "–" + Math.round(b.right) };
+      })()`);
+      expect("variables-modes-scroll", !!menu, "no se abrió el menú de «Alto contraste»");
+      if (menu) expect("variables-modes-scroll", menu.inside, `el menú de «Alto contraste» se sale de la sección (${menu.rect})`);
+    },
+    after: async (p) => void (await p.key("Escape", "Escape", 27)),
+  },
+  "variables-axis-menu": {
+    about: "Menú «Opciones del eje «Modo»»: Renombrar eje, Añadir modo, Borrar eje",
+    run: async (p) => {
+      await ensureThemes(p);
+      await openVariables(p);
+      await p.click('button[aria-label="Opciones del eje «Modo»"]');
+      const items = await p.eval<string[]>(`[...document.querySelectorAll('[role="menu"][aria-label="Opciones del eje «Modo»"] [role="menuitem"]')].map((b) => b.textContent.trim())`);
+      expect("variables-axis-menu", items.join("|") === "Renombrar eje|Añadir modo|Borrar eje", `opciones del menú del eje: ${JSON.stringify(items)}`);
+    },
+    after: async (p) => void (await p.key("Escape", "Escape", 27)),
+  },
+  "inspector-theme": {
+    about: "Frame sin tema seleccionado: sección «Tema» con «Heredado · Claro» en gris",
+    run: async (p) => {
+      await ensureThemeFrames(p, false);
+      await frameThemeShots(p, THEME_LIGHT);
+      const text = await themeTriggerText(p);
+      expect("inspector-theme", text === "Heredado · Claro", `menú Tema: «${text}» (esperaba «Heredado · Claro»)`);
+      const muted = await p.eval<boolean>(`!!(${THEME_TRIGGER("Modo")})?.classList.contains("text-muted")`);
+      expect("inspector-theme", muted, "«Heredado» debería ir en text-muted");
+      const quit = await p.eval<boolean>(`!!document.querySelector('button[aria-label="Quitar tema"]')`);
+      expect("inspector-theme", !quit, "«Quitar tema» no debería salir sin tema explícito");
+    },
+  },
+  "inspector-theme-menu": {
+    about: "Menú «Tema: Modo» abierto: Heredado · Claro, Claro, Oscuro",
+    run: async (p) => {
+      await ensureThemeFrames(p, false);
+      await frameThemeShots(p, THEME_LIGHT);
+      await p.eval(`(() => { const el = ${THEME_TRIGGER("Modo")}; if (!el) return false; ${CLICK} return true; })()`);
+      await p.wait(250);
+      const items = await p.eval<string[]>(`[...document.querySelectorAll('[role="menu"][aria-label="Tema: Modo"] [role="menuitemradio"]')].map((b) => b.textContent.trim())`);
+      expect("inspector-theme-menu", items.join("|") === "Heredado · Claro|Claro|Oscuro", `opciones del menú Tema: ${JSON.stringify(items)}`);
+    },
+    after: async (p) => void (await p.key("Escape", "Escape", 27)),
+  },
+  "theme-frame-dark": {
+    about: "Hecho cuando (spec 010): el frame pasa a Oscuro desde el Inspector y repinta su contenido; el hermano sigue en Claro",
+    run: async (p) => {
+      await ensureThemeFrames(p, false);
+      await frameThemeShots(p, THEME_DARK);
+      const before = await canvasStyle(p, `${THEME_DARK}-title`, "color");
+      expect("theme-frame-dark", before === "rgb(20, 19, 26)", `antes de cambiar el tema el título debería ser jav.ink Claro (es ${before})`);
+      await p.eval(`(() => { const el = ${THEME_TRIGGER("Modo")}; if (!el) return false; ${CLICK} return true; })()`);
+      await p.wait(250);
+      const picked = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menu"][aria-label="Tema: Modo"] [role="menuitemradio"]')].find((b) => b.textContent.trim() === "Oscuro"); if (!el) return false; ${CLICK} return true; })()`);
+      expect("theme-frame-dark", picked, "no encontré «Oscuro» en el menú Tema");
+      await p.wait(700);
+      const after = {
+        title: await canvasStyle(p, `${THEME_DARK}-title`, "color"),
+        value: await canvasStyle(p, `${THEME_DARK}-value`, "color"),
+        frame: await canvasStyle(p, THEME_DARK, "backgroundColor"),
+        card: await canvasStyle(p, `${THEME_DARK}-card`, "backgroundColor"),
+        sibling: await canvasStyle(p, `${THEME_LIGHT}-title`, "color"),
+        siblingFrame: await canvasStyle(p, THEME_LIGHT, "backgroundColor"),
+      };
+      expect("theme-frame-dark", after.title === "rgb(244, 243, 239)", `título del frame oscuro: ${after.title} (esperaba jav.ink Oscuro rgb(244, 243, 239))`);
+      expect("theme-frame-dark", after.value === "rgb(244, 243, 239)", `texto anidado en la tarjeta: ${after.value} (esperaba rgb(244, 243, 239))`);
+      expect("theme-frame-dark", after.frame === "rgb(18, 17, 23)", `fondo del frame oscuro: ${after.frame} (esperaba jav.paper Oscuro rgb(18, 17, 23))`);
+      expect("theme-frame-dark", after.card === "rgb(28, 27, 34)", `fondo de la tarjeta: ${after.card} (esperaba jav.surface Oscuro rgb(28, 27, 34))`);
+      expect("theme-frame-dark", after.sibling === "rgb(20, 19, 26)", `el frame hermano cambió: ${after.sibling}`);
+      expect("theme-frame-dark", after.siblingFrame === "rgb(250, 249, 246)", `fondo del hermano: ${after.siblingFrame}`);
+      const text = await themeTriggerText(p);
+      expect("theme-frame-dark", text === "Oscuro", `menú Tema tras elegir: «${text}»`);
+      const quit = await p.eval<boolean>(`!!document.querySelector('button[aria-label="Quitar tema"]')`);
+      expect("theme-frame-dark", quit, "falta la acción «Quitar tema» con un tema explícito");
+    },
+  },
+  "theme-instance-dark": {
+    about: "Instancia de Jav/Button dentro del frame oscuro: se pinta con jav.violet de Oscuro; la del frame claro, no",
+    run: async (p) => {
+      await ensureThemeFrames(p, true);
+      await frameThemeShots(p, `${THEME_DARK}-btn`, [THEME_DARK]);
+      const dark = await canvasStyle(p, `${THEME_DARK}-btn`, "backgroundColor");
+      const light = await canvasStyle(p, `${THEME_LIGHT}-btn`, "backgroundColor");
+      expect("theme-instance-dark", dark === "rgb(132, 120, 255)", `fondo de la instancia en el frame oscuro: ${dark} (esperaba jav.violet Oscuro rgb(132, 120, 255))`);
+      expect("theme-instance-dark", light === "rgb(91, 75, 255)", `fondo de la instancia en el frame claro: ${light} (esperaba rgb(91, 75, 255))`);
+      const text = await themeTriggerText(p);
+      expect("theme-instance-dark", text === "Heredado · Oscuro", `menú Tema de la instancia: «${text}»`);
+    },
+  },
+  "inspector-theme-child": {
+    about: "Frame hijo de un frame oscuro seleccionado: «Heredado · Oscuro»",
+    run: async (p) => {
+      await ensureThemeFrames(p, true);
+      await frameThemeShots(p, `${THEME_DARK}-card`, [THEME_DARK]);
+      const text = await themeTriggerText(p);
+      expect("inspector-theme-child", text === "Heredado · Oscuro", `menú Tema del hijo: «${text}» (esperaba «Heredado · Oscuro»)`);
+    },
+  },
   "agent-empty": {
     about: "Chat vacío (spec 009): bloque centrado con modo, contexto de la página, ideas, acciones rápidas y pie",
     run: async (p) => {
@@ -1482,6 +1941,11 @@ const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s
 
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
 const KEEP_FOCUS = new Set([
+  "variables-cell-combobox",
+  "variables-cell-error",
+  "variables-modes-scroll",
+  "variables-axis-menu",
+  "inspector-theme-menu",
   "shortcuts",
   "context-menu",
   "context-menu-layers",
@@ -1509,7 +1973,7 @@ const KEEP_FOCUS = new Set([
   "libraries-focus",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["panels-closed", "narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
@@ -1750,6 +2214,8 @@ for (const name of wanted) {
     widthsDirty = false;
   }
   if (DIRTY.has(name)) widthsDirty = true;
+  // Los estados de temas siembran el eje «Modo» y dos frames; el resto ve el documento como estaba.
+  if (!THEME_STATES.has(name)) await leaveThemes(page);
   if (LAST.includes(name)) {
     await dropShotLayout();
     await dropShotLogin(page);

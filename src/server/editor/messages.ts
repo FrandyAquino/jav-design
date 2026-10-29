@@ -1,5 +1,6 @@
 import type { WebSocket } from "ws";
 import type { AgentProvider, AgentRole } from "../../core/agents/chat.ts";
+import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import type { Variable } from "../../core/model/types.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import type { AgentRunner, AttachmentInput } from "../agents/runner.ts";
@@ -15,11 +16,19 @@ export type EditorMessage =
   | { type: "create"; name: string; template?: string }
   | { type: "kit"; kit: string; includeDemo?: boolean }
   | { type: "page"; id: string }
-  | { type: "ops"; ops: Op[]; intent?: string; page?: string; variables?: Record<string, Variable | null> }
+  | {
+      type: "ops";
+      ops: Op[];
+      intent?: string;
+      page?: string;
+      variables?: Record<string, Variable | null>;
+      themes?: Record<string, ThemeAxisInput | null>;
+    }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "selection"; ids: string[] }
-  | { type: "variables"; variables: Record<string, Variable | null> }
+  /** Parche de variables y/o ejes de tema (al menos uno); `null` borra. Un solo commit. */
+  | { type: "variables"; variables?: Record<string, Variable | null>; themes?: Record<string, ThemeAxisInput | null> }
   | {
       type: "agent:send";
       ref: string;
@@ -80,6 +89,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
           agent: USER,
           ...(typeof msg.page === "string" && msg.page ? { page: msg.page } : {}),
           ...(msg.variables !== undefined ? { variables: msg.variables } : {}),
+          ...(msg.themes !== undefined ? { themes: msg.themes } : {}),
         });
       case "kit":
         return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: USER });
@@ -91,7 +101,11 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
         store.selection = Array.isArray(msg.ids) ? msg.ids.slice(0, 200) : [];
         return;
       case "variables":
-        return rpc.setVariables({ variables: msg.variables, agent: USER });
+        return rpc.setVariables({
+          ...(msg.variables !== undefined ? { variables: msg.variables } : {}),
+          ...(msg.themes !== undefined ? { themes: msg.themes } : {}),
+          agent: USER,
+        });
       case "agent:send": {
         const attachments = attachmentsOf(msg.attachments);
         let thread: Awaited<ReturnType<typeof agents.send>>;

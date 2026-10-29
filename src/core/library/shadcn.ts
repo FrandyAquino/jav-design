@@ -1,26 +1,30 @@
-import type { JavNode, Variable } from "../model/types.ts";
+import type { JavNode, ThemeAxis, Variable } from "../model/types.ts";
+import { MODE_THEMES } from "./starter.ts";
+
+/** Claro y Oscuro de shadcn/ui (`:root` y `.dark` del tema neutral). */
+export const SHADCN_THEMES: ThemeAxis[] = MODE_THEMES;
 
 /**
- * Kit inspirado en shadcn/ui (tema neutral claro). Los nombres de variables siguen
+ * Kit inspirado en shadcn/ui (tema neutral; Oscuro con los valores de `.dark` pasados de oklch a hex). Los nombres de variables siguen
  * los de shadcn para que el export a Tailwind genere `bg-primary`, `text-muted-foreground`…
  */
 export const SHADCN_VARIABLES: Record<string, Variable> = {
-  background: { type: "color", value: "#FFFFFF" },
-  foreground: { type: "color", value: "#0A0A0A" },
-  card: { type: "color", value: "#FFFFFF" },
-  "card-foreground": { type: "color", value: "#0A0A0A" },
-  primary: { type: "color", value: "#171717" },
-  "primary-foreground": { type: "color", value: "#FAFAFA" },
-  secondary: { type: "color", value: "#F5F5F5" },
-  "secondary-foreground": { type: "color", value: "#171717" },
-  muted: { type: "color", value: "#F5F5F5" },
-  "muted-foreground": { type: "color", value: "#737373" },
-  accent: { type: "color", value: "#F5F5F5" },
-  "accent-foreground": { type: "color", value: "#171717" },
-  destructive: { type: "color", value: "#E7000B" },
-  border: { type: "color", value: "#E5E5E5" },
-  input: { type: "color", value: "#E5E5E5" },
-  ring: { type: "color", value: "#A1A1A1" },
+  background: { type: "color", value: "#FFFFFF", axis: "modo", values: { oscuro: "#0A0A0A" } },
+  foreground: { type: "color", value: "#0A0A0A", axis: "modo", values: { oscuro: "#FAFAFA" } },
+  card: { type: "color", value: "#FFFFFF", axis: "modo", values: { oscuro: "#171717" } },
+  "card-foreground": { type: "color", value: "#0A0A0A", axis: "modo", values: { oscuro: "#FAFAFA" } },
+  primary: { type: "color", value: "#171717", axis: "modo", values: { oscuro: "#E5E5E5" } },
+  "primary-foreground": { type: "color", value: "#FAFAFA", axis: "modo", values: { oscuro: "#171717" } },
+  secondary: { type: "color", value: "#F5F5F5", axis: "modo", values: { oscuro: "#262626" } },
+  "secondary-foreground": { type: "color", value: "#171717", axis: "modo", values: { oscuro: "#FAFAFA" } },
+  muted: { type: "color", value: "#F5F5F5", axis: "modo", values: { oscuro: "#262626" } },
+  "muted-foreground": { type: "color", value: "#737373", axis: "modo", values: { oscuro: "#A1A1A1" } },
+  accent: { type: "color", value: "#F5F5F5", axis: "modo", values: { oscuro: "#262626" } },
+  "accent-foreground": { type: "color", value: "#171717", axis: "modo", values: { oscuro: "#FAFAFA" } },
+  destructive: { type: "color", value: "#E7000B", axis: "modo", values: { oscuro: "#FF6467" } },
+  border: { type: "color", value: "#E5E5E5", axis: "modo", values: { oscuro: "rgba(255,255,255,0.1)" } },
+  input: { type: "color", value: "#E5E5E5", axis: "modo", values: { oscuro: "rgba(255,255,255,0.15)" } },
+  ring: { type: "color", value: "#A1A1A1", axis: "modo", values: { oscuro: "#737373" } },
   "radius.sm": { type: "number", value: 6 },
   "radius.md": { type: "number", value: 8 },
   "radius.lg": { type: "number", value: 10 },

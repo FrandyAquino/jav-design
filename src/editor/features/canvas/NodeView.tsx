@@ -1,20 +1,27 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../../core/render/resolve.ts";
 import { nodeStyle } from "../../../core/render/style.ts";
+import { applyTheme } from "../../../core/render/theme.ts";
 import type { JavNode, ParentLayout } from "../../../core/model/types.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
 
 export const NodeView = memo(function CanvasNode({ node, parentLayout, instance }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean }) {
   const doc = useEditor((s) => s.doc)!;
   const patch = useEditor((s) => s.patches[node.id]);
   const editing = useEditor((s) => s.editingText === node.id);
   const n = patch ? { ...node, ...patch } : node;
+  const inherited = useInheritedModes();
+  // Modos de este nodo y su subárbol: `applyTheme` devuelve el mismo objeto si `theme` no cambia nada.
+  const theme = n.theme;
+  const own = useMemo(() => applyTheme(doc, inherited, theme), [doc, inherited, theme]);
 
   if (n.type === "instance") return <InstanceView node={n} parentLayout={parentLayout} />;
 
-  const style = nodeStyle(doc, n, parentLayout) as CSSProperties;
+  // `nodeStyle` recibe los heredados y aplica `n.theme` dentro.
+  const style = nodeStyle(doc, n, parentLayout, inherited) as CSSProperties;
   const attrs = {
     "data-jav-id": n.id,
     "data-jav-type": n.type,
@@ -28,18 +35,17 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
     return <div {...attrs}>{n.text}</div>;
   }
   if (n.type === "icon") return <IconView attrs={attrs} name={n.icon} />;
-  return (
-    <div {...attrs}>
-      {n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={n.layout ?? "none"} />)}
-    </div>
-  );
+  const children = n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={n.layout ?? "none"} />);
+  return <div {...attrs}>{own === inherited ? children : <ThemeModesContext.Provider value={own}>{children}</ThemeModesContext.Provider>}</div>;
 });
 
 function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: ParentLayout }) {
   const doc = useEditor((s) => s.doc)!;
+  const inherited = useInheritedModes();
+  // La raíz expandida ya trae el `theme` combinado (componente ⊕ instancia): NodeView lo aplica.
   const expanded = useMemo(() => expandInstance(doc, node), [doc, node]);
   if (!expanded) {
-    const style = nodeStyle(doc, { ...node, type: "rect", width: node.width ?? 120, height: node.height ?? 48 }, parentLayout);
+    const style = nodeStyle(doc, { ...node, type: "rect", width: node.width ?? 120, height: node.height ?? 48 }, parentLayout, inherited);
     return (
       <div
         data-jav-id={node.id}

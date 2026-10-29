@@ -5,7 +5,9 @@ import { importKit, kitById, KITS } from "../../core/library/kits.ts";
 import { countNodes, describeBatch } from "../../core/operations/batchReport.ts";
 import { applyOps, pageNotFoundMessage, type Op } from "../../core/operations/ops.ts";
 import { pageById, pageOf, resolvePage } from "../../core/model/pages.ts";
-import { parseVariable, reservedKeyMessage, reservedSegment } from "../../core/model/schema.ts";
+import { parseVariable, reservedKeyMessage, reservedSegment, THEME_ID_MESSAGE, ThemeAxisInputSchema } from "../../core/model/schema.ts";
+import { isSafeThemeId } from "../../core/model/safe.ts";
+import { applyVariablesPatch, type ThemeAxisInput, type VariablesPatch } from "../../core/model/themes.ts";
 import { findResolved } from "../../core/render/resolve.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, JavPage, Variable } from "../../core/model/types.ts";
@@ -96,6 +98,40 @@ function cleanVariables(raw: unknown): Record<string, Variable | null> {
   return clean;
 }
 
+/** Parche de ejes validado (id seguro y no reservado, eje con su esquema; null = borrar el eje). */
+function cleanThemes(raw: unknown): Record<string, ThemeAxisInput | null> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error('"themes" debe ser un objeto { idEje: { name, modes } | null }');
+  const clean: Record<string, ThemeAxisInput | null> = {};
+  for (const [id, axis] of Object.entries(raw)) {
+    if (reservedSegment(id)) throw new Error(`themes: ${reservedKeyMessage(id)}`);
+    if (!isSafeThemeId(id)) throw new Error(`themes.${id}: id de eje inválido: ${THEME_ID_MESSAGE}`);
+    if (axis === null) {
+      clean[id] = null;
+      continue;
+    }
+    const parsed = ThemeAxisInputSchema.safeParse(axis);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new Error(`themes.${id}${issue?.path.length ? "." + issue.path.join(".") : ""}: ${issue?.message ?? "eje inválido"}`);
+    }
+    clean[id] = parsed.data;
+  }
+  return clean;
+}
+
+/** Parche de variables y temas de los parámetros (`variables` y/o `themes`); `null` si no trae ninguno. */
+function variablesPatchOf(p: Params): VariablesPatch | null {
+  if (p.variables === undefined && p.themes === undefined) return null;
+  return {
+    ...(p.variables !== undefined ? { variables: cleanVariables(p.variables) } : {}),
+    ...(p.themes !== undefined ? { themes: cleanThemes(p.themes) } : {}),
+  };
+}
+
+/** Ejes de tema tal como los ven los agentes. */
+const themesOf = (doc: JavDocument) =>
+  (doc.themes ?? []).map((a) => ({ id: a.id, name: a.name, modes: a.modes.map((m) => ({ id: m.id, name: m.name })) }));
+
 /** Métodos RPC por nombre: los comparten el MCP (`POST /api/rpc`), el editor (WebSocket) y la exportación HTTP. */
 export type Rpc = Record<string, Handler>;
 
@@ -169,6 +205,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         })),
         components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id) })),
         variableCount: Object.keys(doc.variables).length,
+        themes: themesOf(doc),
       };
     },
 
@@ -214,14 +251,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const ops = await resolveAttachmentSources(p.ops as Op[], attachments);
       return exclusive(id, async () => {
         let doc = await store.get(id);
-        // Variables del mismo lote (crear una variable y usarla): un solo commit, un solo paso de deshacer.
-        if (p.variables !== undefined) {
-          const vars = cleanVariables(p.variables);
-          doc = cloneDocumentData(doc);
-          for (const [name, value] of Object.entries(vars)) {
-            if (value === null) delete doc.variables[name];
-            else doc.variables[name] = value;
-          }
+        // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
+        // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
+        const patch = variablesPatchOf(p);
+        const varWarnings: string[] = [];
+        if (patch) {
+          const patched = applyVariablesPatch(doc, patch);
+          doc = patched.doc;
+          varWarnings.push(...patched.warnings);
         }
         const page = pageFor(doc, id, p);
         const result = applyOps(doc, ops, { page: page.id });
@@ -234,19 +271,23 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           nodeIds: result.changed,
           pageId: feedPage(result.doc, result.changed, result.pages, page.id),
         });
-        return { summary, created, bindings: result.bindings, changed: result.changed, warnings: result.warnings, pages: result.pages };
+        return { summary, created, bindings: result.bindings, changed: result.changed, warnings: [...varWarnings, ...result.warnings], pages: result.pages };
       });
     },
 
     async getVariables(p) {
-      return { variables: (await store.get(docId(p))).variables };
+      const doc = await store.get(docId(p));
+      return { variables: doc.variables, themes: themesOf(doc) };
     },
 
+    /** `{ variables?, themes? }` (al menos uno) → un solo commit. Devuelve los avisos (alias que quedan rotos…). */
     async setVariables(p) {
-      const clean = cleanVariables(p.variables);
+      const patch = variablesPatchOf(p);
+      if (!patch) throw new Error('falta "variables" o "themes"');
       const id = docId(p);
-      await exclusive(id, () => store.setVariables(id, clean, typeof p.agent === "string" ? p.agent : "Jav Agent"));
-      return { ok: true };
+      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+      const { warnings } = await exclusive(id, () => store.setVariables(id, patch.variables ?? {}, agent, patch.themes));
+      return { ok: true, warnings };
     },
 
     async screenshot(p) {
@@ -308,13 +349,22 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         const doc = await store.get(id);
         const page = pageFor(doc, id, p);
         const kit = importKit(doc, str(p.kit, "kit"), p.includeDemo !== false, 120, page.id);
-        // Variables y nodos en un solo cambio, para que deshacer lo revierta entero.
-        const withVars = cloneDocumentData(doc);
-        Object.assign(withVars.variables, kit.variables);
-        const result = applyOps(withVars, kit.ops, { page: page.id });
+        // Ejes, variables y nodos en un solo cambio, para que deshacer lo revierta entero.
+        const hasThemes = Object.keys(kit.themes).length > 0;
+        const patched = hasThemes || Object.keys(kit.variables).length
+          ? applyVariablesPatch(doc, { variables: kit.variables, ...(hasThemes ? { themes: kit.themes } : {}) })
+          : { doc: cloneDocumentData(doc), warnings: [] };
+        const result = applyOps(patched.doc, kit.ops, { page: page.id });
         const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
         await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(str(p.kit, "kit"))?.name}`, nodeIds: result.changed, pageId: page.id });
-        return { components: kit.components, addedVariables: Object.keys(kit.variables), topLevel: kitRoots(result.doc, page.id, result.changed), page: page.id };
+        return {
+          components: kit.components,
+          addedVariables: Object.keys(kit.variables),
+          addedThemes: Object.keys(kit.themes),
+          warnings: [...kit.warnings, ...patched.warnings],
+          topLevel: kitRoots(result.doc, page.id, result.changed),
+          page: page.id,
+        };
       });
     },
 

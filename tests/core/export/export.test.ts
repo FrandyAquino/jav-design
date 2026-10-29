@@ -270,3 +270,131 @@ test("HTML de página: el body toma el fondo de la página (resuelto) o el papel
   const doc = applyOps(start, [{ op: "updatePage", page: start.pages[0]!.id, props: { background: "#101014" } }]).doc;
   assert.match(exportHtml(doc, { page: doc.pages[0]!.id }), /body\{margin:0;background:#101014;/);
 });
+
+// ── Temas (spec 010 · T6) ───────────────────────────────────────────────
+
+/** Documento inicial (ya con Modo: Claro/Oscuro) con un frame oscuro y uno claro hermanos, y un alias. */
+function themedDoc(): JavDocument {
+  const doc = withScreen([], (d) => {
+    d.variables["brand"] = { type: "color", value: "$jav.ink" };
+    d.variables["brand.strong"] = { type: "color", value: "$brand" };
+    d.pages[0].children.push(
+      {
+        id: "t6-dark",
+        type: "frame",
+        name: "Oscuro",
+        x: 6000,
+        y: 0,
+        width: 200,
+        height: 100,
+        layout: "vertical",
+        fill: "$jav.paper",
+        theme: { modo: "oscuro" },
+        children: [
+          { id: "t6-dark-text", type: "text", text: "Hola", color: "$jav.ink" },
+          { id: "t6-dark-btn", type: "instance", ref: "jav-button" },
+        ],
+      },
+      {
+        id: "t6-light",
+        type: "frame",
+        x: 6300,
+        y: 0,
+        width: 200,
+        height: 100,
+        layout: "vertical",
+        children: [{ id: "t6-light-text", type: "text", text: "Hola", color: "$jav.ink" }],
+      },
+    );
+  });
+  return doc;
+}
+
+test("temas · HTML: el subárbol del frame oscuro se pinta en oscuro y el hermano en claro", () => {
+  const doc = themedDoc();
+  const ink = doc.variables["jav.ink"];
+  assert.equal(ink.axis, "modo");
+  const dark = String(ink.values?.oscuro);
+  const light = String(ink.value);
+  const page = exportHtml(doc);
+  const darkText = page.match(/<div style="([^"]*)">Hola<\/div>/g) ?? [];
+  assert.equal(darkText.length, 2);
+  assert.ok(darkText[0].includes(`color:${dark}`) || darkText[0].includes(`color: ${dark}`), darkText[0]);
+  assert.ok(darkText[1].includes(light), darkText[1]);
+
+  // Exportar el hijo suelto usa los modos que hereda en el documento.
+  const child = exportHtml(doc, "t6-dark-text");
+  assert.ok(child.includes(dark), "el hijo de un frame oscuro se exporta en oscuro");
+  const sibling = exportHtml(doc, "t6-light-text");
+  assert.ok(sibling.includes(light) && !sibling.includes(dark));
+});
+
+test("temas · themeCss: bloque oscuro con .dark, alias redeclarados, auto y cabecera", () => {
+  const doc = themedDoc();
+  const css = themeCss(doc);
+  // @theme con el primer modo y los alias como var().
+  assert.match(css, /@theme \{[^}]*--color-brand: var\(--color-jav-ink\);/);
+  assert.match(css, /@theme \{[^}]*--color-brand-strong: var\(--color-brand\);/);
+  const block = css.match(/\[data-theme-modo="oscuro"\], \.dark \{([^}]*)\}/);
+  assert.ok(block, css);
+  assert.match(block[1], new RegExp(`--color-jav-ink: ${doc.variables["jav.ink"].values!.oscuro};`));
+  // Toda la cadena de alias que pasa por jav.ink se redeclara en el bloque.
+  assert.match(block[1], /--color-brand: var\(--color-jav-ink\);/);
+  assert.match(block[1], /--color-brand-strong: var\(--color-brand\);/);
+  // El predeterminado también tiene bloque: un frame claro dentro de uno oscuro vuelve a claro.
+  assert.match(css, /\[data-theme-modo="claro"\], \[data-theme-modo="auto"\] \{[^}]*--color-brand: var\(--color-jav-ink\);/);
+  assert.match(css, /@media \(prefers-color-scheme: dark\) \{\n  \[data-theme-modo="auto"\] \{[^}]*--color-jav-ink:/);
+  assert.match(css, /Temas: Modo \(Claro, Oscuro\)\. Aplica un tema con data-theme-modo="oscuro" o la clase \.dark; "auto" sigue al sistema\. \*\//);
+});
+
+test("temas · themeCss: alias numérico como var(), alias roto resuelto como falta", () => {
+  const doc = themedDoc();
+  doc.variables["gap.card"] = { type: "number", value: "$jav.space.md" };
+  doc.variables["broken"] = { type: "color", value: "$no.existe" };
+  const css = themeCss(doc);
+  assert.match(css, /--spacing-gap-card: var\(--spacing-jav-md\);/);
+  assert.match(css, /--color-broken: #ff2fd6;/);
+});
+
+test("temas · exportReact: data-theme y dark en el frame, en un hijo exportado suelto, y no en el claro", () => {
+  const doc = themedDoc();
+  const out = exportReact(doc, "t6-dark");
+  assert.match(out.tsx, /<div className="[^"]*\bdark\b[^"]*" data-name="Oscuro" data-theme-modo="oscuro">/);
+  // La instancia dentro del frame oscuro hereda (sin atributos propios) y sigue siendo llamada al componente.
+  assert.equal(out.tsx.match(/data-theme-modo/g)?.length, 1);
+  transformSync(out.tsx, { loader: "tsx" });
+
+  const child = exportReact(doc, "t6-dark-text");
+  assert.match(child.tsx, /<p className="[^"]*\bdark\b[^"]*" data-theme-modo="oscuro">/);
+
+  const light = exportReact(doc, "t6-light");
+  assert.doesNotMatch(light.tsx, /data-theme-|\bdark\b/);
+});
+
+test("temas · exportReact: frame claro dentro de uno oscuro y componente con tema propio", () => {
+  const doc = themedDoc();
+  const dark = doc.pages[0].children.find((n) => n.id === "t6-dark")!;
+  dark.children!.push({ id: "t6-back", type: "frame", width: 50, height: 50, theme: { modo: "claro" } });
+  const comp = doc.pages[0].children.find((n) => n.id === "jav-kit");
+  assert.ok(comp);
+  const out = exportReact(doc, "t6-dark");
+  assert.match(out.tsx, /data-theme-modo="claro"/);
+  assert.equal(out.tsx.match(/\bdark\b/g)?.length, 1);
+  transformSync(out.tsx, { loader: "tsx" });
+});
+
+test("temas · nombres de eje y modo con */ no rompen el comentario; ids inválidos no llegan a selectores", () => {
+  const doc = themedDoc();
+  doc.themes = [{ id: "modo", name: "Mo*/do", modes: [{ id: "claro", name: "Cla*/ro" }, { id: "oscuro", name: "Os*/curo" }] }];
+  const css = themeCss(doc);
+  const header = css.slice(0, css.indexOf("*/") + 2);
+  assert.ok(header.startsWith("/* Tokens") && css.indexOf("*/") === css.indexOf(" */\n@theme") + 1, header);
+  // Documento manipulado: un id de eje con comillas no se emite en selectores ni en atributos.
+  const bad = themedDoc();
+  bad.themes = [{ id: 'x"] {} body {', name: "X", modes: [{ id: "a", name: "A" }, { id: "b", name: "B" }] }];
+  bad.variables["jav.ink"] = { ...bad.variables["jav.ink"], axis: 'x"] {} body {', values: { b: "#000000" } };
+  const badCss = themeCss(bad);
+  assert.doesNotMatch(badCss, /body \{|data-theme-x/);
+  const tsx = exportReact(bad, "t6-dark").tsx;
+  assert.doesNotMatch(tsx, /data-theme-x/);
+});

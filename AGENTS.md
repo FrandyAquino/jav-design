@@ -97,7 +97,7 @@ Dependencias permitidas:
 - Textos de UI, mensajes de error y comentarios en español. Comentarios para el porqué, no para el qué.
 - Ids de nodos únicos en todo el documento, también dentro de componentes (prefíjalos: `btn-label`). Dentro de instancias: `instancia/idHijo` (`update` escribe `overrides`).
 - Documentos v2 con páginas: `doc.pages[].children`. Usa `locate`/`walk` (core/model/tree.ts) y, en el editor, `pageRoots(doc, pageId)`.
-- Valores `$nombre` se resuelven contra `doc.variables`. Las referencias de instancias se validan al final del lote.
+- Valores `$nombre` se resuelven contra `doc.variables` **con los modos activos**: una variable con `axis` vale `value` en el primer modo de su eje y `values[modo]` en los demás (un modo sin valor hereda `value`); `"$otra"` como valor de una variable es un alias del mismo tipo (en cadena, máx. 8, sin ciclos). Los modos de un nodo son los predeterminados ⊕ el `theme` de cada ancestro y el suyo (`modesAt`, `applyTheme` en `core/render/theme.ts`). Variables y ejes (`doc.themes`) solo cambian con `applyVariablesPatch` (RPC `setVariables`, `batch` con `variables`/`themes`, `importKit`). Las referencias de instancias y los `theme` se validan al final del lote.
 - Copia documentos con `cloneDocumentData` (no duplica las cadenas de imágenes del historial).
 - Sincronización: `doc:subscribe` (protocol 1) → `doc:delta` con revisiones; un desajuste pide `doc:resync`. Los deltas son datos autoritativos, no ops.
 - Cambios en `core/export/exportReact.ts`: compílalo de verdad (Vite + Tailwind v4) y compáralo con `jav_screenshot`.

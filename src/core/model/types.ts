@@ -66,6 +66,8 @@ export interface NodeProps {
   reusable?: boolean;
   ref?: string;
   overrides?: Record<string, Partial<NodeProps>>;
+  /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
+  theme?: Record<string, string>;
 }
 
 export interface JavNode extends NodeProps {
@@ -74,10 +76,33 @@ export interface JavNode extends NodeProps {
   children?: JavNode[];
 }
 
+export interface ThemeMode {
+  id: string;
+  name: string;
+}
+
+/** Eje de tema («Modo», «Dispositivo»). El primer modo es el predeterminado. */
+export interface ThemeAxis {
+  id: string;
+  name: string;
+  modes: ThemeMode[];
+}
+
+/** Modo activo por eje (id de eje → id de modo), completo para todos los ejes del documento. */
+export type ThemeModes = Readonly<Record<string, string>>;
+
+/** Literal o alias (`"$otra"`). */
+export type VariableValue = string | number;
+
 export interface Variable {
   type: "color" | "number" | "string";
-  value: string | number;
+  /** Valor (o alias) del primer modo de su eje; sin eje, el único valor. */
+  value: VariableValue;
   description?: string;
+  /** Id del eje. Sin eje la variable vale lo mismo en todos los temas. */
+  axis?: string;
+  /** Valores de los demás modos del eje (por id de modo). Un modo que falta hereda `value`. */
+  values?: Record<string, VariableValue>;
 }
 
 /** Página del documento: canvas propio (hijos raíz). Su id comparte espacio con los ids de nodo. */
@@ -96,6 +121,8 @@ export interface JavDocument {
   variables: Record<string, Variable>;
   /** De 1 a 50 páginas. Variables y componentes se comparten entre todas. */
   pages: JavPage[];
+  /** Ejes de tema (0–4). Ausente = documento sin temas (todos los documentos anteriores). */
+  themes?: ThemeAxis[];
   meta: {
     createdWith: "Jav Design";
     createdAt: string;

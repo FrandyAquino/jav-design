@@ -76,6 +76,18 @@ Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El u
 - **Capas vacío**: «Aún no hay capas. Crea un frame con <kbd>F</kbd>.» (`px-4 py-6`); el `role="tree"` sigue montado con `hidden` para no romper refs ni foco. Cargando (sin documento) no muestra el mensaje.
 - Patrón general: qué va aquí + la primera acción ejecutable en un clic + el atajo; nunca un «0» o un panel en blanco solos.
 
+### Tabla de variables con temas (spec 010)
+- **Modelo mental:** un eje («Modo», «Dispositivo») tiene modos; el primero es el predeterminado (lo usan los frames sin tema). Cada variable pertenece a un eje como mucho y vale distinto por modo; un modo sin valor propio **hereda** el del primero. Por eso la tabla es «una fila por variable, una columna por modo», agrupada por eje y con «Sin tema» al final.
+- **Sin temas:** bloque «Temas» con una sola acción, «Añadir claro y oscuro» (un commit: eje «Modo» y todos los colores pasan a él; Oscuro hereda, así que nada cambia a la vista). Con temas, el bloque desaparece y queda «Añadir eje» al final (máx. 4; deshabilitado con el motivo).
+- **Leer sin abrir nada:** heredada (gris, «Hereda de «Claro»»), alias (`→ destino`) y alias roto (icono + texto en rojo) se distinguen por texto/icono, no solo por color. El predeterminado lleva un punto y lo anuncia el `aria-label`.
+- **Editar en el sitio:** clic o Enter en la celda → campo del mismo tamaño. Enter o salir guarda; Esc deshace. Vaciar una celda que no es del primer modo vuelve a heredar. `$` abre el combobox de alias (solo variables del mismo tipo, sin la propia ni ciclos; ↑/↓, Enter elige, Esc cierra la lista y otra Esc cancela). Los errores no se envían: el campo queda en rojo con el mensaje («$jav.space.md es un número, no un color») hasta que cambie.
+- **Ejes y modos** desde sus cabeceras: menú del eje (Renombrar, Añadir modo, Borrar eje) y del modo (Renombrar, Usar como predeterminado, Borrar modo). Sin confirmaciones: todo es un commit y se deshace con ⌘Z; las opciones que no aplican van `aria-disabled` con el motivo. Renombrar es un diálogo pequeño (Enter guarda, Esc cancela, errores bajo el campo). Añadir eje/modo abre directamente su diálogo de renombrar.
+- **Muchos modos:** la sección hace scroll horizontal con el nombre fijo; la página nunca desborda. Los menús de columnas que no son la primera abren hacia la izquierda.
+
+### Tema en el Inspector
+- Frame o instancia (uno) en un documento con ejes: sección «Tema» con un menú por eje. «Heredado · Oscuro» dice qué modo llega del padre (en gris); elegir un modo lo fija (en blanco) y «Heredado» lo suelta. «Quitar tema» suelta todos. Dentro de una instancia se guarda como override.
+- El canvas repinta el subárbol al instante y sin animación (también instancias, salvo que su componente o ellas fijen otro modo). Sin ejes, la sección no aparece: los temas se crean en Variables.
+
 ### Mensajes del chat (markdown soportado)
 - Los agentes escriben markdown mínimo y se ve maquetado (`features/agent/markdown.ts`): párrafos, `#`–`###` (negrita), listas `-`/`*`/`•` y `1.`/`1)` aunque no haya línea en blanco tras la introducción (la numerada respeta su primer número), continuación con sangría, bloques ``` y ids sueltos como chips. Sin enlaces ni HTML: el texto viene de agentes que leen documentos.
 - Crítico: los hallazgos (numerados, o numerados con `alta:` o `[alta]`; viñetas solo con `[alta]`/`[media]`/`[baja]`) salen como lista con insignia de severidad; basta uno con severidad. El texto suelto conserva su posición (antes, entre o después de los hallazgos). Con un solo hallazgo no hay columna de número. Viñetas sin severidad = markdown normal.

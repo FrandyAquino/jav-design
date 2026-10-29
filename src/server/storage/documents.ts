@@ -5,6 +5,7 @@ import { slugify } from "../../core/model/id.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
 import { pageById } from "../../core/model/pages.ts";
 import { repairDocument, validateDocument } from "../../core/model/schema.ts";
+import { applyVariablesPatch, type ThemeAxisInput } from "../../core/model/themes.ts";
 import { KITS, kitById, kitDocument } from "../../core/library/kits.ts";
 import { blankDocument, starterDocument } from "../../core/library/starter.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
@@ -331,14 +332,19 @@ export class DocStore extends EventEmitter {
     return true;
   }
 
-  async setVariables(id: string, patch: Record<string, Variable | null>, agent: string) {
-    const doc = cloneDocumentData(await this.get(id));
-    for (const [name, value] of Object.entries(patch)) {
-      if (value === null) delete doc.variables[name];
-      else doc.variables[name] = value;
-    }
-    doc.meta.updatedAt = new Date().toISOString();
-    await this.commit(id, doc, { agent, summary: `Variables: ${Object.keys(patch).join(", ")}`, nodeIds: [] });
+  /**
+   * Parche de variables (y de ejes de tema, opcional) en un solo commit: alias, ciclos, ejes y limpieza del
+   * `theme` de nodos los resuelve `applyVariablesPatch` (lanza JavValidationError sin tocar nada).
+   */
+  async setVariables(
+    id: string,
+    patch: Record<string, Variable | null>,
+    agent: string,
+    themes?: Record<string, ThemeAxisInput | null>,
+  ): Promise<{ warnings: string[] }> {
+    const result = applyVariablesPatch(await this.get(id), { variables: patch, ...(themes !== undefined ? { themes } : {}) });
+    await this.commit(id, result.doc, { agent, summary: result.summary, nodeIds: result.changedNodes });
+    return { warnings: result.warnings };
   }
 
   /**

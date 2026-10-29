@@ -4,6 +4,7 @@ import { sniffImage } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { applyDocumentDelta, type DocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
+import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "../state/store.ts";
 
 type ServerMessage =
@@ -76,7 +77,12 @@ export const redo = () => send({ type: "redo" });
 export const openDocument = (id: string) => send({ type: "open", id });
 export const createDocument = (name: string, template: string) => send({ type: "create", name, template });
 export const importKit = (kit: string, includeDemo = true) => send({ type: "kit", kit, includeDemo });
-export const setVariables = (variables: Record<string, Variable | null>) => send({ type: "variables", variables });
+/**
+ * Parche de variables y temas en un solo commit (se deshace de una vez). `themes`: `idEje → { name, modes }`
+ * con la lista de modos completa y ordenada, o `null` para borrar el eje.
+ */
+export const setVariables = (variables?: Record<string, Variable | null>, themes?: Record<string, ThemeAxisInput | null>) =>
+  send({ type: "variables", ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 export const publishSelection = (ids: string[]) => send({ type: "selection", ids });
 
 let pendingRef = "";

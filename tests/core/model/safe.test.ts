@@ -123,3 +123,13 @@ test("fuentes con punto válidas y documentos antiguos se reparan en vez de no a
   assert.deepEqual(dropped.sort(), [`${node.id}.fill`, "$rota"].sort());
   validateDocument(doc);
 });
+
+test("ids y nombres de tema: lista blanca para selectores CSS y atributos", async () => {
+  const { isSafeThemeId, isSafeThemeName } = await import("../../../src/core/model/safe.ts");
+  for (const ok of ["modo", "oscuro", "alto-contraste", "m-2", "a".repeat(32)]) assert.ok(isSafeThemeId(ok), ok);
+  for (const bad of ["", "Modo", "2x", "-a", "a_b", "a b", 'a"]', "a".repeat(33), "constructor", "prototype", "__proto__", 3]) {
+    assert.ok(!isSafeThemeId(bad), String(bad));
+  }
+  for (const ok of ["Claro", "Alto contraste", "  Móvil  ", "x".repeat(32)]) assert.ok(isSafeThemeName(ok), ok);
+  for (const bad of ["", "   ", "x".repeat(33), "a<b", "a{b}", "a`b", "a\\b", "a\nb", 7]) assert.ok(!isSafeThemeName(bad), String(bad));
+});

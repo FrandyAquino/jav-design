@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
-import { isSafeColor, isSafeFont, isSafeIdent, isSafePageName, isSafeSrc, isSafeText } from "./safe.ts";
+import { isSafeColor, isSafeFont, isSafeIdent, isSafePageName, isSafeSrc, isSafeText, isSafeThemeId, isSafeThemeName } from "./safe.ts";
 import { walk } from "./tree.ts";
-import type { JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, Variable } from "./types.ts";
+import type { JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
 /**
  * Claves que nunca pueden venir del documento ni de un agente: escritas con `obj[clave]` en un objeto
@@ -31,6 +31,24 @@ const varRef = z
   .regex(/^\$[\w.-]+$/, "referencia de variable inválida, usa $nombre")
   .refine((s) => notReserved(s.slice(1)), { error: (iss) => reservedKeyMessage(String(iss.input).slice(1)) });
 const num = z.union([z.number(), varRef]);
+
+/**
+ * Zod descarta en silencio la clave `__proto__` de un registro: se rechaza antes, con mensaje, para que
+ * un `theme` o unos `values` manipulados no pasen por válidos con menos claves de las que traían.
+ */
+const noReservedKeys = <T extends z.ZodType>(schema: T) =>
+  z
+    .custom<unknown>(
+      (v) => !v || typeof v !== "object" || !Object.keys(v).some((k) => RESERVED_KEYS.has(k)),
+      { error: "clave reservada (__proto__, constructor, prototype)" },
+    )
+    .pipe(schema);
+
+export const THEME_ID_MESSAGE = "usa minúsculas, números y guiones (máx. 32), empezando por letra";
+const themeIdSchema = z.string().refine(isSafeThemeId, `id inválido: ${THEME_ID_MESSAGE}`);
+const themeTheme = noReservedKeys(
+  z.record(themeIdSchema, themeIdSchema).refine((r) => Object.keys(r).length <= 4, "máximo 4 ejes"),
+);
 const color = z.string().refine(isSafeColor, "color inválido: usa $variable, #hex, rgb()/hsl()/oklch() o un degradado (sin url(), comillas ni ;)");
 const ident = (what: string) => z.string().refine(isSafeIdent, `${what} inválido: solo letras, números, espacios, _ y -`);
 const size = z.union([z.number().nonnegative(), z.literal("fill"), z.literal("hug")]);
@@ -87,6 +105,7 @@ export const propsShape = {
   ref: nodeId("ref inválido"),
   // Los overrides se validan con las mismas reglas que las props (ver OverridePatchSchema).
   overrides: z.record(overrideKey, z.record(z.string().refine(notReserved, "clave reservada"), z.unknown())),
+  theme: themeTheme,
 };
 
 type PropKey = keyof typeof propsShape;
@@ -185,13 +204,119 @@ export function parseUpdateProps(raw: unknown, where = "props"): Record<string, 
   return parsed.data;
 }
 
+const ALIAS = /^\$[\w.-]+$/;
+/** Un alias (`$a.b`) no puede apuntar a un nombre reservado. */
+const aliasNotReserved = (s: string) => !ALIAS.test(s) || notReserved(s.slice(1));
+const ALIAS_RESERVED = { error: (iss: { input: unknown }) => reservedKeyMessage(String(iss.input).slice(1)) };
+
+const colorValue = z.string().refine(isSafeColor, "color inválido").refine(aliasNotReserved, ALIAS_RESERVED);
+const numberValue = z.union([z.number().finite(), varRef], { error: "escribe un número o $variable" });
+const textValue = z.string().refine(isSafeText, "texto inválido (sin { } < > ` \\ ;)").refine(aliasNotReserved, ALIAS_RESERVED);
+
+/** Variante de variable por tipo: `value` y cada uno de `values` con la misma regla (literal o alias). */
+const variableVariant = <T extends "color" | "number" | "string">(type: T, value: z.ZodType) =>
+  z.object({
+    type: z.literal(type),
+    value,
+    description: z.string().max(200).optional(),
+    axis: themeIdSchema.optional(),
+    values: noReservedKeys(
+      z.record(themeIdSchema, value).refine((r) => Object.keys(r).length <= 7, "máximo 7 valores (uno por modo además del primero)"),
+    ).optional(),
+  });
+
 export const VariableSchema = z
   .discriminatedUnion("type", [
-    z.object({ type: z.literal("color"), value: z.string().refine(isSafeColor, "color inválido"), description: z.string().max(200).optional() }),
-    z.object({ type: z.literal("number"), value: z.number().finite(), description: z.string().max(200).optional() }),
-    z.object({ type: z.literal("string"), value: z.string().refine(isSafeText, "texto inválido (sin { } < > ` \\ ;)"), description: z.string().max(200).optional() }),
+    variableVariant("color", colorValue),
+    variableVariant("number", numberValue),
+    variableVariant("string", textValue),
   ])
+  .superRefine((v, ctx) => {
+    if (v.values !== undefined && v.axis === undefined) {
+      ctx.addIssue({ code: "custom", path: ["values"], message: "values exige axis (el id del eje)" });
+    }
+  })
   .transform((v) => v as Variable);
+
+const THEME_NAME_MESSAGE = "nombre inválido: 1–32 caracteres, sin < > { } ` \\";
+const themeName = z.string().refine(isSafeThemeName, THEME_NAME_MESSAGE);
+const nameKey = (name: string) => name.trim().normalize("NFC").toLowerCase();
+
+const ThemeModeSchema = z.object({ id: themeIdSchema, name: themeName });
+const themeModes = z
+  .array(ThemeModeSchema, { error: "entre 1 y 8 modos" })
+  .min(1, "entre 1 y 8 modos")
+  .max(8, "entre 1 y 8 modos")
+  .superRefine((modes, ctx) => {
+    const ids = new Set<string>();
+    const names = new Set<string>();
+    modes.forEach((m, i) => {
+      if (ids.has(m.id)) ctx.addIssue({ code: "custom", path: [i, "id"], message: `el modo "${m.id}" se repite` });
+      if (names.has(nameKey(m.name))) ctx.addIssue({ code: "custom", path: [i, "name"], message: `ya existe un modo «${m.name.trim()}» en este eje` });
+      ids.add(m.id);
+      names.add(nameKey(m.name));
+    });
+  });
+
+export const ThemeAxisSchema = z.object({
+  id: z.string().refine(isSafeThemeId, `id de eje inválido: ${THEME_ID_MESSAGE}`),
+  name: themeName,
+  modes: themeModes,
+});
+
+/** Ejes del documento: 0–4, ids y nombres (sin distinguir mayúsculas) únicos. */
+export const ThemesSchema = z
+  .array(ThemeAxisSchema)
+  .max(4, "máximo 4 ejes")
+  .superRefine((axes, ctx) => {
+    const ids = new Set<string>();
+    const names = new Set<string>();
+    axes.forEach((a, i) => {
+      if (ids.has(a.id)) ctx.addIssue({ code: "custom", path: [i, "id"], message: `el eje "${a.id}" se repite` });
+      if (names.has(nameKey(a.name))) ctx.addIssue({ code: "custom", path: [i, "name"], message: `ya existe un eje «${a.name.trim()}»` });
+      ids.add(a.id);
+      names.add(nameKey(a.name));
+    });
+  });
+
+/** Eje en un parche de variables (`themes: { idEje: { name, modes } }`): nombres recortados. */
+export const ThemeAxisInputSchema = z
+  .object({
+    name: themeName.transform((n) => n.trim()),
+    modes: themeModes.transform((modes) => modes.map((m) => ({ id: m.id, name: m.name.trim() }))),
+  })
+  .strict();
+
+/** Problema de un `theme` de nodo frente a los ejes del documento: `key` es el eje afectado. */
+export function themeProblem(themes: readonly ThemeAxis[] | undefined, theme: Record<string, string>): { key?: string; message: string } | null {
+  const keys = Object.keys(theme);
+  if (keys.length === 0) return null;
+  if (!themes || themes.length === 0) return { message: "el documento no tiene temas; créalos con jav_set_variables (themes)" };
+  for (const key of keys) {
+    const axis = themes.find((a) => a.id === key);
+    if (!axis) return { message: `el eje "${key}" no existe; ejes: ${themes.map((a) => a.id).join(", ")}` };
+    const mode = theme[key];
+    if (!axis.modes.some((m) => m.id === mode)) {
+      return { key, message: `el modo "${mode}" no existe en «${axis.name}» (modos: ${axis.modes.map((m) => m.id).join(", ")})` };
+    }
+  }
+  return null;
+}
+
+/** Problema del eje o de los `values` de una variable frente a los ejes del documento (con ruta `$x.…`). */
+export function variableThemeProblem(themes: readonly ThemeAxis[] | undefined, name: string, v: Variable): string | null {
+  if (v.axis === undefined) return v.values === undefined ? null : `$${name}.values: values exige axis (el id del eje)`;
+  const axis = themes?.find((a) => a.id === v.axis);
+  if (!axis) {
+    const ids = themes?.length ? `ejes: ${themes.map((a) => a.id).join(", ")}` : "el documento no tiene ejes de tema";
+    return `$${name}.axis: el eje "${v.axis}" no existe; ${ids}`;
+  }
+  for (const key of Object.keys(v.values ?? {})) {
+    if (key === axis.modes[0].id) return `$${name}.values.${key}: "${key}" es el primer modo de «${axis.name}»: su valor va en value`;
+    if (!axis.modes.some((m) => m.id === key)) return `$${name}.values.${key}: el modo "${key}" no existe en «${axis.name}»`;
+  }
+  return null;
+}
 
 export const VARIABLE_NAME = /^[\w.-]+$/;
 
@@ -218,11 +343,14 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   migrateDocument(raw);
   const doc = raw as JavDocument;
   const dropped: string[] = [];
+  repairThemes(doc, dropped);
   for (const [name, v] of Object.entries(doc.variables ?? {})) {
-    if (!VARIABLE_NAME.test(name) || reservedSegment(name) || !VariableSchema.safeParse(v).success) {
+    if (!VARIABLE_NAME.test(name) || reservedSegment(name) || !v || typeof v !== "object" || !VariableSchema.safeParse(baseVariable(v)).success) {
       delete doc.variables[name];
       dropped.push(`$${name}`);
+      continue;
     }
+    repairVariableTheme(doc.themes, name, v, dropped);
   }
   const pages = Array.isArray(doc.pages) ? doc.pages.filter(isPageObject) : [];
   repairPages(pages, dropped);
@@ -245,11 +373,117 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   };
   const visit = (node: JavNode) => {
     clean(node as unknown as Record<string, unknown>, node.id);
-    for (const [child, patch] of Object.entries(node.overrides ?? {})) clean(patch, `${node.id}/${child}`);
+    repairNodeTheme(doc.themes, node, node.id, dropped);
+    for (const [child, patch] of Object.entries(node.overrides ?? {})) {
+      clean(patch, `${node.id}/${child}`);
+      if (repairNodeTheme(doc.themes, patch, `${node.id}/${child}`, dropped) && Object.keys(patch).length === 0) {
+        delete node.overrides![child];
+      }
+    }
+    if (node.overrides && Object.keys(node.overrides).length === 0) delete node.overrides;
     node.children?.forEach(visit);
   };
   for (const page of pages) if (Array.isArray(page.children)) page.children.forEach(visit);
   return dropped;
+}
+
+/** Solo `type`, `value` y `description`: lo que decide si una variable se conserva al reparar. */
+function baseVariable(v: object): Record<string, unknown> {
+  const { type, value, description } = v as Record<string, unknown>;
+  return description === undefined ? { type, value } : { type, value, description };
+}
+
+/**
+ * Ejes de tema: si `themes` no es una lista se descarta entero; si no, fuera los ejes y modos inválidos
+ * o repetidos, y lo que pase de 4 ejes u 8 modos. Un eje sin modos válidos también sale.
+ */
+function repairThemes(doc: JavDocument, dropped: string[]) {
+  if (!Object.hasOwn(doc, "themes")) return;
+  const raw: unknown = doc.themes;
+  if (!Array.isArray(raw)) {
+    delete doc.themes;
+    dropped.push("themes");
+    return;
+  }
+  const axes: ThemeAxis[] = [];
+  const axisNames = new Set<string>();
+  let changed = false;
+  for (const item of raw as unknown[]) {
+    const a = item as Partial<ThemeAxis> | null;
+    const label = a && typeof a === "object" && typeof a.id === "string" ? a.id : "?";
+    if (
+      !a || typeof a !== "object" || !isSafeThemeId(a.id) || !isSafeThemeName(a.name) || !Array.isArray(a.modes) ||
+      axes.length >= 4 || axes.some((x) => x.id === a.id) || axisNames.has(nameKey(a.name))
+    ) {
+      dropped.push(`themes.${label}`);
+      changed = true;
+      continue;
+    }
+    const modes: ThemeAxis["modes"] = [];
+    const modeNames = new Set<string>();
+    for (const m of a.modes as unknown[]) {
+      const mode = m as Partial<ThemeAxis["modes"][number]> | null;
+      if (
+        !mode || typeof mode !== "object" || !isSafeThemeId(mode.id) || !isSafeThemeName(mode.name) ||
+        modes.length >= 8 || modes.some((x) => x.id === mode.id) || modeNames.has(nameKey(mode.name))
+      ) {
+        dropped.push(`themes.${a.id}.${mode && typeof mode === "object" && typeof mode.id === "string" ? mode.id : "?"}`);
+        changed = true;
+        continue;
+      }
+      modes.push(mode as ThemeAxis["modes"][number]);
+      modeNames.add(nameKey(mode.name));
+    }
+    if (modes.length === 0) {
+      dropped.push(`themes.${a.id}`);
+      changed = true;
+      continue;
+    }
+    if (modes.length !== a.modes.length) a.modes = modes;
+    axes.push(a as ThemeAxis);
+    axisNames.add(nameKey(a.name));
+  }
+  if (axes.length === 0) {
+    // Una lista vacía es válida (0 ejes) y se deja como está; vaciada al reparar, se quita la clave.
+    if (raw.length > 0) delete doc.themes;
+  } else if (changed) {
+    doc.themes = axes;
+  }
+}
+
+/** Una variable con eje desconocido o `values` inválidos se queda con `value`: no se borra. */
+function repairVariableTheme(themes: ThemeAxis[] | undefined, name: string, v: Variable, dropped: string[]) {
+  if (v.axis !== undefined && !(isSafeThemeId(v.axis) && themes?.some((a) => a.id === v.axis))) {
+    delete v.axis;
+    dropped.push(`$${name}.axis`);
+    if (v.values !== undefined) {
+      delete v.values;
+      dropped.push(`$${name}.values`);
+    }
+    return;
+  }
+  if (v.values === undefined) return;
+  if (!VariableSchema.safeParse({ ...baseVariable(v), axis: v.axis, values: v.values }).success || variableThemeProblem(themes, name, v)) {
+    delete v.values;
+    dropped.push(`$${name}.values`);
+  }
+}
+
+/** Quita del `theme` de un nodo (o de un override) los ejes y modos que el documento no tiene. */
+function repairNodeTheme(themes: ThemeAxis[] | undefined, target: { theme?: unknown }, where: string, dropped: string[]): boolean {
+  if (!Object.hasOwn(target, "theme")) return false;
+  let dirty = false;
+  const theme = target.theme as Record<string, string>;
+  for (const key of Object.keys(theme)) {
+    const axis = themes?.find((a) => a.id === key);
+    if (!axis || !axis.modes.some((m) => m.id === theme[key])) {
+      delete theme[key];
+      dropped.push(`${where}.theme.${key}`);
+      dirty = true;
+    }
+  }
+  if (dirty && Object.keys(theme).length === 0) delete target.theme;
+  return dirty;
 }
 
 /** Ids y nombres de página: inválidos o repetidos se sustituyen por el primero libre. */
@@ -318,12 +552,25 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   }
   if (doc.pages.length < 1) throw new JavValidationError(`${where}.pages: un documento necesita al menos una página`);
   if (doc.pages.length > MAX_PAGES) throw new JavValidationError(`${where}.pages: máximo ${MAX_PAGES} páginas por documento`);
-  for (const [name, v] of Object.entries(doc.variables ?? {})) parseVariable(v, name);
+  if (doc.themes !== undefined) {
+    const themes = ThemesSchema.safeParse(doc.themes);
+    if (!themes.success) throw new JavValidationError(formatIssues(themes.error, `${where}.themes`));
+  }
+  for (const [name, v] of Object.entries(doc.variables ?? {})) {
+    const problem = variableThemeProblem(doc.themes, name, parseVariable(v, name));
+    if (problem) throw new JavValidationError(`${where}.variables: ${problem}`);
+  }
+  const checkTheme = (theme: Record<string, string> | undefined, path: string) => {
+    const problem = theme ? themeProblem(doc.themes, theme) : null;
+    if (problem) throw new JavValidationError(`${path}.theme${problem.key ? `.${problem.key}` : ""}: ${problem.message}`);
+  };
   const check = (node: unknown, path: string) => {
     const { children, id, ...rest } = node as JavNode;
     if (typeof id !== "string" || !/^[\w-]+$/.test(id)) throw new JavValidationError(`${path}: id inválido`);
     if (reservedSegment(id)) throw new JavValidationError(`${path}: ${reservedKeyMessage(id)}`);
-    parseNodeInput({ ...rest, id }, path);
+    const parsed = parseNodeInput({ ...rest, id }, path);
+    checkTheme(parsed.theme, path);
+    for (const [child, patch] of Object.entries(parsed.overrides ?? {})) checkTheme(patch.theme, `${path}.overrides.${child}`);
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
   };
   const pageIds = new Map<string, string>();

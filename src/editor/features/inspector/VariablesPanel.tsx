@@ -1,31 +1,57 @@
-import { Check, Copy, Hash, Plus, Search, Trash2, X } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
-import type { Variable } from "../../../core/model/types.ts";
+import { Plus, Search, SunMoon, X } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { aliasProblem, aliasTarget, MAX_AXES, type VariablesPatch } from "../../../core/model/themes.ts";
+import type { JavDocument, ThemeAxis, Variable } from "../../../core/model/types.ts";
 import { setVariables } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
-import { Segmented, useDraft } from "../../ui/fields.tsx";
-
-const GROUPS: { type: Variable["type"]; label: string }[] = [
-  { type: "color", label: "Colores" },
-  { type: "number", label: "Medidas" },
-  { type: "string", label: "Texto" },
-];
+import { Segmented, SelectInput } from "../../ui/fields.tsx";
+import { VariableTable } from "./VariableTable.tsx";
+import { addLightDarkPatch, newAxisPatch, parseCellInput } from "./variablesModel.ts";
 
 const NAME_RE = /^[\w.-]+$/;
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+type Entry = [string, Variable];
+
+/** ¿La variable coincide con la búsqueda? Por nombre, descripción o cualquiera de sus valores. */
+function matches([name, v]: Entry, q: string): boolean {
+  if (name.toLowerCase().includes(q) || v.description?.toLowerCase().includes(q)) return true;
+  return [v.value, ...Object.values(v.values ?? {})].some((x) => String(x).toLowerCase().includes(q));
+}
+
+/** Filas por sección: una por eje (en el orden de `doc.themes`) y al final «Sin tema» (sin eje o eje desconocido). */
+function sections(doc: JavDocument, rows: Entry[]): { axis: ThemeAxis | null; rows: Entry[] }[] {
+  const axes = doc.themes ?? [];
+  const known = new Set(axes.map((a) => a.id));
+  return [
+    ...axes.map((axis) => ({ axis, rows: rows.filter(([, v]) => v.axis === axis.id) })),
+    { axis: null, rows: rows.filter(([, v]) => v.axis === undefined || !known.has(v.axis)) },
+  ];
+}
+
+const sendPatch = (patch: VariablesPatch) => setVariables(patch.variables, patch.themes);
 
 export function VariablesPanel() {
   const doc = useEditor((s) => s.doc);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
+  // Eje recién pedido con «Añadir eje»: su menú abre «Renombrar eje» al aparecer en el documento.
+  const [pendingAxis, setPendingAxis] = useState<string | null>(null);
+  const arrived = !!pendingAxis && !!doc?.themes?.some((a) => a.id === pendingAxis);
+  useEffect(() => {
+    if (arrived) setPendingAxis(null);
+  }, [arrived]);
   const entries = useMemo(() => Object.entries(doc?.variables ?? {}).sort(([a], [b]) => a.localeCompare(b)), [doc?.variables]);
   if (!doc) return null;
 
+  const axes = doc.themes ?? [];
   const q = query.trim().toLowerCase();
-  const shown = q ? entries.filter(([k, v]) => k.toLowerCase().includes(q) || v.description?.toLowerCase().includes(q) || String(v.value).toLowerCase().includes(q)) : entries;
+  const shown = q ? entries.filter((e) => matches(e, q)) : entries;
+  // Con búsqueda se ocultan las secciones vacías; sin ella, los ejes se ven siempre (para gestionar sus modos).
+  const visible = sections(doc, shown).filter((s) => s.rows.length > 0 || (!q && s.axis !== null));
 
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
       <div className="sticky top-0 z-10 flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-panel px-3">
         <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-field px-2.5 text-muted focus-within:ring-2 focus-within:ring-accent/60">
           <Search size={13} className="shrink-0" />
@@ -37,7 +63,7 @@ export function VariablesPanel() {
             className="min-w-0 flex-1 bg-transparent text-[12px] text-fg outline-none placeholder:text-muted"
           />
           {query && (
-            <button aria-label="Limpiar búsqueda" onClick={() => setQuery("")} className="hover:text-fg">
+            <button aria-label="Limpiar búsqueda" onClick={() => setQuery("")} className="rounded transition-colors duration-150 hover:text-fg motion-reduce:transition-none">
               <X size={12} />
             </button>
           )}
@@ -47,217 +73,131 @@ export function VariablesPanel() {
           aria-label="Nueva variable"
           aria-expanded={adding}
           onClick={() => setAdding(!adding)}
-          className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors ${adding ? "bg-panel-hi text-fg" : "bg-accent text-white hover:bg-accent-hi"}`}
+          className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${adding ? "bg-panel-hi text-fg" : "bg-accent text-white hover:bg-accent-hi"}`}
         >
-          <Plus size={15} className={`transition-transform duration-150 ${adding ? "rotate-45" : ""}`} />
+          <Plus size={15} className={`transition-transform duration-150 motion-reduce:transition-none ${adding ? "rotate-45" : ""}`} />
         </button>
       </div>
 
-      {adding && <NewVariable taken={doc.variables} onDone={() => setAdding(false)} />}
+      {axes.length === 0 && <ThemesIntro doc={doc} />}
+
+      {adding && <NewVariable doc={doc} onDone={() => setAdding(false)} />}
 
       {shown.length === 0 && (
         <p className="px-4 py-6 text-center text-[12px] text-muted">{q ? `Nada coincide con «${query}».` : "Este documento no tiene variables todavía."}</p>
       )}
 
-      {GROUPS.map((g) => {
-        const rows = shown.filter(([, v]) => v.type === g.type);
-        if (rows.length === 0) return null;
-        return (
-          <section key={g.type} className="px-1.5 pt-3 pb-1">
-            <h3 className="mb-1 flex items-center gap-1.5 px-2 text-[11.5px] font-semibold text-fg">
-              {g.label}
-              <span className="font-normal text-muted tabular-nums">{rows.length}</span>
-            </h3>
-            {rows.map(([key, v]) => (
-              <VariableRow key={key} name={key} variable={v} />
-            ))}
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
-function VariableRow({ name, variable: v }: { name: string; variable: Variable }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const commit = (value: Variable["value"]) => setVariables({ [name]: { ...v, value } });
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(`$${name}`);
-      setCopied(true);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 1200);
-    } catch {
-      // Sin permiso de portapapeles.
-    }
-  };
-
-  // Rejilla fija: muestra · nombre y descripción · valor · borrar. El valor siempre cae en la misma columna.
-  return (
-    <div className="group grid grid-cols-[28px_minmax(0,1fr)_88px] items-center gap-x-2.5 rounded-lg px-2 py-1.5 hover:bg-field focus-within:bg-field">
-      <Preview name={name} variable={v} onColor={(hex) => commit(hex)} />
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-0.5">
-          <span className="truncate font-mono text-[12px] leading-tight text-fg" data-tip={`$${name}`}>
-            {name}
-          </span>
-          <RowAction label={copied ? "Copiado" : `Copiar $${name}`} onClick={copy} active={copied}>
-            {copied ? <Check size={11} /> : <Copy size={11} />}
-          </RowAction>
-          <RowAction label={`Borrar $${name}`} hint={`Borrar $${name}. Se puede deshacer`} onClick={() => setVariables({ [name]: null })} danger>
-            <Trash2 size={11} />
-          </RowAction>
+      {(shown.length > 0 || axes.length > 0) && (
+        <div className="min-w-0 pt-1.5">
+          {visible.map((s) => (
+            <VariableTable key={s.axis?.id ?? ""} axis={s.axis} rows={s.rows} filtering={!!q} renameAxis={!!s.axis && s.axis.id === pendingAxis} />
+          ))}
         </div>
-        {v.description && (
-          <div className="mt-0.5 truncate text-[11px] leading-tight text-muted" data-tip={v.description}>
-            {v.description}
-          </div>
-        )}
-      </div>
-      {v.type === "color" && <HexInput value={String(v.value)} onCommit={commit} />}
-      {v.type === "number" && <NumberValue value={Number(v.value)} onCommit={commit} />}
-      {v.type === "string" && <TextValue value={String(v.value)} onCommit={commit} />}
+      )}
+
+      {axes.length > 0 && <AddAxis doc={doc} onAdd={setPendingAxis} />}
     </div>
   );
 }
 
-/** Acción pequeña de la fila: visible al pasar el ratón o con foco de teclado. */
-function RowAction({ label, hint, onClick, active = false, danger = false, children }: { label: string; hint?: string; onClick: () => void; active?: boolean; danger?: boolean; children: ReactNode }) {
+/** Bloque «Temas» de un documento sin ejes: explica y crea Claro/Oscuro en un solo commit. */
+function ThemesIntro({ doc }: { doc: JavDocument }) {
   return (
-    <button
-      data-tip={hint ?? label}
-      aria-label={label}
-      onClick={onClick}
-      className={`grid size-5 shrink-0 place-items-center rounded transition-opacity hover:bg-panel-hi focus-visible:opacity-100 ${
-        active ? "text-ok opacity-100" : `text-muted opacity-0 group-hover:opacity-100 ${danger ? "hover:text-danger" : "hover:text-fg"}`
-      }`}
-    >
-      {children}
-    </button>
+    <div className="mx-3 mt-3 rounded-xl border border-line p-3">
+      <h2 className="text-[12px] font-semibold text-fg">Temas</h2>
+      <p className="mt-1 text-[11.5px] leading-snug text-muted">Da a cada variable un valor por tema: Claro, Oscuro…</p>
+      <button
+        type="button"
+        onClick={() => sendPatch(addLightDarkPatch(doc))}
+        data-tip="Crea el eje «Modo» con Claro y Oscuro y pasa a él los colores. Se puede deshacer"
+        className="mt-2.5 flex h-7 items-center gap-1.5 rounded-md bg-field px-2.5 text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi motion-reduce:transition-none"
+      >
+        <SunMoon size={13} aria-hidden />
+        Añadir claro y oscuro
+      </button>
+    </div>
   );
 }
 
-/** Muestra visual del valor: muestra de color, esquina con el radio o barra con el espacio. */
-function Preview({ name, variable: v, onColor }: { name: string; variable: Variable; onColor: (hex: string) => void }) {
-  const box = "relative grid size-7 shrink-0 place-items-center overflow-hidden rounded-md border border-line";
-  if (v.type === "color") {
-    const value = String(v.value);
-    return (
-      <label className={`${box} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent`} style={{ background: value }}>
-        <input
-          type="color"
-          aria-label={`Color de $${name}`}
-          data-tip="Cambiar color"
-          className="absolute inset-0 cursor-pointer opacity-0"
-          value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#000000"}
-          onChange={(e) => onColor(e.target.value.toUpperCase())}
-        />
-      </label>
-    );
-  }
-  if (v.type === "number" && /radius|radio|round/i.test(name)) {
-    // Escala proporcional para que sm, md y lg se distingan a simple vista.
-    const r = Math.min(16, Math.round(Number(v.value) * 0.55));
-    return (
-      <span className={`${box} bg-field`}>
-        <span className="absolute top-2 left-2 size-5 border-t-[1.5px] border-l-[1.5px] border-fg/60" style={{ borderTopLeftRadius: r }} />
-      </span>
-    );
-  }
-  if (v.type === "number" && /space|gap|padding|spacing/i.test(name)) {
-    const w = Math.max(2, Math.min(Number(v.value) / 2, 20));
-    return (
-      <span className={`${box} bg-field`}>
-        <span className="h-3 rounded-[2px] bg-accent/70" style={{ width: w }} />
-      </span>
-    );
-  }
+/** «Añadir eje» al final de la lista: «Eje N» con «Modo 1» y «Modo 2». */
+function AddAxis({ doc, onAdd }: { doc: JavDocument; onAdd: (axisId: string) => void }) {
+  const full = (doc.themes?.length ?? 0) >= MAX_AXES;
   return (
-    <span className={`${box} bg-field text-muted`}>
-      <Hash size={12} />
-    </span>
+    <div className="border-t border-line px-3 py-2">
+      <button
+        type="button"
+        disabled={full}
+        data-tip={full ? "Máximo 4 ejes" : "Crea un eje de tema con dos modos. Se puede deshacer"}
+        onClick={() => {
+          const { patch, axisId } = newAxisPatch(doc);
+          onAdd(axisId);
+          sendPatch(patch);
+        }}
+        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted transition-colors duration-150 hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted motion-reduce:transition-none"
+      >
+        <Plus size={12} aria-hidden />
+        Añadir eje
+      </button>
+    </div>
   );
 }
 
-function HexInput({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  const draft = useDraft(value, (raw) => {
-    const t = raw.trim();
-    const hex = t.startsWith("#") ? t : `#${t}`;
-    if (HEX_RE.test(hex)) onCommit(hex.toUpperCase());
-  });
-  return (
-    <input
-      aria-label="Valor hexadecimal"
-      spellCheck={false}
-      className="h-7 w-full min-w-0 rounded-md bg-field px-2 text-right font-mono text-[11.5px] text-fg uppercase outline-none group-hover:bg-panel-hi focus:ring-2 focus:ring-accent/60"
-      {...draft}
-    />
-  );
-}
+const NO_AXIS = "";
 
-function NumberValue({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
-  const draft = useDraft(String(value), (raw) => {
-    const n = Number.parseFloat(raw);
-    if (Number.isFinite(n)) onCommit(n);
-  });
-  return (
-    <label className="flex h-7 w-full min-w-0 items-center rounded-md bg-field px-2 group-hover:bg-panel-hi focus-within:ring-2 focus-within:ring-accent/60">
-      <input aria-label="Valor" inputMode="decimal" className="w-full min-w-0 bg-transparent text-right font-mono text-[11.5px] text-fg tabular-nums outline-none" {...draft} />
-      <span className="pl-1 text-[11px] text-muted group-hover:text-muted-hi">px</span>
-    </label>
-  );
-}
-
-function TextValue({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  return <input aria-label="Valor" data-tip={value} className="h-7 w-full min-w-0 truncate rounded-md bg-field px-2 text-right font-mono text-[11.5px] text-fg outline-none group-hover:bg-panel-hi focus:ring-2 focus:ring-accent/60" {...useDraft(value, onCommit)} />;
-}
-
-function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDone: () => void }) {
+function NewVariable({ doc, onDone }: { doc: JavDocument; onDone: () => void }) {
+  const taken = doc.variables;
+  const axes = doc.themes ?? [];
   const [name, setName] = useState("");
   const [type, setType] = useState<Variable["type"]>("color");
+  const [axisId, setAxisId] = useState<string>(axes[0]?.id ?? NO_AXIS);
   const [value, setValue] = useState("#5B4BFF");
+  const axis = axes.find((a) => a.id === axisId);
   const clean = name.trim().replace(/^\$/, "");
+  const parsed = parseCellInput(type, value);
+  const target = "value" in parsed ? aliasTarget(parsed.value) : null;
   const error: ReactNode = !clean
     ? null
     : !NAME_RE.test(clean)
       ? "Solo letras, números, puntos, guiones y _"
-      : taken[clean]
+      : Object.hasOwn(taken, clean)
         ? `$${clean} ya existe`
-        : type === "color" && !HEX_RE.test(value.trim())
-          ? "Color en formato #RRGGBB"
-          : type === "number" && !Number.isFinite(Number.parseFloat(value))
-            ? "Escribe un número"
+        : "error" in parsed
+          ? parsed.error
+          : target !== null
+            ? aliasProblem(taken, clean, type, target)
             : null;
-  const canAdd = !!clean && !error;
+  const canAdd = !!clean && !error && "value" in parsed;
 
   const add = () => {
-    if (!canAdd) return;
-    const parsed = type === "number" ? Number.parseFloat(value) : type === "color" ? value.trim().toUpperCase() : value;
-    setVariables({ [clean]: { type, value: parsed } });
+    if (!canAdd || !("value" in parsed)) return;
+    setVariables({ [clean]: { type, value: parsed.value, ...(axis ? { axis: axis.id } : {}) } });
     onDone();
   };
 
   const changeType = (t: Variable["type"]) => {
     setType(t);
     setValue(t === "color" ? "#5B4BFF" : t === "number" ? "8" : "");
+    // Los colores van al primer eje por defecto; medidas y textos, sin tema.
+    setAxisId(t === "color" ? (axes[0]?.id ?? NO_AXIS) : NO_AXIS);
   };
+
+  const valueLabel = axis ? `Valor en «${axis.modes[0]?.name ?? ""}»` : "Valor";
 
   return (
     <form
-      className="mx-3 mt-3 flex flex-col gap-2 rounded-xl border border-line bg-canvas/50 p-2.5"
+      className="mx-3 mt-3 flex animate-fade-in flex-col gap-2 rounded-xl border border-line bg-canvas/50 p-2.5 motion-reduce:animate-none"
       onSubmit={(e) => {
         e.preventDefault();
         add();
       }}
-      onKeyDown={(e) => e.key === "Escape" && onDone()}
+      onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && onDone()}
     >
       <input
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder="nombre, p. ej. jav.brand"
+        aria-label="Nombre de la variable"
         spellCheck={false}
         className="h-8 rounded-lg bg-field px-2.5 font-mono text-[12px] text-fg outline-none placeholder:font-sans placeholder:text-muted focus:ring-2 focus:ring-accent/60"
       />
@@ -271,6 +211,14 @@ function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDon
           { value: "string", label: "Texto" },
         ]}
       />
+      {axes.length > 0 && (
+        <SelectInput
+          label="Tema"
+          value={axisId}
+          onChange={setAxisId}
+          options={[{ value: NO_AXIS, label: "Sin tema" }, ...axes.map((a) => ({ value: a.id, label: a.name }))]}
+        />
+      )}
       <div className="flex items-center gap-2">
         {type === "color" && (
           <label className="relative size-8 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-line has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent" style={{ background: HEX_RE.test(value) ? value : "transparent" }}>
@@ -280,8 +228,9 @@ function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDon
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          aria-label="Valor"
-          placeholder={type === "string" ? "Valor" : undefined}
+          aria-label={valueLabel}
+          placeholder={type === "string" ? "Valor o $variable" : undefined}
+          spellCheck={false}
           className="h-8 min-w-0 flex-1 rounded-lg bg-field px-2.5 font-mono text-[12px] text-fg outline-none focus:ring-2 focus:ring-accent/60"
         />
         <button
@@ -289,12 +238,17 @@ function NewVariable({ taken, onDone }: { taken: Record<string, Variable>; onDon
           disabled={!canAdd}
           data-tip-key={canAdd ? "↵" : undefined}
           data-tip={canAdd ? "Añadir variable" : clean ? "Corrige el error para añadir" : "Escribe un nombre para añadir"}
-          className="h-8 shrink-0 rounded-lg bg-accent px-3 text-[12px] font-medium text-white transition-colors hover:bg-accent-hi disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-accent"
+          className="h-8 shrink-0 rounded-lg bg-accent px-3 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-accent-hi motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-accent"
         >
           Añadir
         </button>
       </div>
-      {error && <p className="text-[11px] text-danger">{error}</p>}
+      {axis && <p className="text-[11px] leading-snug text-muted">Los demás modos heredan este valor hasta que los cambies.</p>}
+      {error && (
+        <p role="alert" className="text-[11px] text-danger">
+          {error}
+        </p>
+      )}
     </form>
   );
 }

@@ -102,3 +102,21 @@ test("el fondo de una página viaja en el delta aunque nombre e hijos no cambien
   const applied = applyDocumentDelta(before, wire(createDocumentDelta(before, after)));
   assert.equal(applied.pages[0]!.background, "#F4F3EF");
 });
+
+test("los ejes de tema viajan en la raíz del delta, ida y vuelta", () => {
+  const before = blankDocument("Temas");
+  delete before.themes;
+  const after = wire({
+    ...before,
+    themes: [{ id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] }],
+    variables: { ...before.variables, bg: { type: "color" as const, value: "#fff", axis: "modo", values: { oscuro: "#000" } } },
+  });
+  const forward = createDocumentDelta(before, after);
+  assert.deepEqual(applyDocumentDelta(before, wire(forward)), after);
+  const back = createDocumentDelta(after, before);
+  const restored = applyDocumentDelta(after, wire(back));
+  assert.deepEqual(restored, before);
+  assert.ok(!("themes" in restored));
+  const bad: DocumentDelta = { root: [{ path: ["themes"], value: { modo: 1 } }], nodes: [], removed: [] };
+  assert.throws(() => applyDocumentDelta(before, bad), /documento incremental inválido/);
+});

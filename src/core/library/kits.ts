@@ -1,15 +1,18 @@
 import type { Op } from "../operations/ops.ts";
 import { pageById } from "../model/pages.ts";
-import { firstPage, JAV_DEMO, JAV_KIT, JAV_VARIABLES } from "./starter.ts";
+import { firstPage, JAV_DEMO, JAV_KIT, JAV_THEMES, JAV_VARIABLES } from "./starter.ts";
+import { MAX_AXES, MAX_MODES, type ThemeAxisInput } from "../model/themes.ts";
 import { collectIds, walk } from "../model/tree.ts";
-import type { JavDocument, JavNode, Variable } from "../model/types.ts";
-import { SHADCN_DEMO, SHADCN_KIT, SHADCN_VARIABLES } from "./shadcn.ts";
+import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
+import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 
 export interface Kit {
   id: string;
   name: string;
   description: string;
   variables: Record<string, Variable>;
+  /** Ejes de tema que usan sus variables. */
+  themes: ThemeAxis[];
   kit: JavNode;
   demo: JavNode;
 }
@@ -20,6 +23,7 @@ export const KITS: Record<string, Kit> = {
     name: "Jav Kit",
     description: "Estilo Jav: violeta, coral, superficies cálidas. Button, Badge, StatCard, Encabezado de sección, tokens de tipografía y un dashboard de ejemplo.",
     variables: JAV_VARIABLES,
+    themes: JAV_THEMES,
     kit: JAV_KIT,
     demo: JAV_DEMO,
   },
@@ -28,6 +32,7 @@ export const KITS: Record<string, Kit> = {
     name: "shadcn/ui",
     description: "Tema neutral de shadcn/ui: Button (5 variantes), Badge, Input, Field, Select, Textarea, Checkbox, Switch, Avatar, Progress, Separator, Tabs, Alert, Card, Encabezado de sección, tokens de tipografía y un login de ejemplo.",
     variables: SHADCN_VARIABLES,
+    themes: SHADCN_THEMES,
     kit: SHADCN_KIT,
     demo: SHADCN_DEMO,
   },
@@ -38,7 +43,11 @@ export const KIT_IDS = Object.keys(KITS);
 export interface KitImport {
   ops: Op[];
   variables: Record<string, Variable>;
+  /** Parche de ejes (para `applyVariablesPatch`): los ejes del kit que faltan o los modos que le faltan a uno existente. */
+  themes: Record<string, ThemeAxisInput>;
   components: { id: string; name?: string }[];
+  /** Modos o ejes del kit que no caben en el documento (sus valores se descartan). */
+  warnings: string[];
 }
 
 /** Kit por id; `undefined` si no existe (sin leer del prototipo: "constructor" no es un kit). */
@@ -66,15 +75,83 @@ export function importKit(doc: JavDocument, kitId: string, includeDemo = true, g
   for (const n of page.children) right = Math.max(right, (n.x ?? 0) + (typeof n.width === "number" ? n.width : 400));
   const dx = page.children.length ? right + gap : 0;
 
+  const { themes, axes, warnings } = mergeKitThemes(doc.themes ?? [], kit.themes);
   const variables: Record<string, Variable> = {};
-  for (const [name, v] of Object.entries(kit.variables)) if (!doc.variables[name]) variables[name] = v;
+  for (const [name, v] of Object.entries(kit.variables)) {
+    if (!Object.hasOwn(doc.variables, name)) variables[name] = fitVariable(v, kit.themes, axes);
+  }
 
   const ops: Op[] = nodes.map((n) => ({ op: "insert", node: { ...structuredClone(n), x: (n.x ?? 0) + dx } }));
   const components: { id: string; name?: string }[] = [];
   walk([kit.kit], (n) => {
     if (n.reusable) components.push({ id: n.id, name: n.name });
   });
-  return { ops, variables, components };
+  return { ops, variables, themes, components, warnings };
+}
+
+/**
+ * Ejes del kit frente a los del documento: un eje que falta se añade entero (si cabe); a uno con el
+ * mismo id se le añaden al final los modos que no tiene, hasta MAX_MODES. Devuelve el parche y los
+ * ejes resultantes, para encajar en ellos los valores de las variables del kit.
+ */
+function mergeKitThemes(current: ThemeAxis[], kitThemes: ThemeAxis[]) {
+  const themes: Record<string, ThemeAxisInput> = {};
+  const axes = new Map(current.map((a) => [a.id, a]));
+  const warnings: string[] = [];
+  let count = current.length;
+  for (const axis of kitThemes) {
+    const existing = axes.get(axis.id);
+    if (!existing) {
+      const clash = current.find((a) => a.name.trim().toLowerCase() === axis.name.trim().toLowerCase());
+      if (count >= MAX_AXES || clash) {
+        warnings.push(`El eje «${axis.name}» del kit no cabe en el documento (${clash ? `ya hay un eje «${clash.name}»` : `máximo ${MAX_AXES} ejes`}): sus variables usan solo el modo «${axis.modes[0].name}»`);
+        continue;
+      }
+      const input = { name: axis.name, modes: axis.modes.map((m) => ({ ...m })) };
+      themes[axis.id] = input;
+      axes.set(axis.id, { id: axis.id, ...input });
+      count++;
+      continue;
+    }
+    const modes = existing.modes.map((m) => ({ ...m }));
+    const names = new Set(modes.map((m) => m.name.trim().toLowerCase()));
+    let added = false;
+    for (const mode of axis.modes) {
+      if (modes.some((m) => m.id === mode.id)) continue;
+      if (modes.length >= MAX_MODES || names.has(mode.name.trim().toLowerCase())) {
+        warnings.push(`El modo «${mode.name}» del kit no cabe en el eje «${existing.name}»: se descartan sus valores`);
+        continue;
+      }
+      modes.push({ ...mode });
+      names.add(mode.name.trim().toLowerCase());
+      added = true;
+    }
+    if (added) {
+      themes[axis.id] = { name: existing.name, modes };
+      axes.set(axis.id, { id: axis.id, name: existing.name, modes });
+    }
+  }
+  return { themes, axes, warnings };
+}
+
+/**
+ * Variable del kit encajada en los ejes del documento: si el primer modo del eje no es el del kit,
+ * se intercambian `value` y `values`; los modos que el eje no tiene se descartan.
+ */
+function fitVariable(v: Variable, kitThemes: ThemeAxis[], axes: Map<string, ThemeAxis>): Variable {
+  if (v.axis === undefined) return structuredClone(v);
+  const kitAxis = kitThemes.find((a) => a.id === v.axis);
+  const axis = axes.get(v.axis);
+  const { axis: _axis, values: _values, ...base } = structuredClone(v);
+  if (!kitAxis || !axis) return base;
+  const byMode = (mode: string): VariableValue => (mode === kitAxis.modes[0].id ? v.value : (v.values && Object.hasOwn(v.values, mode) ? v.values[mode] : v.value));
+  const first = axis.modes[0].id;
+  const values: Record<string, VariableValue> = {};
+  for (const mode of axis.modes.slice(1)) {
+    const own = mode.id === kitAxis.modes[0].id || (v.values !== undefined && Object.hasOwn(v.values, mode.id));
+    if (own && kitAxis.modes.some((m) => m.id === mode.id)) values[mode.id] = byMode(mode.id);
+  }
+  return { ...base, value: byMode(first), axis: v.axis, ...(Object.keys(values).length ? { values } : {}) };
 }
 
 export function kitDocument(kitId: string, name: string): JavDocument {
@@ -86,6 +163,7 @@ export function kitDocument(kitId: string, name: string): JavDocument {
     version: 2,
     name,
     variables: structuredClone(kit.variables),
+    themes: structuredClone(kit.themes),
     pages: [firstPage(structuredClone([kit.kit, kit.demo]))],
     meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
   };
