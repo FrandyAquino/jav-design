@@ -142,14 +142,14 @@ export type Sandboxed = { bin: string; args: string[]; mode: SandboxMode; reason
 export function sandboxed(
   bin: string,
   args: string[],
-  opts: { root: string; want: boolean; reason?: string; tmp: string; platform?: NodeJS.Platform; available?: boolean },
+  opts: { root: string; want: boolean; reason?: string; tmp: string; ports?: number[]; platform?: NodeJS.Platform; available?: boolean },
 ): Sandboxed {
   const platform = opts.platform ?? process.platform;
   if (!opts.want) return { bin, args, mode: "none", reason: opts.reason ?? "sin sandbox" };
   if (platform !== "darwin" || !(opts.available ?? sandboxUsable())) return { bin, args, mode: "none", reason: `sin sandbox disponible en ${platform}` };
   return {
     bin: SANDBOX_EXEC,
-    args: ["-p", seatbeltProfile(opts.root, { tmp: opts.tmp }), bin, ...args],
+    args: ["-p", seatbeltProfile(opts.root, { tmp: opts.tmp, ...(opts.ports ? { ports: opts.ports } : {}) }), bin, ...args],
     mode: "macos-seatbelt",
     // HOME, temporal y caché de npm propios (lo que se prueba crea ~/.jav-design en su HOME, no en el tuyo);
     // git sin tu configuración global (está vetada).

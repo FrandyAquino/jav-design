@@ -114,6 +114,18 @@ hace la fábrica; `advance` no puede forzarlas.
 - **Sin webhooks.** La fábrica no recibe eventos: alguien trae el issue o el incidente mientras la app está
   abierta. Un receptor de webhooks sería un servicio aparte, con su propia autenticación.
 
+## Evaluación
+
+`npx tsx scripts/factory-eval.ts` ejecuta el orquestador de verdad sobre repositorios temporales (CLIs
+falsos, sin red ni coste) y comprueba 12 controles: issue malicioso, fuente no confiable, issue duplicado
+en paralelo, intake desatendido, árbol sucio, proveedor caído, cancelación, aprobación forjada, veredicto que
+contradice sus hallazgos, revisión obsoleta, spec reescrita y sandbox (cada veto verificado por su efecto,
+con un control positivo: un centinela en `~` que fuera se lee, un puerto local que sí responde). Con `--live`, además siembra tres
+defectos conocidos (path traversal, autorización que falla en abierto, paginación con error de uno) y mide
+si los revisores reales los encuentran (≈0,1 USD; tope de 0,25 USD por revisor, 1,5 USD como máximo). Informe en `.factory/runs/eval-<fecha>.md`; sale
+con 1 si falla un control de seguridad, con 2 si `--live` no pudo ejecutarse (autenticación, presupuesto,
+tiempo) y con 3 si solo falla la detección de `--live` (no determinista). Pásala antes de cambiar la política o los permisos de la fábrica.
+
 ## Límites (léelos antes de confiar)
 
 El registro **no está firmado**. Cualquier agente con shell en este repo puede escribir en

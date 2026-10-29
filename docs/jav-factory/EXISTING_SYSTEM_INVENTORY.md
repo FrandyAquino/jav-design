@@ -103,5 +103,6 @@ crítico/seguridad (audit) o los gates (review) sobre el estado actual o el diff
    total por trabajo y revisión incremental.
 3. **Fase 3 (hecha).** `new --from-issue` con `gh issue view` y `new --from-sentry` con un evento exportado,
    desde fuentes de confianza fijadas por una persona (`trust`); sin webhooks.
-4. **Fase 4 (sandbox hecho).** Comprobaciones en `sandbox-exec` con el modo en cada recibo. Pendiente:
-   suite de evaluación con casos históricos y, si se quiere, vista de trabajos dentro de la app.
+4. **Fase 4 (hecha).** Comprobaciones en `sandbox-exec` con el modo en cada recibo, y evaluación
+   (`scripts/factory-eval.ts`): 12 controles deterministas y, con `--live`, defectos sembrados para medir a
+   los revisores. Opcional: vista de trabajos dentro de la app.
