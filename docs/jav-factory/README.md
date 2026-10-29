@@ -114,6 +114,15 @@ hace la fábrica; `advance` no puede forzarlas.
 - **Sin webhooks.** La fábrica no recibe eventos: alguien trae el issue o el incidente mientras la app está
   abierta. Un receptor de webhooks sería un servicio aparte, con su propia autenticación.
 
+## Panel
+
+`npx tsx scripts/factory.ts dashboard [--open]` genera `.factory/runs/dashboard.html`: todos los trabajos con
+su estado, recorrido, comprobaciones (y si corrieron en sandbox), revisiones, hallazgos, aprobaciones y coste,
+y avisa de lo que espera tu firma con el comando exacto. Es HTML estático: sin red ni scripts (CSP
+`default-src 'none'`) y con todo el texto escapado, porque parte viene de terceros. No está dentro del
+editor de Jav a propósito: la fábrica es herramienta de desarrollo de la app, no una función para sus
+usuarios.
+
 ## Evaluación
 
 `npx tsx scripts/factory-eval.ts` ejecuta el orquestador de verdad sobre repositorios temporales (CLIs

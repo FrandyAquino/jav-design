@@ -7,6 +7,7 @@
  *                              [--lanes design,security] [--aprobar-spec] [--max-repairs 2] [--source manual] [--allow-dirty]
  *   npx tsx scripts/factory.ts new --from-issue <owner/repo#n | URL> | --from-sentry <evento.json>   (fuentes de confianza)
  *   npx tsx scripts/factory.ts trust github <owner/repo> | trust sentry <proyecto> [--remove]   (solo humano) · sources
+ *   npx tsx scripts/factory.ts dashboard [--open]   (panel HTML local en .factory/runs/dashboard.html)
  *   npx tsx scripts/factory.ts list | recover
  *   npx tsx scripts/factory.ts status|lanes|report|gate|deliver|cancel <id>
  *   npx tsx scripts/factory.ts advance <id> <ESTADO|resume> [--reason "…"]
@@ -63,6 +64,7 @@ import {
   type CheckName,
 } from "./factory/policy.ts";
 import { DEFAULT_PROVIDER, PROVIDERS, SAFE_MODEL, type Provider, type ReviewTask } from "./factory/providers.ts";
+import { renderDashboard } from "./factory/dashboard.ts";
 import { renderReport, renderStatus } from "./factory/render.ts";
 import { resolveProvider, resolveTool, REVIEW_TIMEOUT_MS, runReviewer } from "./factory/reviewers.ts";
 import { issueIntake, parseIssueRef, REPO_RE, sentryIntake } from "./factory/intake.ts";
@@ -87,7 +89,7 @@ const [cmd, ...rest] = process.argv.slice(2);
 const positional: string[] = [];
 const flags = new Map<string, string | true>();
 // Banderas sin valor: no se tragan el argumento siguiente (`check <id> --no-sandbox typecheck`).
-const BOOLEAN_FLAGS = new Set(["no-sandbox", "allow-dirty", "aprobar-spec", "reject", "remove", "allow-codex-home-read"]);
+const BOOLEAN_FLAGS = new Set(["no-sandbox", "allow-dirty", "aprobar-spec", "reject", "remove", "allow-codex-home-read", "open"]);
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i]!;
   if (a.startsWith("--")) {
@@ -947,6 +949,17 @@ async function main() {
       console.log(`Confianza ${kind}: ${trusted[kind].join(", ") || "(ninguna)"}`);
       return;
     }
+    case "dashboard": {
+      // Panel local (HTML estático, sin red ni scripts) con todos los trabajos; --open lo abre en el navegador.
+      const ids = listJobs(ROOT);
+      const loaded = ids.map((x) => ({ id: x, job: tryLoadJob(ROOT, x) }));
+      const out = join(ROOT, ".factory", "runs", "dashboard.html");
+      mkdirSync(join(ROOT, ".factory", "runs"), { recursive: true });
+      writeFileSync(out, renderDashboard(loaded.flatMap((x) => (x.job ? [x.job] : [])), loaded.filter((x) => !x.job).map((x) => x.id)));
+      console.log(relative(ROOT, out));
+      if (flags.has("open")) execFileSync("/usr/bin/open", [out]);
+      return;
+    }
     case "sources": {
       const trusted = readTrusted();
       console.log(`github: ${trusted.github.join(", ") || "(ninguno)"}\nsentry: ${trusted.sentry.join(", ") || "(ninguno)"}`);
@@ -977,7 +990,7 @@ async function main() {
       return;
     }
     default:
-      console.error("Uso: npx tsx scripts/factory.ts <new|list|status|lanes|advance|check|review-run|review|gate|deliver|approve|grant|trust|sources|artifact|run-start|run-finish|resolve|cancel|recover|verify|report> …");
+      console.error("Uso: npx tsx scripts/factory.ts <new|list|status|dashboard|lanes|advance|check|review-run|review|gate|deliver|approve|grant|trust|sources|artifact|run-start|run-finish|resolve|cancel|recover|verify|report> …");
       process.exitCode = 2;
   }
 }

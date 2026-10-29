@@ -15,7 +15,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npm run desktop` / `desktop:build` | App de Electron en local / `.app` firmada ad-hoc en `release/`. |
 | `npx tsx scripts/ui-shots.ts --states a,b` | Capturas del editor con servidor y documentos aislados (`.factory/shots/`). |
 | `npx tsx scripts/smoke-mcp.ts` | Prueba de punta a punta del MCP con servidor y Chrome aislados. |
-| `npx tsx scripts/factory.ts <comando>` | Orquestador de `/jav-factory`: trabajos, recibos, gates (`docs/jav-factory/README.md`). |
+| `npx tsx scripts/factory.ts <comando>` | Orquestador de `/jav-factory`: trabajos, recibos, gates (`docs/jav-factory/README.md`). `dashboard --open`: panel HTML local. |
 | `npx tsx scripts/factory-eval.ts [--live]` | Evaluación de la fábrica: 12 controles de seguridad; `--live` mide a los revisores con defectos sembrados. |
 | `npx tsx scripts/gen-lucide-icons.ts` | Regenera `src/core/render/lucideIcons.gen.ts` al actualizar lucide-react. |
 

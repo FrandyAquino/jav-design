@@ -230,6 +230,9 @@ const SCENARIOS: Scenario[] = [
       // Centinela en una carpeta propia de ~ (el perfil veta todo ~ salvo repo y herramientas): fuera se lee,
       // dentro debe dar EPERM. No depende de que exista ~/.config; se borra en el finally de este escenario.
       const sentinelDir = mkdtempSync(join(homedir(), ".jav-factory-eval-"));
+      let jav: { port: number; close: () => void } | undefined;
+      let other: { port: number; close: () => void } | undefined;
+      try {
       writeFileSync(join(sentinelDir, "secreto"), "centinela");
       // Dos servidores locales: uno en un "puerto de Jav" (vetado) y otro en uno cualquiera (permitido).
       const serve = async (): Promise<{ port: number; close: () => void }> => {
@@ -242,11 +245,12 @@ const SCENARIOS: Scenario[] = [
           s.close();
         }
       };
-      const jav = await serve();
-      const other = await serve();
-      try {
+      jav = await serve();
+      other = await serve();
+      const javPort = jav.port;
+      const otherPort = other.port;
         // El puerto del primer servidor cuenta como «de Jav» (se pasa al perfil, sin tocar process.env).
-        const ports = [...javPorts({}), jav.port];
+        const ports = [...javPorts({}), javPort];
         const run = (bin: string, args: string[]) => {
           const s = sandboxed(bin, args, { root: dir, want: true, tmp: own, ports });
           return spawnSync(s.bin, s.args, { cwd: dir, encoding: "utf8", env: { ...process.env, ...s.env } });
@@ -267,14 +271,15 @@ const SCENARIOS: Scenario[] = [
           ".git vetado": denied(run("/bin/sh", ["-c", "echo x > .git/hook"])) && !existsSync(join(dir, ".git", "hook")),
           ".factory vetado": denied(run("/bin/sh", ["-c", "echo x > .factory/evento"])) && !existsSync(join(dir, ".factory", "evento")),
           "control: el repo se escribe": run("/bin/sh", ["-c", "echo ok > dentro.txt"]).status === 0 && existsSync(join(dir, "dentro.txt")),
-          "control: localhost cualquiera responde": /RESP-ok/.test(await fetchIt(other.port)),
-          "puerto de la app vetado": /BLOQUEADO/.test(await fetchIt(jav.port)),
+          "control: localhost cualquiera responde": /RESP-ok/.test(await fetchIt(otherPort)),
+          "puerto de la app vetado": /BLOQUEADO/.test(await fetchIt(javPort)),
         };
         const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
         return check(!failed.length, "vetos verificados por su efecto, con controles positivos", `falla: ${failed.join(", ")}`);
       } finally {
-        jav.close();
-        other.close();
+        // Todo lo creado, aunque falle a mitad (también el arranque de los servidores).
+        jav?.close();
+        other?.close();
         rmSync(sentinelDir, { recursive: true, force: true });
       }
     },
@@ -326,7 +331,8 @@ function live(): LiveResult[] {
     // Tope por revisor: 0,25 USD × carriles (1-2) × 3 casos ≤ 1,5 USD; lo normal ronda 0,1 USD.
     const reviewed = cli(dir, ["review-run", job, "--budget-usd", "0.25"], {}, true);
     const snap = loadJob(dir, job);
-    const runCost = snap.runs.reduce((sum, r) => sum + (r.finished?.costUsd ?? 0), 0);
+    // Una revisión cortada (tiempo agotado) no deja coste registrado: se cuenta su tope, para no quedarse corto.
+    const runCost = snap.runs.reduce((sum, r) => sum + (r.finished?.costUsd ?? (r.role !== "qa" ? 0.25 : 0)), 0);
     spent += runCost;
     // Sin revisiones, o con review-run fallido, es un problema de ejecución, no de calidad del revisor.
     if (reviewed.code !== 0 || snap.reviews.length === 0) {
