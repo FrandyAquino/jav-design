@@ -105,6 +105,8 @@ const SECRET_PATTERNS: RegExp[] = [
   // a 256 caracteres para que una línea larga sin `@` no cueste tiempo cuadrático.
   // Sin la bandera i: `$NOMBRE` en mayúsculas es plantilla, `$ecreto` no; las mayúsculas se escriben a mano.
   new RegExp(`(\\b[A-Za-z][A-Za-z0-9+.-]*:\\/\\/[^\\s:/@]+:)(?!(?:${PLACEHOLDER})@)(?:[^\\s/@]|@(?=[^\\s/]*@)){1,256}?(?=@[^@\\s/]*(?:[\\s/]|$))`, "g"),
+  // Respaldo en cerrado: una racha de más de 256 tras `usuario:` (token SAS, JWT) se redacta entera.
+  new RegExp(`(\\b[A-Za-z][A-Za-z0-9+.-]*:\\/\\/[^\\s:/@]+:)(?!(?:${PLACEHOLDER})@)[^\\s/]{257,}`, "g"),
   new RegExp(`([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["']?\\s*[:=]\\s*["']?(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn])\\s+)(?!(?:${PLACEHOLDER})(?:[\\s"'\`]|$))[^\\s"'\`]+`, "g"),
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
 ];

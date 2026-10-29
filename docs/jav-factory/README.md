@@ -29,6 +29,27 @@ hace la fábrica; `advance` no puede forzarlas.
   valen solo para su candidato; tocar un archivo los deja obsoletos.
 - **Recibos auténticos.** Solo `typecheck`, `test`, `build`, `ui-shots` (catálogo cerrado), sin shell; log
   redactado con sha256 en `.factory/jobs/<id>/logs/`. Un `skipped` o un recibo de otro candidato no cuenta.
+- **La fábrica lanza a los revisores.** `review-run <id>` ejecuta en paralelo los carriles pendientes con su
+  proveedor (por defecto todos con Claude, el único confinable al repositorio; Codex solo con
+  `--provider carril=codex --allow-codex-home-read`), en solo lectura de verdad: Claude con
+  `dontAsk`, sin MCP ni tu configuración y **sin shell** (solo `Read/Grep/Glob`: cualquier `git` «de lectura»
+  admite `--output=…`, que escribe); la fábrica le deja el diff, la lista de archivos, los recibos y las
+  capturas de `ui-shots` en archivos. Codex conserva su shell dentro de `-s read-only`, sin web ni tu
+  configuración. Registra el informe sin pasar por el
+  director, con proveedor, modelo, tokens y coste. Claude va con `--restricted` (Read/Grep/Glob confinados al
+  repositorio: nada de `~/.aws` ni `~/.ssh`; si el CLI instalado no tiene esa bandera, no se lanza), sin acceso
+  a `.factory` (informes de los otros revisores, logs, registro) y con el diff y las capturas en una carpeta
+  temporal; el agente se le pasa como system prompt. Probado a mano con el CLI real (2026-10-29, Claude
+  Code 2.1.312 con `--restricted`): lee la carpeta de `--add-dir`, deniega `/tmp/…` fuera del repo y deniega
+  `.factory/` (aparece en `permission_denials`). `--budget-usd` es el
+  tope por revisor **solo para Claude**: Codex no admite tope ni informa coste, solo tiene el límite de
+  20 min. Un carril con una revisión en curso no se lanza dos veces. Tampoco lee `.git/` (remotos con token) ni
+  `.env*`. Autenticación de Claude admitida: API key, `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) o la
+  sesión de `~/.claude`, y Bedrock/Vertex con sus variables (solo si `CLAUDE_CODE_USE_BEDROCK`/`_VERTEX`). Los CLIs reciben un entorno por lista
+  blanca (sin AWS_*, GITHUB_TOKEN, SSH_AUTH_SOCK…), pero **Codex puede leer archivos de `~`**: su sandbox
+  de solo lectura impide escribir y la red, no leer, y `redact` no detecta un secreto codificado. Por eso
+  Codex no es el proveedor por defecto y exige `--allow-codex-home-read`. Si un proveedor no está instalado, el carril falla: no se
+  sustituye por otro. Un informe traído a mano (`review`) pide aprobación humana en la entrega.
 - **Revisores sin edición.** Carriles `code-review` → `jav-code-reviewer`, `design` → `jav-design-critic`,
   `security` → `jav-security-reviewer`. Se rechaza un agente con Edit/Write (o sin `tools:`). Cada revisión
   responde a un `run-start` del carril sobre el mismo candidato, es inmutable para ese candidato y un informe
@@ -37,7 +58,7 @@ hace la fábrica; `advance` no puede forzarlas.
   servidor, export, procesos, escritorio, scripts, permisos de agentes o dependencias. Los omitidos quedan
   con su motivo.
 - **Gate.** Bloquea cualquier hallazgo abierto `medio` o mayor (lo diga o no el veredicto) y cualquier
-  comprobación no verde. Máx. 2 rondas de corrección (`--max-repairs`). Riesgo alto, cambio grande
+  comprobación no verde. Máx. 2 rondas de corrección (`--max-repairs`; solo una persona concede más con `grant <id> <1-3>`). Riesgo alto, cambio grande
   (> 800 líneas o > 30 archivos) o un hallazgo medio o mayor suprimido por el director → aprobación humana.
 - **Solo lectura de verdad.** `review-only` y `audit-only` no pueden pasar por estados de escritura y quedan
   `BLOCKED` si el árbol cambió.
@@ -65,6 +86,11 @@ Qué hay hoy:
 - Si cambian las reglas (guías, agentes, skills u orquestador) desde que empezó el trabajo, la entrega
   pide persona.
 - Aprobaciones de actores no humanos se ignoran.
+
+Tampoco prueba que el informe de `review-run` lo escribiera el revisor real: la fábrica registra la ruta
+real y el sha256 del binario que ejecutó y rechaza uno dentro del repo o en un directorio temporal, pero
+quien controla tu `PATH` o tu entorno podría poner un `claude` falso en otro sitio (el gancho de CLIs
+falsos de las pruebas solo funciona sobre un repositorio que no es este).
 
 Nada de eso resiste a un atacante que recalcule los hashes. La defensa real son los permisos.
 `scripts/factory-improve.sh` deniega escribir en `.factory/jobs/**` y `scripts/factory*` y ejecutar

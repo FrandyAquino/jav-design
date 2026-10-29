@@ -69,7 +69,7 @@ crítico/seguridad (audit) o los gates (review) sobre el estado actual o el diff
 | Brain | **Reutilizar** AGENTS.md + skills + agentes; se guarda su huella (`brainSnapshot`) al crear cada trabajo y `status` avisa si cambió. | `workspace.ts brainSnapshot` |
 | Pantallas en Jav Design (Inbox, Job Details…) | **No en esta fase.** La fábrica no está dentro de la app; meterla sería rediseñar la app para otro propósito. Vistas: `status` (terminal) y `report` (Markdown). | — |
 | IPC / preload / proceso worker de Electron | **No aplica**: no hay plugin en Electron. Las comprobaciones corren en un proceso CLI propio, fuera del editor. | — |
-| Adaptadores Claude/Codex | **Fase 2.** Hoy se registra proveedor/modelo por ejecución (`run-start --provider`, `review --provider`) para que el carril de seguridad pueda pasarse a Codex sin cambiar el modelo de datos. | — |
+| Adaptadores Claude/Codex | **Añadido (fase 2).** `review-run` lanza los revisores con `claude -p --restricted` (agente como system prompt) o `codex exec -s read-only`, con sus propias restricciones, no las del chat del editor (Claude `--restricted` —comprobado en el CLI instalado antes de lanzar—, sin shell, confinado al repo, sin acceso a `.factory` y con las entradas en una carpeta temporal; Codex en sandbox de solo lectura, que sí puede leer `~`) y entorno por lista blanca, y registra informe, tokens y coste. Todos los carriles van con Claude `--restricted` por defecto; Codex es opcional y explícito porque no se puede confinar al repo. | `scripts/factory/{providers,reviewers}.ts` |
 | GitHub / Sentry | **Fase 3.** `--source` ya guarda el origen. Nunca webhooks en el escritorio. | — |
 
 ## 4. Fronteras de confianza y limitaciones honestas
@@ -90,14 +90,16 @@ crítico/seguridad (audit) o los gates (review) sobre el estado actual o el diff
   informe lo escribió el revisor (el director lo guarda y lo registra). Garantiza que responde a un
   `run-start` del carril sobre el candidato actual, que el agente del carril no tiene Edit/Write, que no se
   sustituye una vez registrado, y que sus hallazgos medios o mayores bloquean. Que la fábrica lance ella
-  misma a los revisores queda para la fase 2.
+  misma a los revisores: hecho en la fase 2 con `review-run` (el informe manual sigue existiendo y pide persona).
 
 ## 5. Plan mínimo (ordenado por dependencia y riesgo)
 
-1. **Fase 1 (este cambio).** Modelo de estados + registro + recibos + candidato fijo + gate + aprobaciones
-   + entrega por parche; skill director y `factory-improve.sh` conectados; pruebas.
-2. **Fase 2.** Adaptador Codex para el carril `security` (vía `codex exec -s read-only` o el plugin
-   `codex:codex-rescue`), presupuestos de coste por trabajo, revisión incremental.
+1. **Fase 1 (hecha, `16c37ff`).** Modelo de estados + registro + recibos + candidato fijo + gate +
+   aprobaciones + entrega por parche; skill director y `factory-improve.sh` conectados; pruebas.
+2. **Fase 2 (hecha en parte).** `review-run`: la fábrica lanza a los revisores en paralelo con Claude o
+   Codex (Claude `--restricted` por defecto; Codex opcional), en solo lectura por banderas, con tokens y coste por revisión y
+   presupuesto por revisor de Claude (`--budget-usd`; Codex no admite tope); rondas extra solo por persona (`grant`). Falta: presupuesto
+   total por trabajo y revisión incremental.
 3. **Fase 3.** `new --source github:<url>` con `gh issue view` (texto como datos, repositorio de confianza
    fijo), importación de incidentes de Sentry redactados.
 4. **Fase 4.** Vista de trabajos dentro de la app (si se quiere), sandbox real para comprobaciones,

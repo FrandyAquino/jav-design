@@ -1,6 +1,6 @@
 /** Vistas de un trabajo para personas: estado en terminal e informe/borrador de PR en Markdown. Puro. */
 import { dedupe, stripControl } from "./findings.ts";
-import { isReadOnly, receiptsFor, reviewsFor, type JobSnapshot, type JobState } from "./model.ts";
+import { isReadOnly, receiptsFor, reviewsFor, totalUsage, type JobSnapshot, type JobState } from "./model.ts";
 import { evaluateGate, planLanes, requiredChecks, type Live } from "./policy.ts";
 
 const PIPELINE: { label: string; states: JobState[] }[] = [
@@ -89,10 +89,10 @@ export function renderReport(snap: JobSnapshot, live: Live): string {
     ...receipts.map((r) => `| ${r.name} | ${r.status}${r.reason ? ` (${cell(r.reason)})` : ""} | ${r.exitCode ?? "—"} | ${Math.round(r.durationMs / 1000)} s | \`${r.log}\` |`),
     "",
     "## Revisiones",
-    "| Carril | Agente | Proveedor/modelo | Veredicto | Hallazgos |",
-    "|---|---|---|---|---|",
-    ...reviews.map((r) => `| ${r.lane} | ${r.agent} | ${r.provider}/${r.model} | ${r.verdict} | ${r.findings.length} |`),
-    ...plan.skipped.map((l) => `| ${l.lane} | — | — | omitido | ${cell(l.reason)} |`),
+    "| Carril | Agente | Proveedor/modelo | Lanzado por | Veredicto | Hallazgos | Coste |",
+    "|---|---|---|---|---|---|---|",
+    ...reviews.map((r) => `| ${r.lane} | ${r.agent} | ${r.provider}/${r.model} | ${r.launchedBy === "factory" ? "fábrica" : "director"} | ${r.verdict} | ${r.findings.length} | ${r.costUsd !== undefined ? `${r.costUsd.toFixed(2)} USD` : "—"} |`),
+    ...plan.skipped.map((l) => `| ${l.lane} | — | — | — | omitido | ${cell(l.reason)} | — |`),
     "",
   ];
   if (findings.length) {
@@ -105,7 +105,14 @@ export function renderReport(snap: JobSnapshot, live: Live): string {
   if (approvals.length) out.push("## Aprobaciones", ...approvals.map((a) => `- ${a.gate}: ${a.decision} por ${a.actor}${a.note ? ` — ${a.note}` : ""} (atada a \`${a.boundTo.slice(0, 16)}\`)`), "");
   out.push("## Recorrido", ...snap.history.map((h) => `- ${h.at} · ${h.from} → ${h.to} · ${h.actor}${h.reason ? ` — ${h.reason}` : ""}`), "");
   if (snap.runs.length) {
-    out.push("## Agentes", ...snap.runs.map((r) => `- ${r.role} · ${r.agent} (${r.provider}/${r.model}) · ${r.finished ? r.finished.status : "en curso"}${r.finished?.note ? ` — ${r.finished.note}` : ""}`), "");
+    const usage = totalUsage(snap);
+    out.push(
+      "## Agentes",
+      ...snap.runs.map((r) => `- ${r.role} · ${r.agent} (${r.provider}/${r.model}) · ${r.finished ? r.finished.status : "en curso"}${r.finished?.costUsd !== undefined ? ` · ${r.finished.costUsd.toFixed(2)} USD` : ""}${r.finished?.note ? ` — ${r.finished.note}` : ""}`),
+      "",
+      `Coste registrado: ${usage.costUsd.toFixed(2)} USD (${usage.failedCostUsd.toFixed(2)} USD en ejecuciones fallidas) · ${usage.inputTokens} tokens de entrada, ${usage.outputTokens} de salida. Solo cuenta lo que informan los proveedores (Codex no informa coste).`,
+      "",
+    );
   }
   return stripControl(out.join("\n"));
 }

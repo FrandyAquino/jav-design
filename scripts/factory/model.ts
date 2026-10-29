@@ -138,18 +138,25 @@ export type EventBody =
   | { type: "check.recorded"; data: Receipt }
   | {
       type: "review.recorded";
-      data: { lane: string; agent: string; provider: string; model: string; candidate: string; verdict: Verdict; findings: Finding[]; artifact: string; artifactSha256?: string };
+      data: { lane: string; agent: string; provider: string; model: string; candidate: string; verdict: Verdict; findings: Finding[]; artifact: string; artifactSha256?: string } & ReviewProvenance;
     }
   | { type: "finding.resolved"; data: { fingerprint: string; status: Exclude<FindingStatus, "open">; rationale: string } }
   | { type: "approval.recorded"; data: { gate: GateName; decision: "approve" | "reject"; note: string; boundTo: string } }
   | { type: "gate.evaluated"; data: GateDecision }
   | { type: "artifact.added"; data: Artifact }
-  | { type: "run.started"; data: { runId: string; role: string; agent: string; provider: string; model: string; candidate?: string; pid?: number; pidStart?: string; leaseUntil?: string } }
-  | { type: "run.finished"; data: { runId: string; status: "succeeded" | "failed" | "cancelled" | "interrupted"; note: string } };
+  | { type: "run.started"; data: { runId: string; role: string; agent: string; provider: string; model: string; candidate?: string; pid?: number; pidStart?: string; leaseUntil?: string; binary?: { real: string; sha256: string } } }
+  | { type: "run.finished"; data: { runId: string; status: "succeeded" | "failed" | "cancelled" | "interrupted"; note: string } & Usage }
+  | { type: "rounds.granted"; data: { extra: number; reason: string } };
 
 /** Solo `approve`/`resolve` desde una terminal humana firman así; el director nunca. */
 export const HUMAN_PREFIX = "humano:";
 export const isHuman = (actor: string) => actor.startsWith(HUMAN_PREFIX);
+/** Actor de lo que hace el propio orquestador (comprobaciones, review-run, transiciones automáticas). */
+export const FACTORY_ACTOR = "fábrica";
+
+export type Usage = { costUsd?: number; inputTokens?: number; outputTokens?: number };
+/** Quién lanzó al revisor: la fábrica (informe sin intermediarios) o el director (lo trajo él). */
+export type ReviewProvenance = Usage & { launchedBy?: "director" | "factory" };
 
 export type Risk = "low" | "medium" | "high";
 export type GateName = "scope" | "spec" | "delivery";
@@ -166,7 +173,7 @@ export type GateDecision = {
 };
 
 export type Review = Extract<EventBody, { type: "review.recorded" }>["data"] & { seq: number };
-export type Run = Extract<EventBody, { type: "run.started" }>["data"] & { seq: number; at: string; finished?: { status: string; note: string; at: string } };
+export type Run = Extract<EventBody, { type: "run.started" }>["data"] & { seq: number; at: string; finished?: { status: string; note: string; at: string } & Usage };
 
 export type JobSnapshot = {
   id: string;
@@ -175,6 +182,8 @@ export type JobSnapshot = {
   /** Estado al que vuelve `resume` desde BLOCKED o INTERRUPTED. */
   resumeTo?: JobState;
   enteredAt: number;
+  /** Rondas permitidas: las del trabajo más las que conceda una persona (`grant`). */
+  maxRepairs: number;
   /** Rondas de corrección tras revisión (o entrega rechazada). */
   repairCycles: number;
   /** Rondas de corrección porque fallaron las comprobaciones. */
@@ -200,6 +209,7 @@ export function reduce(id: string, events: readonly FactoryEvent[]): JobSnapshot
     created: { ...first.data, at: first.at },
     state: "RECEIVED",
     enteredAt: first.seq,
+    maxRepairs: first.data.maxRepairs,
     repairCycles: 0,
     verifyRetries: 0,
     receipts: [],
@@ -241,7 +251,8 @@ export function reduce(id: string, events: readonly FactoryEvent[]): JobSnapshot
         snap.receipts.push(e.data);
         break;
       case "review.recorded":
-        snap.reviews.push({ ...e.data, seq: e.seq });
+        // «La lanzó la fábrica» solo vale si la firma la fábrica: si no, cuenta como traída a mano.
+        snap.reviews.push({ ...e.data, launchedBy: e.data.launchedBy === "factory" && e.actor === FACTORY_ACTOR ? "factory" : "director", seq: e.seq });
         break;
       case "finding.resolved":
         snap.resolutions.set(e.data.fingerprint, { ...e.data, actor: e.actor });
@@ -261,14 +272,33 @@ export function reduce(id: string, events: readonly FactoryEvent[]): JobSnapshot
         break;
       case "run.finished": {
         const run = snap.runs.find((r) => r.runId === e.data.runId && !r.finished);
-        if (run) run.finished = { status: e.data.status, note: e.data.note, at: e.at };
+        // Con su coste: también el de las ejecuciones que fallaron, que es justo el gasto sin revisión.
+        if (run) run.finished = { ...e.data, at: e.at };
         break;
       }
+      case "rounds.granted":
+        // Solo una persona amplía el presupuesto de rondas; un evento de otro actor no cuenta.
+        if (isHuman(e.actor) && Number.isInteger(e.data.extra) && e.data.extra > 0 && e.data.extra <= 3) snap.maxRepairs += e.data.extra;
+        break;
       case "job.created":
         break;
     }
   }
   return snap;
+}
+
+/** Coste y tokens de todas las ejecuciones del trabajo, incluidas las fallidas. */
+export function totalUsage(snap: JobSnapshot): Required<Usage> & { failedCostUsd: number } {
+  const out = { costUsd: 0, inputTokens: 0, outputTokens: 0, failedCostUsd: 0 };
+  for (const r of snap.runs) {
+    const f = r.finished;
+    if (!f) continue;
+    out.costUsd += f.costUsd ?? 0;
+    out.inputTokens += f.inputTokens ?? 0;
+    out.outputTokens += f.outputTokens ?? 0;
+    if (f.status !== "succeeded") out.failedCostUsd += f.costUsd ?? 0;
+  }
+  return out;
 }
 
 /** Recibo vigente de cada comprobación para un candidato: el último registrado gana. */

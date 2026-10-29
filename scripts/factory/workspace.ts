@@ -98,7 +98,6 @@ export function patch(root: string, base: string): string {
   return out;
 }
 
-/** Huella de las reglas con las que se juzga un trabajo: si cambian a mitad, el informe lo dice. */
 /** Archivos que forman las reglas de la fábrica: guías, agentes, skills y el propio orquestador. */
 const BRAIN_FILE = /^(AGENTS\.md|CLAUDE\.md|\.claude\/settings[^/]*\.json|scripts\/factory-improve\.sh|scripts\/factory\.ts|scripts\/factory\/[^/]+\.ts|\.claude\/agents\/[^/]+\.md|\.claude\/skills\/[^/]+\/SKILL\.md)$/;
 
@@ -118,14 +117,16 @@ export function brainSnapshot(root: string, ref?: string): string {
   return hash.digest("hex").slice(0, 12);
 }
 
-export type AgentInfo = { name: string; model: string; readOnly: boolean };
+export type AgentInfo = { name: string; model: string; readOnly: boolean; body: string; skills: { name: string; body: string }[] };
 
 /** Lee el registro de agentes que ya existe (.claude/agents): no hay un segundo registro. */
 export function agentInfo(root: string, name: string): AgentInfo | null {
   if (!/^[a-z0-9-]+$/.test(name)) return null;
   const path = join(root, ".claude", "agents", `${name}.md`);
   if (!existsSync(path)) return null;
-  const front = /^---\n([\s\S]*?)\n---/.exec(readFileSync(path, "utf8"))?.[1] ?? "";
+  const raw = readFileSync(path, "utf8");
+  const frontMatch = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
+  const front = frontMatch?.[1] ?? "";
   // [ \t]* y no \s*: con `tools:` vacío, \s* cruzaría a la línea siguiente.
   const field = (key: string) => new RegExp(`^${key}:[ \\t]*(.*)$`, "m").exec(front)?.[1]?.trim() ?? "";
   // Normaliza `[Read, Edit]` y comillas: si no, `"Edit]"` no contaría como Edit (fallo en abierto).
@@ -133,5 +134,10 @@ export function agentInfo(root: string, name: string): AgentInfo | null {
   const denied = field("disallowedTools").split(",").map((t) => t.trim());
   // Sin `tools:` el agente hereda todas las herramientas: cuenta como editor.
   const canEdit = ["Edit", "Write", "NotebookEdit"].some((t) => (!tools.length || tools.includes(t)) && !denied.includes(t));
-  return { name, model: field("model") || "inherit", readOnly: !canEdit };
+  // Skills de la lista `skills:` en YAML (`  - nombre`), para dárselas a un proveedor que no las carga solo.
+  const skillNames = /^skills:[ \t]*\n((?:[ \t]+-[ \t]*[\w-]+[ \t]*\n?)+)/m.exec(front)?.[1]?.match(/[\w-]+/g) ?? [];
+  const skills = skillNames
+    .filter((s) => /^[a-z0-9-]+$/.test(s) && existsSync(join(root, ".claude", "skills", s, "SKILL.md")))
+    .map((s) => ({ name: s, body: readFileSync(join(root, ".claude", "skills", s, "SKILL.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n?/, "") }));
+  return { name, model: field("model") || "inherit", readOnly: !canEdit, body: raw.slice(frontMatch?.[0].length ?? 0), skills };
 }

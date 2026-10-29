@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canTransition, reduce, receiptsFor, reviewsFor, type EventBody, type FactoryEvent, type JobState } from "../../../scripts/factory/model.ts";
+import { canTransition, reduce, receiptsFor, reviewsFor, totalUsage, type EventBody, type FactoryEvent, type JobState } from "../../../scripts/factory/model.ts";
 
 const created: EventBody = {
   type: "job.created",
@@ -72,6 +72,30 @@ test("volver a verificar o revisar tras el gate gasta ronda", () => {
     move("VERIFYING", "REVIEWING"), move("REVIEWING", "CONSOLIDATING"), move("CONSOLIDATING", "VERIFYING"),
   ));
   assert.equal(snap.repairCycles, 1);
+});
+
+test("solo una persona concede rondas extra", () => {
+  const events = log({ type: "rounds.granted", data: { extra: 2, reason: "x" } });
+  assert.equal(reduce("j", events).maxRepairs, 2);
+  events.at(-1)!.actor = "humano:ana";
+  assert.equal(reduce("j", events).maxRepairs, 4);
+});
+
+test("el coste incluye las ejecuciones que fallaron", () => {
+  const start = (runId: string): EventBody => ({ type: "run.started", data: { runId, role: "security", agent: "a", provider: "claude", model: "m" } });
+  const snap = reduce("j", log(
+    start("r1"), { type: "run.finished", data: { runId: "r1", status: "failed", note: "presupuesto", costUsd: 4, inputTokens: 10, outputTokens: 1 } },
+    start("r2"), { type: "run.finished", data: { runId: "r2", status: "succeeded", note: "", costUsd: 0.5 } },
+  ));
+  assert.deepEqual(totalUsage(snap), { costUsd: 4.5, inputTokens: 10, outputTokens: 1, failedCostUsd: 4 });
+});
+
+test("una revisión «lanzada por la fábrica» que no firma la fábrica cuenta como traída a mano", () => {
+  const body: EventBody = { type: "review.recorded", data: { lane: "security", agent: "a", provider: "claude", model: "m", candidate: "c", verdict: "approved", findings: [], artifact: "x", launchedBy: "factory" } };
+  const events = log(body);
+  assert.equal(reduce("j", events).reviews[0]!.launchedBy, "director");
+  events.at(-1)!.actor = "fábrica";
+  assert.equal(reduce("j", events).reviews[0]!.launchedBy, "factory");
 });
 
 test("aprobaciones con actor no humano se ignoran", () => {

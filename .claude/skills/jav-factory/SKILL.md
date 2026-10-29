@@ -37,8 +37,9 @@ Cada ciclo es un **trabajo** de `scripts/factory.ts` (guía: `docs/jav-factory/R
 | Cambio pequeño | `$F advance <id> IMPLEMENTING` directamente desde TRIAGING |
 | Builders | `$F run-start <id> builder <agente>` antes de lanzarlo · `$F run-finish <id> <runId> succeeded\|failed` al volver |
 | Verificar | `$F advance <id> VERIFYING` → `$F check <id>` (recibos reales; pasa solo a REVIEWING o FIXING) |
-| Gates | `$F lanes <id>` dice carriles y **candidato**. Por cada revisor: `$F run-start <id> <carril> <agente>` y lánzalo con el candidato en el prompt (todos en un solo mensaje). Guarda cada informe tal cual en `.factory/inbox/<id>-<carril>.md` y regístralo: `$F review <id> <carril> --candidate <c> --file …` |
+| Gates | **`$F review-run <id>`**: la fábrica lanza a los revisores de todos los carriles en paralelo, en solo lectura (todos con Claude `--restricted`; Codex solo con `--provider carril=codex --allow-codex-home-read`, porque puede leer `~`), registra su informe y su coste, y pasa a CONSOLIDATING. Solo si un proveedor no está disponible: `$F run-start <id> <carril> <agente>`, lanza tú al subagente con el candidato en el prompt y guarda su informe tal cual en `.factory/inbox/<id>-<carril>.md` y regístralo con `$F review <id> <carril> --candidate <c> --file …` (la entrega pedirá persona) |
 | Decidir | `$F gate <id>` → FIXING (corrige y vuelve a `advance … VERIFYING`), BLOCKED, AWAITING_DELIVERY_APPROVAL o PREPARING_PR. Si dice que falta evidencia (el candidato cambió), `advance <id> VERIFYING` o `REVIEWING` |
+| Bloqueado tras 2 rondas | Para y pregunta a la persona: más rondas (`grant <id> <n>`, en su terminal), aceptar riesgos o un trabajo nuevo |
 | Descartar un hallazgo | `$F resolve <id> <huella> false-positive\|accepted-risk --reason "…"` (si es medio o mayor, la entrega pedirá persona) |
 | Entregar | `$F deliver <id>` → parche + borrador de PR; commit solo si la persona lo pidió; luego `$F advance <id> COMPLETED` |
 | Informe | `$F status <id>`, `$F verify <id>` (integridad del registro) y `$F report <id>` (Markdown en `.factory/runs/`) |

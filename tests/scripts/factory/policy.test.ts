@@ -9,7 +9,7 @@ function job(workflow: Workflow, bodies: EventBody[], extra: Partial<Extract<Eve
     data: { request: "r", workflow, source: "manual", base: "b", branch: "x", candidate: "c0", dirtyAtStart: [], policyVersion: "1", brainSnapshot: "s", maxRepairs: 2, requireSpecApproval: false, ...extra },
   };
   // Las aprobaciones de estas pruebas las firma una persona; las forjadas se prueban aparte.
-  const events = [created, ...bodies].map((b, i) => ({ seq: i + 1, id: `e${i}`, at: "2026-10-28T00:00:00Z", actor: b.type === "approval.recorded" ? "humano:t" : "director", ...b }) as FactoryEvent);
+  const events = [created, ...bodies].map((b, i) => ({ seq: i + 1, id: `e${i}`, at: "2026-10-28T00:00:00Z", actor: b.type === "approval.recorded" ? "humano:t" : b.type === "review.recorded" ? "fábrica" : "director", ...b }) as FactoryEvent);
   return reduce("j", events);
 }
 const path = (...states: JobState[]): EventBody[] => states.slice(1).map((to, i) => ({ type: "state.changed", data: { from: states[i]!, to, reason: "" } }));
@@ -18,6 +18,7 @@ const review = (lane: string, text: { verdict: "approved" | "changes"; findings?
   type: "review.recorded",
   data: {
     lane,
+    launchedBy: "factory",
     agent: `agent-${lane}`,
     provider: "claude",
     model: "sonnet",
@@ -157,6 +158,15 @@ test("el tope de rondas vale también desde la espera de aprobación y la entreg
 test("cambiar AGENTS.md, CLAUDE.md o la guía de la fábrica es riesgo alto con carril de seguridad", () => {
   assert.equal(classifyRisk(["AGENTS.md"], 1).risk, "high");
   assert.ok(planLanes(job("feature", []), ["docs/jav-factory/README.md"], 1).lanes.some((l) => l.lane === "security"));
+});
+
+test("una revisión traída a mano por el director pide persona", () => {
+  const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
+  const manual: EventBody = { ...(review("design", { verdict: "approved" }) as Extract<EventBody, { type: "review.recorded" }>) };
+  (manual as Extract<EventBody, { type: "review.recorded" }>).data.launchedBy = "director";
+  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), manual]), EDITOR);
+  assert.equal(d.next, "AWAITING_DELIVERY_APPROVAL");
+  assert.match(d.humanApproval.join(), /a mano.*design/);
 });
 
 test("suprimir un medio sin persona pide aprobación humana", () => {

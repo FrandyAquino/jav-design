@@ -180,6 +180,9 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   }
 
   const humanApproval = readOnly ? [] : [...classifyRisk(live.files, live.diffLines).humanApproval];
+  // Un informe que trajo el director (no lo lanzó la fábrica) no tiene garantía de origen: firma una persona.
+  const manual = plan.lanes.map((l) => reviews.get(l.lane)).filter((r) => r && r.launchedBy !== "factory").map((r) => r!.lane);
+  if (!readOnly && manual.length) humanApproval.push(`revisiones registradas a mano por el director: ${manual.join(", ")} (usa \`review-run\` para que las lance la fábrica)`);
   for (const [print, res] of snap.resolutions) {
     // La severidad más alta con esa huella en cualquier carril: suprimir un alto no puede pasar por bajo.
     const finding = dedupe(snap.reviews.flatMap((r) => r.findings)).find((f) => f.fingerprint === print);
@@ -190,7 +193,7 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   let next: JobState;
   if (missing.length) next = snap.state;
   else if (pass) next = readOnly ? "COMPLETED" : humanApproval.length ? "AWAITING_DELIVERY_APPROVAL" : "PREPARING_PR";
-  else next = readOnly || snap.repairCycles >= snap.created.maxRepairs ? "BLOCKED" : "FIXING";
+  else next = readOnly || snap.repairCycles >= snap.maxRepairs ? "BLOCKED" : "FIXING";
   return { candidate, pass, missing, blockers, humanApproval, next };
 }
 
@@ -233,8 +236,8 @@ export function guard(snap: JobSnapshot, to: JobState, live: Live, opts: { gated
   if (!isReadOnly(snap) && from === "TRIAGING" && to === "REVIEWING") return "solo review-only y audit-only van de TRIAGING a REVIEWING.";
 
   // El tope de rondas va antes que cualquier otra vuelta atrás: ninguna salida lo puede saltar.
-  if (REVISIT_FROM.includes(from) && (to === "VERIFYING" || to === "REVIEWING") && snap.repairCycles >= snap.created.maxRepairs) {
-    return `se agotaron las ${snap.created.maxRepairs} rondas de corrección: bloquea el trabajo (una persona decide).`;
+  if (REVISIT_FROM.includes(from) && (to === "VERIFYING" || to === "REVIEWING") && snap.repairCycles >= snap.maxRepairs) {
+    return `se agotaron las ${snap.maxRepairs} rondas de corrección: bloquea el trabajo (una persona decide).`;
   }
   const changedSinceGate = snap.lastGate?.candidate !== live.candidate;
   if (["AWAITING_DELIVERY_APPROVAL", "PREPARING_PR"].includes(from) && to === "VERIFYING") {
@@ -278,7 +281,7 @@ export function guard(snap: JobSnapshot, to: JobState, live: Live, opts: { gated
     }
     if (to === "FIXING") {
       if (!failed.length) return "ninguna comprobación falló: no hay nada que corregir.";
-      if (snap.verifyRetries >= snap.created.maxRepairs) return `se agotaron las ${snap.created.maxRepairs} rondas de corrección por comprobaciones: bloquea el trabajo.`;
+      if (snap.verifyRetries >= snap.maxRepairs) return `se agotaron las ${snap.maxRepairs} rondas de corrección por comprobaciones: bloquea el trabajo.`;
     }
   }
   if (from === "REVIEWING" && to === "CONSOLIDATING") {

@@ -87,6 +87,7 @@ test("plantillas no son secretos; JSON, contraseñas con / y KEY_sk- sí", () =>
   assert.equal(redact(["postgres://user", "p@ss@host/db"].join(":")), "postgres://user:[REDACTADO]@host/db");
   assert.ok(findSecret(`${"Authorization"}: Basic dXNlcjpwYXNzd29yZA==`));
   assert.equal(findSecret(`${"Authorization"}: Bearer $TOKEN`), null);
+  assert.ok(findSecret(["https://svc", `${"A".repeat(300)}@host/x`].join(":")));
 });
 
 test("redact oculta credenciales con forma reconocible", () => {

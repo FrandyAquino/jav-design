@@ -29,10 +29,16 @@ function command(name: CheckName, shotsDir: string): [string, string[]] {
   }
 }
 
-/** Entorno de las comprobaciones sin credenciales: las pruebas no las necesitan y así no acaban en un log. */
-function childEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { FORCE_COLOR: "0" };
-  for (const [k, v] of Object.entries(process.env)) if (!/TOKEN|SECRET|PASSWORD|API_KEY|_KEY$|CREDENTIAL/i.test(k)) env[k] = v;
+/**
+ * Entorno de las comprobaciones por lista blanca: lo que necesitan node, npm, tsx y Chrome, nada más.
+ * Evita que credenciales del entorno (SSH_AUTH_SOCK, AWS_*, DATABASE_URL…) acaben en un log. No es un
+ * sandbox: los archivos de ~ siguen al alcance del código que se prueba.
+ */
+const ENV_ALLOW = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|TEMP|TMP|LANG|LC_[A-Z]+|TERM|TZ|DISPLAY|NODE_[A-Z_]+|npm_config_[a-z_]+|NPM_CONFIG_[A-Z_]+|(HTTPS?|NO|ALL)_PROXY|(https?|no|all)_proxy|CHROME_PATH|PUPPETEER_[A-Z_]+|PLAYWRIGHT_[A-Z_]+|SSL_CERT_FILE|SSL_CERT_DIR|COLORTERM|JAV_[A-Z_]+|XDG_[A-Z_]+|CI|__CF_USER_TEXT_ENCODING)$/;
+
+export function childEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) if (ENV_ALLOW.test(k) && !/TOKEN|SECRET|PASSWORD|AUTH|API_KEY/i.test(k)) env[k] = v;
   env.FORCE_COLOR = "0";
   return env;
 }

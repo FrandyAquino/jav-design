@@ -10,17 +10,19 @@
  *   npx tsx scripts/factory.ts advance <id> <ESTADO|resume> [--reason "…"]
  *   npx tsx scripts/factory.ts check <id> [typecheck test build ui-shots]
  *   npx tsx scripts/factory.ts run-start <id> <code-review|design|security> <agente>   (antes de lanzar cada revisor)
+ *   npx tsx scripts/factory.ts review-run <id> [carril…] [--provider carril=claude|codex] [--allow-codex-home-read] [--model carril=m] [--budget-usd 3]
  *   npx tsx scripts/factory.ts review <id> <code-review|design|security> --candidate <c> --file <informe.md> [--provider claude] [--model sonnet]
  *   npx tsx scripts/factory.ts artifact <id> spec <ruta>
  *   npx tsx scripts/factory.ts run-start <id> <rol> <agente> [--provider claude] [--model opus]   → imprime runId
  *   npx tsx scripts/factory.ts run-finish <id> <runId> <succeeded|failed|cancelled> [--note "…"]
  *   npx tsx scripts/factory.ts resolve <id> <huella> <false-positive|accepted-risk> --reason "…"
+ *   npx tsx scripts/factory.ts grant <id> <1-3> --reason "…"   (solo humano: rondas extra para un trabajo bloqueado)
  *   npx tsx scripts/factory.ts approve <id> <scope|spec|delivery> [--reject] [--note "…"]   (solo humano, en su terminal)
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -28,9 +30,11 @@ import { runCheck } from "./factory/checks.ts";
 import { findSecret, parseReview, redact, stripControl } from "./factory/findings.ts";
 import { fileSha, verifyJob } from "./factory/integrity.ts";
 import {
+  FACTORY_ACTOR,
   HUMAN_PREFIX,
   isReadOnly,
   latestArtifact,
+  receiptsFor,
   reviewsFor,
   STATES,
   TERMINAL,
@@ -39,6 +43,7 @@ import {
   type GateName,
   type JobSnapshot,
   type JobState,
+  type Usage,
   type Workflow,
 } from "./factory/model.ts";
 import {
@@ -55,16 +60,22 @@ import {
   ROLE_AGENTS,
   type CheckName,
 } from "./factory/policy.ts";
+import { DEFAULT_PROVIDER, PROVIDERS, SAFE_MODEL, type Provider, type ReviewTask } from "./factory/providers.ts";
 import { renderReport, renderStatus } from "./factory/render.ts";
+import { resolveProvider, REVIEW_TIMEOUT_MS, runReviewer } from "./factory/reviewers.ts";
 import { append, jobDir, listJobs, loadJob, newJobId, readEvents } from "./factory/store.ts";
 import { agentInfo, branch, brainSnapshot, candidate, dirtyFiles, head, isSecretPath, live, patch } from "./factory/workspace.ts";
 
 // JAV_FACTORY_ROOT solo lo usan las pruebas (un repo temporal); por defecto, este repositorio.
-const ROOT = process.env.JAV_FACTORY_ROOT ? resolve(process.env.JAV_FACTORY_ROOT) : fileURLToPath(new URL("..", import.meta.url));
+const OWN_REPO = fileURLToPath(new URL("..", import.meta.url));
+const ROOT = process.env.JAV_FACTORY_ROOT ? resolve(process.env.JAV_FACTORY_ROOT) : OWN_REPO;
+// CLIs falsos de las pruebas: solo sobre un repositorio que no es este, así no sirven para fingir un revisor aquí.
+const TEST_PROVIDERS_DIR = resolve(ROOT) !== resolve(OWN_REPO) ? process.env.JAV_FACTORY_PROVIDERS_DIR : undefined;
 const DIRECTOR = "director";
-const FACTORY = "fábrica";
+const FACTORY = FACTORY_ACTOR;
 const AGENT_RUN_STALE_MS = 3 * 60 * 60_000;
 const MAX_REQUEST = 20_000;
+const DEFAULT_REVIEW_BUDGET_USD = 3;
 
 class Refused extends Error {}
 
@@ -264,58 +275,239 @@ async function checks(snap: JobSnapshot) {
   }
   if (now.state === "VERIFYING" && !requested.length) {
     if (!failed) now = transition(now, "REVIEWING", "comprobaciones obligatorias en verde", FACTORY);
-    else if (now.verifyRetries < now.created.maxRepairs) now = transition(now, "FIXING", "fallaron comprobaciones obligatorias", FACTORY);
-    else now = transition(now, "BLOCKED", `fallan comprobaciones tras ${now.created.maxRepairs} rondas`, FACTORY);
+    else if (now.verifyRetries < now.maxRepairs) now = transition(now, "FIXING", "fallaron comprobaciones obligatorias", FACTORY);
+    else now = transition(now, "BLOCKED", `fallan comprobaciones tras ${now.maxRepairs} rondas`, FACTORY);
     console.log(`→ ${now.state}`);
     if (now.state === "REVIEWING") printLanes(now);
   }
   if (failed || inconclusive) process.exitCode = 1;
 }
 
-function review(snap: JobSnapshot) {
-  const lane = positional[1];
+/** Agente del carril, si existe y no puede editar (un revisor con Edit/Write no aprueba). */
+function laneAgent(lane: string | undefined) {
   if (!lookup(LANE_AGENTS, lane)) throw new Refused(`Carril no válido: ${lane ?? "(falta)"}. Válidos: ${Object.keys(LANE_AGENTS).join(", ")}.`);
-  if (snap.state !== "REVIEWING") throw new Refused(`Las revisiones se registran en REVIEWING; el trabajo está en ${snap.state}.`);
   const agent = LANE_AGENTS[lane!]!;
   const info = agentInfo(ROOT, agent);
   if (!info) throw new Refused(`No encuentro el agente ${agent} en .claude/agents.`);
   if (!info.readOnly) throw new Refused(`${agent} puede editar: un revisor con Edit/Write no puede aprobar.`);
+  return { lane: lane!, agent, info };
+}
+
+/**
+ * Registra el informe de un revisor sobre el candidato actual y cierra su ejecución. Común a `review`
+ * (informe que trae el director) y `review-run` (lo lanza la fábrica: `launchedBy: "factory"`).
+ */
+function recordReview(
+  snapId: string,
+  lane: string,
+  agent: string,
+  run: { runId: string; candidate?: string },
+  raw: string,
+  meta: { actor: string; provider: string; model: string; launchedBy: "director" | "factory"; costUsd?: number; inputTokens?: number; outputTokens?: number },
+): { verdict: string; findings: number } {
+  const snap = loadJob(ROOT, snapId);
+  if (snap.state !== "REVIEWING") throw new Refused(`El trabajo ya no está en REVIEWING (${snap.state}): no se registra la revisión.`);
   const l = liveOf(snap);
-  const claimed = flag("candidate");
-  if (!claimed) throw new Refused(`Falta --candidate (el candidato que se dio al revisor). Actual: ${l.candidate}.`);
-  if (claimed !== l.candidate) throw new Refused(`El árbol cambió desde que se lanzó la revisión (${claimed} → ${l.candidate}): repite la revisión.`);
-  if (reviewsFor(snap, l.candidate).has(lane!)) throw new Refused(`${lane} ya tiene revisión sobre ${l.candidate}: es inmutable. Si cambias el código, el candidato cambia y toca revisar de nuevo.`);
-  // La revisión responde a una ejecución del revisor abierta sobre este mismo candidato.
-  const run = snap.runs.find((r) => r.role === lane && r.agent === agent && r.candidate === l.candidate && !r.finished);
-  if (!run) throw new Refused(`Antes de lanzar al revisor: run-start ${snap.id} ${lane} ${agent} (ata la ejecución al candidato ${l.candidate}).`);
-  const file = flag("file");
-  const raw = file ? readFileSync(insideRoot(file), "utf8") : readFileSync(0, "utf8");
+  if (run.candidate !== l.candidate) throw new Refused(`El árbol cambió durante la revisión (${run.candidate} → ${l.candidate}): repítela.`);
+  if (reviewsFor(snap, l.candidate).has(lane)) throw new Refused(`${lane} ya tiene revisión sobre ${l.candidate}: es inmutable. Si cambias el código, el candidato cambia y toca revisar de nuevo.`);
   if (!raw.trim()) throw new Refused("El informe del revisor está vacío.");
   const text = redact(raw);
-  const { verdict, findings } = parseReview(lane!, text);
-  if (verdict === "missing") throw new Refused("El informe no termina con `VEREDICTO: APROBADO|CAMBIOS`: no se registra. Pide al revisor que lo repita con el formato de su skill.");
+  const { verdict, findings } = parseReview(lane, text);
+  if (verdict === "missing") throw new Refused("El informe no termina con `VEREDICTO: APROBADO|CAMBIOS`: no se registra. Repite la revisión con el formato de su skill.");
   const dir = join(jobDir(ROOT, snap.id), "reviews");
   mkdirSync(dir, { recursive: true });
-  const digest = createHash("sha256").update(text).digest("hex");
-  const artifactPath = join(dir, `${lane}-${l.candidate.replace("+", "-")}-${digest.slice(0, 8)}.md`);
-  writeFileSync(artifactPath, text);
   const artifactSha256 = createHash("sha256").update(text).digest("hex");
+  const artifactPath = join(dir, `${lane}-${l.candidate.replace("+", "-")}-${artifactSha256.slice(0, 8)}.md`);
+  writeFileSync(artifactPath, text);
+  const { actor, provider, model, launchedBy, ...usage } = meta;
   append(
     ROOT,
     snap.id,
-    DIRECTOR,
-    { type: "review.recorded", data: { lane, agent, provider: flag("provider") ?? "claude", model: flag("model") ?? info.model, candidate: l.candidate, verdict, findings, artifact: relative(ROOT, artifactPath), artifactSha256 } },
-    `review:${lane}:${l.candidate}:${digest}`,
+    actor,
+    { type: "review.recorded", data: { lane, agent, provider, model, candidate: l.candidate, verdict, findings, artifact: relative(ROOT, artifactPath), artifactSha256, launchedBy, ...usage } },
+    `review:${lane}:${l.candidate}:${artifactSha256}`,
   );
-  append(ROOT, snap.id, DIRECTOR, { type: "run.finished", data: { runId: run.runId, status: "succeeded", note: `informe ${digest.slice(0, 12)}` } }, `finish:${run.runId}`);
-  console.log(`${lane}: ${verdict} · ${findings.length} hallazgos (${findings.map((f) => f.severity).join(", ") || "ninguno"})`);
-  const now = loadJob(ROOT, snap.id);
+  const cost = usage.costUsd !== undefined ? ` · ${usage.costUsd.toFixed(2)} USD` : "";
+  append(ROOT, snap.id, actor, { type: "run.finished", data: { runId: run.runId, status: "succeeded", note: `informe ${artifactSha256.slice(0, 12)}${cost}`, ...usage } }, `finish:${run.runId}`);
+  return { verdict, findings: findings.length };
+}
+
+/** Si ya revisaron todos los carriles el mismo candidato, pasa a CONSOLIDATING. */
+function closeReviewing(snapId: string) {
+  const now = loadJob(ROOT, snapId);
+  if (now.state !== "REVIEWING") return;
+  const l = liveOf(now);
   const reviews = reviewsFor(now, l.candidate);
   const pending = planLanes(now, l.files, l.diffLines).lanes.filter((x) => !reviews.has(x.lane));
   if (!pending.length) {
     transition(now, "CONSOLIDATING", "todos los carriles revisaron el mismo candidato", FACTORY);
     console.log("→ CONSOLIDATING (ejecuta `gate`).");
   } else console.log(`Faltan: ${pending.map((p) => p.lane).join(", ")}.`);
+}
+
+function review(snap: JobSnapshot) {
+  const { lane, agent, info } = laneAgent(positional[1]);
+  if (snap.state !== "REVIEWING") throw new Refused(`Las revisiones se registran en REVIEWING; el trabajo está en ${snap.state}.`);
+  const l = liveOf(snap);
+  const claimed = flag("candidate");
+  if (!claimed) throw new Refused(`Falta --candidate (el candidato que se dio al revisor). Actual: ${l.candidate}.`);
+  if (claimed !== l.candidate) throw new Refused(`El árbol cambió desde que se lanzó la revisión (${claimed} → ${l.candidate}): repite la revisión.`);
+  if (reviewsFor(snap, l.candidate).has(lane)) throw new Refused(`${lane} ya tiene revisión sobre ${l.candidate}: es inmutable. Si cambias el código, el candidato cambia y toca revisar de nuevo.`);
+  // La revisión responde a una ejecución del revisor abierta sobre este mismo candidato.
+  const run = snap.runs.find((r) => r.role === lane && r.agent === agent && r.candidate === l.candidate && !r.finished);
+  if (!run) throw new Refused(`Antes de lanzar al revisor: run-start ${snap.id} ${lane} ${agent} (ata la ejecución al candidato ${l.candidate}).`);
+  const file = flag("file");
+  const raw = file ? readFileSync(insideRoot(file), "utf8") : readFileSync(0, "utf8");
+  const r = recordReview(snap.id, lane, agent, run, raw, { actor: DIRECTOR, provider: flag("provider") ?? "claude", model: flag("model") ?? info.model, launchedBy: "director" });
+  console.log(`${lane}: ${r.verdict} · ${r.findings} hallazgos`);
+  closeReviewing(snap.id);
+}
+
+/** `lane=valor,lane=valor` → mapa validado. */
+function laneMap(raw: string | undefined, valid: (v: string) => boolean, what: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const pair of (raw ?? "").split(",").filter(Boolean)) {
+    const parts = pair.split("=");
+    const [lane, value] = parts;
+    if (parts.length !== 2 || !lookup(LANE_AGENTS, lane) || !value || !valid(value)) throw new Refused(`${what} no válido: ${pair}`);
+    out[lane!] = value;
+  }
+  return out;
+}
+
+/**
+ * La fábrica lanza ella misma a los revisores de los carriles pedidos (o de todos los que faltan), en
+ * paralelo y en solo lectura, y registra su informe: el director no toca el texto.
+ */
+async function reviewRun(snap: JobSnapshot) {
+  if (snap.state !== "REVIEWING") throw new Refused(`Las revisiones se lanzan en REVIEWING; el trabajo está en ${snap.state}.`);
+  const l = liveOf(snap);
+  const plan = planLanes(snap, l.files, l.diffLines);
+  const done = reviewsFor(snap, l.candidate);
+  // Cada revisión cuesta: sin repetidos, sin carriles ya revisados sobre este candidato ni fuera del plan.
+  const asked = [...new Set(positional.slice(1))];
+  for (const lane of asked) {
+    if (done.has(lane)) throw new Refused(`${lane} ya tiene revisión sobre ${l.candidate}.`);
+    if (!plan.lanes.some((x) => x.lane === lane)) throw new Refused(`${lane} no es un carril de este trabajo (${plan.lanes.map((x) => x.lane).join(", ")}).`);
+  }
+  // Un carril con una revisión en curso (otro review-run vivo) no se lanza otra vez: se pagaría dos veces.
+  const busy = new Set(snap.runs.filter((r) => !r.finished && r.candidate === l.candidate && r.pid !== undefined && pidIsFactory(r.pid, r.pidStart) && lookup(LANE_AGENTS, r.role)).map((r) => r.role));
+  for (const lane of asked) if (busy.has(lane)) throw new Refused(`${lane} ya tiene una revisión en curso sobre ${l.candidate}.`);
+  const lanes = (asked.length ? asked : plan.lanes.map((x) => x.lane).filter((x) => !done.has(x) && !busy.has(x))).map((x) => laneAgent(x));
+  if (!lanes.length) {
+    if (busy.size) throw new Refused(`Los carriles pendientes ya se están revisando (${[...busy].join(", ")}): espera a que terminen.`);
+    console.log("No falta ningún carril por revisar.");
+    closeReviewing(snap.id);
+    return;
+  }
+  const providers = laneMap(flag("provider"), (v) => (PROVIDERS as readonly string[]).includes(v), "Proveedor");
+  const models = laneMap(flag("model"), (v) => SAFE_MODEL.test(v), "Modelo");
+  const unused = [...Object.keys(providers), ...Object.keys(models)].filter((x) => !lanes.some((y) => y.lane === x));
+  if (unused.length) console.log(`Aviso: ${[...new Set(unused)].join(", ")} no se revisa en esta ejecución; su --provider/--model se ignora.`);
+  const budgetUsd = Number(flag("budget-usd") ?? DEFAULT_REVIEW_BUDGET_USD);
+  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0 || budgetUsd > 50) throw new Refused("--budget-usd entre 0 y 50 por revisor.");
+  const codexLanes = lanes.filter(({ lane }) => (providers[lane] ?? DEFAULT_PROVIDER[lane]) === "codex").map((x) => x.lane);
+  if (codexLanes.length && !flags.has("allow-codex-home-read")) {
+    throw new Refused(`Codex no se puede confinar al repositorio: su sandbox impide escribir, pero puede leer ~ (~/.aws, ~/.ssh) y un documento manipulado podría hacerle copiar un secreto codificado al informe. Si lo aceptas para ${codexLanes.join(", ")}, añade --allow-codex-home-read.`);
+  }
+  if (codexLanes.length) console.log(`Aviso: Codex lee ~, no admite tope de gasto ni informa coste; ${codexLanes.join(", ")} solo tiene el límite de ${REVIEW_TIMEOUT_MS / 60_000} min.`);
+
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  const leaseUntil = new Date(Date.now() + REVIEW_TIMEOUT_MS + 5 * 60_000).toISOString();
+  // Lo que el revisor necesita, en una carpeta temporal fuera del repo (ver más abajo). Se crea antes del try
+  // y todo lo demás va dentro, para que el finally la borre aunque falle la preparación.
+  const inputsDir = mkdtempSync(join(tmpdir(), "jav-factory-inputs-"));
+  try {
+    // Lo que el revisor necesita, preparado por la fábrica en una carpeta temporal fuera del repo: así los
+    // de Claude no necesitan shell ni leer .factory (donde están los informes de los otros revisores).
+    const tag = l.candidate.replace("+", "-");
+    const diffFile = join(inputsDir, `diff-${tag}.patch`);
+    writeFileSync(diffFile, redact(patch(ROOT, snap.created.base)));
+    const receipts = receiptsFor(snap, l.candidate);
+    const shotsSrc = join(jobDir(ROOT, snap.id), "shots", tag);
+    const shotsDir = receipts.get("ui-shots")?.status === "passed" && existsSync(shotsSrc) ? join(inputsDir, "shots") : undefined;
+    if (shotsDir) cpSync(shotsSrc, shotsDir, { recursive: true });
+    const shared = {
+      root: ROOT,
+      base: snap.created.base,
+      candidate: l.candidate,
+      request: snap.created.request,
+      diffFile,
+      inputsDir,
+      files: l.files,
+      shotsDir,
+      checks: [...receipts.values()].map((r) => `${r.name}: ${r.status}`),
+    };
+    // allSettled y cada carril con su try: un fallo inesperado en uno cierra su ejecución y no deja al
+    // otro revisor gastando sin registro.
+    const settled = await Promise.allSettled(
+      lanes.map(async ({ lane, agent, info }) => {
+        const provider = (providers[lane] ?? DEFAULT_PROVIDER[lane] ?? "claude") as Provider;
+        // El modelo del frontmatter también va como argumento: debe tener forma de nombre de modelo.
+        const fromAgent = provider === "claude" && info.model !== "inherit" && SAFE_MODEL.test(info.model) ? info.model : undefined;
+        const model = models[lane] ?? fromAgent;
+        const runId = randomBytes(6).toString("hex");
+        let started = false;
+        const fail = (raw: string, usage: Usage = {}) => {
+          // stderr de un revisor puede citar algo que leyó: redactado y sin secuencias de control.
+          const note = redact(stripControl(raw)).slice(0, 2000);
+          if (started) append(ROOT, snap.id, FACTORY, { type: "run.finished", data: { runId, status: abort.signal.aborted ? "cancelled" : "failed", note, ...usage } }, `finish:${runId}`);
+          return `${lane}: ✗ ${note}`;
+        };
+        try {
+          const bin = resolveProvider(provider, ROOT, TEST_PROVIDERS_DIR);
+          if ("error" in bin) return fail(bin.error);
+          // El pid es el de este proceso (el que registra y cancela), no el del CLI; el binario queda con su hash.
+          append(ROOT, snap.id, FACTORY, { type: "run.started", data: { runId, role: lane, agent, provider, model: model ?? "por defecto", candidate: l.candidate, pid: process.pid, pidStart: processStart(process.pid), leaseUntil, binary: { real: bin.real, sha256: bin.sha256 } } });
+          started = true;
+          console.log(`· ${lane}: ${agent} con ${provider}${model ? `/${model}` : ""}…`);
+          const task: ReviewTask = { ...shared, lane, agent, severities: lane === "security" ? "crítica|alta|media|baja" : "alta|media|baja" };
+          // Se lanza la ruta real cuyo hash se registró, no el enlace del PATH (que podría cambiar entre medias).
+          const res = await runReviewer(provider, task, info, { bin: bin.real, model, budgetUsd, signal: abort.signal });
+          if (!res.ok) {
+            const { model: _m, ...usage } = res.usage ?? {};
+            return fail(res.error, usage);
+          }
+          const usage = { costUsd: res.output.costUsd, inputTokens: res.output.inputTokens, outputTokens: res.output.outputTokens };
+          try {
+            const r = recordReview(snap.id, lane, agent, { runId, candidate: l.candidate }, res.output.text, {
+              actor: FACTORY,
+              provider,
+              model: res.output.model ?? model ?? "por defecto",
+              launchedBy: "factory",
+              ...usage,
+            });
+            const cost = usage.costUsd !== undefined ? ` · ${usage.costUsd.toFixed(2)} USD` : "";
+            return `${lane}: ${r.verdict} · ${r.findings} hallazgos${cost}`;
+          } catch (err) {
+            // El informe ya costó: se guarda (redactado) para auditarlo aunque no cuente.
+            const rejected = join(jobDir(ROOT, snap.id), "reviews", `rejected-${lane}-${runId}.md`);
+            mkdirSync(join(jobDir(ROOT, snap.id), "reviews"), { recursive: true });
+            writeFileSync(rejected, redact(res.output.text));
+            return fail(`${err instanceof Error ? err.message : String(err)} (informe en ${relative(ROOT, rejected)})`, usage);
+          }
+        } catch (err) {
+          // Solo este carril: los demás siguen y se registran (ya están costando).
+          return fail(`error inesperado: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }),
+    );
+    const results = settled.map((r) => (r.status === "fulfilled" ? r.value : `✗ ${String(r.reason)}`));
+    for (const line of results) console.log(line);
+    if (results.some((r) => r.includes("✗"))) process.exitCode = 1;
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    rmSync(inputsDir, { recursive: true, force: true });
+  }
+  if (loadJob(ROOT, snap.id).state === "CANCEL_REQUESTED") {
+    transition(loadJob(ROOT, snap.id), "CANCELLED", "cancelado durante las revisiones", FACTORY);
+    return;
+  }
+  closeReviewing(snap.id);
 }
 
 /** Registro roto → no se decide nada. Reglas cambiadas (guías, agentes, skills u orquestador) → decide una persona. */
@@ -346,7 +538,7 @@ function gate(snap: JobSnapshot) {
   if (specDrift) {
     decision.pass = false;
     decision.blockers.push(specDrift);
-    if (decision.next !== "BLOCKED") decision.next = snap.repairCycles >= snap.created.maxRepairs ? "BLOCKED" : "FIXING";
+    if (decision.next !== "BLOCKED") decision.next = snap.repairCycles >= snap.maxRepairs ? "BLOCKED" : "FIXING";
   }
   if (!broken.length && rulesChanged && !isReadOnly(snap)) {
     // El cambio toca las reglas con las que se juzga: no puede aprobarse a sí mismo.
@@ -365,7 +557,7 @@ function gate(snap: JobSnapshot) {
   const reason = decision.pass ? (decision.humanApproval.length ? `aprobado; requiere persona: ${decision.humanApproval.join("; ")}` : "aprobado") : decision.blockers.slice(0, 5).join("; ");
   const now = transition(snap, decision.next, reason, FACTORY, { gated: true });
   console.log(`→ ${now.state}`);
-  if (now.state === "FIXING") console.log(`Ronda ${now.repairCycles}/${now.created.maxRepairs}: corrige los bloqueos con el builder dueño de cada archivo y vuelve a VERIFYING.`);
+  if (now.state === "FIXING") console.log(`Ronda ${now.repairCycles}/${now.maxRepairs}: corrige los bloqueos con el builder dueño de cada archivo y vuelve a VERIFYING.`);
   if (now.state === "AWAITING_DELIVERY_APPROVAL") console.log(`Pide a la persona que ejecute en su terminal: npx tsx scripts/factory.ts approve ${now.id} delivery`);
   if (!decision.pass) process.exitCode = 1;
 }
@@ -548,6 +740,9 @@ async function main() {
     case "review":
       review(job(positional[0]));
       return;
+    case "review-run":
+      await reviewRun(job(positional[0]));
+      return;
     case "gate":
       gate(job(positional[0]));
       return;
@@ -620,6 +815,20 @@ async function main() {
       console.log(`${print}: ${status} por ${actor}${actor === DIRECTOR ? " (si es alta o crítica, la entrega pedirá aprobación humana)" : ""}.`);
       return;
     }
+    case "grant": {
+      // Más rondas para un trabajo que agotó las suyas: decisión de una persona, nunca del director.
+      const snap = job(positional[0]);
+      const extra = Number(positional[1]);
+      if (!humanTerminal()) throw new Refused("Solo una persona concede rondas, desde su terminal.");
+      if (TERMINAL.includes(snap.state)) throw new Refused(`El trabajo ya está ${snap.state}.`);
+      if (!Number.isInteger(extra) || extra < 1 || extra > 3) throw new Refused("Uso: grant <id> <1-3> --reason \"…\"");
+      const reason = flag("reason");
+      if (!reason) throw new Refused("--reason es obligatorio.");
+      append(ROOT, snap.id, humanActor(), { type: "rounds.granted", data: { extra, reason } });
+      const now = loadJob(ROOT, snap.id);
+      console.log(`Rondas: ${now.repairCycles}/${now.maxRepairs}.${now.state === "BLOCKED" ? ` Reanuda con: npx tsx scripts/factory.ts advance ${now.id} resume` : ""}`);
+      return;
+    }
     case "cancel": {
       const snap = job(positional[0]);
       if (TERMINAL.includes(snap.state)) throw new Refused(`El trabajo ya está ${snap.state}.`);
@@ -631,7 +840,7 @@ async function main() {
       return;
     }
     default:
-      console.error("Uso: npx tsx scripts/factory.ts <new|list|status|lanes|advance|check|review|gate|deliver|approve|artifact|run-start|run-finish|resolve|cancel|recover|report> …");
+      console.error("Uso: npx tsx scripts/factory.ts <new|list|status|lanes|advance|check|review-run|review|gate|deliver|approve|grant|artifact|run-start|run-finish|resolve|cancel|recover|verify|report> …");
       process.exitCode = 2;
   }
 }

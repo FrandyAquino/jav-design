@@ -29,11 +29,28 @@ function repo(): string {
   writeFileSync(join(dir, "AGENTS.md"), "# guía\n");
   git("add", "-A");
   git("commit", "-qm", "base");
+  fakeProviders(dir);
   return dir;
 }
 
+/**
+ * CLIs falsos de claude y codex (fuera del árbol: .factory está ignorado) para probar `review-run` sin red
+ * ni coste. Devuelven el informe de FAKE_REPORT, o uno aprobado por defecto.
+ */
+function fakeProviders(dir: string) {
+  const bin = join(dir, ".factory", "bin");
+  mkdirSync(bin, { recursive: true });
+  const report = "[baja] src/editor/x.tsx:1 — pulido\\nVEREDICTO: APROBADO";
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\n[ "$1" = "--help" ] && { echo "  --restricted  Restricted mode"; exit 0; }\ncat > /dev/null\nprintf '%s' '{"result":"${report}","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}}'\n`, { mode: 0o755 });
+  writeFileSync(
+    join(bin, "codex"),
+    `#!/bin/sh\ncat > /dev/null\nout=""\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done\nprintf '[baja] src/editor/x.tsx:1 — pulido\\nVEREDICTO: APROBADO\\n' > "$out"\necho '{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":3}}'\n`,
+    { mode: 0o755 },
+  );
+}
+
 function cli(dir: string, ...args: string[]) {
-  const r = spawnSync(process.execPath, ["--import", TSX, SCRIPT, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, JAV_FACTORY_ROOT: dir, CLAUDECODE: "1" } });
+  const r = spawnSync(process.execPath, ["--import", TSX, SCRIPT, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, JAV_FACTORY_ROOT: dir, CLAUDECODE: "1", JAV_FACTORY_PROVIDERS_DIR: join(dir, ".factory", "bin") } });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 const ok = (dir: string, ...args: string[]) => {
@@ -160,12 +177,18 @@ function toConsolidating(dir: string, content: string): string {
     append(dir, id, "fábrica", { type: "check.recorded", data: { name, status: "passed", exitCode: 0, candidate: cand, durationMs: 1, log, logSha256 } });
   }
   ok(dir, "advance", id, "REVIEWING");
-  const report = join(dir, ".factory", "ok.md");
-  writeFileSync(report, "[baja] src/editor/x.tsx:1 — pulido\nVEREDICTO: APROBADO\n");
-  for (const [lane, agent] of [["code-review", "jav-code-reviewer"], ["design", "jav-design-critic"]] as const) {
-    ok(dir, "run-start", id, lane, agent);
-    ok(dir, "review", id, lane, "--candidate", cand, "--file", report);
-  }
+  // La fábrica lanza a los dos revisores en paralelo (aquí, los CLIs falsos) y registra su informe.
+  assert.match(cli(dir, "review-run", id, "security").out, /no es un carril/);
+  assert.match(cli(dir, "review-run", id, "--provider", "design=codex").out, /allow-codex-home-read/);
+  const out = ok(dir, "review-run", id, "--provider", "design=codex", "--allow-codex-home-read");
+  assert.match(cli(dir, "review-run", id, "design").out, /se revisan en REVIEWING|se lanzan en REVIEWING/);
+  assert.match(out, /code-review: approved/);
+  assert.match(out, /design: approved/);
+  assert.match(out, /CONSOLIDATING/);
+  const job = loadJob(dir, id);
+  assert.ok(job.reviews.every((r) => r.launchedBy === "factory"));
+  assert.equal(job.reviews.find((r) => r.lane === "code-review")!.costUsd, 0.01);
+  assert.equal(job.reviews.find((r) => r.lane === "design")!.provider, "codex");
   return id;
 }
 
@@ -228,4 +251,70 @@ test("gate bloquea si la spec registrada se editó en disco", () => {
   const r = cli(dir, "gate", id);
   assert.match(r.out, /la spec docs\/specs\/001-x\.md cambió/);
   assert.match(r.out, /FIXING/);
+});
+
+test("review-run sin el proveedor instalado deja el carril sin revisión, sin sustituirlo", () => {
+  const dir = repo();
+  rmSync(join(dir, ".factory", "bin", "codex"));
+  const id = ok(dir, "new", "Auditar seguridad", "--workflow", "audit-only", "--lanes", "security");
+  ok(dir, "advance", id, "REVIEWING");
+  const r = cli(dir, "review-run", id, "--provider", "security=codex", "--allow-codex-home-read");
+  assert.equal(r.code, 1);
+  assert.match(r.out, /codex no está instalado/);
+  assert.equal(loadJob(dir, id).reviews.length, 0);
+  // Sin binario no hay ejecución que abrir (ni coste): nada queda colgado.
+  assert.ok(loadJob(dir, id).runs.every((x) => x.finished));
+  assert.equal(loadJob(dir, id).state, "REVIEWING");
+});
+
+test("un revisor que falla por presupuesto deja su coste registrado y el carril sin revisión", () => {
+  const dir = repo();
+  writeFileSync(join(dir, ".factory", "bin", "claude"), `#!/bin/sh\n[ "$1" = "--help" ] && { echo "--restricted"; exit 0; }\ncat > /dev/null\nprintf '%s' '{"result":"","is_error":true,"total_cost_usd":4.1}'\nexit 1\n`, { mode: 0o755 });
+  const id = ok(dir, "new", "Auditar", "--workflow", "audit-only", "--lanes", "code-review");
+  ok(dir, "advance", id, "REVIEWING");
+  assert.equal(cli(dir, "review-run", id).code, 1);
+  const job = loadJob(dir, id);
+  assert.equal(job.reviews.length, 0);
+  assert.equal(job.runs.at(-1)!.finished?.status, "failed");
+  assert.equal(job.runs.at(-1)!.finished?.costUsd, 4.1);
+});
+
+test("grant solo lo firma una persona, desde su terminal", () => {
+  const dir = repo();
+  const id = ok(dir, "new", "Algo", "--workflow", "audit-only");
+  const r = cli(dir, "grant", id, "1", "--reason", "x");
+  assert.equal(r.code, 1);
+  assert.match(r.out, /Solo una persona/);
+  assert.equal(loadJob(dir, id).maxRepairs, 2);
+});
+
+test("sin --restricted en el claude instalado, review-run no lanza al revisor", () => {
+  const dir = repo();
+  writeFileSync(join(dir, ".factory", "bin", "claude"), `#!/bin/sh\n[ "$1" = "--help" ] && { echo "sin el modo"; exit 0; }\ncat > /dev/null\nprintf '%s' '{"result":"VEREDICTO: APROBADO"}'\n`, { mode: 0o755 });
+  const id = ok(dir, "new", "Auditar", "--workflow", "audit-only", "--lanes", "code-review");
+  ok(dir, "advance", id, "REVIEWING");
+  const r = cli(dir, "review-run", id);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /no admite --restricted/);
+  assert.equal(loadJob(dir, id).reviews.length, 0);
+});
+
+test("un carril repetido o ya revisado no se vuelve a lanzar ni a pagar", () => {
+  const dir = repo();
+  const id = ok(dir, "new", "Auditar", "--workflow", "audit-only", "--lanes", "code-review");
+  ok(dir, "advance", id, "REVIEWING");
+  assert.match(cli(dir, "review-run", id, "--provider", "code-review=claude=x").out, /Proveedor no válido/);
+  ok(dir, "review-run", id, "code-review", "code-review");
+  assert.equal(loadJob(dir, id).runs.filter((r) => r.role === "code-review").length, 1);
+});
+
+test("un CLI que muere sin leer stdin no tumba review-run y su ejecución queda cerrada", () => {
+  const dir = repo();
+  writeFileSync(join(dir, ".factory", "bin", "claude"), `#!/bin/sh\n[ "$1" = "--help" ] && { echo "--restricted"; exit 0; }\nexit 3\n`, { mode: 0o755 });
+  const id = ok(dir, "new", "Auditar", "--workflow", "audit-only", "--lanes", "code-review");
+  ok(dir, "advance", id, "REVIEWING");
+  const r = cli(dir, "review-run", id);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /code-review: ✗/);
+  assert.equal(loadJob(dir, id).runs.at(-1)!.finished?.status, "failed");
 });

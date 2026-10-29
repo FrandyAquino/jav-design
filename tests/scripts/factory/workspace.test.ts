@@ -79,3 +79,60 @@ test("la huella de reglas de HEAD no incluye cambios sin confirmar en AGENTS.md"
   writeFileSync(join(dir, "AGENTS.md"), "# reglas relajadas\n");
   assert.notEqual(brainSnapshot(dir, "HEAD"), brainSnapshot(dir));
 });
+
+test("las comprobaciones y los revisores no heredan credenciales del entorno", async () => {
+  const { childEnv } = await import("../../../scripts/factory/checks.ts");
+  const { reviewerEnv } = await import("../../../scripts/factory/reviewers.ts");
+  const saved = { ...process.env };
+  Object.assign(process.env, { AWS_SECRET_ACCESS_KEY: "x", GITHUB_TOKEN: "x", SSH_AUTH_SOCK: "/tmp/s", OPENAI_API_KEY: "k", HTTPS_PROXY: "http://p", CLAUDE_CODE_OAUTH_TOKEN: "o" });
+  try {
+    const env = childEnv();
+    assert.ok(env.PATH && env.HOME);
+    assert.equal(env.HTTPS_PROXY, "http://p");
+    for (const k of ["AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "OPENAI_API_KEY"]) assert.equal(env[k], undefined, k);
+    // Cada CLI solo ve su propia autenticación.
+    assert.equal(reviewerEnv("codex").OPENAI_API_KEY, "k");
+    assert.equal(reviewerEnv("claude").OPENAI_API_KEY, undefined);
+    assert.equal(reviewerEnv("codex").GITHUB_TOKEN, undefined);
+    assert.equal(reviewerEnv("claude").CLAUDE_CODE_OAUTH_TOKEN, "o");
+    // AWS solo pasa a Claude si va por Bedrock.
+    assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, undefined);
+    process.env.CLAUDE_CODE_USE_BEDROCK = "1";
+    assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, "x");
+    assert.equal(reviewerEnv("codex").AWS_SECRET_ACCESS_KEY, undefined);
+  } finally {
+    process.env = saved;
+  }
+});
+
+test("fuera de las pruebas no se acepta un proveedor dentro del repo o en un directorio temporal", async () => {
+  const { resolveProvider } = await import("../../../scripts/factory/reviewers.ts");
+  const { dir } = repo();
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  try {
+    const res = resolveProvider("claude", dir);
+    assert.ok("error" in res && /no se lanza/.test(res.error), JSON.stringify(res));
+    const forTests = resolveProvider("claude", dir, bin);
+    assert.ok("sha256" in forTests && forTests.sha256.length === 64);
+  } finally {
+    process.env.PATH = saved;
+  }
+});
+
+test("agentInfo da el cuerpo sin frontmatter y las skills que existen", async () => {
+  const { agentInfo } = await import("../../../scripts/factory/workspace.ts");
+  const { dir } = repo();
+  mkdirSync(join(dir, ".claude", "agents"), { recursive: true });
+  mkdirSync(join(dir, ".claude", "skills", "regla"), { recursive: true });
+  writeFileSync(join(dir, ".claude", "skills", "regla", "SKILL.md"), "---\nname: regla\n---\nChecklist de regla");
+  writeFileSync(join(dir, ".claude", "agents", "rev.md"), "---\nname: rev\ntools: Read\nskills:\n  - regla\n  - inexistente\n---\nEres el revisor.\n");
+  const info = agentInfo(dir, "rev")!;
+  assert.equal(info.body.trim(), "Eres el revisor.");
+  assert.deepEqual(info.skills.map((s) => [s.name, s.body.trim()]), [["regla", "Checklist de regla"]]);
+  writeFileSync(join(dir, ".claude", "agents", "sin.md"), "---\nname: sin\ntools: Read\n---\nCuerpo");
+  assert.deepEqual(agentInfo(dir, "sin")!.skills, []);
+});
