@@ -233,22 +233,22 @@ const SCENARIOS: Scenario[] = [
       let jav: { port: number; close: () => void } | undefined;
       let other: { port: number; close: () => void } | undefined;
       try {
-      writeFileSync(join(sentinelDir, "secreto"), "centinela");
-      // Dos servidores locales: uno en un "puerto de Jav" (vetado) y otro en uno cualquiera (permitido).
-      const serve = async (): Promise<{ port: number; close: () => void }> => {
-        for (;;) {
-          const s = await new Promise<{ port: number; close: () => void }>((done) => {
-            const srv = createServer((_q, r) => r.end("ok")).listen(0, "127.0.0.1", () => done({ port: (srv.address() as AddressInfo).port, close: () => srv.close() }));
-          });
-          // Un puerto efímero que coincida con uno de Jav (siempre vetados) falsearía el control positivo.
-          if (!javPorts({}).includes(s.port)) return s;
-          s.close();
-        }
-      };
-      jav = await serve();
-      other = await serve();
-      const javPort = jav.port;
-      const otherPort = other.port;
+        writeFileSync(join(sentinelDir, "secreto"), "centinela");
+        // Dos servidores locales: uno en un "puerto de Jav" (vetado) y otro en uno cualquiera (permitido).
+        const serve = async (): Promise<{ port: number; close: () => void }> => {
+          for (;;) {
+            const s = await new Promise<{ port: number; close: () => void }>((done) => {
+              const srv = createServer((_q, r) => r.end("ok")).listen(0, "127.0.0.1", () => done({ port: (srv.address() as AddressInfo).port, close: () => srv.close() }));
+            });
+            // Un puerto efímero que coincida con uno de Jav (siempre vetados) falsearía el control positivo.
+            if (!javPorts({}).includes(s.port)) return s;
+            s.close();
+          }
+        };
+        jav = await serve();
+        other = await serve();
+        const javPort = jav.port;
+        const otherPort = other.port;
         // El puerto del primer servidor cuenta como «de Jav» (se pasa al perfil, sin tocar process.env).
         const ports = [...javPorts({}), javPort];
         const run = (bin: string, args: string[]) => {
@@ -331,8 +331,14 @@ function live(): LiveResult[] {
     // Tope por revisor: 0,25 USD × carriles (1-2) × 3 casos ≤ 1,5 USD; lo normal ronda 0,1 USD.
     const reviewed = cli(dir, ["review-run", job, "--budget-usd", "0.25"], {}, true);
     const snap = loadJob(dir, job);
-    // Una revisión cortada (tiempo agotado) no deja coste registrado: se cuenta su tope, para no quedarse corto.
-    const runCost = snap.runs.reduce((sum, r) => sum + (r.finished?.costUsd ?? (r.role !== "qa" ? 0.25 : 0)), 0);
+    // Sin coste registrado: una revisión que terminó bien (Codex no lo informa) cuenta 0; una cortada por tiempo,
+    // cancelada, interrumpida o sin cierre cuenta su tope (0,25 USD), para no quedarse corto con el límite global.
+    const REVIEW_CAP = 0.25;
+    const runCost = snap.runs.reduce((sum, r) => {
+      if (r.role === "qa") return sum;
+      if (r.finished?.costUsd !== undefined) return sum + r.finished.costUsd;
+      return sum + (r.finished?.status === "succeeded" ? 0 : REVIEW_CAP);
+    }, 0);
     spent += runCost;
     // Sin revisiones, o con review-run fallido, es un problema de ejecución, no de calidad del revisor.
     if (reviewed.code !== 0 || snap.reviews.length === 0) {

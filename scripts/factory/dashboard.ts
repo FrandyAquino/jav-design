@@ -9,6 +9,13 @@ import { totalUsage, type JobSnapshot, type JobState } from "./model.ts";
 const esc = (v: unknown) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/** Qué gate firma la persona en cada estado de espera (uno nuevo sin entrada aquí no muestra comando). */
+const GATE_BY_STATE: Partial<Record<JobState, string>> = {
+  AWAITING_SCOPE_APPROVAL: "scope",
+  AWAITING_SPEC_APPROVAL: "spec",
+  AWAITING_DELIVERY_APPROVAL: "delivery",
+};
+
 const TONE: Partial<Record<JobState, string>> = {
   COMPLETED: "ok",
   PR_READY: "ok",
@@ -37,7 +44,7 @@ function jobCard(j: JobSnapshot): string {
     <ol class="history">${j.history.map((h) => `<li><code>${esc(h.to)}</code> <span class="meta">${esc(h.at.slice(0, 19).replace("T", " "))} · ${esc(h.actor)}</span>${h.reason ? ` — ${esc(h.reason.slice(0, 300))}` : ""}</li>`).join("")}</ol>
     ${j.receipts.length ? `<h3>Comprobaciones</h3><table><tr><th>Comprobación</th><th>Estado</th><th>Sandbox</th><th>Candidato</th></tr>${j.receipts.map((r) => `<tr><td>${esc(r.name)}</td><td class="${r.status === "passed" ? "ok" : "bad"}">${esc(r.status)}</td><td>${esc(r.sandbox ?? "—")}</td><td><code>${esc(r.candidate)}</code></td></tr>`).join("")}</table>` : ""}
     ${lastByLane.size ? `<h3>Revisiones (última por carril)</h3><table><tr><th>Carril</th><th>Proveedor</th><th>Lanzada por</th><th>Veredicto</th><th>Hallazgos</th><th>Coste</th></tr>${[...lastByLane.values()].map((r) => `<tr><td>${esc(r.lane)}</td><td>${esc(r.provider)}/${esc(r.model)}</td><td>${r.launchedBy === "factory" ? "fábrica" : "director"}</td><td class="${r.verdict === "approved" ? "ok" : "bad"}">${esc(r.verdict)}</td><td>${r.findings.length}</td><td>${r.costUsd !== undefined ? `${r.costUsd.toFixed(2)} USD` : "—"}</td></tr>`).join("")}</table>` : ""}
-    ${findings.length ? `<h3>Hallazgos</h3><ul class="findings">${findings.slice(0, 40).map((f) => `<li><span class="sev ${esc(f.severity)}">${esc(f.severity)}</span> ${f.file ? `<code>${esc(f.file)}${f.line ? `:${f.line}` : ""}</code> ` : ""}${esc(f.title)}${j.resolutions.get(f.fingerprint) ? ` <em>(${esc(j.resolutions.get(f.fingerprint)!.status)})</em>` : ""}</li>`).join("")}</ul>` : ""}
+    ${findings.length ? `<h3>Hallazgos</h3><ul class="findings">${findings.slice(0, 40).map((f) => `<li><span class="sev ${esc(f.severity)}">${esc(f.severity)}</span> ${f.file ? `<code>${esc(f.file)}${f.line ? `:${esc(f.line)}` : ""}</code> ` : ""}${esc(f.title)}${j.resolutions.get(f.fingerprint) ? ` <em>(${esc(j.resolutions.get(f.fingerprint)!.status)})</em>` : ""}</li>`).join("")}</ul>` : ""}
     ${j.approvals.length ? `<h3>Aprobaciones</h3><ul>${j.approvals.map((a) => `<li>${esc(a.gate)}: ${esc(a.decision)} por ${esc(a.actor)}</li>`).join("")}</ul>` : ""}
   </div>
 </details>`;
@@ -91,7 +98,7 @@ code { font: 12px ui-monospace, monospace; }
   <div class="stat"><b class="bad">${count((j) => j.state === "BLOCKED" || j.state === "FAILED")}</b><span class="meta">bloqueados o fallidos</span></div>
   <div class="stat"><b>${cost.toFixed(2)}</b><span class="meta">USD registrados</span></div>
 </div>
-${waiting.map((j) => `<div class="alert">${esc(j.id)} espera tu aprobación (${esc(j.state)}): <code>npx tsx scripts/factory.ts approve ${esc(j.id)} ${j.state === "AWAITING_SPEC_APPROVAL" ? "spec" : j.state === "AWAITING_SCOPE_APPROVAL" ? "scope" : "delivery"}</code></div>`).join("")}
+${waiting.map((j) => `<div class="alert">${esc(j.id)} espera tu aprobación (${esc(j.state)})${GATE_BY_STATE[j.state] ? `: <code>npx tsx scripts/factory.ts approve ${esc(j.id)} ${GATE_BY_STATE[j.state]}</code>` : ""}</div>`).join("")}
 ${broken.length ? `<div class="alert">No se pudo leer el registro de: ${broken.map(esc).join(", ")}</div>` : ""}
 ${sorted.map(jobCard).join("\n")}
 </main>
