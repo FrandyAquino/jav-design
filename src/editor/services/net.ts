@@ -45,10 +45,13 @@ function send(message: unknown) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
 
-/** Ops sobre la página activa del editor (el servidor la usa para insertar en la raíz y validar). */
-export const sendOps = (ops: Op[], intent?: string) => {
+/**
+ * Ops sobre la página activa del editor (el servidor la usa para insertar en la raíz y validar).
+ * `variables` se aplica antes de las ops en el mismo commit: crear una variable y usarla se deshace de una vez.
+ */
+export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, Variable | null>) => {
   const page = useEditor.getState().pageId;
-  send({ type: "ops", ops, intent, ...(page ? { page } : {}) });
+  send({ type: "ops", ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
 };
 /** Cuánto se espera el eco `{type:"page"}` de un cambio de página local antes de volver a aceptar la del servidor. */
 const PAGE_ECHO_MS = 2000;

@@ -125,7 +125,17 @@ export function SizeInput({ label, value, measured, onCommit }: { label: string;
   );
 }
 
-export function ColorInput({ value, onCommit, allowEmpty = true }: { value: string | undefined; onCommit: (v: string | null) => void; allowEmpty?: boolean }) {
+export function ColorInput({
+  value,
+  onCommit,
+  allowEmpty = true,
+  placeholder = "Sin color",
+}: {
+  value: string | undefined;
+  onCommit: (v: string | null) => void;
+  allowEmpty?: boolean;
+  placeholder?: string;
+}) {
   const doc = useEditor((s) => s.doc)!;
   const resolved = value ? resolveColor(doc, value) : undefined;
   const isHex = !!resolved && /^#[0-9a-f]{6}$/i.test(resolved);
@@ -144,7 +154,7 @@ export function ColorInput({ value, onCommit, allowEmpty = true }: { value: stri
           onChange={(e) => onCommit(e.target.value)}
         />
       </label>
-      <input className={`${inputClass} font-mono text-[11px]`} placeholder="Sin color" {...draft} />
+      <input className={`${inputClass} font-mono text-[11px]`} placeholder={placeholder} {...draft} />
       {colorVars.length > 0 && (
         <select
           className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md border border-transparent bg-field text-center text-[12px] text-muted outline-none transition-colors hover:border-line hover:text-fg focus:border-accent"

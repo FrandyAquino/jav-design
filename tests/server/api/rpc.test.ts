@@ -251,3 +251,18 @@ test("sin page, batch/findSpace/getNodes/screenshot/exportHtml/importKit usan la
   const kits = at(await rpc.listKits({}), "kits") as { id: string }[];
   assert.equal(at(await rpc.importKit({ kit: kits[0].id, includeDemo: false }), "page"), second.id);
 });
+
+test("batch con variables: variable y usos en un solo commit (un deshacer) y nada si el lote falla", async () => {
+  const id = store.active;
+  await rpc.batch({ ops: [{ op: "insert", node: { id: "card", type: "rect", fill: "#F4F3EF" } }] });
+  await rpc.batch({ ops: [{ op: "update", id: "card", props: { fill: "$color.f4f3ef" } }], variables: { "color.f4f3ef": { type: "color", value: "#F4F3EF" } } });
+  let doc = await store.get(id);
+  assert.equal(doc.variables["color.f4f3ef"]?.value, "#F4F3EF");
+  store.undo(id, "Tú");
+  doc = await store.get(id);
+  assert.equal(doc.variables["color.f4f3ef"], undefined);
+  assert.equal(doc.pages[0]!.children[0]!.fill, "#F4F3EF");
+  await assert.rejects(rpc.batch({ ops: [{ op: "update", id: "nope", props: { fill: "$x" } }], variables: { x: { type: "color", value: "#000000" } } }));
+  assert.equal((await store.get(id)).variables.x, undefined);
+  await assert.rejects(rpc.batch({ ops: [{ op: "delete", id: "card" }], variables: { bad: { type: "color", value: "url(x)" } } }));
+});

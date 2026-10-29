@@ -1,5 +1,6 @@
 import { toPng } from "html-to-image";
-import { pageById } from "../../core/model/pages.ts";
+import { pageById, pageOf } from "../../core/model/pages.ts";
+import { resolveColor } from "../../core/render/resolve.ts";
 import { waitForIcons } from "../lib/canvasIcons.ts";
 import { worldEl } from "../lib/dom.ts";
 import { useEditor } from "../state/store.ts";
@@ -108,8 +109,12 @@ function worldMapper(world: HTMLElement, zoom: number) {
   return (r: DOMRect): WorldRect => ({ x: (r.left - origin.left) / zoom, y: (r.top - origin.top) / zoom, w: r.width / zoom, h: r.height / zoom });
 }
 
-function canvasBackground() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--color-canvas").trim() || "#101014";
+/** Fondo de la captura: el de la página indicada (si lo tiene); si no, el del editor. */
+function canvasBackground(pageId: string | undefined) {
+  const doc = useEditor.getState().doc;
+  const page = doc && pageId ? pageById(doc, pageId) : undefined;
+  const own = doc && page ? resolveColor(doc, page.background) : undefined;
+  return own ?? (getComputedStyle(document.documentElement).getPropertyValue("--color-canvas").trim() || "#101014");
 }
 
 function offscreenHost() {
@@ -175,10 +180,9 @@ async function captureNode(el: HTMLElement, scale: number): Promise<ScreenshotRe
  * Región del mundo (px de canvas) con el fondo del lienzo: se clonan los nodos de primer nivel
  * que la cortan y se desplazan en un host fuera de pantalla. No depende del zoom ni de la UI.
  */
-async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number) {
+async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string) {
   const toWorld = worldMapper(world, zoom);
   const s = fitScale(region.w, region.h, scale);
-  const background = canvasBackground();
   const host = offscreenHost();
   const box = document.createElement("div");
   box.style.cssText = `position:relative;overflow:hidden;width:${region.w}px;height:${region.h}px;background:${background}`;
@@ -203,18 +207,18 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
 }
 
 /** Nodo con `context` px de canvas alrededor, tal como se ve en el lienzo. */
-async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number): Promise<ScreenshotResult> {
+async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number, background: string): Promise<ScreenshotResult> {
   const zoom = zoomOf(el);
   const node = worldMapper(world, zoom)(el.getBoundingClientRect());
   const w = el.offsetWidth;
   const h = el.offsetHeight;
-  const shot = await captureRegion(world, zoom, { x: node.x - context, y: node.y - context, w: w + 2 * context, h: h + 2 * context }, scale);
+  const shot = await captureRegion(world, zoom, { x: node.x - context, y: node.y - context, w: w + 2 * context, h: h + 2 * context }, scale, background);
   const c = Math.round(context * shot.scale);
   return { ...shot, context, nodeRect: { x: c, y: c, width: Math.round(w * shot.scale), height: Math.round(h * shot.scale) } };
 }
 
 /** Página entera: unión de sus raíces visibles, sin contexto. */
-async function capturePage(world: HTMLElement, pageName: string, scale: number): Promise<ScreenshotResult> {
+async function capturePage(world: HTMLElement, pageName: string, scale: number, background: string): Promise<ScreenshotResult> {
   const roots = [...world.children].filter(visible);
   if (!roots.length) throw new Error(`la página «${pageName}» no tiene nada visible que capturar`);
   const zoom = zoomOf(roots[0]);
@@ -223,7 +227,7 @@ async function capturePage(world: HTMLElement, pageName: string, scale: number):
   const x = Math.min(...rects.map((r) => r.x));
   const y = Math.min(...rects.map((r) => r.y));
   const region = { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
-  const shot = await captureRegion(world, zoom, region, scale);
+  const shot = await captureRegion(world, zoom, region, scale, background);
   return { ...shot, context: 0 };
 }
 
@@ -251,6 +255,8 @@ export async function screenshot(req: ScreenshotRequest): Promise<ScreenshotResu
   const pageName = page?.name ?? req.page ?? "activa";
   const world = worldEl();
   const id = typeof req.id === "string" && req.id ? req.id : undefined;
+  // La página se decide aquí (no por el DOM): la del nodo, la pedida o la activa.
+  const background = canvasBackground(id && doc ? pageOf(doc, id)?.id : (page?.id ?? useEditor.getState().pageId));
 
   const run = async (w: HTMLElement): Promise<ScreenshotResult> => {
     if (id) {
@@ -258,12 +264,12 @@ export async function screenshot(req: ScreenshotRequest): Promise<ScreenshotResu
       if (!el) throw new Error(`el nodo "${id}" no está renderizado en el editor`);
       // Con contexto entran también los vecinos: se espera a todo el mundo.
       const warning = await settle(context > 0 ? w : el, `"${id}"`);
-      const shot = await (context > 0 ? captureWithContext(el, w, context, scale) : captureNode(el, scale));
+      const shot = await (context > 0 ? captureWithContext(el, w, context, scale, background) : captureNode(el, scale));
       if (warning) shot.warnings = [warning];
       return shot;
     }
     const warning = await settle(w, `la página «${pageName}»`);
-    const shot = await capturePage(w, pageName, scale);
+    const shot = await capturePage(w, pageName, scale, background);
     if (warning) shot.warnings = [warning];
     return shot;
   };

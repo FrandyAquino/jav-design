@@ -3,7 +3,7 @@ import { cloneDocumentData } from "../model/clone.ts";
 import { FALLBACK_ICON, iconWarning } from "../render/icons.ts";
 import { newId } from "../model/id.ts";
 import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "../model/pages.ts";
-import { JavValidationError, parseNodeInput, parseUpdateProps, reservedKeyMessage, reservedSegment, type NodeInput } from "../model/schema.ts";
+import { JavValidationError, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, type NodeInput } from "../model/schema.ts";
 import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
 
@@ -24,6 +24,7 @@ export type Op =
   | { op: "repeat"; id: string; parent?: string | null; page?: string; index?: number; items: unknown }
   | { op: "addPage"; name: string; index?: number; as?: string }
   | { op: "renamePage"; page: string; name: string }
+  | { op: "updatePage"; page: string; props: unknown }
   | { op: "movePage"; page: string; index: number }
   | { op: "duplicatePage"; page: string; name?: string; as?: string }
   | { op: "deletePage"; page: string };
@@ -628,6 +629,21 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       ctx.entries.push({ index, op: "renamePage", page: before, name: page.name });
       return;
     }
+    case "updatePage": {
+      const page = pageRef(doc, ctx, op.page);
+      const props = op.props;
+      if (!props || typeof props !== "object" || Array.isArray(props)) throw new Error('updatePage necesita "props", p. ej. {"background":"#F4F3EF"}');
+      const keys = Object.keys(props);
+      const unknown = keys.filter((k) => k !== "background");
+      if (unknown.length) throw new Error(`updatePage: prop desconocida "${unknown[0]}"; solo admite background (para el nombre usa renamePage)`);
+      const raw = (props as { background?: unknown }).background;
+      if (raw === undefined) throw new Error('updatePage necesita props.background (un color, $variable o null para quitarlo)');
+      if (raw === null) delete page.background;
+      else page.background = parsePageBackground(raw, "props.background");
+      touchPage(ctx, page.id);
+      ctx.entries.push({ index, op: "updatePage", page: pageLabel(page), keys });
+      return;
+    }
     case "movePage": {
       const page = pageRef(doc, ctx, op.page);
       if (typeof op.index !== "number" || !Number.isInteger(op.index)) throw new Error('movePage necesita "index" (entero, 0 = la primera)');
@@ -657,7 +673,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       if (demoted > 0) {
         ctx.warnings.push(`op[${index}] · los componentes de «${page.name}» se copiaron como frames normales; las instancias siguen apuntando a los originales`);
       }
-      const copy: JavPage = { id, name, children };
+      const copy: JavPage = { id, name, ...(page.background !== undefined ? { background: page.background } : {}), children };
       if (op.as) bind(ctx, op.as, id);
       doc.pages.splice(doc.pages.indexOf(page) + 1, 0, copy);
       touchPage(ctx, id);
@@ -690,7 +706,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
     }
     default:
       throw new Error(
-        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat, o una op de página (addPage, renamePage, movePage, duplicatePage, deletePage)`,
+        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat, o una op de página (addPage, renamePage, updatePage, movePage, duplicatePage, deletePage)`,
       );
   }
 }

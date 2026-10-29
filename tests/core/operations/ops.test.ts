@@ -600,5 +600,18 @@ test("claves reservadas como alias de página", () => {
 });
 
 test("op desconocida menciona las ops de página", () => {
-  assert.throws(() => applyOps(twoPages(), [{ op: "clonePage", page: "x" } as unknown as Op]), /addPage, renamePage, movePage, duplicatePage, deletePage/);
+  assert.throws(() => applyOps(twoPages(), [{ op: "clonePage", page: "x" } as unknown as Op]), /addPage, renamePage, updatePage, movePage, duplicatePage, deletePage/);
+});
+
+test("updatePage cambia y quita el fondo, valida el color y lo copia al duplicar", () => {
+  const start = starterDocument();
+  const page = start.pages[0]!.id;
+  const { doc, entries, bindings } = applyOps(start, [{ op: "updatePage", page, props: { background: "$jav.surface" } }]);
+  assert.equal(doc.pages[0]!.background, "$jav.surface");
+  assert.match(describeBatch(doc, entries, bindings).summary[0]!, /fondo de la página/);
+  const copy = applyOps(doc, [{ op: "duplicatePage", page }]).doc;
+  assert.equal(copy.pages[1]!.background, "$jav.surface");
+  assert.equal(applyOps(doc, [{ op: "updatePage", page, props: { background: null } }]).doc.pages[0]!.background, undefined);
+  assert.throws(() => applyOps(start, [{ op: "updatePage", page, props: { background: "url(x)" } }]), /background/);
+  assert.throws(() => applyOps(start, [{ op: "updatePage", page, props: { name: "Otra" } }]), /renamePage/);
 });

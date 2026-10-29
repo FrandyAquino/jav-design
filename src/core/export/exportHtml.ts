@@ -1,6 +1,6 @@
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { resolvePage } from "../model/pages.ts";
-import { expandInstance } from "../render/resolve.ts";
+import { expandInstance, resolveColor } from "../render/resolve.ts";
 import { commentSafe } from "../model/safe.ts";
 import { cssText, nodeStyle, parentLayoutOf } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
@@ -50,17 +50,21 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget): string {
   const { id: nodeId, page: pageRef } = typeof target === "string" ? { id: target, page: undefined } : (target ?? {});
   let body: string;
   let title = doc.name;
+  // Fondo del body: el de la página exportada (o la del nodo), si tiene; si no, el papel Jav de siempre.
+  let background = "#f4f3ef";
   if (nodeId) {
     const found = locate(doc, nodeId);
     if (!found) throw new Error(`nodo "${nodeId}" no existe`);
     // El nodo exportado se coloca en el origen, sin importar dónde viva en el canvas.
     const placed = { ...found.node, x: 0, y: 0 };
+    background = resolveColor(doc, found.page.background) ?? background;
     const layout = parentLayoutOf(found.parent) === "root" ? "root" : "none";
     body = render(doc, placed, layout, "    ");
   } else {
     const page = pageRef === undefined ? doc.pages[0] : resolvePage(doc, pageRef);
     if (!page) throw new Error(`página "${pageRef}" no existe; usa el id o el nombre que da jav_get_state`);
     title = `${doc.name} · ${page.name}`;
+    background = resolveColor(doc, page.background) ?? background;
     body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    "))].join("\n");
   }
   return `<!doctype html>
@@ -72,7 +76,7 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget): string {
   <title>${escapeHtml(title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <style>body{margin:0;background:#f4f3ef;font-family:Inter,system-ui,sans-serif}</style>
+  <style>body{margin:0;background:${background};font-family:Inter,system-ui,sans-serif}</style>
 </head>
 <body>
   <div style="position:relative;min-height:100vh">

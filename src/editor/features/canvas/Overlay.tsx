@@ -86,7 +86,12 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
           data-jav-label={l.id}
           data-tip={l.name}
           className={`pointer-events-auto absolute flex min-w-0 items-center gap-1 text-[11px] leading-4 font-medium transition-colors duration-150 motion-reduce:transition-none ${clamped ? "rounded bg-canvas/85 px-1" : "pb-1"} ${
-            l.component ? "text-component" : selection.includes(l.id) ? "text-accent-soft" : "text-muted-hi hover:text-fg"
+            l.component ? "text-component" : selection.includes(l.id)
+                ? "text-accent-soft"
+                : clamped
+                  ? "text-muted-hi hover:text-fg"
+                  : // Sobre el lienzo: el Canvas oscurece estas variables si la página tiene un fondo claro.
+                    "text-[var(--stage-label,var(--color-muted-hi))] hover:text-[var(--stage-label-hover,var(--color-fg))]"
           }`}
           style={{ left: l.r.x, top: clamped ? 4 : l.r.y - 20, maxWidth: Math.min(Math.max(l.r.w, 60), 320) }}
         >

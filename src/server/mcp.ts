@@ -194,7 +194,7 @@ server.registerTool(
       "Con as, @t2 es la copia y @t2.Cita su hijo, usables en ops posteriores.\n" +
       "- stroke.sides ([\"top\"|\"right\"|\"bottom\"|\"left\"]) dibuja el borde solo en esos lados, sin ocupar espacio.\n" +
       "- Un icono que no existe en Lucide no falla: se ve como circle-question-mark y warnings sugiere parecidos.\n" +
-      "- Páginas: addPage, renamePage, movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
+      "- Páginas: addPage, renamePage, updatePage (fondo: props.background), movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
       "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
       "Los ids son globales: un componente en «Componentes» se usa con instancias en cualquier otra página, incluso en el mismo lote.\n" +
       "- Imágenes del chat: src \"attachment:<id>\" en un nodo image coloca un adjunto (máx. 3 MB por imagen y 12 MB por lote).\n" +
@@ -217,6 +217,7 @@ server.registerTool(
               "repeat",
               "addPage",
               "renamePage",
+              "updatePage",
               "movePage",
               "duplicatePage",
               "deletePage",

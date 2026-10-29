@@ -1,5 +1,5 @@
 import { Bot, Frame } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { reorderIndex } from "../../../core/operations/edit.ts";
 import { newId } from "../../../core/model/id.ts";
 import { dropTarget } from "../../../core/library/catalog.ts";
@@ -7,6 +7,9 @@ import type { Op } from "../../../core/operations/ops.ts";
 import { collectIds, locate } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../../core/model/types.ts";
 import { insertImages } from "../../state/actions.ts";
+import { pageById } from "../../../core/model/pages.ts";
+import { resolveColor } from "../../../core/render/resolve.ts";
+import { isLight } from "../../lib/color.ts";
 import { isAbsolute, isLocked, pageRoots, unlockedPath } from "../../lib/doc.ts";
 import { idPath, nodeEl, parentIdOf, type ScreenRect } from "../../lib/dom.ts";
 import { LIBRARY_MIME, clearLibraryDrag, currentLibraryDrag, insertLibraryItem, readLibraryDrag } from "../libraries/insert.ts";
@@ -83,6 +86,15 @@ export function Canvas() {
   const camera = useEditor((s) => s.camera);
   const tool = useEditor((s) => s.tool);
   const fitRequest = useEditor((s) => s.fitRequest);
+  const showGrid = useEditor((s) => s.showGrid);
+  const pageBackground = useEditor((s) => (s.doc ? (pageById(s.doc, s.pageId) ?? s.doc.pages[0])?.background : undefined));
+  const variables = useEditor((s) => s.doc?.variables);
+  // isLight lee un píxel de un canvas: solo cuando cambia el fondo, no en cada frame de pan/zoom.
+  const backdrop = useMemo(() => {
+    const d = useEditor.getState().doc;
+    const background = pageBackground && d ? resolveColor(d, pageBackground) : undefined;
+    return { background, light: background ? isLight(background) : null, gradient: !!background && background.includes("gradient(") };
+  }, [pageBackground, variables]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [space, setSpace] = useState(false);
@@ -409,7 +421,7 @@ export function Canvas() {
       let dy = Math.round(world.y - d.start.y);
       if (!d.moved && Math.abs(dx) + Math.abs(dy) < 2) return;
       d.moved = true;
-      if (d.box && d.snap && !(e.metaKey || e.ctrlKey)) {
+      if (d.box && d.snap && state.snap && !(e.metaKey || e.ctrlKey)) {
         const s = snap(d.box, dx, dy, d.snap);
         dx = s.dx;
         dy = s.dy;
@@ -563,7 +575,11 @@ export function Canvas() {
   const cursor = panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair";
   const grid = 24 * camera.zoom;
   // Con la cuadrícula muy apretada los puntos taparían el fondo: por debajo de 8 px no se dibujan.
-  const dots = grid >= 8;
+  const dots = showGrid && grid >= 8;
+  // Fondo propio de la página: puntos neutros y etiquetas oscuras si es claro.
+  const { background, light, gradient } = backdrop;
+  const dotLayer = dots ? `radial-gradient(${background ? "rgb(128 128 128 / 0.35)" : "var(--color-stage-dot)"} 1px, transparent 1px)` : null;
+  const layers = [dotLayer, gradient ? background : null].filter((l): l is string => !!l);
 
   return (
     <div
@@ -573,10 +589,12 @@ export function Canvas() {
       className="relative h-full w-full overflow-hidden select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       style={{
         cursor,
-        backgroundColor: "var(--color-stage)",
-        backgroundImage: dots ? "radial-gradient(var(--color-stage-dot) 1px, transparent 1px)" : "none",
-        backgroundSize: `${grid}px ${grid}px`,
-        backgroundPosition: `${camera.x}px ${camera.y}px`,
+        backgroundColor: background && !gradient ? background : "var(--color-stage)",
+        backgroundImage: layers.length ? layers.join(", ") : "none",
+        // Los puntos se repiten con la cuadrícula; el degradado de la página cubre el lienzo entero.
+        backgroundSize: [dotLayer ? `${grid}px ${grid}px` : null, gradient ? "100% 100%" : null].filter(Boolean).join(", ") || undefined,
+        backgroundPosition: [dotLayer ? `${camera.x}px ${camera.y}px` : null, gradient ? "0 0" : null].filter(Boolean).join(", ") || undefined,
+        ...(light ? { ["--stage-label" as string]: "rgb(20 19 26 / 0.62)", ["--stage-label-hover" as string]: "rgb(20 19 26 / 0.92)" } : {}),
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

@@ -19,7 +19,7 @@ export interface PageLabel {
 /** Qué hizo cada op del lote; lo rellena `applyOps` y lo formatea `describeBatch`. */
 export interface OpEntry {
   index: number;
-  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat" | "addPage" | "renamePage" | "movePage" | "duplicatePage" | "deletePage";
+  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat" | "addPage" | "renamePage" | "updatePage" | "movePage" | "duplicatePage" | "deletePage";
   /**
    * Ops de nodo: página donde ocurrió (la de destino en insert/move/duplicate/repeat), para el feed y `{p}`.
    * Ops de página: la página afectada (renamePage: con el nombre anterior).
@@ -247,6 +247,10 @@ export function describeBatch(
       }
       case "renamePage":
         return e.page ? `renombró la página «${e.page.name}» a «${e.name ?? pageName(e.page)}»` : `op[${e.index}]`;
+      case "updatePage": {
+        if (!e.page) return `op[${e.index}]`;
+        return `cambió el fondo de la página «${e.page.name}»`;
+      }
       case "movePage":
         return e.page ? `movió la página «${e.page.name}» a la posición ${(e.position ?? 0) + 1}` : `op[${e.index}]`;
       case "duplicatePage": {

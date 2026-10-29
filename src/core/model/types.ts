@@ -84,6 +84,8 @@ export interface Variable {
 export interface JavPage {
   id: string;
   name: string;
+  /** Color del lienzo de la página ($variable o color). Lo usan el editor, las capturas y la exportación HTML. */
+  background?: string;
   children: JavNode[];
 }
 

@@ -39,7 +39,7 @@ function loadOpen(): boolean {
 }
 
 /** Mensajes del núcleo (`pageNameError`) → copy de la UI (A1). `null` = vale. */
-function uiNameError(name: string, doc: JavDocument, exceptId: string): string | null {
+export function uiNameError(name: string, doc: JavDocument, exceptId: string): string | null {
   const err = pageNameError(name, doc, exceptId);
   if (!err) return null;
   if (err.startsWith("ya existe")) return "Ya hay una página con ese nombre";

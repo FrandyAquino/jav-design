@@ -35,6 +35,23 @@ export interface AgentPresence {
   at: number;
 }
 
+/** Preferencia booleana del lienzo guardada en localStorage (por defecto activada). */
+function loadFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function saveFlag(key: string, value: boolean) {
+  try {
+    localStorage.setItem(key, value ? "1" : "0");
+  } catch {
+    // Sin almacenamiento: se recuerda solo en esta sesión.
+  }
+}
+
 function loadFollow(): boolean {
   try {
     return localStorage.getItem("jav.follow") !== "0";
@@ -142,6 +159,14 @@ interface EditorState {
   /** La cámara sigue al agente mientras trabaja. */
   follow: boolean;
   setFollow: (follow: boolean) => void;
+  /** Cuadrícula de puntos del lienzo. */
+  showGrid: boolean;
+  setShowGrid: (show: boolean) => void;
+  /** Imanes al mover (⌘ los desactiva mientras se arrastra). */
+  snap: boolean;
+  setSnap: (snap: boolean) => void;
+  /** Diálogo de atajos («?»). */
+  shortcutsOpen: boolean;
   error: string | null;
   tab: InspectorTab;
   /** Paneles laterales visibles (capas a la izquierda; diseño, variables y agente a la derecha). Se ocultan juntos. */
@@ -195,6 +220,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   flash: {},
   presence: {},
   follow: loadFollow(),
+  showGrid: loadFlag("jav.canvas.grid"),
+  snap: loadFlag("jav.canvas.snap"),
+  shortcutsOpen: false,
   error: null,
   tab: "design",
   panels: loadPanels(),
@@ -244,6 +272,14 @@ export const useEditor = create<EditorState>((set, get) => ({
   },
   togglePanels: () => get().setPanels(!get().panels),
   requestFit: (ids) => set((s) => ({ fitRequest: s.fitRequest + 1, fitTarget: ids?.length ? ids : null })),
+  setShowGrid: (showGrid) => {
+    saveFlag("jav.canvas.grid", showGrid);
+    set({ showGrid });
+  },
+  setSnap: (snap) => {
+    saveFlag("jav.canvas.snap", snap);
+    set({ snap });
+  },
   setFollow: (follow) => {
     try {
       localStorage.setItem("jav.follow", follow ? "1" : "0");

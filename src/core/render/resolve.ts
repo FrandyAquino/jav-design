@@ -16,7 +16,8 @@ export function resolveColor(doc: JavDocument, value: string | undefined): strin
   if (value === undefined) return undefined;
   const v = resolveValue(doc, value);
   // Un color que no pasa la validación (documento manipulado) se muestra como "falta", nunca se inserta.
-  return typeof v === "string" && isSafeColor(v) ? v : MISSING_COLOR;
+  // Una variable que apunta a otra (`$a` → `$b`) no se encadena: se trata como falta.
+  return typeof v === "string" && isSafeColor(v) && !v.startsWith("$") ? v : MISSING_COLOR;
 }
 
 export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0): number {

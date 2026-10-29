@@ -99,6 +99,13 @@ const nullableShape = Object.fromEntries(PROP_KEYS.map((k) => [k, propsShape[k].
   [K in PropKey]: z.ZodOptional<z.ZodNullable<(typeof propsShape)[K]>>;
 };
 
+/** Valida el color de fondo de una página (`updatePage`): devuelve el valor o lanza con el motivo. */
+export function parsePageBackground(raw: unknown, where = "background"): string {
+  const r = color.safeParse(raw);
+  if (!r.success) throw new Error(`${where}: ${r.error.issues[0]?.message ?? "color inválido"}`);
+  return r.data;
+}
+
 /** Cambios de un hijo dentro de una instancia: mismas props y reglas que un nodo (sin anidar overrides). */
 const { overrides: _overrides, ...overridableShape } = optionalShape;
 const OverridePatchSchema = z.object(overridableShape).strict();
@@ -219,6 +226,12 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   }
   const pages = Array.isArray(doc.pages) ? doc.pages.filter(isPageObject) : [];
   repairPages(pages, dropped);
+  for (const page of pages) {
+    if (page.background !== undefined && !(typeof page.background === "string" && isSafeColor(page.background))) {
+      delete page.background;
+      dropped.push(`página ${page.id}.background`);
+    }
+  }
   const shape = propsShape as Record<string, z.ZodType>;
   const clean = (target: Record<string, unknown>, where: string) => {
     for (const [key, value] of Object.entries(target)) {
@@ -328,6 +341,9 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
     }
     if (names.has(pageKey(name))) throw new JavValidationError(`${path}.name: ya existe una página «${name.trim()}»`);
     names.set(pageKey(name), path);
+    if (page.background !== undefined && !(typeof page.background === "string" && isSafeColor(page.background))) {
+      throw new JavValidationError(`${path}.background: color inválido`);
+    }
     if (!Array.isArray(children)) throw new JavValidationError(`${path}.children: debe ser una lista de nodos`);
     children.forEach((n, j) => check(n, `${path}.children[${j}]`));
   });

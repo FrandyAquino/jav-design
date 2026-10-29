@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { locate } from "../../core/model/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../services/net.ts";
@@ -226,6 +226,15 @@ export function TopBar() {
           </div>
         )}
       </Popover>
+      <button
+        data-tip="Atajos de teclado"
+        aria-label="Atajos de teclado"
+        aria-keyshortcuts="?"
+        onClick={() => useEditor.setState({ shortcutsOpen: true })}
+        className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
+      >
+        <Keyboard size={14} />
+      </button>
       <span
         role="img"
         aria-label={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}

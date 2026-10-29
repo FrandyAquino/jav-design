@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { transformSync } from "esbuild";
 import { exportHtml } from "../../../src/core/export/exportHtml.ts";
+import { applyOps } from "../../../src/core/operations/ops.ts";
 import { exportReact, themeCss } from "../../../src/core/export/exportReact.ts";
 import { cssSafe } from "../../../src/core/model/safe.ts";
 import { kitDocument } from "../../../src/core/library/kits.ts";
@@ -261,4 +262,11 @@ test("export HTML: un nombre de página malicioso (forzado) sale escapado en el 
   const body = html.slice(html.indexOf("<body>"));
   assert.equal(body.split("<!--").length, body.split("-->").length);
   assert.match(body, /<!-- Página: &lt;\/title&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt; - -&gt; &lt;!- - x -->/);
+});
+
+test("HTML de página: el body toma el fondo de la página (resuelto) o el papel Jav por defecto", () => {
+  const start = starterDocument();
+  assert.match(exportHtml(start, { page: start.pages[0]!.id }), /background:#f4f3ef/);
+  const doc = applyOps(start, [{ op: "updatePage", page: start.pages[0]!.id, props: { background: "#101014" } }]).doc;
+  assert.match(exportHtml(doc, { page: doc.pages[0]!.id }), /body\{margin:0;background:#101014;/);
 });

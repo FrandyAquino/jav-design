@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { locate } from "../../core/model/tree.ts";
 import { Canvas } from "../features/canvas/Canvas.tsx";
 import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
+import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
 import { LayersPanel } from "../features/layers/LayersPanel.tsx";
@@ -43,12 +44,15 @@ function useShortcuts() {
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
       const s = useEditor.getState();
       // Con el menú contextual abierto, las teclas son suyas (Enter activa la opción, no entra en el grupo).
-      if (s.contextMenu) return;
+      if (s.contextMenu || s.shortcutsOpen) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const editable = s.selection.filter((id) => !id.includes("/"));
 
-      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      if (e.key === "?" && !mod && !e.altKey) {
+        e.preventDefault();
+        useEditor.setState({ shortcutsOpen: true });
+      } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
         e.preventDefault();
         openContextMenuAtSelection("canvas");
       } else if (mod && (e.code === "BracketRight" || e.code === "BracketLeft")) {
@@ -260,6 +264,7 @@ export function App() {
         <Inspector />
       </div>
       <ContextMenu />
+      <ShortcutsDialog />
       <TooltipLayer />
     </div>
   );

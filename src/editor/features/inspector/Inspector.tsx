@@ -29,13 +29,14 @@ import { findResolved } from "../../../core/render/resolve.ts";
 import { defaultSize, strokeSides, withSides } from "../../../core/render/style.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavNode, NodeProps, NumValue, StrokeSide } from "../../../core/model/types.ts";
-import { NODE_TYPE_LABEL, isAbsolute, pageRoots } from "../../lib/doc.ts";
+import { NODE_TYPE_LABEL, isAbsolute } from "../../lib/doc.ts";
 import { boundsOf, nodeEl } from "../../lib/dom.ts";
-import { importKit, sendOps, showError, updateNode } from "../../services/net.ts";
+import { sendOps, showError, updateNode } from "../../services/net.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
+import { PagePanel } from "./PagePanel.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
 import { ColorInput, Field, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, Switch, TextArea, TextInput, ToggleGroup, type ToggleOption } from "../../ui/fields.tsx";
 
@@ -90,7 +91,7 @@ function DesignTab() {
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
   if (!doc) return null;
-  if (selection.length === 0) return <DocumentInfo />;
+  if (selection.length === 0) return <PagePanel />;
   if (selection.length > 1) {
     return (
       <Section title={`${selection.length} capas seleccionadas`}>
@@ -492,95 +493,6 @@ function IconButton({ title, onClick, children }: { title: string; onClick: () =
     >
       {children}
     </button>
-  );
-}
-
-const SHORTCUTS: [string, string][] = [
-  ["V", "Seleccionar"],
-  ["F · R · O · T", "Frame, rectángulo, elipse, texto"],
-  ["H / Espacio", "Mover lienzo"],
-  ["⌘ + rueda", "Zoom"],
-  ["Doble clic", "Entrar en grupo / editar texto"],
-  ["F2 · doble clic en Capas", "Renombrar capa"],
-  ["⌘ clic", "Seleccionar lo más profundo"],
-  ["Arrastre en vacío", "Selección múltiple"],
-  ["⌘C · ⌘X · ⌘V", "Copiar, cortar, pegar"],
-  ["⌘D", "Duplicar"],
-  ["⌘G · ⇧⌘G", "Agrupar · desagrupar"],
-  ["⇧A", "Auto layout"],
-  ["⌘ al arrastrar", "Sin imanes"],
-  ["⌘Z · ⇧⌘Z", "Deshacer · rehacer"],
-  ["⌘⌥K", "Convertir en componente"],
-  ["⇧1", "Ajustar a pantalla"],
-  ["⌘\\", "Mostrar u ocultar paneles"],
-  ["⌘] · ⌘[", "Subir · bajar una capa (⌥ al frente · al fondo)"],
-  ["⇧⌘H · ⇧⌘L", "Ocultar · bloquear"],
-  ["⇧2", "Zoom a la selección"],
-  ["Clic derecho · ⇧F10", "Menú de acciones"],
-];
-
-function DocumentInfo() {
-  const doc = useEditor((s) => s.doc)!;
-  const screens = useEditor((s) => pageRoots(s.doc, s.pageId).length);
-  const stats = useMemo(() => {
-    let nodes = 0;
-    let comps = 0;
-    const visit = (ns: JavNode[]) => ns.forEach((n) => (nodes++, n.reusable && comps++, n.children && visit(n.children)));
-    for (const p of doc.pages) visit(p.children);
-    return { nodes, comps };
-  }, [doc]);
-  return (
-    <div>
-      <Section title={doc.name}>
-        <div className="grid grid-cols-2 gap-2 text-center">
-          <Stat value={doc.pages.length} label="Páginas" />
-          <Stat value={screens} label="Pantallas" />
-          <Stat value={stats.comps} label="Componentes" />
-          <Stat value={Object.keys(doc.variables).length} label="Variables" />
-        </div>
-      </Section>
-      <Section title="Kits de componentes">
-        {[
-          { id: "shadcn", name: "shadcn/ui", detail: "Button, Input, Card, Tabs, Alert…", marker: "sh-kit" },
-          { id: "jav", name: "Jav Kit", detail: "Button, Badge, StatCard", marker: "jav-kit" },
-        ].map((k) => {
-          const present = !!locate(doc, k.marker);
-          return (
-            <button
-              key={k.id}
-              disabled={present}
-              data-tip={present ? `${k.name} ya está en este documento` : `Importar ${k.name}`}
-              onClick={() => importKit(k.id)}
-              className="flex items-center gap-2.5 rounded-md bg-field px-2.5 py-2 text-left transition-colors enabled:hover:bg-panel-hi disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Component size={14} className="shrink-0 text-component" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[12px] text-fg">{k.name}</span>
-                <span className="block truncate text-[11px] text-muted">{present ? "Ya está en este documento" : k.detail}</span>
-              </span>
-              {!present && <Plus size={13} className="text-muted" />}
-            </button>
-          );
-        })}
-      </Section>
-      <Section title="Atajos">
-        {SHORTCUTS.map(([k, v]) => (
-          <div key={k} className="flex justify-between gap-3 text-[11px]">
-            <span className="text-muted">{v}</span>
-            <kbd className="font-mono whitespace-nowrap text-fg">{k}</kbd>
-          </div>
-        ))}
-      </Section>
-    </div>
-  );
-}
-
-function Stat({ value, label }: { value: number; label: string }) {
-  return (
-    <div className="rounded-md bg-field py-2">
-      <div className="text-[15px] font-semibold text-fg tabular-nums">{value}</div>
-      <div className="truncate px-0.5 text-[11px] tracking-tight text-muted" data-tip={label}>{label}</div>
-    </div>
   );
 }
 

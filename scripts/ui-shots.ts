@@ -256,6 +256,29 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
       await p.eval(`(() => { const v = document.querySelector('[data-jav-world]')?.parentElement; const r = v?.getBoundingClientRect(); if (!r) return; const x = r.right - 40, y = r.bottom - 120; document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); })()`);
     },
   },
+  "page-panel": {
+    about: "Pestaña Diseño sin selección: página, lienzo, colores, tipografía y exportar",
+    run: async (p) => {
+      await p.tab("Diseño");
+      await p.key("Escape", "Escape", 27);
+      await p.key("Escape", "Escape", 27);
+    },
+  },
+  "page-background": {
+    about: "Fondo de página claro: lienzo, puntos neutros y etiquetas oscuras (se deshace al terminar)",
+    run: async (p) => {
+      await p.tab("Diseño");
+      await p.key("Escape", "Escape", 27);
+      await p.key("Escape", "Escape", 27);
+      await p.eval(`(() => { const el = document.querySelector('input[placeholder="Por defecto"]'); if (!el) return; el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "#F4F3EF"); el.dispatchEvent(new Event("input", { bubbles: true })); el.blur(); })()`);
+      await new Promise((r) => setTimeout(r, 400));
+      backgroundPage = await p.eval<string>(`document.querySelector('input[placeholder="Nombre de la página"]')?.value ?? ""`);
+    },
+  },
+  shortcuts: {
+    about: "Diálogo de atajos abierto desde el botón de la barra superior",
+    run: async (p) => void (await p.click('button[aria-label="Atajos de teclado"]')),
+  },
   variables: { about: "Pestaña Variables", run: async (p) => void (await p.tab("Variables")) },
   "agent-empty": {
     about: "Chat de agentes vacío",
@@ -992,6 +1015,9 @@ async function selectShotLayout(p: Page) {
   if (!(await p.click('[data-layer-id="shot-layout"]'))) throw new Error("no encontré la capa shot-layout");
   await p.wait(300);
 }
+/** Página a la que «page-background» puso fondo (por nombre), para quitárselo tras la captura. */
+let backgroundPage = "";
+
 async function dropShotLayout() {
   if (!layoutSeeded) return;
   layoutSeeded = false;
@@ -1065,6 +1091,7 @@ const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s
 
 // Estados donde el foco o el menú abierto es justo lo que se quiere ver (blur cerraría el menú o quitaría el anillo).
 const KEEP_FOCUS = new Set([
+  "shortcuts",
   "context-menu",
   "context-menu-layers",
   "context-menu-empty",
@@ -1340,6 +1367,8 @@ for (const name of wanted) {
   const file = join(OUT, `${name}.png`);
   writeFileSync(file, Buffer.from(String(shot.result?.data), "base64"));
   report.push({ state: name, about: STATES[name]!.about, file });
+  // El fondo de página se guarda en el documento aislado: se quita para no teñir los estados siguientes.
+  if (name === "page-background" && backgroundPage) await rpcBatch([{ op: "updatePage", page: backgroundPage, props: { background: null } }]);
   if (name === "inspector-select-menu") {
     await page.key("Escape", "Escape", 27);
     await dropShotLayout(); // no altera los estados siguientes

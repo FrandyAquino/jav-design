@@ -15,7 +15,7 @@ export type EditorMessage =
   | { type: "create"; name: string; template?: string }
   | { type: "kit"; kit: string; includeDemo?: boolean }
   | { type: "page"; id: string }
-  | { type: "ops"; ops: Op[]; intent?: string; page?: string }
+  | { type: "ops"; ops: Op[]; intent?: string; page?: string; variables?: Record<string, Variable | null> }
   | { type: "undo" }
   | { type: "redo" }
   | { type: "selection"; ids: string[] }
@@ -74,7 +74,13 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
         return store.setActivePage(store.active, msg.id);
       case "ops":
         // Sin `page`, la activa (la que resuelve rpc.batch).
-        return rpc.batch({ ops: msg.ops, intent: msg.intent, agent: USER, ...(typeof msg.page === "string" && msg.page ? { page: msg.page } : {}) });
+        return rpc.batch({
+          ops: msg.ops,
+          intent: msg.intent,
+          agent: USER,
+          ...(typeof msg.page === "string" && msg.page ? { page: msg.page } : {}),
+          ...(msg.variables !== undefined ? { variables: msg.variables } : {}),
+        });
       case "kit":
         return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: USER });
       case "undo":

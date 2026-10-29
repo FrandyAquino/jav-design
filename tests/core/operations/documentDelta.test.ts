@@ -95,3 +95,10 @@ test("malformed deltas cannot mutate source state or pollute prototypes", () => 
   }
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
 });
+
+test("el fondo de una página viaja en el delta aunque nombre e hijos no cambien", () => {
+  const before = blankDocument("Fondo");
+  const after = info(before, [{ op: "updatePage", page: before.pages[0]!.id, props: { background: "#F4F3EF" } }]);
+  const applied = applyDocumentDelta(before, wire(createDocumentDelta(before, after)));
+  assert.equal(applied.pages[0]!.background, "#F4F3EF");
+});

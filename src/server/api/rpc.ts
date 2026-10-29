@@ -85,6 +85,17 @@ export function pageParam(doc: JavDocument, p: Params, active?: string): JavPage
 
 const pageRef = (page: JavPage) => ({ id: page.id, name: page.name });
 
+/** Parche de variables validado (nombre no reservado, valor con su esquema; null = borrar). */
+function cleanVariables(raw: unknown): Record<string, Variable | null> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error('falta "variables"');
+  const clean: Record<string, Variable | null> = {};
+  for (const [name, v] of Object.entries(raw)) {
+    if (reservedSegment(name)) throw new Error(reservedKeyMessage(name));
+    clean[name] = v === null ? null : parseVariable(v, name);
+  }
+  return clean;
+}
+
 /** Métodos RPC por nombre: los comparten el MCP (`POST /api/rpc`), el editor (WebSocket) y la exportación HTTP. */
 export type Rpc = Record<string, Handler>;
 
@@ -202,7 +213,16 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       // no queda entre la lectura y el commit.
       const ops = await resolveAttachmentSources(p.ops as Op[], attachments);
       return exclusive(id, async () => {
-        const doc = await store.get(id);
+        let doc = await store.get(id);
+        // Variables del mismo lote (crear una variable y usarla): un solo commit, un solo paso de deshacer.
+        if (p.variables !== undefined) {
+          const vars = cleanVariables(p.variables);
+          doc = cloneDocumentData(doc);
+          for (const [name, value] of Object.entries(vars)) {
+            if (value === null) delete doc.variables[name];
+            else doc.variables[name] = value;
+          }
+        }
         const page = pageFor(doc, id, p);
         const result = applyOps(doc, ops, { page: page.id });
         const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
@@ -223,13 +243,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async setVariables(p) {
-      const patch = p.variables as Record<string, Variable | null>;
-      if (!patch || typeof patch !== "object") throw new Error('falta "variables"');
-      const clean: Record<string, Variable | null> = {};
-      for (const [name, v] of Object.entries(patch)) {
-        if (reservedSegment(name)) throw new Error(reservedKeyMessage(name));
-        clean[name] = v === null ? null : parseVariable(v, name);
-      }
+      const clean = cleanVariables(p.variables);
       const id = docId(p);
       await exclusive(id, () => store.setVariables(id, clean, typeof p.agent === "string" ? p.agent : "Jav Agent"));
       return { ok: true };

@@ -229,3 +229,14 @@ test("nextPageName y copyPageName", () => {
   assert.ok(long.endsWith(" (copia)"));
   assert.ok(isSafePageName(long));
 });
+
+test("background de página: validateDocument rechaza uno inválido y repairDocument lo descarta", () => {
+  const doc = validateDocument(v1([{ id: "a", type: "rect" }]));
+  doc.pages[0]!.background = "#101014";
+  assert.equal(validateDocument(doc).pages[0]!.background, "#101014");
+  (doc.pages[0] as { background?: unknown }).background = "url(javascript:x)";
+  assert.throws(() => validateDocument(doc), /background/);
+  const dropped = repairDocument(doc);
+  assert.equal(doc.pages[0]!.background, undefined);
+  assert.ok(dropped.some((d) => d.endsWith(".background")));
+});

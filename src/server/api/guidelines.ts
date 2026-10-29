@@ -13,6 +13,7 @@ el padre tiene que estar en esa página. duplicate y repeat sin parent ni page d
 Ops de página (página = id, nombre sin distinguir mayúsculas o @alias del lote):
 - {"op":"addPage","name":"Componentes","index":0,"as":"comp"}   → index opcional (0 = la primera; sin él, al final)
 - {"op":"renamePage","page":"@comp","name":"Sistema"}
+- {"op":"updatePage","page":"Pantallas","props":{"background":"$jav.paper"}}   → color del lienzo de la página (null lo quita); sale en capturas y HTML
 - {"op":"movePage","page":"Pantallas","index":0}
 - {"op":"duplicatePage","page":"Pantallas","name":"Pantallas v2","as":"v2"}  → ids nuevos; los componentes copiados pasan a frames normales
 - {"op":"deletePage","page":"Borrador"}   → borra la página y sus nodos; no se puede borrar la última
