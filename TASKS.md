@@ -30,13 +30,13 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ## Sprint 1 · Núcleo visual (P1)
 
-### 1.1 Temas en variables y alias · `core` `editor` `server`
-- [ ] Variables con valor por tema (columnas: Claro, Oscuro…) y varios ejes de tema (p. ej. Modo y Dispositivo).
-- [ ] Alias: una variable puede apuntar a otra (`$color.primary` → `$blue.600`).
-- [ ] Tema aplicado por frame (se hereda en el subárbol) y en instancias.
-- [ ] Panel de Variables con columnas por tema y selector de tema en el Inspector.
-- [ ] Exportación: `theme.css` con `@media`/clase `.dark` y HTML respetando el tema.
-- [ ] MCP: `jav_set_variables` y guías con temas. Kits Jav y shadcn con claro/oscuro.
+### 1.1 Temas en variables y alias · `core` `editor` `server` · hecho en 1ca9256
+- [x] Variables con valor por tema (columnas: Claro, Oscuro…) y varios ejes de tema (p. ej. Modo y Dispositivo).
+- [x] Alias: una variable puede apuntar a otra (`$color.primary` → `$blue.600`).
+- [x] Tema aplicado por frame (se hereda en el subárbol) y en instancias.
+- [x] Panel de Variables con columnas por tema y selector de tema en el Inspector.
+- [x] Exportación: `theme.css` con `@media`/clase `.dark` y HTML respetando el tema.
+- [x] MCP: `jav_set_variables` y guías con temas. Kits Jav y shadcn con claro/oscuro.
 - Hecho cuando: cambiar un frame a Oscuro repinta todo su contenido y exporta igual.
 
 ### 1.2 Tipografía completa · `core` `editor` `export`
