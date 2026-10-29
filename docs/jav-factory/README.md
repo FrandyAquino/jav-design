@@ -72,6 +72,33 @@ hace la fábrica; `advance` no puede forzarlas.
 - **Entrega.** `deliver` escribe parche (redactado, sin `.env*` ni claves) y borrador de PR; nunca hace commit,
   push ni PR.
 
+## Entrada desde GitHub y Sentry
+
+- **Fuentes de confianza.** Solo una persona, en su terminal, decide qué repositorios y proyectos pueden
+  abrir trabajos: `trust github <owner/repo>` y `trust sentry <proyecto>` (`--remove` para quitar; `sources`
+  para verlas). Se guardan en `.factory/trusted-sources.json`, que `factory-improve.sh` no deja editar.
+- **Issue.** `new --from-issue owner/repo#n` (o la URL de github.com) lo lee con `gh issue view` (sin
+  shell) y solo si está abierto. Título y cuerpo se redactan, se les quitan secuencias de control y
+  correos, se acotan a 8000 caracteres y entran en el pedido entre comillas, como datos de un tercero. Con
+  etiqueta de bug el flujo es `bugfix`; si no, `feature`.
+- **Incidente de Sentry.** `new --from-sentry .factory/inbox/sentry/evento.json` lee un evento o issue
+  exportado (la fábrica no usa tokens de Sentry). El proyecto lo declara el propio archivo, así que no basta
+  con que sea de confianza: el archivo tiene que estar en `.factory/inbox/sentry/`, donde lo deja una persona
+  (`factory-improve.sh` no deja escribir ahí). Rutas de usuario (`/Users/x`) se sustituyen por `~`. Solo toma título, culpable, proyecto, entorno, release, recuento y marcos de la pila de
+  la app; descarta `request`, `user`, `breadcrumbs` y contexto, donde vive la PII. Siempre `bugfix`.
+- **Siempre con persona.** Todo trabajo que viene de fuera exige aprobar la spec antes de construir. Un
+  repositorio de confianza no es un autor de confianza: en uno público cualquiera abre issues; el pedido
+  muestra el autor. Los mensajes de excepción de Sentry se redactan (credenciales, correos, rutas de usuario)
+  pero pueden llevar otros datos de clientes; revisa la spec antes de aprobar. En modo desatendido
+  (`factory-improve.sh`, que fija `JAV_FACTORY_UNATTENDED`) el orquestador se niega a abrir trabajos desde
+  fuera. `gh` solo habla con github.com (se descarta `GH_HOST`).
+- **Sin duplicados.** Un mismo issue (sin distinguir mayúsculas), o el mismo incidente en la misma release, no
+  abre dos trabajos vivos. Comprobar y crear van bajo un mismo candado (atómico entre procesos). Si el
+  registro de algún trabajo no se puede leer, la fábrica no adivina: se niega hasta que lo revises.
+  Los orígenes `github:` y `sentry:` no se pueden poner a mano con `--source`.
+- **Sin webhooks.** La fábrica no recibe eventos: alguien trae el issue o el incidente mientras la app está
+  abierta. Un receptor de webhooks sería un servicio aparte, con su propia autenticación.
+
 ## Límites (léelos antes de confiar)
 
 El registro **no está firmado**. Cualquier agente con shell en este repo puede escribir en

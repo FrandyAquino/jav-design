@@ -131,6 +131,8 @@ export type EventBody =
         requireSpecApproval: boolean;
         /** Carriles pedidos explícitamente (audit-only no tiene diff del que deducirlos). */
         lanes?: string[];
+        /** sha256 del contenido externo (issue o incidente) del que salió el trabajo. */
+        payloadSha256?: string;
       };
     }
   | { type: "state.changed"; data: { from: JobState; to: JobState; reason: string; resume?: boolean } }

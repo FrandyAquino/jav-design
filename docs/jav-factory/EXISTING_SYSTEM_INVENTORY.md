@@ -70,7 +70,7 @@ crítico/seguridad (audit) o los gates (review) sobre el estado actual o el diff
 | Pantallas en Jav Design (Inbox, Job Details…) | **No en esta fase.** La fábrica no está dentro de la app; meterla sería rediseñar la app para otro propósito. Vistas: `status` (terminal) y `report` (Markdown). | — |
 | IPC / preload / proceso worker de Electron | **No aplica**: no hay plugin en Electron. Las comprobaciones corren en un proceso CLI propio, fuera del editor. | — |
 | Adaptadores Claude/Codex | **Añadido (fase 2).** `review-run` lanza los revisores con `claude -p --restricted` (agente como system prompt) o `codex exec -s read-only`, con sus propias restricciones, no las del chat del editor (Claude `--restricted` —comprobado en el CLI instalado antes de lanzar—, sin shell, confinado al repo, sin acceso a `.factory` y con las entradas en una carpeta temporal; Codex en sandbox de solo lectura, que sí puede leer `~`) y entorno por lista blanca, y registra informe, tokens y coste. Todos los carriles van con Claude `--restricted` por defecto; Codex es opcional y explícito porque no se puede confinar al repo. | `scripts/factory/{providers,reviewers}.ts` |
-| GitHub / Sentry | **Fase 3.** `--source` ya guarda el origen. Nunca webhooks en el escritorio. | — |
+| GitHub / Sentry | **Añadido (fase 3).** `new --from-issue` (con `gh`) y `new --from-sentry` (JSON exportado), solo desde fuentes que una persona marcó con `trust`; texto externo redactado y como datos, sin PII de Sentry, deduplicado y con aprobación de spec obligatoria. Nunca webhooks en el escritorio. | `scripts/factory/intake.ts` |
 
 ## 4. Fronteras de confianza y limitaciones honestas
 
@@ -100,7 +100,7 @@ crítico/seguridad (audit) o los gates (review) sobre el estado actual o el diff
    Codex (Claude `--restricted` por defecto; Codex opcional), en solo lectura por banderas, con tokens y coste por revisión y
    presupuesto por revisor de Claude (`--budget-usd`; Codex no admite tope); rondas extra solo por persona (`grant`). Falta: presupuesto
    total por trabajo y revisión incremental.
-3. **Fase 3.** `new --source github:<url>` con `gh issue view` (texto como datos, repositorio de confianza
-   fijo), importación de incidentes de Sentry redactados.
+3. **Fase 3 (hecha).** `new --from-issue` con `gh issue view` y `new --from-sentry` con un evento exportado,
+   desde fuentes de confianza fijadas por una persona (`trust`); sin webhooks.
 4. **Fase 4.** Vista de trabajos dentro de la app (si se quiere), sandbox real para comprobaciones,
    suite de evaluación con casos históricos de `.factory/runs/`.

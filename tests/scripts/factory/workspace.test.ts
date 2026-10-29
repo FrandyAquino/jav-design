@@ -97,8 +97,17 @@ test("las comprobaciones y los revisores no heredan credenciales del entorno", a
     assert.equal(reviewerEnv("claude").CLAUDE_CODE_OAUTH_TOKEN, "o");
     // AWS solo pasa a Claude si va por Bedrock.
     assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, undefined);
-    process.env.CLAUDE_CODE_USE_BEDROCK = "0";
-    assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, undefined);
+    for (const off of ["0", "false", "no"]) {
+      process.env.CLAUDE_CODE_USE_BEDROCK = off;
+      assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, undefined, off);
+    }
+    process.env.CLAUDE_CODE_USE_BEDROCK = "TRUE";
+    assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, "x");
+    delete process.env.CLAUDE_CODE_USE_BEDROCK;
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = "/g.json";
+    assert.equal(reviewerEnv("claude").GOOGLE_APPLICATION_CREDENTIALS, undefined);
+    process.env.CLAUDE_CODE_USE_VERTEX = "true";
+    assert.equal(reviewerEnv("claude").GOOGLE_APPLICATION_CREDENTIALS, "/g.json");
     process.env.CLAUDE_CODE_USE_BEDROCK = "1";
     assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, "x");
     assert.equal(reviewerEnv("codex").AWS_SECRET_ACCESS_KEY, undefined);
@@ -144,13 +153,17 @@ test("findBinary salta un directorio o un archivo no ejecutable con el nombre de
   const { dir } = repo();
   const a = join(dir, "a");
   const b = join(dir, "b");
+  const c = join(dir, "c");
   mkdirSync(join(a, "claude"), { recursive: true });
   mkdirSync(b);
+  mkdirSync(c);
   writeFileSync(join(b, "claude"), "#!/bin/sh\n", { mode: 0o644 });
+  writeFileSync(join(c, "claude"), "#!/bin/sh\n", { mode: 0o755 });
   const saved = process.env.PATH;
-  process.env.PATH = `${a}:${b}`;
+  process.env.PATH = `${a}:${b}:${c}`;
   try {
-    assert.ok(findBinary("claude") !== join(a, "claude") && findBinary("claude") !== join(b, "claude"));
+    // Salta el directorio y el no ejecutable, y encuentra el ejecutable válido que viene después.
+    assert.equal(findBinary("claude"), join(c, "claude"));
   } finally {
     process.env.PATH = saved;
   }

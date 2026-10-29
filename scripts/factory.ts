@@ -5,6 +5,8 @@
  *
  *   npx tsx scripts/factory.ts new "<pedido>" [--workflow feature|bugfix|ui-change|refactor|review-only|audit-only]
  *                              [--lanes design,security] [--aprobar-spec] [--max-repairs 2] [--source manual] [--allow-dirty]
+ *   npx tsx scripts/factory.ts new --from-issue <owner/repo#n | URL> | --from-sentry <evento.json>   (fuentes de confianza)
+ *   npx tsx scripts/factory.ts trust github <owner/repo> | trust sentry <proyecto> [--remove]   (solo humano) · sources
  *   npx tsx scripts/factory.ts list | recover
  *   npx tsx scripts/factory.ts status|lanes|report|gate|deliver|cancel <id>
  *   npx tsx scripts/factory.ts advance <id> <ESTADO|resume> [--reason "…"]
@@ -21,7 +23,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -62,8 +64,10 @@ import {
 } from "./factory/policy.ts";
 import { DEFAULT_PROVIDER, PROVIDERS, SAFE_MODEL, type Provider, type ReviewTask } from "./factory/providers.ts";
 import { renderReport, renderStatus } from "./factory/render.ts";
-import { resolveProvider, REVIEW_TIMEOUT_MS, runReviewer } from "./factory/reviewers.ts";
-import { append, jobDir, listJobs, loadJob, newJobId, readEvents } from "./factory/store.ts";
+import { resolveProvider, resolveTool, REVIEW_TIMEOUT_MS, runReviewer } from "./factory/reviewers.ts";
+import { issueIntake, parseIssueRef, REPO_RE, sentryIntake } from "./factory/intake.ts";
+import { append, jobDir, jobsDir, listJobs, loadJob, newJobId, readEvents, tryLoadJob, withDirLock } from "./factory/store.ts";
+import { childEnv } from "./factory/checks.ts";
 import { agentInfo, branch, brainSnapshot, candidate, dirtyFiles, head, isSecretPath, live, patch } from "./factory/workspace.ts";
 
 // JAV_FACTORY_ROOT solo lo usan las pruebas (un repo temporal); por defecto, este repositorio.
@@ -163,9 +167,11 @@ function printLanes(snap: JobSnapshot) {
 }
 
 function activeWriteJob(): JobSnapshot | undefined {
-  return listJobs(ROOT)
-    .map((id) => loadJob(ROOT, id))
-    .find((j) => !TERMINAL.includes(j.state) && !isReadOnly(j));
+  const jobs = listJobs(ROOT).map((id) => ({ id, job: tryLoadJob(ROOT, id) }));
+  // Un registro ilegible podría ser un trabajo que escribe: no se ignora en silencio.
+  const broken = jobs.find((x) => !x.job);
+  if (broken) throw new Refused(`No puedo leer el registro de ${broken.id}: podría ser un trabajo que escribe en este árbol. Revísalo antes de abrir otro.`);
+  return jobs.map((x) => x.job!).find((j) => !TERMINAL.includes(j.state) && !isReadOnly(j));
 }
 
 function processStart(pid: number): string | undefined {
@@ -510,6 +516,89 @@ async function reviewRun(snap: JobSnapshot) {
   closeReviewing(snap.id);
 }
 
+// ── Entrada externa (fase 3) ──────────────────────────────────────────
+
+const SENTRY_PROJECT_RE = /^[\w.-]{1,100}$/;
+const TRUSTED_FILE = () => join(ROOT, ".factory", "trusted-sources.json");
+
+function readTrusted(): { github: string[]; sentry: string[] } {
+  try {
+    const raw = JSON.parse(readFileSync(TRUSTED_FILE(), "utf8")) as { github?: unknown; sentry?: unknown };
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+    return { github: list(raw.github).filter((r) => REPO_RE.test(r)).map((r) => r.toLowerCase()), sentry: list(raw.sentry).filter((p) => SENTRY_PROJECT_RE.test(p)) };
+  } catch {
+    return { github: [], sentry: [] };
+  }
+}
+
+function writeTrusted(trusted: { github: string[]; sentry: string[] }, by: string) {
+  mkdirSync(join(ROOT, ".factory"), { recursive: true });
+  // tmp + rename: un corte a mitad no deja el archivo truncado.
+  const tmp = `${TRUSTED_FILE()}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ ...trusted, updatedBy: by, updatedAt: new Date().toISOString() }, null, 2)}\n`);
+  renameSync(tmp, TRUSTED_FILE());
+}
+
+/** Issue de GitHub de un repositorio de confianza, leído con `gh` (sin shell; el texto es de un tercero). */
+async function fromIssue(raw: string) {
+  const ref = parseIssueRef(raw);
+  if (!ref) throw new Refused(`Referencia de issue no válida: ${stripControl(raw).slice(0, 80)} (usa owner/repo#n o la URL de github.com).`);
+  if (!readTrusted().github.includes(ref.repo)) throw new Refused(`${ref.repo} no es un repositorio de confianza. Una persona lo añade con: npx tsx scripts/factory.ts trust github ${ref.repo}`);
+  // Mismas defensas que con los revisores: nada dentro del repo ni en un directorio temporal.
+  const tool = await resolveTool("gh", ROOT, TEST_PROVIDERS_DIR);
+  if ("error" in tool) throw new Refused(tool.error);
+  const gh = tool.real;
+  let json: unknown;
+  try {
+    // Entorno por lista blanca más la autenticación de gh, y fuera del repo: gh no necesita nada más.
+    const env = childEnv();
+    // Sin GH_HOST/GH_ENTERPRISE_*: los repositorios de confianza son de github.com, no de otro host.
+    for (const [k, v] of Object.entries(process.env)) if (/^(GH_TOKEN|GITHUB_TOKEN|GH_CONFIG_DIR)$/.test(k)) env[k] = v;
+    const out = execFileSync(gh, ["issue", "view", String(ref.number), "--repo", ref.repo, "--json", "number,title,body,url,state,labels,author"], { encoding: "utf8", timeout: 60_000, maxBuffer: 10 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], env, cwd: tmpdir() });
+    json = JSON.parse(out);
+  } catch (err) {
+    throw new Refused(`gh no pudo leer ${ref.repo}#${ref.number}: ${redact(stripControl(err instanceof Error ? err.message : String(err))).slice(0, 300)}`);
+  }
+  const res = issueIntake(ref, json);
+  if ("error" in res) throw new Refused(res.error);
+  return res;
+}
+
+/** Donde una persona deja los incidentes exportados: el agente desatendido no puede escribir aquí. */
+const SENTRY_INBOX = () => join(ROOT, ".factory", "inbox", "sentry");
+
+/**
+ * Incidente de Sentry exportado a JSON (el CLI no habla con la API de Sentry: nada de tokens aquí). El
+ * proyecto lo declara el propio archivo, así que no basta: el archivo debe estar en la bandeja que deja una
+ * persona (.factory/inbox/sentry/), y su proyecto en la lista de confianza.
+ */
+function fromSentry(file: string) {
+  let json: unknown;
+  let abs: string;
+  try {
+    abs = insideRoot(resolve(ROOT, file));
+  } catch {
+    abs = "";
+  }
+  const inbox = existsSync(SENTRY_INBOX()) ? realpathSync(SENTRY_INBOX()) : "";
+  if (!abs || !inbox || !abs.startsWith(`${inbox}/`)) throw new Refused("El incidente debe estar en .factory/inbox/sentry/ (lo deja ahí una persona tras exportarlo de Sentry).");
+  if (statSync(abs).size > 5 * 1024 * 1024) throw new Refused("El incidente pesa más de 5 MB: exporta solo el evento.");
+  try {
+    json = JSON.parse(readFileSync(abs, "utf8"));
+  } catch {
+    throw new Refused("El archivo del incidente no es JSON válido.");
+  }
+  if (typeof json !== "object" || json === null || Array.isArray(json)) throw new Refused("El JSON no es un evento o issue de Sentry.");
+  const ev = json as { project?: { slug?: unknown }; projectSlug?: unknown };
+  const project = (typeof ev.project === "object" && ev.project !== null ? ev.project.slug : undefined) ?? ev.projectSlug;
+  if (typeof project !== "string" || !readTrusted().sentry.includes(project)) {
+    throw new Refused(`El proyecto de Sentry ${typeof project === "string" ? stripControl(project).slice(0, 60) : "(sin proyecto)"} no es de confianza. Una persona lo añade con: npx tsx scripts/factory.ts trust sentry <proyecto>`);
+  }
+  const res = sentryIntake(json);
+  if ("error" in res) throw new Refused(res.error);
+  return res;
+}
+
 /** Registro roto → no se decide nada. Reglas cambiadas (guías, agentes, skills u orquestador) → decide una persona. */
 function integrity(snap: JobSnapshot): { broken: string[]; rulesChanged: boolean } {
   return { broken: verifyJob(ROOT, readEvents(ROOT, snap.id)), rulesChanged: snap.created.brainSnapshot !== brainSnapshot(ROOT) };
@@ -638,10 +727,18 @@ async function approve(snap: JobSnapshot) {
 async function main() {
   switch (cmd) {
     case "new": {
-      const request = positional[0] && stripControl(positional[0]).trim();
-      if (!request) throw new Refused('Uso: new "<pedido>" [--workflow …]');
+      // Desde fuera (issue o incidente) o a mano; el origen externo fija pedido, flujo y aprobación de spec.
+      if ((flags.has("from-issue") || flags.has("from-sentry")) && process.env.JAV_FACTORY_UNATTENDED) {
+        throw new Refused("En una ejecución desatendida (factory-improve.sh) no se abren trabajos desde fuera: tráelos en una sesión con una persona.");
+      }
+      const intake = flag("from-issue") ? await fromIssue(flag("from-issue")!) : flag("from-sentry") ? fromSentry(flag("from-sentry")!) : null;
+      const request = intake?.request ?? (positional[0] && stripControl(positional[0]).trim());
+      if (!request) throw new Refused('Uso: new "<pedido>" [--workflow …] | new --from-issue <o/r#n> | new --from-sentry <evento.json>');
       if (request.length > MAX_REQUEST) throw new Refused(`El pedido supera ${MAX_REQUEST} caracteres.`);
-      const workflow = (flag("workflow") ?? "feature") as Workflow;
+      const source = intake?.source ?? flag("source") ?? "manual";
+      if (!intake && /^\s*(github|sentry)\s*:/i.test(source)) throw new Refused("Los orígenes github: y sentry: los fija --from-issue / --from-sentry.");
+
+      const workflow = (flag("workflow") ?? intake?.workflow ?? "feature") as Workflow;
       if (!WORKFLOWS.includes(workflow)) throw new Refused(`Flujo no válido: ${workflow}. Válidos: ${WORKFLOWS.join(", ")}.`);
       const lanes = flag("lanes")?.split(",").map((s) => s.trim()).filter(Boolean);
       const badLane = lanes?.find((x) => !lookup(LANE_AGENTS, x));
@@ -658,22 +755,34 @@ async function main() {
         }
       }
       const id = newJobId();
-      append(ROOT, id, DIRECTOR, {
-        type: "job.created",
-        data: {
-          request,
-          workflow,
-          source: flag("source") ?? "manual",
-          base: head(ROOT),
-          branch: branch(ROOT),
-          candidate: candidate(ROOT),
-          dirtyAtStart: dirty,
-          policyVersion: POLICY_VERSION,
-          brainSnapshot: brainSnapshot(ROOT, "HEAD"),
-          maxRepairs,
-          requireSpecApproval: flags.has("aprobar-spec"),
-          ...(lanes?.length ? { lanes } : {}),
-        },
+      // Comprobar duplicados y crear bajo un mismo candado: dos `new` del mismo issue a la vez no abren dos trabajos.
+      withDirLock(jobsDir(ROOT), () => {
+        if (intake) {
+          const all = listJobs(ROOT).map((x) => ({ id: x, job: tryLoadJob(ROOT, x) }));
+          // Un registro ilegible podría ser justo el trabajo vivo de este issue: no se adivina, se para.
+          const broken = all.filter((x) => !x.job).map((x) => x.id);
+          if (broken.length) throw new Refused(`No puedo leer el registro de ${broken.join(", ")}: no sé si ya hay un trabajo para ${intake.source}. Revísalo (verify) antes de abrir otro.`);
+          const dup = all.map((x) => x.job!).find((j) => j.created.source === intake.source && !TERMINAL.includes(j.state));
+          if (dup) throw new Refused(`Ya hay un trabajo para ${intake.source}: ${dup.id} (${dup.state}).`);
+        }
+        append(ROOT, id, DIRECTOR, {
+          type: "job.created",
+          data: {
+            request,
+            workflow,
+            source,
+            base: head(ROOT),
+            branch: branch(ROOT),
+            candidate: candidate(ROOT),
+            dirtyAtStart: dirty,
+            policyVersion: POLICY_VERSION,
+            brainSnapshot: brainSnapshot(ROOT, "HEAD"),
+            maxRepairs,
+            requireSpecApproval: flags.has("aprobar-spec") || Boolean(intake?.requireSpecApproval),
+            ...(lanes?.length ? { lanes } : {}),
+            ...(intake ? { payloadSha256: intake.payloadSha256 } : {}),
+          },
+        });
       });
       transition(loadJob(ROOT, id), "TRIAGING", "recibido", FACTORY);
       console.log(id);
@@ -815,6 +924,28 @@ async function main() {
       console.log(`${print}: ${status} por ${actor}${actor === DIRECTOR ? " (si es alta o crítica, la entrega pedirá aprobación humana)" : ""}.`);
       return;
     }
+    case "trust": {
+      // Qué repositorios de GitHub y proyectos de Sentry pueden abrir trabajos: lo decide una persona.
+      const kind = positional[0];
+      let value = positional[1];
+      if (kind !== "github" && kind !== "sentry") throw new Refused("Uso: trust github <owner/repo> | trust sentry <proyecto> [--remove]");
+      if (!value || !(kind === "github" ? REPO_RE.test(value) : SENTRY_PROJECT_RE.test(value))) throw new Refused(`Valor no válido: ${value ?? "(falta)"}`);
+      if (!humanTerminal()) throw new Refused("Las fuentes de confianza las fija una persona, desde su terminal.");
+      const trusted = readTrusted();
+      const list = new Set(trusted[kind]);
+      if (kind === "github") value = value.toLowerCase();
+      if (flags.has("remove")) list.delete(value);
+      else list.add(value);
+      trusted[kind] = [...list].sort();
+      writeTrusted(trusted, humanActor());
+      console.log(`Confianza ${kind}: ${trusted[kind].join(", ") || "(ninguna)"}`);
+      return;
+    }
+    case "sources": {
+      const trusted = readTrusted();
+      console.log(`github: ${trusted.github.join(", ") || "(ninguno)"}\nsentry: ${trusted.sentry.join(", ") || "(ninguno)"}`);
+      return;
+    }
     case "grant": {
       // Más rondas para un trabajo que agotó las suyas: decisión de una persona, nunca del director.
       const snap = job(positional[0]);
@@ -840,7 +971,7 @@ async function main() {
       return;
     }
     default:
-      console.error("Uso: npx tsx scripts/factory.ts <new|list|status|lanes|advance|check|review-run|review|gate|deliver|approve|grant|artifact|run-start|run-finish|resolve|cancel|recover|verify|report> …");
+      console.error("Uso: npx tsx scripts/factory.ts <new|list|status|lanes|advance|check|review-run|review|gate|deliver|approve|grant|trust|sources|artifact|run-start|run-finish|resolve|cancel|recover|verify|report> …");
       process.exitCode = 2;
   }
 }

@@ -48,6 +48,21 @@ export function loadJob(root: string, id: string): JobSnapshot {
   return reduce(id, readEvents(root, id));
 }
 
+/** Como loadJob, pero un registro roto de otro trabajo no tumba a quien solo está mirando la lista. */
+export function tryLoadJob(root: string, id: string): JobSnapshot | null {
+  try {
+    return loadJob(root, id);
+  } catch {
+    return null;
+  }
+}
+
+/** Candado sobre un directorio para operaciones de leer-y-crear (p. ej. deduplicar y abrir un trabajo). */
+export function withDirLock<T>(dir: string, fn: () => T): T {
+  mkdirSync(dir, { recursive: true });
+  return withLock(dir, fn);
+}
+
 function withLock<T>(dir: string, fn: () => T): T {
   const lock = join(dir, ".lock");
   // Cada candado lleva su dueño: solo lo borra quien lo creó, y uno caducado se aparta con rename

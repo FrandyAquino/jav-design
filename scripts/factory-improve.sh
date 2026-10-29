@@ -61,7 +61,9 @@ trap - ERR
 echo "Fábrica · base $BASE · rama $BRANCH · worktree $WT · presupuesto \$$BUDGET" | tee "$LOG"
 cd "$WT"
 rc=0
-claude -p "$PROMPT" \
+# JAV_FACTORY_UNATTENDED: el orquestador no abre trabajos desde fuera (issues, Sentry) en esta sesión. El
+# agente no puede quitarla: su Bash solo admite comandos que empiezan por `npx tsx scripts/factory.ts`.
+JAV_FACTORY_UNATTENDED=1 claude -p "$PROMPT" \
   --permission-mode acceptEdits \
   --max-budget-usd "$BUDGET" \
   --allowedTools Read Grep Glob Agent \
@@ -73,6 +75,10 @@ claude -p "$PROMPT" \
   --disallowedTools \
     "Edit(/$WT/.git/**)" "Write(/$WT/.git/**)" "Edit(/$WT/node_modules/**)" "Write(/$WT/node_modules/**)" \
     "Edit(/$WT/.factory/jobs/**)" "Write(/$WT/.factory/jobs/**)" \
+    "Edit(/$WT/.factory/trusted-sources.json)" "Write(/$WT/.factory/trusted-sources.json)" \
+    "Edit(/$WT/.factory/inbox/sentry/**)" "Write(/$WT/.factory/inbox/sentry/**)" \
+    "Bash(npx tsx scripts/factory.ts trust:*)" "Bash(npx tsx scripts/factory.ts grant:*)" \
+    "Bash(npx tsx scripts/factory.ts new --from-:*)" \
     "Edit(/$WT/scripts/factory.ts)" "Write(/$WT/scripts/factory.ts)" "Edit(/$WT/scripts/factory/**)" "Write(/$WT/scripts/factory/**)" \
     "Bash(npx tsx scripts/factory.ts approve:*)" \
     "Bash(git push:*)" "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git merge:*)" \

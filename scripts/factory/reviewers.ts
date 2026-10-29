@@ -58,12 +58,17 @@ export type ResolvedBinary = { path: string; real: string; sha256: string };
  * un agente para fingir un revisor. Quien controla tu PATH sigue pudiendo; queda a la vista en el registro.
  */
 export async function resolveProvider(provider: Provider, root: string, testDir?: string): Promise<ResolvedBinary | { error: string }> {
-  const path = findBinary(provider, testDir);
-  if (!path) return { error: `${provider} no está instalado: el carril queda sin revisión (no se sustituye por otro proveedor).` };
+  return resolveTool(provider, root, testDir, `${provider} no está instalado: el carril queda sin revisión (no se sustituye por otro proveedor).`);
+}
+
+/** Cualquier CLI que lanza la fábrica (revisores, gh), con las mismas defensas y su procedencia. */
+export async function resolveTool(name: string, root: string, testDir?: string, missing = `No encuentro ${name}.`): Promise<ResolvedBinary | { error: string }> {
+  const path = findBinary(name, testDir);
+  if (!path) return { error: missing };
   const real = realpathSync(path);
   if (!testDir) {
     const suspicious = [realpathSync(root), realpathSync(tmpdir()), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
-    if (suspicious.some((dir) => real === dir || real.startsWith(`${dir}/`))) return { error: `${provider} resuelve a ${real}, dentro del repositorio o de un directorio temporal: no se lanza.` };
+    if (suspicious.some((dir) => real === dir || real.startsWith(`${dir}/`))) return { error: `${name} resuelve a ${real}, dentro del repositorio o de un directorio temporal: no se lanza.` };
   }
   return { path, real, sha256: await fileSha256(real) };
 }
