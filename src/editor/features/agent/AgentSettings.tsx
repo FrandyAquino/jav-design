@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Eye, ListChecks, LockOpen, PencilLine, type LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from "../../../core/agents/settings.ts";
 import { ROLES, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
 import { DEFAULT_MODE, permissionMode, withMode, type PermissionMode } from "./modes.ts";
@@ -15,6 +15,9 @@ function useCapabilities(provider: AgentProvider): ProviderCapabilities {
 /** Etiquetas cortas del esfuerzo en la píldora (el menú y el title usan la completa). */
 const EFFORT_SHORT: Record<string, string> = { max: "Máx." };
 
+/** Nombre del modelo en la píldora cuando el del menú es largo (el aria-label y el data-tip usan el completo). */
+const MODEL_SHORT: Record<string, string> = { "Codex por defecto": "Codex" };
+
 /** Partes de la píldora del modelo: "Sonnet 5.5" y, si no es el de por defecto, el esfuerzo ("Alto"). */
 function settingsSummary(caps: ProviderCapabilities, settings: AgentSettings): { model: string; effort: string | null; effortShort: string | null } {
   const model = caps.models.find((m) => m.id === settings.model)?.label ?? "Modelo";
@@ -28,16 +31,18 @@ function settingsSummary(caps: ProviderCapabilities, settings: AgentSettings): {
  * Píldora de la fila del compositor (h-8). El anillo de foco va pegado al borde (offset 0), como el resto de
  * controles redondeados del compositor: con el desfase global de 2 px se leía como un anillo doble.
  *
- * Anchos del compositor (container queries, ancho del propio compositor; el panel mide ~26 px más):
- *   ≥ 600 etiquetas completas · < 600 compactas (rol abreviado, «Completo», Editar en icono) ·
- *   < 440 sin chevrons de rol y permisos, Plan apagado en icono · < 340 espaciado mínimo (ancho por defecto).
+ * Prioridad de colapso (container queries, ancho del propio compositor; el panel mide ~26 px más), cada paso
+ * se suma al anterior: ≥ 600 etiquetas completas · < 600 rol abreviado, «Completo», Editar en icono ·
+ * < 540 sin chip de rondas · < 520 sin esfuerzo (por encima, solo si cabe: se mide) · < 500 sin chevrons de
+ * modo y permisos, permisos y Plan en icono, sin clip · < 360 modo solo con su punto y fila sin huecos.
+ * El modelo no se trunca a ≥ 294 (panel de 320). 540 y 500 salen de medir el peor caso (spec 009 estimaba
+ * 520 y 440, pero «● Diseñar ↻1 ⌄» + «GPT-6.1 Sol ⌄» + «Completo ⌄» + «Plan» no caben ahí).
  */
 export const PILL =
-  "flex h-8 max-w-full min-w-0 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:text-fg focus-visible:outline-offset-0 @max-[440px]:gap-1 @max-[440px]:px-2 @max-[340px]:px-1.5";
-/** Píldora reducida a su icono (32 × 32) por debajo de 600 o 440 px. Clases literales para que Tailwind las genere. */
+  "flex h-8 max-w-full min-w-0 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:text-fg focus-visible:outline-offset-0 @max-[500px]:gap-1 @max-[500px]:px-2";
+/** Píldora reducida a su icono (32 × 32) por debajo de 600 o 500 px. Clases literales para que Tailwind las genere. */
 const ICON_ONLY_600 = "@max-[600px]:w-8 @max-[600px]:justify-center @max-[600px]:gap-0 @max-[600px]:px-0!";
-const ICON_ONLY_440 = "@max-[440px]:w-8 @max-[440px]:justify-center @max-[440px]:gap-0 @max-[440px]:px-0!";
-const ICON_ONLY_340 = "@max-[340px]:w-8 @max-[340px]:justify-center @max-[340px]:gap-0 @max-[340px]:px-0!";
+const ICON_ONLY_500 = "@max-[500px]:w-8 @max-[500px]:justify-center @max-[500px]:gap-0 @max-[500px]:px-0!";
 const PILL_OPEN = "bg-panel-hi text-fg";
 /** Opción de menú: un solo anillo interior con foco de teclado (sin disposición: la pone cada fila). */
 const ROW_STATES =
@@ -59,7 +64,6 @@ export function ModelPicker({
   lockedTo,
   onPickModel,
   onChange,
-  crowded = false,
 }: {
   /** Proveedor en uso (el de la conversación o el preferido). */
   provider: AgentProvider;
@@ -68,19 +72,20 @@ export function ModelPicker({
   lockedTo: AgentProvider | null;
   onPickModel: (provider: AgentProvider, model: string) => void;
   onChange: (next: AgentSettings) => void;
-  /** La fila ya muestra permisos o plan con texto: el esfuerzo se esconde antes para no truncar el modelo. */
-  crowded?: boolean;
 }) {
   const providers = useEditor((s) => s.providers);
   const capabilities = useEditor((s) => s.capabilities);
   const caps = useCapabilities(provider);
   const { model, effort, effortShort } = settingsSummary(caps, settings);
   const full = effort ? `${model} · esfuerzo ${effort.toLowerCase()}` : model;
+  const wrap = useRef<HTMLDivElement>(null);
+  const effortFits = useEffortFits(wrap);
 
   return (
-    // Es lo único de la fila que se encoge. Antes de truncar el modelo se esconde el esfuerzo (sigue en el
-    // title y en el menú); el chevron no desaparece nunca: es lo que dice que esto es un selector.
-    <div className="min-w-14">
+    // Es lo único de la fila que se encoge. Bajo 520 px se esconde el esfuerzo (sigue en el aria-label, el
+    // data-tip y el menú) y el resto de la fila colapsa a iconos, así que el modelo se lee entero hasta un
+    // compositor de 294 px; por debajo, último recurso, se trunca (mín. 56 px). El chevron no desaparece nunca.
+    <div ref={wrap} className="min-w-14">
       <Popover
         side="top"
         align="left"
@@ -89,9 +94,17 @@ export function ModelPicker({
         className="w-[288px] max-h-[min(560px,80vh)]!"
         trigger={(open) => (
           <button aria-label={`Modelo: ${full}`} data-tip={`${full}. Cambiar modelo y esfuerzo`} className={`${PILL} max-w-[min(220px,100%)] ${open ? PILL_OPEN : ""}`}>
-            <span className="min-w-0 truncate">{model}</span>
+            <span data-model className="min-w-0 truncate">
+              {MODEL_SHORT[model] ?? model}
+            </span>
             {effortShort && (
-              <span className={`-ml-0.5 shrink-0 whitespace-nowrap ${crowded ? "@max-[460px]:hidden" : "@max-[340px]:hidden"}`}>· {effortShort}</span>
+              <span
+                data-effort
+                aria-hidden
+                className={`-ml-0.5 shrink-0 whitespace-nowrap @max-[520px]:hidden ${effortFits ? "" : "pointer-events-none invisible absolute top-0 left-0"}`}
+              >
+                · {effortShort}
+              </span>
             )}
             <ChevronDown size={13} aria-hidden className="-mr-0.5 shrink-0" />
           </button>
@@ -157,6 +170,52 @@ export function ModelPicker({
       </Popover>
     </div>
   );
+}
+
+/**
+ * ¿Cabe el esfuerzo junto al modelo? Por encima de 520 px lo que más ocupa depende del estado (rondas, permisos
+ * y plan con texto, largo del nombre del modelo), y una container query no lo sabe: se mide. Si el modelo se
+ * trunca, el esfuerzo se esconde (sigue midiéndose, invisible y fuera del flujo); vuelve cuando el hueco libre
+ * antes de Enviar le deja sitio. Sin oscilación: solo vuelve si cabe entero.
+ */
+function useEffortFits(wrap: RefObject<HTMLDivElement | null>): boolean {
+  const [fits, setFits] = useState(true);
+  const check = useRef(() => {});
+  check.current = () => {
+    const root = wrap.current;
+    const row = root?.parentElement;
+    const model = root?.querySelector<HTMLElement>("[data-model]");
+    const effort = root?.querySelector<HTMLElement>("[data-effort]");
+    // Sin esfuerzo, o escondido por la container query (< 520): no hay nada que decidir.
+    if (!row || !model || !effort || !effort.offsetWidth) return;
+    if (fits) {
+      if (model.scrollWidth > model.clientWidth) setFits(false);
+      return;
+    }
+    // Hueco libre: entre el último control y el bloque de Enviar (el que lleva el margen automático).
+    const end = row.lastElementChild;
+    if (!end) return;
+    let right = row.getBoundingClientRect().left;
+    for (const el of row.children) {
+      if (el === end || getComputedStyle(el).position === "absolute") continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0) right = Math.max(right, r.right);
+    }
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+    const slack = end.getBoundingClientRect().left - right - gap;
+    // 4 px: el hueco entre modelo y esfuerzo (gap de la píldora menos el -ml-0.5).
+    if (slack >= effort.offsetWidth + 4) setFits(true);
+  };
+  useLayoutEffect(() => check.current());
+  useLayoutEffect(() => {
+    const row = wrap.current?.parentElement;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => check.current());
+    ro.observe(row);
+    if (wrap.current) ro.observe(wrap.current);
+    return () => ro.disconnect();
+  }, [wrap]);
+  return fits;
 }
 
 /** Máximo de niveles (con Auto) que caben en una fila a 288 px (12 px); con más, lista vertical con check. */
@@ -276,7 +335,7 @@ export function PermissionsPicker({ settings, critic, onChange }: { settings: Ag
   const compact = mode === DEFAULT_MODE || critic;
   const tone = mode === "full" ? "text-role-critic hover:text-role-critic focus-visible:text-role-critic" : mode === "read" ? "text-fg" : "";
   return (
-    // Último recurso para no desbordar a 320 px: la etiqueta se trunca solo cuando el modelo ya está en su mínimo.
+    // Entre 500 y 600 px, si el modelo ya está en su mínimo, la etiqueta se trunca antes que desbordar.
     <div className="min-w-8 shrink-[0.01]">
       <Popover
         side="top"
@@ -288,16 +347,15 @@ export function PermissionsPicker({ settings, critic, onChange }: { settings: Ag
           <button
             aria-label={`Permisos: ${current.label}`}
             data-tip={`Permisos: ${current.label}. ${critic ? "El Crítico siempre solo mira; se aplican a los diseñadores" : "Se aplican al enviar el próximo mensaje"}`}
-            className={`${PILL} ${compact ? ICON_ONLY_600 : ""} ${open ? PILL_OPEN : ""} ${tone}`}
+            className={`${PILL} ${compact ? ICON_ONLY_600 : ICON_ONLY_500} ${open ? PILL_OPEN : ""} ${tone}`}
           >
-            {/* Con la etiqueta a la vista y poco sitio, el icono sobra antes que el modelo: «Solo lectura» se
-                entiende sola bajo 340 px; el candado de «Completo» solo cae en el ancho mínimo (< 300). */}
-            <Icon size={14} aria-hidden className={`shrink-0 ${compact ? "" : mode === "read" ? "@max-[340px]:hidden" : "@max-[300px]:hidden"}`} />
-            <span className={`min-w-0 truncate ${compact ? "@max-[600px]:hidden" : ""}`}>
+            {/* Bajo 500 px siempre en icono (ojo / lápiz / candado) con su tono: el estado se distingue sin texto. */}
+            <Icon size={14} aria-hidden className="shrink-0" />
+            <span className={`min-w-0 truncate ${compact ? "@max-[600px]:hidden" : "@max-[500px]:hidden"}`}>
               <span className="@max-[600px]:hidden">{current.label}</span>
               <span className="@min-[600px]:hidden">{current.short}</span>
             </span>
-            <ChevronDown size={13} aria-hidden className={`-mr-0.5 shrink-0 @max-[440px]:hidden ${compact ? "@max-[600px]:hidden" : ""}`} />
+            <ChevronDown size={13} aria-hidden className={`-mr-0.5 shrink-0 @max-[500px]:hidden ${compact ? "@max-[600px]:hidden" : ""}`} />
           </button>
         )}
       >
@@ -342,11 +400,10 @@ const PLAN_HINT = "Atajo con el mensaje vacío";
 /**
  * Conmutador del modo plan en la fila del compositor (también Mayús+Tab con el mensaje vacío). En Solo
  * lectura y con el Crítico sigue en su sitio, deshabilitado (la fila no salta). Apagado se queda en icono si
- * falta sitio; encendido dice "Plan" (el estado no depende solo del color). Única excepción, `squeeze`: con
- * los permisos también en texto y el compositor por debajo de 340 px, encendido se queda en icono sobre fondo
- * de acento (con aria-pressed, title y el placeholder «primero verás un plan…») para no truncar el modelo.
+ * falta sitio; encendido dice "Plan". Bajo 500 px siempre en icono: encendido sobre fondo de acento, con
+ * aria-pressed, data-tip y el placeholder «primero verás un plan…» (el estado no depende solo del color).
  */
-export function PlanToggle({ on, available, squeeze, onToggle }: { on: boolean; available: boolean; squeeze: boolean; onToggle: () => void }) {
+export function PlanToggle({ on, available, onToggle }: { on: boolean; available: boolean; onToggle: () => void }) {
   const active = available && on;
   return (
     <button
@@ -362,16 +419,16 @@ export function PlanToggle({ on, available, squeeze, onToggle }: { on: boolean; 
             : `Modo plan: primero un plan que apruebas. ${PLAN_HINT}`
       }
       onClick={() => available && onToggle()}
-      className={`${PILL} ${
+      className={`${PILL} ${ICON_ONLY_500} ${
         !available
-          ? `cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted ${ICON_ONLY_440}`
+          ? "cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted"
           : active
-            ? `bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft ${squeeze ? ICON_ONLY_340 : ""}`
-            : ICON_ONLY_440
+            ? "bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft"
+            : ""
       }`}
     >
       <ListChecks size={14} aria-hidden className="shrink-0" />
-      <span className={!active ? "@max-[440px]:hidden" : squeeze ? "@max-[340px]:hidden" : ""}>Plan</span>
+      <span className="@max-[500px]:hidden">Plan</span>
     </button>
   );
 }

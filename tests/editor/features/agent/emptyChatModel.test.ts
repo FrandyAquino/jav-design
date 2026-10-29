@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
+import { emptyContext, emptySuggestions } from "../../../../src/editor/features/agent/emptyChatModel.ts";
+
+const frame = (id: string, name?: string): JavNode => ({ id, type: "frame", name });
+const rect = (id: string, name?: string): JavNode => ({ id, type: "rect", name });
+const docOf = (children: JavNode[], pageName = "Página 1"): JavDocument => ({
+  format: "jav",
+  version: 2,
+  name: "Doc",
+  variables: {},
+  pages: [{ id: "p1", name: pageName, children }],
+  meta: { createdWith: "Jav Design", createdAt: "", updatedAt: "" },
+});
+const ctxOf = (doc: JavDocument | null, selection: string[] = [], withSelection = true, role: "designer" | "critic" = "designer") =>
+  emptyContext({ doc, pageId: "p1", selection, withSelection, role });
+const titles = (doc: JavDocument | null, selection: string[] = [], withSelection = true, role: "designer" | "critic" = "designer") =>
+  emptySuggestions(ctxOf(doc, selection, withSelection, role), role).map((s) => s.title);
+
+test("contexto: sin documento, página vacía, página con contenido", () => {
+  assert.equal(ctxOf(null).kind, "none");
+  assert.deepEqual(ctxOf(docOf([])), { kind: "page-empty", count: 0, page: "Página 1", elements: 0, role: "designer" });
+  const c = ctxOf(docOf([frame("a"), frame("b")]));
+  assert.equal(c.kind, "page");
+  assert.equal(c.count, 2);
+});
+
+test("contexto: 1 capa con tipo en español, varias con recuento", () => {
+  const doc = docOf([frame("a", "Login"), rect("b", "Fondo"), rect("c")]);
+  const one = ctxOf(doc, ["a"]);
+  assert.deepEqual([one.kind, one.name, one.typeLabel, one.frame], ["one", "Login", "Frame", true]);
+  assert.equal(ctxOf(doc, ["b"]).typeLabel, "Rectángulo");
+  const many = ctxOf(doc, ["a", "b", "c"]);
+  assert.deepEqual([many.kind, many.name, many.second, many.count], ["many", "Login", "Fondo", 3]);
+});
+
+test("Diseñador · 1 frame: 4 ideas con el nombre en cada prompt", () => {
+  const s = emptySuggestions(ctxOf(docOf([frame("a", "Login")]), ["a"]), "designer");
+  assert.deepEqual(s.map((x) => x.title), ["Estados de «Login»", "Versión móvil", "2 variantes", "Revisar y corregir"]);
+  assert.deepEqual(s.map((x) => x.icon), ["Layers", "Smartphone", "Shuffle", "ScanSearch"]);
+  assert.equal(s[0]!.prompt, "Añade a «Login» sus estados vacío, carga y error como frames al lado.");
+  assert.equal(s[3]!.prompt, "Revisa «Login»: jerarquía, contraste, espaciado y copy. Corrige lo que falle.");
+  assert.ok(s.every((x) => x.prompt.includes("Login")));
+});
+
+test("Diseñador · 1 capa que no es frame: Mejorar y Revisar", () => {
+  const s = emptySuggestions(ctxOf(docOf([rect("a", "Botón")]), ["a"]), "designer");
+  assert.deepEqual(s.map((x) => x.title), ["Mejorar «Botón»", "Revisar y corregir"]);
+  assert.equal(s[0]!.prompt, "Mejora «Botón» para que encaje con el resto de la pantalla.");
+});
+
+test("Diseñador · 2+ capas: 3 ideas con K", () => {
+  const s = emptySuggestions(ctxOf(docOf([frame("a"), frame("b"), frame("c")]), ["a", "b", "c"]), "designer");
+  assert.deepEqual(s.map((x) => x.title), ["Unificar estilo", "Hacer componente", "Revisar la selección"]);
+  assert.equal(s[0]!.prompt, "Unifica el estilo de las 3 capas seleccionadas: colores, radios y tipografía.");
+  assert.equal(s[2]!.prompt, "Revisa las 3 capas seleccionadas y corrige lo que falle.");
+});
+
+test("Diseñador · página vacía: 4 ideas de arranque", () => {
+  const s = emptySuggestions(ctxOf(docOf([])), "designer");
+  assert.deepEqual(s.map((x) => x.title), ["Login móvil", "Landing de producto", "Onboarding", "Dashboard"]);
+  assert.equal(s[1]!.prompt, "Crea una landing de producto con el kit shadcn.");
+});
+
+test("Diseñador · página con contenido y sin selección: usa el nombre de la página", () => {
+  const s = emptySuggestions(ctxOf(docOf([frame("a")], "Inicio")), "designer");
+  assert.deepEqual(s.map((x) => x.title), ["Revisar la página", "Pantalla nueva", "Versión móvil", "Pasar a variables"]);
+  assert.equal(s[0]!.prompt, "Revisa la página «Inicio» y lista los problemas por prioridad.");
+  assert.equal(s[2]!.prompt, "Crea la versión móvil (390 px) de cada pantalla de «Inicio».");
+});
+
+test("nombres de más de 32 caracteres se recortan con «…»", () => {
+  const long = "Pantalla de inicio de sesión con verificación en dos pasos";
+  const c = ctxOf(docOf([frame("a", long)]), ["a"]);
+  assert.equal(c.name!.length, 32);
+  assert.ok(c.name!.endsWith("…"));
+  assert.ok(emptySuggestions(c, "designer")[0]!.title.includes(c.name!));
+  assert.equal(ctxOf(docOf([frame("a", "x".repeat(32))]), ["a"]).name, "x".repeat(32));
+});
+
+test("selección apagada: contexto «unsent» y ideas de página", () => {
+  const doc = docOf([frame("a", "Login")]);
+  const c = ctxOf(doc, ["a"], false);
+  assert.deepEqual([c.kind, c.count, c.elements], ["unsent", 1, 1]);
+  assert.deepEqual(titles(doc, ["a"], false), ["Revisar la página", "Pantalla nueva", "Versión móvil", "Pasar a variables"]);
+  const emptyPage = docOf([]);
+  assert.deepEqual(titles(emptyPage, ["zz"], false), ["Login móvil", "Landing de producto", "Onboarding", "Dashboard"]);
+});
+
+test("Crítico: con selección 2 ideas, sin selección 2 ideas", () => {
+  const doc = docOf([frame("a", "Login")], "Inicio");
+  const sel = emptySuggestions(ctxOf(doc, ["a"], true, "critic"), "critic");
+  assert.deepEqual(sel.map((x) => x.title), ["Criticar «Login»", "Contraste y toque"]);
+  assert.equal(sel[0]!.prompt, "Critica «Login» con capturas y ordena los problemas por severidad.");
+  assert.equal(sel[1]!.prompt, "Comprueba contraste AA y tamaños de toque en «Login».");
+  const none = emptySuggestions(ctxOf(doc, [], true, "critic"), "critic");
+  assert.deepEqual(none.map((x) => x.title), ["Revisar la página", "Revisar el documento"]);
+  assert.equal(none[0]!.prompt, "Revisa la página «Inicio» y lista los problemas por severidad.");
+  assert.equal(none[1]!.prompt, "Revisa todo el documento y lista los problemas.");
+  assert.deepEqual(titles(doc, ["a"], false, "critic"), ["Revisar la página", "Revisar el documento"]);
+});
+
+test("nunca más de 4 ideas", () => {
+  for (const sel of [[], ["a"], ["a", "b"]]) assert.ok(titles(docOf([frame("a"), rect("b")]), sel).length <= 4);
+});

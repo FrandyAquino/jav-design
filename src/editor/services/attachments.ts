@@ -9,6 +9,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENT_SIDE,
   MAX_CANVAS_IMAGE_BYTES,
+  attachmentUrl,
   cleanAttachmentName,
   type AttachmentType,
   type ChatAttachment,
@@ -21,6 +22,7 @@ import { collectIds } from "../../core/model/tree.ts";
 import { layerName } from "../lib/doc.ts";
 import { worldEl } from "../lib/dom.ts";
 import { sendOps, showError, uploadAttachment } from "./net.ts";
+import type { CaptureBlob } from "./screenshot.ts";
 import { useEditor } from "../state/store.ts";
 
 export const ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
@@ -32,7 +34,24 @@ export interface TrayItem {
   name: string;
   /** Object URL local para la miniatura (se revoca al quitar o al confirmarse el envío). */
   preview?: string;
+  /** Medidas de la validación local o de la captura: la ficha las muestra mientras sube. */
+  width?: number;
+  height?: number;
   attachment?: ChatAttachment;
+}
+
+/**
+ * Origen de la miniatura: en cuanto el servidor confirma el adjunto, su URL (cacheada `immutable`);
+ * mientras sube, el object URL local. Así una miniatura devuelta con `restoreTray` después de que el
+ * compositor liberase su `blob:` (temporizador de 20 s o desmontaje) no sale rota.
+ */
+export const trayThumbSrc = (item: Pick<TrayItem, "preview" | "attachment">): string | undefined => (item.attachment ? attachmentUrl(item.attachment) : item.preview);
+
+/** Ficha de una miniatura de la bandeja: la del adjunto si ya subió o «nombre · 1280 × 720 · Subiendo…». */
+export function trayItemInfo(item: TrayItem): string {
+  if (item.attachment) return describeAttachment(item.attachment);
+  const size = item.width && item.height ? ` · ${item.width} × ${item.height}` : "";
+  return `${item.name}${size} · Subiendo…`;
 }
 
 /** Clave de bandeja: el id del hilo o `"new"` para una conversación nueva. */
@@ -204,7 +223,7 @@ export async function addFiles(files: File[]) {
     }
     const name = cleanAttachmentName(original, checked.type);
     const key = nextKey();
-    setTray(tray, (prev) => [...prev, { key, name, preview: URL.createObjectURL(file) }]);
+    setTray(tray, (prev) => [...prev, { key, name, preview: URL.createObjectURL(file), width: checked.width, height: checked.height }]);
     // `File.type` puede venir vacío (o mal): se sube con el tipo detectado por magic bytes.
     void upload(key, file, name, "upload", checked.type);
   }
@@ -228,10 +247,10 @@ function reserve(tray: string, names: string[]): string[] {
   return keys;
 }
 
-function fill(key: string, blob: Blob, name: string) {
+function fill(key: string, shot: CaptureBlob, name: string) {
   if (!findItem(key)) return;
-  mapAll((prev) => prev.map((i) => (i.key === key ? { ...i, name, preview: URL.createObjectURL(blob) } : i)));
-  void upload(key, blob, name, "capture", "png");
+  mapAll((prev) => prev.map((i) => (i.key === key ? { ...i, name, preview: URL.createObjectURL(shot.blob), width: shot.width, height: shot.height } : i)));
+  void upload(key, shot.blob, name, "capture", "png");
 }
 
 const drop = (keys: string[]) => mapAll((prev) => prev.filter((i) => !keys.includes(i.key)));
@@ -255,7 +274,7 @@ export async function addCapture() {
     const keys = reserve(tray, names);
     try {
       const shots = await captureSelection();
-      shots.slice(0, keys.length).forEach((s, i) => fill(keys[i]!, s.blob, names[i]!));
+      shots.slice(0, keys.length).forEach((s, i) => fill(keys[i]!, s, names[i]!));
       if (selection.length > room) showError(MAX_MESSAGE);
     } catch (err) {
       drop(keys);
@@ -268,7 +287,7 @@ export async function addCapture() {
   const [key] = reserve(tray, [name]);
   try {
     const shot = await captureViewport();
-    fill(key!, shot.blob, name);
+    fill(key!, shot, name);
   } catch (err) {
     drop([key!]);
     captureError(err);
@@ -319,4 +338,34 @@ export function placeAttachment(a: ChatAttachment): boolean {
   );
   setSelection([id]);
   return true;
+}
+
+// ── Galería ──────────────────────────────────────────────────────────────
+
+/** Índice tras pulsar ←, →, Inicio o Fin en la galería (sin dar la vuelta). `null` si la tecla no navega. */
+export function galleryMove(index: number, length: number, key: string): number | null {
+  if (length < 2) return null;
+  const last = length - 1;
+  switch (key) {
+    case "ArrowLeft":
+      return Math.max(0, index - 1);
+    case "ArrowRight":
+      return Math.min(last, index + 1);
+    case "Home":
+      return 0;
+    case "End":
+      return last;
+    default:
+      return null;
+  }
+}
+
+/**
+ * A qué miniatura vuelve el foco al cerrar la galería: la que la abrió; si se quitó, la que ocupa ahora
+ * su sitio (la siguiente) o la última; `null` si ya no queda ninguna (el foco va al compositor).
+ */
+export function focusAfterClose(keys: string[], opener: string, openerIndex: number): string | null {
+  if (keys.includes(opener)) return opener;
+  if (!keys.length) return null;
+  return keys[Math.min(openerIndex, keys.length - 1)]!;
 }

@@ -31,7 +31,7 @@ export function AgentChat() {
     });
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line px-2">
         <ThreadMenu thread={thread} />
         <div className="ml-auto flex items-center gap-0.5">
@@ -53,7 +53,7 @@ export function AgentChat() {
         <ActivityList />
       ) : (
         <>
-          {thread ? <Conversation key={thread.id} thread={thread} /> : <EmptyChat role={prefs.role} />}
+          {thread ? <Conversation key={thread.id} thread={thread} /> : <EmptyChat role={prefs.role} prefs={prefs} setPrefs={setPrefs} />}
           <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} />
         </>
       )}

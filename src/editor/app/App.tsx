@@ -9,6 +9,7 @@ import { Inspector } from "../features/inspector/Inspector.tsx";
 import { LayersPanel } from "../features/layers/LayersPanel.tsx";
 import { Toolbar } from "../features/canvas/Toolbar.tsx";
 import { TooltipLayer } from "../ui/Tooltip.tsx";
+import { ToastLayer } from "../ui/Toast.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { parseClipboard } from "../../core/operations/edit.ts";
 import {
@@ -45,6 +46,8 @@ function useShortcuts() {
       const s = useEditor.getState();
       // Con el menú contextual abierto, las teclas son suyas (Enter activa la opción, no entra en el grupo).
       if (s.contextMenu || s.shortcutsOpen) return;
+      // Con un diálogo modal abierto (galería de imágenes…) el canvas de detrás no recibe atajos.
+      if (document.querySelector('[aria-modal="true"]')) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const editable = s.selection.filter((id) => !id.includes("/"));
@@ -120,6 +123,11 @@ function useShortcuts() {
         e.preventDefault();
         s.requestFit();
       } else if (key === "backspace" || key === "delete") {
+        // La repetición de la tecla no cuenta como la segunda pulsación que confirma un borrado grande.
+        if (e.repeat) {
+          e.preventDefault();
+          return;
+        }
         if (editable.length) {
           e.preventDefault();
           deleteSelection();
@@ -158,7 +166,7 @@ function useClipboard() {
       if (!payload) return;
       e.preventDefault();
       e.clipboardData?.setData("text/plain", JSON.stringify(payload));
-      if (cut) deleteSelection();
+      if (cut) deleteSelection({ cut: true });
     };
     const onPaste = (e: ClipboardEvent) => {
       if (typing() || !e.clipboardData) return;
@@ -224,6 +232,7 @@ export function App() {
           <Canvas />
           <CaptureStage />
           <Toolbar />
+          <ToastLayer />
           {!connected && doc && (
             <div
               role="status"

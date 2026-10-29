@@ -45,13 +45,27 @@ Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El u
 - Si solo ofrece elecciones, es un menú (`role="menu"`, flechas/Enter/Esc).
 
 ### Compositor del chat (controles del agente)
-- Una sola fila: `[+] [Rol] [Modelo · esfuerzo ▾] [Permisos] [Plan] … [Enviar]`. Sin paneles de ajustes ni deslizadores: cada decisión tiene su control. El `+` no se quita nunca.
+- Una sola fila: `[+] [clip] [Rol] [Modelo · esfuerzo ▾] [Permisos] [Plan] … [Enviar]`. Sin paneles de ajustes ni deslizadores: cada decisión tiene su control. El `+` no se quita nunca.
 - **El estado se lee sin abrir menús**: rol con punto + abreviatura 11 px (UI, UX, Crít.); permisos con etiqueta cuando el modo no es el predeterminado («Solo lectura»; «Completo» con candado abierto en `text-role-critic`); Editar basta con el icono (lápiz) + `data-tip`. Con el Crítico, los permisos quedan en icono (el Crítico siempre solo mira).
 - **Modelo y esfuerzo juntos** (como ChatGPT/Cursor): la píldora dice "Sonnet 5.5 · Alto" (etiquetas cortas: «Máx.»); el chevron no desaparece nunca. El menú (288 px) lista los modelos por proveedor en rejilla (columna de nombres alineada por proveedor, pista truncada con `data-tip`, check), el esfuerzo como fila segmentada 12 px con alto útil 28 px (activo `bg-accent/15 text-accent-soft font-medium`, ←/→ y ↑/↓), la ayuda «Más esfuerzo: más calidad, más lento» y al pie el límite por turno con borde (solo Claude). Elegir modelo no cierra; elegir esfuerzo sí. Más de 6 niveles: lista vertical con check.
 - **Permisos en tres modos con nombre e icono** (`features/agent/modes.ts`): Solo lectura (ojo) · Editar (lápiz, predeterminado) · Acceso completo (candado abierto; la ruta de exportación va en el `data-tip`, no en la pista). Sin interruptores sueltos; las imágenes remotas no se ofrecen. Los ajustes antiguos se encajan en el modo que no concede más de lo guardado.
 - **Plan es un modo visible**: conmutador `aria-pressed`; en Solo lectura o con el Crítico sigue visible pero deshabilitado (`aria-disabled`, opacity-50, `data-tip` con el motivo) para que la fila no salte. Mayús+Tab lo alterna **solo con el mensaje vacío** (con texto, Mayús+Tab navega hacia atrás: el foco nunca queda atrapado), ignora `e.repeat` y composición IME. Cambiarlo con el atajo se anuncia en `aria-live` («Modo plan activado/desactivado»); con el botón ya lo dice `aria-pressed`. Placeholder con plan: «Pide algo: primero verás un plan…» / «Pide un cambio: …».
 - **Lo que se envía** pasa por `settingsToSend(settings, role)`: el plan solo sale si el rol y el modo lo admiten; `remoteImages` siempre false. El plan guardado se conserva en las preferencias.
-- Prioridad al estrecharse (container queries, ancho del compositor ≈ panel − 26 px): ≥ 600 todo con etiqueta completa · < 600 rol abreviado, «Completo», Editar en icono · < 460 (o < 340 sin permisos/plan en texto) se esconde el esfuerzo antes de truncar el modelo · < 440 sin chevrons de rol y permisos, Plan apagado en icono · < 340 espaciado mínimo; «Solo lectura» sin icono y, si también hay permisos en texto, Plan encendido en icono sobre acento · < 300 «Completo» sin candado. Último recurso: el modelo se trunca (mín. 56 px) y nunca desborda.
+- **Área de texto**: `rows={2}`, `min-h-[64px]`, crece hasta 200 px.
+- **Adjuntar**: «Subir imagen…» (`ImagePlus`) es la primera opción del menú `+` y está siempre (input de archivo propio en `Composer`, `addFiles`; con la bandeja llena, deshabilitada con `MAX_MESSAGE` a la vista). El clip de la fila es un atajo que solo aparece con sitio (≥ 500 px).
+- Prioridad al estrecharse (container queries, ancho del compositor ≈ panel − 26 px; cada paso se suma al anterior):
+
+  | Compositor | Qué cambia |
+  |---|---|
+  | ≥ 600 | Etiquetas completas: «● Diseñador ↻1 ⌄», «Sonnet 5.5 · Alto ⌄», «Acceso completo ⌄» / «Solo lectura ⌄» / «Editar», «☰ Plan». |
+  | < 600 | Rol abreviado («Diseñar»), «Completo», Editar en icono. |
+  | < 540 | Sin chip de rondas (sigue en `aria-label` y `data-tip`: «Modo: Diseñador · Crítica automática: 1 ronda»). |
+  | < 520 | Sin esfuerzo (sigue en `aria-label`/`data-tip`: «Modelo: Sonnet 5.5 · esfuerzo alto»). Por encima, el esfuerzo **se mide** (`useEffortFits`): si el modelo se truncaría, se esconde; vuelve cuando el hueco antes de Enviar le deja sitio. |
+  | < 500 | Sin chevrons de Modo y Permisos; Permisos siempre en icono (ojo / lápiz / candado) con su tono (`text-fg` en Solo lectura, `text-role-critic` en Completo); Plan siempre en icono (`aria-pressed`, activo `bg-accent/15 text-accent-soft`); sin clip (vive en `+`); píldoras `px-2`. |
+  | < 360 | Modo solo con su punto (píldora `size-8`); `gap-0` en la fila. |
+  | Siempre | El modelo no se trunca a ≥ 294 px (panel de 320) y su chevron no desaparece; «Codex por defecto» se ve como «Codex». Último recurso por debajo: `truncate` con mín. 56 px. `+` y Enviar nunca encogen. |
+
+  540 y 500 son medidos con el peor caso (Diseñador con 1 ronda, «GPT-6.1 Sol», Acceso completo y Plan): la spec 009 estimaba 520 y 440, pero ahí el modelo se truncaba. Si añades texto a la fila, vuelve a medir a 320, 340, 400, 466, 520, 560 y 600 px de panel (`scrollWidth <= clientWidth` del `span[data-model]`).
 - Anillo de foco de las píldoras y botones redondos del compositor: `focus-visible:outline-offset-0`.
 
 ### Estados vacíos (lienzo y capas)
@@ -70,6 +84,14 @@ Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El u
 ### Avisos y conexión
 - Errores: aviso `role="alert"` con "Error · {mensaje}" y botón X (`aria-label="Cerrar aviso"`); se cierra solo a los 6 s.
 - Sin conexión con documento cargado: banda sobre el canvas `role="status" aria-live="polite"` que desaparece sola al reconectar. El estado lleva icono y texto, no solo un punto de color.
+
+### Avisos (toasts) y borrado seguro
+- **Avisos** (`state/toasts.ts` + `<ToastLayer />` abajo al centro de `<main>`): `pushToast({ message, tone, actions, duration, group })`. Nunca roban el foco; se anuncian por un `role="status"` siempre montado; el plazo se pausa con hover o foco. Mismo `group` sustituye (un borrado nuevo reemplaza al anterior); máx. 3 apilados. Los errores siguen siendo el aviso rojo de arriba (`showError`).
+- **Info con acción** (6 s): el hecho en pasado + una acción reversible («Borraste «Login»» · Deshacer `aria-keyshortcuts="Meta+Z"`). Solo se muestra cuando el documento confirma el cambio (suscripción al store, límite 5 s; un `error` la cancela): nunca prometas algo que el servidor rechazó.
+- **Confirmación en el sitio** (`tone: "confirm"`, 8 s, sin modal): solo para lo grande y fácil de hacer sin querer (2+ pantallas o 300+ nodos; ⌘X nunca). Pregunta con la cifra («¿Borrar 3 pantallas (412 capas)?», «¿Borrar 3 capas con 412 elementos?»), pista «Pulsa <kbd>⌫</kbd> otra vez» y botones «Borrar» (peligro) / «Cancelar». Repetir el gesto con la misma selección confirma; Esc, Cancelar, cambiar la selección o caducar descartan sin tocar nada.
+- **Deshacer de un aviso** reinserta lo guardado (lote «Restaurar», mismos ids, padre/página/índice) en vez de `undo()`: la pila del servidor es global y desharía antes el cambio de un agente. Si lo borrado reaparece por otro camino (⌘Z, otro editor), el aviso se cierra solo.
+- Todo lote que dependa del tamaño de la selección se parte con `chunkOps` (`lib/deletion.ts`): ≤ 40 ops y ≤ 2000 nodos creados por lote, o el servidor lo rechaza entero.
+- Toda entrada que borre (Supr/⌫, menú contextual, Inspector, ⌘X) pasa por `deleteSelection({ cut? })`; nunca `sendOps(delete)` directo desde un componente.
 
 ## Cómo documentar una decisión de UX
 En la spec o en el informe: problema del usuario → opción elegida → alternativa descartada y por qué → cómo se verifica (captura, prueba E2E, atajo).

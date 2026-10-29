@@ -32,6 +32,7 @@ import type { JavNode, NodeProps, NumValue, StrokeSide } from "../../../core/mod
 import { NODE_TYPE_LABEL, isAbsolute } from "../../lib/doc.ts";
 import { boundsOf, nodeEl } from "../../lib/dom.ts";
 import { sendOps, showError, updateNode } from "../../services/net.ts";
+import { deleteSelection } from "../../state/actions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
@@ -98,7 +99,7 @@ function DesignTab() {
         <AlignRow />
         <button
           className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg hover:bg-panel-hi"
-          onClick={() => sendOps(selection.filter((id) => !id.includes("/")).map((id) => ({ op: "delete", id })), "Borrar")}
+          onClick={() => deleteSelection()}
         >
           <Trash2 size={13} /> Borrar selección
         </button>

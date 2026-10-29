@@ -6,6 +6,8 @@ import { sniffImage, type ImageInfo } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { collectIds, locate } from "../../core/model/tree.ts";
 import { isAbsolute, isLocked } from "../lib/doc.ts";
+import { chunkOps, confirmHint, confirmMessage, deletedMessage, deleteOps, needsConfirm, planDeletion, trimName, type DeletionPlan } from "../lib/deletion.ts";
+import { dismissToast, pushToast } from "./toasts.ts";
 import { boundsOf, nodeEl, parentIdOf } from "../lib/dom.ts";
 import { screenshot } from "../services/screenshot.ts";
 import { sendOps, showError } from "../services/net.ts";
@@ -43,7 +45,7 @@ export async function copySelection(cut: boolean) {
   } catch {
     // Sin permiso: queda en lastCopy y se puede pegar dentro del editor.
   }
-  if (cut) deleteSelection();
+  if (cut) deleteSelection({ cut: true });
 }
 
 /** Pegar desde el menú: el portapapeles del sistema si deja leerlo, si no lo último copiado aquí. */
@@ -209,11 +211,122 @@ export function openContextMenuAtSelection(source: "canvas" | "layers", anchor?:
   useEditor.setState({ contextMenu: { x, y, source, keyboard: true } });
 }
 
-export function deleteSelection() {
+/** Misma regla que `isMac` de ui/tooltipModel.ts (state no puede importar ui). */
+const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+/** Confirmación de borrado abierta: clave de la selección que la pidió y su aviso. */
+let pendingDelete: { key: string; toastId: string } | null = null;
+const selectionKey = (ids: readonly string[]) => [...ids].sort().join("\n");
+/** Cuánto se espera a que el documento confirme el borrado antes de renunciar al aviso. */
+const DELETE_ECHO_MS = 5000;
+
+/**
+ * Supr/⌫, «Borrar» (menú e Inspector) y ⌘X. Borrados grandes (2+ pantallas o 300+ nodos) piden confirmación en un
+ * aviso; repetir con la misma selección la confirma. Al confirmar el documento, aviso «Borraste…» con Deshacer.
+ */
+export function deleteSelection(opts: { cut?: boolean } = {}) {
+  const { doc, pageId } = useEditor.getState();
   const ids = editableSelection();
-  if (!ids.length) return;
-  sendOps(ids.map((id) => ({ op: "delete", id })), "Borrar");
+  if (!doc || !ids.length) return;
+  const plan = planDeletion(doc, ids, pageId);
+  if (!plan) return;
+  const cut = !!opts.cut;
+  const key = selectionKey(ids);
+  if (!cut && needsConfirm(plan) && pendingDelete?.key !== key) {
+    askDeleteConfirm(plan, key);
+    return;
+  }
+  if (pendingDelete) dismissToast(pendingDelete.toastId);
+  runDeletion(plan, cut);
+}
+
+function askDeleteConfirm(plan: DeletionPlan, key: string) {
+  // Cambiar la selección descarta la confirmación (cerrarla la limpia en onClose).
+  let unsubscribe = () => {};
+  const toastId = pushToast({
+    tone: "confirm",
+    group: "delete",
+    message: confirmMessage(plan),
+    hint: confirmHint(isMac()),
+    // La pista visual usa glifos de teclas; al lector le llega en palabras.
+    announce: `${confirmMessage(plan)} Pulsa ${isMac() ? "Retroceso" : "Supr"} otra vez para confirmar, o Escape para cancelar.`,
+    tip: plan.names.length > 1 || plan.names[0] !== trimName(plan.names[0]!) ? plan.names.join(", ") : undefined,
+    duration: 8000,
+    actions: [
+      { label: "Borrar", tone: "danger", run: () => deleteSelection() },
+      { label: "Cancelar", run: () => {} },
+    ],
+    onClose: () => {
+      unsubscribe();
+      if (pendingDelete?.toastId === toastId) pendingDelete = null;
+    },
+  });
+  pendingDelete = { key, toastId };
+  unsubscribe = useEditor.subscribe((s, prev) => {
+    if (s.selection !== prev.selection && selectionKey(s.selection.filter((id) => !id.includes("/"))) !== key) dismissToast(toastId);
+  });
+}
+
+const anyPresent = (ids: readonly string[]) => {
+  const doc = useEditor.getState().doc;
+  return !!doc && ids.some((id) => locate(doc, id));
+};
+
+function runDeletion(plan: DeletionPlan, cut: boolean) {
+  // El servidor rechaza lotes de más de 40 ops: borrados grandes van en varios.
+  for (const batch of chunkOps(deleteOps(plan))) sendOps(batch, cut ? "Cortar" : "Borrar");
   useEditor.getState().setSelection([]);
+
+  // El aviso sale solo cuando el documento confirma que ya no están; un error del servidor lo cancela.
+  let done = false;
+  const stop = () => {
+    done = true;
+    clearTimeout(timer);
+    unsubscribe();
+  };
+  const timer = setTimeout(stop, DELETE_ECHO_MS);
+  const unsubscribe = useEditor.subscribe((s, prev) => {
+    if (done) return;
+    if (s.error && s.error !== prev.error) return stop();
+    if (s.doc !== prev.doc && !anyPresent(plan.ids)) {
+      stop();
+      showDeleted(plan, cut);
+    }
+  });
+}
+
+function showDeleted(plan: DeletionPlan, cut: boolean) {
+  const message = deletedMessage(plan, cut);
+  const full = `${cut ? "Cortaste" : "Borraste"} ${plan.names.map((n) => `«${n}»`).join(" y ")}`;
+  const trimmed = plan.names.some((n) => n !== trimName(n));
+  // Si alguna capa vuelve a existir (⌘Z, otro editor, un agente) el aviso ya no tiene sentido.
+  let unsubscribe = () => {};
+  const toastId = pushToast({
+    tone: "info",
+    group: "delete",
+    message,
+    announce: plan.ids.length <= 2 ? full : undefined,
+    tip: trimmed || plan.ids.length > 2 ? plan.names.join(", ") : undefined,
+    duration: 6000,
+    actions: [{ label: "Deshacer", keyshortcuts: "Meta+Z", run: () => restoreDeleted(plan) }],
+    onClose: () => unsubscribe(),
+  });
+  unsubscribe = useEditor.subscribe((s, prev) => {
+    if (s.doc !== prev.doc && anyPresent(plan.ids)) dismissToast(toastId);
+  });
+}
+
+/** Deshacer del aviso: reinserta (no usa undo(): su pila es global y desharía antes un cambio de un agente). */
+function restoreDeleted(plan: DeletionPlan) {
+  const doc = useEditor.getState().doc;
+  if (!doc) return;
+  // Lo que ya volvió por otro camino no se reinserta (el lote fallaría entero por id repetido).
+  const ops = plan.restore.filter((op) => op.op !== "insert" || !locate(doc, (op.node as { id: string }).id));
+  if (!ops.length) return;
+  const page = ops[0]!.op === "insert" ? ops[0].page : undefined;
+  if (page && page !== useEditor.getState().pageId && doc.pages.some((p) => p.id === page)) useEditor.getState().setPage(page);
+  for (const batch of chunkOps(ops)) sendOps(batch, "Restaurar");
+  useEditor.getState().setSelection(plan.ids);
 }
 
 export function paste(payload: ClipboardPayload) {

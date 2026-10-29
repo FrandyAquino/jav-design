@@ -1,12 +1,12 @@
-import { ArrowUp, Camera, Check, Crosshair, Plus, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Camera, Check, Crosshair, ImagePlus, Plus, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MAX_ATTACHMENTS, type ChatThread } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
-import { MAX_MESSAGE, addCapture, addFiles, detachTray, filesOf, isUploading, releaseTray, restoreTray, setDraft, useTray, type TrayItem } from "../../services/attachments.ts";
+import { ACCEPT, MAX_MESSAGE, addCapture, addFiles, detachTray, filesOf, isUploading, releaseTray, restoreTray, setDraft, useTray, type TrayItem } from "../../services/attachments.ts";
 import { onAgentError, sendToAgent, stopAgent } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
-import { DEFAULT_MODE, permissionMode, planAllowed, settingsToSend, togglePlan } from "./modes.ts";
+import { planAllowed, settingsToSend, togglePlan } from "./modes.ts";
 import { ModelPicker, PermissionsPicker, PlanToggle } from "./AgentSettings.tsx";
 import { AttachButton, AttachmentTray, DropZone } from "./ChatAttachments.tsx";
 import { Popover } from "../../ui/Popover.tsx";
@@ -48,6 +48,8 @@ export function Composer({
   // Aviso para lectores de pantalla solo cuando el plan cambia con el atajo (con el botón ya lo dice aria-pressed).
   const [planNotice, setPlanNotice] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
+  // Selector de archivos propio de «Subir imagen…» del menú +: bajo 500 px el clip se oculta y este es el camino.
+  const fileInput = useRef<HTMLInputElement>(null);
   const pending = useRef<PendingSend | null>(null);
 
   // Una conversación existente sigue con su agente; las nuevas usan la preferencia.
@@ -138,9 +140,6 @@ export function Composer({
   const planAvailable = planAllowed(settings, prefs.role);
   const planOn = planAvailable && settings.plan;
   const switchPlan = () => planAvailable && setSettings(togglePlan(settings));
-  // Permisos o plan con texto en la fila: el esfuerzo del modelo se esconde antes para no truncar el modelo.
-  const permsLabeled = permissionMode(settings.permissions) !== DEFAULT_MODE && prefs.role !== "critic";
-  const crowded = planOn || permsLabeled;
 
   return (
     <div className="shrink-0 px-3 pt-2 pb-3">
@@ -167,7 +166,7 @@ export function Composer({
         )}
         <textarea
           ref={input}
-          rows={1}
+          rows={2}
           value={text}
           aria-label="Mensaje para el agente"
           placeholder={
@@ -208,9 +207,9 @@ export function Composer({
               submit();
             }
           }}
-          className="block max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-muted"
+          className="block max-h-[200px] min-h-[64px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-muted"
         />
-        <div className="flex items-center gap-0.5 px-1.5 pb-1.5 @max-[340px]:gap-0 @max-[340px]:px-1">
+        <div className="flex items-center gap-0.5 px-1.5 pb-1.5 @max-[360px]:gap-0">
           <div className="shrink-0">
             <Popover
               side="top"
@@ -222,7 +221,7 @@ export function Composer({
                 <button
                   aria-label="Contexto y sugerencias"
                   data-tip="Contexto y sugerencias"
-                  className={`grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:outline-offset-0 @max-[340px]:size-7 ${open ? "bg-panel-hi text-fg" : ""}`}
+                  className={`grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:outline-offset-0 ${open ? "bg-panel-hi text-fg" : ""}`}
                 >
                   <Plus size={17} />
                 </button>
@@ -230,6 +229,24 @@ export function Composer({
             >
               {(close) => (
                 <>
+                  <button
+                    role="menuitem"
+                    aria-disabled={full || undefined}
+                    data-tip={full ? MAX_MESSAGE : "PNG, JPG, WebP o GIF"}
+                    className={`${MENU_ITEM} ${full ? "cursor-not-allowed" : ""}`}
+                    onClick={() => {
+                      if (full) return;
+                      // Antes de cerrar: el clic al input tiene que salir del mismo gesto del usuario.
+                      fileInput.current?.click();
+                      close();
+                    }}
+                  >
+                    <ImagePlus size={14} className={`text-muted ${full ? "opacity-50" : ""}`} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={full ? "opacity-50" : undefined}>Subir imagen…</span>
+                      {full && <span className="text-[11px] text-muted">{MAX_MESSAGE}</span>}
+                    </span>
+                  </button>
                   <button
                     role="menuitem"
                     aria-disabled={full || !doc || undefined}
@@ -275,13 +292,30 @@ export function Composer({
               )}
             </Popover>
           </div>
-          <AttachButton />
+          <input
+            ref={fileInput}
+            type="file"
+            accept={ACCEPT}
+            multiple
+            hidden
+            tabIndex={-1}
+            onChange={(e) => {
+              const files = [...(e.currentTarget.files ?? [])];
+              // Permite volver a elegir el mismo archivo.
+              e.currentTarget.value = "";
+              void addFiles(files);
+              input.current?.focus();
+            }}
+          />
+          {/* El clip solo con sitio (≥ 500 px); por debajo «Subir imagen…» del menú + hace lo mismo. */}
+          <span className="contents @max-[500px]:hidden">
+            <AttachButton />
+          </span>
           <RolePicker prefs={prefs} setPrefs={setPrefs} />
           <ModelPicker
             provider={provider}
             settings={settings}
             lockedTo={thread?.provider ?? null}
-            crowded={crowded}
             onPickModel={(p, model) => setPrefs({ provider: p, settings: { ...prefs.settings, [p]: { ...prefs.settings[p], model } } })}
             onChange={setSettings}
           />
@@ -289,7 +323,6 @@ export function Composer({
           <PlanToggle
             on={settings.plan}
             available={planAvailable}
-            squeeze={permsLabeled}
             onToggle={() => {
               setPlanNotice("");
               switchPlan();

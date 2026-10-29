@@ -34,7 +34,7 @@ const RUN: Record<MenuAction, () => void> = {
   cut: () => void copySelection(true),
   paste: () => void pasteFromMenu(),
   duplicate: duplicateSelection,
-  delete: deleteSelection,
+  delete: () => deleteSelection(),
   rename: renameSelection,
   selectParent,
   selectChildren,

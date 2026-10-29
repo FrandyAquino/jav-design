@@ -57,6 +57,10 @@ type Page = {
   tab: (name: string) => Promise<boolean>;
   killServer: () => void;
   key: (key: string, code?: string, vk?: number) => Promise<void>;
+  /** Tecla con modificadores CDP (1 Alt, 2 Ctrl, 4 Meta, 8 Mayús): `keyMod("a", "KeyA", 65, 4)` es ⌘A. */
+  keyMod: (key: string, code: string, vk: number, modifiers: number) => Promise<void>;
+  /** Cambia el tamaño del viewport emulado (sin argumentos vuelve a --width × --height). */
+  viewport: (width?: number, height?: number) => Promise<void>;
   /** Mueve el puntero real (CDP) al centro del elemento; devuelve false si no existe. */
   hover: (selector: string) => Promise<boolean>;
   /** Mueve el puntero real a unas coordenadas del viewport. */
@@ -68,7 +72,7 @@ type Page = {
 // ——— Semillas (spec 007) ———
 
 /** PNG RGB sin dependencias: degradado de W×H. Sirve de adjunto real (magic bytes y tamaño válidos). */
-function makePng(W: number, H: number, noise = false): Buffer {
+function makePng(W: number, H: number, noise = false, pattern: "gradient" | "dark-strip" = "gradient"): Buffer {
   const crc = (buf: Buffer) => {
     let c = ~0;
     for (const b of buf) {
@@ -94,6 +98,13 @@ function makePng(W: number, H: number, noise = false): Buffer {
     else
     for (let x = 0; x < W; x++) {
       const o = y * (W * 3 + 1) + 1 + x * 3;
+      if (pattern === "dark-strip") {
+        // Captura del lienzo (spec 009 · D): fondo oscuro con puntos y el lado derecho de un frame blanco pegado a la izquierda.
+        const white = x < W * 0.18;
+        const dot = !white && x % 16 === 0 && y % 16 === 0;
+        raw[o] = raw[o + 1] = raw[o + 2] = white ? 250 : dot ? 70 : 24;
+        continue;
+      }
       raw[o] = ((x * 255) / W) | 0;
       raw[o + 1] = 80;
       raw[o + 2] = ((y * 255) / H) | 0;
@@ -113,6 +124,16 @@ const SEED_THREAD = "t-shots-img";
 const HEAVY_PNG = makePng(1100, 1000, true);
 const HEAVY_ID = createHash("sha256").update(HEAVY_PNG).digest("hex").slice(0, 32);
 const HEAVY_THREAD = "t-shots-heavy";
+/** Captura oscura de 440 × 268 con una franja blanca a la izquierda (la miniatura que «parecía un cuadro oscuro»). */
+const DARK_PNG_B64 = makePng(440, 268, false, "dark-strip").toString("base64");
+
+/** Comprobaciones de los estados: cada fallo se imprime al momento y hace que el script salga con 1. */
+const failures: string[] = [];
+function expect(state: string, ok: boolean, message: string) {
+  if (ok) return;
+  failures.push(`${state}: ${message}`);
+  console.error(`✗ ${state}: ${message}`);
+}
 
 async function rpc<T = unknown>(method: string, params: Record<string, unknown>): Promise<T> {
   const res = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, {
@@ -161,9 +182,9 @@ async function seedPages(p: Page) {
   await p.wait(2900); // deja pasar el resaltado de agente (.jav-flash)
 }
 
-/** Clic sobre una fila de página por su nombre exacto (o la primera si no se da). */
+/** Fila de página por su nombre exacto (o la primera si no se da). El nombre va en `data-tip` (antes en `title`). */
 const PAGE_ROW = (name?: string) =>
-  `[...document.querySelectorAll('[role="listbox"][aria-label="Páginas"] [role="option"]')].find((el, i) => ${name === undefined ? "i === 0" : `el.getAttribute("title") === ${JSON.stringify(name)}`})`;
+  `[...document.querySelectorAll('[role="listbox"][aria-label="Páginas"] [role="option"]')].find((el, i) => ${name === undefined ? "i === 0" : `(el.getAttribute("data-tip") ?? el.getAttribute("title")) === ${JSON.stringify(name)}`})`;
 
 /** Pega en el compositor dos PNG generados en el navegador (suben de verdad por POST) y un SVG, que se rechaza con aviso. */
 const PASTE_IMAGES = `(async () => {
@@ -278,10 +299,12 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
   shortcuts: {
     about: "Diálogo de atajos abierto desde el botón de la barra superior",
     run: async (p) => void (await p.click('button[aria-label="Atajos de teclado"]')),
+    // Cerrarlo: si no, tapa las capturas de los estados siguientes.
+    after: async (p) => void (await p.key("Escape", "Escape", 27)),
   },
   variables: { about: "Pestaña Variables", run: async (p) => void (await p.tab("Variables")) },
   "agent-empty": {
-    about: "Chat de agentes vacío",
+    about: "Chat vacío (spec 009): bloque centrado con modo, contexto de la página, ideas, acciones rápidas y pie",
     run: async (p) => {
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
@@ -950,6 +973,270 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     },
     after: backToLayers,
   },
+  // ——— Spec 009 · Chat vacío ———
+  "agent-empty-selection": {
+    about: "Chat vacío con un frame de nombre largo seleccionado: chip «Login · …» y tarjetas con el nombre recortado a 32",
+    run: async (p) => {
+      await selectShotLogin(p);
+      await openNewChat(p);
+      const info = await emptyChatInfo(p);
+      expect("agent-empty-selection", info.chip.includes(LOGIN_SHORT) && info.chip.includes("Frame"), `el chip de contexto debía decir «${LOGIN_SHORT} · Frame»; dice «${info.chip}»`);
+      expect("agent-empty-selection", info.cards.some((c) => c.includes(`«${LOGIN_SHORT}»`)), `ninguna tarjeta contiene «${LOGIN_SHORT}» (recortado a 32); tarjetas: ${JSON.stringify(info.cards)}`);
+      expect("agent-empty-selection", !info.cards.some((c) => c.includes(SHOT_LOGIN_NAME)), "alguna tarjeta muestra el nombre completo sin recortar a 32 caracteres");
+    },
+  },
+  "agent-empty-unsent": {
+    about: "Chat vacío con selección y «Enviar la selección» apagado: chip «Selección sin enviar» + «Incluir» e ideas de página",
+    run: async (p) => {
+      await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.withSelection = false; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+      await p.reload();
+      await selectShotLogin(p);
+      await openNewChat(p);
+      const info = await emptyChatInfo(p);
+      expect("agent-empty-unsent", info.chip.includes("Selección sin enviar"), `el chip de contexto debía decir «Selección sin enviar»; dice «${info.chip}»`);
+      expect("agent-empty-unsent", info.include, "falta el botón «Incluir» en el chip de contexto");
+      expect("agent-empty-unsent", !info.cards.some((c) => c.includes(LOGIN_SHORT)), "con la selección apagada las ideas no deberían mencionar la capa seleccionada");
+    },
+  },
+  "agent-empty-page-empty": {
+    about: "Chat vacío sobre la página «Borrador» (vacía): «· vacía» y 4 ideas de página vacía (3 visibles si el contenedor < 360 px)",
+    run: async (p) => {
+      await seedPages(p);
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Diseño");
+      await p.eval(`(() => { const el = ${PAGE_ROW("Borrador")}; el?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); return !!el; })()`);
+      await p.wait(600);
+      await openNewChat(p);
+      const info = await emptyChatInfo(p);
+      expect("agent-empty-page-empty", info.chip.includes("Página «Borrador»") && info.chip.includes("· vacía"), `el chip debía decir «Página «Borrador» · vacía»; dice «${info.chip}»`);
+      expect("agent-empty-page-empty", info.cards.length === 4, `esperaba 4 ideas de página vacía en el DOM; hay ${info.cards.length}`);
+      const visible = info.width >= 360 ? 4 : 3;
+      expect("agent-empty-page-empty", info.visible === visible, `con el contenedor a ${info.width} px esperaba ${visible} ideas visibles; hay ${info.visible}`);
+      expect("agent-empty-page-empty", info.cards.some((c) => c.includes("Login móvil")), `falta la idea «Login móvil»; tarjetas: ${JSON.stringify(info.cards)}`);
+    },
+  },
+  "agent-empty-critic": {
+    about: "Chat vacío con el Crítico: subtítulo y modo del Crítico (solo lectura) y 2 ideas del Crítico",
+    run: async (p) => {
+      await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.role = "critic"; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+      await p.reload();
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await openNewChat(p);
+      const info = await emptyChatInfo(p);
+      expect("agent-empty-critic", info.text.includes("El Crítico revisa con capturas y no edita nada."), "falta el subtítulo del Crítico");
+      expect("agent-empty-critic", info.text.includes("Crítico · Solo lectura"), "falta la línea de modo «Crítico · Solo lectura»");
+      expect("agent-empty-critic", info.cards.length === 2, `esperaba 2 ideas del Crítico; hay ${info.cards.length}: ${JSON.stringify(info.cards)}`);
+    },
+  },
+  "agent-empty-short": {
+    about: "Chat vacío con la ventana a 640 px de alto: el bloque empieza arriba y hace scroll, nada se corta",
+    run: async (p) => {
+      await p.viewport(WIDTH, 640);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await openNewChat(p);
+      const r = await p.eval<{ scrolls: boolean; top: number; overflowY: string } | null>(`(() => {
+        const ctx = document.querySelector('section[aria-label="Contexto"]');
+        const block = ctx?.parentElement;
+        const sc = block?.parentElement;
+        if (!block || !sc) return null;
+        sc.scrollTop = 0;
+        return { scrolls: sc.scrollHeight > sc.clientHeight + 1, top: Math.round(block.getBoundingClientRect().top - sc.getBoundingClientRect().top), overflowY: getComputedStyle(sc).overflowY };
+      })()`);
+      expect("agent-empty-short", !!r, "no encontré el bloque del chat vacío");
+      if (!r) return;
+      expect("agent-empty-short", r.overflowY === "auto" || r.overflowY === "scroll", `el contenedor del chat vacío no hace scroll (overflow-y: ${r.overflowY})`);
+      expect("agent-empty-short", r.scrolls, "a 640 px de alto esperaba que el bloque no cupiera y hubiera scroll");
+      expect("agent-empty-short", r.top >= 0, `el bloque se corta por arriba (${r.top} px sobre el borde del contenedor)`);
+    },
+    after: async (p) => p.viewport(),
+  },
+  // ——— Spec 009 · Compositor estrecho ———
+  ...Object.fromEntries(
+    [320, 340, 400, 466, 520, 560].map((w) => [
+      `agent-composer-${w}`,
+      {
+        about: `Compositor con el panel a ${w} px: peor caso Claude «Opus 5.5 · Máximo», Acceso completo, Plan y 1 ronda (antes comprueba Codex «GPT-6.1 Sol»); modelo entero y Enviar dentro`,
+        run: async (p: Page) => {
+          const name = `agent-composer-${w}`;
+          await p.eval(`(() => { localStorage.setItem("jav.panel.right", "${w}"); const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.review = 1; prefs.role = "designer"; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+          const full = { level: "documents", export: true, remoteImages: false };
+          await setAgentPrefs(p, "codex", { model: "gpt-6.1-sol", effort: "xhigh", plan: true, permissions: full });
+          await openNewChat(p);
+          await checkComposer(p, name, "Codex");
+          await setAgentPrefs(p, "claude", { model: "claude-opus-5-5", effort: "max", plan: true, permissions: full });
+          await openNewChat(p);
+          await checkComposer(p, name, "Claude");
+        },
+      },
+    ]),
+  ),
+  // ——— Spec 009 · Borrar con red de seguridad ———
+  "delete-toast": {
+    about: "Frame borrado con ⌫: aviso «Borraste «…»» con Deshacer abajo al centro del canvas",
+    run: async (p) => {
+      await selectShotLogin(p);
+      await p.key("Backspace", "Backspace", 8);
+      await p.wait(500);
+      const t = await toastInfo(p);
+      expect("delete-toast", !(await shotLoginExists(p)), "el frame sigue en el canvas tras ⌫");
+      expect("delete-toast", t.texts.some((x) => x.startsWith("Borraste «")), `esperaba un aviso «Borraste «…»»; avisos: ${JSON.stringify(t.texts)}`);
+      expect("delete-toast", t.buttons.includes("Deshacer"), `el aviso no tiene «Deshacer»; botones: ${JSON.stringify(t.buttons)}`);
+      expect("delete-toast", t.status.startsWith("Borraste"), `la región role="status" no anuncia el borrado («${t.status}»)`);
+    },
+  },
+  "delete-undo": {
+    about: "Tras «Deshacer» del aviso: el frame vuelve a su sitio, queda seleccionado y el aviso se cierra",
+    run: async (p) => {
+      // Lanzado suelto: primero borra como delete-toast.
+      if (!(await toastInfo(p)).buttons.includes("Deshacer")) {
+        await selectShotLogin(p);
+        await p.key("Backspace", "Backspace", 8);
+        await p.wait(500);
+      }
+      const clicked = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="region"][aria-label="Avisos"] button')].find((b) => b.textContent.trim() === "Deshacer"); if (!el) return false; ${CLICK} return true; })()`);
+      expect("delete-undo", clicked, "no encontré el botón «Deshacer» del aviso");
+      await p.wait(600);
+      const t = await toastInfo(p);
+      expect("delete-undo", await shotLoginExists(p), "el frame no volvió al canvas tras Deshacer");
+      const selected = await p.eval<boolean>(`document.querySelector('[data-layer-id="${SHOT_LOGIN}"]')?.getAttribute("aria-selected") === "true"`);
+      expect("delete-undo", selected, "el frame restaurado no quedó seleccionado");
+      expect("delete-undo", !t.texts.some((x) => x.startsWith("Borraste")), `el aviso de borrado sigue abierto: ${JSON.stringify(t.texts)}`);
+    },
+  },
+  "delete-confirm": {
+    about: "⌘A + ⌫ con ≥ 2 pantallas: confirmación «¿Borrar N pantallas (M capas)?» sin borrar nada; Esc la descarta y la selección sigue",
+    run: async (p) => {
+      await p.tab("Diseño");
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      const before = await p.eval<number>(ROOTS);
+      expect("delete-confirm", before >= 2, `la página necesita ≥ 2 frames raíz; hay ${before}`);
+      await p.keyMod("a", "KeyA", 65, 4);
+      await p.wait(200);
+      const sel = await p.eval<number>(SELECTED_ROWS);
+      expect("delete-confirm", sel === before, `⌘A debía seleccionar las ${before} raíces; hay ${sel} filas seleccionadas`);
+      await p.key("Backspace", "Backspace", 8);
+      await p.wait(500);
+      const t = await toastInfo(p);
+      const confirm = t.texts.find((x) => x.startsWith("¿Borrar"));
+      expect("delete-confirm", !!confirm && new RegExp(`^¿Borrar ${before} pantallas \\(\\d[\\d.\\s]* capas\\)\\?$`).test(confirm), `esperaba «¿Borrar ${before} pantallas (M capas)?»; avisos: ${JSON.stringify(t.texts)}`);
+      expect("delete-confirm", t.buttons.includes("Borrar") && t.buttons.includes("Cancelar"), `faltan «Borrar» / «Cancelar»; botones: ${JSON.stringify(t.buttons)}`);
+      expect("delete-confirm", (await p.eval<number>(ROOTS)) === before, "se borró algo antes de confirmar");
+      // La captura se hace con la confirmación abierta; Esc se comprueba en `after`.
+    },
+    after: async (p) => {
+      const before = await p.eval<number>(SELECTED_ROWS);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
+      const t = await toastInfo(p);
+      expect("delete-confirm", !t.texts.some((x) => x.startsWith("¿Borrar")), "Esc no cerró la confirmación");
+      const after = await p.eval<number>(SELECTED_ROWS);
+      expect("delete-confirm", after === before, `Esc con la confirmación abierta cambió la selección (${before} → ${after} filas)`);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+    },
+  },
+  // ——— Spec 009 · Imágenes del chat ———
+  "agent-tray-thumb-dark": {
+    about: "Bandeja con una captura oscura de 440 × 268 con franja blanca: miniatura entera (contain) y velo de ampliar al pasar el puntero",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Volver al chat"]');
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.eval(CLEAR_TRAY);
+      await p.wait(200);
+      const pasted = await p.eval<boolean>(`(async () => {
+        const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
+        if (!ta) return false;
+        ta.focus();
+        const bytes = Uint8Array.from(atob(${JSON.stringify(DARK_PNG_B64)}), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], "captura-lienzo.png", { type: "image/png" }));
+        ta.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+        return true;
+      })()`);
+      expect("agent-tray-thumb-dark", pasted, "no encontré el compositor");
+      await p.wait(1500);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.hover('ul[aria-label="Imágenes adjuntas"] [data-thumb]');
+      await p.wait(350);
+      const r = await p.eval<{ fit: string; src: string; nw: number; nh: number; veil: number; tag: string } | null>(`(() => {
+        const b = document.querySelector('ul[aria-label="Imágenes adjuntas"] [data-thumb]');
+        const img = b?.querySelector("img");
+        const veil = b?.querySelector('span[aria-hidden][class*="bg-canvas/50"]');
+        if (!b || !img) return null;
+        return { fit: getComputedStyle(img).objectFit, src: img.src, nw: img.naturalWidth, nh: img.naturalHeight, veil: veil ? Number(getComputedStyle(veil).opacity) : -1, tag: b.tagName };
+      })()`);
+      expect("agent-tray-thumb-dark", !!r, "no hay miniatura con imagen en la bandeja");
+      if (!r) return;
+      expect("agent-tray-thumb-dark", r.tag === "BUTTON", `la miniatura de la bandeja debía ser un botón; es ${r.tag}`);
+      expect("agent-tray-thumb-dark", r.fit === "contain", `la miniatura usa object-fit: ${r.fit} (esperaba contain)`);
+      expect("agent-tray-thumb-dark", r.nw === 440 && r.nh === 268, `la imagen no cargó entera (${r.nw} × ${r.nh})`);
+      expect("agent-tray-thumb-dark", r.src.includes("/api/attachments/"), `la miniatura subida debía usar /api/attachments/…; usa ${r.src.slice(0, 40)}`);
+      expect("agent-tray-thumb-dark", r.veil > 0.9, `el velo de ampliar no se ve al pasar el puntero (opacidad ${r.veil})`);
+    },
+    after: async (p) => {
+      await p.move(4, 4);
+      await p.eval(CLEAR_TRAY);
+    },
+  },
+  "agent-tray-gallery": {
+    about: "Galería abierta desde la 2.ª miniatura de la bandeja (3 imágenes): «2 de 3», → pasa a «3 de 3» y «Siguiente» queda deshabilitado",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Volver al chat"]');
+      await p.eval(CLEAR_TRAY);
+      await p.wait(200);
+      expect("agent-tray-gallery", await p.eval<boolean>(PASTE_N(3)), "no encontré el compositor");
+      await p.wait(1500);
+      const opened = await p.eval<boolean>(`(() => { const b = document.querySelectorAll('ul[aria-label="Imágenes adjuntas"] [data-thumb-key] [data-thumb]')[1]; if (!b) return false; b.click(); return true; })()`);
+      expect("agent-tray-gallery", opened, "no hay segunda miniatura en la bandeja");
+      await p.wait(500);
+      const first = await galleryInfo(p);
+      expect("agent-tray-gallery", first.open, 'no se abrió un role="dialog" al pulsar la miniatura');
+      expect("agent-tray-gallery", first.text.includes("2 de 3"), `esperaba «2 de 3» en la galería; dice «${first.text}»`);
+      await p.key("ArrowRight", "ArrowRight", 39);
+      await p.wait(300);
+      const next = await galleryInfo(p);
+      expect("agent-tray-gallery", next.text.includes("3 de 3"), `tras → esperaba «3 de 3»; dice «${next.text}»`);
+      expect("agent-tray-gallery", next.nextDisabled, "en la última imagen «Siguiente» debía estar deshabilitado");
+    },
+    after: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
+      expect("agent-tray-gallery", !(await galleryInfo(p)).open, "Esc no cerró la galería");
+      await p.eval(CLEAR_TRAY);
+    },
+  },
+  "agent-image-gallery-missing": {
+    about: "Galería del hilo sembrado: abre la imagen disponible y → muestra el placeholder «Imagen no disponible» (2 de 2)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Volver al chat"]');
+      await p.wait(300);
+      await p.click('[aria-label="Cambiar de conversación"]');
+      const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => b.textContent.includes("Rehaz este login")); if (!el) return false; ${CLICK} return true; })()`);
+      expect("agent-image-gallery-missing", ok, "no encontré el hilo sembrado «Rehaz este login»");
+      await p.wait(1000);
+      expect("agent-image-gallery-missing", await p.click('button[aria-label^="Ver «captura-login"]'), "no encontré la miniatura «captura-login»");
+      await p.wait(500);
+      const first = await galleryInfo(p);
+      expect("agent-image-gallery-missing", first.open && first.text.includes("1 de 2") && !first.missing, `esperaba la imagen disponible con «1 de 2»; dice «${first.text}»`);
+      await p.key("ArrowRight", "ArrowRight", 39);
+      await p.wait(400);
+      const next = await galleryInfo(p);
+      expect("agent-image-gallery-missing", next.missing, `tras → esperaba el placeholder «Imagen no disponible»; dice «${next.text}»`);
+      expect("agent-image-gallery-missing", next.text.includes("2 de 2"), `tras → esperaba «2 de 2»; dice «${next.text}»`);
+      // Sin imagen no se puede colocar: el botón queda deshabilitado con su motivo.
+      const place = await p.eval<string | null>(`(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.textContent.includes("Colocar en el canvas")); return b ? b.getAttribute("aria-disabled") : "sin-boton"; })()`);
+      expect("agent-image-gallery-missing", place === "true" || place === "sin-boton", `«Colocar en el canvas» debería estar deshabilitado sin imagen; aria-disabled=${place}`);
+    },
+    after: async (p) => {
+      await p.key("Escape", "Escape", 27);
+    },
+  },
 };
 
 /** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
@@ -1015,6 +1302,110 @@ async function selectShotLayout(p: Page) {
   if (!(await p.click('[data-layer-id="shot-layout"]'))) throw new Error("no encontré la capa shot-layout");
   await p.wait(300);
 }
+// ——— Ayudantes de los estados de la spec 009 ———
+
+/** Frame de prueba para el chat vacío y el borrado: nombre de más de 32 caracteres para ver el recorte. */
+const SHOT_LOGIN = "shot-login";
+const SHOT_LOGIN_NAME = "Login · pantalla de acceso con correo y contraseña";
+/** Mismo recorte que `trimName` de emptyChatModel.ts. */
+const LOGIN_SHORT = SHOT_LOGIN_NAME.length > 32 ? `${SHOT_LOGIN_NAME.slice(0, 31).trimEnd()}…` : SHOT_LOGIN_NAME;
+/** Frames raíz de la página activa en el canvas. */
+const ROOTS = `document.querySelectorAll('[data-jav-world] > [data-jav-id]').length`;
+/** Filas seleccionadas en Capas (la selección del editor). */
+const SELECTED_ROWS = `document.querySelectorAll('[role="tree"] [role="treeitem"][aria-selected="true"]').length`;
+
+const shotLoginExists = (p: Page) => p.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id="${SHOT_LOGIN}"]')`);
+
+/** Siembra (si falta) el frame de prueba en la página activa, por encima de todo (fuera de la vista inicial), y lo selecciona desde Capas. */
+async function selectShotLogin(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  if (!(await shotLoginExists(p))) {
+    await rpcBatch([{ op: "insert", node: { id: SHOT_LOGIN, type: "frame", name: SHOT_LOGIN_NAME, x: 0, y: -3000, width: 390, height: 300, fill: "#ffffff", children: [] } }]);
+    await p.wait(2900); // deja pasar el resaltado de agente
+  }
+  await p.tab("Diseño");
+  if (!(await p.click(`[data-layer-id="${SHOT_LOGIN}"]`))) throw new Error(`no encontré la capa ${SHOT_LOGIN} en Capas`);
+  await p.wait(200);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+}
+
+/** Quita el frame de prueba (si sigue ahí) para que no aparezca en los estados que cambian de documento. */
+async function dropShotLogin(p: Page) {
+  if (await shotLoginExists(p)) await rpcBatch([{ op: "delete", id: SHOT_LOGIN }]).catch(() => undefined);
+}
+
+/** Pestaña Agente, de vuelta al chat y conversación nueva (chat vacío). */
+async function openNewChat(p: Page) {
+  await p.tab("Agente");
+  await p.click('button[aria-label="Volver al chat"]');
+  await p.click('button[aria-label="Nueva conversación"]');
+  await p.wait(250);
+}
+
+/** Lo que muestra el chat vacío: chip de contexto, tarjetas (en el DOM y visibles), texto y ancho del contenedor. */
+function emptyChatInfo(p: Page) {
+  return p.eval<{ chip: string; include: boolean; cards: string[]; visible: number; text: string; width: number }>(`(() => {
+    const ctx = document.querySelector('section[aria-label="Contexto"]');
+    const block = ctx?.parentElement;
+    const cards = [...document.querySelectorAll('section[aria-labelledby="empty-ideas"] button')];
+    const host = block?.closest('[class*="@container"]');
+    return {
+      chip: (ctx?.textContent ?? "").replace(/^Contexto/, "").trim(),
+      include: !!ctx && [...ctx.querySelectorAll("button")].some((b) => b.textContent.trim() === "Incluir"),
+      cards: cards.map((b) => b.textContent.trim()),
+      visible: cards.filter((b) => b.getClientRects().length > 0).length,
+      text: block?.textContent ?? "",
+      width: Math.round(host?.getBoundingClientRect().width ?? 0),
+    };
+  })()`);
+}
+
+/** Comprueba el compositor: modelo sin truncar, Enviar dentro y ningún control de la fila fuera del compositor. */
+async function checkComposer(p: Page, state: string, label: string) {
+  const r = await p.eval<{ model: string; sw: number; cw: number; send: boolean; outside: string[]; width: number } | null>(`(() => {
+    const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
+    const box = ta?.closest('[class*="@container"]');
+    const model = box?.querySelector('button[aria-label^="Modelo:"] span[data-model]');
+    const send = box?.querySelector('button[aria-label="Enviar"]');
+    if (!box || !model || !send) return null;
+    const b = box.getBoundingClientRect();
+    const inside = (el) => { const r = el.getBoundingClientRect(); return r.width === 0 || (r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5); };
+    const outside = [...send.parentElement.parentElement.querySelectorAll("button")].filter((el) => !inside(el)).map((el) => el.getAttribute("aria-label") ?? el.textContent.trim());
+    return { model: model.textContent.trim(), sw: model.scrollWidth, cw: model.clientWidth, send: inside(send), outside, width: Math.round(b.width) };
+  })()`);
+  expect(state, !!r, `${label}: no encontré el compositor, el modelo (span[data-model]) o Enviar`);
+  if (!r) return;
+  expect(state, r.sw <= r.cw, `${label}: el modelo «${r.model}» se trunca (scrollWidth ${r.sw} > clientWidth ${r.cw}) con el compositor a ${r.width} px`);
+  expect(state, r.send, `${label}: Enviar se sale del compositor (${r.width} px)`);
+  expect(state, r.outside.length === 0, `${label}: controles fuera del compositor: ${r.outside.join(", ")}`);
+}
+
+/** Avisos visibles (texto principal de cada uno), botones de la capa y lo anunciado por role="status". */
+function toastInfo(p: Page) {
+  return p.eval<{ texts: string[]; buttons: string[]; status: string }>(`(() => {
+    const layer = document.querySelector('[role="region"][aria-label="Avisos"]');
+    if (!layer) return { texts: [], buttons: [], status: "" };
+    return {
+      texts: [...layer.querySelectorAll(':scope > div p:first-child')].map((x) => x.textContent.trim()),
+      buttons: [...layer.querySelectorAll("button")].map((b) => b.textContent.trim()).filter(Boolean),
+      status: layer.querySelector('[role="status"]')?.textContent.trim() ?? "",
+    };
+  })()`);
+}
+
+/** Estado de la galería (lightbox): abierta, texto, placeholder y «Siguiente» deshabilitado. */
+function galleryInfo(p: Page) {
+  return p.eval<{ open: boolean; text: string; missing: boolean; nextDisabled: boolean }>(`(() => {
+    const d = document.querySelector('[role="dialog"][aria-modal="true"]');
+    return {
+      open: !!d,
+      text: d?.textContent ?? "",
+      missing: !!d && (d.textContent ?? "").includes("Imagen no disponible"),
+      nextDisabled: !!d?.querySelector('button[aria-label="Siguiente"]')?.disabled,
+    };
+  })()`);
+}
+
 /** Página a la que «page-background» puso fondo (por nombre), para quitárselo tras la captura. */
 let backgroundPage = "";
 
@@ -1118,9 +1509,9 @@ const KEEP_FOCUS = new Set([
   "libraries-focus",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["panels-closed", "narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away"]);
+const DIRTY = new Set(["panels-closed", "narrow", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
-const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many"]);
+const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
 const children: ChildProcess[] = [];
 const tmp = mkdtempSync(join(tmpdir(), "jav-shots-"));
@@ -1301,6 +1692,14 @@ const page: Page = {
     for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk });
     await sleep(150);
   },
+  keyMod: async (key, code, vk, modifiers) => {
+    for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, modifiers });
+    await sleep(150);
+  },
+  viewport: async (width = WIDTH, height = HEIGHT) => {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+    await sleep(300);
+  },
   tab: async (name) => {
     const ok = await page.eval<boolean>(
       `(() => { const el = [...document.querySelectorAll('[role="tab"]')].find((b) => b.textContent.trim() === ${JSON.stringify(name)}); if (!el) return false; ${CLICK} return true; })()`,
@@ -1328,7 +1727,7 @@ const page: Page = {
 };
 
 await send("Runtime.enable");
-await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+await page.viewport();
 await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.")) localStorage.removeItem(k); })()`);
 await page.reload();
 
@@ -1351,7 +1750,10 @@ for (const name of wanted) {
     widthsDirty = false;
   }
   if (DIRTY.has(name)) widthsDirty = true;
-  if (LAST.includes(name)) await dropShotLayout();
+  if (LAST.includes(name)) {
+    await dropShotLayout();
+    await dropShotLogin(page);
+  }
   // Tras ver otra página, el resto de estados (y las coordenadas de frame-labels) vuelven a la primera.
   if (pageMoved && !name.startsWith("page")) {
     await page.key("Escape", "Escape", 27);
@@ -1380,13 +1782,14 @@ for (const name of wanted) {
   }
   await STATES[name]!.after?.(page); // limpieza tras la captura (pestaña, anchos)
 }
-writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report, errors }, null, 2));
+writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report, errors, failures }, null, 2));
 ws.close();
 
 for (const r of report) console.log(`${r.state.padEnd(18)} ${r.file}`);
+if (failures.length) console.error(`\nComprobaciones fallidas (${failures.length}):\n- ${failures.join("\n- ")}`);
 if (errors.length) {
   console.error(`\nErrores de JavaScript en la página:\n- ${errors.join("\n- ")}`);
   process.exit(1);
 }
 console.log(`\nSin errores de JavaScript · ${report.length} capturas en ${OUT}`);
-process.exit(0);
+process.exit(failures.length ? 1 : 0);
