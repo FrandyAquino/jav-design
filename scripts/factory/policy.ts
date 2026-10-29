@@ -199,7 +199,9 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   const pass = !missing.length && !blockers.length;
   let next: JobState;
   if (missing.length) next = snap.state;
-  else if (pass) next = readOnly ? "COMPLETED" : humanApproval.length ? "AWAITING_DELIVERY_APPROVAL" : "PREPARING_PR";
+  // Los motivos (riesgo alto, cambio grande, sin sandbox…) solo detienen la entrega si el trabajo pidió firma
+  // humana (`new --aprobar`); si no, quedan como avisos en el informe y el trabajo sigue.
+  else if (pass) next = readOnly ? "COMPLETED" : humanApproval.length && snap.created.requireHumanApproval ? "AWAITING_DELIVERY_APPROVAL" : "PREPARING_PR";
   else next = readOnly || snap.repairCycles >= snap.maxRepairs ? "BLOCKED" : "FIXING";
   return { candidate, pass, missing, blockers, humanApproval, next };
 }

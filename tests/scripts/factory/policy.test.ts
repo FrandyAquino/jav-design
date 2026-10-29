@@ -118,15 +118,22 @@ test("gate: el modelo no puede aprobar con un hallazgo alto ni con revisiones de
   assert.ok(evaluateGate(job("feature", stale), SERVER).missing.length >= 2);
 });
 
-test("gate: riesgo alto pasa a aprobación humana; suprimir un alto sin persona también", () => {
+test("por defecto nada pide firma: los motivos quedan como avisos y el trabajo sigue a la entrega", () => {
   const evidence = ["typecheck", "test"].map((n) => pass(n));
-  const ok = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), review("security", { verdict: "approved" })]), SERVER);
+  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), review("security", { verdict: "approved" })]), SERVER);
+  assert.equal(d.next, "PREPARING_PR");
+  assert.match(d.humanApproval.join(), /riesgo alto/);
+});
+
+test("con --aprobar: riesgo alto pasa a aprobación humana; suprimir un alto sin persona también", () => {
+  const evidence = ["typecheck", "test"].map((n) => pass(n));
+  const ok = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), review("security", { verdict: "approved" })], { requireHumanApproval: true }), SERVER);
   assert.equal(ok.next, "AWAITING_DELIVERY_APPROVAL");
 
   const suppressed: EventBody = { type: "finding.resolved", data: { fingerprint: "code-review-0", status: "false-positive", rationale: "no aplica" } };
   const editorEvidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
   const withHigh = [...TO_CONSOLIDATING, ...editorEvidence, review("code-review", { verdict: "changes", findings: [{ severity: "high", title: "x" }] }), review("design", { verdict: "approved" }), suppressed];
-  const decision = evaluateGate(job("feature", withHigh), EDITOR);
+  const decision = evaluateGate(job("feature", withHigh, { requireHumanApproval: true }), EDITOR);
   assert.equal(decision.blockers.length, 0);
   assert.equal(decision.next, "AWAITING_DELIVERY_APPROVAL");
 });
@@ -172,19 +179,19 @@ test("comprobaciones sin sandbox piden persona, ui-shots incluido (carga la app 
   assert.match(bare.humanApproval.join(), /sin sandbox: test/);
 });
 
-test("una revisión traída a mano por el director pide persona", () => {
+test("con --aprobar, una revisión traída a mano por el director pide persona", () => {
   const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
   const manual: EventBody = { ...(review("design", { verdict: "approved" }) as Extract<EventBody, { type: "review.recorded" }>) };
   (manual as Extract<EventBody, { type: "review.recorded" }>).data.launchedBy = "director";
-  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), manual]), EDITOR);
+  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), manual], { requireHumanApproval: true }), EDITOR);
   assert.equal(d.next, "AWAITING_DELIVERY_APPROVAL");
   assert.match(d.humanApproval.join(), /a mano.*design/);
 });
 
-test("suprimir un medio sin persona pide aprobación humana", () => {
+test("con --aprobar, suprimir un medio sin persona pide aprobación humana", () => {
   const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
   const suppressed: EventBody = { type: "finding.resolved", data: { fingerprint: "code-review-0", status: "false-positive", rationale: "x" } };
-  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "changes", findings: [{ severity: "medium", title: "y" }] }), review("design", { verdict: "approved" }), suppressed]), EDITOR);
+  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "changes", findings: [{ severity: "medium", title: "y" }] }), review("design", { verdict: "approved" }), suppressed], { requireHumanApproval: true }), EDITOR);
   assert.equal(d.next, "AWAITING_DELIVERY_APPROVAL");
 });
 

@@ -4,7 +4,8 @@
  * rechaza cada transición. Registro en .factory/jobs/<id>/. Guía: docs/jav-factory/README.md.
  *
  *   npx tsx scripts/factory.ts new "<pedido>" [--workflow feature|bugfix|ui-change|refactor|review-only|audit-only]
- *                              [--lanes design,security] [--aprobar-spec] [--max-repairs 2] [--source manual] [--allow-dirty]
+ *                              [--lanes design,security] [--aprobar] [--aprobar-spec] [--max-repairs 2] [--source manual] [--allow-dirty]
+ *     Por defecto nada pide firma humana; --aprobar (entrega) y --aprobar-spec la activan para ese trabajo.
  *   npx tsx scripts/factory.ts new --from-issue <owner/repo#n | URL> | --from-sentry <evento.json>   (fuentes de confianza)
  *   npx tsx scripts/factory.ts trust github <owner/repo> | trust sentry <proyecto> [--remove]   (solo humano) · sources
  *   npx tsx scripts/factory.ts dashboard [--open]   (panel HTML local en .factory/runs/dashboard.html)
@@ -89,7 +90,7 @@ const [cmd, ...rest] = process.argv.slice(2);
 const positional: string[] = [];
 const flags = new Map<string, string | true>();
 // Banderas sin valor: no se tragan el argumento siguiente (`check <id> --no-sandbox typecheck`).
-const BOOLEAN_FLAGS = new Set(["no-sandbox", "allow-dirty", "aprobar-spec", "reject", "remove", "allow-codex-home-read", "open"]);
+const BOOLEAN_FLAGS = new Set(["no-sandbox", "allow-dirty", "aprobar", "aprobar-spec", "reject", "remove", "allow-codex-home-read", "open"]);
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i]!;
   if (a.startsWith("--")) {
@@ -640,18 +641,19 @@ function gate(snap: JobSnapshot) {
   if (!broken.length && rulesChanged && !isReadOnly(snap)) {
     // El cambio toca las reglas con las que se juzga: no puede aprobarse a sí mismo.
     decision.humanApproval.push("cambian las reglas de la fábrica (guías, agentes, skills u orquestador)");
-    if (decision.pass) decision.next = "AWAITING_DELIVERY_APPROVAL";
+    if (decision.pass && snap.created.requireHumanApproval) decision.next = "AWAITING_DELIVERY_APPROVAL";
   }
   append(ROOT, snap.id, FACTORY, { type: "gate.evaluated", data: decision });
   for (const m of decision.missing) console.log(`falta     ${m}`);
   for (const b of decision.blockers) console.log(`bloquea   ${b}`);
-  for (const h of decision.humanApproval) console.log(`humano    ${h}`);
+  const asks = Boolean(snap.created.requireHumanApproval);
+  for (const h of decision.humanApproval) console.log(`${asks ? "humano " : "aviso  "}   ${h}`);
   if (decision.missing.length) {
     process.exitCode = 1;
     console.log("Gate incompleto: aporta la evidencia que falta.");
     return;
   }
-  const reason = decision.pass ? (decision.humanApproval.length ? `aprobado; requiere persona: ${decision.humanApproval.join("; ")}` : "aprobado") : decision.blockers.slice(0, 5).join("; ");
+  const reason = decision.pass ? (decision.humanApproval.length ? `aprobado; ${asks ? "requiere persona" : "avisos"}: ${decision.humanApproval.join("; ")}` : "aprobado") : decision.blockers.slice(0, 5).join("; ");
   const now = transition(snap, decision.next, reason, FACTORY, { gated: true });
   console.log(`→ ${now.state}`);
   if (now.state === "FIXING") console.log(`Ronda ${now.repairCycles}/${now.maxRepairs}: corrige los bloqueos con el builder dueño de cada archivo y vuelve a VERIFYING.`);
@@ -786,7 +788,8 @@ async function main() {
             policyVersion: POLICY_VERSION,
             brainSnapshot: brainSnapshot(ROOT, "HEAD"),
             maxRepairs,
-            requireSpecApproval: flags.has("aprobar-spec") || Boolean(intake?.requireSpecApproval),
+            requireSpecApproval: flags.has("aprobar-spec"),
+            requireHumanApproval: flags.has("aprobar"),
             ...(lanes?.length ? { lanes } : {}),
             ...(intake ? { payloadSha256: intake.payloadSha256 } : {}),
           },

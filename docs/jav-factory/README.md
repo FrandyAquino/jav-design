@@ -74,14 +74,18 @@ hace la fábrica; `advance` no puede forzarlas.
   con su motivo.
 - **Gate.** Bloquea cualquier hallazgo abierto `medio` o mayor (lo diga o no el veredicto) y cualquier
   comprobación no verde. Máx. 2 rondas de corrección (`--max-repairs`; solo una persona concede más con `grant <id> <1-3>`). Riesgo alto, cambio grande
-  (> 800 líneas o > 30 archivos) o un hallazgo medio o mayor suprimido por el director → aprobación humana.
+  (> 800 líneas o > 30 archivos), comprobaciones sin sandbox, revisiones traídas a mano o un hallazgo medio
+  suprimido por el director quedan como **avisos** en el informe.
+- **Sin firmas por defecto.** Nada espera a una persona: un gate verde pasa directo a la entrega. Si quieres
+  firmar un trabajo concreto, créalo con `new … --aprobar` (los avisos pasan a exigir `approve delivery`) o
+  `--aprobar-spec` (firmar la spec antes de construir).
 - **Solo lectura de verdad.** `review-only` y `audit-only` no pueden pasar por estados de escritura y quedan
   `BLOCKED` si el árbol cambió.
 - **Un trabajo que escribe a la vez** por árbol, y nunca sobre cambios sin confirmar ajenos (salvo
   `--allow-dirty`). Para trabajo en paralelo: `scripts/factory-improve.sh` (worktree propio).
 - **Spec fija.** Se registra (`artifact`) solo en SPECIFYING o AWAITING_SPEC_APPROVAL. El gate bloquea si el
   archivo cambió en disco o, con `--aprobar-spec`, si no es la versión que firmó la persona.
-- **Personas.** `approve` y reanudar un `BLOCKED` solo desde una terminal humana (TTY, sin `CLAUDECODE` ni
+- **Personas (cuando las pides).** `approve` y reanudar un `BLOCKED` solo desde una terminal humana (TTY, sin `CLAUDECODE` ni
   `CODEX_*`), tecleando el sufijo del id. La aprobación de la spec se ata a su sha256 y la de entrega al
   candidato.
 - **Entrega.** `deliver` escribe parche (redactado, sin `.env*` ni claves) y borrador de PR; nunca hace commit,
@@ -101,10 +105,10 @@ hace la fábrica; `advance` no puede forzarlas.
   con que sea de confianza: el archivo tiene que estar en `.factory/inbox/sentry/`, donde lo deja una persona
   (`factory-improve.sh` no deja escribir ahí). Rutas de usuario (`/Users/x`) se sustituyen por `~`. Solo toma título, culpable, proyecto, entorno, release, recuento y marcos de la pila de
   la app; descarta `request`, `user`, `breadcrumbs` y contexto, donde vive la PII. Siempre `bugfix`.
-- **Siempre con persona.** Todo trabajo que viene de fuera exige aprobar la spec antes de construir. Un
+- **Firma opcional.** Un trabajo que viene de fuera no exige firmar la spec salvo `--aprobar-spec`. Un
   repositorio de confianza no es un autor de confianza: en uno público cualquiera abre issues; el pedido
   muestra el autor. Los mensajes de excepción de Sentry se redactan (credenciales, correos, rutas de usuario)
-  pero pueden llevar otros datos de clientes; revisa la spec antes de aprobar. En modo desatendido
+  pero pueden llevar otros datos de clientes. En modo desatendido
   (`factory-improve.sh`, que fija `JAV_FACTORY_UNATTENDED`) el orquestador se niega a abrir trabajos desde
   fuera. `gh` solo habla con github.com (se descarta `GH_HOST`).
 - **Sin duplicados.** Un mismo issue (sin distinguir mayúsculas), o el mismo incidente en la misma release, no

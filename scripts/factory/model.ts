@@ -134,6 +134,8 @@ export type EventBody =
         requireSpecApproval: boolean;
         /** Carriles pedidos explícitamente (audit-only no tiene diff del que deducirlos). */
         lanes?: string[];
+        /** La persona quiere firmar la entrega (`new --aprobar`). Por defecto no: los motivos quedan como avisos. */
+        requireHumanApproval?: boolean;
         /** sha256 del contenido externo (issue o incidente) del que salió el trabajo. */
         payloadSha256?: string;
       };

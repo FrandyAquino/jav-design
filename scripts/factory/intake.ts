@@ -69,8 +69,8 @@ export function issueIntake(ref: IssueRef, json: unknown): Intake | { error: str
   return {
     source: `github:${ref.repo}#${ref.number}`,
     workflow: bug ? "bugfix" : "feature",
-    // Con texto de terceros, una persona confirma el alcance antes de construir.
-    requireSpecApproval: true,
+    // Sin firma humana por defecto: el texto va como datos; quien quiera revisarlo usa --aprobar-spec.
+    requireSpecApproval: false,
     payloadSha256: sha(json),
     request: capRequest([
       // Todo lo que escribe un tercero va entre comillas (JSON): título, autor, etiquetas y cuerpo.
@@ -123,7 +123,7 @@ export function sentryIntake(json: unknown): Intake | { error: string } {
     // Mismo incidente en otra release es otro trabajo (puede ser una regresión nueva).
     source: `sentry:${id}${releaseKey ? `@${releaseKey}` : ""}`,
     workflow: "bugfix",
-    requireSpecApproval: true,
+    requireSpecApproval: false,
     payloadSha256: sha(json),
     request: capRequest([
       `Incidente de Sentry ${id}, título: ${q(ev.title)}`,
