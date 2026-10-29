@@ -174,7 +174,7 @@ function toConsolidating(dir: string, content: string): string {
     const log = `.factory/logs/${name}.log`;
     writeFileSync(join(dir, log), "$ npm x\n\nok");
     const logSha256 = createHash("sha256").update("ok").digest("hex");
-    append(dir, id, "fábrica", { type: "check.recorded", data: { name, status: "passed", exitCode: 0, candidate: cand, durationMs: 1, log, logSha256 } });
+    append(dir, id, "fábrica", { type: "check.recorded", data: { name, status: "passed", exitCode: 0, candidate: cand, durationMs: 1, log, logSha256, sandbox: "macos-seatbelt" } });
   }
   ok(dir, "advance", id, "REVIEWING");
   // La fábrica lanza a los dos revisores en paralelo (aquí, los CLIs falsos) y registra su informe.
@@ -388,4 +388,29 @@ test("dos new del mismo issue a la vez abren un solo trabajo", async () => {
   const codes = await Promise.all([run(), run()]);
   assert.deepEqual(codes.sort(), [0, 1]);
   assert.equal(listJobs(dir).length, 1);
+});
+
+test("--no-sandbox solo lo decide una persona y no se traga el argumento siguiente", () => {
+  const dir = repo();
+  const id = ok(dir, "new", "Cambio");
+  ok(dir, "advance", id, "IMPLEMENTING");
+  writeFileSync(join(dir, "src", "editor", "x.tsx"), "export const x = 9;\n");
+  ok(dir, "advance", id, "VERIFYING");
+  const r = cli(dir, "check", id, "--no-sandbox", "typecheck");
+  assert.equal(r.code, 1);
+  assert.match(r.out, /--no-sandbox solo lo decide una persona/);
+  assert.equal(loadJob(dir, id).receipts.length, 0);
+});
+
+// Como root, chmod 000 no impide leer: la prueba no tendría sentido.
+test("un incidente ilegible en la bandeja da un error claro, no una traza", { skip: process.getuid?.() === 0 }, () => {
+  const dir = repo();
+  writeFileSync(join(dir, ".factory", "trusted-sources.json"), JSON.stringify({ github: [], sentry: ["crm"] }));
+  mkdirSync(join(dir, ".factory", "inbox", "sentry"), { recursive: true });
+  const file = join(dir, ".factory", "inbox", "sentry", "bloqueado.json");
+  writeFileSync(file, "{}", { mode: 0o000 });
+  const r = cli(dir, "new", "--from-sentry", ".factory/inbox/sentry/bloqueado.json");
+  assert.equal(r.code, 1);
+  assert.match(r.out, /No pude leer el incidente/);
+  assert.doesNotMatch(r.out, /at .*\.ts:\d+/);
 });

@@ -10,7 +10,7 @@
  *   npx tsx scripts/factory.ts list | recover
  *   npx tsx scripts/factory.ts status|lanes|report|gate|deliver|cancel <id>
  *   npx tsx scripts/factory.ts advance <id> <ESTADO|resume> [--reason "…"]
- *   npx tsx scripts/factory.ts check <id> [typecheck test build ui-shots]
+ *   npx tsx scripts/factory.ts check <id> [typecheck test build ui-shots] [--no-sandbox (solo humano)]
  *   npx tsx scripts/factory.ts run-start <id> <code-review|design|security> <agente>   (antes de lanzar cada revisor)
  *   npx tsx scripts/factory.ts review-run <id> [carril…] [--provider carril=claude|codex] [--allow-codex-home-read] [--model carril=m] [--budget-usd 3]
  *   npx tsx scripts/factory.ts review <id> <code-review|design|security> --candidate <c> --file <informe.md> [--provider claude] [--model sonnet]
@@ -86,11 +86,13 @@ class Refused extends Error {}
 const [cmd, ...rest] = process.argv.slice(2);
 const positional: string[] = [];
 const flags = new Map<string, string | true>();
+// Banderas sin valor: no se tragan el argumento siguiente (`check <id> --no-sandbox typecheck`).
+const BOOLEAN_FLAGS = new Set(["no-sandbox", "allow-dirty", "aprobar-spec", "reject", "remove", "allow-codex-home-read"]);
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i]!;
   if (a.startsWith("--")) {
     const next = rest[i + 1];
-    if (next !== undefined && !next.startsWith("--")) {
+    if (!BOOLEAN_FLAGS.has(a.slice(2)) && next !== undefined && !next.startsWith("--")) {
       flags.set(a.slice(2), next);
       i++;
     } else flags.set(a.slice(2), true);
@@ -238,6 +240,9 @@ async function checks(snap: JobSnapshot) {
     return;
   }
 
+  // Quitar el sandbox es decisión de una persona (p. ej. un test que de verdad necesita red).
+  const noSandbox = flags.has("no-sandbox");
+  if (noSandbox && !humanTerminal()) throw new Refused("--no-sandbox solo lo decide una persona, desde su terminal.");
   const runId = randomBytes(6).toString("hex");
   const leaseUntil = new Date(Date.now() + ordered.length * 15 * 60_000 + 5 * 60_000).toISOString();
   append(ROOT, snap.id, FACTORY, { type: "run.started", data: { runId, role: "qa", agent: "factory-checks", provider: "local", model: "-", candidate: l.candidate, pid: process.pid, pidStart: processStart(process.pid), leaseUntil } });
@@ -253,9 +258,9 @@ async function checks(snap: JobSnapshot) {
       if (loadJob(ROOT, snap.id).state === "CANCEL_REQUESTED") abort.abort();
       if (abort.signal.aborted) break;
       process.stdout.write(`· ${name}… `);
-      const receipt = await runCheck(ROOT, snap.id, name, abort.signal);
+      const receipt = await runCheck(ROOT, snap.id, name, abort.signal, { sandbox: !noSandbox });
       append(ROOT, snap.id, FACTORY, { type: "check.recorded", data: receipt }, `check:${runId}:${name}`);
-      console.log(`${receipt.status}${receipt.exitCode !== null ? ` (código ${receipt.exitCode})` : ""}${receipt.reason ? ` — ${receipt.reason}` : ""} · ${receipt.log}`);
+      console.log(`${receipt.status}${receipt.exitCode !== null ? ` (código ${receipt.exitCode})` : ""}${receipt.reason ? ` — ${receipt.reason}` : ""} · sandbox: ${receipt.sandbox ?? "none"} · ${receipt.log}`);
       if (receipt.status === "failed") failed = true;
       else if (receipt.status !== "passed") inconclusive = true;
     }
@@ -582,11 +587,12 @@ function fromSentry(file: string) {
   }
   const inbox = existsSync(SENTRY_INBOX()) ? realpathSync(SENTRY_INBOX()) : "";
   if (!abs || !inbox || !abs.startsWith(`${inbox}/`)) throw new Refused("El incidente debe estar en .factory/inbox/sentry/ (lo deja ahí una persona tras exportarlo de Sentry).");
-  if (statSync(abs).size > 5 * 1024 * 1024) throw new Refused("El incidente pesa más de 5 MB: exporta solo el evento.");
   try {
+    if (statSync(abs).size > 5 * 1024 * 1024) throw new Refused("El incidente pesa más de 5 MB: exporta solo el evento.");
     json = JSON.parse(readFileSync(abs, "utf8"));
-  } catch {
-    throw new Refused("El archivo del incidente no es JSON válido.");
+  } catch (err) {
+    if (err instanceof Refused) throw err;
+    throw new Refused("No pude leer el incidente como JSON (¿permisos o formato?).");
   }
   if (typeof json !== "object" || json === null || Array.isArray(json)) throw new Refused("El JSON no es un evento o issue de Sentry.");
   const ev = json as { project?: { slug?: unknown }; projectSlug?: unknown };

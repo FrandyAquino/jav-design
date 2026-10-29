@@ -100,6 +100,9 @@ export type Receipt = {
   log: string;
   logSha256: string;
   reason?: string;
+  /** Si el código del candidato corrió aislado (macOS seatbelt) o sin aislamiento, y por qué. */
+  sandbox?: "macos-seatbelt" | "none";
+  sandboxReason?: string;
 };
 
 export type Lane = { lane: string; agent: string; required: boolean; reason: string };

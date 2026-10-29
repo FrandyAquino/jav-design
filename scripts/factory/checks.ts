@@ -5,11 +5,13 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { redact } from "./findings.ts";
 import type { Receipt } from "./model.ts";
 import type { CheckName } from "./policy.ts";
+import { sandboxed } from "./sandbox.ts";
 import { jobDir } from "./store.ts";
 import { candidate as currentCandidate } from "./workspace.ts";
 
@@ -25,7 +27,9 @@ function command(name: CheckName, shotsDir: string): [string, string[]] {
     case "build":
       return ["npm", ["run", "build"]];
     case "ui-shots":
-      return ["npx", ["tsx", "scripts/ui-shots.ts", "--no-build", "--out", shotsDir]];
+      // Compila su propio dist (sin --no-build): no ejecuta en Chrome, fuera del sandbox, un dist que dejó otra
+      // comprobación y que la huella del candidato no ve (está ignorado por git).
+      return ["npx", ["tsx", "scripts/ui-shots.ts", "--out", shotsDir]];
   }
 }
 
@@ -40,16 +44,41 @@ export function childEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (ENV_ALLOW.test(k) && !/TOKEN|SECRET|PASSWORD|AUTH|API_KEY/i.test(k)) env[k] = v;
   env.FORCE_COLOR = "0";
+  // Las marcas internas de la fábrica no se heredan del entorno de quien la lanza.
+  for (const k of Object.keys(env)) if (k.startsWith("JAV_FACTORY_")) delete env[k];
   return env;
 }
 
-export async function runCheck(root: string, jobId: string, name: CheckName, signal: AbortSignal): Promise<Receipt> {
+export async function runCheck(root: string, jobId: string, name: CheckName, signal: AbortSignal, opts: { sandbox?: boolean } = {}): Promise<Receipt> {
+  // Temporal propio de esta comprobación (TMPDIR y caché de npm dentro del sandbox); se borra al terminar.
+  const tmp = mkdtempSync(join(tmpdir(), "jav-factory-check-"));
+  try {
+    return await runCheckIn(root, jobId, name, signal, opts, tmp);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+async function runCheckIn(root: string, jobId: string, name: CheckName, signal: AbortSignal, opts: { sandbox?: boolean }, tmp: string): Promise<Receipt> {
   const cand = currentCandidate(root);
   const dir = jobDir(root, jobId);
   const logs = join(dir, "logs");
   mkdirSync(logs, { recursive: true });
   const shotsDir = join(dir, "shots", cand.replace("+", "-"));
-  const [bin, args] = command(name, shotsDir);
+  const [cmdBin, cmdArgs] = command(name, shotsDir);
+  // ui-shots lanza Chrome, que no arranca dentro de sandbox-exec: va sin él y el recibo lo declara.
+  let run;
+  try {
+    run = sandboxed(cmdBin, cmdArgs, {
+      root,
+      tmp,
+      want: opts.sandbox !== false && name !== "ui-shots",
+      reason: opts.sandbox === false ? "desactivado con --no-sandbox por una persona" : "Chrome no arranca dentro de sandbox-exec",
+    });
+  } catch (err) {
+    // Una ruta que el perfil no admite: recibo inválido con el motivo, no una excepción a mitad de `check`.
+    return { name, status: "invalid", exitCode: null, candidate: cand, durationMs: 0, log: "", logSha256: "", reason: err instanceof Error ? err.message : String(err), sandbox: "none" };
+  }
   const started = Date.now();
   const chunks: Buffer[] = [];
   let size = 0;
@@ -57,7 +86,7 @@ export async function runCheck(root: string, jobId: string, name: CheckName, sig
   const exitCode = await new Promise<number | null>((resolve) => {
     if (signal.aborted) return resolve(null);
     // Grupo de procesos propio (detached) para matar también a los nietos (vite, node, Chrome).
-    const child = spawn(bin, args, { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: childEnv(), detached: true });
+    const child = spawn(run.bin, run.args, { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...childEnv(), ...run.env }, detached: true });
     const collect = (b: Buffer) => {
       if (size < MAX_LOG) chunks.push(b);
       size += b.length;
@@ -95,11 +124,12 @@ export async function runCheck(root: string, jobId: string, name: CheckName, sig
   let text = redact(Buffer.concat(chunks).toString("utf8"));
   if (size > MAX_LOG) text += `\n[… ${size - MAX_LOG} bytes omitidos]\n`;
   const logPath = join(logs, `${name}-${cand.replace("+", "-")}-${started}.log`);
-  writeFileSync(logPath, `$ ${bin} ${args.map((a) => (a.startsWith(root) ? relative(root, a) : a)).join(" ")}\n\n${text}`);
+  // La cabecera muestra el comando real y el modo de sandbox (el perfil, largo, no va en el log).
+  writeFileSync(logPath, `$ ${cmdBin} ${cmdArgs.map((a) => (a.startsWith(root) ? relative(root, a) : a)).join(" ")}   [sandbox: ${run.mode}]\n\n${text}`);
   const logSha256 = createHash("sha256").update(text).digest("hex");
 
   const after = currentCandidate(root);
-  const base = { name, exitCode, candidate: cand, durationMs, log: relative(root, logPath), logSha256 };
+  const base = { name, exitCode, candidate: cand, durationMs, log: relative(root, logPath), logSha256, sandbox: run.mode, ...(run.reason ? { sandboxReason: run.reason } : {}) };
   if (signal.aborted) return { ...base, status: "cancelled", reason: "cancelado" };
   if (after !== cand) return { ...base, status: "invalid", reason: `el árbol cambió durante la comprobación (${cand} → ${after})` };
   if (exitCode === null && durationMs >= CHECK_TIMEOUT_MS) return { ...base, status: "failed", reason: "tiempo agotado" };

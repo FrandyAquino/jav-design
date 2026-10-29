@@ -84,8 +84,9 @@ crítico/seguridad (audit) o los gates (review) sobre el estado actual o el diff
   haya variables de entorno de agentes (`CLAUDECODE`, `CODEX_*`), más teclear el sufijo del id. Un agente
   con shell sin restricciones podría simular una TTY; por eso el modo desatendido además lo deniega por
   permisos.
-- **Worktree ≠ sandbox.** Las comprobaciones ejecutan código nuevo con tu usuario (ya lo advertía
-  `factory-improve.sh`). No hay aislamiento de sistema de archivos ni de red.
+- **Worktree ≠ sandbox.** Las comprobaciones ejecutan código nuevo con tu usuario. Desde la fase 4, en
+  macOS van bajo `sandbox-exec` (escritura solo en repo y temporales, sin credenciales de ~, sin red
+  externa); `ui-shots` no puede y lo declara en su recibo.
 - **Las revisiones siguen siendo modelos, y las registra el director.** La fábrica no puede probar que un
   informe lo escribió el revisor (el director lo guarda y lo registra). Garantiza que responde a un
   `run-start` del carril sobre el candidato actual, que el agente del carril no tiene Edit/Write, que no se
@@ -102,5 +103,5 @@ crítico/seguridad (audit) o los gates (review) sobre el estado actual o el diff
    total por trabajo y revisión incremental.
 3. **Fase 3 (hecha).** `new --from-issue` con `gh issue view` y `new --from-sentry` con un evento exportado,
    desde fuentes de confianza fijadas por una persona (`trust`); sin webhooks.
-4. **Fase 4.** Vista de trabajos dentro de la app (si se quiere), sandbox real para comprobaciones,
-   suite de evaluación con casos históricos de `.factory/runs/`.
+4. **Fase 4 (sandbox hecho).** Comprobaciones en `sandbox-exec` con el modo en cada recibo. Pendiente:
+   suite de evaluación con casos históricos y, si se quiere, vista de trabajos dentro de la app.

@@ -13,7 +13,7 @@ function job(workflow: Workflow, bodies: EventBody[], extra: Partial<Extract<Eve
   return reduce("j", events);
 }
 const path = (...states: JobState[]): EventBody[] => states.slice(1).map((to, i) => ({ type: "state.changed", data: { from: states[i]!, to, reason: "" } }));
-const pass = (name: string, candidate = "c1"): EventBody => ({ type: "check.recorded", data: { name, status: "passed", exitCode: 0, candidate, durationMs: 1, log: "l", logSha256: "s" } });
+const pass = (name: string, candidate = "c1"): EventBody => ({ type: "check.recorded", data: { name, status: "passed", exitCode: 0, candidate, durationMs: 1, log: "l", logSha256: "s", sandbox: "macos-seatbelt" } });
 const review = (lane: string, text: { verdict: "approved" | "changes"; findings?: { severity: "high" | "medium" | "low"; title: string }[] }, candidate = "c1"): EventBody => ({
   type: "review.recorded",
   data: {
@@ -158,6 +158,18 @@ test("el tope de rondas vale también desde la espera de aprobación y la entreg
 test("cambiar AGENTS.md, CLAUDE.md o la guía de la fábrica es riesgo alto con carril de seguridad", () => {
   assert.equal(classifyRisk(["AGENTS.md"], 1).risk, "high");
   assert.ok(planLanes(job("feature", []), ["docs/jav-factory/README.md"], 1).lanes.some((l) => l.lane === "security"));
+});
+
+test("comprobaciones sin sandbox piden persona, ui-shots incluido (carga la app con tu usuario)", () => {
+  const unsandboxed: EventBody = { type: "check.recorded", data: { name: "test", status: "passed", exitCode: 0, candidate: "c1", durationMs: 1, log: "l", logSha256: "s", sandbox: "none" } };
+  const shots: EventBody = { type: "check.recorded", data: { name: "ui-shots", status: "passed", exitCode: 0, candidate: "c1", durationMs: 1, log: "l", logSha256: "s", sandbox: "none" } };
+  const reviews = [review("code-review", { verdict: "approved" }), review("design", { verdict: "approved" })];
+  const withShots = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...["typecheck", "test", "build"].map((n) => pass(n)), shots, ...reviews]), EDITOR);
+  assert.match(withShots.humanApproval.join(), /sin sandbox: ui-shots/);
+  const server = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...["typecheck", "test"].map((n) => pass(n)), review("code-review", { verdict: "approved" }), review("security", { verdict: "approved" })]), SERVER);
+  assert.ok(!server.humanApproval.some((h) => /sin sandbox/.test(h)));
+  const bare = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...["typecheck", "build", "ui-shots"].map((n) => pass(n)), unsandboxed, ...reviews]), EDITOR);
+  assert.match(bare.humanApproval.join(), /sin sandbox: test/);
 });
 
 test("una revisión traída a mano por el director pide persona", () => {

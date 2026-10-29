@@ -180,6 +180,13 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   }
 
   const humanApproval = readOnly ? [] : [...classifyRisk(live.files, live.diffLines).humanApproval];
+  // El código del candidato corrió sin aislamiento (también ui-shots, que no puede tenerlo: carga la app
+  // con tu usuario): firma una persona.
+  const unsandboxed = requiredChecks(snap, live.files)
+    .map((c) => receipts.get(c.name))
+    .filter((r) => r && r.sandbox !== "macos-seatbelt")
+    .map((r) => r!.name);
+  if (!readOnly && unsandboxed.length) humanApproval.push(`comprobaciones sin sandbox: ${unsandboxed.join(", ")}`);
   // Un informe que trajo el director (no lo lanzó la fábrica) no tiene garantía de origen: firma una persona.
   const manual = plan.lanes.map((l) => reviews.get(l.lane)).filter((r) => r && r.launchedBy !== "factory").map((r) => r!.lane);
   if (!readOnly && manual.length) humanApproval.push(`revisiones registradas a mano por el director: ${manual.join(", ")} (usa \`review-run\` para que las lance la fábrica)`);

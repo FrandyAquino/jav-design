@@ -27,6 +27,21 @@ hace la fábrica; `advance` no puede forzarlas.
 
 - **Candidato fijo.** `HEAD` + huella de lo no confirmado. Recibos, revisiones y la aprobación de entrega
   valen solo para su candidato; tocar un archivo los deja obsoletos.
+- **Comprobaciones en sandbox (macOS).** `typecheck`, `test` y `build` corren bajo `sandbox-exec` con un
+  perfil de lista blanca: de `~` solo leen el repositorio y las herramientas del PATH (nunca `.ssh`, `.aws`,
+  `.config`, `.claude`, `Library/Keychains`, historiales…); escriben solo en el repositorio (ni `.git` ni
+  `.factory`) y en temporales, con una caché de npm propia; sin red salvo localhost, sin `open`/`osascript`.
+  Cada recibo dice `sandbox: macos-seatbelt` o `none` y por qué. `ui-shots` no puede (Chrome no arranca
+  dentro) y lo declara. Toda comprobación obligatoria sin sandbox —`ui-shots`, otro sistema o
+  `--no-sandbox`, que solo decide una persona— pide aprobación humana en la entrega.
+- **Qué aísla el sandbox.** Cada comprobación tiene su propio `HOME`, `TMPDIR` y caché de npm, y no puede escribir en `node_modules` (salvo `.vite-temp`). Tampoco
+  puede leer temporales ajenos (`/private/tmp`, `/private/var/folders`), ni usar el llavero (`security`,
+  `securityd`), ni resolver DNS (mDNSResponder vetado), ni escribir en otras terminales. `ui-shots` compila
+  su propio `dist/`: nunca ejecuta uno que dejó otra comprobación. Tampoco lee `.git/config` (remotos con
+  token) ni los `.env` del repositorio. Límites conocidos: sí puede hablar con servicios en localhost salvo
+  los puertos de Jav (4573, 4574, 5173 y los de `JAV_PORT`/`JAV_DEV_PORT`); si la app de escritorio cayó a
+  otro puerto libre, ese no está vetado. Y `ui-shots` compila y arranca la app del candidato sin sandbox
+  (por eso pide persona).
 - **Recibos auténticos.** Solo `typecheck`, `test`, `build`, `ui-shots` (catálogo cerrado), sin shell; log
   redactado con sha256 en `.factory/jobs/<id>/logs/`. Un `skipped` o un recibo de otro candidato no cuenta.
 - **La fábrica lanza a los revisores.** `review-run <id>` ejecuta en paralelo los carriles pendientes con su
