@@ -1,0 +1,223 @@
+# TASKS · Hoja de ruta de Jav Design
+
+Lista viva de lo que falta, sacada de comparar el código de Jav con la documentación oficial de pen.dev (docs.pen.dev y `@pen.dev/cli` 0.3.13, octubre 2026). Se trabaja de arriba abajo, una tarea cada vez.
+
+**Cómo usarla**
+- Marca `[x]` al terminar y añade el commit o la spec: `[x] 1.1 … (abc1234, spec 009)`.
+- Una tarea grande lleva spec en `docs/specs/` antes de empezar (`/jav-factory`).
+- "Hecho" significa: `npm run typecheck && npm test` en verde, pruebas nuevas en `tests/`, capturas con `scripts/ui-shots.ts` si cambia la UI, herramientas MCP y guías (`src/server/api/guidelines.ts`) actualizadas si el agente debe usarlo, y `AGENTS.md` o skills al día si cambia la arquitectura.
+- Prioridad: **P1** se nota en los primeros minutos · **P2** diferenciador · **P3** completa el producto.
+
+**Leyenda de áreas:** `core` modelo y ops · `editor` UI · `server` RPC, MCP y agentes · `export` · `desktop`.
+
+---
+
+## Ya hecho (referencia)
+
+- [x] Frames, rect, elipse, texto, imagen, icono, instancias; auto layout (dirección, gap, padding, align, justify, wrap).
+- [x] Componentes con overrides, desvincular, restablecer, ir al principal.
+- [x] Variables color/número/texto con `$nombre`.
+- [x] Páginas (crear, duplicar, renombrar, reordenar, borrar).
+- [x] Kits Jav y shadcn, panel de Librerías, iconos Lucide.
+- [x] Menú contextual, capas bloqueadas, orden de apilado, alinear y distribuir.
+- [x] MCP `jav_*` (17 herramientas), capturas, exportación HTML y React + Tailwind v4.
+- [x] Chat con Claude Code y Codex: Diseñador + Crítico automático, plan, permisos, adjuntos de imagen.
+- [x] Presencia de agentes en vivo y "seguir al agente".
+- [x] App de escritorio macOS (Electron).
+- [x] Arquitectura por capas con prueba de dependencias; `AGENTS.md` como guía única.
+
+---
+
+## Sprint 1 · Núcleo visual (P1)
+
+### 1.1 Temas en variables y alias · `core` `editor` `server`
+- [ ] Variables con valor por tema (columnas: Claro, Oscuro…) y varios ejes de tema (p. ej. Modo y Dispositivo).
+- [ ] Alias: una variable puede apuntar a otra (`$color.primary` → `$blue.600`).
+- [ ] Tema aplicado por frame (se hereda en el subárbol) y en instancias.
+- [ ] Panel de Variables con columnas por tema y selector de tema en el Inspector.
+- [ ] Exportación: `theme.css` con `@media`/clase `.dark` y HTML respetando el tema.
+- [ ] MCP: `jav_set_variables` y guías con temas. Kits Jav y shadcn con claro/oscuro.
+- Hecho cuando: cambiar un frame a Oscuro repinta todo su contenido y exporta igual.
+
+### 1.2 Tipografía completa · `core` `editor` `export`
+- [ ] Selector de fuente en el Inspector con Google Fonts (búsqueda, carga bajo demanda).
+- [ ] Fuentes propias (.ttf/.otf/.woff/.woff2) por documento.
+- [ ] Alineación vertical, subrayado, tachado, mayúsculas, enlace (`href`).
+- [ ] Modo de tamaño de texto: ancho automático / alto automático / fijo; truncado con límite de líneas.
+- [ ] Exportación con `@font-face` o Google Fonts y clases Tailwind equivalentes.
+
+### 1.3 Rellenos, bordes y efectos múltiples · `core` `editor` `export`
+- [ ] Varios rellenos apilados (color, degradado, imagen) con opacidad y modo de fusión por capa.
+- [ ] Editor visual de degradados (lineal, radial, angular) con paradas.
+- [ ] Imagen como relleno de frame/rect (rellenar, ajustar, estirar).
+- [ ] Borde interior / centrado / exterior, discontinuo, varios bordes.
+- [ ] Efectos: varias sombras, sombra interior, desenfoque de capa, desenfoque de fondo.
+- [ ] Modo de fusión del nodo.
+- [ ] Inspector: radio por esquina y sombra completa (X, Y, desenfoque, extensión) en la UI.
+
+### 1.4 Rotación y voltear · `core` `editor` `export`
+- [ ] Propiedad `rotation` en el modelo y en `nodeStyle`.
+- [ ] Tirador de rotación en el canvas (Shift = pasos de 15°) y campo en el Inspector.
+- [ ] Voltear horizontal y vertical (⇧H / ⇧V).
+
+### 1.5 Redimensionado completo · `editor`
+- [ ] Tiradores en los lados además de las esquinas.
+- [ ] Shift mantiene proporción, Alt redimensiona desde el centro.
+- [ ] Redimensionar una selección múltiple.
+- [ ] Herramienta Escala (K): escala también texto, bordes y radios.
+- [ ] Imanes también al redimensionar.
+
+### 1.6 Layout avanzado · `core` `editor` `export`
+- [ ] Posición absoluta dentro de un auto layout (sacar un hijo del flujo).
+- [ ] `justify: space-around`, `align: baseline`.
+- [ ] Mín./máx. de ancho y alto.
+- [ ] Constraints al redimensionar el padre en frames libres (izquierda, derecha, centro, escalar).
+
+### 1.7 Selección y grupos · `core` `editor`
+- [ ] Selección por recuadro dentro de frames (⌘+arrastrar) y no solo en la raíz.
+- [ ] Tipo `group` real (sin layout propio) además de "Envolver en frame" (⌘⌥G).
+- [ ] Seleccionar similares; edición de propiedades en selección múltiple desde el Inspector.
+
+---
+
+## Sprint 2 · Agentes en paralelo y variantes (P2)
+
+### 2.1 Varios agentes a la vez · `server` `editor`
+- [ ] Lanzar de 1 a 6 agentes en una misma petición.
+- [ ] Modo "Repartir": cada agente se queda una parte (sección o pantalla) dentro de un contenedor reservado.
+- [ ] Modo "Lado a lado": la misma tarea con modelos distintos para comparar.
+- [ ] Detener uno o todos; cada uno con su cursor y color.
+- [ ] Herramienta MCP para que un agente externo lance subagentes de diseño (equivalente a `spawn_agents`).
+
+### 2.2 Variantes ("dame 3 opciones") · `server` `editor`
+- [ ] Generar de 2 a 6 variantes de layout o de estilo de la selección, en frames lado a lado.
+- [ ] Elegir una (las demás se archivan o se borran) y seguir iterando sobre ella.
+- [ ] El Crítico puede puntuar las variantes y recomendar una.
+
+### 2.3 Chat más completo · `editor` `server`
+- [ ] Uso de contexto, tokens y coste estimado por conversación.
+- [ ] Notificación al terminar un encargo (también del sistema en escritorio).
+- [ ] Comandos `/` con skills (y skills propias del usuario).
+- [ ] Cola de mensajes mientras el agente trabaja, e interrumpir con cambio de rumbo.
+- [ ] Captura automática de la selección como contexto visual del turno.
+- [ ] "Deshacer todo lo que hizo el agente" en un encargo (punto de control).
+- [ ] Compositor: arreglar el selector de modelo recortado ("So…") en paneles estrechos.
+
+### 2.4 Estilos predefinidos · `server` `core`
+- [ ] Catálogo de estilos visuales (arquetipos: editorial, técnico, bento, dashboard…) que el agente consulta y aplica.
+- [ ] Herramienta MCP para listar y cargar un estilo con sus parámetros (fuentes, colores, imágenes).
+
+---
+
+## Sprint 3 · Traer diseños desde fuera (P2)
+
+### 3.1 Vectores · `core` `editor` `export`
+- [ ] Tipo `path` con puntos (suave o esquina) y regla de relleno.
+- [ ] Herramienta Pluma (P), editar puntos y manejadores, insertar y cortar segmentos.
+- [ ] Polígono y estrella; línea y flecha.
+- [ ] Operaciones booleanas (unir, restar, intersecar, excluir).
+- [ ] Exportación a SVG en línea en HTML y React.
+
+### 3.2 Importar SVG e imágenes · `core` `editor`
+- [ ] Pegar o soltar SVG y convertirlo en vectores editables.
+- [ ] Recortar imagen en el canvas.
+- [ ] Máscaras.
+
+### 3.3 Importar una web · `server` `editor` `desktop`
+- [ ] Importar una URL (también localhost) como capas editables, con tamaño de dispositivo.
+- [ ] Importar solo un elemento (selector) o la página completa.
+- [ ] Herramienta MCP equivalente para que el agente lo haga.
+
+### 3.4 Importar Figma · `core` `editor`
+- [ ] Abrir un `.fig` completo con imágenes.
+- [ ] Pegar capas copiadas de Figma.
+
+### 3.5 Importar `.jav` desde la web · `editor`
+- [ ] Botón Importar en la web (hoy solo existe en la app de escritorio).
+
+---
+
+## Sprint 4 · Salida (P2)
+
+### 4.1 Descargas de imagen · `editor` `server` `export`
+- [ ] Exportar PNG, JPEG, WebP y PDF con escala (1×, 2×, 3×) desde el Inspector y el menú.
+- [ ] Ajustes de exportación por capa (formato y escala guardados en el nodo).
+- [ ] MCP `jav_export_image` (hoy solo `jav_screenshot`).
+
+### 4.2 Panel Código · `editor` `export`
+- [ ] Panel con el código de la selección: React + Tailwind, HTML + Tailwind, HTML + CSS.
+- [ ] Opciones: documento completo, incluir assets, nombres o ids de capa como atributos.
+- [ ] Copiar como HTML (⌘⌥C).
+- [ ] Exportar React de varios frames o de una página entera.
+
+### 4.3 Presentaciones · `editor` `export`
+- [ ] Frames de nivel superior como diapositivas, panel de diapositivas.
+- [ ] Modo presentar (⌘↵) a pantalla completa.
+- [ ] Exportar presentación a PDF multipágina.
+
+---
+
+## Sprint 5 · Componentes y librerías (P2–P3)
+
+### 5.1 Slots · `core` `editor`
+- [ ] Marcar un frame vacío del componente como slot ("Convertir en slot").
+- [ ] La instancia rellena el slot con su contenido; componentes sugeridos.
+- [ ] Indicador visual del slot en el canvas.
+
+### 5.2 Variantes y props de componente · `core` `editor` `export`
+(pen.dev no las tiene: sería ventaja nuestra.)
+- [ ] Conjuntos de variantes (Tamaño, Estado…) con selector en la instancia.
+- [ ] Props booleanas (mostrar/ocultar), de texto y de intercambio de instancia.
+- [ ] Exportación React con esas props.
+
+### 5.3 Librerías compartidas · `core` `server` `editor`
+- [ ] Convertir un documento en librería y usarla desde otros documentos.
+- [ ] Propagar cambios del origen y reconectar si se mueve.
+- [ ] Resolver conflictos de variables al pegar entre documentos.
+
+### 5.4 Kits más grandes · `core`
+- [ ] Ampliar shadcn a la colección completa (~80 componentes) con claro/oscuro.
+- [ ] Nuevos kits propios (2–3) con identidades distintas.
+- [ ] Más familias de iconos (Material Symbols, Phosphor).
+
+### 5.5 Generación de assets con IA · `server` `editor`
+- [ ] Imagen generada por IA, foto de stock (Unsplash), SVG/icono generado.
+- [ ] Quitar fondo y vectorizar imagen.
+- [ ] Placeholder en el canvas mientras se genera.
+
+---
+
+## Sprint 6 · Editor pulido (P3)
+
+- [ ] Reglas, guías manuales arrastrables y medidas de distancia al pulsar Alt.
+- [ ] Ajuste a la rejilla de píxeles (⌘') y rejillas de layout (columnas).
+- [ ] Guías de espaciado inteligente (distribución igual entre hermanos).
+- [ ] Zoom con Z (clic acerca, Alt+clic aleja, arrastrar zona).
+- [ ] Notas adhesivas (N) y modo pizarra para planificar con el agente.
+- [ ] Buscar y filtrar en el panel de Capas.
+- [ ] Ajustes de la app: tema claro/oscuro del editor, desactivar animaciones, invertir zoom, paso de desplazamiento con flechas.
+- [ ] Renombrar, duplicar y borrar documentos desde la UI.
+- [ ] Partir archivos grandes del editor (Canvas, Inspector, PagesPanel, LayersPanel, store; 600–700 líneas cada uno).
+
+---
+
+## Sprint 7 · Plataforma y colaboración (P3)
+
+- [ ] Historial que sobrevive a reinicios (persistir los pasos) y versiones con nombre.
+- [ ] Compartir por enlace: snapshot de solo lectura con descarga.
+- [ ] Más proveedores de modelos: Gemini, OpenRouter, endpoint compatible OpenAI/Anthropic, claves de API.
+- [ ] CLI headless: `jav -i in.jav -o out.jav -p "…"` con exportación de imagen, para CI.
+- [ ] Extensión para VS Code / Cursor (canvas dentro del IDE).
+- [ ] App de escritorio para Windows y Linux; macOS Intel.
+- [ ] MCP: `jav_redo` y `jav_import_document`.
+- [ ] Rendimiento con documentos grandes: virtualizar capas y lienzo (medir con `scripts/benchmark-renderer.ts`).
+
+---
+
+## Ideas sin priorizar
+
+- Prototipado básico (enlaces entre frames y transiciones). pen.dev no lo tiene.
+- Comentarios en el lienzo que el agente resuelve.
+- Nodo de código en el canvas (script que genera nodos: gráficos, relojes, patrones), al estilo "Code on Canvas".
+- Shaders como relleno o efecto.
+- Sincronización bidireccional de variables con `globals.css` del proyecto.

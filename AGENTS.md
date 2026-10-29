@@ -17,6 +17,8 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npx tsx scripts/smoke-mcp.ts` | Prueba de punta a punta del MCP con servidor y Chrome aislados. |
 | `npx tsx scripts/gen-lucide-icons.ts` | Regenera `src/core/render/lucideIcons.gen.ts` al actualizar lucide-react. |
 
+Hoja de ruta y tareas pendientes en `TASKS.md`: marca lo que termines con su commit.
+
 Antes de dar algo por terminado: `npm run typecheck && npm test`. Si tocaste el editor, mira también capturas con `ui-shots`.
 
 ## Arquitectura
