@@ -5,7 +5,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { accessSync, constants, createReadStream, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, sep } from "node:path";
 import { agentPrompt, claudeArgs, codexArgs, codexPrompt, parseClaudeOutput, parseCodexUsage, reviewPrompt, type Provider, type ReviewOutput, type ReviewTask } from "./providers.ts";
@@ -25,9 +25,29 @@ export function findBinary(name: string, testDir?: string): string | null {
   for (const dir of dirs) {
     if (!dir || dir.split(sep).includes("node_modules")) continue;
     const file = join(dir, name);
-    if (existsSync(file)) return file;
+    // Un directorio o un archivo sin permiso de ejecución con ese nombre no tapa al CLI de verdad.
+    try {
+      if (statSync(file).isFile()) {
+        accessSync(file, constants.X_OK);
+        return file;
+      }
+    } catch {}
   }
   return null;
+}
+
+/** sha256 por streaming y memorizado por ruta, tamaño y fecha: el CLI de Claude pesa cientos de MB. */
+const hashes = new Map<string, string>();
+async function fileSha256(path: string): Promise<string> {
+  const st = statSync(path);
+  const key = `${path}\0${st.size}\0${st.mtimeMs}`;
+  const cached = hashes.get(key);
+  if (cached) return cached;
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  const hex = hash.digest("hex");
+  hashes.set(key, hex);
+  return hex;
 }
 
 export type ResolvedBinary = { path: string; real: string; sha256: string };
@@ -37,7 +57,7 @@ export type ResolvedBinary = { path: string; real: string; sha256: string };
  * de las pruebas se rechaza uno dentro del repositorio o en un directorio temporal: ahí lo habría puesto
  * un agente para fingir un revisor. Quien controla tu PATH sigue pudiendo; queda a la vista en el registro.
  */
-export function resolveProvider(provider: Provider, root: string, testDir?: string): ResolvedBinary | { error: string } {
+export async function resolveProvider(provider: Provider, root: string, testDir?: string): Promise<ResolvedBinary | { error: string }> {
   const path = findBinary(provider, testDir);
   if (!path) return { error: `${provider} no está instalado: el carril queda sin revisión (no se sustituye por otro proveedor).` };
   const real = realpathSync(path);
@@ -45,14 +65,9 @@ export function resolveProvider(provider: Provider, root: string, testDir?: stri
     const suspicious = [realpathSync(root), realpathSync(tmpdir()), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
     if (suspicious.some((dir) => real === dir || real.startsWith(`${dir}/`))) return { error: `${provider} resuelve a ${real}, dentro del repositorio o de un directorio temporal: no se lanza.` };
   }
-  return { path, real, sha256: createHash("sha256").update(readFileSync(real)).digest("hex") };
+  return { path, real, sha256: await fileSha256(real) };
 }
 
-/**
- * Entorno de los CLIs de revisión: el de las comprobaciones más lo que necesita su autenticación. Así un
- * revisor engañado no ve credenciales del entorno (AWS_*, GITHUB_TOKEN, SSH_AUTH_SOCK…). Los archivos
- * de ~ siguen legibles para Codex: su sandbox de solo lectura impide escribir y, por defecto, la red.
- */
 /** Cada CLI recibe solo su propia autenticación: Codex (que tiene shell) no ve la clave de Anthropic y viceversa. */
 const PROVIDER_AUTH: Record<Provider, RegExp> = {
   claude: /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|ANTHROPIC_MODEL|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CONFIG_DIR|CLAUDE_CODE_USE_BEDROCK|CLAUDE_CODE_USE_VERTEX)$/,
@@ -62,9 +77,17 @@ const PROVIDER_AUTH: Record<Provider, RegExp> = {
 const BEDROCK_AUTH = /^(AWS_REGION|AWS_DEFAULT_REGION|AWS_PROFILE|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|AWS_SESSION_TOKEN|AWS_BEARER_TOKEN_BEDROCK|ANTHROPIC_BEDROCK_BASE_URL)$/;
 const VERTEX_AUTH = /^(GOOGLE_APPLICATION_CREDENTIALS|CLOUD_ML_REGION|ANTHROPIC_VERTEX_PROJECT_ID|ANTHROPIC_VERTEX_BASE_URL)$/;
 
+/** Activada como la entienden los CLIs: `1` o `true`. `0` o `false` no pasan credenciales de nube. */
+const enabled = (v: string | undefined) => /^(1|true)$/i.test(v ?? "");
+
+/**
+ * Entorno de los CLIs de revisión: el de las comprobaciones más lo que necesita su autenticación. Así un
+ * revisor engañado no ve credenciales del entorno (AWS_*, GITHUB_TOKEN, SSH_AUTH_SOCK…). Los archivos
+ * de ~ siguen legibles para Codex: su sandbox de solo lectura impide escribir y, por defecto, la red.
+ */
 export function reviewerEnv(provider: Provider): NodeJS.ProcessEnv {
   const env = childEnv();
-  const cloud = provider === "claude" ? [process.env.CLAUDE_CODE_USE_BEDROCK ? BEDROCK_AUTH : null, process.env.CLAUDE_CODE_USE_VERTEX ? VERTEX_AUTH : null] : [];
+  const cloud = provider === "claude" ? [enabled(process.env.CLAUDE_CODE_USE_BEDROCK) ? BEDROCK_AUTH : null, enabled(process.env.CLAUDE_CODE_USE_VERTEX) ? VERTEX_AUTH : null] : [];
   for (const [k, v] of Object.entries(process.env)) {
     if (PROVIDER_AUTH[provider].test(k) || cloud.some((re) => re?.test(k))) env[k] = v;
   }

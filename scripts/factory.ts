@@ -458,7 +458,7 @@ async function reviewRun(snap: JobSnapshot) {
           return `${lane}: ✗ ${note}`;
         };
         try {
-          const bin = resolveProvider(provider, ROOT, TEST_PROVIDERS_DIR);
+          const bin = await resolveProvider(provider, ROOT, TEST_PROVIDERS_DIR);
           if ("error" in bin) return fail(bin.error);
           // El pid es el de este proceso (el que registra y cancela), no el del CLI; el binario queda con su hash.
           append(ROOT, snap.id, FACTORY, { type: "run.started", data: { runId, role: lane, agent, provider, model: model ?? "por defecto", candidate: l.candidate, pid: process.pid, pidStart: processStart(process.pid), leaseUntil, binary: { real: bin.real, sha256: bin.sha256 } } });

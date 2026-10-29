@@ -97,6 +97,8 @@ test("las comprobaciones y los revisores no heredan credenciales del entorno", a
     assert.equal(reviewerEnv("claude").CLAUDE_CODE_OAUTH_TOKEN, "o");
     // AWS solo pasa a Claude si va por Bedrock.
     assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, undefined);
+    process.env.CLAUDE_CODE_USE_BEDROCK = "0";
+    assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, undefined);
     process.env.CLAUDE_CODE_USE_BEDROCK = "1";
     assert.equal(reviewerEnv("claude").AWS_SECRET_ACCESS_KEY, "x");
     assert.equal(reviewerEnv("codex").AWS_SECRET_ACCESS_KEY, undefined);
@@ -114,9 +116,9 @@ test("fuera de las pruebas no se acepta un proveedor dentro del repo o en un dir
   const saved = process.env.PATH;
   process.env.PATH = `${bin}:${saved}`;
   try {
-    const res = resolveProvider("claude", dir);
+    const res = await resolveProvider("claude", dir);
     assert.ok("error" in res && /no se lanza/.test(res.error), JSON.stringify(res));
-    const forTests = resolveProvider("claude", dir, bin);
+    const forTests = await resolveProvider("claude", dir, bin);
     assert.ok("sha256" in forTests && forTests.sha256.length === 64);
   } finally {
     process.env.PATH = saved;
@@ -135,4 +137,21 @@ test("agentInfo da el cuerpo sin frontmatter y las skills que existen", async ()
   assert.deepEqual(info.skills.map((s) => [s.name, s.body.trim()]), [["regla", "Checklist de regla"]]);
   writeFileSync(join(dir, ".claude", "agents", "sin.md"), "---\nname: sin\ntools: Read\n---\nCuerpo");
   assert.deepEqual(agentInfo(dir, "sin")!.skills, []);
+});
+
+test("findBinary salta un directorio o un archivo no ejecutable con el nombre del CLI", async () => {
+  const { findBinary } = await import("../../../scripts/factory/reviewers.ts");
+  const { dir } = repo();
+  const a = join(dir, "a");
+  const b = join(dir, "b");
+  mkdirSync(join(a, "claude"), { recursive: true });
+  mkdirSync(b);
+  writeFileSync(join(b, "claude"), "#!/bin/sh\n", { mode: 0o644 });
+  const saved = process.env.PATH;
+  process.env.PATH = `${a}:${b}`;
+  try {
+    assert.ok(findBinary("claude") !== join(a, "claude") && findBinary("claude") !== join(b, "claude"));
+  } finally {
+    process.env.PATH = saved;
+  }
 });
