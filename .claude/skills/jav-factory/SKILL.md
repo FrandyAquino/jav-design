@@ -23,9 +23,27 @@ Herramienta compartida de "ojos": `npx tsx scripts/ui-shots.ts [--states …]` (
 
 ## Modos
 - `/jav-factory <pedido>` → ciclo completo (abajo).
-- `/jav-factory review` → solo gates (fase 3 + 5) sobre el diff actual.
-- `/jav-factory audit <área>` → crítico + (seguridad si aplica) sobre el estado actual sin diff; produce una lista priorizada y, si el usuario quiere, se convierte en spec.
+- `/jav-factory review` → trabajo `review-only`: `check` + gates sobre el diff actual, sin editar.
+- `/jav-factory audit <área>` → trabajo `audit-only` (`--lanes design[,security]`): crítico + (seguridad si aplica) sobre el estado actual sin diff; produce una lista priorizada y, si el usuario quiere, se convierte en spec.
 - `/jav-factory improve [n] [área]` → **auto-mejora**: audita, elige las `n` mejoras de más impacto (3 por defecto) y las lleva por el ciclo completo **en una rama propia**. Ver abajo.
+
+## Orquestador (obligatorio)
+Cada ciclo es un **trabajo** de `scripts/factory.ts` (guía: `docs/jav-factory/README.md`). Tú propones; la política decide. Si un comando se niega, no lo rodees: haz lo que dice el motivo. Nunca escribas en `.factory/jobs/` a mano ni ejecutes `approve` (es de la persona, en su terminal).
+
+| Paso | Comando (`F="npx tsx scripts/factory.ts"`) |
+|---|---|
+| Intake | `$F new "<pedido>" [--workflow feature\|bugfix\|ui-change\|refactor\|review-only\|audit-only] [--lanes …] [--aprobar-spec]` → id |
+| Spec | `$F advance <id> SPECIFYING` → spec → `$F artifact <id> spec docs/specs/NNN.md` → `PLANNING` (o `AWAITING_SPEC_APPROVAL` si pides visto bueno) |
+| Cambio pequeño | `$F advance <id> IMPLEMENTING` directamente desde TRIAGING |
+| Builders | `$F run-start <id> builder <agente>` antes de lanzarlo · `$F run-finish <id> <runId> succeeded\|failed` al volver |
+| Verificar | `$F advance <id> VERIFYING` → `$F check <id>` (recibos reales; pasa solo a REVIEWING o FIXING) |
+| Gates | `$F lanes <id>` dice carriles y **candidato**. Por cada revisor: `$F run-start <id> <carril> <agente>` y lánzalo con el candidato en el prompt (todos en un solo mensaje). Guarda cada informe tal cual en `.factory/inbox/<id>-<carril>.md` y regístralo: `$F review <id> <carril> --candidate <c> --file …` |
+| Decidir | `$F gate <id>` → FIXING (corrige y vuelve a `advance … VERIFYING`), BLOCKED, AWAITING_DELIVERY_APPROVAL o PREPARING_PR. Si dice que falta evidencia (el candidato cambió), `advance <id> VERIFYING` o `REVIEWING` |
+| Descartar un hallazgo | `$F resolve <id> <huella> false-positive\|accepted-risk --reason "…"` (si es medio o mayor, la entrega pedirá persona) |
+| Entregar | `$F deliver <id>` → parche + borrador de PR; commit solo si la persona lo pidió; luego `$F advance <id> COMPLETED` |
+| Informe | `$F status <id>`, `$F verify <id>` (integridad del registro) y `$F report <id>` (Markdown en `.factory/runs/`) |
+
+`jav-qa` ya no es la fuente de verdad de las pruebas: lo son los recibos de `check`.
 
 ## Ciclo completo
 **0 · Intake.** Si el pedido es ambiguo en algo que cambia el resultado, haz ≤ 3 preguntas. Si no, sigue. Comprueba `git status`: si hay cambios sin commit ajenos al pedido, avisa antes de empezar.
@@ -40,19 +58,20 @@ Herramienta compartida de "ojos": `npx tsx scripts/ui-shots.ts [--states …]` (
 - `jav-security-reviewer` si el diff toca `src/server`, `src/core/export*`, `scripts/`, red, procesos o disco.
 Cada uno devuelve hallazgos con severidad y `VEREDICTO`.
 
-**4 · Correcciones (máx. 2 rondas).** Junta los hallazgos alta y media, deduplica, asígnalos al rol dueño del archivo y lanza los builders necesarios en paralelo con la lista exacta. Luego repite solo los gates que dijeron `CAMBIOS`. Tras 2 rondas, lo que quede pasa al informe como pendiente (no sigas en bucle). Si discrepas de un hallazgo, puedes descartarlo con una razón en el informe.
+**4 · Correcciones (máx. 2 rondas, las cuenta `gate`).** Junta los bloqueos que lista `gate` (ya deduplicados), asígnalos al rol dueño del archivo y lanza los builders necesarios en paralelo con la lista exacta. Luego `advance <id> VERIFYING` + `check`: el candidato cambió, así que todos los carriles obligatorios vuelven a revisar. Tras 2 rondas, lo que quede pasa al informe como pendiente (no sigas en bucle). Si discrepas de un hallazgo, descártalo con `resolve` y una razón (queda en el informe).
 
-**5 · QA.** Lanza `jav-qa`. Si falla, corrige con el builder dueño y repite QA una vez.
+**5 · QA.** Los recibos de `check` (en VERIFYING, antes de los gates) son la QA. `jav-qa` solo si quieres un informe legible; nunca sustituye a `check`.
 
-**6 · Informe al usuario.** Tabla: tarea · agente · estado; veredictos finales de cada gate; capturas (`.factory/shots/…`) de los estados clave; pendientes de severidad baja; costo aproximado (número de agentes lanzados). Commit solo si el usuario lo pidió (mensaje en español, explicando el porqué).
+**6 · Informe al usuario.** `deliver` + `status`/`report` del trabajo. Tabla: tarea · agente · estado; veredictos finales de cada gate; capturas (`.factory/shots/…`) de los estados clave; pendientes de severidad baja; costo aproximado (número de agentes lanzados). Commit solo si el usuario lo pidió (mensaje en español, explicando el porqué).
 
 ## Modo improve (auto-mejora)
 1. **Rama:** si estás en la rama principal (`main`/`master`) o hay cambios sin commit que no son tuyos, no toques ese árbol: trabaja en una rama `factory/improve-AAAAMMDD-HHMM`. Nunca hagas commit en la rama principal, ni push, ni `--no-verify`. Añade archivos con rutas explícitas (`git add -- <rutas>`), nunca `-A`.
 2. **Auditar:** `jav-design-critic` (y `jav-security-reviewer` si el área toca servidor, Electron o disco) en paralelo, en modo audit, con capturas nuevas (`scripts/ui-shots.ts`). Lee también `.factory/audits/` y `docs/specs/` para no repetir lo ya hecho o en curso.
 3. **Elegir:** las `n` mejoras de mayor impacto/coste, con archivos disjuntos entre sí. Descarta las que necesiten decisiones de producto (anótalas como "pregunta para el usuario").
-4. **Spec → construcción en paralelo → gates → correcciones (máx. 2) → QA**, como el ciclo completo. Si una mejora no pasa los gates tras 2 rondas, revierte solo sus archivos y anótala.
-5. **Commit** en la rama, uno por mejora, con el porqué. Guarda el informe en `.factory/runs/AAAAMMDD-HHMM.md` (qué se hizo, veredictos, capturas antes/después, pendientes, preguntas).
-6. **Límite:** si el modo se lanza programado (`scripts/factory-improve.sh`), respeta el presupuesto de la ejecución: prioriza terminar bien 1 mejora antes que empezar 3.
+4. **Un trabajo `feature` para el lote** (`new … --source improve`) y **spec → construcción en paralelo → check → gates → correcciones (máx. 2)**, como el ciclo completo. Si una mejora no pasa los gates tras 2 rondas, revierte solo sus archivos y anótala.
+5. **`deliver`** y después **commit** en la rama, uno por mejora, con el porqué; luego `advance <id> COMPLETED`. Guarda el informe en `.factory/runs/AAAAMMDD-HHMM.md` (qué se hizo, veredictos, capturas antes/después, pendientes, preguntas).
+6. **Aprobación humana:** si `gate` deja el trabajo en AWAITING_DELIVERY_APPROVAL (riesgo alto, cambio grande), no hagas commit de esa mejora: déjala sin confirmar en la rama y anótala en el informe con el comando `approve` que debe ejecutar la persona.
+7. **Límite:** si el modo se lanza programado (`scripts/factory-improve.sh`), respeta el presupuesto de la ejecución: prioriza terminar bien 1 mejora antes que empezar 3.
 
 ## Reglas del director
 - Paraleliza solo tareas con archivos disjuntos; nunca dos builders sobre el mismo archivo a la vez.

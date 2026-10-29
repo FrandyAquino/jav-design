@@ -15,6 +15,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npm run desktop` / `desktop:build` | App de Electron en local / `.app` firmada ad-hoc en `release/`. |
 | `npx tsx scripts/ui-shots.ts --states a,b` | Capturas del editor con servidor y documentos aislados (`.factory/shots/`). |
 | `npx tsx scripts/smoke-mcp.ts` | Prueba de punta a punta del MCP con servidor y Chrome aislados. |
+| `npx tsx scripts/factory.ts <comando>` | Orquestador de `/jav-factory`: trabajos, recibos, gates (`docs/jav-factory/README.md`). |
 | `npx tsx scripts/gen-lucide-icons.ts` | Regenera `src/core/render/lucideIcons.gen.ts` al actualizar lucide-react. |
 
 Hoja de ruta y tareas pendientes en `TASKS.md`: marca lo que termines con su commit.
@@ -49,9 +50,10 @@ src/
     services/    Red (WebSocket), capturas, adjuntos.
     ui/          Primitivas reutilizables: Popover, Tooltip, ResizeHandle, fields.
     lib/         Utilidades puras del editor (dom, doc, iconos del canvas).
-tests/         Réplica de src/ (tests/core/model/pages.test.ts prueba src/core/model/pages.ts).
+tests/         Réplica de src/ (tests/core/model/pages.test.ts prueba src/core/model/pages.ts) y de scripts/factory/.
 desktop/       Proceso principal de Electron.
 scripts/       Herramientas de desarrollo (capturas, smoke, benchmarks, build de escritorio).
+  factory/       Orquestador de jav-factory (estados, política, recibos); registro en .factory/jobs/.
 skills/        Skill pública jav-design para agentes que usan el MCP.
 docs/specs/    Especificaciones históricas (sus rutas pueden ser anteriores a esta estructura).
 ```

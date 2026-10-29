@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { reduce, type EventBody, type FactoryEvent, type JobState, type Workflow } from "../../../scripts/factory/model.ts";
+import { classifyRisk, evaluateGate, guard, planLanes, requiredChecks, type Live } from "../../../scripts/factory/policy.ts";
+
+function job(workflow: Workflow, bodies: EventBody[], extra: Partial<Extract<EventBody, { type: "job.created" }>["data"]> = {}) {
+  const created: EventBody = {
+    type: "job.created",
+    data: { request: "r", workflow, source: "manual", base: "b", branch: "x", candidate: "c0", dirtyAtStart: [], policyVersion: "1", brainSnapshot: "s", maxRepairs: 2, requireSpecApproval: false, ...extra },
+  };
+  // Las aprobaciones de estas pruebas las firma una persona; las forjadas se prueban aparte.
+  const events = [created, ...bodies].map((b, i) => ({ seq: i + 1, id: `e${i}`, at: "2026-10-28T00:00:00Z", actor: b.type === "approval.recorded" ? "humano:t" : "director", ...b }) as FactoryEvent);
+  return reduce("j", events);
+}
+const path = (...states: JobState[]): EventBody[] => states.slice(1).map((to, i) => ({ type: "state.changed", data: { from: states[i]!, to, reason: "" } }));
+const pass = (name: string, candidate = "c1"): EventBody => ({ type: "check.recorded", data: { name, status: "passed", exitCode: 0, candidate, durationMs: 1, log: "l", logSha256: "s" } });
+const review = (lane: string, text: { verdict: "approved" | "changes"; findings?: { severity: "high" | "medium" | "low"; title: string }[] }, candidate = "c1"): EventBody => ({
+  type: "review.recorded",
+  data: {
+    lane,
+    agent: `agent-${lane}`,
+    provider: "claude",
+    model: "sonnet",
+    candidate,
+    verdict: text.verdict,
+    findings: (text.findings ?? []).map((f, i) => ({ fingerprint: `${lane}-${i}`, lane, severity: f.severity, title: f.title, detail: f.title })),
+    artifact: "a",
+  },
+});
+
+const EDITOR: Live = { candidate: "c1", files: ["src/editor/features/canvas/Canvas.tsx"], diffLines: 40 };
+const SERVER: Live = { candidate: "c1", files: ["src/server/http/router.ts"], diffLines: 40 };
+const TO_CONSOLIDATING = path("RECEIVED", "TRIAGING", "IMPLEMENTING", "VERIFYING", "REVIEWING", "CONSOLIDATING");
+
+test("riesgo: servidor y dependencias son altos y exigen persona; editor es bajo", () => {
+  assert.equal(classifyRisk(SERVER.files, 10).risk, "high");
+  assert.equal(classifyRisk(["package.json"], 1).humanApproval.length, 1);
+  assert.equal(classifyRisk(EDITOR.files, 10).risk, "low");
+  assert.equal(classifyRisk(["src/core/model/tree.ts"], 10).risk, "medium");
+  assert.match(classifyRisk(EDITOR.files, 5000).humanApproval[0]!, /cambio grande/);
+});
+
+test("carriles: el editor activa diseño; el servidor activa seguridad; los omitidos llevan motivo", () => {
+  const ui = planLanes(job("feature", []), EDITOR.files, 10);
+  assert.deepEqual(ui.lanes.map((l) => l.lane).sort(), ["code-review", "design"]);
+  assert.match(ui.skipped.find((l) => l.lane === "security")!.reason, /no toca/);
+  const server = planLanes(job("feature", []), SERVER.files, 10);
+  assert.deepEqual(server.lanes.map((l) => l.lane).sort(), ["code-review", "security"]);
+  const audit = planLanes(job("audit-only", [], { lanes: ["security"] }), [], 0);
+  assert.deepEqual(audit.lanes.map((l) => l.lane), ["security"]);
+});
+
+test("comprobaciones obligatorias según lo que cambia", () => {
+  assert.deepEqual(requiredChecks(job("feature", []), EDITOR.files).map((c) => c.name), ["typecheck", "test", "build", "ui-shots"]);
+  assert.deepEqual(requiredChecks(job("feature", []), ["src/server/http/router.ts"]).map((c) => c.name), ["typecheck", "test"]);
+  assert.deepEqual(requiredChecks(job("audit-only", []), []), []);
+});
+
+test("advance no puede saltarse el gate ni las comprobaciones", () => {
+  const consolidating = job("feature", TO_CONSOLIDATING);
+  assert.match(guard(consolidating, "PREPARING_PR", EDITOR)!, /gate/);
+  const verifying = job("feature", path("RECEIVED", "TRIAGING", "IMPLEMENTING", "VERIFYING"));
+  assert.match(guard(verifying, "REVIEWING", EDITOR)!, /faltan recibos/);
+  const green = job("feature", [...path("RECEIVED", "TRIAGING", "IMPLEMENTING", "VERIFYING"), ...["typecheck", "test", "build", "ui-shots"].map((n) => pass(n))]);
+  assert.equal(guard(green, "REVIEWING", EDITOR), null);
+  assert.match(guard(green, "REVIEWING", { ...EDITOR, candidate: "c2" })!, /faltan recibos/);
+});
+
+test("solo lectura no puede pasar a implementar", () => {
+  const audit = job("audit-only", path("RECEIVED", "TRIAGING"));
+  assert.match(guard(audit, "IMPLEMENTING", EDITOR)!, /solo lectura/);
+  assert.equal(guard(audit, "REVIEWING", EDITOR), null);
+  assert.equal(guard(audit, "CANCEL_REQUESTED", EDITOR), null);
+});
+
+test("aprobaciones humanas: sin firma no se avanza y caducan si cambia la spec", () => {
+  const spec = (sha: string): EventBody => ({ type: "artifact.added", data: { kind: "spec", path: "docs/specs/1.md", sha256: sha, version: 1 } });
+  const approval = (boundTo: string): EventBody => ({ type: "approval.recorded", data: { gate: "spec", decision: "approve", note: "", boundTo } });
+  const base = [...path("RECEIVED", "TRIAGING", "SPECIFYING"), spec("s1"), ...path("SPECIFYING", "AWAITING_SPEC_APPROVAL")];
+  assert.match(guard(job("feature", base), "PLANNING", EDITOR)!, /aprobación humana/);
+  assert.equal(guard(job("feature", [...base, approval("s1")]), "PLANNING", EDITOR), null);
+  assert.match(guard(job("feature", [...base, approval("s1"), spec("s2")]), "PLANNING", EDITOR)!, /aprobación humana/);
+  assert.match(guard(job("feature", path("RECEIVED", "TRIAGING", "SPECIFYING"), { requireSpecApproval: true }), "PLANNING", EDITOR)!, /aprobar la spec/);
+  // Con --aprobar-spec tampoco se puede saltar la spec desde TRIAGING.
+  assert.match(guard(job("feature", path("RECEIVED", "TRIAGING"), { requireSpecApproval: true }), "IMPLEMENTING", EDITOR)!, /aprobar la spec/);
+  // Una aprobación con actor no humano (escrita a mano en el registro) no cuenta.
+  const forgedLog = [{ type: "job.created", data: job("feature", []).created } as EventBody, ...base, approval("s1")].map(
+    (b, i) => ({ seq: i + 1, id: `f${i}`, at: "2026-10-28T00:00:00Z", actor: "director", ...b }) as FactoryEvent,
+  );
+  assert.match(guard(reduce("j", forgedLog), "PLANNING", EDITOR)!, /aprobación humana/);
+});
+
+test("gate: falta evidencia → no decide; hallazgo medio → FIXING; agotadas las rondas → BLOCKED", () => {
+  const incomplete = evaluateGate(job("feature", TO_CONSOLIDATING), EDITOR);
+  assert.equal(incomplete.next, "CONSOLIDATING");
+  assert.ok(incomplete.missing.some((m) => m.includes("typecheck")));
+
+  const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
+  const withFinding = [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "changes", findings: [{ severity: "medium", title: "efecto sin limpieza" }] }), review("design", { verdict: "approved" })];
+  const decision = evaluateGate(job("feature", withFinding), EDITOR);
+  assert.equal(decision.pass, false);
+  assert.equal(decision.next, "FIXING");
+
+  const exhausted = evaluateGate(job("feature", withFinding, { maxRepairs: 0 }), EDITOR);
+  assert.equal(exhausted.next, "BLOCKED");
+
+  const clean = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved", findings: [{ severity: "low", title: "pulido" }] }), review("design", { verdict: "approved" })]), EDITOR);
+  assert.equal(clean.pass, true);
+  assert.equal(clean.next, "PREPARING_PR");
+});
+
+test("gate: el modelo no puede aprobar con un hallazgo alto ni con revisiones de otro candidato", () => {
+  const evidence = ["typecheck", "test"].map((n) => pass(n));
+  const lying = [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved", findings: [{ severity: "high", title: "inyección" }] }), review("security", { verdict: "approved" })];
+  assert.equal(evaluateGate(job("feature", lying), SERVER).pass, false);
+  const stale = [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }, "c0"), review("security", { verdict: "approved" }, "c0")];
+  assert.ok(evaluateGate(job("feature", stale), SERVER).missing.length >= 2);
+});
+
+test("gate: riesgo alto pasa a aprobación humana; suprimir un alto sin persona también", () => {
+  const evidence = ["typecheck", "test"].map((n) => pass(n));
+  const ok = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), review("security", { verdict: "approved" })]), SERVER);
+  assert.equal(ok.next, "AWAITING_DELIVERY_APPROVAL");
+
+  const suppressed: EventBody = { type: "finding.resolved", data: { fingerprint: "code-review-0", status: "false-positive", rationale: "no aplica" } };
+  const editorEvidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
+  const withHigh = [...TO_CONSOLIDATING, ...editorEvidence, review("code-review", { verdict: "changes", findings: [{ severity: "high", title: "x" }] }), review("design", { verdict: "approved" }), suppressed];
+  const decision = evaluateGate(job("feature", withHigh), EDITOR);
+  assert.equal(decision.blockers.length, 0);
+  assert.equal(decision.next, "AWAITING_DELIVERY_APPROVAL");
+});
+
+test("un BLOCKED solo sale por resume; CONSOLIDATING vuelve a verificar si falta evidencia", () => {
+  const blocked = job("feature", [...path("RECEIVED", "TRIAGING", "IMPLEMENTING", "VERIFYING", "BLOCKED")]);
+  assert.match(guard(blocked, "VERIFYING", EDITOR)!, /resume/);
+  assert.equal(guard(blocked, "CANCEL_REQUESTED", EDITOR), null);
+  const consolidating = job("feature", TO_CONSOLIDATING);
+  assert.equal(guard(consolidating, "VERIFYING", EDITOR), null);
+  const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
+  const complete = job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), review("design", { verdict: "approved" })]);
+  assert.match(guard(complete, "VERIFYING", EDITOR)!, /gate/);
+});
+
+test("con las rondas agotadas, CONSOLIDATING ya no vuelve a VERIFYING", () => {
+  const snap = job("feature", TO_CONSOLIDATING, { maxRepairs: 0 });
+  assert.match(guard(snap, "VERIFYING", EDITOR)!, /rondas/);
+});
+
+test("el tope de rondas vale también desde la espera de aprobación y la entrega", () => {
+  const gate: EventBody = { type: "gate.evaluated", data: { candidate: "c1", pass: true, missing: [], blockers: [], humanApproval: ["x"], next: "AWAITING_DELIVERY_APPROVAL" } };
+  const awaiting = job("feature", [...TO_CONSOLIDATING, gate, ...path("CONSOLIDATING", "AWAITING_DELIVERY_APPROVAL")], { maxRepairs: 0 });
+  assert.match(guard(awaiting, "VERIFYING", { ...EDITOR, candidate: "c2" })!, /rondas/);
+  const preparing = job("feature", [...TO_CONSOLIDATING, gate, ...path("CONSOLIDATING", "PREPARING_PR")], { maxRepairs: 0 });
+  assert.match(guard(preparing, "VERIFYING", { ...EDITOR, candidate: "c2" })!, /rondas/);
+});
+
+test("cambiar AGENTS.md, CLAUDE.md o la guía de la fábrica es riesgo alto con carril de seguridad", () => {
+  assert.equal(classifyRisk(["AGENTS.md"], 1).risk, "high");
+  assert.ok(planLanes(job("feature", []), ["docs/jav-factory/README.md"], 1).lanes.some((l) => l.lane === "security"));
+});
+
+test("suprimir un medio sin persona pide aprobación humana", () => {
+  const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
+  const suppressed: EventBody = { type: "finding.resolved", data: { fingerprint: "code-review-0", status: "false-positive", rationale: "x" } };
+  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "changes", findings: [{ severity: "medium", title: "y" }] }), review("design", { verdict: "approved" }), suppressed]), EDITOR);
+  assert.equal(d.next, "AWAITING_DELIVERY_APPROVAL");
+});
+
+test("entrega: aprobar y entregar exige el mismo candidato que pasó el gate", () => {
+  const evidence = ["typecheck", "test"].map((n) => pass(n));
+  const gate: EventBody = { type: "gate.evaluated", data: { candidate: "c1", pass: true, missing: [], blockers: [], humanApproval: ["riesgo alto"], next: "AWAITING_DELIVERY_APPROVAL" } };
+  const awaiting = job("feature", [...TO_CONSOLIDATING, ...evidence, gate, ...path("CONSOLIDATING", "AWAITING_DELIVERY_APPROVAL")]);
+  assert.match(guard(awaiting, "PREPARING_PR", { ...SERVER, candidate: "c2" })!, /cambió desde el gate/);
+  assert.equal(guard(awaiting, "VERIFYING", { ...SERVER, candidate: "c2" }), null);
+  assert.match(guard(awaiting, "VERIFYING", SERVER)!, /no cambió/);
+});
+
+test("gate de solo lectura: completa con hallazgos, pero bloquea si el árbol cambió", () => {
+  const reviewed = [...path("RECEIVED", "TRIAGING", "REVIEWING", "CONSOLIDATING"), review("design", { verdict: "changes", findings: [{ severity: "high", title: "contraste" }] }, "c0")];
+  const audit = job("audit-only", reviewed);
+  assert.equal(evaluateGate(audit, { candidate: "c0", files: [], diffLines: 0 }).next, "COMPLETED");
+  const touched = evaluateGate(audit, { candidate: "c9", files: ["src/x.ts"], diffLines: 1 });
+  assert.equal(touched.pass, false);
+});

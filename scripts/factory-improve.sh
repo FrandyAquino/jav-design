@@ -6,7 +6,9 @@
 #   scripts/factory-improve.sh [n] [área]        (FACTORY_BUDGET_USD=15 por defecto)
 #   FACTORY_TASK="<pedido>" scripts/factory-improve.sh   → ciclo completo de /jav-factory con ese encargo
 #
-# Límites: el agente solo puede editar dentro del worktree (ni .git ni node_modules), no hace push
+# Límites: el agente solo puede editar dentro del worktree (ni .git, ni node_modules, ni el registro
+# de la fábrica en .factory/jobs, ni el orquestador scripts/factory*), no puede firmar aprobaciones
+# (factory.ts approve), no hace push
 # ni commits sin hooks, y no sale de la rama nueva. Ojo: ejecuta pruebas y build sobre el código que
 # escribe, es decir, código nuevo corre con tu usuario. Úsalo con presupuesto y revisa la rama.
 set -euo pipefail
@@ -66,15 +68,22 @@ claude -p "$PROMPT" \
     "Edit(/$WT/**)" "Write(/$WT/**)" \
     "Bash(npm run typecheck:*)" "Bash(npm test:*)" "Bash(npm run build:*)" \
     "Bash(npx tsx scripts/ui-shots.ts:*)" "Bash(npm audit:*)" \
+    "Bash(npx tsx scripts/factory.ts:*)" \
     "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git add -- :*)" "Bash(git commit:*)" "Bash(ls:*)" \
   --disallowedTools \
     "Edit(/$WT/.git/**)" "Write(/$WT/.git/**)" "Edit(/$WT/node_modules/**)" "Write(/$WT/node_modules/**)" \
+    "Edit(/$WT/.factory/jobs/**)" "Write(/$WT/.factory/jobs/**)" \
+    "Edit(/$WT/scripts/factory.ts)" "Write(/$WT/scripts/factory.ts)" "Edit(/$WT/scripts/factory/**)" "Write(/$WT/scripts/factory/**)" \
+    "Bash(npx tsx scripts/factory.ts approve:*)" \
     "Bash(git push:*)" "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git merge:*)" \
     "Bash(git commit --no-verify:*)" "Bash(git commit -n:*)" "Bash(git add -A:*)" "Bash(git add .:*)" \
   < /dev/null 2>&1 | tee -a "$LOG" || rc=$?
 
 # El informe vuelve al repo principal; la rama queda para revisión (también si se agotó el presupuesto).
 cp "$WT"/.factory/runs/*.md "$REPO/.factory/runs/" 2> /dev/null || true
+# Los trabajos (registro, recibos, revisiones, parches) también, aparte: los escribió código del worktree,
+# así que no se mezclan con .factory/jobs del repo (no bloquean `new` ni aportan pids a `cancel`).
+mkdir -p "$REPO/.factory/jobs-from-worktree/$STAMP" && cp -RP "$WT"/.factory/jobs/. "$REPO/.factory/jobs-from-worktree/$STAMP/" 2> /dev/null || true
 echo
 [[ $rc -eq 0 ]] || echo "La ejecución terminó con código $rc (¿presupuesto agotado?). Lo hecho hasta ahí está en la rama."
 echo "Revisa los cambios:  git -C \"$REPO\" log $BASE..$BRANCH --stat"
