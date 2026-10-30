@@ -1,9 +1,11 @@
 import type { JavNode } from "../../model/types.ts";
 import { ARC_ACTIONS, ARC_BUTTONS } from "./actions.ts";
 import { ARC_AI_INFO } from "./aiInfo.ts";
+import { ARC_AI_MORE } from "./aiMore.ts";
 import { ARC_AI_TOOLS } from "./aiTools.ts";
 import { ARC_ACCOUNT_BLOCKS } from "./blocks/account.ts";
 import { ARC_AI_BLOCKS } from "./blocks/ai.ts";
+import { ARC_AI_MORE_BLOCKS } from "./blocks/aiMore.ts";
 import { ARC_MARKETING_BLOCKS } from "./blocks/marketing.ts";
 import { ARC_PRODUCT_BLOCKS } from "./blocks/product.ts";
 import { ARC_SHELL_BLOCKS } from "./blocks/shell.ts";
@@ -104,12 +106,15 @@ export const ARC_BLOCKS_KIT: JavNode = kitFrame("arc-blocks-kit", "Arc · Bloque
 
 export const ARC_AI_KIT: JavNode = kitFrame("arc-ai-kit", "Arc · IA", WIDE, [
   kitHead("arc-ai-kit-head", "Arc · IA", "Widgets y bloques para productos con agentes y modelos"),
-  section("arc-sec-ai-widgets", "Widgets", [row("arc-row-ai-tools", Object.values(ARC_AI_TOOLS), 32), row("arc-row-ai-info", Object.values(ARC_AI_INFO), 32)]),
+  section("arc-sec-ai-widgets", "Widgets", [row("arc-row-ai-tools", Object.values(ARC_AI_TOOLS), 32), row("arc-row-ai-info", Object.values(ARC_AI_INFO), 32), row("arc-row-ai-more", Object.values(ARC_AI_MORE), 32)]),
   section("arc-sec-blocks-ai", "Bloques", [
     ARC_AI_BLOCKS.aiChat,
     row("arc-row-blocks-ai-1", [ARC_AI_BLOCKS.composer, ARC_AI_BLOCKS.sidePanel], 32),
     ARC_AI_BLOCKS.agentTasks,
     row("arc-row-blocks-ai-2", [ARC_AI_BLOCKS.modelPicker, ARC_AI_BLOCKS.agentApprovals, ARC_AI_BLOCKS.knowledgeBase, ARC_AI_BLOCKS.aiAnswer], 32),
+    ARC_AI_MORE_BLOCKS.agentOrchestrator,
+    row("arc-row-blocks-ai-3", [ARC_AI_MORE_BLOCKS.agentBuilder, ARC_AI_MORE_BLOCKS.agentMemory, ARC_AI_MORE_BLOCKS.mcpServers], 32),
+    row("arc-row-blocks-ai-4", [ARC_AI_MORE_BLOCKS.promptStudio, ARC_AI_MORE_BLOCKS.evalSuite, ARC_AI_MORE_BLOCKS.aiSearch, ARC_AI_MORE_BLOCKS.setupWizard], 32),
   ]),
 ]);
 

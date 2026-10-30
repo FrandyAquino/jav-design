@@ -65,7 +65,7 @@ export const KITS: Record<string, Kit> = {
   "arc-ai": {
     id: "arc-ai",
     name: "Arc · IA",
-    description: "Widgets y bloques de IA de Arc (trae Arc si falta). Widgets: Tool Call, Reasoning Block, Agent Plan, Agent Status, Source Cards, Code Suggestion, Response Feedback, Model Card, Context Window, Generation Stats, Starter Prompts, Agent Timeline, Provider Status, Ghost Text. Bloques: AI Chat, AI Composer, AI Side Panel, Model Picker, Agent Tasks, Agent Approvals, Knowledge Base, AI Answer. Con un chat de ejemplo.",
+    description: "Widgets y bloques de IA de Arc (trae Arc si falta). Widgets: Tool Call, Reasoning Block, Agent Plan, Agent Status, Source Cards, Code Suggestion, Response Feedback, Model Card, Context Window, Generation Stats, Starter Prompts, Agent Timeline, Provider Status, Ghost Text, Meeting Summary, Tone Tuner, PII Redaction, AI Command, Reply Draft, Agent Handoff, Image Generation, Voice Orb. Bloques: AI Chat, AI Composer, AI Side Panel, Model Picker, Agent Tasks, Agent Approvals, Knowledge Base, AI Answer, Agent Builder, Agent Memory, Agent Orchestrator, Prompt Studio, Eval Suite, MCP Servers, AI Search Bar, AI Setup Wizard. Con un chat de ejemplo.",
     variables: ARC_VARIABLES,
     themes: ARC_THEMES,
     kit: ARC_AI_KIT,

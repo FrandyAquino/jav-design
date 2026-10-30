@@ -199,9 +199,11 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   arc-block-calendar (960), arc-block-checkout (960), arc-block-cart (400×640), arc-block-notifications (400),
   arc-block-command (600). Kit "arc-ai": widgets arc-tool-call, arc-reasoning, arc-agent-plan, arc-agent-status, arc-sources,
   arc-code-suggestion, arc-response-feedback, arc-model-card, arc-context-window, arc-generation-stats, arc-starter-prompts,
-  arc-agent-timeline, arc-provider-status, arc-ghost-text; bloques arc-block-ai-chat (1200×760), arc-block-composer (720),
+  arc-agent-timeline, arc-provider-status, arc-ghost-text, arc-meeting, arc-tone, arc-pii, arc-ai-command, arc-reply-draft,
+  arc-handoff, arc-image-gen, arc-voice-orb; bloques arc-block-ai-chat (1200×760), arc-block-composer (720),
   arc-block-ai-side (400×640), arc-block-model-picker, arc-block-agent-tasks (960), arc-block-approvals, arc-block-knowledge,
-  arc-block-ai-answer. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
+  arc-block-ai-answer, arc-block-agent-builder, arc-block-agent-memory, arc-block-orchestrator (960), arc-block-prompt-studio,
+  arc-block-eval-suite, arc-block-mcp, arc-block-ai-search, arc-block-ai-setup. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
   Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
 - jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.
