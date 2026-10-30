@@ -6,7 +6,7 @@ import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
-import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT } from "./arc/extraKits.ts";
+import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_CHARTS_DEMO, ARC_CHARTS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT } from "./arc/extraKits.ts";
 import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
 export interface Kit {
@@ -92,6 +92,16 @@ export const KITS: Record<string, Kit> = {
     kit: ARC_AI_PLUS_KIT,
     demo: ARC_AI_PLUS_DEMO,
     requires: ["arc", "arc-ai"],
+  },
+  "arc-charts": {
+    id: "arc-charts",
+    name: "Arc · Gráficas",
+    description: "Gráficas de Arc (trae Arc si falta): línea, barras, donut, streamgraph, brush, waffle, slope, sparkline, gauge, heatmap de actividad, contador, ridgeline, treemap, ticker, split bar, sunburst, sankey, embudo, radar, stream en tiempo real y carrera de barras; las curvas son aproximadas. Bloques de analítica: dashboard de métricas, ingresos, recorrido, retención por cohortes, uptime, previsión de uso, cascada de MRR, explorador de métricas, drilldown de KPI, terminal de mercado, desviación de presupuesto, small multiples, scatter conectado, horizon, replay de líneas, lead scoring, salud de cuentas, objetivos y alertas de gasto. Con un dashboard de ejemplo.",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_CHARTS_KIT,
+    demo: ARC_CHARTS_DEMO,
+    requires: ["arc"],
   },
   // Kits convertidos desde documentos con scripts/doc-to-kit.ts.
   ...Object.fromEntries(GENERATED_KITS.map((k) => [k.id, k])),

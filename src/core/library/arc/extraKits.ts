@@ -1,5 +1,6 @@
 import type { JavNode } from "../../model/types.ts";
 import { ARC_AI2_BLOCKS_A, ARC_AI2_BLOCKS_B, ARC_AI2_CREATIVE, ARC_AI2_DIAGRAMS, ARC_AI2_EXPLAINERS, ARC_AI2_SETTINGS, ARC_AI2_WIDGETS } from "./ai2/index.ts";
+import { ARC_ANALYTICS_BLOCKS, ARC_CHART_COMPONENTS } from "./charts/index.ts";
 import { ARC_FORMS_ACTIONS, ARC_FORMS_DATA, ARC_FORMS_DATES, ARC_FORMS_INPUTS, ARC_FORMS_PICKERS, ARC_FORMS_SURFACES, ARC_FORMS_TEXT } from "./forms/index.ts";
 import { kitFrame, kitHead, WIDE } from "./index.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
@@ -76,3 +77,11 @@ export const ARC_AI_PLUS_KIT: JavNode = kitFrame("arc-ai-plus-kit", "Arc · IA+"
 ]);
 
 export const ARC_AI_PLUS_DEMO: JavNode = demoFrame("arc-ai-plus-demo", "Arc · Ejecución de agente", [use("arc-ai-plus-demo-run", "arc-block-agent-run")], { theme: { acento: "violeta" } });
+
+export const ARC_CHARTS_KIT: JavNode = kitFrame("arc-charts-kit", "Arc · Gráficas", WIDE, [
+  kitHead("arc-charts-kit-head", "Arc · Gráficas", "Gráficas y bloques de analítica (líneas y curvas aproximadas: Jav no tiene trazados)"),
+  section("arc-sec-charts", "Gráficas", [row("arc-row-charts", all(ARC_CHART_COMPONENTS), 32)]),
+  section("arc-sec-analytics", "Analítica", [row("arc-row-analytics", all(ARC_ANALYTICS_BLOCKS), 32)]),
+]);
+
+export const ARC_CHARTS_DEMO: JavNode = demoFrame("arc-charts-demo", "Arc · Dashboard", [use("arc-charts-demo-dashboard", "arc-block-metrics-dashboard")], { theme: { acento: "azul" } });
