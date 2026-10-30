@@ -203,7 +203,14 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   arc-handoff, arc-image-gen, arc-voice-orb; bloques arc-block-ai-chat (1200×760), arc-block-composer (720),
   arc-block-ai-side (400×640), arc-block-model-picker, arc-block-agent-tasks (960), arc-block-approvals, arc-block-knowledge,
   arc-block-ai-answer, arc-block-agent-builder, arc-block-agent-memory, arc-block-orchestrator (960), arc-block-prompt-studio,
-  arc-block-eval-suite, arc-block-mcp, arc-block-ai-search, arc-block-ai-setup. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
+  arc-block-eval-suite, arc-block-mcp, arc-block-ai-search, arc-block-ai-setup.
+  Más kits de Arc (todos traen "arc" si falta; ids "arc-<id de uiarc.dev>" y "arc-block-<id>"): "arc-forms" (combobox,
+  multi-select, calendar, date/range/time picker, color y emoji picker, sliders, phone/money input, rich text, dropzone,
+  data grid, JSON viewer, carrusel, theme switch…), "arc-charts" (line/bar/donut/gauge/heatmap/sankey/radar… y bloques de
+  analítica como arc-block-metrics-dashboard), "arc-pages" (logins, signup, OTP, 2FA, onboarding, roles, webhooks, env
+  variables, facturación por uso…), "arc-site" (product listing/detail, blog, changelog, help center, contacto, soporte…),
+  "arc-ai-plus" (más IA; trae también "arc-ai") y "arc-special" (dock, cristal, efectos y mascotas como fotograma fijo).
+  Busca un componente concreto con jav_search_nodes tras importar el kit. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
   Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
 - jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.
