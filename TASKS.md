@@ -39,12 +39,12 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] MCP: `jav_set_variables` y guías con temas. Kits Jav y shadcn con claro/oscuro.
 - Hecho cuando: cambiar un frame a Oscuro repinta todo su contenido y exporta igual.
 
-### 1.2 Tipografía completa · `core` `editor` `export`
-- [ ] Selector de fuente en el Inspector con Google Fonts (búsqueda, carga bajo demanda).
-- [ ] Fuentes propias (.ttf/.otf/.woff/.woff2) por documento.
-- [ ] Alineación vertical, subrayado, tachado, mayúsculas, enlace (`href`).
-- [ ] Modo de tamaño de texto: ancho automático / alto automático / fijo; truncado con límite de líneas.
-- [ ] Exportación con `@font-face` o Google Fonts y clases Tailwind equivalentes.
+### 1.2 Tipografía completa · `core` `editor` `export` · hecho en 89d7f83
+- [x] Selector de fuente en el Inspector con Google Fonts (búsqueda, carga bajo demanda).
+- [x] Fuentes propias (.ttf/.otf/.woff/.woff2) por documento.
+- [x] Alineación vertical, subrayado, tachado, mayúsculas, enlace (`href`).
+- [x] Modo de tamaño de texto: ancho automático / alto automático / fijo; truncado con límite de líneas.
+- [x] Exportación con `@font-face` o Google Fonts y clases Tailwind equivalentes.
 
 ### 1.3 Rellenos, bordes y efectos múltiples · `core` `editor` `export`
 - [ ] Varios rellenos apilados (color, degradado, imagen) con opacidad y modo de fusión por capa.
