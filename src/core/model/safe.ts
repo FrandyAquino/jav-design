@@ -30,6 +30,9 @@ export function isSafeColor(value: string): boolean {
   return COLOR_FN.test(v) && !FORBIDDEN_FN.test(v) && balanced(v);
 }
 
+/** Color de una parada de degradado: un color seguro que no sea a su vez un degradado. */
+export const isSafeStopColor = (value: string) => isSafeColor(value) && !/gradient\(/i.test(value);
+
 /** Nombre de icono Lucide: letras, números, espacios, _ y -. */
 export const isSafeIdent = (value: string) => /^[A-Za-z0-9 _-]{1,64}$/.test(value) || VAR_REF.test(value);
 

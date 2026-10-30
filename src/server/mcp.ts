@@ -196,11 +196,14 @@ server.registerTool(
       `- repeat crea hasta ${MAX_REPEAT} copias seguidas en una op: {"op":"repeat","id":"@t1","items":[{"as":"t2","overrides":{"Cita":{"text":"…"}}},{"as":"t3","props":{"fill":"$jav.violet.soft"}}]}. ` +
       "Con as, @t2 es la copia y @t2.Cita su hijo, usables en ops posteriores.\n" +
       "- stroke.sides ([\"top\"|\"right\"|\"bottom\"|\"left\"]) dibuja el borde solo en esos lados, sin ocupar espacio.\n" +
+      "- fill, stroke y shadow aceptan la forma simple o capas en lista (la primera, arriba): degradados lineal/radial/angular con stops [\"$a\",\"#b\"], " +
+      "imagen {\"type\":\"image\",\"src\":\"attachment:<id>\",\"fit\":\"cover\"}, bordes con align/style, sombras con inset; además blur, backdropBlur y blendMode. " +
+      "Guía: jav_get_guidelines(\"effects\").\n" +
       "- Un icono que no existe en Lucide no falla: se ve como circle-question-mark y warnings sugiere parecidos.\n" +
       "- Páginas: addPage, renamePage, updatePage (fondo: props.background), movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
       "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
       "Los ids son globales: un componente en «Componentes» se usa con instancias en cualquier otra página, incluso en el mismo lote.\n" +
-      "- Imágenes del chat: src \"attachment:<id>\" en un nodo image coloca un adjunto (máx. 3 MB por imagen y 12 MB por lote).\n" +
+      "- Imágenes del chat: src \"attachment:<id>\" en un nodo image o en una capa de imagen de fill coloca un adjunto (máx. 3 MB por imagen y 12 MB por lote).\n" +
       "- Texto: fontFamily es una familia de Google Fonts por su nombre exacto del catálogo o una propia del documento (búscalas con jav_list_fonts); " +
       "fontStyle, textDecoration, textTransform, verticalAlign, maxLines y href (texto o frame). Modo de tamaño con width/height (\"hug\", \"fill\" o número). " +
       "Una familia desconocida sale en warnings con una sugerencia. Guía: jav_get_guidelines(\"typography\").\n" +

@@ -9,6 +9,10 @@
   --color-panel: #17171c;
   --color-panel-hi: #2a2a33;
   --color-field: #222229;
+  /* Damero de transparencia (muestras, barra de degradado, vista previa de imagen): = panel-hi y field.
+     Sin damero un relleno translúcido no se distingue de uno opaco más oscuro. Clase: bg-checker. */
+  --color-checker-a: #2a2a33;
+  --color-checker-b: #222229;
   --color-line: #2a2a32;
   --color-fg: #ecebf3;
   --color-muted: #8f8d9e;
@@ -111,6 +115,12 @@ select option {
   75% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* Damero de transparencia: la muestra (color o degradado) va en un elemento hijo encima. */
+@utility bg-checker {
+  background: repeating-conic-gradient(var(--color-checker-a) 0 25%, var(--color-checker-b) 0 50%) 0 0 / 8px 8px;
+}
+
 .jav-flash {
   animation: jav-flash 2.6s ease-out forwards;
 }

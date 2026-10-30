@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
 import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
-import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeText, isSafeThemeId, isSafeThemeName } from "./safe.ts";
+import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES } from "./paints.ts";
+import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeStopColor, isSafeText, isSafeThemeId, isSafeThemeName } from "./safe.ts";
 import { walk } from "./tree.ts";
+import { BLEND_MODES } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
 /**
@@ -67,6 +69,131 @@ const strokeSides = z
     SIDES_MESSAGE,
   );
 
+const SRC_MESSAGE = "src inválido: usa https://…, data:image/…;base64 o una ruta relativa";
+const src = z.string().refine(isSafeSrc, SRC_MESSAGE);
+
+export const BLEND_MESSAGE = `blendMode inválido: usa ${BLEND_MODES.slice(0, -1).join(", ")} o ${BLEND_MODES[BLEND_MODES.length - 1]}`;
+const blendMode = z.enum(BLEND_MODES, { error: BLEND_MESSAGE });
+const unit = (what: string) => z.number({ error: `${what}: entre 0 y 1` }).min(0, `${what}: entre 0 y 1`).max(1, `${what}: entre 0 y 1`);
+
+const hasReservedKey = (v: unknown, depth = 0): boolean =>
+  depth < 8 && !!v && typeof v === "object" &&
+  Object.keys(v).some((k) => RESERVED_KEYS.has(k) || hasReservedKey((v as Record<string, unknown>)[k], depth + 1));
+
+/**
+ * Valida con el esquema que elige `pick` según la forma del valor (string, lista u objeto) y deja los
+ * mensajes de ese esquema. Una `z.union` daría «Invalid input» sin decir qué falla, y estos mensajes los leen los agentes.
+ */
+const byShape = (pick: (v: unknown) => z.ZodType | string) =>
+  z.unknown().superRefine((v, ctx) => {
+    if (hasReservedKey(v)) {
+      ctx.addIssue({ code: "custom", message: "clave reservada (__proto__, constructor, prototype)" });
+      return;
+    }
+    const schema = pick(v);
+    if (typeof schema === "string") {
+      ctx.addIssue({ code: "custom", message: schema });
+      return;
+    }
+    const r = schema.safeParse(v);
+    if (!r.success) for (const i of r.error.issues) ctx.addIssue({ code: "custom", message: i.message, path: [...i.path] });
+  });
+
+const kindOf = (v: unknown) => (typeof v === "string" ? "string" : Array.isArray(v) ? "array" : v && typeof v === "object" ? "object" : "other");
+
+const stopColor = z.string().superRefine((v, ctx) => {
+  if (!isSafeColor(v)) ctx.addIssue({ code: "custom", message: "color inválido: usa $variable, #hex o rgb()/hsl()/oklch()" });
+  else if (!isSafeStopColor(v)) ctx.addIssue({ code: "custom", message: "una parada no puede ser un degradado" });
+});
+const stopSchema = byShape((v) =>
+  typeof v === "string" ? stopColor : z.object({ color: stopColor, position: unit("position") }).strict(),
+);
+const paintBase = { opacity: unit("opacity").optional(), blendMode: blendMode.optional(), visible: z.boolean().optional() };
+const STOPS_MESSAGE = `entre 2 y ${MAX_STOPS} paradas`;
+const gradientShape = {
+  ...paintBase,
+  stops: z.array(stopSchema, { error: STOPS_MESSAGE }).min(2, STOPS_MESSAGE).max(MAX_STOPS, STOPS_MESSAGE),
+  angle: z.number().optional(),
+  center: z.tuple([unit("center"), unit("center")]).optional(),
+  size: z.tuple([z.number().gt(0, "size: entre 0 y 4").max(4, "size: entre 0 y 4"), z.number().gt(0, "size: entre 0 y 4").max(4, "size: entre 0 y 4")]).optional(),
+};
+const PAINT_SCHEMAS: Record<string, z.ZodType> = {
+  solid: z.object({ ...paintBase, type: z.literal("solid"), color }).strict(),
+  linear: z.object({ ...gradientShape, type: z.literal("linear") }).strict(),
+  radial: z.object({ ...gradientShape, type: z.literal("radial") }).strict(),
+  angular: z.object({ ...gradientShape, type: z.literal("angular") }).strict(),
+  image: z.object({ ...paintBase, type: z.literal("image"), src, fit: z.enum(["cover", "contain", "stretch"]).optional() }).strict(),
+};
+const PAINT_TYPE_MESSAGE = "type de relleno inválido: usa solid, linear, radial, angular o image";
+const paintSchema = (v: unknown) => {
+  const type = (v as { type?: unknown }).type;
+  return typeof type === "string" && Object.hasOwn(PAINT_SCHEMAS, type) ? PAINT_SCHEMAS[type] : PAINT_TYPE_MESSAGE;
+};
+const fillItem = byShape((v) => (kindOf(v) === "string" ? color : kindOf(v) === "object" ? paintSchema(v) : "cada capa es un color o un objeto con type"));
+const fillList = z
+  .array(fillItem)
+  .min(1, "la lista no puede estar vacía; para quitar el relleno usa fill: null")
+  .max(MAX_FILLS, `máximo ${MAX_FILLS} capas`)
+  .refine(
+    (list) => list.filter((p) => !!p && typeof p === "object" && (p as { type?: unknown }).type === "image").length <= MAX_IMAGE_FILLS,
+    `máximo ${MAX_IMAGE_FILLS} imágenes`,
+  );
+const fillSchema = byShape((v) => {
+  const kind = kindOf(v);
+  if (kind === "string") return color;
+  if (kind === "array") return fillList;
+  if (kind === "object") return paintSchema(v);
+  return "fill: usa un color, $variable, un degradado CSS, una capa {type, …} o una lista de capas";
+});
+
+const isDashed = (s: unknown) => {
+  const style = (s as { style?: unknown } | null)?.style;
+  return style === "dashed" || style === "dotted";
+};
+const strokeObject = z
+  .object({
+    color,
+    width: num,
+    sides: strokeSides.optional(),
+    align: z.enum(["inside", "center", "outside"]).optional(),
+    style: z.enum(["solid", "dashed", "dotted"]).optional(),
+    visible: z.boolean().optional(),
+  })
+  .strict()
+  .refine((s) => !(isDashed(s) && s.sides !== undefined), "un borde discontinuo o punteado va en los cuatro lados (quita sides)");
+const strokeSchema = byShape((v) =>
+  kindOf(v) === "array"
+    ? z
+        .array(strokeObject)
+        .min(1, "la lista no puede estar vacía; para quitar el borde usa stroke: null")
+        .max(MAX_STROKES, `máximo ${MAX_STROKES} bordes`)
+        .refine((list) => list.filter(isDashed).length <= 1, "solo un borde discontinuo o punteado por capa")
+    : strokeObject,
+);
+
+const shadowObject = z
+  .object({
+    x: z.number(),
+    y: z.number(),
+    blur: z.number().min(0),
+    spread: z.number().optional(),
+    color,
+    inset: z.boolean().optional(),
+    visible: z.boolean().optional(),
+  })
+  .strict();
+const shadowSchema = byShape((v) =>
+  kindOf(v) === "array"
+    ? z
+        .array(shadowObject)
+        .min(1, "la lista no puede estar vacía; para quitar la sombra usa shadow: null")
+        .max(MAX_SHADOWS, `máximo ${MAX_SHADOWS} sombras`)
+    : shadowObject,
+);
+
+const BLUR_MESSAGE = `entre 0 y ${MAX_BLUR} px`;
+const blurValue = byShape((v) => (typeof v === "number" ? z.number().min(0, BLUR_MESSAGE).max(MAX_BLUR, BLUR_MESSAGE) : varRef));
+
 export const HREF_MESSAGE = "href inválido: usa https://, mailto:, tel:, #ancla o una ruta que empiece por /";
 
 export const NODE_TYPES = ["frame", "rect", "ellipse", "text", "image", "icon", "instance"] as const;
@@ -80,12 +207,13 @@ export const propsShape = {
   visible: z.boolean(),
   locked: z.boolean(),
   opacity: z.number().min(0).max(1),
-  fill: color,
-  stroke: z.object({ color, width: num, sides: strokeSides.optional() }).strict(),
+  fill: fillSchema,
+  stroke: strokeSchema,
   radius: z.union([num, z.tuple([num, num, num, num])]),
-  shadow: z
-    .object({ x: z.number(), y: z.number(), blur: z.number().min(0), spread: z.number().optional(), color })
-    .strict(),
+  shadow: shadowSchema,
+  blur: blurValue,
+  backdropBlur: blurValue,
+  blendMode,
   clip: z.boolean(),
   layout: z.enum(["none", "horizontal", "vertical"]),
   gap: num,
@@ -107,8 +235,8 @@ export const propsShape = {
   verticalAlign: z.enum(["top", "middle", "bottom"]),
   maxLines: z.number().int().min(1).max(20),
   href: z.string().refine(isSafeHref, HREF_MESSAGE),
-  src: z.string().refine(isSafeSrc, "src inválido: usa https://…, data:image/…;base64 o una ruta relativa"),
-  fit: z.enum(["cover", "contain"]),
+  src,
+  fit: z.enum(["cover", "contain", "stretch"]),
   icon: ident("icono"),
   reusable: z.boolean(),
   ref: nodeId("ref inválido"),

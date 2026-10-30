@@ -242,3 +242,26 @@ test("resolveAttachmentSources: __proto__ no contamina y la profundidad está ac
   const res = (await resolveAttachmentSources([deep], store)) as unknown[];
   assert.ok(JSON.stringify(res).includes(`attachment:${a.id}`));
 });
+
+test("resolveAttachmentSources: src dentro de capas de relleno (fill[n].src y overrides.x.fill.src); los topes cuentan cada aparición", async () => {
+  const store = new AttachmentStore(tempDocs());
+  const img = png(8, 8, 10);
+  const a = await store.save(img);
+  const uri = `data:image/png;base64,${img.toString("base64")}`;
+  const ref = `attachment:${a.id}`;
+  const ops = [
+    { op: "insert", node: { type: "rect", fill: ["#000", { type: "image", src: ref, fit: "stretch" }] } },
+    { op: "update", id: "inst", props: { overrides: { foto: { fill: { type: "image", src: ref } } } } },
+  ];
+  const out = await resolveAttachmentSources(ops, store);
+  assert.equal(at(out, 0, "node", "fill", 1, "src"), uri);
+  assert.equal(at(out, 0, "node", "fill", 0), "#000");
+  assert.equal(at(out, 1, "props", "overrides", "foto", "fill", "src"), uri);
+
+  // Cinco capas de 2,5 MB en un mismo relleno pasan de 12 MB igual que cinco nodos.
+  const mid = await store.save(png(100, 100, Math.round(2.5 * MB)));
+  const layers = Array.from({ length: 5 }, () => ({ type: "image", src: `attachment:${mid.id}` }));
+  await assert.rejects(resolveAttachmentSources([{ op: "insert", node: { type: "rect", fill: layers } }], store), {
+    message: "el lote coloca más de 12 MB de adjuntos; divídelo en varios",
+  });
+});

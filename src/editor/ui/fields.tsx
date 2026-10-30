@@ -26,7 +26,7 @@ export function Grid({ children }: { children: ReactNode }) {
 }
 
 const inputClass =
-  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors hover:border-line focus:border-accent";
+  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none";
 
 /** Input con estado local que confirma al salir o con Enter. */
 export function useDraft(value: string, onCommit: (v: string) => void) {
@@ -108,7 +108,7 @@ export function SizeInput({ label, value, measured, onCommit }: { label: string;
         <input className={`${inputClass} tabular-nums ${mode !== "fixed" ? "text-muted" : ""}`} {...draft} />
         <div className="relative shrink-0">
           <select
-            className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors hover:border-line hover:text-fg focus:border-accent"
+            className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors duration-150 hover:border-line hover:text-fg focus:border-accent motion-reduce:transition-none"
             value={mode}
             data-tip="Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido"
             aria-label={`Modo de tamaño ${label}`}
@@ -146,8 +146,9 @@ export function ColorInput({
   const draft = useDraft(value ?? "", (v) => onCommit(v.trim() || (allowEmpty ? null : "#000000")));
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent" style={{ background: resolved ?? "transparent" }}>
-        {!resolved && <span className="absolute inset-0 grid place-items-center text-[11px] text-muted">∅</span>}
+      <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line bg-checker has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
+        {/* Damero debajo: un color con transparencia se ve como tal. */}
+        {resolved ? <span aria-hidden className="absolute inset-0" style={{ background: resolved }} /> : <span className="absolute inset-0 grid place-items-center bg-field text-[11px] text-muted">∅</span>}
         <input
           type="color"
           aria-label="Elegir color"
@@ -160,7 +161,7 @@ export function ColorInput({
       <input className={`${inputClass} font-mono text-[11px]`} placeholder={placeholder} {...draft} />
       {colorVars.length > 0 && (
         <select
-          className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md border border-transparent bg-field text-center text-[12px] text-muted outline-none transition-colors hover:border-line hover:text-fg focus:border-accent"
+          className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md border border-transparent bg-field text-center text-[12px] text-muted outline-none transition-colors duration-150 hover:border-line hover:text-fg focus:border-accent motion-reduce:transition-none"
           value=""
           data-tip="Usar variable"
           aria-label="Usar variable"
@@ -217,7 +218,7 @@ export function Segmented<T extends string>({
           data-tip={o.title}
           aria-label={typeof o.label === "string" ? undefined : o.title}
           onClick={() => onChange(o.value)}
-          className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[5px] text-[11px] transition-colors focus-visible:outline-offset-[-2px] ${
+          className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[5px] text-[11px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
             value === o.value ? "bg-panel-hi text-fg shadow-sm" : "text-muted hover:text-fg"
           }`}
         >
@@ -231,6 +232,9 @@ export function Segmented<T extends string>({
 /**
  * Lista desplegable del chrome: disparador con aspecto de campo y menú `Popover` con opciones `menuitemradio`
  * (check en la activa). Elegir cierra y confirma; Esc cierra sin cambiar. `label` nombra el menú.
+ * `blocker(valor)` devuelve el motivo de una opción no disponible: sale `aria-disabled` + atenuada con el motivo
+ * en `data-tip`, sigue enfocable con las flechas (para leer el motivo) y activarla no hace nada. La opción
+ * actual nunca se bloquea. `onTriggerKeyDown` recibe las teclas del disparador (p. ej. ⌥↑/⌥↓ para reordenar).
  */
 export function SelectInput<T extends string>({
   label,
@@ -238,13 +242,20 @@ export function SelectInput<T extends string>({
   options,
   onChange,
   muted = false,
+  blocker,
+  onTriggerKeyDown,
+  keyshortcuts,
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string }[];
+  options: readonly { value: T; label: string }[];
   onChange: (v: T) => void;
   /** Texto del disparador en `text-muted`: el valor es heredado, no explícito. */
   muted?: boolean;
+  blocker?: (v: T) => string | null | undefined;
+  onTriggerKeyDown?: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
+  /** `aria-keyshortcuts` del disparador cuando `onTriggerKeyDown` hace algo. */
+  keyshortcuts?: string;
 }) {
   const current = options.find((o) => o.value === value)?.label ?? value;
   return (
@@ -256,7 +267,9 @@ export function SelectInput<T extends string>({
         <button
           type="button"
           aria-label={`${label}: ${current}`}
+          aria-keyshortcuts={keyshortcuts}
           data-tip={current}
+          onKeyDown={onTriggerKeyDown}
           className={`${muted ? inputClass.replace("text-fg", "text-muted") : inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-accent`}
         >
           <span className="min-w-0 truncate">{current}</span>
@@ -267,19 +280,23 @@ export function SelectInput<T extends string>({
       {(close) =>
         options.map((o) => {
           const on = o.value === value;
+          const reason = on ? undefined : blocker?.(o.value) || undefined;
           return (
             <button
               key={o.value}
               type="button"
               role="menuitemradio"
               aria-checked={on}
-              data-tip={o.label}
+              aria-disabled={reason ? true : undefined}
+              aria-description={reason}
+              data-tip={reason ?? o.label}
               onClick={() => {
+                if (reason) return;
                 close();
                 if (!on) onChange(o.value);
               }}
               className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
-                on ? "bg-panel-hi text-fg" : "text-fg hover:bg-field"
+                on ? "bg-panel-hi text-fg" : reason ? "cursor-not-allowed text-muted" : "text-fg hover:bg-field"
               }`}
             >
               <span className="min-w-0 flex-1 truncate">{o.label}</span>
@@ -329,11 +346,15 @@ export interface ToggleOption<T extends string> {
   icon: LucideIcon;
   /** Nombre accesible (aria-label) y tooltip. */
   label: string;
+  /** Motivo por el que esta opción no se puede tocar. */
+  disabled?: string | null;
 }
 
 /**
  * Grupo de conmutadores de icono con selección múltiple (p. ej. lados del borde). Cada botón lleva
- * `aria-pressed`; `required` impide apagar el último activo (queda `aria-disabled` con su motivo en `data-tip`).
+ * `aria-pressed`; `required` impide apagar el último activo. Una opción bloqueada (por `required`, por su
+ * `disabled` o por el `disabled` del grupo) queda `aria-disabled`, atenuada y con su motivo en `data-tip` y
+ * `aria-description`: sigue enfocable y con tooltip, pero activarla no hace nada.
  */
 export function ToggleGroup<T extends string>({
   label,
@@ -341,6 +362,7 @@ export function ToggleGroup<T extends string>({
   options,
   onChange,
   requiredTitle,
+  disabled,
 }: {
   label: string;
   value: readonly T[];
@@ -348,12 +370,22 @@ export function ToggleGroup<T extends string>({
   onChange: (v: T[]) => void;
   /** Si se indica, al menos una opción debe quedar activa; es el motivo que se muestra en la última. */
   requiredTitle?: string;
+  /** Motivo por el que todo el grupo no se puede tocar (se ve, pero no cambia). */
+  disabled?: string | null;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex h-7 min-w-0 items-center gap-0.5 rounded-md bg-field p-0.5">
+    <div
+      role="group"
+      aria-label={label}
+      aria-disabled={disabled ? true : undefined}
+      aria-description={disabled || undefined}
+      className="flex h-7 min-w-0 items-center gap-0.5 rounded-md bg-field p-0.5"
+    >
       {options.map((o) => {
         const on = value.includes(o.value);
-        const locked = on && !!requiredTitle && value.length === 1;
+        const reason = disabled || o.disabled || (on && requiredTitle && value.length === 1 ? requiredTitle : undefined);
+        // Grupo u opción bloqueados se atenúan; el último lado obligatorio sigue con su color de activo.
+        const dim = !!(disabled || o.disabled);
         const Icon = o.icon;
         return (
           <button
@@ -361,15 +393,16 @@ export function ToggleGroup<T extends string>({
             type="button"
             aria-label={o.label}
             aria-pressed={on}
-            aria-disabled={locked || undefined}
-            data-tip={locked ? `${o.label} · ${requiredTitle}` : o.label}
+            aria-disabled={reason ? true : undefined}
+            aria-description={reason || undefined}
+            data-tip={reason ? `${o.label} · ${reason}` : o.label}
             onClick={() => {
-              if (locked) return;
+              if (reason) return;
               onChange(on ? value.filter((v) => v !== o.value) : options.map((x) => x.value).filter((v) => v === o.value || value.includes(v)));
             }}
             className={`grid h-6 min-w-6 flex-1 place-items-center rounded-[5px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
-              on ? "bg-accent/15 text-accent-soft" : "text-muted hover:bg-panel-hi hover:text-muted-hi"
-            } ${locked ? "cursor-not-allowed opacity-70" : "cursor-pointer"}`}
+              on ? "bg-accent/15 text-accent-soft" : `text-muted ${reason ? "" : "hover:bg-panel-hi hover:text-muted-hi"}`
+            } ${reason ? "cursor-not-allowed" : "cursor-pointer"} ${dim ? "opacity-40" : reason ? "opacity-70" : ""}`}
           >
             <Icon size={13} aria-hidden />
           </button>

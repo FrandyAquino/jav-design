@@ -1,48 +1,29 @@
-import {
-  AlignCenterHorizontal,
-  AlignCenterVertical,
-  AlignEndHorizontal,
-  AlignEndVertical,
-  AlignHorizontalDistributeCenter,
-  AlignStartHorizontal,
-  AlignStartVertical,
-  AlignVerticalDistributeCenter,
-  ArrowDown,
-  ArrowRight,
-  Check,
-  Component,
-  Copy,
-  Minus,
-  PanelBottom,
-  PanelLeft,
-  PanelRight,
-  PanelTop,
-  Plus,
-  Square,
-  Trash2,
-  type LucideIcon,
-} from "lucide-react";
-import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { type AlignMode, type DistributeAxis, alignBlocker, alignOps, distributeOps } from "../../../core/operations/edit.ts";
-import type { Op } from "../../../core/operations/ops.ts";
+import { Check, Component, Copy, Trash2 } from "lucide-react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { modesAt } from "../../../core/render/theme.ts";
-import { defaultSize, strokeSides, withSides } from "../../../core/render/style.ts";
+import { defaultSize } from "../../../core/render/style.ts";
 import { locate } from "../../../core/model/tree.ts";
-import type { JavNode, NodeProps, NumValue, StrokeSide } from "../../../core/model/types.ts";
+import type { JavNode, NodeProps } from "../../../core/model/types.ts";
 import { NODE_TYPE_LABEL, isAbsolute } from "../../lib/doc.ts";
-import { boundsOf, nodeEl } from "../../lib/dom.ts";
+import { nodeEl } from "../../lib/dom.ts";
 import { sendOps, showError, updateNode } from "../../services/net.ts";
 import { deleteSelection } from "../../state/actions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
-import { LinkField } from "./LinkField.tsx";
+import { AlignRow } from "./AlignRow.tsx";
+import { AppearanceSection } from "./AppearanceSection.tsx";
+import { AutoLayoutSection } from "./AutoLayoutSection.tsx";
+import { EffectsSection } from "./EffectsSection.tsx";
+import { FillSection } from "./FillSection.tsx";
 import { PagePanel } from "./PagePanel.tsx";
+import { FIT_OPTIONS } from "./paintModel.ts";
+import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
-import { ColorInput, Field, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, Switch, TextInput, ToggleGroup, type ToggleOption } from "../../ui/fields.tsx";
+import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
 const TextSection = lazy(() => import("./TextSection.tsx"));
@@ -118,88 +99,6 @@ function DesignTab() {
   return <NodeInspector key={id} id={id} node={node} />;
 }
 
-const ALIGN_ACTIONS: { mode: AlignMode; label: string; Icon: LucideIcon }[] = [
-  { mode: "left", label: "Alinear a la izquierda", Icon: AlignStartVertical },
-  { mode: "hcenter", label: "Centrar horizontalmente", Icon: AlignCenterVertical },
-  { mode: "right", label: "Alinear a la derecha", Icon: AlignEndVertical },
-  { mode: "top", label: "Alinear arriba", Icon: AlignStartHorizontal },
-  { mode: "vcenter", label: "Centrar verticalmente", Icon: AlignCenterHorizontal },
-  { mode: "bottom", label: "Alinear abajo", Icon: AlignEndHorizontal },
-];
-
-const DISTRIBUTE_ACTIONS: { axis: DistributeAxis; label: string; Icon: LucideIcon }[] = [
-  { axis: "h", label: "Distribuir horizontalmente", Icon: AlignHorizontalDistributeCenter },
-  { axis: "v", label: "Distribuir verticalmente", Icon: AlignVerticalDistributeCenter },
-];
-
-/** Alinear y distribuir la selección múltiple (solo hermanos libres; ver `alignBlocker`). */
-function AlignRow() {
-  const doc = useEditor((s) => s.doc);
-  const selection = useEditor((s) => s.selection);
-  const blocker = useMemo(() => (doc ? alignBlocker(doc, selection) : "Sin documento"), [doc, selection]);
-  const count = selection.filter((id) => !id.includes("/")).length;
-
-  const run = (label: string, build: (d: NonNullable<typeof doc>, ids: string[], bounds: ReturnType<typeof boundsOf>) => Op[]) => {
-    const { doc: current, selection: ids, camera } = useEditor.getState();
-    if (!current) return;
-    try {
-      const ops = build(current, ids, boundsOf(ids.filter((id) => !id.includes("/")), camera.zoom));
-      if (ops.length) sendOps(ops, label);
-    } catch (err) {
-      showError(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const btn =
-    "grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-field hover:text-fg active:bg-panel-hi disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted";
-
-  const separator = <span role="separator" aria-orientation="vertical" className="mx-1 h-4 w-px shrink-0 bg-line" />;
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div role="group" aria-label="Alinear y distribuir" className="flex min-w-0 items-center gap-1">
-        {ALIGN_ACTIONS.map(({ mode, label, Icon }) => (
-          <Fragment key={mode}>
-            {mode === "top" && separator}
-            <button
-              type="button"
-              aria-label={label}
-              data-tip={blocker ?? label}
-              disabled={!!blocker}
-              onClick={() => run("Alinear", (d, ids, b) => alignOps(d, ids, b, mode))}
-              className={btn}
-            >
-              <Icon size={14} />
-            </button>
-          </Fragment>
-        ))}
-        {separator}
-        {DISTRIBUTE_ACTIONS.map(({ axis, label, Icon }) => {
-          const reason = blocker ?? (count < 3 ? "Selecciona al menos tres capas para distribuir" : null);
-          return (
-            <button
-              key={axis}
-              type="button"
-              aria-label={label}
-              data-tip={reason ?? label}
-              disabled={!!reason}
-              onClick={() => run("Distribuir", (d, ids, b) => distributeOps(d, ids, b, axis))}
-              className={btn}
-            >
-              <Icon size={14} />
-            </button>
-          );
-        })}
-      </div>
-      {blocker ? (
-        <p className="text-[11px] leading-snug text-muted">{blocker}.</p>
-      ) : (
-        count < 3 && <p className="text-[11px] leading-snug text-muted">Distribuir necesita al menos tres capas.</p>
-      )}
-    </div>
-  );
-}
-
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const doc = useEditor((s) => s.doc)!;
   const located = locate(doc, id);
@@ -212,7 +111,8 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const insideInstance = id.includes("/");
   const component = source?.type === "instance" ? locate(doc, source.ref ?? "")?.node : null;
   const isFrame = node.type === "frame";
-  const layout = node.layout ?? "none";
+  // Texto e icono se pintan con `color`: sin relleno ni borde (spec 012 · D2).
+  const painted = node.type !== "text" && node.type !== "icon";
   // Modos efectivos del nodo (incluido su `theme`): las muestras de color resuelven `$variable` en ellos.
   const modes = useMemo(() => modesAt(doc, id), [doc, id]);
   const themable = (source?.type ?? node.type) === "frame" || source?.type === "instance";
@@ -245,55 +145,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         <SizeInput label="H" value={node.height ?? defaultSize(node, "height")} measured={measuredH} onCommit={(v) => commit({ height: v })} />
       </Section>
 
-      {isFrame && (
-        <Section title="Auto layout">
-          <Segmented
-            label="Dirección del auto layout"
-            value={layout}
-            onChange={(v) => commit({ layout: v === "none" ? null : v })}
-            options={[
-              { value: "none", label: <><Square size={12} aria-hidden className="shrink-0" /><span className="truncate">Libre</span></>, title: "Libre" },
-              { value: "horizontal", label: <><ArrowRight size={12} aria-hidden className="shrink-0" /><span className="truncate">Horizontal</span></>, title: "Horizontal" },
-              { value: "vertical", label: <><ArrowDown size={12} aria-hidden className="shrink-0" /><span className="truncate">Vertical</span></>, title: "Vertical" },
-            ]}
-          />
-          {layout !== "none" && (
-            <>
-              <Grid>
-                <NumberInput label="Gap" title="Espacio entre hijos" value={node.gap} placeholder="0" onCommit={(v) => commit({ gap: v })} />
-                <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />
-              </Grid>
-              <Grid>
-                <SelectInput
-                  label="Alinear"
-                  value={node.align ?? "start"}
-                  onChange={(v) => commit({ align: v })}
-                  options={[
-                    { value: "start", label: "Alinear: inicio" },
-                    { value: "center", label: "Alinear: centro" },
-                    { value: "end", label: "Alinear: final" },
-                    { value: "stretch", label: "Alinear: estirar" },
-                  ]}
-                />
-                <SelectInput
-                  label="Justificar"
-                  value={node.justify ?? "start"}
-                  onChange={(v) => commit({ justify: v })}
-                  options={[
-                    { value: "start", label: "Justif.: inicio" },
-                    { value: "center", label: "Justif.: centro" },
-                    { value: "end", label: "Justif.: final" },
-                    { value: "between", label: "Justif.: separar" },
-                  ]}
-                />
-              </Grid>
-              <Switch label="Envolver" tip="Los hijos pasan a otra línea cuando no caben" checked={!!node.wrap} onChange={(v) => commit({ wrap: v || null })} />
-            </>
-          )}
-          {layout === "none" && <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />}
-          <Switch label="Recortar contenido" tip="Oculta lo que sobresale del frame" checked={!!node.clip} onChange={(v) => commit({ clip: v || null })} />
-        </Section>
-      )}
+      {isFrame && <AutoLayoutSection id={id} node={node} />}
 
       {node.type === "text" && (
         <Suspense fallback={<Section title="Texto" />}>
@@ -314,84 +166,19 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {node.type === "image" && (
         <Section title="Imagen">
           <TextInput value={node.src ?? ""} placeholder="https://…" onCommit={(v) => commit({ src: v })} />
-          <Segmented label="Ajuste de la imagen" value={node.fit ?? "cover"} onChange={(v) => commit({ fit: v })} options={[{ value: "cover", label: "Cubrir" }, { value: "contain", label: "Contener" }]} />
-        </Section>
-      )}
-
-      {node.type !== "text" && node.type !== "icon" && (
-        <Section title="Relleno">
-          <ColorInput modes={modes} value={node.fill} onCommit={(v) => commit({ fill: v })} />
-        </Section>
-      )}
-
-      {node.type !== "text" && node.type !== "icon" && (
-        <Section
-          title="Borde"
-          action={
-            node.stroke ? (
-              <IconButton title="Quitar borde" onClick={() => commit({ stroke: null })}><Minus size={12} /></IconButton>
-            ) : (
-              <IconButton title="Añadir borde" onClick={() => commit({ stroke: { color: doc.variables["jav.line"] ? "$jav.line" : "#E7E4DC", width: 1 } })}>
-                <Plus size={12} />
-              </IconButton>
-            )
-          }
-        >
-          {node.stroke && (
-            <>
-              <ColorInput modes={modes} value={node.stroke.color} allowEmpty={false} onCommit={(v) => commit({ stroke: { ...node.stroke!, color: v } })} />
-              <Grid>
-                <NumberInput label="W" title="Grosor del borde" value={node.stroke.width} onCommit={(v) => v !== null && commit({ stroke: { ...node.stroke!, width: v } })} />
-                <ToggleGroup
-                  label="Lados del borde"
-                  value={strokeSides(node.stroke)}
-                  options={SIDE_OPTIONS}
-                  requiredTitle="Debe quedar un lado; para quitar el borde usa −"
-                  onChange={(sides) => commit({ stroke: withSides(node.stroke!, sides) })}
-                />
-              </Grid>
-            </>
-          )}
-        </Section>
-      )}
-
-      <Section title="Apariencia">
-        <Grid>
-          {node.type !== "text" && node.type !== "icon" && node.type !== "ellipse" && (
-            <NumberInput label="Radio" title="Radio de esquina" value={Array.isArray(node.radius) ? node.radius[0] : node.radius} placeholder="0" onCommit={(v) => commit({ radius: v })} />
-          )}
-          <NumberInput
-            label="Opacidad"
-            title="Opacidad en %"
-            value={Math.round((node.opacity ?? 1) * 100)}
-            onCommit={(v) => typeof v === "number" && commit({ opacity: v >= 100 ? null : Math.max(0, v) / 100 })}
+          <Segmented
+            label="Ajuste de la imagen"
+            value={node.fit ?? "cover"}
+            onChange={(v) => commit({ fit: v === "cover" ? null : v })}
+            options={FIT_OPTIONS.map((o) => ({ value: o.value, label: o.label, title: o.tip }))}
           />
-        </Grid>
-        {isFrame && <LinkField value={node.href} onCommit={(href) => sendOps([{ op: "update", id, props: { href } }], "Enlace")} />}
-      </Section>
+        </Section>
+      )}
 
-      <Section
-        title="Sombra"
-        action={
-          node.shadow ? (
-            <IconButton title="Quitar sombra" onClick={() => commit({ shadow: null })}><Minus size={12} /></IconButton>
-          ) : (
-            <IconButton title="Añadir sombra" onClick={() => commit({ shadow: { x: 0, y: 8, blur: 24, spread: -6, color: "rgba(20,19,26,0.18)" } })}>
-              <Plus size={12} />
-            </IconButton>
-          )
-        }
-      >
-        {node.shadow && (
-          <>
-            <Grid>
-              <NumberInput label="Y" title="Desplazamiento vertical" value={node.shadow.y} onCommit={(v) => typeof v === "number" && commit({ shadow: { ...node.shadow!, y: v } })} />
-              <NumberInput label="Desenfoque" value={node.shadow.blur} onCommit={(v) => typeof v === "number" && commit({ shadow: { ...node.shadow!, blur: Math.max(0, v) } })} />
-            </Grid>
-            <ColorInput modes={modes} value={node.shadow.color} allowEmpty={false} onCommit={(v) => commit({ shadow: { ...node.shadow!, color: v } })} />
-          </>
-        )}
-      </Section>
+      {painted && <FillSection id={id} node={node} modes={modes} />}
+      {painted && <StrokeSection id={id} node={node} modes={modes} />}
+      <AppearanceSection id={id} node={node} />
+      <EffectsSection id={id} node={node} modes={modes} />
 
       {isFrame && !insideInstance && (
         <Section title="Componente">
@@ -412,26 +199,6 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         </Section>
       )}
     </div>
-  );
-}
-
-function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onCommit: (v: NodeProps["padding"] | null) => void }) {
-  const text = value === undefined ? "" : Array.isArray(value) ? value.join(" ") : String(value);
-  return (
-    <Field label="Padding" title="Uno, dos o cuatro valores: 16 · 12 24 · 8 16 8 16">
-      <TextInput
-        value={text}
-        placeholder="0"
-        onCommit={(raw) => {
-          const parts = raw.trim().split(/[\s,]+/).filter(Boolean).map((p): NumValue => (p.startsWith("$") ? p : Number.parseFloat(p)));
-          if (parts.length === 0) return onCommit(null);
-          if (parts.some((p) => typeof p === "number" && !Number.isFinite(p))) return;
-          if (parts.length === 1) onCommit(parts[0]);
-          else if (parts.length === 2) onCommit([parts[0], parts[1]]);
-          else if (parts.length === 4) onCommit([parts[0], parts[1], parts[2], parts[3]]);
-        }}
-      />
-    </Field>
   );
 }
 
@@ -465,27 +232,3 @@ function CopyIdButton({ id }: { id: string }) {
     </button>
   );
 }
-
-const SIDE_OPTIONS: ToggleOption<StrokeSide>[] = [
-  { value: "top", icon: PanelTop, label: "Borde superior" },
-  { value: "right", icon: PanelRight, label: "Borde derecho" },
-  { value: "bottom", icon: PanelBottom, label: "Borde inferior" },
-  { value: "left", icon: PanelLeft, label: "Borde izquierdo" },
-];
-
-function IconButton({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      data-tip={title}
-      aria-label={title}
-      onClick={onClick}
-      className="-my-0.5 grid size-6 place-items-center rounded-md text-muted transition-colors hover:bg-panel-hi hover:text-fg active:bg-panel-hi/70"
-    >
-      {children}
-    </button>
-  );
-}
-
-// ── Variables ─────────────────────────────────────────────────────────
-

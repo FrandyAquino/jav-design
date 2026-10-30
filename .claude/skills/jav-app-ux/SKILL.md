@@ -88,6 +88,14 @@ Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El u
 - Frame o instancia (uno) en un documento con ejes: sección «Tema» con un menú por eje. «Heredado · Oscuro» dice qué modo llega del padre (en gris); elegir un modo lo fija (en blanco) y «Heredado» lo suelta. «Quitar tema» suelta todos. Dentro de una instancia se guarda como override.
 - El canvas repinta el subárbol al instante y sin animación (también instancias, salvo que su componente o ellas fijen otro modo). Sin ejes, la sección no aparece: los temas se crean en Variables.
 
+### Lista de capas de pintura (spec 012: Relleno, Borde, Efectos)
+- **Modelo mental de Figma:** cada sección es una pila; la primera fila es la de ARRIBA (la que tapa a las demás). El documento antiguo (un color, un objeto) se ve como una pila de una y abrirlo no escribe nada: solo se cambia la forma al editar.
+- **Leer sin abrir nada:** la fila dice el tipo y el valor («#FF0000», «Lineal», «Imagen · Estirar», «Degradado CSS») y la opacidad; una capa oculta queda al 50 % con el ojo tachado y el canvas no la pinta.
+- **Reordenar:** asa al pasar (arrastre con línea de destino) o ⌥↑/⌥↓ sobre la muestra (Relleno) o sobre «Tipo de efecto» (sombras); el foco sigue a la fila movida y se anuncia («Relleno movido a la posición 2 de 3»). ⌥↑/⌥↓ no llega al canvas. Sin animación al reordenar.
+- **Editar a fondo en un diálogo anclado:** la muestra abre el editor de pintura (`role="dialog"`, foco dentro con teclado, Esc devuelve el foco). Cambiar de tipo conserva colores y opacidad; pasar a «Imagen» no envía nada hasta tener una imagen válida (error en el sitio, nada enviado). Arrastrar un asa del degradado es vista previa local; se guarda al soltar (un lote).
+- **Lo que no se puede explica por qué y sigue en su sitio:** «Añadir relleno/borde/efecto» al tope, «Quitar parada» con 2, los lados de un borde discontinuo y las opciones de menú incompatibles (segundo discontinuo, desenfoque ya puesto) salen deshabilitados con su motivo en el tooltip (`SelectInput.blocker`, `ToggleGroup.disabled`, `IconButton.disabled`), nunca ocultos.
+- **Un cambio, un lote** con nombre de sección («Relleno», «Borde», «Efectos», «Fusión») y solo las claves que cambian; «Normal» en Fusión quita la clave.
+
 ### Tipografía del Inspector (spec 011)
 - **El estado de la fuente se lee sin abrir nada:** el disparador dice la familia y su origen («Google», «Propia», «Sistema», `$var`); debajo, solo si aplica, una línea: «Cargando «X»…» (solo tras 300 ms), sin conexión (se ve con la de reserva), desconocida (solo si está instalada) o propia quitada (en rojo). Sin línea = todo bien.
 - **Lo deshabilitado explica por qué y sigue en su sitio:** la cursiva sin cara y la alineación vertical con alto automático no desaparecen: `aria-disabled`, opacidad 50 y el motivo en el tooltip. «Truncar con …» sí desaparece en ancho automático (no tendría efecto).

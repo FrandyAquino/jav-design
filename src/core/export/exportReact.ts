@@ -3,16 +3,21 @@ import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.t
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
-import { DEFAULT_FONT, defaultSize, safeFont, safeSrc, SIDE_OFFSET, textClampStyle } from "../render/style.ts";
+import { DEFAULT_FONT, defaultSize, safeFont, safeSrc, SIDE_OFFSET, strokeShadows, textClampStyle } from "../render/style.ts";
+import { blurPx, boxShadows, fillCss, gradientCss, outlineCss, type ColorFormat } from "../render/paint.ts";
+import { isCssGradient, paintsOf, strokesOf } from "../model/paints.ts";
+import { BLEND_MODES } from "../model/types.ts";
 import { fontSlug } from "../render/googleFonts.ts";
-import { linkOf } from "./exportHtml.ts";
+import { linkOf, usesBlend } from "./exportHtml.ts";
 import { documentFontUsage, fontFaceCss, googleEntries, googleHref } from "./fonts.ts";
 import { locate, walk } from "../model/tree.ts";
 import type {
+  GradientPaint,
   JavDocument,
   JavNode,
   NodeProps,
   NumValue,
+  PaintProps,
   ParentLayout,
   Size,
   Stroke,
@@ -296,6 +301,47 @@ export function themeCss(doc: JavDocument): string {
 const arb = (v: string) => cssSafe(v).trim().replace(/,\s+/g, ",").replace(/\s+/g, "_");
 const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 
+/** Forma ancha de las props de pintura (`NodeProps` aún las declara con su tipo heredado). */
+const paintProps = (node: JavNode) => node as unknown as PaintProps;
+
+const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
+/** Modo de fusión válido y distinto de "normal" (va a un nombre de clase). */
+const blendOf = (v: unknown): string | null => (typeof v === "string" && v !== "normal" && BLENDS.has(v) ? v : null);
+
+/**
+ * Borde y sombra en su forma de siempre (un objeto cada uno, sin claves nuevas): se exportan con las clases
+ * de antes para que el TSX de los documentos existentes no cambie ni un byte (mismo criterio que `nodeStyle`).
+ */
+function legacyEdges(node: JavNode): boolean {
+  const { stroke, shadow } = node as { stroke?: unknown; shadow?: unknown };
+  const plain = (v: unknown, keys: string[]) =>
+    v === undefined || (!!v && typeof v === "object" && !Array.isArray(v) && !keys.some((k) => Object.hasOwn(v, k)));
+  return plain(stroke, ["align", "style", "visible"]) && plain(shadow, ["inset", "visible"]);
+}
+
+/** `fill` en su forma simple (un color, un degradado CSS o `$variable`), o undefined si es una capa o una lista. */
+const simpleFill = (node: JavNode): string | undefined => {
+  const fill = (node as { fill?: unknown }).fill;
+  return typeof fill === "string" ? fill : undefined;
+};
+
+/** Estilo en línea del TSX: `style={{…}}` con `JSON.stringify` (los valores son datos; nunca van a una clase). */
+export type InlineStyle = Record<string, string | number>;
+const isInset = (shadow: string) => shadow.startsWith("inset ");
+const styleAttr = (style: InlineStyle | null) => (style && Object.keys(style).length ? ` style={${JSON.stringify(style)}}` : "");
+
+/** Rellenos de un nodo en el TSX: clases, estilo en línea y capas `div` (modo capas, de abajo arriba). */
+interface FillParts {
+  classes: string[];
+  style: InlineStyle | null;
+  layers: InlineStyle[] | null;
+}
+
+const NO_FILL: FillParts = { classes: [], style: null, layers: null };
+
+/** Clases fijas de una capa de relleno: debajo de los hijos (la raíz del nodo lleva `isolate`) y sin puntero. */
+const LAYER_CLASSES = "pointer-events-none absolute inset-0 -z-10 rounded-[inherit]";
+
 class Builder {
   icons = new Set<string>();
   /**
@@ -339,6 +385,119 @@ class Builder {
     const name = this.varName(v);
     if (name) return tokenVar(name, tokenKind(this.doc, name));
     return arb(resolveColor(this.doc, v, this.modes) ?? MISSING_COLOR);
+  }
+
+  /**
+   * Color para CSS en línea y geometría de `paint.ts`: `var(--…)` si es token (sigue al tema del subárbol),
+   * literal saneado si no. Una variable que vale un degradado se escribe resuelta: `paint.ts` tiene que verla.
+   */
+  cssColor: ColorFormat = (v) => {
+    const resolved = resolveColor(this.doc, v, this.modes) ?? MISSING_COLOR;
+    const name = this.varName(v);
+    if (name && !isCssGradient(resolved)) return tokenVar(name, tokenKind(this.doc, name));
+    return cssSafe(resolved) || MISSING_COLOR;
+  };
+
+  /**
+   * Rellenos con capas (D3). Un solo color sólido limpio → `bg-…`; un solo degradado sin opacidad ni fusión →
+   * `bg-[…]`; cualquier otro caso → `style` (las imágenes nunca van en una clase: `cssSafe` borra `url(`);
+   * modo capas → `div` por capa e `isolate`. En una imagen su `src` lo pinta el `<img>` (salvo en modo capas).
+   */
+  fill(node: JavNode): FillParts {
+    const raw = paintProps(node).fill;
+    if (raw === undefined || raw === null || typeof raw === "string" || node.type === "text" || node.type === "icon") return NO_FILL;
+    const layered = fillCss(this.doc, node, this.modes, this.cssColor);
+    if (layered.layers) {
+      const layers = layered.layers.map((l) => {
+        const out: InlineStyle = { background: String(l.background) };
+        if (l.opacity !== undefined) out.opacity = l.opacity;
+        if (l.mixBlendMode !== undefined) out.mixBlendMode = l.mixBlendMode;
+        return out;
+      });
+      // Las capas van debajo (-z-10) pero encima del `box-shadow` del nodo: lo interior va en una capa arriba.
+      const inset = this.edgeShadows(node).filter(isInset);
+      if (inset.length) layers.push({ boxShadow: inset.join(", ") });
+      return { classes: ["isolate"], style: null, layers };
+    }
+    const own = node.type === "image" ? fillCss(this.doc, { ...node, src: undefined }, this.modes, this.cssColor) : layered;
+    if (!own.background) return NO_FILL;
+    const visible = paintsOf(raw).filter((p) => p.visible !== false);
+    const single = visible.length === 1 ? visible[0] : null;
+    const plain = single && (single.opacity === undefined || single.opacity >= 1) && !blendOf(single.blendMode);
+    if (single && plain && single.type === "solid" && typeof single.color === "string" && !isCssGradient(this.cssColor(single.color))) {
+      return { classes: [this.color("bg", single.color)], style: null, layers: null };
+    }
+    if (single && plain && (single.type === "linear" || single.type === "radial" || single.type === "angular")) {
+      return { classes: [`bg-[${arb(gradientCss(single as GradientPaint, this.cssColor))}]`], style: null, layers: null };
+    }
+    const style: InlineStyle = { background: own.background };
+    if (own.backgroundBlendMode) style.backgroundBlendMode = own.backgroundBlendMode;
+    return { classes: [], style, layers: null };
+  }
+
+  /**
+   * Bordes y sombras con las formas nuevas (D4–D5). Un único borde continuo interior visible → como siempre
+   * (`inset-ring`/`inset-shadow-[…]`) y las sombras en `shadow-[…]`; si no, todo en una `shadow-[…]` con la
+   * lista de `boxShadows`. El discontinuo va con `outline-*`.
+   */
+  /** Bordes sólidos y sombras como `box-shadow` (formas antiguas incluidas), en su orden. */
+  edgeShadows(node: JavNode): string[] {
+    if (!legacyEdges(node)) return boxShadows(this.doc, node, this.modes, this.cssColor);
+    const out: string[] = [];
+    const s = node.shadow;
+    if (s) out.push(`${px(s.x)} ${px(s.y)} ${px(s.blur)} ${px(s.spread ?? 0)} ${this.colorValue(s.color)}`);
+    if (node.stroke && node.type !== "text") out.push(...strokeShadows(this.doc, node.stroke, this.modes));
+    return out;
+  }
+
+  /** Modo capas: en la raíz solo lo exterior (lo interior va en la capa de arriba, ver `fill`) y el `outline`. */
+  layeredEdges(node: JavNode): string[] {
+    const outer = this.edgeShadows(node).filter((sh) => !isInset(sh));
+    const dashed = strokesOf(paintProps(node).stroke).filter((st) => st.style === "dashed" || st.style === "dotted");
+    const c = outer.length ? [`shadow-[${arb(outer.join(", "))}]`] : [];
+    if (!legacyEdges(node)) c.push(...this.edges({ ...node, stroke: dashed.length ? dashed : undefined, shadow: undefined } as JavNode));
+    return c;
+  }
+
+  edges(node: JavNode): string[] {
+    const c: string[] = [];
+    const strokes = node.type === "text" ? [] : strokesOf(paintProps(node).stroke);
+    const solid = strokes.filter((s) => {
+      if (s.visible === false || s.style === "dashed" || s.style === "dotted" || typeof s.color !== "string") return false;
+      const w = resolveNumber(this.doc, s.width, 1, this.modes);
+      return Number.isFinite(w) && w > 0;
+    });
+    if (solid.length === 1 && (solid[0].align ?? "inside") === "inside") {
+      c.push(...this.stroke(solid[0]));
+      const shadows = boxShadows(this.doc, { ...node, stroke: undefined }, this.modes, this.cssColor);
+      if (shadows.length) c.push(`shadow-[${arb(shadows.join(", "))}]`);
+    } else {
+      const all = boxShadows(this.doc, node, this.modes, this.cssColor);
+      if (all.length) c.push(`shadow-[${arb(all.join(", "))}]`);
+    }
+    const outline = outlineCss(this.doc, node, this.modes, this.cssColor);
+    const dashed = strokes.find((s) => s.visible !== false && (s.style === "dashed" || s.style === "dotted") && typeof s.color === "string");
+    if (outline && dashed) {
+      const w = resolveNumber(this.doc, dashed.width, 1, this.modes);
+      const offset = Number.parseFloat(String(outline.outlineOffset));
+      c.push(dashed.style === "dotted" ? "outline-dotted" : "outline-dashed");
+      c.push(Number.isInteger(w) ? `outline-${w}` : `outline-[length:${px(w)}]`);
+      c.push(offset === 0 ? "outline-offset-0" : `outline-offset-[${px(offset)}]`);
+      c.push(this.color("outline", dashed.color));
+    }
+    return c;
+  }
+
+  /** Desenfoque de capa, de fondo y fusión del nodo (D5). */
+  effects(node: JavNode): string[] {
+    const c: string[] = [];
+    const blur = blurPx(this.doc, node.blur, this.modes);
+    if (blur > 0) c.push(`blur-[${blur}px]`);
+    const backdrop = blurPx(this.doc, node.backdropBlur, this.modes);
+    if (backdrop > 0) c.push(`backdrop-blur-[${backdrop}px]`);
+    const blend = blendOf(node.blendMode);
+    if (blend) c.push(`mix-blend-${blend}`);
+    return c;
   }
 
   /**
@@ -435,17 +594,23 @@ class Builder {
       if (node.padding !== undefined) c.push(...this.padding(node.padding));
     }
 
-    if (node.fill && node.type !== "text" && node.type !== "icon" && node.type !== "image") c.push(this.color("bg", node.fill));
-    if (node.type === "image") c.push(node.fit === "contain" ? "object-contain" : "object-cover");
+    const fill = simpleFill(node);
+    if (fill && node.type !== "text" && node.type !== "icon" && node.type !== "image") c.push(this.color("bg", fill));
+    c.push(...this.fill(node).classes);
+    if (node.type === "image") c.push(node.fit === "contain" ? "object-contain" : node.fit === "stretch" ? "object-fill" : "object-cover");
     if (node.type === "ellipse") c.push("rounded-full");
     else if (node.radius !== undefined) c.push(...this.radius(node.radius));
 
-    if (node.stroke && node.type !== "text") c.push(...this.stroke(node.stroke));
-    if (node.shadow) {
-      const s = node.shadow;
-      // Color de token como `var(…)`: la sombra sigue al tema del subárbol, como el resto de colores.
-      c.push(`shadow-[${arb(`${px(s.x)} ${px(s.y)} ${px(s.blur)} ${px(s.spread ?? 0)} ${this.colorValue(s.color)}`)}]`);
-    }
+    if (this.fill(node).layers) c.push(...this.layeredEdges(node));
+    else if (legacyEdges(node)) {
+      if (node.stroke && node.type !== "text") c.push(...this.stroke(node.stroke));
+      if (node.shadow) {
+        const s = node.shadow;
+        // Color de token como `var(…)`: la sombra sigue al tema del subárbol, como el resto de colores.
+        c.push(`shadow-[${arb(`${px(s.x)} ${px(s.y)} ${px(s.blur)} ${px(s.spread ?? 0)} ${this.colorValue(s.color)}`)}]`);
+      }
+    } else c.push(...this.edges(node));
+    c.push(...this.effects(node));
 
     if (node.type === "text") {
       const size = node.fontSize ?? 16;
@@ -471,7 +636,7 @@ class Builder {
       if (node.letterSpacing !== undefined && (this.varName(node.letterSpacing) || resolveNumber(this.doc, node.letterSpacing, 0, this.modes) !== 0)) {
         c.push(this.typeToken("tracking", "letterSpacing", node.letterSpacing, px));
       }
-      c.push(this.color("text", node.color ?? node.fill ?? "#111111"));
+      c.push(this.color("text", node.color ?? simpleFill(node) ?? "#111111"));
       if (node.textAlign && node.textAlign !== "left") c.push(`text-${node.textAlign}`);
       c.push((node.width ?? "hug") === "hug" ? "whitespace-pre" : "whitespace-pre-wrap", "wrap-anywhere");
       if (node.fontStyle === "italic") c.push("italic");
@@ -483,7 +648,7 @@ class Builder {
       if (height !== "hug" && vertical && node.visible !== false) c.push("flex", "flex-col", vertical);
       if (height !== "hug" && textClampStyle(node)) c.push("overflow-hidden");
     }
-    if (node.type === "icon") c.push(this.color("text", node.color ?? node.fill ?? "currentColor"));
+    if (node.type === "icon") c.push(this.color("text", node.color ?? simpleFill(node) ?? "currentColor"));
     return c;
   }
 
@@ -530,7 +695,10 @@ interface ComponentSpec {
   textProps: Map<string, string>; // id del hijo de texto → nombre de prop
 }
 
-const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = ["visible", "opacity", "fill", "stroke", "radius", "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap", "theme"];
+const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = [
+  "visible", "opacity", "fill", "stroke", "radius", "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap", "theme",
+  "blendMode", "blur", "backdropBlur",
+];
 
 interface ThemeMarks {
   /** Atributos JSX `data-theme-<eje>="<modo>"` ya formados (con espacio delante). */
@@ -619,7 +787,16 @@ class Generator {
    * JSX de un nodo. `modes` son los modos heredados; `from`, contra qué se comparan para marcar el tema
    * (en la raíz exportada, los predeterminados; en el resto, los heredados).
    */
-  node(node: JavNode, ctx: Context, indent: string, textBinding: Map<string, string> | undefined, modes: ThemeModes, from: ThemeModes = modes, inLink = false): string {
+  node(
+    node: JavNode,
+    ctx: Context,
+    indent: string,
+    textBinding: Map<string, string> | undefined,
+    modes: ThemeModes,
+    from: ThemeModes = modes,
+    inLink = false,
+    isolate = false,
+  ): string {
     if (node.type === "instance") {
       const comp = node.ref ? locate(this.doc, node.ref)?.node : null;
       const probe = node.ref ? this.spec(node.ref, false) : null;
@@ -634,17 +811,25 @@ class Generator {
         });
         // `box` resuelve medidas con `this.b.modes`: fíjalos al sitio de la instancia, no al último nodo visitado.
         this.b.modes = modes;
-        return `${indent}<${spec.fn} ${[...props, attr(this.b.box(sized, ctx))].join(" ")} />`;
+        const box = this.b.box(sized, ctx);
+        // Las capas de relleno de la raíz del componente son `absolute`: la llamada tiene que posicionarla.
+        if (this.b.fill(comp).layers && !box.includes("absolute") && !box.includes("relative")) box.push("relative");
+        return `${indent}<${spec.fn} ${[...props, attr(box)].join(" ")} />`;
       }
       const expanded = expandInstance(this.doc, node);
       if (!expanded) return `${indent}{/* componente "${commentSafe(node.ref ?? "")}" no encontrado */}`;
-      return this.node(expanded, ctx, indent, undefined, modes, from, inLink);
+      return this.node(expanded, ctx, indent, undefined, modes, from, inLink, isolate);
     }
 
     const own = applyTheme(this.doc, modes, node.theme);
     const mark = this.marks(own, from);
     this.b.modes = own;
-    const classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node), ...(mark.dark ? ["dark"] : [])];
+    const classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node), ...(mark.dark ? ["dark"] : []), ...(isolate ? ["isolate"] : [])];
+    const paint = this.b.fill(node);
+    // Las capas son `absolute`: el nodo tiene que ser su bloque contenedor.
+    if (paint.layers && !classes.includes("absolute") && !classes.includes("relative")) classes.push("relative");
+    const style = styleAttr(paint.style);
+    const layers = (paint.layers ?? []).map((l) => `${indent}  <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
     const label = (node.name && node.type === "frame" ? ` ${jsxAttr("data-name", node.name)}` : "") + mark.attrs;
     // Enlace: `<a>` en lugar de `<p>`/`<div>`; dentro de otro enlace se omite (`<a>` anidado no es HTML válido).
     const href = linkOf(node);
@@ -659,22 +844,30 @@ class Generator {
       const content = prop ? `{${prop}}` : jsxText(node.text ?? "");
       const clamp = textClampStyle(node);
       const inner = clamp ? `<span className="line-clamp-${clamp.WebkitLineClamp}">${content}</span>` : content;
-      return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${mark.attrs}>${inner}</${tag}>`;
+      return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
     }
     if (node.type === "icon") {
       // Solo nombres de la lista de Lucide: un icono inexistente rompería el import.
       const icon = iconComponent(node.icon);
       this.b.icons.add(icon);
-      return `${indent}<${icon} ${attr(classes)}${mark.attrs} aria-hidden />`;
+      return `${indent}<${icon} ${attr(classes)}${style}${mark.attrs} aria-hidden />`;
     }
     if (node.type === "image") {
-      return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src, own) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)}${mark.attrs} />`;
+      // En modo capas la imagen es una capa más (un `<img>` no puede tener hijos).
+      if (layers.length) {
+        const imgClasses = classes.filter((cl) => !cl.startsWith("object-"));
+        return `${indent}<div role="img" ${jsxAttr("aria-label", node.name ?? "")} ${attr(imgClasses)}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
+      }
+      return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src, own) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)}${style}${mark.attrs} />`;
     }
     const tag = link ? "a" : "div";
     const kids = node.children ?? [];
-    if (!kids.length) return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${label} />`;
-    const inner = kids.map((k) => this.node(k, node.layout ?? "none", indent + "  ", textBinding, own, own, inLink || link !== null)).join("\n");
-    return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${label}>\n${inner}\n${indent}</${tag}>`;
+    if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label} />`;
+    const inner = [
+      ...layers,
+      ...kids.map((k) => this.node(k, node.layout ?? "none", indent + "  ", textBinding, own, own, inLink || link !== null)),
+    ].join("\n");
+    return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
   }
 
   componentSource(spec: ComponentSpec): string {
@@ -694,12 +887,17 @@ class Generator {
     const empty: ThemeModes = {};
     const mark = this.marks(applyTheme(this.doc, empty, comp.theme), empty);
     // La raíz combina sus clases propias con las de tamaño/posición que decide quien la usa.
-    const rootClasses = [...this.b.intrinsic({ ...comp, reusable: false }), ...(mark.dark ? ["dark"] : [])].map(cleanClass).join(" ");
-    const inner = (comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes)).join("\n");
+    const rootClasses = [...this.b.intrinsic({ ...comp, reusable: false }), ...(mark.dark ? ["dark"] : [])];
+    // Con capas, quien usa el componente le da posición (`absolute`, o `relative` en la llamada y por defecto).
+    const paint = this.b.fill(comp);
+    const rootClass = rootClasses.map(cleanClass).join(" ");
+    const style = styleAttr(paint.style);
+    const layers = (paint.layers ?? []).map((l) => `      <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
+    const inner = [...layers, ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes))].join("\n");
     const sig = [...params.map((p) => `${p.prop} = ${p.def}`), `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
     const types = [...params.map((p) => `${p.prop}?: string`), "className?: string"].join("; ");
-    const open = `<div className={\`${rootClasses} \${className}\`}${mark.attrs}>`;
-    const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClasses} \${className}\`}${mark.attrs} />`;
+    const open = `<div className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;
+    const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
   }
 }
@@ -716,7 +914,9 @@ export function exportReact(doc: JavDocument, nodeId: string): ReactExport {
   // La raíz hereda los modos de su sitio en el documento y marca los que difieren de los predeterminados:
   // exportar el hijo de un frame oscuro lo exporta en oscuro.
   const inherited = found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
-  const body = g.node({ ...root, x: undefined, y: undefined }, "standalone", "    ", undefined, inherited, defaultModes(doc));
+  // Fusión del nodo solo dentro de lo exportado (D7): la raíz aísla si algún nodo tiene `blendMode`.
+  const isolate = usesBlend(doc, root);
+  const body = g.node({ ...root, x: undefined, y: undefined }, "standalone", "    ", undefined, inherited, defaultModes(doc), false, isolate);
   // Los componentes pueden usar otros componentes: se generan hasta que no aparezcan nuevos.
   const sources = new Map<string, string>();
   for (let i = 0; i < g.order.length; i++) sources.set(g.order[i], g.componentSource(g.specs.get(g.order[i])!));

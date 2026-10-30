@@ -1,7 +1,10 @@
-import { resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
+import { boxShadows, effectCss, fillCss, outlineCss, SIDE_OFFSET, type ColorFormat } from "./paint.ts";
+import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
 import { applyTheme, defaultModes } from "./theme.ts";
 import { isSafeFont, isSafeSrc } from "../model/safe.ts";
 import type { JavDocument, JavNode, ParentLayout, Size, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
+
+export { SIDE_OFFSET };
 
 export type Css = Record<string, string | number>;
 
@@ -101,16 +104,26 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     }
   }
 
-  if (node.type !== "text" && node.type !== "icon" && node.fill) {
-    const fill = resolveColor(doc, node.fill, m)!;
-    s.background = fill;
-  }
-  const src = safeSrc(doc, node.src, m);
-  if (node.type === "image" && src) {
-    s.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
-    s.backgroundSize = node.fit ?? "cover";
-    s.backgroundPosition = "center";
-    s.backgroundRepeat = "no-repeat";
+  const fmt: ColorFormat = (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;
+  const raw = node as unknown as Record<string, unknown>;
+  // Forma simple (un color o nada): exactamente el CSS de siempre. Con capas, paint.ts.
+  if (raw.fill === undefined || typeof raw.fill === "string") {
+    if (node.type !== "text" && node.type !== "icon" && node.fill) {
+      const fill = resolveColor(doc, node.fill, m)!;
+      s.background = fill;
+    }
+    const src = safeSrc(doc, node.src, m);
+    if (node.type === "image" && src) {
+      s.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
+      s.backgroundSize = node.fit === "stretch" ? "100% 100%" : (node.fit ?? "cover");
+      s.backgroundPosition = "center";
+      s.backgroundRepeat = "no-repeat";
+    }
+  } else {
+    const fill = fillCss(doc, node, m, fmt);
+    if (fill.background) s.background = fill.background;
+    if (fill.backgroundBlendMode) s.backgroundBlendMode = fill.backgroundBlendMode;
+    if (fill.isolate) s.isolation = "isolate";
   }
 
   if (node.type === "ellipse") s.borderRadius = "50%";
@@ -120,13 +133,14 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
       : px(num(node.radius));
   }
 
-  const shadows: string[] = [];
-  if (node.shadow) {
-    const sh = node.shadow;
-    shadows.push(`${px(sh.x)} ${px(sh.y)} ${px(sh.blur)} ${px(sh.spread ?? 0)} ${resolveColor(doc, sh.color, m)}`);
-  }
-  if (node.stroke && node.type !== "text") shadows.push(...strokeShadows(doc, node.stroke, m));
+  // En modo capas las sombras interiores van en una capa encima del relleno (ver `nodeLayers`).
+  const shadows = edgeShadows(doc, node, m, fmt).filter((sh) => s.isolation !== "isolate" || !isInset(sh));
   if (shadows.length) s.boxShadow = shadows.join(", ");
+  if (!legacyEdges(node)) {
+    const outline = outlineCss(doc, node, m, fmt);
+    if (outline) Object.assign(s, outline);
+  }
+  Object.assign(s, effectCss(doc, node, m));
 
   if (node.type === "text") {
     s.fontFamily = `"${safeFont(doc, node.fontFamily, m)}", "Inter Variable", system-ui, sans-serif`;
@@ -137,7 +151,7 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     s.lineHeight = Number.isFinite(leading) && leading > 0 ? leading : 1.4;
     const tracking = num(node.letterSpacing);
     if (tracking) s.letterSpacing = px(tracking);
-    s.color = resolveColor(doc, node.color ?? node.fill, m) ?? "#111111";
+    s.color = resolveColor(doc, node.color ?? simpleFill(node), m) ?? "#111111";
     s.textAlign = node.textAlign ?? "left";
     s.whiteSpace = width === "hug" ? "pre" : "pre-wrap";
     s.overflowWrap = "anywhere";
@@ -154,22 +168,56 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     if (textClampStyle(node) && height !== "hug") s.overflow = "hidden";
   }
   if (node.type === "icon") {
-    s.color = resolveColor(doc, node.color ?? node.fill, m) ?? "currentColor";
+    s.color = resolveColor(doc, node.color ?? simpleFill(node), m) ?? "currentColor";
     s.display = s.display === "none" ? "none" : "flex";
   }
   return s;
 }
 
+/** `fill` como color de reserva del texto y del icono: solo la forma simple (string). */
+const simpleFill = (node: JavNode): string | undefined => (typeof (node as { fill?: unknown }).fill === "string" ? node.fill : undefined);
+
 /**
- * Desplazamiento [x, y] de la sombra interior de cada lado, con `w` el ancho y `m` el ancho negativo.
- * Compartido por `strokeShadows` (CSS, separado por espacios) y la exportación a Tailwind (por `_`).
+ * Borde y sombra en su forma de siempre (un objeto cada uno, sin claves nuevas): se pintan con el código
+ * anterior para que el CSS de los documentos existentes no cambie ni un byte.
  */
-export const SIDE_OFFSET: Record<StrokeSide, (w: string, m: string) => [string, string]> = {
-  top: (w) => ["0", w],
-  bottom: (_w, m) => ["0", m],
-  left: (w) => [w, "0"],
-  right: (_w, m) => [m, "0"],
-};
+function legacyEdges(node: JavNode): boolean {
+  const { stroke, shadow } = node as { stroke?: unknown; shadow?: unknown };
+  const plain = (v: unknown, keys: string[]) =>
+    v === undefined || (!!v && typeof v === "object" && !Array.isArray(v) && !keys.some((k) => Object.hasOwn(v, k)));
+  return plain(stroke, ["align", "style", "visible"]) && plain(shadow, ["inset", "visible"]);
+}
+
+/**
+ * Capas de relleno del nodo como `div` (modo capas de D3: alguna imagen con opacidad < 1), de abajo arriba,
+ * para pintarlas como primeros hijos. `null` si el nodo se pinta solo con `background`.
+ */
+export function nodeLayers(doc: JavDocument, node: JavNode, _parentLayout: ParentLayout, modes?: ThemeModes): Css[] | null {
+  if ((node as { fill?: unknown }).fill === undefined || typeof node.fill === "string") return null;
+  const m = node.theme ? applyTheme(doc, modes ?? defaultModes(doc), node.theme) : modes;
+  const fmt: ColorFormat = (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;
+  const layers = fillCss(doc, node, m, fmt).layers;
+  if (!layers) return null;
+  // Las capas van con z-index -1: un `box-shadow` inset del propio nodo quedaría debajo de ellas.
+  const inset = edgeShadows(doc, node, m, fmt).filter(isInset);
+  if (!inset.length) return layers;
+  return [...layers, { position: "absolute", inset: 0, borderRadius: "inherit", pointerEvents: "none", zIndex: -1, boxShadow: inset.join(", ") }];
+}
+
+const isInset = (shadow: string) => shadow.startsWith("inset ");
+
+/** Bordes sólidos y sombras como `box-shadow`, en su orden; las formas antiguas con el CSS de siempre. */
+function edgeShadows(doc: JavDocument, node: JavNode, m: ThemeModes | undefined, fmt: ColorFormat): string[] {
+  if (!legacyEdges(node)) return boxShadows(doc, node, m, fmt);
+  // Borde y sombra de siempre: mismo CSS byte a byte (la sombra exterior antes que el borde interior; no se solapan).
+  const shadows: string[] = [];
+  if (node.shadow) {
+    const sh = node.shadow;
+    shadows.push(`${px(sh.x)} ${px(sh.y)} ${px(sh.blur)} ${px(sh.spread ?? 0)} ${resolveColor(doc, sh.color, m)}`);
+  }
+  if (node.stroke && node.type !== "text") shadows.push(...strokeShadows(doc, node.stroke, m));
+  return shadows;
+}
 
 /** Orden canónico de los lados de un borde. */
 export const STROKE_SIDES: readonly StrokeSide[] = ["top", "right", "bottom", "left"];

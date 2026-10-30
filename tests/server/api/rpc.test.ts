@@ -455,3 +455,36 @@ test("listFonts: documento (origen, pesos, usos) y Google con query, categoría 
   assert.ok(mono.google.every((f) => f.category === "monospace"));
   await assert.rejects(rpc.listFonts({ category: "cursiva" }), /categoría inválida/);
 });
+
+test("batch con formas compactas de 012: se aplican, getNodes las devuelve tal cual y undo revierte", async () => {
+  const fill = ["$jav.surface", { type: "linear", angle: 135, stops: ["#7c5cff", { color: "#ff7a45", position: 1 }] }];
+  const stroke = [{ color: "#000", width: 2, align: "outside" }, { color: "#fff", width: 1, style: "dashed" }];
+  const shadow = { x: 0, y: 2, blur: 4, color: "rgba(0,0,0,0.2)", inset: true };
+  await rpc.batch({ ops: [{ op: "insert", node: frame("card", { fill, stroke, shadow, blur: 4, backdropBlur: 12, blendMode: "multiply" }) }] });
+  const node = at(await rpc.getNodes({ ids: ["card"] }), "nodes", 0) as Record<string, unknown>;
+  assert.deepEqual(node.fill, fill);
+  assert.deepEqual(node.stroke, stroke);
+  assert.deepEqual(node.shadow, shadow);
+  assert.equal(node.blur, 4);
+  assert.equal(node.backdropBlur, 12);
+  assert.equal(node.blendMode, "multiply");
+  await rpc.undo({});
+  assert.equal(at(await rpc.getNodes({ ids: ["card"] }), "nodes", 0, "error"), "no existe");
+});
+
+test("batch: fill con capas en un texto o icono → aviso; fill string no avisa", async () => {
+  const res = (await rpc.batch({
+    ops: [
+      { op: "insert", node: frame("f", { children: [{ type: "text", id: "t1", name: "Título", text: "A", fill: [{ type: "solid", color: "#f00" }] }] }) },
+      { op: "insert", node: { type: "text", id: "t2", text: "B", fill: "#f00" } },
+      { op: "update", id: "t2", props: { fill: { type: "linear", stops: ["#000", "#fff"] } } },
+      { op: "insert", node: { type: "icon", id: "i1", icon: "star", fill: ["#f00"] } },
+      { op: "update", id: "f", props: { fill: ["#f00"] } },
+    ],
+  })) as { warnings: string[] };
+  assert.deepEqual(res.warnings.filter((w) => w.includes("fill con capas")), [
+    "op[0] · «Título»: un texto se pinta con color; fill con capas no se ve",
+    "op[2] · «t2»: un texto se pinta con color; fill con capas no se ve",
+    "op[3] · «i1»: un icono se pinta con color; fill con capas no se ve",
+  ]);
+});

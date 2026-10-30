@@ -2,10 +2,10 @@ import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { resolvePage } from "../model/pages.ts";
 import { expandInstance, resolveColor } from "../render/resolve.ts";
 import { commentSafe, isSafeHref } from "../model/safe.ts";
-import { cssText, DEFAULT_FONT, nodeStyle, parentLayoutOf, textClampStyle } from "../render/style.ts";
+import { cssText, DEFAULT_FONT, nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
-import type { JavDocument, JavNode, ParentLayout, ThemeModes } from "../model/types.ts";
+import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type ThemeModes } from "../model/types.ts";
 import { googleFont } from "../render/googleFonts.ts";
 import { fontFaceCss, fontUsage, googleEntries, googleHref, isDocumentFamily } from "./fonts.ts";
 
@@ -27,6 +27,19 @@ export function linkOf(node: JavNode): string | null {
 /** Atributos de `<a>`: los externos abren en otra pestaña sin dar acceso a `window.opener`. */
 const linkAttrs = (href: string) =>
   ` href="${escapeHtml(href)}"${/^https?:/i.test(href) ? ' target="_blank" rel="noopener noreferrer"' : ""}`;
+
+const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
+
+/**
+ * Algún nodo del subárbol (instancias expandidas) tiene un `blendMode` distinto de "normal": lo exportado se
+ * aísla para que la fusión no mezcle con el fondo de la página (spec 012, D7).
+ */
+export function usesBlend(doc: JavDocument, node: JavNode, depth = 0): boolean {
+  if (depth > 64) return false;
+  const concrete = node.type === "instance" ? (expandInstance(doc, node) ?? node) : node;
+  if (typeof concrete.blendMode === "string" && concrete.blendMode !== "normal" && BLENDS.has(concrete.blendMode)) return true;
+  return (concrete.children ?? []).some((c) => usesBlend(doc, c, depth + 1));
+}
 
 const OMITTED_LINK = "<!-- enlace omitido: dentro de otro enlace -->";
 
@@ -64,9 +77,15 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     const icon = canonicalIcon(concrete.icon) ?? FALLBACK_ICON;
     return `${indent}<div style="${escapeHtml(style)}"${name}><i data-lucide="${escapeHtml(icon)}" style="width:100%;height:100%"></i></div>`;
   }
-  const children = (concrete.children ?? [])
-    .map((c) => render(doc, c, concrete.layout ?? "none", indent + "  ", own, inLink || link !== null))
-    .join("\n");
+  // Modo capas (spec 012, D3): un `div` por capa de relleno, de abajo arriba, antes que los hijos. `z-index:-1` (viene de `fillCss`)
+  // (dentro del `isolation:isolate` del nodo): debajo de los hijos y del `outline` discontinuo, como en React.
+  const layers = (nodeLayers(doc, concrete, parentLayout, modes) ?? []).map(
+    (l) => `${indent}  <div aria-hidden="true" style="${escapeHtml(cssText(l))}"></div>`,
+  );
+  const children = [
+    ...layers,
+    ...(concrete.children ?? []).map((c) => render(doc, c, concrete.layout ?? "none", indent + "  ", own, inLink || link !== null)),
+  ].join("\n");
   return children ? `${omitted}${indent}${open}\n${children}\n${indent}</${tag}>` : `${omitted}${indent}${open}</${tag}>`;
 }
 
@@ -132,6 +151,8 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget): string {
     body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc)))].join("\n");
     roots = page.children.map((node) => ({ node, modes: defaultModes(doc) }));
   }
+  // Fusión del nodo solo dentro de lo exportado, no con el fondo del body (D7). Sin `blendMode`, el HTML de siempre.
+  const isolate = roots.some((r) => usesBlend(doc, r.node));
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -143,7 +164,7 @@ ${fontHead(doc, roots)}
   <style>body{margin:0;background:${background};font-family:Inter,system-ui,sans-serif}</style>
 </head>
 <body>
-  <div style="position:relative;min-height:100vh">
+  <div style="position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}">
 ${body}
   </div>
   <script src="${LUCIDE_CDN}" integrity="${LUCIDE_SRI}" crossorigin="anonymous"></script>

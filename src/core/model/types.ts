@@ -14,11 +14,65 @@ export type Padding = NumValue | [NumValue, NumValue] | [NumValue, NumValue, Num
 /** Lado de un borde. */
 export type StrokeSide = "top" | "right" | "bottom" | "left";
 
-/** Borde interior (no ocupa espacio). Sin `sides`, los cuatro lados. */
+export const BLEND_MODES = [
+  "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+  "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
+] as const;
+export type BlendMode = (typeof BLEND_MODES)[number];
+export type ImageFit = "cover" | "contain" | "stretch";
+
+interface PaintBase {
+  /** 0–1. Ausente = 1. */
+  opacity?: number;
+  /** Ausente = "normal". */
+  blendMode?: BlendMode;
+  /** false = oculto (el ojo del Inspector). Ausente = visible. */
+  visible?: boolean;
+}
+export interface SolidPaint extends PaintBase {
+  type: "solid";
+  color: string;
+}
+/** Parada: color (`$variable`, hex, rgb…; nunca un degradado) en `position` 0–1. */
+export interface GradientStop {
+  color: string;
+  position: number;
+}
+export interface GradientPaint extends PaintBase {
+  type: "linear" | "radial" | "angular";
+  /** 2–16. Un string es una parada sin posición: las de la lista se reparten a partes iguales (forma compacta). */
+  stops: (string | GradientStop)[];
+  /** Grados CSS (0 = hacia arriba, 90 = hacia la derecha). Lineal: dirección; angular: inicio. Ausente = 180 (lineal) / 0 (angular). */
+  angle?: number;
+  /** Centro en fracción de la caja (0–1). Radial y angular. Ausente = [0.5, 0.5]. */
+  center?: [number, number];
+  /** Radios de la elipse en fracción del ancho y del alto (0–4). Solo radial. Ausente = [0.5, 0.5] (toca los bordes). */
+  size?: [number, number];
+}
+export interface ImagePaint extends PaintBase {
+  type: "image";
+  /** Como `src` de un nodo image (isSafeSrc): data:image en base64, http(s) o ruta relativa; agentes: data: o attachment:. */
+  src: string;
+  /** cover = Rellenar, contain = Ajustar, stretch = Estirar. Ausente = cover. */
+  fit?: ImageFit;
+}
+export type Paint = SolidPaint | GradientPaint | ImagePaint;
+/** Forma simple (color / degradado CSS / $variable), una capa o una lista. En listas, el índice 0 es la capa de ARRIBA. */
+export type Fill = string | Paint | (string | Paint)[];
+
+export type StrokeAlign = "inside" | "center" | "outside";
+export type StrokeStyle = "solid" | "dashed" | "dotted";
+
+/** Borde (no ocupa espacio). Sin `sides`, los cuatro lados. */
 export interface Stroke {
   color: string;
   width: NumValue;
   sides?: StrokeSide[];
+  /** Ausente = "inside" (todos los bordes anteriores). */
+  align?: StrokeAlign;
+  /** Ausente = "solid". dashed/dotted: sin `sides` y como mucho uno por capa. */
+  style?: StrokeStyle;
+  visible?: boolean;
 }
 
 export interface Shadow {
@@ -27,6 +81,20 @@ export interface Shadow {
   blur: number;
   spread?: number;
   color: string;
+  /** Sombra interior. Ausente = exterior. */
+  inset?: boolean;
+  visible?: boolean;
+}
+
+/**
+ * Formas reales de `fill`, `stroke` y `shadow` (simple o lista; la primera, arriba). `NodeProps` las declara
+ * todavía con su tipo heredado para no romper a quien aún lee la forma simple; los lectores nuevos
+ * (paints.ts, paint.ts) aceptan estas.
+ */
+export interface PaintProps {
+  fill?: Fill;
+  stroke?: Stroke | Stroke[];
+  shadow?: Shadow | Shadow[];
 }
 
 export interface NodeProps {
@@ -39,10 +107,22 @@ export interface NodeProps {
   /** Bloqueado: el canvas no lo selecciona ni lo mueve (se sigue eligiendo desde Capas). Solo editor. */
   locked?: boolean;
   opacity?: number;
+  /**
+   * Tipo heredado: en ejecución puede valer cualquier forma de `PaintProps["fill"]` (capas). Léelo siempre
+   * con `paintsOf` (core/model/paints.ts). Se ensancha aquí cuando editor y exportación lean con paints.ts.
+   */
   fill?: string;
+  /** Tipo heredado: en ejecución puede ser una lista (`PaintProps["stroke"]`). Léelo con `strokesOf`. */
   stroke?: Stroke;
   radius?: NumValue | [NumValue, NumValue, NumValue, NumValue];
+  /** Tipo heredado: en ejecución puede ser una lista (`PaintProps["shadow"]`). Léelo con `shadowsOf`. */
   shadow?: Shadow;
+  /** Desenfoque de capa en px (0–250), o `$variable`. */
+  blur?: NumValue;
+  /** Desenfoque de fondo en px (0–250), o `$variable`: desenfoca lo que hay detrás (vidrio). */
+  backdropBlur?: NumValue;
+  /** Modo de fusión del nodo con lo que tiene debajo dentro de su página. Ausente = "normal". */
+  blendMode?: BlendMode;
   clip?: boolean;
   layout?: Layout;
   gap?: NumValue;
@@ -70,7 +150,7 @@ export interface NodeProps {
   /** Enlace al exportar (texto y frame). En el canvas no navega. */
   href?: string;
   src?: string;
-  fit?: "cover" | "contain";
+  fit?: ImageFit;
   icon?: string;
   reusable?: boolean;
   ref?: string;

@@ -156,3 +156,9 @@ test("isSafeFontFile: nombres saneados", async () => {
     assert.ok(!isSafeFontFile(bad), JSON.stringify(bad));
   }
 });
+
+test("isSafeStopColor acepta colores y rechaza degradados y url(", async () => {
+  const { isSafeStopColor } = await import("../../../src/core/model/safe.ts");
+  for (const ok of ["#fff", "rgba(0,0,0,0.5)", "oklch(0.7 0.1 200)", "$jav.violet", "transparent"]) assert.ok(isSafeStopColor(ok), ok);
+  for (const bad of ["linear-gradient(#000, #fff)", "radial-gradient(#000, #fff)", "url(x)", "rgb(url(x))"]) assert.ok(!isSafeStopColor(bad), bad);
+});

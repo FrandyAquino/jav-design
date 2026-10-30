@@ -500,3 +500,191 @@ test("tipografía · href inválido o en un tipo sin enlace no genera <a>", () =
   const out = exportReact(doc, "t7-screen");
   assert.doesNotMatch(out.tsx, /<a |javascript:/);
 });
+
+// ── Spec 012 · rellenos, bordes y efectos ───────────────────────────────
+
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+
+/** La tarjeta de «hecho cuando» de la spec 012 (T8). */
+function fxCard(extra: Record<string, unknown> = {}): JavNode {
+  return {
+    id: "fx-card",
+    type: "frame",
+    name: "Tarjeta",
+    width: 240,
+    height: 160,
+    radius: 16,
+    fill: [
+      { type: "image", src: PNG, fit: "contain" },
+      { type: "linear", angle: 135, stops: ["$jav.violet", "#ff7a45"] },
+      { type: "solid", color: "#ff0000", opacity: 0.4 },
+    ],
+    stroke: [
+      { color: "$jav.line", width: 2, align: "outside" },
+      { color: "#00ff00", width: 1, style: "dashed" },
+    ],
+    shadow: [
+      { x: 0, y: 1, blur: 2, color: "rgba(20,19,26,0.08)" },
+      { x: 0, y: 12, blur: 32, spread: -8, color: "rgba(20,19,26,0.18)" },
+      { x: 0, y: 2, blur: 4, color: "#000000", inset: true },
+    ],
+    backdropBlur: 24,
+    blendMode: "multiply",
+    children: [{ id: "fx-title", type: "text", text: "Hola" }],
+    ...extra,
+  } as unknown as JavNode;
+}
+
+test("012 · documento antiguo: HTML y TSX byte a byte como antes de la spec (instantánea)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const legacy = JSON.parse(readFileSync(new URL("../../fixtures/render/legacy-styles.json", import.meta.url), "utf8")).legacy as JavDocument;
+  const { expected } = JSON.parse(readFileSync(new URL("../../fixtures/export/legacy-exports.json", import.meta.url), "utf8")) as {
+    expected: Record<string, string>;
+  };
+  for (const p of legacy.pages) assert.equal(exportHtml(legacy, { page: p.id }), expected[`html:${p.id}`]);
+  for (const p of legacy.pages) {
+    for (const n of p.children) {
+      const out = exportReact(legacy, n.id);
+      assert.equal(out.tsx, expected[`tsx:${n.id}`]);
+      assert.equal(out.css, expected[`css:${n.id}`]);
+    }
+  }
+});
+
+test("012 · exportHtml de la tarjeta: capas en orden, bordes, sombras, outline, desenfoque y fusión aislada", () => {
+  const doc = withScreen([fxCard()]);
+  const html = exportHtml(doc, "fx-card");
+  const style = html.match(/<div style="([^"]*)" data-name="Tarjeta">/)?.[1].replace(/&quot;/g, '"');
+  assert.ok(style, "la tarjeta sale con su estilo");
+  const img = style.indexOf(`url("${PNG}") center / contain no-repeat`);
+  const grad = style.indexOf("linear-gradient(135deg, #5B4BFF 0%, #ff7a45 100%)");
+  const solid = style.indexOf("linear-gradient(color-mix(in srgb, #ff0000 40%, transparent), color-mix(in srgb, #ff0000 40%, transparent))");
+  assert.ok(img >= 0 && grad > img && solid > grad, "background: imagen, degradado y sólida, en ese orden");
+  assert.match(
+    style,
+    /box-shadow:0 0 0 2px #E7E4DC, 0px 1px 2px 0px rgba\(20,19,26,0\.08\), 0px 12px 32px -8px rgba\(20,19,26,0\.18\), inset 0px 2px 4px 0px #000000;/,
+  );
+  assert.match(style, /outline:1px dashed #00ff00;outline-offset:-1px/);
+  assert.match(style, /backdrop-filter:blur\(24px\);-webkit-backdrop-filter:blur\(24px\)/);
+  assert.match(style, /mix-blend-mode:multiply/);
+  assert.match(html, /<div style="position:relative;min-height:100vh;isolation:isolate">/);
+  assert.doesNotMatch(html, /aria-hidden/, "sin imagen translúcida no hay capas div");
+});
+
+test("012 · exportHtml: el tema del frame cambia la parada $variable; sin blendMode no hay isolation", () => {
+  const doc = withScreen([fxCard({ blendMode: undefined, theme: { modo: "oscuro" } })]);
+  const html = exportHtml(doc, "fx-card");
+  assert.match(html, /linear-gradient\(135deg, #8478FF 0%, #ff7a45 100%\)/);
+  assert.match(html, /<div style="position:relative;min-height:100vh">/);
+});
+
+test("012 · exportReact de la tarjeta: style con var(--color-…), shadow-[…] completa, outline, blur, fusión e isolate", () => {
+  const doc = withScreen([fxCard()]);
+  const out = exportReact(doc, "fx-card");
+  const style = out.tsx.match(/style=\{(\{[^\n]*?\})\}/)?.[1];
+  assert.ok(style, "la tarjeta lleva style={{…}}");
+  const css = JSON.parse(style) as { background: string };
+  assert.equal(
+    css.background,
+    `url("${PNG}") center / contain no-repeat, linear-gradient(135deg, var(--color-jav-violet) 0%, #ff7a45 100%), ` +
+      "linear-gradient(color-mix(in srgb, #ff0000 40%, transparent), color-mix(in srgb, #ff0000 40%, transparent))",
+  );
+  const classes = out.tsx.match(/<div className="([^"]*)" style=/)?.[1].split(" ") ?? [];
+  assert.ok(classes.includes("shadow-[0_0_0_2px_var(--color-jav-line),0px_1px_2px_0px_rgba(20,19,26,0.08),0px_12px_32px_-8px_rgba(20,19,26,0.18),inset_0px_2px_4px_0px_#000000]"));
+  for (const c of ["outline-dashed", "outline-1", "outline-offset-[-1px]", "outline-[#00ff00]", "backdrop-blur-[24px]", "mix-blend-multiply", "isolate"]) {
+    assert.ok(classes.includes(c), `falta ${c} en ${classes.join(" ")}`);
+  }
+  // Ninguna clase lleva una imagen (cssSafe borra `url(`): las imágenes van en style.
+  for (const cls of out.tsx.matchAll(/className="([^"]*)"/g)) assert.doesNotMatch(cls[1], /url|data:/);
+  transformSync(out.tsx, { loader: "tsx" });
+});
+
+test("012 · exportReact: un degradado → bg-[…]; una sólida limpia en lista → bg-color; borde interior único → inset-ring", () => {
+  const doc = withScreen([
+    { id: "g1", type: "rect", width: 10, height: 10, fill: { type: "radial", center: [0.5, 0.3], size: [0.6, 0.6], stops: ["$jav.violet", "#fff"] } },
+    { id: "g2", type: "rect", width: 10, height: 10, fill: ["#123456"] },
+    { id: "g3", type: "rect", width: 10, height: 10, fill: { type: "angular", stops: ["#000", "#fff"] }, stroke: [{ color: "$jav.line", width: 1 }], shadow: [{ x: 0, y: 2, blur: 4, color: "#000", inset: true }] },
+    { id: "g4", type: "rect", width: 10, height: 10, fill: [{ type: "solid", color: "#fff", blendMode: "screen" }, "#000"], blur: 300, stroke: { color: "#f00", width: 2, align: "center", sides: ["bottom"] } },
+  ] as unknown as JavNode[]);
+  const tsx = exportReact(doc, "t7-screen").tsx;
+  assert.match(tsx, /bg-\[radial-gradient\(60%_60%_at_50%_30%,var\(--color-jav-violet\)_0%,#fff_100%\)\]/);
+  assert.match(tsx, /bg-\[#123456\]/);
+  assert.match(tsx, /bg-\[conic-gradient\(from_0deg_at_50%_50%,#000_0%,#fff_100%\)\] inset-ring inset-ring-jav-line shadow-\[inset_0px_2px_4px_0px_#000\]/);
+  // Fusión por capa → style con backgroundBlendMode; borde centrado por lado → mitad dentro y mitad fuera.
+  assert.match(tsx, /style=\{\{"background":"linear-gradient\(#fff, #fff\), linear-gradient\(#000, #000\)","backgroundBlendMode":"screen, normal"\}\}/);
+  assert.match(tsx, /shadow-\[inset_0_-1px_0_0_#f00,0_1px_0_0_#f00\]/);
+  assert.match(tsx, /blur-\[250px\]/);
+  assert.doesNotMatch(tsx, /isolate/);
+  transformSync(tsx, { loader: "tsx" });
+});
+
+test("012 · modo capas (imagen < 100 %): div aria-hidden primeros hijos en HTML y TSX, con isolate", () => {
+  const card = fxCard({
+    fill: [{ type: "image", src: PNG, opacity: 0.5, blendMode: "overlay" }, "#ffffff"],
+    stroke: undefined,
+    shadow: undefined,
+    backdropBlur: undefined,
+    blendMode: undefined,
+  });
+  const doc = withScreen([card, { id: "fx-img", type: "image", src: PNG, fill: [{ type: "image", src: PNG, opacity: 0.5 }], width: 50, height: 50 } as unknown as JavNode]);
+  const html = exportHtml(doc, "t7-screen");
+  const block = html.slice(html.indexOf('data-name="Tarjeta"'));
+  const first = block.split("\n").slice(1, 3);
+  assert.match(first[0], /<div aria-hidden="true" style="position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient\(#ffffff, #ffffff\)"><\/div>/);
+  assert.match(first[1], /<div aria-hidden="true" style="[^"]*z-index:-1;background:url\(&quot;data:image\/png[^"]*opacity:0\.5;mix-blend-mode:overlay"><\/div>/);
+  assert.match(html.match(/<div style="([^"]*)" data-name="Tarjeta">/)![1], /isolation:isolate/);
+  assert.doesNotMatch(html.match(/<div style="([^"]*)" data-name="Tarjeta">/)![1], /background:/);
+
+  const tsx = exportReact(doc, "t7-screen").tsx;
+  const lines = tsx.split("\n");
+  const at = lines.findIndex((l) => l.includes('data-name="Tarjeta"'));
+  assert.match(lines[at], /\bisolate\b/);
+  assert.match(lines[at + 1], /<div aria-hidden className="pointer-events-none absolute inset-0 -z-10 rounded-\[inherit\]" style=\{\{"background":"linear-gradient\(#ffffff, #ffffff\)"\}\} \/>/);
+  assert.match(lines[at + 2], /style=\{\{"background":"url\(\\"data:image\/png[^}]*","opacity":0\.5,"mixBlendMode":"overlay"\}\} \/>/);
+  // Una imagen con capas no puede ser <img> (no tiene hijos): div con role="img".
+  assert.match(tsx, /<div role="img" aria-label="" className="[^"]*\bisolate\b[^"]*">/);
+  for (const cls of tsx.matchAll(/className="([^"]*)"/g)) assert.doesNotMatch(cls[1], /url|data:/);
+  transformSync(tsx, { loader: "tsx" });
+});
+
+test("012 · texto con fill en lista: no pinta capas y su color de reserva no usa la lista", () => {
+  const doc = withScreen([{ id: "tx", type: "text", text: "A", fill: [{ type: "solid", color: "#ff0000", opacity: 0.5 }] } as unknown as JavNode]);
+  const tsx = exportReact(doc, "tx").tsx;
+  assert.match(tsx, /text-\[#111111\]/);
+  assert.doesNotMatch(tsx, /style=|bg-/);
+  const html = exportHtml(doc, "tx");
+  assert.doesNotMatch(html.slice(html.indexOf("<body>")), /background|aria-hidden/);
+});
+
+test("012 · instancia: blendMode/blur/backdropBlur de la raíz impiden la llamada y salen como override", () => {
+  const doc = withScreen([], (d) => {
+    d.pages[0].children.push({ id: "fx-comp", type: "frame", name: "Chip", reusable: true, x: 6000, y: 0, width: 40, height: 20, fill: "#fff" });
+    (d.pages[0].children[d.pages[0].children.length - 2] as JavNode).children = [
+      { id: "fx-inst", type: "instance", ref: "fx-comp", blendMode: "screen", blur: 4 } as JavNode,
+    ];
+  });
+  const tsx = exportReact(doc, "t7-screen").tsx;
+  assert.doesNotMatch(tsx, /<Chip /);
+  assert.match(tsx, /blur-\[4px\]/);
+  assert.match(tsx, /mix-blend-screen/);
+  assert.match(tsx, /^ {4}<div className="[^"]*\bisolate\b/m, "la raíz exportada aísla la fusión");
+  assert.match(exportHtml(doc, "t7-screen"), /min-height:100vh;isolation:isolate/);
+});
+
+test("012 · modo capas: borde interior y sombra inset van en una capa encima del relleno (HTML y TSX)", () => {
+  const card = fxCard({
+    fill: [{ type: "image", src: PNG, opacity: 0.5 }],
+    stroke: { color: "#000000", width: 2 },
+    shadow: [{ x: 0, y: 4, blur: 8, color: "#000000" }, { x: 0, y: 1, blur: 2, color: "#ffffff", inset: true }],
+    backdropBlur: undefined,
+    blendMode: undefined,
+  });
+  const doc = withScreen([card]);
+  const html = exportHtml(doc, "t7-screen");
+  assert.match(html, /z-index:-1;box-shadow:inset 0 0 0 2px #000000, inset 0px 1px 2px 0px #ffffff"><\/div>/);
+  const { tsx } = exportReact(doc, "t7-screen");
+  assert.match(tsx, /style=\{\{"boxShadow":"inset 0 0 0 2px #000000, inset 0px 1px 2px 0px #ffffff"\}\}/);
+  const root = tsx.split("\n").find((l) => l.includes('data-name="Tarjeta"'))!;
+  assert.doesNotMatch(root, /inset-ring|inset_/);
+  assert.match(root, /shadow-\[0px_4px_8px_0px_#000000\]/);
+});

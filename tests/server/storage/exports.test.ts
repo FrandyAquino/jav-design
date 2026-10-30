@@ -70,3 +70,10 @@ test("en sandbox se bloquea una URL remota en overrides de repeat y duplicate", 
   // Los mismos lotes con imágenes data: o solo textos pasan.
   assert.doesNotThrow(() => assertNoRemoteUrls([{ op: "repeat", id: "@t1", items: [{ overrides: { Foto: { src: "data:image/png;base64,AAAA" }, Cita: { text: "https://jav.studio" } } }] }]));
 });
+
+test("en sandbox se detecta una imagen remota dentro de una capa de relleno, también en overrides", () => {
+  assert.equal(findRemoteUrl([{ op: "insert", node: { type: "rect", fill: ["#000", { type: "image", src: "https://evil.com/x.png" }] } }]), "https://evil.com/x.png");
+  assert.equal(findRemoteUrl([{ op: "update", id: "i", props: { overrides: { foto: { fill: { type: "image", src: "http://evil.com/y" } } } } }]), "http://evil.com/y");
+  assert.throws(() => assertNoRemoteUrls([{ op: "insert", node: { type: "rect", fill: [{ type: "image", src: "https://evil.com/z" }] } }]), ExportPathError);
+  assert.equal(findRemoteUrl([{ op: "insert", node: { type: "rect", fill: [{ type: "image", src: "data:image/png;base64,AAAA" }] } }]), null);
+});

@@ -3,8 +3,17 @@ import { pageById, pageOf } from "../../core/model/pages.ts";
 import { resolveColor } from "../../core/render/resolve.ts";
 import { waitForIcons } from "../lib/canvasIcons.ts";
 import { worldEl } from "../lib/dom.ts";
+import { combinedCaptureWarnings, isolatedCaptureWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
 import { waitForFonts } from "./fonts.ts";
 import { useEditor } from "../state/store.ts";
+
+/** Estilo de los nodos con fusión dentro de `root` (el estilo de nodo va en línea: no recorre todo el árbol). */
+function blendedStyles(root: HTMLElement): CaptureRootStyle[] {
+  return [...root.querySelectorAll<HTMLElement>('[style*="mix-blend-mode"]')].map((el) => {
+    const cs = getComputedStyle(el);
+    return { backdropFilter: cs.backdropFilter, webkitBackdropFilter: cs.getPropertyValue("-webkit-backdrop-filter"), mixBlendMode: cs.mixBlendMode };
+  });
+}
 
 /** Margen máximo de contexto (px de canvas), lado máximo de la imagen (px) y peso máximo de un adjunto. */
 export const MAX_CONTEXT = 800;
@@ -269,12 +278,17 @@ export async function screenshot(req: ScreenshotRequest): Promise<ScreenshotResu
       // Con contexto entran también los vecinos: se espera a todo el mundo.
       const warning = await settle(context > 0 ? w : el, `"${id}"`);
       const shot = await (context > 0 ? captureWithContext(el, w, context, scale, background) : captureNode(el, scale));
-      if (warning) shot.warnings = [warning];
+      // Solo el nodo suelto pierde lo que hay detrás (sondeo T2 de la spec 012).
+      const cs = context > 0 ? null : getComputedStyle(el);
+      const fx = cs ? isolatedCaptureWarnings({ backdropFilter: cs.backdropFilter, webkitBackdropFilter: cs.getPropertyValue("-webkit-backdrop-filter"), mixBlendMode: cs.mixBlendMode }) : combinedCaptureWarnings(blendedStyles(w));
+      const warnings = [...(warning ? [warning] : []), ...fx];
+      if (warnings.length) shot.warnings = warnings;
       return shot;
     }
     const warning = await settle(w, `la página «${pageName}»`);
     const shot = await capturePage(w, pageName, scale, background);
-    if (warning) shot.warnings = [warning];
+    const warnings = [...(warning ? [warning] : []), ...combinedCaptureWarnings(blendedStyles(w))];
+    if (warnings.length) shot.warnings = warnings;
     return shot;
   };
 

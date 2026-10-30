@@ -190,6 +190,55 @@ function fontFamiliesIn(value: unknown, out: Set<string>, depth = 0): void {
   }
 }
 
+const layeredFill = (props: unknown) => {
+  const fill = props && typeof props === "object" ? (props as { fill?: unknown }).fill : undefined;
+  return fill !== undefined && fill !== null && typeof fill !== "string";
+};
+const PAINTED_WITH_COLOR: Record<string, string> = { text: "un texto", icon: "un icono" };
+
+/**
+ * Avisos de `fill` con capas (objeto o lista) en textos e iconos creados o cambiados: se aceptan, pero
+ * texto e icono se pintan con `color` y esas capas no se ven. Se mira el resultado (`doc`) para conocer el
+ * tipo de los nodos cambiados con `update` (también hijos de instancias: `inst/hijo`).
+ */
+function fillOnTextWarnings(doc: JavDocument, ops: unknown): string[] {
+  if (!Array.isArray(ops)) return [];
+  const warnings: string[] = [];
+  const warn = (i: number, type: unknown, title: unknown) => {
+    if (typeof type !== "string" || !Object.hasOwn(PAINTED_WITH_COLOR, type)) return;
+    warnings.push(`op[${i}] · «${String(title).slice(0, 40)}»: ${PAINTED_WITH_COLOR[type]} se pinta con color; fill con capas no se ve`);
+  };
+  const field = (v: unknown, key: string) => (v && typeof v === "object" ? (v as Record<string, unknown>)[key] : undefined);
+  const target = (i: number, id: unknown, props: unknown, overrides: unknown) => {
+    if (typeof id !== "string") return;
+    const node = layeredFill(props) ? findResolved(doc, id) : null;
+    if (node) warn(i, node.type, node.name ?? node.id);
+    if (!overrides || typeof overrides !== "object") return;
+    for (const [key, patch] of Object.entries(overrides)) {
+      const child = layeredFill(patch) ? findResolved(doc, `${id}/${key}`) : null;
+      if (child) warn(i, child.type, child.name ?? child.id);
+    }
+  };
+  const tree = (i: number, node: unknown, depth = 0) => {
+    if (depth > 40 || !node || typeof node !== "object") return;
+    const n = node as { type?: unknown; name?: unknown; id?: unknown; as?: unknown; children?: unknown; overrides?: unknown };
+    if (layeredFill(n)) warn(i, n.type, n.name ?? n.id ?? n.as ?? n.type);
+    if (n.type === "instance") target(i, n.id, undefined, n.overrides);
+    if (Array.isArray(n.children)) for (const c of n.children) tree(i, c, depth + 1);
+  };
+  ops.forEach((raw, i) => {
+    if (!raw || typeof raw !== "object") return;
+    const op = raw as { op?: unknown; id?: unknown; node?: unknown; props?: unknown; overrides?: unknown; items?: unknown };
+    if (op.op === "insert" || op.op === "replace") tree(i, op.node);
+    else if (op.op === "update") target(i, op.id, op.props, field(op.props, "overrides"));
+    else if (op.op === "duplicate") target(i, op.id, op.props, op.overrides);
+    else if (op.op === "repeat" && Array.isArray(op.items)) {
+      for (const item of op.items) target(i, op.id, field(item, "props"), field(item, "overrides"));
+    }
+  });
+  return warnings;
+}
+
 /**
  * Avisos de familias que no son de Google, del documento ni Inter (se aceptan: pueden estar instaladas),
  * con la sugerencia más parecida del catálogo.
@@ -357,7 +406,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           nodeIds: result.changed,
           pageId: feedPage(result.doc, result.changed, result.pages, page.id),
         });
-        const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops)];
+        const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
         return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages };
       });
     },

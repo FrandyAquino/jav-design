@@ -176,3 +176,22 @@ test("textClampStyle y overflow con alto fijo + maxLines", async () => {
   assert.equal(nodeStyle(doc(), { id: "t", type: "text", width: 240, height: 48, maxLines: 2 }, "root").overflow, "hidden");
   assert.equal(nodeStyle(doc(), { id: "t", type: "text", width: 240, maxLines: 2 }, "root").overflow, undefined);
 });
+
+test("documento antiguo (fill string, stroke y shadow objeto): mismo CSS que antes de 012 (instantánea)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { applyTheme, defaultModes } = await import("../../../src/core/render/theme.ts");
+  const { parentLayoutOf } = await import("../../../src/core/render/style.ts");
+  const fixture = JSON.parse(readFileSync(new URL("../../fixtures/render/legacy-styles.json", import.meta.url), "utf8")) as {
+    legacy: JavDocument;
+    expected: Record<string, string[]>;
+  };
+  const d = fixture.legacy;
+  const styles: string[] = [];
+  const visit = (n: JavNode, parent: JavNode | null, modes: Record<string, string>) => {
+    styles.push(n.id + " " + JSON.stringify(nodeStyle(d, n, parentLayoutOf(parent), modes)));
+    const m = n.theme ? applyTheme(d, modes, n.theme) : modes;
+    for (const c of n.children ?? []) visit(c, n, m);
+  };
+  for (const p of d.pages) for (const c of p.children) visit(c, null, defaultModes(d));
+  assert.deepEqual(styles, fixture.expected.legacy);
+});

@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../../core/render/resolve.ts";
-import { nodeStyle, textClampStyle } from "../../../core/render/style.ts";
+import { nodeLayers, nodeStyle, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
 import type { JavNode, ParentLayout } from "../../../core/model/types.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
@@ -47,7 +47,15 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
   }
   if (n.type === "icon") return <IconView attrs={attrs} name={n.icon} />;
   const children = n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={n.layout ?? "none"} />);
-  return <div {...attrs}>{own === inherited ? children : <ThemeModesContext.Provider value={own}>{children}</ThemeModesContext.Provider>}</div>;
+  // Modo capas (spec 012 · D3): divs de pintura antes que los hijos, así quedan debajo. Sin `data-jav-id`
+  // ni puntero: la selección, el hover y el hit-test no los ven. El nodo ya lleva `isolation: isolate`.
+  const layers = nodeLayers(doc, n, parentLayout, inherited);
+  return (
+    <div {...attrs}>
+      {layers?.map((css, i) => <div key={i} aria-hidden="true" data-jav-paint="" style={css as CSSProperties} />)}
+      {own === inherited ? children : <ThemeModesContext.Provider value={own}>{children}</ThemeModesContext.Provider>}
+    </div>
+  );
 });
 
 function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: ParentLayout }) {

@@ -67,6 +67,8 @@ type Page = {
   move: (x: number, y: number) => Promise<void>;
   wait: (ms: number) => Promise<void>;
   reload: () => Promise<void>;
+  /** Comando CDP crudo (p. ej. Input.dispatchKeyEvent con `commands`). */
+  send: (method: string, params: Record<string, unknown>) => Promise<unknown>;
 };
 
 // ——— Semillas (spec 007) ———
@@ -287,6 +289,9 @@ const THEME_STATES = new Set([
   "theme-frame-dark",
   "theme-instance-dark",
   "inspector-theme-child",
+  "paint-gradient-var",
+  "fx-done",
+  "fx-screenshot",
 ]);
 /** Variables y ejes antes del primer estado de temas, para restaurarlos al salir. */
 let themeSnapshot: { variables: Record<string, ShotVariable>; themes: ShotAxis[] } | null = null;
@@ -991,6 +996,103 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
       await p.tab("Agente");
     },
   },
+  "keys-text-fields": {
+    about: "Teclas sobre campos y zonas de texto (compositor, historial del chat, inspector, capas): el canvas no se las roba",
+    run: async (p) => {
+      const NAME = "keys-text-fields";
+      await selectShotLayout(p);
+      await p.eval(`(() => { window.__keyLog = []; window.addEventListener("keydown", (e) => window.__keyLog.push({ key: e.key, prevented: e.defaultPrevented })); return true; })()`);
+      const node = async () => (await rpc<{ nodes: { id: string; x?: number; y?: number }[] }>("getNodes", { ids: ["shot-layout"], depth: 0 })).nodes[0];
+      const before = await node();
+      type Probe = { label: string; key: string; code: string; vk: number; mod?: number; commands?: string[]; prevented?: boolean };
+      // Cada tecla: el canvas no debe seleccionar, mover, borrar ni cambiar de herramienta.
+      const probes: Probe[] = [
+        { label: "⌘A", key: "a", code: "KeyA", vk: 65, mod: 4, commands: ["selectAll"], prevented: false },
+        { label: "Retroceso", key: "Backspace", code: "Backspace", vk: 8, prevented: false },
+        { label: "Suprimir", key: "Delete", code: "Delete", vk: 46, prevented: false },
+        { label: "Flecha ←", key: "ArrowLeft", code: "ArrowLeft", vk: 37, prevented: false },
+        { label: "⌘D", key: "d", code: "KeyD", vk: 68, mod: 4 },
+        { label: "⌘G", key: "g", code: "KeyG", vk: 71, mod: 4 },
+        { label: "⌘Z", key: "z", code: "KeyZ", vk: 90, mod: 4 },
+        { label: "R", key: "r", code: "KeyR", vk: 82, prevented: false },
+        { label: "Espacio", key: " ", code: "Space", vk: 32, prevented: false },
+      ];
+      const tool = () => p.eval<string>(`document.querySelector('[role="toolbar"] [aria-pressed="true"]')?.getAttribute("aria-label") ?? ""`);
+      const toolBefore = await tool();
+      const check = async (where: string, focus: string, list: Probe[]) => {
+        for (const k of list) {
+          const ok = await p.eval<boolean>(`(() => { const el = ${focus}; if (!el) return false; el.focus(); window.__keyLog = []; return document.activeElement === el; })()`);
+          if (!ok) {
+            expect(NAME, false, `${where}: no se pudo enfocar`);
+            return;
+          }
+          for (const type of ["keyDown", "keyUp"])
+            await p.send("Input.dispatchKeyEvent", { type, key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, modifiers: k.mod ?? 0, ...(type === "keyDown" && k.key.length === 1 ? { text: k.mod ? "" : k.key } : {}), ...(type === "keyDown" && k.commands ? { commands: k.commands } : {}) });
+          await p.wait(200);
+          const log = await p.eval<{ key: string; prevented: boolean }[]>(`window.__keyLog`);
+          const after = await node();
+          const sel = (await rpc<{ selection: string[] }>("getState", {})).selection;
+          expect(NAME, !!after, `${where} · ${k.label}: borró el nodo seleccionado`);
+          if (!after) return;
+          expect(NAME, after.x === before?.x && after.y === before?.y, `${where} · ${k.label}: movió el nodo seleccionado`);
+          expect(NAME, sel.length === 1 && sel[0] === "shot-layout", `${where} · ${k.label}: cambió la selección del canvas (${sel.join(",")})`);
+          expect(NAME, (await tool()) === toolBefore, `${where} · ${k.label}: cambió la herramienta`);
+          if (k.prevented === false) expect(NAME, log.length > 0 && !log[0]!.prevented, `${where} · ${k.label}: la app anuló la acción nativa`);
+          // Deja todo como estaba para la siguiente tecla (⌘Z en un campo puede deshacer el texto, no el documento).
+          if ((await rpc<{ selection: string[] }>("getState", {})).selection[0] !== "shot-layout") await selectShotLayout(p);
+        }
+      };
+      const INSPECTOR_INPUT = `document.querySelector('input[aria-label="Ancho"], input[aria-label="W"]') ?? [...document.querySelectorAll("aside input")].find((i) => i.type !== "checkbox" && i.getClientRects().length)`;
+      await check("Inspector · campo", INSPECTOR_INPUT, probes);
+      await p.tab("Agente");
+      await p.wait(300);
+      await check("Chat · compositor", `document.querySelector('textarea[aria-label="Mensaje para el agente"]')`, probes);
+      // Texto escrito en el compositor: ⌘A lo selecciona entero (la acción nativa no se anula).
+      await p.eval(`(() => { const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]'); ta.focus(); ta.setSelectionRange(3, 3); return true; })()`);
+      for (const type of ["keyDown", "keyUp"]) await p.send("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 4, ...(type === "keyDown" ? { commands: ["selectAll"] } : {}) });
+      await p.wait(150);
+      const all = await p.eval<{ start: number; end: number; len: number }>(`(() => { const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]'); return { start: ta.selectionStart, end: ta.selectionEnd, len: ta.value.length }; })()`);
+      expect(NAME, all.len > 0 && all.start === 0 && all.end === all.len, `Chat · compositor: ⌘A no seleccionó todo el texto (${JSON.stringify(all)})`);
+      await p.eval(`(() => { const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(ta, ""); ta.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+      await openMarkdownThread(p);
+      // El historial anula ⌘A nativo a propósito (selecciona solo la conversación): se comprueba el efecto.
+      await check("Chat · historial", `document.querySelector('[data-text-region]')`, probes.filter((k) => k.key !== " ").map((k) => (k.label === "⌘A" ? { ...k, prevented: undefined } : k)));
+      const picked = await p.eval<number>(`(() => { const r = document.querySelector('[data-text-region]'); const s = getSelection(); return s && r && r.contains(s.anchorNode) ? s.toString().length : -1; })()`);
+      expect(NAME, picked > 20, `Chat · historial: ⌘A no seleccionó el texto de la conversación (${picked})`);
+      // Copiar texto seleccionado del chat con un nodo seleccionado: el portapapeles lleva el texto, no el nodo.
+      const copied = await p.eval<{ prevented: boolean; plain: string } | null>(`(() => {
+        const r = document.querySelector('[data-text-region]');
+        if (!r) return null;
+        getSelection().selectAllChildren(r.querySelector("p") ?? r);
+        const data = new DataTransfer();
+        const ev = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data });
+        r.dispatchEvent(ev);
+        return { prevented: ev.defaultPrevented, plain: data.getData("text/plain") };
+      })()`);
+      expect(NAME, !!copied && !copied.prevented, `Chat · historial: ⌘C con texto seleccionado copió los nodos del canvas (${copied?.plain.slice(0, 40)})`);
+      // Tras seleccionar texto del chat, un clic real en el canvas devuelve ⌘C a las capas.
+      await selectShotLayout(p);
+      await p.eval(`(() => { const r = document.querySelector('[data-text-region]'); if (r) getSelection().selectAllChildren(r.querySelector("p") ?? r); return true; })()`);
+      const at = await p.eval<{ x: number; y: number } | null>(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="shot-layout"]'); el?.scrollIntoView?.(); const r = el?.getBoundingClientRect(); return r && r.width ? { x: r.left + 10, y: r.top + 10 } : null; })()`);
+      expect(NAME, !!at, "Canvas: shot-layout no está a la vista para el clic");
+      if (at) {
+        for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+        await p.wait(200);
+        const back = await p.eval<string>(`(() => { const data = new DataTransfer(); document.body.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data })); return data.getData("text/plain"); })()`);
+        expect(NAME, back.startsWith("Node ID:"), `Canvas tras seleccionar texto del chat: ⌘C copió «${back.slice(0, 40)}» en vez de las capas`);
+      }
+      await p.eval(`(getSelection().removeAllRanges(), true)`);
+      await selectShotLayout(p);
+      await p.tab("Capas");
+      await p.wait(200);
+      await check("Capas · fila", `document.querySelector('[role="tree"] [role="treeitem"][data-layer-id="shot-layout"]') ?? document.querySelector('[data-layer-id="shot-layout"]')`, probes.filter((k) => k.label.startsWith("Flecha")).map((k) => ({ ...k, prevented: undefined })));
+      // Pestaña enfocada (un control cualquiera): ⌫/Supr/Enter no tocan la capa seleccionada (sus flechas cambian de pestaña).
+      await selectShotLayout(p);
+      await check("Pestaña enfocada", `document.querySelector('[role="tab"][aria-selected="true"]')`, [...probes.filter((k) => ["Retroceso", "Suprimir"].includes(k.label)), { label: "Enter", key: "Enter", code: "Enter", vk: 13 }]);
+      await selectShotLayout(p);
+      await check("Inspector · grupo de radio", `document.querySelector('[role="radiogroup"] [role="radio"][aria-checked="true"]')`, probes.filter((k) => k.label.startsWith("Flecha")).map((k) => ({ ...k, prevented: undefined })));
+    },
+  },
   "agent-markdown": {
     about: "Conversación «Formato del chat»: párrafo + viñetas reales, encabezado, numerada desde 3, hallazgos del Crítico con insignias",
     run: async (p) => {
@@ -1023,7 +1125,7 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     },
   },
   "inspector-frame-lower": {
-    about: "Mismo frame, panel desplazado al final: Apariencia, Sombra sin sombra y Componente con «Reutilizable» apagado",
+    about: "Mismo frame, panel desplazado al final: Apariencia, Efectos sin efectos y Componente con «Reutilizable» apagado",
     run: async (p) => {
       await selectShotLayout(p);
       await p.eval(`(() => { for (const sc of document.querySelectorAll("aside .overflow-y-auto, aside.overflow-y-auto")) if (!sc.querySelector('[role="tree"]')) sc.scrollTop = sc.scrollHeight; })()`);
@@ -2073,6 +2175,476 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     },
     after: dropTypeFrame,
   },
+  "fx-capture-probe": {
+    about: "Sonda (spec 012 · T2): qué rellenos, bordes y efectos CSS salen en toPng (html-to-image) frente al navegador",
+    run: async (p) => {
+      const NAME = "fx-capture-probe";
+      await p.key("Escape", "Escape", 27);
+      const rows = await fxCaptureProbe(p);
+      writeFileSync(join(OUT, `${NAME}.json`), JSON.stringify({ htmlToImage: "1.11.13", rows }, null, 2));
+      console.log(`\n${NAME} · html-to-image toPng frente al navegador (diferencia media por canal, 0–255):`);
+      for (const r of rows)
+        console.log(`  ${r.captured ? "sale   " : "NO sale"}  ${r.label.padEnd(44)} navegador↔control ${String(r.browserVsControl).padStart(6)} · toPng↔navegador ${String(r.pngVsBrowser).padStart(6)}${r.error ? ` · error: ${r.error}` : ""}`);
+      for (const r of rows) {
+        expect(NAME, !r.error, `${r.id}: toPng falló (${r.error})`);
+        expect(NAME, r.visible, `${r.id}: el navegador no pinta la sonda distinta del control (sonda mal montada)`);
+        const known = FX_KNOWN[r.id];
+        if (known !== undefined)
+          expect(NAME, known === r.captured, `${r.id}: ahora ${r.captured ? "sí" : "no"} sale en toPng (se esperaba lo contrario); actualiza FX_KNOWN y el aviso de services/screenshot.ts`);
+      }
+    },
+    after: async (p) => void (await p.eval(`(document.getElementById("__fxProbe")?.remove(), true)`)),
+  },
+  "inspector-fills": {
+    about: "Relleno con 3 capas (imagen, degradado lineal, sólida al 40 %): una fila por capa, la de arriba primero; el canvas pinta 3 capas",
+    run: async (p) => {
+      const NAME = "inspector-fills";
+      await selectFx(p, { fill: [{ type: "image", src: FX_PNG }, { type: "linear", angle: 135, stops: ["#5b4bff", "#ff7a45"] }, { type: "solid", color: "#FF0000", opacity: 0.4 }] }, "Relleno");
+      const r = await p.eval<{ labels: string[]; opacity: string[] }>(`(() => {
+        const s = ${SECTION("Relleno")};
+        return {
+          labels: [...(s?.querySelectorAll('button[aria-label^="Editar relleno"]') ?? [])].map((b) => b.getAttribute("aria-label")),
+          opacity: [...(s?.querySelectorAll('input[aria-label="Opacidad del relleno"]') ?? [])].map((i) => i.value),
+        };
+      })()`);
+      const want = ["Editar relleno 1: imagen", "Editar relleno 2: degradado lineal", "Editar relleno 3: #FF0000"];
+      expect(NAME, JSON.stringify(r.labels) === JSON.stringify(want), `filas: ${JSON.stringify(r.labels)} (esperaba ${JSON.stringify(want)})`);
+      expect(NAME, r.opacity[2] === "40", `opacidad de la tercera fila: «${r.opacity[2]}» (esperaba 40)`);
+      const bg = await fxCss(p, "backgroundImage");
+      const layers = bg.match(/(url|gradient)\(/g)?.length ?? 0;
+      expect(NAME, layers === 3, `el canvas pinta ${layers} capas en backgroundImage (esperaba 3): ${bg.slice(0, 160)}`);
+      expect(NAME, (await fxOps(p)) === 0, "seleccionar el nodo envió ops");
+    },
+    after: closeFxStates,
+  },
+  "fill-legacy": {
+    about: "Documento antiguo (fill texto, stroke y shadow objeto): una fila en cada sección, X y Extensión a la vista y ninguna op al seleccionar",
+    run: async (p) => {
+      const NAME = "fill-legacy";
+      await selectFx(p, { fill: "#ffffff", stroke: { color: "#e5484d", width: 2 }, shadow: { x: 2, y: 8, blur: 24, spread: -4, color: "rgba(0,0,0,0.2)" }, radius: 12 }, "Relleno");
+      await p.wait(600);
+      const r = await p.eval<{ fills: number; strokes: number; effects: number; x: boolean; spread: boolean }>(`(() => {
+        const fx = ${SECTION("Efectos")};
+        return {
+          fills: ${SECTION("Relleno")}?.querySelectorAll('button[aria-label^="Editar relleno"]').length ?? 0,
+          strokes: ${SECTION("Borde")}?.querySelectorAll('[role="group"][aria-label^="Borde"]').length ?? 0,
+          effects: fx?.querySelectorAll("[data-effect-row]").length ?? 0,
+          x: !!(${FIELD(SECTION("Efectos"), "X")}),
+          spread: !!(${FIELD(SECTION("Efectos"), "Extensión")}),
+        };
+      })()`);
+      expect(NAME, r.fills === 1, `filas de Relleno: ${r.fills} (esperaba 1)`);
+      expect(NAME, r.strokes === 1, `bordes: ${r.strokes} (esperaba 1)`);
+      expect(NAME, r.effects === 1, `efectos: ${r.effects} (esperaba 1)`);
+      expect(NAME, r.x && r.spread, "faltan «X» o «Extensión» en la sombra");
+      expect(NAME, (await fxOps(p)) === 0, "abrir un documento antiguo y seleccionar envió ops");
+      const node = await fxNode();
+      expect(NAME, node.fill === "#ffffff" && !Array.isArray(node.stroke) && !Array.isArray(node.shadow), `la forma simple cambió: ${JSON.stringify({ fill: node.fill, stroke: node.stroke, shadow: node.shadow })}`);
+    },
+    after: closeFxStates,
+  },
+  "fill-reorder": {
+    about: "⌥↓ y ⌥↑ sobre la muestra de un relleno: cambia el orden del fill, se anuncia y el foco sigue a la muestra; el nodo no se mueve",
+    run: async (p) => {
+      const NAME = "fill-reorder";
+      await selectFx(p, { fill: [{ type: "solid", color: "#FF0000" }, { type: "solid", color: "#00FF00" }, { type: "solid", color: "#0000FF" }] }, "Relleno");
+      const y0 = (await fxNode()).y;
+      const focused = await p.eval<boolean>(`(() => { const b = ${SECTION("Relleno")}?.querySelector('button[aria-label^="Editar relleno 1"]'); b?.focus(); return !!b && document.activeElement === b; })()`);
+      expect(NAME, focused, "no se pudo enfocar la primera muestra");
+      await p.keyMod("ArrowDown", "ArrowDown", 40, 1);
+      await p.wait(700);
+      const colors = () => fxNode().then((n) => fxPaints(n.fill).map((f) => f.color));
+      const after = await colors();
+      expect(NAME, JSON.stringify(after) === JSON.stringify(["#00FF00", "#FF0000", "#0000FF"]), `orden tras ⌥↓: ${JSON.stringify(after)}`);
+      const r = await p.eval<{ status: string; focus: string }>(`({ status: ${SECTION("Relleno")}?.querySelector('[role="status"]')?.textContent ?? "", focus: document.activeElement?.getAttribute("aria-label") ?? "" })`);
+      expect(NAME, r.status.includes("Relleno movido a la posición 2 de 3"), `anuncio: «${r.status}»`);
+      expect(NAME, r.focus === "Editar relleno 2: #FF0000", `el foco quedó en «${r.focus}»`);
+      await p.keyMod("ArrowUp", "ArrowUp", 38, 1);
+      await p.wait(700);
+      const back = await colors();
+      expect(NAME, JSON.stringify(back) === JSON.stringify(["#FF0000", "#00FF00", "#0000FF"]), `orden tras ⌥↑: ${JSON.stringify(back)}`);
+      expect(NAME, (await fxNode()).y === y0, "⌥↑/⌥↓ movieron el nodo en el canvas");
+    },
+    after: closeFxStates,
+  },
+  "effects-reorder": {
+    about: "⌥↓ sobre el tipo de la primera sombra: las sombras cambian de orden, se anuncia y el foco sigue a la sombra",
+    run: async (p) => {
+      const NAME = "effects-reorder";
+      await selectFx(p, { fill: "#ffffff", shadow: [{ x: 1, y: 2, blur: 4, color: "#ff0000" }, { x: 9, y: 9, blur: 9, color: "#0000ff" }] }, "Efectos");
+      const y0 = (await fxNode()).y;
+      const focused = await p.eval<boolean>(`(() => { const b = document.querySelector('[data-effect-row="shadow-0"] button[aria-haspopup]'); b?.focus(); return !!b && document.activeElement === b; })()`);
+      expect(NAME, focused, "no se pudo enfocar el tipo de la primera sombra");
+      await p.keyMod("ArrowDown", "ArrowDown", 40, 1);
+      await p.wait(700);
+      const xs = ((await fxNode()).shadow as { x: number }[] | undefined)?.map((s) => s.x) ?? [];
+      expect(NAME, JSON.stringify(xs) === "[9,1]", `orden de sombras tras ⌥↓ (x): ${JSON.stringify(xs)}`);
+      const r = await p.eval<{ status: string; row: string; menu: boolean }>(`({
+        status: ${SECTION("Efectos")}?.querySelector('[role="status"]')?.textContent ?? "",
+        row: document.activeElement?.closest("[data-effect-row]")?.getAttribute("data-effect-row") ?? "",
+        menu: !!document.querySelector('[role="menu"][aria-label="Tipo de efecto"]'),
+      })`);
+      expect(NAME, r.status.includes("Sombra movida a la posición 2 de 2"), `anuncio: «${r.status}»`);
+      expect(NAME, r.row === "shadow-1", `el foco quedó en la fila «${r.row}» (esperaba shadow-1)`);
+      expect(NAME, !r.menu, "⌥↓ abrió el menú «Tipo de efecto»");
+      expect(NAME, (await fxNode()).y === y0, "⌥↓ movió el nodo en el canvas");
+    },
+    after: closeFxStates,
+  },
+  "paint-solid": {
+    about: "Editor de pintura de una sólida abierto con teclado: diálogo «Relleno», «Sólido» marcado y foco dentro",
+    run: async (p) => {
+      const NAME = "paint-solid";
+      await selectFx(p, { fill: "#5B4BFF" }, "Relleno");
+      await openPaint(p, 1, true);
+      const r = await p.eval<{ dialog: boolean; checked: string; inside: boolean }>(`(() => {
+        const d = ${PAINT_DIALOG};
+        const c = d?.querySelector('[role="radiogroup"][aria-label="Tipo de relleno"] [role="radio"][aria-checked="true"]');
+        return { dialog: !!d, checked: c?.getAttribute("aria-label") ?? c?.textContent ?? "", inside: !!d && d.contains(document.activeElement) };
+      })()`);
+      expect(NAME, r.dialog, "no se abrió el diálogo «Relleno»");
+      expect(NAME, r.checked === "Sólido", `«Tipo de relleno» marca «${r.checked}» (esperaba Sólido)`);
+      expect(NAME, r.inside, "el foco no entró en el diálogo");
+      expect(NAME, (await fxOps(p)) === 0, "abrir el editor de pintura envió ops");
+    },
+    after: closeFxStates,
+  },
+  "paint-gradient": {
+    about: "Sólida → «Lineal»: 2 paradas; →/Mayús+→ mueven la parada 1/10 %, clic en la barra añade, Supr quita y «Ángulo» 90 llega al canvas",
+    run: async (p) => {
+      const NAME = "paint-gradient";
+      await selectFx(p, { fill: "#5B4BFF" }, "Relleno");
+      await openPaint(p, 1);
+      await clickEl(p, `${PAINT_DIALOG}?.querySelector('[role="radio"][aria-label="Lineal"]')`);
+      await p.wait(600);
+      const fills = fxPaints((await fxNode()).fill);
+      const fill = fills.length === 1 ? fills[0] : undefined;
+      expect(NAME, fill?.type === "linear" && fill.stops?.length === 2, `fill tras «Lineal»: ${JSON.stringify(fills)}`);
+      const sliders = () => p.eval<number[]>(`[...(${PAINT_DIALOG}?.querySelectorAll('[role="slider"]') ?? [])].map((s) => Number(s.getAttribute("aria-valuenow")))`);
+      expect(NAME, (await sliders()).length === 2, `asas: ${(await sliders()).length} (esperaba 2)`);
+      await p.eval(`(${PAINT_DIALOG}?.querySelector('[role="slider"]')?.focus(), true)`);
+      await p.key("ArrowRight", "ArrowRight", 39);
+      await p.wait(500);
+      expect(NAME, (await sliders())[0] === 1, `→ deja la parada en ${(await sliders())[0]} % (esperaba 1)`);
+      await p.keyMod("ArrowRight", "ArrowRight", 39, 8);
+      await p.wait(500);
+      expect(NAME, (await sliders())[0] === 11, `Mayús+→ deja la parada en ${(await sliders())[0]} % (esperaba 11)`);
+      const bar = `${PAINT_DIALOG}?.querySelector(".bg-checker")?.firstElementChild`;
+      await pressAt(p, bar, 0.5);
+      await p.wait(300);
+      const three = await sliders();
+      expect(NAME, three.length === 3, `clic en la barra: ${three.length} asas (esperaba 3)`);
+      const focusedNew = await p.eval<boolean>(`(() => { const s = [...(${PAINT_DIALOG}?.querySelectorAll('[role="slider"]') ?? [])].find((x) => { const v = Number(x.getAttribute("aria-valuenow")); return v > 30 && v < 70; }); s?.focus(); return !!s; })()`);
+      expect(NAME, focusedNew, "no encontré la parada añadida en mitad de la barra");
+      await p.key("Delete", "Delete", 46);
+      await p.wait(600);
+      expect(NAME, (await sliders()).length === 2, `Supr: ${(await sliders()).length} asas (esperaba 2)`);
+      await setInput(p, FIELD(PAINT_DIALOG, "Ángulo"), "90");
+      const bg = await fxCss(p, "backgroundImage");
+      expect(NAME, bg.includes("90deg"), `backgroundImage sin 90deg: ${bg.slice(0, 120)}`);
+      await p.eval(`(${PAINT_DIALOG}?.querySelector('[role="slider"]')?.focus(), true)`);
+    },
+    after: closeFxStates,
+  },
+  "paint-gradient-var": {
+    about: "Parada $jav.violet en un frame con tema Oscuro: el asa y el canvas usan el violeta oscuro; el campo muestra $jav.violet",
+    run: async (p) => {
+      const NAME = "paint-gradient-var";
+      await ensureThemes(p);
+      await selectFx(p, { theme: { modo: "oscuro" }, fill: { type: "linear", angle: 90, stops: ["$jav.violet", "#ff7a45"] } }, "Relleno");
+      await openPaint(p, 1);
+      const r = await p.eval<{ handle: string; field: string }>(`(() => {
+        const d = ${PAINT_DIALOG};
+        const h = d?.querySelector('[role="slider"]');
+        return { handle: h ? getComputedStyle(h).backgroundColor : "", field: d?.querySelector("input.font-mono")?.value ?? "" };
+      })()`);
+      expect(NAME, r.handle === "rgb(132, 120, 255)", `color del asa: ${r.handle} (esperaba jav.violet Oscuro rgb(132, 120, 255))`);
+      expect(NAME, r.field === "$jav.violet", `el campo de la parada muestra «${r.field}» (esperaba $jav.violet)`);
+      const bg = await fxCss(p, "backgroundImage");
+      expect(NAME, bg.includes("rgb(132, 120, 255)"), `el canvas no usa el violeta oscuro: ${bg.slice(0, 140)}`);
+    },
+    after: closeFxStates,
+  },
+  "paint-image": {
+    about: "Pasar a «Imagen» y subir un PNG: fill de imagen data:image/png; «Estirar» llega al canvas; un falsa.png de texto da error y no envía nada",
+    run: async (p) => {
+      const NAME = "paint-image";
+      await selectFx(p, { fill: "#D9D9D9" }, "Relleno");
+      await openPaint(p, 1);
+      await clickEl(p, `${PAINT_DIALOG}?.querySelector('[role="radio"][aria-label="Imagen"]')`);
+      await p.wait(300);
+      expect(NAME, (await fxOps(p)) === 0, "pasar a «Imagen» sin imagen envió ops");
+      const empty = await p.eval<boolean>(`(${PAINT_DIALOG}?.textContent ?? "").includes("Arrastra una imagen aquí")`);
+      expect(NAME, empty, "falta la vista previa vacía «Arrastra una imagen aquí»");
+      expect(NAME, await dropPaintFile(p, "png", "degradado.png"), "no encontré el input de archivo del editor de pintura");
+      await p.wait(900);
+      const imgs = fxPaints((await fxNode()).fill);
+      const fill = imgs.length === 1 ? imgs[0] : undefined;
+      expect(NAME, fill?.type === "image" && !!fill.src?.startsWith("data:image/png;base64,"), `fill tras subir: ${JSON.stringify(fill)?.slice(0, 120)}`);
+      await clickEl(p, `[...(${PAINT_DIALOG}?.querySelectorAll('[role="radiogroup"][aria-label="Ajuste de la imagen"] [role="radio"]') ?? [])].find((b) => b.textContent.trim() === "Estirar")`);
+      await p.wait(600);
+      const size = await fxCss(p, "backgroundSize");
+      expect(NAME, size.includes("100% 100%"), `backgroundSize: «${size}» (esperaba 100% 100%)`);
+      const before = JSON.stringify((await fxNode()).fill);
+      await p.eval(`(window.__javOps = [], true)`);
+      await dropPaintFile(p, "text", "falsa.png");
+      await p.wait(600);
+      const alert = await p.eval<string>(`${PAINT_DIALOG}?.querySelector('[role="alert"]')?.textContent ?? ""`);
+      expect(NAME, alert === "El archivo no es una imagen (PNG, JPEG, GIF, WebP o AVIF).", `error de falsa.png: «${alert}»`);
+      expect(NAME, (await fxOps(p)) === 0 && JSON.stringify((await fxNode()).fill) === before, "falsa.png envió algo o cambió el fill");
+    },
+    after: closeFxStates,
+  },
+  "paint-image-opacity": {
+    about: "Imagen de relleno al 50 %: el canvas la pinta en un div de capa ([data-jav-paint]) y el nodo aísla la mezcla",
+    run: async (p) => {
+      const NAME = "paint-image-opacity";
+      await selectFx(p, { fill: [{ type: "image", src: FX_PNG, opacity: 0.5 }, { type: "solid", color: "#5B4BFF" }] }, "Relleno");
+      const layers = await p.eval<number>(`document.querySelectorAll('[data-jav-world] [data-jav-id="${FX}"] > [data-jav-paint]').length`);
+      expect(NAME, layers > 0, "el nodo no tiene hijos [data-jav-paint]");
+      const iso = await fxCss(p, "isolation");
+      expect(NAME, iso === "isolate", `isolation: «${iso}» (esperaba isolate)`);
+    },
+    after: closeFxStates,
+  },
+  "inspector-strokes": {
+    about: "Segundo borde «Exterior» y «Discontinuo»: outline dashed con offset 0, box-shadow exterior, lados deshabilitados y estilos discontinuos bloqueados en el otro borde",
+    run: async (p) => {
+      const NAME = "inspector-strokes";
+      await selectFx(p, { fill: "#ffffff", radius: 12, stroke: { color: "#14131A", width: 2, align: "outside" } }, "Borde");
+      await clickEl(p, `${SECTION("Borde")}?.querySelector('button[aria-label="Añadir borde"]')`);
+      await p.wait(600);
+      const groups = await p.eval<number>(`${SECTION("Borde")}?.querySelectorAll('[role="group"][aria-label^="Borde"]').length ?? 0`);
+      expect(NAME, groups === 2, `bordes tras «Añadir borde»: ${groups} (esperaba 2)`);
+      // «Añadir borde» lo pone arriba: el nuevo es «Borde 1».
+      const NEW = `${SECTION("Borde")}?.querySelector('[role="group"][aria-label="Borde 1"]')`;
+      const OLD = `${SECTION("Borde")}?.querySelector('[role="group"][aria-label="Borde 2"]')`;
+      expect(NAME, await pickOption(p, NEW, "Posición del borde", "Exterior"), "no pude elegir «Exterior»");
+      expect(NAME, await pickOption(p, NEW, "Estilo del borde", "Discontinuo"), "no pude elegir «Discontinuo»");
+      expect(NAME, await setInput(p, `(${NEW})?.querySelector("input.font-mono")`, "#5B4BFF"), "no encontré el color del borde nuevo");
+      const css = { style: await fxCss(p, "outlineStyle"), offset: await fxCss(p, "outlineOffset"), shadow: await fxCss(p, "boxShadow") };
+      expect(NAME, css.style === "dashed", `outlineStyle: ${css.style}`);
+      expect(NAME, css.offset === "0px", `outlineOffset: ${css.offset}`);
+      expect(NAME, css.shadow !== "none" && css.shadow.split(/,(?![^(]*\))/).some((s) => !s.includes("inset")), `boxShadow sin sombra exterior: ${css.shadow}`);
+      const sides = await p.eval<{ group: boolean; buttons: boolean[]; tip: string }>(`(() => {
+        const g = (${NEW})?.querySelector('[role="group"][aria-label="Lados del borde"]');
+        const b = [...(g?.querySelectorAll("button") ?? [])];
+        return { group: g?.getAttribute("aria-disabled") === "true", buttons: b.map((x) => x.getAttribute("aria-disabled") === "true"), tip: b[0]?.getAttribute("data-tip") ?? "" };
+      })()`);
+      expect(NAME, sides.group && sides.buttons.length === 4 && sides.buttons.every(Boolean), `lados del borde discontinuo no deshabilitados: ${JSON.stringify(sides)}`);
+      expect(NAME, sides.tip.includes("Los bordes discontinuos van en los cuatro lados"), `motivo de los lados: «${sides.tip}»`);
+      // Los lados deshabilitados no cambian nada al pulsarlos.
+      const before = JSON.stringify((await fxNode()).stroke);
+      await clickEl(p, `(${NEW})?.querySelector('[role="group"][aria-label="Lados del borde"] button')`);
+      expect(NAME, JSON.stringify((await fxNode()).stroke) === before, "pulsar un lado deshabilitado cambió el borde");
+      await scrollToSection(p, "Borde");
+      // En el otro borde, «Discontinuo» y «Punteado» salen bloqueados con su motivo (SelectInput.blocker); se deja abierto.
+      await clickEl(p, `(${OLD})?.querySelector('button[aria-label^="Estilo del borde:"]')`);
+      const opts = await menuOptions(p, "Estilo del borde");
+      const blocked = opts.filter((o) => o.disabled).map((o) => o.text);
+      expect(NAME, JSON.stringify(blocked) === JSON.stringify(["Discontinuo", "Punteado"]), `opciones bloqueadas en el otro borde: ${JSON.stringify(blocked)}`);
+      expect(NAME, opts.filter((o) => o.disabled).every((o) => o.tip === "Solo un borde discontinuo por capa"), `motivo: ${JSON.stringify(opts)}`);
+      await clickEl(p, `[...document.querySelectorAll('[role="menu"][aria-label="Estilo del borde"] [role="menuitemradio"]')].find((b) => b.textContent.trim() === "Punteado")`);
+      const still = await p.eval<boolean>(`!!document.querySelector('[role="menu"][aria-label="Estilo del borde"]')`);
+      expect(NAME, still && JSON.stringify((await fxNode()).stroke) === before, "elegir una opción bloqueada cerró el menú o cambió el borde");
+    },
+    after: closeFxStates,
+  },
+  "inspector-effects": {
+    about: "«Añadir efecto» ×4: sombra, sombra interior, desenfoque de capa 8 y de fondo 16; con los dos puestos esas opciones salen bloqueadas",
+    run: async (p) => {
+      const NAME = "inspector-effects";
+      await selectFx(p, { fill: { type: "solid", color: "#ffffff", opacity: 0.6 }, radius: 12 }, "Efectos");
+      const add = () => clickEl(p, `${SECTION("Efectos")}?.querySelector('button[aria-label="Añadir efecto"]')`).then(() => p.wait(500));
+      const ROW = (key: string) => `document.querySelector('[data-effect-row="${key}"]')`;
+      await add();
+      await add();
+      expect(NAME, await pickOption(p, ROW("shadow-1"), "Tipo de efecto", "Sombra interior"), "no pude elegir «Sombra interior»");
+      await add();
+      expect(NAME, await pickOption(p, ROW("shadow-0"), "Tipo de efecto", "Desenfoque de capa"), "no pude elegir «Desenfoque de capa»");
+      await add();
+      expect(NAME, await pickOption(p, ROW("shadow-0"), "Tipo de efecto", "Desenfoque de fondo"), "no pude elegir «Desenfoque de fondo»");
+      const node = await fxNode();
+      expect(NAME, node.blur === 8 && node.backdropBlur === 16, `blur ${String(node.blur)} · backdropBlur ${String(node.backdropBlur)} (esperaba 8 y 16)`);
+      const css = { filter: await fxCss(p, "filter"), backdrop: await fxCss(p, "backdropFilter"), shadow: await fxCss(p, "boxShadow") };
+      expect(NAME, css.filter === "blur(8px)", `filter: ${css.filter}`);
+      expect(NAME, css.backdrop === "blur(16px)", `backdropFilter: ${css.backdrop}`);
+      expect(NAME, css.shadow.includes("inset"), `boxShadow sin inset: ${css.shadow}`);
+      await scrollToSection(p, "Efectos");
+      await clickEl(p, `${ROW("shadow-0")}?.querySelector('button[aria-label^="Tipo de efecto:"]')`);
+      const opts = await menuOptions(p, "Tipo de efecto");
+      const blocked = opts.filter((o) => o.disabled).map((o) => o.text);
+      expect(NAME, JSON.stringify(blocked) === JSON.stringify(["Desenfoque de capa", "Desenfoque de fondo"]), `opciones bloqueadas: ${JSON.stringify(blocked)}`);
+    },
+    after: closeFxStates,
+  },
+  "inspector-shadow-full": {
+    about: "Una sombra: X, Y, Desenfoque, Extensión y color; X=4 llega al canvas",
+    run: async (p) => {
+      const NAME = "inspector-shadow-full";
+      await selectFx(p, { fill: "#ffffff", radius: 12, shadow: { x: 0, y: 8, blur: 24, spread: -6, color: "rgba(20,19,26,0.18)" } }, "Efectos");
+      const S = SECTION("Efectos");
+      const have = await p.eval<boolean[]>(`[${["X", "Y", "Desenfoque", "Extensión"].map((l) => `!!(${FIELD(S, l)})`).join(",")}, !!(${S})?.querySelector('input[aria-label="Elegir color"]')]`);
+      expect(NAME, have.every(Boolean), `faltan campos de la sombra (X, Y, Desenfoque, Extensión, color): ${JSON.stringify(have)}`);
+      expect(NAME, await setInput(p, FIELD(S, "X"), "4"), "no encontré «X»");
+      const shadow = await fxCss(p, "boxShadow");
+      expect(NAME, shadow.startsWith("rgba(20, 19, 26, 0.18) 4px"), `boxShadow: ${shadow}`);
+    },
+    after: closeFxStates,
+  },
+  "inspector-radius-corners": {
+    about: "«Esquinas independientes»: cuatro campos SI/SD/II/ID; SI=24 guarda una tupla y los cuatro a 8 vuelven a radius: 8",
+    run: async (p) => {
+      const NAME = "inspector-radius-corners";
+      await selectFx(p, { fill: "#5B4BFF", radius: 12 }, "Apariencia");
+      const S = SECTION("Apariencia");
+      await clickEl(p, `(${S})?.querySelector('button[aria-label="Esquinas independientes"]')`);
+      const pressed = await p.eval<string>(`(${S})?.querySelector('button[aria-label="Esquinas independientes"]')?.getAttribute("aria-pressed") ?? ""`);
+      expect(NAME, pressed === "true", `aria-pressed del botón de esquinas: ${pressed}`);
+      const G = `(${S})?.querySelector('[role="group"][aria-label="Radio por esquina"]')`;
+      const n = await p.eval<number>(`(${G})?.querySelectorAll("input").length ?? 0`);
+      expect(NAME, n === 4, `campos por esquina: ${n} (esperaba 4)`);
+      await setInput(p, FIELD(G, "SI"), "24");
+      const tl = await fxCss(p, "borderTopLeftRadius");
+      expect(NAME, tl === "24px", `borderTopLeftRadius: ${tl}`);
+      const tuple = (await fxNode()).radius;
+      expect(NAME, Array.isArray(tuple) && tuple[0] === 24, `radius tras SI=24: ${JSON.stringify(tuple)}`);
+      for (const l of ["SI", "SD", "II", "ID"]) await setInput(p, FIELD(G, l), "8");
+      const radius = (await fxNode()).radius;
+      expect(NAME, radius === 8, `radius con las cuatro a 8: ${JSON.stringify(radius)} (esperaba 8)`);
+    },
+    after: closeFxStates,
+  },
+  "inspector-blend": {
+    about: "Apariencia · «Modo de fusión» → «Multiplicar» llega al canvas; «Normal» quita la clave",
+    run: async (p) => {
+      const NAME = "inspector-blend";
+      await selectFx(p, { fill: "#ff7a45", radius: 12 }, "Apariencia");
+      const S = SECTION("Apariencia");
+      expect(NAME, await pickOption(p, S, "Modo de fusión", "Multiplicar"), "no pude elegir «Multiplicar»");
+      expect(NAME, (await fxCss(p, "mixBlendMode")) === "multiply", `mixBlendMode: ${await fxCss(p, "mixBlendMode")}`);
+      expect(NAME, (await fxNode()).blendMode === "multiply", "blendMode no quedó en multiply");
+      expect(NAME, await pickOption(p, S, "Modo de fusión", "Normal"), "no pude elegir «Normal»");
+      expect(NAME, !("blendMode" in (await fxNode())), "«Normal» no quitó blendMode");
+      await pickOption(p, S, "Modo de fusión", "Multiplicar");
+    },
+    after: closeFxStates,
+  },
+  "inspector-fx-narrow": {
+    about: "Panel derecho a 320 px con Relleno, Borde, Apariencia y Efectos llenos y el editor de degradado abierto: sin scroll horizontal",
+    run: async (p) => {
+      const NAME = "inspector-fx-narrow";
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      await selectFx(
+        p,
+        {
+          radius: [16, 4, 16, 4],
+          fill: [{ type: "image", src: FX_PNG }, { type: "linear", angle: 135, stops: ["#5b4bff", "#ff7a45"] }, { type: "solid", color: "rgba(255,255,255,0.12)" }],
+          stroke: [{ color: "#111111", width: 2, align: "outside" }, { color: "#00ff00", width: 1, style: "dashed" }],
+          shadow: [{ x: 0, y: 1, blur: 2, color: "rgba(20,19,26,0.08)" }, { x: 0, y: 2, blur: 4, color: "#000000", inset: true }],
+          blur: 2,
+          backdropBlur: 24,
+          blendMode: "multiply",
+        },
+        "Relleno",
+      );
+      await openPaint(p, 2);
+      const r = await p.eval<{ panel: number[]; page: number[]; dialog: number[]; right: number[] } | null>(`(() => {
+        const s = ${SECTION("Relleno")};
+        const sc = s?.closest(".overflow-y-auto");
+        const d = ${PAINT_DIALOG};
+        if (!sc || !d) return null;
+        return {
+          panel: [sc.scrollWidth, sc.clientWidth],
+          page: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
+          dialog: [d.scrollWidth, d.clientWidth],
+          right: [Math.round(d.getBoundingClientRect().right), window.innerWidth],
+        };
+      })()`);
+      expect(NAME, !!r, "no encontré el panel o el editor de pintura");
+      if (r) {
+        expect(NAME, r.panel[0]! <= r.panel[1]!, `scroll horizontal en el panel (${r.panel[0]} > ${r.panel[1]})`);
+        expect(NAME, r.page[0]! <= r.page[1]!, `scroll horizontal en la página (${r.page[0]} > ${r.page[1]})`);
+        expect(NAME, r.dialog[0]! <= r.dialog[1]!, `scroll horizontal en el editor de pintura (${r.dialog[0]} > ${r.dialog[1]})`);
+        expect(NAME, r.right[0]! <= r.right[1]!, `el editor de pintura se sale por la derecha (${r.right[0]} > ${r.right[1]})`);
+      }
+    },
+    after: closeFxStates,
+  },
+  "fx-done": {
+    about: "Hecho cuando (spec 012): tarjeta con imagen + degradado $jav.violet + sólida 40 %, borde exterior y discontinuo, 3 sombras, desenfoque de fondo y fusión; tema Oscuro desde el Inspector cambia la parada en canvas, captura y HTML",
+    run: async (p) => {
+      const NAME = "fx-done";
+      await ensureThemes(p);
+      await selectFx(p, fxDoneCard(), "Relleno", FX_CARD);
+      const css = async () => ({
+        bg: await fxCss(p, "backgroundImage", FX_CARD),
+        outline: await fxCss(p, "outlineStyle", FX_CARD),
+        shadow: await fxCss(p, "boxShadow", FX_CARD),
+        backdrop: await fxCss(p, "backdropFilter", FX_CARD),
+        blend: await fxCss(p, "mixBlendMode", FX_CARD),
+      });
+      const light = await css();
+      expect(NAME, (light.bg.match(/(url|gradient)\(/g)?.length ?? 0) === 3, `capas del canvas: ${light.bg.slice(0, 160)}`);
+      expect(NAME, light.bg.includes("rgb(91, 75, 255)"), `la parada $jav.violet no es la de Claro: ${light.bg.slice(0, 200)}`);
+      expect(NAME, light.outline === "dashed", `outlineStyle: ${light.outline}`);
+      expect(NAME, (light.shadow.match(/inset/g)?.length ?? 0) >= 1 && light.shadow.split(/,(?![^(]*\))/).length >= 4, `boxShadow: ${light.shadow}`);
+      expect(NAME, light.backdrop === "blur(24px)", `backdropFilter: ${light.backdrop}`);
+      expect(NAME, light.blend === "multiply", `mixBlendMode: ${light.blend}`);
+      const html0 = (await rpc<{ html: string }>("exportHtml", { id: FX_CARD })).html;
+      expect(NAME, /#5B4BFF/i.test(html0), "exportHtml en Claro no lleva el violeta claro");
+      // Tema Oscuro desde el Inspector (sección Tema de la tarjeta).
+      await p.eval(`(() => { const el = ${THEME_TRIGGER("Modo")}; if (!el) return false; ${CLICK} return true; })()`);
+      await p.wait(250);
+      const picked = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menu"][aria-label="Tema: Modo"] [role="menuitemradio"]')].find((b) => b.textContent.trim() === "Oscuro"); if (!el) return false; ${CLICK} return true; })()`);
+      expect(NAME, picked, "no encontré «Oscuro» en el menú Tema");
+      await p.wait(800);
+      const dark = await css();
+      expect(NAME, dark.bg.includes("rgb(132, 120, 255)"), `en Oscuro la parada no cambió en el canvas: ${dark.bg.slice(0, 200)}`);
+      const html1 = (await rpc<{ html: string }>("exportHtml", { id: FX_CARD })).html;
+      expect(NAME, /#8478FF/i.test(html1), "exportHtml en Oscuro no lleva el violeta oscuro");
+      const tsx = await rpc<{ tsx?: string }>("exportReact", { id: FX_CARD });
+      expect(NAME, !!tsx.tsx && !/className="[^"]*url\(/.test(tsx.tsx), "exportReact falló o lleva url( en una clase");
+      let shot: { data?: string; warnings?: string[] } | null = null;
+      try {
+        shot = await rpc<{ data?: string; warnings?: string[] }>("screenshot", { id: FX, context: 0 });
+      } catch (err) {
+        expect(NAME, false, `screenshot falló: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      expect(NAME, !!shot?.data, "screenshot no devolvió imagen");
+      if (shot?.data) writeFileSync(join(OUT, `${NAME}-rpc.png`), Buffer.from(shot.data, "base64"));
+      await scrollToSection(p, "Relleno");
+    },
+    after: closeFxStates,
+  },
+  "fx-screenshot": {
+    about: "jav_screenshot (RPC) de la tarjeta suelta (context 0) y con contexto: imagen sin errores de JS y avisos de desenfoque de fondo y fusión",
+    run: async (p) => {
+      const NAME = "fx-screenshot";
+      await ensureThemes(p);
+      await selectFx(p, fxDoneCard(), "Efectos", FX_CARD);
+      const take = async (context: number) => {
+        try {
+          return await rpc<{ data?: string; warnings?: string[] }>("screenshot", { id: FX_CARD, context });
+        } catch (err) {
+          expect(NAME, false, `screenshot (context ${context}) falló: ${err instanceof Error ? err.message : String(err)}`);
+          return null;
+        }
+      };
+      const solo = await take(0);
+      expect(NAME, !!solo?.data, "screenshot de la tarjeta suelta sin imagen");
+      if (solo?.data) writeFileSync(join(OUT, `${NAME}-solo.png`), Buffer.from(solo.data, "base64"));
+      const w = (solo?.warnings ?? []).join(" | ");
+      expect(NAME, w.includes("desenfoque de fondo") && w.includes("modo de fusión"), `avisos de la captura suelta: «${w}»`);
+      const ctx = await take(40);
+      expect(NAME, !!ctx?.data, "screenshot con contexto sin imagen");
+      if (ctx?.data) writeFileSync(join(OUT, `${NAME}-context.png`), Buffer.from(ctx.data, "base64"));
+      const wc = (ctx?.warnings ?? []).join(" | ");
+      expect(NAME, wc.includes("desenfoque de fondo y modo de fusión a la vez"), `avisos de la captura con contexto: «${wc}»`);
+    },
+    after: closeFxStates,
+  },
 };
 
 /** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
@@ -2138,6 +2710,354 @@ async function selectShotLayout(p: Page) {
   if (!(await p.click('[data-layer-id="shot-layout"]'))) throw new Error("no encontré la capa shot-layout");
   await p.wait(300);
 }
+// ——— Sondeo de capturas (spec 012 · T2) ———
+// ¿Qué propiedades CSS de rellenos, bordes y efectos salen en las capturas de html-to-image (`toPng`, la
+// misma versión que usa services/screenshot.ts y el mismo camino: copia fuera de pantalla)? Cada sonda se
+// pinta dos veces (con el efecto y sin él, «control») sobre un fondo a rayas; se compara el PNG de `toPng`
+// con la captura real del navegador (CDP). Sale si el PNG se parece al navegador con efecto mucho más que al
+// control. Resultado en `<out>/fx-capture-probe.json` y en la tabla de la consola.
+
+/** `node`: se captura solo la capa con el efecto (jav_screenshot de un nodo sin contexto), no su fondo. */
+type FxProbe = { id: string; label: string; target: string; fx: string; cell?: string; inner?: string; node?: boolean };
+const FX_STRIPES = "background:repeating-linear-gradient(45deg,#1b6ef3 0 8px,#ffd23f 8px 16px)";
+const FX_PROBES: FxProbe[] = [
+  { id: "backdrop-filter", label: "backdrop-filter: blur(8px)", target: "background:rgba(255,255,255,.15)", fx: "backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)" },
+  { id: "filter-blur", label: "filter: blur(6px)", target: "background:#e5484d", inner: "position:absolute;left:24px;top:8px;width:12px;height:48px;background:#fff", fx: "filter:blur(6px)" },
+  { id: "mix-blend-mode", label: "mix-blend-mode: multiply", cell: "isolation:isolate", target: "background:#ff7a45", fx: "mix-blend-mode:multiply" },
+  { id: "background-blend-mode", label: "background-blend-mode: multiply", target: "background:linear-gradient(#ff7a45,#ff7a45),linear-gradient(90deg,#1b6ef3,#2bd49e)", fx: "background-blend-mode:multiply" },
+  { id: "outline-dashed", label: "outline dashed, offset −3px", target: "background:#fff", fx: "outline:3px dashed #e5484d;outline-offset:-3px" },
+  { id: "outline-dotted-outside", label: "outline dotted, offset 0", target: "background:#fff", fx: "outline:4px dotted #e5484d;outline-offset:0" },
+  { id: "box-shadow-inset", label: "box-shadow inset (2)", target: "background:#fff", fx: "box-shadow:inset 0 0 0 6px #e5484d,inset 0 10px 12px rgba(0,0,0,.6)" },
+  { id: "box-shadow-outer", label: "box-shadow exterior (2)", target: "background:#fff", fx: "box-shadow:0 0 0 4px #e5484d,0 8px 14px 2px rgba(0,0,0,.7)" },
+  { id: "conic-gradient", label: "conic-gradient(from … at …)", target: "background:#fff", fx: "background:conic-gradient(from 45deg at 30% 40%,#e5484d,#ffd23f,#2bd49e,#1b6ef3,#8478ff,#e5484d)" },
+  { id: "radial-gradient", label: "radial-gradient(w% h% at …)", target: "background:#fff", fx: "background:radial-gradient(60% 40% at 30% 30%,#8478ff,#ff7a45 60%,transparent 61%)" },
+  { id: "color-mix", label: "color-mix(in srgb, C 50%, transparent)", target: "background:#fff", fx: "background:color-mix(in srgb,#e5484d 50%,transparent)" },
+  { id: "layers-color-mix", label: "capas: linear(color-mix) + linear", target: "background:#fff", fx: "background:linear-gradient(color-mix(in srgb,#8478ff 40%,transparent),color-mix(in srgb,#8478ff 40%,transparent)),linear-gradient(135deg,#ff7a45,#2bd49e)" },
+  { id: "image-stretch", label: "url() center / 100% 100% (estirar)", target: "background:#fff", fx: "background:url(__IMG__) center / 100% 100% no-repeat,#fff" },
+  { id: "backdrop-filter-node", label: "backdrop-filter, captura del nodo solo", target: "background:rgba(255,255,255,.15)", fx: "backdrop-filter:blur(8px)", node: true },
+  { id: "mix-blend-mode-node", label: "mix-blend-mode, captura del nodo solo", cell: "isolation:isolate", target: "background:#ff7a45", fx: "mix-blend-mode:multiply", node: true },
+  { id: "layer-div-blend", label: "div de capa: opacity + mix-blend (isolate)", cell: "isolation:isolate", target: "background:#1b6ef3;isolation:isolate", inner: "position:absolute;inset:0;border-radius:inherit;background:#ff7a45;opacity:.5;mix-blend-mode:__BLEND__", fx: "" },
+];
+/**
+ * Resultado medido (html-to-image 1.11.13, Chrome 2026-10-30): toda la geometría de la spec 012 sale en toPng,
+ * idéntica al navegador (diferencia ≤ 0,5/255). Lo único que no sale es lo que depende de lo que hay DETRÁS del
+ * nodo cuando se captura solo (jav_screenshot con id y context 0): el desenfoque de fondo y la fusión del nodo
+ * no tienen nada con qué mezclar. Un cambio en esta tabla hace fallar el estado.
+ */
+const FX_KNOWN: Record<string, boolean> = {
+  "backdrop-filter": true,
+  "filter-blur": true,
+  "mix-blend-mode": true,
+  "background-blend-mode": true,
+  "outline-dashed": true,
+  "outline-dotted-outside": true,
+  "box-shadow-inset": true,
+  "box-shadow-outer": true,
+  "conic-gradient": true,
+  "radial-gradient": true,
+  "color-mix": true,
+  "layers-color-mix": true,
+  "image-stretch": true,
+  "backdrop-filter-node": false,
+  "mix-blend-mode-node": false,
+  "layer-div-blend": true,
+};
+
+/** Monta la cuadrícula de sondas, mide con CDP + toPng en la página y devuelve el informe por sonda. */
+async function fxCaptureProbe(p: Page) {
+  // html-to-image va empaquetado dentro del editor sin exponerse: se carga su UMD (misma versión) en la página.
+  const umd = readFileSync(join(ROOT, "node_modules/html-to-image/dist/html-to-image.js"), "utf8");
+  await p.eval(`(() => { if (!window.htmlToImage) { ${umd}\n } return !!window.htmlToImage; })()`);
+  const rects = await p.eval<Record<string, { fx: number[]; ctl: number[] }>>(`(() => {
+    document.getElementById("__fxProbe")?.remove();
+    const probes = ${JSON.stringify(FX_PROBES)};
+    const c = document.createElement("canvas"); c.width = 24; c.height = 12;
+    const g = c.getContext("2d"); g.fillStyle = "#2bd49e"; g.fillRect(0, 0, 12, 12); g.fillStyle = "#8478ff"; g.fillRect(12, 0, 12, 12);
+    const img = c.toDataURL("image/png");
+    const host = document.createElement("div");
+    host.id = "__fxProbe";
+    host.style.cssText = "position:fixed;left:0;top:0;z-index:2147483647;background:#fafafa;color:#111;font:11px/1.3 system-ui;padding:16px;display:grid;grid-template-columns:repeat(7,200px);gap:12px 8px;width:max-content";
+    const out = {};
+    const cell = (p, withFx) => {
+      const el = document.createElement("div");
+      el.style.cssText = "position:relative;flex:none;width:96px;height:96px;${FX_STRIPES};" + (p.cell ?? "");
+      const t = document.createElement("div");
+      t.style.cssText = "position:absolute;inset:16px;border-radius:12px;" + p.target + ";" + (withFx ? p.fx.replace("__IMG__", img) : "");
+      if (p.inner) { const i = document.createElement("div"); i.style.cssText = p.inner.replace("__BLEND__", withFx ? "screen" : "normal"); t.appendChild(i); }
+      el.appendChild(t);
+      return el;
+    };
+    for (const p of probes) {
+      const box = document.createElement("div");
+      box.dataset.probe = p.id;
+      if (p.node) box.dataset.node = "1";
+      box.style.cssText = "display:flex;flex-direction:column;gap:4px";
+      const title = document.createElement("div"); title.textContent = p.label; title.style.cssText = "height:28px;overflow:hidden";
+      const row = document.createElement("div"); row.style.cssText = "display:flex;gap:8px;align-items:start";
+      const fx = cell(p, true), ctl = cell(p, false);
+      fx.dataset.role = "fx"; ctl.dataset.role = "ctl";
+      row.append(fx, ctl);
+      box.append(title, row);
+      host.appendChild(box);
+    }
+    document.body.appendChild(host);
+    for (const box of host.children) {
+      const r = (el) => { const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+      const pick = (role) => { const el = box.querySelector('[data-role="' + role + '"]'); return box.dataset.node ? el.firstElementChild : el; };
+      out[box.dataset.probe] = { fx: r(pick("fx")), ctl: r(pick("ctl")) };
+    }
+    return out;
+  })()`);
+  await p.wait(300);
+  const all = Object.values(rects).flatMap((r) => [r.fx, r.ctl]);
+  const W = Math.max(...all.map((r) => r[0]! + r[2]!)) + 4;
+  const H = Math.max(...all.map((r) => r[1]! + r[3]!)) + 4;
+  const shot = (await p.send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { result?: { data?: string } };
+  const cdp = shot.result?.data;
+  if (!cdp) throw new Error("fx-capture-probe: CDP no devolvió la captura");
+  type Row = { id: string; label: string; visible: boolean; captured: boolean; browserVsControl: number; pngVsBrowser: number; pngVsControl: number; pngSize?: number[]; error?: string };
+  const rows = await p.eval<Row[]>(`(async () => {
+    const H2I = window.htmlToImage;
+    const probes = ${JSON.stringify(FX_PROBES.map(({ id, label, node }) => ({ id, label, node: !!node })))};
+    const rects = ${JSON.stringify(rects)};
+    const decode = async (url) => { const im = new Image(); im.src = url; await im.decode(); const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext("2d"); g.drawImage(im, 0, 0); return g; };
+    const page = await decode("data:image/png;base64,${cdp}");
+    const crop = ([x, y, w, h]) => page.getImageData(x, y, w, h).data;
+    // Diferencia media por canal (0–255) entre dos imágenes del mismo tamaño.
+    const mad = (a, b) => { let s = 0, n = 0; for (let i = 0; i < a.length; i += 4) { s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); n += 3; } return Math.round((s / n) * 100) / 100; };
+    const out = [];
+    for (const p of probes) {
+      const r = rects[p.id];
+      const cellEl = document.querySelector('#__fxProbe [data-probe="' + p.id + '"] [data-role="fx"]');
+      const el = p.node ? cellEl.firstElementChild : cellEl;
+      const browser = crop(r.fx), control = crop(r.ctl);
+      const row = { id: p.id, label: p.label, visible: false, captured: false, browserVsControl: mad(browser, control), pngVsBrowser: -1, pngVsControl: -1 };
+      try {
+        // Como services/screenshot.ts: copia en un host fuera de pantalla, tamaño fijo y pixelRatio 1.
+        const off = document.createElement("div"); off.style.cssText = "position:fixed;left:-100000px;top:0;pointer-events:none";
+        const clone = el.cloneNode(true); Object.assign(clone.style, { position: "relative", left: "0", top: "0", margin: "0", width: r.fx[2] + "px", height: r.fx[3] + "px", flex: "none" }); off.appendChild(clone); document.body.appendChild(off);
+        let url;
+        try { url = await H2I.toPng(clone, { pixelRatio: 1, width: r.fx[2], height: r.fx[3], cacheBust: true }); } finally { off.remove(); }
+        const pg = await decode(url);
+        row.pngSize = [pg.canvas.width, pg.canvas.height];
+        const png = pg.getImageData(0, 0, r.fx[2], r.fx[3]).data;
+        row.pngVsBrowser = mad(png, browser);
+        row.pngVsControl = mad(png, control);
+        row.visible = row.browserVsControl > 2;
+        row.captured = row.visible && row.pngVsBrowser < row.browserVsControl * 0.35;
+        // Revisión visual: la copia de toPng sustituye al control en la cuadrícula.
+        const ctl = document.querySelector('#__fxProbe [data-probe="' + p.id + '"] [data-role="ctl"]');
+        const shown = new Image(); shown.src = url; shown.width = r.fx[2]; shown.height = r.fx[3]; shown.style.outline = "1px solid " + (row.captured ? "#2bd49e" : "#e5484d");
+        if (p.node) { const wrap = document.createElement("div"); wrap.style.cssText = "position:relative;flex:none;width:96px;height:96px;background:#fafafa"; shown.style.position = "absolute"; shown.style.left = shown.style.top = "16px"; wrap.appendChild(shown); ctl.replaceWith(wrap); } else ctl.replaceWith(shown);
+      } catch (err) { row.error = String(err && err.message || err); }
+      out.push(row);
+    }
+    const legend = document.createElement("div");
+    legend.style.cssText = "grid-column:1/-1;font-weight:600";
+    legend.textContent = "Cada sonda: navegador (izquierda) · toPng (derecha; verde = sale, rojo = no sale)";
+    document.getElementById("__fxProbe").prepend(legend);
+    return out;
+  })()`);
+  return rows;
+}
+
+// ——— Ayudantes de los estados de la spec 012 (rellenos, bordes y efectos) ———
+
+const FX = "shot-fx";
+const FX_CARD = "shot-fx-card";
+/** PNG real de 8×8 en base64 (magic bytes válidos) para rellenos de imagen sembrados. */
+const FX_PNG = `data:image/png;base64,${makePng(8, 8).toString("base64")}`;
+let fxSeeded = false;
+
+/** Quita el frame de efectos (si se sembró). */
+async function dropFx() {
+  if (!fxSeeded) return;
+  fxSeeded = false;
+  // Sin agente: no deja cursor de presencia en el estado siguiente.
+  await rpc("batch", { ops: [{ op: "delete", id: FX }] }).catch(() => undefined);
+}
+
+/** Cierra popovers (uno por Esc) y quita el frame de efectos. */
+async function closeFxStates(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropFx();
+}
+
+/** Sección del Inspector por su título (expresión JS). */
+const SECTION = (title: string) => `[...document.querySelectorAll("aside section")].find((s) => s.querySelector("h3")?.textContent.trim() === ${JSON.stringify(title)})`;
+/** Input de un `Field` (etiqueta corta a la izquierda) dentro de `scope` (expresión JS). */
+const FIELD = (scope: string, label: string) =>
+  `[...((${scope})?.querySelectorAll("label") ?? [])].find((l) => l.querySelector("span")?.textContent.trim() === ${JSON.stringify(label)})?.querySelector("input")`;
+const PAINT_DIALOG = `document.querySelector('[role="dialog"][aria-label^="Relleno "]')`;
+
+/**
+ * Siembra por RPC (sin agente) el frame `shot-fx` con `props`, lo encuadra (⇧2), lo selecciona (o `select`, un hijo)
+ * y deja `section` del Inspector arriba. Antes de seleccionar arranca el registro de `ops` enviadas por el socket
+ * (`window.__javOps`): abrir algo en el Inspector no debe escribir nada.
+ */
+async function selectFx(p: Page, props: Record<string, unknown>, section?: string, select = FX) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropFx();
+  await rpc("batch", { ops: [{ op: "insert", node: { id: FX, type: "frame", name: "Efectos", x: 0, y: 24000, width: 320, height: 200, ...props } }] });
+  fxSeeded = true;
+  await p.wait(2900); // deja pasar el resaltado de agente
+  await p.eval(`(() => {
+    if (!WebSocket.prototype.__javWatch) {
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (d) {
+        try { const m = JSON.parse(String(d)); if (m.type === "ops") (window.__javOps ??= []).push(m); } catch {}
+        return send.call(this, d);
+      };
+      WebSocket.prototype.__javWatch = true;
+    }
+    window.__javOps = [];
+    return true;
+  })()`);
+  await selectLayer(p, FX);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  if (select !== FX) await selectLayer(p, select, [FX]);
+  await p.tab("Diseño");
+  if (section) await scrollToSection(p, section);
+}
+
+/** Desplaza el Inspector para que la sección `title` quede arriba. */
+async function scrollToSection(p: Page, title: string) {
+  await p.eval(`(() => {
+    const s = ${SECTION(title)};
+    const sc = s?.closest(".overflow-y-auto");
+    if (!s || !sc) return false;
+    sc.scrollTop += s.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+    return true;
+  })()`);
+  await p.wait(150);
+}
+
+/** Props guardadas de un nodo (servidor aislado). */
+const fxNode = async (id = FX) => (await rpc<{ nodes: Record<string, unknown>[] }>("getNodes", { ids: [id], depth: 0 })).nodes[0] ?? {};
+/** Estilo computado de un nodo del canvas. */
+const fxCss = (p: Page, prop: string, id = FX) =>
+  p.eval<string>(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]'); return el ? String(getComputedStyle(el)[${JSON.stringify(prop)}]) : ""; })()`);
+/** Capas de un `fill` guardado en cualquiera de sus formas (como `paintsOf`, sin importar core en el script). */
+type FxPaint = { type?: string; color?: string; src?: string; stops?: unknown[] };
+const fxPaints = (fill: unknown): FxPaint[] =>
+  (Array.isArray(fill) ? fill : fill === undefined || fill === null ? [] : [fill]).map((f) => (typeof f === "string" ? { type: "solid", color: f } : (f as FxPaint)));
+/** Mensajes `ops` enviados desde que se seleccionó el frame. */
+const fxOps = (p: Page) => p.eval<number>(`(window.__javOps ?? []).length`);
+
+/** Escribe en un input (expresión JS) como el usuario y lo confirma saliendo del campo (useDraft confirma en blur). */
+async function setInput(p: Page, input: string, value: string) {
+  const ok = await p.eval<boolean>(`(() => {
+    const el = ${input};
+    if (!(el instanceof HTMLInputElement)) return false;
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  await p.wait(80);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.wait(500);
+  return ok;
+}
+
+/** Clic de puntero en un elemento (expresión JS). */
+async function clickEl(p: Page, el: string) {
+  const ok = await p.eval<boolean>(`(() => { const el = ${el}; if (!el) return false; ${CLICK} return true; })()`);
+  await p.wait(250);
+  return ok;
+}
+
+/** Abre el `SelectInput` `label` dentro de `scope` y elige `option` (por texto). Devuelve false si algo falta. */
+async function pickOption(p: Page, scope: string, label: string, option: string) {
+  if (!(await clickEl(p, `(${scope})?.querySelector('button[aria-label^=${JSON.stringify(`${label}:`)}]')`))) return false;
+  const ok = await clickEl(
+    p,
+    `[...document.querySelectorAll('[role="menu"][aria-label=${JSON.stringify(label)}] [role="menuitemradio"]')].find((b) => b.textContent.trim() === ${JSON.stringify(option)})`,
+  );
+  await p.wait(500);
+  return ok;
+}
+
+/** Opciones del menú abierto `label`: texto, `aria-disabled` y motivo. */
+const menuOptions = (p: Page, label: string) =>
+  p.eval<{ text: string; disabled: boolean; tip: string }[]>(
+    `[...document.querySelectorAll('[role="menu"][aria-label=${JSON.stringify(label)}] [role="menuitemradio"]')].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "" }))`,
+  );
+
+/** Clic de puntero real (CDP) en el centro horizontal `fx` (0–1) de un elemento. */
+async function pressAt(p: Page, el: string, fx = 0.5) {
+  const c = await p.eval<{ x: number; y: number } | null>(`(() => { const r = (${el})?.getBoundingClientRect(); return r ? { x: r.left + r.width * ${fx}, y: r.top + r.height / 2 } : null; })()`);
+  if (!c) return false;
+  for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1, pointerType: "mouse" });
+  await p.wait(500);
+  return true;
+}
+
+/** Abre el editor de pintura de la fila `n` (1…) del Relleno; `keyboard`: como con Enter (el foco entra al diálogo). */
+async function openPaint(p: Page, n: number, keyboard = false) {
+  const swatch = `${SECTION("Relleno")}?.querySelector('button[aria-label^="Editar relleno ${n}"]')`;
+  const ok = await p.eval<boolean>(`(() => {
+    const el = ${swatch};
+    if (!el) return false;
+    ${keyboard ? "el.focus();" : ""}
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: ${keyboard ? 0 : 1} }));
+    return true;
+  })()`);
+  await p.wait(300);
+  return ok;
+}
+
+/** Pone un archivo en el `<input type=file>` del editor de pintura (`kind`: PNG pintado en la página o bytes de texto). */
+const dropPaintFile = (p: Page, kind: "png" | "text", name: string) =>
+  p.eval<boolean>(`(async () => {
+    const input = ${PAINT_DIALOG}?.querySelector('input[type="file"]');
+    if (!input) return false;
+    let file;
+    if (${JSON.stringify(kind)} === "png") {
+      const c = document.createElement("canvas"); c.width = 32; c.height = 20;
+      const g = c.getContext("2d"); const gr = g.createLinearGradient(0, 0, 32, 20); gr.addColorStop(0, "#5b4bff"); gr.addColorStop(1, "#ff7a45"); g.fillStyle = gr; g.fillRect(0, 0, 32, 20);
+      file = await new Promise((r) => c.toBlob((b) => r(new File([b], ${JSON.stringify(name)}, { type: "image/png" }))));
+    } else file = new File([new TextEncoder().encode("esto no es una imagen")], ${JSON.stringify(name)}, { type: "image/png" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`);
+
+/** La tarjeta de «hecho cuando» (spec 012 · T8, la de export.test.ts) dentro del frame de efectos. */
+const fxDoneCard = () => ({
+  fill: "#f4f4f6",
+  layout: "vertical",
+  padding: 48,
+  width: 360,
+  height: 280,
+  children: [
+    {
+      id: FX_CARD, type: "frame", name: "Tarjeta", width: 240, height: 160, radius: 16, layout: "vertical", padding: 20,
+      fill: [
+        { type: "image", src: FX_PNG, fit: "contain" },
+        { type: "linear", angle: 135, stops: ["$jav.violet", "#ff7a45"] },
+        { type: "solid", color: "#ff0000", opacity: 0.4 },
+      ],
+      stroke: [
+        { color: "$jav.line", width: 2, align: "outside" },
+        { color: "#00ff00", width: 1, style: "dashed" },
+      ],
+      shadow: [
+        { x: 0, y: 1, blur: 2, color: "rgba(20,19,26,0.08)" },
+        { x: 0, y: 12, blur: 32, spread: -8, color: "rgba(20,19,26,0.18)" },
+        { x: 0, y: 2, blur: 4, color: "#000000", inset: true },
+      ],
+      backdropBlur: 24,
+      blendMode: "multiply",
+      children: [{ id: `${FX_CARD}-title`, type: "text", text: "Hola", fontSize: 20, color: "#111111" }],
+    },
+  ],
+});
+
 // ——— Ayudantes de los estados de la spec 011 (tipografía) ———
 
 const TYPE_FRAME = "shot-type";
@@ -2451,9 +3371,13 @@ const KEEP_FOCUS = new Set([
   "font-picker-empty",
   "font-upload",
   "font-upload-error",
+  "paint-solid",
+  "paint-gradient",
+  "inspector-strokes",
+  "inspector-effects",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["inspector-text-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["inspector-text-narrow", "inspector-fx-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
@@ -2511,7 +3435,7 @@ if (!args.includes("--no-build")) {
 const docs = join(tmp, "documents");
 mkdirSync(docs);
 for (const f of readdirSync(join(ROOT, "documents"))) if (f.endsWith(".jav") || f === ".agents.json") cpSync(join(ROOT, "documents", f), join(docs, f));
-if (requested.some((s) => s.startsWith("agent-markdown"))) seedMarkdownThread(join(docs, ".agents.json"));
+if (requested.some((s) => s.startsWith("agent-markdown") || s === "keys-text-fields")) seedMarkdownThread(join(docs, ".agents.json"));
 // Hilo con imágenes (spec 007): una real, que se sube por POST al arrancar, y otra que no existe en disco.
 {
   const file = join(docs, ".agents.json");
@@ -2682,6 +3606,7 @@ const page: Page = {
     await send("Page.reload", { ignoreCache: true });
     await sleep(2200);
   },
+  send: (method, params) => send(method, params),
 };
 
 await send("Runtime.enable");

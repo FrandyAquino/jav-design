@@ -21,7 +21,7 @@ test("colores de la página: sueltos primero, con sus usos por propiedad; luego 
   const colors = pageColors(d, d.pages[0]!);
   assert.deepEqual(colors.map((c) => c.value), ["#F4F3EF", "$ink"]);
   assert.equal(colors[1]!.resolved, "#14131A");
-  assert.deepEqual(colors[0]!.uses, [{ id: "card", prop: "fill" }, { id: "card", prop: "stroke" }]);
+  assert.deepEqual(colors[0]!.uses, [{ id: "card", prop: "fill", value: "#F4F3EF" }, { id: "card", prop: "stroke", value: "#F4F3EF" }]);
 });
 
 test("tipografía de la página agrupa familia, tamaño y peso con valores por defecto", () => {
@@ -53,4 +53,43 @@ test("mergeSwatches une el mismo color escrito distinto y no ofrece hex para tra
   const hexOf = (css: string) => (css.toLowerCase() === "#fff" || css === "#FFFFFF" ? "#FFFFFF" : null);
   const merged = mergeSwatches(pageColors(after, after.pages[0]!), hexOf);
   assert.deepEqual(merged.map((m) => [m.hex, m.uses.map((u) => u.id)]), [["#FFFFFF", ["a", "b"]], [null, ["c"]]]);
+});
+
+test("012: colores de paradas, bordes en lista y sombras aparecen con sus usos", () => {
+  const d = applyOps(blankDocument("Capas"), [
+    { op: "insert", node: { id: "card", type: "frame",
+      fill: ["#AA0000", { type: "linear", stops: ["#AA0000", { color: "#00BB00", position: 1 }] }, { type: "image", src: "data:image/png;base64,AAAA" }],
+      stroke: [{ color: "#0000CC", width: 1 }, { color: "#AA0000", width: 2, align: "outside" }],
+      shadow: [{ x: 0, y: 1, blur: 2, color: "#0000CC" }, { x: 0, y: 4, blur: 8, color: "rgba(0,0,0,0.2)", inset: true }] } },
+  ]).doc;
+  const colors = pageColors(d, d.pages[0]!);
+  const uses = Object.fromEntries(colors.map((c) => [c.value, c.uses.map((u) => u.prop)]));
+  assert.deepEqual(uses, { "#AA0000": ["fill", "stroke"], "#0000CC": ["stroke", "shadow"], "#00BB00": ["fill"], "rgba(0,0,0,0.2)": ["shadow"] });
+});
+
+test("012: reemplazar por variable reescribe solo ese literal en toda la prop", () => {
+  const d = applyOps(blankDocument("Capas"), [
+    { op: "insert", node: { id: "card", type: "frame",
+      fill: ["#AA0000", { type: "linear", stops: ["#AA0000", "#00BB00"] }],
+      stroke: [{ color: "#0000CC", width: 1 }, { color: "#AA0000", width: 2 }],
+      shadow: { x: 0, y: 1, blur: 2, color: "#AA0000" } } },
+  ]).doc;
+  const red = pageColors(d, d.pages[0]!).find((c) => c.value === "#AA0000")!;
+  const ops = replaceColorOps(d, red, "rojo");
+  assert.deepEqual(ops, [{ op: "update", id: "card", props: {
+    fill: ["$rojo", { type: "linear", stops: ["$rojo", "#00BB00"] }],
+    stroke: [{ color: "#0000CC", width: 1 }, { color: "$rojo", width: 2 }],
+    shadow: { x: 0, y: 1, blur: 2, color: "$rojo" },
+  } }]);
+  d.variables["rojo"] = { type: "color", value: "#AA0000" };
+  applyOps(d, ops);
+});
+
+test("012: al unir muestras, cada uso reemplaza su propio literal", () => {
+  const d = applyOps(blankDocument("Hex"), [
+    { op: "insert", node: { id: "a", type: "rect", fill: "#fff", stroke: { color: "#FFFFFF", width: 1 } } },
+  ]).doc;
+  const merged = mergeSwatches(pageColors(d, d.pages[0]!), () => "#FFFFFF");
+  assert.equal(merged.length, 1);
+  assert.deepEqual(replaceColorOps(d, merged[0]!, "blanco"), [{ op: "update", id: "a", props: { fill: "$blanco", stroke: { color: "$blanco", width: 1 } } }]);
 });

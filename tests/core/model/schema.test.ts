@@ -226,3 +226,68 @@ test("repairDocument quita props de texto inválidas", () => {
   assert.deepEqual(repairDocument(d), ["t.maxLines", "t.href"]);
   assert.equal(d.pages[0].children[0].fontStyle, "italic");
 });
+
+// --- 012 · Rellenos, bordes y efectos múltiples ---
+
+test("compatibilidad: los kits y el documento inicial validan y repairDocument no los cambia", async () => {
+  const { kitDocument, KIT_IDS } = await import("../../../src/core/library/kits.ts");
+  const { starterDocument } = await import("../../../src/core/library/starter.ts");
+  const { readFileSync } = await import("node:fs");
+  const legacy = JSON.parse(readFileSync(new URL("../../fixtures/render/legacy-styles.json", import.meta.url), "utf8")).legacy;
+  const docs = [starterDocument("s"), ...KIT_IDS.map((k) => kitDocument(k, k)), structuredClone(legacy) as unknown as JavDocument];
+  for (const d of docs) {
+    const before = structuredClone(d);
+    validateDocument(d);
+    assert.deepEqual(repairDocument(d), []);
+    assert.deepEqual(d, before);
+  }
+});
+
+const props = (p: Record<string, unknown>) => parseUpdateProps(p);
+const IMG = "data:image/png;base64,iVBORw0KGgo=";
+
+test("formas nuevas válidas de fill, stroke, shadow y efectos", () => {
+  props({ fill: "linear-gradient(90deg, #fff, #000)" });
+  props({ fill: { type: "solid", color: "$jav.violet", opacity: 0.5, blendMode: "multiply", visible: false } });
+  props({ fill: ["#fff", { type: "linear", angle: 135, stops: ["$jav.violet", "#ff7a45"] }] });
+  props({ fill: [{ type: "radial", center: [0.5, 0.3], size: [0.6, 4], stops: [{ color: "#000", position: 0 }, "#fff"] }] });
+  props({ fill: { type: "angular", angle: 0, stops: ["red", "blue", "green"] } });
+  props({ fill: [{ type: "image", src: IMG, fit: "stretch", opacity: 0.4 }, "rgba(0,0,0,0.2)"] });
+  props({ stroke: [{ color: "#000", width: 2, align: "outside" }, { color: "$line", width: "$hair", style: "dashed", align: "center" }] });
+  props({ stroke: { color: "#000", width: 1, sides: ["top"], align: "inside", style: "solid", visible: true } });
+  props({ shadow: [{ x: 0, y: 1, blur: 2, color: "#000" }, { x: 0, y: 2, blur: 4, spread: -1, color: "#000", inset: true, visible: false }] });
+  props({ blur: 8, backdropBlur: "$glass", blendMode: "luminosity", fit: "stretch" });
+  parseNodeInput({ type: "image", src: IMG, fit: "stretch" });
+  props({ fill: null, stroke: null, shadow: null, blur: null, backdropBlur: null, blendMode: null });
+});
+
+test("formas nuevas inválidas con su mensaje", () => {
+  const bad = (p: Record<string, unknown>, re: RegExp) => assert.throws(() => props(p), (e: Error) => re.test(e.message) || assert.fail(e.message));
+  const stops = ["#000", "#fff"];
+  bad({ fill: [] }, /props\.fill: la lista no puede estar vacía; para quitar el relleno usa fill: null/);
+  bad({ fill: Array(9).fill("#fff") }, /props\.fill: máximo 8 capas/);
+  bad({ fill: Array(5).fill({ type: "image", src: IMG }) }, /props\.fill: máximo 4 imágenes/);
+  bad({ fill: { type: "linear", stops: ["#000"] } }, /props\.fill\.stops: entre 2 y 16 paradas/);
+  bad({ fill: { type: "linear", stops: Array(17).fill("#000") } }, /entre 2 y 16 paradas/);
+  bad({ fill: { type: "linear", stops: ["#000", "linear-gradient(#000, #fff)"] } }, /props\.fill\.stops\.1: una parada no puede ser un degradado/);
+  bad({ fill: [{ type: "linear", stops: ["#000", { color: "#fff", position: 1.5 }] }] }, /props\.fill\.0\.stops\.1\.position: position: entre 0 y 1/);
+  bad({ fill: { type: "solid", color: "#000", opacity: -0.1 } }, /opacity: entre 0 y 1/);
+  bad({ fill: { type: "pattern", stops } }, /type de relleno inválido/);
+  bad({ fill: { type: "linear", stops, extra: 1 } }, /props\.fill/);
+  bad({ fill: { type: "image", src: "javascript:alert(1)" } }, /props\.fill\.src: src inválido/);
+  bad({ fill: JSON.parse('[{"type":"solid","color":"#000","__proto__":{"x":1}}]') }, /clave reservada/);
+  bad({ stroke: { color: "#000", width: 1, style: "dashed", sides: ["top"] } }, /props\.stroke: un borde discontinuo o punteado va en los cuatro lados \(quita sides\)/);
+  bad({ stroke: [{ color: "#000", width: 1, style: "dashed" }, { color: "#000", width: 1, style: "dotted" }] }, /props\.stroke: solo un borde discontinuo o punteado por capa/);
+  bad({ stroke: Array(5).fill({ color: "#000", width: 1 }) }, /props\.stroke: máximo 4 bordes/);
+  bad({ shadow: Array(9).fill({ x: 0, y: 0, blur: 0, color: "#000" }) }, /props\.shadow: máximo 8 sombras/);
+  bad({ blur: 251 }, /props\.blur: entre 0 y 250 px/);
+  bad({ backdropBlur: -1 }, /props\.backdropBlur: entre 0 y 250 px/);
+  bad({ blendMode: "plus-lighter" }, /props\.blendMode: blendMode inválido: usa normal, multiply, .* color o luminosity/);
+});
+
+test("repairDocument descarta entero un fill con una capa mala", () => {
+  const d = doc([{ id: "r", type: "rect", fill: ["#fff", { type: "image", src: "javascript:x" }], stroke: { color: "#000", width: 1 } } as unknown as JavNode]);
+  assert.deepEqual(repairDocument(d), ["r.fill"]);
+  assert.equal(d.pages[0].children[0].fill, undefined);
+  assert.deepEqual(d.pages[0].children[0].stroke, { color: "#000", width: 1 });
+});
