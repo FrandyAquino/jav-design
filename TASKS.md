@@ -177,11 +177,11 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [ ] Resolver conflictos de variables al pegar entre documentos.
 
 ### 5.4 Kits más grandes · `core`
-- [ ] Ampliar shadcn a la colección completa (~80 componentes) con claro/oscuro.
+- [x] Ampliar shadcn a la colección completa con claro/oscuro (63 componentes; 1d27b82).
   - [x] Tanda 1 · overlays: Dialog, Alert Dialog, Sheet, Drawer, Popover, Tooltip, Hover Card, Dropdown Menu, Context Menu, Command, Sonner.
   - [x] Tandas 2–4 · navegación, datos y formularios (37 componentes: sidebar, table, calendar, date picker, combobox, input OTP, resizable…).
 - [ ] Nuevos kits propios (2–3) con identidades distintas.
-- [ ] Kit Arc (uiarc.dev, 377 piezas) en `core/library/arc/`, variables `arc.*` con Claro/Oscuro y eje Acento.
+- [x] Kit Arc (uiarc.dev, 377 piezas) en `core/library/arc/`, nueve kits con variables `arc.*`, Claro/Oscuro y eje Acento (be1e356).
   - [x] Tanda 1 · acciones, campos y controles (36 componentes) y unos ajustes de ejemplo.
   - [x] Tanda 2 · Data y Feedback (25 componentes): tarjetas, tabla, árbol, timeline, código, alertas, toast, stepper, medidores…
   - [x] Tanda 3 · Disclosure, overlays y menús (19 componentes, con los Pro Confirm Popover, Share Access y TOC Progress).
@@ -192,7 +192,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
   - [x] Tanda 4d (2) · IA: 8 widgets y 8 bloques más (Meeting Summary, Voice Orb, Agent Builder, Prompt Studio, Eval Suite, MCP Servers…).
   - [x] Comprobación en el editor real (importar con clic y RPC, temas, jav_screenshot), plantillas Arc y export React compilado.
   - [x] Resto de Arc con subagentes en paralelo: kits arc-forms (57), arc-charts (41), arc-pages (28), arc-site (28), arc-ai-plus (42) y arc-special (56); ids únicos entre kits y dependencias transitivas.
-  - [x] revenue-globe, customer-galaxy y choropleth-explorer, estilizados (sin 3D ni trazados). arc-charts queda en 1933 nodos: lo siguiente, en otro kit. · Tanda 5 · gráficas y Special.
+  - [x] revenue-globe, customer-galaxy y choropleth-explorer, estilizados (sin 3D ni trazados). arc-charts queda en 1933 nodos: lo siguiente, en otro kit.
 - [ ] Más familias de iconos (Material Symbols, Phosphor).
 
 ### 5.5 Generación de assets con IA · `server` `editor`
