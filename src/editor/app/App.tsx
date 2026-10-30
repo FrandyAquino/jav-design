@@ -11,10 +11,11 @@ import { Toolbar } from "../features/canvas/Toolbar.tsx";
 import { TooltipLayer } from "../ui/Tooltip.tsx";
 import { ToastLayer } from "../ui/Toast.tsx";
 import { TopBar } from "./TopBar.tsx";
-import { parseClipboard } from "../../core/operations/edit.ts";
+import { CLIPBOARD_MIME, nodeIdsText } from "../../core/operations/edit.ts";
 import {
   addAutoLayout,
   arrange,
+  clipboardPayload,
   copyPayload,
   deleteSelection,
   detachInstance,
@@ -37,6 +38,8 @@ import { publishSelection, redo, showError, undo } from "../services/net.ts";
 import { useEditor, type Tool } from "../state/store.ts";
 import { flipSelection } from "../state/transformActions.ts";
 
+const CONTROLS = "button, a[href], summary, [role=button], [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch], [role=checkbox], [role=slider], [role=combobox]";
+const CONTROL_KEYS = new Set(["Backspace", "Delete", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", k: "scale", h: "hand" };
 
 function useShortcuts() {
@@ -44,6 +47,13 @@ function useShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+      // Zonas de texto que se leen y copian (el chat): sus teclas son suyas, no del canvas.
+      if (t.closest?.("[data-text-region]")) return;
+      // Un componente que ya usó la tecla (lista, grupo de opciones…) no la comparte con el canvas.
+      if (e.defaultPrevented) return;
+      // Sobre un botón u opción enfocados, Retroceso/Supr/Enter/flechas son del control: no borran ni mueven capas.
+      // Las filas de Capas (treeitem) no cuentan: ahí Supr borra la capa, como en el canvas.
+      if (CONTROL_KEYS.has(e.key) && !e.metaKey && !e.ctrlKey && t.closest?.(CONTROLS)) return;
       const s = useEditor.getState();
       // Con el menú contextual abierto, las teclas son suyas (Enter activa la opción, no entra en el grupo).
       if (s.contextMenu || s.shortcutsOpen) return;
@@ -165,12 +175,19 @@ function useClipboard() {
       const t = document.activeElement as HTMLElement | null;
       return !!t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
     };
+    // Texto seleccionado en la interfaz (el chat, un aviso…): ⌘C copia ese texto, no las capas del canvas.
+    const textSelected = () => {
+      const sel = window.getSelection();
+      return !!sel && !sel.isCollapsed && sel.toString().trim() !== "";
+    };
     const onCopy = (e: ClipboardEvent, cut: boolean) => {
-      if (typing()) return;
+      if (typing() || textSelected()) return;
       const payload = copyPayload();
       if (!payload) return;
       e.preventDefault();
-      e.clipboardData?.setData("text/plain", JSON.stringify(payload));
+      // Texto plano: solo los ids (para pegarlos en un chat o a un agente). El JSON completo, en su tipo propio.
+      e.clipboardData?.setData("text/plain", nodeIdsText(payload.nodes.map((n) => n.id)));
+      e.clipboardData?.setData(CLIPBOARD_MIME, JSON.stringify(payload));
       if (cut) deleteSelection({ cut: true });
     };
     const onPaste = (e: ClipboardEvent) => {
@@ -184,7 +201,7 @@ function useClipboard() {
         void insertImages(files, { x: (window.innerWidth / 2 - 240 - camera.x) / camera.zoom, y: (window.innerHeight / 2 - camera.y) / camera.zoom });
         return;
       }
-      const payload = parseClipboard(e.clipboardData.getData("text/plain"));
+      const payload = clipboardPayload(e.clipboardData.getData("text/plain"), e.clipboardData.getData(CLIPBOARD_MIME));
       if (payload) {
         e.preventDefault();
         paste(payload);

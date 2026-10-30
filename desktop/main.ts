@@ -409,6 +409,9 @@ function buildMenu() {
         { role: "cut", label: "Cortar" },
         { role: "copy", label: "Copiar" },
         { role: "paste", label: "Pegar" },
+        // Sin este rol, en macOS ⌘A no hace nada en campos de texto. Fuera de ellos el editor se queda la tecla
+        // (seleccionar capas) y el menú no llega a dispararse.
+        { role: "selectAll", label: "Seleccionar todo" },
       ],
     },
     {

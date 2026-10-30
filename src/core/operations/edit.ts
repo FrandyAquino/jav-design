@@ -32,6 +32,21 @@ export function withoutIds(node: JavNode): Record<string, unknown> {
   return out;
 }
 
+/** Tipo MIME propio con el JSON completo: el texto plano del portapapeles solo lleva los ids. */
+export const CLIPBOARD_MIME = "application/x-jav-nodes";
+
+/** Lo que se lee al pegar fuera de Jav (un chat, un agente): `Node ID: abc123`, uno por línea. */
+export function nodeIdsText(ids: readonly string[]): string {
+  return ids.map((id) => `Node ID: ${id}`).join("\n");
+}
+
+/** Ids de un texto `Node ID: …` (como lo escribe `nodeIdsText`); null si el texto es otra cosa. */
+export function parseNodeIdsText(text: string): string[] | null {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const ids = lines.map((l) => /^Node ID: (\S+)$/.exec(l)?.[1]);
+  return ids.length && ids.every((id) => id) ? (ids as string[]) : null;
+}
+
 export function parseClipboard(text: string): ClipboardPayload | null {
   try {
     const data = JSON.parse(text) as ClipboardPayload;

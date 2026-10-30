@@ -9,6 +9,8 @@ import {
   detachOps,
   distributeOps,
   groupOps,
+  nodeIdsText,
+  parseNodeIdsText,
   pasteOps,
   reorderIndex,
   ungroupOps,
@@ -192,6 +194,15 @@ test("locked se valida como booleano y pasa a la instancia", () => {
   const doc = applyOps(starterDocument(), [{ op: "update", id: "cta", props: { locked: true } }]).doc;
   assert.equal(locate(doc, "cta")!.node.locked, true);
   assert.throws(() => applyOps(doc, [{ op: "update", id: "cta", props: { locked: "sí" } }]));
+});
+
+test("nodeIdsText escribe un `Node ID:` por nodo y parseNodeIdsText lo lee de vuelta", () => {
+  assert.equal(nodeIdsText(["e9gsb7"]), "Node ID: e9gsb7");
+  assert.equal(nodeIdsText(["a", "b"]), "Node ID: a\nNode ID: b");
+  assert.deepEqual(parseNodeIdsText("Node ID: a\r\nNode ID: b\n"), ["a", "b"]);
+  assert.equal(parseNodeIdsText("hola"), null);
+  assert.equal(parseNodeIdsText("Node ID: a\notra cosa"), null);
+  assert.equal(parseNodeIdsText(""), null);
 });
 
 // ---------- Spec 013 · rotación y volteo (D9) ----------

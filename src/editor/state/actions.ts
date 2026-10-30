@@ -1,4 +1,4 @@
-import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, parseClipboard, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload } from "../../core/operations/edit.ts";
+import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload } from "../../core/operations/edit.ts";
 import type { AttachmentType } from "../../core/agents/chat.ts";
 import { MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { newId } from "../../core/model/id.ts";
@@ -36,12 +36,24 @@ export function copyPayload(): ClipboardPayload | null {
   return lastCopy;
 }
 
-/** Copiar/cortar desde el menú: no hay evento `copy`, se escribe con la API del portapapeles. */
+/**
+ * Qué pegar a partir del portapapeles: el JSON de Jav (tipo propio o, en copias antiguas, el texto), o lo último
+ * copiado aquí si el texto son justo sus ids (`Node ID: …`, lo único que va como texto plano).
+ */
+export function clipboardPayload(text: string, json = ""): ClipboardPayload | null {
+  const full = parseClipboard(json) ?? parseClipboard(text);
+  if (full) return full;
+  const ids = parseNodeIdsText(text);
+  const copied = lastCopy?.nodes.map((n) => n.id);
+  return ids && copied && ids.length === copied.length && ids.every((id, i) => id === copied[i]) ? lastCopy : null;
+}
+
+/** Copiar/cortar desde el menú: no hay evento `copy`, se escribe con la API del portapapeles (solo los ids). */
 export async function copySelection(cut: boolean) {
   const payload = copyPayload();
   if (!payload) return;
   try {
-    await navigator.clipboard.writeText(JSON.stringify(payload));
+    await navigator.clipboard.writeText(nodeIdsText(payload.nodes.map((n) => n.id)));
   } catch {
     // Sin permiso: queda en lastCopy y se puede pegar dentro del editor.
   }
@@ -53,7 +65,7 @@ export async function pasteFromMenu() {
   let payload: ClipboardPayload | null;
   try {
     // Si el sistema deja leer y hay otra cosa (texto de otra app), no se pega una copia vieja de Jav.
-    payload = parseClipboard(await navigator.clipboard.readText());
+    payload = clipboardPayload(await navigator.clipboard.readText());
   } catch {
     // Lectura bloqueada (permiso o app de escritorio): lo último copiado en el editor.
     payload = lastCopy;
