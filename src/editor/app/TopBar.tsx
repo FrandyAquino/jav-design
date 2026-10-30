@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { KITS } from "../../core/library/kits.ts";
 import { locate } from "../../core/model/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../services/net.ts";
 import { useEditor } from "../state/store.ts";
@@ -64,18 +65,20 @@ function PanelsToggle() {
 const TEMPLATES = [
   { id: "starter", name: "Jav Kit", detail: "Estilo Jav + dashboard de ejemplo" },
   { id: "shadcn", name: "shadcn/ui", detail: "Kit neutral de shadcn + login de ejemplo" },
-  { id: "arc", name: "Arc", detail: "Componentes de uiarc.dev + ajustes" },
-  { id: "arc-blocks", name: "Arc · Bloques", detail: "Arc y sus bloques + landing" },
-  { id: "arc-ai", name: "Arc · IA", detail: "Arc y sus piezas de IA + chat" },
+  { id: "arc", name: "Arc", detail: "uiarc.dev: elige cuál de sus kits" },
   { id: "blank", name: "En blanco", detail: "Solo las variables Jav" },
 ];
+
+/** Los kits de Arc caben en una sola opción con un selector: nueve radios harían crecer el diálogo hasta el scroll. */
+const ARC_KITS = Object.values(KITS).filter((k) => k.id === "arc" || k.id.startsWith("arc-"));
 
 function NewDocument({ close }: { close: () => void }) {
   const [name, setName] = useState("Proyecto Jav");
   const [template, setTemplate] = useState("starter");
+  const [arcKit, setArcKit] = useState("arc");
   const submit = () => {
     if (!name.trim()) return;
-    createDocument(name.trim(), template);
+    createDocument(name.trim(), template === "arc" ? arcKit : template);
     close();
   };
   return (
@@ -98,9 +101,21 @@ function NewDocument({ close }: { close: () => void }) {
         {TEMPLATES.map((t) => (
           <label key={t.id} className={`flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 ${template === t.id ? "bg-accent/15" : "hover:bg-field"}`}>
             <input type="radio" name="template" className="mt-0.5 accent-[var(--color-accent)]" checked={template === t.id} onChange={() => setTemplate(t.id)} />
-            <span>
+            <span className="min-w-0 flex-1">
               <span className="block text-[12px] text-fg">{t.name}</span>
               <span className="block text-[11px] text-muted">{t.detail}</span>
+              {t.id === "arc" && template === "arc" && (
+                <select
+                  aria-label="Kit de Arc"
+                  className="mt-1.5 h-7 w-full rounded-md border border-line bg-field px-1.5 text-[12px] text-fg outline-none focus:border-accent"
+                  value={arcKit}
+                  onChange={(e) => setArcKit(e.target.value)}
+                >
+                  {ARC_KITS.map((k) => (
+                    <option key={k.id} value={k.id}>{k.name}</option>
+                  ))}
+                </select>
+              )}
             </span>
           </label>
         ))}

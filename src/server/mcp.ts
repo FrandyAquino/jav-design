@@ -151,8 +151,8 @@ server.registerTool(
   {
     description:
       "Crea un documento nuevo y lo activa. template: 'blank' (solo variables Jav), 'starter' (Jav Kit + dashboard), 'shadcn' (kit shadcn/ui + login de ejemplo), " +
-      "'arc' (componentes de Arc + ajustes), 'arc-blocks' (Arc y sus bloques + landing) o 'arc-ai' (Arc y sus widgets y bloques de IA + chat).",
-    inputSchema: { name: z.string(), template: z.enum(["blank", "starter", "shadcn", "arc", "arc-blocks", "arc-ai"]).optional() },
+      "'arc' (componentes de Arc + ajustes) o un kit de Arc con su demo: 'arc-forms', 'arc-charts', 'arc-blocks', 'arc-pages', 'arc-site', 'arc-ai', 'arc-ai-plus', 'arc-special' (traen Arc).",
+    inputSchema: { name: z.string(), template: z.enum(["blank", "starter", "shadcn", "arc", "arc-forms", "arc-charts", "arc-blocks", "arc-pages", "arc-site", "arc-ai", "arc-ai-plus", "arc-special"]).optional() },
   },
   (args) => run(() => call("createDocument", args)),
 );
