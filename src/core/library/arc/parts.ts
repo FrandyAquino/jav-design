@@ -83,3 +83,9 @@ export const section = (id: string, title: string, children: JavNode[]): JavNode
 });
 
 export const row = (id: string, children: JavNode[], gap: number | string = "$arc.space.3"): JavNode => ({ id, type: "frame", layout: "horizontal", align: "center", gap, wrap: true, width: "fill", children });
+
+/** Texto pequeño (`--text-xs`), apagado salvo que se diga otro color. */
+export const small = (id: string, text: string, extra: Partial<JavNode> = {}) => t(id, text, { fontSize: "$arc.text.size.xs", letterSpacing: 0, color: "$arc.text-muted", ...extra });
+export const medium = (id: string, text: string, extra: Partial<JavNode> = {}) => t(id, text, { fontWeight: "$arc.text.weight.medium", ...extra });
+export const col = (id: string, gap: number | string, children: JavNode[], extra: Partial<JavNode> = {}): JavNode => ({ id, type: "frame", layout: "vertical", gap, children, ...extra });
+export const line = (id: string, gap: number | string, children: JavNode[], extra: Partial<JavNode> = {}): JavNode => ({ id, type: "frame", layout: "horizontal", align: "center", gap, children, ...extra });

@@ -1,12 +1,11 @@
 import type { JavNode } from "../../model/types.ts";
-import { icon, label, SHADOW_RESTING, SHADOW_THUMB, t } from "./parts.ts";
+import { icon, label, SHADOW_RESTING, SHADOW_THUMB, small, t } from "./parts.ts";
 
 /**
  * Controles de Arc: Checkbox, Switch, Radio Group, Radio Cards, Segmented Control, Slider, Chip Group,
  * Rating, Badge (5 tonos) y Avatar (3 tamaños).
  */
 
-const small = (id: string, text: string, extra: Partial<JavNode> = {}) => t(id, text, { fontSize: "$arc.text.size.xs", letterSpacing: 0, color: "$arc.text-muted", ...extra });
 
 const checkbox = (id: string, on: boolean): JavNode => ({
   id,

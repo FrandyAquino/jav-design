@@ -1,15 +1,11 @@
 import type { JavNode } from "../../model/types.ts";
-import { icon, SHADOW_FLOATING, SHADOW_RESTING, t } from "./parts.ts";
+import { col, icon, line, medium, SHADOW_FLOATING, SHADOW_RESTING, small, t } from "./parts.ts";
 
 /**
  * Feedback de Arc: Alert (4 tonos), Toast, Progress, Skeleton, Stepper, Usage Meter, Onboarding
  * Checklist, Countdown, Announcement Bar y Cookie Consent.
  */
 
-const small = (id: string, text: string, extra: Partial<JavNode> = {}) => t(id, text, { fontSize: "$arc.text.size.xs", letterSpacing: 0, color: "$arc.text-muted", ...extra });
-const medium = (id: string, text: string, extra: Partial<JavNode> = {}) => t(id, text, { fontWeight: "$arc.text.weight.medium", ...extra });
-const col = (id: string, gap: number | string, children: JavNode[], extra: Partial<JavNode> = {}): JavNode => ({ id, type: "frame", layout: "vertical", gap, children, ...extra });
-const line = (id: string, gap: number | string, children: JavNode[], extra: Partial<JavNode> = {}): JavNode => ({ id, type: "frame", layout: "horizontal", align: "center", gap, children, ...extra });
 const dismiss = (id: string, size: number): JavNode => ({ id, type: "frame", name: "Cerrar", width: size, height: size, layout: "horizontal", align: "center", justify: "center", radius: 999, children: [icon(`${id}-icon`, "x", 16)] });
 const sized = (id: string, ref: string, text: string): JavNode => ({ id, type: "instance", ref, overrides: { [`${ref}-label`]: { text } } });
 

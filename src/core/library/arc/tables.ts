@@ -1,9 +1,8 @@
 import type { JavNode } from "../../model/types.ts";
-import { icon, t } from "./parts.ts";
+import { icon, line, t } from "./parts.ts";
 
 /** Datos en lista de Arc: Sortable Data Table, Tree View y Filter Toolbar. */
 
-const line = (id: string, gap: number | string, children: JavNode[], extra: Partial<JavNode> = {}): JavNode => ({ id, type: "frame", layout: "horizontal", align: "center", gap, children, ...extra });
 
 // Columnas de la tabla: ancho, alineación y si es la columna ordenada (`--column-tint`).
 const COLUMNS = [

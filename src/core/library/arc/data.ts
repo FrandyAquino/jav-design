@@ -1,15 +1,11 @@
 import type { JavNode } from "../../model/types.ts";
-import { icon, SHADOW_RESTING, t } from "./parts.ts";
+import { col, icon, line, medium, SHADOW_RESTING, small, t } from "./parts.ts";
 
 /**
  * Data de Arc: Pagination, Avatar Group, Card, Metric Card, Empty State, Timeline, Comment Thread,
  * Code Block, Sortable Data Table, Tree View y Filter Toolbar.
  */
 
-const small = (id: string, text: string, extra: Partial<JavNode> = {}) => t(id, text, { fontSize: "$arc.text.size.xs", letterSpacing: 0, color: "$arc.text-muted", ...extra });
-const medium = (id: string, text: string, extra: Partial<JavNode> = {}) => t(id, text, { fontWeight: "$arc.text.weight.medium", ...extra });
-const col = (id: string, gap: number | string, children: JavNode[], extra: Partial<JavNode> = {}): JavNode => ({ id, type: "frame", layout: "vertical", gap, children, ...extra });
-const line = (id: string, gap: number | string, children: JavNode[], extra: Partial<JavNode> = {}): JavNode => ({ id, type: "frame", layout: "horizontal", align: "center", gap, children, ...extra });
 
 const pageButton = (id: string, content: string, current = false): JavNode => ({
   id,
