@@ -46,14 +46,14 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Modo de tamaño de texto: ancho automático / alto automático / fijo; truncado con límite de líneas.
 - [x] Exportación con `@font-face` o Google Fonts y clases Tailwind equivalentes.
 
-### 1.3 Rellenos, bordes y efectos múltiples · `core` `editor` `export`
-- [ ] Varios rellenos apilados (color, degradado, imagen) con opacidad y modo de fusión por capa.
-- [ ] Editor visual de degradados (lineal, radial, angular) con paradas.
-- [ ] Imagen como relleno de frame/rect (rellenar, ajustar, estirar).
-- [ ] Borde interior / centrado / exterior, discontinuo, varios bordes.
-- [ ] Efectos: varias sombras, sombra interior, desenfoque de capa, desenfoque de fondo.
-- [ ] Modo de fusión del nodo.
-- [ ] Inspector: radio por esquina y sombra completa (X, Y, desenfoque, extensión) en la UI.
+### 1.3 Rellenos, bordes y efectos múltiples · `core` `editor` `export` · hecho en a46022c
+- [x] Varios rellenos apilados (color, degradado, imagen) con opacidad y modo de fusión por capa.
+- [x] Editor visual de degradados (lineal, radial, angular) con paradas.
+- [x] Imagen como relleno de frame/rect (rellenar, ajustar, estirar).
+- [x] Borde interior / centrado / exterior, discontinuo, varios bordes.
+- [x] Efectos: varias sombras, sombra interior, desenfoque de capa, desenfoque de fondo.
+- [x] Modo de fusión del nodo.
+- [x] Inspector: radio por esquina y sombra completa (X, Y, desenfoque, extensión) en la UI.
 
 ### 1.4 Rotación y voltear · `core` `editor` `export`
 - [ ] Propiedad `rotation` en el modelo y en `nodeStyle`.
