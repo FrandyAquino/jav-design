@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  AGENT_NAMES,
+  agentLabel,
+  AGENT_NAME_MAX,
+  MAX_AGENT_NAMES,
+  parseAgentNames,
+  pickAgentName,
   ATTACHMENT_ID,
   ATTACHMENT_NAME_MAX,
   attachmentUrl,
@@ -97,4 +103,35 @@ test("attachmentUrl y constantes de adjuntos", () => {
   assert.equal(MAX_ATTACHMENT_BYTES, 5 * 1024 * 1024);
   assert.equal(MAX_ATTACHMENT_SIDE, 8000);
   assert.equal(MAX_CANVAS_IMAGE_BYTES, 3 * 1024 * 1024);
+});
+
+test("pickAgentName no repite nombres en uso y numera cuando se agota el banco", () => {
+  const first = pickAgentName([], () => 0);
+  assert.equal(first, AGENT_NAMES[0]);
+  assert.notEqual(pickAgentName([first], () => 0), first);
+  assert.equal(pickAgentName(AGENT_NAMES), `${AGENT_NAMES[0]} 2`);
+  assert.equal(pickAgentName([...AGENT_NAMES, `${AGENT_NAMES[0]} 2`]), `${AGENT_NAMES[1]} 2`);
+});
+
+test("agentLabel firma con nombre y rol; sin nombre, solo el rol", () => {
+  assert.equal(agentLabel("Nova", "designer"), "Nova · Diseñador");
+  assert.equal(agentLabel("Nova", "critic"), "Nova · Crítico");
+  assert.equal(agentLabel(undefined, "designer"), "Diseñador");
+});
+
+test("parseAgentNames limpia, deduplica y descarta nombres inválidos", () => {
+  assert.deepEqual(parseAgentNames(" Ana ,bruno\nAna, , Iñaki  Pérez "), ["Ana", "bruno", "Iñaki Pérez"]);
+  assert.deepEqual(parseAgentNames(["Zoe", 3, "zoe", "O'Neil"]), ["Zoe", "O'Neil"]);
+  // Nada que parezca una opción, un separador de la firma o un salto raro.
+  assert.deepEqual(parseAgentNames("-rm, Nova · Crítico, <b>, $X, ok"), ["ok"]);
+  assert.deepEqual(parseAgentNames("x".repeat(AGENT_NAME_MAX + 1)), []);
+  assert.equal(parseAgentNames(Array.from({ length: 60 }, (_, i) => `N${i}`)).length, MAX_AGENT_NAMES);
+  assert.deepEqual(parseAgentNames(undefined), []);
+});
+
+test("pickAgentName usa los nombres propios y vuelve al banco si no hay", () => {
+  assert.equal(pickAgentName([], () => 0, ["Ana", "Bea"]), "Ana");
+  assert.equal(pickAgentName(["Ana"], () => 0, ["Ana", "Bea"]), "Bea");
+  assert.equal(pickAgentName(["Ana", "Bea"], () => 0, ["Ana", "Bea"]), "Ana 2");
+  assert.equal(pickAgentName([], () => 0, []), AGENT_NAMES[0]);
 });

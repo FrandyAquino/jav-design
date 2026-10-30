@@ -77,14 +77,23 @@ export function Conversation({ thread }: { thread: ChatThread }) {
       // Si el usuario toma el control durante un scroll automático, deja de ignorar sus movimientos.
       onWheel={cancelAuto}
       onTouchMove={cancelAuto}
-      onKeyDown={cancelAuto}
+      // Enfocable con el clic: ⌘A selecciona el texto de la conversación, no los nodos del canvas ni toda la página.
+      tabIndex={-1}
+      data-text-region=""
+      onKeyDown={(e) => {
+        cancelAuto();
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
+          e.preventDefault();
+          window.getSelection()?.selectAllChildren(e.currentTarget);
+        }
+      }}
       onScroll={(e) => {
         const el = e.currentTarget;
         if (Date.now() < autoUntil.current) return;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         setAway(!stick.current);
       }}
-      className={`min-h-0 flex-1 overflow-y-auto px-4 py-4 ${away ? "[mask-image:linear-gradient(to_bottom,transparent,black_14px,black_calc(100%-64px),transparent)]" : "[mask-image:linear-gradient(to_bottom,transparent,black_14px)]"}`}
+      className={`min-h-0 flex-1 overflow-y-auto px-4 py-4 outline-none ${away ? "[mask-image:linear-gradient(to_bottom,transparent,black_14px,black_calc(100%-64px),transparent)]" : "[mask-image:linear-gradient(to_bottom,transparent,black_14px)]"}`}
     >
       <div className="flex flex-col gap-2.5">
         {groupTools(thread.items).map((entry) => {

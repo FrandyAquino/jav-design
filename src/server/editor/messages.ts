@@ -47,6 +47,7 @@ export type EditorMessage =
       review?: number;
       withSelection?: boolean;
       attachments?: AttachmentInput[];
+      agentNames?: unknown;
     }
   | { type: "agent:plan"; threadId: string; approve: boolean; note?: string }
   | { type: "agent:stop"; threadId: string }

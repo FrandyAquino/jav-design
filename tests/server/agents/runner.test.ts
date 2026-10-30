@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseSettings } from "../../../src/core/agents/settings.ts";
-import { threadTitle, type AgentRole, type ChatAttachment, type ChatThread } from "../../../src/core/agents/chat.ts";
+import { AGENT_NAMES, threadTitle, type AgentRole, type ChatAttachment, type ChatThread } from "../../../src/core/agents/chat.ts";
 import { buildClaudeArgs, buildCodexArgs, safeSession, type TurnArgsInput } from "../../../src/server/agents/cli.ts";
 import { attachmentsBlock, contextBlock, VERDICT_OK } from "../../../src/server/agents/prompts.ts";
 import { AgentRunner, type AttachmentAccess } from "../../../src/server/agents/runner.ts";
@@ -388,5 +388,22 @@ test("gc de adjuntos: conserva los que cita algún hilo", async () => {
     await runner.send({ provider: "claude", prompt: "a", attachments: [{ id: ID_B }] });
     await runner.gcAttachments();
     assert.deepEqual(gcCalls.at(-1), [ID_B]);
+  });
+});
+
+test("cada conversación firma con su propio nombre; los nombres propios sustituyen al banco", async () => {
+  await withRunner(async (runner) => {
+    const env = (i: number) => {
+      const args = runner.launched[i]!.args;
+      return JSON.parse(args[args.indexOf("--mcp-config") + 1]!).mcpServers["jav-design"].env as Record<string, string>;
+    };
+    const a = await runner.send({ provider: "claude", prompt: "uno", agentNames: "Ana, Bea" });
+    const b = await runner.send({ provider: "claude", prompt: "dos", agentNames: "Ana, Bea" });
+    assert.deepEqual([a.agentName, b.agentName].sort(), ["Ana", "Bea"]);
+    assert.equal(env(0).JAV_AGENT_NAME, `${a.agentName} · Diseñador`);
+    assert.equal(env(1).JAV_AGENT_NAME, `${b.agentName} · Diseñador`);
+    // Sin nombres válidos: el banco por defecto, y nunca uno ya en uso.
+    const c = await runner.send({ provider: "claude", prompt: "tres", agentNames: "-x, <b>" });
+    assert.ok(AGENT_NAMES.includes(c.agentName as (typeof AGENT_NAMES)[number]));
   });
 });

@@ -39,6 +39,59 @@ export function threadTitle(prompt: string): string {
   return words.length > 8 ? `${short}…` : short || "Conversación";
 }
 
+/**
+ * Nombres que reciben los agentes del chat: uno por conversación, sin repetir entre las abiertas,
+ * para que varios hilos trabajando a la vez se distingan en el canvas y en la actividad.
+ */
+export const AGENT_NAMES = [
+  "Nova", "Lía", "Bruno", "Iris", "Teo", "Vera", "Milo", "Alba", "Hugo", "Noa", "Leo", "Maya",
+  "Íker", "Sara", "Gael", "Luna", "Dante", "Olga", "Rui", "Ada", "Enzo", "Kira", "Otto", "Zoe",
+] as const;
+
+/** Límites de los nombres propios: van en la presencia, la actividad y una variable de entorno del MCP. */
+export const MAX_AGENT_NAMES = 40;
+export const AGENT_NAME_MAX = 24;
+const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u;
+
+/**
+ * Nombres que eligió la persona, como texto (separados por comas o líneas) o lista: recortados, sin repetir
+ * (sin distinguir mayúsculas) y solo letras, números, espacios y `. _ ' -`. Lo que no cumple se descarta.
+ */
+export function parseAgentNames(raw: unknown): string[] {
+  const parts = typeof raw === "string" ? raw.split(/[,\n]/) : Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of parts) {
+    const name = part.replace(/\s+/g, " ").trim();
+    if (!name || name.length > AGENT_NAME_MAX || !AGENT_NAME.test(name) || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.push(name);
+    if (out.length === MAX_AGENT_NAMES) break;
+  }
+  return out;
+}
+
+/**
+ * Nombre libre al azar de `pool` (los de la persona o, si no hay, `AGENT_NAMES`); si están todos en uso,
+ * el primero libre con número (`Nova 2`).
+ */
+export function pickAgentName(taken: Iterable<string | undefined>, random: () => number = Math.random, pool: readonly string[] = AGENT_NAMES): string {
+  const names = pool.length ? pool : AGENT_NAMES;
+  const used = new Set(taken);
+  const free = names.filter((n) => !used.has(n));
+  if (free.length) return free[Math.floor(random() * free.length)] ?? free[0]!;
+  for (let i = 2; ; i++) {
+    const name = names.map((n) => `${n} ${i}`).find((n) => !used.has(n));
+    if (name) return name;
+  }
+}
+
+/** Cómo firma un agente del chat en el canvas: `Nova · Diseñador`; sin nombre (hilos antiguos), solo el rol. */
+export function agentLabel(name: string | undefined, role: AgentRole): string {
+  const label = ROLES.find((r) => r.id === role)?.label ?? role;
+  return name ? `${name} · ${label}` : label;
+}
+
 /** Rondas de crítica automática tras cada encargo a un diseñador. */
 export const MAX_REVIEW_ROUNDS = 3;
 
@@ -63,6 +116,8 @@ export interface ChatThread {
   provider: AgentProvider;
   model: string;
   title: string;
+  /** Nombre del agente de esta conversación (`AGENT_NAMES`); los hilos antiguos lo reciben al volver a usarse. */
+  agentName?: string;
   status: "idle" | "running" | "error";
   items: ChatItem[];
   /** Sesión del proveedor por rol, para reanudar cada conversación por separado. */

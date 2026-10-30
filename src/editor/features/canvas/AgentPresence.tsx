@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { ROLES, type ChatThread } from "../../../core/agents/chat.ts";
+import { agentLabel, type ChatThread } from "../../../core/agents/chat.ts";
 import { nodeEl, rectIn, type ScreenRect } from "../../lib/dom.ts";
 import { useEditor, type AgentPresence } from "../../state/store.ts";
 import { observeCanvas } from "./observeCanvas.ts";
@@ -14,23 +14,23 @@ const LOOK_ACTIONS = new Set(["Mirando", "Capturando", "Buscando", "Revisando va
 /** Solo lo que cambia el lienzo mueve la cámara: mirar o capturar no debe arrastrarte a otro sitio. */
 const FOLLOW_ACTIONS = new Set(["Diseñando", "Importando kit", "Deshaciendo"]);
 
-/** Agentes del chat con un encargo en curso (por la etiqueta de su rol): siguen "vivos" mientras piensan. */
+/** Agentes del chat con un encargo en curso (con la misma firma que su presencia): siguen "vivos" mientras piensan. */
 function workingAgents(threads: Record<string, ChatThread>): Set<string> {
   const out = new Set<string>();
   for (const t of Object.values(threads)) {
     if (t.status !== "running") continue;
     const role = t.items.findLast((i) => i.role)?.role;
-    const label = ROLES.find((r) => r.id === role)?.label;
-    if (label) out.add(label);
+    if (role) out.add(agentLabel(t.agentName, role));
   }
   return out;
 }
 
-/** Color por agente: el de su rol en el chat; el naranja de "agente" para los externos. */
+/** Color por agente: el de su rol en el chat (`Nova · Diseñador` → Diseñador); el naranja de "agente" para los externos. */
 export function agentColor(agent: string): string {
-  if (agent === "Diseñador" || agent === "Diseñador UI") return "var(--color-role-ui)";
-  if (agent === "Diseñador UX") return "var(--color-role-ux)";
-  if (agent === "Crítico") return "var(--color-role-critic)";
+  const role = agent.split(" · ").at(-1);
+  if (role === "Diseñador" || role === "Diseñador UI") return "var(--color-role-ui)";
+  if (role === "Diseñador UX") return "var(--color-role-ux)";
+  if (role === "Crítico") return "var(--color-role-critic)";
   return "var(--color-agent)";
 }
 

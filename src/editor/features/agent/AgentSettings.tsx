@@ -1,7 +1,7 @@
 import { Check, ChevronDown, Eye, ListChecks, LockOpen, PencilLine, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from "../../../core/agents/settings.ts";
-import { ROLES, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
+import { AGENT_NAMES, parseAgentNames, ROLES, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
 import { DEFAULT_MODE, permissionMode, withMode, type PermissionMode } from "./modes.ts";
 import { decidePlan } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
@@ -56,7 +56,8 @@ const DIVIDER = "mx-2 my-1 h-px bg-line";
 /**
  * Selector de modelo con el esfuerzo dentro (como ChatGPT o Cursor). La píldora dice "Sonnet 5.5 · Alto"
  * (solo el modelo con esfuerzo Auto). Elegir modelo deja el menú abierto para afinar el esfuerzo; elegir
- * esfuerzo lo cierra. Al pie, el límite de gasto por turno si el proveedor lo admite (Claude).
+ * esfuerzo lo cierra. Al pie, el límite de gasto por turno si el proveedor lo admite (Claude) y los nombres
+ * de los agentes.
  */
 export function ModelPicker({
   provider,
@@ -64,6 +65,8 @@ export function ModelPicker({
   lockedTo,
   onPickModel,
   onChange,
+  agentNames,
+  onAgentNames,
 }: {
   /** Proveedor en uso (el de la conversación o el preferido). */
   provider: AgentProvider;
@@ -72,6 +75,9 @@ export function ModelPicker({
   lockedTo: AgentProvider | null;
   onPickModel: (provider: AgentProvider, model: string) => void;
   onChange: (next: AgentSettings) => void;
+  /** Nombres propios de los agentes, como se escribieron (vacío = los del banco). */
+  agentNames: string;
+  onAgentNames: (raw: string) => void;
 }) {
   const providers = useEditor((s) => s.providers);
   const capabilities = useEditor((s) => s.capabilities);
@@ -165,6 +171,8 @@ export function ModelPicker({
                 <BudgetField value={settings.budgetUsd} onChange={(budgetUsd) => onChange({ ...settings, budgetUsd })} />
               </>
             )}
+            <div role="separator" className={DIVIDER} />
+            <AgentNamesField value={agentNames} onChange={onAgentNames} />
           </>
         )}
       </Popover>
@@ -302,6 +310,39 @@ function BudgetField({ value, onChange }: { value: number | null; onChange: (usd
         />
       </span>
     </label>
+  );
+}
+
+/**
+ * Nombres de los agentes del chat: cada conversación nueva toma uno libre al azar (`Nova · Diseñador`), así
+ * varios agentes a la vez se distinguen en el canvas. Vacío = el banco por defecto. Se aplica a las nuevas.
+ */
+function AgentNamesField({ value, onChange }: { value: string; onChange: (raw: string) => void }) {
+  const valid = parseAgentNames(value);
+  const ignored = value.trim() !== "" && valid.length === 0;
+  return (
+    <div className="px-2.5 pt-1 pb-2">
+      <label htmlFor="agent-names" className="block pb-1 text-[11px] font-medium text-muted">
+        Nombres de los agentes
+      </label>
+      <textarea
+        id="agent-names"
+        rows={2}
+        maxLength={2000}
+        value={value}
+        placeholder={`${AGENT_NAMES.slice(0, 5).join(", ")}…`}
+        aria-describedby="agent-names-hint"
+        onChange={(e) => onChange(e.target.value)}
+        className="block w-full resize-none rounded-md border border-line bg-field px-2 py-1.5 text-[12px] leading-snug text-fg outline-none placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+      />
+      <p id="agent-names-hint" className={`pt-1 text-[11px] ${ignored ? "text-danger" : "text-muted"}`}>
+        {ignored
+          ? "Ningún nombre válido: usa letras o números, separados por comas"
+          : valid.length
+            ? `${valid.length} ${valid.length === 1 ? "nombre" : "nombres"} · cada chat nuevo toma uno libre`
+            : "Separados por comas. Vacío: nombres al azar del banco"}
+      </p>
+    </div>
   );
 }
 

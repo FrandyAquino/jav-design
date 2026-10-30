@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, sep } from "node:path";
 import { toolsFor, type AgentSettings } from "../../core/agents/settings.ts";
-import type { AgentRole } from "../../core/agents/chat.ts";
-import { PLAN_PROMPT, roleLabel, systemPrompt } from "./prompts.ts";
+import { agentLabel, type AgentRole } from "../../core/agents/chat.ts";
+import { PLAN_PROMPT, systemPrompt } from "./prompts.ts";
 
 // Cómo se lanza cada CLI de agente (Claude Code, Codex): binario, argumentos y stdin. Funciones puras salvo findBinary.
 
@@ -37,6 +37,8 @@ export function findBinary(name: string): string | null {
 export interface TurnArgsInput {
   settings: AgentSettings;
   role: AgentRole;
+  /** Nombre de la conversación (`Nova`): con el rol, firma la presencia y la actividad del agente. */
+  agentName?: string;
   /** Texto del turno (contexto + adjuntos + mensaje). Va por stdin, nunca como argumento. */
   prompt: string;
   /** Turno de plan: solo lectura. */
@@ -57,7 +59,7 @@ function mcpEnv(input: TurnArgsInput, tools: string[], remote: boolean): Record<
   // JAV_EXPORT_SANDBOX: exportaciones solo en ~/.jav-design/exports. JAV_ALLOWED_TOOLS: el MCP solo ofrece estas.
   return {
     ...input.mcp.env,
-    JAV_AGENT_NAME: roleLabel(input.role),
+    JAV_AGENT_NAME: agentLabel(input.agentName, input.role),
     JAV_PORT: String(input.port),
     JAV_EXPORT_SANDBOX: "1",
     JAV_ALLOWED_TOOLS: tools.join(","),

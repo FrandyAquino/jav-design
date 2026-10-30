@@ -12,6 +12,8 @@ import {
   PROVIDERS,
   PICKABLE_ROLES,
   cleanAttachmentName,
+  parseAgentNames,
+  pickAgentName,
   threadTitle,
   type AgentProvider,
   type AgentRole,
@@ -80,6 +82,8 @@ export interface SendInput {
   withSelection?: boolean;
   /** Imágenes subidas con `POST /api/attachments` (máx. `MAX_ATTACHMENTS`). */
   attachments?: AttachmentInput[];
+  /** Nombres propios para los agentes (se validan con `parseAgentNames`); sin ellos, el banco por defecto. */
+  agentNames?: unknown;
 }
 
 /** Encargo a un diseñador con crítica automática: diseñador → crítico → diseñador… */
@@ -200,6 +204,7 @@ export class AgentRunner extends EventEmitter {
         provider: provider.id,
         model: settings.model,
         title: threadTitle(prompt),
+        agentName: this.freeName(input.agentNames),
         status: "idle",
         items: [],
         sessions: {},
@@ -209,6 +214,7 @@ export class AgentRunner extends EventEmitter {
       this.threads.set(thread.id, thread);
       this.prune();
     }
+    thread.agentName ??= this.freeName(input.agentNames);
     thread.model = settings.model;
     thread.settings = settings;
     delete thread.pendingPlan;
@@ -353,6 +359,11 @@ export class AgentRunner extends EventEmitter {
     this.scheduleGc();
   }
 
+  /** Nombre (de los de la persona o del banco) que no lleva ninguna conversación guardada. */
+  private freeName(names: unknown): string {
+    return pickAgentName([...this.threads.values()].map((t) => t.agentName), Math.random, parseAgentNames(names));
+  }
+
   stopAll() {
     for (const id of this.procs.keys()) this.stop(id);
   }
@@ -363,6 +374,7 @@ export class AgentRunner extends EventEmitter {
     const input: TurnArgsInput = {
       settings: this.settingsOf(thread),
       role,
+      agentName: thread.agentName,
       prompt,
       planning,
       session: thread.sessions[role],

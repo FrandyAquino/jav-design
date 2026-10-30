@@ -10,6 +10,8 @@ export interface Prefs {
   withSelection: boolean;
   /** Ajustes recordados por proveedor (modelo, esfuerzo, plan, permisos, presupuesto). */
   settings: Record<AgentProvider, AgentSettings>;
+  /** Nombres propios de los agentes tal como se escribieron (separados por comas); vacío = los del banco. */
+  agentNames: string;
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -17,6 +19,7 @@ const DEFAULT_PREFS: Prefs = {
   role: "designer",
   review: 1,
   withSelection: true,
+  agentNames: "",
   settings: { claude: defaultSettings("claude"), codex: defaultSettings("codex") },
 };
 
@@ -32,6 +35,7 @@ export function loadPrefs(): Prefs {
       provider,
       // UI y UX ya no se eligen: el Diseñador los cubre.
       role: saved.role === "critic" ? "critic" : "designer",
+      agentNames: typeof saved.agentNames === "string" ? saved.agentNames.slice(0, 2000) : "",
       settings: {
         claude: normalizeSettings("claude", saved.settings?.claude, legacy("claude")),
         codex: normalizeSettings("codex", saved.settings?.codex, legacy("codex")),

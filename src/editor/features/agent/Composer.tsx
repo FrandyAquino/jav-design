@@ -1,6 +1,6 @@
 import { ArrowUp, Camera, Check, Crosshair, ImagePlus, Plus, Sparkles, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MAX_ATTACHMENTS, type ChatThread } from "../../../core/agents/chat.ts";
+import { MAX_ATTACHMENTS, parseAgentNames, type ChatThread } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { ACCEPT, MAX_MESSAGE, addCapture, addFiles, detachTray, filesOf, isUploading, releaseTray, restoreTray, setDraft, useTray, type TrayItem } from "../../services/attachments.ts";
@@ -128,7 +128,7 @@ export function Composer({
   const submit = () => {
     if (!canSend) return;
     const attachments = tray.flatMap((i) => (i.attachment ? [i.attachment] : []));
-    const ref = sendToAgent({ threadId: thread?.id ?? null, provider, settings: settingsToSend(settings, prefs.role), prompt: text, role: prefs.role, review, withSelection: prefs.withSelection, attachments });
+    const ref = sendToAgent({ threadId: thread?.id ?? null, provider, settings: settingsToSend(settings, prefs.role), prompt: text, role: prefs.role, review, withSelection: prefs.withSelection, attachments, agentNames: parseAgentNames(prefs.agentNames) });
     if (pending.current) releaseTray(pending.current.items);
     const sent = detachTray();
     pending.current = { ref, tray: sent.tray, text, items: sent.items, at: Date.now() };
@@ -318,6 +318,8 @@ export function Composer({
             lockedTo={thread?.provider ?? null}
             onPickModel={(p, model) => setPrefs({ provider: p, settings: { ...prefs.settings, [p]: { ...prefs.settings[p], model } } })}
             onChange={setSettings}
+            agentNames={prefs.agentNames}
+            onAgentNames={(agentNames) => setPrefs({ agentNames })}
           />
           <PermissionsPicker settings={settings} critic={prefs.role === "critic"} onChange={setSettings} />
           <PlanToggle

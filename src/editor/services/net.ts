@@ -183,6 +183,8 @@ export function sendToAgent(input: {
   review: number;
   withSelection: boolean;
   attachments?: ChatAttachment[];
+  /** Nombres propios ya validados (`parseAgentNames`); vacío = los del banco. */
+  agentNames?: string[];
 }): string {
   pendingRef = Math.random().toString(36).slice(2);
   // Del adjunto solo viajan id, nombre y origen: tipo y medidas los deriva el servidor del disco.
