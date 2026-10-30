@@ -67,12 +67,12 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Herramienta Escala (K): escala también texto, bordes y radios.
 - [x] Imanes también al redimensionar.
 
-### 1.6 Layout avanzado · `core` `editor` `export`
-- [ ] Posición absoluta dentro de un auto layout (sacar un hijo del flujo).
-- [ ] `justify: space-around`, `align: baseline`.
-- [ ] Mín./máx. de ancho y alto.
-- [ ] Export React: un frame libre (`layout: none`) dentro de otro libre sale con `absolute` y `relative` a la vez (gana `relative` y se desplaza); visto en 1.4.
-- [ ] Constraints al redimensionar el padre en frames libres (izquierda, derecha, centro, escalar).
+### 1.6 Layout avanzado · `core` `editor` `export` · hecho en 2020e26
+- [x] Posición absoluta dentro de un auto layout (sacar un hijo del flujo).
+- [x] `justify: space-around`, `align: baseline`.
+- [x] Mín./máx. de ancho y alto.
+- [x] Export React: un frame libre (`layout: none`) dentro de otro libre sale con `absolute` y `relative` a la vez (gana `relative` y se desplaza); visto en 1.4.
+- [x] Constraints al redimensionar el padre en frames libres (izquierda, derecha, centro, escalar).
 
 ### 1.7 Selección y grupos · `core` `editor`
 - [ ] Selección por recuadro dentro de frames (⌘+arrastrar) y no solo en la raíz.
