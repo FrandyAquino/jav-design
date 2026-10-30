@@ -7,6 +7,8 @@ import { ARC_ALERTS, ARC_FEEDBACK } from "./feedback.ts";
 import { ARC_TEXT_FIELDS } from "./inputs.ts";
 import { ARC_MENUS } from "./menus.ts";
 import { ARC_OVERLAYS } from "./overlays.ts";
+import { ARC_ACCOUNT_BLOCKS } from "./blocks/account.ts";
+import { ARC_SHELL_BLOCKS } from "./blocks/shell.ts";
 import { ARC_TABLES } from "./tables.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
 
@@ -22,7 +24,8 @@ export const ARC_KIT: JavNode = {
   name: "Arc · Kit",
   x: 0,
   y: 0,
-  width: 560,
+  // Dos columnas: componentes (480) y bloques (960), con 64 entre ellas y 40 de margen.
+  width: 1584,
   layout: "vertical",
   gap: "$arc.space.8",
   padding: "$arc.space.10",
@@ -41,22 +44,55 @@ export const ARC_KIT: JavNode = {
         t("arc-kit-sub", "Componentes de uiarc.dev · claro/oscuro y 8 acentos", { color: "$arc.text-muted" }),
       ],
     },
-    section("arc-sec-buttons", "Button", [
-      row("arc-row-buttons", [ARC_BUTTONS.primary, ARC_BUTTONS.secondary, ARC_BUTTONS.ghost, ARC_BUTTONS.danger]),
-      row("arc-row-button-sizes", [ARC_BUTTONS.small, ARC_BUTTONS.large, ARC_BUTTONS.icon]),
-    ]),
-    section("arc-sec-actions", "Acciones", [row("arc-row-actions", Object.values(ARC_ACTIONS))]),
-    section("arc-sec-fields", "Campos", Object.values(ARC_TEXT_FIELDS)),
-    section("arc-sec-toggles", "Checkbox y Switch", [row("arc-row-checkboxes", [ARC_TOGGLES.checkboxOn, ARC_TOGGLES.checkboxOff], 16), row("arc-row-switches", [ARC_TOGGLES.switchOn, ARC_TOGGLES.switchOff], 24)]),
-    section("arc-sec-choices", "Selección", Object.values(ARC_CHOICES)),
-    section("arc-sec-badges", "Badge y Avatar", [row("arc-row-badges", ARC_BADGES, 8), row("arc-row-avatars", ARC_AVATARS)]),
-    section("arc-sec-data", "Datos", Object.values(ARC_DATA)),
-    section("arc-sec-tables", "Tablas y filtros", Object.values(ARC_TABLES)),
-    section("arc-sec-alerts", "Alert", ARC_ALERTS),
-    section("arc-sec-feedback", "Feedback", Object.values(ARC_FEEDBACK)),
-    section("arc-sec-disclosure", "Disclosure", Object.values(ARC_DISCLOSURE)),
-    section("arc-sec-overlays", "Overlays", Object.values(ARC_OVERLAYS)),
-    section("arc-sec-menus", "Menús", Object.values(ARC_MENUS)),
+    {
+      id: "arc-kit-columns",
+      type: "frame",
+      name: "Columnas",
+      width: "fill",
+      layout: "horizontal",
+      align: "start",
+      gap: "$arc.space.16",
+      children: [
+        {
+          id: "arc-kit-components",
+          type: "frame",
+          name: "Componentes",
+          width: 480,
+          layout: "vertical",
+          gap: "$arc.space.8",
+          children: [
+            section("arc-sec-buttons", "Button", [
+              row("arc-row-buttons", [ARC_BUTTONS.primary, ARC_BUTTONS.secondary, ARC_BUTTONS.ghost, ARC_BUTTONS.danger]),
+              row("arc-row-button-sizes", [ARC_BUTTONS.small, ARC_BUTTONS.large, ARC_BUTTONS.icon]),
+            ]),
+            section("arc-sec-actions", "Acciones", [row("arc-row-actions", Object.values(ARC_ACTIONS))]),
+            section("arc-sec-fields", "Campos", Object.values(ARC_TEXT_FIELDS)),
+            section("arc-sec-toggles", "Checkbox y Switch", [row("arc-row-checkboxes", [ARC_TOGGLES.checkboxOn, ARC_TOGGLES.checkboxOff], 16), row("arc-row-switches", [ARC_TOGGLES.switchOn, ARC_TOGGLES.switchOff], 24)]),
+            section("arc-sec-choices", "Selección", Object.values(ARC_CHOICES)),
+            section("arc-sec-badges", "Badge y Avatar", [row("arc-row-badges", ARC_BADGES, 8), row("arc-row-avatars", ARC_AVATARS)]),
+            section("arc-sec-data", "Datos", Object.values(ARC_DATA)),
+            section("arc-sec-tables", "Tablas y filtros", Object.values(ARC_TABLES)),
+            section("arc-sec-alerts", "Alert", ARC_ALERTS),
+            section("arc-sec-feedback", "Feedback", Object.values(ARC_FEEDBACK)),
+            section("arc-sec-disclosure", "Disclosure", Object.values(ARC_DISCLOSURE)),
+            section("arc-sec-overlays", "Overlays", Object.values(ARC_OVERLAYS)),
+            section("arc-sec-menus", "Menús", Object.values(ARC_MENUS)),
+          ],
+        },
+        {
+          id: "arc-kit-blocks",
+          type: "frame",
+          name: "Bloques",
+          width: 960,
+          layout: "vertical",
+          gap: "$arc.space.8",
+          children: [
+            section("arc-sec-blocks-shell", "Bloques · app", [row("arc-row-blocks-shell", [ARC_SHELL_BLOCKS.workspaceSidebar, ARC_SHELL_BLOCKS.signIn], 48), ARC_SHELL_BLOCKS.pageHeader]),
+            section("arc-sec-blocks-account", "Bloques · cuenta", Object.values(ARC_ACCOUNT_BLOCKS)),
+          ],
+        },
+      ],
+    },
   ],
 };
 
@@ -67,7 +103,7 @@ export const ARC_DEMO: JavNode = {
   id: "arc-demo",
   type: "frame",
   name: "Arc · Ajustes del proyecto",
-  x: 680,
+  x: 1704,
   y: 0,
   width: 1280,
   height: 860,
