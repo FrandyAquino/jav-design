@@ -60,12 +60,12 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Tirador de rotación en el canvas (Shift = pasos de 15°) y campo en el Inspector.
 - [x] Voltear horizontal y vertical (⇧H / ⇧V).
 
-### 1.5 Redimensionado completo · `editor`
-- [ ] Tiradores en los lados además de las esquinas.
-- [ ] Shift mantiene proporción, Alt redimensiona desde el centro.
-- [ ] Redimensionar una selección múltiple.
-- [ ] Herramienta Escala (K): escala también texto, bordes y radios.
-- [ ] Imanes también al redimensionar.
+### 1.5 Redimensionado completo · `editor` · hecho en 2ab5335
+- [x] Tiradores en los lados además de las esquinas.
+- [x] Shift mantiene proporción, Alt redimensiona desde el centro.
+- [x] Redimensionar una selección múltiple.
+- [x] Herramienta Escala (K): escala también texto, bordes y radios.
+- [x] Imanes también al redimensionar.
 
 ### 1.6 Layout avanzado · `core` `editor` `export`
 - [ ] Posición absoluta dentro de un auto layout (sacar un hijo del flujo).
