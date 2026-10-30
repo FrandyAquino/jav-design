@@ -292,3 +292,18 @@ test("importKit avisa de los modos que no caben y los quita de los valores", () 
   assert.match(r.warnings[0], /«Oscuro»/);
   assert.deepEqual(r.variables.background, { type: "color", value: "#FFFFFF", axis: "modo" });
 });
+
+test("shadcn trae los overlays como componentes con claro y oscuro", () => {
+  const doc = kitDocument("shadcn", "x");
+  const ids = ["sh-dialog", "sh-alert-dialog", "sh-sheet", "sh-drawer", "sh-popover", "sh-tooltip", "sh-hover-card", "sh-dropdown-menu", "sh-context-menu", "sh-command", "sh-toast"];
+  const found = new Map<string, JavNode>();
+  walk(doc.pages[0].children, (n) => {
+    if (ids.includes(n.id)) found.set(n.id, n);
+  });
+  for (const id of ids) {
+    assert.equal(found.get(id)?.reusable, true, `falta ${id}`);
+    assert.match(found.get(id)?.name ?? "", /^shadcn\//);
+  }
+  assert.equal(doc.variables.popover?.values?.oscuro, "#171717");
+  assert.ok(findResolved(doc, "sh-dialog-save/sh-button-label"));
+});

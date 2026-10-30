@@ -177,6 +177,8 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ### 5.4 Kits más grandes · `core`
 - [ ] Ampliar shadcn a la colección completa (~80 componentes) con claro/oscuro.
+  - [x] Tanda 1 · overlays: Dialog, Alert Dialog, Sheet, Drawer, Popover, Tooltip, Hover Card, Dropdown Menu, Context Menu, Command, Sonner.
+  - [ ] Tanda 2 · navegación · Tanda 3 · datos · Tanda 4 · formularios restantes.
 - [ ] Nuevos kits propios (2–3) con identidades distintas.
 - [ ] Más familias de iconos (Material Symbols, Phosphor).
 

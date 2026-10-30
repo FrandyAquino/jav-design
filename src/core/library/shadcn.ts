@@ -1,5 +1,7 @@
 import type { JavNode, ThemeAxis, Variable } from "../model/types.ts";
 import { MODE_THEMES } from "./starter.ts";
+import { SHADCN_OVERLAYS } from "./shadcnOverlays.ts";
+import { row, section, SHADOW_SM, SHADOW_XS, t } from "./shadcnParts.ts";
 
 /** Claro y Oscuro de shadcn/ui (`:root` y `.dark` del tema neutral). */
 export const SHADCN_THEMES: ThemeAxis[] = MODE_THEMES;
@@ -13,6 +15,8 @@ export const SHADCN_VARIABLES: Record<string, Variable> = {
   foreground: { type: "color", value: "#0A0A0A", axis: "modo", values: { oscuro: "#FAFAFA" } },
   card: { type: "color", value: "#FFFFFF", axis: "modo", values: { oscuro: "#171717" } },
   "card-foreground": { type: "color", value: "#0A0A0A", axis: "modo", values: { oscuro: "#FAFAFA" } },
+  popover: { type: "color", value: "#FFFFFF", axis: "modo", values: { oscuro: "#171717" } },
+  "popover-foreground": { type: "color", value: "#0A0A0A", axis: "modo", values: { oscuro: "#FAFAFA" } },
   primary: { type: "color", value: "#171717", axis: "modo", values: { oscuro: "#E5E5E5" } },
   "primary-foreground": { type: "color", value: "#FAFAFA", axis: "modo", values: { oscuro: "#171717" } },
   secondary: { type: "color", value: "#F5F5F5", axis: "modo", values: { oscuro: "#262626" } },
@@ -58,32 +62,6 @@ export const SHADCN_VARIABLES: Record<string, Variable> = {
   "text.tracking.h4": { type: "number", value: -0.5 },
   "text.tracking.normal": { type: "number", value: 0 },
 };
-
-const SHADOW_XS = { x: 0, y: 1, blur: 2, color: "rgba(0,0,0,0.05)" };
-const SHADOW_SM = { x: 0, y: 1, blur: 3, color: "rgba(0,0,0,0.1)" };
-
-const t = (id: string, text: string, extra: Partial<JavNode> = {}): JavNode => ({
-  id,
-  type: "text",
-  name: text.slice(0, 24),
-  text,
-  fontSize: "$text.size.sm",
-  color: "$foreground",
-  lineHeight: 1.43,
-  ...extra,
-});
-
-const section = (id: string, title: string, children: JavNode[]): JavNode => ({
-  id,
-  type: "frame",
-  name: title,
-  width: "fill",
-  layout: "vertical",
-  gap: 12,
-  children: [t(`${id}-t`, title, { fontSize: "$text.size.xs", fontWeight: "$text.weight.medium", color: "$muted-foreground" }), ...children],
-});
-
-const row = (id: string, children: JavNode[]): JavNode => ({ id, type: "frame", layout: "horizontal", align: "center", gap: 12, wrap: true, width: "fill", children });
 
 function button(id: string, name: string, label: string, style: Partial<JavNode>, labelColor: string): JavNode {
   return {
@@ -460,6 +438,7 @@ export const SHADCN_KIT: JavNode = {
       tabs,
     ]),
     section("sh-sec-feedback", "Feedback", [alert, card]),
+    section("sh-sec-overlays", "Overlays", Object.values(SHADCN_OVERLAYS)),
     section("sh-sec-typography", "Tipografía", [sectionHeading]),
   ],
 };
