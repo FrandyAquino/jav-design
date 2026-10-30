@@ -186,7 +186,8 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
   - [x] Tanda 2 · Data y Feedback (25 componentes): tarjetas, tabla, árbol, timeline, código, alertas, toast, stepper, medidores…
   - [x] Tanda 3 · Disclosure, overlays y menús (19 componentes, con los Pro Confirm Popover, Share Access y TOC Progress).
   - [x] Tanda 4a · bloques de app: Sign In, Workspace Sidebar, Page Header, Settings, Billing, Team Members, API Keys, Security.
-  - [ ] Tanda 4b+ · más bloques · Tanda 5 · gráficas y Special.
+  - [x] Tanda 4b · bloques de marketing: Site Header, Hero, Logo Cloud, Feature Bento, Stats, Pricing, Testimonial, FAQ, CTA, Footer.
+  - [ ] Tanda 4c · producto · Tanda 4d · IA · Tanda 5 · gráficas y Special.
 - [ ] Más familias de iconos (Material Symbols, Phosphor).
 
 ### 5.5 Generación de assets con IA · `server` `editor`

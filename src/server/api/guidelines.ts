@@ -191,7 +191,10 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   arc-user-menu-trigger, arc-user-menu. Overlays y menús se dibujan abiertos y sin capa oscura.
   Bloques (pantallas o secciones enteras, para empezar rápido): arc-block-sign-in, arc-block-sidebar (264×720),
   arc-block-page-header (960), arc-block-settings (960), arc-block-billing, arc-block-team, arc-block-api-keys,
-  arc-block-security (640). Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
+  arc-block-security (640). Marketing (1200, para landings): arc-block-site-header, arc-block-hero, arc-block-logos,
+  arc-block-features, arc-block-stats, arc-block-pricing, arc-block-testimonial, arc-block-faq, arc-block-cta,
+  arc-block-site-footer. Degradado de marca: fill {"type":"linear","angle":100,"stops":["$arc.gradient-from","$arc.gradient-to"]}
+  con texto $arc.gradient-foreground. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
   Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
 - jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.

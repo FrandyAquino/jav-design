@@ -8,6 +8,7 @@ import { ARC_TEXT_FIELDS } from "./inputs.ts";
 import { ARC_MENUS } from "./menus.ts";
 import { ARC_OVERLAYS } from "./overlays.ts";
 import { ARC_ACCOUNT_BLOCKS } from "./blocks/account.ts";
+import { ARC_MARKETING_BLOCKS } from "./blocks/marketing.ts";
 import { ARC_SHELL_BLOCKS } from "./blocks/shell.ts";
 import { ARC_TABLES } from "./tables.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
@@ -24,8 +25,8 @@ export const ARC_KIT: JavNode = {
   name: "Arc · Kit",
   x: 0,
   y: 0,
-  // Dos columnas: componentes (480) y bloques (960), con 64 entre ellas y 40 de margen.
-  width: 1584,
+  // Dos columnas: componentes (480) y bloques (1200), con 64 entre ellas y 40 de margen.
+  width: 1824,
   layout: "vertical",
   gap: "$arc.space.8",
   padding: "$arc.space.10",
@@ -83,12 +84,13 @@ export const ARC_KIT: JavNode = {
           id: "arc-kit-blocks",
           type: "frame",
           name: "Bloques",
-          width: 960,
+          width: 1200,
           layout: "vertical",
           gap: "$arc.space.8",
           children: [
             section("arc-sec-blocks-shell", "Bloques · app", [row("arc-row-blocks-shell", [ARC_SHELL_BLOCKS.workspaceSidebar, ARC_SHELL_BLOCKS.signIn], 48), ARC_SHELL_BLOCKS.pageHeader]),
             section("arc-sec-blocks-account", "Bloques · cuenta", Object.values(ARC_ACCOUNT_BLOCKS)),
+            section("arc-sec-blocks-marketing", "Bloques · marketing", Object.values(ARC_MARKETING_BLOCKS)),
           ],
         },
       ],
@@ -103,7 +105,7 @@ export const ARC_DEMO: JavNode = {
   id: "arc-demo",
   type: "frame",
   name: "Arc · Ajustes del proyecto",
-  x: 1704,
+  x: 1944,
   y: 0,
   width: 1280,
   height: 860,
