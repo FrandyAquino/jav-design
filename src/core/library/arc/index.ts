@@ -1,7 +1,10 @@
 import type { JavNode } from "../../model/types.ts";
 import { ARC_ACTIONS, ARC_BUTTONS } from "./actions.ts";
 import { ARC_AVATARS, ARC_BADGES, ARC_CHOICES, ARC_TOGGLES } from "./controls.ts";
+import { ARC_DATA } from "./data.ts";
+import { ARC_ALERTS, ARC_FEEDBACK } from "./feedback.ts";
 import { ARC_TEXT_FIELDS } from "./inputs.ts";
+import { ARC_TABLES } from "./tables.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
 
 export { ARC_THEMES, ARC_VARIABLES } from "./tokens.ts";
@@ -44,6 +47,10 @@ export const ARC_KIT: JavNode = {
     section("arc-sec-toggles", "Checkbox y Switch", [row("arc-row-checkboxes", [ARC_TOGGLES.checkboxOn, ARC_TOGGLES.checkboxOff], 16), row("arc-row-switches", [ARC_TOGGLES.switchOn, ARC_TOGGLES.switchOff], 24)]),
     section("arc-sec-choices", "Selección", Object.values(ARC_CHOICES)),
     section("arc-sec-badges", "Badge y Avatar", [row("arc-row-badges", ARC_BADGES, 8), row("arc-row-avatars", ARC_AVATARS)]),
+    section("arc-sec-data", "Datos", Object.values(ARC_DATA)),
+    section("arc-sec-tables", "Tablas y filtros", Object.values(ARC_TABLES)),
+    section("arc-sec-alerts", "Alert", ARC_ALERTS),
+    section("arc-sec-feedback", "Feedback", Object.values(ARC_FEEDBACK)),
   ],
 };
 

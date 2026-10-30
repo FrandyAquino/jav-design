@@ -178,7 +178,10 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   Componentes: arc-button (+ -secondary, -ghost, -danger, -sm, -lg), arc-icon-button, arc-button-group, arc-split-button,
   arc-copy-button, arc-input (+ -error), arc-textarea, arc-password, arc-search, arc-number, arc-select, arc-tag-input,
   arc-checkbox(-off), arc-switch(-off), arc-radio-group, arc-radio-cards, arc-segmented, arc-slider, arc-chip-group, arc-rating,
-  arc-badge (+ -success, -info, -warning, -danger), arc-avatar (+ -sm, -lg). Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
+  arc-badge (+ -success, -info, -warning, -danger), arc-avatar (+ -sm, -lg), arc-avatar-group, arc-pagination, arc-card,
+  arc-metric-card, arc-empty-state, arc-timeline, arc-comment-thread, arc-code-block, arc-data-table, arc-tree-view,
+  arc-filter-toolbar, arc-alert (+ -success, -warning, -danger), arc-toast, arc-progress, arc-skeleton, arc-stepper,
+  arc-usage-meter, arc-checklist, arc-countdown (+ -compact), arc-announcement, arc-cookie-consent. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
   Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
 - jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.

@@ -182,7 +182,8 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [ ] Nuevos kits propios (2–3) con identidades distintas.
 - [ ] Kit Arc (uiarc.dev, 377 piezas) en `core/library/arc/`, variables `arc.*` con Claro/Oscuro y eje Acento.
   - [x] Tanda 1 · acciones, campos y controles (36 componentes) y unos ajustes de ejemplo.
-  - [ ] Tanda 2 · Data y Feedback · Tanda 3 · Disclosure y overlays · Tanda 4 · bloques · Tanda 5 · gráficas y Special.
+  - [x] Tanda 2 · Data y Feedback (25 componentes): tarjetas, tabla, árbol, timeline, código, alertas, toast, stepper, medidores…
+  - [ ] Tanda 3 · Disclosure y overlays · Tanda 4 · bloques · Tanda 5 · gráficas y Special.
 - [ ] Más familias de iconos (Material Symbols, Phosphor).
 
 ### 5.5 Generación de assets con IA · `server` `editor`
