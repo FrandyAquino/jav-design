@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
+import { ROTATION_MESSAGE } from "../../../src/core/model/schema.ts";
 import { AttachmentStore, type AttachmentSource } from "../../../src/server/storage/attachments.ts";
 import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
@@ -143,6 +144,32 @@ test("findSpace usa las raíces de la página pedida", async () => {
   assert.equal(at(await rpc.findSpace({ width: 10, height: 10 }), "x"), 1120);
   // En «Pantallas» solo está la instancia (x 0, sin ancho numérico → 400).
   assert.equal(at(await rpc.findSpace({ width: 10, height: 10, page: "Pantallas" }), "x"), 520);
+});
+
+test("batch con rotation/flipX: se aplica y getNodes lo devuelve tal cual", async () => {
+  await rpc.batch({ ops: [{ op: "insert", node: frame("girado", { x: 0, rotation: 30, flipX: true }) }] });
+  const node = (at(await rpc.getNodes({ ids: ["girado"] }), "nodes") as Record<string, unknown>[])[0];
+  assert.equal(node.rotation, 30);
+  assert.equal(node.flipX, true);
+  await rpc.batch({ ops: [{ op: "update", id: "girado", props: { rotation: null, flipX: null } }] });
+  const after = (at(await rpc.getNodes({ ids: ["girado"] }), "nodes") as Record<string, unknown>[])[0];
+  assert.equal("rotation" in after, false);
+  assert.equal("flipX" in after, false);
+});
+
+test("batch con rotation 400 → falla con ROTATION_MESSAGE y no aplica nada", async () => {
+  await assert.rejects(rpc.batch({ ops: [{ op: "insert", node: frame("malo", { rotation: 400 }) }] }), (e: Error) => e.message.includes(ROTATION_MESSAGE));
+  const doc = await store.get();
+  assert.equal(doc.pages[0].children.some((n) => n.id === "malo"), false);
+});
+
+test("findSpace cuenta una raíz girada con su caja visual (AABB)", async () => {
+  // 100×400 en x 0 girada 90°: visualmente 400×100 centrada en x 50 → acaba en 250.
+  await rpc.batch({ ops: [{ op: "insert", node: frame("alto", { x: 0, y: 0, width: 100, height: 400, rotation: 90 }) }] });
+  assert.equal(at(await rpc.findSpace({ width: 10, height: 10 }), "x"), 250 + 120);
+  // Sin girar ocuparía hasta x 100: el hueco propuesto ya no se solapa.
+  await rpc.batch({ ops: [{ op: "update", id: "alto", props: { rotation: null } }] });
+  assert.equal(at(await rpc.findSpace({ width: 10, height: 10 }), "x"), 100 + 120);
 });
 
 test("screenshot sin id pasa page al bridge; con id usa la página del nodo", async () => {

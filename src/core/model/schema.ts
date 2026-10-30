@@ -196,6 +196,10 @@ const blurValue = byShape((v) => (typeof v === "number" ? z.number().min(0, BLUR
 
 export const HREF_MESSAGE = "href inválido: usa https://, mailto:, tel:, #ancla o una ruta que empiece por /";
 
+export const ROTATION_MESSAGE = "rotation inválido: grados entre -360 y 360 (positivo = sentido horario)";
+// z.number de zod 4 ya rechaza NaN e Infinity (con el mismo mensaje).
+const rotation = z.number({ error: ROTATION_MESSAGE }).min(-360, ROTATION_MESSAGE).max(360, ROTATION_MESSAGE);
+
 export const NODE_TYPES = ["frame", "rect", "ellipse", "text", "image", "icon", "instance"] as const;
 
 export const propsShape = {
@@ -214,6 +218,9 @@ export const propsShape = {
   blur: blurValue,
   backdropBlur: blurValue,
   blendMode,
+  rotation,
+  flipX: z.boolean(),
+  flipY: z.boolean(),
   clip: z.boolean(),
   layout: z.enum(["none", "horizontal", "vertical"]),
   gap: num,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JavValidationError, parseNodeInput, parseUpdateProps, repairDocument, validateDocument } from "../../../src/core/model/schema.ts";
+import { expandInstance } from "../../../src/core/render/resolve.ts";
 import { nodeStyle, strokeShadows, strokeSides, withSides } from "../../../src/core/render/style.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
@@ -194,4 +195,44 @@ test("documento antiguo (fill string, stroke y shadow objeto): mismo CSS que ant
   };
   for (const p of d.pages) for (const c of p.children) visit(c, null, defaultModes(d));
   assert.deepEqual(styles, fixture.expected.legacy);
+});
+
+// ── 013 · Rotación y voltear (D3) ──────────────────────────────────────
+
+test("013 · rotación y volteo → transform al final; neutros sin clave", () => {
+  const style = (extra: Partial<JavNode>) => nodeStyle(doc(), { id: "a", type: "rect", width: 10, height: 10, ...extra } as JavNode, "root");
+  assert.equal(style({ rotation: 30 }).transform, "rotate(30deg)");
+  assert.equal(style({ flipX: true }).transform, "scale(-1, 1)");
+  assert.equal(style({ rotation: -12.5, flipX: true, flipY: true }).transform, "rotate(-12.5deg) scale(-1, -1)");
+  for (const neutral of [{}, { rotation: 0 }, { rotation: 360 }, { rotation: -360 }, { flipX: false, flipY: false }]) {
+    assert.equal(Object.hasOwn(style(neutral), "transform"), false, JSON.stringify(neutral));
+  }
+  assert.equal(style({ rotation: 300 }).transform, "rotate(300deg)", "no se normaliza");
+  const keys = Object.keys(style({ rotation: 30, opacity: 0.5, blur: 2 } as Partial<JavNode>));
+  assert.equal(keys.at(-1), "transform");
+});
+
+test("013 · texto e icono girados también llevan transform (tras sus estilos propios)", () => {
+  const text = nodeStyle(doc(), { id: "t", type: "text", text: "Hola", rotation: 45 } as JavNode, "vertical");
+  assert.equal(text.transform, "rotate(45deg)");
+  assert.equal(Object.keys(text).at(-1), "transform");
+  const icon = nodeStyle(doc(), { id: "i", type: "icon", icon: "star", flipY: true } as JavNode, "root");
+  assert.equal(icon.transform, "scale(1, -1)");
+  assert.equal(icon.display, "flex");
+  const hidden = nodeStyle(doc(), { id: "h", type: "rect", visible: false, rotation: 10 } as JavNode, "root");
+  assert.equal(hidden.display, "none");
+});
+
+test("013 · instancias: la rotación de la instancia sustituye a la de la raíz; overrides en hijos", () => {
+  const comp: JavNode = {
+    id: "comp", type: "frame", reusable: true, rotation: 20, width: 40, height: 20,
+    children: [{ id: "comp-label", type: "text", text: "Hola" }],
+  } as JavNode;
+  const d = doc([comp]);
+  const plain = expandInstance(d, { id: "inst", type: "instance", ref: "comp" } as JavNode)!;
+  assert.equal(nodeStyle(d, plain, "root").transform, "rotate(20deg)", "conserva la rotación del componente");
+  const turned = expandInstance(d, { id: "inst", type: "instance", ref: "comp", rotation: -45, flipX: true } as JavNode)!;
+  assert.equal(nodeStyle(d, turned, "root").transform, "rotate(-45deg) scale(-1, 1)");
+  const child = expandInstance(d, { id: "inst", type: "instance", ref: "comp", overrides: { "comp-label": { flipY: true } } } as JavNode)!;
+  assert.equal(nodeStyle(d, child.children![0], "none").transform, "scale(1, -1)");
 });

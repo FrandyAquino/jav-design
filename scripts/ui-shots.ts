@@ -2645,6 +2645,355 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     },
     after: closeFxStates,
   },
+  // ——— Spec 013 · Rotación y voltear ———
+  "rotate-legacy": {
+    about: "Documento sin rotación: ningún nodo del canvas con transform, seleccionar no envía ops, caja de selección sin transform y cursores de siempre",
+    run: async (p) => {
+      const NAME = "rotate-legacy";
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await p.eval(WATCH_OPS);
+      // La primera raíz visible del documento tal cual (sin sembrar nada).
+      const root = await p.eval<string>(`[...document.querySelectorAll('[data-jav-world] > [data-jav-id]')].find((n) => n.getBoundingClientRect().width > 40)?.getAttribute("data-jav-id") ?? ""`);
+      expect(NAME, !!root, "no hay ninguna raíz visible en el documento");
+      await selectLayer(p, root);
+      await p.tab("Diseño");
+      await p.wait(300);
+      const r = await p.eval<{ transformed: string[]; boxes: string[]; handles: Record<string, string> }>(`(() => {
+        const transformed = [...document.querySelectorAll('[data-jav-world] [data-jav-id]')].filter((el) => getComputedStyle(el).transform !== "none").map((el) => el.getAttribute("data-jav-id"));
+        const boxes = [...document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\]'), document.querySelector('[data-jav-handle]')?.parentElement].filter(Boolean).map((b) => getComputedStyle(b).transform);
+        const handles = Object.fromEntries([...document.querySelectorAll('[data-jav-handle]')].map((h) => [h.getAttribute("data-jav-handle"), getComputedStyle(h).cursor]));
+        return { transformed, boxes, handles };
+      })()`);
+      expect(NAME, r.transformed.length === 0, `nodos con transform en un documento sin rotación: ${r.transformed.slice(0, 5).join(", ")}`);
+      expect(NAME, r.boxes.length > 0 && r.boxes.every((t) => t === "none" || t === "matrix(1, 0, 0, 1, 0, 0)"), `caja de selección con transform: ${JSON.stringify(r.boxes)}`);
+      const want: Record<string, string> = { nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize" };
+      for (const [h, c] of Object.entries(want)) expect(NAME, r.handles[h] === c, `cursor del tirador ${h}: ${r.handles[h]} (esperaba ${c})`);
+      for (const c of ["nw", "ne", "sw", "se"]) expect(NAME, (r.handles[`rotate-${c}`] ?? "").includes("crosshair"), `zona rotate-${c} sin cursor de rotación: ${r.handles[`rotate-${c}`]}`);
+      expect(NAME, (await fxOps(p)) === 0, "seleccionar un frame sin rotación envió ops");
+    },
+    after: async (p) => {
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+    },
+  },
+  "rotate-inspector": {
+    about: "Rect seleccionado: «Rotación» 0°; «30» + Enter gira el nodo y la caja con la misma matriz; Mayús+↑ → 45°; sin transiciones en el canvas",
+    run: async (p) => {
+      const NAME = "rotate-inspector";
+      await seedRot(p, [{ id: ROT, type: "rect", name: "Rotación", x: 0, y: ROT_Y, width: 200, height: 100, radius: 8, fill: { type: "linear", angle: 90, stops: ["#5b4bff", "#ff7a45"] } }], [ROT]);
+      expect(NAME, (await p.eval<string>(`${ROT_INPUT}?.value ?? ""`)) === "0°", `campo Rotación: «${await p.eval<string>(`${ROT_INPUT}?.value ?? ""`)}» (esperaba 0°)`);
+      expect(NAME, (await fxOps(p)) === 0, "seleccionar envió ops");
+      await typeRotation(p, "30");
+      const g = await rotGeom(p, ROT);
+      const want = [Math.cos(Math.PI / 6), 0.5, -0.5, Math.cos(Math.PI / 6)];
+      expect(NAME, matOf(g.t).every((v, i) => Math.abs(v - want[i]!) < 0.001), `transform del nodo: ${g.t}`);
+      expect(NAME, g.boxT === g.t && g.sel.includes(g.t), `caja de selección/tiradores sin la matriz del nodo (${g.boxT} · ${JSON.stringify(g.sel)})`);
+      expect(NAME, (await fxNode(ROT)).rotation === 30, `rotation guardada: ${(await fxNode(ROT)).rotation}`);
+      await p.eval(`(${ROT_INPUT})?.focus()`);
+      await p.keyMod("ArrowUp", "ArrowUp", 38, 8);
+      await p.wait(500);
+      const v = await p.eval<string>(`${ROT_INPUT}?.value ?? ""`);
+      expect(NAME, v === "45°" && (await fxNode(ROT)).rotation === 45, `Mayús+↑: «${v}», rotation ${(await fxNode(ROT)).rotation} (esperaba 45°)`);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      // T11: ni el nodo, ni la caja, ni los tiradores llevan transición (es canvas); los botones de voltear, 150 ms y nada con reduced motion.
+      const motion = async () =>
+        p.eval<{ canvas: string[]; button: string }>(`(() => {
+          const els = [document.querySelector('[data-jav-world] [data-jav-id="${ROT}"]'), document.querySelector('[data-jav-handle]')?.parentElement, ...document.querySelectorAll('[data-jav-handle]'), ...document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\]')].filter(Boolean);
+          const b = getComputedStyle(document.querySelector('button[aria-label="Voltear en horizontal"]'));
+          return { canvas: els.map((e) => getComputedStyle(e)).filter((cs) => cs.transitionProperty !== "none" && cs.transitionDuration.split(",").some((x) => parseFloat(x) > 0)).map((cs) => cs.transitionProperty + " " + cs.transitionDuration), button: b.transitionProperty === "none" ? "none" : b.transitionDuration };
+        })()`);
+      const m = await motion();
+      expect(NAME, m.canvas.length === 0, `transiciones en el canvas al rotar: ${JSON.stringify(m.canvas)}`);
+      expect(NAME, m.button === "0.15s", `transición del botón de voltear: ${m.button} (esperaba 0.15s)`);
+      await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      const reduced = await motion();
+      await p.send("Emulation.setEmulatedMedia", { features: [] });
+      expect(NAME, reduced.button === "none", `con reduced motion el botón de voltear transiciona ${reduced.button}`);
+    },
+    after: closeRotStates,
+  },
+  "rotate-handle": {
+    about: "Arrastre de la zona rotate-ne: sin Mayús entero; con Mayús múltiplo de 15; la píldora dice «N°» durante el arrastre (captura -dragging)",
+    run: async (p) => {
+      const NAME = "rotate-handle";
+      await seedRot(p, [{ id: ROT, type: "rect", name: "Rotación", x: 0, y: ROT_Y, width: 200, height: 100, radius: 8, fill: { type: "linear", angle: 90, stops: ["#5b4bff", "#ff7a45"] } }], [ROT]);
+      const pill1 = await rotateDrag(p, ROT, 40, 0);
+      const r1 = (await fxNode(ROT)).rotation as number;
+      expect(NAME, Number.isInteger(r1) && Math.abs(r1 - 40) <= 1, `sin Mayús: rotation ${r1} (esperaba entero ≈ 40)`);
+      expect(NAME, /^-?\d+°$/.test(pill1), `píldora durante el arrastre: «${pill1}»`);
+      const pill2 = await rotateDrag(p, ROT, 22, 8, `${NAME}-dragging`);
+      const r2 = (await fxNode(ROT)).rotation as number;
+      expect(NAME, Number.isInteger(r2) && r2 % 15 === 0 && Math.abs(r2 - 62) <= 15, `con Mayús: rotation ${r2} (esperaba múltiplo de 15 ≈ 62)`);
+      expect(NAME, /^-?\d+°$/.test(pill2) && Number(pill2.slice(0, -1)) % 15 === 0, `píldora con Mayús: «${pill2}»`);
+      // Un clic sin mover en la zona no envía nada.
+      const before = await fxOps(p);
+      const z = (await rotGeom(p, ROT)).zone!;
+      await mouse(p, "mousePressed", z.x, z.y);
+      await mouse(p, "mouseReleased", z.x, z.y);
+      await p.wait(300);
+      expect(NAME, (await fxOps(p)) === before, "un clic sin mover en la zona de rotación envió ops");
+    },
+    after: closeRotStates,
+  },
+  "rotate-resize": {
+    about: "Rect 200×100 girado 90°: el tirador se +40 px abajo cambia width (no height) y la esquina nw local no se mueve; también volteado",
+    run: async (p) => {
+      const NAME = "rotate-resize";
+      await seedRot(p, [{ id: ROT, type: "rect", name: "Rotación", x: 0, y: ROT_Y, width: 200, height: 100, rotation: 90, radius: 8, fill: { type: "linear", angle: 90, stops: ["#5b4bff", "#ff7a45"] } }], [ROT]);
+      const z = await zoomOf(p);
+      let g = await rotGeom(p, ROT);
+      const nw0 = cornerOf(g, z, -1, -1);
+      await resizeDrag(p, "se", 0, 40);
+      const n = await fxNode(ROT);
+      g = await rotGeom(p, ROT);
+      const nw1 = cornerOf(g, z, -1, -1);
+      expect(NAME, (n.width as number) > 200 && n.height === 100, `a 90° arrastrar abajo: ${n.width}×${n.height} (esperaba width > 200, height 100)`);
+      // ±1 px del documento: el modelo redondea x/y/width a enteros.
+      expect(NAME, Math.hypot(nw0.x - nw1.x, nw0.y - nw1.y) / z <= 1, `esquina nw local movida ${(Math.hypot(nw0.x - nw1.x, nw0.y - nw1.y) / z).toFixed(2)} px (zoom ${z.toFixed(2)}): ${JSON.stringify(nw0)} → ${JSON.stringify(nw1)}`);
+      const seCursor = g.handles.se;
+      expect(NAME, seCursor === "nesw-resize", `cursor del tirador se a 90°: ${seCursor} (esperaba nesw-resize)`);
+      // Volteado + 30°: la esquina opuesta también queda fija (redondeo a enteros del modelo).
+      await rpcBatch([{ op: "update", id: ROT, props: { rotation: 30, flipX: true, width: 200, height: 100 } }]);
+      await p.wait(500);
+      g = await rotGeom(p, ROT);
+      const f0 = cornerOf(g, z, -1, -1);
+      await resizeDrag(p, "se", 25, 15);
+      g = await rotGeom(p, ROT);
+      const f1 = cornerOf(g, z, -1, -1);
+      expect(NAME, Math.hypot(f0.x - f1.x, f0.y - f1.y) / z < 0.75, `volteado: esquina nw local movida ${JSON.stringify(f0)} → ${JSON.stringify(f1)}`);
+    },
+    after: closeRotStates,
+  },
+  "flip-shortcut": {
+    about: "⇧H / ⇧V sobre un texto: flipX/flipY, la herramienta sigue en Seleccionar, aviso «Volteada en horizontal»; ⌘Z deshace solo el último; sin selección no cambia de herramienta",
+    run: async (p) => {
+      const NAME = "flip-shortcut";
+      await seedRot(p, [{ id: ROT, type: "text", name: "Texto", x: 0, y: ROT_Y, text: "Volteado →", fontSize: 48, fontWeight: 700, color: "#5b4bff" }], []);
+      const tool = () => p.eval<string>(`document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-pressed="true"]')?.getAttribute("aria-label") ?? ""`);
+      // Sin selección: ⇧H no hace nada ni cambia de herramienta.
+      expect(NAME, (await p.eval<number>(SELECTED_ROWS)) === 0, "esperaba la selección vacía");
+      await p.keyMod("H", "KeyH", 72, 8);
+      await p.wait(400);
+      expect(NAME, (await tool()) === "Seleccionar", `sin selección ⇧H cambió la herramienta a «${await tool()}»`);
+      expect(NAME, (await fxOps(p)) === 0, "sin selección ⇧H envió ops");
+      await selectLayer(p, ROT);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.keyMod("V", "KeyV", 86, 8);
+      await p.wait(500);
+      expect(NAME, (await fxNode(ROT)).flipY === true, `⇧V: flipY ${(await fxNode(ROT)).flipY}`);
+      await p.keyMod("H", "KeyH", 72, 8);
+      await p.wait(500);
+      let n = await fxNode(ROT);
+      expect(NAME, n.flipX === true && n.flipY === true, `⇧H tras ⇧V: ${JSON.stringify({ flipX: n.flipX, flipY: n.flipY })}`);
+      expect(NAME, (await tool()) === "Seleccionar", `⇧H cambió la herramienta a «${await tool()}»`);
+      const t = await toastInfo(p);
+      expect(NAME, t.texts.includes("Volteada en horizontal") || t.status.includes("Volteada en horizontal"), `aviso: ${JSON.stringify(t)}`);
+      await p.keyMod("z", "KeyZ", 90, 4);
+      await p.wait(600);
+      n = await fxNode(ROT);
+      expect(NAME, n.flipX === undefined && n.flipY === true, `⌘Z debía deshacer solo ⇧H: ${JSON.stringify({ flipX: n.flipX, flipY: n.flipY })}`);
+      await p.keyMod("H", "KeyH", 72, 8);
+      await p.wait(500);
+      n = await fxNode(ROT);
+      expect(NAME, n.flipX === true && n.flipY === true, `⇧H de nuevo: ${JSON.stringify({ flipX: n.flipX, flipY: n.flipY })}`);
+    },
+    after: closeRotStates,
+  },
+  "flip-multi": {
+    about: "Dos rects libres seleccionados: ⇧H refleja sus posiciones respecto al centro común (intercambian lado) y ambos quedan flipX",
+    run: async (p) => {
+      const NAME = "flip-multi";
+      const A = `${ROT}-a`;
+      const B = `${ROT}-b`;
+      const grad = (a: string, b: string) => ({ type: "linear", angle: 90, stops: [a, b] });
+      await seedRot(
+        p,
+        [
+          { id: A, type: "rect", name: "A", x: 0, y: ROT_Y, width: 100, height: 120, radius: [24, 0, 0, 0], fill: grad("#5b4bff", "#2bd49e") },
+          { id: B, type: "rect", name: "B", x: 200, y: ROT_Y + 20, width: 100, height: 80, radius: [24, 0, 0, 0], fill: grad("#ff7a45", "#ffd23f") },
+        ],
+        [A, B],
+      );
+      await p.keyMod("H", "KeyH", 72, 8);
+      await p.wait(600);
+      const a = await fxNode(A);
+      const b = await fxNode(B);
+      expect(NAME, a.x === 200 && b.x === 0, `posiciones tras ⇧H: A x=${a.x}, B x=${b.x} (esperaba 200 y 0)`);
+      expect(NAME, a.y === ROT_Y && b.y === ROT_Y + 20, `⇧H cambió la y: A ${a.y}, B ${b.y}`);
+      expect(NAME, a.flipX === true && b.flipX === true, `flipX: A ${a.flipX}, B ${b.flipX}`);
+      const t = await toastInfo(p);
+      expect(NAME, t.texts.includes("2 capas volteadas en horizontal") || t.status.includes("2 capas volteadas en horizontal"), `aviso: ${JSON.stringify(t)}`);
+    },
+    after: closeRotStates,
+  },
+  "flip-inspector": {
+    about: "Botones «Voltear en horizontal/vertical» con aria-pressed y aria-keyshortcuts; clic en vertical; menú contextual con las dos opciones y sus atajos",
+    run: async (p) => {
+      const NAME = "flip-inspector";
+      await seedRot(p, [{ id: ROT, type: "rect", name: "Volteo", x: 0, y: ROT_Y, width: 200, height: 100, radius: [32, 0, 0, 0], flipX: true, fill: { type: "linear", angle: 90, stops: ["#5b4bff", "#ff7a45"] } }], [ROT]);
+      const buttons = () =>
+        p.eval<{ label: string; pressed: string | null; keys: string | null }[]>(
+          `[...document.querySelectorAll('[role="group"][aria-label="Voltear"] button')].map((b) => ({ label: b.getAttribute("aria-label"), pressed: b.getAttribute("aria-pressed"), keys: b.getAttribute("aria-keyshortcuts") }))`,
+        );
+      let bs = await buttons();
+      expect(NAME, JSON.stringify(bs) === JSON.stringify([{ label: "Voltear en horizontal", pressed: "true", keys: "Shift+H" }, { label: "Voltear en vertical", pressed: "false", keys: "Shift+V" }]), `botones: ${JSON.stringify(bs)}`);
+      await clickEl(p, `document.querySelector('button[aria-label="Voltear en vertical"]')`);
+      await p.wait(400);
+      bs = await buttons();
+      expect(NAME, (await fxNode(ROT)).flipY === true && bs[1]?.pressed === "true", `tras el clic: flipY ${(await fxNode(ROT)).flipY}, aria-pressed ${bs[1]?.pressed}`);
+      const t = await toastInfo(p);
+      expect(NAME, !t.texts.some((x) => x.startsWith("Volteada")), `el botón del Inspector no debe anunciar: ${JSON.stringify(t.texts)}`);
+      // Menú contextual sobre el nodo.
+      await p.eval(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${ROT}"]'); const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); })()`);
+      await p.wait(300);
+      const items = await p.eval<{ text: string; keys: string | null; chip: string; disabled: boolean }[]>(
+        `[...document.querySelectorAll('[role="menuitem"]')].filter((m) => m.textContent.startsWith("Voltear")).map((m) => ({ text: m.textContent, keys: m.getAttribute("aria-keyshortcuts"), chip: m.querySelector("span.tabular-nums")?.textContent ?? "", disabled: m.getAttribute("aria-disabled") === "true" }))`,
+      );
+      expect(NAME, items.length === 2, `opciones de voltear en el menú: ${JSON.stringify(items)}`);
+      expect(NAME, items[0]?.text.startsWith("Voltear en horizontal") === true && items[0]?.keys === "Shift+H" && !!items[0]?.chip && !items[0]?.disabled, `opción horizontal: ${JSON.stringify(items[0])}`);
+      expect(NAME, items[1]?.text.startsWith("Voltear en vertical") === true && items[1]?.keys === "Shift+V" && !!items[1]?.chip && !items[1]?.disabled, `opción vertical: ${JSON.stringify(items[1])}`);
+    },
+    after: closeRotStates,
+  },
+  "rotate-autolayout": {
+    about: "Hijo de un auto layout girado 45° desde el Inspector: los hermanos no se mueven; tirador se + 4 zonas de rotación",
+    run: async (p) => {
+      const NAME = "rotate-autolayout";
+      const kid = (id: string, color: string) => ({ id, type: "rect", name: id.slice(-1).toUpperCase(), width: 80, height: 60, radius: 6, fill: color });
+      const AL = `${ROT}-al`;
+      await seedRot(
+        p,
+        [{ id: AL, type: "frame", name: "Fila", x: 0, y: ROT_Y, layout: "horizontal", gap: 16, padding: 24, radius: 12, fill: "#f4f4f6", children: [kid(`${AL}-a`, "#5b4bff"), kid(`${AL}-b`, "#ff7a45"), kid(`${AL}-c`, "#2bd49e")] }],
+        [`${AL}-b`],
+        [AL],
+      );
+      const rects = () => p.eval<number[][]>(`[${["a", "c"].map((s) => `"${AL}-${s}"`).join(",")}].map((id) => { const r = document.querySelector('[data-jav-world] [data-jav-id="' + id + '"]').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })`);
+      const before = await rects();
+      await typeRotation(p, "45");
+      const after = await rects();
+      expect(NAME, JSON.stringify(before) === JSON.stringify(after), `los hermanos se movieron: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+      expect(NAME, (await fxNode(`${AL}-b`)).rotation === 45, `rotation del hijo: ${(await fxNode(`${AL}-b`)).rotation}`);
+      const handles = (await rotGeom(p, `${AL}-b`)).handles;
+      const want = ["rotate-ne", "rotate-nw", "rotate-se", "rotate-sw", "se"];
+      expect(NAME, JSON.stringify(Object.keys(handles).sort()) === JSON.stringify(want), `tiradores: ${JSON.stringify(Object.keys(handles).sort())} (esperaba ${JSON.stringify(want)})`);
+    },
+    after: closeRotStates,
+  },
+  "rotate-instance": {
+    about: "Hijo de una instancia girado −12.5° desde el Inspector: se guarda como override y se ve la nota de override",
+    run: async (p) => {
+      const NAME = "rotate-instance";
+      const COMP = `${ROT}-comp`;
+      const INST = `${ROT}-inst`;
+      await seedRot(
+        p,
+        [
+          {
+            id: COMP, type: "frame", name: "Tarjeta", reusable: true, x: 0, y: ROT_Y, width: 240, layout: "vertical", gap: 8, padding: 20, radius: 12, fill: "#ffffff",
+            children: [
+              { id: `${COMP}-title`, type: "text", text: "Plan Pro", fontSize: 20, fontWeight: 700, color: "#111111" },
+              { id: `${COMP}-body`, type: "text", text: "Agentes ilimitados.", fontSize: 14, color: "#555555" },
+            ],
+          },
+          { id: INST, type: "instance", ref: COMP, x: 300, y: ROT_Y },
+        ],
+        [`${INST}/${COMP}-title`],
+      );
+      await typeRotation(p, "-12.5");
+      const inst = await fxNode(INST);
+      const ov = (inst.overrides as Record<string, Record<string, unknown>> | undefined)?.[`${COMP}-title`];
+      expect(NAME, ov?.rotation === -12.5, `override del título: ${JSON.stringify(inst.overrides)}`);
+      const comp = (await rpc<{ nodes: Record<string, unknown>[] }>("getNodes", { ids: [`${COMP}-title`], depth: 0 })).nodes[0] ?? {};
+      expect(NAME, comp.rotation === undefined, `el título del componente cambió: rotation ${comp.rotation}`);
+      const note = await p.eval<boolean>(`[...document.querySelectorAll("aside p")].some((e) => e.textContent.includes("los cambios se guardan como override"))`);
+      expect(NAME, note, "no se ve la nota «los cambios se guardan como override»");
+      const t = await canvasTransform(p, `${INST}/${COMP}-title`);
+      expect(NAME, t !== "none", `el título de la instancia no gira en el canvas (${t})`);
+    },
+    after: closeRotStates,
+  },
+  "rotate-screenshot": {
+    about: "jav_screenshot (RPC) de un frame girado 30°: imagen completa del AABB (no recortada) y sin errores de JS",
+    run: async (p) => {
+      const NAME = "rotate-screenshot";
+      await seedRot(
+        p,
+        [{ id: ROT, type: "frame", name: "Girado", x: 0, y: ROT_Y, width: 300, height: 200, rotation: 30, padding: 24, layout: "vertical", fill: "#5b4bff", children: [{ id: `${ROT}-t`, type: "text", text: "30°", fontSize: 40, fontWeight: 700, color: "#ffffff" }] }],
+        [ROT],
+      );
+      let shot: { data?: string } | null = null;
+      try {
+        shot = await rpc<{ data?: string }>("screenshot", { id: ROT, context: 0 });
+      } catch (err) {
+        expect(NAME, false, `screenshot falló: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      expect(NAME, !!shot?.data, "screenshot no devolvió imagen");
+      if (!shot?.data) return;
+      const png = Buffer.from(shot.data, "base64");
+      writeFileSync(join(OUT, `${NAME}-rpc.png`), png);
+      const W = png.readUInt32BE(16);
+      const H = png.readUInt32BE(20);
+      // rotatedAabb(300, 200, 30) = 359.81 × 323.21: misma proporción a cualquier escala.
+      const aw = 300 * Math.cos(Math.PI / 6) + 200 * 0.5;
+      const ah = 300 * 0.5 + 200 * Math.cos(Math.PI / 6);
+      const scale = W / aw;
+      expect(NAME, scale >= 0.95 && Math.abs(H - ah * scale) <= 3, `imagen ${W}×${H}: no es el AABB ${aw.toFixed(1)}×${ah.toFixed(1)} (escala ${scale.toFixed(2)})`);
+      // No recortada: las cuatro filas/columnas del borde tocan el rombo solo en un vértice (pocos píxeles opacos).
+      const edges = await p.eval<{ top: number; bottom: number; left: number; right: number; inside: number } | null>(`(async () => {
+        const img = new Image();
+        img.src = "data:image/png;base64,${shot.data}";
+        await img.decode();
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        const opaque = (x, y) => d[(y * c.width + x) * 4 + 3] > 100;
+        const row = (y) => { let n = 0; for (let x = 0; x < c.width; x++) n += opaque(x, y) ? 1 : 0; return n / c.width; };
+        const col = (x) => { let n = 0; for (let y = 0; y < c.height; y++) n += opaque(x, y) ? 1 : 0; return n / c.height; };
+        // Banda de 3 px por borde: el vértice del rectángulo girado (sin radio) está dentro.
+        const band = (f, a, b) => Math.max(f(a), f(b), f(Math.floor((a + b) / 2)));
+        return { top: band(row, 0, 2), bottom: band(row, c.height - 3, c.height - 1), left: band(col, 0, 2), right: band(col, c.width - 3, c.width - 1), inside: opaque(Math.floor(c.width / 2), Math.floor(c.height / 2)) ? 1 : 0 };
+      })()`);
+      expect(NAME, !!edges && edges.inside === 1, `el centro de la captura no es el frame: ${JSON.stringify(edges)}`);
+      if (edges) for (const side of ["top", "bottom", "left", "right"] as const) expect(NAME, edges[side] > 0 && edges[side] < 0.25, `borde ${side} de la captura: ${(edges[side] * 100).toFixed(0)} % opaco (recortado o con margen)`);
+    },
+    after: closeRotStates,
+  },
+  "rotate-narrow": {
+    about: "Panel derecho a 320 px con una capa girada y volteada: la fila Rotación + dos botones cabe sin scroll horizontal",
+    run: async (p) => {
+      const NAME = "rotate-narrow";
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      await seedRot(p, [{ id: ROT, type: "rect", name: "Rectángulo con un nombre bastante largo", x: 0, y: ROT_Y, width: 200, height: 100, rotation: -12.5, flipX: true, radius: 8, fill: { type: "linear", angle: 90, stops: ["#5b4bff", "#ff7a45"] } }], [ROT]);
+      const r = await p.eval<{ value: string; row: number[]; panel: number[]; page: number[]; right: number; panelRight: number; inputW: number } | null>(`(() => {
+        const input = ${ROT_INPUT};
+        const group = document.querySelector('[role="group"][aria-label="Voltear"]');
+        const row = group?.parentElement;
+        const sc = row?.closest(".overflow-y-auto");
+        const aside = row?.closest("aside");
+        if (!input || !row || !sc || !aside) return null;
+        return {
+          value: input.value,
+          row: [row.scrollWidth, row.clientWidth],
+          panel: [sc.scrollWidth, sc.clientWidth],
+          page: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
+          right: Math.round(group.getBoundingClientRect().right),
+          panelRight: Math.round(sc.getBoundingClientRect().right),
+          inputW: Math.round(input.getBoundingClientRect().width),
+        };
+      })()`);
+      expect(NAME, !!r, "no encontré la fila Rotación en el Inspector");
+      if (!r) return;
+      expect(NAME, r.value === "-12.5°", `campo Rotación: «${r.value}» (esperaba -12.5°)`);
+      expect(NAME, r.row[0]! <= r.row[1]!, `scroll horizontal en la fila (${r.row[0]} > ${r.row[1]})`);
+      expect(NAME, r.panel[0]! <= r.panel[1]!, `scroll horizontal en el panel (${r.panel[0]} > ${r.panel[1]})`);
+      expect(NAME, r.page[0]! <= r.page[1]!, `scroll horizontal en la página (${r.page[0]} > ${r.page[1]})`);
+      expect(NAME, r.right <= r.panelRight, `los botones se salen del panel (${r.right} > ${r.panelRight})`);
+      expect(NAME, r.inputW >= 56, `el campo Rotación quedó muy estrecho (${r.inputW} px)`);
+    },
+    after: closeRotStates,
+  },
 };
 
 /** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
@@ -2859,6 +3208,172 @@ async function fxCaptureProbe(p: Page) {
     return out;
   })()`);
   return rows;
+}
+
+// ——— Ayudantes de los estados de la spec 013 (rotación y voltear) ———
+
+const ROT = "shot-rot";
+/** Lejos del resto del documento: ⇧2 encuadra solo lo sembrado. */
+const ROT_Y = 40000;
+let rotSeeded: string[] = [];
+/** Campo «Rotación» del Inspector (expresión JS). */
+const ROT_INPUT = `document.querySelector('aside input[aria-label="Rotación"]')`;
+/** Registro de los mensajes `ops` que el editor manda por el socket (`window.__javOps`), vaciado al llamarlo. */
+const WATCH_OPS = `(() => {
+  if (!WebSocket.prototype.__javWatch) {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (d) {
+      try { const m = JSON.parse(String(d)); if (m.type === "ops") (window.__javOps ??= []).push(m); } catch {}
+      return send.call(this, d);
+    };
+    WebSocket.prototype.__javWatch = true;
+  }
+  window.__javOps = [];
+  return true;
+})()`;
+
+/** Quita lo sembrado por el estado de rotación anterior. */
+async function dropRot() {
+  if (!rotSeeded.length) return;
+  const ids = rotSeeded;
+  rotSeeded = [];
+  await rpc("batch", { ops: ids.map((id) => ({ op: "delete", id })) }).catch(() => undefined);
+}
+
+async function closeRotStates(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropRot();
+  await p.wait(600); // que el borrado llegue al editor antes de encuadrar
+  // ⇧1: los estados siguientes no heredan la cámara acercada a y = 40000.
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("!", "Digit1", 49, 8);
+  await p.wait(300);
+}
+
+/**
+ * Siembra raíces por RPC (sin agente), las encuadra con ⇧2 y deja seleccionados `select` (por Capas; `ancestors`
+ * despliega padres). Arranca el registro de `ops` antes de seleccionar: seleccionar no debe escribir nada.
+ */
+async function seedRot(p: Page, nodes: Record<string, unknown>[], select: string[], ancestors: string[] = []) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropRot();
+  await rpc("batch", { ops: nodes.map((node) => ({ op: "insert", node })) });
+  rotSeeded = nodes.map((n) => String(n.id));
+  await p.wait(2900); // deja pasar el resaltado de agente
+  for (const [i, id] of rotSeeded.entries()) await selectLayer(p, id, [], i > 0);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  // ⇧2 acerca hasta llenar el viewport: un paso atrás deja sitio a las zonas de rotación de las esquinas.
+  await p.keyMod("-", "Minus", 189, 4);
+  await p.wait(300);
+  await p.eval(WATCH_OPS);
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  for (const [i, id] of select.entries()) {
+    if (!id.includes("/")) {
+      await selectLayer(p, id, ancestors, i > 0);
+      continue;
+    }
+    // Hijo de instancia: Capas no lo lista; ⌘-clic en el canvas selecciona la capa más profunda.
+    const c = await p.eval<RotPoint | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+    if (!c) throw new Error(`no encontré ${id} en el canvas`);
+    await mouse(p, "mousePressed", c.x, c.y, 4);
+    await mouse(p, "mouseReleased", c.x, c.y, 4);
+    await p.wait(300);
+  }
+  await p.tab("Diseño");
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.wait(200);
+}
+
+/** Escribe en «Rotación» y confirma con Enter (como la persona). */
+async function typeRotation(p: Page, value: string) {
+  await p.eval(`(() => {
+    const el = ${ROT_INPUT};
+    if (!el) return false;
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  await p.wait(80);
+  await p.key("Enter", "Enter", 13);
+  await p.wait(500);
+}
+
+type RotPoint = { x: number; y: number };
+type RotGeom = { cx: number; cy: number; w: number; h: number; t: string; boxT: string | null; sel: string[]; handles: Record<string, string>; zone: RotPoint | null };
+
+/** Geometría en pantalla de un nodo y de su caja de selección: centro, tamaño sin girar, matrices y cursores de los tiradores. */
+const rotGeom = (p: Page, id: string) =>
+  p.eval<RotGeom>(`(() => {
+    const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]');
+    const r = el.getBoundingClientRect();
+    const first = document.querySelector('[data-jav-handle]');
+    const zone = document.querySelector('[data-jav-handle="rotate-ne"]')?.getBoundingClientRect();
+    return {
+      cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: el.offsetWidth, h: el.offsetHeight,
+      t: getComputedStyle(el).transform,
+      boxT: first ? getComputedStyle(first.parentElement).transform : null,
+      sel: [...document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\]')].map((b) => getComputedStyle(b).transform),
+      handles: Object.fromEntries([...document.querySelectorAll('[data-jav-handle]')].map((h) => [h.getAttribute("data-jav-handle"), getComputedStyle(h).cursor.startsWith("url(") ? "rotate" : getComputedStyle(h).cursor])),
+      zone: zone ? { x: zone.left + zone.width / 2, y: zone.top + zone.height / 2 } : null,
+    };
+  })()`);
+
+const matOf = (t: string | null) => (!t || t === "none" ? [1, 0, 0, 1] : t.slice(7, -1).split(",").map(Number).slice(0, 4));
+/** Esquina local (sx, sy ∈ ±1) del nodo en pantalla, con su matriz computada. */
+function cornerOf(g: RotGeom, zoom: number, sx: number, sy: number): RotPoint {
+  const [a, b, c, d] = matOf(g.t) as [number, number, number, number];
+  const lx = (sx * g.w * zoom) / 2;
+  const ly = (sy * g.h * zoom) / 2;
+  return { x: g.cx + a * lx + c * ly, y: g.cy + b * lx + d * ly };
+}
+const zoomOf = (p: Page) => p.eval<number>(`Number(/scale\\(([^)]+)\\)/.exec(document.querySelector('[data-jav-world]').style.transform)?.[1] ?? 1)`);
+const canvasTransform = (p: Page, id: string) => p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-world] [data-jav-id="${id}"]')).transform`);
+
+/** Evento de ratón real (CDP); `mod` 8 = Mayús. */
+const mouse = (p: Page, type: string, x: number, y: number, mod = 0) =>
+  p.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, modifiers: mod, pointerType: "mouse" });
+
+/** Arrastra la zona `rotate-ne` `deg` grados alrededor del centro; devuelve el texto de la píldora antes de soltar (y, con `shot`, captura). */
+async function rotateDrag(p: Page, id: string, deg: number, mod: number, shot?: string) {
+  const g = await rotGeom(p, id);
+  if (!g.zone) throw new Error("no encontré la zona rotate-ne");
+  const a0 = Math.atan2(g.zone.y - g.cy, g.zone.x - g.cx);
+  const rad = Math.hypot(g.zone.x - g.cx, g.zone.y - g.cy);
+  const at = (f: number) => {
+    const a = a0 + ((deg * Math.PI) / 180) * f;
+    return { x: g.cx + rad * Math.cos(a), y: g.cy + rad * Math.sin(a) };
+  };
+  await p.move(g.zone.x, g.zone.y);
+  await p.wait(100);
+  await mouse(p, "mousePressed", g.zone.x, g.zone.y, mod);
+  for (let i = 1; i <= 12; i++) {
+    const q = at(i / 12);
+    await mouse(p, "mouseMoved", q.x, q.y, mod);
+    await p.wait(30);
+  }
+  await p.wait(200);
+  const pill = await p.eval<string>(`[...document.querySelectorAll('.tabular-nums')].map((e) => e.textContent.trim()).find((t) => /^-?\\d+°$/.test(t)) ?? ""`);
+  if (shot) writeFileSync(join(OUT, `${shot}.png`), Buffer.from(String((await p.send("Page.captureScreenshot", { format: "png" }) as { result?: { data?: string } }).result?.data), "base64"));
+  const end = at(1);
+  await mouse(p, "mouseReleased", end.x, end.y, mod);
+  await p.wait(500);
+  return pill;
+}
+
+/** Arrastra un tirador de redimensionado `dx, dy` px de pantalla. */
+async function resizeDrag(p: Page, handle: string, dx: number, dy: number) {
+  const h = await p.eval<RotPoint>(`(() => { const r = document.querySelector('[data-jav-handle="${handle}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await p.move(h.x, h.y);
+  await mouse(p, "mousePressed", h.x, h.y);
+  for (let i = 1; i <= 5; i++) {
+    await mouse(p, "mouseMoved", h.x + (dx * i) / 5, h.y + (dy * i) / 5);
+    await p.wait(30);
+  }
+  await mouse(p, "mouseReleased", h.x + dx, h.y + dy);
+  await p.wait(500);
 }
 
 // ——— Ayudantes de los estados de la spec 012 (rellenos, bordes y efectos) ———
@@ -3375,9 +3890,10 @@ const KEEP_FOCUS = new Set([
   "paint-gradient",
   "inspector-strokes",
   "inspector-effects",
+  "flip-inspector",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["inspector-text-narrow", "inspector-fx-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["inspector-text-narrow", "inspector-fx-narrow", "rotate-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 

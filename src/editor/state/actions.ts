@@ -404,7 +404,8 @@ export function ungroup() {
     const node = locate(doc, selection[0])?.node;
     if (!node) return;
     const kids = node.children?.map((c) => c.id) ?? [];
-    sendOps(ungroupOps(doc, node.id, boundsOf(kids, camera.zoom)), "Desagrupar");
+    // El propio frame también se mide: si gira sin tamaño numérico (hug/fill), ungroupOps necesita su caja.
+    sendOps(ungroupOps(doc, node.id, boundsOf([...kids, node.id], camera.zoom)), "Desagrupar");
     useEditor.getState().setSelection(kids);
   });
 }

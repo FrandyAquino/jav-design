@@ -1,15 +1,17 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Diamond } from "lucide-react";
-import { nodeEl, rectIn, type ScreenRect } from "../../lib/dom.ts";
+import { nodeEl, orientedRect, rectIn, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
 import { isAbsolute, isLocked, layerName, pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import { AgentCursors, agentColor } from "./AgentPresence.tsx";
+import { CORNERS, handlePosition, resizeCursor, rotateCursor, rotateZonePosition } from "./handleModel.ts";
 
 interface Measured {
-  selection: { id: string; r: ScreenRect; component: boolean; instance: boolean }[];
-  hover: ScreenRect | null;
-  flash: { id: string; r: ScreenRect; agent: string }[];
+  /** `o`: caja orientada (gira con el nodo); `r`: AABB visual, para colocar la píldora sin girarla. */
+  selection: { id: string; o: OrientedRect; r: ScreenRect; component: boolean; instance: boolean }[];
+  hover: OrientedRect | null;
+  flash: { id: string; o: OrientedRect; agent: string }[];
   labels: { id: string; r: ScreenRect; name: string; component: boolean }[];
 }
 
@@ -23,9 +25,11 @@ interface OverlayProps {
   box: { r: ScreenRect; kind: "create" | "marquee" } | null;
   guides: Guide[];
   dropLine: ScreenRect | null;
+  /** Ángulo mientras se arrastra el tirador de rotación: la píldora lo muestra en vez de las medidas. */
+  rotating?: number | null;
 }
 
-export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
+export function Overlay({ viewportRef, box, guides, dropLine, rotating = null }: OverlayProps) {
   const [m, setM] = useState<Measured>(EMPTY);
   const editingText = useEditor((s) => s.editingText);
   const doc = useEditor((s) => s.doc);
@@ -39,22 +43,23 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
       const s = useEditor.getState();
       if (!s.doc) return;
       const box = vp.getBoundingClientRect();
+      const zoom = s.camera.zoom || 1;
       const now = Date.now();
       let deadline: number | undefined;
       const next: Measured = { selection: [], hover: null, flash: [], labels: [] };
       for (const id of s.selection) {
         const el = nodeEl(id);
-        if (el) next.selection.push({ id, r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance") });
+        if (el) next.selection.push({ id, o: orientedRect(el, box, zoom), r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance") });
       }
       if (s.hover && !s.selection.includes(s.hover)) {
         const el = nodeEl(s.hover);
-        if (el) next.hover = rectIn(el, box);
+        if (el) next.hover = orientedRect(el, box, zoom);
       }
       for (const [id, f] of Object.entries(s.flash)) {
         if (f.until <= now) continue;
         deadline = Math.min(deadline ?? Infinity, f.until);
         const el = nodeEl(id);
-        if (el) next.flash.push({ id, r: rectIn(el, box), agent: f.agent });
+        if (el) next.flash.push({ id, o: orientedRect(el, box, zoom), agent: f.agent });
       }
       for (const n of pageRoots(s.doc, s.pageId)) {
         const el = nodeEl(n.id);
@@ -72,7 +77,11 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
   const single = m.selection.length === 1 && !editingText ? m.selection[0] : null;
   const absolute = single && doc ? isAbsolute(doc, single.id) : false;
   // Bloqueado: se ve seleccionado pero sin tiradores.
-  const handles = !single || (doc && isLocked(doc, single.id)) ? [] : absolute ? (["nw", "ne", "sw", "se"] as const) : (["se"] as const);
+  const locked = !single || (doc && isLocked(doc, single.id));
+  const handles = locked ? [] : absolute ? CORNERS : (["se"] as const);
+  // Zonas de rotación en las cuatro esquinas, también en auto layout y dentro de instancias (D6).
+  const zones = locked ? [] : CORNERS;
+  const zoom = useEditor.getState().camera.zoom || 1;
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -101,20 +110,15 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
         );
       })}
 
-      {m.hover && <Box r={m.hover} className="border border-accent/70" />}
+      {m.hover && <OrientedBox o={m.hover} className="border border-accent/70" />}
 
       {/* Lo que acaba de editar un agente: contorno con su color (el nombre lo lleva su cursor). */}
       {m.flash.map((f) => (
-        <div
-          key={f.id}
-          aria-hidden
-          className="jav-flash absolute rounded-sm border-2 border-dashed"
-          style={{ left: f.r.x, top: f.r.y, width: f.r.w, height: f.r.h, borderColor: agentColor(f.agent) }}
-        />
+        <OrientedBox key={f.id} o={f.o} className="jav-flash rounded-sm border-2 border-dashed" style={{ borderColor: agentColor(f.agent) }} />
       ))}
 
       {m.selection.map((s) => (
-        <Box key={s.id} r={s.r} className={`border-[1.5px] ${s.component || s.instance ? "border-component" : "border-accent"}`} />
+        <OrientedBox key={s.id} o={s.o} className={`border-[1.5px] ${s.component || s.instance ? "border-component" : "border-accent"}`} />
       ))}
 
       {single && (
@@ -122,23 +126,35 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
           className={`absolute rounded px-1.5 py-1 text-[11px] leading-none font-medium tabular-nums ${single.component || single.instance ? "bg-component text-canvas" : "bg-accent text-white"}`}
           style={{ left: single.r.x + single.r.w / 2, top: single.r.y + single.r.h + 6, transform: "translateX(-50%)" }}
         >
-          {Math.round(single.r.w / (useEditor.getState().camera.zoom || 1))} × {Math.round(single.r.h / (useEditor.getState().camera.zoom || 1))}
+          {rotating !== null ? `${rotating}°` : `${Math.round(single.o.w / zoom)} × ${Math.round(single.o.h / zoom)}`}
         </div>
       )}
 
-      {single &&
-        handles.map((h) => (
-          <div
-            key={h}
-            data-jav-handle={h}
-            className="pointer-events-auto absolute size-2 rounded-[2px] border-[1.5px] border-accent bg-white"
-            style={{
-              left: single.r.x + (h.includes("e") ? single.r.w : 0) - 4,
-              top: single.r.y + (h.includes("s") ? single.r.h : 0) - 4,
-              cursor: h === "nw" || h === "se" ? "nwse-resize" : "nesw-resize",
-            }}
-          />
-        ))}
+      {/* Tiradores y zonas de rotación: hijos de una caja sin borde que gira con el nodo (esquinas locales). */}
+      {single && (zones.length > 0 || handles.length > 0) && (
+        <OrientedBox o={single.o}>
+          {zones.map((c) => {
+            const z = rotateZonePosition(c, single.o.w, single.o.h);
+            return (
+              <div
+                key={`rotate-${c}`}
+                data-jav-handle={`rotate-${c}`}
+                aria-hidden
+                className="pointer-events-auto absolute"
+                style={{ left: z.left, top: z.top, width: z.size, height: z.size, cursor: rotateCursor(c, single.o.m) }}
+              />
+            );
+          })}
+          {handles.map((h) => (
+            <div
+              key={h}
+              data-jav-handle={h}
+              className="pointer-events-auto absolute size-2 rounded-[2px] border-[1.5px] border-accent bg-white"
+              style={{ ...handlePosition(h, single.o.w, single.o.h), cursor: resizeCursor(h, single.o.m) }}
+            />
+          ))}
+        </OrientedBox>
+      )}
 
       {box && <Box r={box.r} className={box.kind === "marquee" ? "border border-accent/80 bg-accent/8" : "border border-accent bg-accent/10"} />}
 
@@ -156,6 +172,27 @@ export function Overlay({ viewportRef, box, guides, dropLine }: OverlayProps) {
           style={{ left: dropLine.x - (dropLine.w ? 0 : 1), top: dropLine.y - (dropLine.h ? 0 : 1), width: dropLine.w || 2, height: dropLine.h || 2 }}
         />
       )}
+    </div>
+  );
+}
+
+const isIdentity = (m: OrientedRect["m"]) => m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1;
+
+/** Caja que gira con el nodo: centrada en su centro, con su tamaño sin transformar y su matriz lineal. Sin giro no lleva `transform`. */
+function OrientedBox({ o, className = "", style, children }: { o: OrientedRect; className?: string; style?: CSSProperties; children?: ReactNode }) {
+  return (
+    <div
+      className={`absolute ${className}`}
+      style={{
+        left: o.cx - o.w / 2,
+        top: o.cy - o.h / 2,
+        width: o.w,
+        height: o.h,
+        ...(isIdentity(o.m) ? {} : { transform: `matrix(${o.m.join(", ")}, 0, 0)` }),
+        ...style,
+      }}
+    >
+      {children}
     </div>
   );
 }

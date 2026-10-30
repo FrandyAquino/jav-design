@@ -40,3 +40,23 @@ test("hijo de instancia: solo mirar; contenedor según parentOf", () => {
   assert.equal(item(menu, "selectParent")!.disabled, undefined);
   assert.equal(item(menu, "zoomSelection")!.disabled, undefined);
 });
+
+test("voltear: dos opciones tras auto layout, con sus atajos; deshabilitadas si todo está bloqueado", () => {
+  const doc = starterDocument();
+  const menu = buildMenu(doc, ["cta"], noParent, true);
+  const group = menu.find((s) => s.some((i) => i.action === "autoLayout"))!;
+  assert.deepEqual(group.slice(-2).map((i) => [i.action, i.label, i.keys]), [
+    ["flipH", "Voltear en horizontal", "Shift+H"],
+    ["flipV", "Voltear en vertical", "Shift+V"],
+  ]);
+  assert.equal(item(menu, "flipH")!.disabled, undefined);
+  // Dentro de una instancia también se puede (override).
+  assert.equal(item(buildMenu(doc, ["cta/btn-label"], () => "cta", true), "flipV")!.disabled, undefined);
+
+  const locked = applyOps(doc, [{ op: "update", id: "cta", props: { locked: true } }]).doc;
+  const blocked = buildMenu(locked, ["cta", "cta/btn-label"], noParent, true);
+  assert.equal(item(blocked, "flipH")!.disabled, "Las capas bloqueadas no se pueden voltear");
+  assert.equal(item(blocked, "flipV")!.disabled, "Las capas bloqueadas no se pueden voltear");
+  // Con alguna sin bloquear, se puede (las bloqueadas se saltan).
+  assert.equal(item(buildMenu(locked, ["cta", "stat-1"], noParent, true), "flipH")!.disabled, undefined);
+});

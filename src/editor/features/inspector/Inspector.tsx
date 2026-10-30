@@ -22,6 +22,7 @@ import { PagePanel } from "./PagePanel.tsx";
 import { FIT_OPTIONS } from "./paintModel.ts";
 import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
+import { TransformRow } from "./TransformRow.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
 import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
 
@@ -143,6 +144,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         )}
         <SizeInput label="W" value={node.width ?? defaultSize(node, "width")} measured={measuredW} onCommit={(v) => commit({ width: v })} />
         <SizeInput label="H" value={node.height ?? defaultSize(node, "height")} measured={measuredH} onCommit={(v) => commit({ height: v })} />
+        <TransformRow id={id} node={node} />
       </Section>
 
       {isFrame && <AutoLayoutSection id={id} node={node} />}

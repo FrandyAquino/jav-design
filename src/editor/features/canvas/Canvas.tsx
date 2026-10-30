@@ -19,9 +19,11 @@ import { isMac } from "../../ui/tooltipModel.ts";
 import { DocumentFonts } from "./DocumentFonts.tsx";
 import { NodeView } from "./NodeView.tsx";
 import { Overlay, type Guide } from "./Overlay.tsx";
+import { resizePatch, rotateTo, startResize, startRotate, type ResizeDrag, type RotateDrag } from "./transformDrag.ts";
 
 type Point = { x: number; y: number };
 type Handle = "nw" | "ne" | "sw" | "se";
+const HANDLES: readonly string[] = ["nw", "ne", "sw", "se"];
 type WorldRect = { x: number; y: number; w: number; h: number };
 
 interface SnapTargets {
@@ -32,7 +34,8 @@ interface SnapTargets {
 type Drag =
   | { kind: "pan"; start: Point; camera: Camera }
   | { kind: "move"; start: Point; items: { id: string; x: number; y: number }[]; moved: boolean; box: WorldRect | null; snap: SnapTargets | null }
-  | { kind: "resize"; handle: Handle; start: Point; id: string; x: number; y: number; w: number; h: number; absolute: boolean }
+  | ResizeDrag
+  | RotateDrag
   | { kind: "create"; tool: Tool; start: Point; current: Point; parent: string | null; origin: Point; flow: boolean }
   | { kind: "marquee"; start: Point; base: string[] }
   | { kind: "reorder"; id: string; parent: string; horizontal: boolean; start: Point; moved: boolean; index: number | null };
@@ -103,6 +106,8 @@ export function Canvas() {
   const [boxRect, setBoxRect] = useState<{ r: ScreenRect; kind: "create" | "marquee" } | null>(null);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [dropLine, setDropLine] = useState<ScreenRect | null>(null);
+  // Mientras se rota: ángulo para la píldora y cursor fijo en todo el viewport (D6).
+  const [rotating, setRotating] = useState<{ angle: number; cursor: string } | null>(null);
 
   const toWorld = useCallback((clientX: number, clientY: number): Point => {
     const r = viewportRef.current!.getBoundingClientRect();
@@ -333,20 +338,18 @@ export function Canvas() {
     const handle = target.closest<HTMLElement>("[data-jav-handle]");
     if (handle && state.selection.length === 1) {
       const id = state.selection[0];
-      const found = locate(state.doc, id);
-      const el = nodeEl(id);
-      if (!found || !el) return;
-      drag.current = {
-        kind: "resize",
-        handle: handle.dataset.javHandle as Handle,
-        start: world,
-        id,
-        x: found.node.x ?? 0,
-        y: found.node.y ?? 0,
-        w: el.offsetWidth,
-        h: el.offsetHeight,
-        absolute: isAbsolute(state.doc, id),
-      };
+      const kind = handle.dataset.javHandle ?? "";
+      if (kind.startsWith("rotate-")) {
+        const d = startRotate(state.doc, id, { x: e.clientX, y: e.clientY });
+        if (!d) return;
+        drag.current = d;
+        // El cursor de la zona se queda fijo durante todo el arrastre, aunque el puntero salga de ella.
+        setRotating({ angle: d.r0, cursor: getComputedStyle(handle).cursor });
+        return;
+      }
+      if (!HANDLES.includes(kind)) return;
+      const d = startResize(state.doc, id, kind as Handle, world);
+      if (d) drag.current = d;
       return;
     }
 
@@ -432,18 +435,12 @@ export function Canvas() {
       for (const it of d.items) patches[it.id] = { x: it.x + dx, y: it.y + dy };
       state.setPatches(patches);
     } else if (d.kind === "resize") {
-      const dx = world.x - d.start.x;
-      const dy = world.y - d.start.y;
-      const west = d.handle.includes("w");
-      const north = d.handle.includes("n");
-      const w = Math.max(1, Math.round(west ? d.w - dx : d.w + dx));
-      const h = Math.max(1, Math.round(north ? d.h - dy : d.h + dy));
-      const patch: Partial<NodeProps> = { width: w, height: h };
-      if (d.absolute) {
-        if (west) patch.x = Math.round(d.x + d.w - w);
-        if (north) patch.y = Math.round(d.y + d.h - h);
-      }
-      state.setPatches({ [d.id]: patch });
+      state.setPatches({ [d.id]: resizePatch(d, world) });
+    } else if (d.kind === "rotate") {
+      const rotation = rotateTo(d, { x: e.clientX, y: e.clientY }, e.shiftKey);
+      if (rotation === null) return;
+      state.setPatches({ [d.id]: { rotation } });
+      setRotating((r) => (r && r.angle === rotation ? r : { angle: rotation, cursor: r?.cursor ?? "crosshair" }));
     } else if (d.kind === "create" || d.kind === "marquee") {
       if (d.kind === "create") d.current = world;
       const a = toScreen(d.start);
@@ -481,6 +478,7 @@ export function Canvas() {
     setGuides([]);
     setBoxRect(null);
     setDropLine(null);
+    setRotating(null);
     if (!d || !state.doc) return;
 
     if (d.kind === "move" && d.moved) {
@@ -489,6 +487,10 @@ export function Canvas() {
     } else if (d.kind === "resize") {
       const props = state.patches[d.id];
       if (props) sendOps([{ op: "update", id: d.id, props }], "Redimensionar");
+    } else if (d.kind === "rotate") {
+      // Un clic sin mover no envía nada; 0° quita la clave (forma canónica).
+      if (d.moved && d.rotation !== d.r0) sendOps([{ op: "update", id: d.id, props: { rotation: d.rotation === 0 ? null : d.rotation } }], "Rotar");
+      else state.setPatches({});
     } else if (d.kind === "reorder") {
       state.setPatches({});
       if (!d.moved || d.index === null) return;
@@ -573,7 +575,7 @@ export function Canvas() {
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje para el agente"]')?.focus()));
   };
 
-  const cursor = panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair";
+  const cursor = rotating ? rotating.cursor : panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair";
   const grid = 24 * camera.zoom;
   // Con la cuadrícula muy apretada los puntos taparían el fondo: por debajo de 8 px no se dibujan.
   const dots = showGrid && grid >= 8;
@@ -638,7 +640,7 @@ export function Canvas() {
       >
         {roots.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
-      <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} />
+      <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} />
       <DocumentFonts />
       {doc && roots.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">

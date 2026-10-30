@@ -1,8 +1,9 @@
 import { toPng } from "html-to-image";
 import { pageById, pageOf } from "../../core/model/pages.ts";
+import { rotatedAabb, type Mat2 } from "../../core/model/transform.ts";
 import { resolveColor } from "../../core/render/resolve.ts";
 import { waitForIcons } from "../lib/canvasIcons.ts";
-import { worldEl } from "../lib/dom.ts";
+import { linearMatrixOf, linearOfTransform, worldEl } from "../lib/dom.ts";
 import { combinedCaptureWarnings, isolatedCaptureWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
 import { waitForFonts } from "./fonts.ts";
 import { useEditor } from "../state/store.ts";
@@ -106,10 +107,25 @@ function fitScale(width: number, height: number, scale: number) {
 
 type WorldRect = { x: number; y: number; w: number; h: number };
 
-/** Escala del mundo medida en el DOM sobre un elemento con tamaño (la de la cámara puede ir un frame atrasada). */
-function zoomOf(el: HTMLElement) {
-  const measured = el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 0;
+/**
+ * Escala del mundo leída de su `transform` computado (la cámara del store puede ir un frame atrasada).
+ * No se mide sobre un nodo: uno girado daría un zoom falso. Sin `transform` (el mundo del escenario), 1.
+ */
+function zoomOf(world: HTMLElement) {
+  const transform = getComputedStyle(world).transform;
+  if (!transform || transform === "none") return 1;
+  const [a, b] = linearOfTransform(transform);
+  const measured = Math.hypot(a, b);
   return measured > 0 && Number.isFinite(measured) ? measured : useEditor.getState().camera.zoom || 1;
+}
+
+const isIdentity = (m: Mat2) => m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1;
+
+/** Caja visual (AABB) de una caja w×h con la matriz lineal acumulada `m`; `null` sin transformación. */
+function visualSize(m: Mat2, w: number, h: number): { w: number; h: number } | null {
+  if (isIdentity(m)) return null;
+  const aabb = rotatedAabb(w, h, (Math.atan2(m[1], m[0]) * 180) / Math.PI);
+  return { w: Math.max(1, Math.round(aabb.w)), h: Math.max(1, Math.round(aabb.h)) };
 }
 
 const visible = (el: Element): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0 && el.offsetWidth > 0 && el.offsetHeight > 0;
@@ -169,18 +185,36 @@ async function settle(root: HTMLElement, label: string): Promise<string | null> 
 
 /** Nodo aislado en el origen (context = 0). */
 async function captureNode(el: HTMLElement, scale: number): Promise<ScreenshotResult> {
-  const width = el.offsetWidth;
-  const height = el.offsetHeight;
+  const m = linearMatrixOf(el);
+  const own = { w: el.offsetWidth, h: el.offsetHeight };
+  const visual = visualSize(m, own.w, own.h);
+  const width = visual?.w ?? own.w;
+  const height = visual?.h ?? own.h;
   const s = fitScale(width, height, scale);
   // Copia fuera de pantalla en el origen: el original depende de su posición en el canvas y del
   // layout del padre (fill), así que se fija el tamaño medido.
   const host = offscreenHost();
   const clone = el.cloneNode(true) as HTMLElement;
   stripMotion(clone);
-  Object.assign(clone.style, { position: "relative", left: "0", top: "0", margin: "0", width: `${width}px`, height: `${height}px`, flex: "none" });
-  host.appendChild(clone);
+  Object.assign(clone.style, { position: "relative", left: "0", top: "0", margin: "0", width: `${own.w}px`, height: `${own.h}px`, flex: "none" });
+  let target = clone;
+  if (visual) {
+    // Girado o volteado (también por un ancestro): el clon lleva la matriz acumulada y va centrado en
+    // una caja del tamaño de su AABB, para que no se recorte.
+    Object.assign(clone.style, {
+      position: "absolute",
+      left: `${(width - own.w) / 2}px`,
+      top: `${(height - own.h) / 2}px`,
+      transform: `matrix(${m[0]}, ${m[1]}, ${m[2]}, ${m[3]}, 0, 0)`,
+      transformOrigin: "50% 50%",
+    });
+    target = document.createElement("div");
+    target.style.cssText = `position:relative;overflow:hidden;width:${width}px;height:${height}px`;
+    target.appendChild(clone);
+  }
+  host.appendChild(target);
   try {
-    const url = await toPng(clone, { pixelRatio: s, width, height, cacheBust: true });
+    const url = await toPng(target, { pixelRatio: s, width, height, cacheBust: true });
     const w = Math.round(width * s);
     const h = Math.round(height * s);
     return { data: base64(url), width: w, height: h, context: 0, nodeRect: { x: 0, y: 0, width: w, height: h }, scale: s };
@@ -221,10 +255,12 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
 
 /** Nodo con `context` px de canvas alrededor, tal como se ve en el lienzo. */
 async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number, background: string): Promise<ScreenshotResult> {
-  const zoom = zoomOf(el);
+  const zoom = zoomOf(world);
   const node = worldMapper(world, zoom)(el.getBoundingClientRect());
-  const w = el.offsetWidth;
-  const h = el.offsetHeight;
+  // Girado: la región y `nodeRect` son su AABB (la esquina ya la da `getBoundingClientRect`).
+  const visual = visualSize(linearMatrixOf(el), el.offsetWidth, el.offsetHeight);
+  const w = visual?.w ?? el.offsetWidth;
+  const h = visual?.h ?? el.offsetHeight;
   const shot = await captureRegion(world, zoom, { x: node.x - context, y: node.y - context, w: w + 2 * context, h: h + 2 * context }, scale, background);
   const c = Math.round(context * shot.scale);
   return { ...shot, context, nodeRect: { x: c, y: c, width: Math.round(w * shot.scale), height: Math.round(h * shot.scale) } };
@@ -234,7 +270,7 @@ async function captureWithContext(el: HTMLElement, world: HTMLElement, context: 
 async function capturePage(world: HTMLElement, pageName: string, scale: number, background: string): Promise<ScreenshotResult> {
   const roots = [...world.children].filter(visible);
   if (!roots.length) throw new Error(`la página «${pageName}» no tiene nada visible que capturar`);
-  const zoom = zoomOf(roots[0]);
+  const zoom = zoomOf(world);
   const toWorld = worldMapper(world, zoom);
   const rects = roots.map((r) => toWorld(r.getBoundingClientRect()));
   const x = Math.min(...rects.map((r) => r.x));

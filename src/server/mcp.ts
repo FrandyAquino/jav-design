@@ -207,6 +207,8 @@ server.registerTool(
       "- Texto: fontFamily es una familia de Google Fonts por su nombre exacto del catálogo o una propia del documento (búscalas con jav_list_fonts); " +
       "fontStyle, textDecoration, textTransform, verticalAlign, maxLines y href (texto o frame). Modo de tamaño con width/height (\"hug\", \"fill\" o número). " +
       "Una familia desconocida sale en warnings con una sugerencia. Guía: jav_get_guidelines(\"typography\").\n" +
+      "- rotation (grados, -360…360, positivo = horario, desde el centro) y flipX/flipY (espejo; null quita) no cambian el layout: " +
+      "x/y/width/height siguen siendo la caja sin girar. Para voltear como en Figma, alterna flip y cambia el signo de rotation.\n" +
       "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,
@@ -358,7 +360,7 @@ server.registerTool(
 server.registerTool(
   "jav_find_space",
   {
-    description: "Devuelve una posición libre (x, y) en una página para colocar un frame nuevo sin solapar sus raíces.",
+    description: "Devuelve una posición libre (x, y) en una página para colocar un frame nuevo sin solapar sus raíces (las giradas cuentan con su caja visual).",
     inputSchema: { docId, page, width: z.number(), height: z.number(), gap: z.number().optional() },
   },
   (args) => run(() => call("findSpace", args)),

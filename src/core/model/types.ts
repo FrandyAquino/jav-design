@@ -123,6 +123,12 @@ export interface NodeProps {
   backdropBlur?: NumValue;
   /** Modo de fusión del nodo con lo que tiene debajo dentro de su página. Ausente = "normal". */
   blendMode?: BlendMode;
+  /** Grados en el sentido de las agujas del reloj (convención CSS), alrededor del centro de la caja. Ausente = 0. */
+  rotation?: number;
+  /** Volteo horizontal (espejo respecto al eje vertical de la caja). Ausente = false. */
+  flipX?: boolean;
+  /** Volteo vertical. Ausente = false. */
+  flipY?: boolean;
   clip?: boolean;
   layout?: Layout;
   gap?: NumValue;

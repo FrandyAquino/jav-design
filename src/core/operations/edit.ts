@@ -2,6 +2,7 @@ import type { Op } from "./ops.ts";
 import { expandInstance } from "../render/resolve.ts";
 import { parentLayoutOf } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
+import { apply, composeTransform, nodeMatrix, transformCss } from "../model/transform.ts";
 import type { JavDocument, JavNode, Layout } from "../model/types.ts";
 
 /** Caja de un nodo en coordenadas locales de su padre (medida en el editor). */
@@ -10,6 +11,8 @@ export interface Bounds {
   y: number;
   w: number;
   h: number;
+  /** Caja sin girar en el padre, solo si el nodo o un ancestro está girado o volteado (spec 013 · D9). */
+  inner?: Bounds;
 }
 
 export const CLIPBOARD_MARK = "jav-design/nodes@1";
@@ -49,7 +52,7 @@ export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: 
   return payload.nodes.map((n): Op => {
     const node = withoutIds(n);
     if (free) {
-      const b = payload.bounds[n.id];
+      const b = payload.bounds[n.id]?.inner ?? payload.bounds[n.id];
       node.x = Math.round((n.x ?? b?.x ?? 0) + offset);
       node.y = Math.round((n.y ?? b?.y ?? 0) + offset);
     } else {
@@ -101,6 +104,8 @@ export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string,
   const minY = Math.min(...boxes.map((b) => b.y));
   const maxX = Math.max(...boxes.map((b) => b.x + b.w));
   const maxY = Math.max(...boxes.map((b) => b.y + b.h));
+  // La caja del grupo envuelve lo visible (AABB); la x/y de cada hijo es la de su caja sin girar.
+  const inners = located.map((l, i) => bounds[l.node.id]?.inner ?? boxes[i]);
 
   const group: Record<string, unknown> = { type: "frame", name: autoLayout ? "Auto layout" : "Grupo" };
   let order = located.map((_, i) => i);
@@ -126,14 +131,18 @@ export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string,
     const l = located[i];
     const free = group.layout === undefined;
     const props = free
-      ? { x: Math.round(boxes[i].x - minX), y: Math.round(boxes[i].y - minY) }
+      ? { x: Math.round(inners[i].x - minX), y: Math.round(inners[i].y - minY) }
       : { x: null, y: null };
     if (free || l.node.x !== undefined || l.node.y !== undefined) ops.push({ op: "update", id: l.node.id, props });
   }
   return ops;
 }
 
-/** Saca los hijos de un frame a su padre (conservando su posición visual) y borra el frame. */
+/**
+ * Saca los hijos de un frame a su padre (conservando su posición visual) y borra el frame.
+ * Si el frame está girado o volteado, compone su transformación con la de cada hijo (spec 013 · D9);
+ * para un frame sin ancho/alto numéricos (hug, fill) su caja se lee de `childBounds[id]` si viene.
+ */
 export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<string, Bounds>): Op[] {
   const found = locate(doc, id);
   if (!found) throw new Error(`nodo "${id}" no existe`);
@@ -143,15 +152,42 @@ export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<str
   const freeParent = parentLayout === "root" || parentLayout === "none";
   const fx = found.node.x ?? 0;
   const fy = found.node.y ?? 0;
+  const frame = found.node;
+  const turned = transformCss(frame) !== undefined;
   const ops: Op[] = [];
   children.forEach((c, k) => {
     ops.push({ op: "move", id: c.id, parent: found.parent?.id ?? null, index: found.index + 1 + k });
+    // Frame girado o volteado: el hijo hereda la transformación compuesta (y `null` en lo que ya no trae).
+    const turn: Record<string, unknown> = {};
+    if (turned) {
+      const composed = composeTransform(frame, c);
+      for (const key of ["rotation", "flipX", "flipY"] as const) {
+        if (composed[key] !== undefined) turn[key] = composed[key];
+        else if (c[key] !== undefined) turn[key] = null;
+      }
+    }
     if (freeParent) {
-      const b = childBounds[c.id] ?? { x: c.x ?? 0, y: c.y ?? 0, w: 0, h: 0 };
-      const local = (found.node.layout ?? "none") === "none" ? { x: c.x ?? b.x, y: c.y ?? b.y } : b;
-      ops.push({ op: "update", id: c.id, props: { x: Math.round(fx + local.x), y: Math.round(fy + local.y) } });
+      const measured = childBounds[c.id];
+      const b = measured?.inner ?? measured ?? { x: c.x ?? 0, y: c.y ?? 0, w: 0, h: 0 };
+      const local = (frame.layout ?? "none") === "none" ? { x: c.x ?? b.x, y: c.y ?? b.y } : b;
+      if (!turned) {
+        ops.push({ op: "update", id: c.id, props: { x: Math.round(fx + local.x), y: Math.round(fy + local.y) } });
+      } else {
+        // El centro visual del hijo no se mueve: centro' = centroFrame + Mf·(centroHijo − mitadFrame).
+        const fb = childBounds[id]?.inner ?? childBounds[id];
+        const fw = typeof frame.width === "number" ? frame.width : (fb?.w ?? 0);
+        const fh = typeof frame.height === "number" ? frame.height : (fb?.h ?? 0);
+        const cw = typeof c.width === "number" ? c.width : b.w;
+        const ch = typeof c.height === "number" ? c.height : b.h;
+        const d = apply(nodeMatrix(frame), { x: local.x + cw / 2 - fw / 2, y: local.y + ch / 2 - fh / 2 });
+        const cx = fx + fw / 2 + d.x;
+        const cy = fy + fh / 2 + d.y;
+        ops.push({ op: "update", id: c.id, props: { x: Math.round(cx - cw / 2), y: Math.round(cy - ch / 2), ...turn } });
+      }
     } else if (c.x !== undefined || c.y !== undefined) {
-      ops.push({ op: "update", id: c.id, props: { x: null, y: null } });
+      ops.push({ op: "update", id: c.id, props: { x: null, y: null, ...turn } });
+    } else if (Object.keys(turn).length) {
+      ops.push({ op: "update", id: c.id, props: turn });
     }
   });
   ops.push({ op: "delete", id });

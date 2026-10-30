@@ -688,3 +688,73 @@ test("012 · modo capas: borde interior y sombra inset van en una capa encima de
   assert.doesNotMatch(root, /inset-ring|inset_/);
   assert.match(root, /shadow-\[0px_4px_8px_0px_#000000\]/);
 });
+
+// ── 013 · Rotación y voltear (D4) ──────────────────────────────────────
+
+function turnedCard(): JavNode {
+  return {
+    id: "rot-card", type: "frame", name: "Girada", x: 40, y: 40, width: 200, height: 120, fill: "#ffffff", rotation: 15,
+    layout: "vertical", gap: 8, padding: 16,
+    children: [
+      { id: "rot-text", type: "text", text: "Hola", rotation: -12.5 },
+      { id: "rot-icon", type: "icon", icon: "arrow-right", width: 24, height: 24, flipX: true },
+      { id: "rot-rect", type: "rect", width: 40, height: 20, fill: "#5B4BFF", flipX: true, flipY: true },
+      { id: "rot-flipy", type: "rect", width: 40, height: 20, fill: "#ff7a45", rotation: 300, flipY: true },
+    ],
+  } as unknown as JavNode;
+}
+
+test("013 · exportHtml: rotación y volteo como transform de cada nodo", () => {
+  const html = exportHtml(withScreen([turnedCard()]), "t7-screen");
+  assert.match(html, /data-name="Girada"/);
+  assert.match(html, /;transform:rotate\(15deg\)"/);
+  assert.match(html, /;transform:rotate\(-12\.5deg\)"/);
+  assert.match(html, /;transform:scale\(-1, 1\)"/);
+  assert.match(html, /;transform:scale\(-1, -1\)"/);
+  assert.match(html, /;transform:rotate\(300deg\) scale\(1, -1\)"/);
+});
+
+test("013 · exportReact: rotate-N, -rotate-[x.ydeg], -scale-x-100, -scale-100; compila", () => {
+  const { tsx } = exportReact(withScreen([turnedCard()]), "t7-screen");
+  const line = (name: string) => tsx.split("\n").find((l) => l.includes(name)) ?? "";
+  assert.match(line('data-name="Girada"'), /\brotate-15\b/);
+  assert.match(tsx, /-rotate-\[12\.5deg\]/);
+  assert.match(tsx, /<ArrowRight className="[^"]*-scale-x-100/);
+  assert.match(line("#5B4BFF"), /(^|[\s"])-scale-100\b/);
+  assert.match(line("#ff7a45"), /\brotate-300\b.*-scale-y-100\b/);
+  transformSync(tsx, { loader: "tsx" });
+});
+
+test("013 · exportReact: sin rotación no hay clases rotate/scale; ±360 y 0 tampoco", () => {
+  const doc = withScreen([
+    { id: "n0", type: "rect", width: 10, height: 10, rotation: 0 },
+    { id: "n360", type: "rect", width: 10, height: 10, rotation: 360 },
+    { id: "nm360", type: "rect", width: 10, height: 10, rotation: -360, flipX: false },
+  ] as unknown as JavNode[]);
+  assert.doesNotMatch(exportReact(doc, "t7-screen").tsx, /rotate-|scale-/);
+  assert.doesNotMatch(exportHtml(doc, "t7-screen"), /transform:/);
+});
+
+test("013 · instancias: girada o volteada sale expandida; sin rotación conserva la del componente", () => {
+  const build = (inst: Partial<JavNode>) =>
+    withScreen([], (d) => {
+      d.pages[0].children.push({
+        id: "rot-comp", type: "frame", name: "Chip", reusable: true, x: 6000, y: 0, width: 40, height: 20, fill: "#fff", rotation: 30,
+        children: [{ id: "rot-comp-label", type: "text", text: "Hola" }],
+      } as unknown as JavNode);
+      (d.pages[0].children[d.pages[0].children.length - 2] as JavNode).children = [{ id: "rot-inst", type: "instance", ref: "rot-comp", ...inst } as JavNode];
+    });
+  const plain = exportReact(build({}), "t7-screen").tsx;
+  assert.match(plain, /<Chip /, "sin rotación propia sigue siendo llamada");
+  assert.match(plain, /function Chip[\s\S]*?className=\{`[^`]*\brotate-30\b/, "el componente conserva su rotación");
+  for (const extra of [{ rotation: -45 }, { flipX: true }, { flipY: true }]) {
+    const tsx = exportReact(build(extra as Partial<JavNode>), "t7-screen").tsx;
+    assert.doesNotMatch(tsx, /<Chip /, JSON.stringify(extra));
+    transformSync(tsx, { loader: "tsx" });
+  }
+  const turned = exportReact(build({ rotation: -45 }), "t7-screen").tsx;
+  assert.match(turned, /-rotate-45\b/);
+  assert.doesNotMatch(turned, /\brotate-30\b/, "la de la instancia sustituye a la del componente");
+  const html = exportHtml(build({ rotation: -45 }), "t7-screen");
+  assert.match(html, /transform:rotate\(-45deg\)/);
+});

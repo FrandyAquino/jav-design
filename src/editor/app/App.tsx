@@ -35,6 +35,7 @@ import {
 import { activePage, pageRoots } from "../lib/doc.ts";
 import { publishSelection, redo, showError, undo } from "../services/net.ts";
 import { useEditor, type Tool } from "../state/store.ts";
+import { flipSelection } from "../state/transformActions.ts";
 
 const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", h: "hand" };
 
@@ -144,6 +145,10 @@ function useShortcuts() {
         const dx = key === "arrowleft" ? -step : key === "arrowright" ? step : 0;
         const dy = key === "arrowup" ? -step : key === "arrowdown" ? step : 0;
         if (nudgeSelection(dx, dy)) e.preventDefault();
+      } else if (!mod && !e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) {
+        // ⇧H/⇧V voltean la selección (spec 013); sin selección no hacen nada ni cambian de herramienta.
+        e.preventDefault();
+        if (s.selection.length) flipSelection(e.code === "KeyH" ? "x" : "y");
       } else if (!mod && !e.altKey && TOOL_KEYS[key]) {
         s.setTool(TOOL_KEYS[key]);
       }

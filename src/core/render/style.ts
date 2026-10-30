@@ -2,6 +2,7 @@ import { boxShadows, effectCss, fillCss, outlineCss, SIDE_OFFSET, type ColorForm
 import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
 import { applyTheme, defaultModes } from "./theme.ts";
 import { isSafeFont, isSafeSrc } from "../model/safe.ts";
+import { transformCss } from "../model/transform.ts";
 import type { JavDocument, JavNode, ParentLayout, Size, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
 
 export { SIDE_OFFSET };
@@ -171,6 +172,9 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     s.color = resolveColor(doc, node.color ?? simpleFill(node), m) ?? "currentColor";
     s.display = s.display === "none" ? "none" : "flex";
   }
+  // Rotación y volteo (spec 013 · D3): solo si hay algo que aplicar, para que el CSS sin rotación no cambie.
+  const transform = transformCss(node);
+  if (transform) s.transform = transform;
   return s;
 }
 

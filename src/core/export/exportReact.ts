@@ -304,6 +304,26 @@ const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 /** Forma ancha de las props de pintura (`NodeProps` aún las declara con su tipo heredado). */
 const paintProps = (node: JavNode) => node as unknown as PaintProps;
 
+/**
+ * Rotación y volteo como clases de Tailwind v4 (spec 013 · D4). `rotate-*` escribe la propiedad `rotate` y
+ * `-scale-*` la propiedad `scale`; el navegador las compone como `rotate · scale`, igual que el
+ * `transform: rotate(R) scale(sx, sy)` del HTML. Mismos casos neutros que `transformCss`.
+ */
+function transformClasses(node: Pick<NodeProps, "rotation" | "flipX" | "flipY">): string[] {
+  const c: string[] = [];
+  const raw = typeof node.rotation === "number" && Number.isFinite(node.rotation) ? node.rotation : 0;
+  const r = Math.round(raw * 10000) / 10000 || 0;
+  if (r % 360 !== 0) {
+    const abs = Math.abs(r);
+    const value = Number.isInteger(abs) ? String(abs) : `[${arb(`${abs}deg`)}]`;
+    c.push(`${r < 0 ? "-" : ""}rotate-${value}`);
+  }
+  if (node.flipX && node.flipY) c.push("-scale-100");
+  else if (node.flipX) c.push("-scale-x-100");
+  else if (node.flipY) c.push("-scale-y-100");
+  return c;
+}
+
 const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
 /** Modo de fusión válido y distinto de "normal" (va a un nombre de clase). */
 const blendOf = (v: unknown): string | null => (typeof v === "string" && v !== "normal" && BLENDS.has(v) ? v : null);
@@ -649,6 +669,7 @@ class Builder {
       if (height !== "hug" && textClampStyle(node)) c.push("overflow-hidden");
     }
     if (node.type === "icon") c.push(this.color("text", node.color ?? simpleFill(node) ?? "currentColor"));
+    c.push(...transformClasses(node));
     return c;
   }
 
@@ -697,7 +718,7 @@ interface ComponentSpec {
 
 const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = [
   "visible", "opacity", "fill", "stroke", "radius", "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap", "theme",
-  "blendMode", "blur", "backdropBlur",
+  "blendMode", "blur", "backdropBlur", "rotation", "flipX", "flipY",
 ];
 
 interface ThemeMarks {

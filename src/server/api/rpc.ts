@@ -8,6 +8,7 @@ import { applyOps, pageNotFoundMessage, type Op } from "../../core/operations/op
 import { pageById, pageOf, resolvePage } from "../../core/model/pages.ts";
 import { parseVariable, reservedKeyMessage, reservedSegment, THEME_ID_MESSAGE, ThemeAxisInputSchema } from "../../core/model/schema.ts";
 import { isSafeThemeId } from "../../core/model/safe.ts";
+import { rotatedAabb } from "../../core/model/transform.ts";
 import { MAX_FONTS } from "../../core/model/fontInfo.ts";
 import { applyFontsPatch, fontUses, type FontInput } from "../../core/model/fontsPatch.ts";
 import { CATEGORY_CODES, closestFamily, googleFont, searchGoogleFonts, type FontCategory } from "../../core/render/googleFonts.ts";
@@ -516,7 +517,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       let right = 0;
       for (const n of page.children) {
         const w = typeof n.width === "number" ? n.width : 400;
-        right = Math.max(right, (n.x ?? 0) + w);
+        const h = typeof n.height === "number" ? n.height : 400;
+        // Una raíz girada ocupa su caja visual (AABB), centrada en la caja sin girar (spec 013 · D10).
+        const end = typeof n.rotation === "number" && n.rotation !== 0 ? (n.x ?? 0) + w / 2 + rotatedAabb(w, h, n.rotation).w / 2 : (n.x ?? 0) + w;
+        right = Math.max(right, end);
       }
       return { x: page.children.length ? right + gap : 0, y: 0, width: p.width, height: p.height, page: page.id };
     },

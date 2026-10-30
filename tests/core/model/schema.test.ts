@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseNodeInput, parseUpdateProps, parseVariable, repairDocument, ThemeAxisInputSchema, validateDocument } from "../../../src/core/model/schema.ts";
+import { parseNodeInput, parseUpdateProps, parseVariable, repairDocument, ROTATION_MESSAGE, ThemeAxisInputSchema, validateDocument } from "../../../src/core/model/schema.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable } from "../../../src/core/model/types.ts";
 
 const MODO: ThemeAxis = { id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] };
@@ -290,4 +290,37 @@ test("repairDocument descarta entero un fill con una capa mala", () => {
   assert.deepEqual(repairDocument(d), ["r.fill"]);
   assert.equal(d.pages[0].children[0].fill, undefined);
   assert.deepEqual(d.pages[0].children[0].stroke, { color: "#000", width: 1 });
+});
+
+test("rotation y flip: valores válidos en nodos, update y overrides", () => {
+  for (const rotation of [0, 45, -12.5, 360, -360]) assert.equal(parseNodeInput({ type: "rect", rotation }).rotation, rotation);
+  const n = parseNodeInput({ type: "text", text: "a", flipX: true, flipY: false });
+  assert.equal(n.flipX, true);
+  assert.equal(n.flipY, false);
+  assert.deepEqual(parseUpdateProps({ rotation: null, flipX: null, flipY: null }), { rotation: null, flipX: null, flipY: null });
+  const inst = parseNodeInput({ type: "instance", ref: "btn", overrides: { "btn-label": { rotation: 90, flipX: true } } });
+  assert.deepEqual(inst.overrides, { "btn-label": { rotation: 90, flipX: true } });
+  assert.deepEqual(parseUpdateProps({ overrides: { "btn-label": { flipY: true } } }), { overrides: { "btn-label": { flipY: true } } });
+});
+
+test("rotation inválido: mensaje claro; flip no booleano rechazado", () => {
+  const msg = new RegExp(ROTATION_MESSAGE.replace(/[()]/g, "\\$&"));
+  for (const rotation of [361, -360.5, Number.NaN, Number.POSITIVE_INFINITY, "45", "$var"]) {
+    assert.throws(() => parseNodeInput({ type: "rect", rotation }), msg, String(rotation));
+    assert.throws(() => parseUpdateProps({ rotation }), msg, String(rotation));
+  }
+  assert.throws(() => parseNodeInput({ type: "instance", ref: "b", overrides: { "b-x": { rotation: 400 } } }), msg);
+  assert.throws(() => parseNodeInput({ type: "rect", flipX: "yes" }));
+  assert.throws(() => parseUpdateProps({ flipY: 1 }));
+});
+
+test("repairDocument descarta un rotation fuera de rango y deja los válidos", () => {
+  const d = doc([{ id: "a", type: "rect", rotation: 400, flipX: true }, { id: "b", type: "rect", rotation: -30, flipY: true }]);
+  const dropped = repairDocument(d);
+  assert.deepEqual(dropped, ["a.rotation"]);
+  const [a, b] = d.pages[0]!.children;
+  assert.ok(!("rotation" in a!));
+  assert.equal(a!.flipX, true);
+  assert.equal(b!.rotation, -30);
+  validateDocument(d);
 });

@@ -1,5 +1,6 @@
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
+import { isLocked } from "../../lib/doc.ts";
 
 export type MenuAction =
   | "copy"
@@ -14,6 +15,8 @@ export type MenuAction =
   | "group"
   | "ungroup"
   | "autoLayout"
+  | "flipH"
+  | "flipV"
   | "front"
   | "forward"
   | "backward"
@@ -68,6 +71,8 @@ export function buildMenu(doc: JavDocument, selection: string[], parentOf: (id: 
 
   const parents = new Set(editable.map((id) => locate(doc, id)?.parent?.id ?? null));
   const sameParent = parents.size === 1 ? undefined : "Elige capas del mismo contenedor";
+  // Voltear vale también dentro de instancias (override); solo lo impide que todo esté bloqueado.
+  const flipLocked = selection.every((id) => isLocked(doc, id)) ? "Las capas bloqueadas no se pueden voltear" : undefined;
 
   const sections: MenuItem[][] = [
     [
@@ -90,6 +95,8 @@ export function buildMenu(doc: JavDocument, selection: string[], parentOf: (id: 
       { action: "group", label: "Agrupar", keys: "Meta+G", disabled: inside ?? sameParent },
       ...(node?.type === "frame" && node.children?.length ? [{ action: "ungroup" as const, label: "Desagrupar", keys: "Shift+Meta+G" }] : []),
       { action: "autoLayout", label: node?.type === "frame" && (node.layout ?? "none") === "none" ? "Añadir auto layout" : "Envolver en auto layout", keys: "Shift+A", disabled: inside ?? sameParent },
+      { action: "flipH", label: "Voltear en horizontal", keys: "Shift+H", disabled: flipLocked },
+      { action: "flipV", label: "Voltear en vertical", keys: "Shift+V", disabled: flipLocked },
     ],
     [
       { action: "front", label: "Traer al frente", keys: "Alt+Meta+]", disabled: inside },

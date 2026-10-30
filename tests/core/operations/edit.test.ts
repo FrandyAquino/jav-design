@@ -16,7 +16,8 @@ import {
 import { applyOps } from "../../../src/core/operations/ops.ts";
 import { starterDocument } from "../../../src/core/library/starter.ts";
 import { locate } from "../../../src/core/model/tree.ts";
-import type { JavDocument } from "../../../src/core/model/types.ts";
+import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
+import { apply, nodeMatrix } from "../../../src/core/model/transform.ts";
 
 function freeDoc(): JavDocument {
   return applyOps(starterDocument(), [
@@ -191,4 +192,102 @@ test("locked se valida como booleano y pasa a la instancia", () => {
   const doc = applyOps(starterDocument(), [{ op: "update", id: "cta", props: { locked: true } }]).doc;
   assert.equal(locate(doc, "cta")!.node.locked, true);
   assert.throws(() => applyOps(doc, [{ op: "update", id: "cta", props: { locked: "sí" } }]));
+});
+
+// ---------- Spec 013 · rotación y volteo (D9) ----------
+
+test("agrupar un hijo girado: x/y de su caja sin girar; el grupo envuelve la AABB", () => {
+  const doc = applyOps(starterDocument(), [
+    { op: "insert", node: { id: "a", type: "rect", x: 100, y: 100, width: 100, height: 50, rotation: 90 } },
+    { op: "insert", node: { id: "b", type: "rect", x: 300, y: 100, width: 50, height: 50 } },
+  ]).doc;
+  const bounds = {
+    a: { x: 125, y: 75, w: 50, h: 100, inner: { x: 100, y: 100, w: 100, h: 50 } },
+    b: { x: 300, y: 100, w: 50, h: 50 },
+  };
+  const grouped = applyOps(doc, groupOps(doc, ["a", "b"], bounds, false));
+  const g = locate(grouped.doc, grouped.bindings.group)!.node;
+  assert.deepEqual([g.x, g.y, g.width, g.height], [125, 75, 225, 100]);
+  const a = locate(grouped.doc, "a")!.node;
+  assert.deepEqual([a.x, a.y, a.rotation], [-25, 25, 90]);
+  assert.deepEqual([locate(grouped.doc, "b")!.node.x, locate(grouped.doc, "b")!.node.y], [175, 25]);
+});
+
+/** Centro visual de un hijo de frame libre girado/volteado, en el padre del frame. */
+function visualCenter(frame: JavNode, child: JavNode) {
+  const fw = frame.width as number;
+  const fh = frame.height as number;
+  const d = apply(nodeMatrix(frame), { x: child.x! + (child.width as number) / 2 - fw / 2, y: child.y! + (child.height as number) / 2 - fh / 2 });
+  return { x: frame.x! + fw / 2 + d.x, y: frame.y! + fh / 2 + d.y };
+}
+
+test("desagrupar un frame girado compone la rotación y no mueve el centro visual", () => {
+  const doc = applyOps(starterDocument(), [
+    {
+      op: "insert",
+      node: {
+        id: "f", type: "frame", x: 40, y: 60, width: 200, height: 100, rotation: 90,
+        children: [
+          { id: "c", type: "rect", x: 10, y: 20, width: 50, height: 30 },
+          { id: "d", type: "rect", x: 120, y: 40, width: 40, height: 40, rotation: -90, flipX: true },
+        ],
+      },
+    },
+  ]).doc;
+  const frame = locate(doc, "f")!.node;
+  const before = { c: visualCenter(frame, locate(doc, "c")!.node), d: visualCenter(frame, locate(doc, "d")!.node) };
+  const next = applyOps(doc, ungroupOps(doc, "f", {})).doc;
+  assert.equal(locate(next, "f"), null);
+  const c = locate(next, "c")!.node;
+  const d = locate(next, "d")!.node;
+  assert.equal(c.rotation, 90);
+  // −90 + 90 = 0 → la clave se quita; el volteo del hijo se conserva.
+  assert.equal(d.rotation, undefined);
+  assert.equal(d.flipX, true);
+  for (const [n, want] of [[c, before.c], [d, before.d]] as const) {
+    assert.ok(Math.abs(n.x! + (n.width as number) / 2 - want.x) <= 0.5, `${n.id} x`);
+    assert.ok(Math.abs(n.y! + (n.height as number) / 2 - want.y) <= 0.5, `${n.id} y`);
+  }
+});
+
+test("desagrupar un frame volteado: el volteo se compone y dos volteos se anulan", () => {
+  const doc = applyOps(starterDocument(), [
+    {
+      op: "insert",
+      node: {
+        id: "f", type: "frame", x: 0, y: 0, width: 100, height: 100, flipX: true,
+        children: [
+          { id: "c", type: "rect", x: 0, y: 0, width: 20, height: 20, rotation: 10 },
+          { id: "d", type: "rect", x: 0, y: 0, width: 20, height: 20, flipX: true },
+        ],
+      },
+    },
+  ]).doc;
+  const next = applyOps(doc, ungroupOps(doc, "f", {})).doc;
+  const c = locate(next, "c")!.node;
+  assert.deepEqual([c.rotation, c.flipX, c.x, c.y], [-10, true, 80, 0]);
+  const d = locate(next, "d")!.node;
+  assert.equal(d.flipX, undefined);
+});
+
+test("desagrupar sin transformación: las mismas ops de siempre (sin claves de rotación)", () => {
+  const doc = freeDoc();
+  const bounds = { a: { x: 100, y: 100, w: 50, h: 50 }, b: { x: 200, y: 100, w: 50, h: 50 } };
+  const grouped = applyOps(doc, groupOps(doc, ["a", "b"], bounds, false));
+  const ops = ungroupOps(grouped.doc, grouped.bindings.group, {});
+  for (const op of ops) if (op.op === "update") assert.deepEqual(Object.keys(op.props as object), ["x", "y"]);
+});
+
+test("pegar con bounds usa la caja sin girar (inner) si viene", () => {
+  const doc = freeDoc();
+  const node = { ...locate(doc, "a")!.node };
+  delete node.x;
+  delete node.y;
+  const payload = {
+    kind: CLIPBOARD_MARK,
+    nodes: [node],
+    bounds: { a: { x: 10, y: 10, w: 70, h: 70, inner: { x: 20, y: 30, w: 50, h: 50 } } },
+  } satisfies ClipboardPayload;
+  const op = pasteOps(doc, payload, null)[0] as { node: { x: number; y: number } };
+  assert.deepEqual([op.node.x, op.node.y], [44, 54]);
 });

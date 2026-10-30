@@ -35,6 +35,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
       ["Editar texto", [{ text: "Doble clic" }]],
       ["Mover 1 px · 10 px", [{ text: "Flechas" }, { text: "⇧ Flechas" }]],
       ["Sin imanes al arrastrar", [{ text: `${isMac() ? "⌘" : "Ctrl"} al arrastrar` }]],
+      ["Rotar en pasos de 15°", [{ text: "⇧ al arrastrar la esquina" }]],
       ["Deshacer · rehacer", [{ aria: "Meta+Z" }, { aria: "Shift+Meta+Z" }]],
     ],
   },
@@ -43,6 +44,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
     items: [
       ["Agrupar · desagrupar", [{ aria: "Meta+G" }, { aria: "Shift+Meta+G" }]],
       ["Auto layout", [{ aria: "Shift+A" }]],
+      ["Voltear en horizontal · vertical", [{ aria: "Shift+H" }, { aria: "Shift+V" }]],
       ["Subir · bajar una capa", [{ aria: "Meta+]" }, { aria: "Meta+[" }]],
       ["Traer al frente · enviar al fondo", [{ aria: "Alt+Meta+]" }, { aria: "Alt+Meta+[" }]],
       ["Ocultar · bloquear", [{ aria: "Shift+Meta+H" }, { aria: "Shift+Meta+L" }]],

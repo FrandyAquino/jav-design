@@ -23,6 +23,7 @@ import {
   zoomToSelection,
 } from "../../state/actions.ts";
 import { buildMenu, type MenuAction } from "./contextMenuModel.ts";
+import { flipSelection } from "../../state/transformActions.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
@@ -45,6 +46,8 @@ const RUN: Record<MenuAction, () => void> = {
   group: () => group(false),
   ungroup,
   autoLayout: addAutoLayout,
+  flipH: () => flipSelection("x"),
+  flipV: () => flipSelection("y"),
   front: () => arrange("front"),
   forward: () => arrange("forward"),
   backward: () => arrange("backward"),
