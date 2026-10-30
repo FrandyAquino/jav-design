@@ -351,3 +351,15 @@ test("Arc: los colores de acento siguen al modo y al acento activos", () => {
   // Nada del kit Arc pisa a shadcn: todas sus variables llevan el prefijo `arc.`.
   assert.ok(Object.keys(kitById("arc")!.variables).every((name) => name.startsWith("arc.")));
 });
+
+test("los kits no comparten ids: se pueden importar varios en el mismo documento", () => {
+  const owner = new Map<string, string>();
+  for (const id of KIT_IDS) {
+    const kit = kitById(id)!;
+    walk([kit.kit, kit.demo], (n) => {
+      const prev = owner.get(n.id);
+      assert.ok(prev === undefined, `${n.id} está en ${prev} y en ${id}`);
+      owner.set(n.id, id);
+    });
+  }
+});

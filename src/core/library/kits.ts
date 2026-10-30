@@ -6,7 +6,7 @@ import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
-import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_CHARTS_DEMO, ARC_CHARTS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT } from "./arc/extraKits.ts";
+import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_CHARTS_DEMO, ARC_CHARTS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT, ARC_SPECIAL_DEMO, ARC_SPECIAL_KIT } from "./arc/extraKits.ts";
 import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
 export interface Kit {
@@ -101,6 +101,16 @@ export const KITS: Record<string, Kit> = {
     themes: ARC_THEMES,
     kit: ARC_CHARTS_KIT,
     demo: ARC_CHARTS_DEMO,
+    requires: ["arc"],
+  },
+  "arc-special": {
+    id: "arc-special",
+    name: "Arc · Especiales",
+    description: "Piezas especiales de Arc como fotograma fijo (trae Arc si falta): dock, cristal (menú, segmented, tarjeta, tab bar), centro de control, pilas de hojas y tarjetas, share sheet, tarjeta holográfica, reproductor, grabadora, cover flow, galerías, revelado de imagen, link unfurl, agujero negro, tinta, pozo gravitatorio, page curl, pegatina, rejilla de puntos, menús orbitales, ruleta, anillos de actividad, diales, reel de fechas, teclado, slot y sand text, terminal, cargas, mascotas, upgrade, referidos, trial, cambio de equipo, visitantes en vivo, prueba social y cuatro bloques de movimiento (layout morph, scroll story, semantic zoom, exploded view).",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_SPECIAL_KIT,
+    demo: ARC_SPECIAL_DEMO,
     requires: ["arc"],
   },
   // Kits convertidos desde documentos con scripts/doc-to-kit.ts.

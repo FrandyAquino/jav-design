@@ -1,6 +1,7 @@
 import type { JavNode } from "../../model/types.ts";
 import { ARC_AI2_BLOCKS_A, ARC_AI2_BLOCKS_B, ARC_AI2_CREATIVE, ARC_AI2_DIAGRAMS, ARC_AI2_EXPLAINERS, ARC_AI2_SETTINGS, ARC_AI2_WIDGETS } from "./ai2/index.ts";
 import { ARC_ANALYTICS_BLOCKS, ARC_CHART_COMPONENTS } from "./charts/index.ts";
+import { ARC_SPECIAL_BLOCKS, ARC_SPECIAL_DIALS, ARC_SPECIAL_EFFECTS, ARC_SPECIAL_GLASS, ARC_SPECIAL_GROWTH, ARC_SPECIAL_LOADERS, ARC_SPECIAL_MEDIA, ARC_SPECIAL_MORPHS } from "./special/index.ts";
 import { ARC_FORMS_ACTIONS, ARC_FORMS_DATA, ARC_FORMS_DATES, ARC_FORMS_INPUTS, ARC_FORMS_PICKERS, ARC_FORMS_SURFACES, ARC_FORMS_TEXT } from "./forms/index.ts";
 import { kitFrame, kitHead, WIDE } from "./index.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
@@ -85,3 +86,17 @@ export const ARC_CHARTS_KIT: JavNode = kitFrame("arc-charts-kit", "Arc · Gráfi
 ]);
 
 export const ARC_CHARTS_DEMO: JavNode = demoFrame("arc-charts-demo", "Arc · Dashboard", [use("arc-charts-demo-dashboard", "arc-block-metrics-dashboard")], { theme: { acento: "azul" } });
+
+export const ARC_SPECIAL_KIT: JavNode = kitFrame("arc-special-kit", "Arc · Especiales", WIDE, [
+  kitHead("arc-special-kit-head", "Arc · Especiales", "Cristal, medios, efectos y crecimiento, como fotograma fijo (Jav no anima)"),
+  section("arc-sec-special-glass", "Cristal", [row("arc-row-special-glass", all(ARC_SPECIAL_GLASS), 32)]),
+  section("arc-sec-special-morphs", "Tarjetas y transformaciones", [row("arc-row-special-morphs", all(ARC_SPECIAL_MORPHS), 32)]),
+  section("arc-sec-special-media", "Imágenes y medios", [row("arc-row-special-media", all(ARC_SPECIAL_MEDIA), 32)]),
+  section("arc-sec-special-effects", "Efectos", [row("arc-row-special-effects", all(ARC_SPECIAL_EFFECTS), 32)]),
+  section("arc-sec-special-dials", "Diales y texto", [row("arc-row-special-dials", all(ARC_SPECIAL_DIALS), 32)]),
+  section("arc-sec-special-loaders", "Cargas y mascotas", [row("arc-row-special-loaders", all(ARC_SPECIAL_LOADERS), 32)]),
+  section("arc-sec-special-growth", "Crecimiento", [row("arc-row-special-growth", all(ARC_SPECIAL_GROWTH), 32)]),
+  section("arc-sec-special-blocks", "Bloques", all(ARC_SPECIAL_BLOCKS)),
+]);
+
+export const ARC_SPECIAL_DEMO: JavNode = demoFrame("arc-special-demo", "Arc · Escritorio", [use("arc-special-demo-control", "arc-control-center"), use("arc-special-demo-dock", "arc-dock")], { gap: 48, theme: { acento: "rosa" } });
