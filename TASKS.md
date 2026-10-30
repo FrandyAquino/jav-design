@@ -179,7 +179,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 ### 5.4 Kits más grandes · `core`
 - [ ] Ampliar shadcn a la colección completa (~80 componentes) con claro/oscuro.
   - [x] Tanda 1 · overlays: Dialog, Alert Dialog, Sheet, Drawer, Popover, Tooltip, Hover Card, Dropdown Menu, Context Menu, Command, Sonner.
-  - [ ] Tanda 2 · navegación · Tanda 3 · datos · Tanda 4 · formularios restantes.
+  - [x] Tandas 2–4 · navegación, datos y formularios (37 componentes: sidebar, table, calendar, date picker, combobox, input OTP, resizable…).
 - [ ] Nuevos kits propios (2–3) con identidades distintas.
 - [ ] Kit Arc (uiarc.dev, 377 piezas) en `core/library/arc/`, variables `arc.*` con Claro/Oscuro y eje Acento.
   - [x] Tanda 1 · acciones, campos y controles (36 componentes) y unos ajustes de ejemplo.

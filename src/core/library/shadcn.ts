@@ -1,5 +1,8 @@
 import type { JavNode, ThemeAxis, Variable } from "../model/types.ts";
 import { MODE_THEMES } from "./starter.ts";
+import { SHADCN_DATA } from "./shadcnData.ts";
+import { SHADCN_FORMS } from "./shadcnForms.ts";
+import { SHADCN_NAV } from "./shadcnNav.ts";
 import { SHADCN_OVERLAYS } from "./shadcnOverlays.ts";
 import { row, section, SHADOW_SM, SHADOW_XS, t } from "./shadcnParts.ts";
 
@@ -394,7 +397,7 @@ export const SHADCN_KIT: JavNode = {
   name: "shadcn/ui · Kit",
   x: 0,
   y: 0,
-  width: 520,
+  width: 680,
   layout: "vertical",
   gap: 32,
   padding: 40,
@@ -439,6 +442,9 @@ export const SHADCN_KIT: JavNode = {
     ]),
     section("sh-sec-feedback", "Feedback", [alert, card]),
     section("sh-sec-overlays", "Overlays", Object.values(SHADCN_OVERLAYS)),
+    section("sh-sec-nav", "Navegación", Object.values(SHADCN_NAV)),
+    section("sh-sec-data", "Datos", Object.values(SHADCN_DATA)),
+    section("sh-sec-forms-more", "Formularios", Object.values(SHADCN_FORMS)),
     section("sh-sec-typography", "Tipografía", [sectionHeading]),
   ],
 };
@@ -463,7 +469,7 @@ export const SHADCN_DEMO: JavNode = {
   id: "sh-demo",
   type: "frame",
   name: "shadcn · Login Jav",
-  x: 640,
+  x: 800,
   y: 0,
   width: 1280,
   height: 800,

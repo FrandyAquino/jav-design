@@ -38,7 +38,7 @@ export const KITS: Record<string, Kit> = {
   shadcn: {
     id: "shadcn",
     name: "shadcn/ui",
-    description: "Tema neutral de shadcn/ui: Button (5 variantes), Badge, Input, Field, Select, Textarea, Checkbox, Switch, Avatar, Progress, Separator, Tabs, Alert, Card, overlays (Dialog, Alert Dialog, Sheet, Drawer, Popover, Tooltip, Hover Card, Dropdown Menu, Context Menu, Command, Sonner), Encabezado de sección, tokens de tipografía y un login de ejemplo.",
+    description: "Tema neutral de shadcn/ui: Button (5 variantes), Badge, Input, Field, Select, Textarea, Checkbox, Switch, Avatar, Progress, Separator, Tabs, Alert, Card, overlays (Dialog, Alert Dialog, Sheet, Drawer, Popover, Tooltip, Hover Card, Dropdown Menu, Context Menu, Command, Sonner), navegación (Breadcrumb, Pagination, Navigation Menu, Menubar, Sidebar), datos (Table, Accordion, Collapsible, Skeleton, Aspect Ratio, Scroll Area, Carousel, Chart, Empty, Item, Kbd, Spinner), formularios (Label, Radio Group, Slider, Toggle, Toggle Group, Input OTP, Calendar, Date Picker, Combobox, Button Group, Input Group, Form, Resizable), Encabezado de sección, tokens de tipografía y un login de ejemplo.",
     variables: SHADCN_VARIABLES,
     themes: SHADCN_THEMES,
     kit: SHADCN_KIT,
