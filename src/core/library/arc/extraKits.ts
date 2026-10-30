@@ -2,6 +2,7 @@ import type { JavNode } from "../../model/types.ts";
 import { ARC_AI2_BLOCKS_A, ARC_AI2_BLOCKS_B, ARC_AI2_CREATIVE, ARC_AI2_DIAGRAMS, ARC_AI2_EXPLAINERS, ARC_AI2_SETTINGS, ARC_AI2_WIDGETS } from "./ai2/index.ts";
 import { ARC_ANALYTICS_BLOCKS, ARC_CHART_COMPONENTS } from "./charts/index.ts";
 import { ARC_SPECIAL_BLOCKS, ARC_SPECIAL_DIALS, ARC_SPECIAL_EFFECTS, ARC_SPECIAL_GLASS, ARC_SPECIAL_GROWTH, ARC_SPECIAL_LOADERS, ARC_SPECIAL_MEDIA, ARC_SPECIAL_MORPHS } from "./special/index.ts";
+import { ARC_PAGES_APP, ARC_PAGES_SITE } from "./pages/index.ts";
 import { ARC_FORMS_ACTIONS, ARC_FORMS_DATA, ARC_FORMS_DATES, ARC_FORMS_INPUTS, ARC_FORMS_PICKERS, ARC_FORMS_SURFACES, ARC_FORMS_TEXT } from "./forms/index.ts";
 import { kitFrame, kitHead, WIDE } from "./index.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
@@ -100,3 +101,17 @@ export const ARC_SPECIAL_KIT: JavNode = kitFrame("arc-special-kit", "Arc · Espe
 ]);
 
 export const ARC_SPECIAL_DEMO: JavNode = demoFrame("arc-special-demo", "Arc · Escritorio", [use("arc-special-demo-control", "arc-control-center"), use("arc-special-demo-dock", "arc-dock")], { gap: 48, theme: { acento: "rosa" } });
+
+export const ARC_PAGES_KIT: JavNode = kitFrame("arc-pages-kit", "Arc · Páginas", WIDE, [
+  kitHead("arc-pages-kit-head", "Arc · Páginas", "Acceso, onboarding, equipo, desarrollo y facturación"),
+  section("arc-sec-pages-app", "Bloques", [row("arc-row-pages-app", all(ARC_PAGES_APP), 32)]),
+]);
+
+export const ARC_PAGES_DEMO: JavNode = demoFrame("arc-pages-demo", "Arc · Acceso", [use("arc-pages-demo-login", "arc-block-login-split")], { padding: 0, theme: { acento: "azul" } });
+
+export const ARC_SITE_KIT: JavNode = kitFrame("arc-site-kit", "Arc · Sitio", WIDE, [
+  kitHead("arc-site-kit-head", "Arc · Sitio", "Comercio, contenido, comunidad y soporte"),
+  section("arc-sec-site", "Bloques", [row("arc-row-site", all(ARC_PAGES_SITE), 32)]),
+]);
+
+export const ARC_SITE_DEMO: JavNode = demoFrame("arc-site-demo", "Arc · Tienda", [use("arc-site-demo-products", "arc-block-product-listing")], { theme: { acento: "naranja" } });

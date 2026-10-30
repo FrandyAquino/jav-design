@@ -6,7 +6,7 @@ import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
-import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_CHARTS_DEMO, ARC_CHARTS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT, ARC_SPECIAL_DEMO, ARC_SPECIAL_KIT } from "./arc/extraKits.ts";
+import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_CHARTS_DEMO, ARC_CHARTS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT, ARC_PAGES_DEMO, ARC_PAGES_KIT, ARC_SITE_DEMO, ARC_SITE_KIT, ARC_SPECIAL_DEMO, ARC_SPECIAL_KIT } from "./arc/extraKits.ts";
 import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
 export interface Kit {
@@ -111,6 +111,26 @@ export const KITS: Record<string, Kit> = {
     themes: ARC_THEMES,
     kit: ARC_SPECIAL_KIT,
     demo: ARC_SPECIAL_DEMO,
+    requires: ["arc"],
+  },
+  "arc-pages": {
+    id: "arc-pages",
+    name: "Arc · Páginas",
+    description: "Bloques de app de Arc (trae Arc si falta): login centrado, inmersivo y partido, registro, magic link, OTP, verificación en dos pasos, onboarding (encuesta, ilustración, formulario por pasos), roles y permisos, invitar gente, asientos, integraciones, comandos de ajustes, sidebar con rail, bandeja y docs, webhooks, tester de webhooks, variables de entorno, verificación de dominio, facturación y precios por uso, baja, recarga de créditos, facturas y actividad. Con un login de ejemplo.",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_PAGES_KIT,
+    demo: ARC_PAGES_DEMO,
+    requires: ["arc"],
+  },
+  "arc-site": {
+    id: "arc-site",
+    name: "Arc · Sitio",
+    description: "Bloques de sitio de Arc (trae Arc si falta): catálogo y ficha de producto, tarjeta wallet, checkout en vivo, seguimiento de envío, calculadora de precios, blog, changelog, tabla comparativa, contacto, newsletter, hero con registro, centro de ayuda, resultados de búsqueda, directorio y equipo, votación de funciones, tablero de feedback, perfil, preparación de lanzamiento, estados vacíos, subida de archivos, reproductor, spotlight, conversación y widget de soporte, disponibilidad y barra de selección. Con una tienda de ejemplo.",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_SITE_KIT,
+    demo: ARC_SITE_DEMO,
     requires: ["arc"],
   },
   // Kits convertidos desde documentos con scripts/doc-to-kit.ts.
