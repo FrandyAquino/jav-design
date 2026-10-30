@@ -55,10 +55,10 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Modo de fusión del nodo.
 - [x] Inspector: radio por esquina y sombra completa (X, Y, desenfoque, extensión) en la UI.
 
-### 1.4 Rotación y voltear · `core` `editor` `export`
-- [ ] Propiedad `rotation` en el modelo y en `nodeStyle`.
-- [ ] Tirador de rotación en el canvas (Shift = pasos de 15°) y campo en el Inspector.
-- [ ] Voltear horizontal y vertical (⇧H / ⇧V).
+### 1.4 Rotación y voltear · `core` `editor` `export` · hecho en 5f89030
+- [x] Propiedad `rotation` en el modelo y en `nodeStyle`.
+- [x] Tirador de rotación en el canvas (Shift = pasos de 15°) y campo en el Inspector.
+- [x] Voltear horizontal y vertical (⇧H / ⇧V).
 
 ### 1.5 Redimensionado completo · `editor`
 - [ ] Tiradores en los lados además de las esquinas.
@@ -71,6 +71,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [ ] Posición absoluta dentro de un auto layout (sacar un hijo del flujo).
 - [ ] `justify: space-around`, `align: baseline`.
 - [ ] Mín./máx. de ancho y alto.
+- [ ] Export React: un frame libre (`layout: none`) dentro de otro libre sale con `absolute` y `relative` a la vez (gana `relative` y se desplaza); visto en 1.4.
 - [ ] Constraints al redimensionar el padre en frames libres (izquierda, derecha, centro, escalar).
 
 ### 1.7 Selección y grupos · `core` `editor`
