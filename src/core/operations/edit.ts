@@ -1,6 +1,7 @@
 import type { Op } from "./ops.ts";
 import { expandInstance } from "../render/resolve.ts";
 import { parentLayoutOf } from "../render/style.ts";
+import { isFreeChild } from "../model/layout.ts";
 import { locate } from "../model/tree.ts";
 import { apply, composeTransform, nodeMatrix, transformCss } from "../model/transform.ts";
 import type { JavDocument, JavNode, Layout } from "../model/types.ts";
@@ -71,8 +72,10 @@ export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: 
       node.x = Math.round((n.x ?? b?.x ?? 0) + offset);
       node.y = Math.round((n.y ?? b?.y ?? 0) + offset);
     } else {
+      // En el flujo del auto layout: sin x/y ni `absolute` (sin x/y quedaría fuera del flujo en 0,0).
       delete node.x;
       delete node.y;
+      delete node.absolute;
     }
     return { op: "insert", parent: parentId, node };
   });
@@ -113,7 +116,9 @@ export function inferStack(boxes: Bounds[]): { layout: Exclude<Layout, "none">; 
 export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string, Bounds>, autoLayout: boolean): Op[] {
   const { located, parent } = siblingsOf(doc, ids);
   const parentLayout = parentLayoutOf(parent);
-  const freeParent = parentLayout === "root" || parentLayout === "none";
+  // Libres = se colocan con x/y (`isFreeChild`): si todas lo son, el grupo también; en un auto layout, como `absolute`.
+  const freeParent = located.every((l) => isFreeChild(l.node, parent));
+  const absoluteGroup = freeParent && parentLayout !== "root" && parentLayout !== "none";
   const boxes = located.map((l) => bounds[l.node.id] ?? { x: l.node.x ?? 0, y: l.node.y ?? 0, w: 0, h: 0 });
   const minX = Math.min(...boxes.map((b) => b.x));
   const minY = Math.min(...boxes.map((b) => b.y));
@@ -127,6 +132,7 @@ export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string,
   if (freeParent) {
     group.x = Math.round(minX);
     group.y = Math.round(minY);
+    if (absoluteGroup) group.absolute = true;
   }
   if (autoLayout || !freeParent) {
     const stack = freeParent
@@ -145,10 +151,14 @@ export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string,
   for (const i of order) {
     const l = located[i];
     const free = group.layout === undefined;
-    const props = free
+    const props: Record<string, unknown> = free
       ? { x: Math.round(inners[i].x - minX), y: Math.round(inners[i].y - minY) }
       : { x: null, y: null };
-    if (free || l.node.x !== undefined || l.node.y !== undefined) ops.push({ op: "update", id: l.node.id, props });
+    // Dentro del grupo `absolute` ya no aplica (grupo libre) o lo sacaría del flujo (grupo con auto layout).
+    if (l.node.absolute !== undefined) props.absolute = null;
+    if (free || l.node.x !== undefined || l.node.y !== undefined || l.node.absolute !== undefined) {
+      ops.push({ op: "update", id: l.node.id, props });
+    }
   }
   return ops;
 }
@@ -163,8 +173,10 @@ export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<str
   if (!found) throw new Error(`nodo "${id}" no existe`);
   if (found.node.type !== "frame") throw new Error("solo se pueden desagrupar frames");
   const children = found.node.children ?? [];
+  // Los hijos ocupan el sitio del frame: libres si él lo era (`isFreeChild`); en un auto layout, como `absolute`.
+  const freeParent = isFreeChild(found.node, found.parent);
   const parentLayout = parentLayoutOf(found.parent);
-  const freeParent = parentLayout === "root" || parentLayout === "none";
+  const absolute = freeParent && parentLayout !== "root" && parentLayout !== "none" ? true : null;
   const fx = found.node.x ?? 0;
   const fy = found.node.y ?? 0;
   const frame = found.node;
@@ -174,6 +186,7 @@ export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<str
     ops.push({ op: "move", id: c.id, parent: found.parent?.id ?? null, index: found.index + 1 + k });
     // Frame girado o volteado: el hijo hereda la transformación compuesta (y `null` en lo que ya no trae).
     const turn: Record<string, unknown> = {};
+    if (absolute || c.absolute !== undefined) turn.absolute = freeParent ? absolute : null;
     if (turned) {
       const composed = composeTransform(frame, c);
       for (const key of ["rotation", "flipX", "flipY"] as const) {
@@ -186,7 +199,7 @@ export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<str
       const b = measured?.inner ?? measured ?? { x: c.x ?? 0, y: c.y ?? 0, w: 0, h: 0 };
       const local = (frame.layout ?? "none") === "none" ? { x: c.x ?? b.x, y: c.y ?? b.y } : b;
       if (!turned) {
-        ops.push({ op: "update", id: c.id, props: { x: Math.round(fx + local.x), y: Math.round(fy + local.y) } });
+        ops.push({ op: "update", id: c.id, props: { x: Math.round(fx + local.x), y: Math.round(fy + local.y), ...turn } });
       } else {
         // El centro visual del hijo no se mueve: centro' = centroFrame + Mf·(centroHijo − mitadFrame).
         const fb = childBounds[id]?.inner ?? childBounds[id];
@@ -276,7 +289,8 @@ export type DistributeAxis = "h" | "v";
 /**
  * Por qué una selección no se puede alinear, o null si se puede.
  * Regla: x/y son relativas al padre y un auto-layout las ignora, así que solo se
- * alinean nodos libres (raíz o frame sin layout) que compartan el mismo padre.
+ * alinean nodos libres (`isFreeChild`: raíz, frame sin layout o `absolute` en un auto layout)
+ * que compartan el mismo padre.
  * Los ids internos de instancias (`a/b`) se descartan antes de comprobar.
  */
 export function alignBlocker(doc: JavDocument, ids: string[]): string | null {
@@ -286,8 +300,7 @@ export function alignBlocker(doc: JavDocument, ids: string[]): string | null {
   if (located.some((l) => !l)) return "Alguna capa seleccionada ya no existe";
   const parent = located[0]!.parent;
   if (located.some((l) => l!.parent?.id !== parent?.id)) return "Para alinear, las capas deben tener el mismo padre";
-  const layout = parentLayoutOf(parent);
-  if (layout !== "root" && layout !== "none") return "Están en un auto layout: su posición la decide el layout";
+  if (located.some((l) => !isFreeChild(l!.node, parent))) return "Están en un auto layout: su posición la decide el layout";
   return null;
 }
 

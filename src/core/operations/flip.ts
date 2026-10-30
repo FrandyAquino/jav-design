@@ -1,7 +1,7 @@
 import type { Op } from "./ops.ts";
 import type { Bounds } from "./edit.ts";
 import { expandInstance } from "../render/resolve.ts";
-import { parentLayoutOf } from "../render/style.ts";
+import { isFreeChild } from "../model/layout.ts";
 import { flipPatch, rotatedAabb, type TransformProps } from "../model/transform.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 
@@ -72,8 +72,7 @@ function targetOf(doc: JavDocument, id: string): Target | null {
   }
   const found = find(doc, id);
   if (!found || found.locked) return null;
-  const layout = parentLayoutOf(found.parent);
-  const free = layout === "root" || layout === "none";
+  const free = isFreeChild(found.node, found.parent);
   return { id, node: found.node, group: free ? `${found.page}:${found.parent?.id ?? ""}` : null };
 }
 

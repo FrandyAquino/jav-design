@@ -302,3 +302,74 @@ test("pegar con bounds usa la caja sin girar (inner) si viene", () => {
   const op = pasteOps(doc, payload, null)[0] as { node: { x: number; y: number } };
   assert.deepEqual([op.node.x, op.node.y], [44, 54]);
 });
+
+test("alinear: hijos absolutos de un mismo auto layout sí; mezcla con uno en flujo, no (spec 015 · D2)", () => {
+  const doc = applyOps(starterDocument(), [
+    { op: "insert", node: { id: "card", type: "frame", layout: "vertical", width: 300, height: 200, children: [
+      { id: "flow", type: "rect", width: 50, height: 50 },
+      { id: "abs1", type: "rect", absolute: true, x: 10, y: 10, width: 20, height: 20 },
+      { id: "abs2", type: "rect", absolute: true, x: 100, y: 40, width: 20, height: 20 },
+    ] } },
+  ]).doc;
+  assert.equal(alignBlocker(doc, ["abs1", "abs2"]), null);
+  assert.deepEqual(props(alignOps(doc, ["abs1", "abs2"], {}, "left")), { abs2: { x: 10 } });
+  assert.match(alignBlocker(doc, ["abs1", "flow"])!, /auto layout/);
+  assert.match(alignBlocker(doc, ["flow", "abs1"])!, /auto layout/);
+  assert.deepEqual(alignOps(doc, ["abs1", "flow"], {}, "left"), []);
+});
+
+/** Auto layout con una capa en el flujo y dos `absolute` (spec 015). */
+function absDoc(): JavDocument {
+  return applyOps(starterDocument(), [
+    {
+      op: "insert",
+      node: {
+        id: "row",
+        type: "frame",
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 100,
+        layout: "horizontal",
+        children: [
+          { id: "flow", type: "rect", width: 50, height: 50 },
+          { id: "b1", type: "rect", absolute: true, x: 10, y: 10, width: 20, height: 20 },
+          { id: "b2", type: "rect", absolute: true, x: 60, y: 10, width: 20, height: 20 },
+        ],
+      },
+    },
+  ]).doc;
+}
+
+test("pegar una capa absolute en un auto layout la mete en el flujo (sin x/y ni absolute)", () => {
+  const doc = absDoc();
+  const payload = { kind: CLIPBOARD_MARK, nodes: [locate(doc, "b1")!.node], bounds: {} } satisfies ClipboardPayload;
+  const { doc: next } = applyOps(doc, pasteOps(doc, payload, "row"));
+  const last = locate(next, "row")!.node.children!.at(-1)!;
+  assert.deepEqual([last.x, last.y, last.absolute], [undefined, undefined, undefined]);
+});
+
+test("agrupar capas absolute de un auto layout: grupo absolute con su caja y los hijos libres dentro", () => {
+  const doc = absDoc();
+  const bounds = { b1: { x: 10, y: 10, w: 20, h: 20 }, b2: { x: 60, y: 10, w: 20, h: 20 } };
+  const grouped = applyOps(doc, groupOps(doc, ["b1", "b2"], bounds, false));
+  const g = locate(grouped.doc, grouped.bindings.group)!.node;
+  assert.deepEqual([g.absolute, g.x, g.y, g.width, g.height, g.layout], [true, 10, 10, 70, 20, undefined]);
+  const b2 = locate(grouped.doc, "b2")!.node;
+  assert.deepEqual([b2.absolute, b2.x, b2.y], [undefined, 50, 0]);
+
+  // Desagrupar: vuelven a ser absolute en el auto layout, en el mismo sitio.
+  const back = applyOps(grouped.doc, ungroupOps(grouped.doc, g.id, {})).doc;
+  const again = locate(back, "b2")!.node;
+  assert.deepEqual([again.absolute, again.x, again.y], [true, 60, 10]);
+});
+
+test("agrupar una capa en el flujo con una absolute: el grupo va al flujo y nadie queda absolute", () => {
+  const doc = absDoc();
+  const grouped = applyOps(doc, groupOps(doc, ["flow", "b1"], {}, false));
+  const g = locate(grouped.doc, grouped.bindings.group)!.node;
+  assert.equal(g.absolute, undefined);
+  assert.equal(g.layout, "horizontal");
+  const b1 = locate(grouped.doc, "b1")!.node;
+  assert.deepEqual([b1.absolute, b1.x, b1.y], [undefined, undefined, undefined]);
+});

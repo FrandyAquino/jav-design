@@ -138,7 +138,17 @@ export interface ResizeOptions {
   absolute: boolean;
   keepRatio?: boolean;
   fromCenter?: boolean;
+  /** Límites de tamaño del nodo (spec 015 · D7): se recortan antes de colocar el ancla, así el borde opuesto no se mueve. */
+  limits?: { minW?: number; maxW?: number; minH?: number; maxH?: number };
 }
+
+/** Recorta a [min, max] (gana el mínimo si min > max, como CSS). */
+const clampTo = (v: number, min: number | undefined, max: number | undefined): number => {
+  let out = v;
+  if (typeof max === "number") out = Math.min(out, max);
+  if (typeof min === "number") out = Math.max(out, min);
+  return out;
+};
 
 export interface Box {
   x: number;
@@ -193,8 +203,14 @@ export function resizeBox(
     else rw = Math.max(1, Math.round(Math.max(1, rh))) * ratio;
     writeW = writeH = true;
   }
-  const width = writeW ? Math.max(1, Math.round(rw)) : start.w;
-  const height = writeH ? Math.max(1, Math.round(rh)) : start.h;
+  const lim = opts.limits;
+  let width = writeW ? Math.max(1, Math.round(rw)) : start.w;
+  let height = writeH ? Math.max(1, Math.round(rh)) : start.h;
+  if (lim) {
+    // Con Mayús el recorte puede romper la proporción (como Figma).
+    if (writeW) width = Math.max(1, clampTo(width, lim.minW, lim.maxW));
+    if (writeH) height = Math.max(1, clampTo(height, lim.minH, lim.maxH));
+  }
   const out: { x?: number; y?: number; width?: number; height?: number } = {};
   if (writeW) out.width = width;
   if (writeH) out.height = height;

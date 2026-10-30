@@ -348,3 +348,21 @@ test("chunkScaleOps: ≤ 40 ops y ≤ MAX_CREATED_PER_BATCH nodos creados por lo
   assert.deepEqual(chunkScaleOps([big("a"), big("b")]).map((l) => l.length), [1, 1]);
   assert.deepEqual(chunkScaleOps([]), []);
 });
+
+test("límites de tamaño × f; constraints intactas (spec 015 · D7)", () => {
+  const doc = starterDocument();
+  const r = props(doc, { width: 100, minWidth: 100, maxWidth: 640, minHeight: 0, maxHeight: 33.333, constraintX: "right" }, 2);
+  assert.deepEqual(r.props, { width: 200, minWidth: 200, maxWidth: 1280, maxHeight: 66.67 });
+});
+
+test("escala de un hijo absoluto en auto layout: se recoloca desde el ancla como uno libre", () => {
+  const doc = docWith({ id: "row", type: "frame", layout: "horizontal", width: 400, height: 100, children: [
+    { id: "abs", type: "rect", absolute: true, x: 100, y: 20, width: 50, height: 50 },
+    { id: "flow", type: "rect", x: 7, y: 7, width: 50, height: 50 },
+  ] });
+  const { patches } = scaled(doc, ["abs", "flow"], {}, { x: 0, y: 0 }, 2, identity);
+  // Centro (125, 45) → (250, 90): caja 100×100 en (200, 40).
+  assert.deepEqual(patches.abs, { width: 100, height: 100, x: 200, y: 40 });
+  // En flujo: x/y no se recolocan desde el ancla (ni se escalan como colocación).
+  assert.deepEqual(patches.flow, { width: 100, height: 100 });
+});

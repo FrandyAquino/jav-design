@@ -416,3 +416,29 @@ test("groupResizeRect: rotación conservada (90° intercambia, 45° usa localAxi
   // Δcentro mundo = (+10, 0) → padre (0, −10); alto local ×2.
   assert.deepEqual(c, { height: 40, y: -20 });
 });
+
+// --- Spec 015: límites en resizeBox ---
+
+test("resizeBox con limits: máximo, mínimo sin mover el borde opuesto y Alt con límite", () => {
+  const s = { x: 100, y: 20, w: 200, h: 100 };
+  assert.deepEqual(resizeBox(s, {}, "e", { x: 100, y: 0 }, { absolute: true, limits: { maxW: 250 } }), { width: 250 });
+  // Lado w con mínimo 150: el borde derecho (300) no se mueve.
+  assert.deepEqual(resizeBox(s, {}, "w", { x: 80, y: 0 }, { absolute: true, limits: { minW: 150 } }), { width: 150, x: 150 });
+  // Alt: el centro (200) se mantiene.
+  const alt = resizeBox(s, {}, "e", { x: 100, y: 0 }, { absolute: true, fromCenter: true, limits: { maxW: 250 } });
+  assert.deepEqual(alt, { width: 250, x: 75 });
+  assert.equal(alt.x! + alt.width! / 2, s.x + s.w / 2);
+  // Girado: el ancla (esquina nw) sigue fija en el padre.
+  const t = { rotation: 30 };
+  const r = resizeBox(s, t, "se", { x: 200, y: 200 }, { absolute: true, limits: { maxW: 220, maxH: 120 } });
+  assert.equal(r.width, 220);
+  assert.equal(r.height, 120);
+  const before = localPoint({ x: s.x, y: s.y, width: s.w, height: s.h }, t, -1, -1);
+  const after = localPoint({ x: r.x!, y: r.y!, width: r.width!, height: r.height! }, t, -1, -1);
+  assert.ok(Math.abs(before.x - after.x) <= 1 && Math.abs(before.y - after.y) <= 1);
+  // Sin limits o con límites vacíos, la salida no cambia.
+  for (const h of HANDLES) {
+    const d = { x: 37, y: -21 };
+    assert.deepEqual(resizeBox(s, {}, h, d, { absolute: true, limits: {} }), resizeBox(s, {}, h, d, { absolute: true }));
+  }
+});

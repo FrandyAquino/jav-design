@@ -3,6 +3,7 @@ import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./reso
 import { applyTheme, defaultModes } from "./theme.ts";
 import { isSafeFont, isSafeSrc } from "../model/safe.ts";
 import { transformCss } from "../model/transform.ts";
+import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
 import type { JavDocument, JavNode, ParentLayout, Size, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
 
 export { SIDE_OFFSET };
@@ -13,8 +14,8 @@ export const DEFAULT_FONT = "Inter";
 
 const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 
-const ALIGN: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", stretch: "stretch" };
-const JUSTIFY: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", between: "space-between" };
+const ALIGN: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", stretch: "stretch", baseline: "baseline" };
+const JUSTIFY: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", between: "space-between", around: "space-around" };
 const VERTICAL: Record<string, string | undefined> = { middle: "center", bottom: "flex-end" };
 const TRANSFORMS = { uppercase: 1, lowercase: 1, capitalize: 1 };
 
@@ -56,7 +57,10 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
   const s: Css = { boxSizing: "border-box" };
   const m = node.theme ? applyTheme(doc, modes ?? defaultModes(doc), node.theme) : modes;
   const num = (v: unknown, fallback = 0) => resolveNumber(doc, v, fallback, m);
-  const absolute = parentLayout === "root" || parentLayout === "none";
+  // Un hijo `absolute` de un auto layout se pinta como en un frame libre (spec 015 · D3). El padre (frame) ya
+  // está posicionado, así que es su bloque contenedor.
+  const ctx = effectiveParentLayout(node, parentLayout);
+  const absolute = ctx === "root" || ctx === "none";
 
   if (absolute) {
     s.position = "absolute";
@@ -72,17 +76,24 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
 
   if (typeof width === "number") s.width = px(width);
   else if (width === "fill") {
-    if (parentLayout === "horizontal") Object.assign(s, { flex: "1 1 0px", minWidth: 0 });
-    else if (parentLayout === "vertical") s.alignSelf = "stretch";
+    if (ctx === "horizontal") Object.assign(s, { flex: "1 1 0px", minWidth: 0 });
+    else if (ctx === "vertical") s.alignSelf = "stretch";
     else s.width = "100%";
   } else s.width = node.type === "text" ? "max-content" : "fit-content";
 
   if (typeof height === "number") s.height = px(height);
   else if (height === "fill") {
-    if (parentLayout === "vertical") Object.assign(s, { flex: "1 1 0px", minHeight: 0 });
-    else if (parentLayout === "horizontal") s.alignSelf = "stretch";
+    if (ctx === "vertical") Object.assign(s, { flex: "1 1 0px", minHeight: 0 });
+    else if (ctx === "horizontal") s.alignSelf = "stretch";
     else s.height = "100%";
   }
+
+  // Límites de tamaño (spec 015): solo si existen; tras `fill`, así pisan su `minWidth/minHeight: 0`.
+  const limits = sizeLimits(node);
+  if (limits.minW !== undefined) s.minWidth = px(limits.minW);
+  if (limits.maxW !== undefined) s.maxWidth = px(limits.maxW);
+  if (limits.minH !== undefined) s.minHeight = px(limits.minH);
+  if (limits.maxH !== undefined) s.maxHeight = px(limits.maxH);
 
   if (node.visible === false) s.display = "none";
   if (node.opacity !== undefined && node.opacity < 1) s.opacity = node.opacity;
@@ -154,7 +165,8 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     if (tracking) s.letterSpacing = px(tracking);
     s.color = resolveColor(doc, node.color ?? simpleFill(node), m) ?? "#111111";
     s.textAlign = node.textAlign ?? "left";
-    s.whiteSpace = width === "hug" ? "pre" : "pre-wrap";
+    // Texto hug con máximo: crece hasta `maxWidth` y luego salta de línea (spec 015 · D3).
+    s.whiteSpace = width === "hug" && limits.maxW === undefined ? "pre" : "pre-wrap";
     s.overflowWrap = "anywhere";
     if (node.fontStyle === "italic") s.fontStyle = "italic";
     if (node.textDecoration === "underline" || node.textDecoration === "line-through") s.textDecorationLine = node.textDecoration;

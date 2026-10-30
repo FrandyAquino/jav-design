@@ -30,8 +30,11 @@ changed (ids tocados) y warnings. Un icono que no existe en Lucide no hace falla
 y warnings trae parecidos. Lucide no tiene logotipos de marcas (chrome, github, twitter…): usa una imagen o un texto.
 
 Tipos de nodo: frame, rect, ellipse, text, image, icon, instance.
-Props comunes: name, x, y (solo en raíz o en frames con layout "none"), width/height (número | "fill" | "hug"),
-visible, locked (solo editor: la persona no lo selecciona en el canvas; no lo quites sin que te lo pida), opacity, fill, stroke, shadow,
+Props comunes: name, x, y (en la raíz, en frames con layout "none" o con absolute:true dentro de un auto layout),
+width/height (número | "fill" | "hug"), minWidth/maxWidth/minHeight/maxHeight (px ≥ 0; límites del tamaño, sobre todo con
+"fill"/"hug"; null quita), absolute (true: fuera del flujo del auto layout del padre, se coloca con x/y; null lo devuelve al flujo),
+constraintX ("left"|"right"|"center"|"stretch"|"scale") y constraintY ("top"|"bottom"|"center"|"stretch"|"scale") para capas
+libres (solo actúan cuando la persona redimensiona el frame en el editor; no cambian lo que haces tú con update), visible, locked (solo editor: la persona no lo selecciona en el canvas; no lo quites sin que te lo pida), opacity, fill, stroke, shadow,
 radius (n | [tl,tr,br,bl]), blur, backdropBlur, blendMode, clip.
 Transformación (cualquier nodo, también en overrides): rotation (grados, -360…360, positivo = horario, alrededor del centro;
 no cambia el layout), flipX, flipY (espejo; null quita). x/y/width/height siguen siendo la caja sin girar.
@@ -50,8 +53,8 @@ shadow: {x,y,blur,spread?,color,inset?} o lista (máx. 8; inset:true = sombra in
 blur (desenfoque de capa, px 0–250), backdropBlur (desenfoque de fondo, px 0–250; necesita un fill translúcido), blendMode
 (normal|multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity).
 Listas vacías no valen. Quitar: fill/stroke/shadow/blur/backdropBlur/blendMode: null. Guía: jav_get_guidelines("effects").
-Frame: layout ("none"|"horizontal"|"vertical"), gap, padding (n | [v,h] | [t,r,b,l]), align (start|center|end|stretch),
-justify (start|center|end|between), wrap, children.
+Frame: layout ("none"|"horizontal"|"vertical"), gap, padding (n | [v,h] | [t,r,b,l]), align (start|center|end|stretch|baseline),
+justify (start|center|end|between|around), wrap, children.
 Text: text, fontSize, fontWeight, fontFamily, color, lineHeight (multiplicador), letterSpacing (px), textAlign.
 Texto: fontFamily (Google Fonts por nombre exacto, p. ej. "Playfair Display", o una fuente propia del documento), fontStyle "italic",
 textDecoration "underline"|"line-through", textTransform "uppercase"|"lowercase"|"capitalize", verticalAlign "top"|"middle"|"bottom"
@@ -120,7 +123,18 @@ Reglas:
 - Espaciado: gap para separación entre hijos, padding para el aire interior. Escala sugerida: 4, 8, 12, 16, 24, 32, 48, 64.
 - Grids de tarjetas: frame horizontal con wrap true y gap, o filas horizontales con hijos width "fill".
 - Texto largo: width "fill" (o un número) para que haga salto de línea; "hug" lo deja en una sola línea.
-- x/y solo cuentan en la raíz o dentro de frames con layout "none" (composiciones libres, ilustraciones).
+- x/y solo cuentan en la raíz, dentro de frames con layout "none" (composiciones libres, ilustraciones) o con absolute:true.
+- Hijo absoluto en un auto layout (insignias, botones flotantes, decoraciones): absolute:true lo saca del flujo (no empuja a
+  sus hermanos) y se coloca con x/y respecto al padre. Dentro de una tarjeta vertical de 260 de ancho:
+  {"type":"frame","name":"Insignia","absolute":true,"x":220,"y":-8,"width":48,"height":20,"radius":10,"fill":"$jav.violet"}.
+  Un auto layout "hug" con todos sus hijos absolutos mide solo su padding.
+- Límites de tamaño: minWidth/maxWidth/minHeight/maxHeight en px. Columna de lectura: width "fill" + maxWidth 640;
+  texto width "hug" + maxWidth: crece hasta el máximo y luego salta de línea.
+- Filas de textos de distinto tamaño (precio grande + etiqueta pequeña): layout "horizontal", align "baseline" alinea las
+  bases del texto (en vertical equivale a start). justify "around" reparte el espacio alrededor de cada hijo.
+- Constraints (constraintX/constraintY): en composiciones libres pon constraintX "right" a lo que va pegado a la derecha,
+  "stretch" a fondos que se estiran, "center" a lo centrado. Solo actúan al redimensionar el frame en el editor: si cambias
+  width/height con update, coloca tú los hijos.
 - Divisores: borde en un solo lado con stroke.sides, sin nodos extra. Nav con línea inferior:
   {"type":"frame","name":"Nav","width":"fill","layout":"horizontal","justify":"between","align":"center","padding":[16,32],
    "stroke":{"color":"$jav.line","width":1,"sides":["bottom"]}}. El borde es interior: no cambia el tamaño.`,

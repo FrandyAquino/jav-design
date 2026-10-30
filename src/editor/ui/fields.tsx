@@ -248,7 +248,8 @@ export function SelectInput<T extends string>({
 }: {
   label: string;
   value: T;
-  options: readonly { value: T; label: string }[];
+  /** `short`: texto del disparador si `label` no cabe a 320 px; el menú, el tooltip y el nombre accesible usan `label`. */
+  options: readonly { value: T; label: string; short?: string }[];
   onChange: (v: T) => void;
   /** Texto del disparador en `text-muted`: el valor es heredado, no explícito. */
   muted?: boolean;
@@ -257,7 +258,10 @@ export function SelectInput<T extends string>({
   /** `aria-keyshortcuts` del disparador cuando `onTriggerKeyDown` hace algo. */
   keyshortcuts?: string;
 }) {
-  const current = options.find((o) => o.value === value)?.label ?? value;
+  const option = options.find((o) => o.value === value);
+  const current = option?.label ?? value;
+  // Una opción que ya empieza por el nombre del menú («Alinear: centro») no lo repite en el nombre accesible.
+  const name = current.toLowerCase().startsWith(label.toLowerCase()) ? current : `${label}: ${current}`;
   return (
     <Popover
       align="left"
@@ -266,13 +270,13 @@ export function SelectInput<T extends string>({
       trigger={() => (
         <button
           type="button"
-          aria-label={`${label}: ${current}`}
+          aria-label={name}
           aria-keyshortcuts={keyshortcuts}
           data-tip={current}
           onKeyDown={onTriggerKeyDown}
           className={`${muted ? inputClass.replace("text-fg", "text-muted") : inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-accent`}
         >
-          <span className="min-w-0 truncate">{current}</span>
+          <span className="min-w-0 truncate">{option?.short ?? current}</span>
           <ChevronDown size={12} aria-hidden className="shrink-0 text-muted" />
         </button>
       )}

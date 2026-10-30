@@ -7,6 +7,7 @@ import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, type Op } from "./ops.ts";
 import { countNodes } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { compactShadows, compactStrokes, MAX_BLUR, shadowsOf, strokesOf } from "../model/paints.ts";
+import { isFreeChild } from "../model/layout.ts";
 import { locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, NodeProps, NumValue, Padding, Shadow, Stroke, ThemeModes } from "../model/types.ts";
 import { expandInstance, resolveNumber } from "../render/resolve.ts";
@@ -22,7 +23,23 @@ export interface ScaleResult {
 }
 
 /** Props escalables que se pueden escribir en la propia instancia (el resto de su raíz viene del componente). */
-const INSTANCE_SCALABLE = new Set<keyof NodeProps>(["x", "y", "width", "height", "radius", "stroke", "shadow", "gap", "padding", "blur", "backdropBlur"]);
+const INSTANCE_SCALABLE = new Set<keyof NodeProps>([
+  "x",
+  "y",
+  "width",
+  "height",
+  "minWidth",
+  "maxWidth",
+  "minHeight",
+  "maxHeight",
+  "radius",
+  "stroke",
+  "shadow",
+  "gap",
+  "padding",
+  "blur",
+  "backdropBlur",
+]);
 
 const round2 = (v: number): number => Math.round(v * 100) / 100 || 0;
 
@@ -77,6 +94,14 @@ export function scaleNodeProps(doc: JavDocument, node: JavNode, f: number, modes
     const v = node[key];
     if (typeof v === "number") {
       const s = scaleValue(doc, v, f, modes, count, minSize);
+      if (s !== undefined) props[key] = s;
+    }
+  }
+  // Límites de tamaño (spec 015 · D7): se escalan como los tamaños; las constraints no se tocan.
+  for (const key of ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const) {
+    const v = node[key];
+    if (typeof v === "number") {
+      const s = scaleValue(doc, v, f, modes, count, (n) => Math.max(0, n));
       if (s !== undefined) props[key] = s;
     }
   }
@@ -272,8 +297,7 @@ export function scalePatches(
     // Colocación desde el ancla: el centro visual se mapea y se lleva al padre (como D6).
     delete props.x;
     delete props.y;
-    const free = !parent || (parent.layout ?? "none") === "none";
-    if (free && typeof node.x === "number" && typeof node.y === "number") {
+    if (isFreeChild(node, parent) && typeof node.x === "number" && typeof node.y === "number") {
       const b = bounds[node.id];
       const w = b ? (b.inner ?? b).w : typeof node.width === "number" ? node.width : 0;
       const h = b ? (b.inner ?? b).h : typeof node.height === "number" ? node.height : 0;
@@ -327,7 +351,12 @@ export function opsFromPlan(doc: JavDocument, plan: ScalePlan): Op[] {
     }
     const copy = cloneDocumentData(node);
     walk([copy], (n) => {
-      if (Object.hasOwn(plan.patches, n.id)) Object.assign(n, cloneDocumentData(plan.patches[n.id]));
+      if (!Object.hasOwn(plan.patches, n.id)) return;
+      // Como en `update`, un `null` borra la clave (en un `replace` no puede quedar copiado).
+      for (const [k, v] of Object.entries(cloneDocumentData(plan.patches[n.id]))) {
+        if (v === null) delete (n as unknown as Record<string, unknown>)[k];
+        else (n as unknown as Record<string, unknown>)[k] = v;
+      }
     });
     ops.push({ op: "replace", id, node: copy });
   }

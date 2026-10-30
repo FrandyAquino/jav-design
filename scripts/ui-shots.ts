@@ -3547,6 +3547,490 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
       await closeRotStates(p);
     },
   },
+  // ——— Spec 015 · Layout avanzado (absoluto en auto layout, around/baseline, mín./máx., constraints) ———
+  "layout-absolute": {
+    about: "Tarjeta vertical: «Posición absoluta» en el 2.º hijo → no salta (±1 px) y el 3.º sube; lote con absolute/x/y; X/Y y 8 tiradores; arrastrarlo escribe x/y; apagar → vuelve al flujo; reordenar salta el absoluto",
+    run: async (p) => {
+      const NAME = "layout-absolute";
+      const C = `${L15}-card`;
+      await seedRot(p, [l15Card(C)], [`${C}-b`], [C]);
+      const z = await zoomOf(p);
+      expect(NAME, (await p.eval<string | null>(`${L15_SWITCH}?.getAttribute("aria-checked") ?? null`)) === "false", "switch «Posición absoluta» no está apagado (o no aparece) en un hijo en flujo");
+      expect(NAME, !(await p.eval<boolean>(`!!${FIELD(SECTION("Posición y tamaño"), "X")}`)), "X visible en un hijo en flujo");
+      expect(NAME, !(await p.eval<boolean>(`!!${SECTION("Restricciones")}`)), "«Restricciones» visible en un hijo en flujo");
+      expect(NAME, JSON.stringify(await handlesOf(p, true)) === JSON.stringify(["e", "s", "se"]), `tiradores en flujo: ${(await handlesOf(p, true)).join(", ")}`);
+      await shotAs(p, `${NAME}-flow`);
+      const b0 = await screenRect(p, `${C}-b`);
+      const c0 = await screenRect(p, `${C}-c`);
+      await takeOps(p);
+      expect(NAME, await clickEl(p, L15_SWITCH), "no encontré el switch «Posición absoluta»");
+      await p.wait(500);
+      const b1 = await screenRect(p, `${C}-b`);
+      const c1 = await screenRect(p, `${C}-c`);
+      expect(NAME, Math.abs(b1.x - b0.x) <= 1 && Math.abs(b1.y - b0.y) <= 1 && Math.abs(b1.w - b0.w) <= 1, `la capa saltó al activar: ${JSON.stringify(b0)} → ${JSON.stringify(b1)}`);
+      // El hueco de B (56 px + gap 12) desaparece: C sube 68 px de lienzo y tapa la mitad de arriba de B (va después en la pila).
+      expect(NAME, Math.abs((c0.y - c1.y) / z - 68) <= 1, `el 3.º hijo no subió 68 px: ${((c0.y - c1.y) / z).toFixed(1)}`);
+      const o = await takeOps(p);
+      const props = o[0]?.ops[0]?.props ?? {};
+      expect(NAME, o.length === 1 && o[0]?.intent === "Posición absoluta" && props.absolute === true && props.x === 16 && props.y === 68, `lote al activar: ${JSON.stringify(o)}`);
+      expect(NAME, await p.eval<boolean>(`!!${FIELD(SECTION("Posición y tamaño"), "X")} && !!${FIELD(SECTION("Posición y tamaño"), "Y")}`), "sin X/Y con «Posición absoluta»");
+      expect(NAME, await p.eval<boolean>(`!!${SECTION("Restricciones")}`), "sin «Restricciones» con «Posición absoluta»");
+      const hs = await handlesOf(p, true);
+      expect(NAME, JSON.stringify(hs) === JSON.stringify(["e", "n", "ne", "nw", "s", "se", "sw", "w"]), `tiradores del absoluto: ${hs.join(", ")}`);
+      expect(NAME, (await canvasTransitions(p)).length === 0, `transiciones en el canvas: ${JSON.stringify(await canvasTransitions(p))}`);
+      await shotAs(p, `${NAME}-on`);
+      // Mover con el ratón (⌘: sin imanes) como en un frame libre, agarrando la parte de B que C no tapa.
+      await dragBy(p, `${C}-b`, 40 * z, 20 * z, META, 0.85);
+      const moved = await fxNode(`${C}-b`);
+      expect(NAME, moved.x === 56 && moved.y === 88 && moved.absolute === true, `arrastrar el absoluto: ${JSON.stringify({ x: moved.x, y: moved.y, absolute: moved.absolute })} (esperaba 56, 88)`);
+      const c2 = await screenRect(p, `${C}-c`);
+      expect(NAME, Math.abs(c2.y - c1.y) <= 1, `mover el absoluto desplazó al 3.º hijo: ${c1.y} → ${c2.y}`);
+      await takeOps(p);
+      expect(NAME, await clickEl(p, L15_SWITCH), "no encontré el switch para apagarlo");
+      await p.wait(500);
+      const off = await fxNode(`${C}-b`);
+      const o2 = await takeOps(p);
+      expect(NAME, off.absolute === undefined && off.x === undefined && off.y === undefined, `al apagar quedan props: ${JSON.stringify({ absolute: off.absolute, x: off.x, y: off.y })}`);
+      expect(NAME, JSON.stringify(o2[0]?.ops[0]?.props) === '{"absolute":null,"x":null,"y":null}', `lote al apagar: ${JSON.stringify(o2)}`);
+      const c3 = await screenRect(p, `${C}-c`);
+      expect(NAME, Math.abs(c3.y - c0.y) <= 1, `el 3.º hijo no volvió a su sitio: ${c0.y} → ${c3.y}`);
+      // Reordenar en una fila con un absoluto delante: el índice y la línea de inserción lo saltan.
+      const AL = `${L15}-row`;
+      const box = (id: string, color: string) => ({ id, type: "rect", name: id.slice(-1).toUpperCase(), width: 80, height: 60, fill: color });
+      await seedRot(
+        p,
+        [{ id: AL, type: "frame", name: "Fila", x: 0, y: ROT_Y, width: 400, height: 100, layout: "horizontal", gap: 16, padding: 16, fill: "#f4f4f6", children: [{ id: `${AL}-d`, type: "rect", name: "D", absolute: true, x: 100, y: 70, width: 40, height: 20, fill: "#111111" }, box(`${AL}-a`, "#5b4bff"), box(`${AL}-b`, "#ff7a45"), box(`${AL}-c`, "#2bd49e")] }],
+        [`${AL}-c`],
+        [AL],
+      );
+      const zr = await zoomOf(p);
+      const fr = await screenRect(p, AL);
+      const cr = await screenRect(p, `${AL}-c`);
+      const sx = cr.x + cr.w / 2;
+      const sy = cr.y + cr.h / 2;
+      const tx = fr.x + 110 * zr; // entre A (16–96) y B (112–192)
+      await p.move(sx, sy);
+      await mouse(p, "mousePressed", sx, sy);
+      for (let i = 1; i <= 6; i++) {
+        await mouse(p, "mouseMoved", sx + ((tx - sx) * i) / 6, sy);
+        await p.wait(40);
+      }
+      await p.wait(150);
+      await shotAs(p, `${NAME}-reorder`);
+      await mouse(p, "mouseReleased", tx, sy);
+      await p.wait(600);
+      const order = (await rpc<{ nodes: { children?: { id: string }[] }[] }>("getNodes", { ids: [AL], depth: 1 })).nodes[0]?.children?.map((n) => n.id.slice(-1)).join("") ?? "";
+      expect(NAME, order === "dacb", `orden tras reordenar: ${order} (esperaba dacb: el absoluto no cuenta)`);
+      expect(NAME, (await fxNode(`${AL}-d`)).absolute === true, "reordenar quitó absolute al hijo absoluto");
+    },
+    after: closeRotStates,
+  },
+  "layout-absolute-export": {
+    about: "Tarjeta con insignia absoluta (x 220, y −8): exportHtml con position:absolute; exportReact con absolute left/top y relative en la tarjeta; ambas renderizadas (Tailwind v4 compilado) colocan cada caja igual que el canvas (±1 px)",
+    run: async (p) => {
+      const NAME = "layout-absolute-export";
+      const C = `${L15}-card`;
+      await seedRot(p, [l15Card(C, { absolute: true, x: 220, y: -8 })], [C]);
+      const html = (await rpc<{ html: string }>("exportHtml", { id: C })).html;
+      expect(NAME, /position:absolute;left:220px;top:-8px/.test(html), "exportHtml: el hijo absoluto no lleva position:absolute;left:220px;top:-8px");
+      const r = await rpc<{ tsx: string; css: string }>("exportReact", { id: C });
+      const classes = jsxClasses(r.tsx);
+      expect(NAME, classes.some((c) => /^absolute left-\[220px\] top-\[-8px\]/.test(c)), `exportReact: sin «absolute left-[220px] top-[-8px]» en el hijo: ${JSON.stringify(classes)}`);
+      expect(NAME, /^relative .*\bflex\b/.test(classes[0] ?? ""), `exportReact: la tarjeta no lleva relative antes de flex: «${classes[0]}»`);
+      expect(NAME, !classes.some((c) => /\babsolute\b/.test(c) && /\brelative\b/.test(c)), "exportReact: una clase con absolute y relative a la vez");
+      expect(NAME, !classes.some((c) => /\babsolute\b/.test(c) && /\bshrink-0\b/.test(c)), "exportReact: el hijo absoluto lleva shrink-0");
+      const cmp = await compareExports(p, html, r.tsx, C, [`${C}-a`, `${C}-b`, `${C}-c`], r.css);
+      expect(NAME, cmp.ok, `HTML/React/canvas no coinciden: ${cmp.detail}`);
+      notes[NAME] = cmp.detail;
+      await shotAs(p, `${NAME}-render`);
+      await p.eval(`(document.getElementById("__l15cmp")?.remove(), true)`);
+    },
+    after: async (p) => {
+      await p.eval(`(document.getElementById("__l15cmp")?.remove(), true)`);
+      await closeRotStates(p);
+    },
+  },
+  "layout-justify-align": {
+    about: "Fila horizontal: «Justif.: alrededor» → space-around (márgenes 60/120/60); «Alinear: línea base» con textos de 32 y 14 px → misma base; en vertical «línea base» no se ofrece (salvo si ya es el valor)",
+    run: async (p) => {
+      const NAME = "layout-justify-align";
+      const R = `${L15}-ja`;
+      const T = `${L15}-jt`;
+      const box = (id: string, color: string) => ({ id, type: "rect", name: id.slice(-1).toUpperCase(), width: 80, height: 40, fill: color });
+      await seedRot(
+        p,
+        [
+          { id: R, type: "frame", name: "Botones", x: 0, y: ROT_Y, width: 600, height: 80, layout: "horizontal", align: "center", fill: "#f4f4f6", children: [box(`${R}-a`, "#5b4bff"), box(`${R}-b`, "#ff7a45"), box(`${R}-c`, "#2bd49e")] },
+          { id: T, type: "frame", name: "Precio", x: 0, y: ROT_Y + 120, width: 600, height: 80, layout: "horizontal", gap: 8, padding: 16, fill: "#f4f4f6", children: [
+            { id: `${T}-big`, type: "text", name: "Precio", text: "29 €", fontSize: 32, fontWeight: 700, color: "#111111" },
+            { id: `${T}-small`, type: "text", name: "Etiqueta", text: "al mes", fontSize: 14, color: "#555555" },
+          ] },
+        ],
+        [R],
+      );
+      const z = await zoomOf(p);
+      await takeOps(p);
+      expect(NAME, await pickOption(p, SECTION("Auto layout"), "Justificar", "Justificar: alrededor"), "no pude elegir «Justificar: alrededor»");
+      const jt = await p.eval<{ name: string | null; text: string; tip: string | null } | null>(`(() => { const b = ${SECTION("Auto layout")}?.querySelector('button[aria-label^="Justificar:"]'); return b ? { name: b.getAttribute("aria-label"), text: b.querySelector("span")?.textContent ?? "", tip: b.getAttribute("data-tip") } : null; })()`);
+      expect(NAME, jt?.name === "Justificar: alrededor" && jt.text === "Justif.: alrededor" && jt.tip === "Justificar: alrededor", `disparador de «Justificar»: ${JSON.stringify(jt)}`);
+      const o = await takeOps(p);
+      expect(NAME, JSON.stringify(o[0]?.ops[0]?.props) === '{"justify":"around"}', `lote de justificar: ${JSON.stringify(o)}`);
+      expect(NAME, (await fxCss(p, "justifyContent", R)) === "space-around", `justify-content computado: ${await fxCss(p, "justifyContent", R)}`);
+      const fr = await screenRect(p, R);
+      const xs = await Promise.all(["a", "b", "c"].map(async (s) => ((await screenRect(p, `${R}-${s}`)).x - fr.x) / z));
+      // (600 − 240) / 6 = 60 a cada lado: 60, 260, 460.
+      expect(NAME, [60, 260, 460].every((v, i) => Math.abs(xs[i]! - v) <= 1), `posiciones con space-around: ${xs.map((x) => x.toFixed(1)).join(", ")}`);
+      await selectLayer(p, T);
+      await p.tab("Diseño");
+      await blur14(p);
+      expect(NAME, await pickOption(p, SECTION("Auto layout"), "Alinear", "Alinear: línea base"), "no pude elegir «Alinear: línea base» en horizontal");
+      expect(NAME, (await fxNode(T)).align === "baseline", `align guardado: ${(await fxNode(T)).align}`);
+      expect(NAME, (await fxCss(p, "alignItems", T)) === "baseline", `align-items computado: ${await fxCss(p, "alignItems", T)}`);
+      const bases = await p.eval<number[]>(`["${T}-big", "${T}-small"].map((id) => {
+        const el = document.querySelector('[data-jav-world] [data-jav-id="' + id + '"]');
+        const probe = document.createElement("span");
+        probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+        el.appendChild(probe);
+        const y = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        return y;
+      })`);
+      expect(NAME, Math.abs(bases[0]! - bases[1]!) <= 1, `bases distintas: ${bases.map((b) => b.toFixed(1)).join(" / ")}`);
+      await shotAs(p, `${NAME}-baseline`);
+      // Vertical: con baseline guardado se muestra (el disparador necesita su texto); sin él, no se ofrece.
+      await reset14(T, { layout: "vertical" });
+      await clickEl(p, `${SECTION("Auto layout")}?.querySelector('button[aria-label^="Alinear:"]')`);
+      const alignName = await p.eval<string | null>(`${SECTION("Auto layout")}?.querySelector('button[aria-label^="Alinear:"]')?.getAttribute("aria-label") ?? null`);
+      expect(NAME, alignName === "Alinear: línea base", `nombre accesible de «Alinear» (sin prefijo repetido): «${alignName}»`);
+      const withBaseline = (await menuOptions(p, "Alinear")).map((m) => m.text);
+      await p.key("Escape", "Escape", 27);
+      expect(NAME, withBaseline.includes("Alinear: línea base"), `vertical con baseline guardado: ${withBaseline.join(", ")}`);
+      await reset14(T, { align: null });
+      await clickEl(p, `${SECTION("Auto layout")}?.querySelector('button[aria-label^="Alinear:"]')`);
+      const vertical = (await menuOptions(p, "Alinear")).map((m) => m.text);
+      await shotAs(p, `${NAME}-vertical-menu`);
+      await p.key("Escape", "Escape", 27);
+      expect(NAME, vertical.length >= 4 && !vertical.includes("Alinear: línea base"), `opciones en vertical: ${vertical.join(", ")}`);
+      await selectLayer(p, R);
+      await p.tab("Diseño");
+      await clickEl(p, `${SECTION("Auto layout")}?.querySelector('button[aria-label^="Justificar:"]')`);
+      const just = (await menuOptions(p, "Justificar")).map((m) => m.text);
+      await p.key("Escape", "Escape", 27);
+      expect(NAME, just.includes("Justificar: alrededor") && just.indexOf("Justificar: alrededor") === just.length - 1, `opciones de justificar: ${just.join(", ")}`);
+    },
+    after: closeRotStates,
+  },
+  "layout-min-max": {
+    about: "Hijo «Llenar» en una fila de 800: «+ Mín./máx.» abre la rejilla; «Máx. W» 300 → mide 300; «Mín. W» 400 → «Máx. W» pasa a 400 en el mismo lote; «abc» no escribe; texto hug con «Máx. W» 120 salta de línea",
+    run: async (p) => {
+      const NAME = "layout-min-max";
+      const R = `${L15}-mm`;
+      const T = `${L15}-mmt`;
+      await seedRot(
+        p,
+        [
+          { id: R, type: "frame", name: "Fila", x: 0, y: ROT_Y, width: 800, height: 80, layout: "horizontal", gap: 16, padding: 16, fill: "#f4f4f6", children: [
+            { id: `${R}-f`, type: "rect", name: "Columna", width: "fill", height: 48, fill: "#5b4bff" },
+            { id: `${R}-k`, type: "rect", name: "Fija", width: 120, height: 48, fill: "#ff7a45" },
+          ] },
+          { id: T, type: "text", name: "Etiqueta", x: 0, y: ROT_Y + 120, text: "Precio con impuestos incluidos", fontSize: 14, color: "#111111" },
+        ],
+        [`${R}-f`],
+        [R],
+      );
+      const width = (id: string) => p.eval<number>(`document.querySelector('[data-jav-world] [data-jav-id="${id}"]').offsetWidth`);
+      const w0 = await width(`${R}-f`);
+      expect(NAME, w0 === 800 - 32 - 16 - 120, `ancho inicial del hijo fill: ${w0}`);
+      // El botón desaparece al pulsarlo: sin aria-expanded/aria-controls (apuntarían a nada).
+      const btn = await p.eval<{ expanded: string | null; controls: string | null } | null>(`(() => { const b = ${L15_LIMITS_BTN}; return b ? { expanded: b.getAttribute("aria-expanded"), controls: b.getAttribute("aria-controls") } : null; })()`);
+      expect(NAME, !!btn && btn.expanded === null && btn.controls === null, `botón «+ Mín./máx.»: ${JSON.stringify(btn)}`);
+      expect(NAME, !(await p.eval<boolean>(`!!${FIELD(SECTION("Posición y tamaño"), "Máx. W")}`)), "la rejilla se ve sin límites y sin pulsar el botón");
+      await shotAs(p, `${NAME}-closed`);
+      expect(NAME, await clickEl(p, L15_LIMITS_BTN), "no encontré «+ Mín./máx.»");
+      const focused = await p.eval<string>(`document.activeElement?.closest("label")?.querySelector("span")?.textContent.trim() ?? document.activeElement?.tagName ?? ""`);
+      expect(NAME, focused === "Mín. W", `tras «+ Mín./máx.» el foco está en «${focused}» (esperaba «Mín. W»)`);
+      const anim = await p.eval<string>(`${FIELD(SECTION("Posición y tamaño"), "Mín. W")}?.closest("label")?.parentElement?.parentElement?.className ?? "(sin rejilla)"`);
+      expect(NAME, anim.includes("animate-fade-in") && anim.includes("motion-reduce:animate-none"), `la rejilla abierta con el botón no entra con fade-in + reduced motion: «${anim}»`);
+      const grid = await p.eval<string[]>(`[...(${SECTION("Posición y tamaño")}?.querySelectorAll("label") ?? [])].map((l) => l.querySelector("span")?.textContent.trim()).filter((t) => /^(Mín|Máx)\\./.test(t))`);
+      expect(NAME, JSON.stringify(grid) === JSON.stringify(["Mín. W", "Máx. W", "Mín. H", "Máx. H"]), `rejilla: ${JSON.stringify(grid)}`);
+      const ph = await p.eval<string>(`${FIELD(SECTION("Posición y tamaño"), "Máx. W")}?.placeholder ?? ""`);
+      expect(NAME, ph === "—", `placeholder: «${ph}»`);
+      await takeOps(p);
+      expect(NAME, await setInput(p, FIELD(SECTION("Posición y tamaño"), "Máx. W"), "300"), "no encontré «Máx. W»");
+      expect(NAME, (await width(`${R}-f`)) === 300 && (await fxNode(`${R}-f`)).maxWidth === 300, `con «Máx. W» 300 mide ${await width(`${R}-f`)}`);
+      await takeOps(p);
+      await setInput(p, FIELD(SECTION("Posición y tamaño"), "Mín. W"), "400");
+      const o = await takeOps(p);
+      const f = await fxNode(`${R}-f`);
+      expect(NAME, o.length === 1 && JSON.stringify(o[0]?.ops.map((x) => x.props)) === '[{"minWidth":400,"maxWidth":400}]', `lote de mín. > máx.: ${JSON.stringify(o)}`);
+      expect(NAME, f.minWidth === 400 && f.maxWidth === 400 && (await width(`${R}-f`)) === 400, `mín./máx. tras corregir: ${JSON.stringify({ min: f.minWidth, max: f.maxWidth, w: await width(`${R}-f`) })}`);
+      expect(NAME, (await p.eval<string>(`${FIELD(SECTION("Posición y tamaño"), "Máx. W")}?.value ?? ""`)) === "400", "el campo «Máx. W» no muestra 400");
+      await setInput(p, FIELD(SECTION("Posición y tamaño"), "Mín. H"), "abc");
+      expect(NAME, (await fxNode(`${R}-f`)).minHeight === undefined && (await takeOps(p)).length === 0, "«abc» en «Mín. H» escribió algo");
+      expect(NAME, (await p.eval<string>(`${FIELD(SECTION("Posición y tamaño"), "Mín. H")}?.value ?? "?"`)) === "", "«Mín. H» no vuelve a vacío tras «abc»");
+      await shotAs(p, `${NAME}-grid`);
+      // Texto hug con máximo: crece hasta 120 y salta de línea.
+      const h0 = await p.eval<number>(`document.querySelector('[data-jav-world] [data-jav-id="${T}"]').offsetHeight`);
+      await selectLayer(p, T);
+      await p.tab("Diseño");
+      await blur14(p);
+      await clickEl(p, L15_LIMITS_BTN);
+      await setInput(p, FIELD(SECTION("Posición y tamaño"), "Máx. W"), "120");
+      const tw = await width(T);
+      const h1 = await p.eval<number>(`document.querySelector('[data-jav-world] [data-jav-id="${T}"]').offsetHeight`);
+      expect(NAME, tw <= 120 && h1 >= h0 * 1.8, `texto hug con «Máx. W» 120: ancho ${tw}, alto ${h0} → ${h1}`);
+      expect(NAME, (await fxCss(p, "whiteSpace", T)) === "pre-wrap", `white-space del texto: ${await fxCss(p, "whiteSpace", T)}`);
+    },
+    after: closeRotStates,
+  },
+  "constraints-resize": {
+    about: "Frame libre 400×300 con cinco hijos (izquierda, derecha, centro, izquierda y derecha, escalar; igual en vertical): se (+100, +60) → tabla D6 en vivo y al soltar; un lote «Redimensionar»; ⌘Z deshace todo",
+    run: async (p) => {
+      const NAME = "constraints-resize";
+      const F = `${L15}-cf`;
+      await seedRot(p, [l15Free(F)], [F]);
+      const z = await zoomOf(p);
+      const before = await Promise.all([F, ...L15_KIDS.map((k) => `${F}-${k}`)].map((id) => fxNode(id)));
+      await takeOps(p);
+      let live = 0;
+      await handleDrag(p, "se", 100 * z, 60 * z, META, async () => {
+        const f = await screenRect(p, F);
+        live = ((await screenRect(p, `${F}-r`)).x - f.x) / z;
+        await shotAs(p, `${NAME}-live`);
+      });
+      expect(NAME, Math.abs(live - 400) < 1.5, `en vivo, «Derecha» en x ${live.toFixed(1)} (esperaba 400)`);
+      const f = await fxNode(F);
+      expect(NAME, f.width === 500 && f.height === 360, `frame: ${f.width}×${f.height}`);
+      checkTable(NAME, await l15Kids(F), { w: 100, h: 60 });
+      const o = await takeOps(p);
+      const ids = (o[0]?.ops ?? []).map((x) => x.id.slice(F.length + 1) || "frame").sort();
+      // «Izquierda/Arriba» no cambia: solo salen las capas con claves que cambian (D6).
+      expect(NAME, o.length === 1 && o[0]?.intent === "Redimensionar" && JSON.stringify(ids) === JSON.stringify(["c", "frame", "k", "r", "s"]), `lote: ${JSON.stringify(o.map((m) => ({ intent: m.intent, ids: m.ops.map((x) => x.id) })))}`);
+      await shotAs(p, `${NAME}-after`);
+      await blur14(p);
+      await p.keyMod("z", "KeyZ", 90, META);
+      await p.wait(600);
+      const undone = await Promise.all([F, ...L15_KIDS.map((k) => `${F}-${k}`)].map((id) => fxNode(id)));
+      expect(NAME, JSON.stringify(undone) === JSON.stringify(before), `⌘Z no deshizo todo de una vez: ${JSON.stringify(undone.map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.width, h: n.height })))}`);
+    },
+    after: closeRotStates,
+  },
+  "constraints-inspector": {
+    about: "W 500 en el Inspector del frame libre → hijos como la tabla D6 en un lote «Redimensionar»; «Restricciones» del hijo «Derecha» muestra «Derecha»; elegir «Izquierda» envía constraintX: null",
+    run: async (p) => {
+      const NAME = "constraints-inspector";
+      const F = `${L15}-cf`;
+      await seedRot(p, [l15Free(F)], [F]);
+      await takeOps(p);
+      expect(NAME, await setInput(p, FIELD(SECTION("Posición y tamaño"), "W"), "500"), "no encontré el campo W");
+      const o = await takeOps(p);
+      expect(NAME, o.length === 1 && o[0]?.intent === "Redimensionar" && o[0].ops.length === 5, `lote de W: ${JSON.stringify(o.map((m) => ({ intent: m.intent, ids: m.ops.map((x) => x.id) })))}`);
+      expect(NAME, (await fxNode(F)).width === 500, `W del frame: ${(await fxNode(F)).width}`);
+      checkTable(NAME, await l15Kids(F), { w: 100, h: 0 });
+      await selectLayer(p, `${F}-r`, [F]);
+      await p.tab("Diseño");
+      await blur14(p);
+      const trig = await p.eval<string[]>(`[...(${SECTION("Restricciones")}?.querySelectorAll('button[aria-haspopup="menu"]') ?? [])].map((b) => b.getAttribute("aria-label"))`);
+      expect(NAME, JSON.stringify(trig) === JSON.stringify(["Restricción horizontal: Derecha", "Restricción vertical: Abajo"]), `disparadores de «Restricciones»: ${JSON.stringify(trig)}`);
+      const hv = await p.eval<string[]>(`[...(${SECTION("Restricciones")}?.querySelectorAll("label > span:first-child") ?? [])].map((s) => s.textContent.trim())`);
+      expect(NAME, JSON.stringify(hv) === JSON.stringify(["H", "V"]), `etiquetas visibles de «Restricciones»: ${JSON.stringify(hv)}`);
+      const note = await p.eval<string>(`${SECTION("Restricciones")}?.querySelector("p")?.textContent.trim() ?? ""`);
+      expect(NAME, note === "Al redimensionar el frame en el editor.", `nota de «Restricciones»: «${note}»`);
+      await clickEl(p, `${SECTION("Restricciones")}?.querySelector('button[aria-label^="Restricción horizontal:"]')`);
+      const opts = (await menuOptions(p, "Restricción horizontal")).map((m) => m.text);
+      expect(NAME, JSON.stringify(opts) === JSON.stringify(["Izquierda", "Derecha", "Izquierda y derecha", "Centro", "Escalar"]), `opciones horizontales: ${JSON.stringify(opts)}`);
+      await shotAs(p, `${NAME}-menu`);
+      await p.key("Escape", "Escape", 27);
+      await takeOps(p);
+      expect(NAME, await pickOption(p, SECTION("Restricciones"), "Restricción horizontal", "Izquierda"), "no pude elegir «Izquierda»");
+      const o2 = await takeOps(p);
+      expect(NAME, JSON.stringify(o2[0]?.ops[0]?.props) === '{"constraintX":null}', `elegir «Izquierda»: ${JSON.stringify(o2)}`);
+      expect(NAME, (await fxNode(`${F}-r`)).constraintX === undefined, "constraintX sigue guardado");
+      expect(NAME, await p.eval<boolean>(`!!${SECTION("Restricciones")}?.querySelector('button[aria-label="Restricción horizontal: Izquierda"]')`), "el disparador no muestra «Izquierda»");
+    },
+    after: closeRotStates,
+  },
+  "constraints-nested": {
+    about: "Hijo frame «Izquierda y derecha» con un nieto «Derecha»: e +100 en el frame → el hijo se estira 100 y el nieto sigue a 10 px de su borde derecho, en un solo lote",
+    run: async (p) => {
+      const NAME = "constraints-nested";
+      const F = `${L15}-nf`;
+      await seedRot(
+        p,
+        [{ id: F, type: "frame", name: "Ilustración", x: 0, y: ROT_Y, width: 400, height: 300, fill: "#f4f4f6", children: [
+          { id: `${F}-g`, type: "frame", name: "Barra", x: 20, y: 20, width: 200, height: 100, constraintX: "stretch", fill: "#d9d6fe", children: [
+            { id: `${F}-n`, type: "rect", name: "Icono", x: 150, y: 10, width: 40, height: 20, constraintX: "right", fill: "#5b4bff" },
+          ] },
+        ] }],
+        [F],
+      );
+      const z = await zoomOf(p);
+      await takeOps(p);
+      await handleDrag(p, "e", 100 * z, 0, META);
+      const [g, n] = await Promise.all([fxNode(`${F}-g`), fxNode(`${F}-n`)]);
+      expect(NAME, g.x === 20 && g.width === 300, `hijo «Izquierda y derecha»: ${JSON.stringify({ x: g.x, w: g.width })} (esperaba 20, 300)`);
+      expect(NAME, n.x === 250 && n.width === 40, `nieto «Derecha»: ${JSON.stringify({ x: n.x, w: n.width })} (esperaba 250)`);
+      const gr = await screenRect(p, `${F}-g`);
+      const nr = await screenRect(p, `${F}-n`);
+      expect(NAME, Math.abs((gr.x + gr.w - (nr.x + nr.w)) / z - 10) <= 1, `en el canvas el nieto no queda a 10 px del borde: ${((gr.x + gr.w - (nr.x + nr.w)) / z).toFixed(1)}`);
+      const o = await takeOps(p);
+      expect(NAME, o.length === 1 && o[0]?.ops.length === 3, `lote: ${JSON.stringify(o.map((m) => m.ops.map((x) => x.id)))}`);
+    },
+    after: closeRotStates,
+  },
+  "constraints-limits": {
+    about: "Hijo «Izquierda y derecha» con maxWidth 400: e +100 → 400 (no 460); frame con minWidth 300 arrastrado por w +200 → 300 de ancho y el borde derecho quieto",
+    run: async (p) => {
+      const NAME = "constraints-limits";
+      const F = `${L15}-lf`;
+      await seedRot(
+        p,
+        [{ id: F, type: "frame", name: "Libre", x: 0, y: ROT_Y, width: 400, height: 300, fill: "#f4f4f6", children: [
+          { id: `${F}-s`, type: "rect", name: "Fondo", x: 20, y: 100, width: 360, height: 40, constraintX: "stretch", maxWidth: 400, fill: "#ff7a45" },
+        ] }],
+        [F],
+      );
+      let z = await zoomOf(p);
+      await handleDrag(p, "e", 100 * z, 0, META);
+      const s = await fxNode(`${F}-s`);
+      expect(NAME, (await fxNode(F)).width === 500 && s.width === 400 && s.x === 20, `stretch con maxWidth 400: ${JSON.stringify({ frame: (await fxNode(F)).width, x: s.x, w: s.width })}`);
+      const M = `${L15}-lm`;
+      await seedRot(p, [{ id: M, type: "frame", name: "Con mínimo", x: 0, y: ROT_Y, width: 400, height: 200, minWidth: 300, fill: "#d9d6fe" }], [M]);
+      z = await zoomOf(p);
+      let w = 0;
+      await handleDrag(p, "w", 200 * z, 0, META, async () => {
+        w = (await screenRect(p, M)).w / z;
+        await shotAs(p, `${NAME}-live`);
+      });
+      const m = await fxNode(M);
+      expect(NAME, Math.abs(w - 300) < 1.5, `en vivo el tirador no frena en 300: ${w.toFixed(1)}`);
+      expect(NAME, m.width === 300 && m.x === 100, `minWidth 300 por w: ${JSON.stringify({ x: m.x, w: m.width })} (esperaba x 100, borde derecho en 400)`);
+    },
+    after: closeRotStates,
+  },
+  "constraints-perf": {
+    about: "Frame libre con 300 hijos «Derecha»: arrastre e de 20 pasos sin errores de JS; un lote con 301 updates; tiempo medio por paso en report.json (orientativo < 8 ms de cálculo)",
+    run: async (p) => {
+      const NAME = "constraints-perf";
+      const P = `${L15}-perf`;
+      const kids = Array.from({ length: 300 }, (_, i) => ({ id: `${P}-k${i}`, type: "rect", x: (i % 20) * 20, y: Math.floor(i / 20) * 20, width: 16, height: 16, constraintX: "right", fill: "#5b4bff" }));
+      await seedRot(p, [{ id: P, type: "frame", name: "300 hijos", x: 0, y: ROT_Y, width: 400, height: 300, fill: "#f4f4f6", children: kids }], [P]);
+      const s = await handleAt(p, "e");
+      const z = await zoomOf(p);
+      expect(NAME, !!s, "no hay tirador e");
+      if (!s) return;
+      const base: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now();
+        await p.move(s.x + (i % 2), s.y);
+        await p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+        base.push(performance.now() - t0);
+      }
+      const baseline = base.reduce((a, b) => a + b, 0) / base.length;
+      await p.move(s.x, s.y);
+      await takeOps(p);
+      await mouse(p, "mousePressed", s.x, s.y, META);
+      const times: number[] = [];
+      const STEPS = 20;
+      for (let i = 1; i <= STEPS; i++) {
+        const t0 = performance.now();
+        await mouse(p, "mouseMoved", s.x + (100 * z * i) / STEPS, s.y, META);
+        await p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+        times.push(performance.now() - t0);
+      }
+      await mouse(p, "mouseReleased", s.x + 100 * z, s.y, META);
+      await p.wait(800);
+      const mean = times.reduce((a, b) => a + b, 0) / times.length;
+      notes[NAME] = `media ${mean.toFixed(1)} ms/paso, máx ${Math.max(...times).toFixed(1)} ms, línea base ${baseline.toFixed(1)} ms → coste propio ≈ ${(mean - baseline).toFixed(1)} ms/paso (20 pasos, 300 hijos «Derecha»)`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+      const o = await takeOps(p);
+      const [fr, k] = await Promise.all([fxNode(P), fxNode(`${P}-k299`)]);
+      const shown = Math.round((await screenRect(p, P)).w / z);
+      const toast = await p.eval<string>(`[...document.querySelectorAll('[role="alert"], [role="status"]')].map((e) => e.textContent.trim()).filter(Boolean).join(" | ")`);
+      // 300 hijos que cambian + el frame = 301 updates: más que MAX_OPS_PER_BATCH (40) si van en un solo lote.
+      expect(NAME, fr.width === 500 && k.x === 480, `no se aplicó: frame ${fr.width}, último hijo x ${k.x} (esperaba 500 y 480); ${o.length} lote(s) de ${o.map((m) => m.ops.length).join("+")} ops; aviso «${toast}»`);
+      expect(NAME, shown === fr.width, `el canvas pinta ${shown} px de ancho y el documento dice ${fr.width}`);
+    },
+    after: closeRotStates,
+  },
+  "export-react-nested-free": {
+    about: "Ilustración: frame libre con dos frames libres anidados: ningún className con absolute y relative a la vez; HTML y React (Tailwind v4 compilado) colocan cada caja igual que el canvas",
+    run: async (p) => {
+      const NAME = "export-react-nested-free";
+      const I = `${L15}-ill`;
+      await seedRot(
+        p,
+        [{ id: I, type: "frame", name: "Ilustración", x: 0, y: ROT_Y, width: 400, height: 300, fill: "#f4f4f6", children: [
+          { id: `${I}-b`, type: "frame", name: "Sol", x: 40, y: 40, width: 200, height: 150, radius: 12, fill: "#ffd23f", children: [
+            { id: `${I}-c`, type: "frame", name: "Nube", x: 20, y: 30, width: 80, height: 60, radius: 30, fill: "#ffffff", children: [
+              { id: `${I}-d`, type: "rect", name: "Gota", x: 30, y: 40, width: 12, height: 12, radius: 6, fill: "#1b6ef3" },
+            ] },
+          ] },
+          { id: `${I}-e`, type: "frame", name: "Monte", x: 260, y: 180, width: 100, height: 80, fill: "#2bd49e", children: [
+            { id: `${I}-f`, type: "rect", name: "Cima", x: 40, y: 10, width: 20, height: 20, fill: "#111111" },
+          ] },
+        ] }],
+        [I],
+      );
+      const html = (await rpc<{ html: string }>("exportHtml", { id: I })).html;
+      const r = await rpc<{ tsx: string; css: string }>("exportReact", { id: I });
+      const classes = jsxClasses(r.tsx);
+      const both = classes.filter((c) => /\babsolute\b/.test(c) && /\brelative\b/.test(c));
+      expect(NAME, both.length === 0, `className con absolute y relative: ${JSON.stringify(both)}`);
+      expect(NAME, classes.filter((c) => /^absolute /.test(c)).length === 5, `cajas absolutas en el TSX: ${JSON.stringify(classes)}`);
+      const cmp = await compareExports(p, html, r.tsx, I, ["b", "c", "d", "e", "f"].map((s) => `${I}-${s}`), r.css);
+      expect(NAME, cmp.ok, `HTML/React/canvas no coinciden: ${cmp.detail}`);
+      notes[NAME] = cmp.detail;
+      await shotAs(p, `${NAME}-render`);
+      await p.eval(`(document.getElementById("__l15cmp")?.remove(), true)`);
+    },
+    after: async (p) => {
+      await p.eval(`(document.getElementById("__l15cmp")?.remove(), true)`);
+      await closeRotStates(p);
+    },
+  },
+  "inspector-layout-narrow": {
+    about: "Panel derecho a 320 px con un hijo absoluto con límites: «Posición absoluta», X/Y, la rejilla Mín./máx. y «Restricciones» caben sin scroll horizontal",
+    run: async (p) => {
+      const NAME = "inspector-layout-narrow";
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      const C = `${L15}-card`;
+      await seedRot(p, [l15Card(C, { absolute: true, x: 220, y: -8, minWidth: 40, maxWidth: 1200, constraintX: "stretch", constraintY: "center" })], [`${C}-b`], [C]);
+      const r = await p.eval<{ aside: number; sections: { title: string; sw: number; cw: number }[]; panel: number[]; page: number[]; overflow: string[] } | null>(`(() => {
+        const aside = document.querySelector('aside[aria-label="Panel derecho"]');
+        const sc = aside?.querySelector(".overflow-y-auto");
+        if (!aside || !sc) return null;
+        const sections = ["Posición y tamaño", "Restricciones"].map((t) => [...aside.querySelectorAll("section")].find((s) => s.querySelector("h3")?.textContent.trim() === t)).filter(Boolean);
+        const right = sc.getBoundingClientRect().right;
+        const overflow = sections.flatMap((s) => [...s.querySelectorAll("button, input, select, p")]).filter((e) => e.getBoundingClientRect().right > right + 0.5).map((e) => e.getAttribute("aria-label") || e.textContent.trim().slice(0, 24));
+        return { aside: Math.round(aside.getBoundingClientRect().width), sections: sections.map((s) => ({ title: s.querySelector("h3").textContent.trim(), sw: s.scrollWidth, cw: s.clientWidth })), panel: [sc.scrollWidth, sc.clientWidth], page: [document.documentElement.scrollWidth, document.documentElement.clientWidth], overflow };
+      })()`);
+      expect(NAME, !!r, "no encontré el panel derecho");
+      if (!r) return;
+      expect(NAME, Math.abs(r.aside - 320) <= 1, `panel de ${r.aside} px (esperaba 320)`);
+      expect(NAME, r.sections.length === 2, `secciones visibles: ${JSON.stringify(r.sections.map((s) => s.title))}`);
+      for (const s of r.sections) expect(NAME, s.sw <= s.cw, `«${s.title}» desborda (${s.sw} > ${s.cw})`);
+      expect(NAME, r.panel[0]! <= r.panel[1]! && r.page[0]! <= r.page[1]!, `scroll horizontal: ${JSON.stringify({ panel: r.panel, page: r.page })}`);
+      expect(NAME, r.overflow.length === 0, `controles fuera del panel: ${JSON.stringify(r.overflow)}`);
+      expect(NAME, (await p.eval<string | null>(`${L15_SWITCH}?.getAttribute("aria-checked") ?? null`)) === "true", "switch «Posición absoluta» no está encendido");
+      expect(NAME, await p.eval<boolean>(`!!${FIELD(SECTION("Posición y tamaño"), "Máx. W")}`), "la rejilla Mín./máx. no se ve con límites guardados");
+      const gridAnim = await p.eval<string>(`${FIELD(SECTION("Posición y tamaño"), "Máx. W")}?.closest("label")?.parentElement?.parentElement?.className ?? ""`);
+      const active = await p.eval<string>(`document.activeElement?.tagName ?? ""`);
+      expect(NAME, active !== "INPUT", "al seleccionar una capa con límites el foco salta a un campo");
+      expect(NAME, !gridAnim.includes("animate-"), `la rejilla se anima al seleccionar una capa que ya tiene límites: «${gridAnim}»`);
+      const trig = await p.eval<string[]>(`[...(${SECTION("Restricciones")}?.querySelectorAll('button[aria-haspopup="menu"]') ?? [])].map((b) => b.getAttribute("aria-label"))`);
+      expect(NAME, JSON.stringify(trig) === JSON.stringify(["Restricción horizontal: Izquierda y derecha", "Restricción vertical: Centro"]), `disparadores: ${JSON.stringify(trig)}`);
+      const shown = await p.eval<{ text: string; tip: string | null }[]>(`[...(${SECTION("Restricciones")}?.querySelectorAll('button[aria-haspopup="menu"]') ?? [])].map((b) => ({ text: b.querySelector("span")?.textContent ?? "", tip: b.getAttribute("data-tip") }))`);
+      expect(NAME, shown[0]?.text === "Izq. y der." && shown[0]?.tip === "Izquierda y derecha", `disparador horizontal: ${JSON.stringify(shown[0])}`);
+      const truncated = await p.eval<string[]>(`[...(${SECTION("Restricciones")}?.querySelectorAll('button[aria-haspopup="menu"] span') ?? [])].filter((s) => s.scrollWidth > s.clientWidth).map((s) => s.textContent)`);
+      expect(NAME, truncated.length === 0, `recortado a 320 px: ${truncated.join(", ")}`);
+      // La sección «Restricciones» debajo de «Posición y tamaño»: que entre en la vista para la captura.
+      await p.eval(`(${SECTION("Restricciones")}?.scrollIntoView({ block: "center" }), true)`);
+      await p.wait(200);
+    },
+    after: closeRotStates,
+  },
 };
 
 /** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
@@ -4009,6 +4493,149 @@ const blur14 = (p: Page) => p.eval(`(document.activeElement instanceof HTMLEleme
 const canvasTransitions = (p: Page) =>
   p.eval<string[]>(`[...document.querySelectorAll('[data-jav-handle]'), document.querySelector('[data-jav-handle]')?.parentElement, ...document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\]'), ...document.querySelectorAll('.bg-agent')]
     .filter(Boolean).map((e) => getComputedStyle(e)).filter((cs) => cs.transitionProperty !== "none" && cs.transitionDuration.split(",").some((x) => parseFloat(x) > 0)).map((cs) => cs.transitionProperty + " " + cs.transitionDuration)`);
+
+// ——— Ayudantes de los estados de la spec 015 (layout avanzado) ———
+
+const L15 = `${ROT}-l15`;
+/** Interruptor «Posición absoluta» del Inspector (expresión JS). */
+const L15_SWITCH = `[...document.querySelectorAll('aside [role="switch"]')].find((b) => b.textContent.includes("Posición absoluta"))`;
+/** Botón «+ Mín./máx.» (expresión JS). */
+const L15_LIMITS_BTN = `[...document.querySelectorAll("aside button")].find((b) => b.textContent.trim() === "+ Mín./máx.")`;
+
+/** Tarjeta vertical 320 (padding 16, gap 12) con A «Llenar» ×40, B 60×56 (`b` = props extra) y C «Llenar» ×40. */
+const l15Card = (id: string, b: Record<string, unknown> = {}) => ({
+  id, type: "frame", name: "Tarjeta", x: 0, y: ROT_Y, width: 320, layout: "vertical", gap: 12, padding: 16, radius: 12, fill: "#ffffff",
+  children: [
+    { id: `${id}-a`, type: "rect", name: "Título", width: "fill", height: 40, radius: 6, fill: "#5b4bff" },
+    { id: `${id}-b`, type: "rect", name: "Insignia", width: 60, height: 56, radius: 12, fill: "#ff7a45", ...b },
+    { id: `${id}-c`, type: "rect", name: "Botón", width: "fill", height: 40, radius: 6, fill: "#2bd49e" },
+  ],
+});
+
+/** Hijos del frame libre de constraints: l izquierda/arriba, r derecha/abajo, c centro, s estirar, k escalar. */
+const L15_KIDS = ["l", "r", "c", "s", "k"] as const;
+type L15Box = { x: number; y: number; w: number; h: number };
+const L15_START: Record<(typeof L15_KIDS)[number], L15Box & { cx: string; cy: string }> = {
+  l: { x: 20, y: 20, w: 60, h: 40, cx: "left", cy: "top" },
+  r: { x: 300, y: 230, w: 80, h: 50, cx: "right", cy: "bottom" },
+  c: { x: 170, y: 130, w: 60, h: 40, cx: "center", cy: "center" },
+  s: { x: 20, y: 80, w: 360, h: 40, cx: "stretch", cy: "stretch" },
+  k: { x: 100, y: 200, w: 40, h: 20, cx: "scale", cy: "scale" },
+};
+const l15Free = (id: string) => ({
+  id, type: "frame", name: "Libre", x: 0, y: ROT_Y, width: 400, height: 300, fill: "#f4f4f6",
+  children: L15_KIDS.map((k, i) => {
+    const s = L15_START[k];
+    // Las de por defecto (left/top) no se escriben: así es un documento como los de siempre.
+    return { id: `${id}-${k}`, type: "rect", name: k.toUpperCase(), x: s.x, y: s.y, width: s.w, height: s.h, fill: ["#a1a1aa", "#5b4bff", "#ffd23f", "#ff7a45", "#2bd49e"][i], ...(s.cx !== "left" ? { constraintX: s.cx, constraintY: s.cy } : {}) };
+  }),
+});
+const l15Kids = async (frame: string) =>
+  Object.fromEntries(await Promise.all(L15_KIDS.map(async (k) => [k, await fxNode(`${frame}-${k}`)] as const))) as Record<(typeof L15_KIDS)[number], Record<string, unknown>>;
+
+/** Tabla D6 (padre 400×300 → +d.w, +d.h): posición y tamaño esperados de cada hijo, ±1. */
+function checkTable(state: string, kids: Record<(typeof L15_KIDS)[number], Record<string, unknown>>, d: { w: number; h: number }) {
+  const P = { w: 400, h: 300 };
+  const want = (k: (typeof L15_KIDS)[number]): L15Box => {
+    const s = L15_START[k];
+    const axis = (pos: number, size: number, c: string, P0: number, D: number) =>
+      c === "right" || c === "bottom" ? [pos + D, size] : c === "center" ? [pos + D / 2, size] : c === "stretch" ? [pos, size + D] : c === "scale" ? [(pos * (P0 + D)) / P0, (size * (P0 + D)) / P0] : [pos, size];
+    const [x, w] = axis(s.x, s.w, s.cx, P.w, d.w);
+    const [y, h] = axis(s.y, s.h, s.cy, P.h, d.h);
+    return { x: x!, y: y!, w: w!, h: h! };
+  };
+  for (const k of L15_KIDS) {
+    const n = kids[k];
+    const got = { x: Number(n.x), y: Number(n.y), w: Number(n.width), h: Number(n.height) };
+    const exp = want(k);
+    const ok = (["x", "y", "w", "h"] as const).every((a) => Math.abs(got[a] - exp[a]) <= 1);
+    expect(state, ok, `«${L15_START[k].cx}/${L15_START[k].cy}»: ${JSON.stringify(got)} (esperaba ${JSON.stringify(exp)})`);
+  }
+}
+
+/** Arrastra un nodo del canvas `dx, dy` px de pantalla (5 pasos) desde su centro horizontal y la altura relativa `fy`. */
+async function dragBy(p: Page, id: string, dx: number, dy: number, mod = 0, fy = 0.5) {
+  const r = await screenRect(p, id);
+  const sx = r.x + r.w / 2;
+  const sy = r.y + r.h * fy;
+  await p.move(sx, sy);
+  await mouse(p, "mousePressed", sx, sy, mod);
+  for (let i = 1; i <= 5; i++) {
+    await mouse(p, "mouseMoved", sx + (dx * i) / 5, sy + (dy * i) / 5, mod);
+    await p.wait(30);
+  }
+  await p.wait(120);
+  await mouse(p, "mouseReleased", sx + dx, sy + dy, mod);
+  await p.wait(500);
+}
+
+/** Valores de `className` del TSX exportado, en orden de aparición. */
+const jsxClasses = (tsx: string) => [...tsx.matchAll(/className="([^"]*)"/g)].map((m) => m[1]!);
+
+/** JSX del componente exportado (el último `return (…)`) como HTML: className → class, etiquetas autocerradas abiertas. */
+function jsxToHtml(tsx: string) {
+  const start = tsx.lastIndexOf("return (");
+  const body = tsx.slice(start + "return (".length, tsx.indexOf("\n  );", start));
+  return body.replace(/className=/g, "class=").replace(/<(\w+)([^<>]*?)\s*\/>/g, "<$1$2></$1>");
+}
+
+/** CSS de Tailwind v4 compilado de verdad para las clases del TSX (más su `@theme`), como lo haría Vite. */
+async function tailwindFor(classes: string[], theme: string) {
+  const { compile } = await import("@tailwindcss/node");
+  const c = await compile(`@import "tailwindcss";\n${theme}`, { base: ROOT, onDependency: () => undefined });
+  return c.build([...new Set(classes.flatMap((x) => x.split(/\s+/)).filter(Boolean))]);
+}
+
+/**
+ * Pinta el HTML exportado y el TSX exportado (como HTML con Tailwind compilado) en dos iframes y compara la caja de
+ * cada descendiente (orden del árbol) con la del canvas, relativa a la raíz y en px de lienzo (±1).
+ */
+async function compareExports(p: Page, html: string, tsx: string, rootId: string, ids: string[], theme = "") {
+  const css = await tailwindFor(jsxClasses(tsx), theme);
+  const plain = html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
+  const react = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0">${jsxToHtml(tsx)}</body></html>`;
+  const res = await p.eval<{ canvas: number[][]; html: number[][]; react: number[][] } | null>(`(async () => {
+    document.getElementById("__l15cmp")?.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "__l15cmp";
+    wrap.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:99999;display:flex;gap:8px;padding:8px;background:#fff;border:1px solid #ccc;pointer-events:none";
+    const frames = ${JSON.stringify([plain, react])}.map((src) => {
+      const f = document.createElement("iframe");
+      f.style.cssText = "width:440px;height:330px;border:0;background:#fff";
+      const loaded = new Promise((r) => f.addEventListener("load", r, { once: true }));
+      f.srcdoc = src;
+      wrap.appendChild(f);
+      return { f, loaded };
+    });
+    document.body.appendChild(wrap);
+    await Promise.all(frames.map((x) => x.loaded));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const rel = (root, els, k) => { const o = root.getBoundingClientRect(); return els.map((e) => { const r = e.getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.width, r.height].map((v) => Math.round((v / k) * 10) / 10); }); };
+    const z = Number(/scale\\(([^)]+)\\)/.exec(document.querySelector("[data-jav-world]").style.transform)?.[1] ?? 1);
+    const q = (id) => document.querySelector('[data-jav-world] [data-jav-id="' + id + '"]');
+    const croot = q(${JSON.stringify(rootId)});
+    if (!croot) return null;
+    const hroot = frames[0].f.contentDocument.body.firstElementChild?.firstElementChild;
+    const rroot = frames[1].f.contentDocument.body.firstElementChild;
+    if (!hroot || !rroot) return null;
+    return {
+      canvas: rel(croot, ${JSON.stringify(ids)}.map(q), z),
+      html: rel(hroot, [...hroot.querySelectorAll("div")], 1),
+      react: rel(rroot, [...rroot.querySelectorAll("div")], 1),
+    };
+  })()`);
+  if (!res) return { ok: false, detail: "no pude pintar las exportaciones o encontrar la raíz" };
+  const bad: string[] = [];
+  if (res.html.length !== ids.length || res.react.length !== ids.length) bad.push(`número de cajas: canvas ${ids.length}, HTML ${res.html.length}, React ${res.react.length}`);
+  ids.forEach((id, i) => {
+    const c = res.canvas[i]!;
+    for (const [label, list] of [["HTML", res.html], ["React", res.react]] as const) {
+      const e = list[i];
+      if (!e || e.some((v, j) => Math.abs(v - c[j]!) > 1)) bad.push(`${id.slice(L15.length + 1)} ${label} ${JSON.stringify(e)} ≠ canvas ${JSON.stringify(c)}`);
+    }
+  });
+  return { ok: bad.length === 0, detail: bad.length ? bad.join("; ") : `${ids.length} cajas iguales en canvas, HTML y React (Tailwind v4 compilado)` };
+}
 
 // ——— Ayudantes de los estados de la spec 012 (rellenos, bordes y efectos) ———
 
@@ -4527,7 +5154,7 @@ const KEEP_FOCUS = new Set([
   "flip-inspector",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["inspector-text-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 

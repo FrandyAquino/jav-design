@@ -191,3 +191,19 @@ test("kitInDocument: el documento inicial tiene Jav y no shadcn", () => {
   assert.equal(kitInDocument(doc, "shadcn"), false);
   assert.equal(kitInDocument(doc, "nope"), false);
 });
+
+test("dropTarget: en auto layout salta los hijos absolutos (índice y línea) (spec 015)", () => {
+  const doc = sample();
+  const hflow = doc.pages[0]!.children.find((n) => n.id === "page")!.children!.find((n) => n.id === "hflow")!;
+  // h0 es absoluto y su caja está delante de h1: no cuenta como destino.
+  hflow.children = [{ ...leaf("h0"), absolute: true, x: 0, y: 0 }, leaf("h1"), leaf("h2")];
+  const rects = (id: string) => (id === "h0" ? { x: 100, y: 100, w: 20, h: 20 } : rectOf(id));
+  const first = dropTarget(doc, ["page", "hflow"], { x: 105, y: 120 }, SIZE, rects);
+  assert.equal(first.index, 1);
+  assert.deepEqual(first.marker, { x: 100, y: 100, w: 0, h: 50 });
+  // Absoluto al final: la línea de «al final» sale tras el último hijo en flujo.
+  hflow.children = [leaf("h1"), leaf("h2"), { ...leaf("h0"), absolute: true, x: 0, y: 0 }];
+  const end = dropTarget(doc, ["page", "hflow"], { x: 290, y: 120 }, SIZE, (id) => (id === "h0" ? { x: 400, y: 100, w: 20, h: 20 } : rectOf(id)));
+  assert.equal(end.index, undefined);
+  assert.deepEqual(end.marker, { x: 300, y: 100, w: 0, h: 50 });
+});

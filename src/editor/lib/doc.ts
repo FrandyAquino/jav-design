@@ -1,5 +1,5 @@
+import { isFreeChild } from "../../core/model/layout.ts";
 import { pageById } from "../../core/model/pages.ts";
-import { parentLayoutOf } from "../../core/render/style.ts";
 import { locate } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, JavPage } from "../../core/model/types.ts";
 
@@ -16,13 +16,12 @@ export function pageRoots(doc: JavDocument | null, pageId: string): JavNode[] {
   return (doc && pageById(doc, pageId)?.children) || NO_ROOTS;
 }
 
-/** ¿Se puede mover libremente (x/y)? Solo en la raíz o dentro de frames sin auto-layout. */
+/** ¿Se puede mover libremente (x/y)? En la raíz, dentro de frames sin auto layout o `absolute` en un auto layout. */
 export function isAbsolute(doc: JavDocument, id: string): boolean {
   if (id.includes("/")) return false;
   const found = locate(doc, id);
   if (!found) return false;
-  const layout = parentLayoutOf(found.parent);
-  return layout === "root" || layout === "none";
+  return isFreeChild(found.node, found.parent);
 }
 
 /** Tipo de nodo en español: lo que se muestra cuando una capa no tiene nombre (nunca el id ni el tipo crudo). */

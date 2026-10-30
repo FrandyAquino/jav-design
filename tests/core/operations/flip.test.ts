@@ -79,3 +79,23 @@ test("bloqueadas fuera; nada que voltear → []", () => {
   const lockedInst = applyOps(starterDocument(), [{ op: "update", id: "cta", props: { locked: true } }]).doc;
   assert.deepEqual(flipOps(lockedInst, ["cta/btn-label"], {}, "x"), []);
 });
+
+test("hermanas absolutas de un auto layout se reflejan como en un frame libre; las del flujo, en su sitio (spec 015)", () => {
+  const doc = applyOps(starterDocument(), [
+    { op: "insert", node: { id: "row", type: "frame", layout: "horizontal", width: 400, height: 100, children: [
+      { id: "f", type: "rect", width: 40, height: 40 },
+      { id: "p", type: "rect", absolute: true, x: 100, y: 10, width: 50, height: 50 },
+      { id: "q", type: "rect", absolute: true, x: 300, y: 10, width: 100, height: 40 },
+    ] } },
+  ]).doc;
+  const b = { p: { x: 100, y: 10, w: 50, h: 50 }, q: { x: 300, y: 10, w: 100, h: 40 }, f: { x: 0, y: 0, w: 40, h: 40 } };
+  assert.deepEqual(flipOps(doc, ["p", "q"], b, "x"), [
+    { op: "update", id: "p", props: { flipX: true, x: 350 } },
+    { op: "update", id: "q", props: { flipX: true, x: 100 } },
+  ]);
+  // Una en flujo con una absoluta: no comparten grupo libre, cada una se voltea en su sitio.
+  assert.deepEqual(flipOps(doc, ["f", "p"], b, "x"), [
+    { op: "update", id: "f", props: { flipX: true } },
+    { op: "update", id: "p", props: { flipX: true } },
+  ]);
+});

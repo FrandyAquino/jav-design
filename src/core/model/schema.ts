@@ -55,6 +55,9 @@ const themeTheme = noReservedKeys(
 const color = z.string().refine(isSafeColor, "color inválido: usa $variable, #hex, rgb()/hsl()/oklch() o un degradado (sin url(), comillas ni ;)");
 const ident = (what: string) => z.string().refine(isSafeIdent, `${what} inválido: solo letras, números, espacios, _ y -`);
 const size = z.union([z.number().nonnegative(), z.literal("fill"), z.literal("hug")]);
+const LIMIT_MESSAGE = "entre 0 y 100000";
+// Tope de mín./máx.: un número enorme no rompe nada, pero no tiene sentido en un lienzo y es un valor manipulado.
+const sizeLimit = z.number({ error: LIMIT_MESSAGE }).min(0, LIMIT_MESSAGE).max(100000, LIMIT_MESSAGE);
 
 export const STROKE_SIDES = ["top", "right", "bottom", "left"] as const satisfies readonly StrokeSide[];
 
@@ -208,6 +211,13 @@ export const propsShape = {
   y: z.number(),
   width: size,
   height: size,
+  absolute: z.boolean(),
+  constraintX: z.enum(["left", "right", "center", "stretch", "scale"]),
+  constraintY: z.enum(["top", "bottom", "center", "stretch", "scale"]),
+  minWidth: sizeLimit,
+  maxWidth: sizeLimit,
+  minHeight: sizeLimit,
+  maxHeight: sizeLimit,
   visible: z.boolean(),
   locked: z.boolean(),
   opacity: z.number().min(0).max(1),
@@ -225,8 +235,8 @@ export const propsShape = {
   layout: z.enum(["none", "horizontal", "vertical"]),
   gap: num,
   padding: z.union([num, z.tuple([num, num]), z.tuple([num, num, num, num])]),
-  align: z.enum(["start", "center", "end", "stretch"]),
-  justify: z.enum(["start", "center", "end", "between"]),
+  align: z.enum(["start", "center", "end", "stretch", "baseline"]),
+  justify: z.enum(["start", "center", "end", "between", "around"]),
   wrap: z.boolean(),
   text: z.string(),
   fontSize: num,

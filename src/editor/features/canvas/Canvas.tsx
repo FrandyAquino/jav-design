@@ -4,6 +4,7 @@ import { reorderIndex } from "../../../core/operations/edit.ts";
 import { newId } from "../../../core/model/id.ts";
 import { dropTarget } from "../../../core/library/catalog.ts";
 import type { Op } from "../../../core/operations/ops.ts";
+import { opsFromPatches } from "../../../core/operations/patchOps.ts";
 import { collectIds, locate } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../../core/model/types.ts";
 import { insertImages } from "../../state/actions.ts";
@@ -239,7 +240,7 @@ export function Canvas() {
   const reorderTarget = (d: Extract<Drag, { kind: "reorder" }>, world: Point) => {
     const state = useEditor.getState();
     const parent = locate(state.doc!, d.parent)?.node;
-    const kids = (parent?.children ?? []).filter((k) => k.visible !== false);
+    const kids = (parent?.children ?? []).filter((k) => k.visible !== false && k.absolute !== true);
     let index = kids.length;
     let line: ScreenRect | null = null;
     const rects = kids.map((k) => ({ id: k.id, r: nodeEl(k.id) ? worldRectOf(nodeEl(k.id)!) : null }));
@@ -478,9 +479,10 @@ export function Canvas() {
       if (ops.length) sendOps(ops, "Mover");
     } else if (d.kind === "resize" || d.kind === "group-resize") {
       // Un clic sin mover (< 2 px) no envía nada.
-      const ops: Op[] = d.moved ? Object.entries(state.patches).map(([id, props]) => ({ op: "update", id, props })) : [];
-      if (ops.length) sendOps(ops, "Redimensionar");
-      else state.setPatches({});
+      // Más de 40 raíces independientes: varios lotes en orden (⌘Z deshace uno cada vez; ver patchOps.ts).
+      const lots = d.moved ? opsFromPatches(state.doc, state.patches) : [];
+      for (const lot of lots) sendOps(lot, "Redimensionar");
+      if (!lots.length) state.setPatches({});
     } else if (d.kind === "scale") {
       if (!d.moved || !commitScale(scaleCommit(d, state.doc), d.factor)) state.setPatches({});
     } else if (d.kind === "rotate") {

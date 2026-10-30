@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { boundsOf, linearMatrixOf, linearOfTransform, orientedRect, type Mat2 } from "../../../src/editor/lib/dom.ts";
+import { boundsOf, linearMatrixOf, linearOfTransform, measureSubtree, orientedRect, type Mat2 } from "../../../src/editor/lib/dom.ts";
 
 /** Elemento falso: lo justo que usan las medidas de `dom.ts`. */
 interface Fake {
@@ -113,4 +113,28 @@ test("boundsOf con el padre girado da inner en el sistema local del padre", () =
   assert.ok(b.inner);
   assert.ok(Math.abs(b.inner.x - 10) < 1e-9 && Math.abs(b.inner.y - 10) < 1e-9, JSON.stringify(b.inner));
   assert.deepEqual([b.inner.w, b.inner.h], [20, 10]);
+});
+
+test("measureSubtree: offsetWidth/Height de cada descendiente, sin la raíz ni internos de instancia", () => {
+  const world = fake({ "data-jav-world": "" }, { left: 0, top: 0, width: 0, height: 0 }, [0, 0]);
+  const root = fake({ "data-jav-id": "root" }, { left: 0, top: 0, width: 0, height: 0 }, [400, 300], "none", world);
+  const a = fake({ "data-jav-id": "a" }, { left: 0, top: 0, width: 0, height: 0 }, [40, 20], "none", root);
+  const inst = fake({ "data-jav-id": "inst" }, { left: 0, top: 0, width: 0, height: 0 }, [100, 50], "none", root);
+  const inner = fake({ "data-jav-id": "inst/x" }, { left: 0, top: 0, width: 0, height: 0 }, [10, 10], "none", inst);
+  install({ world, root, a, inst, inner });
+  const withAttr = (f: Fake) => Object.assign(f, { getAttribute: (n: string) => f.attrs[n] ?? null });
+  (root as unknown as { querySelectorAll: (s: string) => Fake[] }).querySelectorAll = () => [a, inst, inner].map(withAttr);
+  assert.deepEqual(measureSubtree("root"), { a: { w: 40, h: 20 }, inst: { w: 100, h: 50 } });
+  assert.deepEqual(measureSubtree("nope"), {});
+});
+
+test("measureSubtree: salta los ocultos (offsetParent null), que medirían 0", () => {
+  const world = fake({ "data-jav-world": "" }, { left: 0, top: 0, width: 0, height: 0 }, [0, 0]);
+  const root = fake({ "data-jav-id": "root" }, { left: 0, top: 0, width: 0, height: 0 }, [400, 300], "none", world);
+  const shown = fake({ "data-jav-id": "shown" }, { left: 0, top: 0, width: 0, height: 0 }, [40, 20], "none", root);
+  const hidden = Object.assign(fake({ "data-jav-id": "hidden" }, { left: 0, top: 0, width: 0, height: 0 }, [0, 0], "none", root), { offsetParent: null });
+  install({ world, root, shown, hidden });
+  const withAttr = (f: Fake) => Object.assign(f, { getAttribute: (n: string) => f.attrs[n] ?? null });
+  (root as unknown as { querySelectorAll: (s: string) => Fake[] }).querySelectorAll = () => [shown, hidden].map(withAttr);
+  assert.deepEqual(measureSubtree("root"), { shown: { w: 40, h: 20 } });
 });
