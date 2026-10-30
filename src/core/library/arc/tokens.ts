@@ -94,6 +94,11 @@ export const ARC_VARIABLES: Record<string, Variable> = {
   ...byModeAndAccent("meter-2", ["#7B7B7B", "#A396FF", "#70A3FA", "#88D4AB", "#F9CD8A", "#FCB384", "#FDA095", "#FB97C1"], ["#797979", "#6C5D9F", "#4B6B9F", "#428B6C", "#9F8148", "#9F7145", "#A0625A", "#A05D7E"]),
   ...byModeAndAccent("meter-3", ["#B0B0B0", "#C7C3FF", "#ABCAFF", "#BCE6CE", "#FCE3BC", "#FFD3B8", "#FFC8C1", "#FFC4DB"], ["#4E4E4E", "#474063", "#364763", "#335847", "#635335", "#634A33", "#64423E", "#644051"]),
   ...byModeAndAccent("meter-4", ["#CECECE", "#DCDBFF", "#CBDFFF", "#D6F0E1", "#FDEED7", "#FFE4D4", "#FFDED9", "#FFDBE9"], ["#393939", "#343145", "#2A3545", "#2A3F35", "#443C2B", "#45362A", "#45322F", "#46313A"]),
+  // Series de gráficas (`--series-1…4` de foundation.css).
+  "arc.series-1": mode("#1F7DCF", "#55ADFF"),
+  "arc.series-2": mode("#7128A5", "#9C37BE"),
+  "arc.series-3": mode("#E58F00", "#E66E00"),
+  "arc.series-4": mode("#009E84", "#00A861"),
   "arc.font.display": { type: "string", value: "Geist" },
   "arc.font.body": { type: "string", value: "Inter" },
   "arc.font.mono": { type: "string", value: "Geist Mono" },
