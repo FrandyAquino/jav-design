@@ -172,14 +172,21 @@ const safeAxes = (doc: JavDocument): ThemeAxis[] =>
  * redeclararla un alias de `:root` no vería el cambio del subárbol.
  */
 function modeBlock(doc: JavDocument, axis: ThemeAxis, mode: string): string[] {
-  const isDefault = axis.modes[0].id === mode;
   const modes: ThemeModes = { ...defaultModes(doc), [axis.id]: mode };
+  return [...modeDeclarations(doc, axis, mode)]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, raw]) => `  ${tokenProp(name, tokenKind(doc, name))}: ${cssValue(doc, name, doc.variables[name], raw, modes)};`);
+}
+
+/** Variables (y alias encadenados) que el bloque del modo `mode` del eje `axis` redeclara, con su valor crudo. */
+function modeDeclarations(doc: JavDocument, axis: ThemeAxis, mode: string): Map<string, VariableValue> {
+  const isDefault = axis.modes[0].id === mode;
   const declared = new Map<string, VariableValue>();
   for (const [name, v] of Object.entries(doc.variables)) {
     if (v.axis !== axis.id || !v.values) continue;
     if (isDefault ? Object.keys(v.values).length > 0 : Object.hasOwn(v.values, mode)) declared.set(name, rawIn(v, axis.id, mode));
   }
-  if (declared.size === 0) return [];
+  if (declared.size === 0) return declared;
   // Cierre de alias: hasta que no entre ninguna nueva (como mucho una pasada por variable).
   for (let grew = true; grew; ) {
     grew = false;
@@ -193,9 +200,36 @@ function modeBlock(doc: JavDocument, axis: ThemeAxis, mode: string): string[] {
       }
     }
   }
-  return [...declared]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, raw]) => `  ${tokenProp(name, tokenKind(doc, name))}: ${cssValue(doc, name, doc.variables[name], raw, modes)};`);
+  return declared;
+}
+
+/**
+ * Alias de otro eje que el bloque de `axis`/`mode` redeclara con el valor del modo predeterminado de su
+ * propio eje (Arc: `arc.accent`, en «modo», apunta a `arc.claro.accent`, que cambia con «acento»). Si ese
+ * otro eje está en otro modo en el mismo elemento o en un antecesor, el bloque de un solo eje ganaría con el
+ * valor equivocado: estas reglas, con dos atributos (más específicas), lo redeclaran con el valor correcto.
+ */
+function crossAxisRules(doc: JavDocument, axes: ThemeAxis[], axis: ThemeAxis, mode: string, dark: { axis: ThemeAxis; mode: ThemeMode } | null): string {
+  const declared = modeDeclarations(doc, axis, mode);
+  let css = "";
+  for (const other of axes) {
+    if (other === axis) continue;
+    const names = [...declared.keys()].filter((name) => doc.variables[name].axis === other.id).sort();
+    if (!names.length) continue;
+    for (const m of other.modes.slice(1)) {
+      const modes: ThemeModes = { ...defaultModes(doc), [axis.id]: mode, [other.id]: m.id };
+      const lines = names.map((name) => `  ${tokenProp(name, tokenKind(doc, name))}: ${cssValue(doc, name, doc.variables[name], rawIn(doc.variables[name], other.id, m.id), modes)};`);
+      const here = attrSelector(axis.id, mode);
+      const owners = [attrSelector(other.id, m.id), ...(dark && dark.axis === other && dark.mode === m ? [".dark"] : [])];
+      const selectors = owners.flatMap((o) => [`${o}${here}`, `${o} ${here}`]);
+      css += `\n${selectors.join(", ")} {\n${lines.join("\n")}\n}\n`;
+      if (dark && dark.axis === other && dark.mode === m) {
+        const auto = attrSelector(other.id, "auto");
+        css += `\n@media (prefers-color-scheme: dark) {\n  ${auto}${here}, ${auto} ${here} {\n${lines.map((l) => `  ${l}`).join("\n")}\n  }\n}\n`;
+      }
+    }
+  }
+  return css;
 }
 
 const attrSelector = (axis: string, mode: string) => `[data-theme-${axis}="${mode}"]`;
@@ -283,6 +317,7 @@ export function themeCss(doc: JavDocument): string {
       if (dark && dark.axis === axis && mode === axis.modes[0]) selectors.push(attrSelector(axis.id, "auto"));
       if (dark && dark.mode === mode) selectors.push(".dark");
       css += `\n${selectors.join(", ")} {\n${lines.join("\n")}\n}\n`;
+      css += crossAxisRules(doc, axes, axis, mode.id, dark);
     }
   }
   if (dark) {

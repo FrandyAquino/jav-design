@@ -758,3 +758,19 @@ test("013 · instancias: girada o volteada sale expandida; sin rotación conserv
   const html = exportHtml(build({ rotation: -45 }), "t7-screen");
   assert.match(html, /transform:rotate\(-45deg\)/);
 });
+
+test("themeCss: un alias que cruza dos ejes respeta los dos modos en el mismo elemento o en un antecesor", () => {
+  const css = themeCss(kitDocument("arc", "x"));
+  const rule = (selector: string) => {
+    const at = css.indexOf(`${selector} {`) >= 0 ? css.indexOf(`${selector} {`) : css.indexOf(`${selector}, `);
+    return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+  };
+  // Oscuro y violeta en el mismo elemento, o el oscuro en un antecesor (también con .dark).
+  const same = rule(`[data-theme-modo="oscuro"][data-theme-acento="violeta"]`);
+  assert.match(same, /\[data-theme-modo="oscuro"\] \[data-theme-acento="violeta"\]/);
+  assert.match(same, /\.dark\[data-theme-acento="violeta"\], \.dark \[data-theme-acento="violeta"\]/);
+  assert.match(same, /--color-arc-accent: var\(--color-arc-oscuro-accent\);/);
+  assert.match(css, /@media \(prefers-color-scheme: dark\) \{\n  \[data-theme-modo="auto"\]\[data-theme-acento="violeta"\], \[data-theme-modo="auto"\] \[data-theme-acento="violeta"\] \{\n    --color-arc-accent: var\(--color-arc-oscuro-accent\);/);
+  // El bloque de un solo eje sigue usando la rama clara (la predeterminada de «modo»).
+  assert.match(rule(`[data-theme-acento="violeta"]`), /--color-arc-accent: var\(--color-arc-claro-accent\);/);
+});
