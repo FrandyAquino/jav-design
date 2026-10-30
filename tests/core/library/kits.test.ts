@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exportReact } from "../../../src/core/export/exportReact.ts";
-import { importKit, KIT_IDS, kitById, kitDocument } from "../../../src/core/library/kits.ts";
+import { importKit, KIT_IDS, kitById, kitDocument, missingKits } from "../../../src/core/library/kits.ts";
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
 import { expandInstance, findResolved, resolveValue } from "../../../src/core/render/resolve.ts";
 import { blankDocument, starterDocument } from "../../../src/core/library/starter.ts";
 import { walk } from "../../../src/core/model/tree.ts";
-import type { JavNode } from "../../../src/core/model/types.ts";
+import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { validateDocument } from "../../../src/core/model/schema.ts";
 import { applyVariablesPatch } from "../../../src/core/model/themes.ts";
 
@@ -140,17 +140,45 @@ test("ningún fontSize/fontWeight/lineHeight/letterSpacing literal de los kits c
   }
 });
 
-test("importar cada kit crea menos de 2000 nodos", () => {
+/** Importa un kit como el RPC: primero las dependencias que falten, cada una en su lote. */
+function importWithDeps(doc: JavDocument, kitId: string): JavDocument {
+  let next = doc;
+  for (const id of [...missingKits(doc, kitId), kitId]) {
+    const kit = importKit(next, id, id === kitId);
+    const patched = applyVariablesPatch(next, { variables: kit.variables, themes: kit.themes }).doc;
+    next = applyOps(patched, kit.ops).doc;
+  }
+  return next;
+}
+
+test("importar cada kit crea menos de 2000 nodos por lote", () => {
   for (const kitId of KIT_IDS) {
     const doc = blankDocument("x");
-    const kit = importKit(doc, kitId);
-    const next = applyOps({ ...doc, variables: { ...doc.variables, ...kit.variables } }, kit.ops).doc;
+    const before = missingKits(doc, kitId).length ? importWithDeps(doc, kitById(kitId)!.requires![0]) : doc;
+    const kit = importKit(before, kitId);
+    const next = applyOps(applyVariablesPatch(before, { variables: kit.variables, themes: kit.themes }).doc, kit.ops).doc;
     let count = 0;
     walk(next.pages[0].children, () => {
       count++;
     });
-    assert.ok(count > 0 && count < 2000, `${kitId}: ${count} nodos`);
+    let previous = 0;
+    walk(before.pages[0].children, () => {
+      previous++;
+    });
+    assert.ok(count - previous > 0 && count - previous < 2000, `${kitId}: ${count - previous} nodos`);
   }
+});
+
+test("los kits con dependencias exigen las suyas y el documento de plantilla las trae", () => {
+  const doc = blankDocument("x");
+  assert.deepEqual(missingKits(doc, "arc-blocks"), ["arc"]);
+  assert.throws(() => importKit(doc, "arc-blocks"), /usa componentes de «Arc» \("arc"\): impórtalo antes/);
+  const next = importWithDeps(doc, "arc-ai");
+  assert.deepEqual(missingKits(next, "arc-ai"), []);
+  assert.ok(findResolved(next, "arc-ai-demo-chat/arc-block-ai-chat-composer"));
+  const template = kitDocument("arc-blocks", "x");
+  assert.deepEqual(template.pages[0].children.map((n) => n.id), ["arc-kit", "arc-blocks-kit", "arc-blocks-demo"]);
+  assert.ok(template.pages[0].children[1].x! > template.pages[0].children[0].x! + 560);
 });
 
 test("los nombres del prototipo no son kits", () => {

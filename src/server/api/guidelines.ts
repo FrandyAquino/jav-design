@@ -175,7 +175,8 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   $text.weight.{normal, medium, semibold, bold, extrabold}; lineHeight $text.leading.{none 1, tight 1.25, snug 1.375,
   normal 1.5, relaxed 1.625, loose 2}; letterSpacing (px, tracking-tight de Tailwind por título) $text.tracking.{h1 -0.9,
   h2 -0.75, h3 -0.6, h4 -0.5, normal 0}.
-- arc (uiarc.dev): variables $arc.* (no chocan con shadcn: puedes mezclar los dos kits). Colores semánticos
+- arc (uiarc.dev), en tres kits: "arc" (componentes), "arc-blocks" (bloques) y "arc-ai" (IA). Los dos últimos usan
+  componentes de "arc"; jav_import_kit lo trae antes si falta. Variables $arc.* (no chocan con shadcn: puedes mezclar). Colores semánticos
   $arc.{background, surface, surface-muted, foreground, text-secondary, text-muted, border, border-strong, accent, accent-strong,
   success, warning, danger}; radios $arc.radius.{control 18, panel 26, surface 34, pill}; espaciado $arc.space.{1…16};
   tipografía $arc.font.{display Geist, body Inter}, $arc.text.size.{xs 12, sm 14, base 16, lg 18, xl 22, 2xl 28, 3xl 36, 4xl 52, 5xl 72}.
@@ -189,14 +190,18 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   arc-accordion, arc-expandable-card, arc-toc, arc-dialog, arc-drawer, arc-bottom-sheet, arc-popover, arc-hover-card,
   arc-tooltip, arc-confirm (+ -open), arc-share, arc-dropdown-trigger, arc-dropdown, arc-context-menu,
   arc-user-menu-trigger, arc-user-menu. Overlays y menús se dibujan abiertos y sin capa oscura.
-  Bloques (pantallas o secciones enteras, para empezar rápido): arc-block-sign-in, arc-block-sidebar (264×720),
+  Kit "arc-blocks" (pantallas o secciones enteras, para empezar rápido): arc-block-sign-in, arc-block-sidebar (264×720),
   arc-block-page-header (960), arc-block-settings (960), arc-block-billing, arc-block-team, arc-block-api-keys,
   arc-block-security (640). Marketing (1200, para landings): arc-block-site-header, arc-block-hero, arc-block-logos,
   arc-block-features, arc-block-stats, arc-block-pricing, arc-block-testimonial, arc-block-faq, arc-block-cta,
   arc-block-site-footer. Degradado de marca: fill {"type":"linear","angle":100,"stops":["$arc.gradient-from","$arc.gradient-to"]}
   con texto $arc.gradient-foreground. Producto: arc-block-kanban (1200), arc-block-inbox (1200×640),
   arc-block-calendar (960), arc-block-checkout (960), arc-block-cart (400×640), arc-block-notifications (400),
-  arc-block-command (600). Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
+  arc-block-command (600). Kit "arc-ai": widgets arc-tool-call, arc-reasoning, arc-agent-plan, arc-agent-status, arc-sources,
+  arc-code-suggestion, arc-response-feedback, arc-model-card, arc-context-window, arc-generation-stats, arc-starter-prompts,
+  arc-agent-timeline, arc-provider-status, arc-ghost-text; bloques arc-block-ai-chat (1200×760), arc-block-composer (720),
+  arc-block-ai-side (400×640), arc-block-model-picker, arc-block-agent-tasks (960), arc-block-approvals, arc-block-knowledge,
+  arc-block-ai-answer. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
   Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
 - jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.

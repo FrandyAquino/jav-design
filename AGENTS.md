@@ -38,7 +38,7 @@ src/
     operations/  applyOps (lotes atómicos), edición (pegar, agrupar, alinear), informe de lotes, delta de documento.
     render/      nodeStyle (CSS), resolución de instancias y variables, iconos Lucide.
     export/      Exportación HTML y React + Tailwind v4.
-    library/     Kits (Jav, shadcn, Arc en `arc/`, convertidos en `generated/`), documento inicial, catálogo de librerías.
+    library/     Kits (Jav, shadcn, Arc en `arc/`, convertidos en `generated/`), documento inicial, catálogo de librerías. Un kit puede depender de otro (`requires`): el RPC importa antes los que falten, cada uno en su lote (máx. 2000 nodos por lote).
     agents/      Modelo del chat (hilos, roles, adjuntos) y ajustes de agentes (modelos, esfuerzo, permisos).
   server/      Node. Fuente de verdad de los documentos.
     main.ts      Raíz de composición: crea servicios, los conecta y arranca HTTP + WebSocket. Entrypoint.

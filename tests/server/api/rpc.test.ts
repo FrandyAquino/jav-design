@@ -374,6 +374,20 @@ test("importKit shadcn en un documento sin temas crea el eje en el mismo commit 
   assert.equal(doc.themes, undefined);
 });
 
+test("importKit trae antes las dependencias que faltan, cada una en su commit", async () => {
+  const id = await store.create("Con Arc IA", "blank");
+  const res = await rpc.importKit({ docId: id, kit: "arc-ai" });
+  assert.deepEqual(at(res, "dependencies"), ["arc"]);
+  let ids = (await store.get(id)).pages[0].children.map((n) => n.id);
+  assert.deepEqual(ids, ["arc-kit", "arc-ai-kit", "arc-ai-demo"]);
+  // Deshacer quita solo el último kit; Arc sigue ahí.
+  await store.undo(id, "Tú");
+  ids = (await store.get(id)).pages[0].children.map((n) => n.id);
+  assert.deepEqual(ids, ["arc-kit"]);
+  const again = await rpc.importKit({ docId: id, kit: "arc-blocks", includeDemo: false });
+  assert.equal(at(again, "dependencies"), undefined);
+});
+
 // ── Fuentes (spec 011 · T8) ────────────────────────────────────────────
 
 const INTER_WOFF2 = join(process.cwd(), "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2");

@@ -6,7 +6,7 @@ import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
-import { ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
+import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
 export interface Kit {
   id: string;
@@ -17,6 +17,11 @@ export interface Kit {
   themes: ThemeAxis[];
   kit: JavNode;
   demo: JavNode;
+  /**
+   * Kits cuyos componentes usan sus instancias (Arc · Bloques usa los botones de Arc). Se importan antes, cada
+   * uno en su lote: un kit grande no cabe junto a los suyos en los 2000 nodos de un lote.
+   */
+  requires?: string[];
 }
 
 export const KITS: Record<string, Kit> = {
@@ -41,11 +46,31 @@ export const KITS: Record<string, Kit> = {
   arc: {
     id: "arc",
     name: "Arc",
-    description: "Arc (uiarc.dev): Button (4 variantes y 3 tamaños), Button Group, Split Button, Copy Button, Input, Textarea, Password, Search, Number, Select, Tag Input, Checkbox, Switch, Radio Group, Radio Cards, Segmented Control, Slider, Chip Group, Rating, Badge (5 tonos), Avatar, Avatar Group, Pagination, Card, Metric Card, Empty State, Timeline, Comment Thread, Code Block, Data Table, Tree View, Filter Toolbar, Alert (4 tonos), Toast, Progress, Skeleton, Stepper, Usage Meter, Onboarding Checklist, Countdown, Announcement Bar, Cookie Consent, Tabs, Breadcrumb, Accordion, Expandable Card, TOC Progress, Dialog, Drawer, Bottom Sheet, Popover, Hover Card, Tooltip, Confirm Popover, Share Access, Dropdown Menu, Context Menu y User Menu; bloques de app (Sign In, Workspace Sidebar, Page Header, Settings Page, Billing Overview, Team Members, API Keys, Security Settings) y de marketing (Site Header, Hero, Logo Cloud, Feature Bento, Stats Band, Pricing, Testimonial, FAQ, CTA, Site Footer) y de producto (Kanban Board, Inbox, Week Calendar, Checkout, Cart Drawer, Notification Center, Command Palette). Variables `arc.*` con Claro/Oscuro y 8 acentos, y unos ajustes de ejemplo.",
+    description: "Arc (uiarc.dev): Button (4 variantes y 3 tamaños), Button Group, Split Button, Copy Button, Input, Textarea, Password, Search, Number, Select, Tag Input, Checkbox, Switch, Radio Group, Radio Cards, Segmented Control, Slider, Chip Group, Rating, Badge (5 tonos), Avatar, Avatar Group, Pagination, Card, Metric Card, Empty State, Timeline, Comment Thread, Code Block, Data Table, Tree View, Filter Toolbar, Alert (4 tonos), Toast, Progress, Skeleton, Stepper, Usage Meter, Onboarding Checklist, Countdown, Announcement Bar, Cookie Consent, Tabs, Breadcrumb, Accordion, Expandable Card, TOC Progress, Dialog, Drawer, Bottom Sheet, Popover, Hover Card, Tooltip, Confirm Popover, Share Access, Dropdown Menu, Context Menu y User Menu. Variables `arc.*` con Claro/Oscuro y 8 acentos, y unos ajustes de ejemplo.",
     variables: ARC_VARIABLES,
     themes: ARC_THEMES,
     kit: ARC_KIT,
     demo: ARC_DEMO,
+  },
+  "arc-blocks": {
+    id: "arc-blocks",
+    name: "Arc · Bloques",
+    description: "Bloques de Arc hechos con sus componentes (trae Arc si falta). App: Sign In, Workspace Sidebar, Page Header. Cuenta: Settings Page, Billing Overview, Team Members, API Keys, Security Settings. Marketing (1200): Site Header, Hero, Logo Cloud, Feature Bento, Stats Band, Pricing, Testimonial, FAQ, CTA, Site Footer. Producto: Kanban Board, Inbox, Week Calendar, Checkout, Cart Drawer, Notification Center, Command Palette. Con una landing de ejemplo.",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_BLOCKS_KIT,
+    demo: ARC_BLOCKS_DEMO,
+    requires: ["arc"],
+  },
+  "arc-ai": {
+    id: "arc-ai",
+    name: "Arc · IA",
+    description: "Widgets y bloques de IA de Arc (trae Arc si falta). Widgets: Tool Call, Reasoning Block, Agent Plan, Agent Status, Source Cards, Code Suggestion, Response Feedback, Model Card, Context Window, Generation Stats, Starter Prompts, Agent Timeline, Provider Status, Ghost Text. Bloques: AI Chat, AI Composer, AI Side Panel, Model Picker, Agent Tasks, Agent Approvals, Knowledge Base, AI Answer. Con un chat de ejemplo.",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_AI_KIT,
+    demo: ARC_AI_DEMO,
+    requires: ["arc"],
   },
   // Kits convertidos desde documentos con scripts/doc-to-kit.ts.
   ...Object.fromEntries(GENERATED_KITS.map((k) => [k.id, k])),
@@ -68,6 +93,15 @@ export function kitById(id: string): Kit | undefined {
   return Object.hasOwn(KITS, id) ? KITS[id] : undefined;
 }
 
+/** Dependencias de `kitId` que el documento aún no tiene (en el orden en que hay que importarlas). */
+export function missingKits(doc: JavDocument, kitId: string): string[] {
+  const taken = collectIds(doc);
+  return (kitById(kitId)?.requires ?? []).filter((dep) => {
+    const kit = kitById(dep);
+    return kit !== undefined && !taken.has(kit.kit.id);
+  });
+}
+
 /**
  * Ops para traer un kit a un documento: añade las variables que falten y coloca el kit (y opcionalmente
  * su demo) a la derecha de las raíces de la página `pageId` (por defecto, la primera). Las ops `insert`
@@ -76,6 +110,11 @@ export function kitById(id: string): Kit | undefined {
 export function importKit(doc: JavDocument, kitId: string, includeDemo = true, gap = 120, pageId?: string): KitImport {
   const kit = kitById(kitId);
   if (!kit) throw new Error(`kit desconocido "${kitId}"; disponibles: ${KIT_IDS.join(", ")}`);
+  const missing = missingKits(doc, kitId);
+  if (missing.length) {
+    const names = missing.map((dep) => `«${kitById(dep)?.name}» ("${dep}")`).join(", ");
+    throw new Error(`el kit ${kit.name} usa componentes de ${names}: impórtalo antes`);
+  }
   const taken = collectIds(doc);
   const nodes = includeDemo ? [kit.kit, kit.demo] : [kit.kit];
   walk(nodes, (n) => {
@@ -167,17 +206,32 @@ function fitVariable(v: Variable, kitThemes: ThemeAxis[], axes: Map<string, Them
   return { ...base, value: byMode(first), axis: v.axis, ...(Object.keys(values).length ? { values } : {}) };
 }
 
+/** Documento nuevo con el kit, su demo y, a su izquierda, los kits que necesita (sin sus demos). */
 export function kitDocument(kitId: string, name: string): JavDocument {
   const kit = kitById(kitId);
   if (!kit) throw new Error(`kit desconocido "${kitId}"`);
+  const chain = [...(kit.requires ?? []).map((dep) => kitById(dep)).filter((k): k is Kit => k !== undefined), kit];
+  const variables: Record<string, Variable> = {};
+  const themes = new Map<string, ThemeAxis>();
+  for (const k of chain) {
+    Object.assign(variables, structuredClone(k.variables));
+    for (const axis of k.themes) if (!themes.has(axis.id)) themes.set(axis.id, structuredClone(axis));
+  }
+  // Cada raíz a la derecha de la anterior, con la misma separación que usa importKit.
+  const roots: JavNode[] = [];
+  let x = 0;
+  for (const node of [...chain.map((k) => k.kit), kit.demo]) {
+    roots.push({ ...structuredClone(node), x, y: 0 });
+    x += (typeof node.width === "number" ? node.width : 400) + 120;
+  }
   const now = new Date().toISOString();
   return {
     format: "jav",
     version: 2,
     name,
-    variables: structuredClone(kit.variables),
-    themes: structuredClone(kit.themes),
-    pages: [firstPage(structuredClone([kit.kit, kit.demo]))],
+    variables,
+    themes: [...themes.values()],
+    pages: [firstPage(roots)],
     meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
   };
 }

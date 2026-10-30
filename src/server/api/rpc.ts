@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { exportHtml } from "../../core/export/exportHtml.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
 import { exportReact } from "../../core/export/exportReact.ts";
-import { importKit, kitById, KITS } from "../../core/library/kits.ts";
+import { importKit, kitById, KITS, missingKits } from "../../core/library/kits.ts";
 import { countNodes, describeBatch } from "../../core/operations/batchReport.ts";
 import { applyOps, pageNotFoundMessage, type Op } from "../../core/operations/ops.ts";
 import { pageById, pageOf, resolvePage } from "../../core/model/pages.ts";
@@ -285,6 +285,27 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     return run;
   };
 
+  /** Un kit en un commit: ejes, variables y nodos juntos, para que deshacer lo revierta entero. Llamar dentro de `exclusive`. */
+  const importOneKit = async (id: string, kitId: string, includeDemo: boolean, agent: string, p: Params) => {
+    const doc = await store.get(id);
+    const page = pageFor(doc, id, p);
+    const kit = importKit(doc, kitId, includeDemo, 120, page.id);
+    const hasThemes = Object.keys(kit.themes).length > 0;
+    const patched = hasThemes || Object.keys(kit.variables).length
+      ? applyVariablesPatch(doc, { variables: kit.variables, ...(hasThemes ? { themes: kit.themes } : {}) })
+      : { doc: cloneDocumentData(doc), warnings: [] };
+    const result = applyOps(patched.doc, kit.ops, { page: page.id });
+    await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(kitId)?.name}`, nodeIds: result.changed, pageId: page.id });
+    return {
+      components: kit.components,
+      addedVariables: Object.keys(kit.variables),
+      addedThemes: Object.keys(kit.themes),
+      warnings: [...kit.warnings, ...patched.warnings],
+      topLevel: kitRoots(result.doc, page.id, result.changed),
+      page: page.id,
+    };
+  };
+
   return {
     async health() {
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
@@ -538,31 +559,18 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async listKits() {
-      return { kits: Object.values(KITS).map((k) => ({ id: k.id, name: k.name, description: k.description })) };
+      return { kits: Object.values(KITS).map((k) => ({ id: k.id, name: k.name, description: k.description, ...(k.requires ? { requires: k.requires } : {}) })) };
     },
 
     async importKit(p) {
       const id = docId(p);
+      const kitId = str(p.kit, "kit");
+      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
       return exclusive(id, async () => {
-        const doc = await store.get(id);
-        const page = pageFor(doc, id, p);
-        const kit = importKit(doc, str(p.kit, "kit"), p.includeDemo !== false, 120, page.id);
-        // Ejes, variables y nodos en un solo cambio, para que deshacer lo revierta entero.
-        const hasThemes = Object.keys(kit.themes).length > 0;
-        const patched = hasThemes || Object.keys(kit.variables).length
-          ? applyVariablesPatch(doc, { variables: kit.variables, ...(hasThemes ? { themes: kit.themes } : {}) })
-          : { doc: cloneDocumentData(doc), warnings: [] };
-        const result = applyOps(patched.doc, kit.ops, { page: page.id });
-        const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
-        await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(str(p.kit, "kit"))?.name}`, nodeIds: result.changed, pageId: page.id });
-        return {
-          components: kit.components,
-          addedVariables: Object.keys(kit.variables),
-          addedThemes: Object.keys(kit.themes),
-          warnings: [...kit.warnings, ...patched.warnings],
-          topLevel: kitRoots(result.doc, page.id, result.changed),
-          page: page.id,
-        };
+        // Las dependencias que falten van antes y sin demo, cada una en su commit (y su deshacer).
+        const dependencies = missingKits(await store.get(id), kitId);
+        for (const dep of dependencies) await importOneKit(id, dep, false, agent, p);
+        return { ...(await importOneKit(id, kitId, p.includeDemo !== false, agent, p)), ...(dependencies.length ? { dependencies } : {}) };
       });
     },
 

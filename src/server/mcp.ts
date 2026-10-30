@@ -434,7 +434,8 @@ server.registerTool(
   {
     description:
       "Trae un kit de componentes al documento: añade sus variables (sin pisar las existentes) y sus temas (ejes o modos que falten), y coloca el kit, y opcionalmente su pantalla de ejemplo, " +
-      "a la derecha de las raíces de la página (page, o la activa). Después usa sus componentes con instancias desde cualquier página.",
+      "a la derecha de las raíces de la página (page, o la activa). Si el kit usa componentes de otro (jav_list_kits: requires), ese se importa antes, en su propio cambio. " +
+      "Después usa sus componentes con instancias desde cualquier página.",
     inputSchema: { docId, page, kit: z.string(), includeDemo: z.boolean().optional() },
   },
   (args) => run(() => call("importKit", { ...args, agent: AGENT })),

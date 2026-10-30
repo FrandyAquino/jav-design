@@ -1,5 +1,12 @@
 import type { JavNode } from "../../model/types.ts";
 import { ARC_ACTIONS, ARC_BUTTONS } from "./actions.ts";
+import { ARC_AI_INFO } from "./aiInfo.ts";
+import { ARC_AI_TOOLS } from "./aiTools.ts";
+import { ARC_ACCOUNT_BLOCKS } from "./blocks/account.ts";
+import { ARC_AI_BLOCKS } from "./blocks/ai.ts";
+import { ARC_MARKETING_BLOCKS } from "./blocks/marketing.ts";
+import { ARC_PRODUCT_BLOCKS } from "./blocks/product.ts";
+import { ARC_SHELL_BLOCKS } from "./blocks/shell.ts";
 import { ARC_AVATARS, ARC_BADGES, ARC_CHOICES, ARC_TOGGLES } from "./controls.ts";
 import { ARC_DATA } from "./data.ts";
 import { ARC_DISCLOSURE } from "./disclosure.ts";
@@ -7,103 +14,145 @@ import { ARC_ALERTS, ARC_FEEDBACK } from "./feedback.ts";
 import { ARC_TEXT_FIELDS } from "./inputs.ts";
 import { ARC_MENUS } from "./menus.ts";
 import { ARC_OVERLAYS } from "./overlays.ts";
-import { ARC_ACCOUNT_BLOCKS } from "./blocks/account.ts";
-import { ARC_MARKETING_BLOCKS } from "./blocks/marketing.ts";
-import { ARC_PRODUCT_BLOCKS } from "./blocks/product.ts";
-import { ARC_SHELL_BLOCKS } from "./blocks/shell.ts";
 import { ARC_TABLES } from "./tables.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
 
 export { ARC_THEMES, ARC_VARIABLES } from "./tokens.ts";
 
-/**
- * Kit Arc (uiarc.dev), redibujado con nodos de Jav en su estado de reposo: sin hover, foco ni animación.
+/*
+ * Arc (uiarc.dev) redibujado con nodos de Jav en su estado de reposo: sin hover, foco ni animación.
  * Uso personal con licencia Pro: no publiques este código.
+ *
+ * Son tres kits porque un lote de ops crea como mucho 2000 nodos: «Arc» (componentes), «Arc · Bloques» y
+ * «Arc · IA». Los dos últimos usan instancias de «Arc» (`requires`), que se importa antes si falta.
  */
-export const ARC_KIT: JavNode = {
-  id: "arc-kit",
+
+const kitHead = (id: string, title: string, sub: string): JavNode => ({
+  id,
   type: "frame",
-  name: "Arc · Kit",
+  width: "fill",
+  layout: "vertical",
+  gap: "$arc.space.1",
+  children: [
+    t(`${id}-title`, title, { fontFamily: "$arc.font.display", fontSize: "$arc.text.size.2xl", fontWeight: "$arc.text.weight.medium", letterSpacing: -0.84, lineHeight: "$arc.text.leading.display" }),
+    t(`${id}-sub`, sub, { color: "$arc.text-muted" }),
+  ],
+});
+
+const kitFrame = (id: string, name: string, width: number, children: JavNode[]): JavNode => ({
+  id,
+  type: "frame",
+  name,
   x: 0,
   y: 0,
-  // Dos columnas: componentes (480) y bloques (1200), con 64 entre ellas y 40 de margen.
-  width: 1824,
+  width,
   layout: "vertical",
   gap: "$arc.space.8",
   padding: "$arc.space.10",
   fill: "$arc.background",
   radius: "$arc.radius.surface",
   stroke: { color: "$arc.border", width: 1 },
+  children,
+});
+
+export const ARC_KIT: JavNode = kitFrame("arc-kit", "Arc · Kit", 560, [
+  {
+    id: "arc-kit-head",
+    type: "frame",
+    width: "fill",
+    layout: "vertical",
+    gap: "$arc.space.1",
+    children: [
+      t("arc-kit-title", "Arc", { fontFamily: "$arc.font.display", fontSize: "$arc.text.size.2xl", fontWeight: "$arc.text.weight.medium", letterSpacing: -0.84, lineHeight: "$arc.text.leading.display" }),
+      t("arc-kit-sub", "Componentes de uiarc.dev · claro/oscuro y 8 acentos", { color: "$arc.text-muted" }),
+    ],
+  },
+  section("arc-sec-buttons", "Button", [
+    row("arc-row-buttons", [ARC_BUTTONS.primary, ARC_BUTTONS.secondary, ARC_BUTTONS.ghost, ARC_BUTTONS.danger]),
+    row("arc-row-button-sizes", [ARC_BUTTONS.small, ARC_BUTTONS.large, ARC_BUTTONS.icon]),
+  ]),
+  section("arc-sec-actions", "Acciones", [row("arc-row-actions", Object.values(ARC_ACTIONS))]),
+  section("arc-sec-fields", "Campos", Object.values(ARC_TEXT_FIELDS)),
+  section("arc-sec-toggles", "Checkbox y Switch", [row("arc-row-checkboxes", [ARC_TOGGLES.checkboxOn, ARC_TOGGLES.checkboxOff], 16), row("arc-row-switches", [ARC_TOGGLES.switchOn, ARC_TOGGLES.switchOff], 24)]),
+  section("arc-sec-choices", "Selección", Object.values(ARC_CHOICES)),
+  section("arc-sec-badges", "Badge y Avatar", [row("arc-row-badges", ARC_BADGES, 8), row("arc-row-avatars", ARC_AVATARS)]),
+  section("arc-sec-data", "Datos", Object.values(ARC_DATA)),
+  section("arc-sec-tables", "Tablas y filtros", Object.values(ARC_TABLES)),
+  section("arc-sec-alerts", "Alert", ARC_ALERTS),
+  section("arc-sec-feedback", "Feedback", Object.values(ARC_FEEDBACK)),
+  section("arc-sec-disclosure", "Disclosure", Object.values(ARC_DISCLOSURE)),
+  section("arc-sec-overlays", "Overlays", Object.values(ARC_OVERLAYS)),
+  section("arc-sec-menus", "Menús", Object.values(ARC_MENUS)),
+]);
+
+/** Ancho de los kits de bloques: 1200 de contenido más 40 de margen a cada lado. */
+const WIDE = 1280;
+
+export const ARC_BLOCKS_KIT: JavNode = kitFrame("arc-blocks-kit", "Arc · Bloques", WIDE, [
+  kitHead("arc-blocks-kit-head", "Arc · Bloques", "Pantallas y secciones compuestas con los componentes de Arc"),
+  section("arc-sec-blocks-shell", "App", [row("arc-row-blocks-shell", [ARC_SHELL_BLOCKS.workspaceSidebar, ARC_SHELL_BLOCKS.signIn], 48), ARC_SHELL_BLOCKS.pageHeader]),
+  section("arc-sec-blocks-account", "Cuenta", Object.values(ARC_ACCOUNT_BLOCKS)),
+  section("arc-sec-blocks-marketing", "Marketing", Object.values(ARC_MARKETING_BLOCKS)),
+  section("arc-sec-blocks-product", "Producto", [
+    ARC_PRODUCT_BLOCKS.kanban,
+    ARC_PRODUCT_BLOCKS.inbox,
+    ARC_PRODUCT_BLOCKS.weekCalendar,
+    ARC_PRODUCT_BLOCKS.checkout,
+    row("arc-row-blocks-floating", [ARC_PRODUCT_BLOCKS.cartDrawer, ARC_PRODUCT_BLOCKS.notificationCenter, ARC_PRODUCT_BLOCKS.commandPalette], 32),
+  ]),
+]);
+
+export const ARC_AI_KIT: JavNode = kitFrame("arc-ai-kit", "Arc · IA", WIDE, [
+  kitHead("arc-ai-kit-head", "Arc · IA", "Widgets y bloques para productos con agentes y modelos"),
+  section("arc-sec-ai-widgets", "Widgets", [row("arc-row-ai-tools", Object.values(ARC_AI_TOOLS), 32), row("arc-row-ai-info", Object.values(ARC_AI_INFO), 32)]),
+  section("arc-sec-blocks-ai", "Bloques", [
+    ARC_AI_BLOCKS.aiChat,
+    row("arc-row-blocks-ai-1", [ARC_AI_BLOCKS.composer, ARC_AI_BLOCKS.sidePanel], 32),
+    ARC_AI_BLOCKS.agentTasks,
+    row("arc-row-blocks-ai-2", [ARC_AI_BLOCKS.modelPicker, ARC_AI_BLOCKS.agentApprovals, ARC_AI_BLOCKS.knowledgeBase, ARC_AI_BLOCKS.aiAnswer], 32),
+  ]),
+]);
+
+const block = (id: string, ref: string): JavNode => ({ id, type: "instance", ref });
+
+/** Landing de ejemplo apilando los bloques de marketing. */
+export const ARC_BLOCKS_DEMO: JavNode = {
+  id: "arc-blocks-demo",
+  type: "frame",
+  name: "Arc · Landing",
+  x: WIDE + 120,
+  y: 0,
+  width: 1200,
+  layout: "vertical",
+  fill: "$arc.background",
+  clip: true,
   children: [
-    {
-      id: "arc-kit-head",
-      type: "frame",
-      width: "fill",
-      layout: "vertical",
-      gap: "$arc.space.1",
-      children: [
-        t("arc-kit-title", "Arc", { fontFamily: "$arc.font.display", fontSize: "$arc.text.size.2xl", fontWeight: "$arc.text.weight.medium", letterSpacing: -0.84, lineHeight: "$arc.text.leading.display" }),
-        t("arc-kit-sub", "Componentes de uiarc.dev · claro/oscuro y 8 acentos", { color: "$arc.text-muted" }),
-      ],
-    },
-    {
-      id: "arc-kit-columns",
-      type: "frame",
-      name: "Columnas",
-      width: "fill",
-      layout: "horizontal",
-      align: "start",
-      gap: "$arc.space.16",
-      children: [
-        {
-          id: "arc-kit-components",
-          type: "frame",
-          name: "Componentes",
-          width: 480,
-          layout: "vertical",
-          gap: "$arc.space.8",
-          children: [
-            section("arc-sec-buttons", "Button", [
-              row("arc-row-buttons", [ARC_BUTTONS.primary, ARC_BUTTONS.secondary, ARC_BUTTONS.ghost, ARC_BUTTONS.danger]),
-              row("arc-row-button-sizes", [ARC_BUTTONS.small, ARC_BUTTONS.large, ARC_BUTTONS.icon]),
-            ]),
-            section("arc-sec-actions", "Acciones", [row("arc-row-actions", Object.values(ARC_ACTIONS))]),
-            section("arc-sec-fields", "Campos", Object.values(ARC_TEXT_FIELDS)),
-            section("arc-sec-toggles", "Checkbox y Switch", [row("arc-row-checkboxes", [ARC_TOGGLES.checkboxOn, ARC_TOGGLES.checkboxOff], 16), row("arc-row-switches", [ARC_TOGGLES.switchOn, ARC_TOGGLES.switchOff], 24)]),
-            section("arc-sec-choices", "Selección", Object.values(ARC_CHOICES)),
-            section("arc-sec-badges", "Badge y Avatar", [row("arc-row-badges", ARC_BADGES, 8), row("arc-row-avatars", ARC_AVATARS)]),
-            section("arc-sec-data", "Datos", Object.values(ARC_DATA)),
-            section("arc-sec-tables", "Tablas y filtros", Object.values(ARC_TABLES)),
-            section("arc-sec-alerts", "Alert", ARC_ALERTS),
-            section("arc-sec-feedback", "Feedback", Object.values(ARC_FEEDBACK)),
-            section("arc-sec-disclosure", "Disclosure", Object.values(ARC_DISCLOSURE)),
-            section("arc-sec-overlays", "Overlays", Object.values(ARC_OVERLAYS)),
-            section("arc-sec-menus", "Menús", Object.values(ARC_MENUS)),
-          ],
-        },
-        {
-          id: "arc-kit-blocks",
-          type: "frame",
-          name: "Bloques",
-          width: 1200,
-          layout: "vertical",
-          gap: "$arc.space.8",
-          children: [
-            section("arc-sec-blocks-shell", "Bloques · app", [row("arc-row-blocks-shell", [ARC_SHELL_BLOCKS.workspaceSidebar, ARC_SHELL_BLOCKS.signIn], 48), ARC_SHELL_BLOCKS.pageHeader]),
-            section("arc-sec-blocks-account", "Bloques · cuenta", Object.values(ARC_ACCOUNT_BLOCKS)),
-            section("arc-sec-blocks-marketing", "Bloques · marketing", Object.values(ARC_MARKETING_BLOCKS)),
-            section("arc-sec-blocks-product", "Bloques · producto", [
-              ARC_PRODUCT_BLOCKS.kanban,
-              ARC_PRODUCT_BLOCKS.inbox,
-              ARC_PRODUCT_BLOCKS.weekCalendar,
-              ARC_PRODUCT_BLOCKS.checkout,
-              row("arc-row-blocks-floating", [ARC_PRODUCT_BLOCKS.cartDrawer, ARC_PRODUCT_BLOCKS.notificationCenter, ARC_PRODUCT_BLOCKS.commandPalette], 32),
-            ]),
-          ],
-        },
-      ],
-    },
+    block("arc-blocks-demo-header", "arc-block-site-header"),
+    block("arc-blocks-demo-hero", "arc-block-hero"),
+    block("arc-blocks-demo-logos", "arc-block-logos"),
+    block("arc-blocks-demo-features", "arc-block-features"),
+    block("arc-blocks-demo-stats", "arc-block-stats"),
+    block("arc-blocks-demo-pricing", "arc-block-pricing"),
+    block("arc-blocks-demo-faq", "arc-block-faq"),
+    block("arc-blocks-demo-cta", "arc-block-cta"),
+    block("arc-blocks-demo-footer", "arc-block-site-footer"),
   ],
+};
+
+/** Chat de IA a pantalla completa con acento violeta. */
+export const ARC_AI_DEMO: JavNode = {
+  id: "arc-ai-demo",
+  type: "frame",
+  name: "Arc · Chat",
+  x: WIDE + 120,
+  y: 0,
+  width: 1200,
+  layout: "vertical",
+  theme: { acento: "violeta" },
+  radius: "$arc.radius.surface",
+  stroke: { color: "$arc.border", width: 1 },
+  clip: true,
+  children: [block("arc-ai-demo-chat", "arc-block-ai-chat")],
 };
 
 const field = (id: string, ref: string, overrides?: Record<string, Record<string, unknown>>): JavNode => ({ id, type: "instance", ref, width: "fill", ...(overrides ? { overrides } : {}) });
@@ -113,7 +162,7 @@ export const ARC_DEMO: JavNode = {
   id: "arc-demo",
   type: "frame",
   name: "Arc · Ajustes del proyecto",
-  x: 1944,
+  x: 680,
   y: 0,
   width: 1280,
   height: 860,
