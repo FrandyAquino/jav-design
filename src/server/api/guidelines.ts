@@ -169,7 +169,12 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
 - shadcn: variables con los nombres de shadcn/ui ($primary, $muted-foreground, $border, $radius.md…).
   Componentes: sh-button (+ -secondary, -outline, -ghost, -destructive), sh-badge (+ variantes), sh-input, sh-field,
   sh-select, sh-textarea, sh-checkbox(-off), sh-switch(-off), sh-avatar, sh-progress, sh-separator, sh-tabs, sh-alert, sh-card,
-  sh-section-heading (hijos sh-section-heading-eyebrow, -title, -description).
+  sh-section-heading (hijos sh-section-heading-eyebrow, -title, -description); overlays sh-dialog, sh-alert-dialog, sh-sheet,
+  sh-drawer, sh-popover, sh-tooltip, sh-hover-card, sh-dropdown-menu, sh-context-menu, sh-command, sh-toast; navegación
+  sh-breadcrumb, sh-pagination, sh-navigation-menu, sh-menubar, sh-sidebar; datos sh-table, sh-accordion, sh-collapsible,
+  sh-skeleton, sh-aspect-ratio, sh-scroll-area, sh-carousel, sh-chart, sh-empty, sh-item, sh-kbd, sh-spinner; formularios
+  sh-label, sh-radio-group, sh-slider, sh-toggle(-on, -outline), sh-toggle-group, sh-input-otp, sh-calendar, sh-date-picker,
+  sh-combobox, sh-button-group, sh-input-group, sh-form, sh-resizable.
   Los textos internos se cambian con overrides: {"sh-button-label":{"text":"Guardar"}}.
   Tipografía con la escala de Tailwind: $text.size.{h1 36, h2 30, h3 24, h4 20, lg 18, base 16, sm 14, xs 12} y
   $text.weight.{normal, medium, semibold, bold, extrabold}; lineHeight $text.leading.{none 1, tight 1.25, snug 1.375,
