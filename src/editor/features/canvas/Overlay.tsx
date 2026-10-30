@@ -1,11 +1,13 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Diamond } from "lucide-react";
-import { nodeEl, orientedRect, rectIn, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
+import { nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
 import { isAbsolute, isLocked, layerName, pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import { AgentCursors, agentColor } from "./AgentPresence.tsx";
-import { CORNERS, handlePosition, resizeCursor, rotateCursor, rotateZonePosition } from "./handleModel.ts";
+import { CORNERS, handlePosition, resizeCursor, rotateCursor, rotateZonePosition, sideHandleRect, visibleHandles, type Corner, type Handle, type Side } from "./handleModel.ts";
+import { transformableIds, unionRect } from "./groupDrag.ts";
+import { formatScale } from "./scaleInput.ts";
 
 interface Measured {
   /** `o`: caja orientada (gira con el nodo); `r`: AABB visual, para colocar la píldora sin girarla. */
@@ -27,11 +29,18 @@ interface OverlayProps {
   dropLine: ScreenRect | null;
   /** Ángulo mientras se arrastra el tirador de rotación: la píldora lo muestra en vez de las medidas. */
   rotating?: number | null;
+  /** Factor mientras se arrastra con la herramienta Escala: la píldora dice «150 %». */
+  scaling?: number | null;
 }
 
-export function Overlay({ viewportRef, box, guides, dropLine, rotating = null }: OverlayProps) {
+const IDENTITY: Mat2 = [1, 0, 0, 1];
+const SIDES: readonly Side[] = ["n", "e", "s", "w"];
+const isCorner = (h: Handle): h is Corner => h.length === 2;
+
+export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, scaling = null }: OverlayProps) {
   const [m, setM] = useState<Measured>(EMPTY);
   const editingText = useEditor((s) => s.editingText);
+  const tool = useEditor((s) => s.tool);
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
 
@@ -74,14 +83,20 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null }:
     });
   }, [viewportRef]);
 
-  const single = m.selection.length === 1 && !editingText ? m.selection[0] : null;
-  const absolute = single && doc ? isAbsolute(doc, single.id) : false;
-  // Bloqueado: se ve seleccionado pero sin tiradores.
-  const locked = !single || (doc && isLocked(doc, single.id));
-  const handles = locked ? [] : absolute ? CORNERS : (["se"] as const);
-  // Zonas de rotación en las cuatro esquinas, también en auto layout y dentro de instancias (D6).
-  const zones = locked ? [] : CORNERS;
   const zoom = useEditor.getState().camera.zoom || 1;
+  const single = m.selection.length === 1 && !editingText ? m.selection[0] : null;
+  // Varias capas: caja común (unión de las AABB) de las no bloqueadas ni internas de instancia (D6).
+  const groupIds = !single && !editingText && doc && m.selection.length > 1 ? new Set(transformableIds(doc, m.selection.map((s) => s.id))) : null;
+  const groupSel = groupIds ? m.selection.filter((s) => groupIds.has(s.id)) : [];
+  const group = groupSel.length > 1 ? unionRect(groupSel.map((s) => s.r)) : null;
+  const shown =
+    single && doc
+      ? visibleHandles({ absolute: isAbsolute(doc, single.id), internal: single.id.includes("/"), locked: isLocked(doc, single.id), multi: false, tool, editingText: false })
+      : group
+        ? visibleHandles({ absolute: true, internal: false, locked: false, multi: true, tool, editingText: false })
+        : { handles: [] as readonly Handle[], rotate: false };
+  const groupComponent = groupSel.length > 0 && groupSel.every((s) => s.component || s.instance);
+  const pill = (w: number, h: number) => (scaling !== null ? formatScale(scaling) : rotating !== null ? `${rotating}°` : `${Math.round(w / zoom)} × ${Math.round(h / zoom)}`);
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -121,39 +136,27 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null }:
         <OrientedBox key={s.id} o={s.o} className={`border-[1.5px] ${s.component || s.instance ? "border-component" : "border-accent"}`} />
       ))}
 
-      {single && (
+      {group && <Box r={group} className={`border-[1.5px] ${groupComponent ? "border-component" : "border-accent"}`} />}
+
+      {(single || group) && (
         <div
-          className={`absolute rounded px-1.5 py-1 text-[11px] leading-none font-medium tabular-nums ${single.component || single.instance ? "bg-component text-canvas" : "bg-accent text-white"}`}
-          style={{ left: single.r.x + single.r.w / 2, top: single.r.y + single.r.h + 6, transform: "translateX(-50%)" }}
+          className={`absolute rounded px-1.5 py-1 text-[11px] leading-none font-medium tabular-nums ${(single ? single.component || single.instance : groupComponent) ? "bg-component text-canvas" : "bg-accent text-white"}`}
+          style={single ? { left: single.r.x + single.r.w / 2, top: single.r.y + single.r.h + 6, transform: "translateX(-50%)" } : { left: group!.x + group!.w / 2, top: group!.y + group!.h + 6, transform: "translateX(-50%)" }}
         >
-          {rotating !== null ? `${rotating}°` : `${Math.round(single.o.w / zoom)} × ${Math.round(single.o.h / zoom)}`}
+          {single ? pill(single.o.w, single.o.h) : pill(group!.w, group!.h)}
         </div>
       )}
 
-      {/* Tiradores y zonas de rotación: hijos de una caja sin borde que gira con el nodo (esquinas locales). */}
-      {single && (zones.length > 0 || handles.length > 0) && (
+      {/* Tiradores: hijos de una caja sin borde que gira con el nodo (esquinas y lados locales). */}
+      {single && (shown.rotate || shown.handles.length > 0) && (
         <OrientedBox o={single.o}>
-          {zones.map((c) => {
-            const z = rotateZonePosition(c, single.o.w, single.o.h);
-            return (
-              <div
-                key={`rotate-${c}`}
-                data-jav-handle={`rotate-${c}`}
-                aria-hidden
-                className="pointer-events-auto absolute"
-                style={{ left: z.left, top: z.top, width: z.size, height: z.size, cursor: rotateCursor(c, single.o.m) }}
-              />
-            );
-          })}
-          {handles.map((h) => (
-            <div
-              key={h}
-              data-jav-handle={h}
-              className="pointer-events-auto absolute size-2 rounded-[2px] border-[1.5px] border-accent bg-white"
-              style={{ ...handlePosition(h, single.o.w, single.o.h), cursor: resizeCursor(h, single.o.m) }}
-            />
-          ))}
+          <Handles handles={shown.handles} rotate={shown.rotate} w={single.o.w} h={single.o.h} m={single.o.m} />
         </OrientedBox>
+      )}
+      {group && shown.handles.length > 0 && (
+        <div className="absolute" style={{ left: group.x, top: group.y, width: group.w, height: group.h }}>
+          <Handles handles={shown.handles} rotate={false} w={group.w} h={group.h} m={IDENTITY} />
+        </div>
       )}
 
       {box && <Box r={box.r} className={box.kind === "marquee" ? "border border-accent/80 bg-accent/8" : "border border-accent bg-accent/10"} />}
@@ -173,6 +176,45 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null }:
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Tiradores de una caja w × h (px de pantalla) con orientación `m`. Orden en el DOM (D1): franjas de lado
+ * (debajo), zonas de rotación y cuadrados de las esquinas (encima).
+ */
+function Handles({ handles, rotate, w, h, m }: { handles: readonly Handle[]; rotate: boolean; w: number; h: number; m: Mat2 }) {
+  const mat = m;
+  return (
+    <>
+      {SIDES.filter((side) => handles.includes(side)).map((side) => {
+        const r = sideHandleRect(side, w, h);
+        return r ? (
+          <div key={side} data-jav-handle={side} aria-hidden className="pointer-events-auto absolute" style={{ ...r, cursor: resizeCursor(side, mat) }} />
+        ) : null;
+      })}
+      {rotate &&
+        CORNERS.map((c) => {
+          const z = rotateZonePosition(c, w, h);
+          return (
+            <div
+              key={`rotate-${c}`}
+              data-jav-handle={`rotate-${c}`}
+              aria-hidden
+              className="pointer-events-auto absolute"
+              style={{ left: z.left, top: z.top, width: z.size, height: z.size, cursor: rotateCursor(c, mat) }}
+            />
+          );
+        })}
+      {handles.filter(isCorner).map((c) => (
+        <div
+          key={c}
+          data-jav-handle={c}
+          className="pointer-events-auto absolute size-2 rounded-[2px] border-[1.5px] border-accent bg-white"
+          style={{ ...handlePosition(c, w, h), cursor: resizeCursor(c, mat) }}
+        />
+      ))}
+    </>
   );
 }
 

@@ -1,18 +1,30 @@
-import { apply, invert, isFlipped, normalizeRotation, resizeRotated, type Corner, type Mat2, type TransformProps } from "../../../core/model/transform.ts";
+import { apply, invert, isFlipped, normalizeRotation, resizeBox, type Box, type Handle, type Mat2, type TransformProps } from "../../../core/model/transform.ts";
 import type { JavDocument, NodeProps } from "../../../core/model/types.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { isAbsolute } from "../../lib/doc.ts";
-import { linearMatrixOf, nodeEl } from "../../lib/dom.ts";
+import { linearMatrixOf, nodeEl, worldEl } from "../../lib/dom.ts";
+import { useEditor } from "../../state/store.ts";
 import { pointerAngle, rotationFromDrag } from "./handleModel.ts";
+import type { SnapEdges, WorldGuide, WorldRect } from "./snap.ts";
 
-/** Arrastres que transforman un nodo desde la caja de selección: redimensionar (D7) y rotar (D6). */
+/** Arrastres que transforman un nodo desde la caja de selección: redimensionar (specs 013 · D7 y 014) y rotar (013 · D6). */
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
+
+/** Modificadores del arrastre (spec 014 · D3): Mayús = proporción, Alt = desde el centro, ⌘/Ctrl = sin imanes. */
+export type Mods = { shift: boolean; alt: boolean; noSnap: boolean };
+
+/**
+ * Imán inyectado por `Canvas` (spec 014 · D5): recibe la caja en el mundo y los bordes que mueve el tirador
+ * y devuelve la caja imantada y las guías. Si Alt refleja el borde opuesto es cosa suya (`snapResize(…, mirror)`);
+ * aquí solo se lee la posición del borde arrastrado.
+ */
+export type SnapFn = (box: WorldRect, edges: SnapEdges) => { box: WorldRect; guides: WorldGuide[] };
 
 export type ResizeDrag = {
   kind: "resize";
-  handle: Corner;
+  handle: Handle;
   start: Point;
   id: string;
   x: number;
@@ -23,6 +35,10 @@ export type ResizeDrag = {
   t: TransformProps;
   /** Inversa de la matriz lineal acumulada de los ancestros: lleva deltas del mundo al sistema del padre. */
   toParent: Mat2;
+  /** Caja visual (AABB) en el mundo al empezar: la que se imanta. */
+  world0: WorldRect;
+  /** Sin rotación ni volteo en toda la cadena: solo así hay imanes (D5). */
+  aligned: boolean;
 };
 
 export type RotateDrag = {
@@ -41,19 +57,29 @@ export type RotateDrag = {
 
 const IDENTITY: Mat2 = [1, 0, 0, 1];
 
+export const isIdentity = (m: Mat2): boolean => m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1;
+
 /** Matriz lineal acumulada de los ancestros del nodo (sin la suya); identidad en una raíz. */
-function parentMatrix(el: HTMLElement): Mat2 {
+export function parentMatrix(el: HTMLElement): Mat2 {
   const parent = el.parentElement?.closest("[data-jav-id], [data-jav-world]");
   return parent && !parent.hasAttribute("data-jav-world") ? linearMatrixOf(parent) : IDENTITY;
 }
 
-const transformOf = (n: { rotation?: unknown; flipX?: unknown; flipY?: unknown }): TransformProps => ({
+/** AABB visual de un elemento en coordenadas del mundo (la misma cuenta que `toWorld` de `Canvas`). */
+export function worldRectOfEl(el: Element): WorldRect {
+  const b = el.getBoundingClientRect();
+  const vp = worldEl()?.parentElement?.getBoundingClientRect();
+  const c = useEditor.getState().camera;
+  return { x: (b.left - (vp?.left ?? 0) - c.x) / c.zoom, y: (b.top - (vp?.top ?? 0) - c.y) / c.zoom, w: b.width / c.zoom, h: b.height / c.zoom };
+}
+
+export const transformOf = (n: { rotation?: unknown; flipX?: unknown; flipY?: unknown }): TransformProps => ({
   rotation: typeof n.rotation === "number" && Number.isFinite(n.rotation) ? n.rotation : undefined,
   flipX: n.flipX === true || undefined,
   flipY: n.flipY === true || undefined,
 });
 
-export function startResize(doc: JavDocument, id: string, handle: Corner, world: Point): ResizeDrag | null {
+export function startResize(doc: JavDocument, id: string, handle: Handle, world: Point): ResizeDrag | null {
   // Como siempre, solo nodos del documento (los internos de instancias no se redimensionan desde el canvas).
   const node = locate(doc, id)?.node;
   const el = nodeEl(id);
@@ -70,13 +96,78 @@ export function startResize(doc: JavDocument, id: string, handle: Corner, world:
     absolute: isAbsolute(doc, id),
     t: transformOf(node),
     toParent: invert(parentMatrix(el)),
+    world0: worldRectOfEl(el),
+    aligned: isIdentity(linearMatrixOf(el)),
   };
 }
 
-/** Patch de vista previa del redimensionado: la esquina local opuesta queda fija en el padre. */
-export function resizePatch(d: ResizeDrag, world: Point): Partial<NodeProps> {
-  const delta = apply(d.toParent, { x: world.x - d.start.x, y: world.y - d.start.y });
-  return resizeRotated({ x: d.x, y: d.y, w: d.w, h: d.h }, d.t, d.handle, delta, d.absolute);
+/** Signo del tirador por eje: −1 = borde de inicio (w/n), 1 = borde final (e/s), 0 = no lo toca. */
+export const handleSign = (h: Handle): { x: -1 | 0 | 1; y: -1 | 0 | 1 } => ({
+  x: h.includes("w") ? -1 : h.includes("e") ? 1 : 0,
+  y: h.includes("n") ? -1 : h.includes("s") ? 1 : 0,
+});
+
+/**
+ * Bordes que se imantan (D5): los que mueve el tirador; con Mayús en una esquina, solo el del eje que manda
+ * (mayor cambio relativo, la misma regla que `resizeBox`). `delta` en los ejes de `box`.
+ */
+export function snapEdgesFor(box: Box, handle: Handle, delta: Point, keepRatio: boolean, fromCenter: boolean): SnapEdges {
+  const s = handleSign(handle);
+  const edges: SnapEdges = {};
+  let useX = s.x !== 0;
+  let useY = s.y !== 0;
+  if (keepRatio && useX && useY && box.w >= 1 && box.h >= 1) {
+    const k = fromCenter ? 2 : 1;
+    const widthLeads = Math.abs(s.x * delta.x * k) / box.w >= Math.abs(s.y * delta.y * k) / box.h;
+    useX = widthLeads;
+    useY = !widthLeads;
+  }
+  if (useX) edges.x = s.x < 0 ? "min" : "max";
+  if (useY) edges.y = s.y < 0 ? "min" : "max";
+  return edges;
+}
+
+/**
+ * Corrige un delta del mundo con el imán: redimensiona `box` (alineada a los ejes) sin redondeo, imanta los
+ * bordes del tirador y devuelve el delta que lleva el borde arrastrado a su sitio imantado.
+ */
+export function snapDelta(box: WorldRect, handle: Handle, delta: Point, mods: Mods, snap: SnapFn): { delta: Point; guides: WorldGuide[] } {
+  const s = handleSign(handle);
+  const k = mods.alt ? 2 : 1;
+  const edges = snapEdgesFor(box, handle, delta, mods.shift, mods.alt);
+  if (!edges.x && !edges.y) return { delta, guides: [] };
+  // Caja provisional: el borde arrastrado sigue al puntero; con Alt el opuesto se refleja.
+  const w = box.w + s.x * delta.x * k;
+  const h = box.h + s.y * delta.y * k;
+  const x = s.x < 0 ? box.x + delta.x : mods.alt ? box.x - s.x * delta.x : box.x;
+  const y = s.y < 0 ? box.y + delta.y : mods.alt ? box.y - s.y * delta.y : box.y;
+  const moved = { x, y, w: Math.max(1, w), h: Math.max(1, h) };
+  const r = snap(moved, edges);
+  const out = { ...delta };
+  if (edges.x === "max") out.x += r.box.x + r.box.w - (moved.x + moved.w);
+  if (edges.x === "min") out.x += r.box.x - moved.x;
+  if (edges.y === "max") out.y += r.box.y + r.box.h - (moved.y + moved.h);
+  if (edges.y === "min") out.y += r.box.y - moved.y;
+  return { delta: out, guides: r.guides };
+}
+
+/**
+ * Vista previa del redimensionado (spec 014 · D2–D5): el ancla (lo opuesto al tirador o, con Alt, el centro)
+ * queda fija en el padre y solo se escriben los ejes tocados. Imanes solo si la cadena no gira (`aligned`)
+ * y se pasa `snap`. Alt se ignora en auto layout (el flujo coloca la caja).
+ */
+export function resizePatch(d: ResizeDrag, world: Point, mods: Mods, snap?: SnapFn): { patch: Partial<NodeProps>; guides: WorldGuide[] } {
+  const start = { x: d.x, y: d.y, w: d.w, h: d.h };
+  let worldDelta = { x: world.x - d.start.x, y: world.y - d.start.y };
+  const m = { ...mods, alt: mods.alt && d.absolute };
+  let guides: WorldGuide[] = [];
+  if (snap && !m.noSnap && d.aligned) {
+    const s = snapDelta(d.world0, d.handle, worldDelta, m, snap);
+    worldDelta = s.delta;
+    guides = s.guides;
+  }
+  const patch = resizeBox(start, d.t, d.handle, apply(d.toParent, worldDelta), { absolute: d.absolute, keepRatio: m.shift, fromCenter: m.alt });
+  return { patch, guides };
 }
 
 export function startRotate(doc: JavDocument, id: string, client: Point): RotateDrag | null {

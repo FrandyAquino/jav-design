@@ -129,37 +129,153 @@ export function flipPatch(n: TransformProps, axis: "x" | "y"): { rotation: numbe
   return axis === "x" ? { rotation, flipX: n.flipX ? null : true } : { rotation, flipY: n.flipY ? null : true };
 }
 
+/** Tiradores de redimensionado: cuatro esquinas y cuatro lados (spec 014 · D1). */
+export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+
+export const HANDLES: readonly Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+export interface ResizeOptions {
+  absolute: boolean;
+  keepRatio?: boolean;
+  fromCenter?: boolean;
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Signo del tirador por eje: −1 = borde de inicio (w/n), 1 = borde final (e/s), 0 = el tirador no toca ese eje. */
+const handleSign = (handle: Handle): { x: -1 | 0 | 1; y: -1 | 0 | 1 } => ({
+  x: handle.includes("w") ? -1 : handle.includes("e") ? 1 : 0,
+  y: handle.includes("n") ? -1 : handle.includes("s") ? 1 : 0,
+});
+
+/**
+ * Punto fijo del redimensionado en ejes locales, en medias cajas desde el centro (−1 = borde de inicio).
+ * Sin Alt es lo opuesto al tirador (en un lado, el centro del lado opuesto); con Alt, el centro.
+ */
+export function resizeAnchor(handle: Handle, fromCenter: boolean): { x: -1 | 0 | 1; y: -1 | 0 | 1 } {
+  if (fromCenter) return { x: 0, y: 0 };
+  const s = handleSign(handle);
+  return { x: (-s.x || 0) as -1 | 0 | 1, y: (-s.y || 0) as -1 | 0 | 1 };
+}
+
+/**
+ * Redimensiona desde un tirador local de un nodo (girado o no) con Mayús (proporción) y Alt (desde el centro).
+ * `delta` va en coordenadas del padre. Devuelve solo los ejes que cambia el tirador (spec 014 · D2):
+ * con Mayús en un lado, también el otro eje; `x/y` solo si `absolute` y la posición puede cambiar.
+ */
+export function resizeBox(
+  start: Box,
+  t: TransformProps,
+  handle: Handle,
+  delta: { x: number; y: number },
+  opts: ResizeOptions,
+): { x?: number; y?: number; width?: number; height?: number } {
+  const sign = handleSign(handle);
+  const fromCenter = !!opts.fromCenter;
+  const keepRatio = !!opts.keepRatio && start.w >= 1 && start.h >= 1;
+  const m = nodeMatrix(t);
+  const local = apply(invert(m), delta);
+  const k = fromCenter ? 2 : 1;
+  // Tamaños sin redondear: el borde arrastrado se mueve lo que dice el puntero y, con Alt, también el opuesto.
+  let rw = start.w + sign.x * local.x * k;
+  let rh = start.h + sign.y * local.y * k;
+  let writeW = sign.x !== 0;
+  let writeH = sign.y !== 0;
+  if (keepRatio) {
+    const ratio = start.w / start.h;
+    const widthLeads = sign.y === 0 || (sign.x !== 0 && Math.abs(rw - start.w) / start.w >= Math.abs(rh - start.h) / start.h);
+    if (widthLeads) rh = Math.max(1, Math.round(Math.max(1, rw))) / ratio;
+    else rw = Math.max(1, Math.round(Math.max(1, rh))) * ratio;
+    writeW = writeH = true;
+  }
+  const width = writeW ? Math.max(1, Math.round(rw)) : start.w;
+  const height = writeH ? Math.max(1, Math.round(rh)) : start.h;
+  const out: { x?: number; y?: number; width?: number; height?: number } = {};
+  if (writeW) out.width = width;
+  if (writeH) out.height = height;
+  if (!opts.absolute) return out;
+  // Ancla: lo opuesto al tirador; en el eje que el tirador no toca (lado + Mayús), el centro.
+  const anchor = resizeAnchor(handle, fromCenter);
+  if (isIdentity(m)) {
+    // Sin transformación, x/y solo se mueven si el ancla no es el borde de inicio. Con ancla en el borde
+    // final es la fórmula histórica del Canvas (x + w − w'), para no mover nada por redondeo.
+    if (writeW && anchor.x !== -1) out.x = Math.round(start.x + ((start.w - width) * (1 + anchor.x)) / 2);
+    if (writeH && anchor.y !== -1) out.y = Math.round(start.y + ((start.h - height) * (1 + anchor.y)) / 2);
+    return out;
+  }
+  // C' = P_ancla − M·(ancla' − mitad'): el ancla queda fija en el padre.
+  const p = apply(m, { x: (anchor.x * start.w) / 2, y: (anchor.y * start.h) / 2 });
+  const q = apply(m, { x: (anchor.x * width) / 2, y: (anchor.y * height) / 2 });
+  const cx = start.x + start.w / 2 + p.x - q.x;
+  const cy = start.y + start.h / 2 + p.y - q.y;
+  out.x = Math.round(cx - width / 2);
+  out.y = Math.round(cy - height / 2);
+  return out;
+}
+
 /**
  * Redimensiona desde una esquina local de un nodo girado/volteado dejando fija la esquina opuesta en el padre.
  * `delta` va en coordenadas del padre; `absolute` = el nodo se coloca con x/y (raíz o frame libre).
+ * Envoltorio de `resizeBox` sin modificadores (spec 013), que siempre devuelve los dos ejes.
  */
 export function resizeRotated(
-  start: { x: number; y: number; w: number; h: number },
+  start: Box,
   t: TransformProps,
   corner: Corner,
   delta: { x: number; y: number },
   absolute: boolean,
 ): { x?: number; y?: number; width: number; height: number } {
-  const west = corner.includes("w");
-  const north = corner.includes("n");
-  const m = nodeMatrix(t);
-  const local = apply(invert(m), delta);
-  const width = Math.max(1, Math.round(west ? start.w - local.x : start.w + local.x));
-  const height = Math.max(1, Math.round(north ? start.h - local.y : start.h + local.y));
-  if (!absolute) return { width, height };
-  if (isIdentity(m)) {
-    // Mismas cuentas que el redimensionado sin rotación de siempre (Canvas), para no mover nada por redondeo.
-    const out: { x?: number; y?: number; width: number; height: number } = { width, height };
-    if (west) out.x = Math.round(start.x + start.w - width);
-    if (north) out.y = Math.round(start.y + start.h - height);
-    return out;
-  }
-  // Esquina opuesta, relativa al centro, antes y después.
-  const ox = west ? 1 : -1;
-  const oy = north ? 1 : -1;
-  const p = apply(m, { x: (ox * start.w) / 2, y: (oy * start.h) / 2 });
-  const q = apply(m, { x: (ox * width) / 2, y: (oy * height) / 2 });
-  const cx = start.x + start.w / 2 + p.x - q.x;
-  const cy = start.y + start.h / 2 + p.y - q.y;
-  return { x: Math.round(cx - width / 2), y: Math.round(cy - height / 2), width, height };
+  const r = resizeBox(start, t, corner, delta, { absolute });
+  return { ...r, width: r.width ?? start.w, height: r.height ?? start.h };
+}
+
+/**
+ * Factor de cada eje local de un nodo cuando su caja visual se estira con diag(sx, sy) en el mundo:
+ * longitud del eje local estirado. `A` = matriz acumulada (ancestros · propia).
+ */
+export function localAxisScale(A: Mat2, sx: number, sy: number): { x: number; y: number } {
+  return { x: Math.hypot(sx * A[0], sy * A[1]), y: Math.hypot(sx * A[2], sy * A[3]) };
+}
+
+/** Una capa de una selección múltiple al empezar a redimensionarla (spec 014 · D6). */
+export interface GroupItem {
+  /** Caja sin girar en coordenadas del padre. */
+  box: Box;
+  /** Centro visual en el mundo. */
+  center: { x: number; y: number };
+  /** Matriz acumulada en el mundo (ancestros · propia). */
+  A: Mat2;
+  /** Mundo → padre: inversa de la matriz de los ancestros. */
+  toParent: Mat2;
+  /** Se coloca con x/y (raíz o frame libre); en auto layout el flujo la coloca. */
+  absolute: boolean;
+}
+
+/**
+ * Nueva caja de una capa cuando la caja común pasa de `groupStart` a `groupEnd` (mundo). La rotación se conserva:
+ * el tamaño sale del eje local estirado y el centro se mapea con el afín de la caja común.
+ * Un eje cuyo factor local es exactamente 1 no se escribe (así no pasa a fijo un hug/fill que no se tocó).
+ */
+export function groupResizeRect(item: GroupItem, groupStart: Box, groupEnd: Box): { x?: number; y?: number; width?: number; height?: number } {
+  const sx = groupStart.w > 0 ? groupEnd.w / groupStart.w : 1;
+  const sy = groupStart.h > 0 ? groupEnd.h / groupStart.h : 1;
+  const f = localAxisScale(item.A, sx, sy);
+  const { box } = item;
+  const out: { x?: number; y?: number; width?: number; height?: number } = {};
+  const width = f.x === 1 ? box.w : Math.max(1, Math.round(box.w * f.x));
+  const height = f.y === 1 ? box.h : Math.max(1, Math.round(box.h * f.y));
+  if (f.x !== 1) out.width = width;
+  if (f.y !== 1) out.height = height;
+  if (!item.absolute) return out;
+  const cx = groupEnd.x + (item.center.x - groupStart.x) * sx;
+  const cy = groupEnd.y + (item.center.y - groupStart.y) * sy;
+  const d = apply(item.toParent, { x: cx - item.center.x, y: cy - item.center.y });
+  if (d.x !== 0 || width !== box.w) out.x = Math.round(box.x + d.x + (box.w - width) / 2);
+  if (d.y !== 0 || height !== box.h) out.y = Math.round(box.y + d.y + (box.h - height) / 2);
+  return out;
 }

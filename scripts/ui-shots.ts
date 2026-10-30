@@ -331,7 +331,12 @@ async function dropThemes(p: Page) {
   // Al borrar el eje, las variables pierden axis/values; después se vuelve a los valores originales.
   if (themes) await rpc("setVariables", { agent: "ui-shots", themes });
   const after = await getVariables();
-  const variables = variablesDiff(after.variables, themeSnapshot.variables);
+  // Sin eje no puede quedar `axis`/`values` (un documento nuevo ya trae el eje «Modo» del kit).
+  const plain = Object.fromEntries(Object.entries(themeSnapshot.variables).map(([k, v]) => {
+    const { axis: _a, values: _v, ...rest } = v as typeof v & { axis?: string; values?: unknown };
+    return [k, rest];
+  })) as typeof themeSnapshot.variables;
+  const variables = variablesDiff(after.variables, plain);
   if (Object.keys(variables).length) await rpc("setVariables", { agent: "ui-shots", variables });
   await p.wait(400);
 }
@@ -2873,7 +2878,8 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
       expect(NAME, JSON.stringify(before) === JSON.stringify(after), `los hermanos se movieron: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
       expect(NAME, (await fxNode(`${AL}-b`)).rotation === 45, `rotation del hijo: ${(await fxNode(`${AL}-b`)).rotation}`);
       const handles = (await rotGeom(p, `${AL}-b`)).handles;
-      const want = ["rotate-ne", "rotate-nw", "rotate-se", "rotate-sw", "se"];
+      // Spec 014: un hijo de auto layout tiene los tiradores e, s y se (más las zonas de rotación).
+      const want = ["e", "rotate-ne", "rotate-nw", "rotate-se", "rotate-sw", "s", "se"];
       expect(NAME, JSON.stringify(Object.keys(handles).sort()) === JSON.stringify(want), `tiradores: ${JSON.stringify(Object.keys(handles).sort())} (esperaba ${JSON.stringify(want)})`);
     },
     after: closeRotStates,
@@ -2993,6 +2999,553 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
       expect(NAME, r.inputW >= 56, `el campo Rotación quedó muy estrecho (${r.inputW} px)`);
     },
     after: closeRotStates,
+  },
+  // ——— Spec 014 · Redimensionado completo y herramienta Escala ———
+  "resize-legacy": {
+    about: "Rect libre 200×100: 8 tiradores (4 cuadrados + 4 franjas); esquina se (+40, +20) → 240×120 sin mover x/y; nw mueve x/y como siempre",
+    run: async (p) => {
+      const NAME = "resize-legacy";
+      const A = `${ROT}-legacy`;
+      await seedRot(p, [{ id: A, type: "rect", name: "Rect", x: 0, y: ROT_Y, width: 200, height: 100, radius: 8, fill: "#5b4bff" }], [A]);
+      const z = await zoomOf(p);
+      const hs = await handlesOf(p, true);
+      expect(NAME, JSON.stringify(hs) === JSON.stringify(["e", "n", "ne", "nw", "s", "se", "sw", "w"]), `tiradores de redimensionado: ${hs.join(", ")}`);
+      const squares = await p.eval<number>(`document.querySelectorAll('[data-jav-handle].size-2').length`);
+      expect(NAME, squares === 4, `cuadrados visibles: ${squares} (esperaba 4; los lados son franjas sin pintura)`);
+      await handleDrag(p, "se", 40 * z, 20 * z);
+      let n = await fxNode(A);
+      expect(NAME, n.width === 240 && n.height === 120 && n.x === 0 && n.y === ROT_Y, `se (+40, +20): ${JSON.stringify({ x: n.x, y: n.y, w: n.width, h: n.height })}`);
+      const o = await takeOps(p);
+      expect(NAME, o.length === 1 && o[0]?.intent === "Redimensionar" && JSON.stringify(Object.keys(o[0]!.ops[0]?.props ?? {}).sort()) === '["height","width"]', `lote de la esquina: ${JSON.stringify(o)}`);
+      await reset14(A, { width: 200, height: 100 });
+      await handleDrag(p, "nw", 40 * z, 20 * z);
+      n = await fxNode(A);
+      expect(NAME, n.width === 160 && n.height === 80 && n.x === 40 && n.y === ROT_Y + 20, `nw (+40, +20): ${JSON.stringify({ x: n.x, y: n.y, w: n.width, h: n.height })}`);
+      await reset14(A, { x: 0, y: ROT_Y, width: 200, height: 100 });
+      expect(NAME, (await canvasTransitions(p)).length === 0, `transiciones en la caja o los tiradores: ${JSON.stringify(await canvasTransitions(p))}`);
+    },
+    after: closeRotStates,
+  },
+  "resize-sides": {
+    about: "Lados: e +30 → solo width en el lote; w +30 → width y x; n −20 → height e y; cursores ew/ns; girado 30° las franjas siguen los bordes locales; caja < 24 px en pantalla → solo esquinas",
+    run: async (p) => {
+      const NAME = "resize-sides";
+      const A = `${ROT}-sides`;
+      await seedRot(p, [{ id: A, type: "rect", name: "Rect", x: 0, y: ROT_Y, width: 200, height: 100, radius: 8, fill: "#5b4bff" }], [A]);
+      const z = await zoomOf(p);
+      const cursor = (h: string) => p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-handle="${h}"]')).cursor`);
+      expect(NAME, (await cursor("e")) === "ew-resize" && (await cursor("w")) === "ew-resize", `cursor de e/w: ${await cursor("e")} / ${await cursor("w")}`);
+      expect(NAME, (await cursor("n")) === "ns-resize" && (await cursor("s")) === "ns-resize", `cursor de n/s: ${await cursor("n")} / ${await cursor("s")}`);
+      await handleDrag(p, "e", 30 * z, 6 * z, META);
+      let o = await takeOps(p);
+      let n = await fxNode(A);
+      expect(NAME, n.width === 230 && n.height === 100 && n.x === 0, `e +30: ${JSON.stringify({ x: n.x, w: n.width, h: n.height })}`);
+      expect(NAME, o.length === 1 && JSON.stringify(o[0]?.ops[0]?.props) === '{"width":230}', `lote de e (solo width): ${JSON.stringify(o.map((m) => m.ops))}`);
+      await reset14(A, { width: 200 });
+      await takeOps(p);
+      await handleDrag(p, "w", 30 * z, 0, META);
+      o = await takeOps(p);
+      n = await fxNode(A);
+      expect(NAME, n.width === 170 && n.x === 30 && n.height === 100, `w +30: ${JSON.stringify({ x: n.x, w: n.width, h: n.height })}`);
+      expect(NAME, JSON.stringify(Object.keys(o[0]?.ops[0]?.props ?? {}).sort()) === '["width","x"]', `lote de w: ${JSON.stringify(o.map((m) => m.ops))}`);
+      await reset14(A, { x: 0, width: 200 });
+      await takeOps(p);
+      await handleDrag(p, "n", 0, -20 * z, META);
+      o = await takeOps(p);
+      n = await fxNode(A);
+      expect(NAME, n.height === 120 && n.y === ROT_Y - 20 && n.width === 200, `n −20: ${JSON.stringify({ y: n.y, w: n.width, h: n.height })}`);
+      expect(NAME, JSON.stringify(Object.keys(o[0]?.ops[0]?.props ?? {}).sort()) === '["height","y"]', `lote de n: ${JSON.stringify(o.map((m) => m.ops))}`);
+      // Girado 30°: la franja e queda en el centro del borde derecho LOCAL.
+      await reset14(A, { y: ROT_Y, height: 100, rotation: 30 });
+      const g = await rotGeom(p, A);
+      const mid = { x: (cornerOf(g, z, 1, -1).x + cornerOf(g, z, 1, 1).x) / 2, y: (cornerOf(g, z, 1, -1).y + cornerOf(g, z, 1, 1).y) / 2 };
+      const e = await handleAt(p, "e");
+      expect(NAME, !!e && Math.hypot(e.x - mid.x, e.y - mid.y) < 2, `franja e girada fuera del borde local: ${JSON.stringify(e)} vs ${JSON.stringify(mid)}`);
+      await shotAs(p, `${NAME}-rotated`);
+      // Caja diminuta en pantalla: solo esquinas.
+      const tiny = Math.max(1, Math.floor(20 / z));
+      await reset14(A, { rotation: 0, width: tiny, height: tiny });
+      const hs = await handlesOf(p, true);
+      expect(NAME, JSON.stringify(hs) === JSON.stringify(["ne", "nw", "se", "sw"]), `caja de ${tiny} px (${(tiny * z).toFixed(0)} px en pantalla): ${hs.join(", ")}`);
+      await shotAs(p, `${NAME}-tiny`);
+      await reset14(A, { width: 200, height: 100 });
+    },
+    after: closeRotStates,
+  },
+  "resize-modifiers": {
+    about: "Mayús en se mantiene 2:1 (200×100 +50,+10 → 250×125); Alt en e mantiene el centro; Mayús+Alt; pulsar/soltar Mayús o Alt sin mover cambia la vista previa al momento",
+    run: async (p) => {
+      const NAME = "resize-modifiers";
+      const A = `${ROT}-mods`;
+      const START = { x: 0, y: ROT_Y, width: 200, height: 100 };
+      await seedRot(p, [{ id: A, type: "rect", name: "Rect", ...START, radius: 8, fill: "#5b4bff" }], [A]);
+      const z = await zoomOf(p);
+      await handleDrag(p, "se", 50 * z, 10 * z, SHIFT | META);
+      let n = await fxNode(A);
+      expect(NAME, n.width === 250 && n.height === 125 && n.x === 0 && n.y === ROT_Y, `Mayús en se: ${JSON.stringify({ x: n.x, y: n.y, w: n.width, h: n.height })} (esperaba 250×125)`);
+      await reset14(A, START);
+      await handleDrag(p, "e", 20 * z, 0, ALT | META);
+      n = await fxNode(A);
+      const cx = (n.x as number) + (n.width as number) / 2;
+      expect(NAME, n.width === 240 && Math.abs(cx - 100) <= 1 && n.height === 100, `Alt en e: ${JSON.stringify({ x: n.x, w: n.width })} (centro ${cx})`);
+      await reset14(A, START);
+      await handleDrag(p, "se", 50 * z, 10 * z, SHIFT | ALT | META);
+      n = await fxNode(A);
+      const c2 = { x: (n.x as number) + (n.width as number) / 2, y: (n.y as number) + (n.height as number) / 2 };
+      expect(NAME, n.width === 300 && n.height === 150 && Math.abs(c2.x - 100) <= 1 && Math.abs(c2.y - (ROT_Y + 50)) <= 1, `Mayús+Alt en se: ${JSON.stringify({ x: n.x, y: n.y, w: n.width, h: n.height })}`);
+      // En vivo: Mayús pulsada y soltada sin mover el puntero.
+      await reset14(A, START);
+      const live = { before: 0, down: 0, up: 0 };
+      await handleDrag(p, "se", 50 * z, 10 * z, META, async () => {
+        live.before = (await screenRect(p, A)).h / z;
+        await modKey(p, "rawKeyDown", "Shift", SHIFT | META);
+        await p.wait(150);
+        live.down = (await screenRect(p, A)).h / z;
+        await shotAs(p, `${NAME}-shift-live`);
+        await modKey(p, "keyUp", "Shift", META);
+        await p.wait(150);
+        live.up = (await screenRect(p, A)).h / z;
+      });
+      expect(NAME, Math.abs(live.before - 110) < 1.5 && Math.abs(live.down - 125) < 1.5 && Math.abs(live.up - 110) < 1.5, `Mayús en vivo (alto 110 → 125 → 110): ${JSON.stringify(live)}`);
+      // En vivo: Alt.
+      await reset14(A, START);
+      const alt = { before: 0, down: 0, up: 0 };
+      await handleDrag(p, "e", 20 * z, 0, META, async () => {
+        alt.before = (await screenRect(p, A)).w / z;
+        await modKey(p, "rawKeyDown", "Alt", ALT | META);
+        await p.wait(150);
+        alt.down = (await screenRect(p, A)).w / z;
+        await modKey(p, "keyUp", "Alt", META);
+        await p.wait(150);
+        alt.up = (await screenRect(p, A)).w / z;
+      });
+      expect(NAME, Math.abs(alt.before - 220) < 1.5 && Math.abs(alt.down - 240) < 1.5 && Math.abs(alt.up - 220) < 1.5, `Alt en vivo (ancho 220 → 240 → 220): ${JSON.stringify(alt)}`);
+      await reset14(A, START);
+    },
+    after: closeRotStates,
+  },
+  "resize-snap": {
+    about: "Arrastrar e a 3 px del borde de un hermano → se imanta con guía (captura -guide); con ⌘ no; girado 30° no hay imanes",
+    run: async (p) => {
+      const NAME = "resize-snap";
+      const A = `${ROT}-snap-a`;
+      const B = `${ROT}-snap-b`;
+      await seedRot(
+        p,
+        [
+          { id: A, type: "rect", name: "A", x: 0, y: ROT_Y, width: 200, height: 100, radius: 8, fill: "#5b4bff" },
+          { id: B, type: "rect", name: "B", x: 300, y: ROT_Y + 120, width: 100, height: 100, radius: 8, fill: "#ff7a45" },
+        ],
+        [A],
+      );
+      const z = await zoomOf(p);
+      let g = 0;
+      await handleDrag(p, "e", 97 * z, 0, 0, async () => {
+        g = await guideCount(p);
+        await shotAs(p, `${NAME}-guide`);
+      });
+      let n = await fxNode(A);
+      expect(NAME, n.width === 300 && g > 0, `imán: width ${n.width} (esperaba 300), guías ${g}`);
+      await reset14(A, { width: 200 });
+      await handleDrag(p, "e", 97 * z, 0, META, async () => {
+        g = await guideCount(p);
+      });
+      n = await fxNode(A);
+      expect(NAME, n.width === 297 && g === 0, `⌘ sin imán: width ${n.width} (esperaba 297), guías ${g}`);
+      await reset14(A, { width: 200, rotation: 30 });
+      await handleDrag(p, "e", 97 * z, 0, 0, async () => {
+        g = await guideCount(p);
+      });
+      expect(NAME, g === 0, `girado 30°: ${g} guías al redimensionar (esperaba 0)`);
+      await reset14(A, { width: 200, rotation: 0 });
+    },
+    after: closeRotStates,
+  },
+  "resize-text-hug": {
+    about: "Texto que se ajusta al contenido, arrastrado por e: ancho fijo, alto automático, en varias líneas",
+    run: async (p) => {
+      const NAME = "resize-text-hug";
+      const T = `${ROT}-text`;
+      await seedRot(p, [{ id: T, type: "text", name: "Texto", x: 0, y: ROT_Y, text: "Un texto que se ajusta al contenido y se parte en líneas", fontSize: 24, color: "#111111" }], [T]);
+      const z = await zoomOf(p);
+      const size = () => p.eval<{ w: number; h: number }>(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${T}"]'); return { w: el.offsetWidth, h: el.offsetHeight }; })()`);
+      const s0 = await size();
+      expect(NAME, (await fxNode(T)).width === undefined, `el texto no empezó en hug: ${(await fxNode(T)).width}`);
+      await handleDrag(p, "e", -(s0.w / 2) * z, 0, META);
+      const n = await fxNode(T);
+      const s1 = await size();
+      expect(NAME, typeof n.width === "number" && Math.abs((n.width as number) - s0.w / 2) <= 1, `width tras e: ${n.width} (esperaba ≈ ${s0.w / 2})`);
+      expect(NAME, n.height === undefined || n.height === "hug", `height tocado: ${JSON.stringify(n.height)}`);
+      expect(NAME, s1.h >= s0.h * 1.8, `no se partió en líneas: alto ${s0.h} → ${s1.h}`);
+    },
+    after: closeRotStates,
+  },
+  "resize-fill-child": {
+    about: "Hijo «Llenar» de un auto layout: tiradores e, s, se; e −40 → width fijo y height «fill» intacto; el hermano se recoloca; Alt ignorado",
+    run: async (p) => {
+      const NAME = "resize-fill-child";
+      const AL = `${ROT}-fill`;
+      const kid = (id: string, color: string) => ({ id, type: "rect", name: id.slice(-1).toUpperCase(), width: 80, height: 60, radius: 6, fill: color });
+      await seedRot(
+        p,
+        [{ id: AL, type: "frame", name: "Fila", x: 0, y: ROT_Y, width: 480, height: 120, layout: "horizontal", gap: 16, padding: 16, radius: 12, fill: "#f4f4f6", children: [kid(`${AL}-a`, "#5b4bff"), { id: `${AL}-b`, type: "rect", name: "B", width: "fill", height: "fill", radius: 6, fill: "#ff7a45" }, kid(`${AL}-c`, "#2bd49e")] }],
+        [`${AL}-b`],
+        [AL],
+      );
+      const z = await zoomOf(p);
+      const hs = await handlesOf(p, true);
+      expect(NAME, JSON.stringify(hs) === JSON.stringify(["e", "s", "se"]), `tiradores del hijo en auto layout: ${hs.join(", ")} (esperaba e, s, se)`);
+      const w0 = await p.eval<number>(`document.querySelector('[data-jav-world] [data-jav-id="${AL}-b"]').offsetWidth`);
+      const c0 = (await screenRect(p, `${AL}-c`)).x;
+      await handleDrag(p, "e", -40 * z, 0, META);
+      let n = await fxNode(`${AL}-b`);
+      const c1 = (await screenRect(p, `${AL}-c`)).x;
+      expect(NAME, n.width === w0 - 40 && n.height === "fill", `e −40: width ${JSON.stringify(n.width)} (esperaba ${w0 - 40}), height ${JSON.stringify(n.height)}`);
+      expect(NAME, Math.abs((c0 - c1) / z - 40) < 1.5, `el hermano C no se recolocó: ${c0} → ${c1}`);
+      await handleDrag(p, "e", -20 * z, 0, ALT | META);
+      n = await fxNode(`${AL}-b`);
+      expect(NAME, n.width === w0 - 60, `Alt en auto layout debía ignorarse: width ${n.width} (esperaba ${w0 - 60})`);
+    },
+    after: closeRotStates,
+  },
+  "resize-multi": {
+    about: "Tres capas (una girada 45°) + una bloqueada: caja común con 8 tiradores y píldora de la caja; e ×2 en x → un lote, la girada conserva la rotación sin deformarse, la bloqueada no cambia; ⌘Z deshace todo",
+    run: async (p) => {
+      const NAME = "resize-multi";
+      const [A, B, C, L] = ["a", "b", "c", "l"].map((s) => `${ROT}-multi-${s}`) as [string, string, string, string];
+      await seedRot(
+        p,
+        [
+          { id: A, type: "rect", name: "A", x: 0, y: ROT_Y, width: 100, height: 100, radius: 8, fill: "#5b4bff" },
+          { id: B, type: "rect", name: "B", x: 200, y: ROT_Y, width: 100, height: 50, radius: 8, fill: "#ff7a45" },
+          { id: C, type: "rect", name: "C", x: 100, y: ROT_Y + 150, width: 100, height: 50, rotation: 45, fill: "#2bd49e" },
+          { id: L, type: "rect", name: "Bloqueada", x: 0, y: ROT_Y + 300, width: 100, height: 40, locked: true, fill: "#a1a1aa" },
+        ],
+        [A, B, C, L],
+      );
+      const all = await handlesOf(p);
+      expect(NAME, JSON.stringify(all) === JSON.stringify(["e", "n", "ne", "nw", "s", "se", "sw", "w"]), `tiradores de la caja común: ${all.join(", ")} (8 y sin zonas de rotación)`);
+      const pill = await pillOf(p);
+      expect(NAME, /^300 × 22[78]$/.test(pill), `píldora de la caja común (sin la bloqueada): «${pill}» (esperaba 300 × 228)`);
+      expect(NAME, (await canvasTransitions(p)).length === 0, `transiciones en la caja común: ${JSON.stringify(await canvasTransitions(p))}`);
+      await shotAs(p, `${NAME}-box`);
+      const gbox = await p.eval<Rect14>(`(() => { const r = document.querySelector('[data-jav-handle="se"]').parentElement.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+      await takeOps(p);
+      const before = await Promise.all([A, B, C, L].map((id) => fxNode(id)));
+      // Lado e (D6: «arrastrar e no toca height de nadie»): sy = 1 exacto.
+      await handleDrag(p, "e", gbox.w, 0, META);
+      const o = await takeOps(p);
+      const [a, b, c, l] = await Promise.all([A, B, C, L].map((id) => fxNode(id)));
+      expect(NAME, o.length === 1 && o[0]?.intent === "Redimensionar" && o[0].ops.length === 3, `lote: ${JSON.stringify(o.map((m) => ({ intent: m.intent, ids: m.ops.map((x) => x.id) })))}`);
+      expect(NAME, a!.width === 200 && a!.x === 0 && b!.x === 400 && b!.width === 200 && a!.height === 100 && b!.height === 50, `A/B ×2 en x: ${JSON.stringify([a, b].map((n) => ({ x: n!.x, w: n!.width, h: n!.height })))}`);
+      const ab = o[0]?.ops.filter((x) => x.id === A || x.id === B) ?? [];
+      expect(NAME, ab.every((x) => !("height" in (x.props ?? {}))), `sy = 1 no debía escribir height: ${JSON.stringify(ab)}`);
+      expect(NAME, c!.rotation === 45 && Math.abs((c!.width as number) - 158) <= 1 && Math.abs((c!.height as number) - 79) <= 1, `C girada (eje local estirado, sin deformar): ${JSON.stringify({ r: c!.rotation, w: c!.width, h: c!.height })}`);
+      expect(NAME, JSON.stringify(l) === JSON.stringify(before[3]), `la bloqueada cambió: ${JSON.stringify(l)}`);
+      await blur14(p);
+      await p.keyMod("z", "KeyZ", 90, META);
+      await p.wait(600);
+      const undone = await Promise.all([A, B, C].map((id) => fxNode(id)));
+      expect(NAME, JSON.stringify(undone) === JSON.stringify(before.slice(0, 3)), `⌘Z no deshizo todo de una vez: ${JSON.stringify(undone.map((n) => ({ x: n.x, w: n.width, h: n.height })))}`);
+    },
+    after: closeRotStates,
+  },
+  "scale-tool": {
+    about: "K → Escala: tarjeta (texto 16, radio 12, borde 1, sombra, padding 16) ×2 por la esquina → 32, 24, 2, sombra doble, padding 32; píldora «200 %» (captura -dragging); aviso; sin zonas de rotación; Esc → Seleccionar",
+    run: async (p) => {
+      const NAME = "scale-tool";
+      const CARD = `${ROT}-card`;
+      await seedRot(
+        p,
+        [
+          {
+            id: CARD, type: "frame", name: "Tarjeta", x: 0, y: ROT_Y, width: 240, layout: "vertical", gap: 8, padding: 16, radius: 12, fill: "#ffffff",
+            stroke: { color: "#d4d4d8", width: 1 }, shadow: { x: 0, y: 4, blur: 12, color: "rgba(0,0,0,0.25)" },
+            children: [
+              { id: `${CARD}-title`, type: "text", text: "Plan Pro", fontSize: 16, fontWeight: 700, lineHeight: 1.4, color: "#111111" },
+              { id: `${CARD}-body`, type: "text", text: "Agentes ilimitados.", fontSize: 16, color: "#555555" },
+            ],
+          },
+        ],
+        [CARD],
+      );
+      await p.key("k", "KeyK", 75);
+      await p.wait(200);
+      expect(NAME, (await toolPressed(p)) === "Escala", `herramienta pulsada: «${await toolPressed(p)}»`);
+      const kbd = await p.eval<string | null>(`document.querySelector('button[aria-label="Escala"]')?.getAttribute("aria-keyshortcuts") ?? null`);
+      expect(NAME, kbd === "K", `aria-keyshortcuts del botón Escala: ${kbd}`);
+      const hs = await handlesOf(p);
+      expect(NAME, hs.length === 8 && !hs.some((h) => h.startsWith("rotate-")), `tiradores con Escala: ${hs.join(", ")} (8 y sin zonas de rotación)`);
+      // ScaleBar: entra con animate-fade-in y nada con reduced motion; el campo, hover de 150 ms.
+      const motion = () => p.eval<{ anim: string; input: string }>(`(() => { const g = ${SCALE_GROUP}; const i = ${SCALE_INPUT}; return { anim: g ? getComputedStyle(g).animationName : "", input: i ? (getComputedStyle(i).transitionProperty === "none" ? "none" : getComputedStyle(i).transitionDuration) : "" }; })()`);
+      const m = await motion();
+      expect(NAME, m.anim === "jav-fade-in" && m.input === "0.15s", `movimiento de ScaleBar: ${JSON.stringify(m)}`);
+      await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      const mr = await motion();
+      await p.send("Emulation.setEmulatedMedia", { features: [] });
+      expect(NAME, mr.anim === "none" && mr.input === "none", `ScaleBar con reduced motion: ${JSON.stringify(mr)}`);
+      const r = await screenRect(p, CARD);
+      let pill = "";
+      await takeOps(p);
+      await handleDrag(p, "se", r.w, r.h, META, async () => {
+        pill = await pillOf(p);
+        expect(NAME, (await canvasTransitions(p)).length === 0, `transiciones en el canvas al escalar: ${JSON.stringify(await canvasTransitions(p))}`);
+        await shotAs(p, `${NAME}-dragging`);
+      });
+      expect(NAME, pill === "200 %", `píldora durante el arrastre: «${pill}» (esperaba 200 %)`);
+      const o = await takeOps(p);
+      expect(NAME, o.length === 1 && o[0]?.intent === "Escalar", `lote «Escalar»: ${JSON.stringify(o.map((x) => x.intent))}`);
+      const n = await fxNode(CARD);
+      const sh = (Array.isArray(n.shadow) ? n.shadow[0] : n.shadow) as Record<string, number> | undefined;
+      const st = (Array.isArray(n.stroke) ? n.stroke[0] : n.stroke) as Record<string, number> | undefined;
+      expect(NAME, n.width === 480 && n.radius === 24 && n.padding === 32 && n.gap === 16 && st?.width === 2 && sh?.y === 8 && sh?.blur === 24, `tarjeta ×2: ${JSON.stringify({ w: n.width, radius: n.radius, padding: n.padding, gap: n.gap, stroke: n.stroke, shadow: n.shadow })}`);
+      const t = await fxNode(`${CARD}-title`);
+      expect(NAME, t.fontSize === 32 && t.lineHeight === 1.4 && t.width === undefined, `título ×2: ${JSON.stringify({ fontSize: t.fontSize, lineHeight: t.lineHeight, width: t.width })}`);
+      const toast = await toastInfo(p);
+      expect(NAME, toast.texts.includes("Escalado al 200 %") || toast.status.includes("Escalado al 200 %"), `aviso: ${JSON.stringify(toast)}`);
+      expect(NAME, (await toolPressed(p)) === "Escala", `tras escalar la herramienta debía seguir en Escala: «${await toolPressed(p)}»`);
+      await blur14(p);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
+      expect(NAME, (await toolPressed(p)) === "Seleccionar", `Esc → «${await toolPressed(p)}» (esperaba Seleccionar)`);
+      await p.key("k", "KeyK", 75);
+      await p.wait(200);
+    },
+    after: closeRotStates,
+  },
+  "scale-field": {
+    about: "Campo «Escala»: «50» + Enter → la mitad desde la esquina nw de la caja común; «abc» no envía nada; ↑/Mayús+↑ solo ajustan el texto; frame de 120 hijos ×2 en un lote y un ⌘Z; sin selección, deshabilitado",
+    run: async (p) => {
+      const NAME = "scale-field";
+      const A = `${ROT}-field-a`;
+      const B = `${ROT}-field-b`;
+      const F = `${ROT}-field-f`;
+      await seedRot(
+        p,
+        [
+          { id: A, type: "rect", name: "A", x: 0, y: ROT_Y, width: 200, height: 100, radius: 8, fill: "#5b4bff" },
+          { id: B, type: "rect", name: "B", x: 300, y: ROT_Y + 50, width: 100, height: 100, radius: 8, fill: "#ff7a45" },
+        ],
+        [A, B],
+      );
+      await p.key("k", "KeyK", 75);
+      await p.wait(200);
+      const field = () => p.eval<{ value: string; disabled: boolean } | null>(`(() => { const i = ${SCALE_INPUT}; return i ? { value: i.value, disabled: i.disabled } : null; })()`);
+      let f = await field();
+      expect(NAME, !!f && !f.disabled && f.value === "100 %", `campo con selección: ${JSON.stringify(f)}`);
+      const label = await p.eval<boolean>(`[...(${SCALE_GROUP}?.querySelectorAll("*") ?? [])].some((e) => e.children.length === 0 && e.textContent.trim() === "Escala")`);
+      expect(NAME, label, "el campo no tiene la etiqueta visible «Escala»");
+      await takeOps(p);
+      await typeScale(p, "50");
+      let o = await takeOps(p);
+      const [a, b] = await Promise.all([fxNode(A), fxNode(B)]);
+      expect(NAME, o.length === 1 && o[0]?.intent === "Escalar", `lote: ${JSON.stringify(o.map((x) => x.intent))}`);
+      expect(NAME, a.x === 0 && a.y === ROT_Y && a.width === 100 && a.height === 50, `A al 50 %: ${JSON.stringify({ x: a.x, y: a.y, w: a.width, h: a.height })}`);
+      expect(NAME, b.x === 150 && b.y === ROT_Y + 25 && b.width === 50 && b.height === 50, `B al 50 % desde nw: ${JSON.stringify({ x: b.x, y: b.y, w: b.width, h: b.height })}`);
+      f = await field();
+      expect(NAME, f?.value === "100 %", `el campo no volvió a «100 %»: ${f?.value}`);
+      const toast = await toastInfo(p);
+      expect(NAME, toast.texts.includes("Escalado al 50 %") || toast.status.includes("Escalado al 50 %"), `aviso: ${JSON.stringify(toast)}`);
+      await typeScale(p, "abc");
+      o = await takeOps(p);
+      expect(NAME, o.length === 0 && (await field())?.value === "100 %", `«abc» envió ${o.length} lotes o dejó «${(await field())?.value}»`);
+      // ↑ / Mayús+↑ ajustan el texto sin aplicar.
+      await p.eval(`(${SCALE_INPUT})?.focus()`);
+      await p.key("ArrowUp", "ArrowUp", 38);
+      const up1 = (await field())?.value;
+      await p.keyMod("ArrowUp", "ArrowUp", 38, SHIFT);
+      const up2 = (await field())?.value;
+      expect(NAME, up1 === "101 %" && up2 === "111 %" && (await takeOps(p)).length === 0, `↑ y Mayús+↑: «${up1}», «${up2}» (sin enviar nada)`);
+      await p.key("Escape", "Escape", 27);
+      expect(NAME, (await field())?.value === "100 %", `Esc en el campo: «${(await field())?.value}»`);
+      // Frame con 120 hijos: un solo lote y un solo ⌘Z.
+      const kids = Array.from({ length: 120 }, (_, i) => ({ id: `${F}-k${i}`, type: "rect", x: (i % 12) * 20, y: Math.floor(i / 12) * 20, width: 16, height: 16, radius: 2, fill: "#5b4bff" }));
+      await rpcBatch([{ op: "insert", node: { id: F, type: "frame", name: "120 hijos", x: 600, y: ROT_Y, width: 240, height: 200, fill: "#f4f4f6", children: kids } }]);
+      rotSeeded.push(F);
+      await p.wait(2900);
+      await selectLayer(p, F);
+      await p.tab("Diseño");
+      await blur14(p);
+      await takeOps(p);
+      await typeScale(p, "200");
+      o = await takeOps(p);
+      const [fr, k] = await Promise.all([fxNode(F), fxNode(`${F}-k119`)]);
+      expect(NAME, o.length === 1 && fr.width === 480 && k.width === 32 && k.x === 440 && k.radius === 4, `frame de 120 hijos ×2: ${o.length} lotes, frame ${fr.width}, hijo ${JSON.stringify({ x: k.x, w: k.width, r: k.radius })}`);
+      await blur14(p);
+      await p.keyMod("z", "KeyZ", 90, META);
+      await p.wait(700);
+      const [fr2, k2] = await Promise.all([fxNode(F), fxNode(`${F}-k119`)]);
+      expect(NAME, fr2.width === 240 && k2.width === 16 && k2.x === 220, `⌘Z del frame de 120: frame ${fr2.width}, hijo ${JSON.stringify({ x: k2.x, w: k2.width })}`);
+      // Sin selección: deshabilitado con el texto de ayuda (captura final).
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await p.key("k", "KeyK", 75);
+      await p.wait(250);
+      f = await field();
+      const help = await p.eval<boolean>(`(${SCALE_GROUP})?.textContent.includes("Selecciona capas para escalar") ?? false`);
+      expect(NAME, !!f && f.disabled && f.value === "100 %" && help, `sin selección: ${JSON.stringify(f)}, texto de ayuda ${help}`);
+    },
+    after: closeRotStates,
+  },
+  "scale-instance": {
+    about: "Hijo de instancia: sin tiradores de redimensionado (solo zonas de rotación) y ninguno con Escala; la instancia ×1.5 → width/height y overrides del texto; el componente no cambia",
+    run: async (p) => {
+      const NAME = "scale-instance";
+      const COMP = `${ROT}-btn`;
+      const INST = `${ROT}-btn-inst`;
+      await seedRot(
+        p,
+        [
+          {
+            id: COMP, type: "frame", name: "Botón", reusable: true, x: 0, y: ROT_Y, width: 160, height: 48, layout: "vertical", padding: 12, radius: 8, fill: "#5b4bff",
+            children: [{ id: `${COMP}-label`, type: "text", text: "Comprar", fontSize: 16, fontWeight: 600, color: "#ffffff" }],
+          },
+          { id: INST, type: "instance", ref: COMP, x: 240, y: ROT_Y },
+        ],
+        [`${INST}/${COMP}-label`],
+      );
+      let hs = await handlesOf(p);
+      expect(NAME, hs.length > 0 && hs.every((h) => h.startsWith("rotate-")), `hijo de instancia con Seleccionar: ${hs.join(", ")} (solo zonas de rotación)`);
+      await p.key("k", "KeyK", 75);
+      await p.wait(200);
+      hs = await handlesOf(p);
+      expect(NAME, hs.length === 0, `hijo de instancia con Escala: ${hs.join(", ")} (ninguno)`);
+      const disabled = await p.eval<boolean>(`(${SCALE_INPUT})?.disabled ?? false`);
+      expect(NAME, disabled, "el campo Escala debía estar deshabilitado con un hijo de instancia");
+      await selectLayer(p, INST);
+      await p.tab("Diseño");
+      await blur14(p);
+      await typeScale(p, "150");
+      const inst = await fxNode(INST);
+      const ov = (inst.overrides as Record<string, Record<string, unknown>> | undefined)?.[`${COMP}-label`];
+      expect(NAME, inst.width === 240 && inst.height === 72 && inst.x === 240 && inst.y === ROT_Y, `instancia ×1.5: ${JSON.stringify({ x: inst.x, y: inst.y, w: inst.width, h: inst.height })}`);
+      expect(NAME, ov?.fontSize === 24, `override del texto: ${JSON.stringify(inst.overrides)}`);
+      const [comp, label] = (await rpc<{ nodes: Record<string, unknown>[] }>("getNodes", { ids: [COMP, `${COMP}-label`], depth: 0 })).nodes;
+      expect(NAME, comp?.width === 160 && label?.fontSize === 16, `el componente principal cambió: ${JSON.stringify({ w: comp?.width, fontSize: label?.fontSize })}`);
+    },
+    after: closeRotStates,
+  },
+  "scale-variables": {
+    about: "Capa con radius y borde de variables escalada ×2: valores fijos (20 y 4) y aviso «· 2 valores de variables pasan a fijos»",
+    run: async (p) => {
+      const NAME = "scale-variables";
+      const V = `${ROT}-vars`;
+      await rpc("setVariables", { agent: "ui-shots", variables: { "shot.radius": { type: "number", value: 10 }, "shot.stroke": { type: "number", value: 2 } } });
+      await seedRot(p, [{ id: V, type: "rect", name: "Con variables", x: 0, y: ROT_Y, width: 200, height: 100, radius: "$shot.radius", stroke: { color: "#111111", width: "$shot.stroke" }, fill: "#ffd23f" }], [V]);
+      await p.key("k", "KeyK", 75);
+      await p.wait(200);
+      await typeScale(p, "200");
+      const n = await fxNode(V);
+      const st = (Array.isArray(n.stroke) ? n.stroke[0] : n.stroke) as Record<string, unknown> | undefined;
+      expect(NAME, n.radius === 20 && st?.width === 4 && n.width === 400, `escalado con variables: ${JSON.stringify({ radius: n.radius, stroke: n.stroke, w: n.width })}`);
+      const want = "Escalado al 200 % · 2 valores de variables pasan a fijos";
+      const toast = await toastInfo(p);
+      expect(NAME, toast.texts.includes(want) || toast.status.includes(want), `aviso: ${JSON.stringify(toast)}`);
+    },
+    after: async (p) => {
+      await closeRotStates(p);
+      await rpc("setVariables", { agent: "ui-shots", variables: { "shot.radius": null, "shot.stroke": null } }).catch(() => undefined);
+    },
+  },
+  "scale-perf": {
+    about: "Frame con 300 hijos: arrastre de escala de 20 pasos sin errores de JS; tiempo medio por paso en report.json (orientativo < 16 ms)",
+    run: async (p) => {
+      const NAME = "scale-perf";
+      const P = `${ROT}-perf`;
+      const kids = Array.from({ length: 300 }, (_, i) => ({ id: `${P}-k${i}`, type: "rect", x: (i % 20) * 20, y: Math.floor(i / 20) * 20, width: 16, height: 16, radius: 3, stroke: { color: "#111111", width: 1 }, fill: "#5b4bff" }));
+      await seedRot(p, [{ id: P, type: "frame", name: "300 hijos", x: 0, y: ROT_Y, width: 400, height: 300, fill: "#f4f4f6", children: kids }], [P]);
+      await p.key("k", "KeyK", 75);
+      await p.wait(200);
+      const s = await handleAt(p, "se");
+      const r = await screenRect(p, P);
+      expect(NAME, !!s, "no hay tirador se");
+      if (!s) return;
+      // Línea base: lo mismo sin arrastre (viaje CDP + 2 rAF), para restarlo de la media.
+      const base: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now();
+        await p.move(s.x + (i % 2), s.y);
+        await p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+        base.push(performance.now() - t0);
+      }
+      const baseline = base.reduce((a, b) => a + b, 0) / base.length;
+      await p.move(s.x, s.y);
+      await takeOps(p);
+      await mouse(p, "mousePressed", s.x, s.y, META);
+      const times: number[] = [];
+      const STEPS = 20;
+      for (let i = 1; i <= STEPS; i++) {
+        const t0 = performance.now();
+        await mouse(p, "mouseMoved", s.x + (r.w * 0.5 * i) / STEPS, s.y + (r.h * 0.5 * i) / STEPS, META);
+        // Hasta el siguiente fotograma pintado: incluye el render de React de la vista previa.
+        await p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+        times.push(performance.now() - t0);
+      }
+      const pill = await pillOf(p);
+      await mouse(p, "mouseReleased", s.x + r.w * 0.5, s.y + r.h * 0.5, META);
+      await p.wait(800);
+      const mean = times.reduce((a, b) => a + b, 0) / times.length;
+      const max = Math.max(...times);
+      notes[NAME] = `media ${mean.toFixed(1)} ms/paso, máx ${max.toFixed(1)} ms, línea base sin arrastre ${baseline.toFixed(1)} ms → coste propio ≈ ${(mean - baseline).toFixed(1)} ms/paso (20 pasos, 301 nodos; orientativo < 16 ms)`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+      const o = await takeOps(p);
+      const [fr, k] = await Promise.all([fxNode(P), fxNode(`${P}-k299`)]);
+      expect(NAME, pill === "150 %", `píldora al final del arrastre: «${pill}»`);
+      expect(NAME, o.length >= 1 && o.every((m) => m.intent === "Escalar") && fr.width === 600 && k.width === 24 && k.x === 570, `escala del frame de 300: ${o.length} lotes, frame ${fr.width}, hijo ${JSON.stringify({ x: k.x, w: k.width })}`);
+    },
+    after: closeRotStates,
+  },
+  "scale-narrow": {
+    about: "Canvas de 320 px de ancho con Escala: ScaleBar centrada arriba sin desbordar ni tapar la barra superior o la de herramientas; campo de 72 px; sin selección, texto de ayuda recortado",
+    run: async (p) => {
+      const NAME = "scale-narrow";
+      await p.eval(`(() => { localStorage.setItem("jav.panel.layers", "200"); localStorage.setItem("jav.panel.right", "320"); return true; })()`);
+      await p.reload();
+      const mainW = await p.eval<number>(`document.querySelector("main").getBoundingClientRect().width`);
+      await p.viewport(WIDTH - Math.round(mainW - 320), HEIGHT);
+      const A = `${ROT}-narrow`;
+      await seedRot(p, [{ id: A, type: "rect", name: "Rect", x: 0, y: ROT_Y, width: 200, height: 100, radius: 8, fill: "#5b4bff" }], [A]);
+      await p.key("k", "KeyK", 75);
+      await p.wait(300);
+      type Geo = { main: Rect14; bar: Rect14; tools: Rect14; top: number; inputW: number; scroll: number[]; page: number[] } | null;
+      const geo = () =>
+        p.eval<Geo>(`(() => {
+          const g = ${SCALE_GROUP}, m = document.querySelector("main"), t = document.querySelector('[role="group"][aria-label="Herramientas"]'), i = ${SCALE_INPUT};
+          if (!g || !m || !t || !i) return null;
+          const R = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+          return { main: R(m), bar: R(g), tools: R(t), top: Math.max(...[...document.querySelectorAll("header")].map((h) => h.getBoundingClientRect().bottom), 0), inputW: Math.round(i.getBoundingClientRect().width), scroll: [g.scrollWidth, g.clientWidth], page: [document.documentElement.scrollWidth, document.documentElement.clientWidth] };
+        })()`);
+      const check = (g: Geo, label: string) => {
+        expect(NAME, !!g, `${label}: no encontré ScaleBar, main o la barra de herramientas`);
+        if (!g) return;
+        expect(NAME, Math.abs(g.main.w - 320) <= 2, `${label}: canvas de ${g.main.w} px (esperaba 320)`);
+        expect(NAME, g.bar.x >= g.main.x && g.bar.x + g.bar.w <= g.main.x + g.main.w, `${label}: ScaleBar se sale del canvas (${JSON.stringify(g.bar)} en ${JSON.stringify(g.main)})`);
+        expect(NAME, g.bar.y >= g.main.y && g.bar.y >= g.top, `${label}: ScaleBar tapa la barra superior (${g.bar.y} < ${Math.max(g.main.y, g.top)})`);
+        expect(NAME, g.bar.y + g.bar.h <= g.tools.y, `${label}: ScaleBar choca con la barra de herramientas`);
+        expect(NAME, Math.abs(g.bar.x + g.bar.w / 2 - (g.main.x + g.main.w / 2)) <= 1, `${label}: ScaleBar no está centrada`);
+        expect(NAME, g.inputW === 72, `${label}: campo de ${g.inputW} px (esperaba 72)`);
+        expect(NAME, g.scroll[0]! <= g.scroll[1]! && g.page[0]! <= g.page[1]!, `${label}: desbordamiento horizontal ${JSON.stringify({ bar: g.scroll, page: g.page })}`);
+      };
+      check(await geo(), "con selección");
+      await shotAs(p, `${NAME}-selected`);
+      // Clic en vacío (debajo de ScaleBar, sobre el lienzo): deselecciona y la herramienta sigue en Escala.
+      const g0 = await geo();
+      if (g0) {
+        const x = g0.main.x + g0.main.w / 2;
+        const y = g0.bar.y + g0.bar.h + 24;
+        await mouse(p, "mousePressed", x, y);
+        await mouse(p, "mouseReleased", x, y);
+        await p.wait(300);
+      }
+      expect(NAME, (await toolPressed(p)) === "Escala", `tras el clic en vacío: «${await toolPressed(p)}»`);
+      const empty = await p.eval<{ disabled: boolean; help: boolean; truncated: boolean }>(`(() => { const i = ${SCALE_INPUT}; const s = [...(${SCALE_GROUP}?.querySelectorAll("span") ?? [])].find((e) => e.textContent.trim() === "Selecciona capas para escalar"); return { disabled: !!i?.disabled, help: !!s, truncated: !!s && s.scrollWidth > s.clientWidth }; })()`);
+      expect(NAME, empty.disabled && empty.help, `sin selección: ${JSON.stringify(empty)}`);
+      check(await geo(), "sin selección");
+      if (empty.truncated) console.log(`${NAME}: el texto de ayuda se recorta con «…» a 320 px (tiene data-tip)`);
+    },
+    after: async (p) => {
+      await p.viewport();
+      await closeRotStates(p);
+    },
   },
 };
 
@@ -3375,6 +3928,87 @@ async function resizeDrag(p: Page, handle: string, dx: number, dy: number) {
   await mouse(p, "mouseReleased", h.x + dx, h.y + dy);
   await p.wait(500);
 }
+
+// ——— Ayudantes de los estados de la spec 014 (redimensionado completo y Escala) ———
+
+/** Notas por estado que van a report.json (p. ej. el tiempo medio por paso de `scale-perf`). */
+const notes: Record<string, string> = {};
+/** Modificadores CDP: 1 Alt, 2 Ctrl, 4 Meta (⌘: sin imanes), 8 Mayús. */
+const ALT = 1;
+const META = 4;
+const SHIFT = 8;
+const SCALE_GROUP = `document.querySelector('[role="group"][aria-label="Escala"]')`;
+const SCALE_INPUT = `${SCALE_GROUP}?.querySelector("input")`;
+type Rect14 = { x: number; y: number; w: number; h: number };
+
+/** Ids de los tiradores visibles (sin las zonas de rotación si `resizeOnly`). */
+const handlesOf = async (p: Page, resizeOnly = false) =>
+  (await p.eval<string[]>(`[...document.querySelectorAll('[data-jav-handle]')].map((h) => h.getAttribute("data-jav-handle"))`)).filter((h) => !resizeOnly || !h.startsWith("rotate-")).sort();
+/** Centro en pantalla de un tirador (o null). */
+const handleAt = (p: Page, h: string) =>
+  p.eval<RotPoint | null>(`(() => { const e = document.querySelector('[data-jav-handle="${h}"]'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+/** Rectángulo en pantalla de un nodo del canvas. */
+const screenRect = (p: Page, id: string) =>
+  p.eval<Rect14>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+/** Mensajes `ops` enviados desde el último `WATCH_OPS`/`takeOps` (y vacía el registro). */
+const takeOps = (p: Page) =>
+  p.eval<{ intent?: string; ops: { op: string; id: string; props?: Record<string, unknown> }[] }[]>(`(() => { const o = window.__javOps ?? []; window.__javOps = []; return o; })()`);
+/** Guías de imán visibles (`bg-agent`, 1 px) en el overlay. */
+const guideCount = (p: Page) => p.eval<number>(`[...document.querySelectorAll('.bg-agent')].filter((g) => { const r = g.getBoundingClientRect(); return Math.min(r.width, r.height) <= 1.5; }).length`);
+/** Texto de la píldora de medidas («W × H» o «N %»). */
+const pillOf = (p: Page) => p.eval<string>(`[...document.querySelectorAll('.tabular-nums')].map((e) => e.textContent.trim()).find((t) => / %$|^\\d+ × \\d+$/.test(t)) ?? ""`);
+async function shotAs(p: Page, name: string) {
+  const r = (await p.send("Page.captureScreenshot", { format: "png" })) as { result?: { data?: string } };
+  writeFileSync(join(OUT, `${name}.png`), Buffer.from(String(r.result?.data), "base64"));
+}
+/** Pulsa o suelta una tecla modificadora sin mover el puntero (`mods` = modificadores activos tras el evento). */
+const modKey = (p: Page, type: "rawKeyDown" | "keyUp", key: "Shift" | "Alt", mods: number) =>
+  p.send("Input.dispatchKeyEvent", { type, key, code: key === "Shift" ? "ShiftLeft" : "AltLeft", windowsVirtualKeyCode: key === "Shift" ? 16 : 18, modifiers: mods });
+
+/** Arrastra el tirador `h` `dx, dy` px de pantalla en `steps` pasos con `mod`; `mid` corre antes de soltar. */
+async function handleDrag(p: Page, h: string, dx: number, dy: number, mod = 0, mid?: () => Promise<void>, steps = 5) {
+  const s = await handleAt(p, h);
+  if (!s) throw new Error(`no hay tirador ${h}`);
+  await p.move(s.x, s.y);
+  await mouse(p, "mousePressed", s.x, s.y, mod);
+  for (let i = 1; i <= steps; i++) {
+    await mouse(p, "mouseMoved", s.x + (dx * i) / steps, s.y + (dy * i) / steps, mod);
+    await p.wait(30);
+  }
+  await p.wait(120);
+  if (mid) await mid();
+  await mouse(p, "mouseReleased", s.x + dx, s.y + dy, mod);
+  await p.wait(500);
+}
+
+/** Vuelve a dejar props por RPC (sin agente visible para el test) y espera a que lleguen. */
+async function reset14(id: string, props: Record<string, unknown>) {
+  await rpcBatch([{ op: "update", id, props }]);
+  await sleep(400);
+}
+
+/** Escribe en el campo «Escala» y pulsa Enter. */
+async function typeScale(p: Page, value: string) {
+  await p.eval(`(() => {
+    const el = ${SCALE_INPUT};
+    if (!el) return false;
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  await p.wait(80);
+  await p.key("Enter", "Enter", 13);
+  await p.wait(600);
+}
+
+const toolPressed = (p: Page) => p.eval<string>(`document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-pressed="true"]')?.getAttribute("aria-label") ?? ""`);
+const blur14 = (p: Page) => p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+
+/** Transiciones con duración > 0 en la caja, los tiradores y las guías (es canvas: ninguna). */
+const canvasTransitions = (p: Page) =>
+  p.eval<string[]>(`[...document.querySelectorAll('[data-jav-handle]'), document.querySelector('[data-jav-handle]')?.parentElement, ...document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\]'), ...document.querySelectorAll('.bg-agent')]
+    .filter(Boolean).map((e) => getComputedStyle(e)).filter((cs) => cs.transitionProperty !== "none" && cs.transitionDuration.split(",").some((x) => parseFloat(x) > 0)).map((cs) => cs.transitionProperty + " " + cs.transitionDuration)`);
 
 // ——— Ayudantes de los estados de la spec 012 (rellenos, bordes y efectos) ———
 
@@ -3893,7 +4527,7 @@ const KEEP_FOCUS = new Set([
   "flip-inspector",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["inspector-text-narrow", "inspector-fx-narrow", "rotate-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["inspector-text-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
@@ -4184,7 +4818,7 @@ for (const name of wanted) {
   }
   await STATES[name]!.after?.(page); // limpieza tras la captura (pestaña, anchos)
 }
-writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report, errors, failures }, null, 2));
+writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report.map((r) => (notes[r.state] ? { ...r, note: notes[r.state] } : r)), errors, failures }, null, 2));
 ws.close();
 
 for (const r of report) console.log(`${r.state.padEnd(18)} ${r.file}`);

@@ -1,4 +1,4 @@
-import { Bot, Circle, Frame, Hand, MousePointer2, ScanEye, Square, Type } from "lucide-react";
+import { Bot, Circle, Frame, Hand, MousePointer2, Scaling, ScanEye, Square, Type } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { useEditor, type Tool } from "../../state/store.ts";
@@ -10,6 +10,7 @@ const TOOLS: { id: Tool; icon: typeof Frame; label: string; key: string }[] = [
   { id: "rect", icon: Square, label: "Rectángulo", key: "R" },
   { id: "ellipse", icon: Circle, label: "Elipse", key: "O" },
   { id: "text", icon: Type, label: "Texto", key: "T" },
+  { id: "scale", icon: Scaling, label: "Escala", key: "K" },
   { id: "hand", icon: Hand, label: "Mano", key: "H" },
 ];
 
@@ -40,7 +41,7 @@ export function Toolbar() {
   const tone = role ? ROLE_TONE[role] : "bg-agent/15 text-agent";
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
+    <div className="@container pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
       <div data-jav-ignore="" role="group" aria-label="Herramientas" className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
         {TOOLS.map((t) => (
           <button
@@ -69,7 +70,8 @@ export function Toolbar() {
               <span className="relative inline-flex size-1.5 rounded-full bg-current" />
             </span>
           )}
-          {working ? `${busyAgent} trabajando…` : "Agente"}
+          {/* En un canvas estrecho solo icono y punto: el nombre ya está en aria-label y data-tip. */}
+          <span className="hidden whitespace-nowrap @[400px]:inline">{working ? `${busyAgent} trabajando…` : "Agente"}</span>
         </button>
         <button
           data-tip={follow ? "Siguiendo al agente. Clic para dejar de seguir" : "Seguir al agente con la cámara"}

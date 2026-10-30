@@ -12,6 +12,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
     items: [
       ["Seleccionar", [{ aria: "V" }]],
       ["Frame, rectángulo, elipse, texto", [{ aria: "F" }, { aria: "R" }, { aria: "O" }, { aria: "T" }]],
+      ["Escala", [{ aria: "K" }]],
       ["Mover lienzo", [{ aria: "H" }, { text: "Espacio" }]],
     ],
   },
@@ -34,6 +35,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
       ["Renombrar capa", [{ aria: "F2" }]],
       ["Editar texto", [{ text: "Doble clic" }]],
       ["Mover 1 px · 10 px", [{ text: "Flechas" }, { text: "⇧ Flechas" }]],
+      ["Redimensionar con proporción · desde el centro", [{ text: "⇧ al arrastrar un tirador" }, { text: `${isMac() ? "⌥" : "Alt"} al arrastrar un tirador` }]],
       ["Sin imanes al arrastrar", [{ text: `${isMac() ? "⌘" : "Ctrl"} al arrastrar` }]],
       ["Rotar en pasos de 15°", [{ text: "⇧ al arrastrar la esquina" }]],
       ["Deshacer · rehacer", [{ aria: "Meta+Z" }, { aria: "Shift+Meta+Z" }]],

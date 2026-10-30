@@ -37,7 +37,7 @@ import { publishSelection, redo, showError, undo } from "../services/net.ts";
 import { useEditor, type Tool } from "../state/store.ts";
 import { flipSelection } from "../state/transformActions.ts";
 
-const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", h: "hand" };
+const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", k: "scale", h: "hand" };
 
 function useShortcuts() {
   useEffect(() => {

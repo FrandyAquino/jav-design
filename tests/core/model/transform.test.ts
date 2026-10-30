@@ -5,13 +5,20 @@ import {
   composeTransform,
   type Corner,
   flipPatch,
+  type GroupItem,
+  groupResizeRect,
+  type Handle,
+  HANDLES,
   invert,
   isFlipped,
+  localAxisScale,
   type Mat2,
   multiply,
   nodeMatrix,
   normalizeRotation,
   resizeRotated,
+  resizeAnchor,
+  resizeBox,
   ROTATION_SNAP,
   rotatedAabb,
   snapRotation,
@@ -247,4 +254,165 @@ test("resizeRotated con absolute: false no devuelve x/y y respeta el mínimo de 
   assert.ok(!("x" in r) && !("y" in r));
   const tiny = resizeRotated({ x: 0, y: 0, w: 10, h: 10 }, { rotation: 90 }, "se", { x: 500, y: -500 }, false);
   assert.deepEqual(tiny, { width: 1, height: 1 });
+});
+
+// --- Spec 014: resizeBox, lados, Mayús, Alt y redimensionado de grupo ---
+
+/** Punto local (en medias cajas desde el centro) de una caja en el padre, con su transformación. */
+function localPoint(box: { x: number; y: number; width: number; height: number }, t: TransformProps, u: number, v: number) {
+  const p = apply(nodeMatrix(t), { x: (u * box.width) / 2, y: (v * box.height) / 2 });
+  return { x: box.x + box.width / 2 + p.x, y: box.y + box.height / 2 + p.y };
+}
+
+test("HANDLES y resizeAnchor", () => {
+  assert.deepEqual([...HANDLES], ["nw", "n", "ne", "e", "se", "s", "sw", "w"]);
+  assert.deepEqual(resizeAnchor("se", false), { x: -1, y: -1 });
+  assert.deepEqual(resizeAnchor("nw", false), { x: 1, y: 1 });
+  assert.deepEqual(resizeAnchor("e", false), { x: -1, y: 0 });
+  assert.deepEqual(resizeAnchor("n", false), { x: 0, y: 1 });
+  for (const h of HANDLES) assert.deepEqual(resizeAnchor(h, true), { x: 0, y: 0 });
+});
+
+test("resizeBox con esquina, sin modificadores ni rotación = resizeRotated = fórmula de siempre", () => {
+  const starts = [
+    { x: 0, y: 0, w: 100, h: 50 },
+    { x: 10.5, y: -20.25, w: 33.3, h: 7 },
+  ];
+  const deltas = [
+    { x: 0, y: 0 },
+    { x: 12, y: -8 },
+    { x: 37.7, y: 19.2 },
+    { x: -500, y: -500 },
+  ];
+  for (const s of starts) {
+    for (const corner of CORNERS) {
+      for (const d of deltas) {
+        for (const absolute of [true, false]) {
+          assert.deepEqual(resizeBox(s, {}, corner, d, { absolute }), legacyResize(s, corner, d.x, d.y, absolute));
+          assert.deepEqual(resizeBox(s, { rotation: 30 }, corner, d, { absolute }), resizeRotated(s, { rotation: 30 }, corner, d, absolute));
+        }
+      }
+    }
+  }
+});
+
+test("resizeBox: lados escriben solo su eje", () => {
+  const s = { x: 10, y: 20, w: 200, h: 100 };
+  assert.deepEqual(resizeBox(s, {}, "e", { x: 30, y: 99 }, { absolute: true }), { width: 230 });
+  assert.deepEqual(resizeBox(s, {}, "w", { x: 30, y: 99 }, { absolute: true }), { width: 170, x: 40 });
+  assert.deepEqual(resizeBox(s, {}, "w", { x: -30, y: 0 }, { absolute: true }), { width: 230, x: -20 });
+  assert.deepEqual(resizeBox(s, {}, "n", { x: 99, y: -20 }, { absolute: true }), { height: 120, y: 0 });
+  assert.deepEqual(resizeBox(s, {}, "s", { x: 99, y: 15 }, { absolute: true }), { height: 115 });
+  assert.deepEqual(resizeBox(s, {}, "w", { x: 30, y: 0 }, { absolute: false }), { width: 170 });
+});
+
+test("resizeBox Mayús: proporción con el eje de mayor cambio relativo", () => {
+  const s = { x: 0, y: 0, w: 200, h: 100 };
+  // 100/200 = 0.5 > 10/100: manda el ancho.
+  assert.deepEqual(resizeBox(s, {}, "se", { x: 100, y: 10 }, { absolute: true, keepRatio: true }), { width: 300, height: 150 });
+  // 50/200 = 0.25 > 10/100.
+  assert.deepEqual(resizeBox(s, {}, "se", { x: 50, y: 10 }, { absolute: true, keepRatio: true }), { width: 250, height: 125 });
+  // 5/200 < 30/100: manda el alto.
+  assert.deepEqual(resizeBox(s, {}, "se", { x: 5, y: 30 }, { absolute: true, keepRatio: true }), { width: 260, height: 130 });
+  // nw: el ancla sigue siendo la esquina opuesta.
+  assert.deepEqual(resizeBox(s, {}, "nw", { x: -100, y: 0 }, { absolute: true, keepRatio: true }), { width: 300, height: 150, x: -100, y: -50 });
+  // Lado e: el alto crece centrado.
+  assert.deepEqual(resizeBox(s, {}, "e", { x: 100, y: 0 }, { absolute: true, keepRatio: true }), { width: 300, height: 150, y: -25 });
+  assert.deepEqual(resizeBox(s, {}, "s", { x: 0, y: 50 }, { absolute: true, keepRatio: true }), { width: 300, height: 150, x: -50 });
+  // Sin relación (w < 1): se ignora.
+  assert.deepEqual(resizeBox({ x: 0, y: 0, w: 0.5, h: 100 }, {}, "e", { x: 10, y: 0 }, { absolute: true, keepRatio: true }), { width: 11 });
+});
+
+test("resizeBox Alt: desde el centro; Mayús + Alt", () => {
+  const s = { x: 0, y: 0, w: 200, h: 100 };
+  assert.deepEqual(resizeBox(s, {}, "e", { x: 20, y: 0 }, { absolute: true, fromCenter: true }), { width: 240, x: -20 });
+  assert.deepEqual(resizeBox(s, {}, "se", { x: 10, y: 5 }, { absolute: true, fromCenter: true }), { width: 220, height: 110, x: -10, y: -5 });
+  assert.deepEqual(resizeBox(s, {}, "e", { x: 50, y: 0 }, { absolute: true, fromCenter: true, keepRatio: true }), { width: 300, height: 150, x: -50, y: -25 });
+  assert.deepEqual(resizeBox(s, {}, "e", { x: 20, y: 0 }, { absolute: false, fromCenter: true }), { width: 240 });
+  // Girado: el centro queda fijo.
+  const t: TransformProps = { rotation: 30 };
+  const r = resizeBox(s, t, "se", { x: 17, y: 23 }, { absolute: true, fromCenter: true });
+  assert.ok(r.x !== undefined && r.y !== undefined && r.width !== undefined && r.height !== undefined);
+  close(r.x + r.width / 2, 100, 0.5 + 1e-9);
+  close(r.y + r.height / 2, 50, 0.5 + 1e-9);
+});
+
+test("resizeBox: mínimo 1 px sin cruzar el borde opuesto", () => {
+  const s = { x: 0, y: 0, w: 20, h: 10 };
+  assert.deepEqual(resizeBox(s, {}, "e", { x: -500, y: 0 }, { absolute: true }), { width: 1 });
+  assert.deepEqual(resizeBox(s, {}, "w", { x: 500, y: 0 }, { absolute: true }), { width: 1, x: 19 });
+  assert.deepEqual(resizeBox(s, {}, "se", { x: -500, y: -500 }, { absolute: true, keepRatio: true }), { width: 2, height: 1 });
+});
+
+test("resizeBox girado o volteado con lados: el lado opuesto queda fijo", () => {
+  const start = { x: 100, y: 200, w: 200, h: 100 };
+  // A 90°, +y en el padre es +x local: el lado e se arrastra hacia abajo.
+  const r = resizeBox(start, { rotation: 90 }, "e", { x: 0, y: 40 }, { absolute: true });
+  assert.equal(r.width, 240);
+  assert.ok(!("height" in r));
+  const sides: [Handle, number, number][] = [["e", -1, 0], ["w", 1, 0], ["n", 0, 1], ["s", 0, -1]];
+  for (const t of [{ rotation: 90 }, { rotation: 30 }, { flipX: true }, { rotation: -60, flipY: true }] as TransformProps[]) {
+    for (const [h, u, v] of sides) {
+      const res = resizeBox(start, t, h, { x: 23, y: -17 }, { absolute: true });
+      const box = { x: res.x!, y: res.y!, width: res.width ?? start.w, height: res.height ?? start.h };
+      const before = localPoint({ x: start.x, y: start.y, width: start.w, height: start.h }, t, u, v);
+      const after = localPoint(box, t, u, v);
+      close(after.x, before.x, 0.5 + 1e-9, `${JSON.stringify({ t, h })} x`);
+      close(after.y, before.y, 0.5 + 1e-9, `${JSON.stringify({ t, h })} y`);
+    }
+  }
+  // flipX: el lado local «e» está a la izquierda en pantalla.
+  assert.deepEqual(resizeBox({ x: 0, y: 0, w: 200, h: 100 }, { flipX: true }, "e", { x: -30, y: 0 }, { absolute: true }), { width: 230, x: -30, y: 0 });
+  assert.deepEqual(resizeBox({ x: 0, y: 0, w: 200, h: 100 }, { rotation: 30 }, "e", { x: 10, y: 10 }, { absolute: false }).height, undefined);
+});
+
+const ID: Mat2 = [1, 0, 0, 1];
+const item = (x: number, y: number, w: number, h: number, A: Mat2 = ID, absolute = true): GroupItem => ({
+  box: { x, y, w, h },
+  center: { x: x + w / 2, y: y + h / 2 },
+  A,
+  toParent: ID,
+  absolute,
+});
+
+test("localAxisScale", () => {
+  assert.deepEqual(localAxisScale(ID, 2, 3), { x: 2, y: 3 });
+  assert.deepEqual(localAxisScale(nodeMatrix({ rotation: 90 }), 2, 3), { x: 3, y: 2 });
+  const r = localAxisScale(nodeMatrix({ rotation: 45 }), 2, 1);
+  close(r.x, Math.sqrt(2.5));
+  close(r.y, Math.sqrt(2.5));
+});
+
+test("groupResizeRect: escala ×2 en x dentro de la caja común", () => {
+  const g0 = { x: 0, y: 0, w: 200, h: 100 };
+  const g1 = { x: 0, y: 0, w: 400, h: 100 };
+  assert.deepEqual(groupResizeRect(item(0, 0, 50, 100), g0, g1), { width: 100, x: 0 });
+  assert.deepEqual(groupResizeRect(item(150, 20, 50, 40), g0, g1), { width: 100, x: 300 });
+  // Auto layout: solo tamaños.
+  assert.deepEqual(groupResizeRect(item(150, 20, 50, 40, ID, false), g0, g1), { width: 100 });
+  // Ancla al otro lado (w): la caja común crece hacia la izquierda.
+  assert.deepEqual(groupResizeRect(item(150, 20, 50, 40), g0, { x: -200, y: 0, w: 400, h: 100 }), { width: 100, x: 100 });
+  // Sin cambio: nada.
+  assert.deepEqual(groupResizeRect(item(150, 20, 50, 40), g0, g0), {});
+});
+
+test("groupResizeRect: rotación conservada (90° intercambia, 45° usa localAxisScale)", () => {
+  const g0 = { x: 0, y: 0, w: 200, h: 200 };
+  const g1 = { x: 0, y: 0, w: 400, h: 200 };
+  // Caja 100×40 girada 90° con centro en (100, 100): visualmente 40×100.
+  const rot = item(50, 80, 100, 40, nodeMatrix({ rotation: 90 }));
+  assert.deepEqual(groupResizeRect(rot, g0, g1), { height: 80, x: 150, y: 60 });
+  const r45 = item(50, 80, 100, 40, nodeMatrix({ rotation: 45 }));
+  const f = localAxisScale(nodeMatrix({ rotation: 45 }), 2, 1);
+  const out = groupResizeRect(r45, g0, g1);
+  assert.equal(out.width, Math.round(100 * f.x));
+  assert.equal(out.height, Math.round(40 * f.y));
+  // El centro (100,100) → (200,100).
+  close(out.x! + out.width! / 2, 200, 0.5 + 1e-9);
+  close(out.y! + out.height! / 2, 100, 0.5 + 1e-9);
+  // toParent: un padre girado 90° convierte el desplazamiento del mundo a sus ejes.
+  const child: GroupItem = { box: { x: 0, y: 0, w: 20, h: 20 }, center: { x: 110, y: 10 }, A: nodeMatrix({ rotation: 90 }), toParent: invert(nodeMatrix({ rotation: 90 })), absolute: true };
+  const c = groupResizeRect(child, { x: 100, y: 0, w: 20, h: 20 }, { x: 100, y: 0, w: 40, h: 20 });
+  // Δcentro mundo = (+10, 0) → padre (0, −10); alto local ×2.
+  assert.deepEqual(c, { height: 40, y: -20 });
 });

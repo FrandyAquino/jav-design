@@ -4,7 +4,7 @@ import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/
 import type { JavDocument, NodeProps } from "../../core/model/types.ts";
 import { openPage } from "../services/net.ts";
 
-export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "hand";
+export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "scale" | "hand";
 
 export interface Camera {
   x: number;

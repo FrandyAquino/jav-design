@@ -1,10 +1,16 @@
-import { apply, snapRotation, type Corner, type Mat2 } from "../../../core/model/transform.ts";
+import { apply, HANDLES, snapRotation, type Corner, type Handle, type Mat2 } from "../../../core/model/transform.ts";
+import type { Tool } from "../../state/store.ts";
 
-/** Geometría y cursores de los tiradores de la caja de selección orientada (spec 013 · D6, D7). Puro: sin DOM ni React. */
+/** Geometría y cursores de los tiradores de la caja de selección orientada (specs 013 · D6, D7 y 014 · D1). Puro: sin DOM ni React. */
 
-export type { Corner };
+export type { Corner, Handle };
+/** Los 8 tiradores de redimensionado (`core/model/transform.ts`). */
+export { HANDLES };
+export type Side = "n" | "e" | "s" | "w";
 
 export const CORNERS: readonly Corner[] = ["nw", "ne", "sw", "se"];
+const FLOW_HANDLES: readonly Handle[] = ["e", "s", "se"];
+const NONE: readonly Handle[] = [];
 
 /** Lado de un tirador de redimensionado (px de pantalla) y lado de una zona de rotación. */
 const HANDLE = 8;
@@ -12,12 +18,19 @@ const ZONE = 16;
 /** La zona de rotación empieza a 2 px de la esquina, hacia fuera: cubre el exterior, no el tirador. */
 const ZONE_GAP = 2;
 
-/** Vector de la esquina local respecto al centro en una caja cuadrada unitaria (`nw` = (−1, −1)). */
-const cornerVector = (corner: Corner) => ({ x: corner.includes("w") ? -1 : 1, y: corner.includes("n") ? -1 : 1 });
+/** Grosor de la franja de un lado; un lado más corto que `SIDE_MIN` (px de pantalla) no tiene franja. */
+const SIDE = 8;
+const SIDE_MIN = 24;
 
-/** Ángulo en pantalla (grados, y hacia abajo, 0 = este) hacia el que apunta la esquina con la orientación `m`. */
-function cornerAngle(corner: Corner, m: Mat2): number {
-  const v = apply(m, cornerVector(corner));
+/** Vector del tirador local respecto al centro en una caja cuadrada unitaria (`nw` = (−1, −1), `e` = (1, 0)). */
+const handleVector = (h: Handle) => ({
+  x: h.includes("w") ? -1 : h.includes("e") ? 1 : 0,
+  y: h.includes("n") ? -1 : h.includes("s") ? 1 : 0,
+});
+
+/** Ángulo en pantalla (grados, y hacia abajo, 0 = este) hacia el que apunta el tirador con la orientación `m`. */
+function handleAngle(handle: Handle, m: Mat2): number {
+  const v = apply(m, handleVector(handle));
   return (Math.atan2(v.y, v.x) * 180) / Math.PI;
 }
 
@@ -27,11 +40,12 @@ const octant = (deg: number): number => (((Math.round(deg / 45) % 8) + 8) % 8);
 const RESIZE_CURSORS = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"] as const;
 
 /**
- * Cursor de un tirador de esquina según hacia dónde apunta en pantalla. Sin transformación coincide
- * con el de siempre (`nw`/`se` → `nwse-resize`, `ne`/`sw` → `nesw-resize`).
+ * Cursor de un tirador (esquina o lado) según hacia dónde apunta en pantalla, por octante. Sin
+ * transformación coincide con el de siempre (`nw`/`se` → `nwse-resize`, `ne`/`sw` → `nesw-resize`,
+ * `n`/`s` → `ns-resize`, `e`/`w` → `ew-resize`).
  */
-export function resizeCursor(handle: Corner, m: Mat2): (typeof RESIZE_CURSORS)[number] {
-  return RESIZE_CURSORS[octant(cornerAngle(handle, m)) % 4];
+export function resizeCursor(handle: Handle, m: Mat2): (typeof RESIZE_CURSORS)[number] {
+  return RESIZE_CURSORS[octant(handleAngle(handle, m)) % 4];
 }
 
 /**
@@ -54,12 +68,53 @@ const ROTATE_CURSORS: string[] = Array.from(
 
 /** Cursor de rotación de una esquina: una de 8 variantes según hacia dónde apunta en pantalla; reserva `crosshair`. */
 export function rotateCursor(corner: Corner, m: Mat2): string {
-  return ROTATE_CURSORS[octant(cornerAngle(corner, m))];
+  return ROTATE_CURSORS[octant(handleAngle(corner, m))];
 }
 
 /** Posición (left/top, px) del tirador de una esquina local dentro de una caja w × h, centrado en la esquina. */
 export function handlePosition(corner: Corner, w: number, h: number): { left: number; top: number } {
   return { left: (corner.includes("e") ? w : 0) - HANDLE / 2, top: (corner.includes("s") ? h : 0) - HANDLE / 2 };
+}
+
+/**
+ * Franja invisible de un lado local dentro de una caja w × h (px de pantalla): 8 px de grosor centrada
+ * en el borde, entre las esquinas (4 px libres a cada extremo, los del cuadrado). `null` si el borde
+ * mide menos de 24 px: en cajas diminutas taparía el cuerpo y no se podría mover la capa.
+ */
+export function sideHandleRect(side: Side, w: number, h: number): { left: number; top: number; width: number; height: number } | null {
+  const horizontal = side === "n" || side === "s";
+  const length = horizontal ? w : h;
+  if (length < SIDE_MIN) return null;
+  const half = SIDE / 2;
+  if (horizontal) return { left: half, top: (side === "s" ? h : 0) - half, width: w - SIDE, height: SIDE };
+  return { left: (side === "e" ? w : 0) - half, top: half, width: SIDE, height: h - SIDE };
+}
+
+export interface HandleContext {
+  /** La capa (única) es libre: raíz o hijo de un frame sin layout. */
+  absolute: boolean;
+  /** Interno de una instancia (`inst/hijo`). */
+  internal: boolean;
+  /** La capa (única) está bloqueada. */
+  locked: boolean;
+  /** Hay ≥ 2 capas no bloqueadas: caja común. */
+  multi: boolean;
+  tool: Tool | "scale";
+  editingText: boolean;
+}
+
+/**
+ * Qué tiradores de redimensionado/escala y si hay zonas de rotación (spec 014 · D1). Varias capas: 8
+ * sobre la caja común, sin rotación. Una: bloqueada, nada; interno de instancia, solo rotación; en
+ * auto layout, `e`, `s`, `se`; libre, 8. Con Escala, sin zonas de rotación; editando texto, nada.
+ */
+export function visibleHandles(c: HandleContext): { handles: readonly Handle[]; rotate: boolean } {
+  if (c.editingText) return { handles: NONE, rotate: false };
+  const scale = c.tool === "scale";
+  if (c.multi) return { handles: HANDLES, rotate: false };
+  if (c.locked) return { handles: NONE, rotate: false };
+  if (c.internal) return { handles: NONE, rotate: !scale };
+  return { handles: c.absolute ? HANDLES : FLOW_HANDLES, rotate: !scale };
 }
 
 /** Zona de rotación de una esquina local: un cuadrado de 16 px fuera de la esquina, separado 2 px. */

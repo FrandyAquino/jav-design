@@ -19,22 +19,20 @@ import { isMac } from "../../ui/tooltipModel.ts";
 import { DocumentFonts } from "./DocumentFonts.tsx";
 import { NodeView } from "./NodeView.tsx";
 import { Overlay, type Guide } from "./Overlay.tsx";
-import { resizePatch, rotateTo, startResize, startRotate, type ResizeDrag, type RotateDrag } from "./transformDrag.ts";
+import { HANDLES, type Handle } from "./handleModel.ts";
+import { scaleCommit, snapMirrors, startGroupResize, startScale, transformDragIds, transformPreview, type TransformDrag as HandleDrag, unionRect } from "./groupDrag.ts";
+import { ScaleBar } from "./ScaleBar.tsx";
+import { SNAP_PX, snapMove, snapResize, snapTargetsFrom, type SnapTargets, type WorldGuide, type WorldRect } from "./snap.ts";
+import { rotateTo, startResize, startRotate, type Mods, type RotateDrag } from "./transformDrag.ts";
+import { commitScale } from "../../state/scaleActions.ts";
 
 type Point = { x: number; y: number };
-type Handle = "nw" | "ne" | "sw" | "se";
-const HANDLES: readonly string[] = ["nw", "ne", "sw", "se"];
-type WorldRect = { x: number; y: number; w: number; h: number };
-
-interface SnapTargets {
-  xs: { v: number; r: WorldRect }[];
-  ys: { v: number; r: WorldRect }[];
-}
+type TransformDrag = HandleDrag & { snap: SnapTargets | null; moved: boolean };
 
 type Drag =
   | { kind: "pan"; start: Point; camera: Camera }
   | { kind: "move"; start: Point; items: { id: string; x: number; y: number }[]; moved: boolean; box: WorldRect | null; snap: SnapTargets | null }
-  | ResizeDrag
+  | TransformDrag
   | RotateDrag
   | { kind: "create"; tool: Tool; start: Point; current: Point; parent: string | null; origin: Point; flow: boolean }
   | { kind: "marquee"; start: Point; base: string[] }
@@ -42,7 +40,6 @@ type Drag =
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
-const SNAP_PX = 6;
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
 function pick(doc: JavDocument, path: string[], selection: string[], deep: boolean): string {
@@ -74,13 +71,6 @@ function newNode(tool: Tool, doc: JavDocument, size: { w: number; h: number } | 
   }
 }
 
-const union = (rects: WorldRect[]): WorldRect | null => {
-  if (!rects.length) return null;
-  const x = Math.min(...rects.map((r) => r.x));
-  const y = Math.min(...rects.map((r) => r.y));
-  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
-};
-
 const intersects = (a: ScreenRect, b: ScreenRect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 export function Canvas() {
@@ -108,6 +98,9 @@ export function Canvas() {
   const [dropLine, setDropLine] = useState<ScreenRect | null>(null);
   // Mientras se rota: ángulo para la píldora y cursor fijo en todo el viewport (D6).
   const [rotating, setRotating] = useState<{ angle: number; cursor: string } | null>(null);
+  const [scaling, setScaling] = useState<number | null>(null);
+  /** Último puntero (mundo) del arrastre: Mayús/Alt/⌘ recalculan la vista previa sin mover el ratón (D3). */
+  const lastWorld = useRef<Point>({ x: 0, y: 0 });
 
   const toWorld = useCallback((clientX: number, clientY: number): Point => {
     const r = viewportRef.current!.getBoundingClientRect();
@@ -140,7 +133,7 @@ export function Canvas() {
     if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 0.6 });
     const r = vp.getBoundingClientRect();
     const ids = fitTarget ?? kids.map((n) => n.id);
-    const box = union(ids.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
+    const box = unionRect(ids.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
     if (!box) return;
     const pad = 80;
     // Todo el documento no pasa del 100 %; una selección pequeña puede acercarse más.
@@ -197,60 +190,50 @@ export function Canvas() {
     };
   }, []);
 
-  /** Bordes y centros de hermanos y del padre, para alinear lo que se mueve. */
+  /** Bordes y centros de hermanos y del padre, para alinear lo que se mueve o se redimensiona. */
   const snapTargets = (doc: JavDocument, ids: string[]): SnapTargets | null => {
     const parents = new Set(ids.map((id) => locate(doc, id)?.parent?.id ?? null));
     if (parents.size !== 1) return null;
     const parentId = [...parents][0];
     const siblings = parentId ? (locate(doc, parentId)?.node.children ?? []) : pageRoots(doc, useEditor.getState().pageId);
-    const rects: WorldRect[] = [];
-    for (const s of siblings) {
-      if (ids.includes(s.id) || s.visible === false) continue;
-      const el = nodeEl(s.id);
-      if (el) rects.push(worldRectOf(el));
-    }
-    if (parentId) {
-      const el = nodeEl(parentId);
-      if (el) rects.push(worldRectOf(el));
-    }
-    return {
-      xs: rects.flatMap((r) => [r.x, r.x + r.w / 2, r.x + r.w].map((v) => ({ v, r }))),
-      ys: rects.flatMap((r) => [r.y, r.y + r.h / 2, r.y + r.h].map((v) => ({ v, r }))),
-    };
+    const els = siblings.filter((s) => !ids.includes(s.id) && s.visible !== false).map((s) => nodeEl(s.id));
+    if (parentId) els.push(nodeEl(parentId));
+    return snapTargetsFrom(els.filter((el) => !!el).map(worldRectOf));
   };
 
-  const snap = (box: WorldRect, dx: number, dy: number, targets: SnapTargets) => {
-    const zoom = useEditor.getState().camera.zoom;
-    const limit = SNAP_PX / zoom;
-    const moved = { x: box.x + dx, y: box.y + dy, w: box.w, h: box.h };
-    const best = (features: number[], cands: { v: number; r: WorldRect }[]) => {
-      let hit: { delta: number; v: number; r: WorldRect } | null = null;
-      for (const f of features) for (const c of cands) {
-        const delta = c.v - f;
-        if (Math.abs(delta) <= limit && (!hit || Math.abs(delta) < Math.abs(hit.delta))) hit = { delta, v: c.v, r: c.r };
-      }
-      return hit;
-    };
-    const hx = best([moved.x, moved.x + moved.w / 2, moved.x + moved.w], targets.xs);
-    const hy = best([moved.y, moved.y + moved.h / 2, moved.y + moved.h], targets.ys);
-    const ndx = dx + (hx?.delta ?? 0);
-    const ndy = dy + (hy?.delta ?? 0);
-    const final = { x: box.x + ndx, y: box.y + ndy, w: box.w, h: box.h };
-    const out: Guide[] = [];
-    if (hx) {
-      const top = Math.min(final.y, hx.r.y);
-      const bottom = Math.max(final.y + final.h, hx.r.y + hx.r.h);
-      const a = toScreen({ x: hx.v, y: top });
-      out.push({ x: a.x, y: a.y, w: 0, h: (bottom - top) * zoom });
-    }
-    if (hy) {
-      const left = Math.min(final.x, hy.r.x);
-      const right = Math.max(final.x + final.w, hy.r.x + hy.r.w);
-      const a = toScreen({ x: left, y: hy.v });
-      out.push({ x: a.x, y: a.y, w: (right - left) * zoom, h: 0 });
-    }
-    return { dx: Math.round(ndx), dy: Math.round(ndy), guides: out };
+  const screenGuides = (gs: WorldGuide[]): Guide[] => {
+    const z = useEditor.getState().camera.zoom;
+    return gs.map((g) => ({ ...toScreen(g), w: g.w * z, h: g.h * z }));
   };
+
+  /** Vista previa de redimensionar, redimensionar varias o escalar con los modificadores de `mods` (D3–D7). */
+  const previewTransform = (d: TransformDrag, world: Point, mods: Mods) => {
+    const state = useEditor.getState();
+    lastWorld.current = world;
+    if (!d.moved && Math.hypot(world.x - d.start.x, world.y - d.start.y) * state.camera.zoom < 2) return;
+    d.moved = true;
+    const t = d.snap;
+    const r = transformPreview(d, world, mods, t && state.snap ? (box, edges) => snapResize(box, edges, t, SNAP_PX / state.camera.zoom, snapMirrors(d, mods)) : undefined);
+    state.setPatches(r.patches);
+    setScaling(r.factor);
+    setGuides(screenGuides(r.guides));
+  };
+
+  const modsOf = (e: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }): Mods => ({ shift: e.shiftKey, alt: e.altKey, noSnap: e.metaKey || e.ctrlKey });
+
+  // Mayús/Alt/⌘ durante un arrastre de tirador: recalcula al momento, sin mover el puntero (D3).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const d = drag.current;
+      if (!d || (d.kind !== "resize" && d.kind !== "group-resize" && d.kind !== "scale")) return;
+      if (!["Shift", "Alt", "Meta", "Control"].includes(e.key)) return;
+      if (e.key === "Alt") e.preventDefault();
+      previewTransform(d, lastWorld.current, modsOf(e));
+    };
+    const types = ["keydown", "keyup"] as const;
+    types.forEach((t) => window.addEventListener(t, onKey));
+    return () => types.forEach((t) => window.removeEventListener(t, onKey));
+  });
 
   /** Posición de inserción al reordenar dentro de un auto-layout, y línea indicadora. */
   const reorderTarget = (d: Extract<Drag, { kind: "reorder" }>, world: Point) => {
@@ -336,10 +319,10 @@ export function Canvas() {
     if (e.button !== 0) return;
 
     const handle = target.closest<HTMLElement>("[data-jav-handle]");
-    if (handle && state.selection.length === 1) {
+    if (handle && state.selection.length > 0) {
       const id = state.selection[0];
       const kind = handle.dataset.javHandle ?? "";
-      if (kind.startsWith("rotate-")) {
+      if (kind.startsWith("rotate-") && state.selection.length === 1) {
         const d = startRotate(state.doc, id, { x: e.clientX, y: e.clientY });
         if (!d) return;
         drag.current = d;
@@ -347,13 +330,20 @@ export function Canvas() {
         setRotating({ angle: d.r0, cursor: getComputedStyle(handle).cursor });
         return;
       }
-      if (!HANDLES.includes(kind)) return;
-      const d = startResize(state.doc, id, kind as Handle, world);
-      if (d) drag.current = d;
+      if (!HANDLES.includes(kind as Handle)) return;
+      const h = kind as Handle;
+      const sel = state.selection;
+      // Escala: varias o una; si no, una capa se redimensiona sola y varias como bloque (D6, D7).
+      const d = state.tool === "scale" ? startScale(state.doc, sel, h, world) : sel.length === 1 ? startResize(state.doc, id, h, world) : startGroupResize(state.doc, sel, h, world);
+      if (!d) return;
+      // Una capa con rotación en la cadena no se imanta (D5): `resizePatch`/`scaleAt` ya lo comprueban.
+      drag.current = { ...d, snap: snapTargets(state.doc, transformDragIds(d)), moved: false };
+      lastWorld.current = world;
       return;
     }
 
-    if (state.tool !== "select") {
+    // Escala se comporta como Seleccionar fuera de los tiradores (D7): nunca crea.
+    if (state.tool !== "select" && state.tool !== "scale") {
       const path = idPath(document.elementFromPoint(e.clientX, e.clientY));
       const parent = [...path].reverse().find((id) => !id.includes("/") && locate(state.doc!, id)?.node.type === "frame") ?? null;
       let origin = { x: 0, y: 0 };
@@ -392,7 +382,7 @@ export function Canvas() {
         const n = locate(state.doc!, id)!.node;
         return { id, x: n.x ?? 0, y: n.y ?? 0 };
       });
-      const box = union(movable.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
+      const box = unionRect(movable.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
       drag.current = { kind: "move", start: world, items, moved: false, box, snap: snapTargets(state.doc, movable) };
       return;
     }
@@ -409,7 +399,7 @@ export function Canvas() {
     const state = useEditor.getState();
     const d = drag.current;
     if (!d) {
-      if (state.tool !== "select" || !state.doc) return;
+      if ((state.tool !== "select" && state.tool !== "scale") || !state.doc) return;
       const label = (e.target as HTMLElement).closest<HTMLElement>("[data-jav-label]");
       const path = unlockedPath(state.doc, label ? [label.dataset.javLabel!] : idPath(e.target as HTMLElement));
       const hover = path.length ? pick(state.doc, path, state.selection, e.metaKey || e.ctrlKey) : null;
@@ -426,16 +416,17 @@ export function Canvas() {
       if (!d.moved && Math.abs(dx) + Math.abs(dy) < 2) return;
       d.moved = true;
       if (d.box && d.snap && state.snap && !(e.metaKey || e.ctrlKey)) {
-        const s = snap(d.box, dx, dy, d.snap);
+        const s = snapMove(d.box, dx, dy, d.snap, SNAP_PX / state.camera.zoom);
         dx = s.dx;
         dy = s.dy;
-        setGuides(s.guides);
+        setGuides(screenGuides(s.guides));
       } else setGuides([]);
       const patches: Record<string, Partial<NodeProps>> = {};
       for (const it of d.items) patches[it.id] = { x: it.x + dx, y: it.y + dy };
       state.setPatches(patches);
-    } else if (d.kind === "resize") {
-      state.setPatches({ [d.id]: resizePatch(d, world) });
+    } else if (d.kind === "resize" || d.kind === "group-resize" || d.kind === "scale") {
+      if (e.altKey) e.preventDefault();
+      previewTransform(d, world, modsOf(e));
     } else if (d.kind === "rotate") {
       const rotation = rotateTo(d, { x: e.clientX, y: e.clientY }, e.shiftKey);
       if (rotation === null) return;
@@ -479,14 +470,19 @@ export function Canvas() {
     setBoxRect(null);
     setDropLine(null);
     setRotating(null);
+    setScaling(null);
     if (!d || !state.doc) return;
 
     if (d.kind === "move" && d.moved) {
       const ops: Op[] = Object.entries(state.patches).map(([id, props]) => ({ op: "update", id, props }));
       if (ops.length) sendOps(ops, "Mover");
-    } else if (d.kind === "resize") {
-      const props = state.patches[d.id];
-      if (props) sendOps([{ op: "update", id: d.id, props }], "Redimensionar");
+    } else if (d.kind === "resize" || d.kind === "group-resize") {
+      // Un clic sin mover (< 2 px) no envía nada.
+      const ops: Op[] = d.moved ? Object.entries(state.patches).map(([id, props]) => ({ op: "update", id, props })) : [];
+      if (ops.length) sendOps(ops, "Redimensionar");
+      else state.setPatches({});
+    } else if (d.kind === "scale") {
+      if (!d.moved || !commitScale(scaleCommit(d, state.doc), d.factor)) state.setPatches({});
     } else if (d.kind === "rotate") {
       // Un clic sin mover no envía nada; 0° quita la clave (forma canónica).
       if (d.moved && d.rotation !== d.r0) sendOps([{ op: "update", id: d.id, props: { rotation: d.rotation === 0 ? null : d.rotation } }], "Rotar");
@@ -525,7 +521,7 @@ export function Canvas() {
     // Con pointer capture el target es el viewport: se mira lo que hay bajo el cursor.
     const under = document.elementFromPoint(e.clientX, e.clientY);
     if (under?.closest("[data-jav-ignore]")) return;
-    if (state.tool !== "select") state.setTool("select");
+    if (state.tool !== "select" && state.tool !== "scale") state.setTool("select");
     if (state.editingText) state.setEditingText(null);
     const label = under?.closest<HTMLElement>("[data-jav-label]");
     const path = unlockedPath(state.doc, label ? [label.dataset.javLabel!] : idPath(under));
@@ -540,7 +536,7 @@ export function Canvas() {
 
   const onDoubleClick = (e: React.MouseEvent) => {
     const state = useEditor.getState();
-    if (!state.doc || state.tool !== "select") return;
+    if (!state.doc || (state.tool !== "select" && state.tool !== "scale")) return;
     // El pointer capture hace que e.target sea el viewport; se busca el nodo bajo el cursor.
     const path = unlockedPath(state.doc, idPath(document.elementFromPoint(e.clientX, e.clientY)));
     if (!path.length) return;
@@ -575,7 +571,7 @@ export function Canvas() {
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje para el agente"]')?.focus()));
   };
 
-  const cursor = rotating ? rotating.cursor : panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair";
+  const cursor = rotating ? rotating.cursor : panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" || tool === "scale" ? "default" : "crosshair";
   const grid = 24 * camera.zoom;
   // Con la cuadrícula muy apretada los puntos taparían el fondo: por debajo de 8 px no se dibujan.
   const dots = showGrid && grid >= 8;
@@ -640,7 +636,8 @@ export function Canvas() {
       >
         {roots.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
-      <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} />
+      <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} scaling={scaling} />
+      {tool === "scale" && <ScaleBar />}
       <DocumentFonts />
       {doc && roots.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
