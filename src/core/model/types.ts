@@ -60,6 +60,15 @@ export interface NodeProps {
   /** Px, o `$variable`. */
   letterSpacing?: NumValue;
   textAlign?: "left" | "center" | "right";
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline" | "line-through";
+  textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
+  /** Alineación vertical dentro de un texto con alto fijo o `fill`. Con alto `hug` no tiene efecto. */
+  verticalAlign?: "top" | "middle" | "bottom";
+  /** Máximo de líneas visibles (1–20); el resto se corta con «…». */
+  maxLines?: number;
+  /** Enlace al exportar (texto y frame). En el canvas no navega. */
+  href?: string;
   src?: string;
   fit?: "cover" | "contain";
   icon?: string;
@@ -114,6 +123,23 @@ export interface JavPage {
   children: JavNode[];
 }
 
+export type FontFormat = "ttf" | "otf" | "woff" | "woff2";
+
+/** Archivo de fuente propio guardado dentro del documento. */
+export interface DocumentFont {
+  /** isSafeFont, sin "$". */
+  family: string;
+  /** Entero 1–1000. */
+  weight: number;
+  style: "normal" | "italic";
+  /** Detectado por magic bytes, nunca el que diga el cliente. */
+  format: FontFormat;
+  /** Base64 sin prefijo data:. */
+  data: string;
+  /** Nombre original saneado (≤ 80, sin / \\ ni control). */
+  file?: string;
+}
+
 export interface JavDocument {
   format: "jav";
   version: 2;
@@ -123,6 +149,8 @@ export interface JavDocument {
   pages: JavPage[];
   /** Ejes de tema (0–4). Ausente = documento sin temas (todos los documentos anteriores). */
   themes?: ThemeAxis[];
+  /** Archivos de fuente propios por id (`f-<12 hex>`). Ausente = ninguno. */
+  fonts?: Record<string, DocumentFont>;
   meta: {
     createdWith: "Jav Design";
     createdAt: string;

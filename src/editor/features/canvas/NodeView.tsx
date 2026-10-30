@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../../core/render/resolve.ts";
-import { nodeStyle } from "../../../core/render/style.ts";
+import { nodeStyle, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
 import type { JavNode, ParentLayout } from "../../../core/model/types.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
@@ -27,11 +27,22 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
     "data-jav-type": n.type,
     ...(instance ? { "data-jav-instance": "" } : {}),
     ...(n.reusable ? { "data-jav-component": "" } : {}),
+    // El enlace solo se usa al exportar: en el canvas nunca hay `<a>` ni se navega (spec 011 · D6).
+    ...(n.href && (n.type === "text" || n.type === "frame") ? { "data-jav-href": n.href } : {}),
     style,
   };
 
   if (n.type === "text") {
-    if (editing) return <EditableText id={n.id} text={n.text ?? ""} style={style} />;
+    // Con `maxLines` el texto va en un span con line-clamp; al editar se ve entero (sin span ni recorte).
+    const clamp = textClampStyle(n);
+    if (editing) return <EditableText id={n.id} text={n.text ?? ""} style={clamp ? { ...style, overflow: "visible" } : style} />;
+    if (clamp) {
+      return (
+        <div {...attrs}>
+          <span style={clamp as CSSProperties}>{n.text}</span>
+        </div>
+      );
+    }
     return <div {...attrs}>{n.text}</div>;
   }
   if (n.type === "icon") return <IconView attrs={attrs} name={n.icon} />;

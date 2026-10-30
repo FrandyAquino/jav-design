@@ -34,4 +34,7 @@ test("permisos: cada nivel recibe solo sus herramientas", () => {
   ]) {
     assert.deepEqual(tools, READ_TOOLS);
   }
+  // jav_list_fonts es de solo lectura: lo reciben también el Crítico y los turnos de plan.
+  assert.ok(READ_TOOLS.includes("jav_list_fonts"));
+  assert.ok(toolsFor({ level: "documents", export: true, remoteImages: false }, "critic", false).includes("jav_list_fonts"));
 });

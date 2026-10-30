@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
-import { isSafeColor, isSafeFont, isSafeIdent, isSafePageName, isSafeSrc, isSafeText, isSafeThemeId, isSafeThemeName } from "./safe.ts";
+import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
+import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeText, isSafeThemeId, isSafeThemeName } from "./safe.ts";
 import { walk } from "./tree.ts";
-import type { JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
+import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
 /**
  * Claves que nunca pueden venir del documento ni de un agente: escritas con `obj[clave]` en un objeto
@@ -66,6 +67,8 @@ const strokeSides = z
     SIDES_MESSAGE,
   );
 
+export const HREF_MESSAGE = "href inválido: usa https://, mailto:, tel:, #ancla o una ruta que empiece por /";
+
 export const NODE_TYPES = ["frame", "rect", "ellipse", "text", "image", "icon", "instance"] as const;
 
 export const propsShape = {
@@ -98,6 +101,12 @@ export const propsShape = {
   lineHeight: z.union([z.number().positive(), varRef]),
   letterSpacing: num,
   textAlign: z.enum(["left", "center", "right"]),
+  fontStyle: z.enum(["normal", "italic"]),
+  textDecoration: z.enum(["none", "underline", "line-through"]),
+  textTransform: z.enum(["none", "uppercase", "lowercase", "capitalize"]),
+  verticalAlign: z.enum(["top", "middle", "bottom"]),
+  maxLines: z.number().int().min(1).max(20),
+  href: z.string().refine(isSafeHref, HREF_MESSAGE),
   src: z.string().refine(isSafeSrc, "src inválido: usa https://…, data:image/…;base64 o una ruta relativa"),
   fit: z.enum(["cover", "contain"]),
   icon: ident("icono"),
@@ -328,6 +337,106 @@ export function parseVariable(raw: unknown, name: string): Variable {
   return parsed.data;
 }
 
+/** Id de un archivo de fuente propio: `f-` + 12 hex del SHA-256 de sus bytes. */
+export const FONT_ID = /^f-[a-f0-9]{12}$/;
+const MAX_FONT_BASE64 = Math.ceil(MAX_FONT_BYTES / 3) * 4;
+
+/** Bytes que ocupa un base64 (sin decodificarlo). */
+export const base64Bytes = (data: string) => Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+
+export const FontSchema = z
+  .object({
+    family: z
+      .string()
+      .refine((v) => isSafeFont(v) && !v.startsWith("$"), "Familia: solo letras, números, espacios, puntos, _ y - (máx. 64)."),
+    weight: z.number().int().min(1).max(1000),
+    style: z.enum(["normal", "italic"]),
+    format: z.enum(["ttf", "otf", "woff", "woff2"]),
+    data: z
+      .string()
+      .max(MAX_FONT_BASE64, "La fuente pesa más de 4 MB.")
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/, "data: base64 inválido"),
+    file: z.string().refine(isSafeFontFile, "nombre de archivo inválido").optional(),
+  })
+  .strict()
+  .transform((v) => v as DocumentFont);
+
+/** Registro de fuentes propias por id; las reglas entre fuentes (total, duplicados, magic bytes) van en `fontsProblem`. */
+export const FontsSchema = noReservedKeys(
+  z
+    .record(z.string(), FontSchema)
+    .superRefine((r, ctx) => {
+      // Zod solo dice «Invalid key in record»: se comprueba aparte para dar el motivo.
+      for (const id of Object.keys(r)) {
+        if (!FONT_ID.test(id)) ctx.addIssue({ code: "custom", path: [id], message: "id de fuente inválido (f- y 12 hex)" });
+      }
+      if (Object.keys(r).length > MAX_FONTS) ctx.addIssue({ code: "custom", message: `máximo ${MAX_FONTS} archivos de fuente por documento` });
+    }),
+);
+
+const fontKey = (f: Pick<DocumentFont, "family" | "weight" | "style">) => `${f.family.toLowerCase()}|${f.weight}|${f.style}`;
+
+/** Magic bytes del `data` frente al `format` declarado; `null` si cuadran. */
+export function fontDataProblem(font: DocumentFont): string | null {
+  const head = sniffFontHead(font.data);
+  if (head === "collection") return "Las colecciones (.ttc) no se admiten: exporta cada estilo por separado.";
+  if (head === "invalid") return "El archivo no es una fuente válida (TTF, OTF, WOFF o WOFF2).";
+  return head === font.format ? null : `el contenido es ${head}, no ${font.format}`;
+}
+
+/**
+ * Reglas entre las fuentes de un documento ya validadas una a una: magic bytes, total ≤ 24 MB y
+ * `(family, weight, style)` únicos. Devuelve `{ id, message }` del primer problema o `null`.
+ */
+export function fontsProblem(fonts: Record<string, DocumentFont>): { id?: string; message: string } | null {
+  let total = 0;
+  const seen = new Set<string>();
+  for (const [id, font] of Object.entries(fonts)) {
+    const data = fontDataProblem(font);
+    if (data) return { id, message: data };
+    total += base64Bytes(font.data);
+    if (total > MAX_FONTS_TOTAL_BYTES) return { id, message: "Las fuentes del documento superarían 24 MB." };
+    const key = fontKey(font);
+    if (seen.has(key)) return { id, message: `Ya existe «${font.family}» ${font.weight} ${font.style} en este documento.` };
+    seen.add(key);
+  }
+  return null;
+}
+
+/** Quita las fuentes inválidas (una a una, en orden) y la clave si se vacía al reparar. */
+function repairFonts(doc: JavDocument, dropped: string[]) {
+  if (!Object.hasOwn(doc, "fonts")) return;
+  const raw: unknown = doc.fonts;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    delete doc.fonts;
+    dropped.push("fonts");
+    return;
+  }
+  const keys = Object.keys(raw);
+  if (keys.length === 0) return;
+  const kept: Record<string, DocumentFont> = {};
+  let total = 0;
+  const seen = new Set<string>();
+  for (const id of keys) {
+    const parsed = FONT_ID.test(id) && !RESERVED_KEYS.has(id) ? FontSchema.safeParse((raw as Record<string, unknown>)[id]) : null;
+    const font = parsed?.success ? parsed.data : null;
+    const bytes = font ? base64Bytes(font.data) : 0;
+    if (
+      !font || fontDataProblem(font) || seen.has(fontKey(font)) ||
+      Object.keys(kept).length >= MAX_FONTS || total + bytes > MAX_FONTS_TOTAL_BYTES
+    ) {
+      dropped.push(`fuente ${id}`);
+      continue;
+    }
+    kept[id] = font;
+    total += bytes;
+    seen.add(fontKey(font));
+  }
+  if (Object.keys(kept).length === keys.length) return;
+  if (Object.keys(kept).length === 0) delete doc.fonts;
+  else doc.fonts = kept;
+}
+
 const PAGE_ID = /^[\w-]+$/;
 const isPageObject = (p: unknown): p is JavPage => !!p && typeof p === "object" && !Array.isArray(p);
 const pageKey = (name: string) => name.trim().normalize("NFC").toLowerCase();
@@ -344,6 +453,7 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   const doc = raw as JavDocument;
   const dropped: string[] = [];
   repairThemes(doc, dropped);
+  repairFonts(doc, dropped);
   for (const [name, v] of Object.entries(doc.variables ?? {})) {
     if (!VARIABLE_NAME.test(name) || reservedSegment(name) || !v || typeof v !== "object" || !VariableSchema.safeParse(baseVariable(v)).success) {
       delete doc.variables[name];
@@ -555,6 +665,12 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   if (doc.themes !== undefined) {
     const themes = ThemesSchema.safeParse(doc.themes);
     if (!themes.success) throw new JavValidationError(formatIssues(themes.error, `${where}.themes`));
+  }
+  if (doc.fonts !== undefined) {
+    const fonts = FontsSchema.safeParse(doc.fonts);
+    if (!fonts.success) throw new JavValidationError(formatIssues(fonts.error, `${where}.fonts`));
+    const problem = fontsProblem(fonts.data as Record<string, DocumentFont>);
+    if (problem) throw new JavValidationError(`${where}.fonts${problem.id ? `.${problem.id}` : ""}: ${problem.message}`);
   }
   for (const [name, v] of Object.entries(doc.variables ?? {})) {
     const problem = variableThemeProblem(doc.themes, name, parseVariable(v, name));

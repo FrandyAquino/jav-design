@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { exportHtml } from "../../core/export/exportHtml.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
 import { exportReact } from "../../core/export/exportReact.ts";
@@ -7,6 +8,11 @@ import { applyOps, pageNotFoundMessage, type Op } from "../../core/operations/op
 import { pageById, pageOf, resolvePage } from "../../core/model/pages.ts";
 import { parseVariable, reservedKeyMessage, reservedSegment, THEME_ID_MESSAGE, ThemeAxisInputSchema } from "../../core/model/schema.ts";
 import { isSafeThemeId } from "../../core/model/safe.ts";
+import { MAX_FONTS } from "../../core/model/fontInfo.ts";
+import { applyFontsPatch, fontUses, type FontInput } from "../../core/model/fontsPatch.ts";
+import { CATEGORY_CODES, closestFamily, googleFont, searchGoogleFonts, type FontCategory } from "../../core/render/googleFonts.ts";
+import { safeFont } from "../../core/render/style.ts";
+import { availableWeights, fontSource, hasItalic, usedFonts } from "../../core/render/typography.ts";
 import { applyVariablesPatch, type ThemeAxisInput, type VariablesPatch } from "../../core/model/themes.ts";
 import { findResolved } from "../../core/render/resolve.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
@@ -132,6 +138,85 @@ function variablesPatchOf(p: Params): VariablesPatch | null {
 const themesOf = (doc: JavDocument) =>
   (doc.themes ?? []).map((a) => ({ id: a.id, name: a.name, modes: a.modes.map((m) => ({ id: m.id, name: m.name })) }));
 
+// ── Fuentes ────────────────────────────────────────────────────────────
+
+/** Fuentes propias agrupadas por familia, como las ven los agentes: nunca con `data`. */
+function ownFonts(doc: JavDocument): { family: string; weights: number[]; italic: boolean }[] {
+  const byFamily = new Map<string, { family: string; weights: Set<number>; italic: boolean }>();
+  for (const f of Object.values(doc.fonts ?? {})) {
+    const key = f.family.toLowerCase();
+    const entry = byFamily.get(key) ?? { family: f.family, weights: new Set<number>(), italic: false };
+    entry.weights.add(f.weight);
+    if (f.style === "italic") entry.italic = true;
+    byFamily.set(key, entry);
+  }
+  return [...byFamily.values()]
+    .map((e) => ({ family: e.family, weights: [...e.weights].sort((a, b) => a - b), italic: e.italic }))
+    .sort((a, b) => a.family.localeCompare(b.family));
+}
+
+/** Entrada de fuente del editor: solo los campos conocidos (la validación completa es `applyFontsPatch`). */
+function fontInputs(raw: unknown): FontInput[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new Error('"add" debe ser una lista de fuentes');
+  if (raw.length > MAX_FONTS) throw new Error(`Este documento ya tiene ${MAX_FONTS} archivos de fuente; quita alguno antes.`);
+  return raw.map((f: unknown) => {
+    const o = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
+    return { family: o.family, weight: o.weight, style: o.style, file: o.file, data: o.data } as FontInput;
+  });
+}
+
+function fontIds(raw: unknown): string[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_FONTS || !raw.every((id) => typeof id === "string")) {
+    throw new Error('"remove" debe ser una lista de ids de fuente');
+  }
+  return raw as string[];
+}
+
+/** Id de una fuente propia: `f-` + 12 hex del SHA-256 de los bytes (el mismo archivo no se duplica). */
+const fontId = (input: FontInput) => `f-${createHash("sha256").update(Buffer.from(input.data, "base64")).digest("hex").slice(0, 12)}`;
+
+/** Valores de `fontFamily` de un op (nodos, hijos, props, overrides, items de repeat), sin recorrer de más. */
+function fontFamiliesIn(value: unknown, out: Set<string>, depth = 0): void {
+  if (depth > 40 || !value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const v of value) fontFamiliesIn(v, out, depth + 1);
+    return;
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "fontFamily" && typeof v === "string") out.add(v);
+    else if (v && typeof v === "object") fontFamiliesIn(v, out, depth + 1);
+  }
+}
+
+/**
+ * Avisos de familias que no son de Google, del documento ni Inter (se aceptan: pueden estar instaladas),
+ * con la sugerencia más parecida del catálogo.
+ */
+function fontWarnings(doc: JavDocument, ops: unknown): string[] {
+  if (!Array.isArray(ops)) return [];
+  const warnings: string[] = [];
+  ops.forEach((op, i) => {
+    const families = new Set<string>();
+    fontFamiliesIn(op, families);
+    const seen = new Set<string>();
+    for (const raw of families) {
+      const family = safeFont(doc, raw);
+      const key = family.toLowerCase();
+      if (seen.has(key) || fontSource(doc, family) !== "system") continue;
+      seen.add(key);
+      const hint = closestFamily(family);
+      warnings.push(`op[${i}] · la fuente «${family}» no está en Google Fonts ni en el documento${hint ? `; ¿quisiste decir «${hint}»?` : ""}`);
+    }
+  });
+  return warnings;
+}
+
+const SOURCE_LABEL = { document: "propia", google: "google", default: "google", system: "sistema" } as const;
+
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
 /** Métodos RPC por nombre: los comparten el MCP (`POST /api/rpc`), el editor (WebSocket) y la exportación HTTP. */
 export type Rpc = Record<string, Handler>;
 
@@ -206,6 +291,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id) })),
         variableCount: Object.keys(doc.variables).length,
         themes: themesOf(doc),
+        fonts: ownFonts(doc),
       };
     },
 
@@ -271,7 +357,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           nodeIds: result.changed,
           pageId: feedPage(result.doc, result.changed, result.pages, page.id),
         });
-        return { summary, created, bindings: result.bindings, changed: result.changed, warnings: [...varWarnings, ...result.warnings], pages: result.pages };
+        const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops)];
+        return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages };
       });
     },
 
@@ -288,6 +375,64 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
       const { warnings } = await exclusive(id, () => store.setVariables(id, patch.variables ?? {}, agent, patch.themes));
       return { ok: true, warnings };
+    },
+
+    /**
+     * Fuentes propias (solo desde el editor por WebSocket; el MCP no lo expone): `{ add?: FontInput[], remove?: id[] }`
+     * → un commit. El formato sale de los magic bytes y el id del SHA-256 de los bytes.
+     */
+    async setFonts(p) {
+      const add = fontInputs(p.add);
+      const remove = fontIds(p.remove);
+      const id = docId(p);
+      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+      return exclusive(id, async () => {
+        const doc = await store.get(id);
+        const result = applyFontsPatch(doc, { add, remove }, fontId);
+        const before = Object.keys(doc.fonts ?? {}).sort().join();
+        const after = Object.keys(result.doc.fonts ?? {}).sort().join();
+        // Volver a subir un archivo que ya está no crea un paso de deshacer vacío.
+        if (before !== after) await store.commit(id, result.doc, { agent, summary: result.summary, nodeIds: [] });
+        return { ok: true, ids: result.ids, warnings: result.warnings };
+      });
+    },
+
+    /**
+     * Fuentes para agentes (solo lectura): las del documento (usadas por textos o propias, con sus usos) y
+     * las de Google que coinciden con `query`/`category` (`limit` 1–50, por defecto 20).
+     */
+    async listFonts(p) {
+      const doc = await store.get(docId(p));
+      const query = typeof p.query === "string" ? p.query.slice(0, 64) : "";
+      let category: FontCategory | undefined;
+      if (p.category !== undefined && p.category !== null && p.category !== "") {
+        if (typeof p.category !== "string" || !(CATEGORY_CODES as readonly string[]).includes(p.category)) {
+          throw new Error(`categoría inválida; usa una de: ${CATEGORY_CODES.join(", ")}`);
+        }
+        category = p.category as FontCategory;
+      }
+      const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.min(Math.max(Math.round(p.limit), 1), 50) : 20;
+      const families = new Map<string, string>();
+      for (const family of usedFonts(doc).keys()) families.set(family.toLowerCase(), family);
+      for (const f of ownFonts(doc)) if (!families.has(f.family.toLowerCase())) families.set(f.family.toLowerCase(), f.family);
+      const q = fold(query);
+      const document = [...families.values()]
+        .filter((family) => !q || fold(family).includes(q))
+        .filter((family) => !category || fontSource(doc, family) === "document" || googleFont(family)?.category === category)
+        .map((family) => ({
+          family,
+          source: SOURCE_LABEL[fontSource(doc, family)],
+          weights: availableWeights(doc, family),
+          italic: hasItalic(doc, family),
+          uses: fontUses(doc, family).length,
+        }))
+        .sort((a, b) => b.uses - a.uses || a.family.localeCompare(b.family));
+      const matches = searchGoogleFonts(query, category);
+      return {
+        document,
+        google: matches.slice(0, limit).map((f) => ({ family: f.family, category: f.category, weights: f.weights, italic: f.italic })),
+        googleTotal: matches.length,
+      };
     },
 
     async screenshot(p) {

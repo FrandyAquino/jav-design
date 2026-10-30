@@ -92,3 +92,30 @@ export function isSafeThemeName(value: unknown): value is string {
   const v = value.trim();
   return v.length > 0 && v.length <= 32 && !/[\u0000-\u001f\u007f\u2028\u2029<>{}`\\]/.test(v);
 }
+
+const HREF_PATTERNS = [
+  /^https?:\/\/[^\s"'`<>\\{}]+$/,
+  /^mailto:[^\s"'`<>\\{}]+$/,
+  /^tel:[+\d\s().-]{3,32}$/,
+  /^#[\w-]{1,64}$/,
+  /^\/(?!\/)[\w./~%?=&#-]*$/,
+];
+
+/**
+ * Enlace de un texto o frame (solo se usa al exportar): http(s), mailto, tel, #ancla o ruta absoluta.
+ * Lista blanca de esquemas: `javascript:`, `data:` o `//host` no encajan en ninguno.
+ */
+export function isSafeHref(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 2000 && HREF_PATTERNS.some((re) => re.test(value));
+}
+
+/** Nombre de archivo de fuente: 1–80 caracteres, sin barras, control ni caracteres que rompan CSS o comentarios. */
+export function isSafeFontFile(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 80 &&
+    value.trim() === value &&
+    !/[\u0000-\u001f\u007f\u2028\u2029\/\\<>{}`"';*]/.test(value)
+  );
+}

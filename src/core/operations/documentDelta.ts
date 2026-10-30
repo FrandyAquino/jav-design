@@ -122,6 +122,7 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
     return { ...record, children } as unknown as JavPage;
   });
   if (visited.size !== nodes.size || root.format !== "jav" || root.version !== 2 || typeof root.name !== "string" ||
-    !object(root.variables) || !object(root.meta) || (root.themes !== undefined && !Array.isArray(root.themes))) throw new Error("documento incremental inválido");
+    !object(root.variables) || !object(root.meta) || (root.themes !== undefined && !Array.isArray(root.themes)) ||
+    (root.fonts !== undefined && !object(root.fonts))) throw new Error("documento incremental inválido");
   return { ...root, pages } as unknown as JavDocument;
 }

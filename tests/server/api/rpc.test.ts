@@ -346,3 +346,112 @@ test("importKit shadcn en un documento sin temas crea el eje en el mismo commit 
   doc = await store.get(id);
   assert.equal(doc.themes, undefined);
 });
+
+// ── Fuentes (spec 011 · T8) ────────────────────────────────────────────
+
+const INTER_WOFF2 = join(process.cwd(), "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2");
+
+async function interInput(file = "AcmeSans-Bold.woff2") {
+  const { readFile } = await import("node:fs/promises");
+  return { family: "Acme Sans", weight: 700, style: "normal", file, data: (await readFile(INTER_WOFF2)).toString("base64") };
+}
+
+test("setFonts: woff2 real → id f-…, un commit; getState.fonts sin data; undo lo revierte", async () => {
+  const res = (await rpc.setFonts({ add: [await interInput()], agent: "Tú" })) as { ok: boolean; ids: string[]; warnings: string[] };
+  assert.equal(res.ok, true);
+  assert.equal(res.ids.length, 1);
+  assert.match(res.ids[0], /^f-[a-f0-9]{12}$/);
+  const doc = await store.get(store.active);
+  assert.equal(doc.fonts?.[res.ids[0]]?.format, "woff2");
+  const state = await rpc.getState({});
+  assert.deepEqual(at(state, "fonts"), [{ family: "Acme Sans", weights: [700], italic: false }]);
+  assert.doesNotMatch(JSON.stringify(state), /d09GMg|"data"/);
+  // Subir el mismo archivo otra vez: mismo id, sin commit nuevo, con aviso.
+  const again = (await rpc.setFonts({ add: [await interInput("Otra.woff2")] })) as { ids: string[]; warnings: string[] };
+  assert.deepEqual(again.ids, res.ids);
+  assert.equal(again.warnings.length, 1);
+  await rpc.undo({});
+  assert.equal((await store.get(store.active)).fonts, undefined);
+  assert.deepEqual(at(await rpc.getState({}), "fonts"), []);
+});
+
+test("setFonts: extensión que no coincide, PNG y parámetros inválidos → error con el copy", async () => {
+  await assert.rejects(rpc.setFonts({ add: [await interInput("Acme.ttf")] }), /La extensión no coincide con el contenido del archivo/);
+  const fake = { family: "Falsa", weight: 400, style: "normal", file: "falsa.ttf", data: png(1, 1).toString("base64") };
+  await assert.rejects(rpc.setFonts({ add: [fake] }), /El archivo no es una fuente válida \(TTF, OTF, WOFF o WOFF2\)/);
+  await assert.rejects(rpc.setFonts({ add: "x" }), /"add" debe ser una lista/);
+  await assert.rejects(rpc.setFonts({ remove: [1] }), /"remove" debe ser una lista/);
+  await assert.rejects(rpc.setFonts({}), /no hay nada/);
+  assert.equal((await store.get(store.active)).fonts, undefined);
+});
+
+test("setFonts: quitar una familia usada avisa con el número de textos", async () => {
+  const { ids } = (await rpc.setFonts({ add: [await interInput()] })) as { ids: string[] };
+  await rpc.batch({ ops: [{ op: "insert", node: { type: "text", id: "t1", text: "Hola", fontFamily: "Acme Sans" } }] });
+  const res = (await rpc.setFonts({ remove: ids })) as { warnings: string[] };
+  assert.deepEqual(res.warnings, ["1 texto usa «Acme Sans»: se verán con la fuente de reserva."]);
+});
+
+test("getNodes nunca devuelve las fuentes del documento", async () => {
+  await rpc.setFonts({ add: [await interInput()] });
+  await rpc.batch({ ops: [{ op: "insert", node: frame("f1", { children: [{ type: "text", id: "t1", text: "A", fontFamily: "Acme Sans" }] }) }] });
+  const all = JSON.stringify([await rpc.getNodes({}), await rpc.getNodes({ ids: ["f1", "t1"], depth: 5 }), await rpc.searchNodes({ query: "a" })]);
+  assert.doesNotMatch(all, /d09GMg|"fonts"|"data"/);
+});
+
+test("batch: familia desconocida → aviso con sugerencia; Google, propia, Inter y $variable sin aviso", async () => {
+  await rpc.setFonts({ add: [await interInput()] });
+  const res = (await rpc.batch({
+    variables: { "font.display": { type: "string", value: "Playfair Display" } },
+    ops: [
+      { op: "insert", node: { type: "text", id: "t1", text: "A", fontFamily: "Robotto" } },
+      { op: "insert", node: frame("f1", { children: [{ type: "text", id: "t2", text: "B", fontFamily: "Helvetica Neue" }, { type: "text", id: "t3", text: "C", fontFamily: "Roboto" }] }) },
+      { op: "insert", node: { type: "text", id: "t4", text: "D", fontFamily: "Acme Sans" } },
+      { op: "insert", node: { type: "text", id: "t5", text: "E", fontFamily: "$font.display" } },
+      { op: "update", id: "t3", props: { fontFamily: "Zzqx Wwq" } },
+      { op: "update", id: "t4", props: { fontFamily: "inter" } },
+    ],
+  })) as { warnings: string[] };
+  const fontLines = res.warnings.filter((w) => w.includes("la fuente"));
+  assert.deepEqual(fontLines, [
+    "op[0] · la fuente «Robotto» no está en Google Fonts ni en el documento; ¿quisiste decir «Roboto»?",
+    "op[1] · la fuente «Helvetica Neue» no está en Google Fonts ni en el documento",
+    "op[4] · la fuente «Zzqx Wwq» no está en Google Fonts ni en el documento",
+  ]);
+});
+
+test("listFonts: documento (origen, pesos, usos) y Google con query, categoría y límite", async () => {
+  await rpc.setFonts({ add: [await interInput()] });
+  await rpc.batch({
+    ops: [
+      { op: "insert", node: { type: "text", id: "t1", text: "A", fontFamily: "Roboto" } },
+      { op: "insert", node: { type: "text", id: "t2", text: "B", fontFamily: "Roboto", fontWeight: 700 } },
+      { op: "insert", node: { type: "text", id: "t3", text: "C", fontFamily: "Helvetica Neue" } },
+    ],
+  });
+  const all = (await rpc.listFonts({})) as {
+    document: { family: string; source: string; weights: number[]; italic: boolean; uses: number }[];
+    google: { family: string; category: string; weights: number[]; italic: boolean }[];
+    googleTotal: number;
+  };
+  const byFamily = Object.fromEntries(all.document.map((d) => [d.family, d]));
+  assert.equal(byFamily.Roboto.source, "google");
+  assert.equal(byFamily.Roboto.uses, 2);
+  assert.equal(byFamily["Acme Sans"].source, "propia");
+  assert.deepEqual(byFamily["Acme Sans"].weights, [700]);
+  assert.equal(byFamily["Acme Sans"].uses, 0);
+  assert.equal(byFamily["Helvetica Neue"].source, "sistema");
+  assert.equal(all.document[0].family, "Roboto");
+  assert.equal(all.google.length, 20);
+  assert.ok(all.googleTotal > 1000);
+  assert.doesNotMatch(JSON.stringify(all), /d09GMg|"data"/);
+
+  const robo = (await rpc.listFonts({ query: "robo", limit: 3 })) as typeof all;
+  assert.equal(robo.google[0].family, "Roboto");
+  assert.ok(robo.google.length <= 3);
+  assert.deepEqual(robo.document.map((d) => d.family), ["Roboto"]);
+  const mono = (await rpc.listFonts({ category: "monospace", limit: 500 })) as typeof all;
+  assert.equal(mono.google.length, 50);
+  assert.ok(mono.google.every((f) => f.category === "monospace"));
+  await assert.rejects(rpc.listFonts({ category: "cursiva" }), /categoría inválida/);
+});

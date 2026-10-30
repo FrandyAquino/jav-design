@@ -1,5 +1,6 @@
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { createServer } from "node:http";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
@@ -15,6 +16,7 @@ import { createAccessPolicy } from "./http/access.ts";
 import { createHttpHandler } from "./http/router.ts";
 import { AttachmentStore } from "./storage/attachments.ts";
 import { DocStore } from "./storage/documents.ts";
+import { GoogleFontCache } from "./storage/fontCache.ts";
 
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
 /** Puerto de Vite: solo se admite con `npm run dev` (JAV_DEV=1). */
@@ -29,6 +31,11 @@ await store.init();
 // Imágenes del chat en `documents/.attachments` (0700). Las usan el RPC (`attachment:` → canvas) y los agentes.
 const attachments = new AttachmentStore(store.dir);
 await attachments.init();
+// Google Fonts bajo demanda con caché en disco (el editor nunca habla con Google). Sin red con JAV_FONTS_OFFLINE=1.
+const fonts = new GoogleFontCache({
+  dir: process.env.JAV_FONTS_CACHE_DIR ?? join(homedir(), ".jav-design", "fonts"),
+  offline: process.env.JAV_FONTS_OFFLINE === "1",
+});
 
 const agents = new AgentRunner(store.dir, {
   port: JAV_PORT,
@@ -66,6 +73,7 @@ const server = createServer(
     rpc,
     store,
     attachments,
+    fonts,
     dist: DIST,
     onRpc: (method, params, result) => void reportPresence(method, params, result).catch(() => {}),
   }),

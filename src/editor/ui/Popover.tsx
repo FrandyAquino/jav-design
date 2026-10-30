@@ -1,4 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { createLayerStack } from "./layerStack.ts";
 import { hideTooltip } from "./Tooltip.tsx";
 
 type Side = "top" | "bottom";
@@ -11,6 +12,9 @@ const ORIGIN: Record<`${Side}-${Align}`, string> = {
   "bottom-left": "origin-top-left",
   "bottom-right": "origin-top-right",
 };
+
+/** Popovers abiertos, del más antiguo al más interno: con anidados (Peso dentro de «Nueva fuente»…) Esc cierra solo el último. */
+const layers = createLayerStack<object>();
 
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), textarea, select, [tabindex="0"]';
 
@@ -47,6 +51,7 @@ export function Popover({
   const button = useRef<HTMLElement>(null);
   // El foco vuelve al disparador solo si se usaba el teclado; con ratón sería un anillo sin motivo.
   const keyboard = useRef(false);
+  const layer = useRef({}).current;
   const id = useId();
 
   const close = () => {
@@ -63,12 +68,16 @@ export function Popover({
     hideTooltip();
     const onDown = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
     // Esc en captura: cierra aunque el foco no esté en el menú y no llega a los atajos del canvas.
+    // Solo el popover más interno lo consume; un modal abierto fuera de él (galería…) es una capa más reciente.
     const onEsc = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
+      if (e.key !== "Escape" || !layers.isTop(layer)) return;
+      const modal = document.querySelector('[aria-modal="true"]');
+      if (modal && !modal.contains(root.current)) return;
+      e.stopImmediatePropagation();
       e.preventDefault();
       close();
     };
+    const leave = layers.push(layer);
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("keydown", onEsc, true);
     if (keyboard.current) {
@@ -81,6 +90,7 @@ export function Popover({
       (checked ?? list.find((n) => !disabled(n)) ?? list[0])?.focus();
     }
     return () => {
+      leave();
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onEsc, true);
     };

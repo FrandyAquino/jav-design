@@ -133,3 +133,26 @@ test("ids y nombres de tema: lista blanca para selectores CSS y atributos", asyn
   for (const ok of ["Claro", "Alto contraste", "  Móvil  ", "x".repeat(32)]) assert.ok(isSafeThemeName(ok), ok);
   for (const bad of ["", "   ", "x".repeat(33), "a<b", "a{b}", "a`b", "a\\b", "a\nb", 7]) assert.ok(!isSafeThemeName(bad), String(bad));
 });
+
+test("isSafeHref: lista blanca de esquemas", async () => {
+  const { isSafeHref } = await import("../../../src/core/model/safe.ts");
+  for (const ok of ["https://jav.design/a?b=1#c", "http://x.io", "mailto:hola@jav.design", "tel:+34 600 00 00 00", "#precios", "/docs/inicio", "/"]) {
+    assert.ok(isSafeHref(ok), ok);
+  }
+  for (const bad of [
+    "javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<script>", "//evil.com", "https://x.io/\"onclick=1",
+    "https://x.io/'a", "https://x.io/`a", "ftp://x.io", "", " https://x.io", "#", "tel:12", `https://x.io/${"a".repeat(2000)}`,
+  ]) {
+    assert.ok(!isSafeHref(bad), bad);
+  }
+  assert.ok(!isSafeHref(42));
+});
+
+test("isSafeFontFile: nombres saneados", async () => {
+  const { isSafeFontFile } = await import("../../../src/core/model/safe.ts");
+  assert.ok(isSafeFontFile("AcmeSans-Bold.woff2"));
+  assert.ok(isSafeFontFile("Acme Sans (2).ttf"));
+  for (const bad of ["", "a/b.ttf", "a\\b.ttf", "a\nb.ttf", "a*/b.ttf", "x".repeat(81), " a.ttf", 'a".ttf', "a{b}.ttf"]) {
+    assert.ok(!isSafeFontFile(bad), JSON.stringify(bad));
+  }
+});

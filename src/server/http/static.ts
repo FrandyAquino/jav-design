@@ -14,7 +14,11 @@ export function securityHeaders(res: ServerResponse, host: string) {
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Content-Security-Policy", [
     "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: http: https:", "font-src 'self' data:",
+    "img-src 'self' data: blob: http: https:",
+    // Sin Google aquí a propósito (spec 011 · D4): sus fuentes llegan por /api/fonts/… (proxy local con caché),
+    // así funcionan sin red, html-to-image las puede incrustar en capturas y el navegador no habla con terceros.
+    // Las fuentes propias del documento van en `data:`.
+    "font-src 'self' data:",
     // Remote images are supported in documents and fetched by html-to-image for captures.
     `connect-src 'self' http: https: ws://${host}`, "object-src 'none'", "base-uri 'none'",
     "frame-ancestors 'none'", "form-action 'none'",

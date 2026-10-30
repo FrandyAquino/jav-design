@@ -16,6 +16,7 @@ import { LIBRARY_MIME, clearLibraryDrag, currentLibraryDrag, insertLibraryItem, 
 import { sendOps } from "../../services/net.ts";
 import { useEditor, type Camera, type Tool } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
+import { DocumentFonts } from "./DocumentFonts.tsx";
 import { NodeView } from "./NodeView.tsx";
 import { Overlay, type Guide } from "./Overlay.tsx";
 
@@ -638,6 +639,7 @@ export function Canvas() {
         {roots.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} />
+      <DocumentFonts />
       {doc && roots.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="flex max-w-[360px] animate-fade-in flex-col items-center px-6 text-center motion-reduce:animate-none">

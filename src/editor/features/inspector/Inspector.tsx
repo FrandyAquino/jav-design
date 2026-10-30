@@ -22,7 +22,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { type AlignMode, type DistributeAxis, alignBlocker, alignOps, distributeOps } from "../../../core/operations/edit.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
@@ -38,10 +38,14 @@ import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
+import { LinkField } from "./LinkField.tsx";
 import { PagePanel } from "./PagePanel.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
-import { ColorInput, Field, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, Switch, TextArea, TextInput, ToggleGroup, type ToggleOption } from "../../ui/fields.tsx";
+import { ColorInput, Field, Grid, NumberInput, Section, Segmented, SelectInput, SizeInput, Switch, TextInput, ToggleGroup, type ToggleOption } from "../../ui/fields.tsx";
+
+// Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
+const TextSection = lazy(() => import("./TextSection.tsx"));
 
 export function Inspector() {
   const tab = useEditor((s) => s.tab);
@@ -292,31 +296,9 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       )}
 
       {node.type === "text" && (
-        <Section title="Texto">
-          <TextArea value={node.text ?? ""} onCommit={(v) => commit({ text: v })} />
-          <Grid>
-            <NumberInput label="T" value={node.fontSize ?? 16} onCommit={(v) => commit({ fontSize: v })} />
-            <SelectInput
-              label="Peso de la fuente"
-              value={String(node.fontWeight ?? 400)}
-              onChange={(v) => commit({ fontWeight: Number(v) })}
-              options={["300", "400", "500", "600", "700", "800"].map((w) => ({ value: w, label: `Peso ${w}` }))}
-            />
-            <NumberInput label="LH" value={node.lineHeight ?? 1.4} onCommit={(v) => typeof v === "number" && commit({ lineHeight: v })} />
-            <NumberInput label="LS" value={node.letterSpacing ?? 0} onCommit={(v) => typeof v === "number" && commit({ letterSpacing: v || null })} />
-          </Grid>
-          <Segmented
-            label="Alineación del texto"
-            value={node.textAlign ?? "left"}
-            onChange={(v) => commit({ textAlign: v })}
-            options={[
-              { value: "left", label: "Izq." },
-              { value: "center", label: "Centro" },
-              { value: "right", label: "Der." },
-            ]}
-          />
-          <ColorInput modes={modes} value={node.color} onCommit={(v) => commit({ color: v })} />
-        </Section>
+        <Suspense fallback={<Section title="Texto" />}>
+          <TextSection id={id} node={node} modes={modes} />
+        </Suspense>
       )}
 
       {node.type === "icon" && (
@@ -385,6 +367,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
             onCommit={(v) => typeof v === "number" && commit({ opacity: v >= 100 ? null : Math.max(0, v) / 100 })}
           />
         </Grid>
+        {isFrame && <LinkField value={node.href} onCommit={(href) => sendOps([{ op: "update", id, props: { href } }], "Enlace")} />}
       </Section>
 
       <Section

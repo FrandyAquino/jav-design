@@ -7,6 +7,8 @@ import { z } from "zod";
 import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./storage/exports.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/operations/ops.ts";
 import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./api/guidelines.ts";
+import { omitFontData } from "../core/export/omitFontData.ts";
+import { CATEGORY_CODES } from "../core/render/googleFonts.ts";
 
 const PORT = Number(process.env.JAV_PORT ?? 4573);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -125,7 +127,8 @@ server.registerTool(
   {
     description:
       "Estado actual: documento activo, páginas (pages, activePage), selección del usuario, nodos de primer nivel de la página, " +
-      "componentes de todo el documento (con su page), ejes de tema (themes) y si el editor está abierto. Llámalo primero.",
+      "componentes de todo el documento (con su page), ejes de tema (themes), fuentes propias del documento (fonts: family, weights, italic) " +
+      "y si el editor está abierto. Llámalo primero.",
     inputSchema: { docId, page },
   },
   (args) => run(() => call("getState", args)),
@@ -198,6 +201,9 @@ server.registerTool(
       "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
       "Los ids son globales: un componente en «Componentes» se usa con instancias en cualquier otra página, incluso en el mismo lote.\n" +
       "- Imágenes del chat: src \"attachment:<id>\" en un nodo image coloca un adjunto (máx. 3 MB por imagen y 12 MB por lote).\n" +
+      "- Texto: fontFamily es una familia de Google Fonts por su nombre exacto del catálogo o una propia del documento (búscalas con jav_list_fonts); " +
+      "fontStyle, textDecoration, textTransform, verticalAlign, maxLines y href (texto o frame). Modo de tamaño con width/height (\"hug\", \"fill\" o número). " +
+      "Una familia desconocida sale en warnings con una sugerencia. Guía: jav_get_guidelines(\"typography\").\n" +
       "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,
@@ -234,6 +240,24 @@ server.registerTool(
       if (blockRemote()) assertNoRemoteUrls(args.ops);
       return call("batch", { ...args, agent: AGENT });
     }),
+);
+
+server.registerTool(
+  "jav_list_fonts",
+  {
+    description:
+      "Fuentes disponibles (solo lectura). document: las del documento (usadas por textos o propias) con source (propia, google o sistema), " +
+      "weights, italic y uses (textos que la usan). google: familias del catálogo de Google Fonts que coinciden con query/category " +
+      "(family, category, weights, italic), hasta limit; googleTotal cuenta todas las coincidencias. " +
+      "Usa el nombre exacto de family en fontFamily. No hay herramienta para subir fuentes: las propias solo las añade la persona desde el editor.",
+    inputSchema: {
+      query: z.string().max(64).optional().describe("Parte del nombre de la familia, sin distinguir mayúsculas ni acentos"),
+      category: z.enum(CATEGORY_CODES as [string, ...string[]]).optional(),
+      limit: z.number().int().min(1).max(50).optional().describe("Máximo de familias de Google (1–50; por defecto 20)"),
+      docId,
+    },
+  },
+  (args) => run(() => call("listFonts", args)),
 );
 
 server.registerTool(
@@ -341,14 +365,15 @@ server.registerTool(
   "jav_export_html",
   {
     description:
-      "Exporta un nodo (o, sin id, la página entera) como HTML autocontenido. Con path (.html) lo escribe en disco; si no, devuelve el HTML. " +
+      "Exporta un nodo (o, sin id, la página entera) como HTML autocontenido. Con path (.html) lo escribe en disco; si no, devuelve el HTML " +
+      "(sin los archivos de las fuentes propias, que solo van completos al escribir en disco). " +
       (sandboxed() ? `Solo puedes escribir dentro de ${EXPORT_ROOT} (path relativo a esa carpeta).` : "path absoluto; no pisa archivos ajenos salvo overwrite: true."),
     inputSchema: { docId, id: z.string().optional(), page, path: z.string().optional(), overwrite: z.boolean().optional() },
   },
   (args) =>
     run(async () => {
       const { html } = (await call("exportHtml", { docId: args.docId, id: args.id, page: args.page })) as { html: string };
-      if (!args.path) return html;
+      if (!args.path) return omitFontData(html).text;
       const target = exportTarget(args.path, { sandbox: sandboxed() });
       await writeGenerated(target, html, { allowedExt: [".html", ".htm"], overwrite: args.overwrite, sandboxRoot: sandboxed() ? EXPORT_ROOT : undefined });
       return `HTML escrito en ${target} (${html.length} bytes)`;
@@ -361,20 +386,35 @@ server.registerTool(
     description:
       "Exporta un frame como componente React + Tailwind CSS v4 (.tsx) más el tema del documento (@theme con sus tokens). " +
       "Los componentes Jav usados se generan como funciones con props para sus textos. Con dir escribe <Nombre>.tsx y <documento>.theme.css. " +
+      "fonts.googleHref es la hoja de Google Fonts para un <link> en index.html. Sin dir, las fuentes propias se omiten de la respuesta; con dir van completas. " +
       (sandboxed() ? `Solo puedes escribir dentro de ${EXPORT_ROOT} (dir relativo a esa carpeta).` : "dir absoluto; no pisa archivos ajenos salvo overwrite: true."),
     inputSchema: { docId, id: z.string(), dir: z.string().optional(), overwrite: z.boolean().optional() },
   },
   (args) =>
     run(async () => {
-      const out = (await call("exportReact", { docId: args.docId, id: args.id })) as { name: string; tsx: string; css: string; themeFile: string };
-      if (!args.dir) return `${out.tsx}\n/* ── ${out.themeFile} ── */\n${out.css}`;
+      const out = (await call("exportReact", { docId: args.docId, id: args.id })) as {
+        name: string;
+        tsx: string;
+        css: string;
+        themeFile: string;
+        fonts?: { googleHref?: string | null };
+      };
+      const googleHref = out.fonts?.googleHref ?? null;
+      const fontsLine = `fonts.googleHref: ${googleHref ? `${googleHref} (añade <link rel="stylesheet" href="${googleHref}"> en index.html)` : "null"}`;
+      if (!args.dir) {
+        const tsx = omitFontData(out.tsx);
+        const css = omitFontData(out.css);
+        const omitted = [...new Set([...tsx.omitted, ...css.omitted])];
+        const note = omitted.length ? `\nFuentes propias omitidas en esta respuesta (${omitted.join(", ")}): exporta con dir para incluirlas.` : "";
+        return `${tsx.text}\n/* ── ${out.themeFile} ── */\n${css.text}\n${fontsLine}${note}`;
+      }
       const dir = exportTarget(args.dir, { sandbox: sandboxed() });
       const tsxPath = join(dir, `${out.name}.tsx`);
       const cssPath = join(dir, out.themeFile);
       const sandboxRoot = sandboxed() ? EXPORT_ROOT : undefined;
       await writeGenerated(tsxPath, out.tsx, { allowedExt: [".tsx"], overwrite: args.overwrite, sandboxRoot });
       await writeGenerated(cssPath, out.css, { allowedExt: [".css"], overwrite: args.overwrite, sandboxRoot });
-      return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos.`;
+      return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos.\n${fontsLine}`;
     }),
 );
 

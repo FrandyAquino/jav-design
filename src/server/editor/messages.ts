@@ -1,5 +1,6 @@
 import type { WebSocket } from "ws";
 import type { AgentProvider, AgentRole } from "../../core/agents/chat.ts";
+import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import type { Variable } from "../../core/model/types.ts";
 import type { Op } from "../../core/operations/ops.ts";
@@ -29,6 +30,11 @@ export type EditorMessage =
   | { type: "selection"; ids: string[] }
   /** Parche de variables y/o ejes de tema (al menos uno); `null` borra. Un solo commit. */
   | { type: "variables"; variables?: Record<string, Variable | null>; themes?: Record<string, ThemeAxisInput | null> }
+  /**
+   * Fuentes propias (solo la persona, nunca los agentes): alta (`add`, base64 sin prefijo) y baja (`remove`, ids
+   * `f-…`) en un solo commit. Responde a este socket con `fonts:result` y el mismo `ref`.
+   */
+  | { type: "fonts"; ref?: string; add?: FontInput[]; remove?: string[] }
   | {
       type: "agent:send";
       ref: string;
@@ -106,6 +112,19 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
           ...(msg.themes !== undefined ? { themes: msg.themes } : {}),
           agent: USER,
         });
+      case "fonts": {
+        // `ref` solo sirve para emparejar la respuesta: corto y sin estructura.
+        const ref = typeof msg.ref === "string" ? msg.ref.slice(0, 64) : null;
+        try {
+          const result = (await rpc.setFonts({ add: msg.add, remove: msg.remove, agent: USER })) as { ids: string[]; warnings: string[] };
+          ws.send(JSON.stringify({ type: "fonts:result", ref, ok: true, ids: result.ids, warnings: result.warnings }));
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "fonts:result", ref, ok: false, error: err instanceof Error ? err.message : String(err) }));
+          // Y el aviso de siempre (`{type:"error"}` → showError).
+          throw err;
+        }
+        return;
+      }
       case "agent:send": {
         const attachments = attachmentsOf(msg.attachments);
         let thread: Awaited<ReturnType<typeof agents.send>>;

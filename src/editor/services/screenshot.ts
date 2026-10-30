@@ -3,6 +3,7 @@ import { pageById, pageOf } from "../../core/model/pages.ts";
 import { resolveColor } from "../../core/render/resolve.ts";
 import { waitForIcons } from "../lib/canvasIcons.ts";
 import { worldEl } from "../lib/dom.ts";
+import { waitForFonts } from "./fonts.ts";
 import { useEditor } from "../state/store.ts";
 
 /** Margen máximo de contexto (px de canvas), lado máximo de la imagen (px) y peso máximo de un adjunto. */
@@ -143,9 +144,12 @@ function base64ToBlob(data: string): Blob {
   return new Blob([bytes], { type: "image/png" });
 }
 
-/** Fuentes e iconos listos antes de capturar; devuelve el aviso si algún icono no llegó a tiempo. */
-async function settle(root: Element, label: string): Promise<string | null> {
-  const [, iconsReady] = await Promise.all([document.fonts.ready, waitForIcons(root)]);
+/**
+ * Fuentes (las de los textos de `root`, como mucho 3 s; después, la reserva) e iconos listos antes de
+ * capturar; devuelve el aviso si algún icono no llegó a tiempo.
+ */
+async function settle(root: HTMLElement, label: string): Promise<string | null> {
+  const [, iconsReady] = await Promise.all([waitForFonts(root, 3000), waitForIcons(root)]);
   if (iconsReady) return null;
   const warning = "algunos iconos no terminaron de cargar a tiempo (4 s) y pueden faltar en la captura";
   console.warn(`[jav] captura de ${label}: ${warning}`);

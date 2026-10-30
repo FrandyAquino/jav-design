@@ -1,9 +1,12 @@
 import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable } from "../render/resolve.ts";
-import { commentSafe, cssSafe, isSafeThemeId } from "../model/safe.ts";
+import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.ts";
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
-import { DEFAULT_FONT, defaultSize, safeFont, safeSrc, SIDE_OFFSET } from "../render/style.ts";
+import { DEFAULT_FONT, defaultSize, safeFont, safeSrc, SIDE_OFFSET, textClampStyle } from "../render/style.ts";
+import { fontSlug } from "../render/googleFonts.ts";
+import { linkOf } from "./exportHtml.ts";
+import { documentFontUsage, fontFaceCss, googleEntries, googleHref } from "./fonts.ts";
 import { locate, walk } from "../model/tree.ts";
 import type {
   JavDocument,
@@ -30,6 +33,11 @@ export interface ReactExport {
   css: string;
   /** Nombre sugerido para el tema; es el mismo para todo el documento, así exportar varias pantallas no lo pisa. */
   themeFile: string;
+  /**
+   * Fuentes del documento. `googleHref`: hoja css2 de las familias de Google usadas (sin Inter), para un
+   * `<link rel="stylesheet">` en index.html (un `@import` tras `tailwindcss` se descartaría); `null` si no hay.
+   */
+  fonts: { googleHref: string | null };
 }
 
 type Context = ParentLayout | "standalone";
@@ -187,6 +195,50 @@ function modeBlock(doc: JavDocument, axis: ThemeAxis, mode: string): string[] {
 
 const attrSelector = (axis: string, mode: string) => `[data-theme-${axis}="${mode}"]`;
 
+// ── Fuentes ────────────────────────────────────────────────────────────
+
+/** Slugs que ya son utilidades `font-*` de Tailwind (familias y pesos por defecto). */
+const RESERVED_FONT_SLUGS = new Set(["sans", "serif", "mono", "thin", "extralight", "light", "normal", "medium", "semibold", "bold", "extrabold", "black"]);
+
+const fontTokenCache = new WeakMap<JavDocument, Map<string, { family: string; slug: string }>>();
+
+/**
+ * Token `--font-<slug>` de cada familia del documento (usada por algún texto o subida como propia), salvo
+ * Inter (la de por defecto). Clave: familia en minúsculas. Un slug que choque con una utilidad `font-*`
+ * existente, con un peso del tema o con otra variable gana el sufijo `-font`; dos familias con el mismo
+ * slug, `-2`, `-3`…
+ */
+export function fontTokens(doc: JavDocument): Map<string, { family: string; slug: string }> {
+  const cached = fontTokenCache.get(doc);
+  if (cached) return cached;
+  const families = new Map<string, string>();
+  for (const family of documentFontUsage(doc).keys()) families.set(family.toLowerCase(), family);
+  for (const f of Object.values(doc.fonts ?? {})) {
+    if (typeof f.family === "string" && isSafeFont(f.family) && !f.family.startsWith("$") && !families.has(f.family.toLowerCase())) {
+      families.set(f.family.toLowerCase(), f.family);
+    }
+  }
+  families.delete(DEFAULT_FONT.toLowerCase());
+  // Custom properties que ya emite el tema (`--font-weight-semibold`, `--font-x` de una variable raw…).
+  const taken = new Set(Object.keys(doc.variables).map((name) => tokenProp(name, tokenKind(doc, name))));
+  const out = new Map<string, { family: string; slug: string }>();
+  for (const [key, family] of [...families].sort(([a], [b]) => a.localeCompare(b))) {
+    const base = fontSlug(family) || "font";
+    const clash = (s: string) => RESERVED_FONT_SLUGS.has(s) || /^\d/.test(s) || taken.has(`--font-${s}`) || taken.has(`--font-weight-${s}`);
+    let slug = clash(base) ? `${base}-font` : base;
+    for (let i = 2; taken.has(`--font-${slug}`); i++) slug = `${base}${clash(base) ? "-font" : ""}-${i}`;
+    taken.add(`--font-${slug}`);
+    out.set(key, { family, slug });
+  }
+  fontTokenCache.set(doc, out);
+  return out;
+}
+
+/** Hoja css2 de las familias de Google que usa el documento (sin Inter); `null` si no hay. */
+export function documentGoogleHref(doc: JavDocument): string | null {
+  return googleHref(googleEntries(doc, documentFontUsage(doc), { skipDefault: true }));
+}
+
 export function themeCss(doc: JavDocument): string {
   const theme: string[] = [];
   const root: string[] = [];
@@ -195,6 +247,9 @@ export function themeCss(doc: JavDocument): string {
     const kind = tokenKind(doc, name);
     const line = `  ${tokenProp(name, kind)}: ${cssValue(doc, name, v, v.value, defaults)};`;
     (kind === "raw" ? root : theme).push(line);
+  }
+  for (const { family, slug: fontToken } of [...fontTokens(doc).values()].sort((a, b) => a.slug.localeCompare(b.slug))) {
+    theme.push(`  --font-${fontToken}: "${family}", ui-sans-serif, system-ui, sans-serif;`);
   }
   const axes = safeAxes(doc);
   const dark = darkModeOf(axes);
@@ -206,7 +261,11 @@ export function themeCss(doc: JavDocument): string {
     header += `. Temas: ${list}. Aplica un tema con data-theme-${sample.axis.id}="${sample.mode.id}"`;
     header += dark ? ` o la clase .dark; "auto" sigue al sistema.` : ".";
   }
-  let css = `${header} */\n@theme {\n${theme.join("\n")}\n}\n`;
+  const google = documentGoogleHref(doc);
+  if (google) header += `${header.endsWith(".") ? "" : "."} Fuentes de Google: añade <link rel="stylesheet" href="${google}"> en index.html`;
+  // Fuentes propias en `data:` (un @font-face vale en cualquier posición de la hoja).
+  const faces = fontFaceCss(doc);
+  let css = `${header} */\n${faces.length ? `${faces.join("\n")}\n` : ""}@theme {\n${theme.join("\n")}\n}\n`;
   if (root.length) css += `\n:root {\n${root.join("\n")}\n}\n`;
 
   for (const axis of axes) {
@@ -244,8 +303,10 @@ class Builder {
    * CSS); solo los valores que se escriben resueltos (variables de otro tipo, fuentes, imágenes) los usan.
    */
   modes: ThemeModes;
+  fonts: Map<string, { family: string; slug: string }>;
   constructor(public doc: JavDocument) {
     this.modes = defaultModes(doc);
+    this.fonts = fontTokens(doc);
   }
 
   varName(v: unknown): string | null {
@@ -402,7 +463,10 @@ class Builder {
         if (weight !== 400) c.push(named[weight] ? `font-${named[weight]}` : `font-[${weight}]`);
       }
       const font = safeFont(this.doc, node.fontFamily, this.modes);
-      if (font !== DEFAULT_FONT) c.push(`font-['${arb(font)}']`);
+      if (font.toLowerCase() !== DEFAULT_FONT.toLowerCase()) {
+        const token = this.fonts.get(font.toLowerCase());
+        c.push(token ? `font-${token.slug}` : `font-['${arb(font)}']`);
+      }
       c.push(this.typeToken("leading", "lineHeight", node.lineHeight ?? 1.4, String));
       if (node.letterSpacing !== undefined && (this.varName(node.letterSpacing) || resolveNumber(this.doc, node.letterSpacing, 0, this.modes) !== 0)) {
         c.push(this.typeToken("tracking", "letterSpacing", node.letterSpacing, px));
@@ -410,6 +474,14 @@ class Builder {
       c.push(this.color("text", node.color ?? node.fill ?? "#111111"));
       if (node.textAlign && node.textAlign !== "left") c.push(`text-${node.textAlign}`);
       c.push((node.width ?? "hug") === "hug" ? "whitespace-pre" : "whitespace-pre-wrap", "wrap-anywhere");
+      if (node.fontStyle === "italic") c.push("italic");
+      if (node.textDecoration === "underline" || node.textDecoration === "line-through") c.push(node.textDecoration);
+      if (node.textTransform === "uppercase" || node.textTransform === "lowercase" || node.textTransform === "capitalize") c.push(node.textTransform);
+      // Igual que `nodeStyle`: con alto `hug` la alineación vertical no mueve nada.
+      const height = node.height ?? "hug";
+      const vertical = node.verticalAlign === "middle" ? "justify-center" : node.verticalAlign === "bottom" ? "justify-end" : null;
+      if (height !== "hug" && vertical && node.visible !== false) c.push("flex", "flex-col", vertical);
+      if (height !== "hug" && textClampStyle(node)) c.push("overflow-hidden");
     }
     if (node.type === "icon") c.push(this.color("text", node.color ?? node.fill ?? "currentColor"));
     return c;
@@ -547,7 +619,7 @@ class Generator {
    * JSX de un nodo. `modes` son los modos heredados; `from`, contra qué se comparan para marcar el tema
    * (en la raíz exportada, los predeterminados; en el resto, los heredados).
    */
-  node(node: JavNode, ctx: Context, indent: string, textBinding: Map<string, string> | undefined, modes: ThemeModes, from: ThemeModes = modes): string {
+  node(node: JavNode, ctx: Context, indent: string, textBinding: Map<string, string> | undefined, modes: ThemeModes, from: ThemeModes = modes, inLink = false): string {
     if (node.type === "instance") {
       const comp = node.ref ? locate(this.doc, node.ref)?.node : null;
       const probe = node.ref ? this.spec(node.ref, false) : null;
@@ -566,7 +638,7 @@ class Generator {
       }
       const expanded = expandInstance(this.doc, node);
       if (!expanded) return `${indent}{/* componente "${commentSafe(node.ref ?? "")}" no encontrado */}`;
-      return this.node(expanded, ctx, indent, undefined, modes, from);
+      return this.node(expanded, ctx, indent, undefined, modes, from, inLink);
     }
 
     const own = applyTheme(this.doc, modes, node.theme);
@@ -574,9 +646,20 @@ class Generator {
     this.b.modes = own;
     const classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node), ...(mark.dark ? ["dark"] : [])];
     const label = (node.name && node.type === "frame" ? ` ${jsxAttr("data-name", node.name)}` : "") + mark.attrs;
+    // Enlace: `<a>` en lugar de `<p>`/`<div>`; dentro de otro enlace se omite (`<a>` anidado no es HTML válido).
+    const href = linkOf(node);
+    const link = href && !inLink ? href : null;
+    const omitted = href && inLink ? `${indent}{/* enlace omitido: dentro de otro enlace */}\n` : "";
+    // `<a>` es inline: sin `flex`/`hidden`, `block` (como el `<p>`/`<div>` al que sustituye).
+    if (link && !classes.includes("flex") && !classes.includes("hidden")) classes.push("block");
+    const linkAttr = link ? ` ${jsxAttr("href", link)}${/^https?:/i.test(link) ? ' target="_blank" rel="noopener noreferrer"' : ""}` : "";
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
-      return `${indent}<p ${attr(classes)}${mark.attrs}>${prop ? `{${prop}}` : jsxText(node.text ?? "")}</p>`;
+      const tag = link ? "a" : "p";
+      const content = prop ? `{${prop}}` : jsxText(node.text ?? "");
+      const clamp = textClampStyle(node);
+      const inner = clamp ? `<span className="line-clamp-${clamp.WebkitLineClamp}">${content}</span>` : content;
+      return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${mark.attrs}>${inner}</${tag}>`;
     }
     if (node.type === "icon") {
       // Solo nombres de la lista de Lucide: un icono inexistente rompería el import.
@@ -587,10 +670,11 @@ class Generator {
     if (node.type === "image") {
       return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src, own) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)}${mark.attrs} />`;
     }
+    const tag = link ? "a" : "div";
     const kids = node.children ?? [];
-    if (!kids.length) return `${indent}<div ${attr(classes)}${label} />`;
-    const inner = kids.map((k) => this.node(k, node.layout ?? "none", indent + "  ", textBinding, own)).join("\n");
-    return `${indent}<div ${attr(classes)}${label}>\n${inner}\n${indent}</div>`;
+    if (!kids.length) return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${label} />`;
+    const inner = kids.map((k) => this.node(k, node.layout ?? "none", indent + "  ", textBinding, own, own, inLink || link !== null)).join("\n");
+    return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${label}>\n${inner}\n${indent}</${tag}>`;
   }
 
   componentSource(spec: ComponentSpec): string {
@@ -645,5 +729,5 @@ export function exportReact(doc: JavDocument, nodeId: string): ReactExport {
     imports +
     (components ? `${components}\n\n` : "") +
     `export function ${name}() {\n  return (\n${body}\n  );\n}\n`;
-  return { name, tsx, css: themeCss(doc), themeFile: themeFileName(doc) };
+  return { name, tsx, css: themeCss(doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(doc) } };
 }

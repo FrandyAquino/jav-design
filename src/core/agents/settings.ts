@@ -129,6 +129,7 @@ export const READ_TOOLS = [
   "jav_screenshot",
   "jav_list_documents",
   "jav_list_kits",
+  "jav_list_fonts",
 ];
 const DESIGN_TOOLS = ["jav_batch_design", "jav_set_variables", "jav_find_space", "jav_import_kit", "jav_undo"];
 const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];

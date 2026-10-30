@@ -398,3 +398,105 @@ test("temas · nombres de eje y modo con */ no rompen el comentario; ids inváli
   const tsx = exportReact(bad, "t6-dark").tsx;
   assert.doesNotMatch(tsx, /data-theme-x/);
 });
+
+// ── Tipografía (spec 011 · T7) ─────────────────────────────────────────
+
+/** WOFF2 mínimo: solo la firma (la exportación no lo decodifica). */
+const WOFF2_DATA = "d09GMgABAAAAAA==";
+
+function typographyDoc(): JavDocument {
+  return withScreen(
+    [
+      { id: "t7-play", type: "text", text: "Titular", fontFamily: "Playfair Display", fontWeight: 700, fontStyle: "italic", textDecoration: "underline", textTransform: "uppercase" },
+      { id: "t7-own", type: "text", text: "Propia", fontFamily: "Acme Sans" },
+      {
+        id: "t7-link",
+        type: "frame",
+        width: 200,
+        height: 40,
+        href: "https://jav.design/?a=1&b=2",
+        children: [{ id: "t7-inner", type: "text", text: "Dentro", href: "#ancla" }],
+      },
+      { id: "t7-clamp", type: "text", text: "Uno dos tres cuatro cinco", width: 120, height: 60, maxLines: 2, verticalAlign: "middle" },
+      { id: "t7-sys", type: "text", text: "Sistema", fontFamily: "Helvetica Neue" },
+      { id: "t7-bold", type: "text", text: "Bold", fontFamily: "Bold" },
+      { id: "t7-strike", type: "text", text: "Tachado", textDecoration: "line-through", textTransform: "capitalize", href: "mailto:hola@jav.design" },
+    ],
+    (doc) => {
+      doc.fonts = { "f-0123456789ab": { family: "Acme Sans", weight: 400, style: "normal", format: "woff2", data: WOFF2_DATA, file: "AcmeSans.woff2" } };
+    },
+  );
+}
+
+test("tipografía · exportHtml: <link> css2 con pesos/estilos usados, @font-face data:, <a>, recorte y vertical", () => {
+  const html = exportHtml(typographyDoc(), "t7-screen");
+  const link = /<link href="([^"]+)" rel="stylesheet">/.exec(html)?.[1].replace(/&amp;/g, "&");
+  assert.ok(link, html);
+  assert.match(link, /family=Playfair\+Display:ital,wght@1,700(&|$)/);
+  assert.match(link, /family=Inter:wght@400;500;600;700;800/);
+  assert.match(link, /display=swap/);
+  // Ni la propia ni la del sistema van a Google.
+  assert.doesNotMatch(link, /Acme|Helvetica|Bold/);
+  assert.match(html, /@font-face \{ font-family: "Acme Sans"; src: url\(data:font\/woff2;base64,d09GMgABAAAAAA==\) format\("woff2"\); font-weight: 400; font-style: normal; font-display: swap; \}/);
+  assert.match(html, /<a href="https:\/\/jav\.design\/\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer" style="[^"]*display:block/);
+  // mailto no abre otra pestaña.
+  assert.match(html, /<a href="mailto:hola@jav\.design" style=/);
+  // El texto con enlace dentro del frame enlazado se exporta sin <a>.
+  assert.match(html, /<!-- enlace omitido: dentro de otro enlace -->\n\s*<div style="[^"]*">Dentro<\/div>/);
+  assert.doesNotMatch(html, /href="#ancla"/);
+  assert.match(html, /<span style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">Uno dos/);
+  assert.match(html, /justify-content:center;overflow:hidden"[^>]*><span/);
+  assert.match(html, /font-style:italic;text-decoration-line:underline;text-transform:uppercase/);
+});
+
+test("tipografía · exportHtml: solo las fuentes de lo exportado; sin propias usadas no hay <style> de @font-face", () => {
+  const doc = typographyDoc();
+  const html = exportHtml(doc, "t7-sys");
+  assert.doesNotMatch(html, /@font-face|Playfair/);
+  assert.match(html, /css2\?family=Inter:wght@400;500;600;700;800&amp;display=swap/);
+});
+
+test("tipografía · exportReact: tokens --font-*, @font-face, googleHref y clases de D7", () => {
+  const out = exportReact(typographyDoc(), "t7-screen");
+  assert.equal(out.fonts.googleHref, "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&display=swap");
+  assert.match(out.css, /--font-playfair-display: "Playfair Display", ui-sans-serif, system-ui, sans-serif;/);
+  assert.match(out.css, /--font-acme-sans: "Acme Sans"/);
+  assert.match(out.css, /--font-helvetica-neue: "Helvetica Neue"/);
+  // `bold` chocaría con la utilidad de peso: sufijo -font.
+  assert.match(out.css, /--font-bold-font: "Bold"/);
+  assert.doesNotMatch(out.css, /--font-inter:/);
+  // Cabecera con el <link> y @font-face antes de @theme.
+  assert.ok(out.css.indexOf(`<link rel="stylesheet" href="${out.fonts.googleHref}">`) < out.css.indexOf("*/"));
+  assert.ok(out.css.indexOf("@font-face") > out.css.indexOf("*/") && out.css.indexOf("@font-face") < out.css.indexOf("@theme"));
+  assert.match(out.css, /url\(data:font\/woff2;base64,d09GMgABAAAAAA==\) format\("woff2"\)/);
+
+  assert.match(out.tsx, /<p className="[^"]*font-playfair-display[^"]*italic underline uppercase[^"]*">Titular<\/p>/);
+  assert.match(out.tsx, /font-acme-sans/);
+  assert.match(out.tsx, /font-helvetica-neue/);
+  assert.match(out.tsx, /font-bold-font/);
+  assert.doesNotMatch(out.tsx, /font-\['/);
+  assert.match(out.tsx, /<a href=\{"https:\/\/jav\.design\/\?a=1&b=2"\} target="_blank" rel="noopener noreferrer" className="[^"]*\bblock\b/);
+  assert.match(out.tsx, /\{\/\* enlace omitido: dentro de otro enlace \*\/\}\n\s*<p [^>]*>Dentro<\/p>/);
+  assert.match(out.tsx, /<p className="[^"]*flex flex-col justify-center overflow-hidden"><span className="line-clamp-2">Uno dos/);
+  assert.match(out.tsx, /<a href="mailto:hola@jav\.design" className="[^"]*line-through capitalize[^"]*\bblock\b/);
+  transformSync(out.tsx, { loader: "tsx" });
+});
+
+test("tipografía · exportReact: sin familias de Google, googleHref null; vertical sin efecto con alto hug", () => {
+  const doc = withScreen([{ id: "t7-a", type: "text", text: "A", verticalAlign: "bottom", maxLines: 3, width: 100 }]);
+  const out = exportReact(doc, "t7-screen");
+  assert.equal(out.fonts.googleHref, null);
+  assert.doesNotMatch(out.css, /Fuentes de Google|@font-face|--font-(?!weight-)/);
+  assert.match(out.tsx, /<span className="line-clamp-3">A<\/span>/);
+  assert.doesNotMatch(out.tsx, /justify-end|overflow-hidden/);
+});
+
+test("tipografía · href inválido o en un tipo sin enlace no genera <a>", () => {
+  const doc = withScreen([
+    { id: "t7-bad", type: "text", text: "Mal", href: "javascript:alert(1)" },
+    { id: "t7-rect", type: "rect", width: 10, height: 10, href: "https://jav.design" },
+  ]);
+  assert.doesNotMatch(exportHtml(doc, "t7-screen"), /<a |javascript:/);
+  const out = exportReact(doc, "t7-screen");
+  assert.doesNotMatch(out.tsx, /<a |javascript:/);
+});

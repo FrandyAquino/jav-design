@@ -137,3 +137,42 @@ test("nodeStyle y strokeShadows resuelven con los modos heredados y el theme pro
   assert.equal(nodeStyle(d, { ...node, theme: { modo: "oscuro" } }, "root").background, "#2E2C36");
   assert.deepEqual(strokeShadows(d, { color: "$line", width: 1 }, { modo: "oscuro" }), ["inset 0 0 0 1px #2E2C36"]);
 });
+
+test("texto: cursiva, decoración y mayúsculas; neutros sin CSS", async () => {
+  const { textClampStyle } = await import("../../../src/core/render/style.ts");
+  const s = nodeStyle(doc(), { id: "t", type: "text", text: "a", fontStyle: "italic", textDecoration: "line-through", textTransform: "uppercase" }, "root");
+  assert.equal(s.fontStyle, "italic");
+  assert.equal(s.textDecorationLine, "line-through");
+  assert.equal(s.textTransform, "uppercase");
+  const plain = nodeStyle(doc(), { id: "t", type: "text", text: "a", fontStyle: "normal", textDecoration: "none", textTransform: "none", verticalAlign: "top" }, "root");
+  for (const k of ["fontStyle", "textDecorationLine", "textTransform", "display", "justifyContent", "overflow"]) assert.equal(plain[k], undefined, k);
+  assert.equal(nodeStyle(doc(), { id: "t", type: "text", textDecoration: "underline" }, "root").textDecorationLine, "underline");
+  assert.equal(nodeStyle(doc(), { id: "t", type: "text", textTransform: "capitalize" }, "root").textTransform, "capitalize");
+  // Un rect con props de texto no las pinta.
+  assert.equal(nodeStyle(doc(), { id: "r", type: "rect", fontStyle: "italic" }, "root").fontStyle, undefined);
+  assert.equal(textClampStyle({ id: "r", type: "rect", maxLines: 2 }), null);
+});
+
+test("alineación vertical solo con alto fijo o fill", () => {
+  const fixed = nodeStyle(doc(), { id: "t", type: "text", width: 200, height: 80, verticalAlign: "middle" }, "root");
+  assert.equal(fixed.display, "flex");
+  assert.equal(fixed.flexDirection, "column");
+  assert.equal(fixed.justifyContent, "center");
+  assert.equal(nodeStyle(doc(), { id: "t", type: "text", width: 200, height: "fill", verticalAlign: "bottom" }, "vertical").justifyContent, "flex-end");
+  const hug = nodeStyle(doc(), { id: "t", type: "text", width: 200, verticalAlign: "bottom" }, "root");
+  assert.equal(hug.display, undefined);
+  assert.equal(hug.justifyContent, undefined);
+  const hidden = nodeStyle(doc(), { id: "t", type: "text", height: 40, visible: false, verticalAlign: "middle" }, "root");
+  assert.equal(hidden.display, "none");
+});
+
+test("textClampStyle y overflow con alto fijo + maxLines", async () => {
+  const { cssText, textClampStyle } = await import("../../../src/core/render/style.ts");
+  assert.equal(textClampStyle({ id: "t", type: "text" }), null);
+  assert.equal(textClampStyle({ id: "t", type: "text", maxLines: 0 }), null);
+  assert.equal(textClampStyle({ id: "t", type: "text", maxLines: 1.5 }), null);
+  const clamp = textClampStyle({ id: "t", type: "text", maxLines: 2 })!;
+  assert.equal(cssText(clamp), "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden");
+  assert.equal(nodeStyle(doc(), { id: "t", type: "text", width: 240, height: 48, maxLines: 2 }, "root").overflow, "hidden");
+  assert.equal(nodeStyle(doc(), { id: "t", type: "text", width: 240, maxLines: 2 }, "root").overflow, undefined);
+});

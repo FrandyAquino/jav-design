@@ -129,6 +129,11 @@ const DARK_PNG_B64 = makePng(440, 268, false, "dark-strip").toString("base64");
 
 /** Comprobaciones de los estados: cada fallo se imprime al momento y hace que el script salga con 1. */
 const failures: string[] = [];
+/** URLs pedidas por la página (CDP Network): los estados de fuentes comprueban que nada sale hacia Google. */
+const requests: string[] = [];
+/** Inter latin (OFL) de node_modules: hace de «Roboto» en la caché sembrada y de fuente subida en font-upload. */
+const INTER_WOFF2 = readFileSync(join(ROOT, "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"));
+const INTER_WOFF2_B64 = INTER_WOFF2.toString("base64");
 function expect(state: string, ok: boolean, message: string) {
   if (ok) return;
   failures.push(`${state}: ${message}`);
@@ -1696,6 +1701,378 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
       await p.key("Escape", "Escape", 27);
     },
   },
+  // ——— Spec 011 · Tipografía ———
+  "inspector-text": {
+    about: "Texto Inter seleccionado: Fuente «Inter · Google», peso, estilo, mayúsculas, vertical deshabilitada, «Ancho automático» y Enlace; sin «Truncar con …»",
+    run: async (p) => {
+      await selectTypeText(p);
+      const r = await p.eval<Record<string, boolean | string>>(`(() => {
+        const q = (s) => document.querySelector(s);
+        const sizing = q('[role="radiogroup"][aria-label="Tamaño del texto"] [role="radio"][aria-checked="true"]');
+        return {
+          font: !!q('button[aria-label="Fuente: Inter"]'),
+          tag: q('button[aria-label="Fuente: Inter"]')?.textContent ?? "",
+          weight: !!q('button[aria-label^="Peso de la fuente:"]'),
+          style: !!q('[role="group"][aria-label="Estilo del texto"]'),
+          caseGroup: !!q('[role="radiogroup"][aria-label="Mayúsculas y minúsculas"]'),
+          vertical: q('[role="radiogroup"][aria-label="Alineación vertical"]')?.getAttribute("aria-disabled") === "true",
+          sizing: sizing?.getAttribute("aria-label") ?? "",
+          link: !!q('input[placeholder="https://… o #seccion"]'),
+          truncate: [...document.querySelectorAll('[role="switch"]')].some((s) => s.textContent.includes("Truncar con")),
+        };
+      })()`);
+      expect("inspector-text", r.font === true, "no está el disparador «Fuente: Inter»");
+      expect("inspector-text", String(r.tag).includes("Google"), `la etiqueta de origen de Inter debía ser «Google»; dice «${r.tag}»`);
+      expect("inspector-text", r.weight === true, "no está «Peso de la fuente»");
+      expect("inspector-text", r.style === true, "no está el grupo «Estilo del texto»");
+      expect("inspector-text", r.caseGroup === true, "no está «Mayúsculas y minúsculas»");
+      expect("inspector-text", r.vertical === true, "«Alineación vertical» debía estar deshabilitada con alto automático");
+      expect("inspector-text", r.sizing === "Ancho automático", `«Tamaño del texto» debía marcar «Ancho automático»; marca «${r.sizing}»`);
+      expect("inspector-text", r.link === true, "no está el campo «Enlace»");
+      expect("inspector-text", r.truncate === false, "«Truncar con …» no debe salir en ancho automático");
+    },
+    after: dropTypeFrame,
+  },
+  "inspector-text-narrow": {
+    about: "Sección Texto con el panel derecho a 320 px: sin scroll horizontal en el panel ni en la página",
+    run: async (p) => {
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      await selectTypeText(p, { text: "Titular con una familia de nombre largo", fontFamily: "IBM Plex Sans Condensed" });
+      const r = await p.eval<{ panel: number[]; page: number[] } | null>(`(() => {
+        const el = document.querySelector('button[aria-label^="Fuente:"]');
+        const sc = el?.closest(".overflow-y-auto");
+        if (!sc) return null;
+        return { panel: [sc.scrollWidth, sc.clientWidth], page: [document.documentElement.scrollWidth, document.documentElement.clientWidth] };
+      })()`);
+      expect("inspector-text-narrow", !!r, "no encontré el panel con la sección Texto");
+      if (r) {
+        expect("inspector-text-narrow", r.panel[0]! <= r.panel[1]!, `scroll horizontal en el panel (${r.panel[0]} > ${r.panel[1]})`);
+        expect("inspector-text-narrow", r.page[0]! <= r.page[1]!, `scroll horizontal en la página (${r.page[0]} > ${r.page[1]})`);
+      }
+    },
+    after: dropTypeFrame,
+  },
+  "font-picker": {
+    about: "Selector de fuente abierto: búsqueda con foco, grupos, «Google Fonts · N», fila actual marcada; «Categoría» anidado se cierra con Esc sin cerrar el selector",
+    run: async (p) => {
+      await openFontPicker(p);
+      const r = await p.eval<{ dialog: boolean; focus: string; google: string; selected: string }>(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Elegir fuente"]');
+        const g = d?.querySelector('[role="group"][aria-label^="Google Fonts"]');
+        return {
+          dialog: !!d,
+          focus: document.activeElement?.getAttribute("aria-label") ?? "",
+          google: g?.getAttribute("aria-label") ?? "",
+          selected: d?.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? "",
+        };
+      })()`);
+      expect("font-picker", r.dialog, 'no se abrió role="dialog" «Elegir fuente»');
+      expect("font-picker", r.focus === "Buscar fuentes", `el foco debía estar en «Buscar fuentes»; está en «${r.focus}»`);
+      const n = Number(r.google.replace(/\D/g, ""));
+      expect("font-picker", n > 1000, `el grupo de Google debía tener más de 1.000 familias; dice «${r.google}»`);
+      expect("font-picker", r.selected.includes("Inter"), `la fila actual (aria-selected) debía ser Inter; es «${r.selected}»`);
+      // Popover anidado: Esc cierra solo «Categoría».
+      expect("font-picker", await p.click('[role="dialog"][aria-label="Elegir fuente"] button[aria-label^="Categoría:"]'), "no encontré «Categoría»");
+      expect("font-picker", await p.eval<boolean>(`!!document.querySelector('[role="menu"][aria-label="Categoría"]')`), "«Categoría» no abrió su menú");
+      await p.key("Escape", "Escape", 27);
+      await p.wait(150);
+      const nested = await p.eval<{ menu: boolean; dialog: boolean }>(`({ menu: !!document.querySelector('[role="menu"][aria-label="Categoría"]'), dialog: !!document.querySelector('[role="dialog"][aria-label="Elegir fuente"]') })`);
+      expect("font-picker", !nested.menu, "Esc no cerró el menú «Categoría»");
+      expect("font-picker", nested.dialog, "Esc en «Categoría» cerró también el selector de fuente");
+      await p.eval(`document.querySelector('input[aria-label="Buscar fuentes"]')?.focus()`);
+    },
+    after: closeTypeStates,
+  },
+  "font-picker-search": {
+    about: "Buscar «robo»: la primera de Google es «Roboto», pintada con su vista previa (caché sembrada, sin red)",
+    run: async (p) => {
+      await openFontPicker(p);
+      await p.eval(TYPE_FOCUSED("robo"));
+      await p.wait(1200); // 120 ms de retardo + hoja de vista previa + carga de la cara
+      const r = await p.eval<{ first: string; family: string }>(`(() => {
+        const o = document.querySelector('[role="group"][aria-label^="Google Fonts"] [role="option"]');
+        const span = o?.querySelector("span[data-tip]");
+        return { first: span?.textContent ?? "", family: span ? getComputedStyle(span).fontFamily : "" };
+      })()`);
+      expect("font-picker-search", r.first === "Roboto", `la primera opción de Google debía ser «Roboto»; es «${r.first}»`);
+      expect("font-picker-search", r.family.includes("Roboto"), `«Roboto» debía pintarse con su fuente; font-family «${r.family}»`);
+    },
+    after: closeTypeStates,
+  },
+  "font-picker-empty": {
+    about: "Buscar «zzzz»: «Ninguna fuente coincide con «zzzz».»",
+    run: async (p) => {
+      await openFontPicker(p);
+      await p.eval(TYPE_FOCUSED("zzzz"));
+      await p.wait(250);
+      const text = await p.eval<string>(`document.querySelector('[role="dialog"][aria-label="Elegir fuente"] [role="listbox"] [role="status"]')?.textContent ?? ""`);
+      expect("font-picker-empty", text === "Ninguna fuente coincide con «zzzz».", `mensaje de vacío inesperado: «${text}»`);
+    },
+    after: closeTypeStates,
+  },
+  "font-google-applied": {
+    about: "Enter sobre «Roboto»: el texto del canvas usa Roboto desde la caché local; ninguna petición a Google",
+    run: async (p) => {
+      requests.length = 0;
+      await openFontPicker(p);
+      await p.eval(TYPE_FOCUSED("robo"));
+      await p.wait(300);
+      // La activa es la primera opción de la lista; baja hasta «Roboto» si hay coincidencias antes.
+      for (let i = 0; i < 6; i++) {
+        const active = await p.eval<string>(`(() => { const i = document.querySelector('input[aria-label="Buscar fuentes"]'); const id = i?.getAttribute("aria-activedescendant"); return id ? document.getElementById(id)?.querySelector("span[data-tip]")?.textContent ?? "" : ""; })()`);
+        if (active === "Roboto") break;
+        await p.key("ArrowDown", "ArrowDown", 40);
+      }
+      await p.key("Enter", "Enter", 13);
+      await p.wait(1500);
+      const r = await p.eval<{ family: string; check: boolean; style: boolean; closed: boolean }>(`(async () => {
+        await document.fonts.load('16px "Roboto"');
+        const el = document.querySelector('[data-jav-world] [data-jav-id="${TYPE_TEXT}"]');
+        return {
+          family: el ? getComputedStyle(el).fontFamily : "",
+          check: document.fonts.check("16px Roboto"),
+          style: !!document.querySelector('style[data-jav-font="roboto"]'),
+          closed: !document.querySelector('[role="dialog"][aria-label="Elegir fuente"]'),
+        };
+      })()`);
+      expect("font-google-applied", r.closed, "Enter no cerró el selector");
+      expect("font-google-applied", /^"?Roboto"?/.test(r.family), `el texto del canvas debía empezar por "Roboto"; font-family «${r.family}»`);
+      expect("font-google-applied", r.check, "document.fonts.check('16px Roboto') es false");
+      expect("font-google-applied", r.style, 'falta <style data-jav-font="roboto">');
+      const google = requests.filter((u) => /googleapis\.com|gstatic\.com/.test(u));
+      expect("font-google-applied", google.length === 0, `peticiones a Google desde la página: ${google.join(", ")}`);
+      await p.eval(`document.querySelector('button[aria-label^="Fuente:"]')?.scrollIntoView({ block: "center" })`);
+    },
+    after: dropTypeFrame,
+  },
+  "font-offline": {
+    about: "«Lobster» sin conexión (fuera de la caché): línea de estado en el Inspector y nota en el selector",
+    run: async (p) => {
+      await selectTypeText(p, { fontFamily: "Lobster" });
+      await p.wait(800);
+      const line = await p.eval<string>(`[...document.querySelectorAll('aside [role="status"]')].map((x) => x.textContent).find((t) => t.includes("Lobster")) ?? ""`);
+      expect("font-offline", line.startsWith("Sin conexión: «Lobster»"), `esperaba «Sin conexión: «Lobster»…» en el Inspector; dice «${line}»`);
+      await openFontPicker(p, false);
+      await p.wait(1500); // las vistas previas fallan sin red: aparece la nota
+      const note = await p.eval<boolean>(`[...document.querySelectorAll('[role="dialog"][aria-label="Elegir fuente"] [role="status"]')].some((x) => x.textContent.startsWith("Sin conexión: las fuentes"))`);
+      expect("font-offline", note, "falta la nota de sin conexión bajo «Google Fonts» en el selector");
+      // La captura muestra la línea de estado del Inspector (la nota del selector sale en font-picker).
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
+    },
+    after: dropTypeFrame,
+  },
+  "font-unknown": {
+    about: "«Helvetica Neue» (ni Google ni documento): etiqueta «Sistema» y aviso",
+    run: async (p) => {
+      await selectTypeText(p, { fontFamily: "Helvetica Neue" });
+      await p.wait(400);
+      const r = await p.eval<{ tag: string; line: string }>(`({
+        tag: document.querySelector('button[aria-label="Fuente: Helvetica Neue"]')?.textContent ?? "",
+        line: [...document.querySelectorAll('aside [role="status"]')].map((x) => x.textContent).find((t) => t.includes("Helvetica Neue")) ?? "",
+      })`);
+      expect("font-unknown", r.tag.includes("Sistema"), `la etiqueta debía ser «Sistema»; el disparador dice «${r.tag}»`);
+      expect("font-unknown", r.line.includes("no está en Google Fonts ni en el documento"), `falta el aviso de familia desconocida; dice «${r.line}»`);
+    },
+    after: dropTypeFrame,
+  },
+  "font-upload": {
+    about: "Subir «AcmeSans-Bold.woff2»: diálogo «Nueva fuente» con «Acme Sans» y «700 · Negrita»; «Peso» anidado se cierra con Esc sin cerrar el diálogo",
+    run: async (p) => {
+      await openFontPicker(p);
+      expect("font-upload", await p.eval<boolean>(UPLOAD_FILE("AcmeSans-Bold.woff2", INTER_WOFF2_B64, "font/woff2")), "no encontré el input de archivo del selector");
+      await p.wait(1000);
+      const r = await p.eval<{ dialog: boolean; family: string; weight: string }>(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Nueva fuente"]');
+        return {
+          dialog: !!d,
+          family: [...(d?.querySelectorAll("label") ?? [])].find((l) => l.textContent.startsWith("Familia"))?.querySelector("input")?.value ?? "",
+          weight: d?.querySelector('button[aria-label^="Peso:"]')?.getAttribute("aria-label") ?? "",
+        };
+      })()`);
+      expect("font-upload", r.dialog, 'no se abrió role="dialog" «Nueva fuente»');
+      expect("font-upload", r.family === "Acme Sans", `familia propuesta «${r.family}»; esperaba «Acme Sans»`);
+      expect("font-upload", r.weight === "Peso: 700 · Negrita", `peso propuesto «${r.weight}»; esperaba «700 · Negrita»`);
+      // Popover anidado: Esc cierra solo «Peso».
+      expect("font-upload", await p.click('[role="dialog"][aria-label="Nueva fuente"] button[aria-label^="Peso:"]'), "no encontré «Peso»");
+      expect("font-upload", await p.eval<boolean>(`!!document.querySelector('[role="menu"][aria-label="Peso"]')`), "«Peso» no abrió su menú");
+      await p.key("Escape", "Escape", 27);
+      await p.wait(150);
+      const nested = await p.eval<{ menu: boolean; dialog: boolean }>(`({ menu: !!document.querySelector('[role="menu"][aria-label="Peso"]'), dialog: !!document.querySelector('[role="dialog"][aria-label="Nueva fuente"]') })`);
+      expect("font-upload", !nested.menu, "Esc no cerró el menú «Peso»");
+      expect("font-upload", nested.dialog, "Esc en «Peso» cerró también el diálogo «Nueva fuente»");
+    },
+    after: async (p) => {
+      // «Añadir fuente» → vuelve al selector con «Acme Sans» en «Fuentes propias»; luego se quita desde su menú «…».
+      await p.eval(`(() => { const b = document.querySelector('[role="dialog"][aria-label="Nueva fuente"] button[type="submit"]'); if (b) { const el = b; ${CLICK} } })()`);
+      await p.wait(1200);
+      const state = await rpc<{ fonts?: { family: string }[] }>("getState", {});
+      expect("font-upload", !!state.fonts?.some((f) => f.family === "Acme Sans"), `getState.fonts no incluye «Acme Sans»: ${JSON.stringify(state.fonts)}`);
+      await openFontPicker(p, false);
+      const own = await p.eval<boolean>(`[...document.querySelectorAll('[role="group"][aria-label="Fuentes propias"] [role="option"]')].some((o) => o.textContent.includes("Acme Sans"))`);
+      expect("font-upload", own, "«Acme Sans» no aparece en el grupo «Fuentes propias»");
+      if (await p.click('button[aria-label="Opciones de «Acme Sans»"]')) {
+        await p.eval(`(() => { const b = [...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent.includes("Quitar del documento")); if (b) { const el = b; ${CLICK} } })()`);
+        await p.wait(800);
+      }
+      const left = await rpc<{ fonts?: { family: string }[] }>("getState", {});
+      expect("font-upload", !left.fonts?.length, `«Quitar del documento» no quitó la fuente: ${JSON.stringify(left.fonts)}`);
+      await closeTypeStates(p);
+    },
+  },
+  "font-upload-error": {
+    about: "Un PNG llamado «falsa.ttf»: error por archivo y «Añadir fuente» deshabilitado",
+    run: async (p) => {
+      await openFontPicker(p);
+      expect("font-upload-error", await p.eval<boolean>(UPLOAD_FILE("falsa.ttf", makePng(8, 8).toString("base64"), "font/ttf")), "no encontré el input de archivo del selector");
+      await p.wait(800);
+      const r = await p.eval<{ alert: string; disabled: boolean | null }>(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Nueva fuente"]');
+        return { alert: d?.querySelector('[role="alert"]')?.textContent ?? "", disabled: d?.querySelector('button[type="submit"]')?.disabled ?? null };
+      })()`);
+      expect("font-upload-error", r.alert === "El archivo no es una fuente válida (TTF, OTF, WOFF o WOFF2).", `error inesperado: «${r.alert}»`);
+      expect("font-upload-error", r.disabled === true, "«Añadir fuente» debía estar deshabilitado");
+    },
+    after: closeTypeStates,
+  },
+  "text-style": {
+    about: "Cursiva + Subrayado + MAYÚSCULAS desde el Inspector; luego Tachado apaga Subrayado",
+    run: async (p) => {
+      await selectTypeText(p);
+      await p.click('[role="group"][aria-label="Estilo del texto"] button[aria-label="Cursiva"]');
+      await p.wait(300);
+      await p.click('[role="group"][aria-label="Estilo del texto"] button[aria-label="Subrayado"]');
+      await p.wait(300);
+      await p.click('[role="radiogroup"][aria-label="Mayúsculas y minúsculas"] [aria-label="MAYÚSCULAS"]');
+      await p.wait(400);
+      const s = await p.eval<{ style: string; deco: string; transform: string; pressed: string[] }>(`(() => {
+        const el = document.querySelector('[data-jav-world] [data-jav-id="${TYPE_TEXT}"]');
+        const cs = el ? getComputedStyle(el) : null;
+        return {
+          style: cs?.fontStyle ?? "", deco: cs?.textDecorationLine ?? "", transform: cs?.textTransform ?? "",
+          pressed: [...document.querySelectorAll('[role="group"][aria-label="Estilo del texto"] button[aria-pressed="true"]')].map((b) => b.getAttribute("aria-label")),
+        };
+      })()`);
+      expect("text-style", s.style === "italic", `fontStyle «${s.style}»; esperaba italic`);
+      expect("text-style", s.deco === "underline", `textDecorationLine «${s.deco}»; esperaba underline`);
+      expect("text-style", s.transform === "uppercase", `textTransform «${s.transform}»; esperaba uppercase`);
+      expect("text-style", s.pressed.includes("Cursiva") && s.pressed.includes("Subrayado"), `aria-pressed: ${JSON.stringify(s.pressed)}`);
+      await p.click('[role="group"][aria-label="Estilo del texto"] button[aria-label="Tachado"]');
+      await p.wait(400);
+      const t = await p.eval<{ under: string | null; strike: string | null; deco: string }>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Estilo del texto"]');
+        const el = document.querySelector('[data-jav-world] [data-jav-id="${TYPE_TEXT}"]');
+        return { under: g?.querySelector('[aria-label="Subrayado"]')?.getAttribute("aria-pressed") ?? null, strike: g?.querySelector('[aria-label="Tachado"]')?.getAttribute("aria-pressed") ?? null, deco: el ? getComputedStyle(el).textDecorationLine : "" };
+      })()`);
+      expect("text-style", t.under === "false" && t.strike === "true", `Tachado debía apagar Subrayado; Subrayado=${t.under} Tachado=${t.strike}`);
+      expect("text-style", t.deco === "line-through", `textDecorationLine «${t.deco}» tras Tachado`);
+    },
+    after: dropTypeFrame,
+  },
+  "text-sizing": {
+    about: "«Alto automático»: ancho numérico y sin alto, crece con un texto largo; «Fijo»: los dos numéricos",
+    run: async (p) => {
+      await selectTypeText(p);
+      await p.click('[role="radiogroup"][aria-label="Tamaño del texto"] [aria-label="Alto automático"]');
+      await p.wait(500);
+      const a = await typeNode();
+      expect("text-sizing", typeof a.width === "number" && a.height === undefined, `alto automático: width=${JSON.stringify(a.width)} height=${JSON.stringify(a.height)}`);
+      const h0 = await p.eval<number>(`document.querySelector('[data-jav-world] [data-jav-id="${TYPE_TEXT}"]')?.offsetHeight ?? 0`);
+      await rpcBatch([{ op: "update", id: TYPE_TEXT, props: { text: LONG_TEXT } }]);
+      await p.wait(500);
+      const h1 = await p.eval<number>(`document.querySelector('[data-jav-world] [data-jav-id="${TYPE_TEXT}"]')?.offsetHeight ?? 0`);
+      expect("text-sizing", h1 > h0, `con un texto largo el alto debía crecer (${h0} → ${h1})`);
+      await p.click('[role="radiogroup"][aria-label="Tamaño del texto"] [aria-label="Fijo"]');
+      await p.wait(500);
+      const f = await typeNode();
+      expect("text-sizing", typeof f.width === "number" && typeof f.height === "number", `fijo: width=${JSON.stringify(f.width)} height=${JSON.stringify(f.height)}`);
+    },
+    after: dropTypeFrame,
+  },
+  "text-truncate": {
+    about: "Fijo 240×48 con texto largo, «Truncar con …» y 2 líneas: line-clamp 2 y «…» en el canvas",
+    run: async (p) => {
+      await selectTypeText(p, { text: LONG_TEXT, fontSize: 16, width: 240, height: 48 });
+      const on = await p.eval<boolean>(`(() => { const s = [...document.querySelectorAll('[role="switch"]')].find((x) => x.textContent.includes("Truncar con")); if (!s) return false; const el = s; ${CLICK} return true; })()`);
+      expect("text-truncate", on, "no encontré «Truncar con …»");
+      await p.wait(500);
+      await p.eval(`(() => { const el = document.querySelector('input[aria-label="Máximo de líneas"]'); if (!el) return; el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "2"); el.dispatchEvent(new Event("input", { bubbles: true })); el.blur(); })()`);
+      await p.wait(500);
+      const r = await p.eval<{ clamp: string; sh: number; ch: number } | null>(`(() => {
+        const span = document.querySelector('[data-jav-world] [data-jav-id="${TYPE_TEXT}"] > span');
+        if (!span) return null;
+        return { clamp: getComputedStyle(span).webkitLineClamp, sh: span.scrollHeight, ch: span.clientHeight };
+      })()`);
+      expect("text-truncate", !!r, "el texto no tiene el span de recorte");
+      if (r) {
+        expect("text-truncate", r.clamp === "2", `-webkit-line-clamp «${r.clamp}»; esperaba 2`);
+        expect("text-truncate", r.sh > r.ch, `el texto no se recorta (scrollHeight ${r.sh} ≤ clientHeight ${r.ch})`);
+      }
+    },
+    after: dropTypeFrame,
+  },
+  "text-vertical-middle": {
+    about: "Fijo 240×120 con «Centro» vertical: el texto queda centrado en el nodo (±1 px)",
+    run: async (p) => {
+      await selectTypeText(p, { text: "Centrado", fontSize: 20, width: 240, height: 120 });
+      await p.click('[role="radiogroup"][aria-label="Alineación vertical"] [aria-label="Centro"]');
+      await p.wait(500);
+      const r = await p.eval<{ node: number; text: number } | null>(`(() => {
+        const el = document.querySelector('[data-jav-world] [data-jav-id="${TYPE_TEXT}"]');
+        if (!el) return null;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const t = range.getBoundingClientRect();
+        const n = el.getBoundingClientRect();
+        return { node: n.top + n.height / 2, text: t.top + t.height / 2 };
+      })()`);
+      expect("text-vertical-middle", !!r && Math.abs(r.node - r.text) <= 1, `el centro del texto (${r?.text.toFixed(1)}) no coincide con el del nodo (${r?.node.toFixed(1)})`);
+    },
+    after: dropTypeFrame,
+  },
+  "text-link": {
+    about: "Enlace «javascript:alert(1)» rechazado con su motivo; «https://jav.design» se guarda (data-jav-href, sin <a> en el canvas)",
+    run: async (p) => {
+      await selectTypeText(p);
+      await setLink(p, "javascript:alert(1)");
+      const bad = await p.eval<string>(`document.querySelector('aside [role="alert"]')?.textContent ?? ""`);
+      expect("text-link", bad.startsWith("Usa https://"), `falta el error del enlace; dice «${bad}»`);
+      expect("text-link", (await typeNode()).href === undefined, "un enlace inválido llegó al documento");
+      // Captura intermedia del error (la final muestra el enlace guardado).
+      const shot = await send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(OUT, "text-link-error.png"), Buffer.from(String(shot.result?.data), "base64"));
+      await setLink(p, "https://jav.design");
+      const r = await p.eval<{ remove: boolean; href: string | null; anchors: number }>(`({
+        remove: !!document.querySelector('button[aria-label="Quitar enlace"]'),
+        href: document.querySelector('[data-jav-world] [data-jav-id="${TYPE_TEXT}"]')?.getAttribute("data-jav-href") ?? null,
+        anchors: document.querySelectorAll('[data-jav-world] a[href]').length,
+      })`);
+      expect("text-link", r.remove, "falta «Quitar enlace»");
+      expect("text-link", r.href === "https://jav.design", `data-jav-href «${r.href}»`);
+      expect("text-link", r.anchors === 0, `hay ${r.anchors} <a href> en el canvas`);
+    },
+    after: dropTypeFrame,
+  },
+  "font-screenshot": {
+    about: "jav_screenshot (RPC) de un frame con Roboto: imagen sin errores y la fuente servida desde /api/fonts/google/files/",
+    run: async (p) => {
+      await selectTypeText(p, { fontFamily: "Roboto", text: "Roboto en la captura", fontSize: 32 });
+      await p.wait(1000);
+      requests.length = 0;
+      let shot: { data?: string; width?: number } | null = null;
+      try {
+        shot = await rpc<{ data?: string; width?: number }>("screenshot", { id: TYPE_FRAME });
+      } catch (err) {
+        expect("font-screenshot", false, `screenshot falló: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      expect("font-screenshot", !!shot?.data && (shot.width ?? 0) > 0, "screenshot no devolvió imagen");
+      if (shot?.data) writeFileSync(join(OUT, "font-screenshot-rpc.png"), Buffer.from(shot.data, "base64"));
+      const files = requests.filter((u) => u.includes("/api/fonts/google/files/"));
+      expect("font-screenshot", files.length > 0, "la captura no incrustó la fuente desde /api/fonts/google/files/");
+    },
+    after: dropTypeFrame,
+  },
 };
 
 /** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
@@ -1761,6 +2138,104 @@ async function selectShotLayout(p: Page) {
   if (!(await p.click('[data-layer-id="shot-layout"]'))) throw new Error("no encontré la capa shot-layout");
   await p.wait(300);
 }
+// ——— Ayudantes de los estados de la spec 011 (tipografía) ———
+
+const TYPE_FRAME = "shot-type";
+const TYPE_TEXT = "shot-type-text";
+const LONG_TEXT = "Un texto largo de prueba para ver cómo crece el bloque hacia abajo cuando el ancho es fijo y cómo se corta con puntos suspensivos al llegar al máximo de líneas.";
+let typeSeeded = false;
+
+/** Quita el frame de tipografía (si se sembró). */
+async function dropTypeFrame() {
+  if (!typeSeeded) return;
+  typeSeeded = false;
+  await rpcBatch([{ op: "delete", id: TYPE_FRAME }]).catch(() => undefined);
+}
+
+/** Cierra popovers (uno por Esc: Popover anidado) y quita el frame de tipografía. */
+async function closeTypeStates(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropTypeFrame();
+}
+
+/**
+ * Siembra por RPC un frame blanco con un texto (`props` sobre los valores por defecto), lo encuadra (⇧2), selecciona
+ * el texto desde Capas y deja la sección «Texto» del Inspector a la vista.
+ */
+async function selectTypeText(p: Page, props: Record<string, unknown> = {}) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropTypeFrame();
+  await rpcBatch([
+    {
+      op: "insert",
+      node: {
+        id: TYPE_FRAME, type: "frame", name: "Tipografía", x: 0, y: 20000, width: 560, height: 280, layout: "vertical", padding: 40, gap: 16, fill: "#ffffff",
+        children: [{ id: TYPE_TEXT, type: "text", name: "Texto de prueba", text: "Tipografía de prueba", fontSize: 28, color: "#111111", ...props }],
+      },
+    },
+  ]);
+  typeSeeded = true;
+  await p.wait(2900); // deja pasar el resaltado de agente
+  await selectLayer(p, TYPE_FRAME);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  await selectLayer(p, TYPE_TEXT, [TYPE_FRAME]);
+  await p.tab("Diseño");
+  // La sección Texto se carga diferida (arrastra el catálogo de Google).
+  await until(() => p.eval<boolean>(`!!document.querySelector('button[aria-label^="Fuente:"]')`), 8000, "la sección Texto del Inspector");
+  await p.eval(`(() => {
+    const t = document.querySelector('button[aria-label^="Fuente:"]');
+    const sc = t?.closest(".overflow-y-auto");
+    if (!t || !sc) return;
+    sc.scrollTop += t.getBoundingClientRect().top - sc.getBoundingClientRect().top - 120;
+  })()`);
+  await p.wait(200);
+}
+
+/** Abre el selector de fuente (con `select`, antes siembra y selecciona el texto). Si ya está abierto, no lo cierra. */
+async function openFontPicker(p: Page, select = true) {
+  if (select) await selectTypeText(p);
+  const open = () => p.eval<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Elegir fuente"]')`);
+  if (!(await open())) await p.click('button[aria-label^="Fuente:"]');
+  await p.wait(400);
+  if (!(await open())) throw new Error("no se abrió el selector de fuente");
+}
+
+/** Elige un archivo (bytes en base64) en el input oculto del selector, como lo haría el diálogo del sistema. */
+const UPLOAD_FILE = (name: string, b64: string, type: string) => `(() => {
+  const input = document.querySelector('[role="dialog"][aria-label="Elegir fuente"] input[type="file"]');
+  if (!input) return false;
+  const bin = atob(${JSON.stringify(b64)});
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const dt = new DataTransfer();
+  dt.items.add(new File([bytes], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
+  input.files = dt.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+})()`;
+
+/** Nodo de texto de prueba tal como está en el documento (RPC). */
+async function typeNode(): Promise<Record<string, unknown>> {
+  const r = await rpc<{ nodes: Record<string, unknown>[] }>("getNodes", { ids: [TYPE_TEXT] });
+  return r.nodes[0] ?? {};
+}
+
+/** Escribe en «Enlace» y sale del campo (se guarda al perder el foco). */
+async function setLink(p: Page, value: string) {
+  await p.eval(`(() => {
+    const el = document.querySelector('input[placeholder="https://… o #seccion"]');
+    if (!el) return false;
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.blur();
+    return true;
+  })()`);
+  await p.wait(500);
+}
+
 // ——— Ayudantes de los estados de la spec 009 ———
 
 /** Frame de prueba para el chat vacío y el borrado: nombre de más de 32 caracteres para ver el recorte. */
@@ -1971,9 +2446,14 @@ const KEEP_FOCUS = new Set([
   "inspector-select-menu",
   "canvas-empty-agent",
   "libraries-focus",
+  "font-picker",
+  "font-picker-search",
+  "font-picker-empty",
+  "font-upload",
+  "font-upload-error",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["inspector-text-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
@@ -2068,10 +2548,23 @@ if (requested.some((s) => s.startsWith("agent-markdown"))) seedMarkdownThread(jo
   });
   writeFileSync(file, JSON.stringify(threads));
 }
+// Caché de fuentes sembrada (spec 011): sin red, «Roboto» está «descargada» (con los bytes de Inter latin) y
+// cualquier otra familia de Google queda «sin conexión». Determinista y sin tocar ~/.jav-design/fonts.
+const fontsCache = join(tmp, "fonts");
+{
+  for (const d of [fontsCache, join(fontsCache, "css"), join(fontsCache, "files")]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  const id = createHash("sha256").update("ui-shots:roboto").digest("hex").slice(0, 32);
+  writeFileSync(join(fontsCache, "files", `${id}.woff2`), INTER_WOFF2, { mode: 0o600 });
+  const face = (style: string) =>
+    `@font-face {\n  font-family: "Roboto";\n  font-style: ${style};\n  font-weight: 100 900;\n  font-display: swap;\n  src: url(/api/fonts/google/files/${id}.woff2) format("woff2");\n}`;
+  const css = `/* Roboto · Google Fonts vía Jav Design (sembrada por ui-shots) */\n${face("normal")}\n`;
+  writeFileSync(join(fontsCache, "css", "roboto.css"), css, { mode: 0o600 });
+  writeFileSync(join(fontsCache, "css", "roboto.preview.css"), css, { mode: 0o600 });
+}
 children.push(
   spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs },
+    env: { ...process.env, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache },
     stdio: "ignore",
     detached: true, // grupo propio: tsx lanza a node como hijo y hay que matar a los dos
   }),
@@ -2126,6 +2619,7 @@ ws.onmessage = (e) => {
     waiting.get(m.id)!(m);
     waiting.delete(m.id);
   }
+  if (m.method === "Network.requestWillBeSent") requests.push(String(m.params.request.url));
   if (m.method === "Runtime.exceptionThrown") errors.push(String(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).split("\n")[0]);
 };
 const send = (method: string, params: object = {}) =>
@@ -2191,6 +2685,7 @@ const page: Page = {
 };
 
 await send("Runtime.enable");
+await send("Network.enable");
 await page.viewport();
 await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.")) localStorage.removeItem(k); })()`);
 await page.reload();

@@ -136,3 +136,93 @@ test("repairDocument descarta themes que no es una lista", () => {
   assert.equal(d.pages[0].children[0].theme, undefined);
   validateDocument(d);
 });
+
+// Cabeceras mínimas: los esquemas solo miran los magic bytes de `data`.
+const B64_WOFF2 = Buffer.from("wOF2" + "\0".repeat(60), "latin1").toString("base64");
+const B64_TTF = Buffer.from([0, 1, 0, 0, ...new Array(60).fill(0)]).toString("base64");
+const B64_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(56).fill(0)]).toString("base64");
+const font = (over: Record<string, unknown> = {}) => ({ family: "Acme Sans", weight: 400, style: "normal", format: "woff2", data: B64_WOFF2, ...over });
+const fontId = (n: number) => `f-${n.toString(16).padStart(12, "0")}`;
+
+test("documentos de documents/ validan y repairDocument no cambia nada", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = new URL("../../../documents/", import.meta.url);
+  let files: string[] = [];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith(".jav"));
+  } catch {
+    return;
+  }
+  for (const f of files) {
+    const raw = JSON.parse(readFileSync(new URL(f, dir), "utf8"));
+    // Los v1 se migran en memoria al validar: se compara a partir del documento ya migrado.
+    validateDocument(raw);
+    const before = structuredClone(raw);
+    assert.deepEqual(repairDocument(raw), [], f);
+    assert.deepEqual(raw, before, f);
+    assert.ok(!("fonts" in raw), f);
+  }
+});
+
+test("props de texto nuevas: válidas e inválidas", () => {
+  const ok = { type: "text", text: "a", fontStyle: "italic", textDecoration: "line-through", textTransform: "capitalize", verticalAlign: "middle", maxLines: 20, href: "#a" };
+  assert.equal(parseNodeInput(ok).maxLines, 20);
+  for (const bad of [{ maxLines: 0 }, { maxLines: 21 }, { maxLines: 1.5 }, { textDecoration: "blink" }, { fontStyle: "oblique" }, { textTransform: "small-caps" }, { verticalAlign: "center" }]) {
+    assert.throws(() => parseNodeInput({ type: "text", ...bad }), JSON.stringify(bad));
+  }
+  assert.deepEqual(parseUpdateProps({ fontStyle: null, href: null }), { fontStyle: null, href: null });
+});
+
+test("href: válidos e inválidos con mensaje", () => {
+  for (const href of ["https://jav.design", "mailto:a@b.c", "tel:+34 600 000 000", "#ancla", "/ruta/x"]) {
+    assert.equal(parseNodeInput({ type: "frame", href }).href, href);
+  }
+  for (const href of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<b>", "//evil.com", 'https://a.b/"x', `https://a.b/${"x".repeat(2000)}`]) {
+    assert.throws(() => parseNodeInput({ type: "text", href }), /href inválido: usa https:\/\/, mailto:, tel:, #ancla o una ruta que empiece por \//);
+  }
+});
+
+test("fonts: un registro válido pasa sin cambios", () => {
+  const d = { ...doc([]), fonts: { [fontId(1)]: font(), [fontId(2)]: font({ weight: 700, format: "ttf", data: B64_TTF, file: "Acme-Bold.ttf" }) } } as JavDocument;
+  const before = structuredClone(d);
+  validateDocument(d);
+  assert.deepEqual(repairDocument(d), []);
+  assert.deepEqual(d, before);
+});
+
+test("fonts: rechazos de validateDocument", () => {
+  const withFonts = (fonts: unknown) => ({ ...doc([]), fonts }) as unknown as JavDocument;
+  const reserved = JSON.parse(`{"__proto__": ${JSON.stringify(font())}}`);
+  assert.throws(() => validateDocument(withFonts(reserved)), /clave reservada/);
+  assert.throws(() => validateDocument(withFonts({ "f-xyz": font() })), /id de fuente inválido/);
+  assert.throws(() => validateDocument(withFonts({ [fontId(1)]: font({ data: "no es base64!" }) })), /base64 inválido/);
+  assert.throws(() => validateDocument(withFonts({ [fontId(1)]: font({ data: B64_PNG }) })), /no es una fuente válida/);
+  assert.throws(() => validateDocument(withFonts({ [fontId(1)]: font({ format: "ttf" }) })), /no ttf/);
+  assert.throws(() => validateDocument(withFonts({ [fontId(1)]: font({ family: "$var" }) })), /Familia/);
+  assert.throws(() => validateDocument(withFonts({ [fontId(1)]: font({ extra: 1 }) })));
+  const many = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [fontId(i), font({ weight: i + 1 })]));
+  assert.throws(() => validateDocument(withFonts(many)), /máximo 16/);
+  assert.throws(() => validateDocument(withFonts({ [fontId(1)]: font(), [fontId(2)]: font({ family: "acme sans" }) })), /Ya existe «acme sans» 400 normal/);
+  // 7 archivos de casi 4 MB superan los 24 MB.
+  const big = "d09GMgAA" + "A".repeat(Math.ceil((4 * 1024 * 1024) / 3) * 4 - 8);
+  const heavy = Object.fromEntries(Array.from({ length: 7 }, (_, i) => [fontId(i), font({ weight: (i + 1) * 100, data: big })]));
+  assert.throws(() => validateDocument(withFonts(heavy)), /superarían 24 MB/);
+});
+
+test("repairDocument descarta solo la fuente mala", () => {
+  const d = { ...doc([]), fonts: { [fontId(1)]: font(), [fontId(2)]: font({ data: B64_PNG, weight: 700 }), [fontId(3)]: font() } } as JavDocument;
+  assert.deepEqual(repairDocument(d), [`fuente ${fontId(2)}`, `fuente ${fontId(3)}`]);
+  assert.deepEqual(Object.keys(d.fonts!), [fontId(1)]);
+  validateDocument(d);
+  const all = { ...doc([]), fonts: { [fontId(1)]: font({ data: B64_PNG }) } } as JavDocument;
+  assert.deepEqual(repairDocument(all), [`fuente ${fontId(1)}`]);
+  assert.ok(!("fonts" in all));
+  const notObject = { ...doc([]), fonts: [1] } as unknown as JavDocument;
+  assert.deepEqual(repairDocument(notObject), ["fonts"]);
+});
+
+test("repairDocument quita props de texto inválidas", () => {
+  const d = doc([{ id: "t", type: "text", text: "a", maxLines: 50, href: "javascript:x", fontStyle: "italic" } as unknown as JavNode]);
+  assert.deepEqual(repairDocument(d), ["t.maxLines", "t.href"]);
+  assert.equal(d.pages[0].children[0].fontStyle, "italic");
+});

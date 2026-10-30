@@ -11,6 +11,18 @@ const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 
 const ALIGN: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", stretch: "stretch" };
 const JUSTIFY: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", between: "space-between" };
+const VERTICAL: Record<string, string | undefined> = { middle: "center", bottom: "flex-end" };
+const TRANSFORMS = { uppercase: 1, lowercase: 1, capitalize: 1 };
+
+/**
+ * Estilo del `<span>` interior que corta un texto en `maxLines` líneas con «…» (canvas, HTML y React lo
+ * envuelven igual). `null` sin `maxLines` válido o si el nodo no es un texto.
+ */
+export function textClampStyle(node: JavNode): Css | null {
+  const n = node.maxLines;
+  if (node.type !== "text" || typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 20) return null;
+  return { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: n, overflow: "hidden" };
+}
 
 export function defaultSize(node: JavNode, axis: "width" | "height"): Size {
   switch (node.type) {
@@ -129,6 +141,17 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     s.textAlign = node.textAlign ?? "left";
     s.whiteSpace = width === "hug" ? "pre" : "pre-wrap";
     s.overflowWrap = "anywhere";
+    if (node.fontStyle === "italic") s.fontStyle = "italic";
+    if (node.textDecoration === "underline" || node.textDecoration === "line-through") s.textDecorationLine = node.textDecoration;
+    if (node.textTransform && node.textTransform !== "none" && Object.hasOwn(TRANSFORMS, node.textTransform)) s.textTransform = node.textTransform;
+    // Con alto `hug` la caja mide lo que el texto: alinear en vertical no movería nada.
+    const vertical = height !== "hug" && node.verticalAlign && Object.hasOwn(VERTICAL, node.verticalAlign) ? VERTICAL[node.verticalAlign] : undefined;
+    if (vertical && s.display !== "none") {
+      s.display = "flex";
+      s.flexDirection = "column";
+      s.justifyContent = vertical;
+    }
+    if (textClampStyle(node) && height !== "hug") s.overflow = "hidden";
   }
   if (node.type === "icon") {
     s.color = resolveColor(doc, node.color ?? node.fill, m) ?? "currentColor";

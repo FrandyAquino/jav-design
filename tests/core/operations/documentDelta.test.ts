@@ -120,3 +120,28 @@ test("los ejes de tema viajan en la raíz del delta, ida y vuelta", () => {
   const bad: DocumentDelta = { root: [{ path: ["themes"], value: { modo: 1 } }], nodes: [], removed: [] };
   assert.throws(() => applyDocumentDelta(before, bad), /documento incremental inválido/);
 });
+
+test("fuentes propias: el delta de raíz solo lleva la fuente que cambia, ida y vuelta", () => {
+  const face = (weight: number, data: string) => ({ family: "Acme Sans", weight, style: "normal" as const, format: "woff2" as const, data });
+  const base = blankDocument("Fuentes");
+  const one = { ...base, fonts: { "f-000000000001": face(400, `d09GMg${"A".repeat(50_000)}`) } };
+  const two = { ...one, fonts: { ...one.fonts, "f-000000000002": face(700, "d09GMgBB") } };
+  const delta = createDocumentDelta(one, two);
+  assert.deepEqual(delta.root, [{ path: ["fonts", "f-000000000002"], value: face(700, "d09GMgBB") }]);
+  assert.ok(JSON.stringify(delta).length < 400, "no reenvía las demás fuentes");
+  assert.deepEqual(applyDocumentDelta(one, wire(delta)), two);
+  assert.deepEqual(applyDocumentDelta(two, wire(createDocumentDelta(two, one))), one);
+  // Sin fuentes ↔ con fuentes.
+  assert.deepEqual(applyDocumentDelta(base, wire(createDocumentDelta(base, one))), one);
+  const back = applyDocumentDelta(one, wire(createDocumentDelta(one, base)));
+  assert.deepEqual(back, base);
+  assert.ok(!("fonts" in back));
+});
+
+test("una raíz con fonts que no es objeto se rechaza", () => {
+  const base = blankDocument("Fuentes");
+  for (const value of [[], "x", 1, null]) {
+    const delta: DocumentDelta = { root: [{ path: ["fonts"], value }], nodes: [], removed: [] };
+    assert.throws(() => applyDocumentDelta(base, delta), /documento incremental inválido/);
+  }
+});

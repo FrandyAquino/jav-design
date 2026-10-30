@@ -3,6 +3,7 @@ import type { AgentProvider, AgentRole, AttachmentType, ChatAttachment, ChatThre
 import { sniffImage } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { applyDocumentDelta, type DocumentDelta } from "../../core/operations/documentDelta.ts";
+import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "../state/store.ts";
@@ -20,7 +21,8 @@ type ServerMessage =
   | { type: "agent:removed"; id: string }
   | { type: "agent:started"; ref: string; threadId: string }
   | { type: "agent:error"; ref: string; message: string }
-  | { type: "presence"; entry: Omit<AgentPresence, "at"> };
+  | { type: "presence"; entry: Omit<AgentPresence, "at"> }
+  | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string };
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -84,6 +86,83 @@ export const importKit = (kit: string, includeDemo = true) => send({ type: "kit"
 export const setVariables = (variables?: Record<string, Variable | null>, themes?: Record<string, ThemeAxisInput | null>) =>
   send({ type: "variables", ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 export const publishSelection = (ids: string[]) => send({ type: "selection", ids });
+
+export interface FontsResult {
+  ids: string[];
+  warnings: string[];
+}
+
+interface PendingFonts {
+  resolve: (r: FontsResult) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+/** Peticiones `fonts` sin respuesta, por `ref` (el servidor contesta `fonts:result` con el mismo `ref`). */
+const pendingFonts = new Map<string, PendingFonts>();
+
+function settleFonts(ref: string, result: { ok: true; value: FontsResult } | { ok: false; error: Error }) {
+  const p = pendingFonts.get(ref);
+  if (!p) return;
+  pendingFonts.delete(ref);
+  clearTimeout(p.timer);
+  if (result.ok) p.resolve(result.value);
+  else p.reject(result.error);
+}
+
+function sendFonts(body: { add?: FontInput[]; remove?: string[] }): Promise<FontsResult> {
+  if (socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor: no se pudieron guardar las fuentes."));
+  const ref = Math.random().toString(36).slice(2);
+  return new Promise<FontsResult>((resolve, reject) => {
+    pendingFonts.set(ref, {
+      resolve,
+      reject,
+      timer: setTimeout(() => settleFonts(ref, { ok: false, error: new Error("El servidor no confirmó las fuentes a tiempo.") }), 60_000),
+    });
+    send({ type: "fonts", ref, ...body });
+  });
+}
+
+/** Base64 por mensaje: el WebSocket admite 25 MB por mensaje (16 archivos de 4 MB son ~85 MB en base64). */
+const FONTS_CHUNK_CHARS = 18 * 1024 * 1024;
+/** Elementos por lista que acepta el servidor en un mensaje `fonts`. */
+const FONTS_CHUNK_ITEMS = 16;
+
+/** Trocea `add` en lotes de ≤ 18 MB de base64 y ≤ 16 archivos (puro, exportado para pruebas). */
+export function chunkFontInputs<T extends { data: string }>(inputs: readonly T[], maxChars = FONTS_CHUNK_CHARS, maxItems = FONTS_CHUNK_ITEMS): T[][] {
+  const chunks: T[][] = [];
+  let current: T[] = [];
+  let size = 0;
+  for (const input of inputs) {
+    if (current.length > 0 && (size + input.data.length > maxChars || current.length >= maxItems)) {
+      chunks.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(input);
+    size += input.data.length;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
+/**
+ * Añade fuentes propias al documento. Si no caben en un mensaje se mandan en varios, uno detrás de otro
+ * (cada uno es su commit); el primero que falle detiene el resto. Devuelve los ids y avisos de todos.
+ */
+export async function addFonts(inputs: FontInput[]): Promise<FontsResult> {
+  const out: FontsResult = { ids: [], warnings: [] };
+  for (const chunk of chunkFontInputs(inputs)) {
+    const r = await sendFonts({ add: chunk });
+    out.ids.push(...r.ids);
+    out.warnings.push(...r.warnings);
+  }
+  return out;
+}
+
+/** Quita archivos de fuente del documento (un commit; se deshace con ⌘Z). `warnings` trae los textos afectados. */
+export function removeFonts(ids: string[]): Promise<FontsResult> {
+  return sendFonts({ remove: ids.slice(0, FONTS_CHUNK_ITEMS) });
+}
 
 let pendingRef = "";
 type AgentErrorListener = (ref: string, message: string) => void;
@@ -255,6 +334,10 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "agent:error":
       for (const listener of agentErrorListeners) listener(msg.ref, msg.message);
       return;
+    case "fonts:result":
+      if (msg.ok) settleFonts(msg.ref, { ok: true, value: { ids: msg.ids ?? [], warnings: msg.warnings ?? [] } });
+      else settleFonts(msg.ref, { ok: false, error: new Error(msg.error ?? "No se pudieron guardar las fuentes.") });
+      return;
     case "error":
       // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.
       if (pendingPage && typeof msg.message === "string" && msg.message.includes(`"${pendingPage.page}"`)) pendingPage = null;
@@ -314,6 +397,9 @@ export function connect() {
       if (stopped || socket !== ws) return;
       clearTimeout(snapshotTimer);
       useEditor.setState({ connected: false });
+      for (const ref of [...pendingFonts.keys()]) {
+        settleFonts(ref, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar las fuentes.") });
+      }
       retry = setTimeout(open, 1200);
     };
   };
