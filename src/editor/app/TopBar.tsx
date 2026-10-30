@@ -64,6 +64,9 @@ function PanelsToggle() {
 const TEMPLATES = [
   { id: "starter", name: "Jav Kit", detail: "Estilo Jav + dashboard de ejemplo" },
   { id: "shadcn", name: "shadcn/ui", detail: "Kit neutral de shadcn + login de ejemplo" },
+  { id: "arc", name: "Arc", detail: "Componentes de uiarc.dev + ajustes" },
+  { id: "arc-blocks", name: "Arc · Bloques", detail: "Arc y sus bloques + landing" },
+  { id: "arc-ai", name: "Arc · IA", detail: "Arc y sus piezas de IA + chat" },
   { id: "blank", name: "En blanco", detail: "Solo las variables Jav" },
 ];
 

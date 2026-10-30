@@ -149,8 +149,10 @@ server.registerTool(
 server.registerTool(
   "jav_create_document",
   {
-    description: "Crea un documento nuevo y lo activa. template: 'blank' (solo variables Jav), 'starter' (Jav Kit + dashboard) o 'shadcn' (kit shadcn/ui + login de ejemplo).",
-    inputSchema: { name: z.string(), template: z.enum(["blank", "starter", "shadcn"]).optional() },
+    description:
+      "Crea un documento nuevo y lo activa. template: 'blank' (solo variables Jav), 'starter' (Jav Kit + dashboard), 'shadcn' (kit shadcn/ui + login de ejemplo), " +
+      "'arc' (componentes de Arc + ajustes), 'arc-blocks' (Arc y sus bloques + landing) o 'arc-ai' (Arc y sus widgets y bloques de IA + chat).",
+    inputSchema: { name: z.string(), template: z.enum(["blank", "starter", "shadcn", "arc", "arc-blocks", "arc-ai"]).optional() },
   },
   (args) => run(() => call("createDocument", args)),
 );

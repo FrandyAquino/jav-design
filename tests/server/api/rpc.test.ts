@@ -388,6 +388,13 @@ test("importKit trae antes las dependencias que faltan, cada una en su commit", 
   assert.equal(at(again, "dependencies"), undefined);
 });
 
+test("createDocument con una plantilla de Arc incluye el kit Arc que necesita", async () => {
+  const res = await rpc.createDocument({ name: "Plantilla Arc IA", template: "arc-ai" });
+  const doc = await store.get(String(at(res, "id")));
+  assert.deepEqual(doc.pages[0].children.map((n) => n.id), ["arc-kit", "arc-ai-kit", "arc-ai-demo"]);
+  assert.equal(doc.themes?.map((a) => a.id).join(), "modo,acento");
+});
+
 // ── Fuentes (spec 011 · T8) ────────────────────────────────────────────
 
 const INTER_WOFF2 = join(process.cwd(), "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2");
