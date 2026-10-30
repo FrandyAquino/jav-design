@@ -180,6 +180,9 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
   - [x] Tanda 1 · overlays: Dialog, Alert Dialog, Sheet, Drawer, Popover, Tooltip, Hover Card, Dropdown Menu, Context Menu, Command, Sonner.
   - [ ] Tanda 2 · navegación · Tanda 3 · datos · Tanda 4 · formularios restantes.
 - [ ] Nuevos kits propios (2–3) con identidades distintas.
+- [ ] Kit Arc (uiarc.dev, 377 piezas) en `core/library/arc/`, variables `arc.*` con Claro/Oscuro y eje Acento.
+  - [x] Tanda 1 · acciones, campos y controles (36 componentes) y unos ajustes de ejemplo.
+  - [ ] Tanda 2 · Data y Feedback · Tanda 3 · Disclosure y overlays · Tanda 4 · bloques · Tanda 5 · gráficas y Special.
 - [ ] Más familias de iconos (Material Symbols, Phosphor).
 
 ### 5.5 Generación de assets con IA · `server` `editor`

@@ -1,0 +1,139 @@
+import type { JavNode } from "../../model/types.ts";
+import { ARC_ACTIONS, ARC_BUTTONS } from "./actions.ts";
+import { ARC_AVATARS, ARC_BADGES, ARC_CHOICES, ARC_TOGGLES } from "./controls.ts";
+import { ARC_TEXT_FIELDS } from "./inputs.ts";
+import { row, section, SHADOW_RAISED, t } from "./parts.ts";
+
+export { ARC_THEMES, ARC_VARIABLES } from "./tokens.ts";
+
+/**
+ * Kit Arc (uiarc.dev), redibujado con nodos de Jav en su estado de reposo: sin hover, foco ni animación.
+ * Uso personal con licencia Pro: no publiques este código.
+ */
+export const ARC_KIT: JavNode = {
+  id: "arc-kit",
+  type: "frame",
+  name: "Arc · Kit",
+  x: 0,
+  y: 0,
+  width: 560,
+  layout: "vertical",
+  gap: "$arc.space.8",
+  padding: "$arc.space.10",
+  fill: "$arc.background",
+  radius: "$arc.radius.surface",
+  stroke: { color: "$arc.border", width: 1 },
+  children: [
+    {
+      id: "arc-kit-head",
+      type: "frame",
+      width: "fill",
+      layout: "vertical",
+      gap: "$arc.space.1",
+      children: [
+        t("arc-kit-title", "Arc", { fontFamily: "$arc.font.display", fontSize: "$arc.text.size.2xl", fontWeight: "$arc.text.weight.medium", letterSpacing: -0.84, lineHeight: "$arc.text.leading.display" }),
+        t("arc-kit-sub", "Componentes de uiarc.dev · claro/oscuro y 8 acentos", { color: "$arc.text-muted" }),
+      ],
+    },
+    section("arc-sec-buttons", "Button", [
+      row("arc-row-buttons", [ARC_BUTTONS.primary, ARC_BUTTONS.secondary, ARC_BUTTONS.ghost, ARC_BUTTONS.danger]),
+      row("arc-row-button-sizes", [ARC_BUTTONS.small, ARC_BUTTONS.large, ARC_BUTTONS.icon]),
+    ]),
+    section("arc-sec-actions", "Acciones", [row("arc-row-actions", Object.values(ARC_ACTIONS))]),
+    section("arc-sec-fields", "Campos", Object.values(ARC_TEXT_FIELDS)),
+    section("arc-sec-toggles", "Checkbox y Switch", [row("arc-row-checkboxes", [ARC_TOGGLES.checkboxOn, ARC_TOGGLES.checkboxOff], 16), row("arc-row-switches", [ARC_TOGGLES.switchOn, ARC_TOGGLES.switchOff], 24)]),
+    section("arc-sec-choices", "Selección", Object.values(ARC_CHOICES)),
+    section("arc-sec-badges", "Badge y Avatar", [row("arc-row-badges", ARC_BADGES, 8), row("arc-row-avatars", ARC_AVATARS)]),
+  ],
+};
+
+const field = (id: string, ref: string, overrides?: Record<string, Record<string, unknown>>): JavNode => ({ id, type: "instance", ref, width: "fill", ...(overrides ? { overrides } : {}) });
+
+/** Pantalla de ejemplo construida solo con instancias del kit. */
+export const ARC_DEMO: JavNode = {
+  id: "arc-demo",
+  type: "frame",
+  name: "Arc · Ajustes del proyecto",
+  x: 680,
+  y: 0,
+  width: 1280,
+  height: 860,
+  layout: "vertical",
+  align: "center",
+  justify: "center",
+  fill: "$arc.surface-muted",
+  radius: "$arc.radius.surface",
+  clip: true,
+  children: [
+    {
+      id: "arc-demo-card",
+      type: "frame",
+      name: "Panel",
+      width: 640,
+      layout: "vertical",
+      gap: "$arc.space.6",
+      padding: "$arc.space.8",
+      radius: "$arc.radius.panel",
+      fill: "$arc.surface",
+      stroke: { color: "$arc.border", width: 1 },
+      shadow: SHADOW_RAISED,
+      children: [
+        {
+          id: "arc-demo-header",
+          type: "frame",
+          name: "Encabezado",
+          width: "fill",
+          layout: "vertical",
+          gap: "$arc.space.2",
+          children: [
+            t("arc-demo-title", "Ajustes del proyecto", { fontFamily: "$arc.font.display", fontSize: "$arc.text.size.2xl", fontWeight: "$arc.text.weight.medium", letterSpacing: -0.84, lineHeight: "$arc.text.leading.display" }),
+            t("arc-demo-desc", "Cambia el nombre, el plan y cómo trabaja tu equipo.", { color: "$arc.text-secondary" }),
+          ],
+        },
+        {
+          id: "arc-demo-tabs",
+          type: "instance",
+          ref: "arc-segmented",
+          overrides: { "arc-segmented-day-label": { text: "Perfil" }, "arc-segmented-week-label": { text: "General" }, "arc-segmented-month-label": { text: "Facturación" } },
+        },
+        {
+          id: "arc-demo-fields",
+          type: "frame",
+          name: "Campos",
+          width: "fill",
+          layout: "horizontal",
+          gap: "$arc.space.4",
+          children: [field("arc-demo-name", "arc-input", { "arc-input-hint": { visible: false } }), field("arc-demo-zone", "arc-select")],
+        },
+        field("arc-demo-plan", "arc-radio-cards"),
+        {
+          id: "arc-demo-switches",
+          type: "frame",
+          name: "Preferencias",
+          width: "fill",
+          layout: "horizontal",
+          gap: "$arc.space.6",
+          children: [
+            { id: "arc-demo-compact", type: "instance", ref: "arc-switch" },
+            { id: "arc-demo-sounds", type: "instance", ref: "arc-switch-off", overrides: { "arc-switch-off-label": { text: "Notificaciones" } } },
+          ],
+        },
+        {
+          id: "arc-demo-footer",
+          type: "frame",
+          name: "Acciones",
+          width: "fill",
+          layout: "horizontal",
+          justify: "end",
+          gap: "$arc.space.2",
+          padding: ["$arc.space.6", 0, 0, 0],
+          stroke: { color: "$arc.border", width: 1, sides: ["top"] },
+          children: [
+            { id: "arc-demo-cancel", type: "instance", ref: "arc-button-secondary" },
+            { id: "arc-demo-save", type: "instance", ref: "arc-button" },
+          ],
+        },
+      ],
+    },
+  ],
+};

@@ -6,6 +6,7 @@ import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
+import { ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
 export interface Kit {
   id: string;
@@ -36,6 +37,15 @@ export const KITS: Record<string, Kit> = {
     themes: SHADCN_THEMES,
     kit: SHADCN_KIT,
     demo: SHADCN_DEMO,
+  },
+  arc: {
+    id: "arc",
+    name: "Arc",
+    description: "Arc (uiarc.dev): Button (4 variantes y 3 tamaños), Button Group, Split Button, Copy Button, Input, Textarea, Password, Search, Number, Select, Tag Input, Checkbox, Switch, Radio Group, Radio Cards, Segmented Control, Slider, Chip Group, Rating, Badge (5 tonos) y Avatar. Variables `arc.*` con Claro/Oscuro y 8 acentos, y unos ajustes de ejemplo.",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_KIT,
+    demo: ARC_DEMO,
   },
   // Kits convertidos desde documentos con scripts/doc-to-kit.ts.
   ...Object.fromEntries(GENERATED_KITS.map((k) => [k.id, k])),

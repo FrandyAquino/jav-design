@@ -19,6 +19,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npx tsx scripts/factory-eval.ts [--live]` | Evaluación de la fábrica: 12 controles de seguridad; `--live` mide a los revisores con defectos sembrados. |
 | `npx tsx scripts/gen-lucide-icons.ts` | Regenera `src/core/render/lucideIcons.gen.ts` al actualizar lucide-react. |
 | `npx tsx scripts/gen-google-fonts.ts` | Regenera el catálogo de Google Fonts embebido (`src/core/render/googleFonts.gen.ts`). |
+| `npx tsx scripts/doc-to-kit.ts <doc> --id x --prefix x-` | Convierte un documento `.jav` (una raíz con componentes y otra con la demo) en un kit de `src/core/library/generated/`. `--check` solo valida. |
 
 Variables del servidor para fuentes: `JAV_FONTS_CACHE_DIR` (caché de hojas y woff2 de Google; por defecto `~/.jav-design/fonts`) y `JAV_FONTS_OFFLINE=1` (no pide nada a la red; solo sirve lo que ya está en caché).
 
@@ -37,7 +38,7 @@ src/
     operations/  applyOps (lotes atómicos), edición (pegar, agrupar, alinear), informe de lotes, delta de documento.
     render/      nodeStyle (CSS), resolución de instancias y variables, iconos Lucide.
     export/      Exportación HTML y React + Tailwind v4.
-    library/     Kits (Jav, shadcn), documento inicial, catálogo de librerías.
+    library/     Kits (Jav, shadcn, Arc en `arc/`, convertidos en `generated/`), documento inicial, catálogo de librerías.
     agents/      Modelo del chat (hilos, roles, adjuntos) y ajustes de agentes (modelos, esfuerzo, permisos).
   server/      Node. Fuente de verdad de los documentos.
     main.ts      Raíz de composición: crea servicios, los conecta y arranca HTTP + WebSocket. Entrypoint.

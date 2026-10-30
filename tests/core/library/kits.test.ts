@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { exportReact } from "../../../src/core/export/exportReact.ts";
 import { importKit, KIT_IDS, kitById, kitDocument } from "../../../src/core/library/kits.ts";
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
-import { expandInstance, findResolved } from "../../../src/core/render/resolve.ts";
+import { expandInstance, findResolved, resolveValue } from "../../../src/core/render/resolve.ts";
 import { blankDocument, starterDocument } from "../../../src/core/library/starter.ts";
 import { walk } from "../../../src/core/model/tree.ts";
 import type { JavNode } from "../../../src/core/model/types.ts";
@@ -210,10 +210,11 @@ test("importKit en la página 2 se coloca a la derecha de las raíces de esa pá
 test("los kits traen Claro y Oscuro y todos sus colores tienen valor oscuro", () => {
   for (const id of KIT_IDS) {
     const kit = kitById(id)!;
-    assert.deepEqual(kit.themes.map((a) => [a.id, a.modes.map((m) => m.id)]), [["modo", ["claro", "oscuro"]]]);
+    assert.deepEqual([kit.themes[0].id, kit.themes[0].modes.map((m) => m.id)], ["modo", ["claro", "oscuro"]]);
     for (const [name, v] of Object.entries(kit.variables)) {
       if (v.axis !== undefined) assert.ok(kit.themes.some((a) => a.id === v.axis), `${id}: $${name} apunta a un eje que no existe`);
-      if (v.type === "color") assert.ok(v.values && Object.hasOwn(v.values, "oscuro"), `${id}: $${name} sin valor oscuro`);
+      // Los colores de otros ejes (los acentos de Arc) llegan al modo por alias: `arc.accent` → `arc.oscuro.accent`.
+      if (v.type === "color" && (v.axis === undefined || v.axis === "modo")) assert.ok(v.values && Object.hasOwn(v.values, "oscuro"), `${id}: $${name} sin valor oscuro`);
     }
     const doc = kitDocument(id, id);
     assert.deepEqual(doc.themes, kit.themes);
@@ -306,4 +307,16 @@ test("shadcn trae los overlays como componentes con claro y oscuro", () => {
   }
   assert.equal(doc.variables.popover?.values?.oscuro, "#171717");
   assert.ok(findResolved(doc, "sh-dialog-save/sh-button-label"));
+});
+
+test("Arc: los colores de acento siguen al modo y al acento activos", () => {
+  const doc = kitDocument("arc", "x");
+  assert.deepEqual(doc.themes?.map((a) => a.id), ["modo", "acento"]);
+  const at = (modes: Record<string, string>) => resolveValue(doc, "$arc.accent", modes);
+  assert.equal(at({}), "#353535");
+  assert.equal(at({ acento: "violeta" }), "#7747FF");
+  assert.equal(at({ modo: "oscuro", acento: "violeta" }), "#A78BFF");
+  assert.equal(at({ modo: "oscuro" }), "#BEBEBE");
+  // Nada del kit Arc pisa a shadcn: todas sus variables llevan el prefijo `arc.`.
+  assert.ok(Object.keys(kitById("arc")!.variables).every((name) => name.startsWith("arc.")));
 });

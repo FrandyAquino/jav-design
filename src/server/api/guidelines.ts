@@ -106,7 +106,7 @@ Reglas:
 - Alias: el valor "$otra" apunta a otra variable del mismo tipo. Patrón: primitivas sin tema ($gray.50, $gray.900) y semánticas con tema que apuntan a ellas ($bg: claro "$gray.50", oscuro "$gray.900"). Usa las semánticas en los nodos.
 - Aplicar un tema: {"op":"update","id":"pantalla","props":{"theme":{"modo":"oscuro"}}}. Lo hereda todo el subárbol, también las instancias. null lo quita.
 - Para comparar, duplica la pantalla y pon la copia en oscuro; verifica las dos con jav_screenshot.
-- Kits jav y shadcn traen Claro y Oscuro. Antes de crear ejes, mira jav_get_variables (themes).`,
+- Los kits traen Claro y Oscuro; arc añade el eje Acento (neutro, violeta, azul, verde, ambar, naranja, coral, rosa). Antes de crear ejes, mira jav_get_variables (themes).`,
 
   layout: `# Layout en Jav
 
@@ -171,6 +171,15 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   $text.weight.{normal, medium, semibold, bold, extrabold}; lineHeight $text.leading.{none 1, tight 1.25, snug 1.375,
   normal 1.5, relaxed 1.625, loose 2}; letterSpacing (px, tracking-tight de Tailwind por título) $text.tracking.{h1 -0.9,
   h2 -0.75, h3 -0.6, h4 -0.5, normal 0}.
+- arc (uiarc.dev): variables $arc.* (no chocan con shadcn: puedes mezclar los dos kits). Colores semánticos
+  $arc.{background, surface, surface-muted, foreground, text-secondary, text-muted, border, border-strong, accent, accent-strong,
+  success, warning, danger}; radios $arc.radius.{control 18, panel 26, surface 34, pill}; espaciado $arc.space.{1…16};
+  tipografía $arc.font.{display Geist, body Inter}, $arc.text.size.{xs 12, sm 14, base 16, lg 18, xl 22, 2xl 28, 3xl 36, 4xl 52, 5xl 72}.
+  Componentes: arc-button (+ -secondary, -ghost, -danger, -sm, -lg), arc-icon-button, arc-button-group, arc-split-button,
+  arc-copy-button, arc-input (+ -error), arc-textarea, arc-password, arc-search, arc-number, arc-select, arc-tag-input,
+  arc-checkbox(-off), arc-switch(-off), arc-radio-group, arc-radio-cards, arc-segmented, arc-slider, arc-chip-group, arc-rating,
+  arc-badge (+ -success, -info, -warning, -danger), arc-avatar (+ -sm, -lg). Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
+  Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
 - jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.
 - Para un diseño con estilo shadcn usa sus variables ($background, $foreground, $card, $text.size.*…) en lugar de las $jav.*.
