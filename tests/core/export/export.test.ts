@@ -6,6 +6,7 @@ import { applyOps } from "../../../src/core/operations/ops.ts";
 import { exportReact, themeCss } from "../../../src/core/export/exportReact.ts";
 import { cssSafe } from "../../../src/core/model/safe.ts";
 import { kitDocument } from "../../../src/core/library/kits.ts";
+import { blankDocument } from "../../../src/core/library/starter.ts";
 import { starterDocument } from "../../../src/core/library/starter.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
@@ -773,4 +774,20 @@ test("themeCss: un alias que cruza dos ejes respeta los dos modos en el mismo el
   assert.match(css, /@media \(prefers-color-scheme: dark\) \{\n  \[data-theme-modo="auto"\]\[data-theme-acento="violeta"\], \[data-theme-modo="auto"\] \[data-theme-acento="violeta"\] \{\n    --color-arc-accent: var\(--color-arc-oscuro-accent\);/);
   // El bloque de un solo eje sigue usando la rama clara (la predeterminada de «modo»).
   assert.match(rule(`[data-theme-acento="violeta"]`), /--color-arc-accent: var\(--color-arc-claro-accent\);/);
+});
+
+test("exportReact: un frame sin layout colocado con x/y dentro de otro sin layout queda absolute (sin relative)", () => {
+  const doc = blankDocument("x");
+  doc.pages[0].children.push({
+    id: "pos-root",
+    type: "frame",
+    width: 200,
+    height: 120,
+    layout: "none",
+    children: [{ id: "pos-child", type: "frame", x: 30, y: 40, width: 50, height: 20, layout: "none", fill: "#FF0000", children: [] }],
+  });
+  const tsx = exportReact(doc, "pos-root").tsx;
+  const cls = tsx.match(/className="([^"]*left-\[30px\][^"]*)"/)?.[1] ?? "";
+  assert.match(cls, /\babsolute\b/);
+  assert.doesNotMatch(cls, /\brelative\b/);
 });

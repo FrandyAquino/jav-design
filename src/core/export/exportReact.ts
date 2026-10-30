@@ -880,7 +880,10 @@ class Generator {
     const own = applyTheme(this.doc, modes, node.theme);
     const mark = this.marks(own, from);
     this.b.modes = own;
-    const classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node), ...(mark.dark ? ["dark"] : []), ...(isolate ? ["isolate"] : [])];
+    let classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node), ...(mark.dark ? ["dark"] : []), ...(isolate ? ["isolate"] : [])];
+    // Un hijo colocado con x/y que a su vez no tiene layout recibe `absolute` (box) y `relative` (intrinsic):
+    // Tailwind emite `.relative` después y ganaría, devolviéndolo al flujo. `absolute` ya contiene a sus hijos.
+    if (classes.includes("absolute")) classes = classes.filter((c) => c !== "relative");
     const paint = this.b.fill(node);
     // Las capas son `absolute`: el nodo tiene que ser su bloque contenedor.
     if (paint.layers && !classes.includes("absolute") && !classes.includes("relative")) classes.push("relative");
