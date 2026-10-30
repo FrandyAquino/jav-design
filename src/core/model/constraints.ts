@@ -1,0 +1,115 @@
+import { clampSize, freeChildren } from "./layout.ts";
+import type { Box } from "./transform.ts";
+import { locate } from "./tree.ts";
+import type { ConstraintX, ConstraintY, JavDocument, JavNode, NodeProps } from "./types.ts";
+
+/** Tamaño de una caja (spec 015 · D6). */
+export interface Size2 {
+  w: number;
+  h: number;
+}
+
+const round2 = (v: number): number => Math.round(v * 100) / 100 || 0;
+
+/** Posición y tamaño de un eje según su constraint. `p0` → `p1` = tamaño del padre en ese eje. */
+function constrainAxis(
+  pos: number,
+  size: number,
+  c: "start" | "end" | "center" | "stretch" | "scale",
+  p0: number,
+  p1: number,
+  sized: boolean,
+): [pos: number, size: number] {
+  const d = p1 - p0;
+  switch (c) {
+    case "end":
+      return [pos + d, size];
+    case "center":
+      return [pos + d / 2, size];
+    case "stretch":
+      return [pos, sized ? Math.max(1, size + d) : size];
+    case "scale": {
+      if (p0 === 0) return [pos, size];
+      const f = p1 / p0;
+      return [pos * f, sized ? Math.max(1, size * f) : size];
+    }
+    default:
+      return [pos, size];
+  }
+}
+
+const AXIS_X: Record<ConstraintX, "start" | "end" | "center" | "stretch" | "scale"> = {
+  left: "start",
+  right: "end",
+  center: "center",
+  stretch: "stretch",
+  scale: "scale",
+};
+const AXIS_Y: Record<ConstraintY, "start" | "end" | "center" | "stretch" | "scale"> = {
+  top: "start",
+  bottom: "end",
+  center: "center",
+  stretch: "stretch",
+  scale: "scale",
+};
+
+/** Caja sin girar del hijo antes → después, sin redondear. Un eje con tamaño no numérico no cambia de tamaño. */
+export function constrainBox(box: Box, cx: ConstraintX, cy: ConstraintY, from: Size2, to: Size2, sized: { w: boolean; h: boolean }): Box {
+  const [x, w] = constrainAxis(box.x, box.w, AXIS_X[cx] ?? "start", from.w, to.w, sized.w);
+  const [y, h] = constrainAxis(box.y, box.h, AXIS_Y[cy] ?? "start", from.h, to.h, sized.h);
+  return { x, y, w, h };
+}
+
+function collect(
+  frame: JavNode,
+  from: Size2,
+  to: Size2,
+  sizeOf: (id: string) => Size2 | null,
+  out: Record<string, Partial<NodeProps>>,
+): void {
+  if (from.w === to.w && from.h === to.h) return;
+  for (const child of freeChildren(frame)) {
+    const sized = { w: typeof child.width === "number", h: typeof child.height === "number" };
+    // Un eje numérico parte de su width/height: lo medido solo vale en hug/fill (un hijo oculto mide 0 y `stretch`/`scale` lo aplastarían).
+    const measured = sizeOf(child.id);
+    const w0 = typeof child.width === "number" ? child.width : measured?.w;
+    const h0 = typeof child.height === "number" ? child.height : measured?.h;
+    if (w0 === undefined || h0 === undefined) continue;
+    const size: Size2 = { w: w0, h: h0 };
+    const x0 = child.x ?? 0;
+    const y0 = child.y ?? 0;
+    const box = constrainBox({ x: x0, y: y0, w: size.w, h: size.h }, child.constraintX ?? "left", child.constraintY ?? "top", from, to, sized);
+    // Recorte con los límites del hijo: la posición no cambia, así `stretch` mantiene el borde izquierdo/superior.
+    const w = sized.w ? round2(Math.max(1, clampSize(child, "width", box.w))) : size.w;
+    const h = sized.h ? round2(Math.max(1, clampSize(child, "height", box.h))) : size.h;
+    const x = round2(box.x);
+    const y = round2(box.y);
+    const patch: Partial<NodeProps> = {};
+    if (x !== x0) patch.x = x;
+    if (y !== y0) patch.y = y;
+    if (sized.w && w !== child.width) patch.width = w;
+    if (sized.h && h !== child.height) patch.height = h;
+    if (Object.keys(patch).length) out[child.id] = patch;
+    // Un hijo frame que cambia de tamaño recoloca a sus propios hijos libres (las instancias no: su contenido es del componente).
+    if (child.type === "frame" && (w !== size.w || h !== size.h)) collect(child, size, { w, h }, sizeOf, out);
+  }
+}
+
+/**
+ * Patches de los descendientes de `frameId` cuando su caja pasa de `from` a `to` (frame excluido). Recursivo: un
+ * hijo frame que cambia de tamaño propaga a sus hijos libres. Los ejes con width/height numérico parten de ese valor;
+ * los hug/fill, de `sizeOf(id)` (offsetWidth/Height). Si un eje hug/fill no tiene medida, el hijo se salta.
+ */
+export function constraintPatches(
+  doc: JavDocument,
+  frameId: string,
+  from: Size2,
+  to: Size2,
+  sizeOf: (id: string) => Size2 | null,
+): Record<string, Partial<NodeProps>> {
+  const out: Record<string, Partial<NodeProps>> = {};
+  const found = locate(doc, frameId);
+  if (!found || found.node.type !== "frame") return out;
+  collect(found.node, from, to, sizeOf, out);
+  return out;
+}

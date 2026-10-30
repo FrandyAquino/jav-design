@@ -19,7 +19,7 @@ import {
   type ScaleDrag,
 } from "../../../../src/editor/features/canvas/groupDrag.ts";
 import { snapResize, snapTargetsFrom } from "../../../../src/editor/features/canvas/snap.ts";
-import { resizePatch, snapEdgesFor, type Mods, type ResizeDrag, type SnapFn } from "../../../../src/editor/features/canvas/transformDrag.ts";
+import { resizePatch, snapEdgesFor, type ConstraintCtx, type Mods, type ResizeDrag, type SnapFn } from "../../../../src/editor/features/canvas/transformDrag.ts";
 
 const I: Mat2 = [1, 0, 0, 1];
 const R90: Mat2 = [0, 1, -1, 0];
@@ -113,8 +113,10 @@ test("resizePatch: forma antigua igual a la spec 013; con modificadores solo los
     toParent: I,
     world0: { x: 0, y: 0, w: 200, h: 100 },
     aligned: true,
+    limits: {},
+    constraints: null,
   };
-  assert.deepEqual(resizePatch(d, { x: 240, y: 120 }, none), { patch: { width: 240, height: 120 }, guides: [] });
+  assert.deepEqual(resizePatch(d, { x: 240, y: 120 }, none), { patch: { width: 240, height: 120 }, guides: [], children: {} });
   const e = { ...d, handle: "e" as const, start: { x: 200, y: 50 } };
   assert.deepEqual(resizePatch(e, { x: 230, y: 70 }, none).patch, { width: 230 });
   // Alt: desde el centro; en auto layout se ignora.
@@ -126,7 +128,7 @@ test("resizePatch: forma antigua igual a la spec 013; con modificadores solo los
   assert.deepEqual(s.patch, { width: 303 });
   assert.equal(s.guides.length, 1);
   // Girada (cadena no alineada): sin imán.
-  assert.deepEqual(resizePatch({ ...e, aligned: false }, { x: 300, y: 50 }, none, snap), { patch: { width: 300 }, guides: [] });
+  assert.deepEqual(resizePatch({ ...e, aligned: false }, { x: 300, y: 50 }, none, snap), { patch: { width: 300 }, guides: [], children: {} });
 });
 
 test("scaleFactor: esquina (manda el mayor cambio relativo), lado y Alt", () => {
@@ -236,4 +238,81 @@ test("scaleCommit sobre el documento actual: conserva un cambio concurrente y sa
   // La capa ya no existe: sin ops y sin excepción.
   const gone = applyOps(doc, [{ op: "delete", id: "card" }]).doc;
   assert.deepEqual(scaleCommit(d, gone).ops, []);
+});
+
+// ---------- Constraints y límites (spec 015 · D7) ----------
+
+/** Frame libre 400×300 con un hijo `right`, uno `stretch` y uno `scale`; contexto inyectado (sin DOM). */
+function constrainedFrame(): { doc: JavDocument; ctx: ConstraintCtx } {
+  const doc = docWith({
+    id: "f",
+    type: "frame",
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 300,
+    children: [
+      { id: "r", type: "rect", x: 300, y: 10, width: 80, height: 40, constraintX: "right" },
+      { id: "s", type: "rect", x: 20, y: 100, width: 360, height: 40, constraintX: "stretch", constraintY: "bottom" },
+      { id: "k", type: "rect", x: 100, y: 200, width: 40, height: 20, constraintX: "scale" },
+    ],
+  });
+  return { doc, ctx: { doc, from: { w: 400, h: 300 }, sizes: {} } };
+}
+
+const frameDrag = (ctx: ConstraintCtx | null, limits = {}): ResizeDrag => ({
+  kind: "resize",
+  handle: "se",
+  start: { x: 400, y: 300 },
+  id: "f",
+  x: 0,
+  y: 0,
+  w: 400,
+  h: 300,
+  absolute: true,
+  t: {},
+  toParent: I,
+  world0: { x: 0, y: 0, w: 400, h: 300 },
+  aligned: true,
+  limits,
+  constraints: ctx,
+});
+
+test("resizePatch: un frame con hijos libres añade sus patches de constraints", () => {
+  const { ctx } = constrainedFrame();
+  const r = resizePatch(frameDrag(ctx), { x: 500, y: 360 }, none);
+  assert.deepEqual(r.patch, { width: 500, height: 360 });
+  assert.deepEqual(r.children, {
+    r: { x: 400 },
+    s: { y: 160, width: 460 },
+    k: { x: 125, width: 50 },
+  });
+  // Solo el eje tocado: con «e» el alto no cambia (los `bottom` no se mueven).
+  const e = resizePatch({ ...frameDrag(ctx), handle: "e", start: { x: 400, y: 150 } }, { x: 500, y: 150 }, none);
+  assert.deepEqual(e.children, { r: { x: 400 }, s: { width: 460 }, k: { x: 125, width: 50 } });
+  // Sin contexto (no es frame o no tiene hijos libres): nada.
+  assert.deepEqual(resizePatch(frameDrag(null), { x: 500, y: 360 }, none).children, {});
+});
+
+test("resizePatch: mín./máx. frenan el tirador sin mover el borde opuesto; los hijos siguen el tamaño recortado", () => {
+  const { ctx } = constrainedFrame();
+  const r = resizePatch(frameDrag(ctx, { maxW: 450, minH: 280 }), { x: 600, y: 200 }, none);
+  assert.deepEqual(r.patch, { width: 450, height: 280 });
+  assert.deepEqual(r.children.r, { x: 350 });
+  // Tirador «w»: el ancla (borde derecho, x = 400) se queda en su sitio.
+  const nw = resizePatch({ ...frameDrag(null, { minW: 380 }), handle: "w", start: { x: 0, y: 150 } }, { x: 100, y: 150 }, none);
+  assert.deepEqual(nw.patch, { width: 380, x: 20 });
+});
+
+test("groupPatchesFor: una capa frame añade los patches de sus hijos; límites con el centro fijo", () => {
+  const { ctx } = constrainedFrame();
+  const item: GroupItem = { box: { x: 0, y: 0, w: 400, h: 300 }, center: { x: 200, y: 150 }, A: I, toParent: I, absolute: true };
+  const from = { x: 0, y: 0, w: 400, h: 300 };
+  const to = { x: 0, y: 0, w: 500, h: 300 };
+  const patches = groupPatchesFor([{ id: "f", item, limits: {}, constraints: ctx }], from, to);
+  assert.deepEqual(patches, { f: { width: 500, x: 0 }, r: { x: 400 }, s: { width: 460 }, k: { x: 125, width: 50 } });
+  // maxW 450: el centro de la capa (250) se mantiene → x = 25; los hijos siguen 400 → 450.
+  const lim = groupPatchesFor([{ id: "f", item, limits: { maxW: 450 }, constraints: ctx }], from, to);
+  assert.deepEqual(lim.f, { width: 450, x: 25 });
+  assert.deepEqual(lim.r, { x: 350 });
 });

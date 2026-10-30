@@ -236,3 +236,87 @@ test("013 · instancias: la rotación de la instancia sustituye a la de la raíz
   const child = expandInstance(d, { id: "inst", type: "instance", ref: "comp", overrides: { "comp-label": { flipY: true } } } as JavNode)!;
   assert.equal(nodeStyle(d, child.children![0], "none").transform, "scale(1, -1)");
 });
+
+// ── 015 · Layout avanzado (D3) ─────────────────────────────────────────────────────────────────────────
+
+test("015 · hijo absolute en auto layout horizontal: position absolute + left/top, sin flexShrink", () => {
+  const node: JavNode = { id: "b", type: "rect", absolute: true, x: 12, y: -8, width: 20, height: 20 };
+  const s = nodeStyle(doc(), node, "horizontal");
+  assert.equal(s.position, "absolute");
+  assert.equal(s.left, "12px");
+  assert.equal(s.top, "-8px");
+  assert.equal(s.flexShrink, undefined);
+  // En el flujo (sin absolute) sigue igual que siempre.
+  const flow = nodeStyle(doc(), { ...node, absolute: undefined }, "horizontal");
+  assert.equal(flow.position, "relative");
+  assert.equal(flow.flexShrink, 0);
+  assert.equal(flow.left, undefined);
+});
+
+test("015 · hijo absolute con fill → 100% (como en un frame libre); absolute en frame libre no cambia nada", () => {
+  const node: JavNode = { id: "b", type: "rect", absolute: true, width: "fill", height: "fill" };
+  for (const parent of ["horizontal", "vertical"] as const) {
+    const s = nodeStyle(doc(), node, parent);
+    assert.equal(s.width, "100%");
+    assert.equal(s.height, "100%");
+    assert.equal(s.flex, undefined);
+    assert.equal(s.alignSelf, undefined);
+  }
+  const plain: JavNode = { id: "b", type: "rect", x: 3, y: 4 };
+  assert.deepEqual(nodeStyle(doc(), { ...plain, absolute: true }, "none"), nodeStyle(doc(), plain, "none"));
+  assert.deepEqual(nodeStyle(doc(), { ...plain, absolute: true }, "root"), nodeStyle(doc(), plain, "root"));
+});
+
+test("015 · align baseline y justify around", () => {
+  const s = nodeStyle(doc(), { id: "f", type: "frame", layout: "horizontal", align: "baseline", justify: "around" }, "root");
+  assert.equal(s.alignItems, "baseline");
+  assert.equal(s.justifyContent, "space-around");
+});
+
+test("015 · límites de tamaño: solo si existen; fill + minWidth pisa minWidth 0", () => {
+  const plain = nodeStyle(doc(), { id: "r", type: "rect", width: "fill" }, "horizontal");
+  assert.equal(plain.minWidth, 0);
+  assert.equal(plain.maxWidth, undefined);
+  assert.equal(plain.minHeight, undefined);
+  assert.equal(plain.maxHeight, undefined);
+
+  const s = nodeStyle(doc(), { id: "r", type: "rect", width: "fill", minWidth: 120, maxWidth: 640, minHeight: 10, maxHeight: 99.999 }, "horizontal");
+  assert.equal(s.flex, "1 1 0px");
+  assert.equal(s.minWidth, "120px");
+  assert.equal(s.maxWidth, "640px");
+  assert.equal(s.minHeight, "10px");
+  assert.equal(s.maxHeight, "100px");
+
+  const v = nodeStyle(doc(), { id: "r", type: "rect", height: "fill", minHeight: 50 }, "vertical");
+  assert.equal(v.minHeight, "50px");
+});
+
+test("015 · texto hug con maxWidth → pre-wrap; sin maxWidth, pre como siempre", () => {
+  const t: JavNode = { id: "t", type: "text", text: "Una frase larga" };
+  assert.equal(nodeStyle(doc(), t, "root").whiteSpace, "pre");
+  const s = nodeStyle(doc(), { ...t, maxWidth: 120 }, "root");
+  assert.equal(s.whiteSpace, "pre-wrap");
+  assert.equal(s.width, "max-content");
+  assert.equal(s.maxWidth, "120px");
+  // Con ancho fijo, pre-wrap igual que antes.
+  assert.equal(nodeStyle(doc(), { ...t, width: 200 }, "root").whiteSpace, "pre-wrap");
+});
+
+test("015 · exportHtml de un auto layout con un hijo absoluto lo saca del flujo", async () => {
+  const { exportHtml } = await import("../../../src/core/export/exportHtml.ts");
+  const card: JavNode = {
+    id: "card",
+    type: "frame",
+    layout: "horizontal",
+    gap: 8,
+    width: 300,
+    children: [
+      { id: "a", type: "rect", width: 40, height: 40 },
+      { id: "badge", type: "rect", absolute: true, x: 220, y: -8, width: 16, height: 16 },
+      { id: "b", type: "rect", width: 40, height: 40 },
+    ],
+  };
+  const html = exportHtml(doc([card]));
+  assert.match(html, /position:\s*absolute;\s*left:\s*220px;\s*top:\s*-8px/);
+  assert.match(html, /justify-content:\s*flex-start/);
+});

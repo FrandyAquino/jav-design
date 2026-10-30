@@ -324,3 +324,54 @@ test("repairDocument descarta un rotation fuera de rango y deja los válidos", (
   assert.equal(b!.rotation, -30);
   validateDocument(d);
 });
+
+// Spec 015 · layout avanzado.
+test("props de layout avanzado: validan, null borra y rechaza valores inválidos", () => {
+  const props = {
+    absolute: true, constraintX: "right", constraintY: "stretch",
+    minWidth: 0, maxWidth: 640, minHeight: 20, maxHeight: 400,
+    align: "baseline", justify: "around",
+  };
+  assert.deepEqual(parseUpdateProps(props), props);
+  const nulls = { absolute: null, constraintX: null, constraintY: null, minWidth: null, maxWidth: null, minHeight: null, maxHeight: null };
+  assert.deepEqual(parseUpdateProps(nulls), nulls);
+  for (const c of ["left", "right", "center", "stretch", "scale"]) assert.deepEqual(parseUpdateProps({ constraintX: c }), { constraintX: c });
+  for (const c of ["top", "bottom", "center", "stretch", "scale"]) assert.deepEqual(parseUpdateProps({ constraintY: c }), { constraintY: c });
+  assert.throws(() => parseUpdateProps({ minWidth: -1 }), /minWidth/);
+  assert.throws(() => parseUpdateProps({ maxHeight: 100001 }), /maxHeight/);
+  assert.doesNotThrow(() => parseUpdateProps({ maxWidth: 100000 }));
+  assert.throws(() => parseUpdateProps({ maxHeight: "$x" }), /maxHeight/);
+  assert.throws(() => parseUpdateProps({ constraintX: "top" }), /constraintX/);
+  assert.throws(() => parseUpdateProps({ constraintY: "left" }), /constraintY/);
+  assert.throws(() => parseUpdateProps({ absolute: "yes" }), /absolute/);
+  assert.throws(() => parseUpdateProps({ justify: "evenly" }), /justify/);
+  const node = parseNodeInput({ type: "frame", layout: "horizontal", align: "baseline", justify: "around", minWidth: 100, maxWidth: 50 });
+  assert.equal(node.align, "baseline");
+  assert.equal(node.justify, "around");
+  assert.equal(node.minWidth, 100); // min > max es válido en el modelo
+});
+
+test("las props de layout avanzado valen en overrides", () => {
+  assert.deepEqual(parseUpdateProps({ overrides: { h: { maxWidth: 200, absolute: true } } }), { overrides: { h: { maxWidth: 200, absolute: true } } });
+  assert.throws(() => parseUpdateProps({ overrides: { h: { minWidth: -5 } } }), /minWidth/);
+});
+
+test("repairDocument quita valores inválidos de layout avanzado y conserva los buenos", () => {
+  const d = doc([
+    {
+      id: "f", type: "frame", layout: "horizontal", align: "baseline", justify: "around",
+      children: [
+        { id: "a", type: "rect", absolute: true, x: 4, y: 5, constraintX: "right", constraintY: "bottom", maxWidth: 300 },
+        { id: "b", type: "rect", absolute: "si", constraintX: "top", minWidth: -1, maxHeight: "$x" } as unknown as JavNode,
+      ],
+    },
+  ]);
+  const dropped = repairDocument(d);
+  const [a, b] = d.pages[0].children[0].children!;
+  assert.equal(d.pages[0].children[0].align, "baseline");
+  assert.equal(d.pages[0].children[0].justify, "around");
+  assert.deepEqual(a, { id: "a", type: "rect", absolute: true, x: 4, y: 5, constraintX: "right", constraintY: "bottom", maxWidth: 300 });
+  assert.deepEqual(b, { id: "b", type: "rect" });
+  for (const key of ["b.absolute", "b.constraintX", "b.minWidth", "b.maxHeight"]) assert.ok(dropped.some((k) => k.includes(key)), `${key} en ${dropped.join(", ")}`);
+  validateDocument(d);
+});

@@ -7,8 +7,12 @@ export type NumValue = number | string;
 export type NodeType = "frame" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance";
 
 export type Layout = "none" | "horizontal" | "vertical";
-export type Align = "start" | "center" | "end" | "stretch";
-export type Justify = "start" | "center" | "end" | "between";
+export type Align = "start" | "center" | "end" | "stretch" | "baseline";
+export type Justify = "start" | "center" | "end" | "between" | "around";
+/** Qué hace una capa libre en horizontal al redimensionar su frame desde el editor. */
+export type ConstraintX = "left" | "right" | "center" | "stretch" | "scale";
+/** Qué hace una capa libre en vertical al redimensionar su frame desde el editor. */
+export type ConstraintY = "top" | "bottom" | "center" | "stretch" | "scale";
 export type Padding = NumValue | [NumValue, NumValue] | [NumValue, NumValue, NumValue, NumValue];
 
 /** Lado de un borde. */
@@ -103,6 +107,17 @@ export interface NodeProps {
   y?: number;
   width?: Size;
   height?: Size;
+  /** Fuera del flujo del auto layout del padre: se coloca con x/y como en un frame libre. Solo cuenta si el padre tiene auto layout. Ausente = en el flujo. */
+  absolute?: boolean;
+  /** Qué hace la capa al redimensionar su frame desde el editor. Solo cuenta si es libre (padre frame sin layout, o `absolute`). Ausente = "left". */
+  constraintX?: ConstraintX;
+  /** Ídem en vertical. Ausente = "top". */
+  constraintY?: ConstraintY;
+  /** Límites de tamaño en px (número ≥ 0). Ausente = sin límite. Con min > max gana el mínimo (como CSS). */
+  minWidth?: number;
+  maxWidth?: number;
+  minHeight?: number;
+  maxHeight?: number;
   visible?: boolean;
   /** Bloqueado: el canvas no lo selecciona ni lo mueve (se sigue eligiendo desde Capas). Solo editor. */
   locked?: boolean;

@@ -4,6 +4,7 @@
  * Coordenadas "mundo" = unidades del canvas sin zoom.
  */
 import { kitById } from "./kits.ts";
+import { isFreeChild } from "../model/layout.ts";
 import { collectIds, locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 
@@ -76,12 +77,12 @@ function placeIn(parent: JavNode, point: Point, size: Size, rectOf: RectOf): Ins
   // Auto layout: mismo criterio que reorderTarget del canvas (primer hijo visible cuyo centro supera el punto).
   // Limitaciones conocidas:
   // - `wrap` se trata como un solo eje (el del layout); con varias filas el índice puede no ser el esperado.
-  // - En auto layout todos los hijos están en flujo (no existen hijos absolutos: x/y solo cuentan en frame libre o raíz).
+  // - Los hijos `absolute` están fuera del flujo (`isFreeChild`): se saltan para el índice y la línea de inserción.
   // - Los hijos `visible:false` no tienen caja: se saltan al medir, pero `index` se calcula sobre la lista completa
   //   (el elemento queda justo antes del siguiente hijo visible, después de los ocultos que lo preceden).
   const horizontal = parent.layout === "horizontal";
   const kids = parent.children ?? [];
-  const rects = kids.filter((k) => k.visible !== false).map((k) => ({ id: k.id, r: rectOf(k.id) }));
+  const rects = kids.filter((k) => k.visible !== false && !isFreeChild(k, parent)).map((k) => ({ id: k.id, r: rectOf(k.id) }));
   for (const { id, r } of rects) {
     if (!r) continue;
     const mid = horizontal ? r.x + r.w / 2 : r.y + r.h / 2;

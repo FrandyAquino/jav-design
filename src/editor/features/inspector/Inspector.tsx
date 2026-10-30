@@ -9,6 +9,7 @@ import { NODE_TYPE_LABEL, isAbsolute } from "../../lib/doc.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { sendOps, showError, updateNode } from "../../services/net.ts";
 import { deleteSelection } from "../../state/actions.ts";
+import { commitSize, setAbsolute } from "../../state/constraintActions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
@@ -16,10 +17,13 @@ import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
 import { AlignRow } from "./AlignRow.tsx";
 import { AppearanceSection } from "./AppearanceSection.tsx";
 import { AutoLayoutSection } from "./AutoLayoutSection.tsx";
+import { ConstraintsSection } from "./ConstraintsSection.tsx";
 import { EffectsSection } from "./EffectsSection.tsx";
 import { FillSection } from "./FillSection.tsx";
 import { PagePanel } from "./PagePanel.tsx";
+import { showAbsoluteSwitch, showConstraints } from "./layoutChildModel.ts";
 import { FIT_OPTIONS } from "./paintModel.ts";
+import { SizeLimitsRow } from "./SizeLimitsRow.tsx";
 import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
 import { TransformRow } from "./TransformRow.tsx";
@@ -100,6 +104,8 @@ function DesignTab() {
   return <NodeInspector key={id} id={id} node={node} />;
 }
 
+const ABSOLUTE_TIP = "Fuera del flujo del auto layout: se coloca con X e Y y no empuja a las demás capas";
+
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const doc = useEditor((s) => s.doc)!;
   const located = locate(doc, id);
@@ -136,16 +142,22 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {themable && <ThemeSection id={id} theme={source ? source.theme : node.theme} />}
 
       <Section title="Posición y tamaño">
+        {showAbsoluteSwitch(doc, id) && (
+          <Switch label="Posición absoluta" tip={ABSOLUTE_TIP} checked={source?.absolute === true} onChange={(v) => setAbsolute(id, v)} />
+        )}
         {absolute && (
           <Grid>
             <NumberInput label="X" value={node.x ?? 0} onCommit={(v) => typeof v === "number" && commit({ x: v })} />
             <NumberInput label="Y" value={node.y ?? 0} onCommit={(v) => typeof v === "number" && commit({ y: v })} />
           </Grid>
         )}
-        <SizeInput label="W" value={node.width ?? defaultSize(node, "width")} measured={measuredW} onCommit={(v) => commit({ width: v })} />
-        <SizeInput label="H" value={node.height ?? defaultSize(node, "height")} measured={measuredH} onCommit={(v) => commit({ height: v })} />
+        <SizeInput label="W" value={node.width ?? defaultSize(node, "width")} measured={measuredW} onCommit={(v) => commitSize(id, "width", v)} />
+        <SizeInput label="H" value={node.height ?? defaultSize(node, "height")} measured={measuredH} onCommit={(v) => commitSize(id, "height", v)} />
+        <SizeLimitsRow id={id} node={node} />
         <TransformRow id={id} node={node} />
       </Section>
+
+      {source && showConstraints(doc, id) && <ConstraintsSection id={id} node={source} />}
 
       {isFrame && <AutoLayoutSection id={id} node={node} />}
 

@@ -211,6 +211,8 @@ server.registerTool(
       "Una familia desconocida sale en warnings con una sugerencia. Guía: jav_get_guidelines(\"typography\").\n" +
       "- rotation (grados, -360…360, positivo = horario, desde el centro) y flipX/flipY (espejo; null quita) no cambian el layout: " +
       "x/y/width/height siguen siendo la caja sin girar. Para voltear como en Figma, alterna flip y cambia el signo de rotation.\n" +
+      "- absolute:true saca un hijo del flujo de un auto layout (se coloca con x/y); minWidth/maxWidth/minHeight/maxHeight limitan el tamaño; " +
+      "justify \"around\" y align \"baseline\"; constraintX/constraintY solo afectan al redimensionar en el editor. Guía: jav_get_guidelines(\"layout\").\n" +
       "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,

@@ -143,3 +143,24 @@ export function rectIn(el: Element, container: DOMRect): ScreenRect {
   const r = el.getBoundingClientRect();
   return { x: r.left - container.left, y: r.top - container.top, w: r.width, h: r.height };
 }
+
+/**
+ * Tamaño sin transformar (`offsetWidth/offsetHeight`, unidades del canvas) de cada descendiente de
+ * `rootId` con elemento en el canvas (spec 015 · D7: contexto de constraints medido al empezar un
+ * redimensionado). El propio `rootId` no sale. Los internos de instancia (`inst/hijo`) se saltan: su
+ * contenido es del componente y no sigue constraints. Los ocultos (`offsetParent === null`) tampoco: medirían 0.
+ * Sin elemento, `{}`.
+ */
+export function measureSubtree(rootId: string): Record<string, { w: number; h: number }> {
+  const out: Record<string, { w: number; h: number }> = {};
+  const root = nodeEl(rootId);
+  if (!root) return out;
+  for (const el of root.querySelectorAll<HTMLElement>("[data-jav-id]")) {
+    const id = el.getAttribute("data-jav-id");
+    if (!id || id === rootId || id.includes("/") || Object.hasOwn(out, id)) continue;
+    // Oculto (o con un ancestro oculto) mide 0: sin medida, el hijo usa su width/height (constraints.ts).
+    if (el.offsetParent === null) continue;
+    out[id] = { w: el.offsetWidth, h: el.offsetHeight };
+  }
+  return out;
+}

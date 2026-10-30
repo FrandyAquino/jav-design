@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowRight, Square } from "lucide-react";
 import type { JavNode, NodeProps, NumValue } from "../../../core/model/types.ts";
 import { updateNode } from "../../services/net.ts";
+import { JUSTIFY_OPTIONS, alignOptions } from "./autoLayoutOptions.ts";
 import { Field, Grid, NumberInput, Section, Segmented, SelectInput, Switch, TextInput } from "../../ui/fields.tsx";
 
 /** «Auto layout» de un frame: dirección, gap, padding, alineación, envolver y recorte. */
@@ -30,23 +31,13 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
               label="Alinear"
               value={node.align ?? "start"}
               onChange={(v) => commit({ align: v })}
-              options={[
-                { value: "start", label: "Alinear: inicio" },
-                { value: "center", label: "Alinear: centro" },
-                { value: "end", label: "Alinear: final" },
-                { value: "stretch", label: "Alinear: estirar" },
-              ]}
+              options={alignOptions(layout, node.align)}
             />
             <SelectInput
               label="Justificar"
               value={node.justify ?? "start"}
               onChange={(v) => commit({ justify: v })}
-              options={[
-                { value: "start", label: "Justif.: inicio" },
-                { value: "center", label: "Justif.: centro" },
-                { value: "end", label: "Justif.: final" },
-                { value: "between", label: "Justif.: separar" },
-              ]}
+              options={JUSTIFY_OPTIONS}
             />
           </Grid>
           <Switch label="Envolver" tip="Los hijos pasan a otra línea cuando no caben" checked={!!node.wrap} onChange={(v) => commit({ wrap: v || null })} />

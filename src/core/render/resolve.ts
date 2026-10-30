@@ -71,7 +71,11 @@ const INSTANCE_PROPS: (keyof NodeProps)[] = [
   "name", "x", "y", "width", "height", "visible", "locked", "opacity", "fill", "stroke", "radius",
   "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap", "theme", "blendMode", "blur", "backdropBlur",
   "rotation", "flipX", "flipY",
+  "absolute", "constraintX", "constraintY", "minWidth", "maxWidth", "minHeight", "maxHeight",
 ];
+
+/** Props de la raíz del componente que describen su sitio en *su* padre: la instancia no las hereda. */
+const NOT_INHERITED: (keyof NodeProps)[] = ["absolute", "constraintX", "constraintY"];
 
 /**
  * Expande una instancia en un árbol concreto. Los ids internos quedan como
@@ -91,6 +95,7 @@ export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0): JavN
   const root = cloneTree(comp);
   root.id = inst.id;
   delete root.reusable;
+  for (const key of NOT_INHERITED) delete root[key];
   for (const key of INSTANCE_PROPS) {
     if (inst[key] !== undefined) (root as unknown as Record<string, unknown>)[key] = inst[key];
   }

@@ -11,6 +11,7 @@ import { fontSlug } from "../render/googleFonts.ts";
 import { linkOf, usesBlend } from "./exportHtml.ts";
 import { documentFontUsage, fontFaceCss, googleEntries, googleHref } from "./fonts.ts";
 import { locate, walk } from "../model/tree.ts";
+import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
 import type {
   GradientPaint,
   JavDocument,
@@ -606,8 +607,11 @@ class Builder {
   }
 
   /** Clases que dependen del padre: posición, flex y tamaño. */
-  box(node: JavNode, ctx: Context): string[] {
+  box(node: JavNode, parentCtx: Context): string[] {
     const c: string[] = [];
+    // Un hijo `absolute` de un auto layout se coloca como en un frame libre (spec 015 · D4); la raíz exportada
+    // (`standalone`) lo ignora, como ignora x/y.
+    const ctx: Context = parentCtx === "standalone" ? parentCtx : effectiveParentLayout(node, parentCtx);
     if (ctx === "root" || ctx === "none") c.push("absolute", `left-[${px(node.x ?? 0)}]`, `top-[${px(node.y ?? 0)}]`);
     const width: Size = node.width ?? defaultSize(node, "width");
     const height: Size = node.height ?? defaultSize(node, "height");
@@ -615,20 +619,36 @@ class Builder {
     if (ctx === "horizontal" || ctx === "vertical") {
       if (!fillsMain) c.push("shrink-0");
     } else if (ctx === "standalone") c.push("relative");
+    // Límites (spec 015): solo si existen. Con `fill` en el eje principal, el mínimo sustituye a `min-w-0`/`min-h-0`
+    // (dos `min-w-*` en la misma clase no tienen un ganador fiable).
+    const lim = sizeLimits(node);
+    const minW = lim.minW !== undefined ? `min-w-[${px(lim.minW)}]` : null;
+    const minH = lim.minH !== undefined ? `min-h-[${px(lim.minH)}]` : null;
+    const limits = (skipMinW: boolean, skipMinH: boolean) => [
+      ...(minW && !skipMinW ? [minW] : []),
+      ...(lim.maxW !== undefined ? [`max-w-[${px(lim.maxW)}]`] : []),
+      ...(minH && !skipMinH ? [minH] : []),
+      ...(lim.maxH !== undefined ? [`max-h-[${px(lim.maxH)}]`] : []),
+    ];
     if (node.type === "icon" && typeof width === "number" && width === height) {
-      c.push(`size-[${px(width)}]`);
+      c.push(`size-[${px(width)}]`, ...limits(false, false));
       return c;
     }
     if (typeof width === "number") c.push(`w-[${px(width)}]`);
-    else if (width === "fill") c.push(...(ctx === "horizontal" ? ["flex-1", "min-w-0"] : ctx === "vertical" ? ["self-stretch"] : ["w-full"]));
+    else if (width === "fill") c.push(...(ctx === "horizontal" ? ["flex-1", minW ?? "min-w-0"] : ctx === "vertical" ? ["self-stretch"] : ["w-full"]));
     else c.push(node.type === "text" ? "w-max" : "w-fit");
     if (typeof height === "number") c.push(`h-[${px(height)}]`);
-    else if (height === "fill") c.push(...(ctx === "vertical" ? ["flex-1", "min-h-0"] : ctx === "horizontal" ? ["self-stretch"] : ["h-full"]));
+    else if (height === "fill") c.push(...(ctx === "vertical" ? ["flex-1", minH ?? "min-h-0"] : ctx === "horizontal" ? ["self-stretch"] : ["h-full"]));
+    c.push(...limits(ctx === "horizontal" && width === "fill", ctx === "vertical" && height === "fill"));
     return c;
   }
 
-  /** Clases propias del nodo, independientes del padre. */
-  intrinsic(node: JavNode): string[] {
+  /**
+   * Clases propias del nodo, independientes del padre. `positioned`: `box` ya le dio `absolute` (un frame libre
+   * dentro de otro libre o de la raíz); entonces no lleva `relative`, que en Tailwind v4 ganaría a `absolute`.
+   * `contained`: `box` ya lo hace bloque contenedor (`absolute`, o `relative` en la raíz exportada).
+   */
+  intrinsic(node: JavNode, positioned = false, contained = positioned): string[] {
     const c: string[] = [];
     if (node.visible === false) c.push("hidden");
     if (node.opacity !== undefined && node.opacity < 1) c.push(`opacity-[${node.opacity}]`);
@@ -636,8 +656,12 @@ class Builder {
 
     if (node.type === "frame") {
       const layout = node.layout ?? "none";
-      if (layout === "none") c.push("relative");
+      if (layout === "none") {
+        if (!positioned) c.push("relative");
+      }
       else {
+        // Un auto layout con hijos `absolute` es su bloque contenedor (en HTML todo frame está posicionado).
+        if (!contained && hasAbsoluteChild(node)) c.push("relative");
         c.push("flex", layout === "horizontal" ? "flex-row" : "flex-col");
         const align = node.align ?? "start";
         c.push(`items-${align}`);
@@ -693,7 +717,9 @@ class Builder {
       }
       c.push(this.color("text", node.color ?? simpleFill(node) ?? "#111111"));
       if (node.textAlign && node.textAlign !== "left") c.push(`text-${node.textAlign}`);
-      c.push((node.width ?? "hug") === "hug" ? "whitespace-pre" : "whitespace-pre-wrap", "wrap-anywhere");
+      // Texto hug con máximo: crece hasta `maxWidth` y luego salta de línea (spec 015 · D4).
+      const nowrap = (node.width ?? "hug") === "hug" && node.maxWidth === undefined;
+      c.push(nowrap ? "whitespace-pre" : "whitespace-pre-wrap", "wrap-anywhere");
       if (node.fontStyle === "italic") c.push("italic");
       if (node.textDecoration === "underline" || node.textDecoration === "line-through") c.push(node.textDecoration);
       if (node.textTransform === "uppercase" || node.textTransform === "lowercase" || node.textTransform === "capitalize") c.push(node.textTransform);
@@ -860,7 +886,19 @@ class Generator {
       const plain = this.marks(modes, from) === NO_MARKS;
       const spec = comp && probe && plain && this.callable(node, probe) ? this.spec(node.ref!) : null;
       if (comp && spec) {
-        const sized = { ...comp, x: node.x, y: node.y, width: node.width ?? comp.width, height: node.height ?? comp.height };
+        // `absolute` es del sitio de la instancia (nunca el del componente); los límites, de la instancia o del componente.
+        const sized = {
+          ...comp,
+          x: node.x,
+          y: node.y,
+          width: node.width ?? comp.width,
+          height: node.height ?? comp.height,
+          absolute: node.absolute,
+          minWidth: node.minWidth ?? comp.minWidth,
+          maxWidth: node.maxWidth ?? comp.maxWidth,
+          minHeight: node.minHeight ?? comp.minHeight,
+          maxHeight: node.maxHeight ?? comp.maxHeight,
+        };
         const props = [...spec.textProps].flatMap(([childId, prop]) => {
           const text = node.overrides?.[childId]?.text;
           return typeof text === "string" ? [jsxAttr(prop, text)] : [];
@@ -868,8 +906,9 @@ class Generator {
         // `box` resuelve medidas con `this.b.modes`: fíjalos al sitio de la instancia, no al último nodo visitado.
         this.b.modes = modes;
         const box = this.b.box(sized, ctx);
-        // Las capas de relleno de la raíz del componente son `absolute`: la llamada tiene que posicionarla.
-        if (this.b.fill(comp).layers && !box.includes("absolute") && !box.includes("relative")) box.push("relative");
+        // La raíz del componente no lleva `relative` (chocaría con un `absolute` de la llamada): si es bloque
+        // contenedor (frame libre o capas de relleno, que son `absolute`), la llamada la posiciona.
+        if (needsPosition(this.b, comp) && !box.includes("absolute") && !box.includes("relative")) box.push("relative");
         return `${indent}<${spec.fn} ${[...props, attr(box)].join(" ")} />`;
       }
       const expanded = expandInstance(this.doc, node);
@@ -880,7 +919,9 @@ class Generator {
     const own = applyTheme(this.doc, modes, node.theme);
     const mark = this.marks(own, from);
     this.b.modes = own;
-    const classes = [...this.b.box(node, ctx), ...this.b.intrinsic(node), ...(mark.dark ? ["dark"] : []), ...(isolate ? ["isolate"] : [])];
+    const box = this.b.box(node, ctx);
+    const positioned = box.includes("absolute");
+    const classes = [...box, ...this.b.intrinsic(node, positioned, positioned || box.includes("relative")), ...(mark.dark ? ["dark"] : []), ...(isolate ? ["isolate"] : [])];
     const paint = this.b.fill(node);
     // Las capas son `absolute`: el nodo tiene que ser su bloque contenedor.
     if (paint.layers && !classes.includes("absolute") && !classes.includes("relative")) classes.push("relative");
@@ -943,8 +984,8 @@ class Generator {
     const empty: ThemeModes = {};
     const mark = this.marks(applyTheme(this.doc, empty, comp.theme), empty);
     // La raíz combina sus clases propias con las de tamaño/posición que decide quien la usa.
-    const rootClasses = [...this.b.intrinsic({ ...comp, reusable: false }), ...(mark.dark ? ["dark"] : [])];
-    // Con capas, quien usa el componente le da posición (`absolute`, o `relative` en la llamada y por defecto).
+    // Sin `relative`: la posición la decide la llamada (`absolute`, o `relative` en la llamada y por defecto).
+    const rootClasses = [...this.b.intrinsic({ ...comp, reusable: false }, true), ...(mark.dark ? ["dark"] : [])];
     const paint = this.b.fill(comp);
     const rootClass = rootClasses.map(cleanClass).join(" ");
     const style = styleAttr(paint.style);
@@ -956,6 +997,16 @@ class Generator {
     const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
   }
+}
+
+/** ¿La raíz de un componente tiene que ser bloque contenedor? Frame libre, capas de relleno o hijos `absolute`. */
+function needsPosition(b: Builder, comp: JavNode): boolean {
+  return (comp.type === "frame" && (comp.layout ?? "none") === "none") || !!b.fill(comp).layers || hasAbsoluteChild(comp);
+}
+
+/** ¿Algún hijo directo sale del flujo de su auto layout? (Solo cuenta en frames con layout.) */
+function hasAbsoluteChild(node: JavNode): boolean {
+  return node.type === "frame" && (node.layout ?? "none") !== "none" && (node.children ?? []).some((k) => k.absolute === true);
 }
 
 export const themeFileName = (doc: JavDocument) => `${slug(doc.name) || "jav"}.theme.css`;

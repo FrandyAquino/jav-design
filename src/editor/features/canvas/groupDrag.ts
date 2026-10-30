@@ -1,4 +1,5 @@
 import { apply, groupResizeRect, invert, resizeAnchor, resizeBox, type Box, type GroupItem, type Handle, type Mat2 } from "../../../core/model/transform.ts";
+import { clampSize, sizeLimits, type SizeLimits } from "../../../core/model/layout.ts";
 import { locate, walk } from "../../../core/model/tree.ts";
 import type { JavDocument, NodeProps } from "../../../core/model/types.ts";
 import type { Bounds } from "../../../core/operations/edit.ts";
@@ -6,7 +7,7 @@ import { opsFromPlan, scalePatches, SCALE_MAX, SCALE_MIN, type ScalePlan, type S
 import { isAbsolute, isLocked } from "../../lib/doc.ts";
 import { linearMatrixOf, nodeEl } from "../../lib/dom.ts";
 import type { WorldGuide, WorldRect } from "./snap.ts";
-import { handleSign, isIdentity, parentMatrix, resizePatch, snapDelta, snapEdgesFor, worldRectOfEl, type Mods, type Point, type ResizeDrag, type SnapFn } from "./transformDrag.ts";
+import { childPatches, constraintCtxOf, handleSign, isIdentity, parentMatrix, resizePatch, snapDelta, snapEdgesFor, worldRectOfEl, type ConstraintCtx, type Mods, type Point, type ResizeDrag, type SnapFn } from "./transformDrag.ts";
 
 /**
  * Arrastres de varias capas a la vez y de la herramienta Escala (spec 014 · D6, D7). Las cuentas son puras
@@ -19,7 +20,8 @@ export type GroupResizeDrag = {
   start: Point;
   /** Caja común (unión de las AABB visuales) en el mundo al empezar. */
   box: WorldRect;
-  items: { id: string; item: GroupItem }[];
+  /** `limits` y `constraints` (spec 015 · D7): mín./máx. de la capa y, si es un frame con hijos libres, su contexto. */
+  items: { id: string; item: GroupItem; limits?: SizeLimits; constraints?: ConstraintCtx | null }[];
 };
 
 export type ScaleDrag = {
@@ -87,6 +89,8 @@ export function startGroupResize(doc: JavDocument, ids: string[], handle: Handle
         toParent: invert(parentMatrix(el)),
         absolute: isAbsolute(doc, id),
       },
+      limits: sizeLimits(node),
+      constraints: constraintCtxOf(doc, id, el),
     });
   }
   const box = unionRect(rects);
@@ -113,12 +117,33 @@ export function groupBoxAt(d: Pick<GroupResizeDrag, "box" | "handle" | "start">,
   return { box, guides };
 }
 
-/** Patches de cada capa para una caja común nueva (`groupResizeRect`); las que no cambian no salen. */
+/** Recorta un tamaño a los límites de la capa (claves cortas de `sizeLimits`). */
+const clampTo = (l: SizeLimits, axis: "width" | "height", v: number): number =>
+  Math.max(1, clampSize({ minWidth: l.minW, maxWidth: l.maxW, minHeight: l.minH, maxHeight: l.maxH }, axis, v));
+
+/**
+ * Patches de cada capa para una caja común nueva (`groupResizeRect`); las que no cambian no salen. El tamaño se
+ * recorta a mín./máx. manteniendo el centro (spec 015 · D7, aproximado) y cada frame con hijos libres añade los
+ * patches de constraints de sus descendientes.
+ */
 export function groupPatchesFor(items: GroupResizeDrag["items"], from: WorldRect, to: WorldRect): Record<string, Partial<NodeProps>> {
   const patches: Record<string, Partial<NodeProps>> = {};
-  for (const { id, item } of items) {
+  for (const { id, item, limits, constraints } of items) {
     const p = groupResizeRect(item, from, to);
+    if (limits) {
+      for (const [axis, pos] of [["width", "x"], ["height", "y"]] as const) {
+        const v = p[axis];
+        if (v === undefined) continue;
+        const c = clampTo(limits, axis, v);
+        if (c === v) continue;
+        p[axis] = c;
+        if (p[pos] !== undefined) p[pos] = Math.round(p[pos]! + (v - c) / 2);
+      }
+    }
     if (Object.keys(p).length) patches[id] = p;
+    if (p.width !== undefined || p.height !== undefined) {
+      Object.assign(patches, childPatches(constraints, id, { w: p.width ?? item.box.w, h: p.height ?? item.box.h }));
+    }
   }
   return patches;
 }
@@ -302,7 +327,7 @@ export function transformPreview(
 ): { patches: Record<string, Partial<NodeProps>>; guides: WorldGuide[]; factor: number | null } {
   if (d.kind === "resize") {
     const r = resizePatch(d, world, mods, snap);
-    return { patches: { [d.id]: r.patch }, guides: r.guides, factor: null };
+    return { patches: { ...r.children, [d.id]: r.patch }, guides: r.guides, factor: null };
   }
   if (d.kind === "group-resize") return { ...groupResizePatches(d, world, mods, snap), factor: null };
   return scalePreview(d, world, mods, snap);

@@ -1,9 +1,11 @@
+import { constraintPatches, type Size2 } from "../../../core/model/constraints.ts";
+import { freeChildren, sizeLimits, type SizeLimits } from "../../../core/model/layout.ts";
 import { apply, invert, isFlipped, normalizeRotation, resizeBox, type Box, type Handle, type Mat2, type TransformProps } from "../../../core/model/transform.ts";
 import type { JavDocument, NodeProps } from "../../../core/model/types.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { isAbsolute } from "../../lib/doc.ts";
-import { linearMatrixOf, nodeEl, worldEl } from "../../lib/dom.ts";
+import { linearMatrixOf, measureSubtree, nodeEl, worldEl } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
 import { pointerAngle, rotationFromDrag } from "./handleModel.ts";
 import type { SnapEdges, WorldGuide, WorldRect } from "./snap.ts";
@@ -22,6 +24,12 @@ export type Mods = { shift: boolean; alt: boolean; noSnap: boolean };
  */
 export type SnapFn = (box: WorldRect, edges: SnapEdges) => { box: WorldRect; guides: WorldGuide[] };
 
+/**
+ * Contexto de constraints de un frame redimensionado (spec 015 · D7): documento, tamaño (offset) y tamaños de
+ * sus descendientes medidos al empezar el arrastre. Las cuentas parten siempre de aquí (sin deriva ni DOM).
+ */
+export type ConstraintCtx = { doc: JavDocument; from: Size2; sizes: Record<string, Size2> };
+
 export type ResizeDrag = {
   kind: "resize";
   handle: Handle;
@@ -39,6 +47,10 @@ export type ResizeDrag = {
   world0: WorldRect;
   /** Sin rotación ni volteo en toda la cadena: solo así hay imanes (D5). */
   aligned: boolean;
+  /** Mín./máx. de ancho y alto del nodo (spec 015 · D7). */
+  limits: SizeLimits;
+  /** Solo si es un frame con hijos libres. */
+  constraints: ConstraintCtx | null;
 };
 
 export type RotateDrag = {
@@ -79,6 +91,19 @@ export const transformOf = (n: { rotation?: unknown; flipX?: unknown; flipY?: un
   flipY: n.flipY === true || undefined,
 });
 
+/** Contexto de constraints de `id` si es un frame con hijos libres (las instancias no: su contenido es del componente). */
+export function constraintCtxOf(doc: JavDocument, id: string, el: HTMLElement): ConstraintCtx | null {
+  const node = locate(doc, id)?.node;
+  if (!node || node.type !== "frame" || !freeChildren(node).length) return null;
+  return { doc, from: { w: el.offsetWidth, h: el.offsetHeight }, sizes: measureSubtree(id) };
+}
+
+/** Patches de los descendientes libres de `id` cuando su caja pasa de `ctx.from` a `to`. */
+export function childPatches(ctx: ConstraintCtx | null | undefined, id: string, to: Size2): Record<string, Partial<NodeProps>> {
+  if (!ctx) return {};
+  return constraintPatches(ctx.doc, id, ctx.from, to, (cid) => ctx.sizes[cid] ?? null);
+}
+
 export function startResize(doc: JavDocument, id: string, handle: Handle, world: Point): ResizeDrag | null {
   // Como siempre, solo nodos del documento (los internos de instancias no se redimensionan desde el canvas).
   const node = locate(doc, id)?.node;
@@ -98,6 +123,8 @@ export function startResize(doc: JavDocument, id: string, handle: Handle, world:
     toParent: invert(parentMatrix(el)),
     world0: worldRectOfEl(el),
     aligned: isIdentity(linearMatrixOf(el)),
+    limits: sizeLimits(node),
+    constraints: constraintCtxOf(doc, id, el),
   };
 }
 
@@ -153,10 +180,16 @@ export function snapDelta(box: WorldRect, handle: Handle, delta: Point, mods: Mo
 
 /**
  * Vista previa del redimensionado (spec 014 · D2–D5): el ancla (lo opuesto al tirador o, con Alt, el centro)
- * queda fija en el padre y solo se escriben los ejes tocados. Imanes solo si la cadena no gira (`aligned`)
+ * queda fija en el padre y solo se escriben los ejes tocados. El tamaño respeta mín./máx. y, en un frame con
+ * hijos libres, `children` lleva sus patches de constraints (spec 015 · D7). Imanes solo si la cadena no gira (`aligned`)
  * y se pasa `snap`. Alt se ignora en auto layout (el flujo coloca la caja).
  */
-export function resizePatch(d: ResizeDrag, world: Point, mods: Mods, snap?: SnapFn): { patch: Partial<NodeProps>; guides: WorldGuide[] } {
+export function resizePatch(
+  d: ResizeDrag,
+  world: Point,
+  mods: Mods,
+  snap?: SnapFn,
+): { patch: Partial<NodeProps>; guides: WorldGuide[]; children: Record<string, Partial<NodeProps>> } {
   const start = { x: d.x, y: d.y, w: d.w, h: d.h };
   let worldDelta = { x: world.x - d.start.x, y: world.y - d.start.y };
   const m = { ...mods, alt: mods.alt && d.absolute };
@@ -166,8 +199,15 @@ export function resizePatch(d: ResizeDrag, world: Point, mods: Mods, snap?: Snap
     worldDelta = s.delta;
     guides = s.guides;
   }
-  const patch = resizeBox(start, d.t, d.handle, apply(d.toParent, worldDelta), { absolute: d.absolute, keepRatio: m.shift, fromCenter: m.alt });
-  return { patch, guides };
+  const patch = resizeBox(start, d.t, d.handle, apply(d.toParent, worldDelta), {
+    absolute: d.absolute,
+    keepRatio: m.shift,
+    fromCenter: m.alt,
+    limits: d.limits,
+  });
+  // Constraints (spec 015 · D6): el eje no tocado conserva el tamaño del inicio.
+  const children = childPatches(d.constraints, d.id, { w: patch.width ?? d.w, h: patch.height ?? d.h });
+  return { patch, guides, children };
 }
 
 export function startRotate(doc: JavDocument, id: string, client: Point): RotateDrag | null {
