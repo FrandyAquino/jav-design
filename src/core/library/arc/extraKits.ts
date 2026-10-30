@@ -1,4 +1,5 @@
 import type { JavNode } from "../../model/types.ts";
+import { ARC_AI2_BLOCKS_A, ARC_AI2_BLOCKS_B, ARC_AI2_CREATIVE, ARC_AI2_DIAGRAMS, ARC_AI2_EXPLAINERS, ARC_AI2_SETTINGS, ARC_AI2_WIDGETS } from "./ai2/index.ts";
 import { ARC_FORMS_ACTIONS, ARC_FORMS_DATA, ARC_FORMS_DATES, ARC_FORMS_INPUTS, ARC_FORMS_PICKERS, ARC_FORMS_SURFACES, ARC_FORMS_TEXT } from "./forms/index.ts";
 import { kitFrame, kitHead, WIDE } from "./index.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
@@ -63,3 +64,15 @@ export const ARC_FORMS_DEMO: JavNode = demoFrame("arc-forms-demo", "Arc · Reser
     ],
   },
 ]);
+
+export const ARC_AI_PLUS_KIT: JavNode = kitFrame("arc-ai-plus-kit", "Arc · IA+", WIDE, [
+  kitHead("arc-ai-plus-kit-head", "Arc · IA+", "Más widgets, diagramas explicativos y bloques de IA"),
+  section("arc-sec-ai-plus-widgets", "Widgets", [row("arc-row-ai-plus-widgets", all(ARC_AI2_WIDGETS), 32)]),
+  section("arc-sec-ai-plus-settings", "Ajustes y conectores", [row("arc-row-ai-plus-settings", all(ARC_AI2_SETTINGS), 32)]),
+  section("arc-sec-ai-plus-creative", "Creación", [row("arc-row-ai-plus-creative", all(ARC_AI2_CREATIVE), 32)]),
+  section("arc-sec-ai-plus-diagrams", "Diagramas", [row("arc-row-ai-plus-diagrams", all(ARC_AI2_DIAGRAMS), 32)]),
+  section("arc-sec-ai-plus-explainers", "Cómo funciona", [row("arc-row-ai-plus-explainers", all(ARC_AI2_EXPLAINERS), 32)]),
+  section("arc-sec-ai-plus-blocks", "Bloques", [row("arc-row-ai-plus-blocks-a", all(ARC_AI2_BLOCKS_A), 32), row("arc-row-ai-plus-blocks-b", all(ARC_AI2_BLOCKS_B), 32)]),
+]);
+
+export const ARC_AI_PLUS_DEMO: JavNode = demoFrame("arc-ai-plus-demo", "Arc · Ejecución de agente", [use("arc-ai-plus-demo-run", "arc-block-agent-run")], { theme: { acento: "violeta" } });

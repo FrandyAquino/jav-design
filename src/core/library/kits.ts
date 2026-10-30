@@ -6,7 +6,7 @@ import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
-import { ARC_FORMS_DEMO, ARC_FORMS_KIT } from "./arc/extraKits.ts";
+import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT } from "./arc/extraKits.ts";
 import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
 export interface Kit {
@@ -83,6 +83,16 @@ export const KITS: Record<string, Kit> = {
     demo: ARC_FORMS_DEMO,
     requires: ["arc"],
   },
+  "arc-ai-plus": {
+    id: "arc-ai-plus",
+    name: "Arc · IA+",
+    description: "Más IA de Arc (trae Arc y Arc · IA si faltan). Widgets: dictado, lector de voz, traductor, TL;DR, autocompletar formularios, enriquecer columnas, mascota. Ajustes: coste de LLM, claves de proveedores, conectores, snippet de instalación, workflows, enrutado de tickets, pregunta a tus datos. Diagramas y explicadores: flujo de datos y pagos, entrenamiento, failover multirregión, búsqueda vectorial, bucle de agente, mixture of experts, decodificación especulativa, caché de prompts, árbol de razonamiento. Bloques: ejecución de agente, investigación, arena de modelos, extracción de documentos, rutinas, resumen de novedades, galería de agentes, lanzamiento de función, agenda inteligente, desglose de tareas y análisis de llamadas.",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_AI_PLUS_KIT,
+    demo: ARC_AI_PLUS_DEMO,
+    requires: ["arc", "arc-ai"],
+  },
   // Kits convertidos desde documentos con scripts/doc-to-kit.ts.
   ...Object.fromEntries(GENERATED_KITS.map((k) => [k.id, k])),
 };
@@ -104,13 +114,23 @@ export function kitById(id: string): Kit | undefined {
   return Object.hasOwn(KITS, id) ? KITS[id] : undefined;
 }
 
-/** Dependencias de `kitId` que el documento aún no tiene (en el orden en que hay que importarlas). */
+/**
+ * Dependencias de `kitId` que el documento aún no tiene, también las indirectas (IA+ → IA → Arc), en el
+ * orden en que hay que importarlas: cada una después de las suyas.
+ */
 export function missingKits(doc: JavDocument, kitId: string): string[] {
   const taken = collectIds(doc);
-  return (kitById(kitId)?.requires ?? []).filter((dep) => {
-    const kit = kitById(dep);
-    return kit !== undefined && !taken.has(kit.kit.id);
-  });
+  const order: string[] = [];
+  const visit = (id: string, seen: Set<string>) => {
+    for (const dep of kitById(id)?.requires ?? []) {
+      const kit = kitById(dep);
+      if (!kit || seen.has(dep) || order.includes(dep) || taken.has(kit.kit.id)) continue;
+      visit(dep, new Set([...seen, dep]));
+      order.push(dep);
+    }
+  };
+  visit(kitId, new Set([kitId]));
+  return order;
 }
 
 /**
@@ -221,7 +241,8 @@ function fitVariable(v: Variable, kitThemes: ThemeAxis[], axes: Map<string, Them
 export function kitDocument(kitId: string, name: string): JavDocument {
   const kit = kitById(kitId);
   if (!kit) throw new Error(`kit desconocido "${kitId}"`);
-  const chain = [...(kit.requires ?? []).map((dep) => kitById(dep)).filter((k): k is Kit => k !== undefined), kit];
+  const empty: JavDocument = { format: "jav", version: 2, name, variables: {}, pages: [firstPage([])], meta: { createdWith: "Jav Design", createdAt: "", updatedAt: "" } };
+  const chain = [...missingKits(empty, kitId).map((dep) => kitById(dep)).filter((k): k is Kit => k !== undefined), kit];
   const variables: Record<string, Variable> = {};
   const themes = new Map<string, ThemeAxis>();
   for (const k of chain) {

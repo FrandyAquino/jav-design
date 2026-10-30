@@ -154,7 +154,8 @@ function importWithDeps(doc: JavDocument, kitId: string): JavDocument {
 test("importar cada kit crea menos de 2000 nodos por lote", () => {
   for (const kitId of KIT_IDS) {
     const doc = blankDocument("x");
-    const before = missingKits(doc, kitId).length ? importWithDeps(doc, kitById(kitId)!.requires![0]) : doc;
+    let before = doc;
+    for (const dep of missingKits(doc, kitId)) before = importWithDeps(before, dep);
     const kit = importKit(before, kitId);
     const next = applyOps(applyVariablesPatch(before, { variables: kit.variables, themes: kit.themes }).doc, kit.ops).doc;
     let count = 0;
@@ -176,6 +177,8 @@ test("los kits con dependencias exigen las suyas y el documento de plantilla las
   const next = importWithDeps(doc, "arc-ai");
   assert.deepEqual(missingKits(next, "arc-ai"), []);
   assert.ok(findResolved(next, "arc-ai-demo-chat/arc-block-ai-chat-composer"));
+  assert.deepEqual(missingKits(blankDocument("x"), "arc-ai-plus"), ["arc", "arc-ai"]);
+  assert.deepEqual(kitDocument("arc-ai-plus", "x").pages[0].children.map((n) => n.id), ["arc-kit", "arc-ai-kit", "arc-ai-plus-kit", "arc-ai-plus-demo"]);
   const template = kitDocument("arc-blocks", "x");
   assert.deepEqual(template.pages[0].children.map((n) => n.id), ["arc-kit", "arc-blocks-kit", "arc-blocks-demo"]);
   assert.ok(template.pages[0].children[1].x! > template.pages[0].children[0].x! + 560);
