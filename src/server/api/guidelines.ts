@@ -194,7 +194,9 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   arc-block-security (640). Marketing (1200, para landings): arc-block-site-header, arc-block-hero, arc-block-logos,
   arc-block-features, arc-block-stats, arc-block-pricing, arc-block-testimonial, arc-block-faq, arc-block-cta,
   arc-block-site-footer. Degradado de marca: fill {"type":"linear","angle":100,"stops":["$arc.gradient-from","$arc.gradient-to"]}
-  con texto $arc.gradient-foreground. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
+  con texto $arc.gradient-foreground. Producto: arc-block-kanban (1200), arc-block-inbox (1200×640),
+  arc-block-calendar (960), arc-block-checkout (960), arc-block-cart (400×640), arc-block-notifications (400),
+  arc-block-command (600). Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
   Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
 - jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.

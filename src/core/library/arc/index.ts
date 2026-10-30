@@ -9,6 +9,7 @@ import { ARC_MENUS } from "./menus.ts";
 import { ARC_OVERLAYS } from "./overlays.ts";
 import { ARC_ACCOUNT_BLOCKS } from "./blocks/account.ts";
 import { ARC_MARKETING_BLOCKS } from "./blocks/marketing.ts";
+import { ARC_PRODUCT_BLOCKS } from "./blocks/product.ts";
 import { ARC_SHELL_BLOCKS } from "./blocks/shell.ts";
 import { ARC_TABLES } from "./tables.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
@@ -91,6 +92,13 @@ export const ARC_KIT: JavNode = {
             section("arc-sec-blocks-shell", "Bloques · app", [row("arc-row-blocks-shell", [ARC_SHELL_BLOCKS.workspaceSidebar, ARC_SHELL_BLOCKS.signIn], 48), ARC_SHELL_BLOCKS.pageHeader]),
             section("arc-sec-blocks-account", "Bloques · cuenta", Object.values(ARC_ACCOUNT_BLOCKS)),
             section("arc-sec-blocks-marketing", "Bloques · marketing", Object.values(ARC_MARKETING_BLOCKS)),
+            section("arc-sec-blocks-product", "Bloques · producto", [
+              ARC_PRODUCT_BLOCKS.kanban,
+              ARC_PRODUCT_BLOCKS.inbox,
+              ARC_PRODUCT_BLOCKS.weekCalendar,
+              ARC_PRODUCT_BLOCKS.checkout,
+              row("arc-row-blocks-floating", [ARC_PRODUCT_BLOCKS.cartDrawer, ARC_PRODUCT_BLOCKS.notificationCenter, ARC_PRODUCT_BLOCKS.commandPalette], 32),
+            ]),
           ],
         },
       ],
