@@ -6,6 +6,7 @@ import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
+import { ARC_FORMS_DEMO, ARC_FORMS_KIT } from "./arc/extraKits.ts";
 import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
 export interface Kit {
@@ -70,6 +71,16 @@ export const KITS: Record<string, Kit> = {
     themes: ARC_THEMES,
     kit: ARC_AI_KIT,
     demo: ARC_AI_DEMO,
+    requires: ["arc"],
+  },
+  "arc-forms": {
+    id: "arc-forms",
+    name: "Arc · Formularios",
+    description: "Más componentes de Arc (trae Arc si falta): combobox, multi-select, calendario, date y range picker, time picker, color y emoji picker, sliders, inputs de teléfono, dinero, menciones y atajos, rich text, firma, dropzone, data grid, tree table, JSON viewer, chat, carrusel, theme switch, reacciones, hold-to-confirm, toasts apilados y efectos de texto. Con una reserva de ejemplo.",
+    variables: ARC_VARIABLES,
+    themes: ARC_THEMES,
+    kit: ARC_FORMS_KIT,
+    demo: ARC_FORMS_DEMO,
     requires: ["arc"],
   },
   // Kits convertidos desde documentos con scripts/doc-to-kit.ts.

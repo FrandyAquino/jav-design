@@ -1,0 +1,65 @@
+import type { JavNode } from "../../model/types.ts";
+import { ARC_FORMS_ACTIONS, ARC_FORMS_DATA, ARC_FORMS_DATES, ARC_FORMS_INPUTS, ARC_FORMS_PICKERS, ARC_FORMS_SURFACES, ARC_FORMS_TEXT } from "./forms/index.ts";
+import { kitFrame, kitHead, WIDE } from "./index.ts";
+import { row, section, SHADOW_RAISED, t } from "./parts.ts";
+
+/*
+ * Kits de Arc añadidos después de los tres primeros. Todos usan componentes de «Arc» (`requires`) y se
+ * quedan por debajo de los 2000 nodos que admite un lote.
+ */
+
+const all = (record: Record<string, JavNode>) => Object.values(record);
+const use = (id: string, ref: string, extra: Partial<JavNode> = {}): JavNode => ({ id, type: "instance", ref, ...extra });
+
+/** Demo que se coloca a la derecha de un kit ancho. */
+const demoFrame = (id: string, name: string, children: JavNode[], extra: Partial<JavNode> = {}): JavNode => ({
+  id,
+  type: "frame",
+  name,
+  x: WIDE + 120,
+  y: 0,
+  width: 1200,
+  layout: "vertical",
+  align: "center",
+  justify: "center",
+  padding: 64,
+  fill: "$arc.surface-muted",
+  radius: "$arc.radius.surface",
+  clip: true,
+  ...extra,
+  children,
+});
+
+export const ARC_FORMS_KIT: JavNode = kitFrame("arc-forms-kit", "Arc · Formularios", WIDE, [
+  kitHead("arc-forms-kit-head", "Arc · Formularios", "Inputs, selectores, fechas, acciones, datos y texto"),
+  section("arc-sec-forms-inputs", "Inputs", [row("arc-row-forms-inputs", all(ARC_FORMS_INPUTS), 32)]),
+  section("arc-sec-forms-pickers", "Selectores", [row("arc-row-forms-pickers", all(ARC_FORMS_PICKERS), 32)]),
+  section("arc-sec-forms-dates", "Fechas", [row("arc-row-forms-dates", all(ARC_FORMS_DATES), 32)]),
+  section("arc-sec-forms-actions", "Acciones", [row("arc-row-forms-actions", all(ARC_FORMS_ACTIONS), 32)]),
+  section("arc-sec-forms-surfaces", "Editores y superficies", [row("arc-row-forms-surfaces", all(ARC_FORMS_SURFACES), 32)]),
+  section("arc-sec-forms-data", "Datos", [row("arc-row-forms-data", all(ARC_FORMS_DATA), 32)]),
+  section("arc-sec-forms-text", "Texto", [row("arc-row-forms-text", all(ARC_FORMS_TEXT), 32)]),
+]);
+
+export const ARC_FORMS_DEMO: JavNode = demoFrame("arc-forms-demo", "Arc · Reserva", [
+  {
+    id: "arc-forms-demo-card",
+    type: "frame",
+    name: "Reserva",
+    width: 560,
+    layout: "vertical",
+    gap: "$arc.space.5",
+    padding: "$arc.space.8",
+    radius: "$arc.radius.surface",
+    fill: "$arc.surface",
+    stroke: { color: "$arc.border", width: 1 },
+    shadow: SHADOW_RAISED,
+    children: [
+      t("arc-forms-demo-title", "Reserva una demo", { fontFamily: "$arc.font.display", fontSize: "$arc.text.size.2xl", fontWeight: "$arc.text.weight.medium", letterSpacing: -0.84 }),
+      use("arc-forms-demo-phone", "arc-phone-input", { width: "fill" }),
+      use("arc-forms-demo-team", "arc-combobox", { width: "fill" }),
+      use("arc-forms-demo-date", "arc-date-picker", { width: "fill" }),
+      use("arc-forms-demo-send", "arc-button", { width: "fill", overrides: { "arc-button-label": { text: "Reservar demo" } } }),
+    ],
+  },
+]);

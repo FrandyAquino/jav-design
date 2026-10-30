@@ -29,7 +29,7 @@ export { ARC_THEMES, ARC_VARIABLES } from "./tokens.ts";
  * «Arc · IA». Los dos últimos usan instancias de «Arc» (`requires`), que se importa antes si falta.
  */
 
-const kitHead = (id: string, title: string, sub: string): JavNode => ({
+export const kitHead = (id: string, title: string, sub: string): JavNode => ({
   id,
   type: "frame",
   width: "fill",
@@ -41,7 +41,7 @@ const kitHead = (id: string, title: string, sub: string): JavNode => ({
   ],
 });
 
-const kitFrame = (id: string, name: string, width: number, children: JavNode[]): JavNode => ({
+export const kitFrame = (id: string, name: string, width: number, children: JavNode[]): JavNode => ({
   id,
   type: "frame",
   name,
@@ -88,7 +88,7 @@ export const ARC_KIT: JavNode = kitFrame("arc-kit", "Arc · Kit", 560, [
 ]);
 
 /** Ancho de los kits de bloques: 1200 de contenido más 40 de margen a cada lado. */
-const WIDE = 1280;
+export const WIDE = 1280;
 
 export const ARC_BLOCKS_KIT: JavNode = kitFrame("arc-blocks-kit", "Arc · Bloques", WIDE, [
   kitHead("arc-blocks-kit-head", "Arc · Bloques", "Pantallas y secciones compuestas con los componentes de Arc"),
