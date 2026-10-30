@@ -96,7 +96,7 @@ export const KITS: Record<string, Kit> = {
   "arc-charts": {
     id: "arc-charts",
     name: "Arc · Gráficas",
-    description: "Gráficas de Arc (trae Arc si falta): línea, barras, donut, streamgraph, brush, waffle, slope, sparkline, gauge, heatmap de actividad, contador, ridgeline, treemap, ticker, split bar, sunburst, sankey, embudo, radar, stream en tiempo real y carrera de barras; las curvas son aproximadas. Bloques de analítica: dashboard de métricas, ingresos, recorrido, retención por cohortes, uptime, previsión de uso, cascada de MRR, explorador de métricas, drilldown de KPI, terminal de mercado, desviación de presupuesto, small multiples, scatter conectado, horizon, replay de líneas, lead scoring, salud de cuentas, objetivos y alertas de gasto. Con un dashboard de ejemplo.",
+    description: "Gráficas de Arc (trae Arc si falta): línea, barras, donut, streamgraph, brush, waffle, slope, sparkline, gauge, heatmap de actividad, contador, ridgeline, treemap, ticker, split bar, sunburst, sankey, embudo, radar, stream en tiempo real y carrera de barras; las curvas son aproximadas. Bloques de analítica: dashboard de métricas, ingresos, recorrido, retención por cohortes, uptime, previsión de uso, cascada de MRR, explorador de métricas, drilldown de KPI, terminal de mercado, desviación de presupuesto, small multiples, scatter conectado, horizon, replay de líneas, lead scoring, salud de cuentas, objetivos, alertas de gasto y, estilizados, globo de ingresos, galaxia de clientes y mapa de baldosas por comunidad. Con un dashboard de ejemplo.",
     variables: ARC_VARIABLES,
     themes: ARC_THEMES,
     kit: ARC_CHARTS_KIT,

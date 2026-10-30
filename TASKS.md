@@ -192,7 +192,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
   - [x] Tanda 4d (2) · IA: 8 widgets y 8 bloques más (Meeting Summary, Voice Orb, Agent Builder, Prompt Studio, Eval Suite, MCP Servers…).
   - [x] Comprobación en el editor real (importar con clic y RPC, temas, jav_screenshot), plantillas Arc y export React compilado.
   - [x] Resto de Arc con subagentes en paralelo: kits arc-forms (57), arc-charts (41), arc-pages (28), arc-site (28), arc-ai-plus (42) y arc-special (56); ids únicos entre kits y dependencias transitivas.
-  - [ ] Fuera por limitaciones del canvas (sin trazados ni 3D): revenue-globe, customer-galaxy, choropleth-explorer. · Tanda 5 · gráficas y Special.
+  - [x] revenue-globe, customer-galaxy y choropleth-explorer, estilizados (sin 3D ni trazados). arc-charts queda en 1933 nodos: lo siguiente, en otro kit. · Tanda 5 · gráficas y Special.
 - [ ] Más familias de iconos (Material Symbols, Phosphor).
 
 ### 5.5 Generación de assets con IA · `server` `editor`
