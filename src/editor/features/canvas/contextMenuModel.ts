@@ -1,5 +1,6 @@
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
+import { booleanProblem } from "../../../core/operations/booleanCheck.ts";
 import { isLocked } from "../../lib/doc.ts";
 
 export type MenuAction =
@@ -19,6 +20,12 @@ export type MenuAction =
   | "autoLayout"
   | "flipH"
   | "flipV"
+  | "editPoints"
+  | "flatten"
+  | "union"
+  | "subtract"
+  | "intersect"
+  | "exclude"
   | "front"
   | "forward"
   | "backward"
@@ -35,6 +42,9 @@ export type MenuAction =
   | "copyPng"
   | "copyReact"
   | "askAgent";
+
+/** Tipos con puntos editables (los paramétricos se convierten en trazado al primer cambio). */
+const VECTORIZABLE: ReadonlySet<string> = new Set(["rect", "ellipse", "polygon", "star", "path"]);
 
 export interface MenuItem {
   action: MenuAction;
@@ -111,6 +121,24 @@ export function buildMenu(doc: JavDocument, selection: string[], parentOf: (id: 
       { action: "back", label: "Enviar al fondo", keys: "Alt+Meta+[", disabled: inside },
     ],
   ];
+
+  // Vectores (spec 020 · D14): editar puntos y convertir con una sola capa; booleanas con dos o más.
+  const vector: MenuItem[] = [];
+  if (node && VECTORIZABLE.has(node.type)) {
+    const locked = isLocked(doc, node.id) ? "La capa está bloqueada" : undefined;
+    vector.push({ action: "editPoints", label: "Editar puntos", keys: "Enter", disabled: locked });
+    if (node.type !== "path") vector.push({ action: "flatten", label: "Convertir en trazado", keys: "Meta+E", disabled: locked });
+  }
+  if (selection.length >= 2) {
+    const problem = booleanProblem(doc, selection) ?? undefined;
+    vector.push(
+      { action: "union", label: "Unir selección", keys: "Alt+Shift+U", disabled: problem },
+      { action: "subtract", label: "Restar selección", keys: "Alt+Shift+S", disabled: problem },
+      { action: "intersect", label: "Intersecar selección", keys: "Alt+Shift+I", disabled: problem },
+      { action: "exclude", label: "Excluir selección", keys: "Alt+Shift+X", disabled: problem },
+    );
+  }
+  if (vector.length) sections.splice(3, 0, vector);
 
   const component: MenuItem[] = [];
   if (node?.type === "instance") {

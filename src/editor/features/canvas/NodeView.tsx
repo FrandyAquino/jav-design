@@ -3,7 +3,9 @@ import { expandInstance } from "../../../core/render/resolve.ts";
 import { nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
 import { scrollAxisOf } from "../../../core/model/overflow.ts";
-import type { JavNode, ParentLayout } from "../../../core/model/types.ts";
+import type { JavDocument, JavNode, ParentLayout, ThemeModes } from "../../../core/model/types.ts";
+import { isVector } from "../../../core/model/vector.ts";
+import { VECTOR_SVG_BASE, vectorRender } from "../../../core/render/vector.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
@@ -25,8 +27,10 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
   const base = nodeStyle(doc, n, parentLayout, inherited) as CSSProperties;
   // Grupos (spec 016 · D2, solo canvas): el grupo no capta el puntero y sus hijos directos sí (se hereda), así un
   // clic en el hueco entre hijos atraviesa el grupo, como en Figma.
+  // Vectores (spec 020 · D12): la caja tampoco capta el puntero (ni como hijo de un grupo); lo captan el relleno
+  // recortado y los trazos invisibles de `VectorView`, así un clic en la caja fuera de la forma la atraviesa.
   const style: CSSProperties =
-    n.type === "group" ? { ...base, pointerEvents: "none" } : parentLayout === "group" ? { ...base, pointerEvents: "auto" } : base;
+    n.type === "group" || isVector(n) ? { ...base, pointerEvents: "none" } : parentLayout === "group" ? { ...base, pointerEvents: "auto" } : base;
   // Eje de scroll (spec 017 · D3): lo leen la rueda, las teclas y las capturas. Las instancias, por su raíz expandida.
   const scroll = scrollAxisOf(n);
   const attrs = {
@@ -54,6 +58,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
     return <div {...attrs}>{n.text}</div>;
   }
   if (n.type === "icon") return <IconView attrs={attrs} name={n.icon} />;
+  if (isVector(n)) return <VectorView attrs={attrs} doc={doc} node={n} modes={inherited} />;
   const children = n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={parentLayoutOf(n)} />);
   // Modo capas (spec 012 · D3): divs de pintura antes que los hijos, así quedan debajo. Sin `data-jav-id`
   // ni puntero: la selección, el hover y el hit-test no los ven. El nodo ya lleva `isolation: isolate`.
@@ -138,6 +143,76 @@ function IconView({ attrs, name }: { attrs: Record<string, unknown>; name: strin
   return (
     <div {...attrs}>
       <Icon width="100%" height="100%" />
+    </div>
+  );
+}
+
+/** Ancho del trazo invisible del hit-test: el del borde o 8 px de pantalla, lo que sea mayor (`--jav-zoom` lo pone el Canvas). */
+const hitStroke = (width: number) => `max(${width}px, calc(8px / var(--jav-zoom, 1)))`;
+
+/**
+ * Vector (spec 020 · D3, D12): `div` del relleno recortado con `clip-path` (o uno por capa) y un `<svg>` con bordes,
+ * remates y un trazo invisible por subtrayecto para el hit-test. La caja (`attrs`) va sin puntero: el `clip-path`
+ * recorta el hit-test del relleno en Chromium, y el `<svg>` solo capta en los trazos invisibles y en los remates.
+ * Geometría y colores salen de `vectorRender` (core); aquí solo se pinta y se decide el puntero.
+ */
+function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown>; doc: JavDocument; node: JavNode; modes: ThemeModes | undefined }) {
+  const v = useMemo(() => vectorRender(doc, node, modes), [doc, node, modes]);
+  if (!v) return <div {...attrs} />;
+  const fills = v.layers ?? (v.fill ? [v.fill] : []);
+  return (
+    <div {...attrs}>
+      {fills.map((css, i) => (
+        <div key={i} aria-hidden="true" data-jav-paint="" style={{ ...(css as CSSProperties), pointerEvents: "auto" }} />
+      ))}
+      {v.d && (
+        <svg
+          aria-hidden="true"
+          width={v.svgWidth}
+          height={v.svgHeight}
+          viewBox={`0 0 ${v.svgWidth} ${v.svgHeight}`}
+          fill="none"
+          style={{ ...(VECTOR_SVG_BASE as CSSProperties), pointerEvents: "none" }}
+        >
+          {v.strokes.map((s, i) => (
+            <path
+              key={`s${i}`}
+              d={s.d}
+              stroke={s.color}
+              strokeWidth={s.width}
+              strokeLinecap={s.cap}
+              strokeLinejoin={s.join}
+              strokeDasharray={s.dash}
+            />
+          ))}
+          {v.arrows.map((a, i) =>
+            a.fill ? (
+              <path key={`a${i}`} d={a.d} fill={a.fill} style={{ pointerEvents: "visiblePainted" }} />
+            ) : (
+              <path
+                key={`a${i}`}
+                d={a.d}
+                stroke={a.stroke ?? "none"}
+                strokeWidth={a.width}
+                strokeLinecap={a.cap}
+                strokeLinejoin={a.join}
+                style={{ pointerEvents: "visibleStroke" }}
+              />
+            ),
+          )}
+          {v.hitPaths.map((d, i) => (
+            <path
+              key={`h${i}`}
+              d={d}
+              stroke="transparent"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              data-jav-hit=""
+              style={{ pointerEvents: "stroke", strokeWidth: hitStroke(v.hitWidth) }}
+            />
+          ))}
+        </svg>
+      )}
     </div>
   );
 }

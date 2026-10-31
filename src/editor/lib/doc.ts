@@ -34,6 +34,9 @@ export const NODE_TYPE_LABEL: Record<JavNode["type"], string> = {
   image: "Imagen",
   icon: "Icono",
   instance: "Instancia",
+  path: "Trazado",
+  polygon: "Polígono",
+  star: "Estrella",
 };
 
 /** Nombre visible de una capa: su nombre o, si no tiene, su tipo en español. */

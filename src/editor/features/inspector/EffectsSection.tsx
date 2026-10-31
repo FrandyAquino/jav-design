@@ -1,9 +1,10 @@
 import { Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { shadowsOf } from "../../../core/model/paints.ts";
+import { isVector } from "../../../core/model/vector.ts";
 import type { JavNode, ThemeModes } from "../../../core/model/types.ts";
 import { sendOps } from "../../services/net.ts";
-import { ColorInput, Grid, NumberInput, Section, SelectInput } from "../../ui/fields.tsx";
+import { ColorInput, Field, Grid, NumberInput, Section, SelectInput } from "../../ui/fields.tsx";
 import {
   BACKDROP_NOTE,
   BLUR_TITLE,
@@ -24,6 +25,10 @@ import {
 } from "./effectsModel.ts";
 import { EyeButton, IconButton } from "./InspectorControls.tsx";
 
+/** Lo que un vector no admite (spec 020 · D13): su sombra es un `drop-shadow` que sigue la forma. */
+const VECTOR_INNER_REASON = "Las sombras interiores no se aplican a vectores";
+const VECTOR_SPREAD_REASON = "La sombra de un vector sigue su forma: sin extensión";
+
 /**
  * «Efectos» (spec 012 · E): sombras (exteriores e interiores, la de arriba primero), desenfoque de capa y de fondo.
  * Cada cambio es un `update` con solo las claves que cambian, lote «Efectos». ⌥↑/⌥↓ sobre el tipo reordena sombras.
@@ -31,6 +36,7 @@ import { EyeButton, IconButton } from "./InspectorControls.tsx";
 export function EffectsSection({ id, node, modes }: { id: string; node: JavNode; modes: ThemeModes }) {
   const rows = effectRows(node);
   const shadows = shadowsOf(node.shadow);
+  const vector = isVector(node);
   const commit = (patch: EffectsPatch | null) => patch && sendOps([{ op: "update", id, props: { ...patch } }], "Efectos");
   const [announce, setAnnounce] = useState("");
   const list = useRef<HTMLDivElement>(null);
@@ -84,7 +90,7 @@ export function EffectsSection({ id, node, modes }: { id: string; node: JavNode;
                       label="Tipo de efecto"
                       value={row.type}
                       options={EFFECT_TYPE_OPTIONS}
-                      blocker={(t) => effectTypeBlocker(node, row, t)}
+                      blocker={(t) => (vector && t === "inner" && row.type !== "inner" ? VECTOR_INNER_REASON : effectTypeBlocker(node, row, t))}
                       onChange={(t) => commit(changeEffectType(node, row, t))}
                       onTriggerKeyDown={onTypeKey(row)}
                       keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
@@ -102,7 +108,18 @@ export function EffectsSection({ id, node, modes }: { id: string; node: JavNode;
                 {shadow && (
                   <div className={`flex flex-col gap-2 transition-opacity duration-150 motion-reduce:transition-none ${hidden ? "opacity-50" : ""}`}>
                     <Grid>
-                      {SHADOW_FIELDS.map((f) => (
+                      {SHADOW_FIELDS.map((f) =>
+                        vector && f.key === "spread" ? (
+                          <Field key={f.key} label={f.label} title={VECTOR_SPREAD_REASON}>
+                            <input
+                              disabled
+                              readOnly
+                              aria-label={`${f.label}: no disponible en vectores`}
+                              value="0"
+                              className="h-7 w-full min-w-0 cursor-not-allowed rounded-md border border-transparent bg-field px-2 text-[12px] tabular-nums text-fg opacity-40"
+                            />
+                          </Field>
+                        ) : (
                         <NumberInput
                           key={f.key}
                           label={f.label}
@@ -110,7 +127,8 @@ export function EffectsSection({ id, node, modes }: { id: string; node: JavNode;
                           value={shadow[f.key] ?? 0}
                           onCommit={(v) => typeof v === "number" && commit(setShadow(node, row.shadowIndex!, { [f.key]: v }))}
                         />
-                      ))}
+                        ),
+                      )}
                     </Grid>
                     <ColorInput
                       modes={modes}

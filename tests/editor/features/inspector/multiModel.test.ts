@@ -52,6 +52,9 @@ test("typeSummary: orden de aparición y plurales", () => {
   assert.equal(typeSummary(["frame", "frame", "frame", "frame", "frame"]), "5 frames");
   assert.equal(typeSummary(["image", "image", "ellipse", "icon", "icon", "instance", "instance", "group", "group"]), "2 imágenes · 1 elipse · 2 iconos · 2 instancias · 2 grupos");
   assert.equal(typeSummary(["text", "text"]), "2 textos");
+  // Vectores (spec 020): en español, nunca «1 star · 1 polygon».
+  assert.equal(typeSummary(["star", "polygon", "path"]), "1 estrella · 1 polígono · 1 trazado");
+  assert.equal(typeSummary(["star", "star", "polygon", "polygon", "path", "path"]), "2 estrellas · 2 polígonos · 2 trazados");
 });
 
 test("multiSections: X/Y solo si todas libres, Relleno sin texto/icono, Texto solo textos, Radio solo tipos con radio", () => {

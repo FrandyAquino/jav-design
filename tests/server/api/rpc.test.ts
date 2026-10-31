@@ -589,3 +589,30 @@ test("getNodes: depth fuera de rango se recorta a 0–10 en vez de fallar", asyn
   assert.equal(negative.children, undefined);
   assert.equal(negative.childCount, 1);
 });
+
+test("getNodes: un path de más de 200 puntos sale como d con pathsFormat; el documento no cambia y se puede devolver", async () => {
+  const ring = (n: number) => ({
+    points: Array.from({ length: n }, (_, i) => ({ x: Math.round(50 + 40 * Math.cos(i / 10)), y: Math.round(50 + 40 * Math.sin(i / 10)) })),
+    closed: true,
+  });
+  await rpc.batch({
+    ops: [
+      { op: "insert", node: { type: "path", id: "big", width: 100, height: 100, paths: [ring(150), ring(51)] } },
+      { op: "insert", node: { type: "path", id: "small", width: 100, height: 100, paths: [ring(200)] } },
+      { op: "insert", node: { type: "frame", id: "holder", width: 200, height: 200, children: [{ type: "path", id: "nested-big", width: 100, height: 100, paths: [ring(201)] }] } },
+    ],
+  });
+  const byId = at(await rpc.getNodes({ ids: ["big", "small", "holder"] }), "nodes") as Record<string, unknown>[];
+  assert.equal(byId[0]!.pathsFormat, "d");
+  assert.match(byId[0]!.paths as string, /^M[MLCZ0-9 .-]*$/);
+  assert.equal("pathsFormat" in byId[1]!, false);
+  assert.ok(Array.isArray(byId[1]!.paths));
+  assert.equal(at(byId[2], "children", 0, "pathsFormat"), "d");
+  const roots = at(await rpc.getNodes({ depth: 0 }), "nodes") as Record<string, unknown>[];
+  assert.equal(roots.find((n) => n.id === "big")?.pathsFormat, "d");
+  // El documento guarda la forma estructurada y el d devuelto vale tal cual en update.
+  const stored = (await store.get()).pages.flatMap((p) => p.children).find((n) => n.id === "big");
+  assert.ok(Array.isArray(stored?.paths));
+  await rpc.batch({ ops: [{ op: "update", id: "big", props: { paths: byId[0]!.paths } }] });
+  assert.equal(at(await rpc.getNodes({ ids: ["big"] }), "nodes", 0, "paths"), byId[0]!.paths);
+});

@@ -1,7 +1,8 @@
 import { pageById } from "../../core/model/pages.ts";
 import { locate, walk, type Located } from "../../core/model/tree.ts";
 import type { JavDocument } from "../../core/model/types.ts";
-import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, type Op } from "../../core/operations/ops.ts";
+import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "../../core/operations/limits.ts";
+import type { Op } from "../../core/operations/ops.ts";
 import { layerName } from "./doc.ts";
 
 /**

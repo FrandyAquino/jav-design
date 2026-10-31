@@ -1,11 +1,13 @@
 import { Minus, PanelBottom, PanelLeft, PanelRight, PanelTop, Plus } from "lucide-react";
 import { strokesOf } from "../../../core/model/paints.ts";
+import { isVector } from "../../../core/model/vector.ts";
 import { strokeSides } from "../../../core/render/style.ts";
 import type { JavNode, StrokeSide, ThemeModes } from "../../../core/model/types.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Grid, NumberInput, Section, SelectInput, ToggleGroup, type ToggleOption } from "../../ui/fields.tsx";
 import { EyeButton, IconButton } from "./InspectorControls.tsx";
+import { VECTOR_COPY, vectorAlignBlocker } from "./vectorModel.ts";
 import {
   STROKE_ALIGN_OPTIONS,
   STROKE_STYLE_OPTIONS,
@@ -39,6 +41,8 @@ export function StrokeSection({ id, node, modes }: { id: string; node: JavNode; 
   const strokes = strokesOf(node.stroke);
   const commit = (stroke: StrokePatch) => sendOps([{ op: "update", id, props: { stroke } }], "Borde");
   const full = addStrokeBlocker(node.stroke);
+  // Vectores (spec 020 · D13): trazado, polígono y estrella llevan el borde siempre centrado y sin lados.
+  const vector = isVector(node);
 
   return (
     <Section
@@ -51,7 +55,7 @@ export function StrokeSection({ id, node, modes }: { id: string; node: JavNode; 
     >
       {strokes.map((s, i) => {
         const hidden = s.visible === false;
-        const locked = sidesBlocker(s);
+        const locked = vector ? VECTOR_COPY.sidesLocked : sidesBlocker(s);
         const n = strokes.length > 1 ? ` ${i + 1}` : "";
         return (
           <div key={i} role="group" aria-label={`Borde${n}`} className={`flex flex-col gap-2 ${i > 0 ? "border-t border-line/60 pt-2" : ""}`}>
@@ -68,8 +72,9 @@ export function StrokeSection({ id, node, modes }: { id: string; node: JavNode; 
               <NumberInput label="W" title="Grosor del borde" value={s.width} onCommit={(v) => v !== null && commit(setStrokeWidth(node.stroke, i, v))} />
               <SelectInput
                 label="Posición del borde"
-                value={s.align ?? "inside"}
+                value={vector ? "center" : (s.align ?? "inside")}
                 options={STROKE_ALIGN_OPTIONS}
+                blocker={vector ? vectorAlignBlocker : undefined}
                 onChange={(v) => commit(setStrokeAlign(node.stroke, i, v))}
               />
             </Grid>

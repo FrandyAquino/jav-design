@@ -3,7 +3,8 @@
  * radios, sombras, espaciados y descendientes) con un factor uniforme desde un ancla.
  */
 import type { Bounds } from "./edit.ts";
-import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, type Op } from "./ops.ts";
+import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "./limits.ts";
+import type { Op } from "./ops.ts";
 import { countNodes } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { compactShadows, compactStrokes, MAX_BLUR, shadowsOf, strokesOf } from "../model/paints.ts";

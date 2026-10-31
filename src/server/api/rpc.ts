@@ -18,6 +18,7 @@ import { applyVariablesPatch, type ThemeAxisInput, type VariablesPatch } from ".
 import { findResolved } from "../../core/render/resolve.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, JavPage, Variable } from "../../core/model/types.ts";
+import { compactPathsView } from "../../core/model/vector.ts";
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
 import { guidelines } from "./guidelines.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -380,13 +381,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const ids = Array.isArray(p.ids) ? (p.ids as string[]) : null;
       // Sin ids: raíces de la página. Con ids (globales), `page` no filtra pero se valida igual.
       const page = pageFor(doc, id, p);
-      if (!ids?.length) return { page: pageRef(page), nodes: page.children.map((n) => truncate(n, depth)) };
+      // Spec 020 · D5: trazados de más de 200 puntos van como `d` (`pathsFormat: "d"`), para no inundar el contexto.
+      if (!ids?.length) return { page: pageRef(page), nodes: page.children.map((n) => compactPathsView(truncate(n, depth))) };
       return {
         nodes: ids.map((nodeId) => {
           const node = p.resolveInstances ? findResolved(doc, nodeId) : (locate(doc, nodeId)?.node ?? findResolved(doc, nodeId));
           if (!node) return { id: nodeId, error: "no existe" };
           const located = locate(doc, nodeId);
-          return { ...truncate(node, depth), parent: located?.parent?.id ?? null, page: pageOf(doc, nodeId)?.id ?? null };
+          return { ...compactPathsView(truncate(node, depth)), parent: located?.parent?.id ?? null, page: pageOf(doc, nodeId)?.id ?? null };
         }),
       };
     },

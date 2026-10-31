@@ -13,6 +13,9 @@ import { documentFontUsage, fontFaceCss, googleEntries, googleHref } from "./fon
 import { locate, walk } from "../model/tree.ts";
 import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
 import { overflowOf } from "../model/overflow.ts";
+import { fmt as fmtNumber, PATH_D_SAFE } from "../model/path.ts";
+import { isVector } from "../model/vector.ts";
+import { vectorRender, vectorShadowFilter, type VectorRender } from "../render/vector.ts";
 import type {
   GradientPaint,
   JavDocument,
@@ -463,7 +466,8 @@ class Builder {
    */
   fill(node: JavNode): FillParts {
     const raw = paintProps(node).fill;
-    if (raw === undefined || raw === null || typeof raw === "string" || node.type === "text" || node.type === "icon" || node.type === "group") return NO_FILL;
+    // Los vectores pintan su relleno en un `div` recortado (`vectorFill`), nunca en la caja.
+    if (raw === undefined || raw === null || typeof raw === "string" || node.type === "text" || node.type === "icon" || node.type === "group" || isVector(node)) return NO_FILL;
     const layered = fillCss(this.doc, node, this.modes, this.cssColor);
     if (layered.layers) {
       const layers = layered.layers.map((l) => {
@@ -478,6 +482,11 @@ class Builder {
       return { classes: ["isolate"], style: null, layers };
     }
     const own = node.type === "image" ? fillCss(this.doc, { ...node, src: undefined }, this.modes, this.cssColor) : layered;
+    return this.paintParts(raw, own);
+  }
+
+  /** Un solo sólido o degradado limpio → clase; si no, `background` en línea (lo comparten `fill` y `vectorFill`). */
+  private paintParts(raw: NonNullable<PaintProps["fill"]>, own: { background?: string; backgroundBlendMode?: string }): FillParts {
     if (!own.background) return NO_FILL;
     const visible = paintsOf(raw).filter((p) => p.visible !== false);
     const single = visible.length === 1 ? visible[0] : null;
@@ -589,6 +598,73 @@ class Builder {
     return `${prefix}-[${literal(valid ? raw : fallback)}]`;
   }
 
+  /**
+   * Relleno de un vector (spec 020 · D4): las mismas clases o el mismo `background` en línea que cualquier nodo,
+   * para el `div` recortado a la forma. Modo capas: un estilo por capa, de abajo arriba (sin sombras interiores:
+   * un vector no las pinta).
+   */
+  vectorFill(node: JavNode): FillParts {
+    const raw = paintProps(node).fill;
+    if (raw === undefined || raw === null || raw === "") return NO_FILL;
+    if (typeof raw === "string") return { classes: [this.color("bg", raw)], style: null, layers: null };
+    const layered = fillCss(this.doc, node, this.modes, this.cssColor);
+    if (layered.layers) {
+      const layers = layered.layers.map((l) => {
+        const out: InlineStyle = { background: String(l.background) };
+        if (l.opacity !== undefined) out.opacity = l.opacity;
+        if (l.mixBlendMode !== undefined) out.mixBlendMode = l.mixBlendMode;
+        return out;
+      });
+      return { classes: ["isolate"], style: null, layers };
+    }
+    return this.paintParts(raw, layered);
+  }
+
+  /**
+   * Caja de un vector (D4): visibilidad, opacidad, `overflow-visible`, filtro, fusión y transformación; sin
+   * `bg-`, `rounded-`, bordes ni `shadow-`. Las sombras exteriores van como `drop-shadow(…)` y el desenfoque
+   * de capa detrás, en el mismo `filter` y en el orden del canvas (`blur-[…]` de Tailwind iría delante).
+   */
+  vectorIntrinsic(node: JavNode, contained: boolean): string[] {
+    const c: string[] = [];
+    if (node.visible === false) c.push("hidden");
+    // Bloque contenedor del relleno y del `<svg>` (ambos `absolute inset-0`).
+    if (!contained) c.push("relative");
+    if (node.opacity !== undefined && node.opacity < 1) c.push(`opacity-[${node.opacity}]`);
+    c.push("overflow-visible");
+    if (this.vectorFill(node).layers) c.push("isolate");
+    const shadows = vectorShadowFilter(this.doc, node, this.modes, this.cssColor);
+    const blur = blurPx(this.doc, node.blur, this.modes);
+    if (shadows) c.push(`[filter:${arb(blur > 0 ? `${shadows} blur(${blur}px)` : shadows)}]`);
+    else if (blur > 0) c.push(`blur-[${blur}px]`);
+    const blend = blendOf(node.blendMode);
+    if (blend) c.push(`mix-blend-${blend}`);
+    c.push(...transformClasses(node));
+    return c;
+  }
+
+  /**
+   * Clase de color de un borde o remate de vector (`stroke-…`/`fill-…`). `raw` es el valor del documento
+   * (token → `stroke-jav-ink`, que sigue al tema); `resolved`, el de `vectorRender`, para los colores que
+   * no caben en una clase de color (una variable que vale un degradado: su primer color).
+   */
+  vectorColor(prefix: "stroke" | "fill", raw: string | undefined, resolved: string): string {
+    if (raw === undefined || isCssGradient(this.cssColor(raw))) return `${prefix}-[${arb(resolved)}]`;
+    return this.color(prefix, raw);
+  }
+
+  /**
+   * Colores crudos de los bordes visibles de un vector, en el orden del documento (el de ARRIBA primero), con
+   * el mismo filtro que `vectorRender` (visible, color, ancho > 0): así se emparejan con sus `strokes`.
+   */
+  vectorStrokeColors(node: JavNode): string[] {
+    return strokesOf(paintProps(node).stroke).flatMap((s) => {
+      if (s.visible === false || typeof s.color !== "string") return [];
+      const w = resolveNumber(this.doc, s.width, 1, this.modes);
+      return Number.isFinite(w) && w > 0 ? [s.color] : [];
+    });
+  }
+
   radius(v: NonNullable<NodeProps["radius"]>): string[] {
     if (Array.isArray(v)) {
       return (["tl", "tr", "br", "bl"] as const).map((corner, i) => this.oneRadius(`rounded-${corner}`, v[i]));
@@ -663,6 +739,7 @@ class Builder {
    */
   intrinsic(node: JavNode, positioned = false, contained = positioned): string[] {
     if (node.type === "group") return this.group(node);
+    if (isVector(node)) return this.vectorIntrinsic(node, contained);
     const c: string[] = [];
     if (node.visible === false) c.push("hidden");
     if (node.opacity !== undefined && node.opacity < 1) c.push(`opacity-[${node.opacity}]`);
@@ -976,6 +1053,7 @@ class Generator {
     // `<a>` es inline: sin `flex`/`hidden`, `block` (como el `<p>`/`<div>` al que sustituye).
     if (link && !classes.includes("flex") && !classes.includes("hidden")) classes.push("block");
     const linkAttr = link ? ` ${jsxAttr("href", link)}${/^https?:/i.test(link) ? ' target="_blank" rel="noopener noreferrer"' : ""}` : "";
+    if (isVector(node)) return this.vector(node, classes, indent, modes, mark.attrs);
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
       const tag = link ? "a" : "p";
@@ -1006,6 +1084,65 @@ class Generator {
       ...kids.map((k) => this.node(k, parentLayoutOf(node), indent + "  ", textBinding, own, own, inLink || link !== null)),
     ].join("\n");
     return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+  }
+
+  /**
+   * JSX de un vector (spec 020 · D4): la caja con el relleno recortado (`clip-path: path(…)` en línea, la
+   * pintura con las clases de siempre) y un `<svg>` con los bordes y remates. La geometría sale de
+   * `vectorRender` (la misma del canvas y del HTML); aquí solo se ponen los colores como clases.
+   */
+  vector(node: JavNode, classes: string[], indent: string, modes: ThemeModes, attrs: string): string {
+    const vr = vectorRender(this.doc, node, modes);
+    const kids = vr ? [...this.vectorFillJsx(node, vr, indent + "  "), ...this.vectorSvgJsx(node, vr, indent + "  ")] : [];
+    if (!kids.length) return `${indent}<div ${attr(classes)}${attrs} />`;
+    return `${indent}<div ${attr(classes)}${attrs}>\n${kids.join("\n")}\n${indent}</div>`;
+  }
+
+  private vectorFillJsx(node: JavNode, vr: VectorRender, indent: string): string[] {
+    // `clipPath` sale de `pathD` (alfabeto `PATH_D_SAFE`); va en línea porque es un dato, no una clase.
+    if ((!vr.fill && !vr.layers) || !PATH_D_SAFE.test(vr.d)) return [];
+    const paint = this.b.vectorFill(node);
+    const backdrop = blurPx(this.doc, node.backdropBlur, this.b.modes);
+    const backdropClass = backdrop > 0 ? [`backdrop-blur-[${backdrop}px]`] : [];
+    const clip: InlineStyle = { clipPath: vr.clipPath };
+    if (paint.layers) {
+      const backdropDiv = backdrop > 0 ? [`${indent}<div aria-hidden ${attr(["pointer-events-none", "absolute", "inset-0", ...backdropClass])}${styleAttr(clip)} />`] : [];
+      return [
+        ...backdropDiv,
+        ...paint.layers.map((l) => `${indent}<div aria-hidden className="pointer-events-none absolute inset-0"${styleAttr({ ...l, ...clip })} />`),
+      ];
+    }
+    const style: InlineStyle = { ...(paint.style ?? {}), ...clip };
+    return [`${indent}<div aria-hidden ${attr(["pointer-events-none", "absolute", "inset-0", ...paint.classes, ...backdropClass])}${styleAttr(style)} />`];
+  }
+
+  private vectorSvgJsx(node: JavNode, vr: VectorRender, indent: string): string[] {
+    if (!vr.strokes.length && !vr.arrows.length) return [];
+    // `vectorRender` da los bordes de ABAJO arriba; los colores crudos van con el de ARRIBA primero.
+    const raw = this.b.vectorStrokeColors(node);
+    const strokeRaw = raw.length === vr.strokes.length ? [...raw].reverse() : [];
+    const num = (n: number) => `{${fmtNumber(n)}}`;
+    const lineAttrs = (width: number, cap: string, join: string, dash?: string) =>
+      ` strokeWidth=${num(width)}${cap !== "butt" ? ` strokeLinecap="${cap}"` : ""}${join !== "miter" ? ` strokeLinejoin="${join}"` : ""}${dash ? ` strokeDasharray="${dash}"` : ""}`;
+    const paths: string[] = [];
+    vr.strokes.forEach((s, i) => {
+      if (!PATH_D_SAFE.test(s.d)) return;
+      const cls = this.b.vectorColor("stroke", strokeRaw[i], s.color);
+      paths.push(`${indent}  <path d="${s.d}" ${attr([cls])}${lineAttrs(s.width, s.cap, s.join, s.dash)} />`);
+    });
+    // Los remates llevan el color del borde de ARRIBA (el primero del documento).
+    const top = raw.length === vr.strokes.length ? raw[0] : undefined;
+    for (const a of vr.arrows) {
+      if (!PATH_D_SAFE.test(a.d)) continue;
+      if (a.fill !== null) paths.push(`${indent}  <path d="${a.d}" ${attr([this.b.vectorColor("fill", top, a.fill)])} />`);
+      else if (a.stroke !== null) paths.push(`${indent}  <path d="${a.d}" ${attr([this.b.vectorColor("stroke", top, a.stroke)])}${lineAttrs(a.width, a.cap, a.join)} />`);
+    }
+    if (!paths.length) return [];
+    // Un `<svg>` de 0 px (o con un `viewBox` de 0) no se pinta: una línea recta horizontal o vertical lo sería.
+    // Con 1 px mínimo el `viewBox` sigue siendo 1:1 con la caja y `overflow-visible` deja ver el trazo.
+    const w = fmtNumber(Math.max(1, vr.width)), h = fmtNumber(Math.max(1, vr.height));
+    const open = `${indent}<svg className="pointer-events-none absolute inset-0 overflow-visible" width={${w}} height={${h}} viewBox="0 0 ${w} ${h}" fill="none" aria-hidden="true">`;
+    return [open, ...paths, `${indent}</svg>`];
   }
 
   componentSource(spec: ComponentSpec): string {

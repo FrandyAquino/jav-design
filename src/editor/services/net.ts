@@ -343,7 +343,8 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "error":
       // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.
       if (pendingPage && typeof msg.message === "string" && msg.message.includes(`"${pendingPage.page}"`)) pendingPage = null;
-      showError(msg.message);
+      // El prefijo «op[n]: » es para agentes que envían lotes; a la persona solo le sirve el motivo.
+      showError(msg.message.replace(/\bop\[\d+\]:\s*/g, ""));
       return;
     case "screenshot": {
       if (pendingCaptures >= 16) {

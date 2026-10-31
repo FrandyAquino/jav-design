@@ -1,3 +1,5 @@
+import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "./limits.ts";
+import { BOOLEAN_OPERATIONS, booleanNode, type BooleanOperation } from "./boolean.ts";
 import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { FALLBACK_ICON, iconWarning } from "../render/icons.ts";
@@ -5,9 +7,10 @@ import { expandInstance } from "../render/resolve.ts";
 import { groupPropProblem, isGroup, normalizeGroups } from "../model/group.ts";
 import { newId } from "../model/id.ts";
 import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "../model/pages.ts";
-import { JavValidationError, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, themeProblem, type NodeInput } from "../model/schema.ts";
+import { JavValidationError, nodeTypesById, overrideTarget, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, themeProblem, type NodeInput } from "../model/schema.ts";
 import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
+import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPropProblem } from "../model/vector.ts";
 
 /**
  * Operaciones de diseño. Un id que empieza por `@` apunta a un alias creado
@@ -29,7 +32,12 @@ export type Op =
   | { op: "updatePage"; page: string; props: unknown }
   | { op: "movePage"; page: string; index: number }
   | { op: "duplicatePage"; page: string; name?: string; as?: string }
-  | { op: "deletePage"; page: string };
+  | { op: "deletePage"; page: string }
+  /**
+   * Booleana destructiva (spec 020 · D6): combina `ids` (2–32, admiten `@alias`; manda el orden de apilado),
+   * borra los operandos e inserta el `path` resultante en el índice del de arriba. `as` nombra el resultado.
+   */
+  | { op: "boolean"; operation: BooleanOperation; ids: string[]; name?: string; as?: string };
 
 export interface ApplyOptions {
   /** Página por defecto de los `insert` sin `parent` ni `page`: id o nombre. Sin ella, la primera. */
@@ -47,11 +55,9 @@ export interface BatchResult {
   pages: string[];
 }
 
-export const MAX_OPS_PER_BATCH = 40;
+export { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH };
 /** Copias máximas por op `repeat`. */
 export const MAX_REPEAT = 20;
-/** Nodos máximos que puede crear un lote (insert, replace, duplicate y repeat, descendientes incluidos). */
-export const MAX_CREATED_PER_BATCH = 2000;
 
 const OVERRIDE_KEY = /^[\p{L}\p{N}_ ./@-]+$/u;
 
@@ -111,6 +117,14 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   }
   // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
   checkThemes(doc, ctx);
+  checkOverrideTypes(doc, ctx);
+  // Vectores (spec 020 · D5): forma canónica antes de los grupos, que miden su caja con width/height.
+  try {
+    normalizeVectors(doc, ctx.changed, ctx.warnings);
+  } catch (err) {
+    if (err instanceof VectorNormalizeError) throw new JavOpError(ctx.marked.get(err.nodeId) ?? ctx.opIndex, err.message);
+    throw err;
+  }
   // Grupos (spec 016 · D1): su caja es la unión de sus hijos; se recalcula y los vacíos se borran.
   normalizeGroups(doc, ctx.changed, ctx.warnings);
 
@@ -155,6 +169,27 @@ function checkThemes(doc: JavDocument, ctx: Ctx) {
       if (opIndex === undefined) return;
       check(n.theme, opIndex);
       for (const sub of Object.values(n.overrides ?? {})) check(sub.theme, opIndex);
+    });
+  }
+}
+
+/**
+ * Overrides de las instancias tocadas: cada parche admite solo las claves del tipo de su destino (vectores,
+ * spec 020 · D1). El tipo sale del último segmento de la clave (ids únicos en todo el documento); un destino
+ * que no existe no se comprueba. El mapa de tipos se construye solo si hace falta.
+ */
+function checkOverrideTypes(doc: JavDocument, ctx: Ctx) {
+  let types: Map<string, string> | null = null;
+  for (const page of doc.pages) {
+    walk(page.children, (n) => {
+      const opIndex = ctx.marked.get(n.id);
+      if (opIndex === undefined || n.type !== "instance" || !n.overrides) return;
+      for (const [key, patch] of Object.entries(n.overrides)) {
+        types ??= nodeTypesById(doc.pages);
+        const type = overrideTarget(types, key);
+        const problem = type && type !== "group" ? vectorPropProblem(type, patch) : null;
+        if (problem) throw new JavOpError(opIndex, `overrides.${key}: ${problem}`);
+      }
     });
   }
 }
@@ -469,11 +504,14 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
   return { copy, keys: patches.map((p) => p.key) };
 }
 
-/** Un grupo rechaza las props que no admite (spec 016 · D1); `null` las limpia y se acepta. */
+/**
+ * Un grupo (spec 016 · D1) o un vector (spec 020 · D1) rechaza las props que su tipo no admite (y los demás
+ * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
+ */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  if (!isGroup(node)) return;
-  const problem = groupPropProblem(props);
+  const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, props);
   if (problem) throw new Error(`${where}: ${problem}`);
+  if (node.type === "path" && props.paths === null) throw new Error(`${where}: un path necesita "paths"`);
 }
 
 /**
@@ -760,9 +798,59 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       ctx.entries.push({ index, op: "deletePage", page: pageLabel(page), removed });
       return;
     }
+    case "boolean": {
+      applyBoolean(doc, op, ctx);
+      return;
+    }
     default:
       throw new Error(
-        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat, o una op de página (addPage, renamePage, updatePage, movePage, duplicatePage, deletePage)`,
+        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat, boolean para combinar formas o una op de página (addPage, renamePage, updatePage, movePage, duplicatePage, deletePage)`,
       );
   }
+}
+
+// ---------- Booleanas (spec 020 · D6) ----------
+
+const BOOLEAN_USAGE = `boolean necesita "operation" (${BOOLEAN_OPERATIONS.join(", ")}) e "ids" con entre 2 y ${MAX_BOOLEAN_OPERANDS} capas`;
+
+/**
+ * Calcula el resultado sobre el documento tal como va el lote, lo valida con el esquema, borra los operandos
+ * e inserta el `path` en el índice del de arriba: todo en esta op (un solo ⌘Z). Los errores de
+ * `booleanNode` llegan sin prefijo; `applyOps` les pone el `op[n]`.
+ */
+function applyBoolean(doc: JavDocument, op: Extract<Op, { op: "boolean" }>, ctx: Ctx) {
+  if (!BOOLEAN_OPERATIONS.includes(op.operation)) throw new Error(BOOLEAN_USAGE);
+  if (!Array.isArray(op.ids) || !op.ids.every((id) => typeof id === "string")) throw new Error(BOOLEAN_USAGE);
+  if (op.name !== undefined && typeof op.name !== "string") throw new Error("boolean: name debe ser un texto");
+  const ids = [...new Set(op.ids.map((id) => ref(ctx, id)))];
+  const result = booleanNode(doc, ids, op.operation, { name: op.name });
+  const input = parseNodeInput(result.node, "boolean");
+  if (op.as) input.as = op.as;
+
+  const operands = ids.map((id) => locate(doc, id)!);
+  const parent = operands[0]!.parent;
+  const page = operands[0]!.page;
+  const targets = operands.map((o) => labelOf(o.node, doc));
+  for (const o of operands) {
+    if (o.node.reusable) ctx.warnings.push(`se borró el componente "${o.node.name ?? o.node.id}"; sus instancias quedan vacías`);
+  }
+  // De mayor a menor índice: cada `splice` deja intactos los índices de los que faltan.
+  for (const o of [...operands].sort((a, b) => b.index - a.index)) {
+    o.siblings.splice(o.index, 1);
+    if (!parent) mark(ctx, o.node.id);
+  }
+  if (parent) mark(ctx, parent.id);
+  const list = parent ? (parent.children ??= []) : page.children;
+  const node = materialize(doc, ctx, input);
+  insertAt(list, node, result.index);
+  ctx.entries.push({
+    index: ctx.opIndex,
+    op: "boolean",
+    operation: op.operation,
+    targets,
+    parent: label(doc, parent),
+    page: pageLabel(page),
+    created: [node.id],
+    nodes: 1,
+  });
 }

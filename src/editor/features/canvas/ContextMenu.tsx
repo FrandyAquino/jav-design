@@ -25,6 +25,7 @@ import {
 } from "../../state/actions.ts";
 import { buildMenu, type MenuAction } from "./contextMenuModel.ts";
 import { flipSelection } from "../../state/transformActions.ts";
+import { booleanSelection, enterPathEdit, flattenSelection } from "../../state/vectorActions.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
@@ -51,6 +52,12 @@ const RUN: Record<MenuAction, () => void> = {
   autoLayout: addAutoLayout,
   flipH: () => flipSelection("x"),
   flipV: () => flipSelection("y"),
+  editPoints: () => void enterPathEdit(),
+  flatten: flattenSelection,
+  union: () => booleanSelection("union"),
+  subtract: () => booleanSelection("subtract"),
+  intersect: () => booleanSelection("intersect"),
+  exclude: () => booleanSelection("exclude"),
   front: () => arrange("front"),
   forward: () => arrange("forward"),
   backward: () => arrange("backward"),

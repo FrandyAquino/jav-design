@@ -6,6 +6,7 @@ import { Field, Grid, NumberInput, Section, SelectInput } from "../../ui/fields.
 import { CORNER_FIELDS, cornersOf, independent, joinCorners, opacityPatch, setCorner, sharedRadius } from "./appearanceModel.ts";
 import { LinkField } from "./LinkField.tsx";
 import { BLEND_OPTIONS } from "./paintModel.ts";
+import { hasRadius, isShape } from "./vectorModel.ts";
 
 /**
  * «Apariencia» (spec 012 · F): radio (común o por esquina), opacidad, modo de fusión y enlace del frame. En un grupo,
@@ -16,8 +17,10 @@ import { BLEND_OPTIONS } from "./paintModel.ts";
 export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
   const commit = (props: Partial<Record<keyof NodeProps, unknown>>) => updateNode(id, props);
   // Un grupo no tiene caja propia (spec 016 · D7): solo opacidad y fusión.
-  const rounded = node.type !== "text" && node.type !== "icon" && node.type !== "ellipse" && node.type !== "group";
-  const [split, setSplit] = useState(() => independent(node.radius));
+  // Vectores: «Radio» solo en polígono y estrella (un solo valor); un trazado libre no tiene esquinas (spec 020 · D13).
+  const vector = isShape(node.type);
+  const rounded = vector ? hasRadius(node.type) : node.type !== "text" && node.type !== "icon" && node.type !== "ellipse" && node.type !== "group";
+  const [split, setSplit] = useState(() => !vector && independent(node.radius));
   const corners = cornersOf(node.radius);
 
   const toggleSplit = () => {
@@ -43,6 +46,7 @@ export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
                 onCommit={(v) => commit({ radius: v })}
               />
             </div>
+            {!vector && (
             <button
               type="button"
               aria-label="Esquinas independientes"
@@ -55,6 +59,7 @@ export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
             >
               <SquareRoundCorner size={12} aria-hidden />
             </button>
+            )}
           </div>
         )}
         <NumberInput
@@ -68,7 +73,7 @@ export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
           }}
         />
       </Grid>
-      {rounded && split && (
+      {rounded && !vector && split && (
         <div role="group" aria-label="Radio por esquina" className="grid grid-cols-2 gap-2">
           {CORNER_FIELDS.map((f) => (
             <NumberInput

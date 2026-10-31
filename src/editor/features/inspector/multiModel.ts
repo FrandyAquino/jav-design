@@ -63,7 +63,8 @@ export const placeholderOf = (v: Shared<unknown>, fallback?: string): string | u
 
 // ── Resumen y secciones ───────────────────────────────────────────────
 
-const SINGULAR: Readonly<Record<string, string>> = {
+// Todos los tipos (el compilador avisa si falta uno nuevo): nunca sale el tipo crudo en inglés.
+const SINGULAR: Readonly<Record<JavNode["type"], string>> = {
   rect: "rectángulo",
   ellipse: "elipse",
   text: "texto",
@@ -72,8 +73,11 @@ const SINGULAR: Readonly<Record<string, string>> = {
   instance: "instancia",
   frame: "frame",
   group: "grupo",
+  path: "trazado",
+  polygon: "polígono",
+  star: "estrella",
 };
-const PLURAL: Readonly<Record<string, string>> = {
+const PLURAL: Readonly<Record<JavNode["type"], string>> = {
   rect: "rectángulos",
   ellipse: "elipses",
   text: "textos",
@@ -82,6 +86,9 @@ const PLURAL: Readonly<Record<string, string>> = {
   instance: "instancias",
   frame: "frames",
   group: "grupos",
+  path: "trazados",
+  polygon: "polígonos",
+  star: "estrellas",
 };
 
 /** «2 rectángulos · 1 texto»: cuántas capas hay de cada tipo, en el orden en que aparecen. */
@@ -89,7 +96,7 @@ export function typeSummary(types: readonly string[]): string {
   const counts = new Map<string, number>();
   for (const t of types) counts.set(t, (counts.get(t) ?? 0) + 1);
   return [...counts]
-    .map(([t, n]) => `${n} ${(n === 1 ? SINGULAR[t] : PLURAL[t]) ?? t}`)
+    .map(([t, n]) => `${n} ${((n === 1 ? SINGULAR : PLURAL) as Readonly<Record<string, string | undefined>>)[t] ?? t}`)
     .join(" · ");
 }
 

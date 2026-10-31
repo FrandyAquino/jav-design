@@ -19,7 +19,7 @@ export interface PageLabel {
 /** Qué hizo cada op del lote; lo rellena `applyOps` y lo formatea `describeBatch`. */
 export interface OpEntry {
   index: number;
-  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat" | "addPage" | "renamePage" | "updatePage" | "movePage" | "duplicatePage" | "deletePage";
+  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat" | "addPage" | "renamePage" | "updatePage" | "movePage" | "duplicatePage" | "deletePage" | "boolean";
   /**
    * Ops de nodo: página donde ocurrió (la de destino en insert/move/duplicate/repeat), para el feed y `{p}`.
    * Ops de página: la página afectada (renamePage: con el nombre anterior).
@@ -43,6 +43,10 @@ export interface OpEntry {
   child?: string;
   /** delete: nodos borrados (incluido él); deletePage: nodos que tenía la página. */
   removed?: number;
+  /** boolean: operación (union, subtract, intersect, exclude). */
+  operation?: "union" | "subtract" | "intersect" | "exclude";
+  /** boolean: operandos (borrados), de abajo arriba en el orden que se pidieron. */
+  targets?: NodeLabel[];
   /** insert/replace/duplicate/repeat/duplicatePage: nodos creados al aplicar la op (ops posteriores pueden añadir más). */
   nodes?: number;
 }
@@ -59,6 +63,9 @@ const TYPE_NAMES: Record<NodeType, string> = {
   image: "imagen",
   icon: "icono",
   instance: "instancia",
+  path: "trazado",
+  polygon: "polígono",
+  star: "estrella",
 };
 
 /**
@@ -146,6 +153,23 @@ const PROP_NAMES: Partial<Record<keyof NodeProps, string>> = {
   reusable: "el estado de componente",
   ref: "el componente",
   overrides: "los cambios de la instancia",
+  paths: "los puntos",
+  fillRule: "la regla de relleno",
+  viewBox: "el viewBox",
+  pointCount: "el número de lados",
+  innerRadius: "el radio interior",
+  strokeCap: "la terminación del borde",
+  strokeJoin: "las uniones del borde",
+  startArrow: "el extremo inicial",
+  endArrow: "el extremo final",
+};
+
+/** Nombre de cada booleana en el resumen («Unión de 3 capas → «Unión»»). Sin importar boolean.ts (polygon-clipping). */
+const BOOLEAN_LABELS: Record<NonNullable<OpEntry["operation"]>, string> = {
+  union: "Unión",
+  subtract: "Resta",
+  intersect: "Intersección",
+  exclude: "Exclusión",
 };
 
 /**
@@ -264,6 +288,14 @@ export function describeBatch(
         const k = e.removed ?? 0;
         if (k <= 0) return `borró la página «${e.page.name}»`;
         return k === 1 ? `borró la página «${e.page.name}» y su nodo` : `borró la página «${e.page.name}» y sus ${k} nodos`;
+      }
+      case "boolean": {
+        const what = e.operation ? BOOLEAN_LABELS[e.operation] : "Combinación";
+        const k = e.targets?.length ?? 0;
+        const node = roots[0] ? locate(doc, roots[0])?.node : undefined;
+        const name = node ? caption(labelOf(node, doc)) : null;
+        const result = name ? `«${name}»${ids ? ` (${node!.id})` : ""}` : roots[0] ? label(roots[0]) : "un trazado";
+        return `${what} de ${plural(k, "capa", "capas")} → ${result}`;
       }
       default:
         return `op[${e.index}]`;
