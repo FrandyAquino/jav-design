@@ -366,3 +366,29 @@ test("escala de un hijo absoluto en auto layout: se recoloca desde el ancla como
   // En flujo: x/y no se recolocan desde el ancla (ni se escalan como colocación).
   assert.deepEqual(patches.flow, { width: 100, height: 100 });
 });
+
+test("grupo × 2 (spec 016 · D6): el grupo no recibe width/height; sus hijos se escalan", () => {
+  const doc = docWith({
+    id: "g",
+    type: "group",
+    x: 100,
+    y: 100,
+    children: [
+      { id: "a", type: "rect", x: 0, y: 0, width: 40, height: 20 },
+      { id: "b", type: "rect", x: 60, y: 30, width: 40, height: 20 },
+    ],
+  });
+  const bounds = { g: { x: 100, y: 100, w: 100, h: 50 } };
+  const r = scaled(doc, ["g"], bounds, { x: 100, y: 100 }, 2, identity);
+  assert.equal(r.patches["g"], undefined);
+  assert.deepEqual(r.patches["a"], { width: 80, height: 40 });
+  assert.deepEqual(r.patches["b"], { x: 120, y: 60, width: 80, height: 40 });
+  // Ancla en el centro: el grupo solo se recoloca (x/y), nunca con tamaño.
+  const c = scaled(doc, ["g"], bounds, { x: 150, y: 125 }, 2, identity);
+  assert.deepEqual(c.patches["g"], { x: 50, y: 75 });
+  const after = applyOps(doc, c.ops).doc;
+  const g = locate(after, "g")!.node;
+  assert.equal(g.width, undefined);
+  assert.equal(g.height, undefined);
+  assert.equal(locate(after, "b")!.node.width, 80);
+});

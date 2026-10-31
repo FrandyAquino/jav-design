@@ -1,11 +1,12 @@
-import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload } from "../../core/operations/edit.ts";
+import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload, type GroupKind } from "../../core/operations/edit.ts";
+import { similarIds } from "../../core/operations/similar.ts";
 import type { AttachmentType } from "../../core/agents/chat.ts";
 import { MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { newId } from "../../core/model/id.ts";
 import { sniffImage, type ImageInfo } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { collectIds, locate } from "../../core/model/tree.ts";
-import { isAbsolute, isLocked } from "../lib/doc.ts";
+import { activePage, isAbsolute, isLocked } from "../lib/doc.ts";
 import { chunkOps, confirmHint, confirmMessage, deletedMessage, deleteOps, needsConfirm, planDeletion, trimName, type DeletionPlan } from "../lib/deletion.ts";
 import { dismissToast, pushToast } from "./toasts.ts";
 import { boundsOf, nodeEl, parentIdOf } from "../lib/dom.ts";
@@ -371,15 +372,19 @@ export function paste(payload: ClipboardPayload) {
   });
 }
 
-export function group(autoLayout: boolean) {
+/** Nombre del lote de cada forma de agrupar (spec 016 · D9). */
+const GROUP_LABEL: Record<GroupKind, string> = { group: "Agrupar", frame: "Envolver en frame", autoLayout: "Auto layout" };
+
+/** ⌘G crea un `group`; ⌥⌘G envuelve en un frame «Frame»; Mayús+A, en un frame con auto layout. Selecciona el contenedor nuevo. */
+export function group(kind: GroupKind) {
   attempt(() => {
     const { doc, camera } = useEditor.getState();
     const ids = editableSelection();
     if (!doc || ids.length === 0) return;
-    const ops = groupOps(doc, ids, boundsOf(ids, camera.zoom), autoLayout);
+    const ops = groupOps(doc, ids, boundsOf(ids, camera.zoom), kind);
     const id = newId(collectIds(doc));
     (ops[0] as { node: Record<string, unknown> }).node.id = id;
-    sendOps(ops, autoLayout ? "Auto layout" : "Agrupar");
+    sendOps(ops, GROUP_LABEL[kind]);
     useEditor.getState().setSelection([id]);
   });
 }
@@ -394,7 +399,7 @@ export function addAutoLayout() {
     const kids = only.children.map((c) => c.id);
     attempt(() => {
       // Reutiliza la deducción de dirección y gap agrupando dentro del propio frame.
-      const ops = groupOps(doc, kids, boundsOf(kids, camera.zoom), true);
+      const ops = groupOps(doc, kids, boundsOf(kids, camera.zoom), "autoLayout");
       const insert = ops[0] as { node: Record<string, unknown> };
       sendOps(
         [
@@ -406,7 +411,7 @@ export function addAutoLayout() {
     });
     return;
   }
-  group(true);
+  group("autoLayout");
 }
 
 export function ungroup() {
@@ -416,10 +421,40 @@ export function ungroup() {
     const node = locate(doc, selection[0])?.node;
     if (!node) return;
     const kids = node.children?.map((c) => c.id) ?? [];
-    // El propio frame también se mide: si gira sin tamaño numérico (hug/fill), ungroupOps necesita su caja.
+    // Grupo o frame. El propio contenedor también se mide: si gira sin tamaño numérico (grupo, hug/fill), ungroupOps necesita su caja.
     sendOps(ungroupOps(doc, node.id, boundsOf([...kids, node.id], camera.zoom)), "Desagrupar");
     useEditor.getState().setSelection(kids);
   });
+}
+
+const SIMILAR_TOAST = "similar";
+
+/** Aviso informativo de «Seleccionar similares» (uno a la vez). */
+function similarToast(message: string) {
+  pushToast({ message, tone: "info", actions: [], duration: 4000, group: SIMILAR_TOAST });
+}
+
+/**
+ * ⌥⌘A: selecciona en la página activa todo lo que se parece a la selección (spec 016 · D8). Las capas internas
+ * de instancia no cuentan como semilla. Sin selección no hace nada (como el resto de acciones de selección).
+ */
+export function selectSimilar() {
+  const state = useEditor.getState();
+  const { doc, selection, setSelection } = state;
+  const page = activePage(state);
+  if (!doc || !page || selection.length === 0) return;
+  const ids = similarIds(doc, page.id, selection.filter((id) => !id.includes("/")));
+  if (ids.length === 0) {
+    similarToast("Elige capas que no estén dentro de una instancia.");
+    return;
+  }
+  const current = new Set(selection);
+  if (ids.length === current.size && ids.every((id) => current.has(id))) {
+    similarToast("No hay más capas parecidas en esta página.");
+    return;
+  }
+  setSelection(ids);
+  similarToast(`${ids.length} capas parecidas seleccionadas`);
 }
 
 function readAsDataUrl(blob: Blob): Promise<string> {

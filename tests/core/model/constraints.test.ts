@@ -185,3 +185,81 @@ test("constraintPatches: un hijo oculto (mide 0) con stretch/scale parte de su w
     h: { x: 50, y: 36, height: 60 },
   });
 });
+
+test("constraintPatches: un grupo 200×100 → 400×100 escala su contenido (spec 016 · D6)", () => {
+  const doc = docOf({
+    id: "g",
+    type: "group",
+    x: 10,
+    y: 10,
+    children: [
+      { id: "r", type: "rect", x: 50, y: 20, width: 100, height: 40, constraintX: "right" },
+      { id: "t", type: "text", x: 20, y: 70, text: "Hola" },
+    ],
+  });
+  const sizes: Record<string, Size2> = { t: { w: 30, h: 20 } };
+  assert.deepEqual(constraintPatches(doc, "g", { w: 200, h: 100 }, { w: 400, h: 100 }, (id) => sizes[id] ?? null), {
+    r: { x: 100, width: 200 },
+    t: { x: 40 },
+  });
+});
+
+test("constraintPatches: frame dentro de un grupo aplica sus constraints; grupo dentro de un frame escala lo suyo", () => {
+  const doc = docOf({
+    id: "g",
+    type: "group",
+    children: [
+      {
+        id: "card",
+        type: "frame",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        children: [{ id: "pin", type: "rect", x: 80, y: 0, width: 20, height: 20, constraintX: "right" }],
+      },
+    ],
+  });
+  // Grupo ×2: el frame 100 → 200 y su hijo `right` se recoloca (sin escalar).
+  assert.deepEqual(constraintPatches(doc, "g", { w: 100, h: 50 }, { w: 200, h: 50 }, none), {
+    card: { width: 200 },
+    pin: { x: 180 },
+  });
+
+  const doc2 = docOf({
+    id: "f",
+    type: "frame",
+    width: 400,
+    height: 300,
+    children: [
+      {
+        id: "logo",
+        type: "group",
+        x: 40,
+        y: 40,
+        constraintX: "scale",
+        children: [{ id: "mark", type: "rect", x: 10, y: 0, width: 20, height: 20 }],
+      },
+    ],
+  });
+  const sizes: Record<string, Size2> = { logo: { w: 30, h: 20 } };
+  // Frame 400 → 800 en x: el grupo (scale) se mueve y su contenido escala ×2 en x; el grupo nunca lleva width.
+  assert.deepEqual(constraintPatches(doc2, "f", { w: 400, h: 300 }, { w: 800, h: 300 }, (id) => sizes[id] ?? null), {
+    logo: { x: 80 },
+    mark: { x: 20, width: 40 },
+  });
+});
+
+test("constraintPatches: scaleAll en un frame ignora las constraints de los hijos", () => {
+  const doc = docOf({
+    id: "f",
+    type: "frame",
+    width: 400,
+    height: 300,
+    children: [{ id: "r", type: "rect", x: 100, y: 30, width: 100, height: 50, constraintX: "right", constraintY: "bottom" }],
+  });
+  assert.deepEqual(constraintPatches(doc, "f", FROM, { w: 800, h: 600 }, none, { scaleAll: true }), {
+    r: { x: 200, y: 60, width: 200, height: 100 },
+  });
+  assert.deepEqual(constraintPatches(doc, "f", FROM, { w: 800, h: 600 }, none), { r: { x: 500, y: 330 } });
+});

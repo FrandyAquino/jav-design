@@ -26,6 +26,7 @@ import { ScaleBar } from "./ScaleBar.tsx";
 import { SNAP_PX, snapMove, snapResize, snapTargetsFrom, type SnapTargets, type WorldGuide, type WorldRect } from "./snap.ts";
 import { rotateTo, startResize, startRotate, type Mods, type RotateDrag } from "./transformDrag.ts";
 import { commitScale } from "../../state/scaleActions.ts";
+import { hitIds, marqueeCandidates, marqueeScope } from "./marqueeModel.ts";
 
 type Point = { x: number; y: number };
 type TransformDrag = HandleDrag & { snap: SnapTargets | null; moved: boolean };
@@ -36,7 +37,8 @@ type Drag =
   | TransformDrag
   | RotateDrag
   | { kind: "create"; tool: Tool; start: Point; current: Point; parent: string | null; origin: Point; flow: boolean }
-  | { kind: "marquee"; start: Point; base: string[] }
+  // `scope`: contenedor del recuadro con ⌘ (null = página). `pending`: ⌘ pulsado sobre una capa, aún sin moverse 3 px (D5).
+  | { kind: "marquee"; start: Point; base: string[]; scope: string | null; prev: string[]; pending: { client: Point; picked: string; shift: boolean } | null }
   | { kind: "reorder"; id: string; parent: string; horizontal: boolean; start: Point; moved: boolean; index: number | null };
 
 const MIN_ZOOM = 0.05;
@@ -71,8 +73,6 @@ function newNode(tool: Tool, doc: JavDocument, size: { w: number; h: number } | 
       return { type: "text", name: "Texto", text: "Texto Jav", fontSize: 16, color: v("jav.ink", "#14131A"), ...(size ? { width: size.w } : {}) };
   }
 }
-
-const intersects = (a: ScreenRect, b: ScreenRect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 export function Canvas() {
   const doc = useEditor((s) => s.doc);
@@ -364,10 +364,17 @@ export function Canvas() {
     if (path.length === 0) {
       const base = e.shiftKey ? state.selection : [];
       if (!e.shiftKey) state.setSelection([]);
-      drag.current = { kind: "marquee", start: world, base };
+      drag.current = { kind: "marquee", start: world, base, scope: null, prev: [], pending: null };
       return;
     }
-    const picked = pick(state.doc, path, state.selection, e.metaKey || e.ctrlKey);
+    const deep = e.metaKey || e.ctrlKey;
+    const picked = pick(state.doc, path, state.selection, deep);
+    // ⌘ sobre una capa no seleccionada: recuadro pendiente dentro de su contenedor; sin mover, ⌘clic profundo (D5).
+    if (deep && !state.selection.includes(picked)) {
+      const pending = { client: { x: e.clientX, y: e.clientY }, picked, shift: e.shiftKey };
+      drag.current = { kind: "marquee", start: world, base: e.shiftKey ? state.selection : [], scope: marqueeScope(state.doc, path), prev: state.selection, pending };
+      return;
+    }
     let selection: string[];
     if (e.shiftKey) {
       selection = state.selection.includes(picked) ? state.selection.filter((s) => s !== picked) : [...state.selection, picked];
@@ -435,21 +442,23 @@ export function Canvas() {
       setRotating((r) => (r && r.angle === rotation ? r : { angle: rotation, cursor: r?.cursor ?? "crosshair" }));
     } else if (d.kind === "create" || d.kind === "marquee") {
       if (d.kind === "create") d.current = world;
+      if (d.kind === "marquee" && d.pending) {
+        if (Math.hypot(e.clientX - d.pending.client.x, e.clientY - d.pending.client.y) < 3) return;
+        d.pending = null;
+        state.setHover(d.scope);
+      }
       const a = toScreen(d.start);
       const b = { x: e.clientX - vp.left, y: e.clientY - vp.top };
       const r = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
       setBoxRect({ r, kind: d.kind });
       if (d.kind === "marquee" && state.doc) {
-        const hits = pageRoots(state.doc, state.pageId)
-          .filter((n) => {
-            if (n.locked) return false;
-            const el = nodeEl(n.id);
-            if (!el) return false;
-            const br = el.getBoundingClientRect();
-            return intersects(r, { x: br.left - vp.left, y: br.top - vp.top, w: br.width, h: br.height });
-          })
-          .map((n) => n.id);
-        const next = [...new Set([...d.base, ...hits])];
+        const rectOf = (id: string) => {
+          const br = nodeEl(id)?.getBoundingClientRect();
+          return br ? { x: br.left - vp.left, y: br.top - vp.top, w: br.width, h: br.height } : null;
+        };
+        const hits = hitIds(marqueeCandidates(state.doc, state.pageId, d.scope), rectOf, r);
+        // Con ámbito y sin nada que tocar, la selección no cambia (D5 · Vacío).
+        const next = d.scope && !hits.length ? d.prev : [...new Set([...d.base, ...hits])];
         if (next.join() !== state.selection.join()) state.setSelection(next);
       }
     } else if (d.kind === "reorder") {
@@ -474,7 +483,12 @@ export function Canvas() {
     setScaling(null);
     if (!d || !state.doc) return;
 
-    if (d.kind === "move" && d.moved) {
+    if (d.kind === "marquee") {
+      state.setHover(null);
+      // ⌘clic sin mover: la selección profunda de siempre (con Mayús alterna).
+      const p = d.pending;
+      if (p) state.setSelection(p.shift ? (d.prev.includes(p.picked) ? d.prev.filter((s) => s !== p.picked) : [...d.prev, p.picked]) : [p.picked]);
+    } else if (d.kind === "move" && d.moved) {
       const ops: Op[] = Object.entries(state.patches).map(([id, props]) => ({ op: "update", id, props }));
       if (ops.length) sendOps(ops, "Mover");
     } else if (d.kind === "resize" || d.kind === "group-resize") {

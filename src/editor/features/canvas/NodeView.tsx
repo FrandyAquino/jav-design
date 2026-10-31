@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../../core/render/resolve.ts";
-import { nodeLayers, nodeStyle, textClampStyle } from "../../../core/render/style.ts";
+import { nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
 import type { JavNode, ParentLayout } from "../../../core/model/types.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
@@ -21,7 +21,11 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
   if (n.type === "instance") return <InstanceView node={n} parentLayout={parentLayout} />;
 
   // `nodeStyle` recibe los heredados y aplica `n.theme` dentro.
-  const style = nodeStyle(doc, n, parentLayout, inherited) as CSSProperties;
+  const base = nodeStyle(doc, n, parentLayout, inherited) as CSSProperties;
+  // Grupos (spec 016 · D2, solo canvas): el grupo no capta el puntero y sus hijos directos sí (se hereda), así un
+  // clic en el hueco entre hijos atraviesa el grupo, como en Figma.
+  const style: CSSProperties =
+    n.type === "group" ? { ...base, pointerEvents: "none" } : parentLayout === "group" ? { ...base, pointerEvents: "auto" } : base;
   const attrs = {
     "data-jav-id": n.id,
     "data-jav-type": n.type,
@@ -46,7 +50,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
     return <div {...attrs}>{n.text}</div>;
   }
   if (n.type === "icon") return <IconView attrs={attrs} name={n.icon} />;
-  const children = n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={n.layout ?? "none"} />);
+  const children = n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={parentLayoutOf(n)} />);
   // Modo capas (spec 012 · D3): divs de pintura antes que los hijos, así quedan debajo. Sin `data-jav-id`
   // ni puntero: la selección, el hover y el hit-test no los ven. El nodo ya lleva `isolation: isolate`.
   const layers = nodeLayers(doc, n, parentLayout, inherited);
@@ -69,7 +73,7 @@ function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: Par
       <div
         data-jav-id={node.id}
         data-jav-type="instance"
-        style={{ ...(style as CSSProperties), outline: "1px dashed #ff2fd6", color: "#ff2fd6", fontSize: 11, padding: 6 }}
+        style={{ ...(style as CSSProperties), outline: "1px dashed #ff2fd6", color: "#ff2fd6", fontSize: 11, padding: 6, ...(parentLayout === "group" ? { pointerEvents: "auto" } : {}) }}
       >
         Componente "{node.ref}" no encontrado
       </div>

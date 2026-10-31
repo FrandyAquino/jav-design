@@ -28,6 +28,7 @@ import {
   paste,
   renameSelection,
   selectParent,
+  selectSimilar,
   toggleLock,
   toggleVisibility,
   ungroup,
@@ -106,13 +107,21 @@ function useShortcuts() {
       } else if (mod && e.altKey && key === "k") {
         e.preventDefault();
         makeComponent();
+      } else if (mod && e.altKey && !e.shiftKey && e.code === "KeyG") {
+        // Por código y antes que ⌘G: ⌥ cambia e.key en Mac (y en Windows Ctrl+Alt+G llega como "g").
+        e.preventDefault();
+        group("frame");
       } else if (mod && key === "g") {
         e.preventDefault();
         if (e.shiftKey) ungroup();
-        else group(false);
+        else group("group");
       } else if (e.shiftKey && !mod && key === "a") {
         e.preventDefault();
         addAutoLayout();
+      } else if (mod && e.altKey && !e.shiftKey && e.code === "KeyA") {
+        // Por código y antes que ⌘A (seleccionar todo), por el mismo motivo que ⌥⌘G.
+        e.preventDefault();
+        selectSimilar();
       } else if (mod && key === "a") {
         e.preventDefault();
         s.setSelection(pageRoots(s.doc, s.pageId).map((n) => n.id));

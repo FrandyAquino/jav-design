@@ -27,6 +27,7 @@ export function isAbsolute(doc: JavDocument, id: string): boolean {
 /** Tipo de nodo en español: lo que se muestra cuando una capa no tiene nombre (nunca el id ni el tipo crudo). */
 export const NODE_TYPE_LABEL: Record<JavNode["type"], string> = {
   frame: "Frame",
+  group: "Grupo",
   rect: "Rectángulo",
   ellipse: "Elipse",
   text: "Texto",
@@ -67,4 +68,14 @@ export function isLocked(doc: JavDocument, id: string): boolean {
   };
   // Los hijos de instancia (`inst/hijo`) heredan de la instancia.
   return doc.pages.map((p) => visit(p.children, false)).find((v) => v !== null) ?? (id.includes("/") ? isLocked(doc, id.split("/")[0]!) : false);
+}
+
+/** Posición (x/y en unidades del canvas, redondeada) de una caja en pantalla respecto a la de su nuevo contenedor. */
+export function positionWithin(
+  child: { left: number; top: number },
+  container: { left: number; top: number },
+  zoom: number,
+): { x: number; y: number } {
+  const z = zoom > 0 ? zoom : 1;
+  return { x: Math.round((child.left - container.left) / z), y: Math.round((child.top - container.top) / z) };
 }

@@ -107,6 +107,7 @@ Dependencias permitidas:
 - Rotación y volteo (`rotation`, `flipX`, `flipY`): `x`/`y`/`width`/`height` son la caja sin girar; la transformación va encima, con `transform` desde el centro (`M = R(rotation)·S(flip)`), y no cambia el layout. Voltear en ejes de pantalla = alternar el flip y cambiar el signo de `rotation` (`flipPatch`). Cuentas en `core/model/transform.ts` (`rotatedAabb` para cajas visuales, `normalizeRotation`, `composeTransform`, `resizeRotated`). Spec 013.
 - Escala (herramienta K): `core/operations/scale.ts`; redimensionar escribe solo los ejes tocados y los pasa a fijos (spec 014).
 - Libre = `isFreeChild` (`core/model/layout.ts`): raíz, frame sin layout o `absolute` en auto layout (para «¿se coloca con X/Y?» usa esto, no `parentLayoutOf`). Constraints: `core/model/constraints.ts`, solo en el editor (no en `applyOps`/MCP ni en la exportación). Spec 015.
+- Grupos: `type: "group"` sin caja propia (`core/model/group.ts`: `GROUP_KEYS`, `normalizeGroups` al final de cada lote); hijos con x/y relativos, render en rejilla de una celda. Spec 016.
 - Copia documentos con `cloneDocumentData` (no duplica las cadenas de imágenes del historial).
 - Sincronización: `doc:subscribe` (protocol 1) → `doc:delta` con revisiones; un desajuste pide `doc:resync`. Los deltas son datos autoritativos, no ops.
 - Cambios en `core/export/exportReact.ts`: compílalo de verdad (Vite + Tailwind v4) y compáralo con `jav_screenshot`.

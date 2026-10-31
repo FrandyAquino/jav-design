@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Diamond } from "lucide-react";
 import { nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
+import { locate } from "../../../core/model/tree.ts";
 import { isAbsolute, isLocked, layerName, pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
 import { observeCanvas } from "./observeCanvas.ts";
@@ -13,11 +14,13 @@ interface Measured {
   /** `o`: caja orientada (gira con el nodo); `r`: AABB visual, para colocar la píldora sin girarla. */
   selection: { id: string; o: OrientedRect; r: ScreenRect; component: boolean; instance: boolean }[];
   hover: OrientedRect | null;
+  /** Grupos «entrados» (spec 016 · D6): padre `group` de una capa seleccionada o con hover; caja discontinua. */
+  entered: { id: string; o: OrientedRect }[];
   flash: { id: string; o: OrientedRect; agent: string }[];
   labels: { id: string; r: ScreenRect; name: string; component: boolean }[];
 }
 
-const EMPTY: Measured = { selection: [], hover: null, flash: [], labels: [] };
+const EMPTY: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [] };
 
 /** Guía de alineación en pantalla: w = 0 es vertical, h = 0 es horizontal. */
 export type Guide = ScreenRect;
@@ -55,7 +58,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       const zoom = s.camera.zoom || 1;
       const now = Date.now();
       let deadline: number | undefined;
-      const next: Measured = { selection: [], hover: null, flash: [], labels: [] };
+      const next: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [] };
       for (const id of s.selection) {
         const el = nodeEl(id);
         if (el) next.selection.push({ id, o: orientedRect(el, box, zoom), r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance") });
@@ -63,6 +66,15 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       if (s.hover && !s.selection.includes(s.hover)) {
         const el = nodeEl(s.hover);
         if (el) next.hover = orientedRect(el, box, zoom);
+      }
+      const groups = new Set<string>();
+      for (const id of s.hover ? [...s.selection, s.hover] : s.selection) {
+        const parent = id.includes("/") ? null : locate(s.doc, id)?.parent;
+        if (parent?.type === "group" && !s.selection.includes(parent.id)) groups.add(parent.id);
+      }
+      for (const id of groups) {
+        const el = nodeEl(id);
+        if (el) next.entered.push({ id, o: orientedRect(el, box, zoom) });
       }
       for (const [id, f] of Object.entries(s.flash)) {
         if (f.until <= now) continue;
@@ -124,6 +136,10 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         </div>
         );
       })}
+
+      {m.entered.map((g) => (
+        <OrientedBox key={g.id} o={g.o} className="border border-dashed border-accent/50" />
+      ))}
 
       {m.hover && <OrientedBox o={m.hover} className="border border-accent/70" />}
 

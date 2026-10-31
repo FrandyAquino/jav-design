@@ -17,6 +17,7 @@ import {
   resetInstance,
   selectChildren,
   selectParent,
+  selectSimilar,
   toggleLock,
   toggleVisibility,
   ungroup,
@@ -43,7 +44,9 @@ const RUN: Record<MenuAction, () => void> = {
     const s = useEditor.getState();
     s.setSelection(pageRoots(s.doc, s.pageId).map((n) => n.id));
   },
-  group: () => group(false),
+  selectSimilar,
+  group: () => group("group"),
+  wrapFrame: () => group("frame"),
   ungroup,
   autoLayout: addAutoLayout,
   flipH: () => flipSelection("x"),

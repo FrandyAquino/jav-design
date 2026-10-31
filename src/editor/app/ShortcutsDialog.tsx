@@ -21,7 +21,9 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
     items: [
       ["Seleccionar todo", [{ aria: "Meta+A" }]],
       ["Seleccionar lo más profundo", [{ text: `${isMac() ? "⌘" : "Ctrl"} clic` }]],
-      ["Selección múltiple", [{ text: "Arrastre en vacío" }, { text: "⇧ clic" }]],
+      ["Recuadro dentro de un frame", [{ text: `${isMac() ? "⌘" : "Ctrl"} + arrastrar` }]],
+      ["Seleccionar similares", [{ aria: "Alt+Meta+A" }]],
+      ["Selección múltiple", [{ text: "Arrastrar sobre el vacío" }, { text: "⇧ clic" }]],
       ["Entrar en el grupo · contenedor", [{ aria: "Enter" }, { aria: "Escape" }]],
       ["Menú de acciones", [{ text: "Clic derecho" }, { aria: "Shift+F10" }]],
     ],
@@ -45,6 +47,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
     title: "Organizar",
     items: [
       ["Agrupar · desagrupar", [{ aria: "Meta+G" }, { aria: "Shift+Meta+G" }]],
+      ["Envolver en frame", [{ aria: "Alt+Meta+G" }]],
       ["Auto layout", [{ aria: "Shift+A" }]],
       ["Voltear en horizontal · vertical", [{ aria: "Shift+H" }, { aria: "Shift+V" }]],
       ["Subir · bajar una capa", [{ aria: "Meta+]" }, { aria: "Meta+[" }]],

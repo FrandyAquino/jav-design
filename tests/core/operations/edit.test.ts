@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  type Bounds,
   CLIPBOARD_MARK,
   type ClipboardPayload,
   alignBlocker,
@@ -372,4 +373,116 @@ test("agrupar una capa en el flujo con una absolute: el grupo va al flujo y nadi
   assert.equal(g.layout, "horizontal");
   const b1 = locate(grouped.doc, "b1")!.node;
   assert.deepEqual([b1.absolute, b1.x, b1.y], [undefined, undefined, undefined]);
+});
+
+// --- spec 016 · D4: groupOps(kind) y grupos ---
+
+test("groupOps \"frame\" = el booleano false: frame libre «Frame» del tamaño de la selección", () => {
+  const doc = freeDoc();
+  const bounds = { a: { x: 100, y: 100, w: 50, h: 50 }, b: { x: 200, y: 100, w: 50, h: 50 } };
+  assert.deepEqual(groupOps(doc, ["a", "b"], bounds, "frame"), groupOps(doc, ["a", "b"], bounds, false));
+  assert.deepEqual(groupOps(doc, ["a", "b"], bounds, "autoLayout"), groupOps(doc, ["a", "b"], bounds, true));
+  const g = locate(applyOps(doc, groupOps(doc, ["a", "b"], bounds, "frame")).doc, "a")!.parent!;
+  assert.deepEqual([g.type, g.name, g.width, g.height], ["frame", "Frame", 150, 50]);
+});
+
+test("groupOps \"group\" en la raíz: x/y del grupo = AABB, hijos relativos, sin width/height", () => {
+  const doc = freeDoc();
+  const bounds = { a: { x: 100, y: 100, w: 50, h: 50 }, b: { x: 200, y: 100, w: 50, h: 50 } };
+  const grouped = applyOps(doc, groupOps(doc, ["a", "b"], bounds, "group"));
+  const g = locate(grouped.doc, grouped.bindings.group)!.node;
+  assert.deepEqual([g.type, g.name, g.x, g.y, g.width, g.height], ["group", "Grupo", 100, 100, undefined, undefined]);
+  assert.deepEqual(g.children!.map((c) => [c.id, c.x, c.y]), [["a", 0, 0], ["b", 100, 0]]);
+});
+
+test("groupOps \"group\" con hijos en el flujo de un auto layout: grupo en el flujo, hijos con x/y medidos", () => {
+  const doc = applyOps(starterDocument(), [
+    {
+      op: "insert",
+      node: {
+        id: "row", type: "frame", x: 0, y: 0, layout: "horizontal", gap: 10,
+        children: [
+          { id: "p", type: "rect", width: 30, height: 30 },
+          { id: "q", type: "rect", width: 40, height: 20 },
+          { id: "s", type: "rect", width: 10, height: 10 },
+        ],
+      },
+    },
+  ]).doc;
+  const bounds = { q: { x: 40, y: 0, w: 40, h: 20 }, s: { x: 90, y: 0, w: 10, h: 10 } };
+  const grouped = applyOps(doc, groupOps(doc, ["s", "q"], bounds, "group"));
+  const row = locate(grouped.doc, "row")!.node;
+  const g = row.children![1];
+  assert.deepEqual([g.type, g.x, g.y, g.absolute], ["group", undefined, undefined, undefined]);
+  assert.deepEqual(g.children!.map((c) => [c.id, c.x, c.y]), [["q", 0, 0], ["s", 50, 0]]);
+});
+
+test("groupOps \"group\" con capas absolute en un auto layout: grupo absolute; fill → número medido", () => {
+  const doc = absDoc();
+  const bounds = { b1: { x: 10, y: 10, w: 20, h: 20 }, b2: { x: 60, y: 10, w: 20, h: 20 } };
+  const grouped = applyOps(doc, groupOps(doc, ["b1", "b2"], bounds, "group"));
+  const g = locate(grouped.doc, grouped.bindings.group)!.node;
+  assert.deepEqual([g.type, g.absolute, g.x, g.y], ["group", true, 10, 10]);
+  const b2 = locate(grouped.doc, "b2")!.node;
+  assert.deepEqual([b2.absolute, b2.x, b2.y], [undefined, 50, 0]);
+
+  const withFill = applyOps(starterDocument(), [
+    { op: "insert", node: { id: "f", type: "frame", x: 0, y: 0, width: 300, height: 200, children: [
+      { id: "w", type: "rect", x: 10, y: 10, width: "fill", height: 40 },
+    ] } },
+  ]).doc;
+  const ops = groupOps(withFill, ["w"], { w: { x: 10, y: 10, w: 300, h: 40 } }, "group");
+  const after = applyOps(withFill, ops).doc;
+  assert.deepEqual([locate(after, "w")!.node.width, locate(after, "w")!.parent!.type], [300, "group"]);
+});
+
+test("ungroupOps de un grupo libre: los hijos vuelven a su sitio y el grupo se borra", () => {
+  const doc = freeDoc();
+  const bounds = { a: { x: 100, y: 100, w: 50, h: 50 }, b: { x: 200, y: 100, w: 50, h: 50 } };
+  const grouped = applyOps(doc, groupOps(doc, ["a", "b"], bounds, "group"));
+  const id = grouped.bindings.group;
+  const back = applyOps(grouped.doc, ungroupOps(grouped.doc, id, {})).doc;
+  assert.equal(locate(back, id), null);
+  assert.deepEqual(["a", "b"].map((k) => [locate(back, k)!.node.x, locate(back, k)!.node.y]), [[100, 100], [200, 100]]);
+  assert.throws(() => ungroupOps(back, "a", {}), /solo se pueden desagrupar frames y grupos/);
+});
+
+test("ungroupOps de un grupo girado: el centro visual de cada hijo se conserva", () => {
+  const doc = applyOps(starterDocument(), [
+    {
+      op: "insert",
+      node: {
+        id: "g", type: "group", x: 40, y: 60, rotation: 30,
+        children: [
+          { id: "c", type: "rect", x: 0, y: 0, width: 50, height: 30 },
+          { id: "d", type: "rect", x: 150, y: 70, width: 50, height: 30 },
+        ],
+      },
+    },
+  ]).doc;
+  // Caja del grupo = unión de los hijos (200×100), como la mide el editor.
+  const group = { ...locate(doc, "g")!.node, width: 200, height: 100 };
+  const before = { c: visualCenter(group, locate(doc, "c")!.node), d: visualCenter(group, locate(doc, "d")!.node) };
+  const measured: Record<string, Bounds>[] = [{ g: { x: 0, y: 0, w: 0, h: 0, inner: { x: 40, y: 60, w: 200, h: 100 } } }, {}];
+  for (const childBounds of measured) {
+    const next = applyOps(doc, ungroupOps(doc, "g", childBounds)).doc;
+    assert.equal(locate(next, "g"), null);
+    for (const k of ["c", "d"] as const) {
+      const n = locate(next, k)!.node;
+      assert.equal(n.rotation, 30);
+      assert.ok(Math.abs(n.x! + 25 - before[k].x) <= 0.5, `${k} x`);
+      assert.ok(Math.abs(n.y! + 15 - before[k].y) <= 0.5, `${k} y`);
+    }
+  }
+});
+
+test("pegar dentro de un grupo: libre, con desplazamiento", () => {
+  const doc = applyOps(freeDoc(), [
+    { op: "insert", node: { id: "g", type: "group", x: 0, y: 0, children: [{ id: "c", type: "rect", x: 0, y: 0, width: 10, height: 10 }] } },
+  ]).doc;
+  const payload = { kind: CLIPBOARD_MARK, nodes: [locate(doc, "c")!.node], bounds: {} } satisfies ClipboardPayload;
+  const { doc: next } = applyOps(doc, pasteOps(doc, payload, "g"));
+  const last = locate(next, "g")!.node.children!.at(-1)!;
+  assert.deepEqual([last.x, last.y], [24, 24]);
+  assert.throws(() => pasteOps(doc, payload, "a"), /frame o un grupo/);
 });

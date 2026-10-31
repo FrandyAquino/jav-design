@@ -65,7 +65,7 @@ export function createDocumentDelta(before: JavDocument, after: JavDocument): Do
 }
 
 const forbidden = new Set(["__proto__", "prototype", "constructor"]);
-const nodeTypes = new Set(["frame", "rect", "ellipse", "text", "image", "icon", "instance"]);
+const nodeTypes = new Set(["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance"]);
 function change(value: unknown, update: ValueChange, depth = 0): unknown {
   if (!Array.isArray(update.path) || update.path.some((key) => typeof key !== "string" || forbidden.has(key))) throw new Error("ruta de cambio inválida");
   if (depth === update.path.length) return "remove" in update ? undefined : update.value;

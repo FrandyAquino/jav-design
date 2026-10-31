@@ -4,7 +4,7 @@ import { applyTheme, defaultModes } from "./theme.ts";
 import { isSafeFont, isSafeSrc } from "../model/safe.ts";
 import { transformCss } from "../model/transform.ts";
 import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
-import type { JavDocument, JavNode, ParentLayout, Size, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
+import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type Size, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
 
 export { SIDE_OFFSET };
 
@@ -39,6 +39,8 @@ export function defaultSize(node: JavNode, axis: "width" | "height"): Size {
       return axis === "width" ? 240 : 160;
     case "frame":
       return node.layout && node.layout !== "none" ? "hug" : 100;
+    case "group":
+      return "hug";
     default:
       return 100;
   }
@@ -46,6 +48,7 @@ export function defaultSize(node: JavNode, axis: "width" | "height"): Size {
 
 export function parentLayoutOf(parent: JavNode | null): ParentLayout {
   if (!parent) return "root";
+  if (parent.type === "group") return "group";
   return parent.layout ?? "none";
 }
 
@@ -66,13 +69,25 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     s.position = "absolute";
     s.left = px(node.x ?? 0);
     s.top = px(node.y ?? 0);
+  } else if (ctx === "group") {
+    // Hijo de un grupo (spec 016 · D2): todos en la misma celda de la rejilla, colocados con márgenes; así la
+    // celda (y el grupo) mide la unión de sus cajas sin medir nada aquí.
+    s.position = "relative";
+    s.gridArea = "1 / 1";
+    s.justifySelf = "start";
+    s.alignSelf = "start";
+    if (node.x) s.marginLeft = px(node.x);
+    if (node.y) s.marginTop = px(node.y);
   } else {
     s.position = "relative";
     s.flexShrink = 0;
   }
 
-  const width = node.width ?? defaultSize(node, "width");
-  const height = node.height ?? defaultSize(node, "height");
+  if (node.type === "group") return groupStyle(node, s);
+
+  // Dentro de un grupo no hay caja que llenar: `fill` se pinta como `hug`.
+  const width = hugInGroup(node.width ?? defaultSize(node, "width"), ctx);
+  const height = hugInGroup(node.height ?? defaultSize(node, "height"), ctx);
 
   if (typeof width === "number") s.width = px(width);
   else if (width === "fill") {
@@ -190,6 +205,27 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
   return s;
 }
 
+const hugInGroup = (size: Size, ctx: ParentLayout): Size => (ctx === "group" && size === "fill" ? "hug" : size);
+
+/**
+ * Resto del CSS de un `group` (spec 016 · D2): una rejilla de una celda que mide lo que la unión de sus hijos.
+ * Sin tamaño de modelo ni pintura (aunque el documento trajera alguna); opacidad, fusión, rotación y volteo sí.
+ */
+function groupStyle(node: JavNode, s: Css): Css {
+  if (node.visible === false) s.display = "none";
+  else s.display = "grid";
+  s.width = "max-content";
+  s.height = "max-content";
+  if (node.opacity !== undefined && node.opacity < 1) s.opacity = node.opacity;
+  const blend = typeof node.blendMode === "string" && node.blendMode !== "normal" && BLENDS.has(node.blendMode) ? node.blendMode : null;
+  if (blend) s.mixBlendMode = blend;
+  const transform = transformCss(node);
+  if (transform) s.transform = transform;
+  return s;
+}
+
+const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
+
 /** `fill` como color de reserva del texto y del icono: solo la forma simple (string). */
 const simpleFill = (node: JavNode): string | undefined => (typeof (node as { fill?: unknown }).fill === "string" ? node.fill : undefined);
 
@@ -209,6 +245,7 @@ function legacyEdges(node: JavNode): boolean {
  * para pintarlas como primeros hijos. `null` si el nodo se pinta solo con `background`.
  */
 export function nodeLayers(doc: JavDocument, node: JavNode, _parentLayout: ParentLayout, modes?: ThemeModes): Css[] | null {
+  if (node.type === "group") return null;
   if ((node as { fill?: unknown }).fill === undefined || typeof node.fill === "string") return null;
   const m = node.theme ? applyTheme(doc, modes ?? defaultModes(doc), node.theme) : modes;
   const fmt: ColorFormat = (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;

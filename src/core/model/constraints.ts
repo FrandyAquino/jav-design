@@ -60,25 +60,36 @@ export function constrainBox(box: Box, cx: ConstraintX, cy: ConstraintY, from: S
   return { x, y, w, h };
 }
 
+/** Opciones de `constraintPatches` (spec 016 · D6). */
+export interface ConstraintOptions {
+  /** Escala todo el contenido (`scale/scale` en cada hijo, sin mirar sus constraints). Implícito en un `group`. */
+  scaleAll?: boolean;
+}
+
 function collect(
   frame: JavNode,
   from: Size2,
   to: Size2,
   sizeOf: (id: string) => Size2 | null,
   out: Record<string, Partial<NodeProps>>,
+  scaleAll: boolean,
 ): void {
   if (from.w === to.w && from.h === to.h) return;
   for (const child of freeChildren(frame)) {
-    const sized = { w: typeof child.width === "number", h: typeof child.height === "number" };
+    // Un grupo no tiene width/height: se trata como si los tuviera (su caja medida) y escala su contenido.
+    const group = child.type === "group";
+    const sized = { w: group || typeof child.width === "number", h: group || typeof child.height === "number" };
     // Un eje numérico parte de su width/height: lo medido solo vale en hug/fill (un hijo oculto mide 0 y `stretch`/`scale` lo aplastarían).
     const measured = sizeOf(child.id);
-    const w0 = typeof child.width === "number" ? child.width : measured?.w;
-    const h0 = typeof child.height === "number" ? child.height : measured?.h;
+    const w0 = typeof child.width === "number" && !group ? child.width : measured?.w;
+    const h0 = typeof child.height === "number" && !group ? child.height : measured?.h;
     if (w0 === undefined || h0 === undefined) continue;
     const size: Size2 = { w: w0, h: h0 };
     const x0 = child.x ?? 0;
     const y0 = child.y ?? 0;
-    const box = constrainBox({ x: x0, y: y0, w: size.w, h: size.h }, child.constraintX ?? "left", child.constraintY ?? "top", from, to, sized);
+    const cx = scaleAll ? "scale" : (child.constraintX ?? "left");
+    const cy = scaleAll ? "scale" : (child.constraintY ?? "top");
+    const box = constrainBox({ x: x0, y: y0, w: size.w, h: size.h }, cx, cy, from, to, sized);
     // Recorte con los límites del hijo: la posición no cambia, así `stretch` mantiene el borde izquierdo/superior.
     const w = sized.w ? round2(Math.max(1, clampSize(child, "width", box.w))) : size.w;
     const h = sized.h ? round2(Math.max(1, clampSize(child, "height", box.h))) : size.h;
@@ -87,18 +98,21 @@ function collect(
     const patch: Partial<NodeProps> = {};
     if (x !== x0) patch.x = x;
     if (y !== y0) patch.y = y;
-    if (sized.w && w !== child.width) patch.width = w;
-    if (sized.h && h !== child.height) patch.height = h;
+    if (!group && sized.w && w !== child.width) patch.width = w;
+    if (!group && sized.h && h !== child.height) patch.height = h;
     if (Object.keys(patch).length) out[child.id] = patch;
-    // Un hijo frame que cambia de tamaño recoloca a sus propios hijos libres (las instancias no: su contenido es del componente).
-    if (child.type === "frame" && (w !== size.w || h !== size.h)) collect(child, size, { w, h }, sizeOf, out);
+    // Un hijo frame que cambia de tamaño recoloca a sus propios hijos libres con sus constraints; un grupo escala
+    // su contenido (las instancias no: su contenido es del componente).
+    if ((child.type === "frame" || group) && (w !== size.w || h !== size.h)) collect(child, size, { w, h }, sizeOf, out, group);
   }
 }
 
 /**
- * Patches de los descendientes de `frameId` cuando su caja pasa de `from` a `to` (frame excluido). Recursivo: un
- * hijo frame que cambia de tamaño propaga a sus hijos libres. Los ejes con width/height numérico parten de ese valor;
- * los hug/fill, de `sizeOf(id)` (offsetWidth/Height). Si un eje hug/fill no tiene medida, el hijo se salta.
+ * Patches de los descendientes de `frameId` cuando su caja pasa de `from` a `to` (el propio nodo excluido: con un
+ * grupo, su patch lleva solo x/y y lo pone quien redimensiona). Recursivo: un hijo frame que cambia de tamaño propaga
+ * a sus hijos libres con sus constraints; un hijo grupo escala todo su contenido. Los ejes con width/height numérico
+ * parten de ese valor; los hug/fill (y los grupos), de `sizeOf(id)` (offsetWidth/Height). Sin medida → se salta.
+ * `frameId` puede ser un `frame` o un `group` (este con `scaleAll` implícito: spec 016 · D6).
  */
 export function constraintPatches(
   doc: JavDocument,
@@ -106,10 +120,11 @@ export function constraintPatches(
   from: Size2,
   to: Size2,
   sizeOf: (id: string) => Size2 | null,
+  opts: ConstraintOptions = {},
 ): Record<string, Partial<NodeProps>> {
   const out: Record<string, Partial<NodeProps>> = {};
   const found = locate(doc, frameId);
-  if (!found || found.node.type !== "frame") return out;
-  collect(found.node, from, to, sizeOf, out);
+  if (!found || (found.node.type !== "frame" && found.node.type !== "group")) return out;
+  collect(found.node, from, to, sizeOf, out, found.node.type === "group" || opts.scaleAll === true);
   return out;
 }

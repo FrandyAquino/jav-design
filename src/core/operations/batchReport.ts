@@ -52,6 +52,7 @@ const MAX_LABEL = 40;
 
 const TYPE_NAMES: Record<NodeType, string> = {
   frame: "frame",
+  group: "grupo",
   rect: "rectángulo",
   ellipse: "elipse",
   text: "texto",

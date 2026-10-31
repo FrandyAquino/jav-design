@@ -3,6 +3,7 @@ import { MAX_PAGES, migrateDocument } from "./pages.ts";
 import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
 import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES } from "./paints.ts";
 import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeStopColor, isSafeText, isSafeThemeId, isSafeThemeName } from "./safe.ts";
+import { disallowedGroupKeys, groupPropProblem } from "./group.ts";
 import { walk } from "./tree.ts";
 import { BLEND_MODES } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
@@ -203,7 +204,7 @@ export const ROTATION_MESSAGE = "rotation inválido: grados entre -360 y 360 (po
 // z.number de zod 4 ya rechaza NaN e Infinity (con el mismo mensaje).
 const rotation = z.number({ error: ROTATION_MESSAGE }).min(-360, ROTATION_MESSAGE).max(360, ROTATION_MESSAGE);
 
-export const NODE_TYPES = ["frame", "rect", "ellipse", "text", "image", "icon", "instance"] as const;
+export const NODE_TYPES = ["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance"] as const;
 
 export const propsShape = {
   name: z.string(),
@@ -337,8 +338,12 @@ export function parseNodeInput(raw: unknown, where = "node"): NodeInput {
   if (!head.success) throw new JavValidationError(formatIssues(head.error, where));
   const { children, ...rest } = head.data;
   const type = rest.type as NodeType;
-  if (children && type !== "frame") {
-    throw new JavValidationError(`${where}: solo los frames pueden tener children (tipo "${type}")`);
+  if (children && type !== "frame" && type !== "group") {
+    throw new JavValidationError(`${where}: solo los frames y los grupos pueden tener children (tipo "${type}")`);
+  }
+  if (type === "group") {
+    const problem = groupPropProblem(rest);
+    if (problem) throw new JavValidationError(`${where}: ${problem}`);
   }
   if (type === "instance" && !rest.ref) {
     throw new JavValidationError(`${where}: una instancia necesita "ref" con el id del componente`);
@@ -628,6 +633,12 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   };
   const visit = (node: JavNode) => {
     clean(node as unknown as Record<string, unknown>, node.id);
+    if (node.type === "group") {
+      for (const key of disallowedGroupKeys(node)) {
+        delete (node as unknown as Record<string, unknown>)[key];
+        dropped.push(`${node.id}.${key}`);
+      }
+    }
     repairNodeTheme(doc.themes, node, node.id, dropped);
     for (const [child, patch] of Object.entries(node.overrides ?? {})) {
       clean(patch, `${node.id}/${child}`);

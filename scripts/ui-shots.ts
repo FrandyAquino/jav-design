@@ -4031,7 +4031,638 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     },
     after: closeRotStates,
   },
+  // ——— Spec 016 · selección y grupos ———
+  "marquee-in-frame": {
+    about: "⌘+arrastrar desde el fondo de un frame elige sus hijos; Mayús+⌘ suma; ⌘clic sin mover = profundo; arrastre sin ⌘ mueve el frame",
+    run: async (p) => {
+      const NAME = "marquee-in-frame";
+      const F = `${ROT}-mq`;
+      const R = [1, 2, 3, 4].map((i) => `${F}-r${i}`);
+      await seedRot(p, [{ id: F, type: "frame", name: "Frame", x: 0, y: ROT_Y, width: 600, height: 400, fill: "#ffffff", children: R.map((id, i) => ({ id, type: "rect", name: `R${i + 1}`, x: 40 + i * 140, y: 150, width: 100, height: 100, fill: "#5b4bff" })) }], []);
+      const fr = await screenRect(p, F);
+      const r1 = await screenRect(p, R[0]!);
+      const r2 = await screenRect(p, R[1]!);
+      const r3 = await screenRect(p, R[2]!);
+      const sx = fr.x + 10, sy = fr.y + 20;
+      await sweep16(p, sx, sy, r2.x + r2.w / 2, r2.y + r2.h / 2, META, `${NAME}-sweep`);
+      const s1 = await selection16();
+      expect(NAME, sameSet(s1, [R[0]!, R[1]!]), `⌘+arrastre: ${JSON.stringify(s1)}`);
+      await sweep16(p, r3.x + r3.w / 2, fr.y + 20, r3.x + r3.w / 2 + 5, r3.y + 10, META | SHIFT);
+      const s2 = await selection16();
+      expect(NAME, sameSet(s2, R.slice(0, 3)), `Mayús+⌘ suma: ${JSON.stringify(s2)}`);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await click16(p, centre16(r1), 1, META);
+      const s3 = await selection16();
+      expect(NAME, sameSet(s3, [R[0]!]), `⌘clic profundo: ${JSON.stringify(s3)}`);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      const before = await fxNode(F);
+      await sweep16(p, sx, sy, sx + 60, sy + 40, 0);
+      const after = await fxNode(F);
+      expect(NAME, (after.x as number) !== (before.x as number), `sin ⌘ el frame no se movió: ${before.x},${before.y} → ${after.x},${after.y}`);
+      expect(NAME, sameSet(await selection16(), [F]), `sin ⌘ selección ≠ frame: ${JSON.stringify(await selection16())}`);
+      // Para la captura: el recuadro elige los cuatro.
+      const f2 = await screenRect(p, F);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await sweep16(p, f2.x + 10, f2.y + 20, f2.x + f2.w - 10, f2.y + f2.h - 20, META);
+      expect(NAME, sameSet(await selection16(), R), `recuadro sobre los cuatro: ${JSON.stringify(await selection16())}`);
+    },
+    after: closeRotStates,
+  },
+  "marquee-nested": {
+    about: "Tarjeta dentro de una pantalla: ⌘+arrastrar desde la tarjeta elige solo sus hijos; el contorno de hover marca la tarjeta durante el arrastre",
+    run: async (p) => {
+      const NAME = "marquee-nested";
+      const F = `${ROT}-mqn`;
+      const C = `${F}-card`;
+      await seedRot(p, [{ id: F, type: "frame", name: "Pantalla", x: 0, y: ROT_Y, width: 390, height: 844, fill: "#f4f4f5", children: [
+        { id: C, type: "frame", name: "Tarjeta", x: 24, y: 200, width: 342, height: 240, radius: 12, fill: "#ffffff", children: [
+          { id: `${C}-t`, type: "text", name: "Título", x: 24, y: 24, text: "Plan Pro", fontSize: 20, color: "#111111" },
+          { id: `${C}-b`, type: "rect", name: "Botón", x: 24, y: 160, width: 140, height: 44, radius: 8, fill: "#5b4bff" },
+        ] },
+      ] }], []);
+      const cr = await screenRect(p, C);
+      const b = await screenRect(p, `${C}-b`);
+      let hover = { n: 0, match: false };
+      await sweep16(p, cr.x + cr.w - 8, cr.y + 8, b.x + 20, b.y + 20, META, `${NAME}-sweep`, async () => {
+        hover = await p.eval<{ n: number; match: boolean }>(`(() => {
+          const c = document.querySelector('[data-jav-world] [data-jav-id="${C}"]').getBoundingClientRect();
+          const hs = [...document.querySelectorAll('.border-accent\\\\/70')].map((e) => e.getBoundingClientRect());
+          return { n: hs.length, match: hs.some((h) => Math.abs(h.left - c.left) <= 1 && Math.abs(h.width - c.width) <= 1) };
+        })()`);
+      });
+      expect(NAME, hover.match, `contorno de hover de la tarjeta durante el arrastre: ${JSON.stringify(hover)}`);
+      expect(NAME, (await p.eval<number>(`document.querySelectorAll('.border-accent\\\\/70').length`)) === 0, "el contorno de hover sigue tras soltar");
+      const s = await selection16();
+      expect(NAME, sameSet(s, [`${C}-b`, `${C}-t`]), `solo hijos de la tarjeta: ${JSON.stringify(s)}`);
+    },
+    after: closeRotStates,
+  },
+  "group-create": {
+    about: "⌘G con tres rects libres → un lote «Agrupar» con insert type group; Capas «Grupo» con icono; caja = unión; clic → grupo, doble clic → hijo, Esc → grupo; el hueco no elige; soltar en Capas dentro del grupo sin saltar",
+    run: async (p) => {
+      const NAME = "group-create";
+      const P = `${ROT}-gc`;
+      const D = `${P}-d`;
+      const loose = g16Loose(P);
+      const ids = loose.map((n) => n.id);
+      await seedRot(p, [...loose, { id: D, type: "rect", name: "D", x: 380, y: ROT_Y + 150, width: 60, height: 50, fill: "#111827" }], ids);
+      const before = await Promise.all(ids.map((id) => screenRect(p, id)));
+      await takeOps(p);
+      await blur14(p);
+      await key16(p, "group");
+      const o = await takeOps(p);
+      const ins = o[0]?.ops[0] as unknown as { op: string; node?: Record<string, unknown> } | undefined;
+      expect(NAME, o.length === 1 && o[0]?.intent === "Agrupar" && ins?.op === "insert" && ins.node?.type === "group" && ins.node?.name === "Grupo", `⌘G: ${JSON.stringify(o)}`);
+      const G = String(ins?.node?.id ?? "");
+      rotSeeded = [G, D];
+      expect(NAME, sameSet(await selection16(), [G]), `⌘G selecciona el grupo: ${JSON.stringify(await selection16())}`);
+      const after = await Promise.all(ids.map((id) => screenRect(p, id)));
+      expect(NAME, before.every((r, i) => near(r, after[i]!)), `agrupar movió algo: ${JSON.stringify({ before, after })}`);
+      const g = await screenRect(p, G);
+      expect(NAME, near(g, union16(after)), `caja del grupo ≠ unión de los hijos: ${JSON.stringify({ g, u: union16(after) })}`);
+      const gNode = await fxNode(G);
+      expect(NAME, gNode.width === undefined && gNode.height === undefined && gNode.fill === undefined, `el grupo lleva caja propia: ${JSON.stringify(gNode)}`);
+      await p.tab("Capas");
+      const row = await p.eval<{ text: string; icon: boolean } | null>(`(() => { const el = document.querySelector('[data-layer-id="${G}"]'); return el ? { text: el.textContent.trim(), icon: !!el.querySelector('svg[class*="lucide-group"]') } : null; })()`);
+      expect(NAME, !!row && row.text.includes("Grupo") && row.icon, `fila de Capas: ${JSON.stringify(row)}`);
+      // Clic en el hueco entre hijos (dentro de la caja, sin hijo debajo): atraviesa el grupo.
+      const zoom = await zoomOf(p);
+      const gap = { x: g.x + 150 * zoom, y: g.y + 115 * zoom };
+      await click16(p, gap);
+      expect(NAME, !(await selection16()).includes(G), `clic en el hueco eligió el grupo: ${JSON.stringify(await selection16())}`);
+      await click16(p, centre16(after[1]!));
+      expect(NAME, sameSet(await selection16(), [G]), `clic en un hijo: ${JSON.stringify(await selection16())} (esperaba el grupo)`);
+      await click16(p, centre16(after[1]!), 2);
+      expect(NAME, sameSet(await selection16(), [ids[1]!]), `doble clic: ${JSON.stringify(await selection16())} (esperaba ${ids[1]})`);
+      const dashed = await p.eval<Rect14[]>(`[...document.querySelectorAll('.border-dashed.border-accent\\\\/50')].map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })`);
+      expect(NAME, dashed.length === 1 && near(dashed[0]!, g), `caja discontinua del grupo «entrado»: ${JSON.stringify({ dashed, g })}`);
+      await shotAs(p, `${NAME}-entered`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(300);
+      expect(NAME, sameSet(await selection16(), [G]), `Esc: ${JSON.stringify(await selection16())} (esperaba el grupo)`);
+      // Capas: soltar D «dentro» del grupo; D no salta y pasa a ser hijo.
+      const d0 = await screenRect(p, D);
+      await takeOps(p);
+      await p.tab("Capas");
+      const dropped = await p.eval<boolean>(`(() => {
+        const src = document.querySelector('[data-layer-id="${D}"]');
+        const dst = document.querySelector('[data-layer-id="${G}"]');
+        if (!src || !dst) return false;
+        const dt = new DataTransfer();
+        const r = dst.getBoundingClientRect();
+        const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+        src.dispatchEvent(new DragEvent("dragstart", at));
+        dst.dispatchEvent(new DragEvent("dragenter", at));
+        dst.dispatchEvent(new DragEvent("dragover", at));
+        dst.dispatchEvent(new DragEvent("drop", at));
+        src.dispatchEvent(new DragEvent("dragend", at));
+        return true;
+      })()`);
+      await p.wait(700);
+      const mo = await takeOps(p);
+      const kinds = mo.flatMap((m) => m.ops.map((x) => x.op));
+      expect(NAME, dropped && mo.length === 1 && mo[0]?.intent === "Mover capa" && kinds.join() === "move,update", `soltar dentro: ${JSON.stringify(mo)}`);
+      rotSeeded = [G];
+      const kids = ((await rpc<{ nodes: { children?: { id: string }[] }[] }>("getNodes", { ids: [G], depth: 1 })).nodes[0]?.children ?? []).map((c) => c.id);
+      expect(NAME, kids.includes(D), `D no quedó dentro del grupo: ${JSON.stringify(kids)}`);
+      const d1 = await screenRect(p, D);
+      expect(NAME, near(d0, d1), `D saltó al soltarlo dentro: ${JSON.stringify({ d0, d1 })}`);
+      const g2 = await screenRect(p, G);
+      expect(NAME, near(g2, union16([...after, d1])), `la caja no creció con D: ${JSON.stringify({ g2 })}`);
+      await p.tab("Capas");
+    },
+    after: closeRotStates,
+  },
+  "group-wrap-frame": {
+    about: "⌥⌘G con tres rects → un lote «Envolver en frame» con un frame «Frame» del tamaño de la selección; nada se mueve",
+    run: async (p) => {
+      const NAME = "group-wrap-frame";
+      const P = `${ROT}-gw`;
+      const loose = g16Loose(P);
+      const ids = loose.map((n) => n.id);
+      await seedRot(p, loose, ids);
+      const before = await Promise.all(ids.map((id) => screenRect(p, id)));
+      await takeOps(p);
+      await blur14(p);
+      await key16(p, "wrap");
+      const o = await takeOps(p);
+      const ins = o[0]?.ops[0] as unknown as { op: string; node?: Record<string, unknown> } | undefined;
+      expect(NAME, o.length === 1 && o[0]?.intent === "Envolver en frame" && ins?.node?.type === "frame" && ins.node?.name === "Frame" && ins.node?.width === 300 && ins.node?.height === 200, `⌥⌘G: ${JSON.stringify(o)}`);
+      const F = String(ins?.node?.id ?? "");
+      if (F) rotSeeded = [F];
+      expect(NAME, sameSet(await selection16(), [F]), `selección tras ⌥⌘G: ${JSON.stringify(await selection16())}`);
+      const after = await Promise.all(ids.map((id) => screenRect(p, id)));
+      expect(NAME, before.every((r, i) => near(r, after[i]!)), `envolver movió algo: ${JSON.stringify({ before, after })}`);
+      expect(NAME, near(await screenRect(p, F), union16(after)), "el frame no ocupa la caja de la selección");
+      await p.tab("Capas");
+    },
+    after: closeRotStates,
+  },
+  "group-normalize": {
+    about: "Hijo arrastrado 50 px más allá del borde izquierdo: al soltar, x del grupo −50 y el mínimo de los hijos 0; los otros hijos no se mueven en pantalla",
+    run: async (p) => {
+      const NAME = "group-normalize";
+      const G = `${ROT}-gn`;
+      const [A, B, C] = ["a", "b", "c"].map((k) => `${G}-${k}`) as [string, string, string];
+      await seedRot(p, [g16Group(G)], [B], [G]);
+      expect(NAME, sameSet(await selection16(), [B]), `selección inicial: ${JSON.stringify(await selection16())}`);
+      const zoom = await zoomOf(p);
+      const [a0, c0] = await Promise.all([A, C].map((id) => screenRect(p, id)));
+      await takeOps(p);
+      await dragBy(p, B, -250 * zoom, 0, META);
+      const o = await takeOps(p);
+      const [g, a, b, c] = await Promise.all([G, A, B, C].map((id) => fxNode(id)));
+      expect(NAME, o.length === 1, `lotes: ${JSON.stringify(o.map((m) => m.intent))}`);
+      expect(NAME, Math.abs((g!.x as number) + 50) <= 1 && g!.y === ROT_Y, `x del grupo: ${g!.x},${g!.y} (esperaba −50, ${ROT_Y})`);
+      const xs = [a, b, c].map((n) => n!.x as number);
+      expect(NAME, Math.min(...xs) === 0 && Math.abs(xs[0]! - 50) <= 1 && Math.abs(xs[2]! - 130) <= 1, `x de los hijos: ${xs.join(", ")} (esperaba 50, 0, 130)`);
+      const [a1, c1] = await Promise.all([A, C].map((id) => screenRect(p, id)));
+      expect(NAME, near(a0!, a1!) && near(c0!, c1!), `los otros hijos se movieron: ${JSON.stringify({ a0, a1, c0, c1 })}`);
+      const kids = await Promise.all([A, B, C].map((id) => screenRect(p, id)));
+      expect(NAME, near(await screenRect(p, G), union16(kids)), "la caja del grupo no sigue a sus hijos");
+    },
+    after: closeRotStates,
+  },
+  "group-resize": {
+    about: "Tirador se de un grupo (+100, +50 px): hijos escalados en un lote, el grupo sin width/height en el documento; ⌘Z en un paso",
+    run: async (p) => {
+      const NAME = "group-resize";
+      const G = `${ROT}-gr`;
+      const [A, B, C] = ["a", "b", "c"].map((k) => `${G}-${k}`) as [string, string, string];
+      await seedRot(p, [g16Group(G)], [G]);
+      const g = await screenRect(p, G);
+      const sx = (g.w + 100) / g.w;
+      const sy = (g.h + 50) / g.h;
+      await takeOps(p);
+      await handleDrag(p, "se", 100, 50, META);
+      const o = await takeOps(p);
+      const gOps = o.flatMap((m) => m.ops).filter((x) => x.id === G);
+      expect(NAME, o.length === 1 && o[0]?.intent === "Redimensionar" && gOps.every((x) => !("width" in (x.props ?? {})) && !("height" in (x.props ?? {}))), `lote: ${JSON.stringify(o)}`);
+      const [gn, a, b, c] = await Promise.all([G, A, B, C].map((id) => fxNode(id)));
+      expect(NAME, gn!.width === undefined && gn!.height === undefined, `el grupo recibió tamaño: ${JSON.stringify(gn)}`);
+      const close = (v: unknown, want: number) => Math.abs((v as number) - want) <= 1;
+      expect(
+        NAME,
+        close(a!.width, 100 * sx) && close(a!.height, 100 * sy) && close(b!.x, 200 * sx) && close(b!.y, 20 * sy) && close(c!.x, 80 * sx) && close(c!.y, 150 * sy),
+        `hijos ×(${sx.toFixed(2)}, ${sy.toFixed(2)}): ${JSON.stringify([a, b, c].map((n) => ({ x: n!.x, y: n!.y, w: n!.width, h: n!.height })))}`,
+      );
+      const g2 = await screenRect(p, G);
+      expect(NAME, Math.abs(g2.w - g.w - 100) <= 2 && Math.abs(g2.h - g.h - 50) <= 2 && Math.abs(g2.x - g.x) <= 1, `caja tras el tirador: ${JSON.stringify({ g, g2 })}`);
+      await shotAs(p, `${NAME}-resized`);
+      await blur14(p);
+      await p.keyMod("z", "KeyZ", 90, META);
+      await p.wait(600);
+      const undone = await Promise.all([A, B].map((id) => fxNode(id)));
+      expect(NAME, undone[0]!.width === 100 && undone[1]!.x === 200, `⌘Z no deshizo el escalado en un paso: ${JSON.stringify(undone.map((n) => ({ x: n.x, w: n.width })))}`);
+    },
+    after: closeRotStates,
+  },
+  "group-ungroup": {
+    about: "⇧⌘G de un grupo y de un grupo girado 30°: los hijos quedan en el mismo sitio (±1 px) y el grupo desaparece",
+    run: async (p) => {
+      const NAME = "group-ungroup";
+      const G = `${ROT}-gu`;
+      const G2 = `${ROT}-gu2`;
+      const kidsOf = (id: string) => ["a", "b", "c"].map((k) => `${id}-${k}`);
+      await seedRot(p, [g16Group(G), g16Group(G2, { x: 450, rotation: 30 })], [G]);
+      await shotAs(p, `${NAME}-before`);
+      for (const [id, rot] of [[G, 0], [G2, 30]] as const) {
+        if (id === G2) {
+          for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+          await selectLayer(p, G2);
+          await p.tab("Diseño");
+        }
+        const before = await Promise.all(kidsOf(id).map((k) => screenRect(p, k)));
+        await takeOps(p);
+        await blur14(p);
+        await key16(p, "ungroup");
+        const o = await takeOps(p);
+        expect(NAME, o.length === 1 && o[0]?.intent === "Desagrupar" && o[0].ops.some((x) => x.op === "delete" && x.id === id), `⇧⌘G (${rot}°): ${JSON.stringify(o.map((m) => ({ intent: m.intent, ops: m.ops.map((x) => x.op) })))}`);
+        expect(NAME, !(await p.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id="${id}"]')`)), `el grupo ${rot}° sigue en el canvas`);
+        const after = await Promise.all(kidsOf(id).map((k) => screenRect(p, k)));
+        expect(NAME, before.every((r, i) => near(r, after[i]!)), `los hijos se movieron al desagrupar (${rot}°): ${JSON.stringify({ before, after })}`);
+        expect(NAME, sameSet(await selection16(), kidsOf(id)), `selección tras ⇧⌘G: ${JSON.stringify(await selection16())}`);
+        rotSeeded = [...(id === G ? [G2] : []), ...kidsOf(G), ...(id === G2 ? kidsOf(G2) : [])];
+      }
+      const rotated = await Promise.all(kidsOf(G2).map((k) => fxNode(k)));
+      expect(NAME, rotated.every((n) => n.rotation === 30), `rotación compuesta en los hijos: ${rotated.map((n) => n.rotation).join(", ")}`);
+    },
+    after: closeRotStates,
+  },
+  "group-in-autolayout": {
+    about: "Grupo dentro de un auto layout vertical: ocupa la altura de la unión de sus hijos y el hermano de debajo empieza tras él (gap 10)",
+    run: async (p) => {
+      const NAME = "group-in-autolayout";
+      const F = `${ROT}-gl`;
+      const G = `${F}-g`;
+      const R = `${F}-r`;
+      await seedRot(
+        p,
+        [{ id: F, type: "frame", name: "Lista", x: 0, y: ROT_Y, width: 320, height: 300, layout: "vertical", gap: 10, padding: 20, fill: "#ffffff", children: [
+          { id: G, type: "group", name: "Grupo", children: [
+            { id: `${G}-a`, type: "rect", name: "A", x: 0, y: 0, width: 100, height: 40, fill: "#5b4bff" },
+            { id: `${G}-b`, type: "rect", name: "B", x: 50, y: 60, width: 100, height: 40, fill: "#ff7a45" },
+          ] },
+          { id: R, type: "rect", name: "Debajo", width: 200, height: 30, fill: "#2bd49e" },
+        ] }],
+        [G],
+        [F],
+      );
+      const zoom = await zoomOf(p);
+      const [f, g, r] = await Promise.all([F, G, R].map((id) => screenRect(p, id)));
+      expect(NAME, Math.abs(g!.w - 150 * zoom) <= 1 && Math.abs(g!.h - 100 * zoom) <= 1, `caja del grupo en flujo: ${JSON.stringify(g)} (esperaba 150×100 × ${zoom})`);
+      expect(NAME, Math.abs(g!.y - (f!.y + 20 * zoom)) <= 1 && Math.abs(g!.x - (f!.x + 20 * zoom)) <= 1, `el grupo no empieza en el padding: ${JSON.stringify({ f, g })}`);
+      expect(NAME, Math.abs(r!.y - (g!.y + g!.h + 10 * zoom)) <= 1, `el hermano no empieza tras el grupo: ${JSON.stringify({ g, r })}`);
+      const gn = await fxNode(G);
+      expect(NAME, gn.x === undefined && gn.y === undefined, `el grupo en flujo lleva x/y: ${JSON.stringify(gn)}`);
+    },
+    after: closeRotStates,
+  },
+  "group-export": {
+    about: "Export HTML (display:grid, grid-area 1 / 1) y React (grid w-max h-max, col-start-1 row-start-1) de un grupo: cajas iguales al canvas; jav_screenshot del grupo con su tamaño",
+    run: async (p) => {
+      const NAME = "group-export";
+      const G = `${ROT}-ge`;
+      const kids = ["a", "b", "c"].map((k) => `${G}-${k}`);
+      await seedRot(p, [g16Group(G, { opacity: 0.9 })], [G]);
+      const html = (await rpc<{ html: string }>("exportHtml", { id: G })).html;
+      expect(NAME, /display:\s*grid/.test(html) && /grid-area:\s*1 \/ 1/.test(html) && /width:\s*max-content/.test(html), `exportHtml sin la rejilla del grupo: ${html.slice(0, 400)}`);
+      const tsx = (await rpc<{ tsx?: string }>("exportReact", { id: G })).tsx ?? "";
+      expect(NAME, /\bgrid w-max h-max\b/.test(tsx) && /\bcol-start-1 row-start-1\b/.test(tsx), `exportReact sin grid w-max h-max / col-start-1 row-start-1: ${tsx.slice(0, 400)}`);
+      const cmp = await compareExports(p, html, tsx, G, kids);
+      expect(NAME, cmp.ok, `exportaciones ≠ canvas: ${cmp.detail}`);
+      notes[NAME] = cmp.detail;
+      await shotAs(p, `${NAME}-compare`);
+      await p.eval(`(document.getElementById("__l15cmp")?.remove(), true)`);
+      let shot: { data?: string } | null = null;
+      try {
+        shot = await rpc<{ data?: string }>("screenshot", { id: G, context: 0 });
+      } catch (err) {
+        expect(NAME, false, `screenshot falló: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (shot?.data) {
+        const png = Buffer.from(shot.data, "base64");
+        writeFileSync(join(OUT, `${NAME}-rpc.png`), png);
+        const w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+        expect(NAME, Math.abs(w / h - 300 / 200) <= 0.03, `jav_screenshot ${w}×${h} no tiene la proporción del grupo (300×200)`);
+      } else expect(NAME, false, "screenshot no devolvió imagen");
+    },
+    after: closeRotStates,
+  },
+  "group-inspector": {
+    about: "Inspector de un grupo: «Grupo», Posición y tamaño, Apariencia, sin Relleno/Borde/Efectos/Auto layout/Radio; W/H medidos; W ×2 escala los hijos en un lote; hijo de grupo sin «Llenar»",
+    run: async (p) => {
+      const NAME = "group-inspector";
+      const G = `${ROT}-gi`;
+      const A = `${G}-a`;
+      await seedRot(p, [g16Group(G)], [G]);
+      const titles = await sectionTitles16(p);
+      expect(NAME, titles[0] === "Grupo", `título: ${titles[0]}`);
+      for (const bad of ["Relleno", "Borde", "Efectos", "Auto layout", "Componente"]) expect(NAME, !titles.includes(bad), `sección «${bad}» en un grupo: ${titles.join(", ")}`);
+      // «Tema» solo aparece si el documento tiene ejes de tema (ThemeSection); aquí no los hay.
+      expect(NAME, titles.includes("Posición y tamaño") && titles.includes("Apariencia"), `faltan Posición y tamaño/Apariencia: ${titles.join(", ")}`);
+      const wh = await p.eval<{ w: string; h: string; radius: boolean }>(`(() => ({
+        w: ${ASIDE_FIELD("W")}?.value ?? "", h: ${ASIDE_FIELD("H")}?.value ?? "",
+        radius: !!${ASIDE_FIELD("Radio")},
+      }))()`);
+      expect(NAME, wh.w === "300" && wh.h === "200" && !wh.radius, `W/H/Radio: ${JSON.stringify(wh)}`);
+      await shotAs(p, `${NAME}-group`);
+      await takeOps(p);
+      expect(NAME, await setInput(p, ASIDE_FIELD("W"), "600"), "no encontré el campo W");
+      const o = await takeOps(p);
+      const ops = o[0]?.ops ?? [];
+      expect(NAME, o.length === 1 && o[0]?.intent === "Redimensionar", `lotes: ${JSON.stringify(o.map((m) => m.intent))}`);
+      expect(NAME, !ops.some((x) => x.id === G && x.props && ("width" in x.props || "height" in x.props)), `width/height en el grupo: ${JSON.stringify(ops)}`);
+      const a = await fxNode(A);
+      expect(NAME, a.width === 200 && a.height === 100, `A no escaló ×2 en x: ${JSON.stringify(a)}`);
+      await p.wait(300);
+      expect(NAME, (await p.eval<string>(`${ASIDE_FIELD("W")}?.value ?? ""`)) === "600", "W no muestra 600 tras escalar");
+      // Hijo de un grupo: W/H sin «Llenar».
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await selectLayer(p, A, [G]);
+      await p.tab("Diseño");
+      await p.wait(300);
+      const opts = await p.eval<string[]>(`[...document.querySelectorAll('aside select[aria-label="Modo de tamaño W"] option')].map((o) => o.value)`);
+      expect(NAME, opts.join() === "fixed,hug", `opciones de W en un hijo de grupo: ${opts.join(",")}`);
+      await shotAs(p, `${NAME}-child`);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await selectLayer(p, G);
+      await p.tab("Diseño");
+    },
+    after: closeRotStates,
+  },
+  "group-agent": {
+    about: "RPC batch: grupo con children válido; con fill → error de D1; update width a un grupo → error; lote que vacía un grupo → aviso «vacío: se borró»",
+    run: async (p) => {
+      const NAME = "group-agent";
+      const G = `${ROT}-ga`;
+      await seedRot(p, [{ id: G, type: "group", name: "Logo", x: 0, y: ROT_Y, children: [
+        { id: `${G}-a`, type: "rect", x: 0, y: 0, width: 80, height: 80, radius: 40, fill: "#5b4bff" },
+        { id: `${G}-t`, type: "text", x: 96, y: 22, text: "Jav", fontSize: 28, fontWeight: 700, color: "#111111" },
+      ] }], [G]);
+      expect(NAME, (await fxNode(G)).type === "group", "el grupo válido no se insertó");
+      const fails = async (ops: object[]) => {
+        try {
+          await rpc("batch", { ops });
+          return "";
+        } catch (err) {
+          return err instanceof Error ? err.message : String(err);
+        }
+      };
+      const e1 = await fails([{ op: "insert", node: { id: `${G}-bad`, type: "group", x: 0, y: ROT_Y + 200, fill: "#ff0000", children: [{ type: "rect", width: 10, height: 10 }] } }]);
+      expect(NAME, e1.includes('un grupo no admite "fill"') && e1.includes("usa un frame"), `insert con fill: «${e1}»`);
+      expect(NAME, !(await p.eval<boolean>(`!!document.querySelector('[data-jav-id="${G}-bad"]')`)), "el lote con error aplicó algo");
+      const e2 = await fails([{ op: "update", id: G, props: { width: 10 } }]);
+      expect(NAME, e2.includes('un grupo no admite "width"'), `update width: «${e2}»`);
+      const ok = await fails([{ op: "update", id: G, props: { width: null } }]);
+      expect(NAME, ok === "", `update width: null debía valer: «${ok}»`);
+      const E = `${G}-empty`;
+      await rpc("batch", { ops: [{ op: "insert", node: { id: E, type: "group", name: "Suelto", x: 200, y: ROT_Y + 120, children: [{ id: `${E}-a`, type: "rect", x: 0, y: 0, width: 20, height: 20, fill: "#ff7a45" }] } }] });
+      const res = await rpc<{ warnings?: string[] }>("batch", { ops: [{ op: "delete", id: `${E}-a` }] });
+      expect(NAME, (res.warnings ?? []).some((w) => w.includes("vacío: se borró")), `avisos al vaciar: ${JSON.stringify(res.warnings)}`);
+      expect(NAME, (await rpc<{ nodes: { error?: string }[] }>("getNodes", { ids: [E], depth: 0 })).nodes[0]?.error === "no existe", "el grupo vacío sigue en el documento");
+      await p.wait(2900); // que pase el resaltado de agente antes de la captura
+    },
+    after: closeRotStates,
+  },
+  "select-similar": {
+    about: "⌥⌘A: tres instancias de A → las tres; texto 14/400 → los 14/400; instancias de B → las dos; toast «3 capas parecidas seleccionadas» (role=status); repetir → toast «No hay más capas parecidas en esta página.»",
+    run: async (p) => {
+      const NAME = "select-similar";
+      const P = `${ROT}-ss`;
+      const comp = (k: string, x: number, fill: string) => ({ id: `${P}-c${k}`, type: "frame", name: `Botón ${k.toUpperCase()}`, reusable: true, x, y: ROT_Y, width: 120, height: 40, radius: 8, fill, children: [] });
+      const inst = (k: string, i: number, x: number, y: number) => ({ id: `${P}-${k}${i}`, type: "instance", name: `${k.toUpperCase()}${i}`, ref: `${P}-c${k}`, x, y: ROT_Y + y });
+      const text = (i: number, size: number, weight: number, y: number) => ({ id: `${P}-t${i}`, type: "text", name: `T${i}`, text: `Texto ${size}/${weight}`, fontSize: size, fontWeight: weight, color: "#111111", x: 480, y: ROT_Y + y });
+      const A = [1, 2, 3].map((i) => `${P}-a${i}`);
+      const B = [1, 2].map((i) => `${P}-b${i}`);
+      await seedRot(
+        p,
+        [
+          comp("a", 0, "#5b4bff"), comp("b", 160, "#ff7a45"),
+          inst("a", 1, 0, 80), inst("a", 2, 0, 140), inst("a", 3, 0, 200),
+          inst("b", 1, 160, 80), inst("b", 2, 160, 140),
+          text(1, 14, 400, 0), text(2, 14, 400, 60), text(3, 18, 700, 120),
+        ],
+        [A[0]!],
+      );
+      const mine = async () => (await selection16()).filter((id) => id.startsWith(P));
+      await takeOps(p);
+      await blur14(p);
+      await key16(p, "similar");
+      expect(NAME, sameSet(await mine(), A), `instancias de A: ${JSON.stringify(await mine())}`);
+      const found = await toastInfo(p);
+      expect(NAME, found.texts.includes("3 capas parecidas seleccionadas") && found.status === "3 capas parecidas seleccionadas", `aviso con resultado: ${JSON.stringify(found)}`);
+      await shotAs(p, `${NAME}-instances`);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await selectLayer(p, `${P}-t1`);
+      await blur14(p);
+      await key16(p, "similar");
+      expect(NAME, sameSet(await mine(), [`${P}-t1`, `${P}-t2`]), `textos 14/400: ${JSON.stringify(await mine())}`);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await selectLayer(p, B[0]!);
+      await blur14(p);
+      await key16(p, "similar");
+      expect(NAME, sameSet(await mine(), B), `instancias de B: ${JSON.stringify(await mine())}`);
+      await blur14(p);
+      await key16(p, "similar");
+      const t = await toastInfo(p);
+      expect(NAME, t.texts.includes("No hay más capas parecidas en esta página."), `toast sin más parecidas: ${JSON.stringify(t)}`);
+      expect(NAME, (await takeOps(p)).length === 0, "seleccionar similares escribió en el documento");
+      await p.tab("Capas");
+    },
+    after: closeRotStates,
+  },
+  "multi-inspector": {
+    about: "Tres rects (rellenos distintos, radio 8): «3 rectángulos», Relleno «Mixto», Radio 8, X «Mixto»; color → un lote «Editar selección» con tres update; ⌘Z revierte los tres; X 40 → las tres",
+    run: async (p) => {
+      const NAME = "multi-inspector";
+      const [A, B, C] = ["a", "b", "c"].map((s) => `${ROT}-mi-${s}`) as [string, string, string];
+      await seedRot(
+        p,
+        [
+          { id: A, type: "rect", name: "A", x: 0, y: ROT_Y, width: 100, height: 100, radius: 8, fill: "#5b4bff" },
+          { id: B, type: "rect", name: "B", x: 200, y: ROT_Y, width: 100, height: 60, radius: 8, fill: "#ff7a45" },
+          { id: C, type: "rect", name: "C", x: 100, y: ROT_Y + 150, width: 100, height: 50, radius: 8, fill: "#2bd49e" },
+        ],
+        [A, B, C],
+      );
+      const info = await p.eval<Record<string, string | null>>(`(() => ({
+        title: [...document.querySelectorAll("aside section h3")][0]?.textContent ?? null,
+        summary: document.querySelector("aside section p")?.textContent ?? null,
+        radius: ${ASIDE_FIELD("Radio")}?.value ?? null,
+        x: ${ASIDE_FIELD("X")}?.placeholder ?? null,
+        xv: ${ASIDE_FIELD("X")}?.value ?? null,
+        fill: document.querySelector("aside input.font-mono")?.placeholder ?? null,
+        fillv: document.querySelector("aside input.font-mono")?.value ?? null,
+        rot: document.querySelector('aside input[aria-label="Rotación"]')?.value ?? null,
+        clear: (() => { const b = document.querySelector('aside button[aria-label="Quitar relleno de 3 capas"]'); return b ? String(Math.round(b.getBoundingClientRect().height)) : null; })(),
+        distribute: document.querySelector('aside button[aria-label="Distribuir horizontalmente"]')?.disabled ? "off" : "on",
+      }))()`);
+      expect(NAME, info.rot === "0°" && info.clear !== null && Number(info.clear) >= 24 && info.distribute === "on", `rotación / quitar relleno / distribuir: ${JSON.stringify(info)}`);
+      expect(NAME, info.title === "3 capas seleccionadas" && info.summary === "3 rectángulos", `cabecera: ${JSON.stringify(info)}`);
+      expect(NAME, info.radius === "8" && info.x === "Mixto" && info.xv === "" && info.fill === "Mixto" && info.fillv === "", `campos: ${JSON.stringify(info)}`);
+      await shotAs(p, `${NAME}-mixed`);
+      await takeOps(p);
+      await enter16(p, `document.querySelector("aside input.font-mono")`, "#123456");
+      let o = await takeOps(p);
+      expect(NAME, o.length === 1 && o[0]?.intent === "Editar selección" && o[0].ops.length === 3 && o[0].ops.every((x) => x.op === "update"), `lote del relleno: ${JSON.stringify(o)}`);
+      let ns = await Promise.all([A, B, C].map((id) => fxNode(id)));
+      expect(NAME, ns.every((n) => n.fill === "#123456"), `rellenos: ${JSON.stringify(ns.map((n) => n.fill))}`);
+      await blur14(p);
+      await p.keyMod("z", "KeyZ", 90, META);
+      await p.wait(600);
+      ns = await Promise.all([A, B, C].map((id) => fxNode(id)));
+      expect(NAME, ns.map((n) => n.fill).join() === "#5b4bff,#ff7a45,#2bd49e", `⌘Z: ${JSON.stringify(ns.map((n) => n.fill))}`);
+      await takeOps(p);
+      await enter16(p, ASIDE_FIELD("X"), "40");
+      o = await takeOps(p);
+      ns = await Promise.all([A, B, C].map((id) => fxNode(id)));
+      expect(NAME, o.length === 1 && ns.every((n) => n.x === 40), `X 40: ${JSON.stringify(o.map((m) => m.intent))} ${JSON.stringify(ns.map((n) => n.x))}`);
+      await p.wait(300);
+      expect(NAME, (await p.eval<string>(`${ASIDE_FIELD("X")}?.value ?? ""`)) === "40", "X no muestra el valor común 40");
+    },
+    after: closeRotStates,
+  },
+  "multi-inspector-text": {
+    about: "Dos textos 14/18 con alineación distinta: Tamaño «Mixto», Peso visible, color «Heredado», Alineación «mixta» sin opción marcada, Distribuir desactivado sin línea de ayuda; 16 → ambos 16 en un lote",
+    run: async (p) => {
+      const NAME = "multi-inspector-text";
+      const [T1, T2] = [`${ROT}-mt-1`, `${ROT}-mt-2`];
+      await seedRot(
+        p,
+        [
+          { id: T1, type: "text", name: "T1", x: 0, y: ROT_Y, text: "Uno", fontSize: 14 },
+          { id: T2, type: "text", name: "T2", x: 0, y: ROT_Y + 60, text: "Dos", fontSize: 18, textAlign: "center" },
+        ],
+        [T1, T2],
+      );
+      const titles = await sectionTitles16(p);
+      expect(NAME, titles.includes("Texto") && !titles.includes("Relleno"), `secciones: ${titles.join(", ")}`);
+      const t = await p.eval<Record<string, unknown>>(`(() => ({
+        summary: document.querySelector("aside section p")?.textContent ?? null,
+        size: ${ASIDE_FIELD("Tamaño")}?.placeholder ?? null,
+        sizev: ${ASIDE_FIELD("Tamaño")}?.value ?? null,
+        weight: [...document.querySelectorAll("aside label > span")].some((s) => s.textContent.trim() === "Peso"),
+        color: document.querySelector("aside input.font-mono")?.placeholder ?? null,
+        checked: document.querySelectorAll('aside [role="radiogroup"][aria-label="Alineación del texto: mixta"] [aria-checked="true"]').length,
+        alignTitle: document.querySelector('aside [role="radiogroup"][aria-label="Alineación del texto: mixta"]')?.getAttribute("title") ?? null,
+        distribute: (() => {
+          const b = document.querySelector('aside button[aria-label="Distribuir horizontalmente"]');
+          const d = b && document.getElementById(b.getAttribute("aria-describedby") ?? "");
+          return { disabled: !!b?.disabled, tip: b?.getAttribute("data-tip") ?? null, described: d?.textContent ?? null, visibleHelp: [...document.querySelectorAll("aside p")].some((x) => x.textContent.includes("Distribuir necesita")) };
+        })(),
+      }))()`);
+      expect(NAME, t.summary === "2 textos" && t.size === "Mixto" && t.sizev === "" && t.weight === true && t.color === "Heredado" && t.checked === 0 && t.alignTitle === "Mixto", `texto: ${JSON.stringify(t)}`);
+      const dist = t.distribute as { disabled: boolean; tip: string | null; described: string | null; visibleHelp: boolean };
+      expect(NAME, dist.disabled && dist.tip === "Selecciona al menos tres capas para distribuir" && dist.described === dist.tip && !dist.visibleHelp, `distribuir con 2 capas: ${JSON.stringify(dist)}`);
+      await shotAs(p, `${NAME}-mixed`);
+      await takeOps(p);
+      await enter16(p, ASIDE_FIELD("Tamaño"), "16");
+      const o = await takeOps(p);
+      const ns = await Promise.all([T1, T2].map((id) => fxNode(id)));
+      expect(NAME, o.length === 1 && o[0]?.intent === "Editar selección" && ns.every((n) => n.fontSize === 16), `16: ${JSON.stringify(o.map((m) => m.intent))} ${JSON.stringify(ns.map((n) => n.fontSize))}`);
+    },
+    after: closeRotStates,
+  },
+  "multi-inspector-narrow": {
+    about: "Panel derecho a 320 px con once capas de seis tipos: sin desbordar (scrollWidth ≤ clientWidth) y resumen por tipo en ≤ 2 líneas (line-clamp) con title",
+    run: async (p) => {
+      const NAME = "multi-inspector-narrow";
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      const P = `${ROT}-mn`;
+      const nodes = [
+        ...[0, 1, 2].map((i) => ({ id: `${P}-r${i}`, type: "rect", x: i * 120, y: ROT_Y, width: 100, height: 100, fill: "#5b4bff" })),
+        ...[0, 1].map((i) => ({ id: `${P}-e${i}`, type: "ellipse", x: i * 120, y: ROT_Y + 120, width: 100, height: 100, fill: "#ff7a45" })),
+        ...[0, 1].map((i) => ({ id: `${P}-t${i}`, type: "text", x: 260, y: ROT_Y + 120 + i * 40, text: `Texto ${i}`, fontSize: 16 })),
+        { id: `${P}-f`, type: "frame", x: 0, y: ROT_Y + 240, width: 100, height: 60, fill: "#2bd49e" },
+        { id: `${P}-i`, type: "icon", icon: "star", x: 140, y: ROT_Y + 240, width: 24, height: 24 },
+        { id: `${P}-g`, type: "group", x: 200, y: ROT_Y + 240, children: [{ type: "rect", x: 0, y: 0, width: 40, height: 40, fill: "#111111" }] },
+      ];
+      await seedRot(p, nodes, nodes.map((n) => n.id));
+      const r = await p.eval<{ sw: number; cw: number; text: string; title: string | null; lines: number; clamp: string; panel: number; outside: string[] } | null>(`(() => {
+        const s = document.querySelector("aside section p");
+        const sc = s?.closest(".overflow-y-auto");
+        if (!s || !sc) return null;
+        const box = sc.getBoundingClientRect();
+        const outside = [...sc.querySelectorAll("input, button")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > box.right + 0.5; }).map((e) => e.getAttribute("aria-label") ?? e.textContent.trim());
+        const cs = getComputedStyle(s);
+        return { sw: sc.scrollWidth, cw: sc.clientWidth, text: s.textContent, title: s.getAttribute("title"), lines: Math.round(s.clientHeight / parseFloat(cs.lineHeight)), clamp: cs.webkitLineClamp, panel: Math.round(sc.closest("aside").getBoundingClientRect().width), outside };
+      })()`);
+      expect(NAME, !!r && r.panel <= 322, `ancho del panel: ${JSON.stringify(r)}`);
+      expect(NAME, !!r && r.sw <= r.cw && r.outside.length === 0, `desborda: ${JSON.stringify(r)}`);
+      expect(NAME, !!r && r.clamp === "2" && r.lines >= 1 && r.lines <= 2 && r.title === r.text && r.text.startsWith("3 rectángulos · 2 elipses · 2 textos"), `resumen: ${JSON.stringify(r)}`);
+    },
+    after: closeRotStates,
+  },
 };
+
+// ——— Ayudantes de los estados de la spec 016 (selección y grupos) ———
+
+/** Tres rects con hueco en medio (caja 300×200; (150, 115) relativo queda vacío). */
+const G16_KIDS = [
+  { k: "a", type: "rect", x: 0, y: 0, width: 100, height: 100, fill: "#5b4bff" },
+  { k: "b", type: "rect", x: 200, y: 20, width: 100, height: 50, fill: "#ff7a45" },
+  { k: "c", type: "rect", x: 80, y: 150, width: 100, height: 50, fill: "#2bd49e" },
+];
+/** Los tres rects como raíces sueltas (`<prefix>-a|b|c`) a la altura de ROT_Y. */
+const g16Loose = (prefix: string) => G16_KIDS.map(({ k, ...n }) => ({ ...n, id: `${prefix}-${k}`, name: k.toUpperCase(), y: ROT_Y + n.y }));
+/** Grupo libre `id` con los tres rects (`<id>-a|b|c`, x/y relativos al grupo). */
+const g16Group = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, type: "group", name: "Grupo", x: 0, y: ROT_Y, ...extra,
+  children: G16_KIDS.map(({ k, ...n }) => ({ ...n, id: `${id}-${k}`, name: k.toUpperCase() })),
+});
+const selection16 = async () => (await rpc<{ selection: string[] }>("getState", {})).selection;
+const sameSet = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+const near = (a: Rect14, b: Rect14, tol = 1) => (["x", "y", "w", "h"] as const).every((k) => Math.abs(a[k] - b[k]) <= tol);
+const centre16 = (r: Rect14): RotPoint => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+function union16(rs: Rect14[]): Rect14 {
+  const x = Math.min(...rs.map((r) => r.x));
+  const y = Math.min(...rs.map((r) => r.y));
+  return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) - x, h: Math.max(...rs.map((r) => r.y + r.h)) - y };
+}
+/** Clic (o doble clic con `count` 2) real en el canvas, con modificadores CDP. */
+async function click16(p: Page, pt: RotPoint, count = 1, mod = 0) {
+  await p.move(pt.x, pt.y);
+  for (let c = 1; c <= count; c++) {
+    await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x: pt.x, y: pt.y, button: "left", buttons: 1, clickCount: c, modifiers: mod, pointerType: "mouse" });
+    await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: pt.x, y: pt.y, button: "left", buttons: 0, clickCount: c, modifiers: mod, pointerType: "mouse" });
+  }
+  await p.wait(400);
+}
+/** Arrastre de recuadro de (x0, y0) a (x1, y1) en 6 pasos; `mid` (y `shot`) corren antes de soltar. */
+async function sweep16(p: Page, x0: number, y0: number, x1: number, y1: number, mod: number, shot?: string, mid?: () => Promise<void>) {
+  await p.move(x0, y0);
+  await mouse(p, "mousePressed", x0, y0, mod);
+  for (let i = 1; i <= 6; i++) {
+    await mouse(p, "mouseMoved", x0 + ((x1 - x0) * i) / 6, y0 + ((y1 - y0) * i) / 6, mod);
+    await p.wait(30);
+  }
+  await p.wait(150);
+  if (mid) await mid();
+  if (shot) await shotAs(p, shot);
+  await mouse(p, "mouseReleased", x1, y1, mod);
+  await p.wait(300);
+}
+/** Atajos de la spec 016 (⌥ cambia `e.key` en Mac: «©», «å»; la app mira `e.code`). */
+async function key16(p: Page, what: "group" | "wrap" | "ungroup" | "similar") {
+  if (what === "group") await p.keyMod("g", "KeyG", 71, META);
+  if (what === "wrap") await p.keyMod("©", "KeyG", 71, META | ALT);
+  if (what === "ungroup") await p.keyMod("G", "KeyG", 71, META | SHIFT);
+  if (what === "similar") await p.keyMod("å", "KeyA", 65, META | ALT);
+  await p.wait(500);
+}
+/** Input de un campo del Inspector por su etiqueta visible (cualquier sección). */
+const ASIDE_FIELD = (label: string) =>
+  `[...document.querySelectorAll("aside label")].find((l) => l.querySelector("span")?.textContent.trim() === ${JSON.stringify(label)})?.querySelector("input")`;
+const sectionTitles16 = (p: Page) => p.eval<string[]>(`[...document.querySelectorAll("aside section h3")].map((h) => h.textContent.trim())`);
+/** Escribe en un input y confirma con Enter (como la persona). */
+async function enter16(p: Page, input: string, value: string) {
+  await p.eval(`(() => { const el = ${input}; el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  await p.wait(80);
+  await p.key("Enter", "Enter", 13);
+  await p.wait(500);
+}
 
 /** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
 async function setAgentPrefs(p: Page, provider: "claude" | "codex", patch: Record<string, unknown>) {
@@ -5154,7 +5785,7 @@ const KEEP_FOCUS = new Set([
   "flip-inspector",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 

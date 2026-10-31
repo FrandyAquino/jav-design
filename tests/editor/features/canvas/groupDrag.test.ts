@@ -316,3 +316,74 @@ test("groupPatchesFor: una capa frame añade los patches de sus hijos; límites 
   assert.deepEqual(lim.f, { width: 450, x: 25 });
   assert.deepEqual(lim.r, { x: 350 });
 });
+
+// ---------- Grupos (spec 016 · D6) ----------
+
+/** Grupo libre en (50, 40) con dos rects y un texto hug; la caja medida es 200 × 100. */
+function groupDoc(): { doc: JavDocument; ctx: ConstraintCtx } {
+  const doc = docWith({
+    id: "g",
+    type: "group",
+    x: 50,
+    y: 40,
+    children: [
+      { id: "a", type: "rect", x: 0, y: 0, width: 100, height: 50, constraintX: "right" },
+      { id: "b", type: "rect", x: 100, y: 50, width: 100, height: 50 },
+      { id: "t", type: "text", x: 20, y: 60, text: "Hola" },
+    ],
+  });
+  return { doc, ctx: { doc, from: { w: 200, h: 100 }, sizes: { t: { w: 40, h: 20 } }, group: true } };
+}
+
+test("groupDoc: el grupo existe con sus hijos tal cual (sin normalizar nada)", () => {
+  const { doc } = groupDoc();
+  const g = locate(doc, "g")!.node;
+  assert.equal(g.type, "group");
+  assert.equal(g.width, undefined);
+  assert.deepEqual(g.children?.map((c) => [c.id, c.x, c.y]), [["a", 0, 0], ["b", 100, 50], ["t", 20, 60]]);
+});
+
+test("resizePatch: redimensionar un grupo escala su contenido y el grupo no recibe width/height", () => {
+  const { ctx } = groupDoc();
+  const d: ResizeDrag = { ...frameDrag(ctx), id: "g", x: 50, y: 40, w: 200, h: 100, start: { x: 250, y: 140 }, world0: { x: 50, y: 40, w: 200, h: 100 } };
+  // «se» +200, +100 → ×2 en ambos ejes: sin x/y (el ancla nw no se mueve) ni tamaño en el grupo.
+  const r = resizePatch(d, { x: 450, y: 240 }, none);
+  assert.deepEqual(r.patch, {});
+  assert.deepEqual(r.children, {
+    // `scale/scale` aunque `a` diga constraintX «right».
+    a: { width: 200, height: 100 },
+    b: { x: 200, y: 100, width: 200, height: 100 },
+    // Texto hug: solo se recoloca.
+    t: { x: 40, y: 120 },
+  });
+  // «nw»: el ancla es la esquina se; el grupo se mueve (x/y) y sigue sin tamaño.
+  const nw = resizePatch({ ...d, handle: "nw", start: { x: 50, y: 40 } }, { x: -50, y: -10 }, none);
+  assert.deepEqual(nw.patch, { x: -50, y: -10 });
+  assert.equal(nw.children.b?.width, 150);
+});
+
+test("groupPatchesFor: un grupo en la selección escala sus hijos y su patch lleva solo x/y", () => {
+  const { ctx } = groupDoc();
+  const g: GroupItem = { box: { x: 50, y: 40, w: 200, h: 100 }, center: { x: 150, y: 90 }, A: I, toParent: I, absolute: true };
+  const plain: GroupItem = { box: { x: 300, y: 40, w: 100, h: 100 }, center: { x: 350, y: 90 }, A: I, toParent: I, absolute: true };
+  // Caja común 50…400 × 40…140 → ancho ×2 desde el borde izquierdo.
+  const patches = groupPatchesFor(
+    [
+      { id: "g", item: g, limits: {}, constraints: ctx },
+      { id: "r", item: plain, limits: {} },
+    ],
+    { x: 50, y: 40, w: 350, h: 100 },
+    { x: 50, y: 40, w: 700, h: 100 },
+  );
+  // Como cualquier capa, `groupResizeRect` escribe la x del eje tocado; nunca el ancho.
+  assert.deepEqual(patches.g, { x: 50 });
+  assert.deepEqual(patches.a, { width: 200 });
+  assert.deepEqual(patches.b, { x: 200, width: 200 });
+  assert.deepEqual(patches.t, { x: 40 });
+  assert.deepEqual(patches.r, { width: 200, x: 550 });
+  // El lote resultante es válido: un grupo no admite width/height.
+  const ops: Op[] = Object.entries(patches).filter(([id]) => id !== "r").map(([id, props]) => ({ op: "update", id, props }) as Op);
+  const out = applyOps(ctx.doc, ops);
+  assert.equal(locate(out.doc, "g")!.node.width, undefined);
+  assert.equal(locate(out.doc, "b")!.node.width, 200);
+});

@@ -7,7 +7,7 @@ import { opsFromPlan, scalePatches, SCALE_MAX, SCALE_MIN, type ScalePlan, type S
 import { isAbsolute, isLocked } from "../../lib/doc.ts";
 import { linearMatrixOf, nodeEl } from "../../lib/dom.ts";
 import type { WorldGuide, WorldRect } from "./snap.ts";
-import { childPatches, constraintCtxOf, handleSign, isIdentity, parentMatrix, resizePatch, snapDelta, snapEdgesFor, worldRectOfEl, type ConstraintCtx, type Mods, type Point, type ResizeDrag, type SnapFn } from "./transformDrag.ts";
+import { childPatches, constraintCtxOf, handleSign, isIdentity, parentMatrix, resizePatch, snapDelta, snapEdgesFor, withoutSize, worldRectOfEl, type ConstraintCtx, type Mods, type Point, type ResizeDrag, type SnapFn } from "./transformDrag.ts";
 
 /**
  * Arrastres de varias capas a la vez y de la herramienta Escala (spec 014 · D6, D7). Las cuentas son puras
@@ -124,7 +124,7 @@ const clampTo = (l: SizeLimits, axis: "width" | "height", v: number): number =>
 /**
  * Patches de cada capa para una caja común nueva (`groupResizeRect`); las que no cambian no salen. El tamaño se
  * recorta a mín./máx. manteniendo el centro (spec 015 · D7, aproximado) y cada frame con hijos libres añade los
- * patches de constraints de sus descendientes.
+ * patches de constraints de sus descendientes; un grupo, los de escala de su contenido y nada de width/height.
  */
 export function groupPatchesFor(items: GroupResizeDrag["items"], from: WorldRect, to: WorldRect): Record<string, Partial<NodeProps>> {
   const patches: Record<string, Partial<NodeProps>> = {};
@@ -140,10 +140,12 @@ export function groupPatchesFor(items: GroupResizeDrag["items"], from: WorldRect
         if (p[pos] !== undefined) p[pos] = Math.round(p[pos]! + (v - c) / 2);
       }
     }
-    if (Object.keys(p).length) patches[id] = p;
     if (p.width !== undefined || p.height !== undefined) {
       Object.assign(patches, childPatches(constraints, id, { w: p.width ?? item.box.w, h: p.height ?? item.box.h }));
     }
+    // Un grupo escala su contenido (spec 016 · D6): su patch lleva solo x/y.
+    const own = constraints?.group ? withoutSize(p) : p;
+    if (Object.keys(own).length) patches[id] = own;
   }
   return patches;
 }

@@ -4,7 +4,7 @@ import { parentLayoutOf } from "../render/style.ts";
 import { isFreeChild } from "../model/layout.ts";
 import { locate } from "../model/tree.ts";
 import { apply, composeTransform, nodeMatrix, transformCss } from "../model/transform.ts";
-import type { JavDocument, JavNode, Layout } from "../model/types.ts";
+import type { JavDocument, JavNode, Layout, ParentLayout } from "../model/types.ts";
 
 /** Caja de un nodo en coordenadas locales de su padre (medida en el editor). */
 export interface Bounds {
@@ -58,12 +58,12 @@ export function parseClipboard(text: string): ClipboardPayload | null {
 }
 
 /**
- * Ops para pegar nodos. Si el destino es libre (raíz o frame sin layout) se colocan
+ * Ops para pegar nodos. Si el destino es libre (raíz, frame sin layout o grupo) se colocan
  * con un desplazamiento; si es un auto-layout se añaden al final y se quitan x/y.
  */
 export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: string | null, offset = 24): Op[] {
   const parent = parentId ? locate(doc, parentId)?.node : null;
-  if (parentId && parent?.type !== "frame") throw new Error("solo se puede pegar dentro de un frame");
+  if (parentId && parent?.type !== "frame" && parent?.type !== "group") throw new Error("solo se puede pegar dentro de un frame o un grupo");
   const free = !parent || (parent.layout ?? "none") === "none";
   return payload.nodes.map((n): Op => {
     const node = withoutIds(n);
@@ -80,6 +80,9 @@ export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: 
     return { op: "insert", parent: parentId, node };
   });
 }
+
+/** ¿Es un auto layout? (raíz, frame libre y grupo colocan con x/y). */
+const isStack = (layout: ParentLayout): layout is Exclude<Layout, "none"> => layout === "horizontal" || layout === "vertical";
 
 function siblingsOf(doc: JavDocument, ids: string[]) {
   if (ids.length === 0) throw new Error("no hay nada seleccionado");
@@ -109,16 +112,24 @@ export function inferStack(boxes: Bounds[]): { layout: Exclude<Layout, "none">; 
   return { layout: horizontal ? "horizontal" : "vertical", gap, order };
 }
 
+/** Qué crea «Agrupar» (spec 016 · D4): un `group`, un frame libre («Frame») o un frame con auto layout. */
+export type GroupKind = "group" | "frame" | "autoLayout";
+
 /**
- * Envuelve hermanos en un frame nuevo. `autoLayout` crea un frame con auto-layout
- * deducido de la posición actual; si no, un grupo libre del tamaño de la selección.
+ * Envuelve hermanos en un contenedor nuevo según `kind`:
+ * - `"group"`: un `group` sin caja propia; los hijos llevan x/y relativos (caja sin girar − mínimo de la AABB) y
+ *   un `fill` pasa al tamaño medido. Libre (x/y = AABB) si todos lo son; si no, entra en el flujo del auto layout.
+ * - `"frame"`: un frame libre «Frame» del tamaño de la selección.
+ * - `"autoLayout"`: un frame con auto layout deducido de la posición actual.
+ * Acepta el booleano antiguo (`true` → `"autoLayout"`, `false` → `"frame"`) hasta que el editor use `GroupKind`.
  */
-export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string, Bounds>, autoLayout: boolean): Op[] {
+export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string, Bounds>, kind: GroupKind | boolean): Op[] {
+  const mode: GroupKind = kind === true ? "autoLayout" : kind === false ? "frame" : kind;
   const { located, parent } = siblingsOf(doc, ids);
   const parentLayout = parentLayoutOf(parent);
   // Libres = se colocan con x/y (`isFreeChild`): si todas lo son, el grupo también; en un auto layout, como `absolute`.
   const freeParent = located.every((l) => isFreeChild(l.node, parent));
-  const absoluteGroup = freeParent && parentLayout !== "root" && parentLayout !== "none";
+  const absoluteGroup = freeParent && isStack(parentLayout);
   const boxes = located.map((l) => bounds[l.node.id] ?? { x: l.node.x ?? 0, y: l.node.y ?? 0, w: 0, h: 0 });
   const minX = Math.min(...boxes.map((b) => b.x));
   const minY = Math.min(...boxes.map((b) => b.y));
@@ -127,7 +138,28 @@ export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string,
   // La caja del grupo envuelve lo visible (AABB); la x/y de cada hijo es la de su caja sin girar.
   const inners = located.map((l, i) => bounds[l.node.id]?.inner ?? boxes[i]);
 
-  const group: Record<string, unknown> = { type: "frame", name: autoLayout ? "Auto layout" : "Grupo" };
+  if (mode === "group") {
+    const group: Record<string, unknown> = { type: "group", name: "Grupo" };
+    if (freeParent) {
+      group.x = Math.round(minX);
+      group.y = Math.round(minY);
+      if (absoluteGroup) group.absolute = true;
+    }
+    const ops: Op[] = [{ op: "insert", parent: parent?.id ?? null, index: located[0].index, node: group, as: "group" }];
+    for (const l of located) ops.push({ op: "move", id: l.node.id, parent: "@group" });
+    located.forEach((l, i) => {
+      // Dentro de un grupo todo es libre: x/y relativos medidos y sin `absolute`; `fill` no tiene caja que llenar.
+      const props: Record<string, unknown> = { x: Math.round(inners[i].x - minX), y: Math.round(inners[i].y - minY) };
+      if (l.node.absolute !== undefined) props.absolute = null;
+      if (l.node.width === "fill") props.width = Math.round(inners[i].w);
+      if (l.node.height === "fill") props.height = Math.round(inners[i].h);
+      ops.push({ op: "update", id: l.node.id, props });
+    });
+    return ops;
+  }
+
+  const autoLayout = mode === "autoLayout";
+  const group: Record<string, unknown> = { type: "frame", name: autoLayout ? "Auto layout" : "Frame" };
   let order = located.map((_, i) => i);
   if (freeParent) {
     group.x = Math.round(minX);
@@ -163,20 +195,32 @@ export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string,
   return ops;
 }
 
+/** Caja `[0, máx]` de los hijos visibles con tamaño numérico (la que pinta CSS para un grupo); sin medidas del editor. */
+function unionOf(children: JavNode[]): Bounds {
+  let w = 0;
+  let h = 0;
+  for (const c of children) {
+    if (c.visible === false) continue;
+    if (typeof c.width === "number") w = Math.max(w, (c.x ?? 0) + c.width);
+    if (typeof c.height === "number") h = Math.max(h, (c.y ?? 0) + c.height);
+  }
+  return { x: 0, y: 0, w, h };
+}
+
 /**
- * Saca los hijos de un frame a su padre (conservando su posición visual) y borra el frame.
+ * Saca los hijos de un frame o de un grupo a su padre (conservando su posición visual) y lo borra.
  * Si el frame está girado o volteado, compone su transformación con la de cada hijo (spec 013 · D9);
- * para un frame sin ancho/alto numéricos (hug, fill) su caja se lee de `childBounds[id]` si viene.
+ * para un frame sin ancho/alto numéricos (hug, fill) o un grupo (sin tamaño propio) su caja se lee de `childBounds[id]`.
  */
 export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<string, Bounds>): Op[] {
   const found = locate(doc, id);
   if (!found) throw new Error(`nodo "${id}" no existe`);
-  if (found.node.type !== "frame") throw new Error("solo se pueden desagrupar frames");
+  if (found.node.type !== "frame" && found.node.type !== "group") throw new Error("solo se pueden desagrupar frames y grupos");
   const children = found.node.children ?? [];
   // Los hijos ocupan el sitio del frame: libres si él lo era (`isFreeChild`); en un auto layout, como `absolute`.
   const freeParent = isFreeChild(found.node, found.parent);
   const parentLayout = parentLayoutOf(found.parent);
-  const absolute = freeParent && parentLayout !== "root" && parentLayout !== "none" ? true : null;
+  const absolute = freeParent && isStack(parentLayout) ? true : null;
   const fx = found.node.x ?? 0;
   const fy = found.node.y ?? 0;
   const frame = found.node;
@@ -202,7 +246,7 @@ export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<str
         ops.push({ op: "update", id: c.id, props: { x: Math.round(fx + local.x), y: Math.round(fy + local.y), ...turn } });
       } else {
         // El centro visual del hijo no se mueve: centro' = centroFrame + Mf·(centroHijo − mitadFrame).
-        const fb = childBounds[id]?.inner ?? childBounds[id];
+        const fb = childBounds[id]?.inner ?? childBounds[id] ?? (frame.type === "group" ? unionOf(children) : undefined);
         const fw = typeof frame.width === "number" ? frame.width : (fb?.w ?? 0);
         const fh = typeof frame.height === "number" ? frame.height : (fb?.h ?? 0);
         const cw = typeof c.width === "number" ? c.width : b.w;

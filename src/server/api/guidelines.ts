@@ -29,7 +29,11 @@ Respuesta: summary (una frase por op), created (árbol de lo creado: id · tipo 
 changed (ids tocados) y warnings. Un icono que no existe en Lucide no hace fallar el lote: se ve como circle-question-mark
 y warnings trae parecidos. Lucide no tiene logotipos de marcas (chrome, github, twitter…): usa una imagen o un texto.
 
-Tipos de nodo: frame, rect, ellipse, text, image, icon, instance.
+Tipos de nodo: frame, group, rect, ellipse, text, image, icon, instance.
+group: contenedor sin caja propia: {"type":"group","name":"Logo","x":40,"y":40,"children":[…]} con hijos colocados con x/y
+relativos al grupo. Solo admite name, x, y, absolute, constraintX/Y, visible, locked, opacity, blendMode, rotation, flipX, flipY
+y theme; sin width/height/fill/layout: su caja es la unión de sus hijos y se recalcula sola al final de cada lote (el hijo más
+arriba a la izquierda queda en 0,0). Un grupo que se queda vacío se borra. Si necesitas fondo, padding, recorte o auto layout, usa un frame.
 Props comunes: name, x, y (en la raíz, en frames con layout "none" o con absolute:true dentro de un auto layout),
 width/height (número | "fill" | "hug"), minWidth/maxWidth/minHeight/maxHeight (px ≥ 0; límites del tamaño, sobre todo con
 "fill"/"hug"; null quita), absolute (true: fuera del flujo del auto layout del padre, se coloca con x/y; null lo devuelve al flujo),
@@ -124,6 +128,7 @@ Reglas:
 - Grids de tarjetas: frame horizontal con wrap true y gap, o filas horizontales con hijos width "fill".
 - Texto largo: width "fill" (o un número) para que haga salto de línea; "hug" lo deja en una sola línea.
 - x/y solo cuentan en la raíz, dentro de frames con layout "none" (composiciones libres, ilustraciones) o con absolute:true.
+- Agrupa piezas libres que se mueven juntas (un logo, una ilustración) con group; usa frame para tarjetas y secciones.
 - Hijo absoluto en un auto layout (insignias, botones flotantes, decoraciones): absolute:true lo saca del flujo (no empuja a
   sus hermanos) y se coloca con x/y respecto al padre. Dentro de una tarjeta vertical de 260 de ancho:
   {"type":"frame","name":"Insignia","absolute":true,"x":220,"y":-8,"width":48,"height":20,"radius":10,"fill":"$jav.violet"}.

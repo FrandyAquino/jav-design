@@ -375,3 +375,36 @@ test("repairDocument quita valores inválidos de layout avanzado y conserva los 
   for (const key of ["b.absolute", "b.constraintX", "b.minWidth", "b.maxHeight"]) assert.ok(dropped.some((k) => k.includes(key)), `${key} en ${dropped.join(", ")}`);
   validateDocument(d);
 });
+
+// Spec 016 · D1: tipo group.
+const GROUP_FILL = 'un grupo no admite "fill": su caja es la de sus hijos; usa un frame si necesitas fondo, borde, tamaño o auto layout';
+
+test("group: children válidos y solo las props de GROUP_KEYS", () => {
+  const g = parseNodeInput({
+    type: "group", name: "Logo", x: 40, y: 40, opacity: 0.5, rotation: 30, flipX: true, blendMode: "multiply",
+    children: [{ type: "rect", x: 0, y: 0, width: 10, height: 10 }, { type: "group", children: [{ type: "text", text: "a" }] }],
+  });
+  assert.equal(g.children?.length, 2);
+  assert.equal(g.children?.[1].type, "group");
+  assert.throws(() => parseNodeInput({ type: "group", fill: "#fff", children: [] }, "op[0].node"), (e: Error) => e.message === `op[0].node: ${GROUP_FILL}`);
+  assert.throws(() => parseNodeInput({ type: "group", width: 10 }), /un grupo no admite "width"/);
+  assert.throws(() => parseNodeInput({ type: "group", layout: "vertical" }), /un grupo no admite "layout"/);
+  // La primera clave no admitida en el orden de propsShape (width va antes que fill).
+  assert.throws(() => parseNodeInput({ type: "group", fill: "#fff", width: 10 }), /no admite "width"/);
+  assert.throws(() => parseNodeInput({ type: "group", children: [{ type: "group", stroke: { color: "#000", width: 1 } }] }), /node\.children\[0\]: un grupo no admite "stroke"/);
+  assert.throws(() => parseNodeInput({ type: "text", text: "a", children: [] }), /solo los frames y los grupos pueden tener children \(tipo "text"\)/);
+});
+
+test("group en validateDocument y repairDocument", () => {
+  const ok = doc([{ id: "g", type: "group", x: 10, children: [{ id: "r", type: "rect", width: 10, height: 10 }] }]);
+  const before = structuredClone(ok);
+  validateDocument(ok);
+  assert.deepEqual(repairDocument(ok), []);
+  assert.deepEqual(ok, before);
+  const bad = () => doc([{ id: "g", type: "group", fill: "#fff", radius: 4, children: [{ id: "r", type: "rect" }] }]);
+  assert.throws(() => validateDocument(bad()), (e: Error) => e.message === `documento.pages[0].children[0]: ${GROUP_FILL}`);
+  const fixed = bad();
+  assert.deepEqual(repairDocument(fixed), ["g.fill", "g.radius"]);
+  assert.deepEqual(fixed.pages[0].children[0], { id: "g", type: "group", children: [{ id: "r", type: "rect" }] });
+  validateDocument(fixed);
+});

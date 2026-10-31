@@ -9,7 +9,7 @@ import {
   AlignVerticalDistributeCenter,
   type LucideIcon,
 } from "lucide-react";
-import { Fragment, useMemo } from "react";
+import { Fragment, useId, useMemo } from "react";
 import { type AlignMode, type DistributeAxis, alignBlocker, alignOps, distributeOps } from "../../../core/operations/edit.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 import { boundsOf } from "../../lib/dom.ts";
@@ -36,6 +36,9 @@ export function AlignRow() {
   const selection = useEditor((s) => s.selection);
   const blocker = useMemo(() => (doc ? alignBlocker(doc, selection) : "Sin documento"), [doc, selection]);
   const count = selection.filter((id) => !id.includes("/")).length;
+  const reasonId = useId();
+  // Motivo de «Distribuir» desactivado: en el tooltip y en `aria-describedby`, sin una línea que empuje el panel.
+  const distributeReason = blocker ?? (count < 3 ? "Selecciona al menos tres capas para distribuir" : null);
 
   const run = (label: string, build: (d: NonNullable<typeof doc>, ids: string[], bounds: ReturnType<typeof boundsOf>) => Op[]) => {
     const { doc: current, selection: ids, camera } = useEditor.getState();
@@ -73,14 +76,14 @@ export function AlignRow() {
         ))}
         {separator}
         {DISTRIBUTE_ACTIONS.map(({ axis, label, Icon }) => {
-          const reason = blocker ?? (count < 3 ? "Selecciona al menos tres capas para distribuir" : null);
           return (
             <button
               key={axis}
               type="button"
               aria-label={label}
-              data-tip={reason ?? label}
-              disabled={!!reason}
+              aria-describedby={distributeReason ? reasonId : undefined}
+              data-tip={distributeReason ?? label}
+              disabled={!!distributeReason}
               onClick={() => run("Distribuir", (d, ids, b) => distributeOps(d, ids, b, axis))}
               className={btn}
             >
@@ -90,9 +93,13 @@ export function AlignRow() {
         })}
       </div>
       {blocker ? (
-        <p className="text-[11px] leading-snug text-muted">{blocker}.</p>
+        <p id={reasonId} className="text-[11px] leading-snug text-muted">{blocker}.</p>
       ) : (
-        count < 3 && <p className="text-[11px] leading-snug text-muted">Distribuir necesita al menos tres capas.</p>
+        distributeReason && (
+          <span id={reasonId} className="sr-only">
+            {distributeReason}
+          </span>
+        )
       )}
     </div>
   );

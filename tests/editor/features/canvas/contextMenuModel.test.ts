@@ -60,3 +60,46 @@ test("voltear: dos opciones tras auto layout, con sus atajos; deshabilitadas si 
   // Con alguna sin bloquear, se puede (las bloqueadas se saltan).
   assert.equal(item(buildMenu(locked, ["cta", "stat-1"], noParent, true), "flipH")!.disabled, undefined);
 });
+
+test("agrupar: ⌘G y «Envolver en frame» ⌥⌘G con los mismos requisitos", () => {
+  const doc = starterDocument();
+  const menu = buildMenu(doc, ["cta"], noParent, true);
+  assert.deepEqual([item(menu, "group")!.label, item(menu, "group")!.keys], ["Agrupar", "Meta+G"]);
+  const wrap = item(menu, "wrapFrame")!;
+  assert.deepEqual([wrap.label, wrap.keys, wrap.disabled], ["Envolver en frame", "Alt+Meta+G", undefined]);
+  // Va justo después de Agrupar.
+  const section = menu.find((s) => s.some((i) => i.action === "group"))!;
+  assert.equal(section[section.findIndex((i) => i.action === "group") + 1]!.action, "wrapFrame");
+  // Dentro de una instancia, igual que Agrupar.
+  const inside = buildMenu(doc, ["cta/btn-label"], () => "cta", true);
+  assert.equal(item(inside, "wrapFrame")!.disabled, item(inside, "group")!.disabled);
+  assert.ok(item(inside, "wrapFrame")!.disabled);
+});
+
+test("desagrupar: en grupos y en frames con hijos", () => {
+  const base = starterDocument();
+  const pageId = base.pages[0]!.id;
+  const doc = applyOps(base, [
+    {
+      op: "insert",
+      parent: null,
+      page: pageId,
+      node: { id: "g1", type: "group", name: "Logo", x: 0, y: 0, children: [{ id: "g1a", type: "rect", width: 10, height: 10 }] },
+    },
+  ]).doc;
+  const ungroup = item(buildMenu(doc, ["g1"], noParent, true), "ungroup")!;
+  assert.deepEqual([ungroup.label, ungroup.keys], ["Desagrupar", "Shift+Meta+G"]);
+  // Una hoja no se desagrupa.
+  assert.equal(item(buildMenu(doc, ["g1a"], () => "g1", true), "ungroup"), undefined);
+});
+
+test("seleccionar similares: ⌥⌘A, junto a Seleccionar contenedor; deshabilitado dentro de instancias", () => {
+  const doc = starterDocument();
+  const menu = buildMenu(doc, ["cta"], noParent, true);
+  const similar = item(menu, "selectSimilar")!;
+  assert.deepEqual([similar.label, similar.keys, similar.disabled], ["Seleccionar similares", "Alt+Meta+A", undefined]);
+  assert.ok(menu.find((s) => s.some((i) => i.action === "selectParent"))!.some((i) => i.action === "selectSimilar"));
+  assert.ok(item(buildMenu(doc, ["cta/btn-label"], () => "cta", true), "selectSimilar")!.disabled);
+  // Con alguna capa editable, se puede (las internas se ignoran como semilla).
+  assert.equal(item(buildMenu(doc, ["cta", "cta/btn-label"], noParent, true), "selectSimilar")!.disabled, undefined);
+});
