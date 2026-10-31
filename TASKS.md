@@ -90,10 +90,10 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Detener uno o todos; cada uno con su cursor y color (spec 017).
 - [x] Herramienta MCP para que un agente externo lance subagentes de diseño (equivalente a `spawn_agents`) (spec 017).
 
-### 2.2 Variantes ("dame 3 opciones") · `server` `editor`
-- [x] Generar de 2 a 6 variantes de layout o de estilo de la selección, en frames lado a lado (pendiente de commit, spec 019).
-- [x] Elegir una (las demás se archivan o se borran) y seguir iterando sobre ella (pendiente de commit, spec 019).
-- [x] El Crítico puede puntuar las variantes y recomendar una (pendiente de commit, spec 019).
+### 2.2 Variantes ("dame 3 opciones") · `server` `editor` · hecho en 192e8b6
+- [x] Generar de 2 a 6 variantes de layout o de estilo de la selección, en frames lado a lado (spec 019).
+- [x] Elegir una (las demás se archivan o se borran) y seguir iterando sobre ella (spec 019).
+- [x] El Crítico puede puntuar las variantes y recomendar una (spec 019).
 
 ### 2.3 Chat más completo · `editor` `server`
 - [ ] Uso de contexto, tokens y coste estimado por conversación.
