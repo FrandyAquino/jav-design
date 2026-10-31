@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { READ_TOOLS } from "../src/core/agents/settings.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const argv = process.argv.slice(2);
@@ -646,6 +647,84 @@ await pageShot("Pantallas", "pagina-pantallas-imagen.png");
 const imgHtml = (await tool("jav_export_html", { id: imgBatch.bindings.ref })).text;
 check(imgHtml.includes("data:image/png"), "el HTML exportado de la imagen lleva el data:image/png");
 check((await editorPage()) === "Página 1", "tras todo el flujo la vista del editor sigue en «Página 1»", await editorPage());
+
+// ---------- 8. Estilos predefinidos (spec 018) ----------
+console.log("\n· Estilos (spec 018)");
+const styleNames = ["jav_list_styles", "jav_get_style", "jav_apply_style"];
+check(styleNames.every((n) => tools.some((t) => t.name === n)), "listTools ofrece jav_list_styles, jav_get_style y jav_apply_style");
+const styleDoc = JSON.parse((await tool("jav_create_document", { name: "Smoke estilos", template: "blank" })).text);
+const styleDocId: string = styleDoc.id ?? styleDoc.document?.id;
+const styleList = JSON.parse((await tool("jav_list_styles", { docId: styleDocId })).text);
+check(styleList.total >= 8 && styleList.styles.length === styleList.total && styleList.applied === null, "jav_list_styles da ≥ 8 estilos y applied null en un documento nuevo", { total: styleList.total, applied: styleList.applied });
+check(styleList.styles.every((st: { swatch?: string[]; fonts?: object }) => st.swatch?.length === 4 && st.fonts), "cada estilo trae swatch de 4 colores y fuentes");
+const dashList = JSON.parse((await tool("jav_list_styles", { tag: "dashboard" })).text);
+check(dashList.styles.some((st: { id: string }) => st.id === "dashboard"), "jav_list_styles({ tag: \"dashboard\" }) incluye Dashboard", dashList.styles.map((st: { id: string }) => st.id));
+const noirStyle = JSON.parse((await tool("jav_get_style", { style: "noir" })).text);
+check(noirStyle.defaultMode === "oscuro" && noirStyle.variables?.["style.glow"] && noirStyle.recipes?.image, "jav_get_style(\"noir\"): defaultMode oscuro, style.glow y recipes", { defaultMode: noirStyle.defaultMode });
+const editorialStyle = JSON.parse((await tool("jav_get_style", { style: "editorial" })).text);
+const applied = JSON.parse((await tool("jav_apply_style", { docId: styleDocId, style: "editorial" })).text);
+check(applied.ok === true && applied.added.includes("style.bg") && applied.skipped.length === 0, "jav_apply_style(\"editorial\") añade las style.*", { added: applied.added?.length, warnings: applied.warnings });
+const r = editorialStyle.recipes as Record<string, Record<string, unknown>>;
+const heroBatch = JSON.parse(
+  (
+    await tool("jav_batch_design", {
+      docId: styleDocId,
+      intent: "Hero con estilo",
+      ops: [
+        {
+          op: "insert",
+          as: "hero",
+          node: {
+            type: "frame", name: "Hero · Estilo", x: 0, y: 0, width: 1200, layout: "vertical", gap: "$style.space.md", padding: "$style.space.xl", fill: "$style.bg",
+            children: [
+              { type: "text", name: "Antetítulo", text: editorialStyle.type.eyebrowUppercase ? "NÚMERO 12 · OTOÑO" : "Número 12 · Otoño", ...r.eyebrow },
+              { type: "text", name: "Título", text: "Ideas que se leen despacio", width: "fill", ...r.heading, fontSize: "$style.text.size.display" },
+              { type: "text", name: "Entradilla", text: "Ensayos, entrevistas y fotografía de autor, cada mes.", width: "fill", fontFamily: "$style.font.body", fontSize: "$style.text.size.lg", lineHeight: "$style.text.leading.normal", color: "$style.muted" },
+              { type: "frame", name: "Botón · Suscribirse", ...r.button, children: [{ type: "text", text: "Suscribirse", ...r.buttonLabel }] },
+              { type: "frame", name: "Imagen: lector junto a una ventana", width: "fill", height: 360, ...r.image },
+            ],
+          },
+        },
+      ],
+    })
+  ).text,
+);
+check(!heroBatch.warnings?.some((w: string) => /fuente/.test(w)), "el hero con $style.font.* no da avisos de fuente", heroBatch.warnings);
+const heroId: string = heroBatch.bindings.hero;
+await sleep(2900);
+const heroShot = async (file: string) => {
+  await screenshot(heroId, file);
+  return readFileSync(join(OUT, file));
+};
+const claroShot = await heroShot("estilo-editorial-claro.png");
+await tool("jav_batch_design", { docId: styleDocId, ops: [{ op: "update", id: heroId, props: { theme: { modo: "oscuro" } } }] });
+await sleep(2900);
+const oscuroShot = await heroShot("estilo-editorial-oscuro.png");
+check(!claroShot.equals(oscuroShot), "el hero con theme modo oscuro pinta otros colores");
+const conflict = await client.callTool({ name: "jav_apply_style", arguments: { docId: styleDocId, style: "bento" } });
+const conflictText = (conflict.content as Content[])[0]?.text ?? "";
+check(conflict.isError === true && conflictText.includes("ya usa el estilo «Editorial»"), "jav_apply_style(\"bento\") sin overwrite falla", conflictText);
+const bento = JSON.parse((await tool("jav_apply_style", { docId: styleDocId, style: "bento", overwrite: true })).text);
+check(bento.replaced.includes("style.bg"), "jav_apply_style(\"bento\", overwrite) reemplaza las style.*", { replaced: bento.replaced?.length });
+await sleep(2900);
+const bentoShot = await heroShot("estilo-bento-oscuro.png");
+check(!bentoShot.equals(oscuroShot), "con Bento la captura del hero cambia");
+await tool("jav_undo", { docId: styleDocId });
+const afterUndo = JSON.parse((await tool("jav_get_variables", { docId: styleDocId })).text);
+check((afterUndo.variables ?? afterUndo)["style.id"]?.value === "editorial", "jav_undo vuelve a Editorial", (afterUndo.variables ?? afterUndo)["style.id"]);
+
+// Un MCP con solo herramientas de lectura (Crítico, plan) ve list/get pero no apply.
+const readClient = new Client({ name: "jav-smoke-read", version: "0.1.0" });
+await readClient.connect(
+  new StdioClientTransport({
+    command: join(ROOT, "node_modules/.bin/tsx"),
+    args: [join(ROOT, "src/server/mcp.ts")],
+    env: { ...ENV, JAV_AGENT_NAME: "Jav Smoke", JAV_ALLOWED_TOOLS: READ_TOOLS.join(",") },
+  }),
+);
+const readNames = (await readClient.listTools()).tools.map((t) => t.name);
+check(readNames.includes("jav_list_styles") && readNames.includes("jav_get_style") && !readNames.includes("jav_apply_style"), "JAV_ALLOWED_TOOLS de lectura ofrece list/get y no jav_apply_style", readNames);
+await readClient.close();
 
 console.log((await tool("jav_get_guidelines", { topic: "workflow" })).text.split("\n")[0]);
 await client.close();

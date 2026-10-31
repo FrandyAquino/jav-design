@@ -84,6 +84,7 @@ const GUIDELINES: Record<string, string> = {
    Trabaja en la página que corresponda pasando "page" a las herramientas (tema "pages"); sin "page" se usa la activa.
 2. Reutilizar: jav_get_variables y jav_get_nodes sobre los componentes (reusable) antes de crear nada nuevo.
    Si faltan componentes base, jav_import_kit("shadcn") trae Button, Input, Card, Tabs, Alert… (tema "kits").
+   Sin dirección visual (el pedido no trae marca, colores ni referencias): jav_list_styles → jav_get_style → jav_apply_style y construye con $style.* (tema "styles").
 3. Ubicar: jav_find_space (con "page" si no es la activa) para colocar pantallas nuevas sin solapar las existentes.
 4. Construir por secciones: un jav_batch_design por bloque lógico (header, hero, lista...). Usa alias "as" y "@alias".
    Lee summary y created de la respuesta: dicen qué se creó, con qué ids y alias.
@@ -95,7 +96,7 @@ const GUIDELINES: Record<string, string> = {
 Reglas:
 - Usa auto-layout (layout horizontal/vertical) en vez de posiciones absolutas dentro de pantallas.
 - Usa "fill" para que los hijos ocupen el ancho del padre y "hug" para que se ajusten al contenido.
-- Usa las variables $jav.* para color, radio, espaciado y tipografía ($jav.text.size.*, $jav.text.weight.*,
+- Usa las variables del documento: $style.* si aplicaste un estilo (tema "styles"); si no, $jav.* para color, radio, espaciado y tipografía ($jav.text.size.*, $jav.text.weight.*,
   $jav.text.leading.*, $jav.text.tracking.*);
   crea variables nuevas con jav_set_variables si faltan.
 - Elementos repetidos (tarjetas, filas, logos): crea uno y cópialo con repeat cambiando textos con overrides.
@@ -399,6 +400,31 @@ navegación inferior de 64–84 px con 4–5 iconos. Áreas táctiles de al meno
 - Verifica con jav_screenshot: si la fuente no carga (sin red), la captura usa la de reserva; dilo en tu informe en vez de cambiar de fuente.
 - Exportar: jav_export_react devuelve fonts.googleHref (el <link> de Google para index.html). Las fuentes propias van completas
   solo al exportar a disco (path/dir); en la respuesta directa se omiten.`,
+
+  styles: `# Estilos predefinidos
+
+Cuándo: el pedido no da marca, colores, tipografías ni referencias y jav_list_styles dice applied: null.
+Si la persona da dirección visual (marca, captura, «como X»), síguela y no apliques un estilo.
+
+1. jav_list_styles (con tag si el tipo de pieza es claro: landing, dashboard, docs, ecommerce, portfolio…).
+   Elige por whenToUse y avoidWhen; si dudas entre dos, elige el más sobrio y dilo en tu resumen.
+2. jav_get_style(id): lee composition, avoid, imagery y recipes antes de construir.
+3. jav_apply_style(id): crea las variables $style.* en un cambio. No pisa variables existentes; para cambiar de estilo, overwrite: true.
+4. Construye solo con $style.*:
+   - Fondos y texto: fill "$style.bg" / "$style.surface", color "$style.ink" / "$style.muted", bordes "$style.line" con width "$style.border.width".
+   - Texto: fontFamily "$style.font.display" en display y h1–h3 (fontWeight "$style.text.weight.display" o ".heading"),
+     "$style.font.body" en h4 y cuerpo ("$style.text.weight.body" / ".strong"), "$style.font.mono" solo en código y datos.
+     fontSize "$style.text.size.<display|h1|h2|h3|h4|lg|body|sm|eyebrow>", lineHeight "$style.text.leading.<tight|normal|relaxed>",
+     letterSpacing "$style.text.tracking.display" en títulos grandes y ".eyebrow" en antetítulos (en mayúsculas si eyebrowUppercase).
+   - Medidas: gap y padding con "$style.space.*", radius "$style.radius.*", maxWidth "$style.width.content".
+   - Sombras: copia shadows.sm|md|lg de jav_get_style en shadow.
+   - Botones, tarjetas, títulos, antetítulos e imágenes: parte de recipes y cambia solo lo necesario.
+5. Imágenes: no hay URLs remotas. Usa un frame con la recipe image (degradado de marcador) y la proporción de imagery.ratios,
+   nómbralo «Imagen: <qué muestra>» y pon en tu resumen uno de imagery.prompts para que la persona la genere o la adjunte.
+   Si la persona adjunta imágenes, úsalas con attachment:<id>.
+6. defaultMode "oscuro": pon theme {"modo":"oscuro"} en las pantallas. Comprueba siempre los dos modos con jav_screenshot.
+7. No mezcles $style.* con $jav.* en la misma pantalla. Un componente de kit (shadcn, Arc) sigue con sus variables: pon el estilo
+   en lo que construyas tú y no repintes los kits.`,
 };
 
 export const GUIDELINE_TOPICS = Object.keys(GUIDELINES);

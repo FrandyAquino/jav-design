@@ -20,6 +20,7 @@ import { components, locate, truncate, walk } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, JavPage, Variable } from "../../core/model/types.ts";
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
 import { guidelines } from "./guidelines.ts";
+import { createStyleRpc } from "./styles.ts";
 import type { DocStore } from "../storage/documents.ts";
 
 /**
@@ -307,6 +308,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   return {
+    ...createStyleRpc({ store, docId, exclusive }),
     async health() {
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
       return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };

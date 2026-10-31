@@ -38,7 +38,7 @@ src/
     operations/  applyOps (lotes atómicos), edición (pegar, agrupar, alinear), informe de lotes, delta de documento.
     render/      nodeStyle (CSS), resolución de instancias y variables, iconos Lucide.
     export/      Exportación HTML y React + Tailwind v4.
-    library/     Kits (Jav, shadcn, Arc en `arc/` — base en `index.ts`, kits añadidos en `extraKits.ts` con sus piezas en `forms/`, `charts/`, `pages/`, `ai2/`, `special/` —, convertidos en `generated/`), documento inicial, catálogo de librerías. Un kit puede depender de otro (`requires`): el RPC importa antes los que falten, cada uno en su lote (máx. 2000 nodos por lote).
+    library/     Kits (Jav, shadcn, Arc en `arc/` — base en `index.ts`, kits añadidos en `extraKits.ts` con sus piezas en `forms/`, `charts/`, `pages/`, `ai2/`, `special/` —, convertidos en `generated/`), estilos predefinidos en styles/ (datos en data/, un archivo por estilo), documento inicial, catálogo de librerías. Un kit puede depender de otro (`requires`): el RPC importa antes los que falten, cada uno en su lote (máx. 2000 nodos por lote).
     agents/      Modelo del chat (hilos, roles, adjuntos) y ajustes de agentes (modelos, esfuerzo, permisos).
   server/      Node. Fuente de verdad de los documentos.
     main.ts      Raíz de composición: crea servicios, los conecta y arranca HTTP + WebSocket. Entrypoint.
@@ -108,6 +108,7 @@ Dependencias permitidas:
 - Escala (herramienta K): `core/operations/scale.ts`; redimensionar escribe solo los ejes tocados y los pasa a fijos (spec 014).
 - Libre = `isFreeChild` (`core/model/layout.ts`): raíz, frame sin layout o `absolute` en auto layout (para «¿se coloca con X/Y?» usa esto, no `parentLayoutOf`). Constraints: `core/model/constraints.ts`, solo en el editor (no en `applyOps`/MCP ni en la exportación). Spec 015.
 - Grupos: `type: "group"` sin caja propia (`core/model/group.ts`: `GROUP_KEYS`, `normalizeGroups` al final de cada lote); hijos con x/y relativos, render en rejilla de una celda. Spec 016.
+- Estilos (core/library/styles/): datos puros validados por StyleSchema; aplicarlos solo escribe variables style.* con applyVariablesPatch (RPC applyStyle, jav_apply_style) sin pisar salvo overwrite. Familias exactas del catálogo de Google, contraste probado en Claro y Oscuro, sin URLs. Spec 018.
 - Copia documentos con `cloneDocumentData` (no duplica las cadenas de imágenes del historial).
 - Sincronización: `doc:subscribe` (protocol 1) → `doc:delta` con revisiones; un desajuste pide `doc:resync`. Los deltas son datos autoritativos, no ops.
 - Cambios en `core/export/exportReact.ts`: compílalo de verdad (Vite + Tailwind v4) y compáralo con `jav_screenshot`.

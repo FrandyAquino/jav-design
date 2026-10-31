@@ -9,6 +9,7 @@ import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/op
 import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./api/guidelines.ts";
 import { omitFontData } from "../core/export/omitFontData.ts";
 import { CATEGORY_CODES } from "../core/render/googleFonts.ts";
+import { STYLE_TAGS } from "../core/library/styles/types.ts";
 
 const PORT = Number(process.env.JAV_PORT ?? 4573);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -444,6 +445,47 @@ server.registerTool(
     inputSchema: { docId, page, kit: z.string(), includeDemo: z.boolean().optional() },
   },
   (args) => run(() => call("importKit", { ...args, agent: AGENT })),
+);
+
+server.registerTool(
+  "jav_list_styles",
+  {
+    description:
+      "Estilos visuales predefinidos (solo lectura): arquetipos como editorial, técnico, bento o dashboard, cada uno con description, whenToUse, tags, " +
+      "fuentes y una muestra de colores (swatch: fondo, texto, acento, acento 2). Filtra con tag o query. applied es el estilo que ya usa el documento (variable style.id) o null. " +
+      "Úsalo al empezar un diseño sin dirección visual; después jav_get_style y jav_apply_style. Guía: jav_get_guidelines(\"styles\").",
+    inputSchema: {
+      tag: z.enum(STYLE_TAGS as unknown as [string, ...string[]]).optional(),
+      query: z.string().max(64).optional().describe("Texto a buscar en nombre, descripción y uso, sin distinguir mayúsculas ni acentos"),
+      docId,
+    },
+  },
+  (args) => run(() => call("listStyles", args)),
+);
+
+server.registerTool(
+  "jav_get_style",
+  {
+    description:
+      "Un estilo completo (solo lectura; no cambia el documento): fuentes, paleta Claro/Oscuro, escala tipográfica, radios, espaciado, sombras, " +
+      "reglas de composición (composition, avoid), dirección de imágenes (imagery: descripción, tratamiento, proporciones y prompts; sin URLs) y recipes " +
+      "(props listas para button, buttonLabel, card, heading, eyebrow e image con $style.*). variables es exactamente lo que escribe jav_apply_style.",
+    inputSchema: { style: z.string().max(32).describe("Id del estilo (jav_list_styles)") },
+  },
+  (args) => run(() => call("getStyle", args)),
+);
+
+server.registerTool(
+  "jav_apply_style",
+  {
+    description:
+      "Aplica un estilo al documento como variables $style.* (colores con Claro/Oscuro en el eje «Modo», fuentes, tamaños, pesos, interlineados, radios, espaciado) " +
+      "en un solo cambio (un deshacer). No pisa: añade solo las style.* que faltan. overwrite: true reescribe todas las style.* con las del estilo (no toca otras variables ni borra nada). " +
+      "Si el documento ya usa otro estilo, falla salvo overwrite. Responde { style, added, replaced, skipped, addedThemes, warnings }. " +
+      "Después usa $style.* en los nodos y las recipes de jav_get_style.",
+    inputSchema: { docId, style: z.string().max(32), overwrite: z.boolean().optional() },
+  },
+  (args) => run(() => call("applyStyle", { ...args, agent: AGENT })),
 );
 
 server.registerTool(

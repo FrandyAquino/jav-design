@@ -38,3 +38,17 @@ test("permisos: cada nivel recibe solo sus herramientas", () => {
   assert.ok(READ_TOOLS.includes("jav_list_fonts"));
   assert.ok(toolsFor({ level: "documents", export: true, remoteImages: false }, "critic", false).includes("jav_list_fonts"));
 });
+
+test("permisos: estilos predefinidos (spec 018)", () => {
+  // Leer estilos es de solo lectura; aplicarlos escribe variables en el documento.
+  for (const tools of [
+    toolsFor({ level: "read", export: true, remoteImages: true }, "designer", false),
+    toolsFor({ level: "documents", export: true, remoteImages: false }, "designer", true),
+    toolsFor({ level: "documents", export: true, remoteImages: false }, "critic", false),
+  ]) {
+    assert.ok(tools.includes("jav_list_styles") && tools.includes("jav_get_style"));
+    assert.ok(!tools.includes("jav_apply_style"));
+  }
+  const design = toolsFor({ level: "design", export: false, remoteImages: false }, "designer", false);
+  for (const name of ["jav_list_styles", "jav_get_style", "jav_apply_style"]) assert.ok(design.includes(name), name);
+});
