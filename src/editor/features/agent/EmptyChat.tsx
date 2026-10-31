@@ -155,9 +155,12 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
 
 function GroupModeLine({ group }: { group: EmptyGroup }) {
   return (
-    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-muted">
-      <Users size={12} aria-hidden className="shrink-0 text-accent-soft" />
-      {groupModeLine(group)}
+    // Icono centrado en la primera línea (caja de 1lh): si el texto se parte, sigue a su lado, no encima.
+    <p className="flex items-start gap-x-1.5 text-[11.5px] text-muted">
+      <span aria-hidden className="flex h-[1lh] shrink-0 items-center">
+        <Users size={12} className="text-accent-soft" />
+      </span>
+      <span className="min-w-0">{groupModeLine(group)}</span>
     </p>
   );
 }

@@ -1,20 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
-import { GROUP_NOT_FOUND, type LaunchOrigin, type LaunchResult } from "../../../src/server/agents/launcher.ts";
+import { GROUP_NOT_FOUND, type LaunchOrigin, type LaunchResult, type PickResult } from "../../../src/server/agents/launcher.ts";
 import type { AgentRunner, SendInput } from "../../../src/server/agents/runner.ts";
 import type { Rpc } from "../../../src/server/api/rpc.ts";
 import type { EditorHub } from "../../../src/server/editor/hub.ts";
 import { createEditorMessageHandler, type EditorMessage } from "../../../src/server/editor/messages.ts";
 import type { DocStore } from "../../../src/server/storage/documents.ts";
 
-// Mensajes WS de agentes (spec 017 · D12): `agent:launch`, `agent:stopGroup` y `agent:send` sin `...msg`.
+// Mensajes WS de agentes (spec 017 · D12): `agent:launch`, `agent:stopGroup` y `agent:send` sin `...msg`;
+// y de variantes (spec 019 · V8): `agent:judge` y `agent:pickVariant` campo a campo.
 
 function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResult>) {
   const sent: Record<string, unknown>[] = [];
   const sends: SendInput[] = [];
   const launches: { raw: unknown; origin: LaunchOrigin; extra: number }[] = [];
   const stops: unknown[][] = [];
+  const judges: unknown[][] = [];
+  const picks: unknown[][] = [];
   const ws = { send: (s: string) => sent.push(JSON.parse(s) as Record<string, unknown>) } as unknown as WebSocket;
   const agents = {
     async send(input: SendInput) {
@@ -38,9 +41,19 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
         if (args[0] === "gboom") throw new Error("otra cosa");
         return [];
       },
+      async judge(...args) {
+        judges.push(args);
+        if (args[0] === "gbusy") throw new Error("El Crítico ya está puntuando");
+        return { threadId: "tjudge" };
+      },
+      async pick(...args): Promise<PickResult> {
+        picks.push(args);
+        if (args[0] === "gmcp") throw new Error(GROUP_NOT_FOUND);
+        return { threadId: "t2", zoneId: args[1], action: args[2], archived: 2, deleted: 0 };
+      },
     },
   });
-  return { handle: (msg: unknown) => handle(ws, msg as EditorMessage), sent, sends, launches, stops };
+  return { handle: (msg: unknown) => handle(ws, msg as EditorMessage), sent, sends, launches, stops, judges, picks };
 }
 
 const ok = async (): Promise<LaunchResult> => ({
@@ -102,4 +115,69 @@ test("agent:send construye SendInput campo a campo: group, agentName y claves ex
   });
   assert.deepEqual(h.sends, [{ provider: "claude", prompt: "Hola", review: 1, withSelection: false, agentNames: ["Nova"] }]);
   assert.deepEqual(h.sent, [{ type: "agent:started", ref: "r2", threadId: "t1" }]);
+});
+
+test("agent:judge pide al Crítico como editor y responde agent:judging solo con ref y threadId", async () => {
+  const h = make(ok);
+  await h.handle({ type: "agent:judge", ref: "r3", groupId: "gabc", origin: "mcp", threadId: "tx" });
+  assert.deepEqual(h.judges, [["gabc", "editor"]]);
+  assert.deepEqual(h.sent, [{ type: "agent:judging", ref: "r3", threadId: "tjudge" }]);
+});
+
+test("agent:judge con groupId inválido o error del lanzador responde agent:error y mantiene el aviso", async () => {
+  const h = make(ok);
+  await assert.rejects(h.handle({ type: "agent:judge", ref: "r4", groupId: "../x" }), new RegExp(GROUP_NOT_FOUND));
+  await assert.rejects(h.handle({ type: "agent:judge", ref: "r5", groupId: { id: "gabc" } }), new RegExp(GROUP_NOT_FOUND));
+  assert.deepEqual(h.judges, []);
+  await assert.rejects(h.handle({ type: "agent:judge", ref: "r6", groupId: "gbusy" }), /ya está puntuando/);
+  assert.deepEqual(h.sent, [
+    { type: "agent:error", ref: "r4", message: GROUP_NOT_FOUND },
+    { type: "agent:error", ref: "r5", message: GROUP_NOT_FOUND },
+    { type: "agent:error", ref: "r6", message: "El Crítico ya está puntuando" },
+  ]);
+});
+
+test("agent:pickVariant construye la llamada campo a campo: origen editor y sin opciones ni claves extra", async () => {
+  const h = make(ok);
+  await h.handle({
+    type: "agent:pickVariant",
+    ref: "r7",
+    groupId: "gabc",
+    zoneId: "z2",
+    action: "delete",
+    origin: "mcp",
+    by: "Claude Code",
+    otherIds: ["h1"],
+  });
+  // Exactamente 4 argumentos: nada de `{ by }` (el lote lo firma «Tú») ni ids del cliente aparte de la elegida.
+  assert.deepEqual(h.picks, [["gabc", "z2", "delete", "editor"]]);
+  assert.deepEqual(h.sent, [{ type: "agent:picked", ref: "r7", groupId: "gabc", threadId: "t2", zoneId: "z2", action: "delete", archived: 2, deleted: 0 }]);
+});
+
+test("agent:pickVariant con action desconocida, sin action o ids inválidos responde agent:error sin llamar al lanzador", async () => {
+  const h = make(ok);
+  const bad = [
+    { groupId: "gabc", zoneId: "z2", action: "explode" },
+    { groupId: "gabc", zoneId: "z2" },
+    { groupId: "gabc", zoneId: "z2", action: ["archive"] },
+    { groupId: "gabc", zoneId: "a/b", action: "archive" },
+    { groupId: "gabc", zoneId: "__proto__", action: "archive" },
+    { groupId: "gabc", zoneId: 7, action: "archive" },
+    { groupId: "Gabc", zoneId: "z2", action: "archive" },
+  ];
+  for (const [i, extra] of bad.entries()) {
+    await assert.rejects(h.handle({ type: "agent:pickVariant", ref: `b${i}`, ...extra }));
+  }
+  assert.deepEqual(h.picks, []);
+  assert.equal(h.sent.length, bad.length);
+  assert.ok(h.sent.every((m, i) => m.type === "agent:error" && m.ref === `b${i}` && typeof m.message === "string"));
+  assert.match(String(h.sent[0]!.message), /acción desconocida/);
+  assert.equal(h.sent[3]!.message, "Esa variante no es de este grupo");
+  assert.equal(h.sent[6]!.message, GROUP_NOT_FOUND);
+});
+
+test("agent:pickVariant de un grupo de otro origen: agent:error con su ref recortada a 64", async () => {
+  const h = make(ok);
+  await assert.rejects(h.handle({ type: "agent:pickVariant", ref: "y".repeat(80), groupId: "gmcp", zoneId: "z1", action: "archive" }), new RegExp(GROUP_NOT_FOUND));
+  assert.deepEqual(h.sent, [{ type: "agent:error", ref: "y".repeat(64), message: GROUP_NOT_FOUND }]);
 });

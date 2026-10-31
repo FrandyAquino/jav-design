@@ -7,10 +7,15 @@ import type { JavNode } from "../model/types.ts";
 import type { Op } from "../operations/ops.ts";
 import { ATTACHMENT_ID, MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, type AgentProvider, type ChatAttachment } from "./chat.ts";
 import { CAPABILITIES } from "./settings.ts";
+import { STYLE_IDS, unknownStyleMessage } from "../library/styles/index.ts";
+import type { JudgeLink, PickAction, VariantAxis, VariantInfo, VariantPicked } from "./variants.ts";
 
-/** Unión cerrada a propósito: 2.2 (variantes) la ampliará y solo `planContainers` y `groupBrief` dependen del modo. */
-export type GroupMode = "split" | "compare";
-export const GROUP_MODES: readonly GroupMode[] = ["split", "compare"];
+/**
+ * Unión cerrada a propósito: dependen del modo `planContainers` (o `planVariantContainers`) y `groupBrief`.
+ * `variants` (spec 019): cada agente parte de una copia de la selección y explora otra dirección.
+ */
+export type GroupMode = "split" | "compare" | "variants";
+export const GROUP_MODES: readonly GroupMode[] = ["split", "compare", "variants"];
 
 export interface ThreadGroup {
   /** "g" + base36 del instante (+ sufijo si choca): `newGroupId`. */
@@ -33,6 +38,12 @@ export interface ThreadGroup {
   zoneName?: string;
   /** Solo "split": la parte de este agente (≤ PART_MAX, limpiada con `cleanPart`). */
   part?: string;
+  /** Solo "variants": dirección de este agente (≤ PART_MAX, `cleanPart`); también la etiqueta del contenedor. */
+  direction?: string;
+  /** Solo "variants" con eje `style`: id de `STYLE_IDS`. */
+  style?: string;
+  /** Solo "variants", obligatorio en ese modo: origen, eje, juez y resultado (igual en todos los hilos). */
+  variant?: VariantInfo;
   origin: "editor" | "mcp";
   /** Firma de quien lanzó por MCP (≤ BY_MAX). */
   by?: string;
@@ -75,6 +86,10 @@ export interface LaunchAgent {
   provider: AgentProvider;
   settings?: unknown;
   part?: string;
+  /** Solo "variants": dirección (`cleanPart`). */
+  direction?: string;
+  /** Solo "variants" con eje `style`: id de `STYLE_IDS`. */
+  style?: string;
 }
 
 export type LaunchTarget = { kind: "screens"; preset: ScreenPreset } | { kind: "sections"; parentId: string };
@@ -91,14 +106,24 @@ export interface LaunchSpec {
   /** Encargo común: va por stdin dentro del bloque de trabajo en paralelo, nunca como argumento. */
   task: string;
   agents: LaunchAgent[];
-  target: LaunchTarget;
+  /** Destino de los contenedores (split/compare; por defecto pantallas de escritorio). En "variants" no hay. */
+  target?: LaunchTarget;
   /** Rondas de crítica automática por agente (0…MAX_REVIEW_ROUNDS). */
   review?: number;
   withSelection?: boolean;
   attachments?: LaunchAttachment[];
   /** Sin validar aquí: el runner lo pasa por `parseAgentNames`. */
   agentNames?: unknown;
+  /** Obligatorio si `mode === "variants"` (y solo entonces). `sourceSize` lo mide el editor (enteros 1…10 000). */
+  variant?: { sourceId: string; axis: VariantAxis; judge: boolean; sourceSize?: { width: number; height: number } };
 }
+
+/** Tope de `sourceSize` (lo mide el editor): enteros 1…SOURCE_SIZE_MAX. */
+export const SOURCE_SIZE_MAX = 10_000;
+/** Nombre visible del origen guardado en `variant.sourceName`. */
+export const SOURCE_NAME_MAX = 60;
+const AXES: readonly VariantAxis[] = ["layout", "style"];
+const PICK_ACTIONS: readonly PickAction[] = ["archive", "delete"];
 
 const PROVIDERS: readonly AgentProvider[] = ["claude", "codex"];
 const NODE_ID = /^[\w-]{1,128}$/;
@@ -164,6 +189,29 @@ function parseAttachments(raw: unknown): LaunchAttachment[] | undefined {
   });
 }
 
+/** = `MIN_VARIANTS` de `variants.ts`; aquí como valor propio porque de ese módulo solo se importan tipos (sin ciclo). */
+const MIN_VARIANTS_SPEC = 2;
+
+function parseSourceSize(raw: unknown): { width: number; height: number } | undefined {
+  if (!isRecord(raw)) return undefined;
+  const { width, height } = raw;
+  return isInt(width, 1, SOURCE_SIZE_MAX) && isInt(height, 1, SOURCE_SIZE_MAX) ? { width, height } : undefined;
+}
+
+function parseLaunchVariant(raw: unknown): NonNullable<LaunchSpec["variant"]> {
+  if (!isRecord(raw) || !isNodeId(raw.sourceId)) throw new Error("Selecciona un frame para pedir variantes");
+  const axis = raw.axis ?? "layout";
+  if (typeof axis !== "string" || !AXES.includes(axis as VariantAxis)) {
+    throw new Error(`eje desconocido "${String(axis).slice(0, 20)}": usa "layout" o "style"`);
+  }
+  const judge = raw.judge ?? true;
+  if (typeof judge !== "boolean") throw new Error("judge no válido: usa true o false");
+  const out: NonNullable<LaunchSpec["variant"]> = { sourceId: raw.sourceId, axis: axis as VariantAxis, judge };
+  const size = parseSourceSize(raw.sourceSize);
+  if (size) out.sourceSize = size;
+  return out;
+}
+
 /**
  * Valida un lanzamiento que llega del editor (`agent:launch`) o del MCP (`spawnAgents`). Lanza errores en
  * español que se muestran tal cual. Construye un objeto nuevo campo a campo: nada del cliente pasa sin mirar.
@@ -172,15 +220,26 @@ export function parseLaunchSpec(raw: unknown): LaunchSpec {
   if (!isRecord(raw)) throw new Error("lanzamiento no válido");
   const mode = raw.mode;
   if (typeof mode !== "string" || !GROUP_MODES.includes(mode as GroupMode)) {
-    throw new Error(`modo desconocido "${String(mode).slice(0, 20)}": usa "split" (Repartir) o "compare" (Lado a lado)`);
+    throw new Error(`modo desconocido "${String(mode).slice(0, 20)}": usa "split" (Repartir), "compare" (Lado a lado) o "variants" (Variantes)`);
   }
   const m = mode as GroupMode;
+  const variants = m === "variants";
+  // Las copias van siempre junto al original: un destino aquí es un error del cliente, no algo que ignorar.
+  if (variants && raw.target !== undefined && raw.target !== null) {
+    throw new Error("Las variantes van siempre junto al original: no indiques destino");
+  }
 
-  if (typeof raw.task !== "string" || !raw.task.trim()) throw new Error("Escribe el encargo");
-  if (raw.task.length > TASK_MAX) throw new Error(`el encargo es demasiado largo (máx. ${TASK_MAX} caracteres)`);
+  // En variantes el encargo es opcional (el lanzador pone `variantTask`).
+  let task: string;
+  if (variants && (raw.task === undefined || raw.task === null)) task = "";
+  else if (typeof raw.task !== "string" || (!variants && !raw.task.trim())) throw new Error("Escribe el encargo");
+  else task = variants && !raw.task.trim() ? "" : raw.task;
+  if (task.length > TASK_MAX) throw new Error(`el encargo es demasiado largo (máx. ${TASK_MAX} caracteres)`);
 
+  if (variants && (!Array.isArray(raw.agents) || raw.agents.length < MIN_VARIANTS_SPEC)) throw new Error("Pide al menos 2 variantes");
   if (!Array.isArray(raw.agents) || raw.agents.length < 1) throw new Error("Lanza al menos 1 agente");
   if (raw.agents.length > MAX_GROUP_AGENTS) throw new Error(`Como mucho ${MAX_GROUP_AGENTS} agentes por lanzamiento`);
+  const variant = variants ? parseLaunchVariant(raw.variant) : undefined;
   const agents = raw.agents.map((a, i): LaunchAgent => {
     if (!isRecord(a)) throw new Error(`agente ${i + 1} no válido`);
     if (typeof a.provider !== "string" || !PROVIDERS.includes(a.provider as AgentProvider)) {
@@ -193,11 +252,23 @@ export function parseLaunchSpec(raw: unknown): LaunchSpec {
       if (!part) throw new Error(`Escribe la parte de cada agente (falta la del agente ${i + 1})`);
       agent.part = part;
     }
-    // En "compare" todos hacen el encargo completo: la parte se ignora.
+    if (variant) {
+      const direction = cleanPart(a.direction);
+      if (direction) agent.direction = direction;
+      if (a.style !== undefined && a.style !== null && a.style !== "") {
+        if (typeof a.style !== "string" || !STYLE_IDS.includes(a.style)) throw new Error(unknownStyleMessage(String(a.style)));
+        if (variant.axis !== "style") throw new Error(`El estilo solo sirve en variantes de estilo (agente ${i + 1}): usa el eje "style"`);
+        agent.style = a.style;
+      }
+    }
+    // En "compare" todos hacen el encargo completo: la parte se ignora (y en "variants", también).
     return agent;
   });
 
-  const spec: LaunchSpec = { mode: m, task: raw.task, agents, target: parseTarget(raw.target, m) };
+  // En "variants" no hay destino: las copias van siempre junto al original.
+  const spec: LaunchSpec = { mode: m, task, agents };
+  if (!variant) spec.target = parseTarget(raw.target, m);
+  if (variant) spec.variant = variant;
   if (raw.review !== undefined && raw.review !== null) {
     const n = Number(raw.review);
     spec.review = Number.isFinite(n) ? Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(n))) : 0;
@@ -230,12 +301,66 @@ export function parseThreadGroup(raw: unknown): ThreadGroup | undefined {
     const part = cleanPart(raw.part);
     if (part) group.part = part;
   }
+  if (mode === "variants") {
+    // Sin origen válido no hay variantes: el hilo queda suelto (como cualquier grupo roto).
+    const variant = parseVariantInfo(raw.variant);
+    if (!variant) return undefined;
+    group.variant = variant;
+    const direction = cleanPart(raw.direction);
+    if (direction) group.direction = direction;
+    if (variant.axis === "style" && typeof raw.style === "string" && STYLE_IDS.includes(raw.style)) group.style = raw.style;
+  }
   if (origin === "mcp") {
     const by = cleanBy(raw.by);
     if (by) group.by = by;
-    if (typeof raw.deadline === "string" && Number.isFinite(Date.parse(raw.deadline))) group.deadline = new Date(raw.deadline).toISOString();
+    const deadline = isoOf(raw.deadline);
+    if (deadline) group.deadline = deadline;
   }
   return group;
+}
+
+const isoOf = (v: unknown): string | undefined =>
+  typeof v === "string" && v.length <= 64 && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : undefined;
+
+function parseVariantInfo(raw: unknown): VariantInfo | undefined {
+  if (!isRecord(raw)) return undefined;
+  const { sourceId, pageId, axis, judge } = raw;
+  if (!isNodeId(sourceId) || !isNodeId(pageId)) return undefined;
+  if (typeof axis !== "string" || !AXES.includes(axis as VariantAxis) || typeof judge !== "boolean") return undefined;
+  if (typeof raw.sourceName !== "string") return undefined;
+  // Un frame puede no tener nombre visible: se muestra su id, que siempre es una línea segura.
+  const sourceName = cleanBy(raw.sourceName, SOURCE_NAME_MAX) || sourceId;
+  const info: VariantInfo = { sourceId, sourceName, pageId, axis: axis as VariantAxis, judge };
+  const picked = parsePicked(raw.picked);
+  if (picked) info.picked = picked;
+  return info;
+}
+
+/** `picked` roto se descarta solo (la etiqueta «elegida» es cosmética): el grupo sigue siendo válido. */
+function parsePicked(raw: unknown): VariantPicked | undefined {
+  if (!isRecord(raw)) return undefined;
+  const at = isoOf(raw.at);
+  if (!isNodeId(raw.zoneId) || typeof raw.action !== "string" || !PICK_ACTIONS.includes(raw.action as PickAction) || !at) return undefined;
+  return { zoneId: raw.zoneId, action: raw.action as PickAction, at };
+}
+
+/**
+ * Valida el `judge` de un hilo (Crítico de variantes, spec 019 · V6) con el mismo criterio que
+ * `parseThreadGroup`: inválido → `undefined` y el hilo queda suelto. `by`/`deadline` solo en MCP.
+ */
+export function parseJudgeLink(raw: unknown): JudgeLink | undefined {
+  if (!isRecord(raw)) return undefined;
+  const { groupId, origin } = raw;
+  if (typeof groupId !== "string" || !GROUP_ID.test(groupId)) return undefined;
+  if (origin !== "editor" && origin !== "mcp") return undefined;
+  const link: JudgeLink = { groupId, origin };
+  if (origin === "mcp") {
+    const by = cleanBy(raw.by);
+    if (by) link.by = by;
+    const deadline = isoOf(raw.deadline);
+    if (deadline) link.deadline = deadline;
+  }
+  return link;
 }
 
 /** Id de grupo: "g" + base36 del instante; si ya existe, con sufijo base36 creciente. */
@@ -289,6 +414,8 @@ export function providerOfModel(model: string | undefined, available: readonly A
 // ── Geometría de los contenedores (D2) ───────────────────────────────
 
 export interface PlanContainersInput {
+  /** Solo para rechazar "variants", que tiene su propio plan (copias del origen). */
+  mode?: GroupMode;
   target: LaunchTarget;
   /** Etiqueta de cada contenedor: la parte (split) o `modelShortLabel` (compare). */
   labels: readonly string[];
@@ -310,6 +437,7 @@ export interface PlanContainersInput {
  */
 export function planContainers(input: PlanContainersInput): { ops: Op[]; ids: string[] } {
   const { target, labels, names, ids } = input;
+  if (input.mode === "variants") throw new Error("planContainers: en variantes usa planVariantContainers");
   const n = names.length;
   if (n < 1 || n > MAX_GROUP_AGENTS) throw new Error(`Como mucho ${MAX_GROUP_AGENTS} agentes por lanzamiento`);
   if (labels.length !== n || ids.length !== n) throw new Error("planContainers: hacen falta un nombre, una etiqueta y un id por agente");

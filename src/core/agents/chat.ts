@@ -1,5 +1,6 @@
 /** Conversaciones con agentes lanzados desde el editor (compartido por servidor y editor). */
 import type { ThreadGroup } from "./group.ts";
+import type { JudgeLink } from "./variants.ts";
 import type { AgentSettings } from "./settings.ts";
 
 export type AgentProvider = "claude" | "codex";
@@ -152,6 +153,11 @@ export interface ChatThread {
    * la vista de grupo se deriva de los hilos. Fija su contenedor (zona), su color y sus herramientas.
    */
   group?: ThreadGroup;
+  /**
+   * Crítico de variantes (spec 019 · V6): hilo propio, de solo lectura, que puntúa las variantes de un grupo.
+   * No es miembro (no tiene `group` ni zona). Se valida al cargar con `parseJudgeLink`.
+   */
+  judge?: JudgeLink;
   createdAt: string;
   updatedAt: string;
 }

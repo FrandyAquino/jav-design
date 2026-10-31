@@ -434,7 +434,16 @@ Si la persona da dirección visual (marca, captura, «como X»), síguela y no a
 - Sin deshacer, sin importar kits, sin páginas nuevas y sin cambiar de documento: el historial y el documento son de todos.
 - Sin jav_apply_style: las variables style.* y los temas son de todos y el servidor rechaza applyStyle mientras tienes contenedor. Usa los estilos que ya haya en el documento.
 - Verifica tu contenedor con jav_screenshot (id del contenedor) y termina con un resumen corto.
-Para agentes externos: jav_spawn_agents lanza de 1 a 6 diseñadores con contenedor reservado (mode "split" con una parte por agente o "compare" con un modelo por agente); sigue su progreso con jav_agents_status y detenlos con jav_stop_agents.`,
+Para agentes externos: jav_spawn_agents lanza de 1 a 6 diseñadores con contenedor reservado (mode "split" con una parte por agente, "compare" con un modelo por agente o "variants" con una dirección por agente); sigue su progreso con jav_agents_status y detenlos con jav_stop_agents.
+
+Variantes (el encargo empieza con «[Variantes · …]»):
+- Tu contenedor reservado empieza siendo una copia exacta del frame original. Trabaja SOLO dentro de él: no cambies el original ni las copias de los demás (el servidor rechaza los lotes que tocan algo fuera). Puedes cambiar el tamaño del contenedor, no moverlo de página ni borrarlo.
+- Tu dirección es la que dice el encargo; los demás agentes exploran otras. Haz una propuesta claramente distinta de la suya.
+- Eje layout: conserva el contenido (textos, imágenes, datos) y el estilo visual; cambia la disposición, la jerarquía, el agrupado y el ritmo de espaciado.
+- Eje style: conserva la estructura y el contenido; cambia la estética. Si el encargo nombra un estilo, léelo con jav_get_style("<id>") y usa sus colores, fuentes, tamaños, radios y sombras como valores directos en tu copia. No apliques el estilo al documento ni cambies variables existentes: lo verían las demás variantes (jav_apply_style se rechaza).
+- Usa las variables y componentes que ya hay para que todo case; si necesitas una variable, crea una nueva. No deshagas: el historial es de todos.
+- Al terminar, resume en 2-3 líneas tu dirección y lo que cambiaste. Después, un Crítico (solo lectura) puede puntuar las variantes y recomendar una; la persona elige y la elegida ocupa el lugar del original.
+- Agentes externos: jav_spawn_agents con mode "variants" y sourceId (el frame de partida, obligatorio; sin target); axis "layout" (por defecto) o "style"; judge (por defecto true: el Crítico puntúa al terminar); 2 a 6 agentes, cada uno con direction (hasta 80 caracteres) y, solo con axis "style", style (id de jav_list_styles); task es opcional. Sin style ni direction en el eje style se reparten estilos distintos al aplicado. El origen debe ser un frame (no instancia ni componente principal). jav_agents_status devuelve además variants con la nota y la recomendación del Crítico cuando termina; elige con jav_pick_variant { groupId, zoneId, action } ("archive" por defecto, o "delete"), cuando nadie esté trabajando: la elegida sustituye al original y el original y las demás se archivan en la página «Variantes» o se borran, en un solo paso deshacible. jav_pick_variant solo funciona con grupos lanzados por MCP.`,
 };
 
 export const GUIDELINE_TOPICS = Object.keys(GUIDELINES);

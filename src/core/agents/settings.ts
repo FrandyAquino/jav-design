@@ -139,9 +139,10 @@ const EXPORT_TOOLS = ["jav_export_html", "jav_export_react"];
 
 /**
  * Herramientas para que un agente externo lance subagentes (spec 017 · D9). Solo existen en el MCP sin
- * `JAV_ALLOWED_TOOLS`: `toolsFor` no las concede nunca, así un agente lanzado por Jav no puede lanzar más.
+ * `JAV_ALLOWED_TOOLS`: `toolsFor` no las concede nunca, así un agente lanzado por Jav no puede lanzar más
+ * ni elegir variantes (`jav_pick_variant`, spec 019 · V9).
  */
-export const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents"] as const;
+export const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents", "jav_pick_variant"] as const;
 
 /**
  * Lo que un agente en paralelo no recibe (spec 017 · D5), porque afecta a lo que es de todos:

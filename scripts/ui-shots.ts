@@ -4876,12 +4876,328 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
       if (e2eFrames.length) await rpcBatch(e2eFrames.map((id) => ({ op: "delete", id }))).catch(() => {});
     },
   },
+  // ——— Spec 019 · variantes (T13) ———
+  "agent-variants-launch": {
+    about: "Lanzador en Variantes (spec 019): «Hero» seleccionado, Layout, 3 filas con las direcciones por defecto de placeholder, Crítico activado, encargo vacío → «Pedir 3 variantes» disponible; píldora «3 variantes»",
+    run: async (p) => {
+      const NAME = "agent-variants-launch";
+      await openVariantsLauncher(p, { count: 3, select: VAR_SRC });
+      const r = await variantsLauncherInfo(p);
+      expect(NAME, r.mode === "Variantes" && r.rows === 3, `modo «${r.mode}», filas ${r.rows}`);
+      expect(NAME, r.axis === "Layout", `«Qué cambia»: «${r.axis}»`);
+      expect(NAME, JSON.stringify(r.placeholders) === JSON.stringify(["Columna centrada", "Dos columnas", "Tarjetas en rejilla"]), `placeholders: ${JSON.stringify(r.placeholders)}`);
+      expect(NAME, r.judge === "true", `Switch del Crítico: aria-checked=${r.judge}`);
+      expect(NAME, r.help === "Cada agente parte de una copia de «Hero» y explora otra dirección.", `ayuda: «${r.help}»`);
+      expect(NAME, r.task === "", `encargo: «${r.task}»`);
+      expect(NAME, !!r.launch && !r.launch.disabled && r.launch.label === "Pedir 3 variantes", `Pedir: ${JSON.stringify(r.launch)}`);
+      expect(NAME, r.pill === "3 variantes", `píldora: «${r.pill}»`);
+      expect(NAME, new Set(r.dots).size === 3, `colores repetidos: ${JSON.stringify(r.dots)}`);
+    },
+  },
+  "agent-variants-style": {
+    about: "Variantes con eje Estilo: 3 filas con 3 estilos distintos (ninguno el aplicado al documento)",
+    run: async (p) => {
+      const NAME = "agent-variants-style";
+      await openVariantsLauncher(p, { count: 3, axis: "style", select: VAR_SRC });
+      const r = await variantsLauncherInfo(p);
+      const applied = await rpc<{ variables: Record<string, { value?: unknown }> }>("getVariables", {}).then((v) => String(v.variables["style.id"]?.value ?? ""));
+      expect(NAME, r.axis === "Estilo" && r.rows === 3, `eje «${r.axis}», filas ${r.rows}`);
+      expect(NAME, r.styles.length === 3 && new Set(r.styles).size === 3 && r.styles.every(Boolean), `estilos: ${JSON.stringify(r.styles)}`);
+      expect(NAME, r.placeholders.length === 0, `en Estilo no hay campos de dirección: ${JSON.stringify(r.placeholders)}`);
+      notes[NAME] = `estilos ${r.styles.join(", ")}; aplicado al documento: «${applied || "ninguno"}»`;
+    },
+  },
+  "agent-variants-nosource": {
+    about: "Variantes sin origen: sin selección «Selecciona un frame para pedir variantes» (ayuda y data-tip de Pedir); con una instancia, el motivo de «no es frame»",
+    run: async (p) => {
+      const NAME = "agent-variants-nosource";
+      await openVariantsLauncher(p, { count: 3, select: VAR_INST });
+      const inst = await variantsLauncherInfo(p);
+      expect(NAME, inst.help.startsWith("Las variantes salen de un frame"), `con una instancia, ayuda: «${inst.help}»`);
+      expect(NAME, !!inst.launch && inst.launch.disabled && inst.launch.tip.startsWith("Las variantes salen de un frame"), `con una instancia, Pedir: ${JSON.stringify(inst.launch)}`);
+      // Sin selección (Esc con el foco fuera de los campos): la ayuda y Pedir se actualizan con el lanzador abierto.
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(300);
+      const r = await variantsLauncherInfo(p);
+      expect(NAME, r.help === "Selecciona un frame para pedir variantes", `sin selección, ayuda: «${r.help}»`);
+      expect(NAME, !!r.launch && r.launch.disabled && r.launch.tip === "Selecciona un frame para pedir variantes", `sin selección, Pedir: ${JSON.stringify(r.launch)}`);
+    },
+  },
+  "agent-variants-narrow": {
+    about: "Lanzador de Variantes a 320 px con 6 filas: sin scroll horizontal, «Modo de lanzamiento» sin iconos, píldoras ≥ 56 px",
+    run: async (p) => {
+      const NAME = "agent-variants-narrow";
+      await openVariantsLauncher(p, { count: 6, width: 320, select: VAR_SRC });
+      const r = await p.eval<{ box: [number, number]; rows: [number, number][]; pills: number[]; modeIcons: number; up: string | null } | null>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
+        if (!g) return null;
+        const rows = [...g.querySelectorAll('[role="listitem"]')].map((r) => [r.scrollWidth, r.clientWidth]);
+        const pills = [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => Math.round(b.getBoundingClientRect().width));
+        const mode = g.querySelector('[role="radiogroup"][aria-label="Modo de lanzamiento"]');
+        const modeIcons = mode ? [...mode.querySelectorAll("svg")].filter((s) => s.getBoundingClientRect().width > 0).length : -1;
+        return { box: [g.scrollWidth, g.clientWidth], rows, pills, modeIcons, up: g.querySelector('button[aria-label^="Más "]')?.getAttribute("data-tip") ?? null };
+      })()`);
+      expect(NAME, !!r && r.box[0] <= r.box[1], `el lanzador desborda: ${JSON.stringify(r?.box)}`);
+      expect(NAME, !!r && r.rows.length === 6 && r.rows.every(([s, c]) => s <= c), `filas que desbordan: ${JSON.stringify(r?.rows)}`);
+      expect(NAME, !!r && r.pills.length === 6 && r.pills.every((w) => w >= 56), `píldoras: ${JSON.stringify(r?.pills)}`);
+      expect(NAME, r?.modeIcons === 0, `iconos visibles en «Modo de lanzamiento» a 320 px: ${r?.modeIcons}`);
+      expect(NAME, r?.up === "Máximo 6 agentes", `«Más variantes» con 6: data-tip «${r?.up}»`);
+    },
+  },
+  "agent-variants-working": {
+    about: "3 variantes trabajando: copias de «Hero» lado a lado con 3 contornos de colores y cursores, «Elegir» aria-disabled «Espera a que terminen o detenlos», sin «Puntuar»",
+    run: async (p) => {
+      const NAME = "agent-variants-working";
+      await seedVariantFrames();
+      await resetGroupThreads(p, VAR_MEMBERS.map((m) => m.id));
+      // Aún sin Crítico: el hilo juez sembrado se suelta del grupo solo en el editor.
+      await injectThread(p, { ...SHOT_THREADS.get(VAR_JUDGE)!, judge: undefined });
+      await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      for (const [i, z] of VAR_ZONES.entries()) {
+        await rpc("batch", { agent: `${VAR_MEMBERS[i]!.name} · Diseñador`, intent: "Explorar", ops: [{ op: "update", id: `${z}-cta`, props: { fill: "#1F1B16" } }] });
+      }
+      await p.wait(900);
+      const bar = await groupBarInfo(p);
+      const acts = await variantActionsInfo(p);
+      const zones = await p.eval<{ id: string; color: string }[]>(`[...document.querySelectorAll('[data-agent-zone]')].map((z) => ({ id: z.getAttribute("data-agent-zone"), color: z.style.borderColor }))`);
+      expect(NAME, !!bar && bar.summary === "Variantes de «Hero» · 3 agentes" && bar.running === "3 trabajando", `barra: ${JSON.stringify(bar && { summary: bar.summary, running: bar.running })}`);
+      expect(NAME, !!bar && bar.pingsInBar === 1, `animate-ping: ${bar?.pingsInBar}`);
+      expect(NAME, !!bar && bar.chips.every((c) => !/de 10/.test(c)) && bar.chips.length === 3, `chips: ${JSON.stringify(bar?.chips)}`);
+      expect(NAME, acts.pick?.disabled === true && acts.pick.tip === "Espera a que terminen o detenlos", `Elegir: ${JSON.stringify(acts.pick)}`);
+      expect(NAME, !acts.judge, `«Puntuar» visible con agentes trabajando: ${JSON.stringify(acts.judge)}`);
+      expect(NAME, zones.length === 3 && new Set(zones.map((z) => z.color)).size === 3, `contornos: ${JSON.stringify(zones)}`);
+    },
+  },
+  "agent-variants-judging": {
+    about: "Variantes terminadas y el Crítico puntuando: chip del Crítico, un único animate-ping, «Elegir» con «El Crítico está puntuando; espera o detenlo»",
+    run: async (p) => {
+      const NAME = "agent-variants-judging";
+      await seedVariantFrames();
+      await resetGroupThreads(p, [VAR_JUDGE]);
+      await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      const bar = await groupBarInfo(p);
+      const acts = await variantActionsInfo(p);
+      expect(NAME, !!bar && bar.chips.at(-1) === "Crítico de variantes · trabajando", `chips: ${JSON.stringify(bar?.chips)}`);
+      // Un solo ping en la barra (spec 019); fuera de ella puede latir el indicador de la pestaña Agente u otro ajeno al grupo.
+      expect(NAME, !!bar && bar.pingsInBar === 1, `animate-ping en la barra: ${bar?.pingsInBar}`);
+      notes[NAME] = `animate-ping fuera de la barra: ${await p.eval<string>(`JSON.stringify([...document.querySelectorAll(".animate-ping")].filter((e) => !e.closest('[role="region"]')).map((e) => (e.closest("[aria-label]")?.getAttribute("aria-label") ?? e.parentElement?.className ?? "").slice(0, 60)))`)}`;
+      expect(NAME, !!bar && bar.running === "1 trabajando", `vivo «${bar?.running}»`);
+      expect(NAME, JSON.stringify(bar?.stops) === "[]" && acts.stopJudge, `Detener: ${JSON.stringify(bar?.stops)} · «Detener al Crítico» ${acts.stopJudge}`);
+      expect(NAME, acts.pick?.disabled === true && acts.pick.tip === "El Crítico está puntuando; espera o detenlo", `Elegir: ${JSON.stringify(acts.pick)}`);
+      expect(NAME, !acts.judge, `«Puntuar» visible con el Crítico trabajando: ${JSON.stringify(acts.judge)}`);
+    },
+  },
+  "agent-variants-scored": {
+    about: "Juicio terminado (8 / 6,5 / 7): notas en los chips, estrella solo en Sira, «Volver a puntuar», «Elegir» disponible",
+    run: async (p) => {
+      const NAME = "agent-variants-scored";
+      await seedVariantFrames();
+      await resetGroupThreads(p, []);
+      await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      const bar = await groupBarInfo(p);
+      const acts = await variantActionsInfo(p);
+      expect(
+        NAME,
+        JSON.stringify(bar?.chips) ===
+          JSON.stringify(["Sira · Dos columnas · terminado · 8 de 10 · recomendada por el Crítico", "Olmo · Tarjetas en rejilla · terminado · 6,5 de 10", "Cora · Asimétrica editorial · terminado · 7 de 10", "Crítico de variantes · terminado"]),
+        `chips: ${JSON.stringify(bar?.chips)}`,
+      );
+      expect(NAME, acts.stars === 1, `estrellas en la barra: ${acts.stars}`);
+      expect(NAME, !!acts.judge && acts.judge.label === "Volver a puntuar" && !acts.judge.disabled, `Puntuar: ${JSON.stringify(acts.judge)}`);
+      expect(NAME, !!acts.pick && !acts.pick.disabled, `Elegir: ${JSON.stringify(acts.pick)}`);
+      expect(NAME, !!bar && bar.pingsInBar === 0, `animate-ping sin nadie trabajando: ${bar?.pingsInBar}`);
+    },
+  },
+  "agent-variants-pick": {
+    about: "Selector «Elegir variante» abierto: Sira (recomendada) marcada, motivo del Crítico, «Archivar», ayuda del archivo y «Usar «Sira · Dos columnas»»",
+    run: async (p) => {
+      const NAME = "agent-variants-pick";
+      await seedVariantFrames();
+      await resetGroupThreads(p, []);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      await openPicker(p);
+      const r = await pickerInfo(p);
+      expect(NAME, !!r && r.checked === "Sira · Dos columnas · terminado · 8 de 10 · recomendada por el Crítico", `marcada: «${r?.checked}»`);
+      expect(NAME, !!r && r.rows.length === 3 && r.disabled === 0, `filas: ${JSON.stringify(r?.rows)} (desactivadas ${r?.disabled})`);
+      expect(NAME, !!r && r.reason === `Crítico: ${VAR_REASONS[0]}`, `motivo: «${r?.reason}»`);
+      expect(NAME, !!r && r.action === "Archivar", `Las demás: «${r?.action}»`);
+      expect(NAME, !!r && r.help === "Ocupa el lugar de «Hero». El original y las demás pasan a la página «Variantes». Se deshace con ⌘Z.", `ayuda: «${r?.help}»`);
+      expect(NAME, !!r && r.button === "Usar «Sira · Dos columnas»" && !r.buttonDisabled, `botón: «${r?.button}» disabled=${r?.buttonDisabled}`);
+      expect(NAME, !!r && r.width <= 288 && r.scroll <= r.client, `ancho ${r?.width}, scroll ${r?.scroll}/${r?.client}`);
+    },
+  },
+  "canvas-menu-variants": {
+    about: "Menú contextual: «Pedir variantes…» activa sobre «Hero» (antes de «Preguntar al agente») y «Usar esta variante» sobre la copia de Sira",
+    run: async (p) => {
+      const NAME = "canvas-menu-variants";
+      await seedVariantFrames();
+      await resetGroupThreads(p, []);
+      await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+      const hero = await contextMenuOn(p, VAR_SRC);
+      const ask = hero.findIndex((i) => i.text === "Preguntar al agente");
+      const req = hero.findIndex((i) => i.text === "Pedir variantes…");
+      expect(NAME, req >= 0 && !hero[req]!.disabled && (ask === req + 1 || hero[req + 1]?.text === "Usar esta variante"), `menú sobre «Hero»: ${JSON.stringify(hero)}`);
+      expect(NAME, !hero.some((i) => i.text === "Usar esta variante"), "«Usar esta variante» sobre el original");
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
+      const copy = await contextMenuOn(p, VAR_ZONES[0]!);
+      const use = copy.find((i) => i.text === "Usar esta variante");
+      const req2 = copy.find((i) => i.text === "Pedir variantes…");
+      expect(NAME, !!use && !use.disabled, `«Usar esta variante» sobre la copia: ${JSON.stringify(copy)}`);
+      expect(NAME, !!req2 && !req2.disabled, `«Pedir variantes…» sobre la copia: ${JSON.stringify(req2)}`);
+    },
+    after: async (p) => {
+      await p.key("Escape", "Escape", 27);
+    },
+  },
+  "agent-variants-threads": {
+    about: "Conversaciones con un grupo de Variantes: «Variantes · Dos columnas · hace 3 min» con su punto y «Crítico de variantes · hace …» con el punto del Crítico",
+    run: async (p) => {
+      const NAME = "agent-variants-threads";
+      await resetGroupThreads(p, []);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.click('[aria-label="Cambiar de conversación"]');
+      await p.wait(250);
+      const rows = await p.eval<{ dot: string | null; dotClass: string; sub: string }[]>(`[...document.querySelectorAll('[role="menuitemradio"]')].map((b) => {
+        const dot = b.querySelector('span[aria-hidden].rounded-full');
+        return { dot: dot?.style.background || null, dotClass: dot?.className ?? "", sub: b.querySelector(':scope > span.block')?.textContent.trim() ?? "" };
+      })`);
+      const nova = rows.find((r) => r.sub.startsWith("Variantes · Dos columnas · "));
+      const judge = rows.find((r) => r.sub.startsWith("Crítico de variantes · "));
+      expect(NAME, !!nova && nova.dot === "var(--color-agent-1)" && !nova.sub.includes("elegida"), `fila de Sira: ${JSON.stringify(nova)}`);
+      expect(NAME, !!judge && judge.dotClass.includes("bg-role-critic"), `fila del Crítico: ${JSON.stringify(judge)}`);
+    },
+  },
+  "agent-variants-picked": {
+    about: "Tras «Usar «Sira · Dos columnas»» (agent:pickVariant real): la elegida en el sitio y con el nombre de «Hero», página «Variantes» con el original y las otras dos, «· elegida Sira», BadgeCheck y aviso con «Deshacer»",
+    run: async (p) => {
+      const NAME = "agent-variants-picked";
+      await seedVariantFrames();
+      await resetGroupThreads(p, []);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      await openPicker(p);
+      const picked = await confirmPick(p);
+      expect(NAME, !!picked && picked.zoneId === VAR_ZONES[0] && picked.action === "archive", `agent:picked: ${JSON.stringify(picked)}`);
+      await p.wait(500);
+      const t = await toastInfo(p);
+      const page = await rpc<{ topLevel: { id: string; name?: string; x: number; y: number }[]; pages: { id: string; name: string; topLevel: number }[] }>("getState", {});
+      const chosen = page.topLevel.find((n) => n.id === VAR_ZONES[0]);
+      const archive = page.pages.find((pg) => pg.name === "Variantes");
+      const archived = archive ? await rpc<{ topLevel: { id: string; name?: string }[] }>("getState", { page: archive.id }) : null;
+      expect(NAME, !!chosen && chosen.name === "Hero" && chosen.x === VAR_X && chosen.y === 0, `elegida: ${JSON.stringify(chosen)}`);
+      expect(NAME, !page.topLevel.some((n) => n.id === VAR_SRC || n.id === VAR_ZONES[1] || n.id === VAR_ZONES[2]), "el original o las demás siguen en la página");
+      expect(NAME, !!archived && JSON.stringify(archived.topLevel.map((n) => n.name)) === JSON.stringify(["Hero · original", "Olmo · Tarjetas en rejilla", "Cora · Asimétrica editorial"]), `página «Variantes»: ${JSON.stringify(archived?.topLevel)}`);
+      expect(NAME, t.texts.includes("Usando «Sira · Dos columnas» · 2 variantes archivadas en «Variantes»") && t.buttons.includes("Deshacer"), `aviso: ${JSON.stringify(t)}`);
+      const bar = await groupBarInfo(p);
+      expect(NAME, !!bar && bar.summary === "Variantes de «Hero» · elegida Sira", `resumen «${bar?.summary}»`);
+      expect(NAME, !!bar && bar.chips[0]!.endsWith("· elegida") && bar.selected.startsWith("Sira"), `chips: ${JSON.stringify(bar?.chips)}, activo «${bar?.selected}»`);
+      expect(NAME, JSON.stringify((await rpc<{ selection: string[] }>("getState", {})).selection) === JSON.stringify([VAR_ZONES[0]]), "la selección no pasó a la elegida");
+      await frameVariants(p, [VAR_ZONES[0]!]);
+      await p.tab("Agente");
+    },
+    after: async () => {
+      await dropVariantFrames();
+    },
+  },
+  "agent-variants-e2e": {
+    about: "De punta a punta (CLI simulados): menú «Pedir variantes…» sobre «Tarjeta» → «Pedir 3 variantes» (agent:launch mode variants) → 3 copias junto al original → terminan, Crítico automático, juicio inyectado → elegir → la elegida en el sitio del original y las demás en «Variantes» → ⌘Z lo deshace",
+    run: async (p) => {
+      const NAME = "agent-variants-e2e";
+      await dropVariantFrames();
+      await rpcBatch([{ op: "insert", node: heroFrame(VAR_E2E, "Tarjeta", VAR_X, 0) }]);
+      await resetGroupThreads(p, []);
+      await frameVariants(p, [VAR_E2E]);
+      const before = await rpc<{ topLevel: { id: string }[] }>("getState", {}).then((s) => new Set(s.topLevel.map((r) => r.id)));
+      // 1 · Menú contextual → lanzador en Variantes con el foco en el texto.
+      const menu = await contextMenuOn(p, VAR_E2E);
+      expect(NAME, menu.some((i) => i.text === "Pedir variantes…" && !i.disabled), `menú: ${JSON.stringify(menu)}`);
+      await p.eval(`(() => { const el = [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.trim().startsWith("Pedir variantes")); if (!el) return false; ${CLICK} return true; })()`);
+      await p.wait(600);
+      const ready = await variantsLauncherInfo(p);
+      expect(NAME, ready.mode === "Variantes" && ready.rows === 3 && ready.help === "Cada agente parte de una copia de «Tarjeta» y explora otra dirección.", `lanzador: ${JSON.stringify(ready)}`);
+      expect(NAME, ready.focused, "el foco no está en el texto del lanzador");
+      expect(NAME, !!ready.launch && !ready.launch.disabled, `Pedir: ${JSON.stringify(ready.launch)}`);
+      // 2 · Pedir → agent:launch con mode variants → agent:launched.
+      await p.click('button[aria-label="Pedir 3 variantes"]');
+      const launched = await waitReceived<{ groupId: string; threadIds: string[] }>(p, "agent:launched", 6000);
+      const sent = await p.eval<{ spec?: { mode: string; agents: unknown[]; variant?: { sourceId: string; axis: string; judge: boolean } } }[]>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch")`);
+      const err = await p.eval<string | null>(`(window.__javReceived ?? []).filter((m) => m.type === "agent:error").at(-1)?.message ?? null`);
+      const spec = sent.at(-1)?.spec;
+      expect(NAME, !!spec && spec.mode === "variants" && spec.agents.length === 3 && spec.variant?.sourceId === VAR_E2E && spec.variant.axis === "layout" && spec.variant.judge, `agent:launch: ${JSON.stringify(spec)}`);
+      expect(NAME, !!launched && launched.threadIds.length === 3, `sin agent:launched (error: ${err})`);
+      e2eVarThreads = launched?.threadIds ?? [];
+      const state = await rpc<{ topLevel: { id: string; name?: string; x: number; y: number; width?: number }[] }>("getState", {});
+      const fresh = state.topLevel.filter((r) => !before.has(r.id));
+      e2eVarFrames = fresh.map((r) => r.id);
+      const src = state.topLevel.find((r) => r.id === VAR_E2E);
+      expect(
+        NAME,
+        fresh.length === 3 && JSON.stringify(fresh.map((r) => (r.name ?? "").split(" · ")[1])) === JSON.stringify(["Columna centrada", "Dos columnas", "Tarjetas en rejilla"]) && fresh.every((r) => r.y === 0 && r.x > (src?.x ?? 0)),
+        `copias: ${JSON.stringify(fresh)}`,
+      );
+      // 3 · Terminan (CLI simulados, ~8 s) y el Crítico automático entra y termina; su texto no trae notas: se inyecta un juicio.
+      const judgeId = await waitJudge(p, launched?.groupId ?? "", 40_000);
+      expect(NAME, !!judgeId, "el Crítico automático no llegó a terminar");
+      const names = await p.eval<string[]>(`(() => { const last = new Map(); for (const m of window.__javReceived ?? []) if (m.type === "agent:thread") last.set(m.thread.id, m.thread); return ${JSON.stringify(e2eVarThreads)}.map((id) => last.get(id)?.agentName ?? ""); })()`);
+      if (judgeId) {
+        e2eVarThreads.push(judgeId);
+        const jt = await p.eval<Record<string, unknown> & { items: { id: number }[] }>(`(() => { let t = null; for (const m of window.__javReceived ?? []) if (m.type === "agent:thread" && m.thread.id === ${JSON.stringify(judgeId)}) t = m.thread; return t; })()`);
+        const text = [...names.map((n, i) => `PUNTUACIÓN ${n}: ${[7, 8.5, 6][i]}/10 — ${["Clara pero plana", "Mejor jerarquía y ritmo", "Densa en móvil"][i]}`), `RECOMENDADA: ${names[1]}`].join("\n");
+        await injectThread(p, { ...jt, status: "idle", items: [...jt.items, { id: 999, kind: "assistant", role: "critic", text, at: new Date().toISOString() }] });
+        await p.wait(300);
+      }
+      // Tras pedir, el chat ya tiene abierta la conversación del primer agente del grupo nuevo.
+      const scored = await groupBarInfo(p);
+      expect(NAME, !!scored && scored.chips[1]?.includes("8,5 de 10 · recomendada por el Crítico") === true, `chips tras el juicio: ${JSON.stringify(scored?.chips)}`);
+      // 4 · Elegir (la recomendada, la 2.ª) → agent:pickVariant real.
+      await openPicker(p);
+      const pk = await pickerInfo(p);
+      expect(NAME, !!pk && pk.checked.startsWith(`${names[1]} · Dos columnas`), `marcada: «${pk?.checked}»`);
+      const picked = await confirmPick(p);
+      const chosenId = e2eVarFrames[1];
+      expect(NAME, !!picked && picked.zoneId === chosenId, `agent:picked: ${JSON.stringify(picked)}`);
+      await p.wait(500);
+      const after = await rpc<{ topLevel: { id: string; name?: string; x: number; y: number }[]; pages: { id: string; name: string }[] }>("getState", {});
+      const chosen = after.topLevel.find((n) => n.id === chosenId);
+      const archive = after.pages.find((pg) => pg.name === "Variantes");
+      const archived = archive ? await rpc<{ topLevel: { id: string; name?: string }[] }>("getState", { page: archive.id }) : null;
+      expect(NAME, !!chosen && chosen.name === "Tarjeta" && chosen.x === (src?.x ?? NaN) && chosen.y === (src?.y ?? NaN), `elegida: ${JSON.stringify(chosen)} (original en ${src?.x},${src?.y})`);
+      expect(NAME, !!archived && archived.topLevel.length === 3 && archived.topLevel[0]?.name === "Tarjeta · original", `página «Variantes»: ${JSON.stringify(archived?.topLevel)}`);
+      const t = await toastInfo(p);
+      expect(NAME, t.texts.some((x) => x.startsWith(`Usando «${names[1]} · Dos columnas» · 2 variantes archivadas`)), `aviso: ${JSON.stringify(t.texts)}`);
+      await shotAs(p, `${NAME}-picked`);
+      // 5 · ⌘Z deshace el lote entero: original, copias y sin página «Variantes».
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.tab("Diseño");
+      await p.keyMod("z", "KeyZ", 90, 4);
+      await p.wait(700);
+      const undone = await rpc<{ topLevel: { id: string; name?: string; x: number }[]; pages: { name: string }[] }>("getState", {});
+      const back = undone.topLevel.find((n) => n.id === chosenId);
+      expect(NAME, undone.topLevel.some((n) => n.id === VAR_E2E && n.name === "Tarjeta"), `tras ⌘Z, original: ${JSON.stringify(undone.topLevel.find((n) => n.id === VAR_E2E))}`);
+      expect(NAME, !!back && back.name !== "Tarjeta" && e2eVarFrames.every((id) => undone.topLevel.some((n) => n.id === id)), `tras ⌘Z, copias: ${JSON.stringify(undone.topLevel.filter((n) => e2eVarFrames.includes(n.id)))}`);
+      expect(NAME, !undone.pages.some((pg) => pg.name === "Variantes"), `tras ⌘Z sigue la página «Variantes»: ${JSON.stringify(undone.pages)}`);
+      notes[NAME] = `grupo ${launched?.groupId}; copias ${fresh.map((r) => `${r.name} (${r.id})`).join(", ")}; juez ${judgeId}; elegida ${chosenId}`;
+      await frameVariants(p, [VAR_E2E, ...e2eVarFrames]);
+      await p.tab("Agente");
+    },
+    after: async (p) => {
+      await p.eval(`(() => { const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1); if (!ws) return false; for (const id of ${JSON.stringify(e2eVarThreads)}) ws.send(JSON.stringify({ type: "agent:stop", threadId: id })); return true; })()`);
+      await p.wait(600);
+      await p.eval(`(() => { const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1); if (!ws) return false; for (const id of ${JSON.stringify(e2eVarThreads)}) ws.send(JSON.stringify({ type: "agent:remove", threadId: id })); return true; })()`);
+      await dropVariantFrames([VAR_E2E, ...e2eVarFrames]);
+    },
+  },
 };
 
 // ——— Ayudantes de los estados de la spec 017 (agentes en paralelo) ———
 
-/** Estados de la spec 017: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
-const GROUP_STATE = /^agent-(multi|group|plus-multi|launch-e2e)/;
+/** Estados de las specs 017 y 019: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
+const GROUP_STATE = /^(agent-(multi|group|plus-multi|launch-e2e|variants)|canvas-menu-variants)/;
 const SHOT_LANDING = "shot-landing";
 const GROUP_ZONES = ["shot-zone-c0", "shot-zone-c1", "shot-zone-c2"];
 let e2eFrames: string[] = [];
@@ -5129,6 +5445,248 @@ function writeFakeClis(dir: string) {
   const codex = `#!/bin/sh\ncat > /dev/null\nsleep 8\n`;
   writeFileSync(join(dir, "claude"), claude, { mode: 0o755 });
   writeFileSync(join(dir, "codex"), codex, { mode: 0o755 });
+}
+
+// ——— Ayudantes de los estados de la spec 019 (variantes) ———
+
+const VAR_SRC = "shot-var-hero";
+const VAR_ZONES = ["shot-var-v0", "shot-var-v1", "shot-var-v2"];
+const VAR_COMP = "shot-var-comp";
+const VAR_INST = "shot-var-inst";
+const VAR_E2E = "shot-var-e2e";
+/** Lejos de lo que hay en la página: las copias del E2E van a la derecha de todo. */
+const VAR_X = 60000;
+const VAR_W = 960;
+const VAR_GAP = 120;
+const VAR_GROUP = "gshotsv";
+const VAR_JUDGE = "shot-gv-judge";
+const VAR_MEMBERS = [
+  { id: "shot-gv-0", name: "Sira", direction: "Dos columnas", score: "8" },
+  { id: "shot-gv-1", name: "Olmo", direction: "Tarjetas en rejilla", score: "6,5" },
+  { id: "shot-gv-2", name: "Cora", direction: "Asimétrica editorial", score: "7" },
+];
+const VAR_REASONS = ["Jerarquía clara y el CTA se ve a la primera", "Ordenada pero el título pierde peso", "Personalidad editorial; cuesta leer en móvil"];
+let e2eVarFrames: string[] = [];
+let e2eVarThreads: string[] = [];
+
+/** Hilos del grupo de Variantes sembrado (3 terminadas) y su Crítico, que ya puntuó (8 / 6,5 / 7 · Sira). */
+function variantThreads(docId: string, pageId: string): Record<string, unknown>[] {
+  const at = new Date(Date.now() - 3 * 60_000).toISOString();
+  const judgedAt = new Date(Date.now() - 60_000).toISOString();
+  const task = "Propón una variante de «Hero» siguiendo tu dirección.";
+  const variant = { sourceId: VAR_SRC, sourceName: "Hero", pageId, axis: "layout", judge: true };
+  const members = VAR_MEMBERS.map((m, index) => ({
+    id: m.id, provider: "claude", model: "claude-sonnet-5-5", title: task, agentName: m.name, status: "idle", sessions: {},
+    items: [
+      { id: 1, kind: "user", role: "designer", text: task, at },
+      { id: 2, kind: "assistant", role: "designer", text: `Dirección «${m.direction}»: reorganicé el hero dentro de mi copia.`, at },
+    ],
+    group: { id: VAR_GROUP, mode: "variants", index, size: 3, color: index, zoneId: VAR_ZONES[index], docId, zoneName: `${m.name} · ${m.direction}`, direction: m.direction, origin: "editor", variant },
+    createdAt: at, updatedAt: at,
+  }));
+  const verdict = [...VAR_MEMBERS.map((m, i) => `PUNTUACIÓN ${m.name}: ${m.score}/10 — ${VAR_REASONS[i]}`), "RECOMENDADA: Sira"].join("\n");
+  const judge = {
+    id: VAR_JUDGE, provider: "claude", model: "claude-sonnet-5-5", title: "Crítico de variantes", agentName: "Iris", status: "idle", sessions: {},
+    items: [
+      { id: 1, kind: "user", role: "critic", text: "Puntúa las variantes y recomienda una", at: judgedAt },
+      { id: 2, kind: "assistant", role: "critic", text: verdict, at: judgedAt },
+    ],
+    judge: { groupId: VAR_GROUP, origin: "editor" },
+    createdAt: judgedAt, updatedAt: judgedAt,
+  };
+  return [...members, judge];
+}
+
+/** Un hero sencillo (título, texto y botón); `layout` cambia la disposición para que las copias se distingan. */
+function heroFrame(id: string, name: string, x: number, y: number, layout: "vertical" | "horizontal" = "vertical", align: "start" | "center" = "start") {
+  return {
+    id, type: "frame", name, x, y, width: VAR_W, height: 540, layout, gap: 24, padding: 64, radius: 16, fill: "#FBF7F1", align, justify: "center", clip: true,
+    children: [
+      { id: `${id}-title`, type: "text", text: "Café de especialidad, tostado cada semana", width: layout === "horizontal" ? 420 : "fill", fontSize: 44, fontWeight: 700, color: "#1F1B16" },
+      {
+        id: `${id}-body`, type: "frame", layout: "vertical", gap: 16, width: layout === "horizontal" ? "fill" : "hug", align,
+        children: [
+          { id: `${id}-sub`, type: "text", text: "Granos de origen único y envío en 24 h a toda la península.", width: 380, fontSize: 18, color: "#5C534A" },
+          { id: `${id}-cta`, type: "frame", layout: "horizontal", padding: [12, 20], radius: 999, fill: "#B4541A", children: [{ id: `${id}-cta-label`, type: "text", text: "Ver la carta", fontSize: 15, fontWeight: 600, color: "#FFFFFF" }] },
+        ],
+      },
+    ],
+  };
+}
+
+/** Borra lo sembrado (cada uno en su lote: el que ya no existe no tumba a los demás) y la página «Variantes». */
+async function dropVariantFrames(ids: string[] = [VAR_SRC, ...VAR_ZONES, VAR_INST, VAR_COMP, VAR_E2E]) {
+  for (const id of ids) await rpcBatch([{ op: "delete", id }]).catch(() => {});
+  const s = await rpc<{ pages: { id: string; name: string }[] }>("getState", {});
+  for (const pg of s.pages.filter((x) => x.name === "Variantes")) await rpcBatch([{ op: "deletePage", page: pg.id }]).catch(() => {});
+}
+
+/** «Hero» y sus 3 copias (las zonas del grupo sembrado), más un componente y una instancia para «no es frame». */
+async function seedVariantFrames() {
+  await dropVariantFrames();
+  const layouts: ["vertical" | "horizontal", "start" | "center"][] = [["horizontal", "center"], ["vertical", "center"], ["vertical", "start"]];
+  await rpcBatch([
+    { op: "insert", node: heroFrame(VAR_SRC, "Hero", VAR_X, 0) },
+    ...VAR_ZONES.map((z, i) => ({ op: "insert", node: heroFrame(z, `${VAR_MEMBERS[i]!.name} · ${VAR_MEMBERS[i]!.direction}`, VAR_X + (VAR_W + VAR_GAP) * (i + 1), 0, ...layouts[i]!) })),
+    { op: "insert", node: { id: VAR_COMP, type: "frame", name: "Etiqueta", reusable: true, x: VAR_X, y: 700, layout: "horizontal", padding: [6, 12], radius: 999, fill: "#EDE4D8", children: [{ id: `${VAR_COMP}-t`, type: "text", text: "Nuevo", fontSize: 13, color: "#1F1B16" }] } },
+    { op: "insert", node: { id: VAR_INST, type: "instance", name: "Etiqueta", ref: VAR_COMP, x: VAR_X + 400, y: 700 } },
+  ]);
+}
+
+/** Encuadra `ids` (⇧2) y, salvo `keep`, quita la selección. */
+async function frameVariants(p: Page, ids: string[], keep = false) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  for (const [i, id] of ids.entries()) await selectLayer(p, id, [], i > 0);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  if (!keep) for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+}
+
+/** Simula un `agent:thread` del servidor (solo en el editor). */
+async function injectThread(p: Page, thread: Record<string, unknown>) {
+  const ok = await p.eval<boolean>(`window.__javInject?.(${JSON.stringify({ type: "agent:thread", thread })}) ?? false`);
+  if (!ok) throw new Error("no pude simular agent:thread (¿falta el gancho del WebSocket?)");
+  await p.wait(150);
+}
+
+/** Espera un mensaje `type` recibido después de `mark` (posición en `__javReceived`). */
+async function waitReceived<T>(p: Page, type: string, ms: number, mark = 0): Promise<T | null> {
+  for (let t = 0; t < ms; t += 200) {
+    const m = await p.eval<T | null>(`(window.__javReceived ?? []).slice(${mark}).find((m) => m.type === ${JSON.stringify(type)}) ?? null`);
+    if (m) return m;
+    await p.wait(200);
+  }
+  return null;
+}
+const receivedMark = (p: Page) => p.eval<number>(`(window.__javReceived ?? []).length`);
+
+/** Id del Crítico de variantes de `groupId` cuando ya respondió y dejó de trabajar; null si no llega a tiempo. */
+async function waitJudge(p: Page, groupId: string, ms: number): Promise<string | null> {
+  for (let t = 0; t < ms; t += 500) {
+    const id = await p.eval<string | null>(`(() => {
+      const last = new Map();
+      for (const m of window.__javReceived ?? []) if (m.type === "agent:thread" && m.thread?.judge?.groupId === ${JSON.stringify(groupId)}) last.set(m.thread.id, m.thread);
+      const done = [...last.values()].find((t) => t.status !== "running" && t.items.some((i) => i.kind === "assistant"));
+      return done?.id ?? null;
+    })()`);
+    if (id) return id;
+    await p.wait(500);
+  }
+  return null;
+}
+
+/** Recuerda el lanzador en Variantes, recarga, selecciona `select` y abre «Varios agentes…». */
+async function openVariantsLauncher(p: Page, o: { count: number; axis?: "layout" | "style"; width?: number; select?: string }) {
+  await p.key("Escape", "Escape", 27);
+  await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.multi = { mode: "variants", count: ${o.count}, preset: "desktop", axis: ${JSON.stringify(o.axis ?? "layout")}, judge: true, pickAction: "archive" }; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+  if (o.width) await p.eval(`localStorage.setItem("jav.panel.right", "${o.width}")`);
+  await p.reload();
+  await seedVariantFrames();
+  if (o.select) await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+  if (o.select) await selectLayer(p, o.select);
+  // Como `openLauncher` pero sin su Esc inicial, que quitaría la selección (el origen).
+  await p.tab("Agente");
+  await p.click('button[aria-label="Nueva conversación"]');
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.click('button[aria-label="Contexto y sugerencias"]');
+  const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes")); if (!el) return false; ${CLICK} return true; })()`);
+  if (!ok) throw new Error("no encontré «Varios agentes…» en el menú +");
+  await p.wait(300);
+  if (!(await p.eval<boolean>(`!!document.querySelector('[role="group"][aria-label="Varios agentes"]')`))) throw new Error("el lanzador no apareció tras «Varios agentes…»");
+}
+
+function variantsLauncherInfo(p: Page) {
+  return p.eval<{
+    mode: string; axis: string; rows: number; placeholders: string[]; styles: string[]; judge: string | null; help: string; task: string; focused: boolean;
+    launch: { label: string; disabled: boolean; tip: string } | null; pill: string; dots: string[];
+  }>(`(() => {
+    const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
+    const checked = (label) => g?.querySelector('[role="radiogroup"][aria-label="' + label + '"] [role="radio"][aria-checked="true"]')?.textContent.trim() ?? "";
+    const rows = g ? [...g.querySelectorAll('[role="listitem"]')] : [];
+    const t = document.querySelector('textarea[aria-label="Encargo para las variantes"]');
+    const b = document.querySelector('button[aria-label^="Pedir "]');
+    return {
+      mode: checked("Modo de lanzamiento"),
+      axis: checked("Qué cambia"),
+      rows: rows.length,
+      placeholders: g ? [...g.querySelectorAll('input[aria-label^="Dirección de la variante"]')].map((i) => i.placeholder) : [],
+      styles: g ? [...g.querySelectorAll('button[aria-label^="Estilo de la variante"]')].map((x) => (x.getAttribute("aria-label") ?? "").split(": ").slice(1).join(": ")) : [],
+      judge: g?.querySelector('[role="switch"]')?.getAttribute("aria-checked") ?? null,
+      help: g?.querySelector("p[aria-live]")?.textContent.trim() ?? "",
+      task: t?.value ?? "(sin textarea)",
+      focused: !!t && document.activeElement === t,
+      launch: b ? { label: b.getAttribute("aria-label") ?? "", disabled: !!b.disabled || b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "" } : null,
+      pill: document.querySelector('button[aria-pressed="true"][data-tip="Volver a un agente"]')?.getAttribute("aria-label") ?? "",
+      dots: rows.map((r) => r.querySelector("span[aria-hidden][style]")?.style.background ?? ""),
+    };
+  })()`);
+}
+
+/** Acciones de Variantes de la barra del grupo. */
+function variantActionsInfo(p: Page) {
+  return p.eval<{ judge: { label: string; disabled: boolean; tip: string } | null; pick: { disabled: boolean; tip: string } | null; reveal: boolean; stopJudge: boolean; stars: number }>(`(() => {
+    const bar = document.querySelector('[role="tablist"][aria-label="Agentes del grupo"]')?.closest('[role="region"]');
+    const j = bar?.querySelector('button[aria-label="Puntuar"], button[aria-label="Volver a puntuar"]');
+    const pk = bar?.querySelector('button[aria-label="Elegir"]');
+    return {
+      judge: j ? { label: j.getAttribute("aria-label"), disabled: j.getAttribute("aria-disabled") === "true", tip: j.getAttribute("data-tip") ?? "" } : null,
+      pick: pk ? { disabled: pk.getAttribute("aria-disabled") === "true", tip: pk.getAttribute("data-tip") ?? "" } : null,
+      reveal: !!bar?.querySelector('button[aria-label="Ver en el canvas"]'),
+      stopJudge: !!bar?.querySelector('button[aria-label="Detener al Crítico"]'),
+      stars: bar ? bar.querySelectorAll('[role="tablist"] svg.lucide-star').length : -1,
+    };
+  })()`);
+}
+
+async function openPicker(p: Page) {
+  const ok = await p.eval<boolean>(`(() => { const el = document.querySelector('[role="region"] button[aria-label="Elegir"]:not([aria-disabled])'); if (!el) return false; ${CLICK} return true; })()`);
+  await p.wait(350);
+  if (!ok || !(await p.eval<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Elegir variante"]')`))) throw new Error("no se abrió el selector «Elegir variante»");
+}
+
+function pickerInfo(p: Page) {
+  return p.eval<{ rows: string[]; checked: string; disabled: number; reason: string; action: string; help: string; button: string; buttonDisabled: boolean; width: number; scroll: number; client: number } | null>(`(() => {
+    const d = document.querySelector('[role="dialog"][aria-label="Elegir variante"]');
+    if (!d) return null;
+    const radios = [...d.querySelectorAll('[role="radiogroup"][aria-label="Variante"] [role="radio"]')];
+    const ps = [...d.querySelectorAll("p")];
+    const btn = d.querySelector("button.bg-accent");
+    return {
+      rows: radios.map((r) => r.getAttribute("aria-label") ?? ""),
+      checked: radios.find((r) => r.getAttribute("aria-checked") === "true")?.getAttribute("aria-label") ?? "",
+      disabled: radios.filter((r) => r.getAttribute("aria-disabled") === "true").length,
+      reason: ps.find((x) => x.textContent.startsWith("Crítico:"))?.textContent.trim() ?? "",
+      action: d.querySelector('[role="radiogroup"][aria-label="Las demás"] [role="radio"][aria-checked="true"]')?.textContent.trim() ?? "",
+      help: ps.at(-1)?.textContent.trim() ?? "",
+      button: btn?.textContent.trim() ?? "",
+      buttonDisabled: !!btn?.disabled,
+      width: Math.round(d.getBoundingClientRect().width), scroll: d.scrollWidth, client: d.clientWidth,
+    };
+  })()`);
+}
+
+/** Pulsa «Usar «…»» y espera `agent:picked`. */
+async function confirmPick(p: Page) {
+  const mark = await receivedMark(p);
+  await p.eval(`(() => { const el = document.querySelector('[role="dialog"][aria-label="Elegir variante"] button.bg-accent'); if (!el) return false; ${CLICK} return true; })()`);
+  return waitReceived<{ zoneId: string; action: string; threadId: string; archived: number; deleted: number }>(p, "agent:picked", 8000, mark);
+}
+
+/** Selecciona `id` y abre el menú contextual sobre él (ya encuadrado); devuelve sus opciones. */
+async function contextMenuOn(p: Page, id: string) {
+  await selectLayer(p, id);
+  const ok = await p.eval<boolean>(`(() => {
+    const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]');
+    const r = el?.getBoundingClientRect();
+    if (!r || r.width < 4) return false;
+    const x = r.left + r.width * 0.3, y = r.top + Math.min(24, r.height / 2);
+    document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+    return true;
+  })()`);
+  if (!ok) throw new Error(`«${id}» no está a la vista para abrir el menú contextual`);
+  await p.wait(300);
+  return p.eval<{ text: string; disabled: boolean; tip: string }[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((m) => ({ text: m.textContent.trim(), disabled: m.getAttribute("aria-disabled") === "true", tip: m.getAttribute("data-tip") ?? "" }))`);
 }
 
 // ——— Ayudantes de los estados de la spec 016 (selección y grupos) ———
@@ -6321,9 +6879,12 @@ const KEEP_FOCUS = new Set([
   "agent-plus-multi",
   "agent-plus-multi-off",
   "agent-group-threads",
+  "agent-variants-pick",
+  "agent-variants-threads",
+  "canvas-menu-variants",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e"]);
+const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e", "agent-variants-launch", "agent-variants-style", "agent-variants-nosource", "agent-variants-narrow", "agent-variants-e2e"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
@@ -6425,7 +6986,10 @@ if (requested.some((s) => GROUP_STATE.test(s))) {
   // Mismo criterio que DocStore.init sin .jav-state.json: jav-starter si existe (o si no hay ninguno), si no el primero.
   const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;
   const threads = JSON.parse(readFileSync(file, "utf8")) as unknown[];
-  for (const t of groupThreads(docId)) {
+  // Página del grupo de Variantes: la primera del documento (el inicial que crea el servidor tiene `page-1`).
+  const docFile = join(docs, `${docId}.jav`);
+  const pageId = existsSync(docFile) ? String((JSON.parse(readFileSync(docFile, "utf8")) as { pages?: { id: string }[] }).pages?.[0]?.id ?? "page-1") : "page-1";
+  for (const t of [...groupThreads(docId), ...variantThreads(docId, pageId)]) {
     threads.push(t);
     SHOT_THREADS.set(String(t.id), t);
   }

@@ -10,7 +10,9 @@ import {
   parseThreadGroup,
   pickColorSlots,
   planContainers,
+  parseJudgeLink,
   providerOfModel,
+  SOURCE_SIZE_MAX,
   type ThreadGroup,
 } from "../../../src/core/agents/group.ts";
 import { starterDocument } from "../../../src/core/library/starter.ts";
@@ -27,7 +29,7 @@ test("parseLaunchSpec: número de agentes, encargo, partes y destino", () => {
   assert.equal(parseLaunchSpec({ ...base, agents: Array.from({ length: MAX_GROUP_AGENTS }, () => agent("x")) }).agents.length, 6);
   assert.throws(() => parseLaunchSpec({ ...base, task: "   " }), /Escribe el encargo/);
   assert.throws(() => parseLaunchSpec({ ...base, task: 42 }), /Escribe el encargo/);
-  assert.throws(() => parseLaunchSpec({ ...base, mode: "variants" }), /modo desconocido/);
+  assert.throws(() => parseLaunchSpec({ ...base, mode: "fusion" }), /modo desconocido.*"variants"/);
   assert.throws(() => parseLaunchSpec({ ...base, agents: [agent("Cabecera"), agent()] }), /parte de cada agente.*agente 2/);
   assert.throws(() => parseLaunchSpec({ ...base, agents: [agent("🎉\n")] }), /parte de cada agente/);
   assert.throws(() => parseLaunchSpec({ ...base, agents: [{ provider: "gemini", part: "x" }] }), /proveedor desconocido/);
@@ -182,4 +184,165 @@ test("planContainers: secciones dentro de un frame con auto layout vertical", ()
       /Para repartir por secciones elige un frame con auto layout vertical/,
     );
   }
+});
+
+// ── Variantes (spec 019 · V2) ─────────────────────────────────────────
+
+const variantsBase = { mode: "variants", agents: [{ provider: "claude" }, { provider: "codex" }], variant: { sourceId: "h1" } };
+
+test("parseLaunchSpec variantes: número de agentes, origen, destino y encargo", () => {
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: [{ provider: "claude" }] }), /Pide al menos 2 variantes/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: [] }), /Pide al menos 2 variantes/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: "x" }), /Pide al menos 2 variantes/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: Array.from({ length: 7 }, () => ({ provider: "claude" })) }), /Como mucho 6 agentes/);
+  assert.equal(parseLaunchSpec({ ...variantsBase, agents: Array.from({ length: 6 }, () => ({ provider: "claude" })) }).agents.length, 6);
+  for (const variant of [undefined, null, {}, { sourceId: "" }, { sourceId: "a/b" }, { sourceId: "__proto__" }, { sourceId: 42 }, "h1"]) {
+    assert.throws(() => parseLaunchSpec({ ...variantsBase, variant }), /Selecciona un frame para pedir variantes/, JSON.stringify(variant));
+  }
+  assert.throws(
+    () => parseLaunchSpec({ ...variantsBase, target: { kind: "screens", preset: "desktop" } }),
+    /Las variantes van siempre junto al original: no indiques destino/,
+  );
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, target: "x" }), /no indiques destino/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, variant: { sourceId: "h1", axis: "color" } }), /eje desconocido/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, variant: { sourceId: "h1", judge: "sí" } }), /judge no válido/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, task: 42 }), /Escribe el encargo/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, task: "x".repeat(20_001) }), /demasiado largo/);
+
+  // Encargo vacío permitido; judge por defecto true; eje por defecto layout; sin destino.
+  const spec = parseLaunchSpec(variantsBase);
+  assert.equal("target" in spec, false);
+  assert.deepEqual(spec, {
+    mode: "variants",
+    task: "",
+    agents: [{ provider: "claude" }, { provider: "codex" }],
+    variant: { sourceId: "h1", axis: "layout", judge: true },
+  });
+  assert.equal(parseLaunchSpec({ ...variantsBase, task: "   " }).task, "");
+  assert.equal(parseLaunchSpec({ ...variantsBase, task: null }).task, "");
+  assert.equal(parseLaunchSpec({ ...variantsBase, task: "Más clara en móvil" }).task, "Más clara en móvil");
+  assert.equal(parseLaunchSpec({ ...variantsBase, variant: { sourceId: "h1", judge: false } }).variant!.judge, false);
+
+  // split/compare no reciben `variant` aunque llegue, y siguen pidiendo encargo.
+  const compare = parseLaunchSpec({ mode: "compare", task: "x", agents: [{ provider: "claude", direction: "a", style: "editorial" }], variant: { sourceId: "h1" } });
+  assert.equal("variant" in compare, false);
+  assert.deepEqual(compare.agents, [{ provider: "claude" }]);
+  assert.throws(() => parseLaunchSpec({ mode: "compare", agents: [{ provider: "claude" }] }), /Escribe el encargo/);
+});
+
+test("parseLaunchSpec variantes: dirección, estilo y sourceSize", () => {
+  const spec = parseLaunchSpec({
+    ...variantsBase,
+    agents: [
+      { provider: "claude", direction: "  Dos\ncolumnas «x» 🎉 " + "a".repeat(200), part: "ignorada" },
+      { provider: "codex", direction: "   " },
+    ],
+  });
+  const direction = spec.agents[0]!.direction!;
+  assert.ok(direction.length <= 80 && direction.startsWith("Dos columnas x a"), direction);
+  assert.ok(!/[\n«»🎉]/u.test(direction));
+  assert.deepEqual(spec.agents[1], { provider: "codex" });
+  assert.equal("part" in spec.agents[0]!, false);
+
+  // Estilo: solo ids del catálogo y solo con eje style.
+  const style = parseLaunchSpec({ ...variantsBase, variant: { sourceId: "h1", axis: "style" }, agents: [{ provider: "claude", style: "editorial" }, { provider: "claude" }] });
+  assert.equal(style.variant!.axis, "style");
+  assert.equal(style.agents[0]!.style, "editorial");
+  assert.equal("style" in style.agents[1]!, false);
+  assert.throws(
+    () => parseLaunchSpec({ ...variantsBase, variant: { sourceId: "h1", axis: "style" }, agents: [{ provider: "claude", style: "vaporwave" }, { provider: "claude" }] }),
+    /estilo desconocido "vaporwave"; disponibles: editorial/,
+  );
+  assert.throws(
+    () => parseLaunchSpec({ ...variantsBase, variant: { sourceId: "h1", axis: "style" }, agents: [{ provider: "claude", style: "constructor" }, { provider: "claude" }] }),
+    /estilo desconocido/,
+  );
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, variant: { sourceId: "h1", axis: "style" }, agents: [{ provider: "claude", style: 7 }, { provider: "claude" }] }), /estilo desconocido/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: [{ provider: "claude", style: "editorial" }, { provider: "claude" }] }), /solo sirve en variantes de estilo/);
+
+  // sourceSize: enteros 1…10 000; fuera de rango → se descarta (no es error).
+  const size = (sourceSize: unknown) => parseLaunchSpec({ ...variantsBase, variant: { sourceId: "h1", sourceSize } }).variant!.sourceSize;
+  assert.deepEqual(size({ width: 1440, height: 900, extra: 1 }), { width: 1440, height: 900 });
+  assert.deepEqual(size({ width: 1, height: SOURCE_SIZE_MAX }), { width: 1, height: 10_000 });
+  for (const bad of [{ width: 0, height: 10 }, { width: 10_001, height: 10 }, { width: 10.5, height: 10 }, { width: "10", height: 10 }, { width: 10 }, null, 5]) {
+    assert.equal(size(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+const variantGroup: ThreadGroup = {
+  id: "g1abc",
+  mode: "variants",
+  index: 0,
+  size: 3,
+  color: 0,
+  zoneId: "z1abc",
+  docId: "landing",
+  zoneName: "Nova · Dos columnas",
+  direction: "Dos columnas",
+  variant: { sourceId: "h1", sourceName: "Hero", pageId: "page-1", axis: "layout", judge: true },
+  origin: "editor",
+};
+
+test("parseThreadGroup variantes: variant obligatorio, dirección, estilo y picked", () => {
+  assert.deepEqual(parseThreadGroup(variantGroup), variantGroup);
+  const { variant: _omit, ...noVariant } = variantGroup;
+  assert.equal(parseThreadGroup(noVariant), undefined);
+  for (const bad of [
+    { ...variantGroup.variant, sourceId: "a/b" },
+    { ...variantGroup.variant, pageId: "../p" },
+    { ...variantGroup.variant, axis: "color" },
+    { ...variantGroup.variant, judge: "true" },
+    { ...variantGroup.variant, sourceName: 42 },
+    "h1",
+  ]) {
+    assert.equal(parseThreadGroup({ ...variantGroup, variant: bad }), undefined, JSON.stringify(bad));
+  }
+  // sourceName: una línea ≤ 60; vacío → el id.
+  const named = parseThreadGroup({ ...variantGroup, variant: { ...variantGroup.variant, sourceName: "He\nro" + "x".repeat(100) } })!;
+  assert.ok(named.variant!.sourceName.startsWith("He ro") && named.variant!.sourceName.length <= 60);
+  assert.equal(parseThreadGroup({ ...variantGroup, variant: { ...variantGroup.variant, sourceName: " " } })!.variant!.sourceName, "h1");
+
+  // direction con cleanPart; style solo con eje style y del catálogo.
+  assert.equal(parseThreadGroup({ ...variantGroup, direction: "Dos\ncolumnas 🎉" })!.direction, "Dos columnas");
+  assert.equal("direction" in parseThreadGroup({ ...variantGroup, direction: "" })!, false);
+  assert.equal("style" in parseThreadGroup({ ...variantGroup, style: "editorial" })!, false, "eje layout: sin estilo");
+  const styled = { ...variantGroup, style: "editorial", variant: { ...variantGroup.variant!, axis: "style" } };
+  assert.equal(parseThreadGroup(styled)!.style, "editorial");
+  assert.equal("style" in parseThreadGroup({ ...styled, style: "vaporwave" })!, false);
+  assert.equal("style" in parseThreadGroup({ ...styled, style: "__proto__" })!, false);
+
+  // picked válido se conserva (normalizado); inválido se descarta sin perder el grupo.
+  const picked = { zoneId: "z2abc", action: "archive", at: "2026-10-31T10:00:00Z" };
+  assert.deepEqual(parseThreadGroup({ ...variantGroup, variant: { ...variantGroup.variant, picked } })!.variant!.picked, { ...picked, at: "2026-10-31T10:00:00.000Z" });
+  for (const bad of [{ ...picked, action: "merge" }, { ...picked, zoneId: "a/b" }, { ...picked, at: "ayer" }, { zoneId: "z2abc" }, "z2abc"]) {
+    const g = parseThreadGroup({ ...variantGroup, variant: { ...variantGroup.variant, picked: bad } });
+    assert.ok(g, JSON.stringify(bad));
+    assert.equal("picked" in g.variant!, false, JSON.stringify(bad));
+  }
+
+  // split/compare: los campos de variantes no pasan.
+  const split = parseThreadGroup({ ...valid, direction: "x", style: "editorial", variant: variantGroup.variant })!;
+  assert.deepEqual(split, valid);
+});
+
+test("parseJudgeLink: forma válida y descartes", () => {
+  assert.deepEqual(parseJudgeLink({ groupId: "g1abc", origin: "editor", extra: 1 }), { groupId: "g1abc", origin: "editor" });
+  assert.deepEqual(parseJudgeLink({ groupId: "g1abc", origin: "editor", by: "Claude Code", deadline: "2026-10-31T10:00:00Z" }), { groupId: "g1abc", origin: "editor" });
+  assert.deepEqual(parseJudgeLink({ groupId: "g1abc", origin: "mcp", by: "Claude\nCode", deadline: "2026-10-31T10:00:00Z" }), {
+    groupId: "g1abc",
+    origin: "mcp",
+    by: "Claude Code",
+    deadline: "2026-10-31T10:00:00.000Z",
+  });
+  assert.equal(parseJudgeLink({ groupId: "g1abc", origin: "mcp", deadline: "mañana" })?.deadline, undefined);
+  for (const bad of [{ groupId: "x", origin: "editor" }, { groupId: "g1abc", origin: "web" }, { groupId: 1, origin: "mcp" }, null, "g1abc", []]) {
+    assert.equal(parseJudgeLink(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+test("planContainers: rechaza variantes (tienen su propio plan)", () => {
+  assert.throws(
+    () => planContainers({ mode: "variants", target: { kind: "screens", preset: "desktop" }, labels: ["a"], names: ["Nova"], ids: ["z1"], rightEdge: 0 }),
+    /usa planVariantContainers/,
+  );
 });

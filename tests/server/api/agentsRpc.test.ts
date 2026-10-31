@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ProviderInfo } from "../../../src/core/agents/chat.ts";
+import { parseLaunchSpec } from "../../../src/core/agents/group.ts";
+import type { PickAction } from "../../../src/core/agents/variants.ts";
 import type { GroupStatus, LaunchOptions, LaunchOrigin, LaunchResult } from "../../../src/server/agents/launcher.ts";
 import { createAgentsRpc, DISABLED_MESSAGE, NO_EDITOR_MESSAGE, RECURSION_MESSAGE, type AgentsRpcDeps } from "../../../src/server/api/agentsRpc.ts";
 
@@ -8,6 +10,7 @@ interface Calls {
   launch: { raw: unknown; origin: LaunchOrigin; options?: LaunchOptions }[];
   status: { groupId: string; wait?: number; origin?: LaunchOrigin }[];
   stop: { groupId: string; options?: { threadIds?: readonly string[]; origin?: LaunchOrigin } }[];
+  pick: { groupId: string; zoneId: string; action: PickAction; origin: LaunchOrigin; options?: { by?: string } }[];
 }
 
 const PROVIDERS: ProviderInfo[] = [
@@ -16,7 +19,7 @@ const PROVIDERS: ProviderInfo[] = [
 ] as ProviderInfo[];
 
 function make(over: Partial<{ connected: boolean; enabled: boolean; chatNames: string[]; providers: ProviderInfo[] }> = {}) {
-  const calls: Calls = { launch: [], status: [], stop: [] };
+  const calls: Calls = { launch: [], status: [], stop: [], pick: [] };
   const deps: AgentsRpcDeps = {
     enabled: over.enabled ?? true,
     bridge: { connected: () => over.connected ?? true },
@@ -26,7 +29,28 @@ function make(over: Partial<{ connected: boolean; enabled: boolean; chatNames: s
     },
     launcher: {
       async launch(raw, origin, options) {
+        // Como el lanzador real: lo que manda el RPC tiene que pasar `parseLaunchSpec`.
+        const spec = parseLaunchSpec(raw);
         calls.launch.push({ raw, origin, options });
+        if (spec.mode === "variants") {
+          return {
+            groupId: "gabc",
+            origin,
+            docId: "d1",
+            sourceId: spec.variant!.sourceId,
+            agents: spec.agents.map((a, i) => ({
+              threadId: `t${i + 1}`,
+              name: `N${i}`,
+              provider: a.provider,
+              model: "claude-sonnet-5-5",
+              color: i,
+              zoneId: `z${i + 1}`,
+              zoneName: `N${i} · ${a.direction ?? "Variante"}`,
+              direction: a.direction ?? "Variante",
+              ...(a.style ? { style: a.style } : {}),
+            })),
+          } satisfies LaunchResult;
+        }
         const result: LaunchResult = {
           groupId: "gabc",
           origin,
@@ -43,6 +67,10 @@ function make(over: Partial<{ connected: boolean; enabled: boolean; chatNames: s
       stopGroup(groupId, options) {
         calls.stop.push({ groupId, options });
         return ["t1"];
+      },
+      async pick(groupId, zoneId, action, origin, options) {
+        calls.pick.push({ groupId, zoneId, action, origin, options });
+        return { threadId: "t1", zoneId, action, archived: 2, deleted: 0 };
       },
     },
   };
@@ -147,4 +175,72 @@ test("stopAgents: origen mcp, threadIds validados", async () => {
   ]);
   await assert.rejects(rpc.stopAgents!({ groupId: "gabc", threadIds: "t1" }), /threadIds no válidos/);
   await assert.rejects(rpc.stopAgents!({ groupId: "gabc", threadIds: ["--x"] }), /threadIds no válidos/);
+});
+
+const variants = { mode: "variants", sourceId: "h1", agents: [{}, {}, {}], agent: "Claude Code" };
+
+test("spawnAgents variantes: origen, eje, juez, dirección y estilo; devuelve dirección, estilo y sourceId", async () => {
+  const { rpc, calls } = make();
+  const out = (await rpc.spawnAgents!({
+    ...variants,
+    axis: "style",
+    judge: false,
+    agents: [{ direction: "Más aire" }, { style: "editorial" }, { model: "gpt-6.1-sol", part: "ignorada" }],
+  })) as { sourceId: string; agents: { direction?: string; style?: string; part?: string }[] };
+  const raw = calls.launch[0]!.raw as { mode: string; task?: string; variant: unknown; target?: unknown; agents: Record<string, unknown>[] };
+  assert.equal(raw.mode, "variants");
+  assert.equal(raw.task, undefined);
+  assert.equal("target" in raw, false);
+  assert.deepEqual(raw.variant, { sourceId: "h1", axis: "style", judge: false });
+  assert.equal(raw.agents[0]!.direction, "Más aire");
+  assert.equal(raw.agents[1]!.style, "editorial");
+  assert.deepEqual(raw.agents.map((a) => a.provider), ["claude", "claude", "codex"]);
+  assert.equal(out.sourceId, "h1");
+  assert.equal(out.agents[0]!.direction, "Más aire");
+  assert.equal(out.agents[1]!.style, "editorial");
+  assert.equal(out.agents[2]!.part, undefined);
+
+  // Por defecto: eje layout y juez activado.
+  await rpc.spawnAgents!(variants);
+  assert.deepEqual((calls.launch[1]!.raw as { variant: unknown }).variant, { sourceId: "h1", axis: "layout", judge: true });
+});
+
+test("spawnAgents variantes: target, estilo en eje layout, 1 agente o sin origen → rechazo sin lanzar", async () => {
+  const { rpc, calls } = make();
+  await assert.rejects(rpc.spawnAgents!({ ...variants, target: { kind: "screens", preset: "desktop" } }), /no indiques destino/);
+  await assert.rejects(rpc.spawnAgents!({ ...variants, agents: [{ style: "editorial" }, {}] }), /solo sirve en variantes de estilo/);
+  await assert.rejects(rpc.spawnAgents!({ ...variants, axis: "style", agents: [{ style: "nope" }, {}] }), /estilo/i);
+  await assert.rejects(rpc.spawnAgents!({ ...variants, agents: [{}] }), /al menos 2 variantes/);
+  await assert.rejects(rpc.spawnAgents!({ ...variants, sourceId: "../x" }), /Selecciona un frame/);
+  await assert.rejects(rpc.spawnAgents!({ ...variants, agents: Array.from({ length: 7 }, () => ({})) }), /Como mucho 6/);
+  assert.equal(calls.launch.length, 0);
+});
+
+test("pickVariant: origen mcp, firma, archive por defecto; zoneId y acción validados", async () => {
+  const { rpc, calls } = make();
+  assert.deepEqual(await rpc.pickVariant!({ groupId: "gabc", zoneId: "z2", agent: "Claude Code" }), { threadId: "t1", zoneId: "z2", action: "archive", archived: 2, deleted: 0 });
+  await rpc.pickVariant!({ groupId: "gabc", zoneId: "z2", action: "delete" });
+  assert.deepEqual(calls.pick, [
+    { groupId: "gabc", zoneId: "z2", action: "archive", origin: "mcp", options: { by: "Claude Code" } },
+    { groupId: "gabc", zoneId: "z2", action: "delete", origin: "mcp", options: { by: "Jav Agent" } },
+  ]);
+  await assert.rejects(rpc.pickVariant!({ groupId: "gabc", zoneId: "z2", action: "move" }), /acción desconocida/);
+  await assert.rejects(rpc.pickVariant!({ groupId: "gabc", zoneId: "a/b" }), /no es de este grupo/);
+  await assert.rejects(rpc.pickVariant!({ groupId: "gabc", zoneId: "__proto__" }), /no es de este grupo/);
+  await assert.rejects(rpc.pickVariant!({ groupId: "../x", zoneId: "z2" }), /Ese grupo no existe/);
+  assert.equal(calls.pick.length, 2);
+});
+
+test("pickVariant: chat: true, firma del chat (también la del juez), editor desconectado y JAV_SPAWN=0 → rechazo", async () => {
+  const pick = { groupId: "gabc", zoneId: "z2" };
+  const a = make({ chatNames: ["Bruno"] });
+  await assert.rejects(a.rpc.pickVariant!({ ...pick, chat: true }), { message: RECURSION_MESSAGE });
+  await assert.rejects(a.rpc.pickVariant!({ ...pick, agent: "Bruno · Crítico" }), { message: RECURSION_MESSAGE });
+  const b = make({ connected: false });
+  await assert.rejects(b.rpc.pickVariant!(pick), { message: NO_EDITOR_MESSAGE });
+  const c = make({ enabled: false });
+  await assert.rejects(c.rpc.pickVariant!(pick), { message: DISABLED_MESSAGE });
+  // La recursión va antes que JAV_SPAWN=0: no se dice si está activado.
+  await assert.rejects(c.rpc.pickVariant!({ ...pick, chat: true }), { message: RECURSION_MESSAGE });
+  assert.equal(a.calls.pick.length + b.calls.pick.length + c.calls.pick.length, 0);
 });

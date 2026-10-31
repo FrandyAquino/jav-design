@@ -1,11 +1,46 @@
-import { useMemo, useState } from "react";
-import type { AgentProvider, ChatThread } from "../../../core/agents/chat.ts";
+import { useEffect, useMemo, useState } from "react";
+import type { AgentProvider, ChatThread, ProviderInfo } from "../../../core/agents/chat.ts";
 import type { LaunchAttachment, LaunchSpec } from "../../../core/agents/group.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
+import { appliedStyleId } from "../../../core/library/styles/variables.ts";
+import type { JavDocument } from "../../../core/model/types.ts";
+import { nodeEl } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
 import { runningGroupCount } from "./groupModel.ts";
-import { initialDraft, launchBlocker, modelCatalog, multiPrefsOf, targetOptions, toLaunchSpec, type LaunchDraft } from "./launchModel.ts";
+import {
+  initialDraft,
+  launchBlocker,
+  modelCatalog,
+  multiPrefsOf,
+  setAppliedStyle,
+  targetOptions,
+  toLaunchSpec,
+  variantSource,
+  type LaunchDraft,
+  type VariantSource,
+} from "./launchModel.ts";
 import type { Prefs } from "./prefs.ts";
+
+const appliedOf = (doc: JavDocument | null) => (doc ? appliedStyleId(doc) : null);
+
+/**
+ * Borrador del lanzador en Variantes para «Pedir variantes…» del menú contextual (spec 019): lo recordado, con el
+ * modelo preferido (es siempre una conversación nueva) y al menos 2 filas.
+ */
+export function variantsDraft(prefs: Prefs, providers: readonly ProviderInfo[], doc: JavDocument | null): LaunchDraft {
+  const catalog = modelCatalog(Object.fromEntries(providers.map((p) => [p.id, p.available])));
+  const base = { provider: prefs.provider, settings: prefs.settings[prefs.provider] };
+  return initialDraft({ ...prefs.multi, mode: "variants" }, base, catalog, { appliedStyle: appliedOf(doc) });
+}
+
+/**
+ * Tamaño del origen en el canvas, para orígenes `fill`/`hug` (el servidor lo usa si no hay número). `offsetWidth`
+ * es la caja de layout sin transformar: no depende del zoom ni de la rotación. null si no está pintado.
+ */
+function measureSource(id: string): { width: number; height: number } | null {
+  const el = nodeEl(id);
+  return el && el.offsetWidth > 0 && el.offsetHeight > 0 ? { width: el.offsetWidth, height: el.offsetHeight } : null;
+}
 
 interface Input {
   /** Borrador del lanzador (null = un solo agente). Vive en `AgentChat`. */
@@ -43,21 +78,34 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
   const catalog = useMemo(() => modelCatalog(available), [available]);
   const mode = multi?.mode ?? "split";
   const targets = useMemo(() => targetOptions(doc, selection, mode), [doc, selection, mode]);
+  // Variantes: el origen es la selección de cada momento (la ayuda y «Pedir» se actualizan si cambia).
+  const count = multi?.rows.length ?? 0;
+  const source = useMemo<VariantSource | null>(
+    () => (mode === "variants" ? variantSource(doc, selection, count) : null),
+    [mode, doc, selection, count],
+  );
+  const applied = appliedOf(doc);
+  // Si la persona aplica otro estilo con el lanzador abierto, el borrador lo sabe (la fila nueva lo salta).
+  useEffect(() => {
+    if (multi && multi.appliedStyle !== applied) setMulti(setAppliedStyle(multi, applied));
+  }, [multi, applied, setMulti]);
   const blocker = multi
-    ? launchBlocker(multi, { connected, uploading, launching, task: text, permissions: settings.permissions, available, runningGrouped: runningGroupCount(threads) })
+    ? launchBlocker(multi, { connected, uploading, launching, task: text, permissions: settings.permissions, available, runningGrouped: runningGroupCount(threads), source })
     : null;
 
-  /** Cambio del lanzador: modo, nº de agentes y tamaño de pantalla se recuerdan (las partes no). */
+  /** Cambio del lanzador: modo, nº, tamaño de pantalla, eje y juez se recuerdan (partes, direcciones y estilos no). */
   const update = (next: LaunchDraft) => {
     setMulti(next);
-    const saved = multiPrefsOf(next);
     const was = prefs.multi;
-    if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset) setPrefs({ multi: saved });
+    const saved = multiPrefsOf(next, was);
+    if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge) {
+      setPrefs({ multi: saved });
+    }
   };
   const enter = () => {
     if (thread) return;
     setShowErrors(false);
-    setMulti(initialDraft(prefs.multi, { provider, settings }, catalog));
+    setMulti(initialDraft(prefs.multi, { provider, settings }, catalog, { appliedStyle: applied }));
     focus();
   };
   /** Sale del modo grupo. `quiet`: sin mover el foco (tras lanzar, el chat ya abrió al primer agente). */
@@ -66,9 +114,13 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     setShowErrors(false);
     if (!quiet) focus();
   };
-  /** `LaunchSpec` del borrador actual (el grupo siempre lanza Diseñadores; la crítica es la del compositor). */
-  const spec = (draft: LaunchDraft, attachments: LaunchAttachment[]): LaunchSpec =>
-    toLaunchSpec(draft, {
+  /**
+   * `LaunchSpec` del borrador actual (el grupo siempre lanza Diseñadores; la crítica es la del compositor). En
+   * Variantes el origen es la selección al pedir, con su tamaño medido en el canvas.
+   */
+  const spec = (draft: LaunchDraft, attachments: LaunchAttachment[]): LaunchSpec => {
+    const origin = source && "id" in source ? source : null;
+    return toLaunchSpec(draft, {
       task: text,
       permissions: settings.permissions,
       settings: prefs.settings,
@@ -77,7 +129,10 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
       withSelection: prefs.withSelection,
       attachments,
       agentNames: prefs.agentNames,
+      source: origin,
+      sourceSize: origin ? measureSource(origin.id) : null,
     });
+  };
 
-  return { threads, catalog, targets, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, exit, spec };
+  return { threads, catalog, targets, source, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, exit, spec };
 }

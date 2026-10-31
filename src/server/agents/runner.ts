@@ -5,7 +5,8 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { groupSettings, parseSettings, type AgentSettings } from "../../core/agents/settings.ts";
-import { containerName, MAX_RUNNING_GROUP_AGENTS, modelShortLabel, parseThreadGroup, type ThreadGroup } from "../../core/agents/group.ts";
+import { containerName, MAX_RUNNING_GROUP_AGENTS, modelShortLabel, parseJudgeLink, parseThreadGroup, type ThreadGroup } from "../../core/agents/group.ts";
+import { parseVariantPicked, type JudgeLink, type VariantPicked } from "../../core/agents/variants.ts";
 import type { Zone } from "../../core/agents/zones.ts";
 import {
   ATTACHMENT_ID,
@@ -160,6 +161,15 @@ export class AgentRunner extends EventEmitter {
           if (group) saved.group = group;
           else delete saved.group;
         }
+        // Crítico de variantes (spec 019 · V6): de él sale el «solo lectura» del RPC; roto → hilo suelto.
+        if (saved.judge !== undefined) {
+          const judge = parseJudgeLink(saved.judge);
+          if (judge) saved.judge = judge;
+          else delete saved.judge;
+        }
+        // Un juez no es miembro de ningún grupo: si llegan las dos cosas, gana la más restrictiva (solo lectura).
+        if (saved.judge) delete saved.group;
+        if (saved.judge && saved.settings) saved.settings = judgeSettings(saved.settings);
         if (saved.group && saved.settings) {
           try {
             saved.settings = groupSettings(saved.settings);
@@ -199,22 +209,22 @@ export class AgentRunner extends EventEmitter {
     if (!this.bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
     const parsed = parseSettings(provider.id, input.settings, input.model);
     // Los roles antiguos (UI/UX) los envía un editor sin actualizar: hoy los cubre el Diseñador.
-    const role: AgentRole = PICKABLE_ROLES.some((r) => r.id === input.role) ? input.role! : "designer";
-    const rounds = role === "critic" ? 0 : Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(input.review ?? 0)));
-
     let thread = input.threadId ? this.threads.get(input.threadId) : undefined;
     if (input.threadId && !thread) throw new Error("la conversación ya no existe");
+    // Seguir hablando con el Crítico de variantes: sigue siendo Crítico (solo lectura), sin rondas ni plan.
+    const role: AgentRole = thread?.judge ? "critic" : PICKABLE_ROLES.some((r) => r.id === input.role) ? input.role! : "designer";
+    const rounds = role === "critic" ? 0 : Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(input.review ?? 0)));
     if (thread && thread.provider !== provider.id) throw new Error("esta conversación es de otro agente; abre una nueva");
     if (thread?.status === "running") throw new Error("el agente sigue trabajando; espera o detenlo");
     // Seguir con un agente de grupo parado vuelve a ponerlo a trabajar: cuenta para el tope, como el lanzador.
     // Mismo texto que el lanzador (`launcher.ts`, D9 · 3) cuando no queda sitio.
-    if (thread?.group) {
+    if (thread?.group || thread?.judge) {
       const running = this.runningGrouped();
       if (running >= MAX_RUNNING_GROUP_AGENTS) throw new Error(`Ya hay ${running} agentes trabajando en paralelo; detén alguno para lanzar más.`);
     }
     // Seguir hablando con un agente en paralelo conserva su grupo y sus reglas (D1/D5): sin plan, sin documentos.
     // `group` y `agentName` nunca salen de `input`: solo los pone `sendGrouped`.
-    const settings = thread?.group ? groupSettings(parsed) : parsed;
+    const settings = thread?.judge ? judgeSettings(parsed) : thread?.group ? groupSettings(parsed) : parsed;
     // Antes de tocar nada: un adjunto inválido no deja rastro en la conversación.
     const attachments = await this.resolveAttachments(requested);
     const images = await this.loadImages(provider.id, attachments);
@@ -304,18 +314,160 @@ export class AgentRunner extends EventEmitter {
       settings,
       group: checked,
     };
-    this.reserved.delete(name);
-    this.threads.set(thread.id, thread);
-    this.prune();
     push(thread, { kind: "user", text: prompt, role, ...(attachments.length ? { attachments } : {}) });
-
-    const ctx = await this.opts.context();
-    if (input.withSelection === false) ctx.selection = [];
-    const message = turnMessage(ctx, attachments, text);
+    // El hilo solo se registra con el turno listo para arrancar: si el contexto o los argumentos fallan, no queda
+    // un hilo de grupo a medio crear (con zona y nombre) y el nombre vuelve a estar libre.
+    let message: string;
+    try {
+      const ctx = await this.opts.context();
+      if (input.withSelection === false) ctx.selection = [];
+      message = turnMessage(ctx, attachments, text);
+    } catch (err) {
+      this.reserved.delete(name);
+      throw err;
+    }
+    if ([...this.threads.values()].some((t) => t.agentName === name)) {
+      this.reserved.delete(name);
+      throw new Error(`ya hay una conversación con el nombre «${name}»`);
+    }
     if (rounds > 0) this.plans.set(thread.id, { designer: role, task: prompt, rounds, round: 0, ...(attachments.length ? { attachments } : {}) });
     thread.reviewLeft = rounds || undefined;
-    await this.turn(thread, role, message, false, images);
+    await this.startNewThread(thread, name, role, message, images);
     return thread;
+  }
+
+  /**
+   * Registra un hilo nuevo y arranca su primer turno. Si el turno no llega a lanzar el proceso (argumentos
+   * inválidos, error al lanzar), el hilo se quita sin rastro y el nombre queda libre; luego se relanza el error.
+   */
+  private async startNewThread(thread: Thread, name: string, role: AgentRole, message: string, images: readonly TurnImage[]) {
+    this.reserved.delete(name);
+    this.threads.set(thread.id, thread);
+    try {
+      await this.turn(thread, role, message, false, images);
+    } catch (err) {
+      if (!this.procs.has(thread.id) && this.threads.get(thread.id) === thread) {
+        this.threads.delete(thread.id);
+        this.plans.delete(thread.id);
+        this.planning.delete(thread.id);
+      }
+      throw err;
+    }
+    this.prune();
+  }
+
+  /**
+   * Turno del Crítico de variantes (spec 019 · V6). El juez es un hilo propio con `judge` (no es miembro: sin
+   * `group` ni zona), rol Crítico (`READ_TOOLS`) y ajustes de solo lectura. Si el grupo ya tiene juez, es un turno
+   * nuevo en ese hilo (`name` se ignora y se libera); si está trabajando → «El Crítico ya está puntuando». Si no,
+   * un hilo nuevo con `name` (reservado con `reserveNames(1)`). `prompt` es el texto del turno (`judgeBrief`);
+   * `input.prompt`, si llega, es lo que se guarda como mensaje visible. Proveedor y ajustes salen de `input` al
+   * crear; adjuntos, rol, rondas y `threadId` se ignoran. Cuenta para el tope de 6 trabajando.
+   */
+  async sendJudge(input: SendInput, link: JudgeLink, name: string, prompt: string): Promise<ChatThread> {
+    const checked = parseJudgeLink(link);
+    if (!checked) throw new Error("juez de variantes no válido");
+    const members = [...this.threads.values()].filter((t) => t.group?.id === checked.groupId);
+    // El juez solo existe para un grupo de variantes vivo, del mismo origen (un editor no puntúa grupos MCP).
+    if (!members.length || members.some((t) => t.group!.mode !== "variants" || t.group!.origin !== checked.origin)) throw new Error("Ese grupo no existe");
+    const text = String(prompt ?? "").trim();
+    if (!text) throw new Error("falta el encargo del Crítico");
+    if (text.length > MAX_PROMPT) throw new Error(`el mensaje es demasiado largo (${text.length.toLocaleString("es")} caracteres; máx. ${MAX_PROMPT.toLocaleString("es")})`);
+    const visible = String(input.prompt ?? "").trim().slice(0, 2_000) || "Puntúa las variantes y recomienda una";
+    const role: AgentRole = "critic";
+
+    const existing = [...this.threads.values()].find((t) => t.judge?.groupId === checked.groupId);
+    if (existing?.status === "running") throw new Error("El Crítico ya está puntuando");
+    const running = this.runningGrouped();
+    if (running >= MAX_RUNNING_GROUP_AGENTS) throw new Error(`Ya hay ${running} agentes trabajando en paralelo; detén alguno para lanzar más.`);
+
+    if (existing) {
+      if (typeof name === "string" && name && name !== existing.agentName) this.reserved.delete(name);
+      if (!this.bins[existing.provider]) throw new Error(`${PROVIDERS.find((p) => p.id === existing.provider)?.label ?? existing.provider} no está instalado`);
+      const ctx = await this.opts.context();
+      if (input.withSelection === false) ctx.selection = [];
+      const message = turnMessage(ctx, [], text);
+      // Mientras se leía el contexto pudo arrancar otro turno o borrarse la conversación.
+      const current = this.threads.get(existing.id);
+      if (current !== existing) throw new Error("la conversación ya no existe");
+      if (current.status === "running") throw new Error("El Crítico ya está puntuando");
+      // Plazo y firma de un turno MCP nuevo: los del enlace de este turno.
+      existing.judge = checked;
+      delete existing.pendingPlan;
+      this.plans.delete(existing.id);
+      existing.reviewLeft = undefined;
+      const before = existing.items.length;
+      push(existing, { kind: "user", text: visible, role });
+      try {
+        await this.turn(existing, role, message);
+      } catch (err) {
+        if (!this.procs.has(existing.id)) existing.items.splice(before);
+        throw err;
+      }
+      return existing;
+    }
+
+    const provider = PROVIDERS.find((p) => p.id === input.provider);
+    if (!provider) throw new Error(`proveedor desconocido "${input.provider}"`);
+    if (!this.bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
+    const settings = judgeSettings(parseSettings(provider.id, input.settings, input.model));
+    const agentName = typeof name === "string" ? name : "";
+    if (!agentName || parseAgentNames([agentName])[0] !== agentName) throw new Error("nombre de agente no válido");
+    if ([...this.threads.values()].some((t) => t.agentName === agentName)) throw new Error(`ya hay una conversación con el nombre «${agentName}»`);
+
+    const now = new Date().toISOString();
+    const thread: Thread = {
+      id: this.newThreadId(),
+      provider: provider.id,
+      model: settings.model,
+      title: threadTitle(visible),
+      agentName,
+      status: "idle",
+      items: [],
+      sessions: {},
+      createdAt: now,
+      updatedAt: now,
+      settings,
+      judge: checked,
+    };
+    push(thread, { kind: "user", text: visible, role });
+    let message: string;
+    try {
+      const ctx = await this.opts.context();
+      if (input.withSelection === false) ctx.selection = [];
+      message = turnMessage(ctx, [], text);
+    } catch (err) {
+      this.reserved.delete(agentName);
+      throw err;
+    }
+    // Mientras se leía el contexto pudo arrancar otro juez del mismo grupo o coger alguien el nombre.
+    if ([...this.threads.values()].some((t) => t.judge?.groupId === checked.groupId)) {
+      this.reserved.delete(agentName);
+      throw new Error("El Crítico ya está puntuando");
+    }
+    if ([...this.threads.values()].some((t) => t.agentName === agentName)) {
+      this.reserved.delete(agentName);
+      throw new Error(`ya hay una conversación con el nombre «${agentName}»`);
+    }
+    await this.startNewThread(thread, agentName, role, message, []);
+    return thread;
+  }
+
+  /**
+   * Escribe `group.variant.picked` (spec 019 · V7) en todos los hilos del grupo de variantes, guarda y emite.
+   * Devuelve cuántos hilos cambió (0 si el grupo no existe o no es de variantes). `picked` inválido → error.
+   */
+  markPicked(groupId: string, picked: VariantPicked): number {
+    const checked = parseVariantPicked(picked);
+    if (!checked) throw new Error("variante elegida no válida");
+    let n = 0;
+    for (const t of this.threads.values()) {
+      if (t.group?.id !== groupId || t.group.mode !== "variants" || !t.group.variant) continue;
+      t.group = { ...t.group, variant: { ...t.group.variant, picked: { ...checked } } };
+      this.touch(t);
+      n++;
+    }
+    return n;
   }
 
   /**
@@ -351,7 +503,8 @@ export class AgentRunner extends EventEmitter {
       if (t.agentName !== name || !t.group || t.group.docId !== docId) continue;
       // El nombre que se fijó al lanzar: en Lado a lado, cambiar luego de modelo no cambia el contenedor.
       if (t.group.zoneName) return { zoneId: t.group.zoneId, name: t.group.zoneName };
-      const label = t.group.mode === "split" ? (t.group.part ?? "") : modelShortLabel(t.provider, t.model);
+      const label =
+        t.group.mode === "split" ? (t.group.part ?? "") : t.group.mode === "variants" ? (t.group.direction ?? "") : modelShortLabel(t.provider, t.model);
       return { zoneId: t.group.zoneId, name: containerName(name, label) };
     }
     return null;
@@ -374,10 +527,22 @@ export class AgentRunner extends EventEmitter {
     return !!name && [...this.threads.values()].some((t) => t.agentName === name);
   }
 
-  /** Hilos de grupo trabajando ahora (editor + MCP), para el tope de `MAX_RUNNING_GROUP_AGENTS`. */
+  /**
+   * true si la firma es de un Crítico de variantes (un hilo con `judge` con ese nombre): el RPC le rechaza toda
+   * mutación (spec 019 · V6), además de que su turno solo recibe `READ_TOOLS`.
+   */
+  readOnlyOf(agent: string): boolean {
+    const name = nameOf(agent);
+    return !!name && [...this.threads.values()].some((t) => t.agentName === name && !!t.judge);
+  }
+
+  /**
+   * Hilos de grupo y jueces de variantes trabajando ahora (editor + MCP), para el tope de
+   * `MAX_RUNNING_GROUP_AGENTS`.
+   */
   runningGrouped(): number {
     let n = 0;
-    for (const t of this.threads.values()) if (t.group && t.status === "running") n++;
+    for (const t of this.threads.values()) if ((t.group || t.judge) && t.status === "running") n++;
     return n;
   }
 
@@ -632,7 +797,7 @@ export class AgentRunner extends EventEmitter {
 
   private settingsOf(thread: Thread): AgentSettings {
     const settings = thread.settings ?? parseSettings(thread.provider, undefined, thread.model);
-    return thread.group ? groupSettings(settings) : settings;
+    return thread.judge ? judgeSettings(settings) : thread.group ? groupSettings(settings) : settings;
   }
 
   /** Lanza el proceso (protegido para que las pruebas lo sustituyan sin lanzar nada). */
@@ -732,6 +897,14 @@ export class AgentRunner extends EventEmitter {
     });
     return this.saving;
   }
+}
+
+/**
+ * Ajustes del Crítico de variantes: solo lectura, sin plan ni exportar ni remotas. Su rol ya le da `READ_TOOLS`;
+ * esto lo mantiene igual aunque un turno siguiente llegue con otros permisos.
+ */
+function judgeSettings(settings: AgentSettings): AgentSettings {
+  return { ...settings, plan: false, permissions: { level: "read", export: false, remoteImages: false } };
 }
 
 /** Nombre de una firma `Nombre · Rol` (los nombres no pueden llevar «·»). */

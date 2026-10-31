@@ -4,6 +4,7 @@ import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from "../
 import { AGENT_NAMES, parseAgentNames, ROLES, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
 import { DEFAULT_MODE, permissionMode, withMode, type PermissionMode } from "./modes.ts";
 import { multiPillLabel } from "./launchModel.ts";
+import type { GroupMode } from "../../../core/agents/group.ts";
 import { decidePlan } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
@@ -510,14 +511,16 @@ export function PlanToggle({ on, available, onToggle }: { on: boolean; available
 
 /**
  * Píldora «3 agentes» de la fila del compositor en modo grupo (spec 017): sustituye a Rol, Modelo y Plan.
- * Siempre activa (`aria-pressed`); pulsarla vuelve a un agente. Bajo 500 px solo `Users` + número.
+ * Con `mode="variants"` dice «3 variantes» (spec 019). Siempre activa (`aria-pressed`); pulsarla vuelve a un
+ * agente. Bajo 500 px solo `Users` + número (el nombre accesible lleva siempre el sustantivo).
  */
-export function MultiPill({ count, onExit }: { count: number; onExit: () => void }) {
+export function MultiPill({ count, mode, onExit }: { count: number; mode?: GroupMode; onExit: () => void }) {
+  const label = multiPillLabel(count, mode);
   return (
     <button
       type="button"
       aria-pressed="true"
-      aria-label={multiPillLabel(count)}
+      aria-label={label}
       data-tip="Volver a un agente"
       onClick={onExit}
       className={`${PILL} bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft`}
@@ -525,7 +528,7 @@ export function MultiPill({ count, onExit }: { count: number; onExit: () => void
       <Users size={13} aria-hidden className="shrink-0" />
       <span className="whitespace-nowrap tabular-nums">
         {count}
-        <span className="@max-[500px]:hidden"> {count === 1 ? "agente" : "agentes"}</span>
+        <span className="@max-[500px]:hidden"> {label.slice(String(count).length + 1)}</span>
       </span>
       <X size={12} aria-hidden className="-mr-0.5 shrink-0 @max-[500px]:hidden" />
     </button>

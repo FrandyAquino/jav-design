@@ -91,9 +91,9 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Herramienta MCP para que un agente externo lance subagentes de diseño (equivalente a `spawn_agents`) (spec 017).
 
 ### 2.2 Variantes ("dame 3 opciones") · `server` `editor`
-- [ ] Generar de 2 a 6 variantes de layout o de estilo de la selección, en frames lado a lado.
-- [ ] Elegir una (las demás se archivan o se borran) y seguir iterando sobre ella.
-- [ ] El Crítico puede puntuar las variantes y recomendar una.
+- [x] Generar de 2 a 6 variantes de layout o de estilo de la selección, en frames lado a lado (pendiente de commit, spec 019).
+- [x] Elegir una (las demás se archivan o se borran) y seguir iterando sobre ella (pendiente de commit, spec 019).
+- [x] El Crítico puede puntuar las variantes y recomendar una (pendiente de commit, spec 019).
 
 ### 2.3 Chat más completo · `editor` `server`
 - [ ] Uso de contexto, tokens y coste estimado por conversación.

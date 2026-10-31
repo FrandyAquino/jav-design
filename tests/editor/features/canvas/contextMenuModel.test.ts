@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { ChatThread } from "../../../../src/core/agents/chat.ts";
 import { applyOps } from "../../../../src/core/operations/ops.ts";
 import { starterDocument } from "../../../../src/core/library/starter.ts";
 import { buildMenu, type MenuItem } from "../../../../src/editor/features/canvas/contextMenuModel.ts";
@@ -102,4 +103,56 @@ test("seleccionar similares: ⌥⌘A, junto a Seleccionar contenedor; deshabilit
   assert.ok(item(buildMenu(doc, ["cta/btn-label"], () => "cta", true), "selectSimilar")!.disabled);
   // Con alguna capa editable, se puede (las internas se ignoran como semilla).
   assert.equal(item(buildMenu(doc, ["cta", "cta/btn-label"], noParent, true), "selectSimilar")!.disabled, undefined);
+});
+
+test("Pedir variantes…: activa con un frame; desactivada con motivo en los demás casos", async () => {
+  const { variantItems } = await import("../../../../src/editor/features/canvas/contextMenuModel.ts");
+  const doc = starterDocument();
+  const frame = doc.pages[0]!.children.find((n) => n.type === "frame" && !n.reusable)!;
+  const ok = variantItems(doc, [frame.id], {}).find((i) => i.action === "requestVariants")!;
+  assert.equal(ok.label, "Pedir variantes…");
+  assert.equal(ok.disabled, undefined);
+  assert.match(variantItems(doc, ["a", "b"], {})[0]!.disabled!, /Selecciona un frame/);
+  assert.ok(variantItems(doc, ["cta"], {})[0]!.disabled, "instancia");
+  assert.ok(variantItems(doc, ["cta/btn-label"], {})[0]!.disabled, "hijo de instancia");
+});
+
+test("Usar esta variante: solo en un contenedor de variante; desactivada si alguien trabaja", async () => {
+  const { variantItems } = await import("../../../../src/editor/features/canvas/contextMenuModel.ts");
+  const doc = starterDocument();
+  const at = "2026-10-30T12:00:00.000Z";
+  const thread = (name: string, i: number, status: "idle" | "running"): ChatThread => ({
+    id: name,
+    provider: "claude",
+    model: "claude-sonnet-5-5",
+    title: name,
+    agentName: name,
+    status,
+    items: [{ id: 0, kind: "assistant", text: "Hecho", at }],
+    sessions: {},
+    createdAt: at,
+    updatedAt: at,
+    group: {
+      id: "gabc",
+      mode: "variants",
+      origin: "editor",
+      index: i,
+      size: 2,
+      color: i,
+      part: `Dirección ${i}`,
+      zoneId: `z${i}`,
+      zoneName: `${name} · Dirección ${i}`,
+      docId: "d1",
+      variant: { sourceId: "cta", sourceName: "Hero", pageId: "p1", axis: "layout", judge: false },
+    },
+  });
+  const idle = Object.fromEntries([thread("Nova", 0, "idle"), thread("Lía", 1, "idle")].map((t) => [t.id, t]));
+  const pick = variantItems(doc, ["z1"], idle, "d1").find((i) => i.action === "pickVariant");
+  assert.ok(pick, "contenedor de variante");
+  assert.equal(pick.disabled, undefined);
+  assert.equal(variantItems(doc, ["cta"], idle, "d1").some((i) => i.action === "pickVariant"), false);
+  assert.equal(variantItems(doc, ["z1"], idle, "otro").some((i) => i.action === "pickVariant"), false);
+  const busy = Object.fromEntries([thread("Nova", 0, "running"), thread("Lía", 1, "idle")].map((t) => [t.id, t]));
+  assert.match(variantItems(doc, ["z1"], busy, "d1").find((i) => i.action === "pickVariant")!.disabled!, /Espera a que terminen/);
+  assert.equal(buildMenu(doc, [], noParent, true).flat().some((i) => i.action === "requestVariants"), false);
 });

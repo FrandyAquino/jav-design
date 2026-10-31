@@ -271,3 +271,42 @@ test("createStyleRpc con assertGroupDoc: se consulta con la firma y el documento
   assert.equal((await srpc.applyStyle({ agent: "Tú", style: "editorial" })).ok, true);
   assert.deepEqual(asked, [["Nova · Diseñador", store.active], ["Tú", store.active]]);
 });
+
+// ── Crítico de variantes (spec 019 · V6): applyStyle con firma de solo lectura ──
+
+test("createStyleRpc con readOnlyOf: el juez no aplica estilos (antes de validar y de la cola); el resto, igual", async () => {
+  const asked: string[] = [];
+  let queued = 0;
+  const exclusive = <T>(_id: string, fn: () => Promise<T> | T) => {
+    queued++;
+    return Promise.resolve(fn());
+  };
+  const srpc = createStyleRpc({
+    store,
+    docId: () => store.active,
+    exclusive,
+    readOnlyOf: (agent) => {
+      asked.push(agent);
+      return agent === "Iris · Crítico";
+    },
+  });
+  const before = await store.get();
+  const message = "El Crítico de variantes solo puede mirar: no cambia el documento.";
+  await assert.rejects(srpc.applyStyle({ agent: "Iris · Crítico", style: "editorial" }), { message });
+  await assert.rejects(srpc.applyStyle({ agent: "Iris · Crítico", style: "nada", overwrite: true }), { message });
+  assert.equal(queued, 0);
+  assert.equal(await store.get(), before, "no hubo commit");
+  // Leer sí.
+  assert.equal((await srpc.getStyle({ agent: "Iris · Crítico", style: "editorial" })).id, "editorial");
+  assert.equal((await srpc.listStyles({ agent: "Iris · Crítico" })).applied, null);
+  assert.equal((await srpc.applyStyle({ agent: "Tú", style: "editorial" })).ok, true);
+  assert.deepEqual(asked, ["Iris · Crítico", "Iris · Crítico", "Tú"]);
+});
+
+test("createRpc pasa readOnlyOf a applyStyle", async () => {
+  const jrpc = createRpc(store, bridge, new AttachmentStore(dir), { readOnlyOf: (agent) => agent.startsWith("Iris") });
+  const before = await store.get();
+  await assert.rejects(jrpc.applyStyle({ agent: "Iris · Crítico", style: "editorial" }), /El Crítico de variantes solo puede mirar/);
+  assert.equal(await store.get(), before);
+  assert.equal(at(await jrpc.applyStyle({ agent: "Lumen · Diseñador", style: "editorial" }), "ok"), true);
+});

@@ -122,3 +122,62 @@ test("relativeTime", () => {
   assert.equal(relativeTime(new Date(NOW - 3 * 3600_000).toISOString(), NOW), "hace 3 h");
   assert.equal(relativeTime("no", NOW), "");
 });
+
+// ── Variantes (spec 019) ─────────────────────────────────────────────
+
+const VINFO = { sourceId: "hero", sourceName: "Hero", pageId: "p1", axis: "layout" as const, judge: true };
+const variant = (name: string, index: number, over: Partial<ChatThread> = {}, g: Partial<ThreadGroup> = {}) =>
+  thread(name, { id: name, ...over }, { mode: "variants", index, color: index, zoneId: `z${index + 1}`, direction: ["Dos columnas", "Tarjetas en rejilla", "Asimétrica editorial"][index], variant: VINFO, ...g });
+const judgeThread = (text: string, over: Partial<ChatThread> = {}): ChatThread =>
+  thread("Otto", { id: "j", judge: { groupId: "gabc", origin: "editor" }, items: [{ ...item("assistant", text), role: "critic" }], ...over });
+const VERDICT = "PUNTUACIÓN Nova: 8/10 — clara\nPUNTUACIÓN Lía: 6,5/10 — densa\nPUNTUACIÓN Bruno: 7/10 — rara\nRECOMENDADA: Nova";
+
+test("variantes: resumen (normal, elegida, MCP) y memberLabel con dirección", () => {
+  const threads = [variant("Nova", 0), variant("Lía", 1), variant("Bruno", 2)];
+  const g = groupOf(threads, "Lía")!;
+  assert.equal(g.mode, "variants");
+  assert.deepEqual(g.members.map((m) => m.label), ["Dos columnas", "Tarjetas en rejilla", "Asimétrica editorial"]);
+  assert.deepEqual(g.members.map((m) => m.zoneId), ["z1", "z2", "z3"]);
+  assert.equal(g.members[0]!.zoneName, "Nova · Dos columnas");
+  assert.equal(groupSummary(g), "Variantes de «Hero» · 3 agentes");
+  const picked = { zoneId: "z1", action: "archive" as const, at: twoMinAgo };
+  const withPick = threads.map((t) => ({ ...t, group: { ...t.group!, variant: { ...VINFO, picked } } }));
+  const gp = groupOf(withPick, "Nova")!;
+  assert.equal(groupSummary(gp), "Variantes de «Hero» · elegida Nova");
+  assert.equal(gp.members[0]!.picked, true);
+  assert.equal(gp.members[1]!.picked, undefined);
+  assert.equal(groupSummary({ ...g, origin: "mcp", by: "Claude Code" }), "Lanzado por Claude Code · Variantes de «Hero» · 3 agentes");
+});
+
+test("variantes: notas, recomendada y nombre accesible derivados del hilo juez", () => {
+  const threads = [variant("Nova", 0), variant("Lía", 1), variant("Bruno", 2), judgeThread(VERDICT)];
+  const g = groupOf(threads, "Nova")!;
+  assert.deepEqual(g.members.map((m) => m.score), [8, 6.5, 7]);
+  assert.deepEqual(g.members.map((m) => !!m.recommended), [true, false, false]);
+  assert.equal(g.variant!.judge!.threadId, "j");
+  assert.equal(g.variant!.judge!.state, "done");
+  assert.equal(memberAccessibleName(g.members[0]!), "Nova · Dos columnas · terminado · 8 de 10 · recomendada por el Crítico");
+  assert.equal(memberAccessibleName(g.members[1]!), "Lía · Tarjetas en rejilla · terminado · 6,5 de 10");
+  assert.equal(memberAccessibleName({ ...g.members[2]!, picked: true }), "Bruno · Asimétrica editorial · terminado · 7 de 10 · elegida");
+  // Desde la conversación del juez también se ve el grupo.
+  assert.equal(groupOf(threads, "j")!.id, "gabc");
+  // Juez trabajando: sin notas y cuenta en «N trabajando».
+  const busy = groupOf([...threads.slice(0, 3), judgeThread(VERDICT, { status: "running" })], "Nova")!;
+  assert.equal(busy.running, 1);
+  assert.equal(busy.variant!.judge!.judgement, null);
+  assert.ok(busy.members.every((m) => m.score === undefined));
+  // Juez sin formato: juicio sin notas.
+  const raw = groupOf([...threads.slice(0, 3), judgeThread("Me gustan todas.")], "Nova")!;
+  assert.deepEqual(raw.variant!.judge!.judgement, { scores: [], recommended: null, inferred: false });
+});
+
+test("variantes: subtítulos de variante, elegida y juez; runningGroupCount con juez", () => {
+  assert.equal(threadSubtitle(variant("Nova", 0), NOW), "Variantes · Dos columnas · hace 2 min");
+  const picked = variant("Nova", 0, {}, { variant: { ...VINFO, picked: { zoneId: "z1", action: "archive", at: twoMinAgo } } });
+  assert.equal(threadSubtitle(picked, NOW), "Variantes · Dos columnas · elegida · hace 2 min");
+  assert.equal(threadSubtitle(judgeThread(VERDICT), NOW), "Crítico de variantes · hace 2 min");
+  const threads = [variant("Nova", 0, { status: "running" }), variant("Lía", 1), judgeThread(VERDICT, { status: "running" })];
+  assert.equal(runningGroupCount(threads), 2);
+  // El juez no tiene color: no ocupa hueco de color.
+  assert.deepEqual(runningGroupColors(threads), [0]);
+});

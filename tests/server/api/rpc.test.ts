@@ -756,3 +756,84 @@ test("documento del grupo: «Tú», un agente sin grupo o sin groupDocOf → tod
   await rpc.openDocument({ agent: NOVA, id: other });
   assert.equal((await store.get(other)).pages[0]!.children[0]!.height, 7);
 });
+
+// ── Crítico de variantes (spec 019 · V6): firma de solo lectura ──────────────────────────────────────
+
+const JUDGE = "Iris · Crítico";
+const READ_ONLY_MSG = "El Crítico de variantes solo puede mirar: no cambia el documento.";
+
+/** RPC con `readOnlyOf` doble (solo Iris es juez) y un documento con «Hero», una variable y un paso de deshacer. */
+async function judged() {
+  const docId = store.active;
+  const asked: string[] = [];
+  const jrpc = createRpc(store, bridge, attachments, {
+    readOnlyOf: (agent) => {
+      asked.push(agent);
+      return agent.split(" · ")[0] === "Iris";
+    },
+  });
+  await jrpc.batch({ agent: "Tú", ops: [{ op: "insert", node: frame("h1", { name: "Hero" }) }], variables: { "color.primary": { type: "color", value: "#2563EB" } } });
+  await jrpc.batch({ agent: "Tú", ops: [{ op: "update", id: "h1", props: { height: 20 } }] });
+  return { jrpc, docId, asked };
+}
+
+test("juez: todos los métodos que mutan se rechazan con el texto de V6 y sin commit", async () => {
+  const { jrpc, docId, asked } = await judged();
+  const listed = JSON.stringify(await store.list());
+  await rejectsUnchanged(docId, () => jrpc.batch({ agent: JUDGE, ops: [{ op: "update", id: "h1", props: { height: 10 } }] }), READ_ONLY_MSG);
+  // Un lote vacío o con adjuntos inexistentes también: el rechazo va antes de validar y de cualquier E/S.
+  await rejectsUnchanged(docId, () => jrpc.batch({ agent: JUDGE, ops: [] }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.batch({ agent: JUDGE, ops: [{ op: "insert", node: { type: "image", id: "i", src: "attachment:nada" } }] }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.setVariables({ agent: JUDGE, variables: { "nuevo.x": { type: "number", value: 1 } } }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.applyStyle({ agent: JUDGE, style: "editorial" }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.importKit({ agent: JUDGE, kit: "shadcn", includeDemo: false }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.undo({ agent: JUDGE }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.redo({ agent: JUDGE }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, async () => jrpc.setFonts({ agent: JUDGE, add: [await interInput()] }), READ_ONLY_MSG);
+  // Exportar: el MCP escribe a disco (path/dir) con lo que devuelve el RPC, que no lo ve; se rechaza siempre.
+  await assert.rejects(jrpc.exportHtml({ agent: JUDGE }), { message: READ_ONLY_MSG });
+  await assert.rejects(jrpc.exportHtml({ agent: JUDGE, id: "h1", path: "/tmp/x.html" }), { message: READ_ONLY_MSG });
+  await assert.rejects(jrpc.exportReact({ agent: JUDGE, id: "h1", dir: "/tmp" }), { message: READ_ONLY_MSG });
+  // Documentos: ni abrir, ni crear, ni importar; el activo y la lista no cambian.
+  const other = await store.create("Otro", "blank");
+  const withOther = JSON.stringify(await store.list());
+  await assert.rejects(jrpc.openDocument({ agent: JUDGE, id: other }), { message: READ_ONLY_MSG });
+  await assert.rejects(jrpc.createDocument({ agent: JUDGE, name: "Nuevo" }), { message: READ_ONLY_MSG });
+  await assert.rejects(jrpc.importDocument({ agent: JUDGE, name: "Importado", content: JSON.stringify(await store.get(docId)) }), { message: READ_ONLY_MSG });
+  assert.equal(store.active, docId);
+  assert.equal(JSON.stringify(await store.list()), withOther);
+  assert.notEqual(withOther, listed);
+  // El paso de deshacer de «Tú» sigue ahí.
+  assert.equal((await store.get(docId)).pages[0]!.children[0]!.height, 20);
+  assert.ok(asked.every((a) => a === JUDGE || a === "Tú"));
+});
+
+test("juez: las lecturas siguen permitidas (getState, getNodes, searchNodes, variables, estilos, captura)", async () => {
+  const { jrpc } = await judged();
+  assert.equal(at(await jrpc.getState({ agent: JUDGE }), "document", "name"), "Prueba");
+  assert.equal(at(await jrpc.getNodes({ agent: JUDGE, ids: ["h1"] }), "nodes", 0, "id"), "h1");
+  assert.equal(at(await jrpc.searchNodes({ agent: JUDGE, query: "hero" }), "total"), 1);
+  assert.equal(at(await jrpc.getVariables({ agent: JUDGE }), "variables", "color.primary", "value"), "#2563EB");
+  assert.ok(Array.isArray(at(await jrpc.listFonts({ agent: JUDGE }), "document")));
+  assert.equal(at(await jrpc.listStyles({ agent: JUDGE }), "total"), 11);
+  assert.equal(at(await jrpc.getStyle({ agent: JUDGE, style: "editorial" }), "id"), "editorial");
+  assert.ok(Array.isArray(at(await jrpc.listDocuments({ agent: JUDGE }), "documents")));
+  assert.ok(typeof at(await jrpc.guidelines({ agent: JUDGE, topic: "workflow" }), "text") === "string");
+  await jrpc.screenshot({ agent: JUDGE, id: "h1" });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { id: "h1", page: store.activePage(), scale: 1, context: 0 } });
+  assert.equal(at(await jrpc.findSpace({ agent: JUDGE }), "y"), 0);
+});
+
+test("juez: «Tú», otro agente o sin readOnlyOf → todo como antes", async () => {
+  const { jrpc, docId } = await judged();
+  await jrpc.batch({ agent: "Nova · Diseñador", ops: [{ op: "update", id: "h1", props: { height: 30 } }] });
+  await jrpc.setVariables({ agent: "Nova · Crítico", variables: { "color.primary": { type: "color", value: "#111111" } } });
+  assert.deepEqual(await jrpc.undo({ agent: "Tú" }), { undone: true });
+  assert.equal(typeof at(await jrpc.exportHtml({ agent: "Tú", id: "h1" }), "html"), "string");
+  await jrpc.batch({ ops: [{ op: "update", id: "h1", props: { height: 40 } }] });
+  assert.equal((await store.get(docId)).pages[0]!.children[0]!.height, 40);
+  // createRpc sin readOnlyOf: la misma firma muta como cualquier agente.
+  await rpc.batch({ agent: JUDGE, ops: [{ op: "update", id: "h1", props: { height: 50 } }] });
+  assert.equal((await store.get(docId)).pages[0]!.children[0]!.height, 50);
+  assert.deepEqual(await rpc.undo({ agent: JUDGE }), { undone: true });
+});

@@ -52,6 +52,16 @@ Si la persona quiere varias partes a la vez o comparar modelos, puedes lanzar de
 
 Límites: solo agentes externos (un agente lanzado por Jav no puede lanzar más); solo grupos lanzados por MCP; cada agente escribe solo dentro de su contenedor, sin deshacer, importar kits, aplicar estilos (`jav_apply_style` se rechaza), cambiar de documento ni tocar páginas, y solo añade variables nuevas.
 
+### Variantes («dame 3 opciones»)
+
+Con `mode: "variants"` cada agente parte de una **copia** de un frame, puesta a su lado, y explora una dirección distinta:
+
+- `jav_spawn_agents`: `mode: "variants"`, `sourceId` (obligatorio: el frame de partida; no una instancia ni un componente principal), `axis` (`"layout"` por defecto o `"style"`), `judge` (por defecto `true`: un Crítico de solo lectura puntúa al terminar), `agents` (2 a 6, cada uno con `direction` de hasta 80 caracteres y, con `axis: "style"`, `style` con un id de `jav_list_styles`), `task` opcional. Sin `target`. Devuelve además `direction`, `style` y `sourceId`.
+- `jav_agents_status`: en grupos de variantes añade `variants` (origen, estado del Crítico, notas, recomendada, elegida).
+- `jav_pick_variant`: `groupId`, `zoneId` de la elegida y `action` (`"archive"` por defecto, o `"delete"`); con nadie trabajando. La elegida ocupa el lugar del original (mismo nombre) y el original y las demás van a la página «Variantes» o se borran, en un solo paso que se deshace con ⌘Z. Solo grupos lanzados por MCP.
+
+Cada agente trabaja solo dentro de su copia y las mismas restricciones del trabajo en paralelo. Un agente lanzado por Jav no puede pedir ni elegir variantes.
+
 ## Ejemplo mínimo
 
 Componente en «Componentes» e instancias en «Pantallas», en un solo lote:

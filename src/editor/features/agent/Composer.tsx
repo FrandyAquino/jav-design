@@ -38,6 +38,7 @@ export function Composer({
   setPrefs,
   multi,
   setMulti,
+  focusKey,
 }: {
   thread: ChatThread | undefined;
   prefs: Prefs;
@@ -45,6 +46,8 @@ export function Composer({
   /** Modo grupo (spec 017): borrador del lanzador, o null con un solo agente. Vive en `AgentChat`. */
   multi: LaunchDraft | null;
   setMulti: (draft: LaunchDraft | null) => void;
+  /** Cambia cuando alguien de fuera abre el lanzador (p. ej. «Pedir variantes…» del menú contextual): foco al texto. */
+  focusKey?: number;
 }) {
   const text = useTray((s) => s.draft);
   const setText = setDraft;
@@ -95,6 +98,10 @@ export function Composer({
     window.addEventListener("jav:prompt", onPrompt);
     return () => window.removeEventListener("jav:prompt", onPrompt);
   }, []);
+
+  useEffect(() => {
+    if (focusKey) input.current?.focus();
+  }, [focusKey]);
 
   useLayoutEffect(() => {
     const el = input.current;
@@ -178,6 +185,10 @@ export function Composer({
     setText("");
   };
 
+  // Conversación de la variante elegida (spec 019 · «Seguir iterando»): su frame ocupa ya el sitio del original.
+  const g = thread?.group;
+  const iterateOn = g?.mode === "variants" && g.variant?.picked?.zoneId === g.zoneId ? g.variant.sourceName : null;
+
   const selected = doc ? selection.map((id) => findResolved(doc, id)?.name ?? id) : [];
   // El plan solo tiene sentido si el agente puede cambiar algo: ni en Solo lectura ni con el Crítico.
   const planAvailable = planAllowed(settings, prefs.role);
@@ -199,6 +210,7 @@ export function Composer({
             showErrors={group.showErrors}
             onExit={() => group.exit()}
             onSubmit={launch}
+            source={group.source}
           />
         )}
         <AttachmentTray />
@@ -225,12 +237,14 @@ export function Composer({
           ref={input}
           rows={2}
           value={text}
-          aria-label={multi ? "Encargo para los agentes" : "Mensaje para el agente"}
+          aria-label={multi ? (multi.mode === "variants" ? "Encargo para las variantes" : "Encargo para los agentes") : "Mensaje para el agente"}
           placeholder={
             multi
               ? taskPlaceholder(multi.mode)
               : planPending
               ? "Aprueba el plan o escribe otro encargo…"
+              : iterateOn
+                ? `Sigue iterando sobre «${iterateOn}»…`
               : planOn
                 ? thread
                   ? "Pide un cambio: primero verás un plan…"
@@ -316,7 +330,7 @@ export function Composer({
           {multi ? (
             <>
               {/* Modo grupo: sin Rol (siempre Diseñador), Modelo (va por fila) ni Plan (no aplica). */}
-              <MultiPill count={multi.rows.length} onExit={() => group.exit()} />
+              <MultiPill count={multi.rows.length} mode={multi.mode} onExit={() => group.exit()} />
               <PermissionsPicker settings={settings} critic={false} onChange={setSettings} />
             </>
           ) : (
@@ -358,9 +372,9 @@ export function Composer({
               </button>
             ) : multi ? (
               <button
-                data-tip={blocker ?? launchLabel(multi.rows.length)}
+                data-tip={blocker ?? launchLabel(multi.rows.length, multi.mode)}
                 data-tip-key={blocker ? undefined : "↵"}
-                aria-label={launchLabel(multi.rows.length)}
+                aria-label={launchLabel(multi.rows.length, multi.mode)}
                 disabled={!!blocker}
                 onClick={launch}
                 className={SEND_BUTTON}

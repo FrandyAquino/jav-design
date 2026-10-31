@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { ChatThread } from "../../../../src/core/agents/chat.ts";
 import { parseLaunchSpec, type ThreadGroup } from "../../../../src/core/agents/group.ts";
 import { defaultSettings } from "../../../../src/core/agents/settings.ts";
+import { defaultStyles } from "../../../../src/core/agents/variants.ts";
 import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
 import {
   DEFAULT_MULTI,
@@ -20,8 +21,19 @@ import {
   roleNote,
   rowColors,
   selectedTarget,
+  directionAriaLabel,
+  directionPlaceholder,
+  modeHelp,
+  multiPillLabel,
+  setAxis,
   setCount,
+  setDirection,
+  setJudge,
   setMode,
+  setRowStyle,
+  styleAriaLabel,
+  taskPlaceholder,
+  variantSource,
   setPart,
   setRowModel,
   setTarget,
@@ -55,7 +67,7 @@ test("lanzador: borrador inicial con lo recordado", () => {
   const d = draftOf("split", 3);
   assert.equal(d.rows.length, 3);
   assert.ok(d.rows.every((r) => key(r) === "claude:claude-sonnet-5-5" && r.part === ""));
-  assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop" });
+  assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive" });
 });
 
 test("lanzador: setCount entre 1 y 6, añade al final y quita las últimas", () => {
@@ -268,7 +280,150 @@ test("colores de las filas: los primeros libres respecto a los grupos que trabaj
 
 test("prefs multi: normalización", () => {
   assert.deepEqual(normalizeMulti(undefined), DEFAULT_MULTI);
-  assert.deepEqual(normalizeMulti({ mode: "compare", count: 9, preset: "mobile" }), { mode: "compare", count: 6, preset: "mobile" });
-  assert.deepEqual(normalizeMulti({ mode: "x", count: 0, preset: "__proto__" }), { mode: "split", count: 1, preset: "desktop" });
+  assert.deepEqual(normalizeMulti({ mode: "compare", count: 9, preset: "mobile" }), { ...DEFAULT_MULTI, mode: "compare", count: 6, preset: "mobile" });
+  assert.deepEqual(normalizeMulti({ mode: "x", count: 0, preset: "__proto__" }), { ...DEFAULT_MULTI, mode: "split", count: 1, preset: "desktop" });
+  // Variantes (spec 019): mínimo 2, eje, juez y acción al elegir; lo inválido vuelve al valor por defecto.
+  assert.deepEqual(normalizeMulti({ mode: "variants", count: 1, axis: "style", judge: false, pickAction: "delete" }), {
+    ...DEFAULT_MULTI,
+    mode: "variants",
+    count: 2,
+    axis: "style",
+    judge: false,
+    pickAction: "delete",
+  });
+  assert.deepEqual(normalizeMulti({ axis: "color", judge: "sí", pickAction: "rm" }), DEFAULT_MULTI);
   assert.deepEqual(normalizeMulti({ count: "4" }), DEFAULT_MULTI);
+});
+
+// ── Variantes (spec 019) ─────────────────────────────────────────────
+
+const big = (n: number): JavNode => ({ id: "big", type: "frame", name: "Grande", children: Array.from({ length: n - 1 }, (_, i) => ({ id: `b${i}`, type: "rect" })) });
+const vdoc = docOf([
+  { id: "hero", type: "frame", name: "Hero", width: "fill", height: 600, children: [{ id: "t1", type: "text", text: "Hola" }] },
+  { id: "inst", type: "instance", ref: "card" },
+  { id: "card", type: "frame", name: "Tarjeta", reusable: true },
+  big(800),
+]);
+const variantsOf = (count = 3, axis: "layout" | "style" = "layout", applied: string | null = null) =>
+  initialDraft({ mode: "variants", count, preset: "desktop", axis }, claudeBase, both, { appliedStyle: applied });
+
+test("variantes: setMode sube a 2, setCount 2…6 y contador con sus motivos", () => {
+  const one = draftOf("split", 1);
+  const v = setMode(one, "variants", both);
+  assert.equal(v.mode, "variants");
+  assert.equal(v.rows.length, 2);
+  assert.equal(key(v.rows[1]!), key(v.rows[0]!));
+  assert.equal(setCount(v, 1, both).rows.length, 2);
+  assert.equal(setCount(v, 9, both).rows.length, 6);
+  assert.equal(countDownBlocker(v), "Mínimo 2 variantes");
+  assert.equal(countDownBlocker(setCount(v, 3, both)), null);
+  assert.equal(countUpBlocker(setCount(v, 6, both)), "Máximo 6 agentes");
+  // Recordado en variantes con count 1: el borrador arranca con 2.
+  assert.equal(initialDraft({ mode: "variants", count: 1, preset: "desktop" }, claudeBase, both).rows.length, 2);
+  // Volver a Repartir conserva las filas.
+  assert.equal(setMode(v, "split", both).rows.length, 2);
+});
+
+test("variantes: setAxis reparte defaultStyles sin el aplicado y fila nueva con estilo no usado", () => {
+  const d = setAxis(variantsOf(3, "layout", "editorial"), "style");
+  assert.deepEqual(d.rows.map((r) => r.style), defaultStyles(3, "editorial"));
+  assert.ok(!d.rows.some((r) => r.style === "editorial"));
+  const up = setCount(d, 4, both);
+  assert.equal(up.rows[3]!.style, defaultStyles(4, "editorial")[3]);
+  assert.equal(new Set(up.rows.map((r) => r.style)).size, 4);
+  // Borrador inicial en Estilo: ya con estilos distintos.
+  assert.deepEqual(variantsOf(3, "style").rows.map((r) => r.style), defaultStyles(3));
+  // Elegir uno a mano (aunque se repita) y solo ids del catálogo.
+  assert.equal(setRowStyle(d, 1, d.rows[0]!.style).rows[1]!.style, d.rows[0]!.style);
+  assert.equal(setRowStyle(d, 1, "inventado"), d);
+  // Volver a Layout conserva los estilos para cuando se vuelva.
+  assert.deepEqual(setAxis(setAxis(d, "layout"), "style").rows.map((r) => r.style), d.rows.map((r) => r.style));
+});
+
+test("variantes: dirección recortada, juez y textos", () => {
+  const d = setDirection(variantsOf(), 0, "x".repeat(200));
+  assert.equal(d.rows[0]!.direction.length, 80);
+  assert.equal(setJudge(d, false).judge, false);
+  assert.equal(variantsOf().judge, true);
+  assert.equal(directionPlaceholder(1), "Dos columnas");
+  assert.equal(directionAriaLabel(0), "Dirección de la variante 1");
+  assert.equal(styleAriaLabel(2), "Estilo de la variante 3");
+  assert.equal(multiPillLabel(3, "variants"), "3 variantes");
+  assert.equal(multiPillLabel(3, "split"), "3 agentes");
+  assert.equal(launchLabel(3, "variants"), "Pedir 3 variantes");
+  assert.match(taskPlaceholder("variants"), /^Qué buscas en las variantes \(opcional\)/);
+  assert.equal(modeHelp("variants", { id: "hero", name: "Hero" }), "Cada agente parte de una copia de «Hero» y explora otra dirección.");
+  assert.equal(modeHelp("variants", { problem: "Selecciona un frame para pedir variantes" }), "Selecciona un frame para pedir variantes");
+  assert.equal(modeHelp("split"), "Cada agente diseña una parte en su propio frame.");
+});
+
+test("variantSource: selección vacía o múltiple, texto, instancia, maestro, grande y válido", () => {
+  const pick = "Selecciona un frame para pedir variantes";
+  assert.deepEqual(variantSource(vdoc, [], 3), { problem: pick });
+  assert.deepEqual(variantSource(vdoc, ["hero", "card"], 3), { problem: pick });
+  assert.deepEqual(variantSource(null, ["hero"], 3), { problem: pick });
+  assert.match((variantSource(vdoc, ["t1"], 3) as { problem: string }).problem, /^Las variantes salen de un frame/);
+  assert.match((variantSource(vdoc, ["inst"], 3) as { problem: string }).problem, /^Las variantes salen de un frame/);
+  assert.match((variantSource(vdoc, ["inst/x"], 3) as { problem: string }).problem, /^Las variantes salen de un frame/);
+  assert.match((variantSource(vdoc, ["card"], 3) as { problem: string }).problem, /componente principal/);
+  assert.equal(
+    (variantSource(vdoc, ["big"], 3) as { problem: string }).problem,
+    "«Grande» es demasiado grande para 3 variantes (máx. 2000 capas por paso): pide menos o elige un frame más pequeño",
+  );
+  assert.deepEqual(variantSource(vdoc, ["big"], 2), { id: "big", name: "Grande" });
+  assert.deepEqual(variantSource(vdoc, ["hero"], 3), { id: "hero", name: "Hero" });
+});
+
+test("launchBlocker en variantes: orden de «Experiencia» 8 y encargo vacío permitido", () => {
+  const d = setRowModel(variantsOf(3), 1, "codex", "gpt-6.1-sol");
+  const source = variantSource(vdoc, ["hero"], 3);
+  const steps: [Partial<LaunchContext>, string | null][] = [
+    [{ connected: false, launching: true, uploading: true, source: null, permissions: { level: "read" }, available: { claude: false, codex: false }, runningGrouped: 4 }, "Sin conexión con el servidor"],
+    [{ connected: true }, "Lanzando…"],
+    [{ launching: false }, "Esperando a que suban las imágenes"],
+    [{ uploading: false }, "Selecciona un frame para pedir variantes"],
+    [{ source: variantSource(vdoc, ["inst"], 3) }, "Las variantes salen de un frame: selecciona uno (o envuelve la selección en un frame con ⌘⌥G)"],
+    [{ source }, "Con Solo lectura los agentes no pueden diseñar; elige Editar"],
+    [{ permissions: { level: "design" } }, "Codex no está instalado"],
+    [{ available: { claude: false, codex: true } }, "Claude Code no está instalado"],
+    [{ available: { claude: true, codex: true } }, "Ya hay 4 agentes trabajando en paralelo; puedes lanzar 2 más"],
+    [{ runningGrouped: 3 }, null],
+  ];
+  let acc: Partial<LaunchContext> = { task: "" };
+  for (const [fix, msg] of steps) {
+    acc = { ...acc, ...fix };
+    assert.equal(launchBlocker(d, ctx(acc)), msg);
+  }
+  // Sin `source` en el contexto: lo mismo que sin selección.
+  assert.equal(launchBlocker(variantsOf(2), ctx({ task: "" })), "Selecciona un frame para pedir variantes");
+});
+
+test("toLaunchSpec en variantes: variant con sourceSize, direcciones limpias, sin destino y aceptado por el servidor", () => {
+  let d = variantsOf(3);
+  d = setDirection(d, 0, "  Dos columnas\n");
+  d = setDirection(d, 1, "🎉");
+  d = setJudge(d, false);
+  const spec = toLaunchSpec(d, { ...specInput(d), task: "   ", source: { id: "hero" }, sourceSize: { width: 1439.6, height: 600.2 } });
+  assert.equal(spec.mode, "variants");
+  assert.equal(spec.task, "");
+  assert.equal("target" in spec, false);
+  assert.deepEqual(spec.variant, { sourceId: "hero", axis: "layout", judge: false, sourceSize: { width: 1440, height: 600 } });
+  assert.equal(spec.agents[0]!.direction, "Dos columnas");
+  assert.equal("direction" in spec.agents[1]!, false);
+  assert.ok(spec.agents.every((a) => a.style === undefined && a.part === undefined));
+  const parsed = parseLaunchSpec(JSON.parse(JSON.stringify(spec)));
+  assert.equal(parsed.agents.length, 3);
+  assert.equal(parsed.variant!.judge, false);
+  // Medida fuera de rango: no se envía.
+  assert.equal(toLaunchSpec(d, { ...specInput(d), source: { id: "hero" }, sourceSize: { width: 0, height: 20_000 } }).variant!.sourceSize, undefined);
+  // Estilo: un estilo por agente.
+  const s = setAxis(variantsOf(2), "style");
+  const styled = toLaunchSpec(s, { ...specInput(s), source: { id: "hero" } });
+  assert.deepEqual(styled.agents.map((a) => a.style), defaultStyles(2));
+  assert.deepEqual(parseLaunchSpec(JSON.parse(JSON.stringify(styled))).agents.map((a) => a.style), defaultStyles(2));
+  // En Layout los estilos guardados no viajan.
+  const back = toLaunchSpec(setAxis(s, "layout"), { ...specInput(s), source: { id: "hero" } });
+  assert.ok(back.agents.every((a) => a.style === undefined));
+  assert.equal(multiPrefsOf(s, { pickAction: "delete" }).pickAction, "delete");
+  assert.deepEqual(multiPrefsOf(s), { mode: "variants", count: 2, preset: "desktop", axis: "style", judge: true, pickAction: "archive" });
 });

@@ -1,12 +1,16 @@
-import { AlertCircle, Check, Square } from "lucide-react";
+import { AlertCircle, BadgeCheck, Check, Square, Star } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { ChatThread } from "../../../core/agents/chat.ts";
+import type { PickAction } from "../../../core/agents/variants.ts";
+import { VariantActions } from "./GroupActions.tsx";
 import {
   canStopAll,
   groupOf,
   groupSummary,
   memberAccessibleName,
   runningLabel,
+  scoreLabel,
+  STATE_LABEL,
   stopMemberLabel,
   type GroupMember,
 } from "./groupModel.ts";
@@ -22,7 +26,24 @@ export interface GroupBarProps {
   onStop: (threadId: string) => void;
   /** «Detener todos» → `agent:stopGroup`. */
   onStopAll: (groupId: string) => void;
+  // ── Variantes (spec 019). Opcionales hasta que T11 las cablee; sin ellas los botones se ven pero no envían. ──
+  /** «Puntuar» / «Volver a puntuar» → `agent:judge { groupId }`. */
+  onJudge?: (groupId: string) => void;
+  /**
+   * «Usar «X»» del selector → `agent:pickVariant { groupId, zoneId, action }`. Resuelve con `agent:picked` (el
+   * selector se cierra; abrir el hilo, seleccionar el frame y el aviso con «Deshacer» los hace quien llama) y
+   * rechaza con `agent:error` (el selector sigue abierto; el aviso de error también lo pone quien llama).
+   */
+  onPick?: (groupId: string, zoneId: string, action: PickAction) => Promise<void>;
+  /** «Ver en el canvas» con los frames que existen (en una sola página). Sin él: cambia de página, selecciona y `zoomToSelection`. */
+  onReveal?: (zoneIds: string[]) => void;
+  /** «Las demás» del selector (`prefs.multi.pickAction`) y su cambio; sin ellos, se lee de `loadPrefs()` y no se guarda. */
+  pickAction?: PickAction;
+  onPickActionChange?: (action: PickAction) => void;
 }
+
+/** Chip del Crítico de variantes: «Crítico» con su estado. */
+const judgeAccessibleName = (state: GroupMember["state"]) => `Crítico de variantes · ${STATE_LABEL[state]}`;
 
 function StateIcon({ state }: { state: GroupMember["state"] }) {
   if (state === "done") return <Check size={11} aria-hidden className="shrink-0 text-ok" />;
@@ -38,18 +59,24 @@ function StateIcon({ state }: { state: GroupMember["state"] }) {
  * pero pegados a cada chip con `order`) y «Detener todos».
  * Tres disposiciones según el ancho de la propia barra (container queries; la barra tiene `px-2`):
  * - ≥ 520 px: una sola línea (resumen · vivo · chips · Detener todos).
- * - 312–519 px (panel por defecto de 340): dos líneas; arriba resumen, vivo y «Detener todos» con texto; abajo los chips
- *   a todo el ancho con scroll horizontal.
+ * - 312–519 px (panel por defecto de 340): arriba resumen, vivo y «Detener todos» (con texto; en Variantes en icono,
+ *   para que el resumen y «elegida X» se lean); debajo los chips a todo el ancho con scroll horizontal y, en Variantes,
+ *   una tercera línea con sus acciones alineadas a la derecha (compartir fila con ellas dejaba ~175 px a los chips).
  * - < 312 px (panel ≈ 320): una línea compacta que no crece en alto; el resumen se esconde (sigue en el nombre del grupo),
  *   el vivo queda en el número y «Detener todos» en icono.
  * Los chips que no caben se insinúan con un degradado en el borde (máscara), no con la barra de scroll.
  */
-export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll }: GroupBarProps) {
+export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, ...variantProps }: GroupBarProps) {
   const view = useMemo(() => groupOf(threads, activeThreadId), [threads, activeThreadId]);
   if (!view) return null;
   const summary = groupSummary(view);
   const running = runningLabel(view.running);
-  const activeIndex = Math.max(0, view.members.findIndex((m) => m.threadId === activeThreadId));
+  const judge = view.variant?.judge;
+  const judgeOrder = view.members.length * 2;
+  const tabIds = [...view.members.map((m) => m.threadId), ...(judge ? [judge.threadId] : [])];
+  const activeIndex = Math.max(0, tabIds.indexOf(activeThreadId ?? ""));
+  const anyStop = view.members.some((m) => m.state === "running") || judge?.state === "running";
+  const variants = view.mode === "variants" && !!view.variant;
 
   // Flechas, Inicio y Fin mueven el foco entre chips (activación manual: Enter o Espacio abren la conversación).
   const onTabsKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -87,7 +114,13 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll }:
           </span>
         )}
 
-        <ChipRow contentKey={view.members.map((m) => `${m.threadId}:${m.state}`).join("|")}>
+        {/* Chips y acciones de Variantes. Entre 312 y 519 px van bajo la primera línea (resumen, vivo y «Detener todos»):
+            los chips en su propia línea a todo el ancho, con scroll, y las acciones en otra, a la derecha. Bajo 312 y
+            desde 520 es `contents`: sus hijos se colocan en la línea única de la barra. */}
+        <div className="contents @min-[312px]:order-last @min-[312px]:flex @min-[312px]:min-w-0 @min-[312px]:basis-full @min-[312px]:flex-wrap @min-[312px]:items-center @min-[312px]:gap-x-1 @min-[312px]:gap-y-1 @min-[520px]:contents">
+        <ChipRow
+          contentKey={[...view.members.map((m) => `${m.threadId}:${m.state}:${m.score ?? ""}:${m.recommended ? 1 : 0}:${m.picked ? 1 : 0}`), judge ? `j:${judge.state}` : ""].join("|")}
+        >
           {/* Pestañas y botones Detener en dos contenedores `contents`: el tablist solo tiene pestañas (ARIA) y
               `order` deja cada Detener pegado a su chip. El foco: pestaña activa (flechas entre chips) y luego los Detener. */}
           <div role="tablist" aria-label="Agentes del grupo" onKeyDown={onTabsKeyDown} className="contents">
@@ -103,6 +136,7 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll }:
                   aria-label={memberAccessibleName(m)}
                   data-tip={memberAccessibleName(m)}
                   onClick={() => onOpen(m.threadId)}
+                  data-chip-item=""
                   style={{ order: i * 2 }}
                   className={`flex h-7 max-w-[180px] min-w-0 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
                     active ? "bg-panel-hi text-fg" : "text-muted-hi hover:bg-field hover:text-fg"
@@ -111,32 +145,55 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll }:
                   <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: m.colorVar }} />
                   <span className="max-w-[72px] shrink-0 truncate font-medium">{m.name}</span>
                   <span className={`min-w-0 truncate ${active ? "text-muted-hi" : "text-muted"}`}>{m.label}</span>
-                  <StateIcon state={m.state} />
+                  {/* Nota, estrella y elegida aparecen sin animación: son un cambio de estado, no contenido nuevo. */}
+                  {m.score !== undefined && <span className="shrink-0 text-muted-hi tabular-nums">{scoreLabel(m.score)}</span>}
+                  {m.recommended && <Star size={10} fill="currentColor" aria-hidden className="shrink-0 text-role-critic" />}
+                  {m.picked ? <BadgeCheck size={11} aria-hidden className="shrink-0 text-accent-soft" /> : <StateIcon state={m.state} />}
                 </button>
               );
             })}
+            {judge && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={judge.threadId === activeThreadId}
+                tabIndex={tabIds.length - 1 === activeIndex ? 0 : -1}
+                aria-label={judgeAccessibleName(judge.state)}
+                data-tip={judgeAccessibleName(judge.state)}
+                onClick={() => onOpen(judge.threadId)}
+                data-chip-item=""
+                style={{ order: judgeOrder }}
+                className={`flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
+                  judge.threadId === activeThreadId ? "bg-panel-hi text-fg" : "text-muted-hi hover:bg-field hover:text-fg"
+                }`}
+              >
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-role-critic" />
+                <span className="shrink-0 font-medium">Crítico</span>
+                <StateIcon state={judge.state} />
+              </button>
+            )}
           </div>
-          {view.members.some((m) => m.state === "running") && (
+          {anyStop && (
             <div role="group" aria-label="Detener agentes" className="contents">
               {view.members.map((m, i) =>
-                m.state === "running" ? (
-                  <button
-                    key={m.threadId}
-                    type="button"
-                    aria-label={stopMemberLabel(m.name)}
-                    data-tip={stopMemberLabel(m.name)}
-                    onClick={() => onStop(m.threadId)}
-                    style={{ order: i * 2 + 1 }}
-                    // −2 px: anula el `gap` de la fila para que quede pegado a su chip, como un solo control.
-                    className="-ml-0.5 grid size-6 shrink-0 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-danger/15 hover:text-danger focus-visible:outline-offset-[-2px] motion-reduce:transition-none"
-                  >
-                    <Square size={10} fill="currentColor" aria-hidden />
-                  </button>
-                ) : null,
+                m.state === "running" ? <StopButton key={m.threadId} label={stopMemberLabel(m.name)} order={i * 2 + 1} onClick={() => onStop(m.threadId)} /> : null,
+              )}
+              {judge?.state === "running" && (
+                <StopButton label="Detener al Crítico" order={judgeOrder + 1} onClick={() => onStop(judge.threadId)} />
               )}
             </div>
           )}
         </ChipRow>
+
+        {variants && (
+          <div
+            data-variant-actions=""
+            className="contents @min-[312px]:flex @min-[312px]:basis-full @min-[312px]:items-center @min-[312px]:justify-end @min-[312px]:gap-x-1 @min-[520px]:contents"
+          >
+            <VariantActions view={view} threads={threads} activeThreadId={activeThreadId} {...variantProps} />
+          </div>
+        )}
+        </div>
 
         {canStopAll(view) && (
           <button
@@ -144,10 +201,14 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll }:
             aria-label="Detener todos"
             data-tip="Detener a todos los agentes del grupo"
             onClick={() => onStopAll(view.id)}
-            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[11px] text-danger transition-colors duration-150 hover:bg-danger/15 motion-reduce:transition-none @min-[312px]:flex @min-[312px]:w-auto @min-[312px]:items-center @min-[312px]:gap-1.5 @min-[312px]:px-2"
+            className={`grid h-7 w-7 shrink-0 place-items-center rounded-md text-[11px] text-danger transition-colors duration-150 hover:bg-danger/15 motion-reduce:transition-none ${
+              variants
+                ? "@min-[520px]:flex @min-[520px]:w-auto @min-[520px]:items-center @min-[520px]:gap-1.5 @min-[520px]:px-2"
+                : "@min-[312px]:flex @min-[312px]:w-auto @min-[312px]:items-center @min-[312px]:gap-1.5 @min-[312px]:px-2"
+            }`}
           >
             <Square size={11} fill="currentColor" aria-hidden className="shrink-0" />
-            <span className="hidden whitespace-nowrap @min-[312px]:inline">Detener todos</span>
+            <span className={`hidden whitespace-nowrap ${variants ? "@min-[520px]:inline" : "@min-[312px]:inline"}`}>Detener todos</span>
           </button>
         )}
       </div>
@@ -155,13 +216,57 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll }:
   );
 }
 
-// Ancho del degradado que insinúa chips fuera de la vista.
-const FADE = 20;
+/** «Detener a Nova» / «Detener al Crítico», pegado a su chip por `order`. */
+function StopButton({ label, order, onClick }: { label: string; order: number; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      data-tip={label}
+      onClick={onClick}
+      data-chip-item=""
+      style={{ order }}
+      // −2 px: anula el `gap` de la fila para que quede pegado a su chip, como un solo control.
+      className="-ml-0.5 grid size-6 shrink-0 place-items-center rounded-full text-muted transition-colors duration-150 hover:bg-danger/15 hover:text-danger focus-visible:outline-offset-[-2px] motion-reduce:transition-none"
+    >
+      <Square size={10} fill="currentColor" aria-hidden />
+    </button>
+  );
+}
 
-/** Máscara del borde según haya más chips a la izquierda o a la derecha (estática: sin animación). */
-function fadeMask(left: boolean, right: boolean): CSSProperties | undefined {
-  if (!left && !right) return undefined;
-  const mask = `linear-gradient(to right, ${left ? `transparent, #000 ${FADE}px` : "#000"}, ${right ? `#000 calc(100% - ${FADE}px), transparent` : "#000"})`;
+// Degradado del borde: mínimo para insinuar que hay más; máximo para no comerse el nombre de un chip casi entero.
+const FADE = 20;
+const FADE_MAX = 64;
+// Por debajo de este trozo visible un chip no enseña ni su nombre (solo «• T»): se oculta entero.
+const LEGIBLE = 48;
+
+/** Degradado de un borde, medido desde ese borde: opaco hasta `from` px, transparente desde `to` px. */
+interface Fade {
+  from: number;
+  to: number;
+}
+const NO_FADE: Fade = { from: 0, to: 0 };
+
+/**
+ * Degradado de un borde con más contenido detrás. Si un chip (o su Detener) queda cortado ahí:
+ * - trozo ilegible (< `LEGIBLE`): la rampa termina justo donde empieza el trozo, que queda transparente; lo que
+ *   insinúa «hay más» es el final del chip anterior desvaneciéndose, no un «• T» recortado;
+ * - trozo legible: la rampa cubre el final del trozo (hasta `FADE_MAX`) y deja ver el nombre.
+ */
+function edgeFade(slice: number | null): Fade {
+  if (slice === null) return { from: FADE, to: 0 };
+  if (slice < LEGIBLE) return { from: Math.ceil(slice) + FADE, to: Math.floor(slice) };
+  return { from: Math.min(FADE_MAX, Math.ceil(slice)), to: 0 };
+}
+
+const sameFade = (a: Fade, b: Fade) => a.from === b.from && a.to === b.to;
+
+/** Máscara de los bordes (estática: sin animación). */
+function fadeMask(left: Fade, right: Fade): CSSProperties | undefined {
+  if (!left.from && !right.from) return undefined;
+  const l = left.from ? `transparent ${left.to}px, #000 ${left.from}px` : "#000";
+  const r = right.from ? `#000 calc(100% - ${right.from}px), transparent calc(100% - ${right.to}px)` : "#000";
+  const mask = `linear-gradient(to right, ${l}, ${r})`;
   return { maskImage: mask, WebkitMaskImage: mask };
 }
 
@@ -171,16 +276,27 @@ function fadeMask(left: boolean, right: boolean): CSSProperties | undefined {
  */
 function ChipRow({ contentKey, children }: { contentKey: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
+  const [edges, setEdges] = useState({ left: NO_FADE, right: NO_FADE });
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const update = () => {
       // 1 px de holgura: con zoom el scroll puede quedarse en decimales sin llegar al final exacto.
-      const left = el.scrollLeft > 1;
-      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-      setEdges((e) => (e.left === left && e.right === right ? e : { left, right }));
+      const moreLeft = el.scrollLeft > 1;
+      const moreRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      // Trozo visible del chip (o Detener) que corta cada borde, si lo hay.
+      const box = el.getBoundingClientRect();
+      let sliceLeft: number | null = null;
+      let sliceRight: number | null = null;
+      for (const item of el.querySelectorAll<HTMLElement>("[data-chip-item]")) {
+        const r = item.getBoundingClientRect();
+        if (r.left < box.left - 0.5 && r.right > box.left + 0.5) sliceLeft = r.right - box.left;
+        if (r.left < box.right - 0.5 && r.right > box.right + 0.5) sliceRight = box.right - r.left;
+      }
+      const left = moreLeft ? edgeFade(sliceLeft) : NO_FADE;
+      const right = moreRight ? edgeFade(sliceRight) : NO_FADE;
+      setEdges((e) => (sameFade(e.left, left) && sameFade(e.right, right) ? e : { left, right }));
     };
     update();
     el.addEventListener("scroll", update, { passive: true });
@@ -197,7 +313,8 @@ function ChipRow({ contentKey, children }: { contentKey: string; children: React
       ref={ref}
       data-chip-row=""
       style={fadeMask(edges.left, edges.right)}
-      className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden @min-[312px]:order-last @min-[312px]:basis-full @min-[520px]:order-none @min-[520px]:basis-auto"
+      // Entre 312 y 519 px, su propia línea (`basis-full`); en la línea única (< 312 y ≥ 520), lo que sobre.
+      className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] @min-[312px]:basis-full @min-[520px]:basis-0 [&::-webkit-scrollbar]:hidden"
     >
       {children}
     </div>

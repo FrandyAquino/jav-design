@@ -57,9 +57,11 @@ await agents.init();
 
 const hub = new EditorHub(store);
 // Zonas de los agentes en paralelo (spec 017 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
+// El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
 const baseRpc = createRpc(store, hub.bridge, attachments, {
   zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
   groupDocOf: (agent) => agents.groupDocOf(agent),
+  readOnlyOf: (agent) => agents.readOnlyOf(agent),
 });
 const launcher = createLauncher({
   runner: agents,
@@ -70,7 +72,8 @@ const launcher = createLauncher({
     if (e.origin === "mcp") hub.broadcast({ type: "agent:group", groupId: e.groupId, origin: "mcp", by: e.by, count: e.count, threadIds: e.threadIds });
   },
 });
-// Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents (D9 · 2); el WebSocket usa `baseRpc` y lanza con `agent:launch`.
+// Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents/pickVariant (D9 · 2); el WebSocket usa `baseRpc` y lanza,
+// puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.
 const rpc: Rpc = {
   ...baseRpc,
   ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),

@@ -21,7 +21,7 @@ import type { JavDocument, JavNode, JavPage, Variable } from "../../core/model/t
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
 import { historyMessage, pageOpsIn, pageOpsMessage, variablePatchViolations, variablesMessage, zoneMessage, zoneViolations, type Zone } from "../../core/agents/zones.ts";
 import { guidelines } from "./guidelines.ts";
-import { createStyleRpc } from "./styles.ts";
+import { createStyleRpc, READ_ONLY_MESSAGE } from "./styles.ts";
 import type { DocStore } from "../storage/documents.ts";
 
 /**
@@ -278,11 +278,18 @@ export type ZoneOf = (agent: string, docId: string) => Zone | null;
 /** Documento del grupo de una firma (spec 017 · D4); `null` = la firma no es de un agente de grupo. */
 export type GroupDocOf = (agent: string) => string | null;
 
+/** `true` si la firma es de un Crítico de variantes (spec 019 · V6): no puede mutar nada. */
+export type ReadOnlyOf = (agent: string) => boolean;
+
+export { READ_ONLY_MESSAGE };
+
 export interface RpcOptions {
   /** Lo da el runner (`AgentRunner.zoneOf`). Sin él, ninguna firma tiene zona (como antes de 017). */
   zoneOf?: ZoneOf;
   /** Lo da el runner (`AgentRunner.groupDocOf`). Sin él, ninguna firma está atada a un documento. */
   groupDocOf?: GroupDocOf;
+  /** Lo da el runner (`AgentRunner.readOnlyOf`, spec 019 · V6). Sin él, ninguna firma es de solo lectura. */
+  readOnlyOf?: ReadOnlyOf;
 }
 
 /** Rechazo de una escritura de un agente de grupo en otro documento (D4): la zona solo existe en el suyo. */
@@ -304,6 +311,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   /** Zona de la firma del lote en ese documento. Preguntar dentro de `exclusive`, justo antes de leer el documento. */
   const zoneFor = (agent: string, id: string): Zone | null => options.zoneOf?.(agent, id) ?? null;
   const groupDocFor = (agent: string): string | null => options.groupDocOf?.(agent) ?? null;
+  const readOnlyOf = (agent: string): boolean => options.readOnlyOf?.(agent) === true;
+  /**
+   * Un Crítico de variantes solo mira (V6, defensa en profundidad tras `READ_TOOLS`): primera línea de cada
+   * método que muta o escribe fuera del RPC, antes de validar parámetros y de cualquier E/S.
+   */
+  const refuseReadOnly = (p: Params) => {
+    if (readOnlyOf(agentOf(p))) throw new Error(READ_ONLY_MESSAGE);
+  };
   /**
    * Un agente de grupo solo escribe en el documento de su grupo (D4): en otro no tiene zona y sus lotes
    * irían sin restricción. Llamar al principio de cada método que muta, antes de cualquier E/S.
@@ -362,7 +377,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   return {
-    ...createStyleRpc({ store, docId, exclusive, zoneOf: zoneFor, assertGroupDoc }),
+    ...createStyleRpc({ store, docId, exclusive, zoneOf: zoneFor, assertGroupDoc, readOnlyOf }),
     async health() {
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
       return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };
@@ -373,12 +388,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async openDocument(p) {
+      refuseReadOnly(p);
       refuseDocuments(agentOf(p));
       await store.activate(str(p.id, "id"));
       return { active: store.active };
     },
 
     async createDocument(p) {
+      refuseReadOnly(p);
       refuseDocuments(agentOf(p));
       const id = await store.create(str(p.name, "name"), typeof p.template === "string" ? p.template : "blank");
       await store.activate(id);
@@ -386,6 +403,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async importDocument(p) {
+      refuseReadOnly(p);
       refuseDocuments(agentOf(p));
       const { id, dropped } = await store.importDocument(str(p.content, "content"), str(p.name, "name"));
       await store.activate(id);
@@ -461,6 +479,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async batch(p) {
+      refuseReadOnly(p);
       const id = docId(p);
       const agent = agentOf(p);
       await assertGroupDoc(agent, id);
@@ -512,6 +531,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     /** `{ variables?, themes? }` (al menos uno) → un solo commit. Devuelve los avisos (alias que quedan rotos…). */
     async setVariables(p) {
+      refuseReadOnly(p);
       const patch = variablesPatchOf(p);
       if (!patch) throw new Error('falta "variables" o "themes"');
       const id = docId(p);
@@ -532,6 +552,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
      * → un commit. El formato sale de los magic bytes y el id del SHA-256 de los bytes.
      */
     async setFonts(p) {
+      refuseReadOnly(p);
       refuseDocuments(agentOf(p));
       const add = fontInputs(p.add);
       const remove = fontIds(p.remove);
@@ -627,6 +648,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async exportHtml(p) {
+      refuseReadOnly(p);
       const id = docId(p);
       const doc = await store.get(id);
       if (typeof p.id === "string" && p.id) return { html: exportHtml(doc, { id: p.id }) };
@@ -634,6 +656,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async exportReact(p) {
+      refuseReadOnly(p);
       const doc = await store.get(docId(p));
       return exportReact(doc, str(p.id, "id"));
     },
@@ -643,6 +666,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async importKit(p) {
+      refuseReadOnly(p);
       const id = docId(p);
       const kitId = str(p.kit, "kit");
       const agent = agentOf(p);
@@ -657,6 +681,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async undo(p) {
+      refuseReadOnly(p);
       const id = docId(p);
       const agent = agentOf(p);
       await assertGroupDoc(agent, id);
@@ -664,6 +689,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async redo(p) {
+      refuseReadOnly(p);
       const id = docId(p);
       const agent = agentOf(p);
       await assertGroupDoc(agent, id);

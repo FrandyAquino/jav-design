@@ -1,5 +1,6 @@
 import type { WebSocket } from "ws";
 import type { AgentProvider, AgentRole } from "../../core/agents/chat.ts";
+import { isPickAction } from "../../core/agents/variants.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import type { Variable } from "../../core/model/types.ts";
@@ -53,6 +54,10 @@ export type EditorMessage =
   /** Varios agentes en paralelo (spec 017 · D12): `spec` es un `LaunchSpec` sin validar; lo valida el lanzador. */
   | { type: "agent:launch"; ref: string; spec: unknown }
   | { type: "agent:stopGroup"; groupId: string }
+  /** Crítico de variantes a mano (spec 019 · V6): responde `agent:judging {ref, threadId}` o `agent:error`. */
+  | { type: "agent:judge"; ref: string; groupId: string }
+  /** «Usar esta variante» (V7): responde `agent:picked` o `agent:error`. Solo grupos lanzados desde el editor. */
+  | { type: "agent:pickVariant"; ref: string; groupId: string; zoneId: string; action: string }
   | { type: "agent:plan"; threadId: string; approve: boolean; note?: string }
   | { type: "agent:stop"; threadId: string }
   | { type: "agent:remove"; threadId: string }
@@ -64,7 +69,7 @@ interface Deps {
   store: DocStore;
   agents: AgentRunner;
   /** Lanzador de grupos (el mismo que usa `spawnAgents` del MCP, con los mismos topes). */
-  launcher: Pick<Launcher, "launch" | "stopGroup">;
+  launcher: Pick<Launcher, "launch" | "stopGroup" | "judge" | "pick">;
 }
 
 /** Lo que hace el editor pasa por el mismo RPC que los agentes, firmado como "Tú". */
@@ -72,6 +77,19 @@ const USER = "Tú";
 
 /** `ref` solo sirve para emparejar la respuesta: corto y sin estructura. */
 const refOf = (raw: unknown): string | null => (typeof raw === "string" ? raw.slice(0, 64) : null);
+
+// Mismos formatos que `core/agents/group.ts` (ids de grupo y de nodo): lo que no encaja no llega al lanzador.
+const GROUP_ID = /^g[a-z0-9]{1,31}$/;
+const NODE_ID = /^[\w-]{1,128}$/;
+const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
+const PICK_ACTION_MESSAGE = 'acción desconocida: usa "archive" (archivar) o "delete" (borrar)';
+
+function groupIdOf(raw: unknown): string {
+  if (typeof raw !== "string" || !GROUP_ID.test(raw)) throw new Error(GROUP_NOT_FOUND);
+  return raw;
+}
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
  * `SendInput` campo a campo: nada de `...msg`, así `group`, `agentName` u otras claves que mande un cliente
@@ -192,6 +210,49 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher }
           if (!(err instanceof Error && err.message === GROUP_NOT_FOUND)) throw err;
         }
         return;
+      case "agent:judge": {
+        const ref = refOf(msg.ref);
+        let result: Awaited<ReturnType<typeof launcher.judge>>;
+        try {
+          result = await launcher.judge(groupIdOf(msg.groupId), "editor");
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: errorText(err) }));
+          throw err;
+        }
+        // Solo a quien lo pidió; el hilo del juez llega a todos por `agent:thread`.
+        ws.send(JSON.stringify({ type: "agent:judging", ref, threadId: result.threadId }));
+        return;
+      }
+      case "agent:pickVariant": {
+        const ref = refOf(msg.ref);
+        let result: Awaited<ReturnType<typeof launcher.pick>>;
+        let groupId: string;
+        try {
+          // Campo a campo: el cliente solo da grupo, elegida y acción; qué se mueve o borra sale de los hilos del grupo.
+          groupId = groupIdOf(msg.groupId);
+          const zoneId = msg.zoneId;
+          if (typeof zoneId !== "string" || !NODE_ID.test(zoneId) || RESERVED_IDS.has(zoneId)) throw new Error("Esa variante no es de este grupo");
+          const action: unknown = msg.action;
+          if (!isPickAction(action)) throw new Error(PICK_ACTION_MESSAGE);
+          result = await launcher.pick(groupId, zoneId, action, "editor");
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: errorText(err) }));
+          throw err;
+        }
+        ws.send(
+          JSON.stringify({
+            type: "agent:picked",
+            ref,
+            groupId,
+            threadId: result.threadId,
+            zoneId: result.zoneId,
+            action: result.action,
+            archived: result.archived,
+            deleted: result.deleted,
+          }),
+        );
+        return;
+      }
       case "agent:plan":
         return agents.decidePlan(msg.threadId, msg.approve === true, typeof msg.note === "string" ? msg.note : "");
       case "agent:stop":

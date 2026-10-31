@@ -53,7 +53,11 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                   }}
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
-                    {t.group && <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: groupColorVar(t.group.color) }} />}
+                    {t.group ? (
+                      <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: groupColorVar(t.group.color) }} />
+                    ) : t.judge ? (
+                      <span aria-hidden className="size-2 shrink-0 rounded-full bg-role-critic" />
+                    ) : null}
                     <span className="truncate text-[12px] text-fg">{t.title}</span>
                   </span>
                   <span className="block truncate text-[11px] text-muted">

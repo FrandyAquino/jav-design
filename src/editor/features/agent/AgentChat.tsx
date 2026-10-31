@@ -1,7 +1,8 @@
 import { History, MessageSquarePlus } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { PickAction } from "../../../core/agents/variants.ts";
 import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts";
-import { stopAgent, stopGroup } from "../../services/net.ts";
+import { judgeVariants, showError, stopAgent, stopGroup } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ActivityList } from "./ActivityList.tsx";
 import { Composer } from "./Composer.tsx";
@@ -11,6 +12,21 @@ import { GroupBar } from "./GroupBar.tsx";
 import type { LaunchDraft } from "./launchModel.ts";
 import { ThreadMenu } from "./ThreadMenu.tsx";
 import { type Prefs, loadPrefs, savePrefs } from "./prefs.ts";
+import { onVariantsRequest } from "./variantsIntent.ts";
+import { pickAndFollow } from "./pickFlow.ts";
+import { variantsDraft } from "./useGroupLaunch.ts";
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** «Puntuar»: el hilo juez llega por `agent:thread`; el error ya sale como aviso del servidor (se repite igual). */
+function judge(groupId: string) {
+  judgeVariants(groupId).catch((err: unknown) => showError(errorText(err)));
+}
+
+/** «Usar «X»» del selector (spec 019 · V7): lo de después de elegir es `pickAndFollow`, compartido con el menú contextual. */
+async function pick(groupId: string, zoneId: string, action: PickAction): Promise<void> {
+  await pickAndFollow(groupId, zoneId, action);
+}
 
 export function AgentChat() {
   const [view, setView] = useState<"chat" | "activity">("chat");
@@ -24,6 +40,23 @@ export function AgentChat() {
   useEffect(() => {
     if (activeId) setMulti(null);
   }, [activeId]);
+  // Lo último de las preferencias para el oyente de «Pedir variantes…», que se suscribe una sola vez.
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  // Foco al texto cuando el lanzador se abre desde fuera del compositor.
+  const [focusKey, setFocusKey] = useState(0);
+  // «Pedir variantes…» (menú contextual): conversación nueva con el lanzador en Variantes sobre la selección.
+  useEffect(
+    () =>
+      onVariantsRequest(() => {
+        const s = useEditor.getState();
+        s.setActiveThread(null);
+        setView("chat");
+        setMulti(variantsDraft(prefsRef.current, s.providers, s.doc));
+        setFocusKey((k) => k + 1);
+      }),
+    [],
+  );
 
   // Bandeja y borrador son por hilo (viven en el store de adjuntos, fuera del compositor, para sobrevivir a la vista de
   // actividad): al cambiar de conversación se muestra la de ese hilo y las imágenes no viajan a otro agente.
@@ -68,16 +101,20 @@ export function AgentChat() {
             onOpen={(id) => useEditor.getState().setActiveThread(id)}
             onStop={stopAgent}
             onStopAll={stopGroup}
+            onJudge={judge}
+            onPick={pick}
+            pickAction={prefs.multi.pickAction}
+            onPickActionChange={(pickAction) => setPrefs({ multi: { ...prefs.multi, pickAction } })}
           />
           {thread ? <Conversation key={thread.id} thread={thread} /> : (
             <EmptyChat
               role={multi ? "designer" : prefs.role}
               prefs={prefs}
               setPrefs={setPrefs}
-              group={multi ? { mode: multi.mode, count: multi.rows.length, rounds: prefs.review } : null}
+              group={multi ? { mode: multi.mode, count: multi.rows.length, rounds: prefs.review, judge: multi.judge } : null}
             />
           )}
-          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} />
+          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey} />
         </>
       )}
     </div>

@@ -32,7 +32,12 @@ export interface StyleRpcDeps {
   zoneOf?: (agent: string, docId: string) => Zone | null;
   /** Lanza si la firma es de un agente de grupo y `docId` no es el de su grupo (D4). Sin él, no se comprueba. */
   assertGroupDoc?: (agent: string, docId: string) => Promise<void>;
+  /** `true` si la firma es de un Crítico de variantes (spec 019 · V6): no muta nada. Sin él, nadie es de solo lectura. */
+  readOnlyOf?: (agent: string) => boolean;
 }
+
+/** Rechazo de cualquier mutación firmada por un Crítico de variantes (spec 019 · V6, defensa en profundidad). */
+export const READ_ONLY_MESSAGE = "El Crítico de variantes solo puede mirar: no cambia el documento.";
 
 /**
  * Rechazo de `applyStyle` con zona (spec 017 · D4, defensa en profundidad): el estilo escribe variables
@@ -75,7 +80,7 @@ const optionalString = (v: unknown, name: string): string | undefined => {
 /** `style.id` es dato del usuario: en el feed, una sola línea y como mucho 64 caracteres. */
 const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ").slice(0, 64);
 
-export function createStyleRpc({ store, docId, exclusive, zoneOf, assertGroupDoc }: StyleRpcDeps) {
+export function createStyleRpc({ store, docId, exclusive, zoneOf, assertGroupDoc, readOnlyOf }: StyleRpcDeps) {
   return {
     async listStyles(p: Params): Promise<{ styles: StyleSummary[]; total: number; tags: { tag: StyleTag; count: number }[]; applied: string | null }> {
       const tag = optionalString(p.tag, "tag");
@@ -92,9 +97,11 @@ export function createStyleRpc({ store, docId, exclusive, zoneOf, assertGroupDoc
     },
 
     async applyStyle(p: Params): Promise<ApplyStyleResult> {
+      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+      // Antes que nada (también que validar parámetros): el juez no muta, se equivoque o no.
+      if (readOnlyOf?.(agent)) throw new Error(READ_ONLY_MESSAGE);
       const style = styleById(styleParam(p.style))!;
       const overwrite = p.overwrite === true;
-      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
       const id = docId(p);
       await assertGroupDoc?.(agent, id);
       return exclusive(id, async () => {

@@ -79,7 +79,7 @@ test("permisos: ninguna combinación concede las herramientas de lanzar agentes"
               const tools = toolsFor({ level, export: exp, remoteImages }, role, planning, grouped);
               for (const spawn of SPAWN_TOOLS) assert.ok(!tools.includes(spawn), `${spawn} en ${role}/${level}`);
             }
-  assert.deepEqual([...SPAWN_TOOLS], ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents"]);
+  assert.deepEqual([...SPAWN_TOOLS], ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents", "jav_pick_variant"]);
 });
 
 test("groupSettings: sin plan, documents → design y read es un error", () => {

@@ -1,5 +1,6 @@
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import type { LaunchSpec } from "../../core/agents/group.ts";
+import type { PickAction } from "../../core/agents/variants.ts";
 import type { AgentProvider, AgentRole, AttachmentType, ChatAttachment, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
@@ -25,6 +26,8 @@ type ServerMessage =
   | { type: "agent:error"; ref: string; message: string }
   | { type: "agent:launched"; ref: string; groupId: string; threadIds: string[] }
   | { type: "agent:group"; groupId: string; origin: "mcp"; by: string; count: number; threadIds: string[] }
+  | { type: "agent:judging"; ref: string; threadId: string }
+  | { type: "agent:picked"; ref: string; groupId: string; threadId: string; zoneId: string; action: PickAction; archived: number; deleted: number }
   | { type: "presence"; entry: Omit<AgentPresence, "at"> }
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string };
 
@@ -260,6 +263,69 @@ export function launchAgents(spec: LaunchSpec): string {
   return pendingLaunchRef;
 }
 
+// ── Variantes (spec 019 · V8) ──
+
+/** Respuesta de `agent:picked`: la elegida, su hilo y cuántos frames se archivaron o borraron (incluido el original). */
+export interface PickedVariant {
+  groupId: string;
+  threadId: string;
+  zoneId: string;
+  action: PickAction;
+  archived: number;
+  deleted: number;
+}
+
+interface PendingVariant {
+  /** `agent:judging` / `agent:picked`: solo la respuesta del tipo pedido cierra la promesa. */
+  kind: "judge" | "pick";
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+/** `agent:judge` / `agent:pickVariant` sin respuesta, por `ref`. Su `agent:error` (mismo `ref`) las rechaza. */
+const pendingVariants = new Map<string, PendingVariant>();
+/** El lote de elegir es un paso del documento; lanzar al Crítico, reservar un nombre: ninguno tarda tanto. */
+const VARIANT_TIMEOUT_MS = 30_000;
+
+function settleVariant(ref: string, kind: PendingVariant["kind"] | null, result: { ok: true; value: unknown } | { ok: false; error: Error }): boolean {
+  const p = pendingVariants.get(ref);
+  if (!p || (kind && p.kind !== kind)) return false;
+  pendingVariants.delete(ref);
+  clearTimeout(p.timer);
+  if (result.ok) p.resolve(result.value);
+  else p.reject(result.error);
+  return true;
+}
+
+function requestVariant<T>(kind: PendingVariant["kind"], body: Record<string, unknown>, late: string): Promise<T> {
+  if (socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor"));
+  const ref = Math.random().toString(36).slice(2);
+  return new Promise<T>((resolve, reject) => {
+    pendingVariants.set(ref, {
+      kind,
+      resolve: resolve as (value: unknown) => void,
+      reject,
+      timer: setTimeout(() => settleVariant(ref, null, { ok: false, error: new Error(late) }), VARIANT_TIMEOUT_MS),
+    });
+    send({ type: kind === "judge" ? "agent:judge" : "agent:pickVariant", ref, ...body });
+  });
+}
+
+/**
+ * «Puntuar» / «Volver a puntuar»: el Crítico compara las variantes terminadas. Resuelve con el hilo juez
+ * (`agent:judging`; el hilo en sí llega por `agent:thread`) y rechaza con el mensaje de `agent:error`.
+ */
+export const judgeVariants = (groupId: string): Promise<{ threadId: string }> =>
+  requestVariant("judge", { groupId }, "El servidor no confirmó la puntuación a tiempo.");
+
+/**
+ * «Usar esta variante»: un lote deshacible en el servidor. Resuelve con `agent:picked` y rechaza con el mensaje de
+ * `agent:error`. Abrir el hilo, seleccionar el frame y el aviso con «Deshacer» los hace quien llama (barra del
+ * grupo o menú contextual), que sabe el nombre de la variante y si el original existía al pedir.
+ */
+export const pickVariant = (groupId: string, zoneId: string, action: PickAction): Promise<PickedVariant> =>
+  requestVariant("pick", { groupId, zoneId, action }, "El servidor no confirmó la elección a tiempo.");
+
 /** Detiene a todos los agentes de un grupo que sigan trabajando. Detener a uno es `stopAgent`. */
 export const stopGroup = (groupId: string) => send({ type: "agent:stopGroup", groupId });
 
@@ -377,8 +443,26 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       } });
       return;
     case "agent:error":
+      settleVariant(msg.ref, null, { ok: false, error: new Error(typeof msg.message === "string" && msg.message ? msg.message : "El servidor rechazó la petición.") });
       for (const listener of agentErrorListeners) listener(msg.ref, msg.message);
       return;
+    case "agent:judging":
+      if (typeof msg.threadId === "string") settleVariant(msg.ref, "judge", { ok: true, value: { threadId: msg.threadId } });
+      return;
+    case "agent:picked": {
+      if (typeof msg.threadId !== "string" || typeof msg.zoneId !== "string") return;
+      const count = (n: unknown) => (Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : 0);
+      const value: PickedVariant = {
+        groupId: msg.groupId,
+        threadId: msg.threadId,
+        zoneId: msg.zoneId,
+        action: msg.action === "delete" ? "delete" : "archive",
+        archived: count(msg.archived),
+        deleted: count(msg.deleted),
+      };
+      settleVariant(msg.ref, "pick", { ok: true, value });
+      return;
+    }
     case "agent:launched":
       if (!Array.isArray(msg.threadIds)) return;
       if (msg.ref === pendingLaunchRef) {
@@ -469,6 +553,9 @@ export function connect() {
       useEditor.setState({ connected: false });
       for (const ref of [...pendingFonts.keys()]) {
         settleFonts(ref, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar las fuentes.") });
+      }
+      for (const ref of [...pendingVariants.keys()]) {
+        settleVariant(ref, null, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar.") });
       }
       retry = setTimeout(open, 1200);
     };

@@ -7,6 +7,7 @@ import type { AgentRole, ChatThread } from "../../../src/core/agents/chat.ts";
 import { locate } from "../../../src/core/model/tree.ts";
 import { createLauncher, NOT_ACTIVE, TIMEOUT_STATUS, type LauncherTimers } from "../../../src/server/agents/launcher.ts";
 import { AgentRunner } from "../../../src/server/agents/runner.ts";
+import { createAgentsRpc, RECURSION_MESSAGE } from "../../../src/server/api/agentsRpc.ts";
 import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
@@ -470,5 +471,459 @@ test("MCP: el reloj se suelta cuando el agente termina (no corta lo que la perso
     thread.status = "running";
     timers.fire();
     assert.deepEqual(runner.stops, []);
+  });
+});
+
+// ── Variantes (spec 019) ──────────────────────────────────────────────
+
+const hero = {
+  op: "insert",
+  parent: null,
+  node: {
+    type: "frame",
+    id: "h1",
+    name: "Hero",
+    x: 0,
+    y: 40,
+    width: 800,
+    height: 400,
+    children: [
+      { type: "text", id: "h1-title", text: "Título" },
+      { type: "text", id: "h1-sub", text: "Subtítulo" },
+    ],
+  },
+};
+
+const variantsSpec = (extra: Record<string, unknown> = {}, n = 3) => ({
+  mode: "variants",
+  task: "",
+  agents: Array.from({ length: n }, () => ({ provider: "claude" })),
+  variant: { sourceId: "h1", axis: "layout", judge: true },
+  ...extra,
+});
+
+/** Termina el turno de un hilo (como el runner al cerrar el proceso): `idle` y emite. */
+function finish(runner: TestRunner, threadId: string, said = "Listo", stopped = false) {
+  const t = runner.threads.get(threadId)!;
+  t.items.push({ id: t.items.length + 100, kind: "assistant", role: t.judge ? "critic" : "designer", text: said, at: "" });
+  if (stopped) t.items.push({ id: t.items.length + 100, kind: "status", role: "designer", text: "Detenido", at: "" });
+  t.status = "idle";
+  runner.emit("thread", t);
+}
+
+const judgeThreads = (runner: TestRunner) => [...runner.threads.values()].filter((t) => t.judge);
+/** Deja correr la cola del lanzador (el juez automático va encolado). */
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+test("variantes: 3 copias del origen en un lote (un ⌘Z las quita), zonas por bindings, grupo con variant y direction", async () => {
+  await setup(async ({ runner, store, rpc, launcher, events }) => {
+    await rpc.batch({ ops: [hero] });
+    const before = store.activity.length;
+    const result = await launcher.launch(variantsSpec(), "editor");
+    assert.equal(result.sourceId, "h1");
+    assert.equal(store.activity.length, before + 1);
+    assert.equal(store.activity.at(-1)?.agent, "Tú");
+    assert.match(store.activity.at(-1)?.summary ?? "", /Preparar 3 variantes de «Hero»/);
+
+    const doc = await store.get();
+    const page = doc.pages.find((p) => p.id === store.activePage())!;
+    assert.equal(page.children.length, 4);
+    const directions = ["Columna centrada", "Dos columnas", "Tarjetas en rejilla"];
+    for (const [i, a] of result.agents.entries()) {
+      const copy = locate(doc, a.zoneId)!;
+      assert.equal(copy.parent, null);
+      assert.equal(copy.node.name, `${a.name} · ${directions[i]}`);
+      assert.equal(copy.node.children?.length, 2);
+      assert.equal(copy.node.y, 40);
+      assert.notEqual(a.zoneId, "h1");
+      const g = runner.threads.get(a.threadId)!.group!;
+      assert.equal(g.mode, "variants");
+      assert.equal(g.direction, directions[i]);
+      assert.deepEqual(g.variant, { sourceId: "h1", sourceName: "Hero", pageId: page.id, axis: "layout", judge: true });
+      assert.equal(a.direction, directions[i]);
+      assert.equal(runner.zoneOf(`${a.name} · Diseñador`, store.active)?.zoneId, a.zoneId);
+    }
+    assert.deepEqual(page.children.map((n) => n.x), [0, 920, 1840, 2760]);
+    // Encargo vacío → `variantTask` como primer mensaje y en el turno, con el bloque de variantes.
+    const first = runner.threads.get(result.agents[0]!.threadId)!;
+    assert.equal(first.items[0]!.text, "Propón una variante de «Hero» siguiendo tu dirección.");
+    assert.match(runner.launched[0]!.stdin, /\[Variantes · 3 agentes · cambia el layout de «Hero»\]/);
+    assert.match(runner.launched[0]!.stdin, /Propón una variante de «Hero»/);
+    assert.equal(events.length, 1);
+
+    // Un ⌘Z (de la persona) quita las tres copias.
+    await rpc.undo({ agent: "Tú" });
+    assert.equal((await store.get()).pages.find((p) => p.id === store.activePage())!.children.length, 1);
+  });
+});
+
+test("variantes de estilo: estilos por defecto sin repetir y etiqueta del estilo; con dirección, su texto", async () => {
+  await setup(async ({ runner, rpc, launcher }) => {
+    await rpc.batch({ ops: [hero] });
+    const result = await launcher.launch(
+      variantsSpec({ variant: { sourceId: "h1", axis: "style", judge: false }, agents: [{ provider: "claude" }, { provider: "claude", style: "editorial" }, { provider: "claude", direction: "Más cálida" }] }),
+      "mcp",
+      { by: "Claude Code" },
+    );
+    const [a, b, c] = result.agents.map((x) => runner.threads.get(x.threadId)!.group!);
+    assert.ok(a!.style && a!.style !== "editorial");
+    assert.equal(b!.style, "editorial");
+    assert.equal(c!.style, undefined);
+    assert.equal(c!.direction, "Más cálida");
+    assert.equal(result.agents[1]!.style, "editorial");
+    assert.match(runner.launched[1]!.stdin, /jav_get_style\("editorial"\)/);
+  });
+});
+
+test("variantes: origen inexistente, instancia o en otro documento → error y ningún hilo ni frame", async () => {
+  await setup(async ({ runner, store, rpc, launcher }) => {
+    await rpc.batch({
+      ops: [
+        { op: "insert", parent: null, node: { type: "frame", id: "comp", name: "Botón", reusable: true, width: 100, height: 40 } },
+        { op: "insert", parent: null, node: { type: "instance", id: "inst", ref: "comp", x: 400 } },
+      ],
+    });
+    const activity = store.activity.length;
+    await assert.rejects(launcher.launch(variantsSpec({ variant: { sourceId: "nope", axis: "layout", judge: true } }), "editor"), /La selección ya no existe/);
+    await assert.rejects(launcher.launch(variantsSpec({ variant: { sourceId: "inst", axis: "layout", judge: true } }), "editor"), /salen de un frame/);
+    await assert.rejects(launcher.launch(variantsSpec({ variant: { sourceId: "comp", axis: "layout", judge: true } }), "editor"), /componente principal/);
+    // Otro documento: el origen no está en el activo; y lanzar en otro documento sigue siendo NOT_ACTIVE.
+    const other = await store.create("Otro", "blank");
+    await assert.rejects(launcher.launch(variantsSpec(), "editor", { docId: other }), { message: NOT_ACTIVE });
+    await assert.rejects(launcher.launch(variantsSpec(), "editor"), /La selección ya no existe/);
+    assert.equal(runner.threads.size, 0);
+    assert.equal(store.activity.length, activity);
+  });
+});
+
+test("juez automático: con 3 terminadas se lanza una vez, rol Crítico de solo lectura, cuenta en el tope", async () => {
+  await setup(async ({ runner, rpc, launcher }) => {
+    await rpc.batch({ ops: [hero] });
+    const g = await launcher.launch(variantsSpec({ task: "Más clara en móvil" }), "editor");
+    finish(runner, g.agents[0]!.threadId);
+    finish(runner, g.agents[1]!.threadId);
+    await settle();
+    assert.equal(judgeThreads(runner).length, 0);
+    // El estado espera también al juez automático que va a arrancar.
+    finish(runner, g.agents[2]!.threadId);
+    await settle();
+    const judges = judgeThreads(runner);
+    assert.equal(judges.length, 1);
+    const judge = judges[0]!;
+    assert.deepEqual(judge.judge, { groupId: g.groupId, origin: "editor" });
+    assert.equal(judge.group, undefined);
+    assert.equal(judge.status, "running");
+    assert.equal(runner.runningGrouped(), 1);
+    const turn = runner.launched.at(-1)!;
+    assert.equal(turn.role, "critic");
+    assert.match(turn.stdin, /\[Variantes · puntúa y recomienda · 3 variantes de «Hero» \(h1\)\]/);
+    assert.match(turn.stdin, /Encargo de la persona: «Más clara en móvil»/);
+    assert.doesNotMatch(turn.args.join(" "), /jav_batch_design|jav_set_variables|jav_spawn_agents|jav_pick_variant/);
+    assert.equal(runner.readOnlyOf(`${judge.agentName} · Crítico`), true);
+
+    // Al terminar el juez no se lanza otro (una vez).
+    finish(runner, judge.id, "PUNTUACIÓN x: 1/10 — y");
+    runner.emit("thread", runner.threads.get(g.agents[0]!.threadId)!);
+    await settle();
+    assert.equal(judgeThreads(runner).length, 1);
+  });
+});
+
+test("juez automático: también salta si todas terminan antes de que se arme (durante el propio lanzamiento)", async () => {
+  await setup(async ({ runner, rpc, launcher }) => {
+    await rpc.batch({ ops: [hero] });
+    // Cada turno acaba al instante: cuando el lanzador arma el juez ya no queda ningún evento por llegar.
+    runner.keepRunning = false;
+    const g = await launcher.launch(variantsSpec(), "editor");
+    assert.ok(g.agents.every((a) => runner.threads.get(a.threadId)!.status !== "running"));
+    await settle();
+    const judges = judgeThreads(runner);
+    assert.equal(judges.length, 1);
+    assert.equal(judges[0]!.judge?.groupId, g.groupId);
+    // Y solo una vez: otro evento del grupo no lanza otro.
+    runner.emit("thread", runner.threads.get(g.agents[0]!.threadId)!);
+    await settle();
+    assert.equal(judgeThreads(runner).length, 1);
+  });
+});
+
+test("pick: si alguien vuelve a trabajar mientras se lee el documento, no se aplica el lote", async () => {
+  await setup(async (ctx) => {
+    const { runner, store, launcher } = ctx;
+    const g = await doneVariants(ctx);
+    const realGet = store.get.bind(store);
+    const before = store.activity.length;
+    // Una variante recibe un mensaje nuevo justo durante el `await store.get`.
+    let flip: (() => void) | null = () => {
+      runner.threads.get(g.agents[2]!.threadId)!.status = "running";
+    };
+    store.get = async (...args: Parameters<DocStore["get"]>) => {
+      const doc = await realGet(...args);
+      flip?.();
+      flip = null;
+      return doc;
+    };
+    await assert.rejects(launcher.pick(g.groupId, g.agents[0]!.zoneId, "archive", "editor"), /Espera a que terminen o detenlos/);
+    assert.equal(store.activity.length, before);
+    assert.equal(runner.threads.get(g.agents[0]!.threadId)!.group!.variant!.picked, undefined);
+
+    // Lo mismo con el Crítico, que arranca a mano en ese hueco.
+    runner.threads.get(g.agents[2]!.threadId)!.status = "idle";
+    const { threadId } = await launcher.judge(g.groupId, "editor");
+    finish(runner, threadId, "PUNTUACIÓN a: 5/10 — b");
+    flip = () => {
+      runner.threads.get(threadId)!.status = "running";
+    };
+    await assert.rejects(launcher.pick(g.groupId, g.agents[0]!.zoneId, "archive", "editor"), /El Crítico está puntuando; espera o detenlo/);
+    assert.equal(store.activity.length, before);
+  });
+});
+
+test("juez automático: no con 1 terminada y 2 detenidas, ni con judge: false, ni con el tope lleno", async () => {
+  await setup(async ({ runner, rpc, launcher }) => {
+    await rpc.batch({ ops: [hero] });
+    const a = await launcher.launch(variantsSpec(), "editor");
+    finish(runner, a.agents[0]!.threadId);
+    finish(runner, a.agents[1]!.threadId, "", true);
+    finish(runner, a.agents[2]!.threadId, "", true);
+    await settle();
+    assert.equal(judgeThreads(runner).length, 0);
+    await assert.rejects(launcher.judge(a.groupId, "editor"), /al menos 2 variantes terminadas/);
+
+    const b = await launcher.launch(variantsSpec({ variant: { sourceId: "h1", axis: "layout", judge: false } }, 2), "editor");
+    for (const x of b.agents) finish(runner, x.threadId);
+    await settle();
+    assert.equal(judgeThreads(runner).length, 0);
+
+    // Tope lleno al terminar: cada variante termina (sin emitir) mientras otro lanzamiento ocupa su sitio.
+    const c = await launcher.launch(variantsSpec({}, 2), "editor");
+    await launcher.launch(split(["A", "B", "C", "D"]), "editor");
+    const [t0, t1] = c.agents.map((x) => runner.threads.get(x.threadId)!);
+    for (const t of [t0!, t1!]) {
+      t.items.push({ id: 900, kind: "assistant", role: "designer", text: "ok", at: "" });
+      t.status = "idle";
+      await launcher.launch(split(["E"]), "editor");
+    }
+    assert.equal(runner.runningGrouped(), 6);
+    runner.emit("thread", t1!);
+    await settle();
+    assert.equal(judgeThreads(runner).length, 0);
+    // A mano tampoco cabe, con el texto del tope.
+    await assert.rejects(launcher.judge(c.groupId, "editor"), /Ya hay 6 agentes trabajando en paralelo/);
+  });
+});
+
+/** Lanza 3 variantes de «Hero» y las termina todas (sin juez automático salvo `judge`). */
+async function doneVariants(ctx: { runner: TestRunner; rpc: ReturnType<typeof createRpc>; launcher: ReturnType<typeof createLauncher> }, origin: "editor" | "mcp" = "editor", judge = false) {
+  await ctx.rpc.batch({ ops: [hero] });
+  const g = await ctx.launcher.launch(variantsSpec({ variant: { sourceId: "h1", axis: "layout", judge } }), origin, origin === "mcp" ? { by: "Claude Code" } : {});
+  for (const a of g.agents) finish(ctx.runner, a.threadId, `Hecho por ${a.name}`);
+  await settle();
+  return g;
+}
+
+test("judge a mano: con alguien trabajando → error; luego un hilo juez; otra vez mientras puntúa → error; después reutiliza el hilo", async () => {
+  await setup(async ({ runner, rpc, launcher }) => {
+    await rpc.batch({ ops: [hero] });
+    const g = await launcher.launch(variantsSpec({ variant: { sourceId: "h1", axis: "layout", judge: false } }), "editor");
+    await assert.rejects(launcher.judge(g.groupId, "editor"), /Espera a que terminen o detenlos/);
+    for (const a of g.agents) finish(runner, a.threadId);
+    const { threadId } = await launcher.judge(g.groupId, "editor");
+    const judge = runner.threads.get(threadId)!;
+    assert.equal(judge.judge?.groupId, g.groupId);
+    await assert.rejects(launcher.judge(g.groupId, "editor"), /El Crítico ya está puntuando/);
+    // Mientras puntúa no se puede elegir.
+    await assert.rejects(launcher.pick(g.groupId, g.agents[0]!.zoneId, "archive", "editor"), /El Crítico está puntuando; espera o detenlo/);
+    finish(runner, threadId, "PUNTUACIÓN a: 5/10 — b");
+    const again = await launcher.judge(g.groupId, "editor");
+    assert.equal(again.threadId, threadId);
+    assert.equal(judgeThreads(runner).length, 1);
+    // Grupo de otro origen, no de variantes o inexistente.
+    await assert.rejects(launcher.judge(g.groupId, "mcp"), /Ese grupo no existe/);
+    const s = await launcher.launch(split(["A"]), "editor");
+    await assert.rejects(launcher.judge(s.groupId, "editor"), /no es de variantes/);
+  });
+});
+
+test("status().variants: juez con notas y recomendada; trabajando, sin notas; running cuenta al juez", async () => {
+  await setup(async (ctx) => {
+    const { runner, launcher } = ctx;
+    const g = await doneVariants(ctx);
+    assert.deepEqual((await launcher.status(g.groupId)).variants, { sourceId: "h1" });
+    const { threadId } = await launcher.judge(g.groupId, "editor");
+    const working = await launcher.status(g.groupId);
+    assert.equal(working.running, 1);
+    assert.deepEqual(working.variants?.judge, { threadId, status: "running", recommended: null, scores: [] });
+    const [a, b, c] = g.agents.map((x) => x.name);
+    finish(runner, threadId, [`PUNTUACIÓN ${a}: 8/10 — clara`, `PUNTUACIÓN ${b}: 6,5/10 — densa`, `PUNTUACIÓN ${c}: 7/10 — bien`, `RECOMENDADA: ${a}`].join("\n"));
+    const status = await launcher.status(g.groupId);
+    assert.equal(status.running, 0);
+    assert.equal(status.variants?.judge?.status, "done");
+    assert.equal(status.variants?.judge?.recommended, a);
+    assert.deepEqual(status.variants?.judge?.scores.map((s) => s.score), [8, 6.5, 7]);
+  });
+});
+
+test("pick archive: la elegida en el sitio del original, el resto en «Variantes», un commit, markPicked y un ⌘Z real lo deshace", async () => {
+  await setup(async (ctx) => {
+    const { runner, store, rpc, launcher } = ctx;
+    const g = await doneVariants(ctx);
+    const chosen = g.agents[1]!;
+    const page = store.activePage();
+    const before = store.activity.length;
+    const out = await launcher.pick(g.groupId, chosen.zoneId, "archive", "editor");
+    assert.deepEqual(out, { threadId: chosen.threadId, zoneId: chosen.zoneId, action: "archive", archived: 3, deleted: 0 });
+    assert.equal(store.activity.length, before + 1);
+    assert.equal(store.activity.at(-1)?.agent, "Tú");
+    assert.match(store.activity.at(-1)?.summary ?? "", new RegExp(`Usar la variante «${chosen.zoneName}»`));
+
+    const doc = await store.get();
+    const main = doc.pages.find((p) => p.id === page)!;
+    assert.deepEqual(main.children.map((n) => n.id), [chosen.zoneId]);
+    assert.equal(main.children[0]!.name, "Hero");
+    assert.equal(main.children[0]!.y, 40);
+    const archive = doc.pages.find((p) => p.name === "Variantes")!;
+    assert.deepEqual(archive.children.map((n) => n.id), ["h1", g.agents[0]!.zoneId, g.agents[2]!.zoneId]);
+    assert.equal(archive.children[0]!.name, "Hero · original");
+    for (const a of g.agents) assert.deepEqual(runner.threads.get(a.threadId)!.group!.variant!.picked?.zoneId, chosen.zoneId);
+    assert.equal(runner.threads.get(chosen.threadId)!.group!.variant!.picked?.action, "archive");
+    // La conversación de la elegida sigue con su zona.
+    assert.equal(runner.zoneOf(`${chosen.name} · Diseñador`, store.active)?.zoneId, chosen.zoneId);
+
+    // Un solo ⌘Z vuelve al documento de antes del pick (página «Variantes» incluida).
+    await rpc.undo({ agent: "Tú" });
+    const undone = await store.get();
+    assert.equal(undone.pages.some((p) => p.name === "Variantes"), false);
+    assert.deepEqual(undone.pages.find((p) => p.id === page)!.children.map((n) => n.id), ["h1", ...g.agents.map((a) => a.zoneId)]);
+    // `picked` se queda (es solo la etiqueta) y se puede volver a elegir otra.
+    assert.equal(runner.threads.get(chosen.threadId)!.group!.variant!.picked?.zoneId, chosen.zoneId);
+    const other = await launcher.pick(g.groupId, g.agents[0]!.zoneId, "delete", "editor");
+    assert.equal(other.deleted, 3);
+    assert.equal(runner.threads.get(chosen.threadId)!.group!.variant!.picked?.zoneId, g.agents[0]!.zoneId);
+  });
+});
+
+test("pick delete: borra el original y las demás en un lote", async () => {
+  await setup(async (ctx) => {
+    const { store, launcher } = ctx;
+    const g = await doneVariants(ctx);
+    const out = await launcher.pick(g.groupId, g.agents[2]!.zoneId, "delete", "editor");
+    assert.equal(out.deleted, 3);
+    assert.equal(out.archived, 0);
+    const doc = await store.get();
+    assert.deepEqual(doc.pages.find((p) => p.id === store.activePage())!.children.map((n) => [n.id, n.name]), [[g.agents[2]!.zoneId, "Hero"]]);
+    assert.equal(doc.pages.length, 1);
+  });
+});
+
+test("pick: alguien trabajando, zoneId ajeno, acción rara, grupo de otro origen o documento cerrado → error sin tocar nada", async () => {
+  await setup(async ({ runner, store, rpc, launcher }) => {
+    await rpc.batch({ ops: [hero] });
+    const g = await launcher.launch(variantsSpec({ variant: { sourceId: "h1", axis: "layout", judge: false } }), "editor");
+    const activity = store.activity.length;
+    await assert.rejects(launcher.pick(g.groupId, g.agents[0]!.zoneId, "archive", "editor"), /Espera a que terminen o detenlos/);
+    for (const a of g.agents) finish(runner, a.threadId);
+    await assert.rejects(launcher.pick(g.groupId, "h1", "archive", "editor"), /Esa variante no es de este grupo/);
+    await assert.rejects(launcher.pick(g.groupId, "otro", "archive", "editor"), /Esa variante no es de este grupo/);
+    await assert.rejects(launcher.pick(g.groupId, g.agents[0]!.zoneId, "move" as never, "editor"), /Acción desconocida/);
+    await assert.rejects(launcher.pick(g.groupId, g.agents[0]!.zoneId, "archive", "mcp"), /Ese grupo no existe/);
+    await assert.rejects(launcher.pick("gnope", g.agents[0]!.zoneId, "archive", "editor"), /Ese grupo no existe/);
+    // La copia elegida se borró → el texto de V7.
+    await rpc.batch({ ops: [{ op: "delete", id: g.agents[0]!.zoneId }] });
+    await assert.rejects(launcher.pick(g.groupId, g.agents[0]!.zoneId, "archive", "editor"), /El frame de esa variante ya no existe/);
+    // Con otro documento abierto.
+    await store.activate(await store.create("Otro", "blank"));
+    await assert.rejects(launcher.pick(g.groupId, g.agents[1]!.zoneId, "archive", "editor"), /Abre en Jav Design el documento de las variantes/);
+    assert.equal(store.activity.length, activity + 1);
+    for (const a of g.agents) assert.equal(runner.threads.get(a.threadId)!.group!.variant!.picked, undefined);
+  });
+});
+
+test("juez MCP: presupuesto 1, reloj de 20 min, cuenta como grupo MCP vivo; stopGroup lo detiene; dispose suelta su reloj", async () => {
+  await setup(async (ctx) => {
+    const { runner, store, launcher, timers } = ctx;
+    await ctx.rpc.batch({ ops: [hero] });
+    const g = await launcher.launch(
+      variantsSpec({ agents: Array.from({ length: 3 }, () => ({ provider: "claude", settings: { budgetUsd: 4 } })) }),
+      "mcp",
+      { by: "Claude Code" },
+    );
+    for (const a of g.agents) finish(runner, a.threadId);
+    await settle();
+    const judge = judgeThreads(runner)[0]!;
+    assert.equal(judge.settings?.budgetUsd, 1);
+    assert.equal(judge.settings?.permissions.level, "read");
+    assert.equal(judge.judge?.origin, "mcp");
+    assert.equal(judge.judge?.by, "Claude Code");
+    assert.equal(judge.judge?.deadline, new Date(1_000_000 + 20 * 60_000).toISOString());
+    const clock = timers.list.filter((t) => !t.cleared && t.ms === 20 * 60_000);
+    assert.equal(clock.length, 1);
+
+    // Con el juez MCP trabajando, otro lanzamiento MCP choca con «un grupo MCP vivo».
+    await assert.rejects(launcher.launch(split(["X"]), "mcp", { by: "Claude Code" }), new RegExp(`\\(${g.groupId}\\)`));
+    // El reloj vence → se detiene con «Tiempo agotado».
+    clock[0]!.fn();
+    assert.ok(runner.stops.includes(judge.id));
+    assert.equal(judge.items.at(-1)?.text, TIMEOUT_STATUS);
+
+    // stopGroup detiene también al juez.
+    judge.status = "running";
+    assert.deepEqual(launcher.stopGroup(g.groupId, { origin: "mcp" }), [judge.id]);
+    // El juez no es miembro del grupo: no se puede elegir su id.
+    judge.status = "idle";
+    await assert.rejects(launcher.pick(g.groupId, judge.id, "archive", "mcp", { by: "Claude Code" }), /no es de este grupo/);
+    const picked = await launcher.pick(g.groupId, g.agents[0]!.zoneId, "archive", "mcp", { by: "Tú" });
+    assert.equal(picked.archived, 3);
+    // Una firma «Tú» desde el MCP nunca firma el lote.
+    assert.equal(store.activity.at(-1)?.agent, "Jav Agent");
+  });
+});
+
+test("dispose: suelta el juez automático pendiente y su oyente", async () => {
+  await setup(async ({ runner, rpc, launcher, timers }) => {
+    await rpc.batch({ ops: [hero] });
+    const g = await launcher.launch(variantsSpec(), "mcp", { by: "Claude Code" });
+    const listeners = runner.listenerCount("thread");
+    launcher.dispose();
+    assert.equal(runner.listenerCount("thread"), listeners - 2);
+    assert.ok(timers.list.every((t) => t.cleared));
+    for (const a of g.agents) finish(runner, a.threadId);
+    await settle();
+    assert.equal(judgeThreads(runner).length, 0);
+  });
+});
+
+test("RPC de agentes con el lanzador real: pickVariant de un grupo del editor no existe y el juez no puede elegir", async () => {
+  await setup(async (ctx) => {
+    const { runner, launcher } = ctx;
+    const g = await doneVariants(ctx, "editor");
+    const { threadId } = await launcher.judge(g.groupId, "editor");
+    const rpc = createAgentsRpc({ launcher, runner, bridge, enabled: true });
+    await assert.rejects(rpc.pickVariant!({ groupId: g.groupId, zoneId: g.agents[0]!.zoneId, agent: "Claude Code" }), /Ese grupo no existe/);
+    const judgeName = runner.threads.get(threadId)!.agentName!;
+    await assert.rejects(rpc.pickVariant!({ groupId: g.groupId, zoneId: g.agents[0]!.zoneId, agent: `${judgeName} · Crítico` }), { message: RECURSION_MESSAGE });
+    await assert.rejects(rpc.agentsStatus!({ groupId: g.groupId, agent: `${judgeName} · Crítico` }), { message: RECURSION_MESSAGE });
+    assert.equal(runner.threads.get(g.agents[0]!.threadId)!.group!.variant!.picked, undefined);
+  });
+});
+
+test("status con espera: espera también al juez automático (en cola y trabajando)", async () => {
+  await setup(async ({ runner, rpc, launcher }) => {
+    await rpc.batch({ ops: [hero] });
+    const g = await launcher.launch(variantsSpec(), "editor");
+    for (const a of g.agents.slice(0, 2)) finish(runner, a.threadId);
+    let resolved = false;
+    const pending = launcher.status(g.groupId, 30).then((s) => {
+      resolved = true;
+      return s;
+    });
+    finish(runner, g.agents[2]!.threadId);
+    await settle();
+    assert.equal(resolved, false);
+    const judge = judgeThreads(runner)[0]!;
+    finish(runner, judge.id, "RECOMENDADA: nadie");
+    const status = await pending;
+    assert.equal(status.running, 0);
+    assert.equal(status.variants?.judge?.status, "done");
   });
 });

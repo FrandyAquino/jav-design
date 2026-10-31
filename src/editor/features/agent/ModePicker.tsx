@@ -73,7 +73,7 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
                   aria-label="Menos rondas de crítica"
                   disabled={prefs.role === "critic" || prefs.review <= 0}
                   onClick={() => setPrefs({ review: prefs.review - 1 })}
-                  className="grid size-7 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-30"
+                  className="grid size-7 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-40"
                 >
                   <Minus size={12} />
                 </button>
@@ -82,7 +82,7 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
                   aria-label="Más rondas de crítica"
                   disabled={prefs.role === "critic" || prefs.review >= MAX_REVIEW_ROUNDS}
                   onClick={() => setPrefs({ review: prefs.review + 1 })}
-                  className="grid size-7 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-30"
+                  className="grid size-7 place-items-center rounded-full text-muted hover:text-fg disabled:opacity-40"
                 >
                   <Plus size={12} />
                 </button>

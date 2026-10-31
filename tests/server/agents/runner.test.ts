@@ -7,9 +7,9 @@ import { parseSettings } from "../../../src/core/agents/settings.ts";
 import { AGENT_NAMES, threadTitle, type AgentRole, type ChatAttachment, type ChatThread } from "../../../src/core/agents/chat.ts";
 import { buildClaudeArgs, buildCodexArgs, safeSession, type TurnArgsInput } from "../../../src/server/agents/cli.ts";
 import { attachmentsBlock, contextBlock, groupBrief, VERDICT_OK } from "../../../src/server/agents/prompts.ts";
-import { SPAWN_TOOLS } from "../../../src/core/agents/settings.ts";
+import { READ_TOOLS, SPAWN_TOOLS } from "../../../src/core/agents/settings.ts";
 import type { ThreadGroup } from "../../../src/core/agents/group.ts";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { AgentRunner, type AttachmentAccess } from "../../../src/server/agents/runner.ts";
 import { applyClaudeEvent, applyCodexEvent, lastAssistant, shortError } from "../../../src/server/agents/transcript.ts";
 import type { StoredAttachment } from "../../../src/server/storage/attachments.ts";
@@ -739,4 +739,279 @@ test("send: seguir un hilo de grupo parado respeta el tope de 6 trabajando (mism
     await runner.send({ provider: "claude", threadId: idle.id, prompt: "sigue" });
     assert.equal(runner.launched.length, launched + 2);
   });
+});
+
+// ── Variantes (spec 019 · T5) ─────────────────────────────────────────
+
+const vgroup = (over: Partial<ThreadGroup> = {}): ThreadGroup =>
+  group({
+    mode: "variants",
+    part: undefined,
+    direction: "Dos columnas",
+    variant: { sourceId: "h1", sourceName: "Hero", pageId: "p1", axis: "layout", judge: true },
+    ...over,
+  });
+
+/** Grupo de variantes de 3 hilos (Nova, Lía, Bruno) ya terminados. */
+async function seedVariants(runner: TestRunner, over: Partial<ThreadGroup> = {}) {
+  const dirs = ["Dos columnas", "Tarjetas en rejilla", "Asimétrica editorial"];
+  const names = ["Nova", "Lía", "Bruno"];
+  const out: ChatThread[] = [];
+  for (const [i, name] of names.entries()) {
+    out.push(await runner.sendGrouped({ provider: "claude", prompt: "x" }, vgroup({ index: i, color: i, zoneId: `z${i + 1}`, direction: dirs[i], ...over }), name, BRIEF));
+  }
+  return out;
+}
+
+const allowedOf = (args: string[]) => args.filter((a) => a.startsWith("mcp__jav-design__")).map((a) => a.slice("mcp__jav-design__".length)).sort();
+
+test("zoneOf en variantes: el contenedor se llama con la dirección", async () => {
+  await withRunner(async (runner) => {
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, vgroup(), "Nova", BRIEF);
+    assert.deepEqual(runner.zoneOf("Nova · Diseñador", "d1"), { zoneId: "z1abc", name: "Nova · Dos columnas" });
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, vgroup({ index: 1, zoneId: "z2", direction: undefined }), "Lía", BRIEF);
+    assert.deepEqual(runner.zoneOf("Lía · Diseñador", "d1"), { zoneId: "z2", name: "Lía" });
+    // Con el nombre fijado al lanzar, manda ese.
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, vgroup({ index: 2, zoneId: "z3", zoneName: "Bruno · Editorial" }), "Bruno", BRIEF);
+    assert.deepEqual(runner.zoneOf("Bruno · Diseñador", "d1"), { zoneId: "z3", name: "Bruno · Editorial" });
+  });
+});
+
+test("sendJudge: hilo Crítico con judge, solo READ_TOOLS (Claude y Codex) y banderas de confinamiento", async () => {
+  await withRunner(async (runner) => {
+    await seedVariants(runner);
+    const [name] = runner.reserveNames(1, undefined);
+    const judge = await runner.sendJudge(
+      { provider: "claude", prompt: "", settings: { plan: true, permissions: { level: "documents", export: true, remoteImages: true } }, role: "designer", review: 3 } as never,
+      { groupId: "g1abc", origin: "editor" },
+      name!,
+      "[Variantes · puntúa y recomienda · 3 variantes de «Hero» (h1)]",
+    );
+    assert.deepEqual(judge.judge, { groupId: "g1abc", origin: "editor" });
+    assert.equal(judge.group, undefined);
+    assert.equal(judge.agentName, name);
+    assert.equal(judge.settings!.plan, false);
+    assert.equal(judge.settings!.permissions.level, "read");
+    assert.equal(judge.settings!.permissions.export, false);
+    assert.equal(judge.items[0]!.role, "critic");
+    assert.equal(judge.items[0]!.text, "Puntúa las variantes y recomienda una");
+    const turn = runner.launched.at(-1)!;
+    assert.equal(turn.role, "critic");
+    assert.deepEqual(allowedOf(turn.args), [...READ_TOOLS].sort());
+    assert.deepEqual(envOf(turn.args).JAV_ALLOWED_TOOLS!.split(",").sort(), [...READ_TOOLS].sort());
+    assert.equal(envOf(turn.args).JAV_AGENT_NAME, `${name} · Crítico`);
+    assert.ok(turn.args.includes("dontAsk") && turn.args.includes("--strict-mcp-config"));
+    assert.equal(turn.args[turn.args.indexOf("--tools") + 1], "");
+    assert.equal(turn.args[turn.args.indexOf("--setting-sources") + 1], "project");
+    assert.match(turn.stdin, /^\[Contexto de Jav Design .*\]\n\n\[Variantes · puntúa y recomienda/);
+    assert.ok(!turn.args.some((a) => a.includes("puntúa")), "el encargo va por stdin");
+    // Ni zona ni documento de grupo, pero sí agente del chat (no puede lanzar) y de solo lectura.
+    assert.equal(runner.zoneOf(`${name} · Crítico`, "d1"), null);
+    assert.equal(runner.groupDocOf(`${name} · Crítico`), null);
+    assert.equal(runner.isChatAgent(`${name} · Crítico`), true);
+    assert.equal(runner.readOnlyOf(`${name} · Crítico`), true);
+    assert.equal(runner.readOnlyOf("Nova · Diseñador"), false);
+    assert.equal(runner.readOnlyOf("Tú"), false);
+    assert.equal(runner.readOnlyOf(""), false);
+    assert.equal(runner.readOnlyOf(undefined as never), false);
+  });
+  await withRunner(async (runner) => {
+    await seedVariants(runner, { origin: "mcp", by: "Claude Code" });
+    await runner.sendJudge({ provider: "codex", prompt: "" }, { groupId: "g1abc", origin: "mcp", by: "Claude Code" }, "Iris", "puntúa");
+    const codex = runner.launched.at(-1)!;
+    const enabled = codex.args.find((a) => a.startsWith("mcp_servers.jav-design.enabled_tools="))!;
+    for (const t of READ_TOOLS) assert.ok(enabled.includes(`"${t}"`), t);
+    assert.ok(!enabled.includes("jav_batch_design") && !enabled.includes("jav_set_variables") && !enabled.includes("jav_pick_variant"));
+    assert.ok(codex.args.includes("--ignore-user-config"));
+    assert.deepEqual(codex.args.slice(-3), ["-s", "read-only", "-"]);
+  });
+});
+
+test("sendJudge: reutiliza el hilo del grupo; trabajando → error; grupo ajeno o inexistente → error", async () => {
+  await withRunner(async (runner) => {
+    await seedVariants(runner);
+    const first = await runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "Iris", "puntúa 1");
+    const again = await runner.sendJudge({ provider: "claude", prompt: "Vuelve a puntuar" }, { groupId: "g1abc", origin: "editor" }, "Teo", "puntúa 2");
+    assert.equal(again, first);
+    assert.equal(again.agentName, "Iris");
+    assert.equal([...runner.threads.values()].filter((t) => t.judge).length, 1);
+    assert.equal(again.items.filter((i) => i.kind === "user").at(-1)!.text, "Vuelve a puntuar");
+    assert.match(runner.launched.at(-1)!.stdin, /puntúa 2$/);
+    // El nombre que no se usó queda libre.
+    assert.ok(runner.reserveNames(1, "Teo").includes("Teo"));
+
+    runner.keepRunning = true;
+    await runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "Iris", "puntúa 3");
+    const launched = runner.launched.length;
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "Iris", "x"), { message: "El Crítico ya está puntuando" });
+    assert.equal(runner.launched.length, launched);
+    runner.keepRunning = false;
+
+    const size = runner.threads.size;
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "mcp" }, "Vera", "x"), /Ese grupo no existe/);
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g9", origin: "editor" }, "Vera", "x"), /Ese grupo no existe/);
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "../x", origin: "editor" } as never, "Vera", "x"), /no válido/);
+    // Un grupo que no es de variantes no tiene juez.
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, group({ id: "g2" }), "Cris", BRIEF);
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g2", origin: "editor" }, "Vera", "x"), /Ese grupo no existe/);
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "Vera", "  "), /falta el encargo/);
+    assert.equal(runner.threads.size, size + 1);
+  });
+});
+
+test("sendJudge: nombre inválido o en uso y tope de 6 trabajando (el juez cuenta)", async () => {
+  await withRunner(async (runner) => {
+    await seedVariants(runner);
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "-x", "x"), /nombre de agente no válido/);
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "Nova", "x"), /ya hay una conversación/);
+    assert.equal([...runner.threads.values()].some((t) => t.judge), false);
+
+    runner.keepRunning = true;
+    const names = ["Iris", "Teo", "Vera", "Ada", "Leo"];
+    for (const [i, name] of names.entries()) {
+      await runner.sendGrouped({ provider: "claude", prompt: "x" }, group({ id: "g5", index: i, size: 5, zoneId: `y${i}` }), name, BRIEF);
+    }
+    assert.equal(runner.runningGrouped(), 5);
+    await runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "Juez", "x");
+    assert.equal(runner.runningGrouped(), 6, "el juez trabajando cuenta para el tope");
+    // Ya no cabe nadie más: ni otro juez ni seguir un hilo de grupo.
+    runner.keepRunning = false;
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, vgroup({ id: "g7", size: 2, zoneId: "w1" }), "Cris", BRIEF);
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, vgroup({ id: "g7", index: 1, size: 2, zoneId: "w2" }), "Dani", BRIEF);
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g7", origin: "editor" }, "Otro", "x"), {
+      message: "Ya hay 6 agentes trabajando en paralelo; detén alguno para lanzar más.",
+    });
+    assert.equal([...runner.threads.values()].filter((t) => t.judge).length, 1);
+    const nova = [...runner.threads.values()].find((t) => t.agentName === "Nova")!;
+    nova.status = "idle";
+    await assert.rejects(runner.send({ provider: "claude", threadId: nova.id, prompt: "sigue" }), /Ya hay 6 agentes trabajando/);
+  });
+});
+
+test("send sobre el hilo juez: sigue siendo Crítico de solo lectura, sin rondas", async () => {
+  await withRunner(async (runner) => {
+    await seedVariants(runner);
+    const judge = await runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "Iris", "puntúa");
+    await runner.send({ provider: "claude", threadId: judge.id, prompt: "¿y la segunda?", role: "designer", review: 2, settings: { permissions: { level: "documents", export: true } } });
+    const turn = runner.launched.at(-1)!;
+    assert.equal(turn.role, "critic");
+    assert.deepEqual(allowedOf(turn.args), [...READ_TOOLS].sort());
+    assert.equal(judge.settings!.permissions.level, "read");
+    assert.equal(judge.reviewLeft, undefined);
+    assert.deepEqual(judge.judge, { groupId: "g1abc", origin: "editor" });
+  });
+});
+
+test("markPicked: escribe picked en todos los miembros, emite y persiste", async () => {
+  await withRunner(async (runner, _gc, dir) => {
+    const members = await seedVariants(runner);
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, vgroup({ id: "g2", index: 0, size: 1, zoneId: "q1" }), "Cris", BRIEF);
+    const emitted: string[] = [];
+    runner.on("thread", (t: ChatThread) => emitted.push(t.id));
+    const picked = { zoneId: "z2", action: "archive" as const, at: "2026-10-31T10:00:00.000Z" };
+    assert.equal(runner.markPicked("g1abc", picked), 3);
+    for (const m of members) assert.deepEqual(m.group!.variant!.picked, picked);
+    assert.deepEqual(emitted.sort(), members.map((m) => m.id).sort());
+    const other = [...runner.threads.values()].find((t) => t.agentName === "Cris")!;
+    assert.equal(other.group!.variant!.picked, undefined);
+    // Se puede volver a elegir: se sobrescribe.
+    assert.equal(runner.markPicked("g1abc", { ...picked, zoneId: "z3", action: "delete" }), 3);
+    assert.equal(members[0]!.group!.variant!.picked!.zoneId, "z3");
+    assert.throws(() => runner.markPicked("g1abc", { zoneId: "../x", action: "archive", at: picked.at }), /no válida/);
+    assert.throws(() => runner.markPicked("g1abc", { zoneId: "z1", action: "burn" as never, at: picked.at }), /no válida/);
+    assert.equal(runner.markPicked("g404", picked), 0);
+    await runner.save();
+    const saved = JSON.parse(await readFile(join(dir, ".agents.json"), "utf8")) as ChatThread[];
+    assert.deepEqual(saved.find((t) => t.agentName === "Nova")!.group!.variant!.picked, { zoneId: "z3", action: "delete", at: picked.at });
+  });
+});
+
+test(".agents.json: judge válido se conserva (solo lectura); inválido se descarta", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-agents-"));
+  const base = { provider: "claude", model: "claude-sonnet-5-5", title: "x", status: "running", items: [{ id: 1, kind: "user", text: "hola", at: "" }], sessions: {}, createdAt: "", updatedAt: "" };
+  await writeFile(
+    join(dir, ".agents.json"),
+    JSON.stringify([
+      { ...base, id: "t1", agentName: "Iris", judge: { groupId: "g1abc", origin: "editor" }, settings: { model: "claude-sonnet-5-5", plan: true, permissions: { level: "documents", export: true } } },
+      { ...base, id: "t2", agentName: "Teo", judge: { groupId: "../etc", origin: "editor" } },
+      { ...base, id: "t3", agentName: "Vera", judge: "g1abc" },
+      // Juez y miembro a la vez (manipulado): gana el solo lectura y se pierde la zona.
+      { ...base, id: "t4", agentName: "Ada", judge: { groupId: "g1abc", origin: "mcp", by: "Claude Code" }, group: vgroup() },
+    ]),
+  );
+  const runner = new TestRunner(dir, { port: 1, mcp, bins: { claude: "/bin/x" }, context: async () => ({ docId: "d1", docName: "D", selection: [] }) });
+  try {
+    await runner.init();
+    assert.deepEqual(runner.threads.get("t1")!.judge, { groupId: "g1abc", origin: "editor" });
+    assert.equal(runner.threads.get("t1")!.settings!.permissions.level, "read");
+    assert.equal(runner.threads.get("t1")!.settings!.plan, false);
+    assert.equal(runner.threads.get("t2")!.judge, undefined);
+    assert.equal(runner.threads.get("t3")!.judge, undefined);
+    assert.equal(runner.readOnlyOf("Iris · Crítico"), true);
+    assert.equal(runner.readOnlyOf("Teo · Crítico"), false);
+    assert.equal(runner.threads.get("t4")!.group, undefined);
+    assert.equal(runner.readOnlyOf("Ada · Crítico"), true);
+    assert.equal(runner.zoneOf("Ada · Diseñador", "d1"), null);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+class FailingRunner extends TestRunner {
+  failLaunch = false;
+  protected override launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string) {
+    if (this.failLaunch) throw new Error("spawn EACCES");
+    super.launch(thread, role, bin, args, stdin);
+  }
+}
+
+test("sendGrouped: si el contexto o el arranque fallan, no queda hilo a medias y el nombre se libera", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-agents-"));
+  let failContext = true;
+  const runner = new FailingRunner(dir, {
+    port: 1,
+    mcp,
+    bins: { claude: "/bin/claude-test" },
+    context: async () => {
+      if (failContext) throw new Error("editor desconectado");
+      return { docId: "d1", docName: "D", selection: [] };
+    },
+  });
+  const seen: string[] = [];
+  runner.on("thread", (t: ChatThread) => seen.push(t.id));
+  try {
+    const [name] = runner.reserveNames(1, "Nova");
+    assert.equal(name, "Nova");
+    await assert.rejects(runner.sendGrouped({ provider: "claude", prompt: "x" }, group(), "Nova", BRIEF), /editor desconectado/);
+    assert.equal(runner.threads.size, 0);
+    assert.equal(runner.zoneOf("Nova · Diseñador", "d1"), null);
+    assert.equal(runner.isChatAgent("Nova · Diseñador"), false);
+    assert.deepEqual(runner.reserveNames(1, "Nova"), ["Nova"], "el nombre vuelve a estar libre");
+    runner.releaseNames(["Nova"]);
+
+    failContext = false;
+    runner.failLaunch = true;
+    await assert.rejects(runner.sendGrouped({ provider: "claude", prompt: "x", review: 2 }, group(), "Nova", BRIEF), /spawn EACCES/);
+    assert.equal(runner.threads.size, 0);
+    assert.equal(runner.runningGrouped(), 0);
+    assert.deepEqual(seen, []);
+    assert.deepEqual(runner.reserveNames(1, "Nova"), ["Nova"]);
+    runner.releaseNames(["Nova"]);
+
+    // Lo mismo para un juez nuevo.
+    runner.failLaunch = false;
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, vgroup(), "Lía", BRIEF);
+    runner.failLaunch = true;
+    await assert.rejects(runner.sendJudge({ provider: "claude", prompt: "" }, { groupId: "g1abc", origin: "editor" }, "Iris", "puntúa"), /spawn EACCES/);
+    assert.equal([...runner.threads.values()].some((t) => t.judge), false);
+    assert.equal(runner.readOnlyOf("Iris · Crítico"), false);
+
+    // Funciona en cuanto se arregla.
+    runner.failLaunch = false;
+    await runner.sendGrouped({ provider: "claude", prompt: "x" }, group({ index: 1, zoneId: "z2" }), "Nova", BRIEF);
+    assert.equal(runner.threads.size, 2);
+  } finally {
+    await runner.save();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

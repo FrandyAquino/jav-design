@@ -111,4 +111,11 @@ test("modo grupo: línea de modo propia (sin el flujo Diseñador → Crítico de
   assert.equal(groupModeLine({ mode: "split", count: 1, rounds: 2 }), "Repartir · 1 agente · 2 rondas de crítica cada uno");
   assert.match(groupDescription("split"), /su parte/);
   assert.match(groupDescription("compare"), /su propia versión/);
+  assert.equal(groupModeLine({ mode: "variants", count: 3, rounds: 1 }), "Variantes · 3 agentes · 1 ronda de crítica cada uno");
+  assert.equal(groupModeLine({ mode: "variants", count: 6, rounds: 1, judge: true }), "Variantes · 6 agentes · 1 ronda de crítica cada uno · el Crítico puntúa");
+  // El juez solo existe en Variantes.
+  assert.equal(groupModeLine({ mode: "split", count: 2, rounds: 0, judge: true }), "Repartir · 2 agentes · sin crítica automática");
+  // No repite «una copia de…»: lo dice la ayuda del lanzador.
+  assert.equal(groupDescription("variants"), "Escribe qué quieres explorar (opcional).");
+  assert.doesNotMatch(groupDescription("variants"), /copia/);
 });

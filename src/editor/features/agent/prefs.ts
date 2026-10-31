@@ -13,7 +13,10 @@ export interface Prefs {
   settings: Record<AgentProvider, AgentSettings>;
   /** Nombres propios de los agentes tal como se escribieron (separados por comas); vacío = los del banco. */
   agentNames: string;
-  /** Lanzador de varios agentes (spec 017): modo, nº de agentes y tamaño de pantalla. Las partes no se guardan. */
+  /**
+   * Lanzador de varios agentes (spec 017): modo, nº de agentes y tamaño de pantalla; de Variantes (spec 019), eje,
+   * juez automático y qué hacer con las demás al elegir. Las partes y direcciones no se guardan.
+   */
   multi: MultiPrefs;
 }
 

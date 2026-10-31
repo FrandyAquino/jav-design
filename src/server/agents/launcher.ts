@@ -1,4 +1,5 @@
 import type { AgentProvider, ChatThread } from "../../core/agents/chat.ts";
+import type { PickAction } from "../../core/agents/variants.ts";
 import {
   BY_MAX,
   CONTAINER_GAP,
@@ -22,19 +23,35 @@ import type { DocStore } from "../storage/documents.ts";
 import { groupBrief } from "./prompts.ts";
 import type { AgentRunner } from "./runner.ts";
 import { lastAssistant, push } from "./transcript.ts";
+import {
+  createVariantsFlow,
+  planVariantLaunch,
+  reserveCopies,
+  runState,
+  variantAgentFields,
+  variantBriefOf,
+  variantGroupFields,
+  variantLaunchProblem,
+  type AgentRunState,
+  type PickResult,
+  type VariantsStatus,
+} from "./variantsFlow.ts";
+
+export { runState, type AgentRunState, type PickResult, type VariantsStatus };
 
 // Lanzador de agentes en paralelo (spec 017 · D9, D11): lo comparten el editor (`agent:launch`) y el MCP
-// (`spawnAgents`), y 2.2 (variantes) lo reutilizará con otro modo. Orden fijo: validar → límites → nombres →
-// colores → adjuntos → contenedores en UN lote → `sendGrouped` por agente (con su reloj, si es MCP). Si el lote de
-// contenedores falla, no se lanza a nadie; si falla un agente después, se detiene y quita a los lanzados y se quitan
-// los contenedores con otro lote firmado igual (ni medio grupo ni frames vacíos).
+// (`spawnAgents`). Orden fijo: validar → límites → nombres → colores → adjuntos → contenedores en UN lote →
+// `sendGrouped` por agente (con su reloj, si es MCP). Si el lote de contenedores falla, no se lanza a nadie; si falla
+// un agente después, se detiene y quita a los lanzados y se quitan los contenedores con otro lote firmado igual (ni
+// medio grupo ni frames vacíos). En Variantes (spec 019) los contenedores son copias del origen y hay juez y
+// elección: esa parte vive en `variantsFlow.ts`.
 
 export type LaunchOrigin = ThreadGroup["origin"];
 
 /** Lo que el lanzador usa del runner (un `AgentRunner` real o un doble de pruebas). */
 export type LauncherRunner = Pick<
   AgentRunner,
-  "threads" | "providers" | "reserveNames" | "releaseNames" | "checkAttachments" | "sendGrouped" | "stop" | "remove" | "runningGrouped" | "on" | "off"
+  "threads" | "providers" | "reserveNames" | "releaseNames" | "checkAttachments" | "sendGrouped" | "sendJudge" | "markPicked" | "stop" | "remove" | "runningGrouped" | "on" | "off"
 >;
 
 type RpcCall = (params: Record<string, unknown>) => Promise<unknown>;
@@ -75,6 +92,9 @@ export interface LaunchedAgent {
   zoneId: string;
   zoneName: string;
   part?: string;
+  /** Solo Variantes: dirección (= etiqueta del contenedor) y estilo del catálogo (eje `style`). */
+  direction?: string;
+  style?: string;
 }
 
 export interface LaunchResult {
@@ -82,6 +102,8 @@ export interface LaunchResult {
   origin: LaunchOrigin;
   docId: string;
   agents: LaunchedAgent[];
+  /** Solo Variantes: el frame de partida. */
+  sourceId?: string;
 }
 
 export interface LaunchEvent {
@@ -92,19 +114,27 @@ export interface LaunchEvent {
   threadIds: string[];
 }
 
-export type AgentRunState = "running" | "done" | "error" | "stopped";
-
 export interface GroupStatus {
   groupId: string;
+  /** Trabajando ahora: miembros y, en Variantes, el Crítico. */
   running: number;
   agents: { threadId: string; name: string; status: AgentRunState; zoneId: string; summary: string }[];
+  /** Solo Variantes: origen, juez (estado, notas y recomendada) y la elegida. */
+  variants?: VariantsStatus;
 }
 
 export interface Launcher {
   launch(raw: unknown, origin: LaunchOrigin, options?: LaunchOptions): Promise<LaunchResult>;
   /** Estado del grupo; espera hasta `waitSeconds` (0…50) a que no quede ninguno trabajando. */
   status(groupId: string, waitSeconds?: number, origin?: LaunchOrigin): Promise<GroupStatus>;
-  /** Detiene a los del grupo que trabajan (o solo `threadIds`). Devuelve los ids detenidos. */
+  /**
+   * Crítico de variantes a mano (V6): un hilo juez nuevo o un turno nuevo en el que ya hay. Errores: grupo de
+   * otro origen o inexistente, alguien trabajando, juez trabajando, < 2 terminadas, tope de 6.
+   */
+  judge(groupId: string, origin: LaunchOrigin): Promise<{ threadId: string }>;
+  /** «Usar esta variante» (V7): un lote firmado (un ⌘Z) y `markPicked`. MCP: `by` firma el lote. */
+  pick(groupId: string, zoneId: string, action: PickAction, origin: LaunchOrigin, options?: { by?: string }): Promise<PickResult>;
+  /** Detiene a los del grupo que trabajan, juez incluido (o solo `threadIds`). Devuelve los ids detenidos. */
   stopGroup(groupId: string, options?: { threadIds?: readonly string[]; origin?: LaunchOrigin }): string[];
   /** Suelta temporizadores, esperas y oyentes (apagado del servidor). */
   dispose(): void;
@@ -121,7 +151,6 @@ export const MCP_BUDGET_MIN = 0.05;
 export const MAX_WAIT_SECONDS = 50;
 export const SUMMARY_MAX = 1000;
 export const TIMEOUT_STATUS = `Tiempo agotado (${MCP_AGENT_MINUTES} min)`;
-const STOP_STATUS = /^(Detenido|Tiempo agotado)/;
 /** Error de `status`/`stopGroup` con un grupo sin hilos (messages.ts lo ignora al detener desde el editor). */
 export const GROUP_NOT_FOUND = "Ese grupo no existe";
 export const NOT_ACTIVE = "Solo se pueden lanzar agentes en el documento abierto en Jav Design: ábrelo primero.";
@@ -172,18 +201,6 @@ export function launchSettings(provider: AgentProvider, raw: unknown, origin: La
     permissions: { level: "design", export: false, remoteImages: false },
     budgetUsd: provider === "claude" ? Math.round(budget * 100) / 100 : null,
   };
-}
-
-/** Estado de un agente para `agentsStatus` (misma regla que `memberState` del editor). */
-export function runState(thread: ChatThread): AgentRunState {
-  if (thread.status === "running") return "running";
-  if (thread.status === "error") return "error";
-  for (let i = thread.items.length - 1; i >= 0; i--) {
-    const item = thread.items[i]!;
-    if (item.kind !== "status") break;
-    if (STOP_STATUS.test(item.text)) return "stopped";
-  }
-  return "done";
 }
 
 /** Último mensaje del Diseñador (o el último error), recortado a `SUMMARY_MAX`. */
@@ -237,11 +254,52 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   const timeOut = (threadId: string, groupId: string) => {
     deadlines.delete(threadId);
     const thread = runner.threads.get(threadId);
-    if (!thread || thread.group?.id !== groupId || thread.status !== "running") return;
+    // Miembro del grupo o su Crítico de variantes.
+    if (!thread || (thread.group?.id ?? thread.judge?.groupId) !== groupId || thread.status !== "running") return;
     // Antes de parar: el runner añade «Detenido» al cerrar el proceso y emite el hilo.
-    push(thread, { kind: "status", text: TIMEOUT_STATUS, role: "designer" });
+    push(thread, { kind: "status", text: TIMEOUT_STATUS, role: thread.judge ? "critic" : "designer" });
     runner.stop(threadId);
   };
+
+  const armDeadline = (threadId: string, groupId: string) => {
+    clearDeadline(threadId);
+    deadlines.set(threadId, timers.set(() => timeOut(threadId, groupId), MCP_AGENT_MINUTES * 60_000));
+  };
+
+  /** Grupo MCP vivo (un miembro o su juez trabajando) distinto de `except`, o null (D9 · 3, V6). */
+  const liveMcpGroup = (except: string): string | null => {
+    for (const t of runner.threads.values()) {
+      if (t.status !== "running") continue;
+      const id = t.group?.origin === "mcp" ? t.group.id : t.judge?.origin === "mcp" ? t.judge.groupId : null;
+      if (id && id !== except) return id;
+    }
+    return null;
+  };
+
+  /** Un lanzamiento (o juez, o elección) a la vez: dos llamadas simultáneas no pasan los topes con la misma cuenta. */
+  const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = queue.then(fn);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  /** Esperas de `status` que hay que volver a mirar sin evento del runner (juez automático que no arrancó). */
+  const pokes = new Set<() => void>();
+
+  const flow = createVariantsFlow({
+    runner,
+    store,
+    batch: (params) => rpcCall("batch", params),
+    now,
+    ownGroup,
+    settingsFor: (provider, raw, origin) => launchSettings(provider, raw, origin),
+    liveMcpGroup,
+    armDeadline,
+    enqueue,
+    externalSignature: EXTERNAL_SIGNATURE,
+    poke: () => {
+      for (const p of [...pokes]) p();
+    },
+  });
 
   /** Límites de D9 · 3 con los hilos de ahora. */
   const checkLimits = (spec: LaunchSpec, origin: LaunchOrigin) => {
@@ -256,8 +314,8 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       );
     }
     if (origin === "mcp") {
-      const live = [...runner.threads.values()].find((t) => t.group?.origin === "mcp" && t.status === "running");
-      if (live) throw new Error(`Ya hay un grupo lanzado por un agente externo trabajando (${live.group!.id}); espera o detenlo con jav_stop_agents.`);
+      const live = liveMcpGroup("");
+      if (live) throw new Error(`Ya hay un grupo lanzado por un agente externo trabajando (${live}); espera o detenlo con jav_stop_agents.`);
     }
     const available = new Set(runner.providers().filter((p) => p.available).map((p) => p.id));
     for (const a of spec.agents) {
@@ -279,6 +337,12 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     // restringe en `group.docId`; con contenedores en otro documento escribirían sin zona en el activo. Además,
     // la persona tiene que verlos trabajar (D9 · 2).
     if (docId !== store.active) throw new Error(NOT_ACTIVE);
+    // Variantes: el origen tiene que servir (y estar en este documento) antes de reservar nada.
+    const variants = spec.mode === "variants";
+    if (variants) {
+      const problem = variantLaunchProblem(spec, await store.get(docId));
+      if (problem) throw new Error(problem);
+    }
     // Desde el MCP: sin crítica, sin adjuntos de la persona y con el banco de nombres por defecto.
     const review = origin === "mcp" ? 0 : (spec.review ?? 0);
     const attachments = origin === "mcp" ? undefined : spec.attachments;
@@ -289,33 +353,42 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       throw new Error("no hay nombres libres para tantos agentes");
     }
     const launched: ChatThread[] = [];
-    /** Lote de contenedores confirmado: si algo falla después, hay que quitarlo. */
-    let plan: ReturnType<typeof planContainers> | undefined;
-    let reserved = false;
+    /** Contenedores del lote confirmado: si algo falla después, hay que quitarlos. */
+    let zoneIds: string[] | undefined;
     try {
       const all = [...runner.threads.values()];
       const colors = pickColorSlots(all.filter((t) => t.group && t.status === "running").map((t) => t.group!.color), n);
       const groupId = newGroupId(now(), all.map((t) => t.group?.id ?? "").filter(Boolean));
-      const labels = spec.agents.map((a, i) => (spec.mode === "split" ? (a.part ?? "") : modelShortLabel(a.provider, settings[i]!.model)));
 
       // Adjuntos antes del lote: uno caducado no puede dejar N contenedores vacíos.
       for (const agent of spec.agents) await runner.checkAttachments(agent.provider, attachments);
 
       // ── Contenedores: un solo lote firmado (un ⌘Z los quita). Si falla, nadie se lanza.
       const doc = await store.get(docId);
-      if (spec.target.kind === "screens") {
-        const space = (await rpcCall("findSpace", { docId, gap: CONTAINER_GAP })) as { x?: unknown; page?: unknown };
-        const x = typeof space?.x === "number" && Number.isFinite(space.x) ? space.x : 0;
-        const page = typeof space?.page === "string" ? space.page : undefined;
-        plan = planContainers({ target: spec.target, labels, names, ids: ids(doc, n), rightEdge: x - CONTAINER_GAP, ...(page ? { page } : {}) });
+      const vplan = variants ? planVariantLaunch(spec, doc, names) : undefined;
+      const labels = vplan
+        ? vplan.labels
+        : spec.agents.map((a, i) => (spec.mode === "split" ? (a.part ?? "") : modelShortLabel(a.provider, settings[i]!.model)));
+      if (vplan) {
+        zoneIds = await reserveCopies(vplan, (ops, intent) => rpcCall("batch", { docId, ops, intent, agent: signer }));
       } else {
-        const parent = locate(doc, spec.target.parentId)?.node;
-        plan = planContainers({ target: spec.target, labels, names, ids: ids(doc, n), rightEdge: 0, ...(parent ? { parent } : {}) });
+        const target = spec.target ?? { kind: "screens", preset: "desktop" };
+        let plan: ReturnType<typeof planContainers>;
+        if (target.kind === "screens") {
+          const space = (await rpcCall("findSpace", { docId, gap: CONTAINER_GAP })) as { x?: unknown; page?: unknown };
+          const x = typeof space?.x === "number" && Number.isFinite(space.x) ? space.x : 0;
+          const page = typeof space?.page === "string" ? space.page : undefined;
+          plan = planContainers({ target, labels, names, ids: ids(doc, n), rightEdge: x - CONTAINER_GAP, ...(page ? { page } : {}) });
+        } else {
+          const parent = locate(doc, target.parentId)?.node;
+          plan = planContainers({ target, labels, names, ids: ids(doc, n), rightEdge: 0, ...(parent ? { parent } : {}) });
+        }
+        await rpcCall("batch", { docId, ops: plan.ops, intent: `Reservar ${n} ${n === 1 ? "contenedor" : "contenedores"}`, agent: signer });
+        zoneIds = plan.ids;
       }
-      await rpcCall("batch", { docId, ops: plan.ops, intent: `Reservar ${n} ${n === 1 ? "contenedor" : "contenedores"}`, agent: signer });
-      reserved = true;
+      const task = vplan ? vplan.task : spec.task;
 
-      const zones: Zone[] = plan.ids.map((zoneId, i) => ({ zoneId, name: containerName(names[i]!, labels[i]!) }));
+      const zones: Zone[] = zoneIds.map((zoneId, i) => ({ zoneId, name: containerName(names[i]!, labels[i]!) }));
       const deadline = origin === "mcp" ? new Date(now() + MCP_AGENT_MINUTES * 60_000).toISOString() : undefined;
       for (let i = 0; i < n; i++) {
         const agent = spec.agents[i]!;
@@ -330,15 +403,16 @@ export function createLauncher(deps: LauncherDeps): Launcher {
           zoneName: zones[i]!.name,
           origin,
           ...(spec.mode === "split" && agent.part ? { part: agent.part } : {}),
+          ...(vplan ? variantGroupFields(vplan, i) : {}),
           ...(origin === "mcp" ? { by: signer, deadline } : {}),
         };
         const peers = names.map((name, k) => ({ name, label: labels[k]! })).filter((_, k) => k !== i);
-        const brief = groupBrief({ mode: spec.mode, part: agent.part, zone: zones[i]!, peers, size: n });
+        const brief = groupBrief({ mode: spec.mode, part: agent.part, zone: zones[i]!, peers, size: n, ...(vplan ? { variant: variantBriefOf(vplan, i) } : {}) });
         const thread = await runner.sendGrouped(
           {
             provider: agent.provider,
             settings: settings[i],
-            prompt: spec.task,
+            prompt: task,
             review,
             ...(spec.withSelection !== undefined ? { withSelection: spec.withSelection } : {}),
             ...(attachments?.length ? { attachments } : {}),
@@ -349,10 +423,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
         );
         launched.push(thread);
         // El reloj arranca con su turno, no al terminar de lanzar al grupo (y no si ya acabó o falló al empezar).
-        if (origin === "mcp" && thread.status === "running") {
-          clearDeadline(thread.id);
-          deadlines.set(thread.id, timers.set(() => timeOut(thread.id, groupId), MCP_AGENT_MINUTES * 60_000));
-        }
+        if (origin === "mcp" && thread.status === "running") armDeadline(thread.id, groupId);
       }
       const result: LaunchResult = {
         groupId,
@@ -367,13 +438,17 @@ export function createLauncher(deps: LauncherDeps): Launcher {
           zoneId: zones[i]!.zoneId,
           zoneName: zones[i]!.name,
           ...(spec.mode === "split" && spec.agents[i]!.part ? { part: spec.agents[i]!.part } : {}),
+          ...(vplan ? variantAgentFields(vplan, i) : {}),
         })),
+        ...(vplan ? { sourceId: vplan.info.sourceId } : {}),
       };
+      // Con todos lanzados (el grupo ya está completo); si ya terminaron todos, `watch` lanza al juez en el acto.
+      if (vplan?.info.judge) flow.watch(groupId);
       deps.onLaunch?.({ groupId, origin, by: signer, count: n, threadIds: launched.map((t) => t.id) });
       return result;
     } catch (err) {
       runner.releaseNames(names);
-      if (!reserved || !plan) throw err;
+      if (!zoneIds) throw err;
       // Falló un agente tras reservar (raro: todo se valida antes). Los ya lanzados se detienen y se quitan: su
       // contenedor desaparece y una conversación de grupo sin zona ni compañeros no tiene sentido; así sus
       // nombres quedan libres para reintentar.
@@ -381,11 +456,11 @@ export function createLauncher(deps: LauncherDeps): Launcher {
         clearDeadline(t.id);
         runner.remove(t.id);
       }
-      const zoneIds = plan.ids;
+      const reservedIds = zoneIds;
       let cleaned = true;
       try {
         const left = await store.get(docId);
-        const ops = zoneIds.filter((id) => locate(left, id)).map((id) => ({ op: "delete" as const, id }));
+        const ops = reservedIds.filter((id) => locate(left, id)).map((id) => ({ op: "delete" as const, id }));
         if (ops.length) await rpcCall("batch", { docId, ops, intent: "Quitar contenedores reservados", agent: signer });
       } catch {
         cleaned = false;
@@ -396,7 +471,8 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     }
   }
 
-  const anyRunning = (groupId: string) => groupThreads(groupId).some((t) => t.status === "running");
+  /** Alguien del grupo trabajando: miembros, su juez o un juez automático a punto de arrancar. */
+  const anyRunning = (groupId: string) => groupThreads(groupId).some((t) => t.status === "running") || flow.busy(groupId);
 
   const waitIdle = (groupId: string, ms: number) =>
     new Promise<void>((resolve) => {
@@ -405,6 +481,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       const done = () => {
         runner.off("thread", check);
         runner.off("removed", check);
+        pokes.delete(check);
         timers.clear(handle);
         waiters.delete(done);
         resolve();
@@ -413,16 +490,20 @@ export function createLauncher(deps: LauncherDeps): Launcher {
         if (!anyRunning(groupId)) done();
       };
       waiters.add(done);
+      pokes.add(check);
       runner.on("thread", check);
       runner.on("removed", check);
       handle = timers.set(done, ms);
     });
 
   return {
-    launch(raw, origin, options = {}) {
-      const run = queue.then(() => doLaunch(raw, origin, options));
-      queue = run.catch(() => undefined);
-      return run;
+    launch: (raw, origin, options = {}) => enqueue(() => doLaunch(raw, origin, options)),
+
+    judge: (groupId, origin) => flow.judge(groupId, origin),
+
+    pick(groupId, zoneId, action, origin, options = {}) {
+      const signer = origin === "editor" ? EDITOR_SIGNATURE : externalSignature(options.by);
+      return flow.pick(groupId, zoneId, action, origin, signer);
     },
 
     async status(groupId, waitSeconds = 0, origin) {
@@ -432,11 +513,15 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       // Releído tras la espera: alguno pudo borrarse mientras tanto.
       const threads = groupThreads(groupId);
       const agents = threads.map((t) => ({ threadId: t.id, name: t.agentName ?? "", status: runState(t), zoneId: t.group!.zoneId, summary: runSummary(t) }));
-      return { groupId, running: agents.filter((a) => a.status === "running").length, agents };
+      const variants = flow.status(groupId);
+      const running = agents.filter((a) => a.status === "running").length + (variants?.judge?.status === "running" ? 1 : 0);
+      return { groupId, running, agents, ...(variants ? { variants } : {}) };
     },
 
     stopGroup(groupId, options = {}) {
-      const threads = ownGroup(groupId, options.origin);
+      // «Detener todos» también detiene al Crítico de variantes.
+      const judge = flow.judgeOf(groupId);
+      const threads = [...ownGroup(groupId, options.origin), ...(judge ? [judge] : [])];
       const only = options.threadIds ? new Set(options.threadIds) : null;
       const stopped: string[] = [];
       for (const t of threads) {
@@ -453,6 +538,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       for (const handle of deadlines.values()) timers.clear(handle);
       deadlines.clear();
       for (const done of [...waiters]) done();
+      flow.dispose();
       runner.off("removed", onRemoved);
       runner.off("thread", onThread);
     },
