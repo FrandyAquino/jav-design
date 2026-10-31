@@ -220,3 +220,54 @@ test("createStyleRpc usa el docId y la cola que recibe", async () => {
   assert.equal(Object.hasOwn((await store.get()).variables, "style.id"), false);
   assert.equal((await styles.listStyles({ docId: other })).applied, "lujo");
 });
+
+// ── Zonas de agentes en paralelo (spec 017 · D4): applyStyle escribe variables compartidas ──
+
+test("applyStyle con zona → rechazo sin commit; sin zona o como «Tú», igual que antes", async () => {
+  const docId = store.active;
+  const zrpc = createRpc(store, bridge, new AttachmentStore(dir), {
+    zoneOf: (agent, d) => (agent.split(" · ")[0] === "Nova" && d === docId ? { zoneId: "z1", name: "Nova · Cabecera" } : null),
+  });
+  const before = await store.get(docId);
+  await assert.rejects(zrpc.applyStyle({ agent: "Nova · Diseñador", style: "editorial" }), {
+    message: "Mientras trabaja en paralelo, Nova no puede aplicar estilos: las variables style.* y los temas los comparten los demás agentes.",
+  });
+  await assert.rejects(zrpc.applyStyle({ agent: "Nova · Diseñador", style: "editorial", overwrite: true }), /no puede aplicar estilos/);
+  assert.equal(await store.get(docId), before, "no hubo commit");
+  // Estilo inexistente: el error de siempre va antes que la zona (no revela nada nuevo).
+  await assert.rejects(zrpc.applyStyle({ agent: "Nova · Diseñador", style: "nada" }), /nada/);
+  const res = await zrpc.applyStyle({ agent: "Lumen · Diseñador", style: "editorial" });
+  assert.equal(at(res, "ok"), true);
+  assert.ok(Object.keys(await vars()).some((k) => k.startsWith("style.")));
+  assert.equal(at(await zrpc.applyStyle({ agent: "Tú", style: "editorial" }), "unchanged"), true);
+});
+
+test("createStyleRpc sin zoneOf: applyStyle de cualquier firma funciona", async () => {
+  const exclusive = <T>(_id: string, fn: () => Promise<T> | T) => Promise.resolve(fn());
+  const srpc = createStyleRpc({ store, docId: () => store.active, exclusive });
+  assert.equal((await srpc.applyStyle({ agent: "Nova · Diseñador", style: "editorial" })).ok, true);
+});
+
+test("createStyleRpc con assertGroupDoc: se consulta con la firma y el documento antes de la cola y su error manda", async () => {
+  const asked: [string, string][] = [];
+  let queued = 0;
+  const exclusive = <T>(_id: string, fn: () => Promise<T> | T) => {
+    queued++;
+    return Promise.resolve(fn());
+  };
+  const srpc = createStyleRpc({
+    store,
+    docId: () => store.active,
+    exclusive,
+    assertGroupDoc: async (agent, id) => {
+      asked.push([agent, id]);
+      if (agent.startsWith("Nova")) throw new Error("Nova solo puede trabajar en «Otro»: es el documento de su trabajo en paralelo.");
+    },
+  });
+  const before = await store.get();
+  await assert.rejects(srpc.applyStyle({ agent: "Nova · Diseñador", style: "editorial" }), /Nova solo puede trabajar en «Otro»/);
+  assert.equal(queued, 0);
+  assert.equal(await store.get(), before);
+  assert.equal((await srpc.applyStyle({ agent: "Tú", style: "editorial" })).ok, true);
+  assert.deepEqual(asked, [["Nova · Diseñador", store.active], ["Tú", store.active]]);
+});

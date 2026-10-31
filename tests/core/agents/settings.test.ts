@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseSettings, READ_TOOLS, toolsFor } from "../../../src/core/agents/settings.ts";
+import type { AgentRole } from "../../../src/core/agents/chat.ts";
+import { groupSettings, parseSettings, READ_TOOLS, SPAWN_TOOLS, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
 
 test("ajustes: valores por defecto, alias antiguos y validación", () => {
   assert.deepEqual(parseSettings("claude", undefined), {
@@ -51,4 +52,40 @@ test("permisos: estilos predefinidos (spec 018)", () => {
   }
   const design = toolsFor({ level: "design", export: false, remoteImages: false }, "designer", false);
   for (const name of ["jav_list_styles", "jav_get_style", "jav_apply_style"]) assert.ok(design.includes(name), name);
+});
+
+test("permisos: agentes en paralelo (spec 017 · D5)", () => {
+  const denied = ["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style"];
+  const grouped = toolsFor({ level: "documents", export: true, remoteImages: false }, "designer", false, true);
+  for (const name of denied) assert.ok(!grouped.includes(name), name);
+  for (const name of ["jav_batch_design", "jav_set_variables", "jav_find_space", "jav_export_html", "jav_list_styles", "jav_get_style", ...READ_TOOLS]) {
+    assert.ok(grouped.includes(name), name);
+  }
+  // Sin grupo, todo como antes.
+  assert.ok(toolsFor({ level: "documents", export: true, remoteImages: false }, "designer", false).includes("jav_undo"));
+  // El Crítico de un grupo sigue con READ_TOOLS.
+  assert.deepEqual(toolsFor({ level: "documents", export: true, remoteImages: false }, "critic", false, true), READ_TOOLS);
+});
+
+test("permisos: ninguna combinación concede las herramientas de lanzar agentes", () => {
+  const roles: AgentRole[] = ["designer", "critic", "ui", "ux"];
+  const levels: PermissionLevel[] = ["read", "design", "documents"];
+  for (const role of roles)
+    for (const level of levels)
+      for (const planning of [false, true])
+        for (const exp of [false, true])
+          for (const remoteImages of [false, true])
+            for (const grouped of [false, true]) {
+              const tools = toolsFor({ level, export: exp, remoteImages }, role, planning, grouped);
+              for (const spawn of SPAWN_TOOLS) assert.ok(!tools.includes(spawn), `${spawn} en ${role}/${level}`);
+            }
+  assert.deepEqual([...SPAWN_TOOLS], ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents"]);
+});
+
+test("groupSettings: sin plan, documents → design y read es un error", () => {
+  const base = parseSettings("claude", { plan: true, effort: "low", budgetUsd: 1, permissions: { level: "documents", export: true } });
+  assert.deepEqual(groupSettings(base), { ...base, plan: false, permissions: { level: "design", export: true, remoteImages: false } });
+  assert.equal(base.plan, true, "no muta el original");
+  assert.equal(groupSettings(parseSettings("codex", undefined)).permissions.level, "design");
+  assert.throws(() => groupSettings(parseSettings("claude", { permissions: { level: "read" } })), /Con Solo lectura los agentes no pueden diseñar; elige Editar\./);
 });

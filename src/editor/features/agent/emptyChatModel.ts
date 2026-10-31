@@ -3,6 +3,7 @@
  * Sin React ni store para poder probarlo con `npm test`. El icono viaja como nombre; EmptyChat lo mapea a lucide.
  */
 import type { AgentRole } from "../../../core/agents/chat.ts";
+import type { GroupMode } from "../../../core/agents/group.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { NODE_TYPE_LABEL, activePage, layerName } from "../../lib/doc.ts";
@@ -126,4 +127,30 @@ export function emptySuggestions(ctx: EmptyContext, role: AgentRole = ctx.role):
     { icon: "Footprints", title: "Onboarding", description: "3 pasos para una app de finanzas", prompt: "Diseña un onboarding de 3 pasos para una app de finanzas." },
     { icon: "LayoutDashboard", title: "Dashboard", description: "Tarjetas de métricas y tabla", prompt: "Diseña un dashboard con tarjetas de métricas y una tabla de actividad." },
   ];
+}
+
+/** Lo que el chat vacío necesita saber del modo grupo del compositor (spec 017): modo, nº de agentes y rondas de crítica. */
+export interface EmptyGroup {
+  mode: GroupMode;
+  count: number;
+  /** Rondas de crítica automática que lleva cada agente lanzado desde el editor (D5). */
+  rounds: number;
+}
+
+/**
+ * Línea de modo del chat vacío en modo grupo: el flujo Diseñador → Crítico de un solo agente no describe un lanzamiento
+ * en grupo. «Repartir · 3 agentes · 1 ronda de crítica cada uno» / «Lado a lado · 2 agentes · sin crítica automática».
+ */
+export function groupModeLine(g: EmptyGroup): string {
+  const mode = g.mode === "split" ? "Repartir" : "Lado a lado";
+  const agents = `${g.count} ${g.count === 1 ? "agente" : "agentes"}`;
+  const review = g.rounds < 1 ? "sin crítica automática" : `${g.rounds} ${g.rounds === 1 ? "ronda" : "rondas"} de crítica cada uno`;
+  return `${mode} · ${agents} · ${review}`;
+}
+
+/** Descripción bajo «¿Qué diseñamos hoy?» en modo grupo, según el modo. */
+export function groupDescription(mode: GroupMode): string {
+  return mode === "split"
+    ? "Escribe el encargo: cada agente diseña su parte en su propio contenedor, a la vez."
+    : "Escribe el encargo: cada agente hace su propia versión en su contenedor, lado a lado.";
 }

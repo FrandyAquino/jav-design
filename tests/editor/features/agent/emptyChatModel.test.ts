@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
-import { emptyContext, emptySuggestions } from "../../../../src/editor/features/agent/emptyChatModel.ts";
+import { emptyContext, emptySuggestions, groupDescription, groupModeLine } from "../../../../src/editor/features/agent/emptyChatModel.ts";
 
 const frame = (id: string, name?: string): JavNode => ({ id, type: "frame", name });
 const rect = (id: string, name?: string): JavNode => ({ id, type: "rect", name });
@@ -103,4 +103,12 @@ test("Crítico: con selección 2 ideas, sin selección 2 ideas", () => {
 
 test("nunca más de 4 ideas", () => {
   for (const sel of [[], ["a"], ["a", "b"]]) assert.ok(titles(docOf([frame("a"), rect("b")]), sel).length <= 4);
+});
+
+test("modo grupo: línea de modo propia (sin el flujo Diseñador → Crítico de un agente) y descripción por modo", () => {
+  assert.equal(groupModeLine({ mode: "split", count: 3, rounds: 1 }), "Repartir · 3 agentes · 1 ronda de crítica cada uno");
+  assert.equal(groupModeLine({ mode: "compare", count: 2, rounds: 0 }), "Lado a lado · 2 agentes · sin crítica automática");
+  assert.equal(groupModeLine({ mode: "split", count: 1, rounds: 2 }), "Repartir · 1 agente · 2 rondas de crítica cada uno");
+  assert.match(groupDescription("split"), /su parte/);
+  assert.match(groupDescription("compare"), /su propia versión/);
 });

@@ -1,8 +1,9 @@
-import { Check, ChevronDown, Eye, ListChecks, LockOpen, PencilLine, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Eye, ListChecks, LockOpen, PencilLine, Users, X, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from "../../../core/agents/settings.ts";
 import { AGENT_NAMES, parseAgentNames, ROLES, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
 import { DEFAULT_MODE, permissionMode, withMode, type PermissionMode } from "./modes.ts";
+import { multiPillLabel } from "./launchModel.ts";
 import { decidePlan } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
@@ -53,31 +54,47 @@ const DIVIDER = "mx-2 my-1 h-px bg-line";
 
 // ── Modelo + esfuerzo ────────────────────────────────────────────────
 
+/** Píldora compacta (filas del lanzador de varios agentes): h-7, 11 px, sin esfuerzo; ocupa lo que le dé su fila. */
+const PILL_COMPACT =
+  "flex h-7 w-full min-w-0 items-center gap-1 rounded-full px-2 text-[11px] transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:text-fg focus-visible:outline-offset-0";
+
 /**
  * Selector de modelo con el esfuerzo dentro (como ChatGPT o Cursor). La píldora dice "Sonnet 5.5 · Alto"
  * (solo el modelo con esfuerzo Auto). Elegir modelo deja el menú abierto para afinar el esfuerzo; elegir
  * esfuerzo lo cierra. Al pie, el límite de gasto por turno si el proveedor lo admite (Claude) y los nombres
  * de los agentes.
+ *
+ * `compact` (una fila del lanzador, spec 017): píldora `h-7 px-2 text-[11px]` sin esfuerzo (el menú sí lo
+ * tiene), truncada con mínimo 56 px y chevron siempre visible; el menú no lleva límite de gasto (es por
+ * proveedor, no por fila) ni nombres propios. Con el proveedor sin instalar, el modelo sale en `text-muted`.
  */
 export function ModelPicker({
   provider,
   settings,
-  lockedTo,
+  lockedTo = null,
   onPickModel,
   onChange,
-  agentNames,
+  agentNames = "",
   onAgentNames,
+  compact = false,
+  name = "Modelo",
+  className = "",
 }: {
   /** Proveedor en uso (el de la conversación o el preferido). */
   provider: AgentProvider;
   settings: AgentSettings;
   /** Proveedor fijo de la conversación abierta (los demás no se pueden elegir). */
-  lockedTo: AgentProvider | null;
+  lockedTo?: AgentProvider | null;
   onPickModel: (provider: AgentProvider, model: string) => void;
   onChange: (next: AgentSettings) => void;
-  /** Nombres propios de los agentes, como se escribieron (vacío = los del banco). */
-  agentNames: string;
-  onAgentNames: (raw: string) => void;
+  /** Nombres propios de los agentes, como se escribieron (vacío = los del banco). Sin `onAgentNames` no sale. */
+  agentNames?: string;
+  onAgentNames?: (raw: string) => void;
+  compact?: boolean;
+  /** Prefijo del nombre accesible: «Modelo del agente 2: Opus 5.5». */
+  name?: string;
+  /** Clases del envoltorio (ancho dentro de su fila). */
+  className?: string;
 }) {
   const providers = useEditor((s) => s.providers);
   const capabilities = useEditor((s) => s.capabilities);
@@ -86,12 +103,15 @@ export function ModelPicker({
   const full = effort ? `${model} · esfuerzo ${effort.toLowerCase()}` : model;
   const wrap = useRef<HTMLDivElement>(null);
   const effortFits = useEffortFits(wrap);
+  // Sin lista del servidor todavía, se da por instalado (como el resto del compositor).
+  const missing = providers.find((p) => p.id === provider)?.available === false;
+  const missingTip = missing ? `${provider === "claude" ? "Claude Code" : "Codex"} no está instalado` : null;
 
   return (
     // Es lo único de la fila que se encoge. Bajo 520 px se esconde el esfuerzo (sigue en el aria-label, el
     // data-tip y el menú) y el resto de la fila colapsa a iconos, así que el modelo se lee entero hasta un
     // compositor de 294 px; por debajo, último recurso, se trunca (mín. 56 px). El chevron no desaparece nunca.
-    <div ref={wrap} className="min-w-14">
+    <div ref={wrap} className={`min-w-14 ${className}`}>
       <Popover
         side="top"
         align="left"
@@ -99,11 +119,19 @@ export function ModelPicker({
         label="Modelo y esfuerzo"
         className="w-[288px] max-h-[min(560px,80vh)]!"
         trigger={(open) => (
-          <button aria-label={`Modelo: ${full}`} data-tip={`${full}. Cambiar modelo y esfuerzo`} className={`${PILL} max-w-[min(220px,100%)] ${open ? PILL_OPEN : ""}`}>
+          <button
+            aria-label={`${name}: ${full}`}
+            data-tip={missingTip ? `${full}. ${missingTip}` : `${full}. Cambiar modelo y esfuerzo`}
+            className={
+              compact
+                ? `${PILL_COMPACT} ${open ? PILL_OPEN : missing ? "text-muted" : "text-fg"}`
+                : `${PILL} max-w-[min(220px,100%)] ${open ? PILL_OPEN : ""}`
+            }
+          >
             <span data-model className="min-w-0 truncate">
               {MODEL_SHORT[model] ?? model}
             </span>
-            {effortShort && (
+            {!compact && effortShort && (
               <span
                 data-effort
                 aria-hidden
@@ -112,7 +140,7 @@ export function ModelPicker({
                 · {effortShort}
               </span>
             )}
-            <ChevronDown size={13} aria-hidden className="-mr-0.5 shrink-0" />
+            <ChevronDown size={compact ? 12 : 13} aria-hidden className="-mr-0.5 ml-auto shrink-0" />
           </button>
         )}
       >
@@ -165,14 +193,18 @@ export function ModelPicker({
                 close();
               }}
             />
-            {caps.supportsBudget && (
+            {!compact && caps.supportsBudget && (
               <>
                 <div role="separator" className={DIVIDER} />
                 <BudgetField value={settings.budgetUsd} onChange={(budgetUsd) => onChange({ ...settings, budgetUsd })} />
               </>
             )}
-            <div role="separator" className={DIVIDER} />
-            <AgentNamesField value={agentNames} onChange={onAgentNames} />
+            {!compact && onAgentNames && (
+              <>
+                <div role="separator" className={DIVIDER} />
+                <AgentNamesField value={agentNames} onChange={onAgentNames} />
+              </>
+            )}
           </>
         )}
       </Popover>
@@ -470,6 +502,32 @@ export function PlanToggle({ on, available, onToggle }: { on: boolean; available
     >
       <ListChecks size={14} aria-hidden className="shrink-0" />
       <span className="@max-[500px]:hidden">Plan</span>
+    </button>
+  );
+}
+
+// ── Varios agentes ───────────────────────────────────────────────────
+
+/**
+ * Píldora «3 agentes» de la fila del compositor en modo grupo (spec 017): sustituye a Rol, Modelo y Plan.
+ * Siempre activa (`aria-pressed`); pulsarla vuelve a un agente. Bajo 500 px solo `Users` + número.
+ */
+export function MultiPill({ count, onExit }: { count: number; onExit: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed="true"
+      aria-label={multiPillLabel(count)}
+      data-tip="Volver a un agente"
+      onClick={onExit}
+      className={`${PILL} bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft`}
+    >
+      <Users size={13} aria-hidden className="shrink-0" />
+      <span className="whitespace-nowrap tabular-nums">
+        {count}
+        <span className="@max-[500px]:hidden"> {count === 1 ? "agente" : "agentes"}</span>
+      </span>
+      <X size={12} aria-hidden className="-mr-0.5 shrink-0 @max-[500px]:hidden" />
     </button>
   );
 }

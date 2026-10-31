@@ -138,12 +138,44 @@ const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];
 const EXPORT_TOOLS = ["jav_export_html", "jav_export_react"];
 
 /**
- * Herramientas que recibe un turno. El Crítico y los turnos de plan solo leen, sean cuales sean los permisos.
+ * Herramientas para que un agente externo lance subagentes (spec 017 · D9). Solo existen en el MCP sin
+ * `JAV_ALLOWED_TOOLS`: `toolsFor` no las concede nunca, así un agente lanzado por Jav no puede lanzar más.
  */
-export function toolsFor(permissions: AgentPermissions, role: AgentRole, planning: boolean): string[] {
+export const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents"] as const;
+
+/**
+ * Lo que un agente en paralelo no recibe (spec 017 · D5), porque afecta a lo que es de todos:
+ * - `jav_undo`: el historial es compartido (desharía el trabajo de otro agente o de la persona).
+ * - `jav_import_kit`: añade componentes y variables globales de golpe.
+ * - `jav_create_document` / `jav_open_document`: cambian el documento activo de todos.
+ * - `jav_apply_style` (spec 018): escribe un juego entero de variables `style.*` compartidas y, con
+ *   `overwrite`, pisa las existentes; en paralelo solo se pueden añadir variables nuevas (D4). Las nuevas
+ *   que necesite las crea con `jav_set_variables`. Leer estilos (`jav_list_styles`/`jav_get_style`) sí puede.
+ */
+const GROUP_DENIED = new Set(["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style"]);
+
+/**
+ * Herramientas que recibe un turno. El Crítico y los turnos de plan solo leen, sean cuales sean los permisos.
+ * `grouped` (agente en paralelo) solo quita herramientas, nunca añade.
+ */
+export function toolsFor(permissions: AgentPermissions, role: AgentRole, planning: boolean, grouped = false): string[] {
   if (role === "critic" || planning || permissions.level === "read") return [...READ_TOOLS];
   const tools = [...READ_TOOLS, ...DESIGN_TOOLS];
   if (permissions.level === "documents") tools.push(...DOCUMENT_TOOLS);
   if (permissions.export) tools.push(...EXPORT_TOOLS);
-  return tools;
+  return grouped ? tools.filter((t) => !GROUP_DENIED.has(t)) : tools;
+}
+
+/**
+ * Ajustes efectivos de un agente en paralelo (D5): sin plan previo (no hay a quién pedir aprobación por
+ * agente), `documents` baja a `design` (no puede cambiar de documento) y `read` es un error, porque un
+ * agente que no puede escribir no puede construir su parte.
+ */
+export function groupSettings(settings: AgentSettings): AgentSettings {
+  if (settings.permissions.level === "read") throw new Error("Con Solo lectura los agentes no pueden diseñar; elige Editar.");
+  return {
+    ...settings,
+    plan: false,
+    permissions: { ...settings.permissions, level: "design" },
+  };
 }

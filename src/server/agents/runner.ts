@@ -4,7 +4,9 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
-import { parseSettings, type AgentSettings } from "../../core/agents/settings.ts";
+import { groupSettings, parseSettings, type AgentSettings } from "../../core/agents/settings.ts";
+import { containerName, MAX_RUNNING_GROUP_AGENTS, modelShortLabel, parseThreadGroup, type ThreadGroup } from "../../core/agents/group.ts";
+import type { Zone } from "../../core/agents/zones.ts";
 import {
   ATTACHMENT_ID,
   MAX_ATTACHMENTS,
@@ -41,18 +43,13 @@ const MAX_PROMPT = 500_000;
 const MAX_TURN_BASE64 = 30 * 1024 * 1024;
 /** Retardo del gc de adjuntos tras borrar o podar conversaciones. */
 const GC_DELAY_MS = 5_000;
+/** Cuánto aguanta un nombre reservado con `reserveNames` sin que llegue su `sendGrouped` (lote de contenedores fallido…). */
+const NAME_RESERVATION_MS = 60_000;
 
 type Thread = ChatThread;
 
 /** Lo que el runner necesita del `AttachmentStore` (permite dobles en pruebas). */
 export type AttachmentAccess = Pick<AttachmentStore, "info" | "read" | "gc">;
-
-/** Adjunto tal como llega del editor: solo el id y un nombre sugerido. Tipo y medidas los deriva el servidor. */
-export interface AttachmentInput {
-  id: string;
-  name?: string;
-  source?: ChatAttachment["source"];
-}
 
 /** Adjunto tal como llega del editor: solo el id y un nombre sugerido. Tipo y medidas los deriva el servidor. */
 export interface AttachmentInput {
@@ -116,6 +113,8 @@ export class AgentRunner extends EventEmitter {
   private procs = new Map<string, ChildProcess>();
   private plans = new Map<string, ReviewPlan>();
   private stopped = new Set<string>();
+  /** Nombres apartados por `reserveNames` hasta su `sendGrouped` (nombre → caducidad en ms). */
+  private reserved = new Map<string, number>();
   private saveTimer?: NodeJS.Timeout;
   private gcTimer?: NodeJS.Timeout;
   private saving: Promise<void> = Promise.resolve();
@@ -155,6 +154,19 @@ export class AgentRunner extends EventEmitter {
           }
         }
         if (saved.pendingPlan && !saved.pendingPlan.ready) delete saved.pendingPlan;
+        // Grupo (spec 017): de él salen la zona y las herramientas; uno roto se descarta y el hilo queda suelto.
+        if (saved.group !== undefined) {
+          const group = parseThreadGroup(saved.group);
+          if (group) saved.group = group;
+          else delete saved.group;
+        }
+        if (saved.group && saved.settings) {
+          try {
+            saved.settings = groupSettings(saved.settings);
+          } catch {
+            delete saved.settings;
+          }
+        }
         for (const i of t.items) {
           if (i.attachments) i.attachments = Array.isArray(i.attachments) ? i.attachments.filter((a) => ATTACHMENT_ID.test(a?.id ?? "")) : undefined;
         }
@@ -185,7 +197,7 @@ export class AgentRunner extends EventEmitter {
     const provider = PROVIDERS.find((p) => p.id === input.provider);
     if (!provider) throw new Error(`proveedor desconocido "${input.provider}"`);
     if (!this.bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
-    const settings = parseSettings(provider.id, input.settings, input.model);
+    const parsed = parseSettings(provider.id, input.settings, input.model);
     // Los roles antiguos (UI/UX) los envía un editor sin actualizar: hoy los cubre el Diseñador.
     const role: AgentRole = PICKABLE_ROLES.some((r) => r.id === input.role) ? input.role! : "designer";
     const rounds = role === "critic" ? 0 : Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(input.review ?? 0)));
@@ -194,13 +206,22 @@ export class AgentRunner extends EventEmitter {
     if (input.threadId && !thread) throw new Error("la conversación ya no existe");
     if (thread && thread.provider !== provider.id) throw new Error("esta conversación es de otro agente; abre una nueva");
     if (thread?.status === "running") throw new Error("el agente sigue trabajando; espera o detenlo");
+    // Seguir con un agente de grupo parado vuelve a ponerlo a trabajar: cuenta para el tope, como el lanzador.
+    // Mismo texto que el lanzador (`launcher.ts`, D9 · 3) cuando no queda sitio.
+    if (thread?.group) {
+      const running = this.runningGrouped();
+      if (running >= MAX_RUNNING_GROUP_AGENTS) throw new Error(`Ya hay ${running} agentes trabajando en paralelo; detén alguno para lanzar más.`);
+    }
+    // Seguir hablando con un agente en paralelo conserva su grupo y sus reglas (D1/D5): sin plan, sin documentos.
+    // `group` y `agentName` nunca salen de `input`: solo los pone `sendGrouped`.
+    const settings = thread?.group ? groupSettings(parsed) : parsed;
     // Antes de tocar nada: un adjunto inválido no deja rastro en la conversación.
     const attachments = await this.resolveAttachments(requested);
     const images = await this.loadImages(provider.id, attachments);
     const now = new Date().toISOString();
     if (!thread) {
       thread = {
-        id: `t${Date.now().toString(36)}`,
+        id: this.newThreadId(),
         provider: provider.id,
         model: settings.model,
         title: threadTitle(prompt),
@@ -238,6 +259,153 @@ export class AgentRunner extends EventEmitter {
     thread.reviewLeft = rounds || undefined;
     await this.turn(thread, role, message, false, images);
     return thread;
+  }
+
+  /**
+   * Primer turno de un agente en paralelo (spec 017 · D6): siempre un hilo nuevo, con el nombre reservado y el
+   * grupo que da el lanzador, rol Diseñador y `groupSettings`. Se guarda como mensaje del usuario solo el
+   * encargo; el agente recibe `brief` (bloque de `groupBrief`) + encargo. `input.threadId`/`role` se ignoran.
+   */
+  async sendGrouped(input: SendInput, group: ThreadGroup, agentName: string, brief: string): Promise<ChatThread> {
+    const prompt = String(input.prompt ?? "").trim();
+    const requested = input.attachments ?? [];
+    if (!Array.isArray(requested)) throw new Error("adjuntos inválidos");
+    if (!prompt) throw new Error("Escribe el encargo");
+    const text = `${String(brief ?? "").trim()}\n\n${prompt}`;
+    if (text.length > MAX_PROMPT) throw new Error(`el mensaje es demasiado largo (${text.length.toLocaleString("es")} caracteres; máx. ${MAX_PROMPT.toLocaleString("es")})`);
+    const provider = PROVIDERS.find((p) => p.id === input.provider);
+    if (!provider) throw new Error(`proveedor desconocido "${input.provider}"`);
+    if (!this.bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
+    const settings = groupSettings(parseSettings(provider.id, input.settings, input.model));
+    // El grupo decide la zona del RPC: se revalida aunque lo construya el lanzador.
+    const checked = parseThreadGroup(group);
+    if (!checked) throw new Error("grupo de agentes no válido");
+    // El nombre firma la zona (`zoneOf` busca por nombre): válido y de nadie más.
+    const name = typeof agentName === "string" ? agentName : "";
+    if (!name || parseAgentNames([name])[0] !== name) throw new Error("nombre de agente no válido");
+    if ([...this.threads.values()].some((t) => t.agentName === name)) throw new Error(`ya hay una conversación con el nombre «${name}»`);
+    const role: AgentRole = "designer";
+    const rounds = Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(Number(input.review) || 0)));
+    const attachments = await this.resolveAttachments(requested);
+    const images = await this.loadImages(provider.id, attachments);
+
+    const now = new Date().toISOString();
+    const thread: Thread = {
+      id: this.newThreadId(),
+      provider: provider.id,
+      model: settings.model,
+      title: threadTitle(prompt),
+      agentName: name,
+      status: "idle",
+      items: [],
+      sessions: {},
+      createdAt: now,
+      updatedAt: now,
+      settings,
+      group: checked,
+    };
+    this.reserved.delete(name);
+    this.threads.set(thread.id, thread);
+    this.prune();
+    push(thread, { kind: "user", text: prompt, role, ...(attachments.length ? { attachments } : {}) });
+
+    const ctx = await this.opts.context();
+    if (input.withSelection === false) ctx.selection = [];
+    const message = turnMessage(ctx, attachments, text);
+    if (rounds > 0) this.plans.set(thread.id, { designer: role, task: prompt, rounds, round: 0, ...(attachments.length ? { attachments } : {}) });
+    thread.reviewLeft = rounds || undefined;
+    await this.turn(thread, role, message, false, images);
+    return thread;
+  }
+
+  /**
+   * `n` nombres libres y distintos para un lanzamiento en grupo (misma lógica que `freeName`), apartados
+   * hasta su `sendGrouped` para que otra conversación no los coja mientras se reservan los contenedores.
+   */
+  reserveNames(n: number, agentNames: unknown): string[] {
+    const count = Math.max(0, Math.min(MAX_THREADS, Math.floor(n)));
+    const pool = parseAgentNames(agentNames);
+    const out: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const name = pickAgentName([...this.takenNames(), ...out], Math.random, pool);
+      out.push(name);
+    }
+    const until = Date.now() + NAME_RESERVATION_MS;
+    for (const name of out) this.reserved.set(name, until);
+    return out;
+  }
+
+  /** Devuelve nombres reservados que no se usaron (el lanzamiento falló). */
+  releaseNames(names: readonly string[]) {
+    for (const name of names) this.reserved.delete(name);
+  }
+
+  /**
+   * Contenedor de una firma (`Nova · Diseñador`) en un documento: el del hilo de grupo con ese nombre, aunque
+   * no esté trabajando (sus turnos siguientes también van con zona). Sin grupo, u otro documento → null.
+   */
+  zoneOf(agent: string, docId: string): Zone | null {
+    const name = nameOf(agent);
+    if (!name) return null;
+    for (const t of this.threads.values()) {
+      if (t.agentName !== name || !t.group || t.group.docId !== docId) continue;
+      // El nombre que se fijó al lanzar: en Lado a lado, cambiar luego de modelo no cambia el contenedor.
+      if (t.group.zoneName) return { zoneId: t.group.zoneId, name: t.group.zoneName };
+      const label = t.group.mode === "split" ? (t.group.part ?? "") : modelShortLabel(t.provider, t.model);
+      return { zoneId: t.group.zoneId, name: containerName(name, label) };
+    }
+    return null;
+  }
+
+  /**
+   * Documento del grupo de una firma (`Nova · Diseñador`): el de su hilo de grupo, aunque no esté trabajando.
+   * El RPC rechaza cualquier escritura suya en otro documento (D4) y abrir o crear documentos. Sin grupo → null.
+   */
+  groupDocOf(agent: string): string | null {
+    const name = nameOf(agent);
+    if (!name) return null;
+    for (const t of this.threads.values()) if (t.agentName === name && t.group) return t.group.docId;
+    return null;
+  }
+
+  /** true si la firma es de un agente del chat (cualquier conversación con ese nombre): no puede lanzar agentes. */
+  isChatAgent(agent: string): boolean {
+    const name = nameOf(agent);
+    return !!name && [...this.threads.values()].some((t) => t.agentName === name);
+  }
+
+  /** Hilos de grupo trabajando ahora (editor + MCP), para el tope de `MAX_RUNNING_GROUP_AGENTS`. */
+  runningGrouped(): number {
+    let n = 0;
+    for (const t of this.threads.values()) if (t.group && t.status === "running") n++;
+    return n;
+  }
+
+  /** Id de conversación nuevo; varios en el mismo milisegundo (lanzamiento en grupo) no chocan. */
+  private newThreadId(): string {
+    const base = `t${Date.now().toString(36)}`;
+    if (!this.threads.has(base)) return base;
+    for (let i = 1; ; i++) {
+      const id = `${base}${i.toString(36)}`;
+      if (!this.threads.has(id)) return id;
+    }
+  }
+
+  /** Nombres en uso: los de las conversaciones y los reservados que no han caducado. */
+  private takenNames(): string[] {
+    const now = Date.now();
+    for (const [name, until] of this.reserved) if (until <= now) this.reserved.delete(name);
+    return [...[...this.threads.values()].map((t) => t.agentName ?? ""), ...this.reserved.keys()].filter(Boolean);
+  }
+
+  /**
+   * Comprueba que los adjuntos de un turno existen y caben (lo mismo que hará `sendGrouped`), sin tocar nada.
+   * El lanzador la llama antes del lote de contenedores: un adjunto caducado no deja frames vacíos.
+   */
+  async checkAttachments(provider: AgentProvider, requested: readonly AttachmentInput[] | undefined): Promise<void> {
+    if (requested === undefined) return;
+    if (!Array.isArray(requested)) throw new Error("adjuntos inválidos");
+    await this.loadImages(provider, await this.resolveAttachments(requested));
   }
 
   /** Valida los adjuntos pedidos contra el store: máx. 6, ids existentes, tipo y medidas del disco, nombre limpio. */
@@ -361,7 +529,7 @@ export class AgentRunner extends EventEmitter {
 
   /** Nombre (de los de la persona o del banco) que no lleva ninguna conversación guardada. */
   private freeName(names: unknown): string {
-    return pickAgentName([...this.threads.values()].map((t) => t.agentName), Math.random, parseAgentNames(names));
+    return pickAgentName(this.takenNames(), Math.random, parseAgentNames(names));
   }
 
   stopAll() {
@@ -377,6 +545,7 @@ export class AgentRunner extends EventEmitter {
       agentName: thread.agentName,
       prompt,
       planning,
+      grouped: !!thread.group,
       session: thread.sessions[role],
       mcp: this.opts.mcp,
       port: this.opts.port,
@@ -462,7 +631,8 @@ export class AgentRunner extends EventEmitter {
   }
 
   private settingsOf(thread: Thread): AgentSettings {
-    return thread.settings ?? parseSettings(thread.provider, undefined, thread.model);
+    const settings = thread.settings ?? parseSettings(thread.provider, undefined, thread.model);
+    return thread.group ? groupSettings(settings) : settings;
   }
 
   /** Lanza el proceso (protegido para que las pruebas lo sustituyan sin lanzar nada). */
@@ -562,4 +732,9 @@ export class AgentRunner extends EventEmitter {
     });
     return this.saving;
   }
+}
+
+/** Nombre de una firma `Nombre · Rol` (los nombres no pueden llevar «·»). */
+function nameOf(agent: unknown): string {
+  return typeof agent === "string" ? (agent.split(" · ")[0] ?? "").trim() : "";
 }

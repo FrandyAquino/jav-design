@@ -122,6 +122,21 @@ const ENV = { ...baseEnv, JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS } as Record
 children.push(spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], { cwd: ROOT, env: ENV, stdio: "ignore", detached: true }));
 await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado");
 
+// RPC directo, como lo haría un cliente local sin navegador (spec 017: los métodos de agentes solo van por aquí).
+async function rawRpc(port: number, method: string, params: Record<string, unknown>) {
+  const res = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-jav-client": "smoke" },
+    body: JSON.stringify({ method, params }),
+  });
+  return (await res.json()) as { ok: boolean; result?: unknown; error?: string };
+}
+const SPAWN_PROBE = { task: "Landing", mode: "compare", agents: [{}], agent: "Jav Smoke" };
+// Antes de abrir Chrome: sin editor conectado no se lanza a nadie (D9 · 2).
+console.log("\n· Agentes en paralelo sin editor");
+const noEditor = await rawRpc(PORT, "spawnAgents", SPAWN_PROBE);
+check(!noEditor.ok && noEditor.error?.startsWith("Abre Jav Design para lanzar agentes"), "spawnAgents sin editor abierto se rechaza", noEditor);
+
 if (!existsSync(CHROME)) throw new Error(`no encontré Chrome en ${CHROME}; usa CHROME_PATH`);
 children.push(
   spawn(
@@ -725,6 +740,90 @@ await readClient.connect(
 const readNames = (await readClient.listTools()).tools.map((t) => t.name);
 check(readNames.includes("jav_list_styles") && readNames.includes("jav_get_style") && !readNames.includes("jav_apply_style"), "JAV_ALLOWED_TOOLS de lectura ofrece list/get y no jav_apply_style", readNames);
 await readClient.close();
+
+// ---------- 9. Agentes en paralelo (spec 017 · D9) ----------
+// No lanza agentes reales (costaría dinero y depende de tener claude/codex): comprueba registro, rechazos y
+// que ningún rechazo deja contenedores. El lanzamiento real lo cubren las pruebas del lanzador y del runner.
+console.log("\n· Agentes en paralelo");
+const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents"];
+check(SPAWN_TOOLS.every((n) => tools.some((t) => t.name === n)), "listTools (agente externo) ofrece jav_spawn_agents, jav_agents_status y jav_stop_agents");
+check(!SPAWN_TOOLS.some((n) => readNames.includes(n)), "un MCP del chat (READ_TOOLS) no ve las herramientas de agentes", readNames);
+
+// MCP del chat con una sola herramienta: ni aparecen y sus llamadas van con chat: true sin romper nada.
+const chatClient = new Client({ name: "jav-smoke-chat", version: "0.1.0" });
+await chatClient.connect(
+  new StdioClientTransport({
+    command: join(ROOT, "node_modules/.bin/tsx"),
+    args: [join(ROOT, "src/server/mcp.ts")],
+    env: { ...ENV, JAV_AGENT_NAME: "Jav Smoke", JAV_ALLOWED_TOOLS: "jav_get_state" },
+  }),
+);
+const chatNames = (await chatClient.listTools()).tools.map((t) => t.name);
+check(chatNames.length === 1 && chatNames[0] === "jav_get_state", "con JAV_ALLOWED_TOOLS=jav_get_state solo aparece jav_get_state", chatNames);
+const chatState = await chatClient.callTool({ name: "jav_get_state", arguments: {} });
+check(chatState.isError !== true, "jav_get_state funciona desde un MCP del chat (con chat: true)", (chatState.content as Content[])[0]?.text?.slice(0, 200));
+const chatSpawn = await chatClient.callTool({ name: "jav_spawn_agents", arguments: { task: "x", mode: "compare", agents: [{}] } }).then(
+  (r) => r,
+  (e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }),
+);
+check(chatSpawn.isError === true, "un MCP del chat no puede llamar a jav_spawn_agents", chatSpawn);
+await chatClient.close();
+
+const recursion = await rawRpc(PORT, "spawnAgents", { ...SPAWN_PROBE, chat: true });
+check(!recursion.ok && recursion.error === "Un agente lanzado por Jav no puede lanzar más agentes.", "spawnAgents con chat: true se rechaza (sin recursión)", recursion);
+for (const method of ["agentsStatus", "stopAgents"]) {
+  const r = await rawRpc(PORT, method, { groupId: "gsmoke", chat: true });
+  check(!r.ok && r.error === "Un agente lanzado por Jav no puede lanzar más agentes.", `${method} con chat: true se rechaza`, r);
+}
+
+// Páginas con su cuenta de nodos y la fecha del documento: un lote de contenedores cambiaría ambas.
+const rootsOf = async () => {
+  const st = JSON.parse((await tool("jav_get_state")).text) as { document: { updatedAt: string }; pages: unknown[] };
+  return { updatedAt: st.document.updatedAt, pages: st.pages };
+};
+const before = JSON.stringify(await rootsOf());
+const badModel = await client.callTool({ name: "jav_spawn_agents", arguments: { task: "Compara una tarjeta", mode: "compare", agents: [{ model: "modelo-inventado" }] } });
+check(badModel.isError === true, "jav_spawn_agents con un modelo desconocido falla", (badModel.content as Content[])[0]?.text);
+const noPart = await client.callTool({ name: "jav_spawn_agents", arguments: { task: "Landing", mode: "split", agents: [{ part: "Cabecera" }, {}] } });
+check(noPart.isError === true, "jav_spawn_agents en split sin parte falla", (noPart.content as Content[])[0]?.text);
+check(JSON.stringify(await rootsOf()) === before, "los lanzamientos rechazados no dejan contenedores en la página");
+const tooMany = await client.callTool({ name: "jav_spawn_agents", arguments: { task: "x", mode: "compare", agents: Array.from({ length: 7 }, () => ({})) } }).then(
+  (r) => r,
+  (e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }),
+);
+check(tooMany.isError === true, "jav_spawn_agents con 7 agentes falla");
+const status = await client.callTool({ name: "jav_agents_status", arguments: { groupId: "gnoexiste", waitSeconds: 0 } });
+check(status.isError === true && ((status.content as Content[])[0]?.text ?? "").includes("Ese grupo no existe"), "jav_agents_status de un grupo inexistente falla", status.content);
+const stop = await client.callTool({ name: "jav_stop_agents", arguments: { groupId: "gnoexiste" } });
+check(stop.isError === true && ((stop.content as Content[])[0]?.text ?? "").includes("Ese grupo no existe"), "jav_stop_agents de un grupo inexistente falla", stop.content);
+// El WebSocket no expone los métodos del MCP: spawnAgents no está en el RPC del editor (lo comprueban las pruebas de messages.ts).
+
+// Servidor con JAV_SPAWN=0: los métodos existen pero se niegan (otro puerto y otros documentos).
+const OFF_PORT = [PORT + 3, PORT + 4].find((p) => p !== 4573 && p !== 5173)!;
+const OFF_DOCS = join(tmp, "documents-spawn-off");
+mkdirSync(OFF_DOCS);
+children.push(
+  spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
+    cwd: ROOT,
+    env: { ...ENV, JAV_PORT: String(OFF_PORT), JAV_DOCS_DIR: OFF_DOCS, JAV_SPAWN: "0" },
+    stdio: "ignore",
+    detached: true,
+  }),
+);
+await until(async () => (await fetch(`http://127.0.0.1:${OFF_PORT}/api/health`)).ok, 15_000, "el servidor con JAV_SPAWN=0");
+const off = await rawRpc(OFF_PORT, "spawnAgents", SPAWN_PROBE);
+check(!off.ok && off.error === "El lanzamiento de agentes por MCP está desactivado (JAV_SPAWN=0).", "con JAV_SPAWN=0 spawnAgents se rechaza", off);
+const offChat = await rawRpc(OFF_PORT, "spawnAgents", { ...SPAWN_PROBE, chat: true });
+check(!offChat.ok && offChat.error === "Un agente lanzado por Jav no puede lanzar más agentes.", "con JAV_SPAWN=0, chat: true sigue dando el error de recursión primero", offChat);
+// Política de siempre en /api/rpc: sin x-jav-client, 403; con Origin ajeno, 403; Host ajeno, 421.
+const noHeader = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, { method: "POST", body: JSON.stringify({ method: "spawnAgents", params: SPAWN_PROBE }) });
+check(noHeader.status === 403, "POST /api/rpc spawnAgents sin x-jav-client → 403", noHeader.status);
+const evil = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-jav-client": "x", origin: "https://evil.example" },
+  body: JSON.stringify({ method: "spawnAgents", params: SPAWN_PROBE }),
+});
+check(evil.status === 403, "POST /api/rpc spawnAgents con Origin ajeno → 403", evil.status);
 
 console.log((await tool("jav_get_guidelines", { topic: "workflow" })).text.split("\n")[0]);
 await client.close();

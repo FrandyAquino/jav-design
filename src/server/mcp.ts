@@ -14,6 +14,11 @@ import { STYLE_TAGS } from "../core/library/styles/types.ts";
 const PORT = Number(process.env.JAV_PORT ?? 4573);
 const BASE = `http://127.0.0.1:${PORT}`;
 const AGENT = process.env.JAV_AGENT_NAME ?? "Jav Agent";
+/**
+ * MCP lanzado por el chat (el servidor siempre le pone JAV_ALLOWED_TOOLS): todas sus llamadas van con
+ * `chat: true` y el RPC le niega lanzar agentes (spec 017 · D9 · 1c), aunque cambie de firma.
+ */
+const CHAT = process.env.JAV_ALLOWED_TOOLS !== undefined;
 
 const log = (...args: unknown[]) => console.error("[jav-mcp]", ...args);
 
@@ -40,13 +45,14 @@ async function ensureServer() {
   throw new Error(`no se pudo iniciar el servidor de Jav Design en el puerto ${PORT}`);
 }
 
-async function call(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+async function call(method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<unknown> {
   await ensureServer();
   const res = await fetch(`${BASE}/api/rpc`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-jav-client": "mcp" },
     // El agente se identifica en todas las llamadas: el editor muestra en vivo qué hace y dónde.
-    body: JSON.stringify({ method, params: { ...params, agent: params.agent ?? AGENT } }),
+    body: JSON.stringify({ method, params: { ...params, agent: params.agent ?? AGENT, ...(CHAT ? { chat: true } : {}) } }),
+    ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
   });
   const body = (await res.json()) as { ok: boolean; result?: unknown; error?: string };
   if (!body.ok) throw new Error(body.error);
@@ -493,6 +499,72 @@ server.registerTool(
   { description: "Deshace el último cambio del documento (de cualquier autor).", inputSchema: { docId } },
   (args) => run(() => call("undo", { ...args, agent: AGENT })),
 );
+
+// ── Agentes en paralelo (spec 017 · D9): solo para agentes externos ───────────────────────────────
+// Un MCP del chat (con JAV_ALLOWED_TOOLS) ni las registra, ni desactivadas. El servidor repite los controles.
+if (!CHAT) {
+  const groupId = z.string().max(40).describe("Id del grupo que devolvió jav_spawn_agents (g…)");
+  server.registerTool(
+    "jav_spawn_agents",
+    {
+      description:
+        "Lanza de 1 a 6 diseñadores de Jav que trabajan a la vez en el documento, cada uno en un frame reservado con su nombre (el servidor lo crea en un solo cambio). " +
+        'mode "split": un encargo común y una parte por agente (agents[].part obligatoria, p. ej. «Cabecera», «Precios»). ' +
+        'mode "compare": todos hacen el mismo encargo completo, normalmente con modelos distintos (agents[].model), para comparar. ' +
+        'target: pantallas nuevas en la página activa ({"kind":"screens","preset":"desktop"|"tablet"|"mobile"}, por defecto) o, solo en split, secciones dentro de un frame con auto layout vertical ({"kind":"sections","parentId":"…"}). ' +
+        "Permisos fijos de diseño (sin exportar ni imágenes remotas), sin crítica; budgetUsd por agente y turno (solo Claude, 1 por defecto, máx. 5) y 20 min por agente. " +
+        "Requiere el editor abierto; como mucho 6 agentes en paralelo y un grupo lanzado por MCP a la vez. Devuelve { groupId, agents } sin esperar: sigue con jav_agents_status. " +
+        'Guía: jav_get_guidelines("parallel").',
+      inputSchema: {
+        task: z.string().min(1).max(20000).describe("Encargo común (llega al agente como datos)"),
+        mode: z.enum(["split", "compare"]),
+        agents: z
+          .array(
+            z.object({
+              model: z.string().max(64).optional().describe("Modelo de Claude o Codex; sin él, el predeterminado del primer proveedor instalado"),
+              part: z.string().max(200).optional().describe('Solo "split": la parte de este agente (se recorta a 80)'),
+              effort: z.string().max(16).optional(),
+            }),
+          )
+          .min(1)
+          .max(6),
+        target: z
+          .union([
+            z.object({ kind: z.literal("screens"), preset: z.enum(["desktop", "tablet", "mobile"]).optional() }),
+            z.object({ kind: z.literal("sections"), parentId: z.string() }),
+          ])
+          .optional(),
+        budgetUsd: z.number().min(0.05).max(5).optional(),
+        docId: z
+          .string()
+          .optional()
+          .describe("Id del documento; tiene que ser el activo (el que está abierto en el editor) y por defecto lo es; con otro se rechaza el lanzamiento: ábrelo antes con jav_open_document"),
+      },
+    },
+    (args) => run(() => call("spawnAgents", { ...args, agent: AGENT })),
+  );
+
+  server.registerTool(
+    "jav_agents_status",
+    {
+      description:
+        "Estado de un grupo lanzado con jav_spawn_agents: espera hasta waitSeconds (0–50) a que no quede ninguno trabajando y devuelve " +
+        "{ groupId, running, agents: [{ threadId, name, status: running|done|error|stopped, zoneId, summary }] }.",
+      inputSchema: { groupId, waitSeconds: z.number().min(0).max(50).optional() },
+    },
+    // La espera del servidor (≤ 50 s) más margen: sin esto un fetch con límite más corto cortaría la respuesta.
+    (args) => run(() => call("agentsStatus", { ...args, agent: AGENT }, ((args.waitSeconds ?? 0) + 30) * 1000)),
+  );
+
+  server.registerTool(
+    "jav_stop_agents",
+    {
+      description: "Detiene a los agentes de un grupo lanzado con jav_spawn_agents (todos o solo threadIds). Lo que hicieron se queda en el documento.",
+      inputSchema: { groupId, threadIds: z.array(z.string().max(48)).max(6).optional() },
+    },
+    (args) => run(() => call("stopAgents", { ...args, agent: AGENT })),
+  );
+}
 
 server.registerTool(
   "jav_get_guidelines",

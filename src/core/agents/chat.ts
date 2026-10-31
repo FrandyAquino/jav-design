@@ -1,4 +1,5 @@
 /** Conversaciones con agentes lanzados desde el editor (compartido por servidor y editor). */
+import type { ThreadGroup } from "./group.ts";
 import type { AgentSettings } from "./settings.ts";
 
 export type AgentProvider = "claude" | "codex";
@@ -53,9 +54,26 @@ export const MAX_AGENT_NAMES = 40;
 export const AGENT_NAME_MAX = 24;
 const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u;
 
+/** Sin acentos ni mayúsculas, para comparar nombres («Tú», «TU», «Tu» + acento combinado → «tu»). */
+const foldName = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Firmas que ya tienen dueño y no pueden ser nombre de agente: «Tú» (el editor, sin zona) y «Jav Agent»
+ * (la de un agente externo sin `JAV_AGENT_NAME`). Un agente con ese nombre se confundiría con ellos en la
+ * presencia, la actividad y las zonas.
+ */
+export const RESERVED_AGENT_NAMES = ["Tú", "Jav Agent"] as const;
+const RESERVED = new Set(RESERVED_AGENT_NAMES.map(foldName));
+
+/** true si `name` es una firma reservada (sin distinguir mayúsculas ni acentos). */
+export function isReservedAgentName(name: string): boolean {
+  return RESERVED.has(foldName(name.replace(/\s+/g, " ").trim()));
+}
+
 /**
  * Nombres que eligió la persona, como texto (separados por comas o líneas) o lista: recortados, sin repetir
- * (sin distinguir mayúsculas) y solo letras, números, espacios y `. _ ' -`. Lo que no cumple se descarta.
+ * (sin distinguir mayúsculas), solo letras, números, espacios y `. _ ' -` y nunca una firma reservada
+ * (`RESERVED_AGENT_NAMES`). Lo que no cumple se descarta.
  */
 export function parseAgentNames(raw: unknown): string[] {
   const parts = typeof raw === "string" ? raw.split(/[,\n]/) : Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
@@ -63,7 +81,7 @@ export function parseAgentNames(raw: unknown): string[] {
   const seen = new Set<string>();
   for (const part of parts) {
     const name = part.replace(/\s+/g, " ").trim();
-    if (!name || name.length > AGENT_NAME_MAX || !AGENT_NAME.test(name) || seen.has(name.toLowerCase())) continue;
+    if (!name || name.length > AGENT_NAME_MAX || !AGENT_NAME.test(name) || isReservedAgentName(name) || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
     out.push(name);
     if (out.length === MAX_AGENT_NAMES) break;
@@ -129,6 +147,11 @@ export interface ChatThread {
   settings?: AgentSettings;
   /** Plan propuesto (modo "planificar primero"): ready = terminado, esperando aprobación. */
   pendingPlan?: { role: AgentRole; task: string; rounds: number; ready: boolean };
+  /**
+   * Agentes en paralelo (spec 017): este hilo es uno de los N de un lanzamiento. No hay «hilo de grupo»;
+   * la vista de grupo se deriva de los hilos. Fija su contenedor (zona), su color y sus herramientas.
+   */
+  group?: ThreadGroup;
   createdAt: string;
   updatedAt: string;
 }

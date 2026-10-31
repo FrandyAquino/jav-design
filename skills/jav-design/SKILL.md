@@ -10,7 +10,7 @@ Jav Design es el canvas de diseño local del usuario. Tú diseñas a través de 
 ## Flujo
 
 1. **Orientarte**: `jav_get_state`. Mira el documento activo, sus páginas (`pages`, `activePage`), la selección del usuario (si seleccionó algo, probablemente quiere que trabajes sobre eso), las pantallas y los componentes.
-2. **Leer reglas**: `jav_get_guidelines` con `workflow` la primera vez; `ui-craft` (oficio visual) y `ux` (flujos, estados, copy) para diseñar bien; `jav-style`, `layout`, `components`, `pages`, `themes`, `typography`, `effects`, `landing`, `mobile` o `styles` según la tarea; `ops` si dudas del formato.
+2. **Leer reglas**: `jav_get_guidelines` con `workflow` la primera vez; `ui-craft` (oficio visual) y `ux` (flujos, estados, copy) para diseñar bien; `jav-style`, `layout`, `components`, `pages`, `themes`, `typography`, `effects`, `landing`, `mobile`, `styles` o `parallel` según la tarea; `ops` si dudas del formato.
 3. **Reutilizar**: `jav_get_variables` y `jav_get_nodes` (con `resolveInstances: true` si necesitas ver los hijos de una instancia). Usa los componentes `reusable` existentes antes de crear nuevos. Si el documento no tiene los que necesitas, trae un kit con `jav_import_kit` (`shadcn`, `jav` o los de Arc: `arc`, `arc-forms`, `arc-charts`, `arc-blocks`, `arc-pages`, `arc-site`, `arc-ai`, `arc-ai-plus`, `arc-special`; se pueden combinar porque Arc usa variables `$arc.*`, y cada kit de Arc trae `arc` si falta; ver `jav_get_guidelines("kits")`). Si el pedido no trae dirección visual y el documento no tiene estilo, elige uno con jav_list_styles (filtra por tag), léelo con jav_get_style y aplícalo con jav_apply_style; luego construye con $style.* y sus recipes (ver jav_get_guidelines("styles")).
 4. **Ubicar**: `jav_find_space` para colocar pantallas nuevas sin solaparlas.
 5. **Construir por secciones**: un `jav_batch_design` por bloque lógico, con `intent` corto (el usuario lo lee en el feed). Usa `as` y `@alias` para encadenar. La respuesta trae `summary` (una frase por op), `created` (árbol con ids y alias), `bindings`, `changed` y `warnings`.
@@ -41,6 +41,16 @@ Jav Design es el canvas de diseño local del usuario. Tú diseñas a través de 
 - Los lotes son atómicos (máx. 40 ops y 2000 nodos creados): si falla una op no se aplica nada. Lee el error (`op[n]: …`), corrige y reintenta.
 - Si `jav_screenshot` dice que el editor no está abierto, pide al usuario que abra http://localhost:4573 y sigue trabajando mientras tanto.
 - Para entregar código: `jav_export_react` (React + Tailwind v4) con `dir` absoluto; escribe `<Nombre>.tsx` y `<documento>.theme.css` (con un bloque por modo: `data-theme-<eje>="<modo>"` o la clase `.dark`). Las instancias que solo cambian textos salen como `<Componente label="…" />`, así que construir con instancias da mejor código. `jav_export_html` sigue disponible para una página estática. `jav_export_react` devuelve `fonts.googleHref` (el `<link>` de Google Fonts para `index.html`). Sin `dir`/`path`, las fuentes propias se omiten de la respuesta (marcador `/* fuente propia … omitida */`); exporta a disco para incluirlas.
+
+## Trabajo en paralelo
+
+Si la persona quiere varias partes a la vez o comparar modelos, puedes lanzar de 1 a 6 diseñadores con contenedor reservado (requiere el editor abierto; lee antes `jav_get_guidelines("parallel")`):
+
+- `jav_spawn_agents`: `task`, `mode` (`"split"`: una parte por agente con `part`; `"compare"`: la misma tarea con un modelo por agente), `agents` (1 a 6, cada uno con `model`, `part`, `effort` opcionales), `target` y `budgetUsd` opcionales. Devuelve `groupId` y, por agente, `threadId`, `zoneId` y `zoneName` sin esperar a que terminen.
+- `jav_agents_status`: con `groupId` (y `waitSeconds`, 0 a 50, para esperar). Da el estado de cada agente (`running`, `done`, `error`, `stopped`) y su resumen.
+- `jav_stop_agents`: con `groupId`, detiene a todos o solo a los `threadIds` indicados.
+
+Límites: solo agentes externos (un agente lanzado por Jav no puede lanzar más); solo grupos lanzados por MCP; cada agente escribe solo dentro de su contenedor, sin deshacer, importar kits, aplicar estilos (`jav_apply_style` se rechaza), cambiar de documento ni tocar páginas, y solo añade variables nuevas.
 
 ## Ejemplo mínimo
 

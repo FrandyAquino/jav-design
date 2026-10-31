@@ -1,11 +1,14 @@
 import { History, MessageSquarePlus } from "lucide-react";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts";
+import { stopAgent, stopGroup } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ActivityList } from "./ActivityList.tsx";
 import { Composer } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { EmptyChat } from "./EmptyChat.tsx";
+import { GroupBar } from "./GroupBar.tsx";
+import type { LaunchDraft } from "./launchModel.ts";
 import { ThreadMenu } from "./ThreadMenu.tsx";
 import { type Prefs, loadPrefs, savePrefs } from "./prefs.ts";
 
@@ -15,6 +18,12 @@ export function AgentChat() {
   const threads = useEditor((s) => s.threads);
   const activeId = useEditor((s) => s.activeThread);
   const thread = activeId ? threads[activeId] : undefined;
+  // Modo grupo del compositor (spec 017): borrador del lanzador o null. Aquí y no en el compositor para que
+  // sobreviva a la vista de actividad. Solo existe en una conversación nueva: abrir una lo cierra.
+  const [multi, setMulti] = useState<LaunchDraft | null>(null);
+  useEffect(() => {
+    if (activeId) setMulti(null);
+  }, [activeId]);
 
   // Bandeja y borrador son por hilo (viven en el store de adjuntos, fuera del compositor, para sobrevivir a la vista de
   // actividad): al cambiar de conversación se muestra la de ese hilo y las imágenes no viajan a otro agente.
@@ -53,8 +62,22 @@ export function AgentChat() {
         <ActivityList />
       ) : (
         <>
-          {thread ? <Conversation key={thread.id} thread={thread} /> : <EmptyChat role={prefs.role} prefs={prefs} setPrefs={setPrefs} />}
-          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} />
+          <GroupBar
+            threads={threads}
+            activeThreadId={activeId}
+            onOpen={(id) => useEditor.getState().setActiveThread(id)}
+            onStop={stopAgent}
+            onStopAll={stopGroup}
+          />
+          {thread ? <Conversation key={thread.id} thread={thread} /> : (
+            <EmptyChat
+              role={multi ? "designer" : prefs.role}
+              prefs={prefs}
+              setPrefs={setPrefs}
+              group={multi ? { mode: multi.mode, count: multi.rows.length, rounds: prefs.review } : null}
+            />
+          )}
+          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} />
         </>
       )}
     </div>

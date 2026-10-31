@@ -8,8 +8,10 @@ import { CAPABILITIES } from "../core/agents/settings.ts";
 import { pageById } from "../core/model/pages.ts";
 import { findResolved } from "../core/render/resolve.ts";
 import { createPresenceReporter } from "./agents/presence.ts";
+import { createLauncher } from "./agents/launcher.ts";
 import { AgentRunner } from "./agents/runner.ts";
-import { createRpc } from "./api/rpc.ts";
+import { createAgentsRpc } from "./api/agentsRpc.ts";
+import { createRpc, type Rpc } from "./api/rpc.ts";
 import { EditorHub } from "./editor/hub.ts";
 import { createEditorMessageHandler, type EditorMessage } from "./editor/messages.ts";
 import { createAccessPolicy } from "./http/access.ts";
@@ -54,10 +56,28 @@ const agents = new AgentRunner(store.dir, {
 await agents.init();
 
 const hub = new EditorHub(store);
-const rpc = createRpc(store, hub.bridge, attachments);
+// Zonas de los agentes en paralelo (spec 017 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
+const baseRpc = createRpc(store, hub.bridge, attachments, {
+  zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
+  groupDocOf: (agent) => agents.groupDocOf(agent),
+});
+const launcher = createLauncher({
+  runner: agents,
+  rpc: baseRpc,
+  store,
+  // Lo que lanza un agente externo se anuncia a todos los editores (aviso con «Ver» y «Detener todos»).
+  onLaunch: (e) => {
+    if (e.origin === "mcp") hub.broadcast({ type: "agent:group", groupId: e.groupId, origin: "mcp", by: e.by, count: e.count, threadIds: e.threadIds });
+  },
+});
+// Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents (D9 · 2); el WebSocket usa `baseRpc` y lanza con `agent:launch`.
+const rpc: Rpc = {
+  ...baseRpc,
+  ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),
+};
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
-const onEditorMessage = createEditorMessageHandler({ hub, rpc, store, agents });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher });
 
 // ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
@@ -126,6 +146,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopping = true;
     server.close();
     hub.terminateAll();
+    // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
+    launcher.dispose();
     agents.stopAll();
     try {
       await Promise.all([store.flush(), agents.save()]);

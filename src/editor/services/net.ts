@@ -1,4 +1,5 @@
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
+import type { LaunchSpec } from "../../core/agents/group.ts";
 import type { AgentProvider, AgentRole, AttachmentType, ChatAttachment, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
@@ -7,6 +8,7 @@ import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "../state/store.ts";
+import { pushToast } from "../state/toasts.ts";
 
 type ServerMessage =
   | { type: "doc"; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[] }
@@ -21,6 +23,8 @@ type ServerMessage =
   | { type: "agent:removed"; id: string }
   | { type: "agent:started"; ref: string; threadId: string }
   | { type: "agent:error"; ref: string; message: string }
+  | { type: "agent:launched"; ref: string; groupId: string; threadIds: string[] }
+  | { type: "agent:group"; groupId: string; origin: "mcp"; by: string; count: number; threadIds: string[] }
   | { type: "presence"; entry: Omit<AgentPresence, "at"> }
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string };
 
@@ -236,6 +240,45 @@ async function sniffType(blob: Blob): Promise<AttachmentType | null> {
   }
 }
 export const stopAgent = (threadId: string) => send({ type: "agent:stop", threadId });
+
+// ── Varios agentes (spec 017 · D12) ──
+
+/** `ref` del último `agent:launch`: solo su `agent:launched` abre el primer agente del grupo. */
+let pendingLaunchRef = "";
+type AgentLaunchedListener = (ref: string, groupId: string, threadIds: string[]) => void;
+const agentLaunchedListeners = new Set<AgentLaunchedListener>();
+/** Confirmación de un `agent:launch` concreto (su error llega por `onAgentError` con el mismo `ref`). */
+export function onAgentLaunched(listener: AgentLaunchedListener): () => void {
+  agentLaunchedListeners.add(listener);
+  return () => agentLaunchedListeners.delete(listener);
+}
+
+/** Lanza un grupo de agentes. Devuelve el `ref` con el que el servidor confirma (`agent:launched`) o falla (`agent:error`). */
+export function launchAgents(spec: LaunchSpec): string {
+  pendingLaunchRef = Math.random().toString(36).slice(2);
+  send({ type: "agent:launch", ref: pendingLaunchRef, spec });
+  return pendingLaunchRef;
+}
+
+/** Detiene a todos los agentes de un grupo que sigan trabajando. Detener a uno es `stopAgent`. */
+export const stopGroup = (groupId: string) => send({ type: "agent:stopGroup", groupId });
+
+const agentsWord = (n: number) => `${n} ${n === 1 ? "agente" : "agentes"}`;
+/** Firma genérica del MCP cuando el agente externo no se identifica (`JAV_AGENT_NAME` sin definir). */
+const UNNAMED_SIGNER = "Jav Agent";
+
+/** Texto del aviso de un grupo lanzado por MCP: «Claude Code lanzó 3 agentes» o «Un agente externo lanzó 3 agentes». */
+export function externalGroupMessage(by: string, count: number): string {
+  const who = by.trim();
+  return `${who && who !== UNNAMED_SIGNER ? who : "Un agente externo"} lanzó ${agentsWord(count)}`;
+}
+
+function openThread(threadId: string | undefined) {
+  if (!threadId) return;
+  const state = useEditor.getState();
+  state.setTab("agent");
+  state.setActiveThread(threadId);
+}
 /** Aprueba (y ejecuta) o descarta el plan que propuso el agente. */
 export const decidePlan = (threadId: string, approve: boolean, note = "") => send({ type: "agent:plan", threadId, approve, note });
 export const removeThread = (threadId: string) => send({ type: "agent:remove", threadId });
@@ -336,6 +379,31 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "agent:error":
       for (const listener of agentErrorListeners) listener(msg.ref, msg.message);
       return;
+    case "agent:launched":
+      if (!Array.isArray(msg.threadIds)) return;
+      if (msg.ref === pendingLaunchRef) {
+        pendingLaunchRef = "";
+        if (msg.threadIds[0]) state.setActiveThread(msg.threadIds[0]);
+      }
+      for (const listener of agentLaunchedListeners) listener(msg.ref, msg.groupId, msg.threadIds);
+      return;
+    case "agent:group": {
+      // Visible y detenible (D9 · 5): la persona ve que un agente externo lanzó agentes y puede pararlos.
+      if (msg.origin !== "mcp" || typeof msg.groupId !== "string" || !Array.isArray(msg.threadIds)) return;
+      const { groupId, threadIds } = msg;
+      const count = Number.isSafeInteger(msg.count) && msg.count > 0 ? msg.count : threadIds.length;
+      pushToast({
+        message: externalGroupMessage(typeof msg.by === "string" ? msg.by : "", count),
+        tone: "info",
+        duration: 8000,
+        group: "agent-group",
+        actions: [
+          { label: "Ver", run: () => openThread(threadIds[0]) },
+          { label: "Detener todos", tone: "danger", run: () => stopGroup(groupId) },
+        ],
+      });
+      return;
+    }
     case "fonts:result":
       if (msg.ok) settleFonts(msg.ref, { ok: true, value: { ids: msg.ids ?? [], warnings: msg.warnings ?? [] } });
       else settleFonts(msg.ref, { ok: false, error: new Error(msg.error ?? "No se pudieron guardar las fuentes.") });

@@ -3,7 +3,7 @@ import { exportHtml } from "../../core/export/exportHtml.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
 import { exportReact } from "../../core/export/exportReact.ts";
 import { importKit, kitById, KITS, missingKits } from "../../core/library/kits.ts";
-import { countNodes, describeBatch } from "../../core/operations/batchReport.ts";
+import { clip, countNodes, describeBatch } from "../../core/operations/batchReport.ts";
 import { applyOps, pageNotFoundMessage, type Op } from "../../core/operations/ops.ts";
 import { pageById, pageOf, resolvePage } from "../../core/model/pages.ts";
 import { parseVariable, reservedKeyMessage, reservedSegment, THEME_ID_MESSAGE, ThemeAxisInputSchema } from "../../core/model/schema.ts";
@@ -19,6 +19,7 @@ import { findResolved } from "../../core/render/resolve.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, JavPage, Variable } from "../../core/model/types.ts";
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
+import { historyMessage, pageOpsIn, pageOpsMessage, variablePatchViolations, variablesMessage, zoneMessage, zoneViolations, type Zone } from "../../core/agents/zones.ts";
 import { guidelines } from "./guidelines.ts";
 import { createStyleRpc } from "./styles.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -271,8 +272,61 @@ const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
 /** Métodos RPC por nombre: los comparten el MCP (`POST /api/rpc`), el editor (WebSocket) y la exportación HTTP. */
 export type Rpc = Record<string, Handler>;
 
-export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource): Rpc {
+/** Contenedor reservado de un agente de grupo en un documento (spec 017 · D4); `null` = sin zona. */
+export type ZoneOf = (agent: string, docId: string) => Zone | null;
+
+/** Documento del grupo de una firma (spec 017 · D4); `null` = la firma no es de un agente de grupo. */
+export type GroupDocOf = (agent: string) => string | null;
+
+export interface RpcOptions {
+  /** Lo da el runner (`AgentRunner.zoneOf`). Sin él, ninguna firma tiene zona (como antes de 017). */
+  zoneOf?: ZoneOf;
+  /** Lo da el runner (`AgentRunner.groupDocOf`). Sin él, ninguna firma está atada a un documento. */
+  groupDocOf?: GroupDocOf;
+}
+
+/** Rechazo de una escritura de un agente de grupo en otro documento (D4): la zona solo existe en el suyo. */
+export function otherDocumentMessage(agent: string, docName: string): string {
+  return `${clip(shortName(agent)) || "El agente"} solo puede trabajar en «${clip(docName)}»: es el documento de su trabajo en paralelo.`;
+}
+
+/** Rechazo de abrir, crear o importar documentos (o subir fuentes) a un agente de grupo: el documento activo es de todos. */
+export function documentsMessage(agent: string): string {
+  return `Mientras trabaja en paralelo, ${clip(shortName(agent)) || "el agente"} no puede abrir, crear ni importar documentos ni subir fuentes: el documento activo es de todos.`;
+}
+
+const agentOf = (p: Params) => (typeof p.agent === "string" ? p.agent : "Jav Agent");
+/** Nombre del agente para los mensajes de D4: «Nova · Diseñador» → «Nova». */
+const shortName = (agent: string) => agent.split(" · ")[0];
+
+export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource, options: RpcOptions = {}): Rpc {
   const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : store.active);
+  /** Zona de la firma del lote en ese documento. Preguntar dentro de `exclusive`, justo antes de leer el documento. */
+  const zoneFor = (agent: string, id: string): Zone | null => options.zoneOf?.(agent, id) ?? null;
+  const groupDocFor = (agent: string): string | null => options.groupDocOf?.(agent) ?? null;
+  /**
+   * Un agente de grupo solo escribe en el documento de su grupo (D4): en otro no tiene zona y sus lotes
+   * irían sin restricción. Llamar al principio de cada método que muta, antes de cualquier E/S.
+   */
+  const assertGroupDoc = async (agent: string, id: string) => {
+    const groupDoc = groupDocFor(agent);
+    if (groupDoc === null || groupDoc === id) return;
+    let name = groupDoc;
+    try {
+      name = (await store.get(groupDoc)).name || groupDoc;
+    } catch {
+      // El documento del grupo ya no existe: se nombra por su id y el rechazo sigue en pie.
+    }
+    throw new Error(otherDocumentMessage(agent, name));
+  };
+  /** Abrir, crear o importar documentos cambia el activo de todos: ninguna firma de grupo puede (defensa en profundidad). */
+  const refuseDocuments = (agent: string) => {
+    if (groupDocFor(agent) !== null) throw new Error(documentsMessage(agent));
+  };
+  /** `importKit`, `undo` y `redo` tocan el historial de todos: con zona, rechazo (D4). */
+  const refuseHistory = (agent: string, id: string) => {
+    if (zoneFor(agent, id)) throw new Error(historyMessage(shortName(agent)));
+  };
   const pageFor = (doc: JavDocument, id: string, p: Params) => pageParam(doc, p, store.activePage(id));
   // Las mutaciones de un documento (leer → aplicar → commit) van en cola: dos lotes concurrentes
   // (editor por WS, otro agente) no pueden partir del mismo documento y pisarse. La E/S previa
@@ -308,7 +362,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   return {
-    ...createStyleRpc({ store, docId, exclusive }),
+    ...createStyleRpc({ store, docId, exclusive, zoneOf: zoneFor, assertGroupDoc }),
     async health() {
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
       return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };
@@ -319,17 +373,20 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async openDocument(p) {
+      refuseDocuments(agentOf(p));
       await store.activate(str(p.id, "id"));
       return { active: store.active };
     },
 
     async createDocument(p) {
+      refuseDocuments(agentOf(p));
       const id = await store.create(str(p.name, "name"), typeof p.template === "string" ? p.template : "blank");
       await store.activate(id);
       return { id, active: id };
     },
 
     async importDocument(p) {
+      refuseDocuments(agentOf(p));
       const { id, dropped } = await store.importDocument(str(p.content, "content"), str(p.name, "name"));
       await store.activate(id);
       return { id, active: id, dropped };
@@ -405,14 +462,23 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     async batch(p) {
       const id = docId(p);
+      const agent = agentOf(p);
+      await assertGroupDoc(agent, id);
       // Adjuntos antes de leer el documento: un error descarta el lote entero y la E/S
       // no queda entre la lectura y el commit.
       const ops = await resolveAttachmentSources(p.ops as Op[], attachments);
       return exclusive(id, async () => {
-        let doc = await store.get(id);
+        const before = await store.get(id);
+        let doc = before;
         // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
         // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
         const patch = variablesPatchOf(p);
+        const zone = zoneFor(agent, id);
+        if (zone) {
+          if (pageOpsIn(ops).length) throw new Error(pageOpsMessage(shortName(agent)));
+          const violations = patch ? variablePatchViolations(before, patch) : [];
+          if (violations.length) throw new Error(variablesMessage(violations));
+        }
         const varWarnings: string[] = [];
         if (patch) {
           const patched = applyVariablesPatch(doc, patch);
@@ -421,7 +487,11 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         }
         const page = pageFor(doc, id, p);
         const result = applyOps(doc, ops, { page: page.id });
-        const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+        if (zone) {
+          // Se compara con el documento de antes de todo el lote (variables incluidas); sin commit si algo se sale.
+          const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
+          if (violators.length) throw new Error(zoneMessage(shortName(agent), zone, violators));
+        }
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
         await store.commit(id, result.doc, {
@@ -445,8 +515,15 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const patch = variablesPatchOf(p);
       if (!patch) throw new Error('falta "variables" o "themes"');
       const id = docId(p);
-      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
-      const { warnings } = await exclusive(id, () => store.setVariables(id, patch.variables ?? {}, agent, patch.themes));
+      const agent = agentOf(p);
+      await assertGroupDoc(agent, id);
+      const { warnings } = await exclusive(id, async () => {
+        if (zoneFor(agent, id)) {
+          const violations = variablePatchViolations(await store.get(id), patch);
+          if (violations.length) throw new Error(variablesMessage(violations));
+        }
+        return store.setVariables(id, patch.variables ?? {}, agent, patch.themes);
+      });
       return { ok: true, warnings };
     },
 
@@ -455,10 +532,11 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
      * → un commit. El formato sale de los magic bytes y el id del SHA-256 de los bytes.
      */
     async setFonts(p) {
+      refuseDocuments(agentOf(p));
       const add = fontInputs(p.add);
       const remove = fontIds(p.remove);
       const id = docId(p);
-      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+      const agent = agentOf(p);
       return exclusive(id, async () => {
         const doc = await store.get(id);
         const result = applyFontsPatch(doc, { add, remove }, fontId);
@@ -567,8 +645,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async importKit(p) {
       const id = docId(p);
       const kitId = str(p.kit, "kit");
-      const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
+      const agent = agentOf(p);
+      await assertGroupDoc(agent, id);
       return exclusive(id, async () => {
+        refuseHistory(agent, id);
         // Las dependencias que falten van antes y sin demo, cada una en su commit (y su deshacer).
         const dependencies = missingKits(await store.get(id), kitId);
         for (const dep of dependencies) await importOneKit(id, dep, false, agent, p);
@@ -578,12 +658,16 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     async undo(p) {
       const id = docId(p);
-      return { undone: await exclusive(id, () => store.undo(id, typeof p.agent === "string" ? p.agent : "Jav Agent")) };
+      const agent = agentOf(p);
+      await assertGroupDoc(agent, id);
+      return { undone: await exclusive(id, () => { refuseHistory(agent, id); return store.undo(id, agent); }) };
     },
 
     async redo(p) {
       const id = docId(p);
-      return { redone: await exclusive(id, () => store.redo(id, typeof p.agent === "string" ? p.agent : "Jav Agent")) };
+      const agent = agentOf(p);
+      await assertGroupDoc(agent, id);
+      return { redone: await exclusive(id, () => { refuseHistory(agent, id); return store.redo(id, agent); }) };
     },
 
     async guidelines(p) {

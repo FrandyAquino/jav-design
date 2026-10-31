@@ -4595,7 +4595,541 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     },
     after: closeRotStates,
   },
+  // ——— Spec 017 · agentes en paralelo (T12) ———
+  "agent-multi-empty": {
+    about: "Lanzador vacío (spec 017): Repartir, 3 agentes, partes y encargo vacíos → Lanzar deshabilitado «Escribe el encargo»",
+    run: async (p) => {
+      await openLauncher(p, { mode: "split", count: 3 });
+      const r = await launcherInfo(p);
+      expect("agent-multi-empty", r.rows === 3 && r.mode === "Repartir", `filas ${r.rows}, modo «${r.mode}»`);
+      expect("agent-multi-empty", r.launchDisabled && r.launchTip === "Escribe el encargo", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
+      expect("agent-multi-empty", r.invalid === 0, `${r.invalid} partes marcadas en rojo antes de intentar lanzar`);
+      expect("agent-multi-empty", r.pill === "3 agentes", `píldora de la fila: «${r.pill}»`);
+    },
+  },
+  "agent-multi-split": {
+    about: "Repartir con 3 agentes, partes «Cabecera», «Precios» y una vacía: Lanzar con «Escribe la parte de cada agente», sin rojo",
+    run: async (p) => {
+      await openLauncher(p, { mode: "split", count: 3 });
+      await fillLauncher(p, "Landing para Brisa Café: hero, carta y reservas", ["Cabecera", "Precios", ""]);
+      const r = await launcherInfo(p);
+      expect("agent-multi-split", r.launchDisabled && r.launchTip === "Escribe la parte de cada agente", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
+      expect("agent-multi-split", r.invalid === 0, `la parte vacía ya sale en rojo (${r.invalid}) sin intento de lanzar`);
+      expect("agent-multi-split", new Set(r.dots).size === 3, `puntos de color repetidos: ${JSON.stringify(r.dots)}`);
+    },
+  },
+  "agent-multi-errors": {
+    about: "Tras intentar lanzar (Enter) con una parte vacía: esa parte con aria-invalid y borde danger/60",
+    run: async (p) => {
+      await openLauncher(p, { mode: "split", count: 3 });
+      await fillLauncher(p, "Landing para Brisa Café: hero, carta y reservas", ["Cabecera", "Precios", ""]);
+      await p.eval(`(document.querySelector('textarea[aria-label="Encargo para los agentes"]')?.focus(), true)`);
+      await p.key("Enter", "Enter", 13);
+      await p.wait(200);
+      const r = await launcherInfo(p);
+      expect("agent-multi-errors", r.invalid === 1, `partes con aria-invalid: ${r.invalid} (esperaba 1)`);
+      expect("agent-multi-errors", r.sent === 0, `se mandó agent:launch con una parte vacía (${r.sent})`);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+    },
+  },
+  "agent-multi-compare": {
+    about: "Lado a lado con 3 agentes y 3 modelos distintos; menú «Dónde» abierto",
+    run: async (p) => {
+      await openLauncher(p, { mode: "compare", count: 3 });
+      const r = await launcherInfo(p);
+      expect("agent-multi-compare", r.mode === "Lado a lado" && r.rows === 3, `modo «${r.mode}», filas ${r.rows}`);
+      expect("agent-multi-compare", new Set(r.models).size === 3, `modelos repetidos: ${JSON.stringify(r.models)}`);
+      await p.click('[role="group"][aria-label="Varios agentes"] button[aria-label^="Dónde"]');
+      await p.wait(200);
+      const opts = await p.eval<string[]>(`[...document.querySelectorAll('[role="menuitemradio"], [role="option"]')].map((o) => o.textContent.trim())`);
+      expect("agent-multi-compare", opts.some((o) => o.includes("Escritorio 1440")) && opts.some((o) => o.includes("Móvil 390")), `opciones de «Dónde»: ${JSON.stringify(opts)}`);
+      expect("agent-multi-compare", !opts.some((o) => o.startsWith("Secciones")), `Lado a lado ofrece secciones: ${JSON.stringify(opts)}`);
+    },
+  },
+  "agent-multi-sections": {
+    about: "Frame con auto layout vertical seleccionado → «Secciones dentro de «Landing Brisa»» por defecto en Repartir",
+    run: async (p) => {
+      await rpcBatch([{ op: "insert", node: { id: SHOT_LANDING, type: "frame", name: "Landing Brisa", x: -2400, y: 0, width: 1200, height: 900, layout: "vertical", fill: "#FFFFFF" } }]);
+      await openLauncher(p, { mode: "split", count: 3 });
+      await selectLayer(p, SHOT_LANDING);
+      await p.tab("Agente");
+      await p.wait(200);
+      const r = await launcherInfo(p);
+      expect("agent-multi-sections", r.where.startsWith("Dónde: Secciones dentro de «Landing Brisa»") || r.where.startsWith("Secciones dentro de «Landing Brisa»"), `«Dónde»: «${r.where}»`);
+    },
+    after: async () => {
+      await rpcBatch([{ op: "delete", id: SHOT_LANDING }]).catch(() => {});
+    },
+  },
+  "agent-multi-narrow": {
+    about: "Panel a 320 px con 6 agentes en Repartir: sin scroll horizontal; píldoras de modelo ≥ 56 px",
+    run: async (p) => {
+      await openLauncher(p, { mode: "split", count: 6, width: 320 });
+      await fillLauncher(p, "", ["Cabecera con navegación y buscador", "Precios", "Preguntas frecuentes", "Testimonios", "Contacto", "Pie de página"]);
+      const r = await p.eval<{ box: [number, number]; rows: [number, number][]; pills: number[]; up: string | null } | null>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
+        if (!g) return null;
+        const rows = [...g.querySelectorAll('[role="listitem"]')].map((r) => [r.scrollWidth, r.clientWidth]);
+        const pills = [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => Math.round(b.getBoundingClientRect().width));
+        return { box: [g.scrollWidth, g.clientWidth], rows, pills, up: g.querySelector('button[aria-label="Más agentes"]')?.getAttribute("data-tip") ?? null };
+      })()`);
+      expect("agent-multi-narrow", !!r && r.box[0] <= r.box[1], `el lanzador desborda: ${JSON.stringify(r?.box)}`);
+      expect("agent-multi-narrow", !!r && r.rows.length === 6 && r.rows.every(([s, c]) => s <= c), `filas que desbordan: ${JSON.stringify(r?.rows)}`);
+      expect("agent-multi-narrow", !!r && r.pills.every((w) => w >= 56), `píldoras de modelo por debajo de 56 px: ${JSON.stringify(r?.pills)}`);
+      expect("agent-multi-narrow", r?.up === "Máximo 6 agentes", `«Más agentes» con 6: data-tip «${r?.up}»`);
+    },
+  },
+  "agent-multi-limit": {
+    about: "Tope (D9): 4 agentes de grupo trabajando → Lanzar 3 deshabilitado «Ya hay 4 agentes trabajando en paralelo; puedes lanzar 2 más»",
+    run: async (p) => {
+      await setMultiPrefs(p, { mode: "split", count: 3 });
+      await resetGroupThreads(p, ["shot-ga-0", "shot-ga-1", "shot-gc-0", "shot-gc-1"]);
+      await openLauncher(p, { mode: "split", count: 3, reload: false });
+      await fillLauncher(p, "Landing para Brisa Café", ["Cabecera", "Precios", "Reservas"]);
+      const r = await launcherInfo(p);
+      await p.hover('button[aria-label^="Lanzar"]');
+      await p.wait(900);
+      expect("agent-multi-limit", r.launchDisabled && r.launchTip === "Ya hay 4 agentes trabajando en paralelo; puedes lanzar 2 más", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
+      // Colores libres (D3): trabajan A·0, A·1 (agent-1, agent-2) y C·0, C·1 (agent-3, agent-4) → las filas empiezan en agent-5, agent-6.
+      expect("agent-multi-limit", r.dots[0] === "var(--color-agent-5)" && r.dots[1] === "var(--color-agent-6)", `colores de las filas: ${JSON.stringify(r.dots)}`);
+    },
+    after: async (p) => {
+      await p.move(4, 4);
+    },
+  },
+  "agent-plus-multi": {
+    about: "Menú + de una conversación nueva con «Varios agentes…» (tras «Enviar la selección como contexto»)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.click('button[aria-label="Contexto y sugerencias"]');
+      await p.wait(250);
+      const r = await multiItem(p);
+      expect("agent-plus-multi", !!r && !r.disabled, `«Varios agentes…»: ${JSON.stringify(r)}`);
+      expect("agent-plus-multi", !!r && r.after === "Enviar la selección como contexto", `va después de «${r?.after}»`);
+    },
+  },
+  "agent-plus-multi-off": {
+    about: "Menú + con una conversación abierta: «Varios agentes…» no disponible con su motivo",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await openGroupThread(p, ["Rehaz este login"]);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.click('button[aria-label="Contexto y sugerencias"]');
+      await p.wait(250);
+      const r = await multiItem(p);
+      expect("agent-plus-multi-off", !!r && r.disabled && r.tip === "Empieza una conversación nueva para lanzar varios agentes", `«Varios agentes…»: ${JSON.stringify(r)}`);
+    },
+  },
+  "agent-group-bar": {
+    about: "Barra del grupo: Repartir · 5 agentes (2 trabajando, terminado, error, detenido), un único animate-ping, «Detener a …» en los dos que trabajan y «Detener todos»",
+    run: async (p) => {
+      await resetGroupThreads(p, ["shot-ga-0", "shot-ga-1"]);
+      await openGroupThread(p, ["Landing para Brisa Café", "Cabecera"]);
+      const r = await groupBarInfo(p);
+      expect("agent-group-bar", !!r && r.summary === "Repartir · 5 agentes", `resumen «${r?.summary}»`);
+      expect("agent-group-bar", !!r && r.running === "2 trabajando", `vivo «${r?.running}»`);
+      expect("agent-group-bar", !!r && r.pingsInBar === 1, `animate-ping en la barra: ${r?.pingsInBar} (esperaba 1)`);
+      expect(
+        "agent-group-bar",
+        JSON.stringify(r?.chips) === JSON.stringify(["Nova · Cabecera · trabajando", "Lía · Precios · trabajando", "Bruno · Preguntas frecuentes · terminado", "Vera · Testimonios · error", "Iker · Pie de página · detenido"]),
+        `chips: ${JSON.stringify(r?.chips)}`,
+      );
+      expect("agent-group-bar", JSON.stringify(r?.stops) === JSON.stringify(["Detener a Nova", "Detener a Lía"]), `botones Detener: ${JSON.stringify(r?.stops)}`);
+      expect("agent-group-bar", !!r && r.foreignInTabs === 0, `el tablist contiene ${r?.foreignInTabs} elementos que no son pestañas`);
+      expect("agent-group-bar", !!r && r.stopsBeside, "algún «Detener a …» no está pegado a su chip");
+      expect("agent-group-bar", !!r && r.stopAll, "falta «Detener todos»");
+      expect("agent-group-bar", !!r && r.selected === "Nova · Cabecera · trabajando", `chip activo: «${r?.selected}»`);
+    },
+  },
+  "agent-group-done": {
+    about: "Barra de un grupo que terminó del todo (Lado a lado, lanzado por un agente externo): sin indicador vivo ni «Detener todos»",
+    run: async (p) => {
+      await resetGroupThreads(p, []);
+      await openGroupThread(p, ["Pantalla de reservas", "Opus 5.5"]);
+      const r = await groupBarInfo(p);
+      expect("agent-group-done", !!r && r.summary === "Lanzado por Claude Code · Lado a lado · 3 agentes", `resumen «${r?.summary}»`);
+      expect("agent-group-done", !!r && r.pingsInBar === 0 && !r.running && !r.stopAll && r.stops.length === 0, `quedan controles de trabajo: ${JSON.stringify(r)}`);
+    },
+  },
+  "agent-group-narrow": {
+    about: "Panel a 320 px con un grupo de 6: chips con scroll horizontal y barra de una sola línea",
+    run: async (p) => {
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await resetGroupThreads(p, ["shot-gb-0", "shot-gb-3"]);
+      await openGroupThread(p, ["Flujo de alta", "Bienvenida"]);
+      const r = await groupBarInfo(p);
+      expect("agent-group-narrow", !!r && r.chips.length === 6, `chips: ${r?.chips.length}`);
+      expect("agent-group-narrow", !!r && r.tabsScroll > r.tabsClient, `la fila de chips no hace scroll (${r?.tabsScroll} ≤ ${r?.tabsClient})`);
+      expect("agent-group-narrow", !!r && r.height <= 44, `la barra crece en alto: ${r?.height} px`);
+      expect("agent-group-narrow", !!r && r.barScroll <= r.barClient, `la barra desborda: ${r?.barScroll} > ${r?.barClient}`);
+    },
+  },
+  "agent-group-threads": {
+    about: "Conversaciones con hilos de grupo: punto de color y subtítulo «Repartir · Cabecera · Claude · hace 2 min» / «Lado a lado · Opus 5.5 · …»",
+    run: async (p) => {
+      await resetGroupThreads(p, ["shot-ga-0"]);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.click('[aria-label="Cambiar de conversación"]');
+      await p.wait(250);
+      const rows = await p.eval<{ dot: string | null; sub: string }[]>(`[...document.querySelectorAll('[role="menuitemradio"]')].map((b) => ({
+        dot: b.querySelector('span[aria-hidden][style]')?.style.background ?? null,
+        sub: b.querySelector(':scope > span.block')?.textContent.trim() ?? "",
+      }))`);
+      const nova = rows.find((r) => r.sub.startsWith("Repartir · Cabecera · Claude · "));
+      expect("agent-group-threads", !!nova && nova.dot === "var(--color-agent-1)" && nova.sub.endsWith("· trabajando"), `fila de Nova: ${JSON.stringify(nova)}`);
+      expect("agent-group-threads", rows.some((r) => r.sub.startsWith("Lado a lado · Opus 5.5 · ")), `sin subtítulo de Lado a lado: ${JSON.stringify(rows.map((r) => r.sub))}`);
+      expect("agent-group-threads", rows.some((r) => r.dot === null && r.sub.startsWith("Claude · ")), "los hilos sueltos deberían seguir sin punto y con «Claude · …»");
+    },
+  },
+  "agent-group-canvas": {
+    about: "Canvas con 3 agentes de grupo trabajando: 3 contornos discontinuos (data-agent-zone) y 3 cursores de 3 colores; un lote fuera de zona se rechaza",
+    run: async (p) => {
+      await rpcBatch(GROUP_ZONES.map((z, i) => ({ op: "insert", node: { id: z, type: "frame", name: GROUP_C[i]!.zoneName, x: 30000 + i * 1560, y: 0, width: 1440, height: 1024, fill: "#FFFFFF", clip: true } })));
+      await resetGroupThreads(p, ["shot-gc-0", "shot-gc-1", "shot-gc-2"]);
+      await p.tab("Diseño");
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await selectLayer(p, GROUP_ZONES[0]!);
+      await selectLayer(p, GROUP_ZONES[1]!, [], true);
+      await selectLayer(p, GROUP_ZONES[2]!, [], true);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.keyMod("@", "Digit2", 50, 8);
+      await p.wait(400);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      // Zona real en el servidor (D4): un lote dentro del contenedor pasa; uno fuera se rechaza entero.
+      for (const [i, z] of GROUP_ZONES.entries()) {
+        await rpc("batch", { agent: `${GROUP_C[i]!.name} · Diseñador`, intent: "Hero", ops: [{ op: "insert", parent: z, node: { id: `${z}-hero`, type: "rect", x: 80, y: 80 + i * 60, width: 900, height: 360, fill: "#EDEAE4" } }] });
+      }
+      const outside = await rpc("batch", { agent: `${GROUP_C[0]!.name} · Diseñador`, ops: [{ op: "update", id: GROUP_ZONES[1], props: { fill: "#000000" } }] }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect("agent-group-canvas", outside.includes(`solo puede cambiar lo que hay dentro de «${GROUP_C[0]!.zoneName}»`), `lote fuera de la zona: «${outside || "aceptado"}»`);
+      await p.wait(900);
+      const r = await p.eval<{ zones: { id: string; color: string; dashed: boolean }[]; labels: { text: string; bg: string }[] }>(`(() => ({
+        zones: [...document.querySelectorAll('[data-agent-zone]')].map((z) => ({ id: z.getAttribute("data-agent-zone"), color: z.style.borderColor, dashed: getComputedStyle(z).borderStyle === "dashed" })),
+        labels: [...document.querySelectorAll('[role="status"][aria-label*=" · Diseñador:"]')].map((s) => { const l = s.querySelector("span"); return { text: l?.textContent.trim() ?? "", bg: l ? getComputedStyle(l).backgroundColor : "" }; }),
+      }))()`);
+      expect("agent-group-canvas", r.zones.length === 3 && r.zones.every((z) => z.dashed) && new Set(r.zones.map((z) => z.color)).size === 3, `contornos: ${JSON.stringify(r.zones)}`);
+      expect("agent-group-canvas", r.labels.length === 3 && new Set(r.labels.map((l) => l.bg)).size === 3, `cursores: ${JSON.stringify(r.labels)}`);
+    },
+    after: async () => {
+      await rpcBatch(GROUP_ZONES.map((id) => ({ op: "delete", id }))).catch(() => {});
+    },
+  },
+  "agent-group-toast": {
+    about: "Aviso de un grupo lanzado por MCP (agent:group simulado): «Un agente externo lanzó 3 agentes» con «Ver» y «Detener todos»",
+    run: async (p) => {
+      await resetGroupThreads(p, ["shot-gc-0", "shot-gc-1", "shot-gc-2"]);
+      await p.tab("Diseño");
+      await p.keyMod("!", "Digit1", 49, 8);
+      const ok = await p.eval<boolean>(`window.__javInject?.(${JSON.stringify({ type: "agent:group", groupId: "gshotsc", origin: "mcp", by: "Jav Agent", count: 3, threadIds: GROUP_C.map((m) => m.id) })}) ?? false`);
+      expect("agent-group-toast", ok, "no pude simular el mensaje agent:group (¿falta el gancho del WebSocket?)");
+      await p.wait(400);
+      const t = await toastInfo(p);
+      expect("agent-group-toast", t.texts.includes("Un agente externo lanzó 3 agentes"), `avisos: ${JSON.stringify(t.texts)}`);
+      expect("agent-group-toast", t.buttons.includes("Ver") && t.buttons.includes("Detener todos"), `botones: ${JSON.stringify(t.buttons)}`);
+    },
+    after: async (p) => {
+      await p.reload();
+    },
+  },
+  "agent-launch-e2e": {
+    about: "De punta a punta: Repartir con 2 agentes → «Lanzar» manda agent:launch, el servidor reserva 2 frames en un lote y abre la barra del grupo (CLI simulados, sin modelos reales)",
+    run: async (p) => {
+      const before = await rpc<{ topLevel: { id: string; name?: string }[] }>("getState", {}).then((s) => new Set(s.topLevel.map((r) => r.id)));
+      await openLauncher(p, { mode: "split", count: 2 });
+      await fillLauncher(p, "Landing para Brisa Café: prueba de lanzamiento", ["Cabecera", "Reservas"]);
+      const ready = await launcherInfo(p);
+      expect("agent-launch-e2e", !ready.launchDisabled, `Lanzar deshabilitado: «${ready.launchTip}»`);
+      await p.click('button[aria-label="Lanzar 2 agentes"]');
+      let launched: { groupId: string; threadIds: string[] } | null = null;
+      for (let i = 0; i < 25 && !launched; i++) {
+        await p.wait(200);
+        launched = await p.eval<{ groupId: string; threadIds: string[] } | null>(`(window.__javReceived ?? []).find((m) => m.type === "agent:launched") ?? null`);
+      }
+      const sent = await p.eval<{ type: string; spec?: { mode: string; agents: { part?: string }[]; target: { kind: string } } }[]>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch")`);
+      const err = await p.eval<string | null>(`(window.__javReceived ?? []).find((m) => m.type === "agent:error")?.message ?? null`);
+      expect("agent-launch-e2e", sent.length === 1 && sent[0]!.spec?.mode === "split" && sent[0]!.spec?.agents.map((a) => a.part).join("|") === "Cabecera|Reservas", `agent:launch enviado: ${JSON.stringify(sent)}`);
+      expect("agent-launch-e2e", !!launched && launched.threadIds.length === 2, `sin agent:launched (error: ${err})`);
+      const state = await rpc<{ topLevel: { id: string; name?: string; width?: number; height?: number }[] }>("getState", {});
+      const fresh = state.topLevel.filter((r) => !before.has(r.id));
+      e2eFrames = fresh.map((r) => r.id);
+      e2eThreads = launched?.threadIds ?? [];
+      expect("agent-launch-e2e", fresh.length === 2 && fresh.every((r) => / · (Cabecera|Reservas)$/.test(r.name ?? "")), `contenedores nuevos: ${JSON.stringify(fresh)}`);
+      const activity = await p.eval<string[]>(`[...document.querySelectorAll("*")].filter((e) => e.childElementCount === 0 && /Reservar 2 contenedores/.test(e.textContent ?? "")).map((e) => e.textContent.trim())`);
+      notes["agent-launch-e2e"] = `grupo ${launched?.groupId}; contenedores ${fresh.map((r) => `${r.name} (${r.id})`).join(", ")}; actividad visible: ${activity.length > 0}`;
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.keyMod("!", "Digit1", 49, 8);
+      await p.wait(900);
+      const bar = await groupBarInfo(p);
+      expect("agent-launch-e2e", !!bar && bar.summary === "Repartir · 2 agentes" && bar.chips.length === 2, `barra del grupo: ${JSON.stringify(bar)}`);
+    },
+    after: async (p) => {
+      // Los CLI simulados terminan solos; se detienen igual y se borran hilos y contenedores para no ensuciar los estados siguientes.
+      await p.eval(`(() => { const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1); if (!ws) return false; for (const id of ${JSON.stringify(e2eThreads)}) ws.send(JSON.stringify({ type: "agent:stop", threadId: id })); return true; })()`);
+      await p.wait(600);
+      await p.eval(`(() => { const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1); if (!ws) return false; for (const id of ${JSON.stringify(e2eThreads)}) ws.send(JSON.stringify({ type: "agent:remove", threadId: id })); return true; })()`);
+      if (e2eFrames.length) await rpcBatch(e2eFrames.map((id) => ({ op: "delete", id }))).catch(() => {});
+    },
+  },
 };
+
+// ——— Ayudantes de los estados de la spec 017 (agentes en paralelo) ———
+
+/** Estados de la spec 017: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
+const GROUP_STATE = /^agent-(multi|group|plus-multi|launch-e2e)/;
+const SHOT_LANDING = "shot-landing";
+const GROUP_ZONES = ["shot-zone-c0", "shot-zone-c1", "shot-zone-c2"];
+let e2eFrames: string[] = [];
+let e2eThreads: string[] = [];
+
+interface ShotMember {
+  id: string;
+  name: string;
+  provider: "claude" | "codex";
+  model: string;
+  color: number;
+  part?: string;
+  zoneName: string;
+  /** Cómo quedó en disco (el estado «trabajando» se simula en el editor con `resetGroupThreads`). */
+  end: "done" | "error" | "stopped";
+}
+interface ShotGroup {
+  id: string;
+  mode: "split" | "compare";
+  origin: "editor" | "mcp";
+  by?: string;
+  title: string;
+  minutesAgo: number;
+  members: ShotMember[];
+}
+const member = (id: string, name: string, color: number, end: ShotMember["end"], label: string, model = "claude-sonnet-5-5", provider: "claude" | "codex" = "claude", part = true): ShotMember => ({
+  id, name, provider, model, color, end, zoneName: `${name} · ${label}`, ...(part ? { part: label } : {}),
+});
+const GROUP_A: ShotMember[] = [
+  member("shot-ga-0", "Nova", 0, "done", "Cabecera"),
+  member("shot-ga-1", "Lía", 1, "done", "Precios"),
+  member("shot-ga-2", "Bruno", 2, "done", "Preguntas frecuentes"),
+  member("shot-ga-3", "Vera", 3, "error", "Testimonios"),
+  member("shot-ga-4", "Iker", 4, "stopped", "Pie de página"),
+];
+const GROUP_B: ShotMember[] = [
+  member("shot-gb-0", "Marisol", 0, "done", "Bienvenida con ilustración y propuesta de valor"),
+  member("shot-gb-1", "Teo", 1, "done", "Registro"),
+  member("shot-gb-2", "Alba", 2, "done", "Verificación del correo"),
+  member("shot-gb-3", "Gael", 3, "done", "Permisos de notificaciones"),
+  member("shot-gb-4", "Inés", 4, "stopped", "Perfil"),
+  member("shot-gb-5", "Leo", 5, "done", "Listo"),
+];
+const GROUP_C: ShotMember[] = [
+  { ...member("shot-gc-0", "Ada", 2, "done", "Opus 5.5", "claude-opus-5-5", "claude", false), zoneName: "Ada · Opus 5.5" },
+  { ...member("shot-gc-1", "Max", 3, "done", "GPT-6.1 Sol", "gpt-6.1-sol", "codex", false), zoneName: "Max · GPT-6.1 Sol" },
+  { ...member("shot-gc-2", "Rui", 4, "done", "Sonnet 5.5", "claude-sonnet-5-5", "claude", false), zoneName: "Rui · Sonnet 5.5" },
+];
+const SHOT_GROUPS: ShotGroup[] = [
+  { id: "gshotsa", mode: "split", origin: "editor", title: "Landing para Brisa Café", minutesAgo: 2, members: GROUP_A },
+  { id: "gshotsb", mode: "split", origin: "editor", title: "Flujo de alta de la app", minutesAgo: 30, members: GROUP_B },
+  { id: "gshotsc", mode: "compare", origin: "mcp", by: "Claude Code", title: "Pantalla de reservas", minutesAgo: 5, members: GROUP_C },
+];
+
+/** Hilos de grupo tal como los guarda el runner en `.agents.json` (contenedores en `docId`; los de C se crean en agent-group-canvas). */
+function groupThreads(docId: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const g of SHOT_GROUPS) {
+    const at = new Date(Date.now() - g.minutesAgo * 60_000).toISOString();
+    g.members.forEach((m, index) => {
+      const items: Record<string, unknown>[] = [{ id: 1, kind: "user", role: "designer", text: g.title, at }];
+      if (m.end === "done") items.push({ id: 2, kind: "assistant", role: "designer", text: `Terminé «${m.zoneName}» dentro de mi contenedor.`, at });
+      if (m.end === "error") items.push({ id: 2, kind: "error", role: "designer", text: "El agente terminó con error: se agotó el presupuesto del turno.", at });
+      if (m.end === "stopped") items.push({ id: 2, kind: "status", role: "designer", text: "Detenido", at });
+      out.push({
+        id: m.id, provider: m.provider, model: m.model, title: g.title, agentName: m.name, status: m.end === "error" ? "error" : "idle", items, sessions: {},
+        group: { id: g.id, mode: g.mode, index, size: g.members.length, color: m.color, zoneId: g.id === "gshotsc" ? GROUP_ZONES[index] : `shot-zone-${g.id}-${index}`, docId, ...(m.part ? { part: m.part } : {}), origin: g.origin, ...(g.by ? { by: g.by } : {}) },
+        createdAt: at, updatedAt: at,
+      });
+    });
+  }
+  return out;
+}
+const SHOT_THREADS = new Map<string, Record<string, unknown>>();
+
+/**
+ * Gancho del WebSocket (antes de cargar la página): guarda los sockets (`__javSockets`), los mensajes `agent:*`
+ * enviados (`__javAgentSent`) y los recibidos (`__javReceived`), y deja simular mensajes del servidor con
+ * `__javInject(msg)` (agent:thread «trabajando», agent:group del MCP) sin lanzar ningún agente.
+ */
+const WS_HOOK = `(() => {
+  const Native = window.WebSocket;
+  if (Native.__javShots) return;
+  class Hooked extends Native {
+    constructor(...a) {
+      super(...a);
+      (window.__javSockets ??= []).push(this);
+      this.addEventListener("message", (e) => { try { const m = JSON.parse(String(e.data)); if (typeof m.type === "string" && m.type.startsWith("agent")) (window.__javReceived ??= []).push(m); } catch {} });
+    }
+    send(d) {
+      try { const m = JSON.parse(String(d)); if (typeof m.type === "string" && m.type.startsWith("agent:")) (window.__javAgentSent ??= []).push(m); } catch {}
+      return super.send(d);
+    }
+  }
+  Hooked.__javShots = true;
+  window.WebSocket = Hooked;
+  window.__javInject = (msg) => {
+    const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1);
+    if (!ws || typeof ws.onmessage !== "function") return false;
+    ws.onmessage(new MessageEvent("message", { data: JSON.stringify(msg) }));
+    return true;
+  };
+})()`;
+
+/** Recarga (el store vuelve a lo que dice el servidor: nadie trabaja) y simula «trabajando» en `running`. */
+async function resetGroupThreads(p: Page, running: string[]) {
+  await p.key("Escape", "Escape", 27);
+  await p.reload();
+  for (let i = 0; i < 20; i++) {
+    if (await p.eval<boolean>(`(window.__javReceived ?? []).some((m) => m.type === "agents")`)) break;
+    await p.wait(150);
+  }
+  for (const id of running) {
+    const t = SHOT_THREADS.get(id);
+    if (!t) throw new Error(`hilo sembrado desconocido: ${id}`);
+    const ok = await p.eval<boolean>(`window.__javInject?.(${JSON.stringify({ type: "agent:thread", thread: { ...t, status: "running" } })}) ?? false`);
+    if (!ok) {
+      const why = await p.eval<string>(`JSON.stringify({ hook: typeof window.__javInject, sockets: (window.__javSockets ?? []).map((s) => [s.readyState, typeof s.onmessage]) })`);
+      throw new Error(`no pude simular agent:thread (gancho del WebSocket: ${why})`);
+    }
+  }
+  await p.tab("Agente");
+  await p.wait(200);
+}
+
+/** Recuerda modo y nº de agentes del lanzador (`prefs.multi`); se lee al montar el chat, así que hace falta recargar. */
+async function setMultiPrefs(p: Page, multi: { mode: "split" | "compare"; count: number }) {
+  await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.multi = { mode: ${JSON.stringify(multi.mode)}, count: ${multi.count}, preset: "desktop" }; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+}
+
+/** Conversación nueva → `+` → «Varios agentes…»: el compositor pasa a modo grupo. */
+async function openLauncher(p: Page, o: { mode: "split" | "compare"; count: number; width?: number; reload?: boolean }) {
+  await p.key("Escape", "Escape", 27);
+  if (o.reload !== false) {
+    await setMultiPrefs(p, o);
+    if (o.width) await p.eval(`localStorage.setItem("jav.panel.right", "${o.width}")`);
+    await p.reload();
+  }
+  await p.tab("Agente");
+  await p.click('button[aria-label="Nueva conversación"]');
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.click('button[aria-label="Contexto y sugerencias"]');
+  const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes")); if (!el) return false; ${CLICK} return true; })()`);
+  if (!ok) throw new Error("no encontré «Varios agentes…» en el menú +");
+  await p.wait(300);
+  if (!(await p.eval<boolean>(`!!document.querySelector('[role="group"][aria-label="Varios agentes"]')`))) throw new Error("el lanzador no apareció tras «Varios agentes…»");
+}
+
+/** Escribe el encargo y las partes como lo haría el usuario (setter nativo + input). */
+async function fillLauncher(p: Page, task: string, parts: string[]) {
+  await p.eval(`(() => {
+    const set = (el, proto, v) => { Object.getOwnPropertyDescriptor(proto.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); };
+    const t = document.querySelector('textarea[aria-label="Encargo para los agentes"]');
+    if (t && ${JSON.stringify(task)}) set(t, HTMLTextAreaElement, ${JSON.stringify(task)});
+    ${JSON.stringify(parts)}.forEach((v, i) => { const el = document.querySelector('input[aria-label="Parte del agente ' + (i + 1) + '"]'); if (el) set(el, HTMLInputElement, v); });
+    return true;
+  })()`);
+  await p.wait(200);
+}
+
+function launcherInfo(p: Page) {
+  return p.eval<{ rows: number; mode: string; launchDisabled: boolean; launchTip: string; invalid: number; pill: string; dots: string[]; models: string[]; where: string; sent: number }>(`(() => {
+    const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
+    const launch = document.querySelector('button[aria-label^="Lanzar"]');
+    const rows = g ? [...g.querySelectorAll('[role="listitem"]')] : [];
+    return {
+      rows: rows.length,
+      mode: g?.querySelector('[role="radio"][aria-checked="true"]')?.textContent.trim() ?? "",
+      launchDisabled: !!launch?.disabled,
+      launchTip: launch?.getAttribute("data-tip") ?? "",
+      invalid: g ? g.querySelectorAll('input[aria-invalid="true"]').length : 0,
+      pill: document.querySelector('button[aria-pressed="true"][data-tip="Volver a un agente"]')?.getAttribute("aria-label") ?? "",
+      dots: rows.map((r) => r.querySelector("span[aria-hidden][style]")?.style.background ?? ""),
+      models: g ? [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => (b.getAttribute("aria-label") ?? "").split(": ").slice(1).join(": ")) : [],
+      where: g?.querySelector('button[aria-label^="Dónde"]')?.getAttribute("aria-label") ?? "",
+      sent: (window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch").length,
+    };
+  })()`);
+}
+
+/** Opción «Varios agentes…» del menú `+` abierto. */
+const multiItem = (p: Page) =>
+  p.eval<{ disabled: boolean; tip: string | null; after: string } | null>(`(() => {
+    const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes"));
+    if (!el) return null;
+    return { disabled: el.getAttribute("aria-disabled") === "true", tip: el.getAttribute("data-tip"), after: el.previousElementSibling?.textContent.trim() ?? "" };
+  })()`);
+
+/** Abre la conversación cuyo elemento del menú contiene todos los `needles`. */
+async function openGroupThread(p: Page, needles: string[]) {
+  await p.tab("Agente");
+  let ok = false;
+  for (let i = 0; i < 5 && !ok; i++) {
+    if (i) {
+      await p.key("Escape", "Escape", 27);
+      await p.wait(300);
+    }
+    await p.click('[aria-label="Cambiar de conversación"]');
+    ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => ${JSON.stringify(needles)}.every((n) => (b.textContent ?? "").includes(n))); if (!el) return false; ${CLICK} return true; })()`);
+  }
+  if (!ok) throw new Error(`no encontré la conversación ${JSON.stringify(needles)}`);
+  await p.wait(500);
+}
+
+function groupBarInfo(p: Page) {
+  return p.eval<{ summary: string; running: string; pings: number; pingsInBar: number; chips: string[]; stops: string[]; foreignInTabs: number; stopsBeside: boolean; stopAll: boolean; selected: string; tabsScroll: number; tabsClient: number; height: number; barScroll: number; barClient: number } | null>(`(() => {
+    const tabs = document.querySelector('[role="tablist"][aria-label="Agentes del grupo"]');
+    const bar = tabs?.closest('[role="region"]');
+    // La fila que hace scroll envuelve el tablist y el grupo de Detener (los dos con display: contents).
+    const row = tabs?.closest('[data-chip-row]');
+    if (!tabs || !bar || !row) return null;
+    const spans = [...bar.children].filter((e) => e.tagName === "SPAN");
+    return {
+      summary: spans.find((s) => !s.querySelector(".animate-ping"))?.textContent.trim() ?? "",
+      running: spans.find((s) => s.querySelector(".animate-ping"))?.textContent.trim() ?? "",
+      pings: document.querySelectorAll(".animate-ping").length,
+      pingsInBar: bar.querySelectorAll(".animate-ping").length,
+      chips: [...tabs.querySelectorAll('[role="tab"]')].map((t) => t.getAttribute("aria-label") ?? ""),
+      stops: [...bar.querySelectorAll('[role="group"][aria-label="Detener agentes"] > button[aria-label^="Detener a "]')].map((b) => b.getAttribute("aria-label")),
+      // aria-required-children: dentro del tablist solo pestañas.
+      foreignInTabs: [...tabs.children].filter((c) => c.getAttribute("role") !== "tab").length + tabs.querySelectorAll('[role="tab"] button, button:not([role="tab"])').length,
+      stopsBeside: [...bar.querySelectorAll('button[aria-label^="Detener a "]')].every((b) => {
+        const name = b.getAttribute("aria-label").slice("Detener a ".length);
+        const tab = [...tabs.querySelectorAll('[role="tab"]')].find((t) => (t.getAttribute("aria-label") ?? "").startsWith(name + " · "));
+        if (!tab) return false;
+        const a = tab.getBoundingClientRect(), s = b.getBoundingClientRect();
+        return Math.abs(s.left - a.right) <= 1 && Math.abs((s.top + s.bottom) / 2 - (a.top + a.bottom) / 2) <= 1;
+      }),
+      stopAll: !!bar.querySelector('button[aria-label="Detener todos"]'),
+      selected: tabs.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("aria-label") ?? "",
+      tabsScroll: row.scrollWidth, tabsClient: row.clientWidth,
+      height: Math.round(bar.getBoundingClientRect().height),
+      barScroll: bar.scrollWidth, barClient: bar.clientWidth,
+    };
+  })()`);
+}
+
+/**
+ * CLI simulados de Claude y Codex (delante en el PATH del servidor aislado): ui-shots nunca lanza modelos reales.
+ * Leen el prompt por stdin, «trabajan» unos segundos (para ver la barra y los contornos en vivo) y terminan.
+ */
+function writeFakeClis(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  const claude = `#!/bin/sh\ncat > /dev/null\nsleep 8\nprintf '%s\\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Simulado por ui-shots: no se lanzó ningún modelo."}]}}' '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0}'\n`;
+  const codex = `#!/bin/sh\ncat > /dev/null\nsleep 8\n`;
+  writeFileSync(join(dir, "claude"), claude, { mode: 0o755 });
+  writeFileSync(join(dir, "codex"), codex, { mode: 0o755 });
+}
 
 // ——— Ayudantes de los estados de la spec 016 (selección y grupos) ———
 
@@ -5783,9 +6317,13 @@ const KEEP_FOCUS = new Set([
   "inspector-strokes",
   "inspector-effects",
   "flip-inspector",
+  "agent-multi-compare",
+  "agent-plus-multi",
+  "agent-plus-multi-off",
+  "agent-group-threads",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
@@ -5880,6 +6418,21 @@ if (requested.some((s) => s.startsWith("agent-markdown") || s === "keys-text-fie
   });
   writeFileSync(file, JSON.stringify(threads));
 }
+// Hilos de grupo (spec 017): se siembran como los guarda el runner; «trabajando» se simula después en el editor.
+if (requested.some((s) => GROUP_STATE.test(s))) {
+  const file = join(docs, ".agents.json");
+  const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
+  // Mismo criterio que DocStore.init sin .jav-state.json: jav-starter si existe (o si no hay ninguno), si no el primero.
+  const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;
+  const threads = JSON.parse(readFileSync(file, "utf8")) as unknown[];
+  for (const t of groupThreads(docId)) {
+    threads.push(t);
+    SHOT_THREADS.set(String(t.id), t);
+  }
+  writeFileSync(file, JSON.stringify(threads));
+}
+const fakeBin = join(tmp, "bin");
+writeFakeClis(fakeBin);
 // Caché de fuentes sembrada (spec 011): sin red, «Roboto» está «descargada» (con los bytes de Inter latin) y
 // cualquier otra familia de Google queda «sin conexión». Determinista y sin tocar ~/.jav-design/fonts.
 const fontsCache = join(tmp, "fonts");
@@ -5896,7 +6449,7 @@ const fontsCache = join(tmp, "fonts");
 children.push(
   spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache },
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache },
     stdio: "ignore",
     detached: true, // grupo propio: tsx lanza a node como hijo y hay que matar a los dos
   }),
@@ -6019,6 +6572,11 @@ const page: Page = {
 
 await send("Runtime.enable");
 await send("Network.enable");
+if (requested.some((s) => GROUP_STATE.test(s))) {
+  await send("Page.enable");
+  const hook = (await send("Page.addScriptToEvaluateOnNewDocument", { source: WS_HOOK })) as { result?: { identifier?: string }; error?: { message: string } };
+  if (!hook.result?.identifier) throw new Error(`no pude enganchar el WebSocket: ${JSON.stringify(hook)}`);
+}
 await page.viewport();
 await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.")) localStorage.removeItem(k); })()`);
 await page.reload();
@@ -6026,6 +6584,7 @@ await page.reload();
 // 4. Estados.
 mkdirSync(OUT, { recursive: true });
 const report: { state: string; about: string; file: string }[] = [];
+const STATE_TIMEOUT_MS = 180_000;
 let widthsDirty = false;
 let pageMoved = false;
 for (const name of wanted) {
@@ -6056,7 +6615,17 @@ for (const name of wanted) {
     pageMoved = false;
   }
   if (MOVES_PAGE.has(name)) pageMoved = true;
-  await STATES[name]!.run(page);
+  // Un estado que se cuelga (p. ej. un evento CDP que no llega en una suite larga) falla y corta la
+  // ejecución en vez de bloquearla para siempre: lo que viene detrás ya no partiría de un estado limpio.
+  const hung = await Promise.race([
+    STATES[name]!.run(page).then(() => false),
+    sleep(STATE_TIMEOUT_MS).then(() => true),
+  ]);
+  if (hung) {
+    failures.push(`${name}: no terminó en ${STATE_TIMEOUT_MS / 1000} s; se corta la ejecución`);
+    console.error(`\nComprobaciones fallidas (${failures.length}):\n- ${failures.join("\n- ")}`);
+    process.exit(1);
+  }
   await sleep(350);
   if (!KEEP_FOCUS.has(name)) await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
   const shot = await send("Page.captureScreenshot", { format: "png", ...(CLIP ? { clip: { ...CLIP, scale: 2 } } : {}) });

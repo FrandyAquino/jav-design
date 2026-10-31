@@ -1,5 +1,6 @@
 import type { AgentProvider, AgentRole } from "../../../core/agents/chat.ts";
 import { defaultSettings, type AgentSettings } from "../../../core/agents/settings.ts";
+import { DEFAULT_MULTI, normalizeMulti, type MultiPrefs } from "./launchModel.ts";
 import { normalizeSettings } from "./modes.ts";
 
 const PREFS_KEY = "jav.agent.prefs";
@@ -12,6 +13,8 @@ export interface Prefs {
   settings: Record<AgentProvider, AgentSettings>;
   /** Nombres propios de los agentes tal como se escribieron (separados por comas); vacío = los del banco. */
   agentNames: string;
+  /** Lanzador de varios agentes (spec 017): modo, nº de agentes y tamaño de pantalla. Las partes no se guardan. */
+  multi: MultiPrefs;
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -20,6 +23,7 @@ const DEFAULT_PREFS: Prefs = {
   review: 1,
   withSelection: true,
   agentNames: "",
+  multi: { ...DEFAULT_MULTI },
   settings: { claude: defaultSettings("claude"), codex: defaultSettings("codex") },
 };
 
@@ -35,6 +39,7 @@ export function loadPrefs(): Prefs {
       provider,
       // UI y UX ya no se eligen: el Diseñador los cubre.
       role: saved.role === "critic" ? "critic" : "designer",
+      multi: normalizeMulti(saved.multi),
       agentNames: typeof saved.agentNames === "string" ? saved.agentNames.slice(0, 2000) : "",
       settings: {
         claude: normalizeSettings("claude", saved.settings?.claude, legacy("claude")),

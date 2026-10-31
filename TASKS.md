@@ -84,11 +84,11 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 ## Sprint 2 · Agentes en paralelo y variantes (P2)
 
 ### 2.1 Varios agentes a la vez · `server` `editor`
-- [ ] Lanzar de 1 a 6 agentes en una misma petición.
-- [ ] Modo "Repartir": cada agente se queda una parte (sección o pantalla) dentro de un contenedor reservado.
-- [ ] Modo "Lado a lado": la misma tarea con modelos distintos para comparar.
-- [ ] Detener uno o todos; cada uno con su cursor y color.
-- [ ] Herramienta MCP para que un agente externo lance subagentes de diseño (equivalente a `spawn_agents`).
+- [x] Lanzar de 1 a 6 agentes en una misma petición (pendiente de commit, spec 017).
+- [x] Modo "Repartir": cada agente se queda una parte (sección o pantalla) dentro de un contenedor reservado (pendiente de commit, spec 017).
+- [x] Modo "Lado a lado": la misma tarea con modelos distintos para comparar (pendiente de commit, spec 017).
+- [x] Detener uno o todos; cada uno con su cursor y color (pendiente de commit, spec 017).
+- [x] Herramienta MCP para que un agente externo lance subagentes de diseño (equivalente a `spawn_agents`) (pendiente de commit, spec 017).
 
 ### 2.2 Variantes ("dame 3 opciones") · `server` `editor`
 - [ ] Generar de 2 a 6 variantes de layout o de estilo de la selección, en frames lado a lado.

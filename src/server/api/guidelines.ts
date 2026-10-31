@@ -425,6 +425,16 @@ Si la persona da dirección visual (marca, captura, «como X»), síguela y no a
 6. defaultMode "oscuro": pon theme {"modo":"oscuro"} en las pantallas. Comprueba siempre los dos modos con jav_screenshot.
 7. No mezcles $style.* con $jav.* en la misma pantalla. Un componente de kit (shadcn, Arc) sigue con sus variables: pon el estilo
    en lo que construyas tú y no repintes los kits.`,
+
+  parallel: `Trabajo en paralelo (varios agentes a la vez en el mismo documento):
+- Tienes un contenedor reservado (frame con tu nombre). Todo lo que crees va dentro: insert con "parent": "<id del contenedor>". Lo de fuera es de los demás o de la persona: no lo cambies, no lo muevas, no lo borres. El servidor rechaza el lote entero si toca algo fuera.
+- Puedes cambiar el tamaño, el layout y el relleno de tu contenedor.
+- Variables: usa las que hay; crea nuevas si hace falta (nombre propio, p. ej. "hero.bg"); no cambies ni borres las existentes. Sin ejes de tema nuevos.
+- Componentes: usa instancias de los que ya existen. Si necesitas uno nuevo, créalo dentro de tu contenedor.
+- Sin deshacer, sin importar kits, sin páginas nuevas y sin cambiar de documento: el historial y el documento son de todos.
+- Sin jav_apply_style: las variables style.* y los temas son de todos y el servidor rechaza applyStyle mientras tienes contenedor. Usa los estilos que ya haya en el documento.
+- Verifica tu contenedor con jav_screenshot (id del contenedor) y termina con un resumen corto.
+Para agentes externos: jav_spawn_agents lanza de 1 a 6 diseñadores con contenedor reservado (mode "split" con una parte por agente o "compare" con un modelo por agente); sigue su progreso con jav_agents_status y detenlos con jav_stop_agents.`,
 };
 
 export const GUIDELINE_TOPICS = Object.keys(GUIDELINES);

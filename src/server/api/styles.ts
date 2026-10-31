@@ -11,6 +11,8 @@ import {
 } from "../../core/library/styles/index.ts";
 import type { StyleTag } from "../../core/library/styles/types.ts";
 import { appliedStyleId, planStyleApply, styleVariables } from "../../core/library/styles/variables.ts";
+import type { Zone } from "../../core/agents/zones.ts";
+import { clip } from "../../core/operations/batchReport.ts";
 import { applyVariablesPatch } from "../../core/model/themes.ts";
 import type { Variable } from "../../core/model/types.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -26,6 +28,19 @@ export interface StyleRpcDeps {
   store: DocStore;
   docId: (p: Params) => string;
   exclusive: <T>(id: string, fn: () => Promise<T> | T) => Promise<T>;
+  /** Zona de un agente de grupo en un documento (spec 017 · D4). Sin él, nadie tiene zona. */
+  zoneOf?: (agent: string, docId: string) => Zone | null;
+  /** Lanza si la firma es de un agente de grupo y `docId` no es el de su grupo (D4). Sin él, no se comprueba. */
+  assertGroupDoc?: (agent: string, docId: string) => Promise<void>;
+}
+
+/**
+ * Rechazo de `applyStyle` con zona (spec 017 · D4, defensa en profundidad): el estilo escribe variables
+ * `style.*` y ejes de tema que comparten todos los agentes del documento.
+ */
+export function styleZoneMessage(agent: string): string {
+  const name = clip(agent.split(" · ")[0]) || "El agente";
+  return `Mientras trabaja en paralelo, ${name} no puede aplicar estilos: las variables style.* y los temas los comparten los demás agentes.`;
 }
 
 export interface ApplyStyleResult {
@@ -60,7 +75,7 @@ const optionalString = (v: unknown, name: string): string | undefined => {
 /** `style.id` es dato del usuario: en el feed, una sola línea y como mucho 64 caracteres. */
 const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ").slice(0, 64);
 
-export function createStyleRpc({ store, docId, exclusive }: StyleRpcDeps) {
+export function createStyleRpc({ store, docId, exclusive, zoneOf, assertGroupDoc }: StyleRpcDeps) {
   return {
     async listStyles(p: Params): Promise<{ styles: StyleSummary[]; total: number; tags: { tag: StyleTag; count: number }[]; applied: string | null }> {
       const tag = optionalString(p.tag, "tag");
@@ -81,7 +96,9 @@ export function createStyleRpc({ store, docId, exclusive }: StyleRpcDeps) {
       const overwrite = p.overwrite === true;
       const agent = typeof p.agent === "string" ? p.agent : "Jav Agent";
       const id = docId(p);
+      await assertGroupDoc?.(agent, id);
       return exclusive(id, async () => {
+        if (zoneOf?.(agent, id)) throw new Error(styleZoneMessage(agent));
         const doc = await store.get(id);
         const plan = planStyleApply(doc, style, { overwrite, previousName: (prev) => styleById(prev)?.name });
         const base = {

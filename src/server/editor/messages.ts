@@ -4,7 +4,8 @@ import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import type { Variable } from "../../core/model/types.ts";
 import type { Op } from "../../core/operations/ops.ts";
-import type { AgentRunner, AttachmentInput } from "../agents/runner.ts";
+import { GROUP_NOT_FOUND, type Launcher } from "../agents/launcher.ts";
+import type { AgentRunner, AttachmentInput, SendInput } from "../agents/runner.ts";
 import type { Rpc } from "../api/rpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
@@ -49,6 +50,9 @@ export type EditorMessage =
       attachments?: AttachmentInput[];
       agentNames?: unknown;
     }
+  /** Varios agentes en paralelo (spec 017 · D12): `spec` es un `LaunchSpec` sin validar; lo valida el lanzador. */
+  | { type: "agent:launch"; ref: string; spec: unknown }
+  | { type: "agent:stopGroup"; groupId: string }
   | { type: "agent:plan"; threadId: string; approve: boolean; note?: string }
   | { type: "agent:stop"; threadId: string }
   | { type: "agent:remove"; threadId: string }
@@ -59,10 +63,34 @@ interface Deps {
   rpc: Rpc;
   store: DocStore;
   agents: AgentRunner;
+  /** Lanzador de grupos (el mismo que usa `spawnAgents` del MCP, con los mismos topes). */
+  launcher: Pick<Launcher, "launch" | "stopGroup">;
 }
 
 /** Lo que hace el editor pasa por el mismo RPC que los agentes, firmado como "Tú". */
 const USER = "Tú";
+
+/** `ref` solo sirve para emparejar la respuesta: corto y sin estructura. */
+const refOf = (raw: unknown): string | null => (typeof raw === "string" ? raw.slice(0, 64) : null);
+
+/**
+ * `SendInput` campo a campo: nada de `...msg`, así `group`, `agentName` u otras claves que mande un cliente
+ * nunca llegan al runner (solo `sendGrouped` pone grupo y nombre).
+ */
+function sendInputOf(msg: Extract<EditorMessage, { type: "agent:send" }>, attachments: AttachmentInput[] | undefined): SendInput {
+  return {
+    provider: msg.provider,
+    prompt: typeof msg.prompt === "string" ? msg.prompt : "",
+    ...(typeof msg.threadId === "string" && msg.threadId ? { threadId: msg.threadId } : {}),
+    ...(typeof msg.model === "string" ? { model: msg.model } : {}),
+    ...(msg.settings !== undefined ? { settings: msg.settings } : {}),
+    ...(typeof msg.role === "string" ? { role: msg.role } : {}),
+    ...(typeof msg.review === "number" ? { review: msg.review } : {}),
+    ...(typeof msg.withSelection === "boolean" ? { withSelection: msg.withSelection } : {}),
+    ...(attachments ? { attachments } : {}),
+    ...(msg.agentNames !== undefined ? { agentNames: msg.agentNames } : {}),
+  };
+}
 
 /** Del cliente solo se toman id, nombre y origen; tipo y medidas los deriva el servidor del disco. */
 function attachmentsOf(raw: unknown): AttachmentInput[] | undefined {
@@ -74,7 +102,7 @@ function attachmentsOf(raw: unknown): AttachmentInput[] | undefined {
   }));
 }
 
-export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, store, agents, launcher }: Deps) {
   return async function handle(ws: WebSocket, msg: EditorMessage) {
     switch (msg.type) {
       case "doc:subscribe":
@@ -114,8 +142,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
           agent: USER,
         });
       case "fonts": {
-        // `ref` solo sirve para emparejar la respuesta: corto y sin estructura.
-        const ref = typeof msg.ref === "string" ? msg.ref.slice(0, 64) : null;
+        const ref = refOf(msg.ref);
         try {
           const result = (await rpc.setFonts({ add: msg.add, remove: msg.remove, agent: USER })) as { ids: string[]; warnings: string[] };
           ws.send(JSON.stringify({ type: "fonts:result", ref, ok: true, ids: result.ids, warnings: result.warnings }));
@@ -131,7 +158,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
         let thread: Awaited<ReturnType<typeof agents.send>>;
         try {
           if (msg.attachments !== undefined && !attachments) throw new Error("adjuntos inválidos");
-          thread = await agents.send({ ...msg, attachments });
+          thread = await agents.send(sendInputOf(msg, attachments));
         } catch (err) {
           // Con su `ref`, para que el compositor que lo envió (y solo ese) recupere texto y adjuntos.
           // El `throw` mantiene el aviso visible de siempre (`{type:"error"}`).
@@ -142,6 +169,29 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
         ws.send(JSON.stringify({ type: "agent:started", ref: msg.ref, threadId: thread.id }));
         return;
       }
+      case "agent:launch": {
+        const ref = refOf(msg.ref);
+        let result: Awaited<ReturnType<typeof launcher.launch>>;
+        try {
+          // Firmado como «Tú» por el lanzador; mismos topes (6 trabajando) que el MCP.
+          result = await launcher.launch(msg.spec, "editor");
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: err instanceof Error ? err.message : String(err) }));
+          throw err;
+        }
+        // Solo a quien lo pidió: abre el primer agente del grupo.
+        ws.send(JSON.stringify({ type: "agent:launched", ref, groupId: result.groupId, threadIds: result.agents.map((a) => a.threadId) }));
+        return;
+      }
+      case "agent:stopGroup":
+        // Sin `origin`: la persona puede detener cualquier grupo, también los lanzados por un agente externo.
+        try {
+          launcher.stopGroup(String(msg.groupId));
+        } catch (err) {
+          // Grupo sin hilos (se borraron todos, o el editor tenía una vista antigua): no hay nada que detener.
+          if (!(err instanceof Error && err.message === GROUP_NOT_FOUND)) throw err;
+        }
+        return;
       case "agent:plan":
         return agents.decidePlan(msg.threadId, msg.approve === true, typeof msg.note === "string" ? msg.note : "");
       case "agent:stop":

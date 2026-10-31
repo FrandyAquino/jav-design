@@ -5,8 +5,10 @@ import {
   agentLabel,
   AGENT_NAME_MAX,
   MAX_AGENT_NAMES,
+  isReservedAgentName,
   parseAgentNames,
   pickAgentName,
+  RESERVED_AGENT_NAMES,
   ATTACHMENT_ID,
   ATTACHMENT_NAME_MAX,
   attachmentUrl,
@@ -127,6 +129,16 @@ test("parseAgentNames limpia, deduplica y descarta nombres inválidos", () => {
   assert.deepEqual(parseAgentNames("x".repeat(AGENT_NAME_MAX + 1)), []);
   assert.equal(parseAgentNames(Array.from({ length: 60 }, (_, i) => `N${i}`)).length, MAX_AGENT_NAMES);
   assert.deepEqual(parseAgentNames(undefined), []);
+});
+
+test("parseAgentNames: «Tú» y «Jav Agent» están reservados, con cualquier mayúscula o acento", () => {
+  assert.deepEqual([...RESERVED_AGENT_NAMES], ["Tú", "Jav Agent"]);
+  const variants = ["Tú", "tú", "TÚ", "Tu", "tu", "TU", "Tu\u0301", "TU\u0301", "Jav Agent", "jav agent", "JAV  AGENT", " Jáv Agent "];
+  for (const v of variants) assert.equal(isReservedAgentName(v), true, v);
+  assert.deepEqual(parseAgentNames(variants), []);
+  assert.deepEqual(parseAgentNames("Tú, Nova, Jav Agent, Tuna, Jav, Agent"), ["Nova", "Tuna", "Jav", "Agent"]);
+  assert.equal(isReservedAgentName("Tuna"), false);
+  assert.equal(isReservedAgentName("Jav Agente"), false);
 });
 
 test("pickAgentName usa los nombres propios y vuelve al banco si no hay", () => {

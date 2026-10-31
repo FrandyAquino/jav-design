@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { agentLabel, type ChatThread } from "../../../core/agents/chat.ts";
 import { nodeEl, rectIn, type ScreenRect } from "../../lib/dom.ts";
 import { useEditor, type AgentPresence } from "../../state/store.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import { pageOf } from "../../../core/model/pages.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
+import { agentColor as colorOf, groupZones, type GroupZone } from "./agentColors.ts";
 
 /** Cuánto tiempo sigue visible un agente tras su última acción. */
 const LIVE_MS = 9000;
@@ -25,13 +26,12 @@ function workingAgents(threads: Record<string, ChatThread>): Set<string> {
   return out;
 }
 
-/** Color por agente: el de su rol en el chat (`Nova · Diseñador` → Diseñador); el naranja de "agente" para los externos. */
+/**
+ * Color del agente con los hilos actuales del store (D3: el de su grupo o el de su rol). Para quien pinta
+ * fuera de `AgentCursors` (destello de `Overlay`): lee el store en el render, sin suscribirse.
+ */
 export function agentColor(agent: string): string {
-  const role = agent.split(" · ").at(-1);
-  if (role === "Diseñador" || role === "Diseñador UI") return "var(--color-role-ui)";
-  if (role === "Diseñador UX") return "var(--color-role-ux)";
-  if (role === "Crítico") return "var(--color-role-critic)";
-  return "var(--color-agent)";
+  return colorOf(agent, useEditor.getState().threads);
 }
 
 function unionRect(ids: string[], box: DOMRect): ScreenRect | null {
@@ -141,11 +141,13 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
   }, [viewportRef]);
 
   useFollowAgent(viewportRef, lastIds);
+  const threads = useEditor((s) => s.threads);
 
   return (
     <>
+      <GroupZoneOutlines viewportRef={viewportRef} />
       {cursors.map((c) => {
-        const color = agentColor(c.agent);
+        const color = colorOf(c.agent, threads);
         const look = LOOK_ACTIONS.has(c.action);
         // El cursor se apoya en la esquina superior izquierda de lo que toca (un poco dentro).
         const x = c.r.x + Math.min(20, c.r.w / 2);
@@ -155,7 +157,7 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
             {look && (
               <div
                 aria-hidden
-                className={`absolute rounded-sm border border-dashed ${c.instant ? "" : "transition-[left,top,width,height] duration-300 ease-jav-in-out motion-reduce:transition-none"}`}
+                className="absolute rounded-sm border border-dashed"
                 style={{ left: c.r.x - 3, top: c.r.y - 3, width: c.r.w + 6, height: c.r.h + 6, borderColor: color }}
               />
             )}
@@ -181,6 +183,54 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
       })}
     </>
   );
+}
+
+interface MeasuredZone extends GroupZone {
+  r: ScreenRect;
+}
+
+/**
+ * Contorno del contenedor reservado de cada agente de grupo que trabaja (spec 017): 1 px discontinuo en su
+ * color, a 2 px fuera del frame. Es overlay, no contenido; sin transición (aparece y desaparece).
+ */
+function GroupZoneOutlines({ viewportRef }: { viewportRef: RefObject<HTMLDivElement | null> }) {
+  const threads = useEditor((s) => s.threads);
+  const docId = useEditor((s) => s.docId);
+  const zones = useMemo(() => groupZones(threads, docId), [threads, docId]);
+  const [measured, setMeasured] = useState<MeasuredZone[]>([]);
+
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp || zones.length === 0) {
+      setMeasured([]);
+      return;
+    }
+    let last = "";
+    return observeCanvas(vp, () => {
+      const box = vp.getBoundingClientRect();
+      const next: MeasuredZone[] = [];
+      // Un contenedor de otra página no está en el DOM: no se pinta.
+      for (const z of zones) {
+        const el = nodeEl(z.zoneId);
+        if (el) next.push({ ...z, r: rectIn(el, box) });
+      }
+      const key = JSON.stringify(next);
+      if (key !== last) {
+        last = key;
+        setMeasured(next);
+      }
+    });
+  }, [viewportRef, zones]);
+
+  return measured.map((z) => (
+    <div
+      key={z.zoneId}
+      aria-hidden
+      data-agent-zone={z.zoneId}
+      className="absolute border border-dashed"
+      style={{ left: z.r.x - 3, top: z.r.y - 3, width: z.r.w + 6, height: z.r.h + 6, borderColor: z.color }}
+    />
+  ));
 }
 
 /**

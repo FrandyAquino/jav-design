@@ -16,6 +16,9 @@ import { jobDir } from "./store.ts";
 import { candidate as currentCandidate } from "./workspace.ts";
 
 export const CHECK_TIMEOUT_MS = 15 * 60_000;
+// La suite de capturas recorre más de 200 estados con Chrome real: necesita más margen que el resto.
+export const UI_SHOTS_TIMEOUT_MS = 45 * 60_000;
+const timeoutOf = (name: string) => (name === "ui-shots" ? UI_SHOTS_TIMEOUT_MS : CHECK_TIMEOUT_MS);
 const MAX_LOG = 2 * 1024 * 1024;
 
 function command(name: CheckName, shotsDir: string): [string, string[]] {
@@ -104,7 +107,7 @@ async function runCheckIn(root: string, jobId: string, name: CheckName, signal: 
       hard = setTimeout(() => killGroup("SIGKILL"), 5000);
       hard.unref();
     };
-    const timer = setTimeout(kill, CHECK_TIMEOUT_MS);
+    const timer = setTimeout(kill, timeoutOf(name));
     signal.addEventListener("abort", kill, { once: true });
     child.on("error", (err) => {
       collect(Buffer.from(String(err)));
@@ -132,6 +135,6 @@ async function runCheckIn(root: string, jobId: string, name: CheckName, signal: 
   const base = { name, exitCode, candidate: cand, durationMs, log: relative(root, logPath), logSha256, sandbox: run.mode, ...(run.reason ? { sandboxReason: run.reason } : {}) };
   if (signal.aborted) return { ...base, status: "cancelled", reason: "cancelado" };
   if (after !== cand) return { ...base, status: "invalid", reason: `el árbol cambió durante la comprobación (${cand} → ${after})` };
-  if (exitCode === null && durationMs >= CHECK_TIMEOUT_MS) return { ...base, status: "failed", reason: "tiempo agotado" };
+  if (exitCode === null && durationMs >= timeoutOf(name)) return { ...base, status: "failed", reason: "tiempo agotado" };
   return { ...base, status: exitCode === 0 ? "passed" : "failed" };
 }

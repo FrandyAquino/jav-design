@@ -1,4 +1,6 @@
 import { ROLES, type AgentRole, type ChatAttachment } from "../../core/agents/chat.ts";
+import type { GroupMode } from "../../core/agents/group.ts";
+import type { Zone } from "../../core/agents/zones.ts";
 
 // Textos que reciben los agentes del chat: prompt de sistema por rol, modo plan y bloque de contexto del turno.
 
@@ -86,4 +88,49 @@ export function attachmentsBlock(attachments: readonly ChatAttachment[] | undefi
 /** Texto del turno: contexto, adjuntos y mensaje. */
 export function turnMessage(ctx: AgentContext, attachments: readonly ChatAttachment[] | undefined, prompt: string): string {
   return [contextBlock(ctx), attachmentsBlock(attachments)].filter(Boolean).join("\n") + (prompt ? `\n\n${prompt}` : "");
+}
+
+// ── Trabajo en paralelo (spec 017 · D7) ───────────────────────────────
+
+export interface GroupBriefInput {
+  mode: GroupMode;
+  /** Solo "split": la parte de este agente. */
+  part?: string;
+  /** Contenedor reservado del agente. */
+  zone: Zone;
+  /** Los demás agentes del grupo (sin este): nombre y etiqueta (parte en split, modelo en compare). */
+  peers: readonly { name: string; label: string }[];
+  size: number;
+}
+
+const MODE_LABEL: Record<GroupMode, string> = { split: "Repartir", compare: "Lado a lado" };
+
+/**
+ * Bloque de encargo en paralelo que precede al encargo de la persona en el primer turno de cada agente del
+ * grupo. Nombres, partes e ids salen del documento o de quien lanzó: son datos (una línea, recortados, entre «»).
+ */
+export function groupBrief({ mode, part, zone, peers, size }: GroupBriefInput): string {
+  const n = Math.max(1, Math.floor(size));
+  const zoneName = oneLine(zone.name, 60);
+  const zoneId = oneLine(zone.zoneId, 128);
+  const others = n > 1 ? peers.filter((p) => p.name) : [];
+  const lines = [
+    `[Trabajo en paralelo · ${n} ${n === 1 ? "agente" : "agentes"} · modo ${MODE_LABEL[mode]}]`,
+    `Tu contenedor reservado es «${zoneName}» (${zoneId}). Construye SOLO dentro de él: inserta con parent "${zoneId}" y no cambies nada fuera (el servidor rechaza esos lotes). Puedes cambiar el tamaño del contenedor, no moverlo de página ni borrarlo.`,
+  ];
+  if (mode === "split") {
+    const mine = `Tu parte: «${oneLine(part ?? "", 80)}».`;
+    lines.push(
+      others.length
+        ? `${mine} Los demás: ${others.map((p) => `${oneLine(p.name, 40)} → «${oneLine(p.label, 80)}»`).join(", ")}. No hagas sus partes.`
+        : mine,
+    );
+  } else if (others.length) {
+    lines.push("Otros agentes hacen el mismo encargo en sus contenedores para compararlo con el tuyo: hazlo completo en el tuyo y no mires ni copies los suyos.");
+  }
+  lines.push(
+    "Usa las variables y componentes que ya hay para que todo case; si necesitas una variable, crea una nueva (no cambies las existentes). No deshagas: el historial es de todos.",
+    "Lee jav_get_guidelines('parallel') antes de empezar. Al terminar, resume en 2-3 líneas lo que hiciste.",
+  );
+  return lines.join("\n");
 }
