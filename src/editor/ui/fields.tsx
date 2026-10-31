@@ -95,8 +95,22 @@ export function NumberInput({
   );
 }
 
-export function SizeInput({ label, value, measured, onCommit }: { label: string; value: Size | undefined; measured: number; onCommit: (v: Size) => void }) {
-  const mode = value === "fill" ? "fill" : value === "hug" ? "hug" : "fixed";
+/** W/H con modo (fijo, llenar, ajustar). `noFill`: sin «Llenar» (hijo de un grupo: no hay caja que llenar; spec 016 · D7). */
+export function SizeInput({
+  label,
+  value,
+  measured,
+  onCommit,
+  noFill = false,
+}: {
+  label: string;
+  value: Size | undefined;
+  measured: number;
+  onCommit: (v: Size) => void;
+  noFill?: boolean;
+}) {
+  // Un «fill» que ya no se puede ofrecer se pinta como hug (así lo dibuja el grupo): el selector dice «Ajustar».
+  const mode = value === "fill" ? (noFill ? "hug" : "fill") : value === "hug" ? "hug" : "fixed";
   const shown = typeof value === "number" ? String(value) : String(Math.round(measured));
   const draft = useDraft(shown, (v) => {
     const n = Number.parseFloat(v);
@@ -110,12 +124,12 @@ export function SizeInput({ label, value, measured, onCommit }: { label: string;
           <select
             className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors duration-150 hover:border-line hover:text-fg focus:border-accent motion-reduce:transition-none"
             value={mode}
-            data-tip="Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido"
+            data-tip={noFill ? "Modo de tamaño: fijo o ajustar al contenido" : "Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido"}
             aria-label={`Modo de tamaño ${label}`}
             onChange={(e) => onCommit(e.target.value === "fixed" ? Math.round(measured) : (e.target.value as Size))}
           >
             <option value="fixed">Fijo</option>
-            <option value="fill">Llenar</option>
+            {!noFill && <option value="fill">Llenar</option>}
             <option value="hug">Ajustar</option>
           </select>
           <ChevronDown size={10} aria-hidden className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-muted" />
@@ -189,12 +203,16 @@ export function Segmented<T extends string>({
   options,
   onChange,
   label,
+  title,
 }: {
-  value: T;
+  /** `null`: ninguna marcada (selección múltiple con valores distintos). */
+  value: T | null;
   options: { value: T; label: ReactNode; title?: string }[];
   onChange: (v: T) => void;
   /** Nombre del grupo para lectores de pantalla. */
   label?: string;
+  /** Tooltip nativo del grupo (p. ej. «Mixto» cuando ninguna opción está marcada). */
+  title?: string;
 }) {
   const current = Math.max(0, options.findIndex((o) => o.value === value));
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -207,7 +225,7 @@ export function Segmented<T extends string>({
     (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
   };
   return (
-    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className="flex h-7 rounded-md bg-field p-0.5">
+    <div role="radiogroup" aria-label={label} title={title} onKeyDown={onKeyDown} className="flex h-7 rounded-md bg-field p-0.5">
       {options.map((o, i) => (
         <button
           key={o.value}
@@ -245,9 +263,11 @@ export function SelectInput<T extends string>({
   blocker,
   onTriggerKeyDown,
   keyshortcuts,
+  placeholder,
 }: {
   label: string;
-  value: T;
+  /** `null`: sin valor (p. ej. «Mixto» en selección múltiple); el disparador muestra `placeholder` en `text-muted`. */
+  value: T | null;
   /** `short`: texto del disparador si `label` no cabe a 320 px; el menú, el tooltip y el nombre accesible usan `label`. */
   options: readonly { value: T; label: string; short?: string }[];
   onChange: (v: T) => void;
@@ -257,9 +277,12 @@ export function SelectInput<T extends string>({
   onTriggerKeyDown?: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
   /** `aria-keyshortcuts` del disparador cuando `onTriggerKeyDown` hace algo. */
   keyshortcuts?: string;
+  /** Texto del disparador cuando `value` es `null`. */
+  placeholder?: string;
 }) {
   const option = options.find((o) => o.value === value);
-  const current = option?.label ?? value;
+  const current = option?.label ?? value ?? placeholder ?? "";
+  const dim = muted || value === null;
   // Una opción que ya empieza por el nombre del menú («Alinear: centro») no lo repite en el nombre accesible.
   const name = current.toLowerCase().startsWith(label.toLowerCase()) ? current : `${label}: ${current}`;
   return (
@@ -274,7 +297,7 @@ export function SelectInput<T extends string>({
           aria-keyshortcuts={keyshortcuts}
           data-tip={current}
           onKeyDown={onTriggerKeyDown}
-          className={`${muted ? inputClass.replace("text-fg", "text-muted") : inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-accent`}
+          className={`${dim ? inputClass.replace("text-fg", "text-muted") : inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-accent`}
         >
           <span className="min-w-0 truncate">{option?.short ?? current}</span>
           <ChevronDown size={12} aria-hidden className="shrink-0 text-muted" />

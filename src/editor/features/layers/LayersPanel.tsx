@@ -1,11 +1,13 @@
-import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Image, Lock, Smile, Square, Type, Unlock } from "lucide-react";
+import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Smile, Square, Type, Unlock } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { reorderIndex } from "../../../core/operations/edit.ts";
+import type { Op } from "../../../core/operations/ops.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavNode } from "../../../core/model/types.ts";
 import { openContextMenuAtSelection } from "../../state/actions.ts";
-import { layerLabel, pageRoots } from "../../lib/doc.ts";
+import { nodeEl } from "../../lib/dom.ts";
+import { layerLabel, pageRoots, positionWithin } from "../../lib/doc.ts";
 import { sendOps, updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { PagesPanel } from "./PagesPanel.tsx";
@@ -54,7 +56,7 @@ const useDnd = create<{ dragging: string | null; over: { id: string; pos: DropPo
 function dropPosition(e: DragEvent<HTMLElement>, node: JavNode): DropPos {
   const r = e.currentTarget.getBoundingClientRect();
   const t = (e.clientY - r.top) / r.height;
-  if (node.type === "frame") return t < 0.25 ? "before" : t > 0.75 ? "after" : "inside";
+  if (node.type === "frame" || node.type === "group") return t < 0.25 ? "before" : t > 0.75 ? "after" : "inside";
   return t < 0.5 ? "before" : "after";
 }
 
@@ -62,7 +64,14 @@ function drop(movingId: string, targetId: string, pos: DropPos) {
   const doc = useEditor.getState().doc;
   if (!doc || movingId === targetId) return;
   if (pos === "inside") {
-    sendOps([{ op: "move", id: movingId, parent: targetId }], "Mover capa");
+    const ops: Op[] = [{ op: "move", id: movingId, parent: targetId }];
+    if (locate(doc, targetId)?.node.type === "group") {
+      // Un hijo de grupo lleva x/y relativos al grupo: se mide antes de mover para que no salte.
+      const from = nodeEl(movingId);
+      const to = nodeEl(targetId);
+      if (from && to) ops.push({ op: "update", id: movingId, props: positionWithin(from.getBoundingClientRect(), to.getBoundingClientRect(), useEditor.getState().camera.zoom) });
+    }
+    sendOps(ops, "Mover capa");
     return;
   }
   const target = locate(doc, targetId);
@@ -79,6 +88,8 @@ function TypeIcon({ node }: { node: JavNode }) {
   switch (node.type) {
     case "frame":
       return <Frame size={size} />;
+    case "group":
+      return <Group size={size} />;
     case "rect":
       return <Square size={size} />;
     case "ellipse":

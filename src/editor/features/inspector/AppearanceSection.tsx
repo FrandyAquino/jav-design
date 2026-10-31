@@ -8,13 +8,15 @@ import { LinkField } from "./LinkField.tsx";
 import { BLEND_OPTIONS } from "./paintModel.ts";
 
 /**
- * «Apariencia» (spec 012 · F): radio (común o por esquina), opacidad, modo de fusión y enlace del frame.
+ * «Apariencia» (spec 012 · F): radio (común o por esquina), opacidad, modo de fusión y enlace del frame. En un grupo,
+ * solo opacidad y fusión (spec 016 · D7).
  * Las esquinas independientes se recuerdan mientras el nodo esté seleccionado (el Inspector se monta por id):
  * igualar las cuatro compacta `radius` a un número sin cerrar los cuatro campos.
  */
 export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
   const commit = (props: Partial<Record<keyof NodeProps, unknown>>) => updateNode(id, props);
-  const rounded = node.type !== "text" && node.type !== "icon" && node.type !== "ellipse";
+  // Un grupo no tiene caja propia (spec 016 · D7): solo opacidad y fusión.
+  const rounded = node.type !== "text" && node.type !== "icon" && node.type !== "ellipse" && node.type !== "group";
   const [split, setSplit] = useState(() => independent(node.radius));
   const corners = cornersOf(node.radius);
 

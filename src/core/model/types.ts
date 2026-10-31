@@ -4,7 +4,7 @@ export type Size = number | "fill" | "hug";
 /** Número literal o referencia a variable (`$jav.space.md`). */
 export type NumValue = number | string;
 
-export type NodeType = "frame" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance";
+export type NodeType = "frame" | "group" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance";
 
 export type Layout = "none" | "horizontal" | "vertical";
 export type Align = "start" | "center" | "end" | "stretch" | "baseline";
@@ -265,5 +265,5 @@ export interface JavDocumentV1 extends Omit<JavDocument, "version" | "pages"> {
   children: JavNode[];
 }
 
-/** Contexto de layout del padre: el canvas raíz, un frame libre o un frame con auto-layout. */
-export type ParentLayout = "root" | Layout;
+/** Contexto de layout del padre: el canvas raíz, un frame libre, un frame con auto-layout o un grupo (spec 016). */
+export type ParentLayout = "root" | Layout | "group";

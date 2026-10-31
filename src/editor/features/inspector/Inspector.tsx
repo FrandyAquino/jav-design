@@ -1,4 +1,4 @@
-import { Check, Component, Copy, Trash2 } from "lucide-react";
+import { Check, Component, Copy } from "lucide-react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { modesAt } from "../../../core/render/theme.ts";
@@ -8,18 +8,17 @@ import type { JavNode, NodeProps } from "../../../core/model/types.ts";
 import { NODE_TYPE_LABEL, isAbsolute } from "../../lib/doc.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { sendOps, showError, updateNode } from "../../services/net.ts";
-import { deleteSelection } from "../../state/actions.ts";
 import { commitSize, setAbsolute } from "../../state/constraintActions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
-import { AlignRow } from "./AlignRow.tsx";
 import { AppearanceSection } from "./AppearanceSection.tsx";
 import { AutoLayoutSection } from "./AutoLayoutSection.tsx";
 import { ConstraintsSection } from "./ConstraintsSection.tsx";
 import { EffectsSection } from "./EffectsSection.tsx";
 import { FillSection } from "./FillSection.tsx";
+import { MultiInspector } from "./MultiInspector.tsx";
 import { PagePanel } from "./PagePanel.tsx";
 import { showAbsoluteSwitch, showConstraints } from "./layoutChildModel.ts";
 import { FIT_OPTIONS } from "./paintModel.ts";
@@ -85,19 +84,7 @@ function DesignTab() {
   const selection = useEditor((s) => s.selection);
   if (!doc) return null;
   if (selection.length === 0) return <PagePanel />;
-  if (selection.length > 1) {
-    return (
-      <Section title={`${selection.length} capas seleccionadas`}>
-        <AlignRow />
-        <button
-          className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg hover:bg-panel-hi"
-          onClick={() => deleteSelection()}
-        >
-          <Trash2 size={13} /> Borrar selección
-        </button>
-      </Section>
-    );
-  }
+  if (selection.length > 1) return <MultiInspector key={selection.join(",")} ids={selection} />;
   const id = selection[0];
   const node = findResolved(doc, id);
   if (!node) return null;
@@ -105,6 +92,7 @@ function DesignTab() {
 }
 
 const ABSOLUTE_TIP = "Fuera del flujo del auto layout: se coloca con X e Y y no empuja a las demás capas";
+const GROUP_SIZE_TIP = "Cambiar el tamaño escala su contenido";
 
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const doc = useEditor((s) => s.doc)!;
@@ -116,13 +104,17 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const measuredH = el ? el.offsetHeight : 0;
   const absolute = isAbsolute(doc, id);
   const insideInstance = id.includes("/");
+  // Hijo de un grupo: sin «Llenar» (no hay caja que llenar).
+  const inGroup = located?.parent?.type === "group";
   const component = source?.type === "instance" ? locate(doc, source.ref ?? "")?.node : null;
   const isFrame = node.type === "frame";
-  // Texto e icono se pintan con `color`: sin relleno ni borde (spec 012 · D2).
-  const painted = node.type !== "text" && node.type !== "icon";
+  // Un grupo no tiene caja propia (spec 016 · D7): sin tamaño, pintura, efectos ni auto layout.
+  const isGroup = node.type === "group";
+  // Texto e icono se pintan con `color`: sin relleno ni borde (spec 012 · D2). Un grupo no se pinta.
+  const painted = node.type !== "text" && node.type !== "icon" && !isGroup;
   // Modos efectivos del nodo (incluido su `theme`): las muestras de color resuelven `$variable` en ellos.
   const modes = useMemo(() => modesAt(doc, id), [doc, id]);
-  const themable = (source?.type ?? node.type) === "frame" || source?.type === "instance";
+  const themable = isFrame || isGroup || source?.type === "instance";
 
   return (
     <div>
@@ -151,9 +143,25 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
             <NumberInput label="Y" value={node.y ?? 0} onCommit={(v) => typeof v === "number" && commit({ y: v })} />
           </Grid>
         )}
-        <SizeInput label="W" value={node.width ?? defaultSize(node, "width")} measured={measuredW} onCommit={(v) => commitSize(id, "width", v)} />
-        <SizeInput label="H" value={node.height ?? defaultSize(node, "height")} measured={measuredH} onCommit={(v) => commitSize(id, "height", v)} />
-        <SizeLimitsRow id={id} node={node} />
+        {isGroup ? (
+          <Grid>
+            {(["width", "height"] as const).map((axis) => (
+              <NumberInput
+                key={axis}
+                label={axis === "width" ? "W" : "H"}
+                title={GROUP_SIZE_TIP}
+                value={Math.round(axis === "width" ? measuredW : measuredH)}
+                onCommit={(v) => typeof v === "number" && commitSize(id, axis, v)}
+              />
+            ))}
+          </Grid>
+        ) : (
+          <>
+            <SizeInput label="W" value={node.width ?? defaultSize(node, "width")} measured={measuredW} noFill={inGroup} onCommit={(v) => commitSize(id, "width", v)} />
+            <SizeInput label="H" value={node.height ?? defaultSize(node, "height")} measured={measuredH} noFill={inGroup} onCommit={(v) => commitSize(id, "height", v)} />
+            <SizeLimitsRow id={id} node={node} />
+          </>
+        )}
         <TransformRow id={id} node={node} />
       </Section>
 
@@ -192,7 +200,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {painted && <FillSection id={id} node={node} modes={modes} />}
       {painted && <StrokeSection id={id} node={node} modes={modes} />}
       <AppearanceSection id={id} node={node} />
-      <EffectsSection id={id} node={node} modes={modes} />
+      {!isGroup && <EffectsSection id={id} node={node} modes={modes} />}
 
       {isFrame && !insideInstance && (
         <Section title="Componente">

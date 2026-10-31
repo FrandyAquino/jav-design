@@ -3,7 +3,7 @@ import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.t
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
-import { DEFAULT_FONT, defaultSize, safeFont, safeSrc, SIDE_OFFSET, strokeShadows, textClampStyle } from "../render/style.ts";
+import { DEFAULT_FONT, defaultSize, parentLayoutOf, safeFont, safeSrc, SIDE_OFFSET, strokeShadows, textClampStyle } from "../render/style.ts";
 import { blurPx, boxShadows, fillCss, gradientCss, outlineCss, type ColorFormat } from "../render/paint.ts";
 import { isCssGradient, paintsOf, strokesOf } from "../model/paints.ts";
 import { BLEND_MODES } from "../model/types.ts";
@@ -461,7 +461,7 @@ class Builder {
    */
   fill(node: JavNode): FillParts {
     const raw = paintProps(node).fill;
-    if (raw === undefined || raw === null || typeof raw === "string" || node.type === "text" || node.type === "icon") return NO_FILL;
+    if (raw === undefined || raw === null || typeof raw === "string" || node.type === "text" || node.type === "icon" || node.type === "group") return NO_FILL;
     const layered = fillCss(this.doc, node, this.modes, this.cssColor);
     if (layered.layers) {
       const layers = layered.layers.map((l) => {
@@ -613,12 +613,23 @@ class Builder {
     // (`standalone`) lo ignora, como ignora x/y.
     const ctx: Context = parentCtx === "standalone" ? parentCtx : effectiveParentLayout(node, parentCtx);
     if (ctx === "root" || ctx === "none") c.push("absolute", `left-[${px(node.x ?? 0)}]`, `top-[${px(node.y ?? 0)}]`);
-    const width: Size = node.width ?? defaultSize(node, "width");
-    const height: Size = node.height ?? defaultSize(node, "height");
+    else if (ctx === "group") {
+      // Hijo de un grupo (spec 016 · D3): misma celda de la rejilla, colocado con márgenes.
+      c.push("relative", "col-start-1", "row-start-1", "self-start", "justify-self-start");
+      if (node.x) c.push(`ml-[${px(node.x)}]`);
+      if (node.y) c.push(`mt-[${px(node.y)}]`);
+    }
+    // Dentro de un grupo no hay caja que llenar: `fill` se exporta como `hug`.
+    const hug = (size: Size): Size => (ctx === "group" && size === "fill" ? "hug" : size);
+    const width: Size = hug(node.width ?? defaultSize(node, "width"));
+    const height: Size = hug(node.height ?? defaultSize(node, "height"));
     const fillsMain = (ctx === "horizontal" && width === "fill") || (ctx === "vertical" && height === "fill");
     if (ctx === "horizontal" || ctx === "vertical") {
+      // Un grupo en flujo lleva `relative`, como en el HTML (su tamaño lo ponen sus clases propias).
+      if (node.type === "group") c.push("relative");
       if (!fillsMain) c.push("shrink-0");
     } else if (ctx === "standalone") c.push("relative");
+    if (node.type === "group") return c;
     // Límites (spec 015): solo si existen. Con `fill` en el eje principal, el mínimo sustituye a `min-w-0`/`min-h-0`
     // (dos `min-w-*` en la misma clase no tienen un ganador fiable).
     const lim = sizeLimits(node);
@@ -649,6 +660,7 @@ class Builder {
    * `contained`: `box` ya lo hace bloque contenedor (`absolute`, o `relative` en la raíz exportada).
    */
   intrinsic(node: JavNode, positioned = false, contained = positioned): string[] {
+    if (node.type === "group") return this.group(node);
     const c: string[] = [];
     if (node.visible === false) c.push("hidden");
     if (node.opacity !== undefined && node.opacity < 1) c.push(`opacity-[${node.opacity}]`);
@@ -730,6 +742,19 @@ class Builder {
       if (height !== "hug" && textClampStyle(node)) c.push("overflow-hidden");
     }
     if (node.type === "icon") c.push(this.color("text", node.color ?? simpleFill(node) ?? "currentColor"));
+    c.push(...transformClasses(node));
+    return c;
+  }
+
+  /**
+   * Clases propias de un `group` (spec 016 · D3): rejilla de una celda que mide la unión de sus hijos. Sin
+   * tamaño de modelo ni pintura; opacidad, fusión, rotación y volteo sí.
+   */
+  group(node: JavNode): string[] {
+    const c = [node.visible === false ? "hidden" : "grid", "w-max", "h-max"];
+    if (node.opacity !== undefined && node.opacity < 1) c.push(`opacity-[${node.opacity}]`);
+    const blend = blendOf(node.blendMode);
+    if (blend) c.push(`mix-blend-${blend}`);
     c.push(...transformClasses(node));
     return c;
   }
@@ -927,7 +952,7 @@ class Generator {
     if (paint.layers && !classes.includes("absolute") && !classes.includes("relative")) classes.push("relative");
     const style = styleAttr(paint.style);
     const layers = (paint.layers ?? []).map((l) => `${indent}  <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
-    const label = (node.name && node.type === "frame" ? ` ${jsxAttr("data-name", node.name)}` : "") + mark.attrs;
+    const label = (node.name && (node.type === "frame" || node.type === "group") ? ` ${jsxAttr("data-name", node.name)}` : "") + mark.attrs;
     // Enlace: `<a>` en lugar de `<p>`/`<div>`; dentro de otro enlace se omite (`<a>` anidado no es HTML válido).
     const href = linkOf(node);
     const link = href && !inLink ? href : null;
@@ -962,7 +987,7 @@ class Generator {
     if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label} />`;
     const inner = [
       ...layers,
-      ...kids.map((k) => this.node(k, node.layout ?? "none", indent + "  ", textBinding, own, own, inLink || link !== null)),
+      ...kids.map((k) => this.node(k, parentLayoutOf(node), indent + "  ", textBinding, own, own, inLink || link !== null)),
     ].join("\n");
     return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
   }

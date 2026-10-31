@@ -181,7 +181,7 @@ server.registerTool(
     inputSchema: {
       docId,
       query: z.string(),
-      type: z.enum(["frame", "rect", "ellipse", "text", "image", "icon", "instance"]).optional(),
+      type: z.enum(["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance"]).optional(),
       page: z.string().optional().describe('Página: id, nombre o "*" para todas; por defecto la activa'),
     },
   },
@@ -202,6 +202,7 @@ server.registerTool(
       "imagen {\"type\":\"image\",\"src\":\"attachment:<id>\",\"fit\":\"cover\"}, bordes con align/style, sombras con inset; además blur, backdropBlur y blendMode. " +
       "Guía: jav_get_guidelines(\"effects\").\n" +
       "- Un icono que no existe en Lucide no falla: se ve como circle-question-mark y warnings sugiere parecidos.\n" +
+      "- type \"group\": contenedor sin tamaño propio (caja = unión de los hijos, x/y de los hijos relativos al grupo). Guía: jav_get_guidelines().\n" +
       "- Páginas: addPage, renamePage, updatePage (fondo: props.background), movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
       "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
       "Los ids son globales: un componente en «Componentes» se usa con instancias en cualquier otra página, incluso en el mismo lote.\n" +

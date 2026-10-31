@@ -1,6 +1,8 @@
 import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { FALLBACK_ICON, iconWarning } from "../render/icons.ts";
+import { expandInstance } from "../render/resolve.ts";
+import { groupPropProblem, isGroup, normalizeGroups } from "../model/group.ts";
 import { newId } from "../model/id.ts";
 import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "../model/pages.ts";
 import { JavValidationError, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, themeProblem, type NodeInput } from "../model/schema.ts";
@@ -109,6 +111,8 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   }
   // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
   checkThemes(doc, ctx);
+  // Grupos (spec 016 · D1): su caja es la unión de sus hijos; se recalcula y los vacíos se borran.
+  normalizeGroups(doc, ctx.changed, ctx.warnings);
 
   doc.meta.updatedAt = new Date().toISOString();
   return { doc, bindings: ctx.bindings, changed: [...ctx.changed], warnings: ctx.warnings, entries: ctx.entries, pages: ctx.pages };
@@ -244,7 +248,9 @@ function containerOf(
   if (wanted && found.page.id !== wanted.id) {
     throw new Error(`"${parent}" está en la página «${found.page.name}», no en «${wanted.name}»`);
   }
-  if (found.node.type !== "frame") throw new Error(`"${parent}" es ${found.node.type}; solo los frames contienen hijos`);
+  if (found.node.type !== "frame" && found.node.type !== "group") {
+    throw new Error(`"${parent}" es ${found.node.type}; solo los frames y los grupos contienen hijos`);
+  }
   found.node.children ??= [];
   return { list: found.node.children, node: found.node, page: found.page };
 }
@@ -299,7 +305,7 @@ function materialize(doc: JavDocument, ctx: Ctx, input: NodeInput): JavNode {
     ctx.refs.push({ ref: node.ref, opIndex: ctx.opIndex });
   }
   if (children) node.children = children.map((c) => materialize(doc, ctx, c));
-  else if (node.type === "frame") node.children = [];
+  else if (node.type === "frame" || node.type === "group") node.children = [];
   mark(ctx, id);
   return node;
 }
@@ -434,6 +440,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
   const copy = cloneWithNewIds(original, ctx, map);
   delete copy.reusable;
   if (props) {
+    assertGroupProps(copy, props, `${where}props`);
     checkPatchIcons(ctx, props);
     applyProps(copy, props);
   }
@@ -444,11 +451,14 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
     if (target.kind === "node") {
       const copyId = map.get(target.id)!;
       const node = findIn(copy, copyId)!;
+      assertGroupProps(node, patch, `${where}overrides.${key}`);
       applyProps(node, patch);
       bound = copyId;
     } else {
       const instId = map.get(target.inst)!;
-      patchOverride(findIn(copy, instId)!, target.child, patch);
+      const inst = findIn(copy, instId)!;
+      assertOverrideGroupProps(doc, inst, target.child, patch, `${where}overrides.${key}`);
+      patchOverride(inst, target.child, patch);
       bound = `${instId}/${target.child}`;
     }
     if (spec.as) bind(ctx, `${spec.as}.${key.startsWith("@") ? key.slice(1) : key}`, bound);
@@ -457,6 +467,24 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
     mark(ctx, n.id);
   });
   return { copy, keys: patches.map((p) => p.key) };
+}
+
+/** Un grupo rechaza las props que no admite (spec 016 · D1); `null` las limpia y se acepta. */
+function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
+  if (!isGroup(node)) return;
+  const problem = groupPropProblem(props);
+  if (problem) throw new Error(`${where}: ${problem}`);
+}
+
+/**
+ * Un override `instancia/hijo` cuyo destino (resuelto en el componente, también en instancias anidadas) es un
+ * grupo admite solo lo que admite un grupo. Si el destino no existe o el componente no se resuelve, no se comprueba.
+ */
+function assertOverrideGroupProps(doc: JavDocument, inst: JavNode, child: string, props: Record<string, unknown>, where: string) {
+  if (groupPropProblem(props) === null) return;
+  const expanded = expandInstance(doc, inst);
+  const target = expanded && findIn(expanded, `${inst.id}/${child}`);
+  if (target) assertGroupProps(target, props, where);
 }
 
 function findIn(root: JavNode, id: string): JavNode | undefined {
@@ -512,6 +540,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const keys = Object.keys(props);
       const found = locate(doc, id);
       if (found) {
+        assertGroupProps(found.node, props, "props");
         applyProps(found.node, props);
         mark(ctx, id);
         ctx.entries.push({ index, op: "update", target: labelOf(found.node, doc), page: pageLabel(found.page), keys });
@@ -524,6 +553,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         const inst = located?.node;
         if (located && inst?.type === "instance") {
           const key = id.slice(slash + 1);
+          assertOverrideGroupProps(doc, inst, key, props, "props");
           patchOverride(inst, key, props);
           mark(ctx, inst.id);
           ctx.entries.push({ index, op: "update", target: labelOf(inst, doc), page: pageLabel(located.page), keys, child: key });

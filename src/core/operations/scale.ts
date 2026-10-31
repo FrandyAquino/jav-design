@@ -90,7 +90,8 @@ export function scaleNodeProps(doc: JavDocument, node: JavNode, f: number, modes
   const props: Partial<NodeProps> = {};
   const raw = node as NodeProps & { stroke?: unknown; shadow?: unknown };
 
-  for (const key of ["width", "height"] as const) {
+  // Un grupo no tiene width/height (spec 016 · D6): su tamaño sale de escalar su contenido.
+  for (const key of node.type === "group" ? [] : (["width", "height"] as const)) {
     const v = node[key];
     if (typeof v === "number") {
       const s = scaleValue(doc, v, f, modes, count, minSize);

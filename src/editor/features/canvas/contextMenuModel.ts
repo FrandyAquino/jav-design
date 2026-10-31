@@ -12,7 +12,9 @@ export type MenuAction =
   | "selectParent"
   | "selectChildren"
   | "selectAll"
+  | "selectSimilar"
   | "group"
+  | "wrapFrame"
   | "ungroup"
   | "autoLayout"
   | "flipH"
@@ -90,10 +92,14 @@ export function buildMenu(doc: JavDocument, selection: string[], parentOf: (id: 
         disabled: !single ? "Elige una sola capa" : parent ? undefined : "Ya está en la raíz de la página",
       },
       ...(node?.children?.length ? [{ action: "selectChildren" as const, label: "Seleccionar hijos" }] : []),
+      { action: "selectSimilar", label: "Seleccionar similares", keys: "Alt+Meta+A", disabled: inside },
     ],
     [
       { action: "group", label: "Agrupar", keys: "Meta+G", disabled: inside ?? sameParent },
-      ...(node?.type === "frame" && node.children?.length ? [{ action: "ungroup" as const, label: "Desagrupar", keys: "Shift+Meta+G" }] : []),
+      { action: "wrapFrame", label: "Envolver en frame", keys: "Alt+Meta+G", disabled: inside ?? sameParent },
+      ...((node?.type === "frame" || node?.type === "group") && node.children?.length
+        ? [{ action: "ungroup" as const, label: "Desagrupar", keys: "Shift+Meta+G" }]
+        : []),
       { action: "autoLayout", label: node?.type === "frame" && (node.layout ?? "none") === "none" ? "Añadir auto layout" : "Envolver en auto layout", keys: "Shift+A", disabled: inside ?? sameParent },
       { action: "flipH", label: "Voltear en horizontal", keys: "Shift+H", disabled: flipLocked },
       { action: "flipV", label: "Voltear en vertical", keys: "Shift+V", disabled: flipLocked },

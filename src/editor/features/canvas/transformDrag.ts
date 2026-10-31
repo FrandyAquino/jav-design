@@ -28,7 +28,13 @@ export type SnapFn = (box: WorldRect, edges: SnapEdges) => { box: WorldRect; gui
  * Contexto de constraints de un frame redimensionado (spec 015 · D7): documento, tamaño (offset) y tamaños de
  * sus descendientes medidos al empezar el arrastre. Las cuentas parten siempre de aquí (sin deriva ni DOM).
  */
-export type ConstraintCtx = { doc: JavDocument; from: Size2; sizes: Record<string, Size2> };
+export type ConstraintCtx = {
+  doc: JavDocument;
+  from: Size2;
+  sizes: Record<string, Size2>;
+  /** Es un `group` (spec 016 · D6): escala todo su contenido y su patch nunca lleva width/height. */
+  group?: boolean;
+};
 
 export type ResizeDrag = {
   kind: "resize";
@@ -91,17 +97,28 @@ export const transformOf = (n: { rotation?: unknown; flipX?: unknown; flipY?: un
   flipY: n.flipY === true || undefined,
 });
 
-/** Contexto de constraints de `id` si es un frame con hijos libres (las instancias no: su contenido es del componente). */
+/**
+ * Contexto de constraints de `id` si es un frame con hijos libres o un grupo con hijos (las instancias no: su
+ * contenido es del componente).
+ */
 export function constraintCtxOf(doc: JavDocument, id: string, el: HTMLElement): ConstraintCtx | null {
   const node = locate(doc, id)?.node;
-  if (!node || node.type !== "frame" || !freeChildren(node).length) return null;
-  return { doc, from: { w: el.offsetWidth, h: el.offsetHeight }, sizes: measureSubtree(id) };
+  if (!node || (node.type !== "frame" && node.type !== "group") || !freeChildren(node).length) return null;
+  const ctx: ConstraintCtx = { doc, from: { w: el.offsetWidth, h: el.offsetHeight }, sizes: measureSubtree(id) };
+  if (node.type === "group") ctx.group = true;
+  return ctx;
 }
 
-/** Patches de los descendientes libres de `id` cuando su caja pasa de `ctx.from` a `to`. */
+/** Patches de los descendientes libres de `id` cuando su caja pasa de `ctx.from` a `to` (un grupo los escala todos). */
 export function childPatches(ctx: ConstraintCtx | null | undefined, id: string, to: Size2): Record<string, Partial<NodeProps>> {
   if (!ctx) return {};
-  return constraintPatches(ctx.doc, id, ctx.from, to, (cid) => ctx.sizes[cid] ?? null);
+  return constraintPatches(ctx.doc, id, ctx.from, to, (cid) => ctx.sizes[cid] ?? null, { scaleAll: ctx.group === true });
+}
+
+/** Un grupo no tiene width/height (su caja es la unión de sus hijos): se quitan del patch tras usarlos para escalar. */
+export function withoutSize(patch: Partial<NodeProps>): Partial<NodeProps> {
+  const { width: _w, height: _h, ...rest } = patch;
+  return rest;
 }
 
 export function startResize(doc: JavDocument, id: string, handle: Handle, world: Point): ResizeDrag | null {
@@ -181,7 +198,8 @@ export function snapDelta(box: WorldRect, handle: Handle, delta: Point, mods: Mo
 /**
  * Vista previa del redimensionado (spec 014 · D2–D5): el ancla (lo opuesto al tirador o, con Alt, el centro)
  * queda fija en el padre y solo se escriben los ejes tocados. El tamaño respeta mín./máx. y, en un frame con
- * hijos libres, `children` lleva sus patches de constraints (spec 015 · D7). Imanes solo si la cadena no gira (`aligned`)
+ * hijos libres, `children` lleva sus patches de constraints (spec 015 · D7); en un grupo, los de escala y el patch
+ * sin width/height (spec 016 · D6). Imanes solo si la cadena no gira (`aligned`)
  * y se pasa `snap`. Alt se ignora en auto layout (el flujo coloca la caja).
  */
 export function resizePatch(
@@ -207,7 +225,8 @@ export function resizePatch(
   });
   // Constraints (spec 015 · D6): el eje no tocado conserva el tamaño del inicio.
   const children = childPatches(d.constraints, d.id, { w: patch.width ?? d.w, h: patch.height ?? d.h });
-  return { patch, guides, children };
+  // Un grupo escala su contenido (spec 016 · D6): su patch lleva solo x/y.
+  return { patch: d.constraints?.group ? withoutSize(patch) : patch, guides, children };
 }
 
 export function startRotate(doc: JavDocument, id: string, client: Point): RotateDrag | null {

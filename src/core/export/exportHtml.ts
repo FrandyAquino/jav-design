@@ -84,7 +84,7 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   );
   const children = [
     ...layers,
-    ...(concrete.children ?? []).map((c) => render(doc, c, concrete.layout ?? "none", indent + "  ", own, inLink || link !== null)),
+    ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null)),
   ].join("\n");
   return children ? `${omitted}${indent}${open}\n${children}\n${indent}</${tag}>` : `${omitted}${indent}${open}</${tag}>`;
 }

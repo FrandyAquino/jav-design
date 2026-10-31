@@ -320,3 +320,93 @@ test("015 · exportHtml de un auto layout con un hijo absoluto lo saca del flujo
   assert.match(html, /position:\s*absolute;\s*left:\s*220px;\s*top:\s*-8px/);
   assert.match(html, /justify-content:\s*flex-start/);
 });
+
+// ── Spec 016 · D2: grupos ──────────────────────────────────────────────
+
+test("grupo libre: rejilla de una celda posicionada, sin tamaño ni pintura aunque traiga fill en crudo", () => {
+  const group = { id: "g", type: "group", x: 40, y: 30, fill: "#ff0000", width: 200, radius: 8, children: [] } as unknown as JavNode;
+  assert.deepEqual(nodeStyle(doc(), group, "root"), {
+    boxSizing: "border-box",
+    position: "absolute",
+    left: "40px",
+    top: "30px",
+    display: "grid",
+    width: "max-content",
+    height: "max-content",
+  });
+});
+
+test("grupo: opacidad, fusión y rotación como cualquier nodo", () => {
+  const group: JavNode = { id: "g", type: "group", opacity: 0.5, blendMode: "multiply", rotation: 30, flipX: true, children: [] };
+  const s = nodeStyle(doc(), group, "none");
+  assert.equal(s.opacity, 0.5);
+  assert.equal(s.mixBlendMode, "multiply");
+  assert.equal(s.transform, "rotate(30deg) scale(-1, 1)");
+});
+
+test("grupo oculto: display none sin grid", () => {
+  const s = nodeStyle(doc(), { id: "g", type: "group", visible: false, children: [] }, "root");
+  assert.equal(s.display, "none");
+});
+
+test("grupo en flujo de un auto layout: relative y sin encoger", () => {
+  const s = nodeStyle(doc(), { id: "g", type: "group", x: 10, children: [] }, "vertical");
+  assert.equal(s.position, "relative");
+  assert.equal(s.flexShrink, 0);
+  assert.equal(s.left, undefined);
+  assert.equal(s.display, "grid");
+});
+
+test("hijo de grupo: misma celda y márgenes (ausentes si 0), nunca left/top", () => {
+  const s = nodeStyle(doc(), { id: "r", type: "rect", x: 12, y: 0, width: 50, height: 20 }, "group");
+  assert.equal(s.position, "relative");
+  assert.equal(s.gridArea, "1 / 1");
+  assert.equal(s.justifySelf, "start");
+  assert.equal(s.alignSelf, "start");
+  assert.equal(s.marginLeft, "12px");
+  assert.equal(s.marginTop, undefined);
+  assert.equal(s.left, undefined);
+  assert.equal(s.top, undefined);
+  assert.equal(s.flexShrink, undefined);
+  assert.equal(s.width, "50px");
+  // `absolute` no tiene efecto dentro de un grupo.
+  assert.equal(nodeStyle(doc(), { id: "r", type: "rect", absolute: true, y: 5 }, "group").marginTop, "5px");
+});
+
+test("hijo de grupo con fill: se pinta como hug", () => {
+  const rect = nodeStyle(doc(), { id: "f", type: "frame", width: "fill", height: "fill" }, "group");
+  assert.equal(rect.width, "fit-content");
+  assert.equal(rect.height, undefined);
+  const text = nodeStyle(doc(), { id: "t", type: "text", text: "Hola", width: "fill" }, "group");
+  assert.equal(text.width, "max-content");
+  assert.equal(text.whiteSpace, "pre");
+});
+
+test("parentLayoutOf y defaultSize de un grupo", async () => {
+  const { parentLayoutOf, defaultSize } = await import("../../../src/core/render/style.ts");
+  assert.equal(parentLayoutOf({ id: "g", type: "group", children: [] }), "group");
+  assert.equal(parentLayoutOf({ id: "f", type: "frame", layout: "horizontal" }), "horizontal");
+  assert.equal(parentLayoutOf({ id: "f", type: "frame" }), "none");
+  assert.equal(defaultSize({ id: "g", type: "group" }, "width"), "hug");
+});
+
+test("exportHtml de un grupo: rejilla en el grupo y celda 1/1 en los hijos", async () => {
+  const { exportHtml } = await import("../../../src/core/export/exportHtml.ts");
+  const d = doc([
+    {
+      id: "g",
+      type: "group",
+      name: "Logo",
+      x: 40,
+      y: 40,
+      children: [
+        { id: "a", type: "rect", x: 0, y: 0, width: 20, height: 20, fill: "#111111" },
+        { id: "b", type: "text", x: 30, y: 4, text: "Jav" },
+      ],
+    },
+  ]);
+  const html = exportHtml(d);
+  assert.match(html, /position:absolute;left:40px;top:40px;display:grid;width:max-content;height:max-content" data-name="Logo"/);
+  assert.match(html, /position:relative;grid-area:1 \/ 1;justify-self:start;align-self:start;width:20px/);
+  assert.match(html, /grid-area:1 \/ 1;justify-self:start;align-self:start;margin-left:30px;margin-top:4px/);
+});
