@@ -74,10 +74,10 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Export React: un frame libre (`layout: none`) dentro de otro libre sale con `absolute` y `relative` a la vez (gana `relative` y se desplaza); visto en 1.4.
 - [x] Constraints al redimensionar el padre en frames libres (izquierda, derecha, centro, escalar).
 
-### 1.7 Selección y grupos · `core` `editor`
-- [ ] Selección por recuadro dentro de frames (⌘+arrastrar) y no solo en la raíz.
-- [ ] Tipo `group` real (sin layout propio) además de "Envolver en frame" (⌘⌥G).
-- [ ] Seleccionar similares; edición de propiedades en selección múltiple desde el Inspector.
+### 1.7 Selección y grupos · `core` `editor` · hecho en 1225ed8
+- [x] Selección por recuadro dentro de frames (⌘+arrastrar) y no solo en la raíz.
+- [x] Tipo `group` real (sin layout propio) además de "Envolver en frame" (⌘⌥G).
+- [x] Seleccionar similares; edición de propiedades en selección múltiple desde el Inspector.
 
 ---
 
