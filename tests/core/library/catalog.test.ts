@@ -207,3 +207,20 @@ test("dropTarget: en auto layout salta los hijos absolutos (índice y línea) (s
   assert.equal(end.index, undefined);
   assert.deepEqual(end.marker, { x: 300, y: 100, w: 0, h: 50 });
 });
+
+test("placeIn: padre libre desplazado suma su scroll; sin scroll, igual que antes (spec 017 · D9)", () => {
+  const scrolled = (id: string): Rect | null => (id === "page" ? { ...RECTS.page!, scrollY: 300 } : rectOf(id));
+  const plain = dropTarget(sample(), ["page"], { x: 300, y: 200 }, SIZE, rectOf);
+  const drop = dropTarget(sample(), ["page"], { x: 300, y: 200 }, SIZE, scrolled);
+  assert.deepEqual(drop, { parent: "page", x: plain.x, y: plain.y! + 300 });
+  const click = clickTarget(sample(), ["page"], { x: 400, y: 300 }, SIZE, scrolled);
+  assert.deepEqual(click, { parent: "page", x: 380, y: 590 });
+  const both = (id: string): Rect | null => (id === "page" ? { ...RECTS.page!, scrollX: 120, scrollY: 0 } : rectOf(id));
+  assert.deepEqual(dropTarget(sample(), ["page"], { x: 300, y: 200 }, SIZE, both), { parent: "page", x: 400, y: 190 });
+  // En auto layout el scroll no cambia el índice ni la línea (cajas visuales en mundo).
+  const flowScrolled = (id: string): Rect | null => (id === "hflow" ? { ...RECTS.hflow!, scrollX: 50 } : rectOf(id));
+  assert.deepEqual(
+    dropTarget(sample(), ["page", "hflow"], { x: 120, y: 110 }, SIZE, flowScrolled),
+    dropTarget(sample(), ["page", "hflow"], { x: 120, y: 110 }, SIZE, rectOf),
+  );
+});

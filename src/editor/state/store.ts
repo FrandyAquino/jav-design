@@ -4,7 +4,7 @@ import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/
 import type { JavDocument, NodeProps } from "../../core/model/types.ts";
 import { openPage } from "../services/net.ts";
 
-export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "scale" | "hand";
+export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "scale" | "interact" | "hand";
 
 export interface Camera {
   x: number;
@@ -245,7 +245,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   setStage: (pageId) => set((s) => ({ stage: pageId ? { pageId, nonce: (s.stage?.nonce ?? 0) + 1 } : null })),
   setSelection: (selection) => set({ selection }),
   setHover: (hover) => set({ hover }),
-  setTool: (tool) => set({ tool }),
+  // Interactuar no pinta hover: se limpia al entrar para que no quede una caja colgada.
+  setTool: (tool) => set(tool === "interact" ? { tool, hover: null } : { tool }),
   setCamera: (camera) => {
     set({ camera });
     // Se guarda al rato (no en cada rueda) y siempre al salir de la página (`enterPage`).

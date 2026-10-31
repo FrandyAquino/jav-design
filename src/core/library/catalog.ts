@@ -17,6 +17,9 @@ export interface Rect {
   y: number;
   w: number;
   h: number;
+  /** Desplazamiento del contenido (scrollLeft/scrollTop) si el nodo es un frame con scroll; 0 si falta. */
+  scrollX?: number;
+  scrollY?: number;
 }
 export interface InsertionTarget {
   /** null = raíz. */
@@ -72,7 +75,10 @@ const isFlow = (n: JavNode) => (n.layout ?? "none") !== "none";
 function placeIn(parent: JavNode, point: Point, size: Size, rectOf: RectOf): InsertionTarget {
   if (!isFlow(parent)) {
     const origin = rectOf(parent.id) ?? { x: 0, y: 0, w: 0, h: 0 };
-    return { parent: parent.id, x: Math.round(point.x - size.w / 2 - origin.x), y: Math.round(point.y - size.h / 2 - origin.y) };
+    // x/y de los hijos son del contenido, no de la vista: en un frame desplazado se suma su scroll (spec 017 · D9).
+    const sx = origin.scrollX ?? 0;
+    const sy = origin.scrollY ?? 0;
+    return { parent: parent.id, x: Math.round(point.x - size.w / 2 - origin.x + sx), y: Math.round(point.y - size.h / 2 - origin.y + sy) };
   }
   // Auto layout: mismo criterio que reorderTarget del canvas (primer hijo visible cuyo centro supera el punto).
   // Limitaciones conocidas:

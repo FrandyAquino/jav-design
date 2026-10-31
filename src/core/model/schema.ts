@@ -233,6 +233,7 @@ export const propsShape = {
   flipX: z.boolean(),
   flipY: z.boolean(),
   clip: z.boolean(),
+  overflow: z.enum(["visible", "hidden", "scroll-x", "scroll-y", "scroll"]),
   layout: z.enum(["none", "horizontal", "vertical"]),
   gap: num,
   padding: z.union([num, z.tuple([num, num]), z.tuple([num, num, num, num])]),

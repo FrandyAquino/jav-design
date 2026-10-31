@@ -26,6 +26,7 @@ import type { DocStore } from "../storage/documents.ts";
  * Canal con el editor abierto. `request("screenshot", payload)` recibe `ScreenshotRequest`:
  * - con `id`: captura ese nodo; `page` es la página donde vive (puede no ser la visible).
  * - sin `id`: captura la página `page` entera (unión de sus raíces; `context` no aplica).
+ * - `expand: true` (solo con `id` y `context` 0): despliega los frames con scroll del nodo (spec 017 · D10).
  */
 export interface EditorBridge {
   connected(): boolean;
@@ -40,7 +41,12 @@ export interface ScreenshotRequest {
   page: string;
   scale: number;
   context: number;
+  /** Solo presente (y `true`) con `id` y `context` 0; ausente = capturar los scrolls en su inicio. */
+  expand?: true;
 }
+
+/** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
+export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
 type Params = Record<string, unknown>;
 type Handler = (params: Params) => Promise<unknown>;
@@ -524,10 +530,20 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 0.25), 3) : 1;
       // Px de canvas alrededor del nodo; se acota también en el MCP (zod) y en el editor.
       const context = typeof p.context === "number" && Number.isFinite(p.context) ? Math.min(Math.max(Math.round(p.context), 0), 800) : 0;
+      // Solo un booleano `true` cuenta ("yes", 1… se tratan como no pedido); fuera de id + context 0 se ignora con aviso.
+      const wantsExpand = p.expand === true;
+      const expand = wantsExpand && !!id && context === 0;
       const payload: ScreenshotRequest = id ? { id, page: page.id, scale, context } : { page: page.id, scale, context: 0 };
+      if (expand) payload.expand = true;
       const shot = await bridge.request("screenshot", payload, 20_000);
+      if (!shot || typeof shot !== "object" || Array.isArray(shot)) return shot;
+      const result: Record<string, unknown> = { ...shot, page: pageRef(page) };
+      if (wantsExpand && !expand) {
+        const prev = Array.isArray(result.warnings) ? result.warnings.filter((w) => w !== EXPAND_IGNORED) : [];
+        result.warnings = [...prev, EXPAND_IGNORED];
+      }
       // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
-      return shot && typeof shot === "object" && !Array.isArray(shot) ? { ...shot, page: pageRef(page) } : shot;
+      return result;
     },
 
     async findSpace(p) {

@@ -37,11 +37,14 @@ import {
 import { activePage, pageRoots } from "../lib/doc.ts";
 import { publishSelection, redo, showError, undo } from "../services/net.ts";
 import { useEditor, type Tool } from "../state/store.ts";
+import { allowedInInteract } from "../features/canvas/interactKeys.ts";
+import { arrowScroll } from "../features/canvas/interactModel.ts";
+import { scrollActiveBy } from "../state/interactActions.ts";
 import { flipSelection } from "../state/transformActions.ts";
 
 const CONTROLS = "button, a[href], summary, [role=button], [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch], [role=checkbox], [role=slider], [role=combobox]";
 const CONTROL_KEYS = new Set(["Backspace", "Delete", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
-const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", k: "scale", h: "hand" };
+const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", k: "scale", i: "interact", h: "hand" };
 
 function useShortcuts() {
   useEffect(() => {
@@ -60,6 +63,15 @@ function useShortcuts() {
       if (s.contextMenu || s.shortcutsOpen) return;
       // Con un diálogo modal abierto (galería de imágenes…) el canvas de detrás no recibe atajos.
       if (document.querySelector('[aria-modal="true"]')) return;
+      // Interactuar: las flechas desplazan el frame activo (40 px, Mayús 400); nunca mueven capas (spec 017 · D4).
+      const arrow = s.tool === "interact" && !e.metaKey && !e.ctrlKey && !e.altKey ? arrowScroll(e.key, e.shiftKey) : null;
+      if (arrow) {
+        e.preventDefault();
+        scrollActiveBy(arrow.dx, arrow.dy);
+        return;
+      }
+      // Interactuar: la selección sigue pero no se ve; solo valen las teclas de navegación (spec 017 · D4).
+      if (s.tool === "interact" && !allowedInInteract(e)) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
       const editable = s.selection.filter((id) => !id.includes("/"));
@@ -190,7 +202,8 @@ function useClipboard() {
       return !!sel && !sel.isCollapsed && sel.toString().trim() !== "";
     };
     const onCopy = (e: ClipboardEvent, cut: boolean) => {
-      if (typing() || textSelected()) return;
+      // Cortar edita la selección invisible: en Interactuar solo se copia.
+      if (typing() || textSelected() || (cut && useEditor.getState().tool === "interact")) return;
       const payload = copyPayload();
       if (!payload) return;
       e.preventDefault();
@@ -200,7 +213,7 @@ function useClipboard() {
       if (cut) deleteSelection({ cut: true });
     };
     const onPaste = (e: ClipboardEvent) => {
-      if (typing() || !e.clipboardData) return;
+      if (typing() || !e.clipboardData || useEditor.getState().tool === "interact") return;
       const files = [...e.clipboardData.files];
       // Cualquier archivo pegado va a insertImages, que valida por magic bytes y avisa si no es una imagen compatible.
       if (files.length) {

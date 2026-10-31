@@ -6,7 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { ROTATION_MESSAGE } from "../../../src/core/model/schema.ts";
 import { AttachmentStore, type AttachmentSource } from "../../../src/server/storage/attachments.ts";
-import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { createRpc, EXPAND_IGNORED, type EditorBridge } from "../../../src/server/api/rpc.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 
 const be32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
@@ -181,6 +181,36 @@ test("screenshot sin id pasa page al bridge; con id usa la página del nodo", as
   const byId = await rpc.screenshot({ id: "btn-1", context: 40 });
   assert.deepEqual(at(byId, "page"), { id: doc.pages[1].id, name: "Pantallas" });
   assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { id: "btn-1", page: doc.pages[1].id, scale: 1, context: 40 } });
+});
+
+test("screenshot: expand solo pasa como true con id y context 0; si no, se ignora con aviso", async () => {
+  await twoPages();
+  const doc = await store.get();
+  const pageId = doc.pages[1].id;
+  const shot = await rpc.screenshot({ id: "btn-1", expand: true });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { id: "btn-1", page: pageId, scale: 1, context: 0, expand: true } });
+  assert.equal(at(shot, "warnings"), undefined);
+  // No booleano o false: como si no se pidiera, sin aviso.
+  for (const expand of ["yes", 1, "true", false, null]) {
+    const r = await rpc.screenshot({ id: "btn-1", expand });
+    assert.deepEqual(bridge.calls.at(-1)?.payload, { id: "btn-1", page: pageId, scale: 1, context: 0 }, String(expand));
+    assert.equal(at(r, "warnings"), undefined);
+  }
+  // Con context o sin id: no se reenvía y se avisa (una vez, tras los avisos del editor).
+  const withContext = await rpc.screenshot({ id: "btn-1", context: 40, expand: true });
+  assert.equal(bridge.calls.at(-1)?.payload.expand, undefined);
+  assert.deepEqual(at(withContext, "warnings"), [EXPAND_IGNORED]);
+  const wholePage = await rpc.screenshot({ page: "Pantallas", expand: true });
+  assert.deepEqual(bridge.calls.at(-1)?.payload, { page: pageId, scale: 1, context: 0 });
+  assert.deepEqual(at(wholePage, "warnings"), [EXPAND_IGNORED]);
+  assert.equal(EXPAND_IGNORED, "expand solo se aplica con id y context 0; se ignoró");
+});
+
+test("screenshot: EXPAND_IGNORED se añade a los avisos que ya trae el editor", async () => {
+  await twoPages();
+  const withWarnings = createRpc(store, { connected: () => true, request: async () => ({ ok: true, warnings: ["otro aviso"] }) }, attachments);
+  assert.deepEqual(at(await withWarnings.screenshot({ id: "btn-1", context: 10, expand: true }), "warnings"), ["otro aviso", EXPAND_IGNORED]);
+  assert.deepEqual(at(await withWarnings.screenshot({ id: "btn-1", expand: true }), "warnings"), ["otro aviso"]);
 });
 
 test("screenshot de una página vacía → error exacto", async () => {

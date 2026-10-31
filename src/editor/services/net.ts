@@ -15,7 +15,7 @@ type ServerMessage =
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
-  | { type: "screenshot"; reqId: number; id?: string; page: string; scale: number; context?: number }
+  | { type: "screenshot"; reqId: number; id?: string; page: string; scale: number; context?: number; expand?: unknown }
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
   | { type: "agent:thread"; thread: ChatThread }
   | { type: "agent:removed"; id: string }
@@ -359,7 +359,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
           if (useEditor.getState().docId !== docId) throw new Error("el documento cambió antes de la captura");
           // El código de captura es grande y solo hace falta cuando un agente pide una captura.
           const { screenshot } = await import("./screenshot.ts");
-          const data = await screenshot({ id: msg.id, page: msg.page, scale: msg.scale, context: msg.context });
+          const data = await screenshot({ id: msg.id, page: msg.page, scale: msg.scale, context: msg.context, expand: msg.expand });
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
         } catch (err) {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) }));

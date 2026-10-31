@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { expandInstance } from "../../../core/render/resolve.ts";
 import { nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
+import { scrollAxisOf } from "../../../core/model/overflow.ts";
 import type { JavNode, ParentLayout } from "../../../core/model/types.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { updateNode } from "../../services/net.ts";
@@ -26,11 +27,14 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
   // clic en el hueco entre hijos atraviesa el grupo, como en Figma.
   const style: CSSProperties =
     n.type === "group" ? { ...base, pointerEvents: "none" } : parentLayout === "group" ? { ...base, pointerEvents: "auto" } : base;
+  // Eje de scroll (spec 017 · D3): lo leen la rueda, las teclas y las capturas. Las instancias, por su raíz expandida.
+  const scroll = scrollAxisOf(n);
   const attrs = {
     "data-jav-id": n.id,
     "data-jav-type": n.type,
     ...(instance ? { "data-jav-instance": "" } : {}),
     ...(n.reusable ? { "data-jav-component": "" } : {}),
+    ...(scroll ? { "data-jav-scroll": scroll } : {}),
     // El enlace solo se usa al exportar: en el canvas nunca hay `<a>` ni se navega (spec 011 · D6).
     ...(n.href && (n.type === "text" || n.type === "frame") ? { "data-jav-href": n.href } : {}),
     style,

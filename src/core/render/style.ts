@@ -4,6 +4,7 @@ import { applyTheme, defaultModes } from "./theme.ts";
 import { isSafeFont, isSafeSrc } from "../model/safe.ts";
 import { transformCss } from "../model/transform.ts";
 import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
+import { overflowOf } from "../model/overflow.ts";
 import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type Size, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
 
 export { SIDE_OFFSET };
@@ -18,6 +19,25 @@ const ALIGN: Record<string, string> = { start: "flex-start", center: "center", e
 const JUSTIFY: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", between: "space-between", around: "space-around" };
 const VERTICAL: Record<string, string | undefined> = { middle: "center", bottom: "flex-end" };
 const TRANSFORMS = { uppercase: 1, lowercase: 1, capitalize: 1 };
+
+/**
+ * CSS del desbordamiento (spec 017 · D3). `auto` y no `scroll`: la barra solo sale si hay algo que desplazar;
+ * `thin` igual en canvas, HTML y React. Sin `overscroll-behavior`: en el canvas la rueda la gobierna D5.
+ */
+function overflowCss(node: JavNode): Css {
+  switch (overflowOf(node)) {
+    case "hidden":
+      return { overflow: "hidden" };
+    case "scroll-y":
+      return { overflowX: "hidden", overflowY: "auto", scrollbarWidth: "thin" };
+    case "scroll-x":
+      return { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "thin" };
+    case "scroll":
+      return { overflow: "auto", scrollbarWidth: "thin" };
+    default:
+      return {};
+  }
+}
 
 /**
  * Estilo del `<span>` interior que corta un texto en `maxLines` líneas con «…» (canvas, HTML y React lo
@@ -112,7 +132,7 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
 
   if (node.visible === false) s.display = "none";
   if (node.opacity !== undefined && node.opacity < 1) s.opacity = node.opacity;
-  if (node.clip) s.overflow = "hidden";
+  Object.assign(s, overflowCss(node));
 
   if (node.type === "frame") {
     const layout = node.layout ?? "none";

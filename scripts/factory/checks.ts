@@ -15,7 +15,8 @@ import { sandboxed } from "./sandbox.ts";
 import { jobDir } from "./store.ts";
 import { candidate as currentCandidate } from "./workspace.ts";
 
-export const CHECK_TIMEOUT_MS = 15 * 60_000;
+// ui-shots completo ya roza los 15 min (≈ 880 s antes de la spec 017, ≈ 1075 s con sus estados).
+export const CHECK_TIMEOUT_MS = 25 * 60_000;
 const MAX_LOG = 2 * 1024 * 1024;
 
 function command(name: CheckName, shotsDir: string): [string, string[]] {

@@ -13,6 +13,11 @@ export type Justify = "start" | "center" | "end" | "between" | "around";
 export type ConstraintX = "left" | "right" | "center" | "stretch" | "scale";
 /** Qué hace una capa libre en vertical al redimensionar su frame desde el editor. */
 export type ConstraintY = "top" | "bottom" | "center" | "stretch" | "scale";
+/**
+ * Qué pasa con el contenido que sobresale de un frame. `"scroll"` = los dos ejes; `"visible"` solo sirve para
+ * anular el recorte o el scroll que llega del componente en una instancia. Spec 017 · D1.
+ */
+export type Overflow = "visible" | "hidden" | "scroll-x" | "scroll-y" | "scroll";
 export type Padding = NumValue | [NumValue, NumValue] | [NumValue, NumValue, NumValue, NumValue];
 
 /** Lado de un borde. */
@@ -144,7 +149,13 @@ export interface NodeProps {
   flipX?: boolean;
   /** Volteo vertical. Ausente = false. */
   flipY?: boolean;
+  /** Forma canónica de recortar (sin scroll). Léelo con `overflowOf` (core/model/overflow.ts). */
   clip?: boolean;
+  /**
+   * Qué pasa con el contenido que sobresale de un frame. Si está, manda sobre `clip`. Ausente =
+   * `clip ? "hidden" : "visible"`. Léelo con `overflowOf` y escríbelo con `overflowPatch`.
+   */
+  overflow?: Overflow;
   layout?: Layout;
   gap?: NumValue;
   padding?: Padding;

@@ -39,7 +39,8 @@ width/height (número | "fill" | "hug"), minWidth/maxWidth/minHeight/maxHeight (
 "fill"/"hug"; null quita), absolute (true: fuera del flujo del auto layout del padre, se coloca con x/y; null lo devuelve al flujo),
 constraintX ("left"|"right"|"center"|"stretch"|"scale") y constraintY ("top"|"bottom"|"center"|"stretch"|"scale") para capas
 libres (solo actúan cuando la persona redimensiona el frame en el editor; no cambian lo que haces tú con update), visible, locked (solo editor: la persona no lo selecciona en el canvas; no lo quites sin que te lo pida), opacity, fill, stroke, shadow,
-radius (n | [tl,tr,br,bl]), blur, backdropBlur, blendMode, clip.
+radius (n | [tl,tr,br,bl]), blur, backdropBlur, blendMode, clip (= overflow "hidden"), overflow ("hidden" | "scroll-y" | "scroll-x" | "scroll";
+solo frames; manda sobre clip; null lo quita; "visible" solo sirve para anular el de un componente en una instancia).
 Transformación (cualquier nodo, también en overrides): rotation (grados, -360…360, positivo = horario, alrededor del centro;
 no cambia el layout), flipX, flipY (espejo; null quita). x/y/width/height siguen siendo la caja sin girar.
 fill: color, $variable o degradado CSS (forma simple); o capas: un objeto o una lista (la primera, ARRIBA):
@@ -121,7 +122,8 @@ Reglas:
 
   layout: `# Layout en Jav
 
-- Pantallas: frame raíz con tamaño fijo (escritorio 1440×900 o 1280×800, móvil 390×844), layout "vertical", clip true.
+- Pantallas: frame raíz con tamaño fijo (escritorio 1440×900 o 1280×800, móvil 390×844), layout "vertical", clip true;
+  contenido más alto que la pantalla: un cuerpo con overflow "scroll-y" (ver más abajo).
 - Secciones: frames hijos con width "fill" y height "hug".
 - Filas: layout "horizontal", align "center", justify "between" para separar extremos.
 - Espaciado: gap para separación entre hijos, padding para el aire interior. Escala sugerida: 4, 8, 12, 16, 24, 32, 48, 64.
@@ -142,7 +144,15 @@ Reglas:
   width/height con update, coloca tú los hijos.
 - Divisores: borde en un solo lado con stroke.sides, sin nodos extra. Nav con línea inferior:
   {"type":"frame","name":"Nav","width":"fill","layout":"horizontal","justify":"between","align":"center","padding":[16,32],
-   "stroke":{"color":"$jav.line","width":1,"sides":["bottom"]}}. El borde es interior: no cambia el tamaño.`,
+   "stroke":{"color":"$jav.line","width":1,"sides":["bottom"]}}. El borde es interior: no cambia el tamaño.
+- Scroll: un frame de alto fijo o "fill" con overflow "scroll-y" desplaza su contenido (en el editor con la herramienta
+  Interactuar y en la exportación). Con height "hug" crece y no hay nada que desplazar. La posición de scroll no se guarda
+  en el documento. clip: true sigue valiendo para recortar; si hay overflow, manda overflow.
+- Pantalla con cabecera y barra fijas: raíz vertical de tamaño fijo con clip true → cabecera → cuerpo con width "fill",
+  height "fill" y overflow "scroll-y" → barra inferior. No hay hijos "fijos al hacer scroll": se consigue con esta estructura.
+- Carrusel: fila horizontal con width "fill", overflow "scroll-x" y gap; los hijos con ancho fijo.
+- jav_screenshot muestra los frames con scroll en su inicio; con expand: true (id y context 0) despliega su contenido entero.
+  Si hay contenido oculto por scroll, la captura avisa con los px que no salen.`,
 
   components: `# Componentes en Jav
 

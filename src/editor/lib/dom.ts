@@ -94,11 +94,16 @@ export function orientedRect(el: HTMLElement, container: DOMRect, zoom: number):
   };
 }
 
-/** Caja de un elemento en coordenadas locales de su padre (unidades del canvas, sin zoom). */
+/**
+ * Caja de un elemento en coordenadas locales de su padre (unidades del canvas, sin zoom). Son coordenadas
+ * del contenido: si el padre es un frame desplazado, se suma su scroll (spec 017 · D9; sin scroll, +0).
+ */
 function measure(el: HTMLElement, parent: HTMLElement, zoom: number): MeasuredBounds {
   const r = el.getBoundingClientRect();
   const p = parent.getBoundingClientRect();
-  const box: MeasuredBounds = { x: (r.left - p.left) / zoom, y: (r.top - p.top) / zoom, w: r.width / zoom, h: r.height / zoom };
+  const sx = parent.scrollLeft || 0;
+  const sy = parent.scrollTop || 0;
+  const box: MeasuredBounds = { x: (r.left - p.left) / zoom + sx, y: (r.top - p.top) / zoom + sy, w: r.width / zoom, h: r.height / zoom };
   if (isIdentity(linearMatrixOf(el))) return box;
   const w = el.offsetWidth;
   const h = el.offsetHeight;
@@ -111,8 +116,9 @@ function measure(el: HTMLElement, parent: HTMLElement, zoom: number): MeasuredBo
   let cy = box.y + box.h / 2;
   if (!isIdentity(pm) && Math.abs(pm[0] * pm[3] - pm[1] * pm[2]) > EPS) {
     const local = apply(invert(pm), { x: dx, y: dy });
-    cx = parent.offsetWidth / 2 + local.x;
-    cy = parent.offsetHeight / 2 + local.y;
+    // Sin giro en el padre, cx/cy salen de `box` (ya con scroll); aquí parten de la vista del padre.
+    cx = parent.offsetWidth / 2 + local.x + sx;
+    cy = parent.offsetHeight / 2 + local.y + sy;
   }
   box.inner = { x: cx - w / 2, y: cy - h / 2, w, h };
   return box;

@@ -68,7 +68,8 @@ export function insertLibraryItem(item: LibraryItem, at?: { clientX: number; cli
       if (!el) return null;
       const b = el.getBoundingClientRect();
       const p = toWorld(b.left, b.top);
-      return { x: p.x, y: p.y, w: b.width / zoom, h: b.height / zoom };
+      // scrollLeft/scrollTop ya van en unidades del canvas (el zoom es un transform del mundo).
+      return { x: p.x, y: p.y, w: b.width / zoom, h: b.height / zoom, scrollX: el.scrollLeft || 0, scrollY: el.scrollTop || 0 };
     };
 
     let size = ICON_SIZE;

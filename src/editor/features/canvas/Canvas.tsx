@@ -27,12 +27,15 @@ import { SNAP_PX, snapMove, snapResize, snapTargetsFrom, type SnapTargets, type 
 import { rotateTo, startResize, startRotate, type Mods, type RotateDrag } from "./transformDrag.ts";
 import { commitScale } from "../../state/scaleActions.ts";
 import { hitIds, marqueeCandidates, marqueeScope } from "./marqueeModel.ts";
+import { pointerOnScrollbar, useCanvasWheel } from "./useCanvasWheel.ts";
+import { isClick, linkAction } from "./interactModel.ts";
+import { openCanvasLink } from "../../state/interactActions.ts";
 
 type Point = { x: number; y: number };
 type TransformDrag = HandleDrag & { snap: SnapTargets | null; moved: boolean };
 
 type Drag =
-  | { kind: "pan"; start: Point; camera: Camera }
+  | { kind: "pan"; start: Point; camera: Camera; link?: string | null }
   | { kind: "move"; start: Point; items: { id: string; x: number; y: number }[]; moved: boolean; box: WorldRect | null; snap: SnapTargets | null }
   | TransformDrag
   | RotateDrag
@@ -148,26 +151,8 @@ export function Canvas() {
     return () => cancelAnimationFrame(raf);
   }, [fitRequest, fit]);
 
-  // Rueda: pan; pellizco o ⌘/Ctrl + rueda: zoom hacia el cursor.
-  useEffect(() => {
-    const vp = viewportRef.current!;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const c = useEditor.getState().camera;
-      if (e.ctrlKey || e.metaKey) {
-        const r = vp.getBoundingClientRect();
-        const px = e.clientX - r.left;
-        const py = e.clientY - r.top;
-        const zoom = clampZoom(c.zoom * Math.exp(-e.deltaY * 0.01));
-        const k = zoom / c.zoom;
-        useEditor.getState().setCamera({ zoom, x: px - (px - c.x) * k, y: py - (py - c.y) * k });
-      } else {
-        useEditor.getState().setCamera({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY });
-      }
-    };
-    vp.addEventListener("wheel", onWheel, { passive: false });
-    return () => vp.removeEventListener("wheel", onWheel);
-  }, []);
+  // Rueda: pan, scroll de frames (Interactuar o ⌥) y, con pellizco o ⌘/Ctrl, zoom hacia el cursor (spec 017 · D5).
+  useCanvasWheel(viewportRef, clampZoom);
 
   useEffect(() => {
     const isTyping = (t: EventTarget | null) =>
@@ -309,11 +294,14 @@ export function Canvas() {
     // Botón derecho (o ⌃clic en Mac): lo resuelve onContextMenu, sin capturar el puntero ni empezar arrastres.
     if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey && isMac())) return;
     if (state.editingText) state.setEditingText(null);
+    // Interactuar: la barra de scroll nativa de un frame se arrastra sola; arrastrar en otro sitio mueve el lienzo (D4).
+    if (state.tool === "interact" && e.button === 0 && !space && pointerOnScrollbar(e.clientX, e.clientY, state.camera.zoom)) return;
     viewportRef.current!.setPointerCapture(e.pointerId);
     const world = toWorld(e.clientX, e.clientY);
 
-    if (e.button === 1 || space || state.tool === "hand") {
-      drag.current = { kind: "pan", start: { x: e.clientX, y: e.clientY }, camera: state.camera };
+    if (e.button === 1 || space || state.tool === "hand" || state.tool === "interact") {
+      const link = state.tool === "interact" && e.button === 0 && !space ? target.closest<HTMLElement>("[data-jav-href]")?.dataset.javHref : null;
+      drag.current = { kind: "pan", start: { x: e.clientX, y: e.clientY }, camera: state.camera, link };
       setPanning(true);
       return;
     }
@@ -352,8 +340,11 @@ export function Canvas() {
       if (parent) {
         const pNode = locate(state.doc, parent)!.node;
         flow = (pNode.layout ?? "none") !== "none";
-        const r = nodeEl(parent)!.getBoundingClientRect();
-        origin = toWorld(r.left, r.top);
+        const el = nodeEl(parent)!;
+        const r = el.getBoundingClientRect();
+        const o = toWorld(r.left, r.top);
+        // Coordenadas del contenido: en un frame desplazado se descuenta su scroll (spec 017 · D9).
+        origin = { x: o.x - el.scrollLeft, y: o.y - el.scrollTop };
       }
       drag.current = { kind: "create", tool: state.tool, start: world, current: world, parent, origin, flow };
       return;
@@ -471,7 +462,7 @@ export function Canvas() {
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     const state = useEditor.getState();
     const d = drag.current;
     drag.current = null;
@@ -483,7 +474,9 @@ export function Canvas() {
     setScaling(null);
     if (!d || !state.doc) return;
 
-    if (d.kind === "marquee") {
+    // Interactuar: un clic sin arrastrar sobre un enlace avisa; el lienzo nunca navega (D6).
+    if (d.kind === "pan" && d.link && isClick(d.start, { x: e.clientX, y: e.clientY })) openCanvasLink(linkAction(d.link));
+    else if (d.kind === "marquee") {
       state.setHover(null);
       // ⌘clic sin mover: la selección profunda de siempre (con Mayús alterna).
       const p = d.pending;
@@ -533,7 +526,7 @@ export function Canvas() {
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     const state = useEditor.getState();
-    if (!state.doc || drag.current) return;
+    if (!state.doc || drag.current || state.tool === "interact") return;
     // Con pointer capture el target es el viewport: se mira lo que hay bajo el cursor.
     const under = document.elementFromPoint(e.clientX, e.clientY);
     if (under?.closest("[data-jav-ignore]")) return;
@@ -587,7 +580,7 @@ export function Canvas() {
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje para el agente"]')?.focus()));
   };
 
-  const cursor = rotating ? rotating.cursor : panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" || tool === "scale" ? "default" : "crosshair";
+  const cursor = rotating ? rotating.cursor : panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" || tool === "scale" || tool === "interact" ? "default" : "crosshair";
   const grid = 24 * camera.zoom;
   // Con la cuadrícula muy apretada los puntos taparían el fondo: por debajo de 8 px no se dibujan.
   const dots = showGrid && grid >= 8;
@@ -601,6 +594,7 @@ export function Canvas() {
       ref={viewportRef}
       tabIndex={-1}
       aria-label="Canvas de diseño"
+      data-jav-interact={tool === "interact" ? "" : undefined}
       className="relative h-full w-full overflow-hidden select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       style={{
         cursor,

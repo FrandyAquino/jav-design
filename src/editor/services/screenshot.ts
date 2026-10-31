@@ -4,8 +4,9 @@ import { rotatedAabb, type Mat2 } from "../../core/model/transform.ts";
 import { resolveColor } from "../../core/render/resolve.ts";
 import { waitForIcons } from "../lib/canvasIcons.ts";
 import { linearMatrixOf, linearOfTransform, worldEl } from "../lib/dom.ts";
-import { combinedCaptureWarnings, isolatedCaptureWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
+import { combinedCaptureWarnings, EXPAND_CAPPED, isolatedCaptureWarnings, scrollHiddenWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
 import { waitForFonts } from "./fonts.ts";
+import { EXPAND_CAP, expandClone, hiddenScrolls } from "./scrollExpand.ts";
 import { useEditor } from "../state/store.ts";
 
 /** Estilo de los nodos con fusión dentro de `root` (el estilo de nodo va en línea: no recorre todo el árbol). */
@@ -29,6 +30,11 @@ export interface ScreenshotRequest {
   page?: string;
   scale?: unknown;
   context?: unknown;
+  /**
+   * Despliega los frames con scroll del nodo (spec 017 · D10). Solo vale `true`: el servidor lo manda únicamente
+   * con `id` y `context` 0 y avisa él mismo (`EXPAND_IGNORED`) si se pidió fuera de eso.
+   */
+  expand?: unknown;
 }
 
 export interface ScreenshotResult {
@@ -183,14 +189,13 @@ async function settle(root: HTMLElement, label: string): Promise<string | null> 
 
 // ── Capturas ────────────────────────────────────────────────────────────────
 
-/** Nodo aislado en el origen (context = 0). */
-async function captureNode(el: HTMLElement, scale: number): Promise<ScreenshotResult> {
+/**
+ * Nodo aislado en el origen (context = 0). Con `expand`, los frames con scroll del clon se despliegan y el
+ * tamaño se mide tras el relayout, recortado a `EXPAND_CAP` por eje (`capped`).
+ */
+async function captureNode(el: HTMLElement, scale: number, expand = false): Promise<ScreenshotResult & { capped?: boolean }> {
   const m = linearMatrixOf(el);
   const own = { w: el.offsetWidth, h: el.offsetHeight };
-  const visual = visualSize(m, own.w, own.h);
-  const width = visual?.w ?? own.w;
-  const height = visual?.h ?? own.h;
-  const s = fitScale(width, height, scale);
   // Copia fuera de pantalla en el origen: el original depende de su posición en el canvas y del
   // layout del padre (fill), así que se fija el tamaño medido.
   const host = offscreenHost();
@@ -198,26 +203,37 @@ async function captureNode(el: HTMLElement, scale: number): Promise<ScreenshotRe
   stripMotion(clone);
   Object.assign(clone.style, { position: "relative", left: "0", top: "0", margin: "0", width: `${own.w}px`, height: `${own.h}px`, flex: "none" });
   let target = clone;
-  if (visual) {
+  if (!isIdentity(m)) {
     // Girado o volteado (también por un ancestro): el clon lleva la matriz acumulada y va centrado en
-    // una caja del tamaño de su AABB, para que no se recorte.
-    Object.assign(clone.style, {
-      position: "absolute",
-      left: `${(width - own.w) / 2}px`,
-      top: `${(height - own.h) / 2}px`,
-      transform: `matrix(${m[0]}, ${m[1]}, ${m[2]}, ${m[3]}, 0, 0)`,
-      transformOrigin: "50% 50%",
-    });
+    // una caja del tamaño de su AABB (se fija tras medir, abajo), para que no se recorte.
+    Object.assign(clone.style, { position: "absolute", transform: `matrix(${m[0]}, ${m[1]}, ${m[2]}, ${m[3]}, 0, 0)`, transformOrigin: "50% 50%" });
     target = document.createElement("div");
-    target.style.cssText = `position:relative;overflow:hidden;width:${width}px;height:${height}px`;
+    target.style.cssText = "position:relative;overflow:hidden";
     target.appendChild(clone);
   }
   host.appendChild(target);
   try {
+    let capped = false;
+    if (expand && expandClone(clone).changed) {
+      // Leer `offset*` fuerza el relayout con los patches ya puestos.
+      const mw = clone.offsetWidth;
+      const mh = clone.offsetHeight;
+      capped = mw > EXPAND_CAP || mh > EXPAND_CAP;
+      own.w = Math.max(1, Math.min(mw, EXPAND_CAP));
+      own.h = Math.max(1, Math.min(mh, EXPAND_CAP));
+    }
+    const visual = visualSize(m, own.w, own.h);
+    const width = visual?.w ?? own.w;
+    const height = visual?.h ?? own.h;
+    if (visual) {
+      Object.assign(clone.style, { left: `${(width - own.w) / 2}px`, top: `${(height - own.h) / 2}px` });
+      Object.assign(target.style, { width: `${width}px`, height: `${height}px` });
+    }
+    const s = fitScale(width, height, scale);
     const url = await toPng(target, { pixelRatio: s, width, height, cacheBust: true });
     const w = Math.round(width * s);
     const h = Math.round(height * s);
-    return { data: base64(url), width: w, height: h, context: 0, nodeRect: { x: 0, y: 0, width: w, height: h }, scale: s };
+    return { data: base64(url), width: w, height: h, context: 0, nodeRect: { x: 0, y: 0, width: w, height: h }, scale: s, ...(capped ? { capped } : {}) };
   } finally {
     host.remove();
   }
@@ -304,6 +320,8 @@ export async function screenshot(req: ScreenshotRequest): Promise<ScreenshotResu
   const pageName = page?.name ?? req.page ?? "activa";
   const world = worldEl();
   const id = typeof req.id === "string" && req.id ? req.id : undefined;
+  // El servidor solo lo manda con id y context 0; aquí se exige también, por si acaso.
+  const expand = req.expand === true && !!id && context === 0;
   // La página se decide aquí (no por el DOM): la del nodo, la pedida o la activa.
   const background = canvasBackground(id && doc ? pageOf(doc, id)?.id : (page?.id ?? useEditor.getState().pageId));
 
@@ -313,17 +331,19 @@ export async function screenshot(req: ScreenshotRequest): Promise<ScreenshotResu
       if (!el) throw new Error(`el nodo "${id}" no está renderizado en el editor`);
       // Con contexto entran también los vecinos: se espera a todo el mundo.
       const warning = await settle(context > 0 ? w : el, `"${id}"`);
-      const shot = await (context > 0 ? captureWithContext(el, w, context, scale, background) : captureNode(el, scale));
+      const { capped, ...shot }: ScreenshotResult & { capped?: boolean } = await (context > 0 ? captureWithContext(el, w, context, scale, background) : captureNode(el, scale, expand));
       // Solo el nodo suelto pierde lo que hay detrás (sondeo T2 de la spec 012).
       const cs = context > 0 ? null : getComputedStyle(el);
       const fx = cs ? isolatedCaptureWarnings({ backdropFilter: cs.backdropFilter, webkitBackdropFilter: cs.getPropertyValue("-webkit-backdrop-filter"), mixBlendMode: cs.mixBlendMode }) : combinedCaptureWarnings(blendedStyles(w));
-      const warnings = [...(warning ? [warning] : []), ...fx];
+      // Sin `expand`, los frames con scroll salen en su inicio: se dice cuánto queda fuera (medido en el original).
+      const scroll = expand ? (capped ? [EXPAND_CAPPED] : []) : scrollHiddenWarnings(hiddenScrolls(el));
+      const warnings = [...(warning ? [warning] : []), ...fx, ...scroll];
       if (warnings.length) shot.warnings = warnings;
       return shot;
     }
     const warning = await settle(w, `la página «${pageName}»`);
     const shot = await capturePage(w, pageName, scale, background);
-    const warnings = [...(warning ? [warning] : []), ...combinedCaptureWarnings(blendedStyles(w))];
+    const warnings = [...(warning ? [warning] : []), ...combinedCaptureWarnings(blendedStyles(w)), ...scrollHiddenWarnings(hiddenScrolls(w))];
     if (warnings.length) shot.warnings = warnings;
     return shot;
   };

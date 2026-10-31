@@ -125,6 +125,7 @@ const PROP_NAMES: Partial<Record<keyof NodeProps, string>> = {
   radius: "el radio",
   shadow: "la sombra",
   clip: "el recorte",
+  overflow: "el scroll",
   layout: "el auto layout",
   gap: "el espacio entre hijos",
   padding: "el padding",

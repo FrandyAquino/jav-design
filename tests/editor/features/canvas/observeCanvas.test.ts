@@ -24,7 +24,8 @@ test("geometry observation is idle, coalesced, deadline-driven and disposable", 
   t.after(() => { for (const [name, descriptor] of original) {
     if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name);
   } });
-  const viewport = Object.assign(new EventTarget(), { querySelector: () => ({ children: [] }) }) as unknown as HTMLElement;
+  const world = Object.assign(new EventTarget(), { children: [] });
+  const viewport = Object.assign(new EventTarget(), { querySelector: () => world }) as unknown as HTMLElement;
   const frame = () => { const pending = [...frames.values()]; frames.clear(); pending.forEach((cb) => cb(0)); };
   let calls = 0;
   let deadline: number | undefined;
@@ -57,4 +58,46 @@ test("geometry observation is idle, coalesced, deadline-driven and disposable", 
   t.mock.timers.tick(10_000);
   assert.equal(frames.size, 0);
   assert.ok(disconnected >= 2);
+  world.dispatchEvent(new Event("scroll"));
+  assert.equal(frames.size, 0, "dispose quita el listener de scroll");
+});
+
+test("un scroll dentro del mundo invalida una vez por frame", (t) => {
+  const frames = new Map<number, FrameRequestCallback>();
+  let seq = 0;
+  const original = new Map<string, PropertyDescriptor | undefined>();
+  const replace = (name: string, value: unknown) => {
+    original.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  };
+  replace("document", { fonts: new EventTarget() });
+  replace("requestAnimationFrame", (cb: FrameRequestCallback) => { frames.set(++seq, cb); return seq; });
+  replace("cancelAnimationFrame", (id: number) => frames.delete(id));
+  replace("ResizeObserver", class { observe() {} disconnect() {} });
+  replace("MutationObserver", class { observe() {} disconnect() {} });
+  t.after(() => { for (const [name, descriptor] of original) {
+    if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name);
+  } });
+  const listeners: { type: string; options: unknown }[] = [];
+  const world = Object.assign(new EventTarget(), { children: [] });
+  const add = world.addEventListener.bind(world);
+  world.addEventListener = (type: string, cb: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) => {
+    listeners.push({ type, options });
+    add(type, cb, options);
+  };
+  const viewport = Object.assign(new EventTarget(), { querySelector: () => world }) as unknown as HTMLElement;
+  const frame = () => { const pending = [...frames.values()]; frames.clear(); pending.forEach((cb) => cb(0)); };
+  let calls = 0;
+  const dispose = observeCanvas(viewport, () => { calls++; });
+  frame();
+  assert.equal(calls, 1);
+  assert.deepEqual(listeners.find((l) => l.type === "scroll")?.options, { capture: true, passive: true });
+  for (let i = 0; i < 20; i++) world.dispatchEvent(new Event("scroll"));
+  assert.equal(frames.size, 1, "20 eventos de scroll, un solo frame pendiente");
+  frame();
+  assert.equal(calls, 2);
+  world.dispatchEvent(new Event("scroll"));
+  frame();
+  assert.equal(calls, 3);
+  dispose();
 });

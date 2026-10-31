@@ -4595,6 +4595,651 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
     },
     after: closeRotStates,
   },
+  "scroll-legacy": {
+    about: "Documento antiguo: frame con clip: true → overflow hidden en línea (sin data-jav-scroll ni scrollbar-width), ninguna op al seleccionar e Inspector «Desbordamiento: Recortar contenido»; sin nada → «Sin recortar»",
+    run: async (p) => {
+      const NAME = "scroll-legacy";
+      const A = `${S16}-legacy`;
+      const B = `${S16}-plain`;
+      await seedRot(p, [
+        { id: A, type: "frame", name: "Recortado", x: 0, y: ROT_Y, width: 300, height: 240, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", clip: true, children: s16Rows(A, 8) },
+        { id: B, type: "frame", name: "Sin recortar", x: 340, y: ROT_Y, width: 300, height: 240, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", children: s16Rows(B, 8) },
+      ], [B]);
+      await scrollToSection(p, "Auto layout");
+      const cb = await s16Css(p, B);
+      expect(NAME, (await overflowTrigger(p)) === "Desbordar: sin recortar", `sin clip: disparador «${await overflowTrigger(p)}»`);
+      expect(NAME, !!cb && cb.ox === "visible" && cb.oy === "visible" && cb.inline === "" && cb.attr === null, `sin clip: CSS ${JSON.stringify(cb)}`);
+      await selectLayer(p, A);
+      await p.tab("Diseño");
+      await blur14(p);
+      await scrollToSection(p, "Auto layout");
+      const ca = await s16Css(p, A);
+      expect(NAME, (await overflowTrigger(p)) === "Desbordar: recortar contenido", `clip: true: disparador «${await overflowTrigger(p)}»`);
+      expect(NAME, !!ca && ca.inline === "hidden" && ca.ox === "hidden" && ca.oy === "hidden" && ca.sbw === "" && ca.attr === null, `clip: true: CSS ${JSON.stringify(ca)} (esperaba overflow: hidden en línea, sin scrollbar-width ni data-jav-scroll)`);
+      expect(NAME, (await overflowNoteText(p)) === "", `clip: true no lleva nota: «${await overflowNoteText(p)}»`);
+      const o = await takeOps(p);
+      expect(NAME, o.length === 0, `seleccionar escribió ${o.length} lotes: ${JSON.stringify(o.map((m) => m.intent))}`);
+      const n = await fxNode(A);
+      expect(NAME, n.clip === true && n.overflow === undefined, `el nodo cambió: clip ${String(n.clip)}, overflow ${String(n.overflow)}`);
+    },
+    after: closeRotStates,
+  },
+  "scroll-inspector": {
+    about: "«Desbordamiento»: «Scroll vertical» → un lote «Desbordamiento» { overflow: scroll-y, clip: null } (overflow-y auto, scrollbar thin, data-jav-scroll y, nota «Pruébalo con I…»); «Recortar contenido» → { clip: true, overflow: null }",
+    run: async (p) => {
+      const NAME = "scroll-inspector";
+      const L = `${S16}-insp`;
+      await seedRot(p, [{ id: L, type: "frame", name: "Lista", x: 0, y: ROT_Y, width: 300, height: 300, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", children: s16Rows(L, 12) }], [L]);
+      await scrollToSection(p, "Auto layout");
+      expect(NAME, (await takeOps(p)).length === 0, "seleccionar escribió ops");
+      const pick = async (option: string, props: Record<string, unknown>) => {
+        const ok = await pickOption(p, SECTION("Auto layout"), "Desbordar", option);
+        const o = await takeOps(p);
+        expect(NAME, ok, `no pude elegir «${option}»`);
+        expect(
+          NAME,
+          o.length === 1 && o[0]!.intent === "Desbordamiento" && o[0]!.ops.length === 1 && o[0]!.ops[0]!.op === "update" && sameProps(o[0]!.ops[0]!.props ?? {}, props),
+          `«${option}»: ${JSON.stringify(o)} (esperaba un lote «Desbordamiento» con ${JSON.stringify(props)})`,
+        );
+      };
+      await pick("Desbordar: scroll vertical", { overflow: "scroll-y", clip: null });
+      let n = await fxNode(L);
+      let css = await s16Css(p, L);
+      expect(NAME, n.overflow === "scroll-y" && n.clip === undefined, `tras «Scroll vertical»: overflow ${String(n.overflow)}, clip ${String(n.clip)}`);
+      expect(NAME, !!css && css.ox === "hidden" && css.oy === "auto" && css.sbw === "thin" && css.attr === "y", `CSS de scroll-y: ${JSON.stringify(css)}`);
+      expect(NAME, (await overflowTrigger(p)) === "Desbordar: scroll vertical", `disparador «${await overflowTrigger(p)}»`);
+      expect(NAME, /^Pruébalo con I \(Interactuar\) o con (⌥|Alt) \+ rueda\.$/.test(await overflowNoteText(p)), `nota: «${await overflowNoteText(p)}»`);
+      expect(NAME, (await p.eval<number>(`(${SECTION("Auto layout")})?.querySelectorAll("p kbd").length ?? 0`)) === 2, "la nota no pinta I y ⌥ como <kbd>");
+      await pick("Desbordar: recortar contenido", { clip: true, overflow: null });
+      n = await fxNode(L);
+      css = await s16Css(p, L);
+      expect(NAME, n.clip === true && n.overflow === undefined, `tras «Recortar contenido»: clip ${String(n.clip)}, overflow ${String(n.overflow)}`);
+      expect(NAME, !!css && css.inline === "hidden" && css.attr === null, `CSS de recortar: ${JSON.stringify(css)}`);
+      expect(NAME, (await overflowNoteText(p)) === "", `recortar no lleva nota: «${await overflowNoteText(p)}»`);
+      // Vuelta a «Scroll vertical» para la captura (con la nota).
+      await pick("Desbordar: scroll vertical", { overflow: "scroll-y", clip: null });
+      await scrollToSection(p, "Auto layout");
+    },
+    after: closeRotStates,
+  },
+  "scroll-inspector-menu": {
+    about: "Menú «Desbordamiento» abierto sobre un frame scroll-y: cinco opciones en el orden de la spec, «Scroll vertical» marcada; abrirlo no envía nada",
+    run: async (p) => {
+      const NAME = "scroll-inspector-menu";
+      const L = `${S16}-menu`;
+      await seedRot(p, [{ id: L, type: "frame", name: "Lista", x: 0, y: ROT_Y, width: 300, height: 300, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll-y", children: s16Rows(L, 12) }], [L]);
+      await scrollToSection(p, "Auto layout");
+      const opened = await clickEl(p, `document.querySelector('aside button[aria-label^="Desbordar:"]')`);
+      await p.wait(200);
+      const opts = await p.eval<{ text: string; checked: boolean }[]>(
+        `[...document.querySelectorAll('[role="menu"][aria-label="Desbordar"] [role="menuitemradio"]')].map((b) => ({ text: b.textContent.trim(), checked: b.getAttribute("aria-checked") === "true" }))`,
+      );
+      expect(NAME, opened, "no encontré el disparador «Desbordar»");
+      expect(NAME, JSON.stringify(opts.map((o) => o.text)) === JSON.stringify(["Desbordar: sin recortar", "Desbordar: recortar contenido", "Desbordar: scroll vertical", "Desbordar: scroll horizontal", "Desbordar: scroll en ambos ejes"]), `opciones: ${JSON.stringify(opts.map((o) => o.text))}`);
+      expect(NAME, JSON.stringify(opts.filter((o) => o.checked).map((o) => o.text)) === JSON.stringify(["Desbordar: scroll vertical"]), `marcada: ${JSON.stringify(opts.filter((o) => o.checked).map((o) => o.text))}`);
+      expect(NAME, (await takeOps(p)).length === 0, "abrir el menú escribió ops");
+    },
+    after: closeRotStates,
+  },
+  "scroll-inspector-hug": {
+    about: "Scroll con eje «Ajustar»: nota «Con alto «Ajustar»…» (también ancho y ancho y alto) y el frame crece sin nada que desplazar",
+    run: async (p) => {
+      const NAME = "scroll-inspector-hug";
+      const H = `${S16}-hug-h`;
+      const W = `${S16}-hug-w`;
+      const B = `${S16}-hug-b`;
+      const card = (id: string) => ({ id: `${id}-c`, type: "rect", width: 120, height: 80, radius: 8, fill: "#5b4bff" });
+      await seedRot(p, [
+        { id: W, type: "frame", name: "Fila", x: 0, y: ROT_Y, width: "hug", height: 104, layout: "horizontal", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll-x", children: [card(`${W}-1`), card(`${W}-2`)] },
+        { id: B, type: "frame", name: "Ambos", x: 360, y: ROT_Y, width: "hug", height: "hug", layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll", children: [card(`${B}-1`)] },
+        { id: H, type: "frame", name: "Lista", x: 560, y: ROT_Y, width: 300, height: "hug", layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll-y", children: s16Rows(H, 6) },
+      ], [W]);
+      const check = async (id: string, which: string) => {
+        await scrollToSection(p, "Auto layout");
+        const note = await overflowNoteText(p);
+        expect(NAME, note === `Con ${which} «Ajustar», el frame crece con su contenido y no hace scroll.`, `${id}: nota «${note}»`);
+        const s = await scrollPos(p, id);
+        expect(NAME, !!s && s.maxTop <= 1 && s.maxLeft <= 1, `${id}: hay algo que desplazar con «Ajustar»: ${JSON.stringify(s)}`);
+      };
+      await check(W, "ancho");
+      await selectLayer(p, B);
+      await p.tab("Diseño");
+      await check(B, "ancho y alto");
+      await selectLayer(p, H);
+      await p.tab("Diseño");
+      await check(H, "alto");
+      expect(NAME, (await takeOps(p)).length === 0, "seleccionar escribió ops");
+    },
+    after: closeRotStates,
+  },
+  "scroll-design-wheel": {
+    about: "Diseño: la rueda sobre la lista mueve la cámara y no el scroll; ⌥ + rueda desplaza la lista (delta ÷ zoom) sin mover la cámara; pastilla «390 × 600 · Scroll vertical»; nada animado (scroll-behavior auto, sin transiciones)",
+    run: async (p) => {
+      const NAME = "scroll-design-wheel";
+      const S = `${S16}-dw`;
+      const L = `${S}-list`;
+      await seedRot(p, [s16Screen(S)], [L], [S]);
+      const pill = await scrollPill(p);
+      expect(NAME, pill === "390 × 600 · Scroll vertical", `pastilla «${pill}»`);
+      const z = await zoomOf(p);
+      let c = centre16(await screenRect(p, L));
+      await p.move(c.x, c.y);
+      let cam0 = await camOf(p);
+      await wheel16(p, c.x, c.y, 0, 100);
+      expect(NAME, (await camOf(p)) !== cam0 && (await scrollPos(p, L))?.top === 0, `rueda en diseño: cámara ${cam0} → ${await camOf(p)}, scrollTop ${(await scrollPos(p, L))?.top}`);
+      await p.wait(300);
+      c = centre16(await screenRect(p, L));
+      cam0 = await camOf(p);
+      await wheel16(p, c.x, c.y, 0, 100, ALT);
+      const top = (await scrollPos(p, L))?.top ?? -1;
+      expect(NAME, (await camOf(p)) === cam0 && Math.abs(top - 100 / z) <= 1, `⌥ + rueda: scrollTop ${top} (esperaba ${(100 / z).toFixed(2)}), cámara ${(await camOf(p)) === cam0 ? "quieta" : "movida"}`);
+      const motion = await p.eval<{ behavior: string; transition: string }>(`(() => { const cs = getComputedStyle(${S16_EL(L)}); return { behavior: cs.scrollBehavior, transition: cs.transitionDuration }; })()`);
+      expect(NAME, motion.behavior === "auto" && motion.transition.split(",").every((d) => parseFloat(d) === 0), `el scroll se anima: ${JSON.stringify(motion)}`);
+      const tr = await canvasTransitions(p);
+      expect(NAME, tr.length === 0, `transiciones en el canvas: ${tr.join(", ")}`);
+      expect(NAME, (await scrollPill(p)) === "390 × 600 · Scroll vertical", `pastilla tras el scroll «${await scrollPill(p)}»`);
+      expect(NAME, (await takeOps(p)).length === 0, "la rueda escribió ops");
+    },
+    after: closeRotStates,
+  },
+  "scroll-interact": {
+    about: "Interactuar (I): sin caja de selección; rueda → scrollTop = delta ÷ zoom; al final y dentro de 150 ms ni scroll ni pan; gesto nuevo tras 250 ms → pan; ⌘ + rueda → zoom; flechas ±40 (Mayús 400); Esc → Seleccionar con la selección y el scroll intactos",
+    run: async (p) => {
+      const NAME = "scroll-interact";
+      const S = `${S16}-ia`;
+      const L = `${S}-list`;
+      await seedRot(p, [s16Screen(S)], [L], [S]);
+      await interact16(p);
+      expect(NAME, (await toolPressed(p)) === "Interactuar", `herramienta «${await toolPressed(p)}»`);
+      expect(NAME, await p.eval<boolean>(`document.querySelector('[aria-label="Canvas de diseño"]')?.hasAttribute("data-jav-interact") ?? false`), "el viewport no lleva data-jav-interact");
+      expect(NAME, await p.eval<boolean>(`!!document.querySelector('[role="group"][aria-label="Interactuar"]')`), "no hay InteractBar");
+      expect(NAME, (await selBoxes(p)) === 0, `se pinta la selección en Interactuar (${await selBoxes(p)} cajas/tiradores)`);
+      const z = await zoomOf(p);
+      const c = centre16(await screenRect(p, L));
+      await p.move(c.x, c.y);
+      let cam0 = await camOf(p);
+      await wheel16(p, c.x, c.y, 0, 100);
+      const t1 = (await scrollPos(p, L))?.top ?? -1;
+      expect(NAME, (await camOf(p)) === cam0 && Math.abs(t1 - 100 / z) <= 1, `rueda: scrollTop ${t1} (esperaba ${(100 / z).toFixed(2)}), cámara ${(await camOf(p)) === cam0 ? "quieta" : "movida"}`);
+      // Hasta el final sin pausas y un evento más dentro del enganche: ni scroll ni pan.
+      for (let i = 0; i < 40; i++) await wheel16(p, c.x, c.y, 0, 400, 0, 0);
+      const end = await scrollPos(p, L);
+      cam0 = await camOf(p);
+      await wheel16(p, c.x, c.y, 0, 50, 0, 20);
+      const after = await scrollPos(p, L);
+      expect(NAME, !!end && !!after && Math.abs(end.top - end.maxTop) <= 1 && after.top === end.top && (await camOf(p)) === cam0, `en el borde dentro del enganche: ${JSON.stringify({ end, after, cam: (await camOf(p)) === cam0 ? "quieta" : "movida" })}`);
+      await p.wait(250);
+      await wheel16(p, c.x, c.y, 0, 50);
+      expect(NAME, (await camOf(p)) !== cam0, "gesto nuevo tras 250 ms en el borde: la cámara no se movió (esperaba pan)");
+      await p.wait(250);
+      const c2 = centre16(await screenRect(p, L));
+      await wheel16(p, c2.x, c2.y, 0, -100, META);
+      const z1 = await zoomOf(p);
+      expect(NAME, z1 > z * 1.5, `⌘ + rueda sobre la lista: zoom ${z} → ${z1}`);
+      await wheel16(p, c2.x, c2.y, 0, 100, META);
+      expect(NAME, Math.abs((await zoomOf(p)) - z) < 0.01, `⌘ + rueda de vuelta: zoom ${await zoomOf(p)} (esperaba ${z})`);
+      await p.wait(250);
+      // Flechas: desplazan el frame activo (la lista, que recibió la rueda) en px de contenido.
+      const screen0 = await fxNode(S);
+      const b0 = (await scrollPos(p, L))?.top ?? -1;
+      await p.key("ArrowUp", "ArrowUp", 38);
+      const b1 = (await scrollPos(p, L))?.top ?? -1;
+      await p.keyMod("ArrowUp", "ArrowUp", 38, SHIFT);
+      const b2 = (await scrollPos(p, L))?.top ?? -1;
+      await p.key("ArrowDown", "ArrowDown", 40);
+      const b3 = (await scrollPos(p, L))?.top ?? -1;
+      expect(NAME, Math.abs(b0 - b1 - 40) <= 1 && Math.abs(b1 - b2 - 400) <= 1 && Math.abs(b3 - b2 - 40) <= 1, `flechas: ${b0} → ↑ ${b1} → ⇧↑ ${b2} → ↓ ${b3}`);
+      const screen1 = await fxNode(S);
+      expect(NAME, screen1.x === screen0.x && screen1.y === screen0.y && (await takeOps(p)).length === 0, "las flechas movieron capas o escribieron ops");
+      await shotAs(p, `${NAME}-mode`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(300);
+      const sel = await selection16();
+      const b4 = (await scrollPos(p, L))?.top ?? -1;
+      expect(NAME, (await toolPressed(p)) === "Seleccionar", `Esc: herramienta «${await toolPressed(p)}»`);
+      expect(NAME, sameSet(sel, [L]), `Esc: selección ${JSON.stringify(sel)}`);
+      expect(NAME, b4 === b3, `Esc reinició el scroll: ${b3} → ${b4}`);
+      expect(NAME, (await selBoxes(p)) > 0, "Esc: la caja de selección no reaparece");
+    },
+    after: closeRotStates,
+  },
+  "scroll-interact-bar": {
+    about: "InteractBar: centrada arriba del canvas, «Interactuar · La rueda desplaza los frames con scroll · Salir» (h-7, Escape, «Volver a Seleccionar»), anuncio en role=status, sin animación con reduced motion; «Salir» vuelve a Seleccionar",
+    run: async (p) => {
+      const NAME = "scroll-interact-bar";
+      const S = `${S16}-bar`;
+      const L = `${S}-list`;
+      await seedRot(p, [s16Screen(S)], [L], [S]);
+      const btn = await p.eval<{ pressed: string | null; keys: string | null } | null>(`(() => { const b = document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Interactuar"]'); return b ? { pressed: b.getAttribute("aria-pressed"), keys: b.getAttribute("aria-keyshortcuts") } : null; })()`);
+      expect(NAME, !!btn && btn.pressed === "false" && btn.keys === "I", `botón de la barra de herramientas: ${JSON.stringify(btn)}`);
+      await interact16(p);
+      await p.wait(200);
+      const bar = await interactBarInfo(p);
+      expect(NAME, !!bar, "no hay InteractBar");
+      if (!bar) return;
+      expect(NAME, Math.abs(bar.cx - bar.canvasCx) <= 2 && Math.abs(bar.top - bar.canvasTop - 12) <= 2, `posición: centro ${bar.cx} vs canvas ${bar.canvasCx}, arriba ${bar.top - bar.canvasTop} px (esperaba 12)`);
+      expect(NAME, bar.label === "Interactuar" && bar.hint === "La rueda desplaza los frames con scroll" && bar.hintShown, `textos: ${JSON.stringify({ label: bar.label, hint: bar.hint, shown: bar.hintShown })}`);
+      expect(NAME, bar.exit.text === "Salir" && Math.round(bar.exit.h) === 28 && bar.exit.keys === "Escape" && bar.exit.tip === "Volver a Seleccionar", `«Salir»: ${JSON.stringify(bar.exit)}`);
+      expect(NAME, bar.status === "Modo Interactuar. La rueda desplaza los frames con scroll; Esc para salir.", `anuncio: «${bar.status}»`);
+      expect(NAME, bar.anim !== "none" && /\banimate-fade-in\b/.test(bar.cls) && /\bmotion-reduce:animate-none\b/.test(bar.cls), `entrada: ${bar.anim} · ${bar.cls}`);
+      expect(NAME, (await toolPressed(p)) === "Interactuar", `herramienta «${await toolPressed(p)}»`);
+      await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await p.wait(100);
+      const reduced = await interactBarInfo(p);
+      await p.send("Emulation.setEmulatedMedia", { features: [] });
+      expect(NAME, reduced?.anim === "none" && reduced?.exitTransition === "none", `reduced motion: animación ${reduced?.anim}, transición de «Salir» ${reduced?.exitTransition}`);
+      await clickEl(p, `document.querySelector('[role="group"][aria-label="Interactuar"] button')`);
+      await p.wait(200);
+      expect(NAME, (await toolPressed(p)) === "Seleccionar" && !(await interactBarInfo(p)), `«Salir»: herramienta «${await toolPressed(p)}», barra ${(await interactBarInfo(p)) ? "visible" : "fuera"}`);
+      expect(NAME, (await selBoxes(p)) > 0, "tras «Salir» la selección no reaparece");
+      await interact16(p);
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "scroll-nested": {
+    about: "Carrusel scroll-x dentro de una lista scroll-y (Interactuar): la rueda horizontal mueve el carrusel, la vertical la lista; con el carrusel en su borde izquierdo, la horizontal va al lienzo",
+    run: async (p) => {
+      const NAME = "scroll-nested";
+      const L = `${S16}-nl`;
+      const C = `${L}-car`;
+      await seedRot(p, [{
+        id: L, type: "frame", name: "Lista", x: 0, y: ROT_Y, width: 340, height: 420, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll-y",
+        children: [
+          { id: C, type: "frame", name: "Carrusel", width: "fill", height: 120, layout: "horizontal", gap: 8, overflow: "scroll-x", children: Array.from({ length: 8 }, (_, i) => ({ id: `${C}-${i}`, type: "rect", name: `Tarjeta ${i}`, width: 140, height: 120, radius: 10, fill: i % 2 ? "#ff7a45" : "#5b4bff" })) },
+          ...s16Rows(L, 12),
+        ],
+      }], [L]);
+      const attrs = await p.eval<(string | null)[]>(`[${S16_EL(L)}, ${S16_EL(C)}].map((e) => e?.getAttribute("data-jav-scroll") ?? null)`);
+      expect(NAME, JSON.stringify(attrs) === JSON.stringify(["y", "x"]), `data-jav-scroll: ${JSON.stringify(attrs)}`);
+      await interact16(p);
+      const z = await zoomOf(p);
+      const c = centre16(await screenRect(p, C));
+      await p.move(c.x, c.y);
+      let cam0 = await camOf(p);
+      await wheel16(p, c.x, c.y, -100, 0);
+      expect(NAME, (await camOf(p)) !== cam0 && (await scrollPos(p, C))?.left === 0, "carrusel en su borde izquierdo: la rueda hacia la izquierda no fue al lienzo");
+      await p.wait(250);
+      const c1 = centre16(await screenRect(p, C));
+      cam0 = await camOf(p);
+      await wheel16(p, c1.x, c1.y, 100, 0);
+      const h = { car: await scrollPos(p, C), list: await scrollPos(p, L) };
+      expect(NAME, Math.abs((h.car?.left ?? -1) - 100 / z) <= 1 && h.list?.top === 0 && (await camOf(p)) === cam0, `rueda horizontal: ${JSON.stringify({ car: h.car?.left, list: h.list?.top })} (esperaba carrusel ${(100 / z).toFixed(2)})`);
+      await p.wait(250);
+      await wheel16(p, c1.x, c1.y, 0, 100);
+      const v = { car: await scrollPos(p, C), list: await scrollPos(p, L) };
+      expect(NAME, Math.abs((v.list?.top ?? -1) - 100 / z) <= 1 && v.car?.left === h.car?.left && (await camOf(p)) === cam0, `rueda vertical: ${JSON.stringify({ car: v.car?.left, list: v.list?.top })} (esperaba lista ${(100 / z).toFixed(2)})`);
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "scroll-link": {
+    about: "Enlaces en Interactuar: cursor pointer; arrastre de 10 px sobre el enlace → pan sin aviso; #faq → «Este enlace funciona en la exportación: «#faq»» + «Copiar enlace»; https → «Enlace a «jav.design/precios»» + «Abrir» (window.open noopener), sin navegar",
+    run: async (p) => {
+      const NAME = "scroll-link";
+      const S = `${S16}-lk`;
+      const LINK = `${S}-link`;
+      const FAQ = `${S}-faq`;
+      await seedRot(p, [s16Screen(S)], [`${S}-list`], [S]);
+      await interact16(p);
+      await p.eval(`(() => { window.__javOpenOrig ??= window.open; window.__javOpened = []; window.open = (...a) => { window.__javOpened.push(a); return null; }; return true; })()`);
+      const href0 = await p.eval<string>("location.href");
+      expect(NAME, (await p.eval<string>(`getComputedStyle(${S16_EL(LINK)}).cursor`)) === "pointer", "el enlace no lleva cursor pointer en Interactuar");
+      await closeToasts(p);
+      // Arrastre de 10 px: pan, sin aviso.
+      const l = centre16(await screenRect(p, LINK));
+      const cam0 = await camOf(p);
+      await mouse(p, "mousePressed", l.x, l.y);
+      await mouse(p, "mouseMoved", l.x + 5, l.y);
+      await mouse(p, "mouseMoved", l.x + 10, l.y);
+      await mouse(p, "mouseReleased", l.x + 10, l.y);
+      await p.wait(400);
+      expect(NAME, (await camOf(p)) !== cam0 && !(await toastText16(p)).includes("Enlace"), `arrastre sobre el enlace: cámara ${(await camOf(p)) === cam0 ? "quieta" : "movida"}, aviso «${await toastText16(p)}»`);
+      const clickAt = async (id: string) => {
+        const q = centre16(await screenRect(p, id));
+        await mouse(p, "mousePressed", q.x, q.y);
+        await mouse(p, "mouseReleased", q.x, q.y);
+        await p.wait(400);
+      };
+      await clickAt(FAQ);
+      const faq = await toastText16(p);
+      expect(NAME, faq.includes("Este enlace funciona en la exportación: «#faq»") && faq.includes("Copiar enlace"), `#faq: «${faq}»`);
+      await shotAs(p, `${NAME}-faq`);
+      await clickAt(LINK);
+      const web = await toastText16(p);
+      expect(NAME, web.includes("Enlace a «jav.design/precios»") && web.includes("Abrir") && !web.includes("#faq"), `https: «${web}» (el aviso nuevo sustituye al anterior)`);
+      expect(NAME, (await p.eval<number>(`window.__javOpened.length`)) === 0, "el enlace se abrió sin pulsar «Abrir»");
+      await clickEl(p, `[...document.querySelectorAll('[role="region"][aria-label="Avisos"] button')].find((b) => b.textContent.trim() === "Abrir")`);
+      const opened = await p.eval<string[][]>(`window.__javOpened`);
+      expect(NAME, opened.length === 1 && opened[0]![0] === "https://jav.design/precios" && opened[0]![1] === "_blank" && /noopener/.test(opened[0]![2] ?? "") && /noreferrer/.test(opened[0]![2] ?? ""), `«Abrir»: window.open ${JSON.stringify(opened)}`);
+      expect(NAME, (await p.eval<string>("location.href")) === href0, "el canvas navegó");
+      expect(NAME, (await takeOps(p)).length === 0, "los clics en enlaces escribieron ops");
+      // Otra vez para la captura con el aviso de https.
+      await clickAt(LINK);
+      await p.move(4, 4);
+    },
+    after: async (p) => {
+      await p.eval(`(() => { if (window.__javOpenOrig) window.open = window.__javOpenOrig; return true; })()`);
+      await closeToasts(p);
+      await closeRotStates(p);
+    },
+  },
+  "scroll-reveal": {
+    about: "Elegir en Capas una fila tapada por el scroll: la lista se desplaza lo mínimo (fila 17 abajo, fila 2 arriba), la caja de selección queda encima del elemento (±1 px), una fila que asoma no mueve nada y la cámara no se mueve",
+    run: async (p) => {
+      const NAME = "scroll-reveal";
+      const L = `${S16}-rv`;
+      const row = (i: number) => `${L}-r${i}`;
+      await seedRot(p, [{
+        id: L, type: "frame", name: "Lista", x: 0, y: ROT_Y, width: 300, height: 300, layout: "vertical", gap: 8, padding: 10, fill: "#ffffff", overflow: "scroll-y",
+        children: Array.from({ length: 20 }, (_, i) => ({ id: row(i), type: "rect", name: `Fila ${i}`, width: 260, height: 40, fill: i === 17 ? "#ff5a6a" : "#3a3a48" })),
+      }], [L]);
+      const cam0 = await camOf(p);
+      const reveal = async (i: number, top: number, what: string) => {
+        await selectLayer(p, row(i), [L]);
+        await p.wait(300);
+        const s = await scrollPos(p, L);
+        expect(NAME, !!s && Math.abs(s.top - top) <= 1, `${what}: scrollTop ${s?.top} (esperaba ${top})`);
+        const r = await screenRect(p, row(i));
+        // Sin los tiradores (también llevan borde de 1,5 px): solo la caja.
+        const box = await p.eval<Rect14[]>(`[...document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\]')].map((b) => { const q = b.getBoundingClientRect(); return { x: q.left, y: q.top, w: q.width, h: q.height }; }).filter((q) => q.w > 12 && q.h > 12)`);
+        expect(NAME, box.length === 1 && near(box[0]!, r), `${what}: caja ${JSON.stringify(box)} ≠ fila ${JSON.stringify(r)}`);
+      };
+      // Fila 17: 10 + 17 × 48 = 826 → 866; vista de 300 → scrollTop 566. Fila 2: 106 (arriba). Fila 8 (394–434) asoma en [106, 406].
+      await reveal(17, 566, "fila 17 (abajo)");
+      await shotAs(p, `${NAME}-row17`);
+      await reveal(2, 106, "fila 2 (arriba)");
+      await reveal(8, 106, "fila 8 (asoma: no se mueve)");
+      expect(NAME, (await camOf(p)) === cam0, "revelar movió la cámara");
+      expect(NAME, (await takeOps(p)).length === 0, "revelar escribió ops");
+      await selectLayer(p, row(17), [L]);
+      await p.tab("Diseño");
+    },
+    after: closeRotStates,
+  },
+  "scroll-positions": {
+    about: "Frame libre scroll-y desplazado 300 px: dibujar con R escribe y de contenido (340); «Alinear arriba» con dos hijos ocultos deja y = 900; insertar un icono desde Librerías cae dentro de la vista",
+    run: async (p) => {
+      const NAME = "scroll-positions";
+      const F = `${S16}-pos`;
+      const kid = (k: string, x: number, y: number, fill: string) => ({ id: `${F}-${k}`, type: "rect", name: k.toUpperCase(), x, y, width: 100, height: 60, fill });
+      await seedRot(p, [{ id: F, type: "frame", name: "Libre", x: 0, y: ROT_Y, width: 300, height: 300, fill: "#fafafa", overflow: "scroll-y", children: [kid("a", 20, 20, "#ffd0c0"), kid("b", 20, 900, "#c0ffd0"), kid("c", 160, 950, "#c0d0ff")] }], [F]);
+      const seeded = new Set([`${F}-a`, `${F}-b`, `${F}-c`]);
+      const kids = async () => (((await rpc<{ nodes: { children?: Record<string, unknown>[] }[] }>("getNodes", { ids: [F], depth: 1 })).nodes[0]?.children ?? []) as Record<string, unknown>[]);
+      // 1. Dibujar.
+      await setScroll(p, F, 300);
+      const fr = await screenRect(p, F);
+      const z = await zoomOf(p);
+      await p.key("r", "KeyR", 82);
+      const sx = fr.x + 40 * z;
+      const sy = fr.y + 40 * z;
+      await mouse(p, "mousePressed", sx, sy);
+      for (let i = 1; i <= 4; i++) await mouse(p, "mouseMoved", sx + 15 * i * z, sy + 10 * i * z);
+      await mouse(p, "mouseReleased", sx + 60 * z, sy + 40 * z);
+      await p.wait(800);
+      const drawn = (await kids()).filter((n) => !seeded.has(String(n.id)));
+      expect(NAME, drawn.length === 1 && drawn[0]!.type === "rect" && Math.abs(Number(drawn[0]!.x) - 40) <= 1 && Math.abs(Number(drawn[0]!.y) - 340) <= 1, `rectángulo dibujado: ${JSON.stringify(drawn.map((n) => ({ id: n.id, x: n.x, y: n.y })))} (esperaba x 40, y 340)`);
+      for (const n of drawn) seeded.add(String(n.id));
+      // 2. Alinear arriba dos hijos fuera de la vista (900 y 950).
+      for (let i = 0; i < 2; i++) await p.key("Escape", "Escape", 27);
+      await selectLayer(p, `${F}-b`, [F]);
+      await selectLayer(p, `${F}-c`, [F], true);
+      await p.wait(200);
+      await setScroll(p, F, 300);
+      await p.tab("Diseño");
+      await takeOps(p);
+      const aligned = await clickEl(p, `document.querySelector('aside button[aria-label="Alinear arriba"]')`);
+      await p.wait(500);
+      const [b, c] = await Promise.all([fxNode(`${F}-b`), fxNode(`${F}-c`)]);
+      expect(NAME, aligned && b.y === 900 && c.y === 900, `alinear arriba: ${JSON.stringify({ aligned, b: b.y, c: c.y })} (esperaba 900 y 900)`);
+      // 3. Insertar un icono desde Librerías con el frame seleccionado y desplazado.
+      for (let i = 0; i < 2; i++) await p.key("Escape", "Escape", 27);
+      await selectLayer(p, F);
+      await setScroll(p, F, 300);
+      await p.tab("Librerías");
+      await setSearch(p, "star");
+      await p.wait(900);
+      const inserted = await clickEl(p, `document.querySelector('[aria-label="Insertar icono star"]')`);
+      await p.wait(700);
+      const icons = (await kids()).filter((n) => !seeded.has(String(n.id)));
+      const ic = icons[0];
+      const s = await scrollPos(p, F);
+      expect(NAME, inserted && icons.length === 1 && ic?.type === "icon", `insertar: ${JSON.stringify(icons.map((n) => ({ id: n.id, type: n.type })))}`);
+      expect(NAME, !!ic && !!s && Number(ic.y) >= s.top && Number(ic.y) + 24 <= s.top + s.ch && Number(ic.x) >= 0 && Number(ic.x) + 24 <= 300, `icono fuera de la vista: ${JSON.stringify({ x: ic?.x, y: ic?.y, scrollTop: s?.top })} (vista y ∈ [${s?.top}, ${(s?.top ?? 0) + (s?.ch ?? 0)}])`);
+      await setSearch(p, "");
+      await backToLayers(p);
+      await p.tab("Diseño");
+    },
+    after: async (p) => {
+      await setSearch(p, "").catch(() => undefined);
+      await backToLayers(p);
+      await closeRotStates(p);
+    },
+  },
+  "scroll-export": {
+    about: "exportHtml y exportReact (Tailwind v4 compilado) de frames scroll-y, scroll-x y scroll en dos iframes: overflow, scrollbar-width thin y scrollWidth/Height · clientWidth/Height iguales al canvas (±1 px)",
+    run: async (p) => {
+      const NAME = "scroll-export";
+      const Y = `${S16}-ex-y`;
+      const X = `${S16}-ex-x`;
+      const B = `${S16}-ex-b`;
+      await seedRot(p, [
+        { id: Y, type: "frame", name: "Lista", x: 0, y: ROT_Y, width: 300, height: 300, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll-y", children: s16Rows(Y, 12) },
+        { id: X, type: "frame", name: "Carrusel", x: 340, y: ROT_Y, width: 300, height: 120, layout: "horizontal", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll-x", children: Array.from({ length: 6 }, (_, i) => ({ id: `${X}-${i}`, type: "rect", width: 120, height: 96, radius: 8, fill: i % 2 ? "#ff7a45" : "#5b4bff" })) },
+        { id: B, type: "frame", name: "Ambos", x: 680, y: ROT_Y, width: 200, height: 200, fill: "#ffffff", overflow: "scroll", children: [{ id: `${B}-big`, type: "rect", x: 0, y: 0, width: 400, height: 400, fill: "#2bd49e" }] },
+      ], [Y]);
+      const WANT = {
+        [Y]: { css: "overflow-x:hidden;overflow-y:auto;scrollbar-width:thin", tw: "overflow-x-hidden overflow-y-auto [scrollbar-width:thin]", ox: "hidden", oy: "auto" },
+        [X]: { css: "overflow-x:auto;overflow-y:hidden;scrollbar-width:thin", tw: "overflow-x-auto overflow-y-hidden [scrollbar-width:thin]", ox: "auto", oy: "hidden" },
+        [B]: { css: "overflow:auto;scrollbar-width:thin", tw: "overflow-auto [scrollbar-width:thin]", ox: "auto", oy: "auto" },
+      };
+      const lines: string[] = [];
+      for (const id of [Y, X, B]) {
+        const w = WANT[id]!;
+        const html = (await rpc<{ html: string }>("exportHtml", { id })).html;
+        const r = await rpc<{ tsx: string; css: string }>("exportReact", { id });
+        expect(NAME, html.includes(w.css), `${id}: exportHtml sin «${w.css}»`);
+        expect(NAME, (jsxClasses(r.tsx)[0] ?? "").includes(w.tw), `${id}: exportReact sin «${w.tw}» en la raíz: «${jsxClasses(r.tsx)[0]}»`);
+        const css = await tailwindFor(jsxClasses(r.tsx), r.css);
+        const m = await exportMetrics(p, html, `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0">${jsxToHtml(r.tsx)}</body></html>`, id);
+        if (!m) {
+          expect(NAME, false, `${id}: no pude pintar las exportaciones`);
+          continue;
+        }
+        for (const [label, got] of [["HTML", m.html], ["React", m.react]] as const) {
+          expect(NAME, got.ox === w.ox && got.oy === w.oy && got.sbw === "thin", `${id} ${label}: overflow ${got.ox}/${got.oy}, scrollbar-width ${got.sbw} (esperaba ${w.ox}/${w.oy}, thin)`);
+          const diff = (["sw", "sh", "cw", "ch"] as const).filter((k) => Math.abs(got[k] - m.canvas[k]) > 1);
+          expect(NAME, diff.length === 0, `${id} ${label}: ${diff.map((k) => `${k} ${got[k]} ≠ canvas ${m.canvas[k]}`).join(", ")}`);
+        }
+        lines.push(`${id.slice(S16.length + 1)} ${m.canvas.sw}×${m.canvas.sh} en ${m.canvas.cw}×${m.canvas.ch}`);
+      }
+      notes[NAME] = `canvas = HTML = React (±1 px): ${lines.join(" · ")}`;
+      await shotAs(p, `${NAME}-render`);
+      await p.eval(`(document.getElementById("__s16cmp")?.remove(), true)`);
+    },
+    after: async (p) => {
+      await p.eval(`(document.getElementById("__s16cmp")?.remove(), true)`);
+      await closeRotStates(p);
+    },
+  },
+  "scroll-screenshot": {
+    about: "jav_screenshot de una lista desplazada 200 px en el canvas: imagen del tamaño del frame, idéntica a la de scroll 0 (sale desde el inicio), aviso con los px ocultos (también el cuerpo de una pantalla) y el scroll del canvas intacto",
+    run: async (p) => {
+      const NAME = "scroll-screenshot";
+      const A = `${S16}-sa`;
+      const B = `${S16}-sb`;
+      await seedRot(p, [s16ShotList(A, 0), s16ShotScreen(B, 400)], [A]);
+      const r0 = await shot16(NAME, { id: A });
+      await setScroll(p, A, 200);
+      const r = await shot16(NAME, { id: A }, `${NAME}-image`);
+      expect(NAME, r?.width === 300 && r?.height === 300, `tamaño ${r?.width}×${r?.height} (esperaba 300×300)`);
+      expect(NAME, !!r && !!r0 && r.data === r0.data, "la captura con la lista desplazada no es igual a la de scroll 0");
+      expect(NAME, r?.warnings?.[0] === `el frame "${A}" tiene ${S16_LIST - 300} px de contenido con scroll que no salen en la captura; repite con expand: true para verlo entero`, `aviso: ${JSON.stringify(r?.warnings)}`);
+      expect(NAME, (await scrollPos(p, A))?.top === 200, `la captura cambió el scroll del canvas: ${(await scrollPos(p, A))?.top}`);
+      const b = await shot16(NAME, { id: B }, `${NAME}-screen`);
+      const hidden = S16_BODY - (600 - 64 - 56);
+      expect(NAME, b?.width === 390 && b?.height === 600, `pantalla ${b?.width}×${b?.height} (esperaba 390×600)`);
+      expect(NAME, (b?.warnings ?? []).includes(`el frame "${B}-body" tiene ${hidden} px de contenido con scroll que no salen en la captura; repite con expand: true para verlo entero`), `aviso del cuerpo: ${JSON.stringify(b?.warnings)}`);
+    },
+    after: closeRotStates,
+  },
+  "scroll-screenshot-rpc": {
+    about: "jav_screenshot: expand con context 40 → EXPAND_IGNORED (una vez, sin desplegar); expand: \"yes\" → sin desplegar; cinco frames con scroll → 3 avisos + «…y 2 más»; la página entera también avisa",
+    run: async (p) => {
+      const NAME = "scroll-screenshot-rpc";
+      const A = `${S16}-ra`;
+      const E = `${S16}-re`;
+      await seedRot(p, [s16ShotList(A, 0), {
+        id: E, type: "frame", name: "Varios", x: 400, y: ROT_Y, width: 600, height: 200, layout: "horizontal", gap: 8,
+        children: Array.from({ length: 5 }, (_, k) => ({ id: `${E}-m${k}`, type: "frame", name: `M${k}`, width: 100, height: 100, layout: "vertical", overflow: "scroll-y", children: [{ id: `${E}-m${k}-in`, type: "rect", width: 100, height: 300, fill: "#cccccc" }] })),
+      }], [A]);
+      const ac = await shot16(NAME, { id: A, expand: true, context: 40 }, `${NAME}-image`);
+      expect(NAME, (ac?.warnings ?? []).filter((w) => w === "expand solo se aplica con id y context 0; se ignoró").length === 1, `context 40 + expand: ${JSON.stringify(ac?.warnings)}`);
+      expect(NAME, ac?.height === 380 && ac?.width === 380, `context 40 + expand desplegó: ${ac?.width}×${ac?.height} (esperaba 380×380)`);
+      const yes = await shot16(NAME, { id: A, expand: "yes" });
+      expect(NAME, yes?.height === 300 && (yes?.warnings ?? []).some((w) => w.includes("repite con expand: true")), `expand "yes": ${yes?.height} · ${JSON.stringify(yes?.warnings)}`);
+      const e = await shot16(NAME, { id: E }, `${NAME}-many`);
+      expect(NAME, (e?.warnings ?? []).length === 4 && e?.warnings?.[3] === "…y 2 más" && e.warnings.slice(0, 3).every((w) => /^el frame "[^"]+-m\d" tiene 200 px/.test(w)), `cinco frames: ${JSON.stringify(e?.warnings)}`);
+      const pg = await shot16(NAME, {});
+      expect(NAME, (pg?.warnings ?? []).some((w) => w.includes(`"${S16}-r`)), `página entera: ${JSON.stringify(pg?.warnings)}`);
+    },
+    after: closeRotStates,
+  },
+  "scroll-screenshot-expand": {
+    about: "jav_screenshot con expand: true: lista con alto = contenido (±1), pantalla = cabecera + cuerpo entero + pie, padre libre crece hasta su hijo con scroll, sin avisos; 30 000 px → EXPAND_CAPPED y MAX_SIDE",
+    run: async (p) => {
+      const NAME = "scroll-screenshot-expand";
+      const A = `${S16}-ea`;
+      const B = `${S16}-eb`;
+      const C = `${S16}-ec`;
+      const D = `${S16}-ed`;
+      const FREE = 8 * 2 + 10 * 40 + 9 * 8; // 488
+      await seedRot(p, [
+        s16ShotList(A, 0),
+        s16ShotScreen(B, 400),
+        { id: C, type: "frame", name: "Libre", x: 900, y: ROT_Y, width: 400, height: 400, fill: "#eeeeee", clip: true, children: [{ id: `${C}-list`, type: "frame", name: "Lista libre", x: 20, y: 100, width: 300, height: 200, layout: "vertical", gap: 8, padding: 8, overflow: "scroll-y", fill: "#ffffff", children: Array.from({ length: 10 }, (_, i) => s16Row(`${C}-r${i}`, i, 40)) }] },
+        { id: D, type: "frame", name: "Enorme", x: 1400, y: ROT_Y, width: 200, height: 300, layout: "vertical", overflow: "scroll-y", fill: "#ffffff", children: [{ id: `${D}-in`, type: "rect", name: "Alto", width: "fill", height: 30000, fill: "#dfe3ff" }] },
+      ], [A]);
+      await setScroll(p, A, 200);
+      const a = await shot16(NAME, { id: A, expand: true }, `${NAME}-list`);
+      expect(NAME, a?.width === 300 && Math.abs((a?.height ?? 0) - S16_LIST) <= 1 && !(a?.warnings ?? []).length, `lista: ${a?.width}×${a?.height} (esperaba 300×${S16_LIST}) · ${JSON.stringify(a?.warnings)}`);
+      const b = await shot16(NAME, { id: B, expand: true }, `${NAME}-screen`);
+      expect(NAME, b?.width === 390 && Math.abs((b?.height ?? 0) - (64 + S16_BODY + 56)) <= 1 && !(b?.warnings ?? []).length, `pantalla: ${b?.width}×${b?.height} (esperaba 390×${64 + S16_BODY + 56}) · ${JSON.stringify(b?.warnings)}`);
+      const c = await shot16(NAME, { id: C, expand: true }, `${NAME}-free`);
+      expect(NAME, Math.abs((c?.height ?? 0) - (100 + FREE)) <= 1, `padre libre: alto ${c?.height} (esperaba ${100 + FREE})`);
+      const d = await shot16(NAME, { id: D, expand: true });
+      expect(NAME, (d?.warnings ?? []).includes("el contenido desplegado pasaba de 20000 px y se cortó") && (d?.height ?? 99999) <= 4000, `30 000 px: ${d?.width}×${d?.height} · ${JSON.stringify(d?.warnings)}`);
+      expect(NAME, (await scrollPos(p, A))?.top === 200, "la captura desplegada cambió el scroll del canvas");
+    },
+    after: closeRotStates,
+  },
+  "scroll-perf": {
+    about: "Lista de 500 hijos en Interactuar: 60 eventos de rueda sin errores de JS; ms por evento (manejador y hasta el fotograma) en report.json (orientativo < 2 ms)",
+    run: async (p) => {
+      const NAME = "scroll-perf";
+      const L = `${S16}-perf`;
+      const kids = Array.from({ length: 500 }, (_, i) => ({ id: `${L}-k${i}`, type: "rect", width: 260, height: 24, radius: 4, fill: i % 2 ? "#E8E6FF" : "#5b4bff" }));
+      await seedRot(p, [{ id: L, type: "frame", name: "500 hijos", x: 0, y: ROT_Y, width: 300, height: 400, layout: "vertical", gap: 4, padding: 8, fill: "#ffffff", overflow: "scroll-y", children: kids }], [L]);
+      await interact16(p);
+      const z = await zoomOf(p);
+      const c = centre16(await screenRect(p, L));
+      const base: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now();
+        await p.move(c.x + (i % 2), c.y);
+        await p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+        base.push(performance.now() - t0);
+      }
+      const baseline = base.reduce((a, b) => a + b, 0) / base.length;
+      // Coste del manejador del canvas: de la captura en el viewport (donde vive el manejador) a la burbuja en su padre.
+      await p.eval(`(() => {
+        window.__javWheelT = [];
+        window.__javWheelIn = () => { window.__javWheel0 = performance.now(); };
+        window.__javWheelOut = () => { window.__javWheelT.push(performance.now() - window.__javWheel0); };
+        window.__javWheelVp = document.querySelector('[aria-label="Canvas de diseño"]');
+        window.__javWheelVp.addEventListener("wheel", window.__javWheelIn, { capture: true, passive: true });
+        window.__javWheelVp.parentElement.addEventListener("wheel", window.__javWheelOut, { passive: true });
+        return true;
+      })()`);
+      const cam0 = await camOf(p);
+      const times: number[] = [];
+      for (let i = 0; i < 60; i++) {
+        const t0 = performance.now();
+        await wheel16(p, c.x, c.y, 0, 40, 0, 0);
+        await p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+        times.push(performance.now() - t0);
+      }
+      const handler = await p.eval<number[]>(`(() => {
+        window.__javWheelVp.removeEventListener("wheel", window.__javWheelIn, { capture: true });
+        window.__javWheelVp.parentElement.removeEventListener("wheel", window.__javWheelOut);
+        return window.__javWheelT;
+      })()`);
+      const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+      const top = (await scrollPos(p, L))?.top ?? -1;
+      notes[NAME] = `manejador: media ${mean(handler).toFixed(2)} ms/evento, máx ${Math.max(...handler).toFixed(2)} ms; hasta el fotograma: media ${mean(times).toFixed(1)} ms, línea base sin rueda ${baseline.toFixed(1)} ms → coste ≈ ${(mean(times) - baseline).toFixed(1)} ms/evento (60 eventos, 501 nodos; orientativo < 2 ms)`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+      expect(NAME, handler.length === 60, `eventos medidos: ${handler.length} de 60`);
+      // El navegador redondea scrollTop a píxeles enteros en cada paso: hasta 1 px de error por evento.
+      expect(NAME, Math.abs(top - (60 * 40) / z) <= 60 && top >= 60 * Math.floor(40 / z) - 1 && (await camOf(p)) === cam0, `scrollTop ${top} (esperaba ≈ ${((60 * 40) / z).toFixed(1)}), cámara ${(await camOf(p)) === cam0 ? "quieta" : "movida"}`);
+      expect(NAME, mean(handler) < 16, `el manejador de la rueda tarda ${mean(handler).toFixed(2)} ms de media (más de un fotograma)`);
+    },
+    after: closeRotStates,
+  },
+  "scroll-narrow": {
+    about: "Panel derecho a 320 px: «Desbordamiento» (también «Scroll en ambos» corto) y su nota sin desbordar; canvas de 400 px con Interactuar: barra de herramientas e InteractBar sin cortarse y sin la pista",
+    run: async (p) => {
+      const NAME = "scroll-narrow";
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      const Y = `${S16}-nw`;
+      const B = `${S16}-nb`;
+      await seedRot(p, [
+        { id: Y, type: "frame", name: "Lista con un nombre bastante largo para el panel", x: 0, y: ROT_Y, width: 300, height: 300, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll-y", children: s16Rows(Y, 10) },
+        { id: B, type: "frame", name: "Ambos", x: 340, y: ROT_Y, width: 200, height: 200, fill: "#ffffff", overflow: "scroll", children: [{ id: `${B}-big`, type: "rect", x: 0, y: 0, width: 400, height: 400, fill: "#2bd49e" }] },
+      ], [B]);
+      await scrollToSection(p, "Auto layout");
+      const both = await p.eval<{ label: string | null; text: string; cut: boolean } | null>(`(() => { const b = document.querySelector('aside button[aria-label^="Desbordar:"]'); if (!b) return null; const s = [...b.querySelectorAll("span")].find((x) => x.textContent.trim()) ?? b; return { label: b.getAttribute("aria-label"), text: b.textContent.trim(), cut: s.scrollWidth > s.clientWidth + 0.5 }; })()`);
+      expect(NAME, both?.label === "Desbordar: scroll en ambos ejes" && both.text === "Desbordar: scroll en ambos" && !both.cut, `«Scroll en ambos» a 320 px: ${JSON.stringify(both)}`);
+      await selectLayer(p, Y);
+      await p.tab("Diseño");
+      await blur14(p);
+      await scrollToSection(p, "Auto layout");
+      const fit = await p.eval<{ panel: number; sw: number; cw: number; outside: string[]; note: string } | null>(`(() => {
+        const s = ${SECTION("Auto layout")};
+        const sc = s?.closest(".overflow-y-auto");
+        if (!s || !sc) return null;
+        const box = sc.getBoundingClientRect();
+        const els = [s.querySelector('button[aria-label^="Desbordar:"]'), ...s.querySelectorAll("p")].filter(Boolean);
+        const outside = els.filter((e) => { const b = e.getBoundingClientRect(); return b.right > box.right + 0.5 || b.left < box.left - 0.5; }).map((e) => e.getAttribute("aria-label") ?? e.textContent.trim());
+        return { panel: Math.round(sc.closest("aside").getBoundingClientRect().width), sw: sc.scrollWidth, cw: sc.clientWidth, outside, note: [...s.querySelectorAll("p")].map((x) => x.textContent.trim()).join(" ") };
+      })()`);
+      expect(NAME, !!fit && fit.panel <= 322 && fit.sw <= fit.cw && fit.outside.length === 0 && fit.note.startsWith("Pruébalo con I"), `Inspector a 320 px: ${JSON.stringify(fit)}`);
+      await shotAs(p, `${NAME}-inspector`);
+      // Canvas de 400 px.
+      const cw0 = await p.eval<number>(`Math.round(document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect().width)`);
+      await p.viewport(WIDTH - (cw0 - 400), HEIGHT);
+      await p.wait(300);
+      const cw = await p.eval<number>(`Math.round(document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect().width)`);
+      expect(NAME, Math.abs(cw - 400) <= 2, `ancho del canvas ${cw} (esperaba 400)`);
+      await interact16(p);
+      await p.wait(200);
+      const bar = await interactBarInfo(p);
+      const tools = await p.eval<{ sw: number; cw: number; outside: string[] } | null>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Herramientas"]');
+        const cv = document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();
+        if (!g) return null;
+        const outside = [...g.querySelectorAll("button")].filter((b) => { const r = b.getBoundingClientRect(); return r.left < cv.left - 0.5 || r.right > cv.right + 0.5; }).map((b) => b.getAttribute("aria-label") ?? "");
+        return { sw: g.scrollWidth, cw: g.clientWidth, outside };
+      })()`);
+      expect(NAME, !!bar && bar.left >= bar.canvasLeft - 0.5 && bar.right <= bar.canvasRight + 0.5 && !bar.hintShown && bar.sw <= bar.cw && bar.exit.text === "Salir", `InteractBar a 400 px: ${JSON.stringify(bar && { left: bar.left, right: bar.right, canvas: [bar.canvasLeft, bar.canvasRight], hint: bar.hintShown, sw: bar.sw, cw: bar.cw })}`);
+      expect(NAME, !!tools && tools.sw <= tools.cw && tools.outside.length === 0, `barra de herramientas a 400 px: ${JSON.stringify(tools)}`);
+      await p.move(4, 4);
+    },
+    after: async (p) => {
+      await p.viewport();
+      await closeRotStates(p);
+    },
+  },
 };
 
 // ——— Ayudantes de los estados de la spec 016 (selección y grupos) ———
@@ -4662,6 +5307,155 @@ async function enter16(p: Page, input: string, value: string) {
   await p.wait(80);
   await p.key("Enter", "Enter", 13);
   await p.wait(500);
+}
+
+// ——— Ayudantes de los estados de la spec 017 (frames con scroll e Interactuar) ———
+
+// Mismo prefijo que `ROT` (definido más abajo): `dropRot` borra lo sembrado con `seedRot`.
+const S16 = "shot-rot-s16";
+/** Elemento del canvas de un nodo (expresión JS). */
+const S16_EL = (id: string) => `document.querySelector('[data-jav-world] [data-jav-id="${id}"]')`;
+const s16Row = (id: string, i: number, h = 48) => ({ id, type: "rect", name: `Fila ${i}`, width: "fill", height: h, radius: 8, fill: i % 2 ? "#E8E6FF" : "#F4F3FF" });
+const s16Rows = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => s16Row(`${prefix}-r${i}`, i));
+/** Pantalla 390 × 600 (clip) con «Lista» fill × fill scroll-y: dos enlaces (https y #faq) y 30 filas de 48 (gap 8, padding 16). */
+const s16Screen = (id: string) => ({
+  id, type: "frame", name: "Pantalla", x: 0, y: ROT_Y, width: 390, height: 600, layout: "vertical", fill: "#ffffff", clip: true,
+  children: [{
+    id: `${id}-list`, type: "frame", name: "Lista", width: "fill", height: "fill", layout: "vertical", gap: 8, padding: 16, overflow: "scroll-y",
+    children: [
+      { id: `${id}-link`, type: "text", name: "Ver precios", text: "Ver precios", fontSize: 18, color: "#0362F3", href: "https://jav.design/precios" },
+      { id: `${id}-faq`, type: "text", name: "FAQ", text: "Ir a FAQ", fontSize: 18, color: "#0362F3", href: "#faq" },
+      ...s16Rows(`${id}-r`, 30),
+    ],
+  }],
+});
+/** Contenido de `s16ShotList` (12 + 20 × 56 + 19 × 8 + 12) y del cuerpo de `s16ShotScreen` (12 + 15 × 56 + 14 × 8 + 12). */
+const S16_LIST = 12 * 2 + 20 * 56 + 19 * 8;
+const S16_BODY = 12 * 2 + 15 * 56 + 14 * 8;
+const s16ShotList = (id: string, x: number) => ({
+  id, type: "frame", name: "Lista", x, y: ROT_Y, width: 300, height: 300, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", overflow: "scroll-y",
+  children: Array.from({ length: 20 }, (_, i) => s16Row(`${id}-r${i}`, i, 56)),
+});
+/** Pantalla 390 × 600: cabecera 64, cuerpo fill scroll-y (15 filas de 56) y pie 56. */
+const s16ShotScreen = (id: string, x: number) => ({
+  id, type: "frame", name: "Pantalla", x, y: ROT_Y, width: 390, height: 600, layout: "vertical", fill: "#f4f4f6",
+  children: [
+    { id: `${id}-head`, type: "rect", name: "Cabecera", width: "fill", height: 64, fill: "#0362F3" },
+    { id: `${id}-body`, type: "frame", name: "Cuerpo", width: "fill", height: "fill", layout: "vertical", gap: 8, padding: 12, overflow: "scroll-y", children: Array.from({ length: 15 }, (_, i) => s16Row(`${id}-b${i}`, i, 56)) },
+    { id: `${id}-foot`, type: "rect", name: "Pie", width: "fill", height: 56, fill: "#1fb98a" },
+  ],
+});
+
+type S16Scroll = { top: number; left: number; maxTop: number; maxLeft: number; ch: number; cw: number };
+/** Scroll de un nodo del canvas (px de contenido). */
+const scrollPos = (p: Page, id: string) =>
+  p.eval<S16Scroll | null>(`(() => { const el = ${S16_EL(id)}; return el ? { top: el.scrollTop, left: el.scrollLeft, maxTop: el.scrollHeight - el.clientHeight, maxLeft: el.scrollWidth - el.clientWidth, ch: el.clientHeight, cw: el.clientWidth } : null; })()`);
+async function setScroll(p: Page, id: string, top: number, left = 0) {
+  await p.eval(`(${S16_EL(id)}?.scrollTo({ top: ${top}, left: ${left}, behavior: "instant" }), true)`);
+  await p.wait(150);
+}
+/** Overflow computado y en línea de un nodo del canvas, `scrollbar-width` en línea y `data-jav-scroll`. */
+const s16Css = (p: Page, id: string) =>
+  p.eval<{ ox: string; oy: string; sbw: string; inline: string; attr: string | null } | null>(
+    `(() => { const el = ${S16_EL(id)}; if (!el) return null; const cs = getComputedStyle(el); return { ox: cs.overflowX, oy: cs.overflowY, sbw: el.style.scrollbarWidth, inline: el.style.overflow, attr: el.getAttribute("data-jav-scroll") }; })()`,
+  );
+/** Nombre accesible del disparador «Desbordamiento» del Inspector. */
+const overflowTrigger = (p: Page) => p.eval<string>(`document.querySelector('aside button[aria-label^="Desbordar:"]')?.getAttribute("aria-label") ?? ""`);
+/** Nota bajo «Desbordamiento» (los `p` de la sección «Auto layout»), o "". */
+const overflowNoteText = (p: Page) => p.eval<string>(`[...((${SECTION("Auto layout")})?.querySelectorAll("p") ?? [])].map((x) => x.textContent.trim()).join(" ")`);
+/** Mismas claves y valores (sin importar el orden). */
+const sameProps = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  JSON.stringify(Object.entries(a).sort(([x], [y]) => x.localeCompare(y))) === JSON.stringify(Object.entries(b).sort(([x], [y]) => x.localeCompare(y)));
+/** Transform del mundo (cámara). */
+const camOf = (p: Page) => p.eval<string>(`document.querySelector('[data-jav-world]').style.transform`);
+/** Evento de rueda real (CDP) con `mod` (1 Alt, 4 ⌘) y espera `wait` ms. */
+async function wheel16(p: Page, x: number, y: number, deltaX: number, deltaY: number, mod = 0, wait = 60) {
+  await p.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX, deltaY, modifiers: mod, pointerType: "mouse" });
+  if (wait) await p.wait(wait);
+}
+/** Cajas de selección y tiradores del Overlay. */
+const selBoxes = (p: Page) => p.eval<number>(`document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\], [data-jav-handle]').length`);
+/** Texto de la pastilla de medidas de un frame con scroll («W × H · Scroll vertical»). */
+const scrollPill = (p: Page) => p.eval<string>(`[...document.querySelectorAll('.tabular-nums')].map((e) => e.textContent.trim()).find((t) => / · Scroll/.test(t)) ?? ""`);
+async function interact16(p: Page) {
+  await blur14(p);
+  await p.key("i", "KeyI", 73);
+  await p.wait(300);
+}
+/** Texto de los avisos (toasts) visibles. */
+const toastText16 = (p: Page) =>
+  p.eval<string>(`[...document.querySelectorAll('[role="region"][aria-label="Avisos"] *')].filter((e) => e.childElementCount === 0 && !e.closest(".sr-only")).map((e) => e.textContent).join(" ")`);
+async function closeToasts(p: Page) {
+  await p.eval(`(document.querySelectorAll('[role="region"][aria-label="Avisos"] button[aria-label="Cerrar aviso"]').forEach((b) => b.click()), true)`);
+  await p.wait(200);
+}
+type S16Bar = {
+  left: number; right: number; top: number; cx: number; sw: number; cw: number; canvasLeft: number; canvasRight: number; canvasTop: number; canvasCx: number;
+  label: string; hint: string; hintShown: boolean; status: string; cls: string; anim: string;
+  exit: { text: string; h: number; keys: string | null; tip: string | null }; exitTransition: string;
+};
+/** Geometría y textos de `InteractBar` frente al canvas, o null si no está. */
+const interactBarInfo = (p: Page) =>
+  p.eval<S16Bar | null>(`(() => {
+    const g = document.querySelector('[role="group"][aria-label="Interactuar"]');
+    if (!g) return null;
+    const r = g.getBoundingClientRect();
+    const cv = document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();
+    const hint = g.querySelector("span[data-tip]");
+    const exit = g.querySelector("button");
+    const er = exit?.getBoundingClientRect();
+    return {
+      left: r.left, right: r.right, top: r.top, cx: r.left + r.width / 2, sw: g.scrollWidth, cw: g.clientWidth,
+      canvasLeft: cv.left, canvasRight: cv.right, canvasTop: cv.top, canvasCx: cv.left + cv.width / 2,
+      label: [...g.querySelectorAll("span")].find((s) => !s.hasAttribute("data-tip") && !s.matches('[role="status"]'))?.textContent.trim() ?? "",
+      hint: hint?.textContent.trim() ?? "", hintShown: !!hint && getComputedStyle(hint).display !== "none",
+      status: g.querySelector('[role="status"]')?.textContent.trim() ?? "",
+      cls: g.className, anim: getComputedStyle(g).animationName,
+      exit: { text: exit?.textContent.trim() ?? "", h: er?.height ?? 0, keys: exit?.getAttribute("aria-keyshortcuts") ?? null, tip: exit?.getAttribute("data-tip") ?? null },
+      exitTransition: exit ? getComputedStyle(exit).transitionProperty : "",
+    };
+  })()`);
+type S16Shot = { data: string; width: number; height: number; warnings?: string[] };
+/** RPC `screenshot` (como jav_screenshot); con `file` guarda el PNG. Un fallo cuenta como comprobación fallida. */
+async function shot16(state: string, params: Record<string, unknown>, file?: string): Promise<S16Shot | null> {
+  try {
+    const r = await rpc<S16Shot>("screenshot", params);
+    if (file) writeFileSync(join(OUT, `${file}.png`), Buffer.from(r.data, "base64"));
+    return r;
+  } catch (err) {
+    expect(state, false, `screenshot ${JSON.stringify(params)} falló: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+type S16Metrics = { ox: string; oy: string; sbw: string; sw: number; sh: number; cw: number; ch: number };
+/**
+ * Pinta el HTML y el React exportados en dos iframes y mide la raíz (overflow, scrollbar-width y áreas de scroll)
+ * frente al nodo del canvas (`scrollWidth`/`clientWidth` ya van en px de contenido: el zoom es un transform del mundo).
+ */
+async function exportMetrics(p: Page, html: string, react: string, id: string) {
+  const plain = html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
+  return p.eval<{ canvas: S16Metrics; html: S16Metrics; react: S16Metrics } | null>(`(async () => {
+    document.getElementById("__s16cmp")?.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "__s16cmp";
+    wrap.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:99999;display:flex;gap:8px;padding:8px;background:#fff;border:1px solid #ccc;pointer-events:none";
+    const frames = ${JSON.stringify([plain, react])}.map((src) => {
+      const f = document.createElement("iframe");
+      f.style.cssText = "width:440px;height:330px;border:0;background:#fff";
+      const loaded = new Promise((r) => f.addEventListener("load", r, { once: true }));
+      f.srcdoc = src;
+      wrap.appendChild(f);
+      return { f, loaded };
+    });
+    document.body.appendChild(wrap);
+    await Promise.all(frames.map((x) => x.loaded));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const m = (el) => { const cs = getComputedStyle(el); return { ox: cs.overflowX, oy: cs.overflowY, sbw: cs.scrollbarWidth, sw: el.scrollWidth, sh: el.scrollHeight, cw: el.clientWidth, ch: el.clientHeight }; };
+    const c = ${S16_EL(id)};
+    const h = frames[0].f.contentDocument.body.firstElementChild?.firstElementChild;
+    const r = frames[1].f.contentDocument.body.firstElementChild;
+    return c && h && r ? { canvas: m(c), html: m(h), react: m(r) } : null;
+  })()`);
 }
 
 /** Fija ajustes del agente en localStorage (preferencias del compositor) y recarga. */
@@ -5783,9 +6577,10 @@ const KEEP_FOCUS = new Set([
   "inspector-strokes",
   "inspector-effects",
   "flip-inspector",
+  "scroll-inspector-menu",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 

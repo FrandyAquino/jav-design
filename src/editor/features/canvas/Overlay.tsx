@@ -9,10 +9,13 @@ import { AgentCursors, agentColor } from "./AgentPresence.tsx";
 import { CORNERS, handlePosition, resizeCursor, rotateCursor, rotateZonePosition, sideHandleRect, visibleHandles, type Corner, type Handle, type Side } from "./handleModel.ts";
 import { transformableIds, unionRect } from "./groupDrag.ts";
 import { formatScale } from "./scaleInput.ts";
+import { InteractBar } from "./InteractBar.tsx";
+import { useRevealSelection } from "./useRevealSelection.ts";
 
 interface Measured {
   /** `o`: caja orientada (gira con el nodo); `r`: AABB visual, para colocar la píldora sin girarla. */
-  selection: { id: string; o: OrientedRect; r: ScreenRect; component: boolean; instance: boolean }[];
+  /** `scroll`: eje de `data-jav-scroll` (frame con scroll), para la pastilla «· Scroll vertical». */
+  selection: { id: string; o: OrientedRect; r: ScreenRect; component: boolean; instance: boolean; scroll: string | null }[];
   hover: OrientedRect | null;
   /** Grupos «entrados» (spec 016 · D6): padre `group` de una capa seleccionada o con hover; caja discontinua. */
   entered: { id: string; o: OrientedRect }[];
@@ -36,6 +39,9 @@ interface OverlayProps {
   scaling?: number | null;
 }
 
+/** Sufijo de la pastilla de medidas de un frame con scroll (spec 017 · D8). */
+const SCROLL_PILL: Record<string, string> = { y: " · Scroll vertical", x: " · Scroll horizontal", both: " · Scroll" };
+
 const IDENTITY: Mat2 = [1, 0, 0, 1];
 const SIDES: readonly Side[] = ["n", "e", "s", "w"];
 const isCorner = (h: Handle): h is Corner => h.length === 2;
@@ -46,6 +52,9 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   const tool = useEditor((s) => s.tool);
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
+  // Interactuar (spec 017 · D4): la selección se conserva pero no se pinta; etiquetas y agentes, sí.
+  const interact = tool === "interact";
+  useRevealSelection();
 
   useEffect(() => {
     const vp = viewportRef.current;
@@ -61,7 +70,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       const next: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [] };
       for (const id of s.selection) {
         const el = nodeEl(id);
-        if (el) next.selection.push({ id, o: orientedRect(el, box, zoom), r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance") });
+        if (el) next.selection.push({ id, o: orientedRect(el, box, zoom), r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance"), scroll: el.getAttribute("data-jav-scroll") });
       }
       if (s.hover && !s.selection.includes(s.hover)) {
         const el = nodeEl(s.hover);
@@ -96,9 +105,9 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   }, [viewportRef]);
 
   const zoom = useEditor.getState().camera.zoom || 1;
-  const single = m.selection.length === 1 && !editingText ? m.selection[0] : null;
+  const single = m.selection.length === 1 && !editingText && !interact ? m.selection[0] : null;
   // Varias capas: caja común (unión de las AABB) de las no bloqueadas ni internas de instancia (D6).
-  const groupIds = !single && !editingText && doc && m.selection.length > 1 ? new Set(transformableIds(doc, m.selection.map((s) => s.id))) : null;
+  const groupIds = !single && !editingText && !interact && doc && m.selection.length > 1 ? new Set(transformableIds(doc, m.selection.map((s) => s.id))) : null;
   const groupSel = groupIds ? m.selection.filter((s) => groupIds.has(s.id)) : [];
   const group = groupSel.length > 1 ? unionRect(groupSel.map((s) => s.r)) : null;
   const shown =
@@ -108,7 +117,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         ? visibleHandles({ absolute: true, internal: false, locked: false, multi: true, tool, editingText: false })
         : { handles: [] as readonly Handle[], rotate: false };
   const groupComponent = groupSel.length > 0 && groupSel.every((s) => s.component || s.instance);
-  const pill = (w: number, h: number) => (scaling !== null ? formatScale(scaling) : rotating !== null ? `${rotating}°` : `${Math.round(w / zoom)} × ${Math.round(h / zoom)}`);
+  const pill = (w: number, h: number, scroll: string | null = null) =>
+    scaling !== null ? formatScale(scaling) : rotating !== null ? `${rotating}°` : `${Math.round(w / zoom)} × ${Math.round(h / zoom)}${(scroll && SCROLL_PILL[scroll]) ?? ""}`;
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -122,7 +132,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
           data-jav-label={l.id}
           data-tip={l.name}
           className={`pointer-events-auto absolute flex min-w-0 items-center gap-1 text-[11px] leading-4 font-medium transition-colors duration-150 motion-reduce:transition-none ${clamped ? "rounded bg-canvas/85 px-1" : "pb-1"} ${
-            l.component ? "text-component" : selection.includes(l.id)
+            l.component ? "text-component" : selection.includes(l.id) && !interact
                 ? "text-accent-soft"
                 : clamped
                   ? "text-muted-hi hover:text-fg"
@@ -137,18 +147,18 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         );
       })}
 
-      {m.entered.map((g) => (
+      {!interact && m.entered.map((g) => (
         <OrientedBox key={g.id} o={g.o} className="border border-dashed border-accent/50" />
       ))}
 
-      {m.hover && <OrientedBox o={m.hover} className="border border-accent/70" />}
+      {m.hover && !interact && <OrientedBox o={m.hover} className="border border-accent/70" />}
 
       {/* Lo que acaba de editar un agente: contorno con su color (el nombre lo lleva su cursor). */}
       {m.flash.map((f) => (
         <OrientedBox key={f.id} o={f.o} className="jav-flash rounded-sm border-2 border-dashed" style={{ borderColor: agentColor(f.agent) }} />
       ))}
 
-      {m.selection.map((s) => (
+      {!interact && m.selection.map((s) => (
         <OrientedBox key={s.id} o={s.o} className={`border-[1.5px] ${s.component || s.instance ? "border-component" : "border-accent"}`} />
       ))}
 
@@ -159,7 +169,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
           className={`absolute rounded px-1.5 py-1 text-[11px] leading-none font-medium tabular-nums ${(single ? single.component || single.instance : groupComponent) ? "bg-component text-canvas" : "bg-accent text-white"}`}
           style={single ? { left: single.r.x + single.r.w / 2, top: single.r.y + single.r.h + 6, transform: "translateX(-50%)" } : { left: group!.x + group!.w / 2, top: group!.y + group!.h + 6, transform: "translateX(-50%)" }}
         >
-          {single ? pill(single.o.w, single.o.h) : pill(group!.w, group!.h)}
+          {single ? pill(single.o.w, single.o.h, single.scroll) : pill(group!.w, group!.h)}
         </div>
       )}
 
@@ -174,6 +184,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
           <Handles handles={shown.handles} rotate={false} w={group.w} h={group.h} m={IDENTITY} />
         </div>
       )}
+
+      {interact && <InteractBar />}
 
       {box && <Box r={box.r} className={box.kind === "marquee" ? "border border-accent/80 bg-accent/8" : "border border-accent bg-accent/10"} />}
 

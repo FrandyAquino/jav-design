@@ -32,3 +32,22 @@ export function combinedCaptureWarnings(styles: readonly CaptureRootStyle[]): st
   const both = styles.some((s) => (active(s.backdropFilter, "none") || active(s.webkitBackdropFilter, "none")) && active(s.mixBlendMode, "normal"));
   return both ? [BACKDROP_BLEND_WARNING] : [];
 }
+
+// ── Frames con scroll (spec 017 · D10) ──────────────────────────────────────
+
+/** Sin `expand`: el frame sale en su inicio. Usa el id (validado por el esquema), nunca el nombre. */
+export const scrollHiddenWarning = (id: string, px: number) =>
+  `el frame "${id}" tiene ${px} px de contenido con scroll que no salen en la captura; repite con expand: true para verlo entero`;
+
+/** Como mucho tres avisos de scroll; el resto se resume en «…y N más». */
+export const MAX_SCROLL_WARNINGS = 3;
+
+export function scrollHiddenWarnings(items: readonly { id: string; px: number }[]): string[] {
+  const out = items.slice(0, MAX_SCROLL_WARNINGS).map((i) => scrollHiddenWarning(i.id, i.px));
+  const rest = items.length - MAX_SCROLL_WARNINGS;
+  if (rest > 0) out.push(`…y ${rest} más`);
+  return out;
+}
+
+/** Con `expand: true`, el contenido desplegado pasaba del tope (`EXPAND_CAP`) por algún eje. */
+export const EXPAND_CAPPED = "el contenido desplegado pasaba de 20000 px y se cortó";

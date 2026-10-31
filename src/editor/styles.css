@@ -109,6 +109,18 @@ select option {
   background: transparent;
 }
 
+/* Frames con scroll del diseño (spec 017 · D3): barra fina del sistema, como en la exportación. Son contenido,
+   no chrome: nodeStyle ya pone scrollbar-width (con él Chromium ignora los ::-webkit-scrollbar de arriba) y
+   scrollbar-color se fija al del sistema para no heredar nunca un color del chrome (es una propiedad heredada). */
+[data-jav-scroll] {
+  scrollbar-color: auto;
+}
+
+/* Herramienta Interactuar (spec 017 · D4): sin estados hover en el modelo; solo los enlaces cambian el cursor. */
+[data-jav-interact] [data-jav-href] {
+  cursor: pointer;
+}
+
 @keyframes jav-flash {
   0% { opacity: 0; }
   12% { opacity: 1; }

@@ -13,6 +13,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
       ["Seleccionar", [{ aria: "V" }]],
       ["Frame, rectángulo, elipse, texto", [{ aria: "F" }, { aria: "R" }, { aria: "O" }, { aria: "T" }]],
       ["Escala", [{ aria: "K" }]],
+      ["Interactuar (probar scroll y enlaces)", [{ aria: "I" }]],
       ["Mover lienzo", [{ aria: "H" }, { text: "Espacio" }]],
     ],
   },
@@ -67,6 +68,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
     items: [
       ["Zoom", [{ text: `${isMac() ? "⌘" : "Ctrl"} + rueda` }, { aria: "Meta+Plus" }, { aria: "Meta+Minus" }]],
       ["Ajustar a pantalla · a la selección", [{ aria: "Shift+1" }, { aria: "Shift+2" }]],
+      ["Desplazar un frame sin salir de diseño", [{ text: `${isMac() ? "⌥" : "Alt"} + rueda` }]],
       ["Página anterior · siguiente", [{ text: "RePág" }, { text: "AvPág" }]],
       ["Mostrar u ocultar paneles", [{ aria: "Meta+\\" }]],
       ["Atajos de teclado", [{ text: "?" }]],

@@ -12,12 +12,14 @@ import { linkOf, usesBlend } from "./exportHtml.ts";
 import { documentFontUsage, fontFaceCss, googleEntries, googleHref } from "./fonts.ts";
 import { locate, walk } from "../model/tree.ts";
 import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
+import { overflowOf } from "../model/overflow.ts";
 import type {
   GradientPaint,
   JavDocument,
   JavNode,
   NodeProps,
   NumValue,
+  Overflow,
   PaintProps,
   ParentLayout,
   Size,
@@ -664,7 +666,7 @@ class Builder {
     const c: string[] = [];
     if (node.visible === false) c.push("hidden");
     if (node.opacity !== undefined && node.opacity < 1) c.push(`opacity-[${node.opacity}]`);
-    if (node.clip) c.push("overflow-hidden");
+    c.push(...overflowClasses(node));
 
     if (node.type === "frame") {
       const layout = node.layout ?? "none";
@@ -796,6 +798,20 @@ const attr = (classes: string[]) => `className="${[...new Set(classes.filter(Boo
  */
 const jsxAttr = (name: string, value: string) => (/["&\\\n\r]/.test(value) ? `${name}={${JSON.stringify(value)}}` : `${name}="${value}"`);
 
+/**
+ * Clases de desbordamiento (spec 017 · D10), las mismas que `nodeStyle` en CSS (D3): `hidden` sale igual que
+ * siempre; el scroll usa `auto` (la barra solo aparece si hay algo que desplazar) y barra fina.
+ */
+const OVERFLOW_CLASSES: Record<Overflow, readonly string[]> = {
+  visible: [],
+  hidden: ["overflow-hidden"],
+  "scroll-y": ["overflow-x-hidden", "overflow-y-auto", "[scrollbar-width:thin]"],
+  "scroll-x": ["overflow-x-auto", "overflow-y-hidden", "[scrollbar-width:thin]"],
+  scroll: ["overflow-auto", "[scrollbar-width:thin]"],
+};
+
+const overflowClasses = (node: JavNode): readonly string[] => OVERFLOW_CLASSES[overflowOf(node)];
+
 interface ComponentSpec {
   id: string;
   fn: string;
@@ -803,7 +819,7 @@ interface ComponentSpec {
 }
 
 const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = [
-  "visible", "opacity", "fill", "stroke", "radius", "shadow", "clip", "layout", "gap", "padding", "align", "justify", "wrap", "theme",
+  "visible", "opacity", "fill", "stroke", "radius", "shadow", "clip", "overflow", "layout", "gap", "padding", "align", "justify", "wrap", "theme",
   "blendMode", "blur", "backdropBlur", "rotation", "flipX", "flipY",
 ];
 

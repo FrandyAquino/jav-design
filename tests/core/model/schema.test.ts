@@ -408,3 +408,51 @@ test("group en validateDocument y repairDocument", () => {
   assert.deepEqual(fixed.pages[0].children[0], { id: "g", type: "group", children: [{ id: "r", type: "rect" }] });
   validateDocument(fixed);
 });
+
+// Spec 017 · D1: overflow (frames con scroll).
+test("overflow: modos válidos, null borra y rechaza valores desconocidos", () => {
+  for (const overflow of ["visible", "hidden", "scroll-x", "scroll-y", "scroll"]) {
+    assert.equal(parseNodeInput({ type: "frame", overflow }).overflow, overflow);
+    assert.deepEqual(parseUpdateProps({ overflow }), { overflow });
+  }
+  assert.deepEqual(parseUpdateProps({ overflow: null, clip: null }), { overflow: null, clip: null });
+  assert.deepEqual(parseUpdateProps({ overflow: "scroll-y", clip: true }), { overflow: "scroll-y", clip: true });
+  // El modelo lo acepta en cualquier nodo; el render solo lo aplica a frames.
+  assert.equal(parseNodeInput({ type: "rect", overflow: "scroll" }).overflow, "scroll");
+  for (const overflow of ["auto", "clip", "scroll-both", "", true, 1]) {
+    assert.throws(() => parseUpdateProps({ overflow }), /overflow/, String(overflow));
+    assert.throws(() => parseNodeInput({ type: "frame", overflow }), /overflow/, String(overflow));
+  }
+});
+
+test("overflow vale en overrides", () => {
+  // Para borrar un override se usa `update` con id `instancia/hijo` (props: null borra), como el resto de props.
+  assert.deepEqual(parseUpdateProps({ overrides: { "card-body": { overflow: "scroll-y" } } }), { overrides: { "card-body": { overflow: "scroll-y" } } });
+  const inst = parseNodeInput({ type: "instance", ref: "card", overflow: "visible", overrides: { "card-body": { overflow: "hidden" } } });
+  assert.equal(inst.overflow, "visible");
+  assert.deepEqual(inst.overrides, { "card-body": { overflow: "hidden" } });
+  assert.throws(() => parseUpdateProps({ overrides: { "card-body": { overflow: "auto" } } }), /overflow/);
+});
+
+test("repairDocument quita un overflow inválido, en nodos y overrides, y conserva clip", () => {
+  const d = doc([
+    { id: "a", type: "frame", clip: true, overflow: "auto" } as unknown as JavNode,
+    { id: "b", type: "frame", overflow: "scroll-y" },
+    { id: "c", type: "instance", ref: "b", overrides: { x: { overflow: "sideways", clip: true } } } as unknown as JavNode,
+  ]);
+  const dropped = repairDocument(d);
+  assert.deepEqual(dropped, ["a.overflow", "c/x.overflow"]);
+  const [a, b, c] = d.pages[0]!.children;
+  assert.deepEqual(a, { id: "a", type: "frame", clip: true });
+  assert.equal(b!.overflow, "scroll-y");
+  assert.deepEqual(c!.overrides, { x: { clip: true } });
+});
+
+test("documento con clip: true (forma antigua) valida y repairDocument no lo cambia", () => {
+  const old = doc([{ id: "f", type: "frame", clip: true, children: [{ id: "g", type: "frame", clip: false }] }]);
+  const before = structuredClone(old);
+  validateDocument(old);
+  assert.deepEqual(repairDocument(old), []);
+  assert.deepEqual(old, before);
+  assert.ok(!("overflow" in old.pages[0]!.children[0]!));
+});

@@ -1,4 +1,4 @@
-import { Bot, Circle, Frame, Hand, MousePointer2, Scaling, ScanEye, Square, Type } from "lucide-react";
+import { Bot, Circle, Frame, Hand, MousePointer2, Pointer, Scaling, ScanEye, Square, Type } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { useEditor, type Tool } from "../../state/store.ts";
@@ -11,6 +11,7 @@ const TOOLS: { id: Tool; icon: typeof Frame; label: string; key: string }[] = [
   { id: "ellipse", icon: Circle, label: "Elipse", key: "O" },
   { id: "text", icon: Type, label: "Texto", key: "T" },
   { id: "scale", icon: Scaling, label: "Escala", key: "K" },
+  { id: "interact", icon: Pointer, label: "Interactuar", key: "I" },
   { id: "hand", icon: Hand, label: "Mano", key: "H" },
 ];
 

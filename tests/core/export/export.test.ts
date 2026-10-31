@@ -791,3 +791,20 @@ test("exportReact: un frame sin layout colocado con x/y dentro de otro sin layou
   assert.match(cls, /\babsolute\b/);
   assert.doesNotMatch(cls, /\brelative\b/);
 });
+
+test("export HTML: una lista scroll-y sale con overflow-y:auto y barra fina (spec 017 · D3)", () => {
+  const doc = withScreen([
+    {
+      id: "t7-list",
+      type: "frame",
+      layout: "vertical",
+      width: 200,
+      height: 120,
+      overflow: "scroll-y",
+      children: Array.from({ length: 6 }, (_, i) => ({ id: `t7-row-${i}`, type: "rect" as const, width: 200, height: 40, fill: "#EEEEEE" })),
+    } as JavNode,
+  ]);
+  const html = exportHtml(doc, "t7-screen");
+  assert.match(html, /overflow-x:hidden;overflow-y:auto;scrollbar-width:thin/);
+  assert.doesNotMatch(html, /overscroll-behavior/);
+});

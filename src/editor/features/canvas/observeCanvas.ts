@@ -35,6 +35,8 @@ export function observeCanvas(viewport: HTMLElement, measure: () => number | voi
       s.presence !== prev.presence || s.editingText !== prev.editingText) invalidate();
   });
   viewport.addEventListener("load", invalidate, true);
+  // `scroll` no burbujea: en captura, el de cualquier frame con scroll del mundo re-mide el Overlay (spec 017 · D8).
+  world?.addEventListener("scroll", invalidate, { capture: true, passive: true });
   document.fonts.addEventListener("loadingdone", invalidate);
   invalidate();
   return () => {
@@ -45,6 +47,7 @@ export function observeCanvas(viewport: HTMLElement, measure: () => number | voi
     mutation.disconnect();
     resize.disconnect();
     viewport.removeEventListener("load", invalidate, true);
+    world?.removeEventListener("scroll", invalidate, { capture: true });
     document.fonts.removeEventListener("loadingdone", invalidate);
   };
 }

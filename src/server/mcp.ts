@@ -214,6 +214,7 @@ server.registerTool(
       "x/y/width/height siguen siendo la caja sin girar. Para voltear como en Figma, alterna flip y cambia el signo de rotation.\n" +
       "- absolute:true saca un hijo del flujo de un auto layout (se coloca con x/y); minWidth/maxWidth/minHeight/maxHeight limitan el tamaño; " +
       "justify \"around\" y align \"baseline\"; constraintX/constraintY solo afectan al redimensionar en el editor. Guía: jav_get_guidelines(\"layout\").\n" +
+      "- overflow \"scroll-y\" | \"scroll-x\" | \"scroll\" hace scroll en un frame de tamaño fijo; \"hidden\" recorta (igual que clip: true). Guía: jav_get_guidelines(\"layout\").\n" +
       "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,
@@ -339,12 +340,14 @@ server.registerTool(
     description:
       "Captura PNG de un nodo renderizado en el editor (requiere el editor abierto), aunque esté en otra página; la vista del usuario no cambia. " +
       "Sin id captura la página entera (page, o la activa; context se ignora). context (px de canvas, 0–800) incluye lo que rodea al nodo " +
-      "para ver cómo encaja con sus vecinos; el texto indica dónde queda el nodo en la imagen. Úsalo para verificar cada sección que construyas.",
+      "para ver cómo encaja con sus vecinos; el texto indica dónde queda el nodo en la imagen. Úsalo para verificar cada sección que construyas. " +
+      "Los frames con scroll (overflow) salen en su posición inicial; expand: true (con id y sin context) despliega su contenido.",
     inputSchema: {
       id: z.string().optional().describe("Nodo a capturar; sin id, la página entera"),
       page,
       scale: z.number().min(0.25).max(3).optional(),
       context: z.number().int().min(0).max(800).optional().describe("Px de canvas alrededor del nodo para ver sus vecinos (0–800)"),
+      expand: z.boolean().optional().describe("Despliega los frames con scroll del nodo para ver su contenido entero (solo con id y context 0)"),
     },
   },
   async (args) => {

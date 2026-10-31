@@ -1,13 +1,19 @@
 import { ArrowDown, ArrowRight, Square } from "lucide-react";
 import type { JavNode, NodeProps, NumValue } from "../../../core/model/types.ts";
-import { updateNode } from "../../services/net.ts";
+import { overflowOf, overflowPatch } from "../../../core/model/overflow.ts";
+import { sendOps, updateNode } from "../../services/net.ts";
+import { useEditor } from "../../state/store.ts";
+import { isMac } from "../../ui/tooltipModel.ts";
+import { OVERFLOW_OPTIONS, inheritedOverflow, overflowNote } from "./overflowOptions.ts";
 import { JUSTIFY_OPTIONS, alignOptions } from "./autoLayoutOptions.ts";
 import { Field, Grid, NumberInput, Section, Segmented, SelectInput, Switch, TextInput } from "../../ui/fields.tsx";
 
-/** «Auto layout» de un frame: dirección, gap, padding, alineación, envolver y recorte. */
+/** «Auto layout» de un frame: dirección, gap, padding, alineación, envolver y desbordamiento. */
 export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
   const commit = (props: Partial<Record<keyof NodeProps, unknown>>) => updateNode(id, props);
+  const doc = useEditor((st) => st.doc);
   const layout = node.layout ?? "none";
+  const note = overflowNote(node, isMac());
   return (
     <Section title="Auto layout">
       <Segmented
@@ -44,7 +50,26 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
         </>
       )}
       {layout === "none" && <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />}
-      <Switch label="Recortar contenido" tip="Oculta lo que sobresale del frame" checked={!!node.clip} onChange={(v) => commit({ clip: v || null })} />
+      <SelectInput
+        label="Desbordar"
+        value={overflowOf(node)}
+        options={OVERFLOW_OPTIONS}
+        // Un lote con nombre; `inherited` evita que «Sin recortar» en un hijo de instancia deje un recorte del componente.
+        onChange={(mode) => doc && sendOps([{ op: "update", id, props: overflowPatch(mode, inheritedOverflow(doc, id)) }], "Desbordamiento")}
+      />
+      {note && (
+        <p className="text-[11px] leading-snug text-muted">
+          {note.parts.map((p, i) =>
+            typeof p === "string" ? (
+              p
+            ) : (
+              <kbd key={i} className="rounded border border-line px-1 font-mono text-[11px] text-muted-hi">
+                {p.key}
+              </kbd>
+            ),
+          )}
+        </p>
+      )}
     </Section>
   );
 }

@@ -410,3 +410,38 @@ test("exportHtml de un grupo: rejilla en el grupo y celda 1/1 en los hijos", asy
   assert.match(html, /position:relative;grid-area:1 \/ 1;justify-self:start;align-self:start;width:20px/);
   assert.match(html, /grid-area:1 \/ 1;justify-self:start;align-self:start;margin-left:30px;margin-top:4px/);
 });
+
+test("desbordamiento (spec 017 · D3): CSS por modo, overflow gana a clip y el texto no hace scroll", async () => {
+  const { cssText } = await import("../../../src/core/render/style.ts");
+  const css = (props: Partial<JavNode>, type: JavNode["type"] = "frame") =>
+    cssText(nodeStyle(doc(), { id: "f", type, width: 200, height: 100, ...props } as JavNode, "root"));
+  const tail = (s: string) => s.replace(/^.*?height:100px;?/, "");
+  assert.equal(tail(css({})), "");
+  assert.equal(tail(css({ overflow: "visible" })), "");
+  assert.equal(tail(css({ clip: true })), "overflow:hidden");
+  assert.equal(tail(css({ overflow: "hidden" })), "overflow:hidden");
+  assert.equal(tail(css({ overflow: "scroll-y" })), "overflow-x:hidden;overflow-y:auto;scrollbar-width:thin");
+  assert.equal(tail(css({ overflow: "scroll-x" })), "overflow-x:auto;overflow-y:hidden;scrollbar-width:thin");
+  assert.equal(tail(css({ overflow: "scroll" })), "overflow:auto;scrollbar-width:thin");
+  // `overflow` manda sobre `clip`, también para soltar el recorte.
+  assert.equal(tail(css({ clip: true, overflow: "scroll-y" })), "overflow-x:hidden;overflow-y:auto;scrollbar-width:thin");
+  assert.equal(tail(css({ clip: true, overflow: "visible" })), "");
+  // Solo frames e instancias hacen scroll: el resto recorta.
+  const text = nodeStyle(doc(), { id: "t", type: "text", width: 200, height: 40, overflow: "scroll-y" } as JavNode, "root");
+  assert.equal(text.overflow, "hidden");
+  assert.equal(text.overflowY, undefined);
+  assert.equal(text.scrollbarWidth, undefined);
+  assert.equal(nodeStyle(doc(), { id: "r", type: "rect", overflow: "scroll" } as JavNode, "root").overflow, "hidden");
+  // Nunca `overscroll-behavior` (la web decide; en el canvas la rueda la gobierna D5).
+  assert.doesNotMatch(css({ overflow: "scroll" }), /overscroll/);
+});
+
+test("instancia con scroll: la raíz expandida lleva el CSS del modo (override de la instancia)", () => {
+  const d = doc([
+    { id: "card", type: "frame", reusable: true, width: 200, height: 100, children: [{ id: "card-t", type: "text", text: "Hola" }] },
+  ]);
+  const inst = expandInstance(d, { id: "i", type: "instance", ref: "card", overflow: "scroll-y" } as JavNode)!;
+  const s = nodeStyle(d, inst, "root");
+  assert.equal(s.overflowY, "auto");
+  assert.equal(s.scrollbarWidth, "thin");
+});
