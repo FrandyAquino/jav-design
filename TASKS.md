@@ -79,7 +79,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Tipo `group` real (sin layout propio) además de "Envolver en frame" (⌘⌥G).
 - [x] Seleccionar similares; edición de propiedades en selección múltiple desde el Inspector.
 
-### 1.8 Frames con scroll e Interactuar · `core` `editor` `server` `export` · hecho (pendiente de commit), spec 017
+### 1.8 Frames con scroll e Interactuar · `core` `editor` `server` `export` · hecho (f51bba7), spec 017
 - [x] `overflow` (`hidden`, `scroll-y`, `scroll-x`, `scroll`) con `clip: true` como forma canónica de recortar; «Desbordamiento» en el Inspector.
 - [x] Herramienta Interactuar (I): rueda con enganche, flechas, enlaces con aviso; ⌥ + rueda en diseño.
 - [x] Exportación HTML y React con scroll; `jav_screenshot` con aviso de contenido oculto y `expand: true`.
