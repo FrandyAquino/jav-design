@@ -104,9 +104,9 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [ ] "Deshacer todo lo que hizo el agente" en un encargo (punto de control).
 - [ ] Compositor: arreglar el selector de modelo recortado ("So…") en paneles estrechos.
 
-### 2.4 Estilos predefinidos · `server` `core` · hecho (pendiente de commit, spec 018)
-- [x] Catálogo de estilos visuales (arquetipos: editorial, técnico, bento, dashboard…) que el agente consulta y aplica. (pendiente de commit, spec 018)
-- [x] Herramienta MCP para listar y cargar un estilo con sus parámetros (fuentes, colores, imágenes). (pendiente de commit, spec 018)
+### 2.4 Estilos predefinidos · `server` `core` · hecho en 1de1771
+- [x] Catálogo de estilos visuales (arquetipos: editorial, técnico, bento, dashboard…) que el agente consulta y aplica.
+- [x] Herramienta MCP para listar y cargar un estilo con sus parámetros (fuentes, colores, imágenes).
 
 ---
 
