@@ -456,3 +456,9 @@ test("documento con clip: true (forma antigua) valida y repairDocument no lo cam
   assert.deepEqual(old, before);
   assert.ok(!("overflow" in old.pages[0]!.children[0]!));
 });
+
+test("padding: una forma no admitida dice qué formas valen (no «Invalid input»)", () => {
+  assert.throws(() => parseUpdateProps({ padding: [0, 64, 32] }), /padding: usa un número, \[vertical, horizontal\] o \[arriba, derecha, abajo, izquierda\]/);
+  assert.deepEqual(parseUpdateProps({ padding: [0, 64] }), { padding: [0, 64] });
+  assert.deepEqual(parseUpdateProps({ padding: "$space" }), { padding: "$space" });
+});

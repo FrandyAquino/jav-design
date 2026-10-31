@@ -566,3 +566,26 @@ test("batch: fill con capas en un texto o icono → aviso; fill string no avisa"
     "op[3] · «i1»: un icono se pinta con color; fill con capas no se ve",
   ]);
 });
+
+test("searchNodes: solo con type lista todos los nodos de ese tipo; sin query ni type sigue fallando", async () => {
+  await rpc.batch({ ops: [{ op: "insert", node: frame("card") }, { op: "insert", node: { type: "rect", id: "dot", width: 4, height: 4 } }] });
+  const frames = await rpc.searchNodes({ query: "", type: "frame", page: "*" });
+  assert.deepEqual((at(frames, "results") as { id: string }[]).map((r) => r.id), ["card"]);
+  const noQuery = await rpc.searchNodes({ type: "rect" });
+  assert.deepEqual((at(noQuery, "results") as { id: string }[]).map((r) => r.id), ["dot"]);
+  await assert.rejects(rpc.searchNodes({ query: "" }), /query/);
+  await assert.rejects(rpc.searchNodes({}), /query/);
+});
+
+test("getNodes: depth fuera de rango se recorta a 0–10 en vez de fallar", async () => {
+  // Cadena de 12 frames: con depth 50 solo baja 10 niveles.
+  let node: Record<string, unknown> = frame("f12");
+  for (let i = 11; i >= 0; i--) node = { ...frame(`f${i}`, { layout: "vertical" }), children: [node] };
+  await rpc.batch({ ops: [{ op: "insert", node }] });
+  const levels = (n: { children?: unknown[] }): number => (n.children?.length ? 1 + levels(n.children[0] as { children?: unknown[] }) : 0);
+  const deep = at(await rpc.getNodes({ ids: ["f0"], depth: 50 }), "nodes", 0) as { children?: unknown[] };
+  assert.equal(levels(deep), 10);
+  const negative = at(await rpc.getNodes({ ids: ["f0"], depth: -3 }), "nodes", 0) as { children?: unknown[]; childCount?: number };
+  assert.equal(negative.children, undefined);
+  assert.equal(negative.childCount, 1);
+});

@@ -167,7 +167,7 @@ server.registerTool(
       docId,
       page,
       ids: z.array(z.string()).optional(),
-      depth: z.number().int().min(0).max(10).optional(),
+      depth: z.number().optional().describe("Niveles de hijos (0–10, se recorta; por defecto 2)"),
       resolveInstances: z.boolean().optional(),
     },
   },
@@ -180,7 +180,7 @@ server.registerTool(
     description: "Busca nodos por nombre, texto o id (sin distinguir mayúsculas) en una página; page \"*\" busca en todas. Cada resultado trae su page. Filtra opcionalmente por tipo.",
     inputSchema: {
       docId,
-      query: z.string(),
+      query: z.string().optional().describe("Texto a buscar; puede ir vacío si filtras por type (lista todos los de ese tipo)"),
       type: z.enum(["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance"]).optional(),
       page: z.string().optional().describe('Página: id, nombre o "*" para todas; por defecto la activa'),
     },
@@ -345,8 +345,8 @@ server.registerTool(
     inputSchema: {
       id: z.string().optional().describe("Nodo a capturar; sin id, la página entera"),
       page,
-      scale: z.number().min(0.25).max(3).optional(),
-      context: z.number().int().min(0).max(800).optional().describe("Px de canvas alrededor del nodo para ver sus vecinos (0–800)"),
+      scale: z.number().optional().describe("Escala de la imagen (0.25–3, se recorta)"),
+      context: z.number().optional().describe("Px de canvas alrededor del nodo para ver sus vecinos (0–800, se recorta)"),
       expand: z.boolean().optional().describe("Despliega los frames con scroll del nodo para ver su contenido entero (solo con id y context 0)"),
     },
   },

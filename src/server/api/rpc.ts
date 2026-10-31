@@ -375,7 +375,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async getNodes(p) {
       const id = docId(p);
       const doc = await store.get(id);
-      const depth = typeof p.depth === "number" ? p.depth : 2;
+      // El MCP ya no rechaza depth fuera de rango (los agentes piden 12 o 20): aquí se recorta.
+      const depth = typeof p.depth === "number" && Number.isFinite(p.depth) ? Math.min(Math.max(Math.trunc(p.depth), 0), 10) : 2;
       const ids = Array.isArray(p.ids) ? (p.ids as string[]) : null;
       // Sin ids: raíces de la página. Con ids (globales), `page` no filtra pero se valida igual.
       const page = pageFor(doc, id, p);
@@ -393,8 +394,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async searchNodes(p) {
       const id = docId(p);
       const doc = await store.get(id);
-      const q = str(p.query, "query").toLowerCase();
       const type = typeof p.type === "string" ? p.type : null;
+      // Con type, query puede ir vacía: «todas las imágenes» es una búsqueda legítima.
+      const q = (type && (p.query === undefined || p.query === "") ? "" : str(p.query, "query")).toLowerCase();
       const pages = p.page === "*" ? doc.pages : [pageFor(doc, id, p)];
       const hits: { id: string; type: string; name?: string; text?: string; parent: string | null; page: string }[] = [];
       for (const page of pages) {
@@ -528,7 +530,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         throw new Error("el editor no está abierto; abre http://localhost:4573 (o npm run dev) para poder hacer capturas");
       }
       const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 0.25), 3) : 1;
-      // Px de canvas alrededor del nodo; se acota también en el MCP (zod) y en el editor.
+      // Px de canvas alrededor del nodo; el MCP ya no lo rechaza: se acota aquí y en el editor.
       const context = typeof p.context === "number" && Number.isFinite(p.context) ? Math.min(Math.max(Math.round(p.context), 0), 800) : 0;
       // Solo un booleano `true` cuenta ("yes", 1… se tratan como no pedido); fuera de id + context 0 se ignora con aviso.
       const wantsExpand = p.expand === true;

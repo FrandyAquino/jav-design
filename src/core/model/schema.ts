@@ -73,6 +73,8 @@ const strokeSides = z
     SIDES_MESSAGE,
   );
 
+// Los agentes prueban la forma CSS de 3 valores; sin este mensaje solo verían «Invalid input».
+const PADDING_MESSAGE = "usa un número, [vertical, horizontal] o [arriba, derecha, abajo, izquierda]";
 const SRC_MESSAGE = "src inválido: usa https://…, data:image/…;base64 o una ruta relativa";
 const src = z.string().refine(isSafeSrc, SRC_MESSAGE);
 
@@ -236,7 +238,7 @@ export const propsShape = {
   overflow: z.enum(["visible", "hidden", "scroll-x", "scroll-y", "scroll"]),
   layout: z.enum(["none", "horizontal", "vertical"]),
   gap: num,
-  padding: z.union([num, z.tuple([num, num]), z.tuple([num, num, num, num])]),
+  padding: z.union([num, z.tuple([num, num]), z.tuple([num, num, num, num])], { error: PADDING_MESSAGE }),
   align: z.enum(["start", "center", "end", "stretch", "baseline"]),
   justify: z.enum(["start", "center", "end", "between", "around"]),
   wrap: z.boolean(),
