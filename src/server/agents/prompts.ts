@@ -79,7 +79,7 @@ export function contextBlock(ctx: AgentContext): string {
   return `[Contexto de Jav Design · documento: ${ctx.docName} (${ctx.docId})${page} · selección: ${sel}]`;
 }
 
-/** Etiqueta de la captura automática de la selección (spec 020 · D6). */
+/** Etiqueta de la captura automática de la selección (spec 022 · D6). */
 export const SELECTION_LABEL = "captura de la selección al enviar (estado antes del turno)";
 
 /**
@@ -100,7 +100,7 @@ export function criticAttachments(attachments: readonly ChatAttachment[] | undef
   return (attachments ?? []).filter((a) => a.source !== "selection");
 }
 
-/** Estado que se empuja al hilo al interrumpir (spec 020 · D5). */
+/** Estado que se empuja al hilo al interrumpir (spec 022 · D5). */
 export const INTERRUPT_STATUS = "Interrumpido · cambio de rumbo";
 
 /** Texto fijo que precede al mensaje del turno que interrumpe a otro (D5). */
@@ -129,7 +129,7 @@ export function guardSkillBody(body: string): string {
 
 /**
  * Texto del turno: contexto, adjuntos, bloque de skill (D4) y mensaje. Sin skill ni interrupción es idéntico al de
- * antes de la spec 020. Con skill y sin texto, el mensaje es «Aplica la skill «x» a la selección.». Con
+ * antes de la spec 022. Con skill y sin texto, el mensaje es «Aplica la skill «x» a la selección.». Con
  * `interrupt`, el mensaje empieza por `INTERRUPT_PREFIX`. Lanza si el nombre de la skill no es válido.
  */
 export function turnMessage(
@@ -150,7 +150,7 @@ export function criticSkillNote(skill: string | undefined): string {
   return skill ? criticSkillLine(skill) : "";
 }
 
-// ── Trabajo en paralelo (spec 017 · D7) ───────────────────────────────
+// ── Trabajo en paralelo (spec 021 · D7) ───────────────────────────────
 
 export interface GroupBriefInput {
   mode: GroupMode;

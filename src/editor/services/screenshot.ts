@@ -425,7 +425,7 @@ export async function captureSelection(): Promise<(CaptureBlob & { id: string })
   return out;
 }
 
-// ── Captura de la selección al enviar (spec 020 · D6) ───────────────────────
+// ── Captura de la selección al enviar (spec 022 · D6) ───────────────────────
 
 /** Margen (px de canvas) alrededor de la caja común y lado máximo de la imagen (px). */
 export const SELECTION_MARGIN = 16;

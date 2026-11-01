@@ -77,7 +77,7 @@ function Details({ view, onNewConversation, close }: { view: MeterView; onNewCon
 }
 
 /**
- * Medidor de uso de la conversación (spec 020 · D2) para la cabecera del chat. No pinta nada si el hilo no tiene
+ * Medidor de uso de la conversación (spec 022 · D2) para la cabecera del chat. No pinta nada si el hilo no tiene
  * datos de uso. Necesita un ancestro `@container` (la raíz de `AgentChat`, ancho del panel): por debajo de 330 px
  * solo queda el anillo, así el panel por defecto (340) enseña «anillo + 38 %» y a 320 la cabecera no se desborda. `onNewConversation`: lo mismo que el botón «Nueva conversación» de la cabecera.
  */

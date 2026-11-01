@@ -17,7 +17,7 @@ import {
 } from "../../core/agents/skills.ts";
 
 /**
- * Skills del usuario (spec 020 · D4): `<dir>/<nombre>/SKILL.md` o `<dir>/<nombre>.md`, un solo nivel.
+ * Skills del usuario (spec 022 · D4): `<dir>/<nombre>/SKILL.md` o `<dir>/<nombre>.md`, un solo nivel.
  * Son datos de la persona que van al turno por stdin; aquí solo se leen con cuidado:
  * - la ruta sale siempre del propio listado de la carpeta, nunca del nombre que llega del cliente;
  * - `lstat` antes de nada: enlaces simbólicos y lo que no es archivo regular se rechazan;

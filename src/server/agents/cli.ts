@@ -43,7 +43,7 @@ export interface TurnArgsInput {
   prompt: string;
   /** Turno de plan: solo lectura. */
   planning?: boolean;
-  /** Agente en paralelo (spec 017 · D5): `toolsFor` le quita deshacer, kits, estilos y documentos. Solo quita. */
+  /** Agente en paralelo (spec 021 · D5): `toolsFor` le quita deshacer, kits, estilos y documentos. Solo quita. */
   grouped?: boolean;
   /** Sesión a reanudar; se descarta si no pasa `safeSession`. */
   session?: string;

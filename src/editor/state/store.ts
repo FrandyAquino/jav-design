@@ -139,7 +139,7 @@ export interface DocInfo {
 
 export type InspectorTab = "design" | "variables" | "agent";
 
-/** Skills del menú `/` (spec 020 · D4): la última lista que mandó el servidor (`agent:skills`). Sin cuerpos. */
+/** Skills del menú `/` (spec 022 · D4): la última lista que mandó el servidor (`agent:skills`). Sin cuerpos. */
 export interface SkillsState {
   list: SkillInfo[];
   /** Carpeta de las skills propias en el servidor (`~/.jav-design/skills` o `JAV_SKILLS_DIR`). */

@@ -4,7 +4,7 @@ import { JavValidationError, validateDocument } from "../model/schema.ts";
 import { createDocumentDelta } from "./documentDelta.ts";
 
 /**
- * Punto de control (spec 020 · D7): deshacer solo lo que hizo un agente durante un encargo.
+ * Punto de control (spec 022 · D7): deshacer solo lo que hizo un agente durante un encargo.
  *
  * `recordCommit` guarda, por unidad tocada (nodo, variable, eje de tema, página), su valor **base**
  * (antes del primer commit del agente que la tocó; `null` = no existía) y el **último valor del

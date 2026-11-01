@@ -1,4 +1,4 @@
-// Auditoría de punta a punta de los límites de la 2.1 (spec 017 · D4, D5, D9, T14) y de las variantes de la 2.2 (spec 019 · V6, V7, V9, T15): `createAgentsRpc` +
+// Auditoría de punta a punta de los límites de la 2.1 (spec 021 · D4, D5, D9, T14) y de las variantes de la 2.2 (spec 019 · V6, V7, V9, T15): `createAgentsRpc` +
 // `createLauncher` + runner real con `launch` sustituido + RPC real sobre un `DocStore` temporal, y el
 // manejador HTTP real para Host/Origin/cabecera. Cada prueba es un ataque concreto y lo que lo para.
 import assert from "node:assert/strict";
@@ -267,7 +267,7 @@ test("agent:send no cuela `group` ni `agentName`: el hilo nuevo no tiene zona ni
     const victim = ctx.runner.threads.get(g.agents[0]!.threadId)!;
     const received: SendInput[] = [];
     const agents = Object.create(ctx.runner) as TestRunner;
-    // messages.ts usa `submit` (spec 020 · D5: puede responder `agent:queued`).
+    // messages.ts usa `submit` (spec 022 · D5: puede responder `agent:queued`).
     agents.submit = async (input: SendInput) => {
       received.push(input);
       return ctx.runner.submit(input);

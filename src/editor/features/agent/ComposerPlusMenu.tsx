@@ -9,7 +9,7 @@ import { SUGGESTIONS } from "./roles.ts";
 export const MENU_ITEM =
   "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
-/** Motivo por el que «Varios agentes…» no está disponible (spec 017 · «Lanzar varios agentes» 1). */
+/** Motivo por el que «Varios agentes…» no está disponible (spec 021 · «Lanzar varios agentes» 1). */
 export const MULTI_NEEDS_NEW = "Empieza una conversación nueva para lanzar varios agentes";
 
 export interface ComposerPlusMenuProps {
@@ -93,7 +93,7 @@ export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onC
             <span className="flex-1">Enviar la selección como contexto</span>
             {prefs.withSelection && <Check size={14} className="text-accent-soft" />}
           </button>
-          {/* Spec 020 · D6: solo tiene sentido si la selección viaja como contexto. */}
+          {/* Spec 022 · D6: solo tiene sentido si la selección viaja como contexto. */}
           <button
             role="menuitemcheckbox"
             aria-checked={capture.checked}

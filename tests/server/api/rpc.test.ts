@@ -537,7 +537,7 @@ test("batch: fill con capas en un texto o icono → aviso; fill string no avisa"
   ]);
 });
 
-// ── Zonas de agentes en paralelo (spec 017 · D4 · T5) ──────────────────
+// ── Zonas de agentes en paralelo (spec 021 · D4 · T5) ──────────────────
 
 const NOVA = "Nova · Diseñador";
 const ZONE = { zoneId: "z1", name: "Nova · Cabecera" };
@@ -684,7 +684,7 @@ test("zona: «Tú», otro agente u otro documento → todo como antes", async ()
   await rpc.batch({ agent: NOVA, ops: [{ op: "update", id: "h1", props: { height: 60 } }] });
 });
 
-// ── Documento del grupo (spec 017 · D4): la zona no se escapa cambiando de documento ──────────────────
+// ── Documento del grupo (spec 021 · D4): la zona no se escapa cambiando de documento ──────────────────
 
 const OTHER_DOC_MSG = "Nova solo puede trabajar en «Prueba»: es el documento de su trabajo en paralelo.";
 const DOCUMENTS_MSG = "Mientras trabaja en paralelo, Nova no puede abrir, crear ni importar documentos ni subir fuentes: el documento activo es de todos.";

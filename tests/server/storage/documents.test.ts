@@ -157,7 +157,7 @@ test(".jav-state.json con basura no rompe init", async () => {
   assert.equal(s.activePage("ok"), "");
 });
 
-// ── Spec 020 · D7: evento committed y commitIf ─────────────────────────────
+// ── Spec 022 · D7: evento committed y commitIf ─────────────────────────────
 
 test("committed: commit, undo y redo emiten firma, antes y después", async () => {
   const s = await store();

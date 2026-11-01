@@ -5,7 +5,7 @@ import { parseVariantPicked, type VariantPicked } from "../../core/agents/varian
 import type { Zone } from "../../core/agents/zones.ts";
 import { GroupCapError } from "./queue.ts";
 
-// Consultas sobre los hilos de grupo y los jueces de variantes (specs 017 y 019): zona, documento del grupo,
+// Consultas sobre los hilos de grupo y los jueces de variantes (specs 021 y 019): zona, documento del grupo,
 // firmas del chat, solo lectura, tope de 6 trabajando y reserva de nombres. Funciones puras sobre los hilos del
 // runner (que las expone con los mismos nombres); sin estado global.
 

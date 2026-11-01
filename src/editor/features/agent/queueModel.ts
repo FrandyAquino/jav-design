@@ -1,5 +1,5 @@
 /**
- * Cola de mensajes del compositor (spec 020 · D5 y Experiencia 4). Puro: `QueueList` pinta `queueView`,
+ * Cola de mensajes del compositor (spec 022 · D5 y Experiencia 4). Puro: `QueueList` pinta `queueView`,
  * `Composer` decide el botón Enviar con `sendState` y el teclado con `composerKeyAction`. La cola vive en el
  * servidor (`ChatThread.queue`); aquí solo se deriva la vista y los textos.
  */

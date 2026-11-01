@@ -202,7 +202,7 @@ export function sendToAgent(input: {
   attachments?: ChatAttachment[];
   /** Nombres propios ya validados (`parseAgentNames`); vacío = los del banco. */
   agentNames?: string[];
-  /** Skill elegida con `/` (solo el nombre: el servidor lee el cuerpo al enviar). Spec 020 · D4. */
+  /** Skill elegida con `/` (solo el nombre: el servidor lee el cuerpo al enviar). Spec 022 · D4. */
   skill?: string;
   delivery?: Delivery;
 }): string {
@@ -259,7 +259,7 @@ async function sniffType(blob: Blob): Promise<AttachmentType | null> {
 }
 export const stopAgent = (threadId: string) => send({ type: "agent:stop", threadId });
 
-// ── Chat más completo (spec 020) ──
+// ── Chat más completo (spec 022) ──
 
 type AgentQueuedListener = (ref: string, threadId: string, queueId: string) => void;
 const agentQueuedListeners = new Set<AgentQueuedListener>();
@@ -313,7 +313,7 @@ export function onAgentReverted(listener: AgentRevertedListener): () => void {
   return () => agentRevertedListeners.delete(listener);
 }
 
-// ── Varios agentes (spec 017 · D12) ──
+// ── Varios agentes (spec 021 · D12) ──
 
 /** `ref` del último `agent:launch`: solo su `agent:launched` abre el primer agente del grupo. */
 let pendingLaunchRef = "";

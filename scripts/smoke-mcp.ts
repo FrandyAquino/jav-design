@@ -122,7 +122,7 @@ const ENV = { ...baseEnv, JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS } as Record
 children.push(spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], { cwd: ROOT, env: ENV, stdio: "ignore", detached: true }));
 await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado");
 
-// RPC directo, como lo haría un cliente local sin navegador (spec 017: los métodos de agentes solo van por aquí).
+// RPC directo, como lo haría un cliente local sin navegador (spec 021: los métodos de agentes solo van por aquí).
 async function rawRpc(port: number, method: string, params: Record<string, unknown>) {
   const res = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
     method: "POST",
@@ -741,7 +741,7 @@ const readNames = (await readClient.listTools()).tools.map((t) => t.name);
 check(readNames.includes("jav_list_styles") && readNames.includes("jav_get_style") && !readNames.includes("jav_apply_style"), "JAV_ALLOWED_TOOLS de lectura ofrece list/get y no jav_apply_style", readNames);
 await readClient.close();
 
-// ---------- 9. Agentes en paralelo (spec 017 · D9) ----------
+// ---------- 9. Agentes en paralelo (spec 021 · D9) ----------
 // No lanza agentes reales (costaría dinero y depende de tener claude/codex): comprueba registro, rechazos y
 // que ningún rechazo deja contenedores. El lanzamiento real lo cubren las pruebas del lanzador y del runner.
 console.log("\n· Agentes en paralelo");

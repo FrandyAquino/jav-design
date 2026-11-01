@@ -2,7 +2,7 @@ import { agentLabel, MAX_QUEUE, type ChatThread, type CheckpointInfo, type Queue
 import { MAX_RUNNING_GROUP_AGENTS } from "../../core/agents/group.ts";
 import { builtinSkill, isSkillName, SKILL_ERRORS } from "../../core/agents/skills.ts";
 
-// Cola de mensajes, interrupción, skills y ganchos del punto de control del chat (spec 020 · D4, D5, D7).
+// Cola de mensajes, interrupción, skills y ganchos del punto de control del chat (spec 022 · D4, D5, D7).
 // Lo que no necesita el estado del runner vive aquí para que runner.ts no siga creciendo; la máquina de
 // estados (cuándo se desencola, se pausa o se interrumpe) sigue en el runner, que es dueño de los procesos.
 

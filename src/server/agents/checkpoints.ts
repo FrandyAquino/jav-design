@@ -12,7 +12,7 @@ import {
 import { COMMITTED_EVENT, type CommittedEvent, type DocStore } from "../storage/documents.ts";
 
 /**
- * Puntos de control del chat (spec 020 · D7): «Deshacer lo que hizo Nova».
+ * Puntos de control del chat (spec 022 · D7): «Deshacer lo que hizo Nova».
  *
  * Un **encargo** va de `open` (la persona envía) a `close` (el hilo vuelve a idle/error). Mientras está
  * abierto, cada `committed` firmado con una de sus firmas se registra con `recordCommit` en el punto de

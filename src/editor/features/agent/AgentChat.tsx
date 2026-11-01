@@ -38,7 +38,7 @@ export function AgentChat() {
   const threads = useEditor((s) => s.threads);
   const activeId = useEditor((s) => s.activeThread);
   const thread = activeId ? threads[activeId] : undefined;
-  // Modo grupo del compositor (spec 017): borrador del lanzador o null. Aquí y no en el compositor para que
+  // Modo grupo del compositor (spec 021): borrador del lanzador o null. Aquí y no en el compositor para que
   // sobreviva a la vista de actividad. Solo existe en una conversación nueva: abrir una lo cierra.
   const [multi, setMulti] = useState<LaunchDraft | null>(null);
   useEffect(() => {
@@ -76,7 +76,7 @@ export function AgentChat() {
       return next;
     });
 
-  // Campana (spec 020 · D3; bloqueada por el sistema = BellOff en el tono apagado de siempre con el motivo). El permiso del sistema no avisa al cambiar; se vuelve a pintar tras pedirlo.
+  // Campana (spec 022 · D3; bloqueada por el sistema = BellOff en el tono apagado de siempre con el motivo). El permiso del sistema no avisa al cambiar; se vuelve a pintar tras pedirlo.
   const [, rerender] = useState(0);
   const perm = permission();
   const bell = bellView(prefs.notify, perm);

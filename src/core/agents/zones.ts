@@ -6,7 +6,7 @@ import type { VariablesPatch } from "../model/themes.ts";
 import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
 
 /**
- * Zonas de agentes en paralelo (spec 017 · D4): un agente de grupo solo puede cambiar lo que hay dentro
+ * Zonas de agentes en paralelo (spec 021 · D4): un agente de grupo solo puede cambiar lo que hay dentro
  * de su contenedor reservado. Todo es puro: el RPC calcula el lote con `applyOps` y, antes de hacer
  * commit, pregunta aquí si algo se salió. Si hay cualquier violación, el lote entero se rechaza.
  *

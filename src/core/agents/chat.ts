@@ -127,12 +127,12 @@ export interface ChatItem {
   ref?: string;
   /** Imágenes adjuntas a un mensaje del usuario (metadatos validados por el servidor). */
   attachments?: ChatAttachment[];
-  /** Skill que eligió la persona para este mensaje (solo el nombre; el cuerpo nunca se guarda). Spec 020 · D4. */
+  /** Skill que eligió la persona para este mensaje (solo el nombre; el cuerpo nunca se guarda). Spec 022 · D4. */
   skill?: string;
   at: string;
 }
 
-/* ───────────── Uso: tokens, contexto y coste (spec 020 · D1) ───────────── */
+/* ───────────── Uso: tokens, contexto y coste (spec 022 · D1) ───────────── */
 
 /**
  * Último total conocido de una sesión del proveedor. Claude (`result.modelUsage`) y Codex (`turn.completed.usage`)
@@ -161,7 +161,7 @@ export interface ThreadUsage {
   context?: { tokens: number; window?: number; role: AgentRole; model?: string; approx?: true };
 }
 
-/* ───────────── Cola de mensajes (spec 020 · D5) ───────────── */
+/* ───────────── Cola de mensajes (spec 022 · D5) ───────────── */
 
 export interface QueuedMessage {
   /** "q" + base36. */
@@ -181,7 +181,7 @@ export interface QueuedMessage {
 
 export const MAX_QUEUE = 5;
 
-/* ───────────── Puntos de control (spec 020 · D7) ───────────── */
+/* ───────────── Puntos de control (spec 022 · D7) ───────────── */
 
 /** Resumen de un punto de control; los valores guardados solo viven en el servidor. */
 export interface CheckpointInfo {
@@ -213,7 +213,7 @@ export interface ChatThread {
   reviewLeft?: number;
   /** @deprecated Solo para leer historiales antiguos (sumaba acumulados); usa `usage` y `usageOf`. */
   costUsd?: number;
-  /** Tokens, contexto y coste (spec 020 · D1). */
+  /** Tokens, contexto y coste (spec 022 · D1). */
   usage?: ThreadUsage;
   /** Mensajes en espera mientras el agente trabaja (D5). No sobreviven a un reinicio del servidor. */
   queue?: QueuedMessage[];
@@ -226,7 +226,7 @@ export interface ChatThread {
   /** Plan propuesto (modo "planificar primero"): ready = terminado, esperando aprobación. */
   pendingPlan?: { role: AgentRole; task: string; rounds: number; ready: boolean };
   /**
-   * Agentes en paralelo (spec 017): este hilo es uno de los N de un lanzamiento. No hay «hilo de grupo»;
+   * Agentes en paralelo (spec 021): este hilo es uno de los N de un lanzamiento. No hay «hilo de grupo»;
    * la vista de grupo se deriva de los hilos. Fija su contenedor (zona), su color y sus herramientas.
    */
   group?: ThreadGroup;
@@ -330,7 +330,7 @@ export interface ChatAttachment {
   bytes: number;
   /** Nombre limpio (`cleanAttachmentName`); es dato, no instrucciones. */
   name: string;
-  /** `selection`: captura automática de la selección al enviar (spec 020 · D6). */
+  /** `selection`: captura automática de la selección al enviar (spec 022 · D6). */
   source: AttachmentSource;
 }
 

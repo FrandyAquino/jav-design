@@ -7,7 +7,7 @@ import { MAX_WAIT_SECONDS, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, t
 import type { EditorBridge } from "./rpc.ts";
 
 // Métodos RPC con los que un agente externo (Claude Code / Codex conectado al MCP de Jav) lanza, sigue y
-// detiene diseñadores en paralelo (spec 017 · D9), y pide y elige variantes (spec 019 · V9). Lanzan procesos con las cuentas de la persona: aquí van
+// detiene diseñadores en paralelo (spec 021 · D9), y pide y elige variantes (spec 019 · V9). Lanzan procesos con las cuentas de la persona: aquí van
 // los controles 1–3 (sin recursión, quién, límites); presupuesto, reloj y contenedores los pone el lanzador.
 // Solo por `POST /api/rpc`: no hay mensaje WS para estos métodos.
 

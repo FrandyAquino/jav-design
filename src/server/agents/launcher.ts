@@ -39,7 +39,7 @@ import {
 
 export { runState, type AgentRunState, type PickResult, type VariantsStatus };
 
-// Lanzador de agentes en paralelo (spec 017 · D9, D11): lo comparten el editor (`agent:launch`) y el MCP
+// Lanzador de agentes en paralelo (spec 021 · D9, D11): lo comparten el editor (`agent:launch`) y el MCP
 // (`spawnAgents`). Orden fijo: validar → límites → nombres → colores → adjuntos → contenedores en UN lote →
 // `sendGrouped` por agente (con su reloj, si es MCP). Si el lote de contenedores falla, no se lanza a nadie; si falla
 // un agente después, se detiene y quita a los lanzados y se quitan los contenedores con otro lote firmado igual (ni

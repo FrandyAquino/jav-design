@@ -4597,9 +4597,9 @@ const STATES: Record<string, ShotState> = {
     },
     after: closeRotStates,
   },
-  // ——— Spec 017 · agentes en paralelo (T12) ———
+  // ——— Spec 021 · agentes en paralelo (T12) ———
   "agent-multi-empty": {
-    about: "Lanzador vacío (spec 017): Repartir, 3 agentes, partes y encargo vacíos → Lanzar deshabilitado «Escribe el encargo»",
+    about: "Lanzador vacío (spec 021): Repartir, 3 agentes, partes y encargo vacíos → Lanzar deshabilitado «Escribe el encargo»",
     run: async (p) => {
       await openLauncher(p, { mode: "split", count: 3 });
       const r = await launcherInfo(p);
@@ -4710,7 +4710,7 @@ const STATES: Record<string, ShotState> = {
       await p.wait(250);
       const r = await multiItem(p);
       expect("agent-plus-multi", !!r && !r.disabled, `«Varios agentes…»: ${JSON.stringify(r)}`);
-      // Orden real del menú + (ComposerPlusMenu): … · Enviar la selección como contexto · Captura automática al enviar (spec 020) · Varios agentes…
+      // Orden real del menú + (ComposerPlusMenu): … · Enviar la selección como contexto · Captura automática al enviar (spec 022) · Varios agentes…
       expect("agent-plus-multi", !!r && r.after === "Captura automática al enviar" && r.before === "Enviar la selección como contexto", `va después de «${r?.before}» · «${r?.after}»`);
     },
   },
@@ -5195,13 +5195,13 @@ const STATES: Record<string, ShotState> = {
       await dropVariantFrames([VAR_E2E, ...e2eVarFrames]);
     },
   },
-  // ——— Spec 020 · Chat más completo (estados en states020, más abajo) ———
-  ...states020(),
+  // ——— Spec 022 · Chat más completo (estados en states022, más abajo) ———
+  ...states022(),
 };
 
-// ——— Ayudantes de los estados de la spec 017 (agentes en paralelo) ———
+// ——— Ayudantes de los estados de la spec 021 (agentes en paralelo) ———
 
-/** Estados de las specs 017 y 019: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
+/** Estados de las specs 021 y 019: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
 const GROUP_STATE = /^(agent-(multi|group|plus-multi|launch-e2e|variants)|canvas-menu-variants)/;
 const SHOT_LANDING = "shot-landing";
 const GROUP_ZONES = ["shot-zone-c0", "shot-zone-c1", "shot-zone-c2"];
@@ -5449,7 +5449,7 @@ function groupBarInfo(p: Page) {
  */
 function writeFakeClis(dir: string, control: string) {
   mkdirSync(dir, { recursive: true });
-  // Claude simulado en Node (spec 020): sin `FAKE_CONTROL` hace lo de siempre (8 s y una respuesta). Con él, un
+  // Claude simulado en Node (spec 022): sin `FAKE_CONTROL` hace lo de siempre (8 s y una respuesta). Con él, un
   // estado puede pedir otra espera, lotes por RPC firmados como el agente (JAV_AGENT_NAME del --mcp-config, como
   // haría el MCP) y un registro de cada llamada (firma, stdin recortado) para comprobar lo que llegó.
   const claude = `#!/usr/bin/env node
@@ -6756,7 +6756,7 @@ function emptyChatInfo(p: Page) {
 }
 
 /**
- * Comprueba el compositor: el modelo (`span[data-model]`) ni se trunca ni lleva «…» (spec 020 · D8: la escalera
+ * Comprueba el compositor: el modelo (`span[data-model]`) ni se trunca ni lleva «…» (spec 022 · D8: la escalera
  * baja a la etiqueta corta o al icono, nunca a «So…»), la píldora no recorta su contenido, los botones de la
  * derecha que tocan (`need`: Enviar en reposo; Detener con el agente trabajando; Detener + «Poner en cola» si
  * además hay texto) están dentro y ningún control de la fila se sale del compositor.
@@ -6874,10 +6874,10 @@ function seedMarkdownThread(file: string) {
   writeFileSync(file, JSON.stringify(threads, null, 2));
 }
 
-// ——— Spec 020 · Chat más completo ———
+// ——— Spec 022 · Chat más completo ———
 
-/** Estados de la spec 020: enganchan el WebSocket (`__javInject`), siembran sus hilos y usan los CLI simulados. */
-const S020_STATE = /^agent-(usage|notify|slash|queue|interrupt|capture|checkpoint|composer-matrix|narrow-020|bell|plus-capture|empty-slash)/;
+/** Estados de la spec 022: enganchan el WebSocket (`__javInject`), siembran sus hilos y usan los CLI simulados. */
+const S022_STATE = /^agent-(usage|notify|slash|queue|interrupt|capture|checkpoint|composer-matrix|narrow-020|bell|plus-capture|empty-slash)/;
 /** Control del Claude simulado (ver writeFakeClis) y registro de sus llamadas; los fija el arranque. */
 let FAKE_CONTROL = "";
 let FAKE_LOG = "";
@@ -6931,8 +6931,8 @@ function thread020(id: string, agentName: string, o: { provider?: "claude" | "co
   };
 }
 
-/** Hilos sembrados de la spec 020 (como los guarda el runner; cola y puntos de control se simulan en el editor). */
-function threads020(docId: string): Record<string, unknown>[] {
+/** Hilos sembrados de la spec 022 (como los guarda el runner; cola y puntos de control se simulan en el editor). */
+function threads022(docId: string): Record<string, unknown>[] {
   return [
     thread020(U_OK, "Lía", { usage: usage020(76_000) }),
     thread020(U_WARN, "Bruno", { usage: usage020(172_000) }),
@@ -6978,7 +6978,7 @@ function seedSkills(dir: string) {
 }
 
 /** Fija lo que hará el Claude simulado en sus próximas llamadas (null = comportamiento de siempre). */
-function control020(o: { sleep?: number; gap?: number; batches?: object[][]; reply?: string } | null) {
+function control022(o: { sleep?: number; gap?: number; batches?: object[][]; reply?: string } | null) {
   if (!o) {
     rmSync(FAKE_CONTROL, { force: true });
     return;
@@ -6991,8 +6991,8 @@ function fakeLog(): { agent?: string; resume?: boolean; stdin?: string; batch?: 
   return readFileSync(FAKE_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
 
-/** Simula un `agent:thread` de un hilo sembrado de la spec 020 con cambios encima. */
-async function inject020(p: Page, id: string, patch: Record<string, unknown> = {}) {
+/** Simula un `agent:thread` de un hilo sembrado de la spec 022 con cambios encima. */
+async function inject022(p: Page, id: string, patch: Record<string, unknown> = {}) {
   const t = SHOT_THREADS.get(id);
   if (!t) throw new Error(`hilo sembrado desconocido: ${id}`);
   // «Trabajando · 42s»: el contador cuenta desde el último mensaje, y los sembrados son de 2001.
@@ -7041,7 +7041,7 @@ async function openThread020(p: Page, id: string) {
 }
 
 /** Preferencias del chat (claves de primer nivel y ajustes de un proveedor); AgentChat las lee al montarse. */
-async function prefs020(p: Page, top: Record<string, unknown>, settings?: { provider: "claude" | "codex"; patch: Record<string, unknown> }) {
+async function prefs022(p: Page, top: Record<string, unknown>, settings?: { provider: "claude" | "codex"; patch: Record<string, unknown> }) {
   await p.eval(`(() => {
     const k = "jav.agent.prefs";
     const prefs = { ...JSON.parse(localStorage.getItem(k) ?? "{}"), ...${JSON.stringify(top)} };
@@ -7064,13 +7064,13 @@ async function type020(p: Page, text: string) {
   await p.wait(200);
 }
 /** Enter (o ⌘↵) en el compositor con el foco dentro, como lo pulsaría la persona. */
-async function enter020(p: Page, mod = 0) {
+async function enter022(p: Page, mod = 0) {
   await p.eval(`(() => { document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.focus(); return true; })()`);
   await p.keyMod("Enter", "Enter", 13, mod);
 }
 
 /** Espera a que `expr` (en la página) sea verdadero; false si no llega a tiempo. */
-async function until020(p: Page, expr: string, ms: number) {
+async function until022(p: Page, expr: string, ms: number) {
   for (let t = 0; t < ms; t += 200) {
     if (await p.eval<boolean>(`(() => { try { return !!(${expr}); } catch { return false; } })()`)) return true;
     await p.wait(200);
@@ -7093,7 +7093,7 @@ function receivedThread(p: Page, id: string) {
 async function send020(p: Page, text: string): Promise<string> {
   const mark = await receivedMark(p);
   await type020(p, text);
-  await enter020(p);
+  await enter022(p);
   const started = await waitReceived<{ threadId: string }>(p, "agent:started", 8000, mark);
   if (!started) throw new Error(`el servidor no confirmó el envío de «${text}» (agent:started)`);
   return started.threadId;
@@ -7113,7 +7113,7 @@ const MOCK_NOTIFICATION = (permission: "granted" | "denied" | "default", away = 
   return true;
 })()`;
 const RESTORE_NOTIFICATION = `(() => { if (window.__javNativeNotification) window.Notification = window.__javNativeNotification; delete document.hasFocus; return true; })()`;
-const notes020 = (p: Page) => p.eval<{ title: string; body: string; tag: string }[]>(`(window.__javNotes ?? []).map((n) => ({ title: n.title, body: n.body, tag: n.tag }))`);
+const notes022 = (p: Page) => p.eval<{ title: string; body: string; tag: string }[]>(`(window.__javNotes ?? []).map((n) => ({ title: n.title, body: n.body, tag: n.tag }))`);
 
 /** Opciones del menú `/` por grupo: nombre, deshabilitada y motivo. */
 function slashInfo(p: Page) {
@@ -7132,7 +7132,7 @@ async function openSlash(p: Page, text: string, fresh = true) {
   if (fresh) await openNewChat(p);
   await type020(p, "");
   await type020(p, text);
-  await until020(p, `document.querySelector('[role="listbox"][aria-label="Skills"] [role="option"], [role="listbox"][aria-label="Skills"] [role="status"]')`, 3000);
+  await until022(p, `document.querySelector('[role="listbox"][aria-label="Skills"] [role="option"], [role="listbox"][aria-label="Skills"] [role="status"]')`, 3000);
   await p.wait(250);
 }
 
@@ -7199,13 +7199,13 @@ let cpName = "";
 
 /** Encargo E2E: el Claude simulado hace 3 lotes firmados y la barra aparece al terminar. */
 async function runCheckpointTask(p: Page, state: string, text: string, fill: string, thread?: string) {
-  control020({ sleep: 1, gap: 500, batches: CP_BATCHES(fill), reply: "Pinté la tarjeta y añadí dos insignias." });
+  control022({ sleep: 1, gap: 500, batches: CP_BATCHES(fill), reply: "Pinté la tarjeta y añadí dos insignias." });
   const before = fakeLog().length;
   const id = await send020(p, text);
   if (thread) expect(state, id === thread, `el segundo encargo abrió otra conversación (${id} ≠ ${thread})`);
-  const done = await until020(p, `[...document.querySelectorAll("button")].some((b) => b.textContent.trim().startsWith("Deshacer lo que hizo") && b.getAttribute("aria-disabled") !== "true")`, 30_000);
+  const done = await until022(p, `[...document.querySelectorAll("button")].some((b) => b.textContent.trim().startsWith("Deshacer lo que hizo") && b.getAttribute("aria-disabled") !== "true")`, 30_000);
   expect(state, done, "la barra «Deshacer lo que hizo …» no apareció (o siguió deshabilitada) al terminar el encargo");
-  control020(null);
+  control022(null);
   const t = await receivedThread(p, id);
   const calls = fakeLog().slice(before);
   const name = t?.agentName ?? "";
@@ -7227,7 +7227,7 @@ const MATRIX_PERMS = [
   { name: "Crítico ↻3", review: 3, plan: false, permissions: { level: "design", export: false, remoteImages: false } },
 ];
 
-function states020(): Record<string, ShotState> {
+function states022(): Record<string, ShotState> {
   return {
     // — Uso (D2) —
     "agent-usage": {
@@ -7367,16 +7367,16 @@ function states020(): Record<string, ShotState> {
         await resetGroupThreads(p, []);
         await p.eval(MOCK_NOTIFICATION("granted", true));
         await p.tab("Diseño");
-        await inject020(p, N_THREAD, { status: "running" });
+        await inject022(p, N_THREAD, { status: "running" });
         await p.wait(400);
         const reply = "He terminado: el login cabe en 390 px y el botón principal mide 48 px.";
         const t = SHOT_THREADS.get(N_THREAD)!;
-        await inject020(p, N_THREAD, { status: "idle", items: [...(t.items as object[]), { id: 3, kind: "assistant", role: "designer", text: reply, at: new Date().toISOString() }] });
+        await inject022(p, N_THREAD, { status: "idle", items: [...(t.items as object[]), { id: 3, kind: "assistant", role: "designer", text: reply, at: new Date().toISOString() }] });
         await p.wait(600);
         const toasts = await toastInfo(p);
         expect("agent-notify-toast", toasts.texts.includes("Vera terminó · «Login móvil»"), `avisos: ${JSON.stringify(toasts.texts)}`);
         expect("agent-notify-toast", toasts.buttons.includes("Ver"), `el aviso no tiene «Ver»: ${JSON.stringify(toasts.buttons)}`);
-        const notes = await notes020(p);
+        const notes = await notes022(p);
         expect("agent-notify-toast", notes.length === 1, `notificaciones del sistema: ${JSON.stringify(notes)}`);
         const n = notes[0];
         expect("agent-notify-toast", n?.title === "Vera terminó" && n.body === "Login móvil" && n.tag === `jav-${N_THREAD}`, `notificación del sistema: ${JSON.stringify(n)}`);
@@ -7397,17 +7397,17 @@ function states020(): Record<string, ShotState> {
         await resetGroupThreads(p, []);
         await p.eval(MOCK_NOTIFICATION("granted", true));
         await p.tab("Diseño");
-        for (const m of N_MEMBERS) await inject020(p, m.id, { status: "running" });
+        for (const m of N_MEMBERS) await inject022(p, m.id, { status: "running" });
         await p.wait(300);
-        for (const m of N_MEMBERS.slice(0, 2)) await inject020(p, m.id, { status: "idle" });
+        for (const m of N_MEMBERS.slice(0, 2)) await inject022(p, m.id, { status: "idle" });
         await p.wait(500);
         const early = (await toastInfo(p)).texts.filter((x) => x.includes("terminó") || x.includes("terminaron"));
         expect("agent-notify-group", early.length === 0, `avisó antes de que terminara el último: ${JSON.stringify(early)}`);
-        await inject020(p, N_MEMBERS[2]!.id, { status: "idle" });
+        await inject022(p, N_MEMBERS[2]!.id, { status: "idle" });
         await p.wait(600);
         const done = (await toastInfo(p)).texts.filter((x) => x.includes("terminó") || x.includes("terminaron"));
         expect("agent-notify-group", done.length === 1 && !!done[0]?.startsWith("Los 3 agentes terminaron"), `avisos del grupo: ${JSON.stringify(done)}`);
-        const notes = await notes020(p);
+        const notes = await notes022(p);
         expect("agent-notify-group", notes.length === 1 && notes[0]?.tag === `jav-${N_GROUP}`, `notificaciones del sistema del grupo: ${JSON.stringify(notes)}`);
       },
       after: async (p) => {
@@ -7445,7 +7445,7 @@ function states020(): Record<string, ShotState> {
       about: "Menú + con «Enviar la selección como contexto» apagado: la opción de captura queda deshabilitada con su motivo",
       run: async (p) => {
         await p.key("Escape", "Escape", 27);
-        await prefs020(p, { withSelection: false });
+        await prefs022(p, { withSelection: false });
         await remountChat(p);
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
         await p.click('button[aria-label="Contexto y sugerencias"]');
@@ -7500,7 +7500,7 @@ function states020(): Record<string, ShotState> {
       about: "Elegir «/estados» con Enter: chip «/estados ✕» sobre el área de texto y el foco sigue en ella",
       run: async (p) => {
         await openSlash(p, "/esta", false);
-        await enter020(p);
+        await enter022(p);
         await p.wait(300);
         const r = await p.eval<{ chip: boolean; value: string; focused: boolean; open: boolean }>(`(() => { const t = document.querySelector('textarea[aria-label="Mensaje para el agente"]'); return { chip: !!document.querySelector('[aria-label^="Quitar la skill"]'), value: t.value, focused: document.activeElement === t, open: !!document.querySelector('[role="listbox"][aria-label="Skills"]') }; })()`);
         expect("agent-slash-chip", r.chip, "no apareció el chip de skill (aria-label «Quitar la skill …»)");
@@ -7514,22 +7514,22 @@ function states020(): Record<string, ShotState> {
       run: async (p) => {
         if (!(await p.eval<boolean>(`!!document.querySelector('[aria-label^="Quitar la skill"]')`))) {
           await openSlash(p, "/esta");
-          await enter020(p);
+          await enter022(p);
           await p.wait(300);
         }
-        await prefs020(p, { review: 0 });
+        await prefs022(p, { review: 0 });
         await remountChat(p);
-        control020({ sleep: 2, reply: "Añadí vacío, carga, error y lleno a la lista de pedidos." });
+        control022({ sleep: 2, reply: "Añadí vacío, carga, error y lleno a la lista de pedidos." });
         const before = fakeLog().length;
         await send020(p, "a la lista de pedidos");
         const sent = await p.eval<{ skill?: string } | null>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:send").at(-1) ?? null`);
         expect("agent-slash-sent", sent?.skill === "estados", `agent:send sin la skill: ${JSON.stringify(sent)}`);
-        const chip = await until020(p, `document.querySelector('[aria-label="Skill estados"]')`, 4000);
+        const chip = await until022(p, `document.querySelector('[aria-label="Skill estados"]')`, 4000);
         expect("agent-slash-sent", chip, "el mensaje enviado no muestra el chip «/estados»");
-        await until020(p, `false`, 1500);
+        await until022(p, `false`, 1500);
         const call = fakeLog().slice(before).find((c) => c.stdin);
         expect("agent-slash-sent", !!call?.stdin?.includes("[Skill «estados»") && call.stdin.includes("<<<SKILL"), `stdin del CLI sin el bloque de la skill: ${JSON.stringify(call?.stdin?.slice(0, 300))}`);
-        control020(null);
+        control022(null);
       },
     },
     // — Cola (D5) —
@@ -7538,7 +7538,7 @@ function states020(): Record<string, ShotState> {
       run: async (p) => {
         await resetGroupThreads(p, []);
         await openThread020(p, Q_THREAD);
-        await inject020(p, Q_THREAD, { status: "running", queue: queued020(2) });
+        await inject022(p, Q_THREAD, { status: "running", queue: queued020(2) });
         await type020(p, "Y luego la versión oscura");
         const r = await p.eval<{ header: string; rows: number; now: number; remove: number; queueBtn: boolean; stop: boolean; help: string }>(`(() => {
           const list = document.querySelector('ul[aria-label^="En cola"], ul[aria-label^="En pausa"]');
@@ -7560,7 +7560,7 @@ function states020(): Record<string, ShotState> {
       about: "Cola llena (5): «Poner en cola» deshabilitado con «Ya hay 5 mensajes en cola; espera o quita alguno»",
       run: async (p) => {
         await openThread020(p, Q_THREAD);
-        await inject020(p, Q_THREAD, { status: "running", queue: queued020(5) });
+        await inject022(p, Q_THREAD, { status: "running", queue: queued020(5) });
         await type020(p, "Un sexto mensaje");
         const b = await p.eval<{ disabled: boolean; tip: string | null; rows: number } | null>(`(() => { const b = document.querySelector('button[aria-label="Poner en cola"]'); return b ? { disabled: b.disabled, tip: b.getAttribute("data-tip"), rows: document.querySelectorAll('ul[aria-label^="En cola"] [role="listitem"]').length } : null; })()`);
         expect("agent-queue-full", b?.disabled === true && b.tip === "Ya hay 5 mensajes en cola; espera o quita alguno", `«Poner en cola» con 5 en cola: ${JSON.stringify(b)}`);
@@ -7575,7 +7575,7 @@ function states020(): Record<string, ShotState> {
         await openThread020(p, Q_THREAD);
         await type020(p, "");
         const t = SHOT_THREADS.get(Q_THREAD)!;
-        await inject020(p, Q_THREAD, { status: "error", queue: queued020(2), queuePaused: true, items: [...(t.items as object[]), { id: 3, kind: "error", role: "designer", text: "El agente terminó con error: se agotó el presupuesto del turno.", at: new Date().toISOString() }] });
+        await inject022(p, Q_THREAD, { status: "error", queue: queued020(2), queuePaused: true, items: [...(t.items as object[]), { id: 3, kind: "error", role: "designer", text: "El agente terminó con error: se agotó el presupuesto del turno.", at: new Date().toISOString() }] });
         const r = await p.eval<{ header: string; resume: boolean }>(`({ header: document.querySelector('ul[aria-label^="En pausa"]')?.getAttribute("aria-label") ?? "", resume: [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Reanudar") })`);
         expect("agent-queue-paused", r.header === "En pausa · 2" && r.resume, `cola en pausa: ${JSON.stringify(r)}`);
       },
@@ -7583,28 +7583,28 @@ function states020(): Record<string, ShotState> {
     "agent-interrupt": {
       about: "⌘↵ con el agente trabajando (CLI simulado): `delivery: \"interrupt\"`, «Interrumpido · cambio de rumbo» y el mensaje nuevo en la misma sesión",
       run: async (p) => {
-        await prefs020(p, { review: 0 });
+        await prefs022(p, { review: 0 });
         await resetGroupThreads(p, []);
         await openNewChat(p);
-        control020({ sleep: 30 });
+        control022({ sleep: 30 });
         const id = await send020(p, "Diseña una tarjeta de producto");
-        const running = await until020(p, `document.querySelector('button[aria-label="Detener"]')`, 6000);
+        const running = await until022(p, `document.querySelector('button[aria-label="Detener"]')`, 6000);
         expect("agent-interrupt", running, "el hilo no pasó a trabajando");
-        control020({ sleep: 3, reply: "Cambio de rumbo: la foto va a la izquierda." });
+        control022({ sleep: 3, reply: "Cambio de rumbo: la foto va a la izquierda." });
         const before = fakeLog().length;
         await type020(p, "Mejor en horizontal, con la foto a la izquierda");
-        await enter020(p, META);
+        await enter022(p, META);
         await p.wait(300);
         const sent = await p.eval<{ delivery?: string; threadId?: string } | null>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:send").at(-1) ?? null`);
         expect("agent-interrupt", sent?.delivery === "interrupt" && sent.threadId === id, `⌘↵ debía mandar delivery "interrupt" al mismo hilo: ${JSON.stringify(sent)}`);
-        const marked = await until020(p, `${PANEL_TEXT}.includes("Interrumpido · cambio de rumbo")`, 10_000);
+        const marked = await until022(p, `${PANEL_TEXT}.includes("Interrumpido · cambio de rumbo")`, 10_000);
         expect("agent-interrupt", marked, "no apareció «Interrumpido · cambio de rumbo» en el hilo");
-        const arrived = await until020(p, `${PANEL_TEXT}.includes("Mejor en horizontal, con la foto a la izquierda")`, 4000);
+        const arrived = await until022(p, `${PANEL_TEXT}.includes("Mejor en horizontal, con la foto a la izquierda")`, 4000);
         expect("agent-interrupt", arrived, "el mensaje nuevo no aparece en el hilo");
-        await until020(p, "false", 1200);
+        await until022(p, "false", 1200);
         const call = fakeLog().slice(before).filter((c) => c.stdin).at(-1);
         expect("agent-interrupt", !!call?.resume && !!call.stdin?.includes("La persona interrumpió tu turno anterior"), `el turno nuevo debía reanudar la sesión con el prefijo de interrupción: ${JSON.stringify({ resume: call?.resume, stdin: call?.stdin?.slice(0, 200) })}`);
-        control020(null);
+        control022(null);
       },
     },
     // — Captura de la selección (D6) —
@@ -7624,9 +7624,9 @@ function states020(): Record<string, ShotState> {
           await selectShotLogin(p);
           await openNewChat(p);
         }
-        await prefs020(p, { review: 0 });
+        await prefs022(p, { review: 0 });
         await remountChat(p);
-        control020({ sleep: 2, reply: "Ajusté el espaciado del login." });
+        control022({ sleep: 2, reply: "Ajusté el espaciado del login." });
         const before = fakeLog().length;
         await p.eval(`(() => {
           window.__javBusy = "";
@@ -7647,12 +7647,12 @@ function states020(): Record<string, ShotState> {
         const shot = sent?.attachments?.find((a) => a.source === "selection");
         expect("agent-capture-sent", !!shot, `el agent:send no lleva la captura de la selección: ${JSON.stringify(sent?.attachments)}`);
         expect("agent-capture-sent", !!shot?.name?.startsWith("seleccion-"), `nombre de la captura: ${shot?.name}`);
-        const badge = await until020(p, `[...document.querySelectorAll("span")].some((s) => s.textContent.trim() === "Selección" && s.className.includes("absolute"))`, 5000);
+        const badge = await until022(p, `[...document.querySelectorAll("span")].some((s) => s.textContent.trim() === "Selección" && s.className.includes("absolute"))`, 5000);
         expect("agent-capture-sent", badge, "la miniatura del mensaje no lleva la insignia «Selección»");
-        await until020(p, "false", 1500);
+        await until022(p, "false", 1500);
         const call = fakeLog().slice(before).find((c) => c.stdin);
         expect("agent-capture-sent", !!call?.stdin?.includes("captura de la selección"), `el turno no presenta la captura de la selección: ${JSON.stringify(call?.stdin?.slice(0, 300))}`);
-        control020(null);
+        control022(null);
       },
     },
     // — Punto de control (D7) —
@@ -7668,7 +7668,7 @@ function states020(): Record<string, ShotState> {
             : { op: "insert", node: { id: CP_BASE, type: "frame", name: "Tarjeta base", x: 0, y: -6000, width: 420, height: 240, radius: 16, fill: CP_BASE_FILL, children: [] } },
           ...[CP_A, CP_B].filter((id) => ids0.includes(id)).map((id) => ({ op: "delete", id })),
         ]);
-        await prefs020(p, { agentNames: "Nova", review: 0 });
+        await prefs022(p, { agentNames: "Nova", review: 0 });
         await resetGroupThreads(p, []);
         await openNewChat(p);
         const r = await runCheckpointTask(p, state, "Pinta la tarjeta de azul y añade dos insignias", "#2563eb");
@@ -7711,7 +7711,7 @@ function states020(): Record<string, ShotState> {
         expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
         if (!cpThread) return;
         await p.key("Escape", "Escape", 27);
-        await prefs020(p, { agentNames: "Nova", review: 0 });
+        await prefs022(p, { agentNames: "Nova", review: 0 });
         await remountChat(p);
         await runCheckpointTask(p, state, "Otra vez, ahora la tarjeta en verde", "#16a34a", cpThread);
         // La persona («Tú», como firma el editor) cambia una de las 3 capas después del encargo.
@@ -7761,11 +7761,11 @@ function states020(): Record<string, ShotState> {
           { id: "cshots3", itemId: 3, docId: doc.id, docName: doc.name, changed: 12, state: "ready" },
           { id: "cshots5", itemId: 5, docId: doc.id, docName: doc.name, changed: 5001, state: "ready", tooBig: true },
         ];
-        await inject020(p, Q_THREAD, { status: "idle", items, checkpoints });
+        await inject022(p, Q_THREAD, { status: "idle", items, checkpoints });
         const idle = await checkpointBars(p);
         expect(state, idle[0]?.disabled === true && idle[0].tip === "Abre «Landing» para deshacer este encargo", `barra de otro documento: ${JSON.stringify(idle[0])}`);
         expect(state, idle[1]?.disabled === false, `parado y en el documento activo, la barra debería poder usarse: ${JSON.stringify(idle[1])}`);
-        await inject020(p, Q_THREAD, { status: "running", items, checkpoints });
+        await inject022(p, Q_THREAD, { status: "running", items, checkpoints });
         const bars = await checkpointBars(p);
         expect(state, bars.length === 3, `esperaba 3 barras: ${JSON.stringify(bars)}`);
         expect(state, bars[1]?.disabled === true && bars[1].tip === "Detén a Lía para deshacer su trabajo", `barra con el agente trabajando: ${JSON.stringify(bars[1])}`);
@@ -7784,9 +7784,9 @@ function states020(): Record<string, ShotState> {
         await resetGroupThreads(p, []);
         await openThread020(p, Q_THREAD);
         const doc = await docId020();
-        await inject020(p, Q_THREAD, { status: "running", queue: queued020(3), checkpoints: [{ id: "cshotsn", itemId: 1, docId: doc.id, docName: doc.name, changed: 12, state: "ready" }] });
+        await inject022(p, Q_THREAD, { status: "running", queue: queued020(3), checkpoints: [{ id: "cshotsn", itemId: 1, docId: doc.id, docName: doc.name, changed: 12, state: "ready" }] });
         await openSlash(p, "/esta", false);
-        await enter020(p);
+        await enter022(p);
         await p.wait(300);
         await type020(p, "y la versión móvil");
         expect(state, await p.eval<boolean>(`!!document.querySelector('[aria-label^="Quitar la skill"]')`), "no se puso el chip de skill");
@@ -7811,18 +7811,18 @@ function states020(): Record<string, ShotState> {
           let open = "";
           for (const m of MATRIX_MODELS) {
             for (const perm of MATRIX_PERMS) {
-              await prefs020(p, { provider: m.provider, role: "designer", review: perm.review }, { provider: m.provider, patch: { model: m.model, effort: m.effort, plan: perm.plan, permissions: perm.permissions } });
+              await prefs022(p, { provider: m.provider, role: "designer", review: perm.review }, { provider: m.provider, patch: { model: m.model, effort: m.effort, plan: perm.plan, permissions: perm.permissions } });
               await remountChat(p);
               if (open !== m.thread) {
                 await openThread020(p, m.thread);
                 open = m.thread;
               }
               const label = `${w} px · ${m.name} · ${perm.name}`;
-              await inject020(p, m.thread, { status: "idle" });
+              await inject022(p, m.thread, { status: "idle" });
               await type020(p, "");
               await p.wait(200);
               await checkComposer(p, state, `${label} · parado`, "send");
-              await inject020(p, m.thread, { status: "running" });
+              await inject022(p, m.thread, { status: "running" });
               await p.wait(250);
               await checkComposer(p, state, `${label} · trabajando`, "stop");
               await type020(p, "Haz la versión móvil de la ficha");
@@ -8022,7 +8022,7 @@ if (requested.some((s) => s.startsWith("agent-markdown") || s === "keys-text-fie
   });
   writeFileSync(file, JSON.stringify(threads));
 }
-// Hilos de grupo (spec 017): se siembran como los guarda el runner; «trabajando» se simula después en el editor.
+// Hilos de grupo (spec 021): se siembran como los guarda el runner; «trabajando» se simula después en el editor.
 if (requested.some((s) => GROUP_STATE.test(s))) {
   const file = join(docs, ".agents.json");
   const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
@@ -8038,13 +8038,13 @@ if (requested.some((s) => GROUP_STATE.test(s))) {
   }
   writeFileSync(file, JSON.stringify(threads));
 }
-// Hilos de la spec 020 (uso, cola, matriz, avisos): se siembran como los guarda el runner; lo demás se simula en el editor.
-if (requested.some((s) => S020_STATE.test(s))) {
+// Hilos de la spec 022 (uso, cola, matriz, avisos): se siembran como los guarda el runner; lo demás se simula en el editor.
+if (requested.some((s) => S022_STATE.test(s))) {
   const file = join(docs, ".agents.json");
   const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
   const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;
   const threads = JSON.parse(readFileSync(file, "utf8")) as unknown[];
-  for (const t of threads020(docId)) {
+  for (const t of threads022(docId)) {
     threads.push(t);
     SHOT_THREADS.set(String(t.id), t);
   }
@@ -8054,7 +8054,7 @@ const fakeBin = join(tmp, "bin");
 FAKE_CONTROL = join(tmp, "fake-control.json");
 FAKE_LOG = join(tmp, "fake-calls.jsonl");
 writeFakeClis(fakeBin, FAKE_CONTROL);
-// Skills del usuario aisladas (spec 020 · D4): 2 válidas y 1 con error; nunca se lee ~/.jav-design/skills.
+// Skills del usuario aisladas (spec 022 · D4): 2 válidas y 1 con error; nunca se lee ~/.jav-design/skills.
 const skillsDir = join(tmp, "skills");
 seedSkills(skillsDir);
 // Caché de fuentes sembrada (spec 011): sin red, «Roboto» está «descargada» (con los bytes de Inter latin) y
@@ -8196,7 +8196,7 @@ const page: Page = {
 
 await send("Runtime.enable");
 await send("Network.enable");
-if (requested.some((s) => GROUP_STATE.test(s) || S020_STATE.test(s))) {
+if (requested.some((s) => GROUP_STATE.test(s) || S022_STATE.test(s))) {
   await send("Page.enable");
   const hook = (await send("Page.addScriptToEvaluateOnNewDocument", { source: WS_HOOK })) as { result?: { identifier?: string }; error?: { message: string } };
   if (!hook.result?.identifier) throw new Error(`no pude enganchar el WebSocket: ${JSON.stringify(hook)}`);

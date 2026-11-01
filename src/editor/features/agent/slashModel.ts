@@ -1,5 +1,5 @@
 /**
- * Menú `/` de skills del compositor (spec 020 · D4 y Experiencia 3). Puro (sin React ni store): `SlashMenu`
+ * Menú `/` de skills del compositor (spec 022 · D4 y Experiencia 3). Puro (sin React ni store): `SlashMenu`
  * pinta la vista y `Composer` conecta el teclado. El servidor vuelve a leer la skill al enviar; aquí solo se
  * decide qué se ve, qué está activo y cómo queda el texto al elegir.
  */

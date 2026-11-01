@@ -1,5 +1,5 @@
 /**
- * Skills del chat (spec 020 · D4): textos de instrucciones que la persona añade a un encargo con `/`.
+ * Skills del chat (spec 022 · D4): textos de instrucciones que la persona añade a un encargo con `/`.
  * Son **datos de la persona**, no la skill del CLI: van por stdin dentro de un bloque delimitado y nunca
  * amplían herramientas, banderas ni el prompt de sistema. La defensa ante una skill maliciosa son los
  * permisos (`toolsFor`), no este texto; aquí solo se limpian, se acotan y se delimitan.

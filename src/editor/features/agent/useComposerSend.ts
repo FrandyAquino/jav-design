@@ -1,5 +1,5 @@
 /**
- * Lógica de envío del compositor (spec 020 · D4–D6, y lo de 2.1/2.2): enviar, poner en cola, interrumpir (⌘↵),
+ * Lógica de envío del compositor (spec 022 · D4–D6, y lo de 2.1/2.2): enviar, poner en cola, interrumpir (⌘↵),
  * captura automática de la selección, chip de skill y menú `/`. `Composer` solo pinta y conecta el teclado.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";

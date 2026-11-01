@@ -151,12 +151,12 @@ test("pickAgentName usa los nombres propios y vuelve al banco si no hay", () => 
   assert.equal(pickAgentName([], () => 0, []), AGENT_NAMES[0]);
 });
 
-test("origen de adjuntos: lista blanca con «selection» (spec 020 · D6)", () => {
+test("origen de adjuntos: lista blanca con «selection» (spec 022 · D6)", () => {
   assert.deepEqual([...ATTACHMENT_SOURCES], ["upload", "capture", "selection"]);
   for (const ok of ATTACHMENT_SOURCES) assert.ok(isAttachmentSource(ok));
   for (const bad of ["", "Selection", "toString", "__proto__", 1, null, undefined]) assert.ok(!isAttachmentSource(bad));
 });
 
-test("cola: tope de 5 mensajes (spec 020 · D5)", () => {
+test("cola: tope de 5 mensajes (spec 022 · D5)", () => {
   assert.equal(MAX_QUEUE, 5);
 });

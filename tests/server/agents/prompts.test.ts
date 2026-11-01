@@ -16,7 +16,7 @@ import {
   type GroupBriefInput,
 } from "../../../src/server/agents/prompts.ts";
 
-// Textos de variantes (spec 019 · V4 y V6). Los de Repartir/Lado a lado (017 · D7) se prueban en runner.test.ts.
+// Textos de variantes (spec 019 · V4 y V6). Los de Repartir/Lado a lado (021 · D7) se prueban en runner.test.ts.
 
 const layoutInput = (over: Partial<GroupBriefInput> = {}): GroupBriefInput => ({
   mode: "variants",
@@ -131,14 +131,14 @@ test("judgeBrief: 3 variantes en orden y el formato que lee parseJudgement", () 
   assert.ok(evil.includes("Encargo de la persona: «a b'»."));
 });
 
-// ── Turno del chat (spec 020 · D4, D5, D6) ───────────────────────────
+// ── Turno del chat (spec 022 · D4, D5, D6) ───────────────────────────
 
 const ctx: AgentContext = { docId: "d1", docName: "Landing", page: { id: "p1", name: "Pantallas" }, selection: [{ id: "hero", name: "Hero" }] };
 const att = (id: string, name: string, source: ChatAttachment["source"]): ChatAttachment => ({ id, name, source, type: "png", width: 800, height: 600, bytes: 10 });
 const A = "a".repeat(32);
 const B = "b".repeat(32);
 
-test("turnMessage sin skill ni interrupción: igual que antes de la spec 020", () => {
+test("turnMessage sin skill ni interrupción: igual que antes de la spec 022", () => {
   const atts = [att(A, "boceto.png", "upload")];
   assert.equal(turnMessage(ctx, atts, "Haz el hero"), `${contextBlock(ctx)}\n${attachmentsBlock(atts)}\n\nHaz el hero`);
   assert.equal(turnMessage(ctx, [], "Haz el hero"), `${contextBlock(ctx)}\n\nHaz el hero`);

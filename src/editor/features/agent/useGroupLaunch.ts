@@ -60,7 +60,7 @@ interface Input {
 }
 
 /**
- * Modo grupo del compositor (spec 017 · «Lanzar varios agentes»): conecta el borrador puro de `launchModel` con
+ * Modo grupo del compositor (spec 021 · «Lanzar varios agentes»): conecta el borrador puro de `launchModel` con
  * el store (proveedores, documento, selección, hilos) y las preferencias. El compositor solo pinta y envía.
  */
 export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, focus }: Input) {

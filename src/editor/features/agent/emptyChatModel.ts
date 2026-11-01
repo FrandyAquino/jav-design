@@ -129,7 +129,7 @@ export function emptySuggestions(ctx: EmptyContext, role: AgentRole = ctx.role):
   ];
 }
 
-/** Lo que el chat vacío necesita saber del modo grupo del compositor (spec 017): modo, nº de agentes y rondas de crítica. */
+/** Lo que el chat vacío necesita saber del modo grupo del compositor (spec 021): modo, nº de agentes y rondas de crítica. */
 export interface EmptyGroup {
   mode: GroupMode;
   count: number;

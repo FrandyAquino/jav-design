@@ -1,5 +1,5 @@
 /**
- * Avisos al terminar un encargo (spec 020 · D3): dentro de la app (`pushToast`) y del sistema (Notification API
+ * Avisos al terminar un encargo (spec 022 · D3): dentro de la app (`pushToast`) y del sistema (Notification API
  * del renderer; en escritorio, `desktop/main.ts` concede `notifications` solo al origen del editor). Se monta en
  * `app/App.tsx`, que siempre está montado: `AgentChat` solo existe con la pestaña Agente abierta.
  *
@@ -55,7 +55,7 @@ export function watchAgentNotifications(env: NotifyEnv): () => void {
       const n = env.system(notice);
       if (!n) continue;
       n.onclick = () => {
-        // Limitación conocida: en macOS, focus() desde el clic puede no traer la app al frente (spec 020 · D3).
+        // Limitación conocida: en macOS, focus() desde el clic puede no traer la app al frente (spec 022 · D3).
         env.focusWindow();
         open();
         n.close();

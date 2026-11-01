@@ -1,4 +1,4 @@
-# 017 · Agentes en paralelo
+# 021 · Agentes en paralelo
 
 Pedido: TASKS.md · Sprint 2 · 2.1 «Varios agentes a la vez» (`server` `editor`): lanzar de 1 a 6 agentes en una misma petición; modo «Repartir» (cada agente se queda una parte, sección o pantalla, dentro de un contenedor reservado); modo «Lado a lado» (la misma tarea con modelos distintos para comparar); detener uno o todos, cada uno con su cursor y color; herramienta MCP para que un agente externo lance subagentes de diseño (equivalente a `spawn_agents` de pen.dev).
 

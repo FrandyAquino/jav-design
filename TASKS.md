@@ -84,25 +84,25 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 ## Sprint 2 · Agentes en paralelo y variantes (P2)
 
 ### 2.1 Varios agentes a la vez · `server` `editor` · hecho en 419cedb
-- [x] Lanzar de 1 a 6 agentes en una misma petición (spec 017).
-- [x] Modo "Repartir": cada agente se queda una parte (sección o pantalla) dentro de un contenedor reservado (spec 017).
-- [x] Modo "Lado a lado": la misma tarea con modelos distintos para comparar (spec 017).
-- [x] Detener uno o todos; cada uno con su cursor y color (spec 017).
-- [x] Herramienta MCP para que un agente externo lance subagentes de diseño (equivalente a `spawn_agents`) (spec 017).
+- [x] Lanzar de 1 a 6 agentes en una misma petición (spec 021).
+- [x] Modo "Repartir": cada agente se queda una parte (sección o pantalla) dentro de un contenedor reservado (spec 021).
+- [x] Modo "Lado a lado": la misma tarea con modelos distintos para comparar (spec 021).
+- [x] Detener uno o todos; cada uno con su cursor y color (spec 021).
+- [x] Herramienta MCP para que un agente externo lance subagentes de diseño (equivalente a `spawn_agents`) (spec 021).
 
 ### 2.2 Variantes ("dame 3 opciones") · `server` `editor` · hecho en 192e8b6
 - [x] Generar de 2 a 6 variantes de layout o de estilo de la selección, en frames lado a lado (spec 019).
 - [x] Elegir una (las demás se archivan o se borran) y seguir iterando sobre ella (spec 019).
 - [x] El Crítico puede puntuar las variantes y recomendar una (spec 019).
 
-### 2.3 Chat más completo · `editor` `server` · pendiente de commit, spec 020
-- [x] Uso de contexto, tokens y coste estimado por conversación. (pendiente de commit, spec 020)
-- [x] Notificación al terminar un encargo (también del sistema en escritorio). (pendiente de commit, spec 020)
-- [x] Comandos `/` con skills (y skills propias del usuario). (pendiente de commit, spec 020)
-- [x] Cola de mensajes mientras el agente trabaja, e interrumpir con cambio de rumbo. (pendiente de commit, spec 020)
-- [x] Captura automática de la selección como contexto visual del turno. (pendiente de commit, spec 020)
-- [x] "Deshacer todo lo que hizo el agente" en un encargo (punto de control). (pendiente de commit, spec 020)
-- [x] Compositor: arreglar el selector de modelo recortado ("So…") en paneles estrechos. (pendiente de commit, spec 020)
+### 2.3 Chat más completo · `editor` `server` · hecho en e7de624, spec 022
+- [x] Uso de contexto, tokens y coste estimado por conversación. (spec 022)
+- [x] Notificación al terminar un encargo (también del sistema en escritorio). (spec 022)
+- [x] Comandos `/` con skills (y skills propias del usuario). (spec 022)
+- [x] Cola de mensajes mientras el agente trabaja, e interrumpir con cambio de rumbo. (spec 022)
+- [x] Captura automática de la selección como contexto visual del turno. (spec 022)
+- [x] "Deshacer todo lo que hizo el agente" en un encargo (punto de control). (spec 022)
+- [x] Compositor: arreglar el selector de modelo recortado ("So…") en paneles estrechos. (spec 022)
 
 ### 2.4 Estilos predefinidos · `server` `core` · hecho en 1de1771
 - [x] Catálogo de estilos visuales (arquetipos: editorial, técnico, bento, dashboard…) que el agente consulta y aplica.

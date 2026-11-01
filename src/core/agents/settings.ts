@@ -32,7 +32,7 @@ export interface ModelOption {
   label: string;
   hint: string;
   /**
-   * Ventana de contexto en tokens, solo si se conoce de una fuente fiable (spec 020 · D1): es el respaldo
+   * Ventana de contexto en tokens, solo si se conoce de una fuente fiable (spec 022 · D1): es el respaldo
    * cuando el stream no la trae. Claude la manda en `result.modelUsage[…].contextWindow`, así que sus modelos
    * no la llevan. Codex: `model_context_window` que registra el propio CLI en sus sesiones.
    */
@@ -150,14 +150,14 @@ const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];
 const EXPORT_TOOLS = ["jav_export_html", "jav_export_react"];
 
 /**
- * Herramientas para que un agente externo lance subagentes (spec 017 · D9). Solo existen en el MCP sin
+ * Herramientas para que un agente externo lance subagentes (spec 021 · D9). Solo existen en el MCP sin
  * `JAV_ALLOWED_TOOLS`: `toolsFor` no las concede nunca, así un agente lanzado por Jav no puede lanzar más
  * ni elegir variantes (`jav_pick_variant`, spec 019 · V9).
  */
 export const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents", "jav_pick_variant"] as const;
 
 /**
- * Lo que un agente en paralelo no recibe (spec 017 · D5), porque afecta a lo que es de todos:
+ * Lo que un agente en paralelo no recibe (spec 021 · D5), porque afecta a lo que es de todos:
  * - `jav_undo`: el historial es compartido (desharía el trabajo de otro agente o de la persona).
  * - `jav_import_kit`: añade componentes y variables globales de golpe.
  * - `jav_create_document` / `jav_open_document`: cambian el documento activo de todos.

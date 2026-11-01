@@ -221,7 +221,7 @@ test("createStyleRpc usa el docId y la cola que recibe", async () => {
   assert.equal((await styles.listStyles({ docId: other })).applied, "lujo");
 });
 
-// ── Zonas de agentes en paralelo (spec 017 · D4): applyStyle escribe variables compartidas ──
+// ── Zonas de agentes en paralelo (spec 021 · D4): applyStyle escribe variables compartidas ──
 
 test("applyStyle con zona → rechazo sin commit; sin zona o como «Tú», igual que antes", async () => {
   const docId = store.active;

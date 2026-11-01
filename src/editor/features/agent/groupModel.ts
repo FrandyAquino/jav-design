@@ -1,5 +1,5 @@
 /**
- * Vista de un grupo de agentes en paralelo (spec 017 · D1, «Barra del grupo», «Conversaciones»). No hay
+ * Vista de un grupo de agentes en paralelo (spec 021 · D1, «Barra del grupo», «Conversaciones»). No hay
  * «hilo de grupo»: todo se deriva de los hilos con `group`. Puro (sin React ni store) para probarlo con
  * `npm test`; `GroupBar`, `ThreadMenu` y el lanzador solo pintan lo que sale de aquí.
  */

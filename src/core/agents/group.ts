@@ -1,5 +1,5 @@
 /**
- * Agentes en paralelo (spec 017): un grupo son N conversaciones normales que comparten un lanzamiento.
+ * Agentes en paralelo (spec 021): un grupo son N conversaciones normales que comparten un lanzamiento.
  * Aquí viven los tipos compartidos por servidor y editor, su validación y la geometría de los contenedores
  * reservados. Todo es puro: el runner, el lanzador y el editor programan contra estos tipos.
  */

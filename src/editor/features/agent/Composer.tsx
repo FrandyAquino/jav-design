@@ -36,7 +36,7 @@ export function Composer({
   thread: ChatThread | undefined;
   prefs: Prefs;
   setPrefs: (p: Partial<Prefs>) => void;
-  /** Modo grupo (spec 017): borrador del lanzador, o null con un solo agente. Vive en `AgentChat`. */
+  /** Modo grupo (spec 021): borrador del lanzador, o null con un solo agente. Vive en `AgentChat`. */
   multi: LaunchDraft | null;
   setMulti: (draft: LaunchDraft | null) => void;
   /** Cambia cuando alguien de fuera abre el lanzador (p. ej. «Pedir variantes…» del menú contextual): foco al texto. */

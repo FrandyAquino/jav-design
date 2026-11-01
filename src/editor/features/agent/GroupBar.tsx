@@ -54,7 +54,7 @@ function StateIcon({ state }: { state: GroupMember["state"] }) {
 }
 
 /**
- * Barra del grupo (spec 017 · «Barra del grupo»), bajo la cabecera del chat cuando el hilo activo es de un grupo:
+ * Barra del grupo (spec 021 · «Barra del grupo»), bajo la cabecera del chat cuando el hilo activo es de un grupo:
  * resumen, un único indicador vivo, un chip por agente (`tablist`), sus botones Detener (`group`, fuera del tablist
  * pero pegados a cada chip con `order`) y «Detener todos».
  * Tres disposiciones según el ancho de la propia barra (container queries; la barra tiene `px-2`):

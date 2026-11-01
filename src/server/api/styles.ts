@@ -28,7 +28,7 @@ export interface StyleRpcDeps {
   store: DocStore;
   docId: (p: Params) => string;
   exclusive: <T>(id: string, fn: () => Promise<T> | T) => Promise<T>;
-  /** Zona de un agente de grupo en un documento (spec 017 · D4). Sin él, nadie tiene zona. */
+  /** Zona de un agente de grupo en un documento (spec 021 · D4). Sin él, nadie tiene zona. */
   zoneOf?: (agent: string, docId: string) => Zone | null;
   /** Lanza si la firma es de un agente de grupo y `docId` no es el de su grupo (D4). Sin él, no se comprueba. */
   assertGroupDoc?: (agent: string, docId: string) => Promise<void>;
@@ -40,7 +40,7 @@ export interface StyleRpcDeps {
 export const READ_ONLY_MESSAGE = "El Crítico de variantes solo puede mirar: no cambia el documento.";
 
 /**
- * Rechazo de `applyStyle` con zona (spec 017 · D4, defensa en profundidad): el estilo escribe variables
+ * Rechazo de `applyStyle` con zona (spec 021 · D4, defensa en profundidad): el estilo escribe variables
  * `style.*` y ejes de tema que comparten todos los agentes del documento.
  */
 export function styleZoneMessage(agent: string): string {

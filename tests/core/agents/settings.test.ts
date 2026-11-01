@@ -54,7 +54,7 @@ test("permisos: estilos predefinidos (spec 018)", () => {
   for (const name of ["jav_list_styles", "jav_get_style", "jav_apply_style"]) assert.ok(design.includes(name), name);
 });
 
-test("permisos: agentes en paralelo (spec 017 · D5)", () => {
+test("permisos: agentes en paralelo (spec 021 · D5)", () => {
   const denied = ["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style"];
   const grouped = toolsFor({ level: "documents", export: true, remoteImages: false }, "designer", false, true);
   for (const name of denied) assert.ok(!grouped.includes(name), name);
@@ -90,7 +90,7 @@ test("groupSettings: sin plan, documents → design y read es un error", () => {
   assert.throws(() => groupSettings(parseSettings("claude", { permissions: { level: "read" } })), /Con Solo lectura los agentes no pueden diseñar; elige Editar\./);
 });
 
-test("contextTokens: solo valores conocidos y respaldo por modelo (spec 020 · D1)", () => {
+test("contextTokens: solo valores conocidos y respaldo por modelo (spec 022 · D1)", () => {
   // Claude manda la ventana en el stream (`modelUsage[…].contextWindow`): sin valor en el catálogo.
   for (const m of CAPABILITIES.claude.models) assert.equal(m.contextTokens, undefined, m.id);
   assert.equal(modelContextTokens("codex", "gpt-6.1-sol"), 475_000);

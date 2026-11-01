@@ -190,7 +190,7 @@ interface MeasuredZone extends GroupZone {
 }
 
 /**
- * Contorno del contenedor reservado de cada agente de grupo que trabaja (spec 017): 1 px discontinuo en su
+ * Contorno del contenedor reservado de cada agente de grupo que trabaja (spec 021): 1 px discontinuo en su
  * color, a 2 px fuera del frame. Es overlay, no contenido; sin transición (aparece y desaparece).
  */
 function GroupZoneOutlines({ viewportRef }: { viewportRef: RefObject<HTMLDivElement | null> }) {

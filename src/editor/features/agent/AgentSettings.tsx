@@ -63,11 +63,11 @@ const PILL_COMPACT =
  * esfuerzo lo cierra. Al pie, el límite de gasto por turno si el proveedor lo admite (Claude) y los nombres
  * de los agentes.
  *
- * La etiqueta nunca se trunca (spec 020 · D8): baja por la escalera medida de `useModelFit` — completa →
+ * La etiqueta nunca se trunca (spec 022 · D8): baja por la escalera medida de `useModelFit` — completa →
  * sin esfuerzo → corta («Sonnet») → solo el icono del proveedor —, con el nombre completo siempre en el
  * aria-label y el data-tip.
  *
- * `compact` (una fila del lanzador, spec 017): píldora `h-7 px-2 text-[11px]` sin esfuerzo (el menú sí lo
+ * `compact` (una fila del lanzador, spec 021): píldora `h-7 px-2 text-[11px]` sin esfuerzo (el menú sí lo
  * tiene) y chevron siempre visible; el menú no lleva límite de gasto (es por proveedor, no por fila) ni
  * nombres propios. Con el proveedor sin instalar, el modelo sale en `text-muted`.
  */
@@ -556,7 +556,7 @@ export function PlanToggle({ on, available, onToggle }: { on: boolean; available
 // ── Varios agentes ───────────────────────────────────────────────────
 
 /**
- * Píldora «3 agentes» de la fila del compositor en modo grupo (spec 017): sustituye a Rol, Modelo y Plan.
+ * Píldora «3 agentes» de la fila del compositor en modo grupo (spec 021): sustituye a Rol, Modelo y Plan.
  * Con `mode="variants"` dice «3 variantes» (spec 019). Siempre activa (`aria-pressed`); pulsarla vuelve a un
  * agente. Bajo 500 px solo `Users` + número (el nombre accesible lleva siempre el sustantivo).
  */

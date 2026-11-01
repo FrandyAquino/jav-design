@@ -16,7 +16,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const AGENT = process.env.JAV_AGENT_NAME ?? "Jav Agent";
 /**
  * MCP lanzado por el chat (el servidor siempre le pone JAV_ALLOWED_TOOLS): todas sus llamadas van con
- * `chat: true` y el RPC le niega lanzar agentes (spec 017 · D9 · 1c), aunque cambie de firma.
+ * `chat: true` y el RPC le niega lanzar agentes (spec 021 · D9 · 1c), aunque cambie de firma.
  */
 const CHAT = process.env.JAV_ALLOWED_TOOLS !== undefined;
 
@@ -500,7 +500,7 @@ server.registerTool(
   (args) => run(() => call("undo", { ...args, agent: AGENT })),
 );
 
-// ── Agentes en paralelo (spec 017 · D9) y variantes (spec 019 · V9): solo para agentes externos ──────
+// ── Agentes en paralelo (spec 021 · D9) y variantes (spec 019 · V9): solo para agentes externos ──────
 // Un MCP del chat (con JAV_ALLOWED_TOOLS) ni las registra, ni desactivadas. El servidor repite los controles.
 if (!CHAT) {
   const groupId = z.string().max(40).describe("Id del grupo que devolvió jav_spawn_agents (g…)");

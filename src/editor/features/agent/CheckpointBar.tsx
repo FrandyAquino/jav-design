@@ -27,7 +27,7 @@ function selectConflicts(ids: string[]) {
 }
 
 /**
- * Barra del punto de control bajo el último mensaje de un encargo (spec 020 · D7): «Nova cambió 12 capas en este
+ * Barra del punto de control bajo el último mensaje de un encargo (spec 022 · D7): «Nova cambió 12 capas en este
  * encargo» + «Deshacer lo que hizo Nova». Sin confirmación (un solo commit; ⌘Z lo rehace). Si no se puede, el botón
  * sigue enfocable con `aria-disabled` y el motivo en `data-tip`. `animate`: entra con fundido (solo si aparece en vivo).
  */

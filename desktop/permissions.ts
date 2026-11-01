@@ -3,7 +3,7 @@
  *
  * Solo se concede lo que el editor usa, y solo a su origen exacto (`http://127.0.0.1:<puerto>`):
  * - `clipboard-sanitized-write`: copiar variables e ids.
- * - `notifications`: avisar al terminar un agente (spec 020 · D3, Notification API sin preload ni IPC).
+ * - `notifications`: avisar al terminar un agente (spec 022 · D3, Notification API sin preload ni IPC).
  * Todo lo demás (cámara, micro, geolocalización, portapapeles de lectura, abrir enlaces externos…) se deniega.
  */
 

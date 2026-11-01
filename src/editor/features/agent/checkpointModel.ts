@@ -1,7 +1,7 @@
 import type { ChatItem, ChatThread, CheckpointInfo } from "../../../core/agents/chat.ts";
 
 /**
- * Lógica pura de la barra del punto de control (spec 020 · D7): dónde va cada barra, si se puede deshacer y por
+ * Lógica pura de la barra del punto de control (spec 022 · D7): dónde va cada barra, si se puede deshacer y por
  * qué no, y los textos del resultado. `CheckpointBar.tsx` solo pinta y conecta.
  */
 

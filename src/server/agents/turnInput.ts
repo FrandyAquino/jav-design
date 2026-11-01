@@ -163,7 +163,7 @@ export interface SendInput {
   attachments?: AttachmentInput[];
   /** Nombres propios para los agentes (se validan con `parseAgentNames`); sin ellos, el banco por defecto. */
   agentNames?: unknown;
-  /** Skill elegida con `/` (spec 020 · D4): solo el nombre; el cuerpo lo lee el servidor al usarla. */
+  /** Skill elegida con `/` (spec 022 · D4): solo el nombre; el cuerpo lo lee el servidor al usarla. */
   skill?: unknown;
   /** Con el hilo trabajando (D5): "queue" (por defecto) lo pone en cola; "interrupt" corta el turno y lo envía ya. */
   delivery?: unknown;

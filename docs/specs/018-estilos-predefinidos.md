@@ -25,7 +25,7 @@ Fuera de alcance:
 - Estilos propios del usuario o guardar el estilo de un documento como estilo nuevo.
 - Generar imágenes: el estilo solo da dirección, prompts y un relleno de marcador; no hay URLs remotas ni generación.
 - Componentes por estilo (kits estilizados). Los estilos dan tokens y `recipes` (props), no nodos.
-- Cambiar `prompts.ts` del chat: el agente llega al estilo por la guía `workflow` (la spec 017 trabaja en paralelo sobre agentes).
+- Cambiar `prompts.ts` del chat: el agente llega al estilo por la guía `workflow` (la spec 021 trabaja en paralelo sobre agentes).
 - Borrar variables `style.*` sobrantes al cambiar de estilo (ver D5).
 
 ## Experiencia
@@ -101,7 +101,7 @@ src/core/render/contrast.ts   relativeLuminance, contrastRatio (hex #RGB/#RRGGBB
 src/server/api/styles.ts      createStyleRpc(deps): { listStyles, getStyle, applyStyle }.
 ```
 - `core/library/styles/**` no importa `googleFonts.ts` (pesa ~70 KB y el editor podría importar el catálogo más adelante). La existencia de las familias se comprueba en las pruebas.
-- `rpc.ts` solo gana un import y una línea `...createStyleRpc({ store, docId, exclusive })` en el objeto que devuelve `createRpc`. Así el cambio es mínimo y aditivo (017 toca `rpc.ts` después).
+- `rpc.ts` solo gana un import y una línea `...createStyleRpc({ store, docId, exclusive })` en el objeto que devuelve `createRpc`. Así el cambio es mínimo y aditivo (021 toca `rpc.ts` después).
 - `mcp.ts` gana tres `server.registerTool` seguidos, justo después de `jav_import_kit`, y un import de `STYLE_TAGS`. No se toca nada más.
 
 ### D2 · Contrato de tipos (`styles/types.ts`)
@@ -488,7 +488,7 @@ Fase A: T1 · Fase B en paralelo: T2, T3, T4, T5 · Fase C: T6 · Fase D en para
 
 Notas del reparto:
 - `kits.ts` (core compartido) es solo de T5 en esta spec y el cambio es añadir `export` a dos funciones.
-- `rpc.ts`, `mcp.ts` y `guidelines.ts` también los toca la spec 017 después: T7 y T8 dejan cambios acotados y aditivos (un import + una línea en `rpc.ts`; un bloque contiguo tras `jav_import_kit` en `mcp.ts`; un tema nuevo al final de `GUIDELINES` y dos líneas en `workflow`).
+- `rpc.ts`, `mcp.ts` y `guidelines.ts` también los toca la spec 021 después: T7 y T8 dejan cambios acotados y aditivos (un import + una línea en `rpc.ts`; un bloque contiguo tras `jav_import_kit` en `mcp.ts`; un tema nuevo al final de `GUIDELINES` y dos líneas en `workflow`).
 - T2–T4 superan algo las ~300 líneas por ser datos (≈ 90 líneas por estilo); no hay lógica.
 
 ## Criterios de aceptación
@@ -521,7 +521,7 @@ Notas del reparto:
 11. **11 estilos**: editorial, técnico, bento, dashboard, corporativo, minimal suizo, brutalista, noir, lujo, lúdico y orgánico; cubren docs, datos, B2B, marketing atrevido, premium, consumo y cálido sin solaparse. Noir es el único con `defaultMode: "oscuro"`.
 12. **Contraste como prueba**, con umbrales fijos (ink ≥ 7, muted ≥ 4.5, textos sobre acentos ≥ 4.5, acento sobre fondo ≥ 3). Se añadió `accent.2.ink` porque en Oscuro el texto claro no funciona sobre acentos secundarios claros. Las paletas de D10 se calcularon con estos umbrales; si alguna queda por debajo, se ajusta la luminosidad, no el umbral.
 13. **Sin UI** en esta spec: el pedido prioriza servidor + core y el panel Variables ya muestra las `style.*`. Una pestaña «Estilos» en Librerías queda para una spec posterior.
-14. **No se toca `prompts.ts`** del chat: el flujo llega por la guía `workflow` (que el chat ya manda leer) y se evita chocar con la spec 017.
+14. **No se toca `prompts.ts`** del chat: el flujo llega por la guía `workflow` (que el chat ya manda leer) y se evita chocar con la spec 021.
 15. **RPC en módulo propio** (`server/api/styles.ts`) con dependencias explícitas (`store`, `docId`, `exclusive`), siguiendo el patrón de factorías; `rpc.ts` solo lo compone.
 
 ## Preguntas abiertas

@@ -272,10 +272,10 @@ const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
 /** Métodos RPC por nombre: los comparten el MCP (`POST /api/rpc`), el editor (WebSocket) y la exportación HTTP. */
 export type Rpc = Record<string, Handler>;
 
-/** Contenedor reservado de un agente de grupo en un documento (spec 017 · D4); `null` = sin zona. */
+/** Contenedor reservado de un agente de grupo en un documento (spec 021 · D4); `null` = sin zona. */
 export type ZoneOf = (agent: string, docId: string) => Zone | null;
 
-/** Documento del grupo de una firma (spec 017 · D4); `null` = la firma no es de un agente de grupo. */
+/** Documento del grupo de una firma (spec 021 · D4); `null` = la firma no es de un agente de grupo. */
 export type GroupDocOf = (agent: string) => string | null;
 
 /** `true` si la firma es de un Crítico de variantes (spec 019 · V6): no puede mutar nada. */
@@ -284,7 +284,7 @@ export type ReadOnlyOf = (agent: string) => boolean;
 export { READ_ONLY_MESSAGE };
 
 export interface RpcOptions {
-  /** Lo da el runner (`AgentRunner.zoneOf`). Sin él, ninguna firma tiene zona (como antes de 017). */
+  /** Lo da el runner (`AgentRunner.zoneOf`). Sin él, ninguna firma tiene zona (como antes de 021). */
   zoneOf?: ZoneOf;
   /** Lo da el runner (`AgentRunner.groupDocOf`). Sin él, ninguna firma está atada a un documento. */
   groupDocOf?: GroupDocOf;

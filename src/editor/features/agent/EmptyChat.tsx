@@ -22,7 +22,7 @@ const OFFLINE = "Sin conexión con el servidor Jav";
 const fillComposer = (text: string) => window.dispatchEvent(new CustomEvent("jav:prompt", { detail: text }));
 
 /**
- * Chat vacío (spec 009 · A). Con `group` (modo grupo del compositor, spec 017) describe el lanzamiento en grupo: línea de
+ * Chat vacío (spec 009 · A). Con `group` (modo grupo del compositor, spec 021) describe el lanzamiento en grupo: línea de
  * modo propia, sin ideas de un solo agente (el lanzador ya ocupa el compositor) y pistas de teclado del lanzador (sin ⇧Tab).
  */
 export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: AgentRole; prefs: Prefs; setPrefs: (patch: Partial<Prefs>) => void; group?: EmptyGroup | null }) {
@@ -134,7 +134,7 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
 
         <p className="text-[11px] text-muted">
           <kbd className={KBD}>↵</kbd> {group ? "lanza" : "envía"} · <kbd className={KBD}>⇧</kbd> <kbd className={KBD}>↵</kbd> nueva línea
-          {/* `/` no se ofrece en modo grupo (spec 020 · fuera de alcance). */}
+          {/* `/` no se ofrece en modo grupo (spec 022 · fuera de alcance). */}
           {!group && (
             <>
               {" "}· <kbd className={KBD}>/</kbd> <span data-tip="Al principio del mensaje">skills</span>

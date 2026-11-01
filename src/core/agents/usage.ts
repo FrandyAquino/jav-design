@@ -1,5 +1,5 @@
 /**
- * Uso de una conversación (spec 020 · D1): tokens, contexto ocupado y coste, leídos solo de los streams.
+ * Uso de una conversación (spec 022 · D1): tokens, contexto ocupado y coste, leídos solo de los streams.
  *
  * Lo comprobado con los CLI instalados (Claude Code 2.1.316 y codex-cli 0.162.1, contra servidores falsos locales;
  * las salidas están en `tests/fixtures/streams/`):

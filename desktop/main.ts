@@ -461,7 +461,7 @@ if (!app.requestSingleInstanceLock()) {
     // En la .app el icono lo pone electron-builder; con `electron .` el Dock mostraría el de Electron.
     if (dev) app.dock?.setIcon(join(repo, "desktop", "icon.png"));
     // Ningún permiso del navegador salvo escribir en el portapapeles (copiar variables, ids) y las
-    // notificaciones del chat (spec 020 · D3), y solo para el origen exacto del editor (desktop/permissions.ts).
+    // notificaciones del chat (spec 022 · D3), y solo para el origen exacto del editor (desktop/permissions.ts).
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) =>
       callback(allowPermissionRequest(permission, origin(), wc.getURL(), details.requestingUrl)),
     );

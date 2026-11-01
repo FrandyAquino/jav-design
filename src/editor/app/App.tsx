@@ -246,7 +246,7 @@ export function App() {
   useShortcuts();
   useClipboard();
   useErrorEvent();
-  // Aquí y no en AgentChat: el chat solo está montado con la pestaña Agente abierta (spec 020 · D3).
+  // Aquí y no en AgentChat: el chat solo está montado con la pestaña Agente abierta (spec 022 · D3).
   useAgentNotifications();
   const error = useEditor((s) => s.error);
   const connected = useEditor((s) => s.connected);

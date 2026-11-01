@@ -1,5 +1,5 @@
 /**
- * Cola de mensajes dentro de la caja del compositor (spec 020 · D5, Experiencia 4). Pinta `queueView` del hilo;
+ * Cola de mensajes dentro de la caja del compositor (spec 022 · D5, Experiencia 4). Pinta `queueView` del hilo;
  * las acciones van por callbacks (quien la monta habla con el servidor con `queueAction`). La cola vive en el
  * servidor: al quitar o enviar, la fila desaparece cuando llega el `agent:thread` nuevo.
  */

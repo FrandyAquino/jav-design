@@ -1,5 +1,5 @@
 /**
- * Menú `/` de skills sobre el compositor (spec 020 · D4, Experiencia 3). Solo pinta la vista de `slashModel.ts`:
+ * Menú `/` de skills sobre el compositor (spec 022 · D4, Experiencia 3). Solo pinta la vista de `slashModel.ts`:
  * el foco se queda en el área de texto (foco virtual con `aria-activedescendant`), así que el teclado lo lleva
  * quien monta el menú (`slashKeyAction`) y aquí solo hay ratón: pasar por encima marca la fila, clic elige.
  */

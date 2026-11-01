@@ -91,7 +91,7 @@ const STEP =
 const ON_PANEL = "[&_[aria-haspopup]]:bg-panel";
 
 /**
- * Lanzador de varios agentes (spec 017 · «Lanzar varios agentes»), dentro de la caja del compositor y encima del
+ * Lanzador de varios agentes (spec 021 · «Lanzar varios agentes»), dentro de la caja del compositor y encima del
  * área de texto: modo, contador, ayuda, «Dónde» y una fila por agente (punto de color, parte o etiqueta, modelo).
  * En Variantes (spec 019) no hay «Dónde»: «Qué cambia», filas con dirección (Layout) o estilo (Estilo) y el
  * interruptor del Crítico. Solo pinta: toda la lógica del borrador está en `launchModel.ts`.

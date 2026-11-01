@@ -30,7 +30,7 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
   // Un proceso que corría cuando se apagó el servidor ya no existe.
   if (t.status === "running") t.status = "idle";
   delete t.reviewLeft;
-  // Cola y puntos de control viven solo en memoria (spec 020 · D5, D7): nada se reenvía solo tras un reinicio.
+  // Cola y puntos de control viven solo en memoria (spec 022 · D5, D7): nada se reenvía solo tras un reinicio.
   delete t.queue;
   delete t.queuePaused;
   delete t.checkpoints;
@@ -47,7 +47,7 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
     }
   }
   if (saved.pendingPlan && !saved.pendingPlan.ready) delete saved.pendingPlan;
-  // Grupo (spec 017): de él salen la zona y las herramientas; uno roto se descarta y el hilo queda suelto.
+  // Grupo (spec 021): de él salen la zona y las herramientas; uno roto se descarta y el hilo queda suelto.
   if (saved.group !== undefined) {
     const group = parseThreadGroup(saved.group);
     if (group) saved.group = group;

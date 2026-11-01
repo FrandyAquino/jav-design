@@ -1,5 +1,5 @@
 /**
- * Color de cada agente en el canvas (spec 017 · D3). Puro: recibe los hilos del chat y devuelve
+ * Color de cada agente en el canvas (spec 021 · D3). Puro: recibe los hilos del chat y devuelve
  * referencias a tokens (`var(--color-…)`), nunca hex.
  */
 import { GROUP_COLORS } from "../../../core/agents/group.ts";

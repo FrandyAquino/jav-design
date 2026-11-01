@@ -1,5 +1,5 @@
 /**
- * Borrador del lanzador de varios agentes (spec 017 · «Lanzar varios agentes»). Puro (sin React ni store):
+ * Borrador del lanzador de varios agentes (spec 021 · «Lanzar varios agentes»). Puro (sin React ni store):
  * `MultiLaunch` pinta el borrador y llama a estas funciones; `Composer` decide con `launchBlocker` si se puede
  * lanzar y envía `toLaunchSpec(...)` por `agent:launch`. El servidor vuelve a validar todo (`parseLaunchSpec`).
  *

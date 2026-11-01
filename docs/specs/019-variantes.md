@@ -3,8 +3,8 @@
 Pedido: TASKS.md · Sprint 2 · 2.2 «Variantes ("dame 3 opciones")» (`server` `editor`): generar de 2 a 6 variantes de layout o de estilo de la selección, en frames lado a lado; elegir una (las demás se archivan o se borran) y seguir iterando sobre ella; el Crítico puede puntuar las variantes y recomendar una.
 
 Estado de partida (código leído el 2026-10-31 en la rama `sprint2`, sobre `9fc27ac` + la 2.1 sin commit en el árbol de trabajo):
-- 2.1 (spec 017) implementada: `core/agents/group.ts` (`GroupMode = "split" | "compare"`, `ThreadGroup`, `parseLaunchSpec`, `parseThreadGroup`, `pickColorSlots`, `containerName`, `planContainers`), `core/agents/zones.ts` (`zoneViolations`, `pageOpsIn`, `variablePatchViolations`), `server/agents/launcher.ts` (`createLauncher` → `launch(raw, origin, {by, docId})`, `status`, `stopGroup`, `dispose`; cola de lanzamientos; temporizadores de 20 min; `onLaunch`), `server/api/agentsRpc.ts` (`spawnAgents`/`agentsStatus`/`stopAgents` con controles D9), runner (`sendGrouped`, `reserveNames`, `zoneOf`, `groupDocOf`, `isChatAgent`, `runningGrouped`), `prompts.ts · groupBrief`, editor `launchModel.ts`, `groupModel.ts`, `useGroupLaunch.ts`, `MultiLaunch.tsx`, `GroupBar.tsx`, `emptyChatModel.ts · groupModeLine/groupDescription`, `AgentSettings.tsx · MultiPill`, tokens `--color-agent-1…6`.
-- Puntos que dependen del modo (017 · D11): `planContainers` y `groupBrief`. Además dependen del modo, por texto: `MODE_LABEL` (groupModel), `MODE_OPTIONS`/`modeHelp` (launchModel), `groupModeLine`/`groupDescription` (emptyChatModel), `runner.zoneOf` (etiqueta del contenedor) y `memberLabel`.
+- 2.1 (spec 021) implementada: `core/agents/group.ts` (`GroupMode = "split" | "compare"`, `ThreadGroup`, `parseLaunchSpec`, `parseThreadGroup`, `pickColorSlots`, `containerName`, `planContainers`), `core/agents/zones.ts` (`zoneViolations`, `pageOpsIn`, `variablePatchViolations`), `server/agents/launcher.ts` (`createLauncher` → `launch(raw, origin, {by, docId})`, `status`, `stopGroup`, `dispose`; cola de lanzamientos; temporizadores de 20 min; `onLaunch`), `server/api/agentsRpc.ts` (`spawnAgents`/`agentsStatus`/`stopAgents` con controles D9), runner (`sendGrouped`, `reserveNames`, `zoneOf`, `groupDocOf`, `isChatAgent`, `runningGrouped`), `prompts.ts · groupBrief`, editor `launchModel.ts`, `groupModel.ts`, `useGroupLaunch.ts`, `MultiLaunch.tsx`, `GroupBar.tsx`, `emptyChatModel.ts · groupModeLine/groupDescription`, `AgentSettings.tsx · MultiPill`, tokens `--color-agent-1…6`.
+- Puntos que dependen del modo (021 · D11): `planContainers` y `groupBrief`. Además dependen del modo, por texto: `MODE_LABEL` (groupModel), `MODE_OPTIONS`/`modeHelp` (launchModel), `groupModeLine`/`groupDescription` (emptyChatModel), `runner.zoneOf` (etiqueta del contenedor) y `memberLabel`.
 - `applyOps` ya tiene `duplicate { id, parent?, page?, index?, props?, as? }` (copia profunda con ids nuevos, quita `reusable`); `batch` devuelve `bindings` (`as` → id). `addPage { name, as }` y `page: "@alias"` en ops posteriores. Límites: 40 ops y 2000 nodos creados por lote.
 - Estilos (spec 018): `STYLES`/`styleById` en `core/library/styles/index.ts`; `jav_list_styles`/`jav_get_style` son de lectura; `applyStyle` está **prohibido** con zona (escribe variables `style.*` de todo el documento).
 - Crítico: rol `critic`, `toolsFor` devuelve `READ_TOOLS`; la crítica automática (`plans`) es Diseñador → Crítico dentro del mismo hilo.
@@ -17,9 +17,9 @@ Fuera de alcance: variantes de varios nodos a la vez, de instancias o de compone
 ## Decisiones tomadas (modo autónomo: no se para a preguntar)
 
 ### V1 · Un modo de grupo nuevo: `variants`
-- `GroupMode = "split" | "compare" | "variants"`; `GROUP_MODES` lo incluye. Etiqueta «Variantes». Todo lo de 017 sirve igual: N hilos normales con `group`, nombres reservados, colores, zonas, barra del grupo, detener uno o todos, topes de D9.
-- Diferencias con 017: el contenedor de cada agente **no es un frame vacío sino una copia de la selección** (V3); hay un **origen** (`variant.sourceId`); el grupo puede tener un **Crítico de variantes** (V6) y un **resultado** (`variant.picked`, V7). Mínimo 2 agentes (`MIN_VARIANTS = 2`), máximo 6 (`MAX_GROUP_AGENTS`).
-- Rol: Diseñador, como en 017. La crítica automática por rondas del compositor se aplica igual a cada variante lanzada desde el editor (0 desde el MCP).
+- `GroupMode = "split" | "compare" | "variants"`; `GROUP_MODES` lo incluye. Etiqueta «Variantes». Todo lo de 021 sirve igual: N hilos normales con `group`, nombres reservados, colores, zonas, barra del grupo, detener uno o todos, topes de D9.
+- Diferencias con 021: el contenedor de cada agente **no es un frame vacío sino una copia de la selección** (V3); hay un **origen** (`variant.sourceId`); el grupo puede tener un **Crítico de variantes** (V6) y un **resultado** (`variant.picked`, V7). Mínimo 2 agentes (`MIN_VARIANTS = 2`), máximo 6 (`MAX_GROUP_AGENTS`).
+- Rol: Diseñador, como en 021. La crítica automática por rondas del compositor se aplica igual a cada variante lanzada desde el editor (0 desde el MCP).
 
 ### V2 · Tipos (contrato; las fases siguientes programan contra esto)
 En `core/agents/variants.ts` (nuevo, puro; no importa de `group.ts` para no crear ciclo):
@@ -67,8 +67,8 @@ En `core/agents/group.ts`:
   - `width`/`height`: el del origen si es número; si es `"hug"`, se queda `"hug"`; si es `"fill"` → `sourceSize.width|height` si llegó, si no `1440` de ancho y `"hug"` de alto;
   - `absolute: null`, `constraints: null` (una raíz es libre; esas props no aplican).
   - El lanzador lee los ids de los contenedores de `bindings` del resultado del lote (`v1`…`vN`). No usa `ids` inyectados para este modo.
-- El lote se firma como en 017 («Tú» o la firma externa), `intent` «Preparar 3 variantes de «Hero»». Un ⌘Z quita las copias. Si falla, no se lanza a nadie.
-- El documento del lote es el activo y el origen tiene que estar en él (`NOT_ACTIVE` de 017). La página es la del origen (`findSpace` con `page`).
+- El lote se firma como en 021 («Tú» o la firma externa), `intent` «Preparar 3 variantes de «Hero»». Un ⌘Z quita las copias. Si falla, no se lanza a nadie.
+- El documento del lote es el activo y el origen tiene que estar en él (`NOT_ACTIVE` de 021). La página es la del origen (`findSpace` con `page`).
 - Etiqueta del contenedor (= `group.direction`):
   - eje `layout`: la dirección escrita o, vacía, `LAYOUT_DIRECTIONS[i]`;
   - eje `style`: la dirección escrita o, vacía, el nombre del estilo (`styleById(style).name`); sin estilo ni dirección → «Variante N».
@@ -86,10 +86,10 @@ Lee jav_get_guidelines('parallel') antes de empezar. Al terminar, resume en 2-3 
 ```
 - Eje `style`: cabecera «cambia el estilo de «Hero»» y la cuarta línea es: `Estilo: conserva la estructura y el contenido; cambia la estética siguiendo el estilo «Editorial» (léelo con jav_get_style("editorial")): usa sus colores, fuentes, tamaños, radios y sombras como valores directos en tu copia. No apliques el estilo al documento ni cambies variables existentes: lo verían las demás variantes.` Sin estilo (solo dirección): `Estilo: conserva la estructura y el contenido; cambia la estética (color, tipografía, forma, densidad) hacia «<dirección>».`
 - Encargo vacío (permitido en variantes): el lanzador usa `Propón una variante de «Hero» siguiendo tu dirección.` como `task` (y como primer mensaje guardado del hilo).
-- 017 · D7 y su texto para `split`/`compare` no cambian (prueba de no regresión).
+- 021 · D7 y su texto para `split`/`compare` no cambian (prueba de no regresión).
 
 ### V5 · Zonas, herramientas y seguridad de las variantes
-- Mismas zonas de 017 · D4 sin cambios: cada agente solo toca su copia (que es su `zoneId`). El original y las demás copias son «fuera». `applyStyle`, páginas, variables existentes, temas, kits, deshacer: rechazados como en 017.
+- Mismas zonas de 021 · D4 sin cambios: cada agente solo toca su copia (que es su `zoneId`). El original y las demás copias son «fuera». `applyStyle`, páginas, variables existentes, temas, kits, deshacer: rechazados como en 021.
 - `toolsFor(…, grouped)` sin cambios (ya quita `jav_apply_style`, `jav_undo`, `jav_import_kit`, `jav_create_document`, `jav_open_document`).
 - `runner.zoneOf`: en `variants` la etiqueta del contenedor es `group.direction` (como `part` en `split`).
 
@@ -117,7 +117,7 @@ PUNTUACIÓN Nova: 8/10 — motivo en una línea
 Termina con una línea exacta: RECOMENDADA: Nova
 ```
 - `parseJudgement(text, names): Judgement` (puro, `variants.ts`): líneas `PUNTUACIÓN <nombre>: <n>/10 — <motivo>` (acepta `PUNTUACION`, «» alrededor del nombre, `-`/`–`/`—` como separador, coma o punto decimal); nota recortada a 0…10 y redondeada a 0,5; nombres que no están en `names` se ignoran; duplicados: gana la última. `RECOMENDADA: <nombre>` válida → `recommended`; si falta o no es un nombre de la lista → la mejor nota (empate: la de menor índice) con `inferred: true`; sin notas → `recommended: null`.
-- La vista se **deriva** del último mensaje del Crítico del hilo juez (como todo el grupo en 017): nada de guardar notas aparte.
+- La vista se **deriva** del último mensaje del Crítico del hilo juez (como todo el grupo en 021): nada de guardar notas aparte.
 
 ### V7 · Elegir una variante
 - Acción única: **«Usar esta variante»**. Decisión: la elegida **sustituye al original** (ocupa su sitio) y el original y las demás variantes se **archivan** (por defecto) o se **borran**. Así «seguir iterando» es seguir en el mismo sitio del diseño, con el mismo nombre, y la conversación del agente de la elegida sigue funcionando (su zona es la elegida, que conserva su id).
@@ -136,11 +136,11 @@ Termina con una línea exacta: RECOMENDADA: Nova
 
 ### V8 · Protocolo
 - WS editor → servidor: `{ type: "agent:launch"; ref; spec }` (ya existe; `spec.mode = "variants"`), `{ type: "agent:judge"; ref: string; groupId: string }`, `{ type: "agent:pickVariant"; ref: string; groupId: string; zoneId: string; action: PickAction }`. `messages.ts` los construye campo a campo (sin `...msg`), valida `groupId` (`GROUP_ID`), `zoneId` (`NODE_ID`) y `action`, y llama al lanzador con `origin: "editor"` (solo grupos `origin: "editor"`).
-- WS servidor → editor: `{ type: "agent:judging"; ref; threadId }` (solo a quien lo pidió), `{ type: "agent:picked"; ref; groupId; threadId; zoneId; action; archived: number; deleted: number }` (solo a quien lo pidió), `agent:error { ref, message }` (ya existe). La difusión `agent:group` de 017 sirve igual para variantes MCP.
+- WS servidor → editor: `{ type: "agent:judging"; ref; threadId }` (solo a quien lo pidió), `{ type: "agent:picked"; ref; groupId; threadId; zoneId; action; archived: number; deleted: number }` (solo a quien lo pidió), `agent:error { ref, message }` (ya existe). La difusión `agent:group` de 021 sirve igual para variantes MCP.
 - `Launcher` gana: `judge(groupId, origin, options?) : Promise<{ threadId }>` y `pick(groupId, zoneId, action, origin, options?: { by }): Promise<{ threadId; zoneId; action; archived; deleted }>`; `status()` añade `variants?: { sourceId; judge?: { threadId; status: AgentRunState; recommended: string | null; scores: JudgeScore[] }; picked?: VariantPicked }`.
 
-### V9 · MCP para agentes externos (dentro de los límites de 017 · D9)
-- `jav_spawn_agents` acepta `mode: "variants"` con `sourceId: string` (obligatorio), `axis?: "layout" | "style"` (por defecto `layout`), `judge?: boolean` (por defecto `true`) y en cada agente `direction?: string` (≤ 80) y `style?: string` (id de `jav_list_styles`, solo con `axis: "style"`); `task` opcional en este modo; `target` prohibido. 2…6 agentes. Sin `style` ni `direction` en eje `style`: `defaultStyles`. Devuelve lo de 017 + `direction`, `style` por agente y `sourceId`.
+### V9 · MCP para agentes externos (dentro de los límites de 021 · D9)
+- `jav_spawn_agents` acepta `mode: "variants"` con `sourceId: string` (obligatorio), `axis?: "layout" | "style"` (por defecto `layout`), `judge?: boolean` (por defecto `true`) y en cada agente `direction?: string` (≤ 80) y `style?: string` (id de `jav_list_styles`, solo con `axis: "style"`); `task` opcional en este modo; `target` prohibido. 2…6 agentes. Sin `style` ni `direction` en eje `style`: `defaultStyles`. Devuelve lo de 021 + `direction`, `style` por agente y `sourceId`.
 - `jav_agents_status` devuelve además `variants` (V8) en grupos de variantes, con el juez y su recomendación.
 - `jav_pick_variant` (nueva, en `SPAWN_TOOLS`, registrada solo sin `JAV_ALLOWED_TOOLS`) → RPC `pickVariant { groupId, zoneId, action?: "archive" | "delete" }` (por defecto `archive`); solo grupos `origin: "mcp"` («Ese grupo no existe» si no); devuelve lo de `pick`.
 - Todos los controles de D9 sin cambios y además para `pickVariant`: recursión (rechazo con `chat: true` o firma de un hilo del chat, incluido el juez), solo `POST /api/rpc`, editor conectado, `JAV_SPAWN=0` lo apaga, cola del lanzador. El juez MCP: sin crítica (es un turno), presupuesto 1 USD (Claude), reloj de 20 min, cuenta para el tope de 6 y para el grupo MCP vivo.
@@ -150,9 +150,9 @@ Termina con una línea exacta: RECOMENDADA: Nova
 ### Pedir variantes (editor)
 Dos entradas al mismo lanzador:
 - **Menú contextual** (canvas y Capas) con un único frame seleccionado: opción **«Pedir variantes…»** (icono no, como el resto del menú; grupo de «Preguntar al agente», justo antes de él). Sin un frame válido, sale desactivada con el motivo de `variantSourceProblem` en el tooltip. Abre la pestaña Agente (`setTab("agent")`), empieza conversación nueva y pone el compositor en modo grupo con «Variantes» y el foco en el área de texto.
-- **Menú `+` del compositor** → «Varios agentes…» (017) → `Segmented` «Modo de lanzamiento» con una tercera opción **«Variantes»** (`Copy` 12).
+- **Menú `+` del compositor** → «Varios agentes…» (021) → `Segmented` «Modo de lanzamiento» con una tercera opción **«Variantes»** (`Copy` 12).
 
-El **lanzador en modo Variantes** (mismo contenedor que 017, de arriba abajo):
+El **lanzador en modo Variantes** (mismo contenedor que 021, de arriba abajo):
 1. Fila de modo: «Repartir» · «Lado a lado» · «Variantes» + contador «Variantes» `−`/n/`+` (2…6; `−` con 2: `data-tip` «Mínimo 2 variantes»; `+` con 6: «Máximo 6 agentes»; la etiqueta del contador dice «Variantes» en este modo).
 2. Ayuda 11 px `text-muted`: con origen válido «Cada agente parte de una copia de «Hero» y explora otra dirección.»; sin él, el motivo (p. ej. «Selecciona un frame para pedir variantes»).
 3. Fila «Qué cambia» (`Field` + `Segmented label="Qué cambia"`): «Layout» (`LayoutTemplate` 12) · «Estilo» (`Palette` 12). No hay fila «Dónde» (las copias van siempre junto al original).
@@ -165,13 +165,13 @@ El **lanzador en modo Variantes** (mismo contenedor que 017, de arriba abajo):
 7. Píldora de la fila de controles: «3 variantes» (`Users` 13) en vez de «3 agentes».
 8. **Pedir** (Enter o el botón redondo; `aria-label` y `data-tip` «Pedir 3 variantes», `data-tip-key` «↵»). No disponible, por orden: «Sin conexión con el servidor» · «Lanzando…» · «Esperando a que suban las imágenes» · motivo de `variantSourceProblem` («Selecciona un frame para pedir variantes» si no hay selección o hay más de un nodo) · «Con Solo lectura los agentes no pueden diseñar; elige Editar» · «Codex no está instalado» / «Claude Code no está instalado» · «Ya hay 4 agentes trabajando en paralelo; puedes lanzar 2 más».
 9. El origen es la **selección en el momento de pedir**. Si la persona cambia la selección con el lanzador abierto, la ayuda se actualiza («…una copia de «Tarjeta»…»).
-10. Al pedir: como 017 (vacía texto, sale del modo grupo, abre el primer agente, aparece la barra). En el canvas aparecen las copias a la derecha de la página (un lote «Tú · Preparar 3 variantes de «Hero»» en Actividad) y, en segundos, los cursores de colores.
+10. Al pedir: como 021 (vacía texto, sale del modo grupo, abre el primer agente, aparece la barra). En el canvas aparecen las copias a la derecha de la página (un lote «Tú · Preparar 3 variantes de «Hero»» en Actividad) y, en segundos, los cursores de colores.
 
 ### Barra del grupo en Variantes (`GroupBar`)
 - Resumen: «Variantes de «Hero» · 3 agentes»; elegida: «Variantes de «Hero» · elegida Nova». MCP: «Lanzado por Claude Code · Variantes de «Hero» · 3 agentes».
-- Chips de 017 + **nota del Crítico** cuando hay juicio: tras la etiqueta, la nota «8» 11 px `tabular-nums text-muted-hi`; la recomendada añade `Star` 10 relleno `text-role-critic`. Nombre accesible: «Nova · Dos columnas · terminado · 8 de 10 · recomendada por el Crítico». La elegida (`picked`) lleva `BadgeCheck` 11 `text-accent-soft` en vez del icono de estado («… · elegida»).
+- Chips de 021 + **nota del Crítico** cuando hay juicio: tras la etiqueta, la nota «8» 11 px `tabular-nums text-muted-hi`; la recomendada añade `Star` 10 relleno `text-role-critic`. Nombre accesible: «Nova · Dos columnas · terminado · 8 de 10 · recomendada por el Crítico». La elegida (`picked`) lleva `BadgeCheck` 11 `text-accent-soft` en vez del icono de estado («… · elegida»).
 - **Chip del Crítico** al final de la fila (si existe el hilo juez): punto `bg-role-critic` · «Crítico» · estado (trabajando = solo el punto; terminado `Check`; error `AlertCircle`; detenido `Square`). Clic → su conversación. Trabajando: botón «Detener al Crítico» como el de los agentes. Cuenta en «N trabajando» (el único `animate-ping` sigue siendo el del resumen).
-- Acciones a la derecha (además de «Detener todos» de 017, que también detiene al Crítico):
+- Acciones a la derecha (además de «Detener todos» de 021, que también detiene al Crítico):
   - **«Puntuar»** (`Gauge` 11 + texto 11 px, `h-7 rounded-md px-2 text-muted-hi hover:bg-field`): visible en Variantes sin nadie trabajando y con ≥ 2 variantes terminadas. Texto «Volver a puntuar» si ya hubo juicio. `data-tip` «Que el Crítico compare las variantes y recomiende una». No disponible (aria-disabled + motivo): «Ya hay 6 agentes trabajando en paralelo; detén alguno para lanzar más» · «Sin conexión con el servidor».
   - **«Elegir»** (`Check` 11 + texto, `text-accent-soft hover:bg-accent/15`): abre el selector de variante. Visible siempre en Variantes; `aria-disabled` con el motivo de V7 si alguien trabaja.
   - **«Ver en el canvas»** (`Scan` 13, `size-7`, solo icono): selecciona los frames de las variantes que existan y llama a `zoomToSelection`.
@@ -190,28 +190,28 @@ El **lanzador en modo Variantes** (mismo contenedor que 017, de arriba abajo):
 - No hay confirmación extra: todo se deshace con ⌘Z (jav-app-ux · principio 4).
 
 ### Canvas
-- Copias, cursores y contornos de colores: los de 017 (los contenedores son las copias).
+- Copias, cursores y contornos de colores: los de 021 (los contenedores son las copias).
 - Menú contextual con un único nodo seleccionado que es **contenedor de una variante** de un grupo sin nadie trabajando: opción **«Usar esta variante»** (mismo grupo que «Pedir variantes…») → `agent:pickVariant` con la acción recordada (`prefs.multi.pickAction`, por defecto Archivar) y el mismo aviso con «Deshacer». Con alguien trabajando sale desactivada con el motivo.
 
 ### Seguir iterando
-- Tras elegir, la conversación abierta es la del agente de la elegida; escribirle es un `agent:send` normal (017 · D1): sigue limitado a su frame, que ahora está en el sitio del original y se llama como él. Placeholder del compositor en esa conversación: «Sigue iterando sobre «Hero»…».
+- Tras elegir, la conversación abierta es la del agente de la elegida; escribirle es un `agent:send` normal (021 · D1): sigue limitado a su frame, que ahora está en el sitio del original y se llama como él. Placeholder del compositor en esa conversación: «Sigue iterando sobre «Hero»…».
 - Pedir variantes de la elegida = volver a «Pedir variantes…» con ella seleccionada (grupo nuevo).
 
 ### Conversaciones (`ThreadMenu`)
 - Variantes: punto de color y «Variantes · Dos columnas · hace 2 min» (elegida: «Variantes · Dos columnas · elegida · hace 2 min»). Juez: punto `role-critic` y «Crítico de variantes · hace 1 min».
 
 ### Agente externo (MCP)
-- `jav_spawn_agents({ mode: "variants", sourceId: "h1", agents: [{}, {}, {}] })` → 3 variantes de layout con juez automático; aviso «Claude Code lanzó 3 agentes» de 017. Sigue con `jav_agents_status` (devuelve la recomendación cuando el juez termina) y elige con `jav_pick_variant`.
+- `jav_spawn_agents({ mode: "variants", sourceId: "h1", agents: [{}, {}, {}] })` → 3 variantes de layout con juez automático; aviso «Claude Code lanzó 3 agentes» de 021. Sigue con `jav_agents_status` (devuelve la recomendación cuando el juez termina) y elige con `jav_pick_variant`.
 
 ### Atajos
-Ninguno nuevo. Enter pide; Esc sale del modo grupo (017).
+Ninguno nuevo. Enter pide; Esc sale del modo grupo (021).
 
 ## Estados
 - **Sin origen**: nada seleccionado, varios nodos, un texto, una instancia o un componente principal → ayuda y motivo de «Pedir» según `variantSourceProblem`; en el menú contextual, opción desactivada con ese motivo.
 - **Lanzador listo**: frame seleccionado, Layout, 3 filas con placeholders de dirección, Switch activado, encargo vacío → «Pedir 3 variantes» disponible.
 - **Estilo**: 3 filas con 3 estilos distintos (ninguno es el aplicado al documento).
 - **Demasiado grande**: frame de 800 capas con 3 variantes → «Pedir» no disponible con el mensaje de V3; bajando a 2, disponible.
-- **Lanzando** / **error al preparar** (el frame se borró entre medias): como 017; texto y adjuntos vuelven.
+- **Lanzando** / **error al preparar** (el frame se borró entre medias): como 021; texto y adjuntos vuelven.
 - **Trabajando**: barra con «N trabajando», chips sin nota, «Elegir» `aria-disabled` («Espera a que terminen o detenlos»), sin «Puntuar».
 - **Puntuando**: chip del Crítico trabajando, un solo ping, «Elegir» `aria-disabled` («El Crítico está puntuando; espera o detenlo»).
 - **Puntuadas**: notas en los chips, estrella en la recomendada, «Volver a puntuar», «Elegir» con la recomendada preseleccionada.
@@ -222,16 +222,16 @@ Ninguno nuevo. Enter pide; Esc sale del modo grupo (017).
 - **Original borrado**: el selector lo avisa y la elegida se queda donde está.
 - **Frame de una variante borrado**: su fila del selector `aria-disabled`; «Ver en el canvas» selecciona solo las que quedan.
 - **Sin conexión**: «Puntuar», «Elegir» (confirmar) y «Pedir» no disponibles con «Sin conexión con el servidor».
-- **Desbordado / anchos mínimos (320)**: 6 filas sin scroll horizontal (`min-w-0` en dirección/estilo, píldora `max-w-[45%]` con mínimo 56 px); `Segmented` de modo con tres opciones: bajo 360 px solo texto (sin iconos); barra con 6 chips + Crítico en scroll horizontal (017) y acciones en icono; popover a `calc(100vw-16px)`.
+- **Desbordado / anchos mínimos (320)**: 6 filas sin scroll horizontal (`min-w-0` en dirección/estilo, píldora `max-w-[45%]` con mínimo 56 px); `Segmented` de modo con tres opciones: bajo 360 px solo texto (sin iconos); barra con 6 chips + Crítico en scroll horizontal (021) y acciones en icono; popover a `calc(100vw-16px)`.
 - **Reduced motion**: sin animaciones de entrada; el punto vivo estático.
 
 ## Diseño visual y movimiento
-- Primitivas: `Segmented`, `SelectInput`, `Switch`, `Field` de `ui/fields.tsx` (sin tocar ese archivo; sobre `bg-panel` dentro del compositor como en 017), `Popover` de `ui/Popover.tsx` con `role="dialog"`, `pushToast` de `state/toasts.ts`. Radio del selector: fila `role="radio"` `aria-checked` con indicador `size-3.5 rounded-full border border-line-hi` y punto interior `size-1.5 bg-accent` cuando está marcada (sin `<input type="radio">`).
-- Tokens: colores de agente `var(--color-agent-N)` (017 · D3), Crítico `role-critic`, recomendada `text-role-critic`, elegida `text-accent-soft`, primario `bg-accent hover:bg-accent-hi`. Ningún hex en componentes.
+- Primitivas: `Segmented`, `SelectInput`, `Switch`, `Field` de `ui/fields.tsx` (sin tocar ese archivo; sobre `bg-panel` dentro del compositor como en 021), `Popover` de `ui/Popover.tsx` con `role="dialog"`, `pushToast` de `state/toasts.ts`. Radio del selector: fila `role="radio"` `aria-checked` con indicador `size-3.5 rounded-full border border-line-hi` y punto interior `size-1.5 bg-accent` cuando está marcada (sin `<input type="radio">`).
+- Tokens: colores de agente `var(--color-agent-N)` (021 · D3), Crítico `role-critic`, recomendada `text-role-critic`, elegida `text-accent-soft`, primario `bg-accent hover:bg-accent-hi`. Ningún hex en componentes.
 - Tamaños: filas del lanzador `h-8 gap-1.5`, campos `h-7`, chips `h-7 rounded-full px-2.5 text-[11px]`, filas del selector `h-8 px-2 rounded-md hover:bg-field`, marcada `bg-panel-hi`.
 - Iconos lucide: `Copy`, `LayoutTemplate`, `Palette`, `Gauge`, `Check`, `Star`, `BadgeCheck`, `Scan`, `Users`.
 - Movimiento (jav-motion; ninguna animación nueva):
-  - Lanzador y filas nuevas: `animate-fade-in motion-reduce:animate-none` (017).
+  - Lanzador y filas nuevas: `animate-fade-in motion-reduce:animate-none` (021).
   - Selector: `animate-pop-in origin-top-right motion-reduce:animate-none`; salida instantánea.
   - Notas, estrella y `BadgeCheck`: aparecen sin animación (cambio de estado, no contenido nuevo).
   - Chips y botones nuevos: `transition-colors duration-150 motion-reduce:transition-none`.
@@ -323,7 +323,7 @@ Roles: `ux`, `ui`, `motion`, `security` (servidor, procesos y MCP). Máximo 4 po
 - `core/agents/settings.test.ts` (T1): `jav_pick_variant` en `SPAWN_TOOLS` y en ninguna salida de `toolsFor`.
 - `server/api/rpc.test.ts` y `styles.test.ts` (T4): con `readOnlyOf` doble, `batch`, `setVariables`, `importKit`, `undo`, `redo`, `applyStyle`, `createDocument`, `openDocument` firmados por el juez → rechazo con el texto de V6 y documento sin cambios; lecturas (`getState`, `getNodes`, `screenshot`) permitidas; sin `readOnlyOf` todo como antes.
 - `server/agents/runner.test.ts` (T5, `TestRunner`): `zoneOf` de un hilo `variants` → nombre con `direction`; `runningGrouped` cuenta el juez; `sendJudge` crea hilo `critic` con `judge`, los argumentos solo tienen `READ_TOOLS` (Claude y Codex) y conservan las banderas de confinamiento; segunda llamada reutiliza el hilo; con el juez trabajando → error; `markPicked` en todos los miembros y persiste; `readOnlyOf`; `.agents.json` con `judge` inválido → hilo sin `judge`.
-- `server/agents/prompts.test.ts` (T5): `groupBrief` variants layout/estilo (con y sin estilo), nombres con saltos de línea aplanados; split/compare idénticos a 017; `judgeBrief` con 3 variantes en orden y formato pedido.
+- `server/agents/prompts.test.ts` (T5): `groupBrief` variants layout/estilo (con y sin estilo), nombres con saltos de línea aplanados; split/compare idénticos a 021; `judgeBrief` con 3 variantes en orden y formato pedido.
 - `server/agents/launcher.test.ts` (T7, runner de prueba + rpc real sobre `DocStore` temporal): lanzar 3 variantes de un frame crea 3 copias en un lote (un solo commit, deshacible), hilos con `zoneId` = ids de `bindings`, `group.variant` y `direction`; origen en otro documento/inexistente/instancia → error y ningún hilo ni frame; encargo vacío → `variantTask`; juez automático: con 3 terminadas se lanza una vez; con 1 terminada y 2 detenidas no; con el tope lleno no; `judge()` manual con alguien trabajando → error; `pick` archive y delete (documento resultante, un commit, `markPicked`), `pick` con alguien trabajando → error de V7, `zoneId` que no es de un miembro → «Esa variante no es de este grupo», grupo de otro origen → «Ese grupo no existe»; juez MCP con presupuesto 1 y reloj de 20 min; `dispose` limpia oyentes y temporizadores del juez; `status().variants` con `recommended`.
 - `server/api/agentsRpc.test.ts` (T7): `spawnAgents` variantes (mapeo, `target` rechazado, `style` en eje layout rechazado), `pickVariant` con `chat: true`, firma del chat (también del juez), editor desconectado y `JAV_SPAWN=0` → rechazos; grupo del editor → «Ese grupo no existe».
 - `server/editor/messages.test.ts` (T10): `agent:pickVariant` con campos extra o `action` desconocida → `agent:error`; construye la llamada campo a campo; `agent:judge` responde `agent:judging`.
@@ -336,7 +336,7 @@ Roles: `ux`, `ui`, `motion`, `security` (servidor, procesos y MCP). Máximo 4 po
 - `scripts/smoke-mcp.ts` (T10): `listTools` sin `JAV_ALLOWED_TOOLS` incluye `jav_pick_variant` y el esquema de `jav_spawn_agents` tiene `mode` con `variants`; con `JAV_ALLOWED_TOOLS` no aparece.
 
 ### Estados de `scripts/ui-shots.ts` (T13)
-Siembran hilos con `group`/`judge` en el `.agents.json` aislado y copias por RPC (como los de 017); ninguno lanza agentes reales:
+Siembran hilos con `group`/`judge` en el `.agents.json` aislado y copias por RPC (como los de 021); ninguno lanza agentes reales:
 - `agent-variants-launch`: frame «Hero» seleccionado, Variantes, Layout, 3 filas con placeholders de `LAYOUT_DIRECTIONS`, Switch activado, encargo vacío → «Pedir 3 variantes» habilitado; píldora «3 variantes».
 - `agent-variants-style`: eje Estilo, 3 filas con 3 estilos distintos y ninguno el aplicado.
 - `agent-variants-nosource`: sin selección → ayuda y `data-tip` «Selecciona un frame para pedir variantes»; con una instancia seleccionada, el mensaje de «no es frame».
@@ -351,11 +351,11 @@ Siembran hilos con `group`/`judge` en el `.agents.json` aislado y copias por RPC
 
 ## Criterios de aceptación
 - [ ] Con un frame seleccionado, «Pedir variantes…» (menú contextual) o «Varios agentes… → Variantes» lanza de 2 a 6 Diseñadores; cada uno parte de una copia del frame creada por el servidor en un solo lote junto al original (un ⌘Z las quita) y explora su dirección de layout o su estilo (spec 018) sin aplicarlo al documento.
-- [ ] Un agente de variantes no puede tocar el original, las otras copias, variables existentes, estilos ni páginas (pruebas de 017 intactas + `launcher.test.ts`).
+- [ ] Un agente de variantes no puede tocar el original, las otras copias, variables existentes, estilos ni páginas (pruebas de 021 intactas + `launcher.test.ts`).
 - [ ] Con el Switch activado, al terminar ≥ 2 variantes el Crítico las compara con capturas en un turno de solo lectura y la barra muestra notas y la recomendada; «Puntuar»/«Volver a puntuar» lo hace a mano. El Crítico de variantes no puede mutar nada (T4, T5, T15).
 - [ ] «Usar esta variante» (selector de la barra o menú contextual) pone la elegida en el sitio y con el nombre del original y archiva en «Variantes» o borra el original y las demás en un solo lote deshacible; la conversación de la elegida sigue y su agente sigue limitado a ese frame.
 - [ ] `jav_spawn_agents` con `mode: "variants"`, `jav_agents_status` con la recomendación y `jav_pick_variant` funcionan para un agente externo, no existen para los agentes del chat y respetan todos los controles de D9 (T7, T10, T15, smoke).
-- [ ] 017 sin regresiones: Repartir y Lado a lado, sus textos de `groupBrief`, sus estados de ui-shots y sus pruebas siguen iguales.
+- [ ] 021 sin regresiones: Repartir y Lado a lado, sus textos de `groupBrief`, sus estados de ui-shots y sus pruebas siguen iguales.
 - [ ] `npm run typecheck && npm test` limpios (incluido `architecture.test.ts`); `npx tsx scripts/smoke-mcp.ts` limpio; estados de T13 sin errores de JS; `GroupBar.tsx`, `Composer.tsx` y `launcher.ts` dentro de su tamaño (o divididos como dice «Archivos»).
 - [ ] Skills (`jav-app-ui`, `jav-app-ux`, `jav-motion`, `jav-security`, `skills/jav-design`), AGENTS.md y TASKS.md 2.2 al día.
 

@@ -14,13 +14,13 @@ export interface Prefs {
   /** Nombres propios de los agentes tal como se escribieron (separados por comas); vacío = los del banco. */
   agentNames: string;
   /**
-   * Lanzador de varios agentes (spec 017): modo, nº de agentes y tamaño de pantalla; de Variantes (spec 019), eje,
+   * Lanzador de varios agentes (spec 021): modo, nº de agentes y tamaño de pantalla; de Variantes (spec 019), eje,
    * juez automático y qué hacer con las demás al elegir. Las partes y direcciones no se guardan.
    */
   multi: MultiPrefs;
-  /** Avisos al terminar un encargo, en la app y del sistema (spec 020 · D3). Apagada, no avisa por ningún sitio. */
+  /** Avisos al terminar un encargo, en la app y del sistema (spec 022 · D3). Apagada, no avisa por ningún sitio. */
   notify: boolean;
-  /** Adjuntar al enviar una captura de la selección (spec 020 · D6). Solo actúa con `withSelection`. */
+  /** Adjuntar al enviar una captura de la selección (spec 022 · D6). Solo actúa con `withSelection`. */
   captureSelection: boolean;
 }
 
@@ -70,7 +70,7 @@ export function savePrefs(prefs: Prefs) {
   }
 }
 
-/* ───────────── Captura de la selección (spec 020 · D6) ───────────── */
+/* ───────────── Captura de la selección (spec 022 · D6) ───────────── */
 
 export const CAPTURE_TEXT = {
   /** Distinta de «Adjuntar captura de la selección» (manual, una vez): esta se repite en cada envío. */

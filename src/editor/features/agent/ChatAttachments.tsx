@@ -241,7 +241,7 @@ export function DropZone({ className, children }: { className: string; children:
 
 // ── Historial ────────────────────────────────────────────────────────────
 
-/** Insignia de la captura automática de la selección (spec 020 · D6): la imagen es el estado antes del turno. */
+/** Insignia de la captura automática de la selección (spec 022 · D6): la imagen es el estado antes del turno. */
 export const SELECTION_BADGE = "Selección";
 
 /** Rejilla de miniaturas de 72 px sobre el texto del mensaje del usuario; abren la galería del mensaje. */

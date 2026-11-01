@@ -12,7 +12,7 @@ import {
   type StreamState,
 } from "../../../src/server/agents/transcript.ts";
 
-// Uso de la conversación desde los streams (spec 020 · D1), con las fixtures reales de `tests/fixtures/streams/`.
+// Uso de la conversación desde los streams (spec 022 · D1), con las fixtures reales de `tests/fixtures/streams/`.
 
 const fixture = (name: string): Json[] =>
   readFileSync(new URL(`../../fixtures/streams/${name}`, import.meta.url), "utf8")

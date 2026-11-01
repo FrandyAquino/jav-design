@@ -10,7 +10,7 @@ import type { EditorHub } from "../../../src/server/editor/hub.ts";
 import { createEditorMessageHandler, type EditorMessage } from "../../../src/server/editor/messages.ts";
 import type { DocStore } from "../../../src/server/storage/documents.ts";
 
-// Mensajes WS de agentes (spec 017 · D12): `agent:launch`, `agent:stopGroup` y `agent:send` sin `...msg`;
+// Mensajes WS de agentes (spec 021 · D12): `agent:launch`, `agent:stopGroup` y `agent:send` sin `...msg`;
 // y de variantes (spec 019 · V8): `agent:judge` y `agent:pickVariant` campo a campo.
 
 function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResult>, submit?: (input: SendInput) => SubmitResult) {
@@ -221,7 +221,7 @@ test("agent:pickVariant de un grupo de otro origen: agent:error con su ref recor
   assert.deepEqual(h.sent, [{ type: "agent:error", ref: "y".repeat(64), message: GROUP_NOT_FOUND }]);
 });
 
-// ── Spec 020 · T11: cola, skills, deshacer y adjuntos `selection` ──
+// ── Spec 022 · T11: cola, skills, deshacer y adjuntos `selection` ──
 
 test("agent:send pasa skill y delivery válidos; body, group y delivery desconocida no llegan al runner", async () => {
   const h = make(ok);

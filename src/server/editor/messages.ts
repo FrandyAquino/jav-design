@@ -54,7 +54,7 @@ export type EditorMessage =
       withSelection?: boolean;
       attachments?: AttachmentInput[];
       agentNames?: unknown;
-      /** Skill elegida con `/` (spec 020 · D4): solo el nombre; el servidor lee el cuerpo al enviar. */
+      /** Skill elegida con `/` (spec 022 · D4): solo el nombre; el servidor lee el cuerpo al enviar. */
       skill?: unknown;
       /** Con el hilo trabajando (D5): "queue" (por defecto) o "interrupt". */
       delivery?: unknown;
@@ -65,7 +65,7 @@ export type EditorMessage =
   | { type: "agent:skills" }
   /** «Deshacer lo que hizo Nova» (D7): responde `agent:reverted` o `agent:error`. */
   | { type: "agent:revert"; ref: string; threadId: string; checkpointId: string }
-  /** Varios agentes en paralelo (spec 017 · D12): `spec` es un `LaunchSpec` sin validar; lo valida el lanzador. */
+  /** Varios agentes en paralelo (spec 021 · D12): `spec` es un `LaunchSpec` sin validar; lo valida el lanzador. */
   | { type: "agent:launch"; ref: string; spec: unknown }
   | { type: "agent:stopGroup"; groupId: string }
   /** Crítico de variantes a mano (spec 019 · V6): responde `agent:judging {ref, threadId}` o `agent:error`. */
@@ -84,7 +84,7 @@ interface Deps {
   agents: AgentRunner;
   /** Lanzador de grupos (el mismo que usa `spawnAgents` del MCP, con los mismos topes). */
   launcher: Pick<Launcher, "launch" | "stopGroup" | "judge" | "pick">;
-  /** Skills del usuario (spec 020 · D4). Sin él, `agent:skills` responde solo las de Jav… si el runner las tiene. */
+  /** Skills del usuario (spec 022 · D4). Sin él, `agent:skills` responde solo las de Jav… si el runner las tiene. */
   skills?: Pick<SkillStore, "list">;
   /** Puntos de control (D7). Sin él, `agent:revert` responde que el punto ya no existe. */
   checkpoints?: Pick<CheckpointRecorder, "revert">;

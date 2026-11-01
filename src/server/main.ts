@@ -41,7 +41,7 @@ const fonts = new GoogleFontCache({
   offline: process.env.JAV_FONTS_OFFLINE === "1",
 });
 
-// Skills del usuario para el menú `/` (spec 020 · D4): `JAV_SKILLS_DIR` o `~/.jav-design/skills`; nunca del cliente.
+// Skills del usuario para el menú `/` (spec 022 · D4): `JAV_SKILLS_DIR` o `~/.jav-design/skills`; nunca del cliente.
 const skillStore = createSkillStore({ dir: defaultSkillsDir() });
 // Punto de control por encargo (D7): escucha `committed` del DocStore; el runner abre y cierra cada encargo.
 // `agents` se crea justo después: las funciones solo se llaman con el servidor ya en marcha.
@@ -71,7 +71,7 @@ const agents = new AgentRunner(store.dir, {
 await agents.init();
 
 const hub = new EditorHub(store);
-// Zonas de los agentes en paralelo (spec 017 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
+// Zonas de los agentes en paralelo (spec 021 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
 // El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
 const baseRpc = createRpc(store, hub.bridge, attachments, {
   zoneOf: (agent, docId) => agents.zoneOf(agent, docId),

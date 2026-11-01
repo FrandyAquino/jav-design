@@ -29,7 +29,7 @@ export interface CommitInfo {
 }
 
 /**
- * Evento `"committed"` (spec 020 · D7): cada cambio del documento con quién lo firmó y el antes/después.
+ * Evento `"committed"` (spec 022 · D7): cada cambio del documento con quién lo firmó y el antes/después.
  * Se emite en `commit`, `commitIf` y en deshacer/rehacer (`travel`), después de `"change"`. `prev`/`next`
  * son las instantáneas inmutables del historial: quien escucha no debe mutarlas.
  */

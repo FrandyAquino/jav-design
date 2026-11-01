@@ -3,7 +3,7 @@ import { modelContextTokens } from "../../../core/agents/settings.ts";
 import { contextLevel, costIsApprox, formatTokens, formatUsd, threadCost, usageOf, type ContextTone } from "../../../core/agents/usage.ts";
 
 /**
- * Lo que pinta el medidor de uso (spec 020 · D2) a partir del hilo: textos ya formateados y tono. Puro, para que
+ * Lo que pinta el medidor de uso (spec 022 · D2) a partir del hilo: textos ya formateados y tono. Puro, para que
  * `ContextMeter.tsx` solo pinte. null = sin medidor (hilo sin `usage` ni coste antiguo).
  */
 export interface MeterView {

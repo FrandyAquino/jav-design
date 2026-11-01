@@ -298,7 +298,7 @@ export async function addCapture() {
   }
 }
 
-// ── Captura de la selección al enviar (spec 020 · D6) ────────────────────
+// ── Captura de la selección al enviar (spec 022 · D6) ────────────────────
 
 /** Tope de espera de la captura automática (capturar + subir): pasado, se envía sin imagen. */
 export const SELECTION_CAPTURE_MS = 4000;

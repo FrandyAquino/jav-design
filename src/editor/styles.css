@@ -34,7 +34,7 @@
   --color-role-ui: #a78bfa;
   --color-role-ux: #2dd4bf;
   --color-role-critic: #f5b042;
-  /* Agentes en paralelo (spec 017 · D3): un color por hueco de grupo (ThreadGroup.color 0…5 → agent-1…6).
+  /* Agentes en paralelo (spec 021 · D3): un color por hueco de grupo (ThreadGroup.color 0…5 → agent-1…6).
      Distintos de accent, agent, ok y danger; text-canvas encima ≥ 7:1. Solo por var(), nunca hex en componentes. */
   --color-agent-1: #a78bfa;
   --color-agent-2: #2dd4bf;

@@ -1,5 +1,5 @@
 /**
- * Avisos al terminar un encargo (spec 020 · D3). Puro: `useAgentNotifications` guarda la instantánea, llama a
+ * Avisos al terminar un encargo (spec 022 · D3). Puro: `useAgentNotifications` guarda la instantánea, llama a
  * `detectFinished` con cada cambio de `threads` y decide con `deliveryFor` si pinta un aviso en la app, una
  * notificación del sistema o nada.
  *

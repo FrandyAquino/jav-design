@@ -9,7 +9,7 @@ import { reviewPlan, type ReviewPlan } from "./reviewChain.ts";
 import { push } from "./transcript.ts";
 import { assertInstalled, assertPromptSize, installedProvider, type SendInput, type TurnAttachments, type TurnImage } from "./turnInput.ts";
 
-// Primer turno de un agente en paralelo (spec 017 · D6) y del Crítico de variantes (spec 019 · V6). Valida todo lo
+// Primer turno de un agente en paralelo (spec 021 · D6) y del Crítico de variantes (spec 019 · V6). Valida todo lo
 // que llega del lanzador (grupo, enlace del juez, nombre reservado, ajustes) y construye el hilo; arrancarlo es
 // cosa del runner (`startNewThread`/`turn`), que la compone con sus dependencias explícitas.
 

@@ -438,7 +438,7 @@ test("cada conversación firma con su propio nombre; los nombres propios sustitu
   });
 });
 
-// ── Agentes en paralelo (spec 017 · T4) ───────────────────────────────
+// ── Agentes en paralelo (spec 021 · T4) ───────────────────────────────
 
 const group = (over: Partial<ThreadGroup> = {}): ThreadGroup => ({
   id: "g1abc",
@@ -1036,7 +1036,7 @@ test("sendGrouped: si el contexto o el arranque fallan, no queda hilo a medias y
   }
 });
 
-// ── Cola, interrupción, skills y punto de control (spec 020 · T8) ─────
+// ── Cola, interrupción, skills y punto de control (spec 022 · T8) ─────
 
 const SESSION = "01a17eb6-80ec-72f2-9ed8-8bcb7524322e";
 const QUEUE_FULL = "Ya hay 5 mensajes en cola; espera o quita alguno";

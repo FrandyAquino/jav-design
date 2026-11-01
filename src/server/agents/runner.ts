@@ -96,7 +96,7 @@ export interface AgentRunnerOptions {
   attachments?: AttachmentAccess;
   /** Rutas de los binarios (por defecto se buscan en el PATH). Solo para pruebas. */
   bins?: Partial<Record<AgentProvider, string | null>>;
-  /** Skills del usuario (`SkillStore`, spec 020 · D4); las de Jav no lo necesitan. Sin él, solo las de Jav. */
+  /** Skills del usuario (`SkillStore`, spec 022 · D4); las de Jav no lo necesitan. Sin él, solo las de Jav. */
   skills?: SkillReader;
   /** Punto de control por encargo (`CheckpointRecorder`, D7). Sin él, los hilos no llevan `checkpoints`. */
   checkpoints?: CheckpointHooks;
@@ -175,7 +175,7 @@ export class AgentRunner extends EventEmitter {
   }
 
   /**
-   * Envío de la persona (spec 020 · D5). Con el hilo trabajando (o arrancando), el mensaje pasa la misma validación
+   * Envío de la persona (spec 022 · D5). Con el hilo trabajando (o arrancando), el mensaje pasa la misma validación
    * que un envío normal y queda en cola (`queueId`) o, con `delivery: "interrupt"`, corta el turno en curso y se
    * envía en la misma sesión al cerrarse. Sin hilo trabajando, `delivery` se ignora.
    */
@@ -303,7 +303,7 @@ export class AgentRunner extends EventEmitter {
     }
   }
 
-  /** Primer turno de un agente en paralelo (spec 017 · D6): ver `groupTurns.ts`. */
+  /** Primer turno de un agente en paralelo (spec 021 · D6): ver `groupTurns.ts`. */
   async sendGrouped(input: SendInput, group: ThreadGroup, agentName: string, brief: string): Promise<ChatThread> {
     return this.groupTurns.sendGrouped(input, group, agentName, brief);
   }
@@ -352,7 +352,7 @@ export class AgentRunner extends EventEmitter {
     this.names.release(names);
   }
 
-  /** Contenedor de una firma en un documento (zona del RPC, spec 017 · D4). */
+  /** Contenedor de una firma en un documento (zona del RPC, spec 021 · D4). */
   zoneOf(agent: string, docId: string): Zone | null {
     return groups.zoneOf(this.threads.values(), agent, docId);
   }

@@ -57,7 +57,7 @@ function resultText(content: unknown): string {
 export type Json = Record<string, any>;
 
 /**
- * Estado de un proceso del CLI que no se guarda en el hilo (spec 020 · D1): ids de mensaje de Claude ya contados
+ * Estado de un proceso del CLI que no se guarda en el hilo (spec 022 · D1): ids de mensaje de Claude ya contados
  * (un mensaje con varios bloques llega repetido con el mismo `usage`) y llamadas a herramientas del turno de Codex
  * (para estimar el contexto). Uno por proceso: al lanzar otro, otro estado.
  */

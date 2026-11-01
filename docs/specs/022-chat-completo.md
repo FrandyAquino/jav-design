@@ -1,4 +1,4 @@
-# 020 · Chat más completo
+# 022 · Chat más completo
 
 Pedido: TASKS.md · Sprint 2 · 2.3 «Chat más completo» (`editor` `server`): uso de contexto, tokens y coste estimado por conversación; notificación al terminar un encargo (también del sistema en escritorio); comandos `/` con skills (y skills propias del usuario); cola de mensajes mientras el agente trabaja e interrumpir con cambio de rumbo; captura automática de la selección como contexto visual del turno; «Deshacer todo lo que hizo el agente» en un encargo (punto de control); arreglar el selector de modelo recortado («So…») en paneles estrechos.
 

@@ -19,7 +19,7 @@ import { createEditorMessageHandler, type EditorMessage } from "../../../src/ser
 import { DocStore } from "../../../src/server/storage/documents.ts";
 import type { StoredAttachment } from "../../../src/server/storage/attachments.ts";
 
-// Auditoría de seguridad de la spec 020 (T18), de extremo a extremo con el runner real (procesos simulados):
+// Auditoría de seguridad de la spec 022 (T18), de extremo a extremo con el runner real (procesos simulados):
 // skills como datos, cola, interrupción, captura de la selección, deshacer, WS y permisos de escritorio.
 
 const ID_A = "a".repeat(32);

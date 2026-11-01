@@ -1,5 +1,5 @@
 /**
- * Etiquetas de la píldora del modelo (spec 020 · D8). En lugar de truncar a «So…», la píldora baja por una
+ * Etiquetas de la píldora del modelo (spec 022 · D8). En lugar de truncar a «So…», la píldora baja por una
  * escalera de peldaños medidos: completa («Sonnet 5.5 · Alto») → sin esfuerzo («Sonnet 5.5») → corta
  * («Sonnet») → solo el icono del proveedor. El nombre completo sigue en el aria-label y el data-tip.
  */
