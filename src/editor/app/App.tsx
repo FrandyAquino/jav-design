@@ -1,5 +1,5 @@
 import { WifiOff, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { locate } from "../../core/model/tree.ts";
 import { Canvas } from "../features/canvas/Canvas.tsx";
 import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
@@ -22,7 +22,6 @@ import {
   detachInstance,
   duplicateSelection,
   group,
-  insertImages,
   makeComponent,
   nudgeSelection,
   openContextMenuAtSelection,
@@ -43,6 +42,9 @@ import { arrowScroll } from "../features/canvas/interactModel.ts";
 import { scrollActiveBy } from "../state/interactActions.ts";
 import { flipSelection } from "../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../state/vectorActions.ts";
+import { enterCrop } from "../state/cropActions.ts";
+import { importSvgTexts, insertDroppedFiles, onImportNotice, pastedSvgText } from "../state/importFiles.ts";
+import { isMaskShortcut, toggleMask } from "../state/maskActions.ts";
 import type { BooleanOperation } from "../../core/operations/booleanCheck.ts";
 
 const CONTROLS = "button, a[href], summary, [role=button], [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch], [role=checkbox], [role=slider], [role=combobox]";
@@ -90,6 +92,10 @@ function useShortcuts() {
       } else if (!mod && e.altKey && e.shiftKey && BOOLEAN_KEYS[e.code]) {
         e.preventDefault();
         if (!e.repeat) booleanSelection(BOOLEAN_KEYS[e.code]!);
+      } else if (isMaskShortcut(e)) {
+        // ⌃⌘M (Ctrl+Alt+M fuera de Mac), por código: ⌥ cambia e.key en Mac. Alterna usar / quitar máscara.
+        e.preventDefault();
+        if (!e.repeat) toggleMask();
       } else if (mod && !e.altKey && !e.shiftKey && e.code === "KeyE") {
         e.preventDefault();
         if (!e.repeat) flattenSelection();
@@ -182,6 +188,7 @@ function useShortcuts() {
         const node = s.doc && locate(s.doc, s.selection[0])?.node;
         if (node?.type === "text") s.setEditingText(node.id);
         else if (node && !e.repeat && enterPathEdit(node.id)) e.preventDefault();
+        else if (node?.type === "image" && !e.repeat && enterCrop(node.id)) e.preventDefault();
         else if (node?.children?.length) s.setSelection([node.children[0].id]);
       } else if (key.startsWith("arrow") && s.doc) {
         const step = e.shiftKey ? 10 : 1;
@@ -230,18 +237,29 @@ function useClipboard() {
     const onPaste = (e: ClipboardEvent) => {
       if (typing() || !e.clipboardData || useEditor.getState().tool === "interact") return;
       const files = [...e.clipboardData.files];
-      // Cualquier archivo pegado va a insertImages, que valida por magic bytes y avisa si no es una imagen compatible.
+      // Centro aproximado del lienzo visible, en coordenadas del canvas.
+      const center = () => {
+        const { camera } = useEditor.getState();
+        return { x: (window.innerWidth / 2 - 240 - camera.x) / camera.zoom, y: (window.innerHeight / 2 - camera.y) / camera.zoom };
+      };
+      // Orden (spec 023 · D4): 1) archivos: SVG por contenido a «Importar SVG», el resto a insertImages (magic bytes).
       if (files.length) {
         e.preventDefault();
-        const { camera } = useEditor.getState();
-        // Centro aproximado del lienzo visible, en coordenadas del canvas.
-        void insertImages(files, { x: (window.innerWidth / 2 - 240 - camera.x) / camera.zoom, y: (window.innerHeight / 2 - camera.y) / camera.zoom });
+        void insertDroppedFiles(files, center());
         return;
       }
+      // 2) capas de Jav.
       const payload = clipboardPayload(e.clipboardData.getData("text/plain"), e.clipboardData.getData(CLIPBOARD_MIME));
       if (payload) {
         e.preventDefault();
         paste(payload);
+        return;
+      }
+      // 3) texto SVG (Figma, Illustrator, un editor de código): `image/svg+xml` o `text/plain` que lo parece.
+      const svg = pastedSvgText(e.clipboardData);
+      if (svg) {
+        e.preventDefault();
+        importSvgTexts([{ text: svg }], center());
       }
     };
     const copy = (e: ClipboardEvent) => onCopy(e, false);
@@ -269,6 +287,17 @@ function useErrorEvent() {
   }, []);
 }
 
+/** Región `status` oculta de «SVG importado»: sin avisos no hay toast, pero el lector de pantalla debe enterarse. */
+function ImportAnnouncer() {
+  const [message, setMessage] = useState("");
+  useEffect(() => onImportNotice((m) => setMessage((prev) => (prev === m ? `${m} ` : m))), []);
+  return (
+    <p role="status" aria-live="polite" className="sr-only">
+      {message}
+    </p>
+  );
+}
+
 export function App() {
   useShortcuts();
   useClipboard();
@@ -294,6 +323,7 @@ export function App() {
           <CaptureStage />
           <Toolbar />
           <ToastLayer />
+          <ImportAnnouncer />
           {!connected && doc && (
             <div
               role="status"

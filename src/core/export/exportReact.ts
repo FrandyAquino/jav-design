@@ -16,8 +16,11 @@ import { overflowOf } from "../model/overflow.ts";
 import { fmt as fmtNumber, PATH_D_SAFE } from "../model/path.ts";
 import { isVector } from "../model/vector.ts";
 import { vectorRender, vectorShadowFilter, type VectorRender } from "../render/vector.ts";
+import { isMaskChild, maskGroupCss } from "../render/mask.ts";
+import { cropImgBox, isValidCrop } from "../model/crop.ts";
 import type {
   GradientPaint,
+  ImageCrop,
   JavDocument,
   JavNode,
   NodeProps,
@@ -996,6 +999,8 @@ class Generator {
     from: ThemeModes = modes,
     inLink = false,
     isolate = false,
+    /** Hijo de un grupo que es raíz de componente: se coloca como en un frame libre, pero puede ser su máscara. */
+    inGroupRoot = false,
   ): string {
     if (node.type === "instance") {
       const comp = node.ref ? locate(this.doc, node.ref)?.node : null;
@@ -1040,10 +1045,14 @@ class Generator {
     const box = this.b.box(node, ctx);
     const positioned = box.includes("absolute");
     const classes = [...box, ...this.b.intrinsic(node, positioned, positioned || box.includes("relative")), ...(mark.dark ? ["dark"] : []), ...(isolate ? ["isolate"] : [])];
+    // Máscara de su grupo (spec 023 · D8): ocupa su sitio pero no se ve; recorta el grupo.
+    if (ctx !== "standalone" && node.visible !== false && isMaskChild(node, inGroupRoot ? "group" : ctx)) classes.push("invisible");
     const paint = this.b.fill(node);
     // Las capas son `absolute`: el nodo tiene que ser su bloque contenedor.
     if (paint.layers && !classes.includes("absolute") && !classes.includes("relative")) classes.push("relative");
-    const style = styleAttr(paint.style);
+    // Grupo de máscara: `clip-path` o `mask-*` en línea (datos, nunca en `className`). Sin máscara, `null`.
+    const groupMask = node.type === "group" && node.visible !== false ? maskGroupCss(this.doc, node, own) : null;
+    const style = styleAttr(groupMask ? { ...(paint.style ?? {}), ...groupMask } : paint.style);
     const layers = (paint.layers ?? []).map((l) => `${indent}  <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
     const label = (node.name && (node.type === "frame" || node.type === "group") ? ` ${jsxAttr("data-name", node.name)}` : "") + mark.attrs;
     // Enlace: `<a>` en lugar de `<p>`/`<div>`; dentro de otro enlace se omite (`<a>` anidado no es HTML válido).
@@ -1074,6 +1083,7 @@ class Generator {
         const imgClasses = classes.filter((cl) => !cl.startsWith("object-"));
         return `${indent}<div role="img" ${jsxAttr("aria-label", node.name ?? "")} ${attr(imgClasses)}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
       }
+      if (isValidCrop(node.crop)) return this.croppedImage(node, node.crop, classes, style, indent, own, mark.attrs);
       return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src, own) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)}${style}${mark.attrs} />`;
     }
     const tag = link ? "a" : "div";
@@ -1084,6 +1094,23 @@ class Generator {
       ...kids.map((k) => this.node(k, parentLayoutOf(node), indent + "  ", textBinding, own, own, inLink || link !== null)),
     ].join("\n");
     return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+  }
+
+  /**
+   * Imagen con recorte (spec 023 · D6): la caja es un `div` `relative overflow-hidden` con las clases del nodo
+   * (sin `object-*`: `fit` no se aplica) y dentro la imagen completa, `absolute max-w-none`, colocada y escalada
+   * con `left/top/width/height` en % en línea (datos, no clases) para que solo asome la parte recortada.
+   */
+  croppedImage(node: JavNode, crop: ImageCrop, classes: string[], style: string, indent: string, modes: ThemeModes, attrs: string): string {
+    const box = cropImgBox(crop);
+    const pct = (n: number) => `${fmtNumber(n)}%`;
+    const imgStyle: InlineStyle = { left: pct(box.left), top: pct(box.top), width: pct(box.width), height: pct(box.height) };
+    const boxClasses = classes.filter((cl) => !cl.startsWith("object-"));
+    // `absolute` (frame libre) ya es bloque contenedor; `relative` junto a `absolute` ganaría en Tailwind v4.
+    if (!boxClasses.includes("absolute") && !boxClasses.includes("relative")) boxClasses.push("relative");
+    boxClasses.push("overflow-hidden");
+    const img = `${indent}  <img ${jsxAttr("src", safeSrc(this.doc, node.src, modes) ?? "")} ${jsxAttr("alt", node.name ?? "")} className="absolute max-w-none"${styleAttr(imgStyle)} />`;
+    return `${indent}<div ${attr(boxClasses)}${style}${attrs}>\n${img}\n${indent}</div>`;
   }
 
   /**
@@ -1166,9 +1193,16 @@ class Generator {
     const rootClasses = [...this.b.intrinsic({ ...comp, reusable: false }, true), ...(mark.dark ? ["dark"] : [])];
     const paint = this.b.fill(comp);
     const rootClass = rootClasses.map(cleanClass).join(" ");
-    const style = styleAttr(paint.style);
+    // Un componente que es un grupo de máscara recorta igual que en el sitio (spec 023 · D8).
+    const rootMask = comp.type === "group" && comp.visible !== false ? maskGroupCss(this.doc, comp, compModes) : null;
+    const style = styleAttr(rootMask ? { ...(paint.style ?? {}), ...rootMask } : paint.style);
     const layers = (paint.layers ?? []).map((l) => `      <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
-    const inner = [...layers, ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes))].join("\n");
+    // Un grupo raíz coloca a sus hijos como un frame libre (sin cambios), pero su máscara sigue siendo invisible.
+    const groupRoot = comp.type === "group";
+    const inner = [
+      ...layers,
+      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes, compModes, false, false, groupRoot)),
+    ].join("\n");
     const sig = [...params.map((p) => `${p.prop} = ${p.def}`), `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
     const types = [...params.map((p) => `${p.prop}?: string`), "className?: string"].join("; ");
     const open = `<div className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;

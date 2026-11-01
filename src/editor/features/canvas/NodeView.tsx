@@ -15,7 +15,13 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
   const doc = useEditor((s) => s.doc)!;
   const patch = useEditor((s) => s.patches[node.id]);
   const editing = useEditor((s) => s.editingText === node.id);
+  // Grupo de máscara (spec 023): su recorte sale del primer hijo, así que los cambios temporales de ese hijo
+  // (arrastrar, redimensionar) tienen que llegar aquí para que el recorte siga a la máscara en vivo.
+  const maskId = node.type === "group" && node.children?.[0]?.mask ? node.children[0].id : undefined;
+  const maskPatch = useEditor((s) => (maskId ? s.patches[maskId] : undefined));
   const n = patch ? { ...node, ...patch } : node;
+  // Solo para el estilo: el modelo del nodo y sus hijos no cambian.
+  const styled = maskPatch && n.children ? { ...n, children: [{ ...n.children[0]!, ...maskPatch }, ...n.children.slice(1)] } : n;
   const inherited = useInheritedModes();
   // Modos de este nodo y su subárbol: `applyTheme` devuelve el mismo objeto si `theme` no cambia nada.
   const theme = n.theme;
@@ -24,7 +30,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
   if (n.type === "instance") return <InstanceView node={n} parentLayout={parentLayout} />;
 
   // `nodeStyle` recibe los heredados y aplica `n.theme` dentro.
-  const base = nodeStyle(doc, n, parentLayout, inherited) as CSSProperties;
+  const base = nodeStyle(doc, styled, parentLayout, inherited) as CSSProperties;
   // Grupos (spec 016 · D2, solo canvas): el grupo no capta el puntero y sus hijos directos sí (se hereda), así un
   // clic en el hueco entre hijos atraviesa el grupo, como en Figma.
   // Vectores (spec 020 · D12): la caja tampoco capta el puntero (ni como hijo de un grupo); lo captan el relleno

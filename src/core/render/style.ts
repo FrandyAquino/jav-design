@@ -7,6 +7,8 @@ import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
 import { overflowOf } from "../model/overflow.ts";
 import { isVector } from "../model/vector.ts";
 import { vectorShadowFilter } from "./vector.ts";
+import { cropBackground, isValidCrop } from "../model/crop.ts";
+import { isMaskChild, maskGroupCss } from "./mask.ts";
 import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type Size, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
 
 export { SIDE_OFFSET };
@@ -105,7 +107,7 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     s.flexShrink = 0;
   }
 
-  if (node.type === "group") return groupStyle(node, s);
+  if (node.type === "group") return groupStyle(doc, node, s, m);
 
   // Dentro de un grupo no hay caja que llenar: `fill` se pinta como `hug`.
   const width = hugInGroup(node.width ?? defaultSize(node, "width"), ctx);
@@ -134,6 +136,8 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
 
   if (node.visible === false) s.display = "none";
   if (node.opacity !== undefined && node.opacity < 1) s.opacity = node.opacity;
+  // Máscara de su grupo (spec 023 · D8): ocupa su sitio y se mide, pero no se ve (recorta el grupo).
+  if (node.visible !== false && isMaskChild(node, parentLayout)) s.visibility = "hidden";
   if (isVector(node)) return vectorBoxStyle(doc, node, s, m);
   Object.assign(s, overflowCss(node));
 
@@ -165,8 +169,10 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
     const src = safeSrc(doc, node.src, m);
     if (node.type === "image" && src) {
       s.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
-      s.backgroundSize = node.fit === "stretch" ? "100% 100%" : (node.fit ?? "cover");
-      s.backgroundPosition = "center";
+      // Con recorte (spec 023 · D6), `fit` no se aplica: se ve solo la parte recortada, estirada a la caja.
+      const crop = isValidCrop(node.crop) ? cropBackground(node.crop) : null;
+      s.backgroundSize = crop ? crop.size : node.fit === "stretch" ? "100% 100%" : (node.fit ?? "cover");
+      s.backgroundPosition = crop ? crop.position : "center";
       s.backgroundRepeat = "no-repeat";
     }
   } else {
@@ -255,7 +261,7 @@ const hugInGroup = (size: Size, ctx: ParentLayout): Size => (ctx === "group" && 
  * Resto del CSS de un `group` (spec 016 · D2): una rejilla de una celda que mide lo que la unión de sus hijos.
  * Sin tamaño de modelo ni pintura (aunque el documento trajera alguna); opacidad, fusión, rotación y volteo sí.
  */
-function groupStyle(node: JavNode, s: Css): Css {
+function groupStyle(doc: JavDocument, node: JavNode, s: Css, m: ThemeModes | undefined): Css {
   if (node.visible === false) s.display = "none";
   else s.display = "grid";
   s.width = "max-content";
@@ -265,6 +271,11 @@ function groupStyle(node: JavNode, s: Css): Css {
   if (blend) s.mixBlendMode = blend;
   const transform = transformCss(node);
   if (transform) s.transform = transform;
+  // Grupo de máscara (spec 023 · D8): recorta a sus hijos con la forma o el alfa de la máscara. Sin máscara, nada.
+  if (node.visible !== false) {
+    const mask = maskGroupCss(doc, node, m);
+    if (mask) Object.assign(s, mask);
+  }
   return s;
 }
 

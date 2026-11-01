@@ -6,6 +6,13 @@ user-invocable: false
 
 # UX de Jav Design
 
+## Importar SVG, recortar y máscaras (spec 023)
+
+- Pegar y soltar distinguen SVG de raster por contenido. Un gesto importa los SVG en un lote «Importar SVG»; el raster conserva «Imagen». El frame importado queda seleccionado; errores sin insertar, avisos agrupados y anuncio accesible «SVG importado».
+- Recorte: doble clic, Enter, Inspector o menú. Tiradores ajustan la ventana; arrastrar dentro y flechas mueven la imagen sin huecos. Mayús conserva proporción, Alt ajusta desde el centro. Enter aplica un lote «Recortar», Esc cancela el gesto activo antes de salir del modo. Cambiar selección aplica; sin cambios no crea historial.
+- La carga no muestra texto hasta 300 ms. «Aplicar» explica por qué está deshabilitado si carga, falla o no hay conexión. En auto layout se avisa que la posición la da el flujo.
+- Máscara: la capa de abajo recorta las de encima en un grupo; Control+Meta+M en Mac y Control+Alt+M fuera alternan usar/quitar. Quitar conserva el grupo. Menú e Inspector explican bloqueos, instancias y tipos incompatibles. Reordenar fuera del primer puesto elimina `mask` con aviso y se puede deshacer.
+
 Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El usuario debe sentir control total, ver todo lo que pasa y poder deshacerlo.
 
 ## Principios

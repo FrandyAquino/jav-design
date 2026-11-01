@@ -11,6 +11,7 @@ import { JavValidationError, nodeTypesById, overrideTarget, parseNodeInput, pars
 import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
 import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPropProblem } from "../model/vector.ts";
+import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.ts";
 
 /**
  * Operaciones de diseño. Un id que empieza por `@` apunta a un alias creado
@@ -125,6 +126,8 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     if (err instanceof VectorNormalizeError) throw new JavOpError(ctx.marked.get(err.nodeId) ?? ctx.opIndex, err.message);
     throw err;
   }
+  // Máscaras (spec 023 · D8): solo el primer hijo de un grupo; fuera de ahí y en overrides se quitan.
+  normalizeMasks(doc, ctx.changed, ctx.warnings);
   // Grupos (spec 016 · D1): su caja es la unión de sus hijos; se recalcula y los vacíos se borran.
   normalizeGroups(doc, ctx.changed, ctx.warnings);
 
@@ -187,8 +190,10 @@ function checkOverrideTypes(doc: JavDocument, ctx: Ctx) {
       for (const [key, patch] of Object.entries(n.overrides)) {
         types ??= nodeTypesById(doc.pages);
         const type = overrideTarget(types, key);
-        const problem = type && type !== "group" ? vectorPropProblem(type, patch) : null;
+        const problem = type && type !== "group" ? vectorPropProblem(type, withoutMask(patch)) : null;
         if (problem) throw new JavOpError(opIndex, `overrides.${key}: ${problem}`);
+        const cropMask = type ? cropMaskPropProblem(type, patch) : null;
+        if (cropMask) throw new JavOpError(opIndex, `overrides.${key}: ${cropMask}`);
       }
     });
   }
@@ -509,7 +514,9 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, props);
+  const cropMask = cropMaskPropProblem(node.type, props);
+  if (cropMask) throw new Error(`${where}: ${cropMask}`);
+  const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);
   if (node.type === "path" && props.paths === null) throw new Error(`${where}: un path necesita "paths"`);
 }

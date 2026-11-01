@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Formas básicas, arcos relativos y un grupo girado (spec 023 · criterio de aceptación 1). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
+  <title>Logo &amp; marca</title>
+  <path id="arco" d="M10 10 a20 20 0 0 1 40 0 l0 20 z" fill="#ff0000"/>
+  <rect id="tarjeta" x="60" y="10" width="50" height="30" rx="6" fill="blue"/>
+  <circle cx="150" cy="25" r="15" fill="rgb(0, 128, 0)"/>
+  <ellipse cx="30" cy="80" rx="20" ry="10" fill="hsl(60, 100%, 50%)"/>
+  <line x1="60" y1="70" x2="110" y2="70" stroke="black" stroke-width="2"/>
+  <polyline points="120,60 140,80 160,60" fill="none" stroke="#333" stroke-linecap="round"/>
+  <polygon points="170,60 190,80 170,100" fill="purple"/>
+  <g id="girado" transform="rotate(30 50 50) scale(2)">
+    <rect x="10" y="60" width="10" height="10" fill="orange"/>
+    <circle cx="30" cy="65" r="4" fill="teal"/>
+  </g>
+</svg>

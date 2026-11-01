@@ -11,6 +11,7 @@ import { transformableIds, unionRect } from "./groupDrag.ts";
 import { formatScale } from "./scaleInput.ts";
 import { InteractBar } from "./InteractBar.tsx";
 import { PathEditLayer, usePathEditEntry } from "./PathEditLayer.tsx";
+import { CropLayer, useCropEntry } from "./CropLayer.tsx";
 import { useRevealSelection } from "./useRevealSelection.ts";
 
 interface Measured {
@@ -57,8 +58,11 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   const interact = tool === "interact";
   // Edición de puntos (spec 020 · D11): la caja y los tiradores de la capa editada desaparecen (los puntos mandan).
   const editingPath = useEditor((s) => s.pathEdit?.id ?? null);
+  // Recorte de imagen (spec 023 · D7): la ventana y sus tiradores sustituyen a la caja de selección.
+  const cropping = useEditor((s) => s.crop?.id ?? null);
   useRevealSelection();
   usePathEditEntry(viewportRef);
+  useCropEntry(viewportRef);
 
   useEffect(() => {
     const vp = viewportRef.current;
@@ -109,7 +113,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   }, [viewportRef]);
 
   const zoom = useEditor.getState().camera.zoom || 1;
-  const single = m.selection.length === 1 && !editingText && !interact && !editingPath ? m.selection[0] : null;
+  const single = m.selection.length === 1 && !editingText && !interact && !editingPath && !cropping ? m.selection[0] : null;
   // Varias capas: caja común (unión de las AABB) de las no bloqueadas ni internas de instancia (D6).
   const groupIds = !single && !editingText && !interact && doc && m.selection.length > 1 ? new Set(transformableIds(doc, m.selection.map((s) => s.id))) : null;
   const groupSel = groupIds ? m.selection.filter((s) => groupIds.has(s.id)) : [];
@@ -155,14 +159,14 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         <OrientedBox key={g.id} o={g.o} className="border border-dashed border-accent/50" />
       ))}
 
-      {m.hover && !interact && !editingPath && <OrientedBox o={m.hover} className="border border-accent/70" />}
+      {m.hover && !interact && !editingPath && !cropping && <OrientedBox o={m.hover} className="border border-accent/70" />}
 
       {/* Lo que acaba de editar un agente: contorno con su color (el nombre lo lleva su cursor). */}
       {m.flash.map((f) => (
         <OrientedBox key={f.id} o={f.o} className="jav-flash rounded-sm border-2 border-dashed" style={{ borderColor: agentColor(f.agent) }} />
       ))}
 
-      {!interact && m.selection.filter((s) => s.id !== editingPath).map((s) => (
+      {!interact && m.selection.filter((s) => s.id !== editingPath && s.id !== cropping).map((s) => (
         <OrientedBox key={s.id} o={s.o} className={`border-[1.5px] ${s.component || s.instance ? "border-component" : "border-accent"}`} />
       ))}
 
@@ -192,6 +196,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       {interact && <InteractBar />}
 
       <PathEditLayer viewportRef={viewportRef} />
+      <CropLayer viewportRef={viewportRef} />
 
       {box && <Box r={box.r} className={box.kind === "marquee" ? "border border-accent/80 bg-accent/8" : "border border-accent bg-accent/10"} />}
 

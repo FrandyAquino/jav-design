@@ -1,4 +1,4 @@
-import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Pentagon, Smile, Spline, Square, Star, Type, Unlock } from "lucide-react";
+import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Pentagon, Smile, Spline, Square, SquareDashed, Star, Type, Unlock } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { reorderIndex } from "../../../core/operations/edit.ts";
@@ -85,6 +85,8 @@ function drop(movingId: string, targetId: string, pos: DropPos) {
 function TypeIcon({ node }: { node: JavNode }) {
   const size = 12;
   if (node.reusable) return <Component size={size} className="text-component" />;
+  // Spec 023 · D11: la máscara lleva su propio icono en vez del de su tipo.
+  if (node.mask) return <SquareDashed size={size} />;
   switch (node.type) {
     case "frame":
       return <Frame size={size} />;
@@ -319,6 +321,7 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
             {name}
           </span>
         )}
+        {node.mask && !editing && <span className="shrink-0 text-[11px] text-muted">Máscara</span>}
         {flashing && <span className="size-1.5 shrink-0 rounded-full bg-agent" data-tip="Editado por un agente" />}
         <button
           tabIndex={tabbable ? 0 : -1}

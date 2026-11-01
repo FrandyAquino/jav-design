@@ -4,6 +4,8 @@ import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
 import type { JavDocument, NodeProps } from "../../core/model/types.ts";
 import type { PointRef } from "../../core/operations/pathEdit.ts";
+import type { Box } from "../../core/model/crop.ts";
+import type { Mat2 } from "../../core/model/transform.ts";
 import { openPage } from "../services/net.ts";
 
 /** Formas de la barra «Formas» (spec 020 · D8). */
@@ -18,6 +20,30 @@ export interface PathEditState {
   id: string;
   points: PointRef[];
   mode: "move" | "pen";
+}
+
+/**
+ * Modo recorte de una imagen (spec 023 · D7). `image` y `window` van en px locales del nodo (sin zoom, origen en su
+ * esquina superior izquierda, sin girar): la imagen completa y la parte que se ve. Nada viaja al servidor hasta aplicar.
+ */
+export interface CropState {
+  id: string;
+  docId: string;
+  pageId: string;
+  status: "loading" | "ready" | "error";
+  /** URL ya validada (`safeSrc`) con la que se pinta la capa. */
+  src: string;
+  /** Tamaño natural de la imagen; null hasta cargarla. */
+  natural: { w: number; h: number } | null;
+  image: Box;
+  window: Box;
+  /** Estado de partida: sin cambios respecto a él no se envía nada. */
+  initial: { image: Box; window: Box };
+  /** Caja del nodo en las coordenadas de su padre (sin girar) y su matriz propia, medidas al entrar. */
+  box: Box;
+  m: Mat2;
+  /** Se coloca con X/Y (`isFreeChild`); en auto layout el recorte no escribe posición. */
+  free: boolean;
 }
 
 function loadLastShape(): ShapeTool {
@@ -184,6 +210,8 @@ interface EditorState {
   lastShape: ShapeTool;
   /** Modo edición de puntos; null = normal. Cambiar de herramienta, selección o página sale. */
   pathEdit: PathEditState | null;
+  /** Modo recorte de imagen; null = normal. Cambiar de selección, herramienta o página lo aplica (`cropActions`). */
+  crop: CropState | null;
   camera: Camera;
   editingText: string | null;
   /** Cambios locales en curso (arrastre, redimensionado) antes de confirmarlos al servidor. */
@@ -232,6 +260,7 @@ interface EditorState {
   setHover: (id: string | null) => void;
   setTool: (tool: Tool) => void;
   setPathEdit: (pathEdit: PathEditState | null) => void;
+  setCrop: (crop: CropState | null) => void;
   setCamera: (camera: Camera) => void;
   setEditingText: (id: string | null) => void;
   setPatches: (patches: Record<string, Partial<NodeProps>>) => void;
@@ -254,6 +283,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   tool: "select",
   lastShape: loadLastShape(),
   pathEdit: null,
+  crop: null,
   camera: { x: 80, y: 80, zoom: 0.6 },
   editingText: null,
   patches: {},
@@ -302,6 +332,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     set({ tool, pathEdit: null, ...(tool === "interact" ? { hover: null } : {}), ...(isShapeTool(tool) ? { lastShape: tool } : {}) });
   },
   setPathEdit: (pathEdit) => set({ pathEdit }),
+  setCrop: (crop) => set({ crop }),
   setCamera: (camera) => {
     set({ camera });
     // Se guarda al rato (no en cada rueda) y siempre al salir de la página (`enterPage`).

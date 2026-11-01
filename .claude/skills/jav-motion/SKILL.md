@@ -6,6 +6,11 @@ user-invocable: false
 
 # Motion en Jav Design
 
+## Importar SVG, recortar y máscaras (spec 023)
+
+- `CropBar` entra con `animate-fade-in motion-reduce:animate-none` y sale al instante; hover de botones con `transition-colors duration-150 motion-reduce:transition-none`. Aplicar reduce su escala solo sin reduced motion.
+- Imagen, ventana, tiradores y máscaras del canvas no llevan animación ni transición. El arrastre de recorte agrupa eventos con `requestAnimationFrame`; nunca envía operaciones durante el gesto. Cambiar `crop` o `mask` se refleja de inmediato, también al deshacer.
+
 El movimiento explica causa y efecto: de dónde viene algo, qué cambió, qué está vivo. Si no explica nada, sobra. Debe sentirse rápido y preciso, nunca "juguetón".
 
 ## Tokens (src/editor/styles.css)

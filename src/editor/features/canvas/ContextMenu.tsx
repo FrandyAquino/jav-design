@@ -28,6 +28,8 @@ import { requestVariants } from "../agent/variantsIntent.ts";
 import { pickCurrentVariant } from "./pickVariantAction.ts";
 import { flipSelection } from "../../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../../state/vectorActions.ts";
+import { enterCrop } from "../../state/cropActions.ts";
+import { toggleMask } from "../../state/maskActions.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
@@ -55,6 +57,8 @@ const RUN: Record<MenuAction, () => void> = {
   flipH: () => flipSelection("x"),
   flipV: () => flipSelection("y"),
   editPoints: () => void enterPathEdit(),
+  crop: () => void enterCrop(),
+  mask: toggleMask,
   flatten: flattenSelection,
   union: () => booleanSelection("union"),
   subtract: () => booleanSelection("subtract"),

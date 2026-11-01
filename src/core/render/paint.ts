@@ -5,8 +5,9 @@
  */
 import { isCssGradient, MAX_BLUR, paintsOf, shadowsOf, stopsOf, strokesOf } from "../model/paints.ts";
 import { BLEND_MODES } from "../model/types.ts";
-import type { GradientPaint, JavDocument, JavNode, Paint, PaintProps, Shadow, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
+import type { GradientPaint, ImageCrop, JavDocument, JavNode, Paint, PaintProps, Shadow, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
 import { isSafeSrc } from "../model/safe.ts";
+import { cropBackground, isValidCrop } from "../model/crop.ts";
 import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
 import type { Css } from "./style.ts";
 
@@ -86,6 +87,12 @@ function imageLayer(src: string, fit: unknown): string {
   return `url("${src.replace(/"/g, "%22")}") center / ${size} no-repeat`;
 }
 
+/** Capa del `src` de un nodo image con recorte (spec 023 · D6): solo esa parte, estirada a la caja; `fit` no se aplica. */
+function croppedImageLayer(src: string, crop: ImageCrop): string {
+  const { size, position } = cropBackground(crop);
+  return `url("${src.replace(/"/g, "%22")}") ${position} / ${size} no-repeat`;
+}
+
 /**
  * Una capa de `background` para la pintura, o `null` si está oculta o su imagen no es válida. La opacidad de
  * sólidas y degradados va en sus colores; la de una imagen no se puede expresar aquí (ver `fillCss`, modo capas).
@@ -135,7 +142,7 @@ export function fillCss(doc: JavDocument, node: JavNode, modes: ThemeModes | und
   const layers: Layer[] = [];
   if (node.type === "image" && typeof node.src === "string") {
     const src = srcOk(node.src);
-    if (src) layers.push({ css: imageLayer(src, node.fit), blend: null, opacity: 1 });
+    if (src) layers.push({ css: isValidCrop(node.crop) ? croppedImageLayer(src, node.crop) : imageLayer(src, node.fit), blend: null, opacity: 1 });
   }
   if (typeof fill === "string") {
     if (layers.length === 0) return fill ? { background: fmt(fill) } : {};

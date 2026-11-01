@@ -145,7 +145,8 @@ export const READ_TOOLS = [
   "jav_list_styles",
   "jav_get_style",
 ];
-const DESIGN_TOOLS = ["jav_batch_design", "jav_set_variables", "jav_find_space", "jav_import_kit", "jav_apply_style", "jav_undo"];
+// `jav_import_svg` (spec 023 · D5) escribe: es un `insert` por el mismo `batch`, nunca va en READ_TOOLS.
+const DESIGN_TOOLS = ["jav_batch_design", "jav_set_variables", "jav_find_space", "jav_import_kit", "jav_apply_style", "jav_import_svg", "jav_undo"];
 const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];
 const EXPORT_TOOLS = ["jav_export_html", "jav_export_react"];
 

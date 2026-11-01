@@ -6,6 +6,13 @@ user-invocable: false
 
 # Seguridad de Jav Design
 
+## Importar SVG, recortar y máscaras (spec 023)
+
+- SVG es dato hostil: parser puro en `core/model/svgXml.ts`, sin DOM, DOCTYPE ni entidades declaradas. Antes de construir limita texto a 1 MB, 5000 elementos, 32 niveles, 64 atributos por elemento y valores acotados. Atributos sin prototipo; descarta claves reservadas.
+- Solo convierte a nodos Jav: no inserta HTML ni usa el SVG original como `src`. Scripts, manejadores, foreignObject, texto y recursos externos no llegan al documento. Imágenes incrustadas solo raster con magic bytes, fuente segura y tamaño acotado; ninguna petición de red. `use` interno tiene límite de profundidad y trabajo, y detecta ciclos; CSS admite selectores simples y como mucho 500 reglas / 64 KB.
+- `jav_import_svg` pasa por el mismo `batch` para validar esquema, zona, documento de grupo, firma y solo lectura. Solo permisos de diseño; nunca Crítico ni plan. Nombres y títulos siguen siendo datos, saneados a una línea y 60 caracteres.
+- `crop` solo en image y fracciones válidas; `mask` solo en tipos permitidos como primer hijo de group, nunca en overrides. El CSS sale de geometría y fuentes seguras, nunca de cadenas CSS del SVG. Mantén las pruebas hostiles y de RPC de `tests/`.
+
 Jav Design corre en la máquina del usuario y **lanza agentes con acceso a sus cuentas de Claude/Codex**. El atacante típico es una página web cualquiera abierta en el navegador, un documento `.jav` o kit malicioso, o contenido que un agente lee.
 
 ## Superficie y controles que deben mantenerse

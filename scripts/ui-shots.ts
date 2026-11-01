@@ -6020,6 +6020,8 @@ const STATES: Record<string, ShotState> = {
     },
     after: closeV20,
   },
+  ...states023(),
+  ...states021(),
 };
 
 // ——— Ayudantes de los estados de la spec 020 (vectores) ———
@@ -6256,6 +6258,1160 @@ async function renderReact20(tsx: string) {
   const Comp = mod.exports[name];
   if (typeof Comp !== "function") throw new Error(`el TSX exportado no tiene el componente ${name}`);
   return renderToStaticMarkup(createElement(Comp as () => null));
+}
+
+// ——— Ayudantes de los estados de la spec 023 (importar SVG, recortar imágenes y máscaras) ———
+
+const S23 = "shot-rot-s23"; // = `${ROT}-s23`: closeRotStates/dropRot lo borran
+const S23_ANCHOR = `${S23}-anchor`;
+/** Contenedor del agente de grupo sembrado para `svg-agent` (rechazo de zona de `importSvg`). */
+const S23_ZONE = `${S23}-zone`;
+const S23_AGENT = "Zoe";
+const S23_ZONE_NAME = "Zoe · Logo";
+const S23_HINT = "Arrastra los bordes para elegir qué se ve; arrastra dentro para mover la imagen.";
+/** Sección «Imagen» del Inspector (la de la URL: la cabecera del tipo también se titula «Imagen»). */
+const S23_IMG_SECTION = `[...document.querySelectorAll("aside section")].find((s) => s.querySelector("h3")?.textContent.trim() === "Imagen" && s.querySelector('input[placeholder="https://…"]'))`;
+const S23_HINT_FLOW = "En auto layout solo cambia el tamaño; la posición la da el flujo.";
+
+/** PNG RGBA sin dependencias, en base64: `px(x, y)` da [r, g, b, a]. */
+function png23(W: number, H: number, px: (x: number, y: number) => [number, number, number, number]): string {
+  const crc = (buf: Buffer) => {
+    let c = ~0;
+    for (const b of buf) {
+      c ^= b;
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+    }
+    return ~c >>> 0;
+  };
+  const chunk = (t: string, d: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(d.length);
+    const td = Buffer.concat([Buffer.from(t), d]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const raw = Buffer.alloc((W * 4 + 1) * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const o = y * (W * 4 + 1) + 1 + x * 4;
+      const [r, g, b, a] = px(x, y);
+      raw[o] = r;
+      raw[o + 1] = g;
+      raw[o + 2] = b;
+      raw[o + 3] = a;
+    }
+  const ih = Buffer.alloc(13);
+  ih.writeUInt32BE(W, 0);
+  ih.writeUInt32BE(H, 4);
+  ih[8] = 8;
+  ih[9] = 6;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ih), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]).toString("base64");
+}
+/** Colores de los cuatro cuadrantes de la imagen de prueba: arriba izq., arriba der., abajo izq., abajo der. */
+const S23_QUAD: V20Rgb[] = [[0xe5, 0x48, 0x4d], [0x30, 0xa4, 0x6c], [0x03, 0x62, 0xf3], [0xf5, 0xb0, 0x42]];
+/** 400 × 300 en cuatro cuadrantes de color: se ve a simple vista qué parte deja el recorte. */
+const S23_QUAD_SRC = `data:image/png;base64,${png23(400, 300, (x, y) => [...S23_QUAD[(y >= 150 ? 2 : 0) + (x >= 200 ? 1 : 0)]!, 255])}`;
+/** 200 × 200: círculo opaco de radio 90 y transparente fuera (máscara de imagen por alfa). */
+const S23_ALPHA_SRC = `data:image/png;base64,${png23(200, 200, (x, y) => (Math.hypot(x - 99.5, y - 99.5) <= 90 ? [20, 19, 26, 255] : [0, 0, 0, 0]))}`;
+const S23_PNG_B64 = makePng(160, 100).toString("base64");
+
+/** path con arcos relativos, rect con rx, circle, ellipse, line, polyline, polygon y g con rotate(30 50 50) scale(2). */
+const SVG_BASIC = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
+  <title>Icono de prueba</title>
+  <path id="onda" d="M10 80 a30 30 0 0 1 60 0 a30 30 0 0 0 60 0" fill="none" stroke="#0362F3" stroke-width="4"/>
+  <rect id="tarjeta" x="140" y="10" width="80" height="50" rx="8" fill="#1FB98A"/>
+  <circle cx="30" cy="130" r="20" fill="#FF7A45"/>
+  <ellipse cx="90" cy="130" rx="25" ry="15" fill="#B98CFF"/>
+  <line x1="130" y1="100" x2="230" y2="100" stroke="#14131A" stroke-width="2"/>
+  <polyline points="130,150 150,120 170,150 190,120" fill="none" stroke="#F5B042" stroke-width="3"/>
+  <polygon points="200,150 220,110 238,150" fill="#FF5A6A"/>
+  <g id="giro" transform="rotate(30 50 50) scale(2)">
+    <rect x="5" y="5" width="10" height="10" fill="#0362F3"/>
+    <rect x="20" y="5" width="5" height="5" fill="#14131A"/>
+  </g>
+</svg>`;
+const SVG_LOGO = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"><rect width="120" height="80" rx="12" fill="#0362F3"/><circle cx="60" cy="40" r="24" fill="#ffffff"/></svg>`;
+/** Como lo exporta Illustrator: clases en <style>, fill-opacity, currentColor, evenodd y un degradado. */
+const SVG_STYLE = `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Generator: Adobe Illustrator -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 100" width="300" height="100">
+  <defs>
+    <style>.cls-1{fill:#e30613}.cls-2{fill:#0362f3;fill-opacity:.5}</style>
+    <linearGradient id="g"><stop offset="0" stop-color="#1fb98a"/><stop offset="1" stop-color="#14131a"/></linearGradient>
+  </defs>
+  <rect class="cls-1" x="0" y="0" width="60" height="100"/>
+  <rect class="cls-2" x="60" y="0" width="60" height="100"/>
+  <g color="#f5b042"><rect x="120" y="0" width="60" height="100" fill="currentColor"/></g>
+  <path fill-rule="evenodd" fill="#14131a" d="M180 0h60v100h-60z M195 35h30v30h-30z"/>
+  <rect x="240" y="0" width="60" height="100" fill="url(#g)"/>
+</svg>`;
+/** Muestras de SVG_STYLE (px del SVG) y el color esperado. */
+const S23_STYLE_SAMPLES: { label: string; x: number; y: number; want: V20Rgb }[] = [
+  { label: ".cls-1", x: 30, y: 50, want: [0xe3, 0x06, 0x13] },
+  { label: ".cls-2 al 50 %", x: 90, y: 50, want: [129, 176, 249] },
+  { label: "currentColor", x: 150, y: 50, want: [0xf5, 0xb0, 0x42] },
+  { label: "evenodd (aro)", x: 186, y: 50, want: [0x14, 0x13, 0x1a] },
+  { label: "evenodd (hueco)", x: 210, y: 50, want: [255, 255, 255] },
+  { label: "degradado → primera parada", x: 270, y: 50, want: [0x1f, 0xb9, 0x8a] },
+];
+/** Todo lo que un SVG no debe meter en el documento ni pedir a la red (127.0.0.1:9 no escucha). */
+const SVG_HOSTILE = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="100" onload="alert(1)">
+  <script>alert(1)</script>
+  <style>@import url(http://127.0.0.1:9/estilo.css);</style>
+  <foreignObject width="100" height="100"><div xmlns="http://www.w3.org/1999/xhtml">hola</div></foreignObject>
+  <image href="http://127.0.0.1:9/remota.png" x="0" y="0" width="50" height="50"/>
+  <image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=" width="10" height="10"/>
+  <use xlink:href="http://127.0.0.1:9/sprite.svg#icono"/>
+  <a href="javascript:alert(1)"><rect x="100" y="0" width="100" height="100" fill="#0362F3" onclick="alert(1)"/></a>
+</svg>`;
+const SVG_DOCTYPE = `<!DOCTYPE svg [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;">]><svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/><text>&b;</text></svg>`;
+const SVG_BROKEN = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">\n  <g>\n    <rect width="10" height="10"/>\n</svg>`;
+/** Logo para el agente: con un <text> (aviso «1 texto no se importó»). */
+const SVG_AGENT = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><title>Logo del agente</title><circle cx="80" cy="80" r="70" fill="#B98CFF"/><path d="M50 80 L75 105 L115 55" fill="none" stroke="#14131A" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><text x="10" y="20">Hola</text></svg>`;
+
+/** ~4000 elementos y ~40 000 puntos: 999 trazados de 40 puntos, cada uno en tres `<g>` de un hijo (se aplanan: 1000 capas). */
+function perfSvg23(): string {
+  const cols = 37;
+  const parts: string[] = [];
+  for (let i = 0; i < 999; i++) {
+    const cx = (i % cols) * 54 + 27;
+    const cy = Math.floor(i / cols) * 54 + 27;
+    const d = Array.from({ length: 40 }, (_, k) => {
+      const a = (k / 40) * Math.PI * 2;
+      const r = k % 2 ? 14 : 22;
+      return `${k ? "L" : "M"}${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
+    }).join("");
+    parts.push(`<g><g><g><path d="${d}Z" fill="#${((i * 2654435761) >>> 8).toString(16).padStart(6, "0").slice(0, 6)}"/></g></g></g>`);
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${cols * 54}" height="${27 * 54}"><title>Rendimiento</title>${parts.join("")}</svg>`;
+}
+
+/** Hilo de grupo «Zoe» (Repartir, contenedor S23_ZONE) tal como lo guarda el runner; lo siembra el arranque si se pide `svg-agent`. */
+function svgZoneThread(docId: string): Record<string, unknown> {
+  return {
+    id: "shot-svg-zone", provider: "claude", model: "claude-sonnet-5-5", title: "Logo en su contenedor", agentName: S23_AGENT, status: "idle", sessions: {},
+    items: [{ id: 1, kind: "user", role: "designer", text: "Importa el logo dentro de tu contenedor.", at: OLD_AT }],
+    group: { id: "gshotsvg", mode: "split", index: 0, size: 1, color: 0, zoneId: S23_ZONE, docId, part: "Logo", zoneName: S23_ZONE_NAME, origin: "editor" },
+    createdAt: OLD_AT, updatedAt: OLD_AT,
+  };
+}
+
+/** Frame blanco grande en y = 40000 bajo el centro de la vista: lo pegado y soltado cae encima (fondo conocido). */
+async function anchor23(p: Page, extra: Record<string, unknown>[] = []) {
+  await seedRot(p, [{ id: S23_ANCHOR, type: "frame", name: "Lienzo de prueba", x: 0, y: ROT_Y, width: 1200, height: 800, fill: "#ffffff", children: [] }, ...extra], []);
+  await takeOps(p);
+}
+
+/**
+ * Pega `text` como lo haría ⌘V (ClipboardEvent con DataTransfer: CDP no da acceso al portapapeles del sistema).
+ * Devuelve los ms del manejador síncrono (conversión + lote + selección).
+ */
+const paste23 = (p: Page, text: string, mime = "text/plain") =>
+  p.eval<number>(`(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const dt = new DataTransfer();
+    dt.setData(${JSON.stringify(mime)}, ${JSON.stringify(text)});
+    const t0 = performance.now();
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    return performance.now() - t0;
+  })()`);
+
+type File23 = { name: string; text?: string; b64?: string; type?: string };
+/** Suelta archivos en el lienzo (DragEvent con DataTransfer, como un arrastre desde el Finder). */
+const drop23 = (p: Page, files: File23[], at: RotPoint) =>
+  p.eval<boolean>(`(() => {
+    const dt = new DataTransfer();
+    for (const f of ${JSON.stringify(files)}) {
+      const bytes = f.b64 ? Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0)) : new TextEncoder().encode(f.text ?? "");
+      dt.items.add(new File([bytes], f.name, { type: f.type ?? "" }));
+    }
+    const el = document.elementFromPoint(${at.x}, ${at.y});
+    if (!el) return false;
+    const init = { dataTransfer: dt, clientX: ${at.x}, clientY: ${at.y}, bubbles: true, cancelable: true };
+    el.dispatchEvent(new DragEvent("dragover", init));
+    el.dispatchEvent(new DragEvent("drop", init));
+    return true;
+  })()`);
+
+type Msg23 = { intent?: string; ops: Record<string, unknown>[] };
+const takeOps23 = async (p: Page) => (await takeOps(p)) as unknown as Msg23[];
+const insertsOf23 = (m: Msg23 | undefined) => (m?.ops ?? []).filter((o) => o.op === "insert").map((o) => (o.node ?? {}) as Record<string, unknown>);
+/** Ids de lo insertado por estos lotes; quedan apuntados para que `closeRotStates` los borre. */
+function inserted23(msgs: Msg23[]): string[] {
+  const ids = msgs.flatMap((m) => insertsOf23(m).map((n) => String(n.id)));
+  rotSeeded.push(...ids.filter((id) => id !== "undefined"));
+  return ids;
+}
+/** Deja de apuntar un id ya borrado (un lote de borrado con un id inexistente fallaría entero). */
+const forget23 = (id: string) => {
+  rotSeeded = rotSeeded.filter((x) => x !== id);
+};
+const alerts23 = (p: Page) => p.eval<string>(`[...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent.trim()).join(" | ")`);
+async function closeAlerts23(p: Page) {
+  await p.eval(`(document.querySelectorAll('[role="alert"] button[aria-label="Cerrar aviso"]').forEach((b) => b.click()), true)`);
+  await p.wait(200);
+}
+const toastTips23 = (p: Page) => p.eval<string>(`[...document.querySelectorAll('[role="region"][aria-label="Avisos"] [data-tip]')].map((e) => e.getAttribute("data-tip")).join(" | ")`);
+const node23 = async (id: string) => (await rpc<{ nodes: Record<string, unknown>[] }>("getNodes", { ids: [id], depth: 0 })).nodes[0] ?? {};
+
+/** Colores de pantalla en `samples` (px de un frame de fw × fh) dentro de `root` (rect en pantalla). */
+async function sample23(p: Page, root: Rect14, fw: number, fh: number, samples: { x: number; y: number }[]): Promise<V20Rgb[]> {
+  const r = (await p.send("Page.captureScreenshot", { format: "png" })) as { result?: { data?: string } };
+  const img = decodePng20(Buffer.from(String(r.result?.data), "base64"));
+  const kx = img.width / WIDTH;
+  return samples.map((s) => img.at(Math.round((root.x + (s.x / fw) * root.w) * kx), Math.round((root.y + (s.y / fh) * root.h) * kx)));
+}
+function colorCheck23(NAME: string, got: V20Rgb[], samples: { label: string; want?: V20Rgb }[], where: string, tol = 28) {
+  const bad = samples.map((s, i) => (s.want && !sameColor20(got[i]!, s.want, tol) ? `${s.label} ${hex20(got[i]!)} (esperaba ≈ ${hex20(s.want)})` : "")).filter(Boolean);
+  expect(NAME, bad.length === 0, `${where}: ${bad.join("; ")}`);
+  return samples.map((s, i) => `${s.label} ${hex20(got[i]!)}`).join(", ");
+}
+
+type Sample23 = { label: string; x: number; y: number; want?: V20Rgb };
+/**
+ * exportHtml y exportReact (TSX compilado con esbuild + react-dom y Tailwind v4) de `F` en dos iframes frente al
+ * canvas: caja de cada hijo directo (±1 px) y color en `samples` (como `vector-export`). Captura `-render`.
+ */
+async function exports23(p: Page, NAME: string, F: string, kids: string[], fw: number, fh: number, samples: Sample23[]) {
+  const html = (await rpc<{ html: string }>("exportHtml", { id: F })).html;
+  const rx = await rpc<{ tsx: string; css: string }>("exportReact", { id: F });
+  const react = await renderReact20(rx.tsx);
+  const css = await tailwindFor(jsxClasses(rx.tsx), rx.css);
+  const plain = html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
+  const reactDoc = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0">${react}</body></html>`;
+  await p.move(4, 4);
+  const canvasBoxes = await p.eval<number[][]>(`(() => {
+    const z = Number(/scale\\(([^)]+)\\)/.exec(document.querySelector("[data-jav-world]").style.transform)?.[1] ?? 1);
+    const q = (id) => document.querySelector('[data-jav-world] [data-jav-id="' + id + '"]');
+    const o = q(${JSON.stringify(F)}).getBoundingClientRect();
+    return ${JSON.stringify(kids)}.map((id) => { const r = q(id).getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.width, r.height].map((v) => Math.round((v / z) * 10) / 10); });
+  })()`);
+  const root = await screenRect(p, F);
+  const canvasPx = await sample23(p, root, fw, fh, samples);
+  const frames = await p.eval<{ html: number[][]; react: number[][]; hroot: Rect14; rroot: Rect14 } | null>(`(async () => {
+    document.getElementById("__s23cmp")?.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "__s23cmp";
+    wrap.style.cssText = "position:fixed;left:8px;top:8px;z-index:99999;display:flex;gap:8px;padding:8px;background:#fff;border:1px solid #ccc;pointer-events:none";
+    const frames = ${JSON.stringify([plain, reactDoc])}.map((src) => {
+      const f = document.createElement("iframe");
+      f.style.cssText = "width:${fw + 40}px;height:${fh + 40}px;border:0;background:#fff";
+      const loaded = new Promise((r) => f.addEventListener("load", r, { once: true }));
+      f.srcdoc = src;
+      wrap.appendChild(f);
+      return { f, loaded };
+    });
+    document.body.appendChild(wrap);
+    await Promise.all(frames.map((x) => x.loaded));
+    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const hroot = frames[0].f.contentDocument.body.firstElementChild?.firstElementChild;
+    const rroot = frames[1].f.contentDocument.body.firstElementChild;
+    if (!hroot || !rroot) return null;
+    const rel = (root) => { const o = root.getBoundingClientRect(); return [...root.children].map((e) => { const r = e.getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.width, r.height].map((v) => Math.round(v * 10) / 10); }); };
+    const abs = (f, root) => { const a = f.getBoundingClientRect(), b = root.getBoundingClientRect(); return { x: a.left + b.left, y: a.top + b.top, w: b.width, h: b.height }; };
+    return { html: rel(hroot), react: rel(rroot), hroot: abs(frames[0].f, hroot), rroot: abs(frames[1].f, rroot) };
+  })()`);
+  if (!frames) {
+    expect(NAME, false, "no pude pintar las exportaciones");
+    return { html, tsx: rx.tsx };
+  }
+  const bad: string[] = [];
+  for (const [label, list] of [["HTML", frames.html], ["React", frames.react]] as const) {
+    if (list.length !== kids.length) bad.push(`${label}: ${list.length} cajas (esperaba ${kids.length})`);
+    kids.forEach((id, i) => {
+      const c = canvasBoxes[i]!, e = list[i];
+      if (!e || e.some((v, j) => Math.abs(v - c[j]!) > 1)) bad.push(`${id.slice(F.length + 1)} ${label} ${JSON.stringify(e)} ≠ canvas ${JSON.stringify(c)}`);
+    });
+  }
+  expect(NAME, bad.length === 0, `cajas: ${bad.join("; ")}`);
+  const htmlPx = await sample23(p, frames.hroot, fw, fh, samples);
+  const reactPx = await sample23(p, frames.rroot, fw, fh, samples);
+  const px: string[] = [];
+  samples.forEach((s, i) => {
+    const c = canvasPx[i]!;
+    for (const [label, got] of [["HTML", htmlPx[i]!], ["React", reactPx[i]!]] as const) if (!sameColor20(c, got, 28)) px.push(`${s.label} ${label} ${hex20(got)} ≠ canvas ${hex20(c)}`);
+    if (s.want && !sameColor20(c, s.want, 28)) px.push(`${s.label} canvas ${hex20(c)} (esperaba ≈ ${hex20(s.want)})`);
+  });
+  expect(NAME, px.length === 0, `píxeles: ${px.join("; ")}`);
+  notes[NAME] = `${kids.length} cajas iguales (±1 px) y ${samples.length} muestras: ${samples.map((s, i) => `${s.label} ${hex20(canvasPx[i]!)}`).join(", ")}`;
+  await shotAs(p, `${NAME}-render`);
+  await p.eval(`(document.getElementById("__s23cmp")?.remove(), true)`);
+  return { html, tsx: rx.tsx };
+}
+
+type Bar23 = {
+  sw: number; cw: number; inside: boolean; hint: string; hintShown: boolean; hintTone: string; cls: string; anim: string;
+  buttons: { text: string; label: string | null; visible: boolean; disabled: boolean; tip: string | null; keys: string | null }[];
+};
+/** Geometría y contenido de `CropBar`, o null si no está. */
+const cropBar23 = (p: Page) =>
+  p.eval<Bar23 | null>(`(() => {
+    const g = document.querySelector('[role="group"][aria-label="Recortar imagen"]');
+    if (!g) return null;
+    const r = g.getBoundingClientRect();
+    const cv = document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();
+    const hint = g.querySelector("span[data-tip]");
+    return {
+      sw: g.scrollWidth, cw: g.clientWidth, inside: r.left >= cv.left - 0.5 && r.right <= cv.right + 0.5 && r.top >= cv.top - 0.5,
+      hint: hint?.textContent.trim() ?? "", hintShown: !!hint && getComputedStyle(hint).display !== "none", hintTone: hint?.className ?? "",
+      cls: g.className, anim: getComputedStyle(g).animationName,
+      buttons: [...g.querySelectorAll("button")].map((b) => ({ text: b.textContent.trim(), label: b.getAttribute("aria-label"), visible: getComputedStyle(b).display !== "none", disabled: b.disabled, tip: b.getAttribute("data-tip"), keys: b.getAttribute("aria-keyshortcuts") })),
+    };
+  })()`);
+const cropHandles23 = (p: Page) => p.eval<string[]>(`[...document.querySelectorAll('[data-jav-handle^="crop-"]')].map((h) => h.getAttribute("data-jav-handle").slice(5)).sort()`);
+/** Espera a que el modo recorte cargue la imagen (aparecen los tiradores). */
+async function waitCrop23(p: Page, ms = 3000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if ((await cropHandles23(p)).length > 0) return true;
+    await p.wait(100);
+  }
+  return false;
+}
+const cropAnnounce23 = (p: Page) => p.eval<string>(`[...document.querySelectorAll('[role="status"]')].map((s) => s.textContent.trim()).find((t) => /^Recort/.test(t)) ?? ""`);
+/** Entra en recorte con Enter sobre la imagen seleccionada. */
+async function enterCrop23(p: Page) {
+  await blur14(p);
+  await p.key("Enter", "Enter", 13);
+  return waitCrop23(p);
+}
+
+type Item23 = { text: string; disabled: boolean; tip: string | null; keys: string | null };
+/** Abre el menú contextual sobre `id` (en el canvas o en su fila de Capas) y devuelve sus opciones. */
+async function menu23(p: Page, id: string, row = false): Promise<Item23[]> {
+  await p.eval(`(() => {
+    const el = ${row ? `document.querySelector('[data-layer-id="${id}"]')` : `document.querySelector('[data-jav-world] [data-jav-id="${id}"]')`};
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    const x = r.left + Math.min(r.width / 2, 60), y = r.top + Math.min(r.height / 2, 40);
+    const target = ${row} ? el : document.elementFromPoint(x, y);
+    target?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+    return true;
+  })()`);
+  await p.wait(300);
+  return p.eval<Item23[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip"), keys: b.getAttribute("aria-keyshortcuts") }))`);
+}
+const item23 = (items: Item23[], label: string) => items.find((i) => i.text.startsWith(label));
+
+/** Desbordes del panel derecho (scrollWidth y controles fuera) medidos desde `section` (expresión JS). */
+const asideOverflow23 = (p: Page, section: string) =>
+  p.eval<{ sw: number; cw: number; panel: number; outside: string[] } | null>(`(() => {
+    const sc = (${section})?.closest(".overflow-y-auto");
+    if (!sc) return null;
+    const box = sc.getBoundingClientRect();
+    const outside = [...sc.querySelectorAll("input, button, p")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.right > box.right + 0.5; }).map((e) => e.getAttribute("aria-label") ?? e.textContent.trim().slice(0, 40));
+    return { sw: sc.scrollWidth, cw: sc.clientWidth, panel: Math.round(sc.closest("aside").getBoundingClientRect().width), outside };
+  })()`);
+
+/** CSS calculado de un nodo del canvas que interesa a las máscaras. */
+const maskCss23 = (p: Page, id: string) =>
+  p.eval<{ clip: string; mask: string; vis: string } | null>(`(() => {
+    const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]');
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return { clip: cs.clipPath, mask: cs.maskImage || cs.webkitMaskImage || "none", vis: cs.visibility };
+  })()`);
+/** ⌃⌘M (Mac: el navegador headless dice MacIntel). */
+async function maskKey23(p: Page) {
+  await blur14(p);
+  await p.keyMod("m", "KeyM", 77, 2 | META);
+  await p.wait(800);
+}
+
+/** Estados de la spec 023. Van en una función para añadirlos sin tocar el resto de STATES. */
+function states023(): Record<string, ShotState> {
+  return {
+  // ——— Spec 023 · importar SVG (T7): siembran por RPC en y = 40000, registran las `ops` del socket y limpian ———
+  "svg-import": {
+    about: "Pegar texto SVG (path con arcos relativos, rect rx, circle, ellipse, line, polyline, polygon, g rotate(30 50 50) scale(2)): un lote «Importar SVG» con un insert, frame «Icono de prueba» seleccionado, cajas de cada forma = las del SVG pintado por el navegador (±1 px); ⌘Z lo quita entero y ⇧⌘Z lo devuelve; -layers con los tipos en Capas",
+    run: async (p) => {
+      const NAME = "svg-import";
+      await anchor23(p);
+      await paste23(p, SVG_BASIC);
+      await p.wait(900);
+      const msgs = await takeOps23(p);
+      const [F] = inserted23(msgs);
+      const node = insertsOf23(msgs[0])[0] ?? {};
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Importar SVG" && msgs[0]!.ops.length === 1 && msgs[0]!.ops[0]!.op === "insert", `lotes: ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.map((o) => o.op)]))}`);
+      expect(NAME, node.name === "Icono de prueba" && node.type === "frame" && node.clip === true && node.width === 240 && node.height === 160, `frame: ${JSON.stringify({ name: node.name, type: node.type, clip: node.clip, w: node.width, h: node.height })}`);
+      if (!F) return;
+      expect(NAME, sameSet(await selection16(), [F]), `selección tras pegar: ${JSON.stringify(await selection16())}`);
+      expect(NAME, (await toolPressed(p)) === "Seleccionar", `herramienta: ${await toolPressed(p)}`);
+      const kids = await v20Kids(F);
+      const types = kids.map((n) => String(n.type)).join(",");
+      expect(NAME, types === "path,rect,ellipse,ellipse,path,path,path,group", `tipos: ${types}`);
+      const card = kids.find((n) => n.name === "tarjeta");
+      expect(NAME, card?.type === "rect" && card.radius === 8, `rect rx=8: ${JSON.stringify(card)}`);
+      const giro = kids.find((n) => n.type === "group");
+      const giroKids = ((giro?.children ?? []) as Record<string, unknown>[]).map((n) => `${n.type}${typeof n.rotation === "number" ? `@${Math.round(n.rotation)}` : ""}`);
+      expect(NAME, giro?.name === "giro" && giroKids.join(",") === "rect@30,rect@30", `g con rotate+scale: ${giro?.name} ${giroKids.join(",")}`);
+      // Cajas: el SVG pintado por Chrome a 1:1 frente a los nodos del canvas (AABB, relativo a la raíz).
+      const cmp = await p.eval<{ svg: number[][]; canvas: number[][] } | null>(`(() => {
+        const host = document.createElement("div");
+        host.style.cssText = "position:fixed;left:0;top:0;opacity:0;pointer-events:none";
+        host.innerHTML = ${JSON.stringify(SVG_BASIC)};
+        document.body.appendChild(host);
+        const svg = host.querySelector("svg");
+        const o = svg.getBoundingClientRect();
+        const svgBoxes = [...svg.querySelectorAll("path, rect, circle, ellipse, line, polyline, polygon")].map((e) => { const r = e.getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.width, r.height].map((v) => Math.round(v * 10) / 10); });
+        host.remove();
+        const z = Number(/scale\\(([^)]+)\\)/.exec(document.querySelector("[data-jav-world]").style.transform)?.[1] ?? 1);
+        const root = document.querySelector('[data-jav-world] [data-jav-id="${F}"]');
+        if (!root) return null;
+        const ro = root.getBoundingClientRect();
+        const leaves = [...root.querySelectorAll("[data-jav-type]")].filter((e) => e.getAttribute("data-jav-type") !== "group");
+        return { svg: svgBoxes, canvas: leaves.map((e) => { const r = e.getBoundingClientRect(); return [r.left - ro.left, r.top - ro.top, r.width, r.height].map((v) => Math.round((v / z) * 10) / 10); }) };
+      })()`);
+      const off: string[] = [];
+      if (!cmp || cmp.svg.length !== cmp.canvas.length) off.push(`número de formas: SVG ${cmp?.svg.length}, canvas ${cmp?.canvas.length}`);
+      else cmp.svg.forEach((s, i) => { if (s.some((v, j) => Math.abs(v - cmp.canvas[i]![j]!) > 1)) off.push(`#${i} SVG ${JSON.stringify(s)} ≠ canvas ${JSON.stringify(cmp.canvas[i])}`); });
+      expect(NAME, off.length === 0, `cajas frente al navegador: ${off.join("; ")}`);
+      notes[NAME] = `${cmp?.svg.length ?? 0} formas con la caja del navegador (±1 px); tipos ${types}`;
+      // Capas: frame y grupo desplegados.
+      const giroId = String(giro?.id ?? "");
+      await selectLayer(p, String((giro?.children as Record<string, unknown>[] | undefined)?.[0]?.id ?? ""), [F, giroId]);
+      const rows = await p.eval<string[]>(`[...document.querySelectorAll('[role="tree"] [role="treeitem"]')].map((r) => r.textContent.trim())`);
+      expect(NAME, ["onda", "tarjeta", "giro"].every((t) => rows.some((r) => r.startsWith(t))), `filas de Capas: ${JSON.stringify(rows.slice(0, 14))}`);
+      await clipShot(p, `${NAME}-layers`, `document.querySelector('[role="tree"][aria-label="Capas"]')?.closest("aside")`, 0);
+      // ⌘Z quita el frame entero (un solo lote); ⇧⌘Z lo devuelve.
+      await blur14(p);
+      await p.keyMod("z", "KeyZ", 90, META);
+      await p.wait(800);
+      expect(NAME, !(await topIds()).includes(F), "⌘Z no quitó el frame importado");
+      await p.keyMod("z", "KeyZ", 90, META | SHIFT);
+      await p.wait(800);
+      const back = (await topIds()).includes(F);
+      if (!back) forget23(F);
+      expect(NAME, back, "⇧⌘Z no devolvió el frame importado");
+      if (back) await selectLayer(p, F);
+      await p.tab("Diseño");
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "svg-import-drop": {
+    about: "Soltar logo.svg + foto.png + icono.png (un SVG renombrado) + imagen.svg (un PNG renombrado) a la vez: dos lotes, «Importar SVG» con los frames «logo» e «icono» (por contenido) e «Imagen» con «foto» e «imagen», en fila sin pisarse",
+    run: async (p) => {
+      const NAME = "svg-import-drop";
+      await anchor23(p);
+      const r = await screenRect(p, S23_ANCHOR);
+      const ok = await drop23(p, [
+        { name: "logo.svg", text: SVG_LOGO, type: "image/svg+xml" },
+        { name: "foto.png", b64: S23_PNG_B64, type: "image/png" },
+        { name: "icono.png", text: SVG_LOGO, type: "image/png" },
+        { name: "imagen.svg", b64: S23_PNG_B64, type: "image/svg+xml" },
+      ], { x: r.x + r.w * 0.1, y: r.y + r.h * 0.15 });
+      expect(NAME, ok, "no pude soltar los archivos en el lienzo");
+      await p.wait(1500);
+      const msgs = await takeOps23(p);
+      inserted23(msgs);
+      const svg = msgs.find((m) => m.intent === "Importar SVG");
+      const img = msgs.find((m) => m.intent === "Imagen");
+      const sv = insertsOf23(svg).map((n) => `${n.type}:${n.name}`);
+      const im = insertsOf23(img).map((n) => `${n.type}:${n.name}`);
+      expect(NAME, msgs.length === 2 && sv.join(",") === "frame:logo,frame:icono" && im.join(",") === "image:foto,image:imagen", `lotes: ${JSON.stringify(msgs.map((m) => [m.intent, insertsOf23(m).map((n) => `${n.type}:${n.name}`)]))}`);
+      const xs = [...insertsOf23(svg), ...insertsOf23(img)].map((n) => ({ x: Number(n.x), w: Number(n.width) }));
+      const row = xs.every((b, i) => i === 0 || b.x >= xs[i - 1]!.x + xs[i - 1]!.w);
+      expect(NAME, row, `no quedan en fila sin pisarse: ${JSON.stringify(xs)}`);
+      expect(NAME, (await alerts23(p)) === "", `aviso de error inesperado: ${await alerts23(p)}`);
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "svg-import-style": {
+    about: "SVG de Illustrator (<style> .cls-1/.cls-2, fill-opacity, currentColor, evenodd, degradado): color calculado en 6 puntos del canvas; el degradado sale como su primera parada y el aviso «SVG importado · …» lo cuenta en su tip",
+    run: async (p) => {
+      const NAME = "svg-import-style";
+      await anchor23(p);
+      await paste23(p, SVG_STYLE, "image/svg+xml");
+      await p.wait(1000);
+      const msgs = await takeOps23(p);
+      const [F] = inserted23(msgs);
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Importar SVG" && !!F, `lotes: ${JSON.stringify(msgs.map((m) => m.intent))}`);
+      if (!F) return;
+      await p.move(4, 4);
+      await p.wait(300);
+      const got = await sample23(p, await screenRect(p, F), 300, 100, S23_STYLE_SAMPLES);
+      notes[NAME] = colorCheck23(NAME, got, S23_STYLE_SAMPLES, "colores del canvas", 20);
+      const tips = await toastTips23(p);
+      const text = await toastText16(p);
+      expect(NAME, text.includes("SVG importado") && /degradado/i.test(tips), `aviso: «${text}» tip «${tips}»`);
+    },
+    after: async (p) => {
+      await closeToasts(p);
+      await closeRotStates(p);
+    },
+  },
+  "svg-import-hostile": {
+    about: "SVG hostil (script, onload/onclick, foreignObject, @import, image remota y data:image/svg+xml, use externo, a href=javascript:): nada llega al documento ni al DOM del canvas, ninguna petición a la red ni alert, aviso con lo ignorado (-toast); DOCTYPE con entidades → «Error · No se pudo importar el SVG: usa DOCTYPE o entidades, que no se admiten» sin lote (-doctype)",
+    run: async (p) => {
+      const NAME = "svg-import-hostile";
+      await anchor23(p);
+      await p.eval(`(() => { window.__s23alerts = 0; window.alert = () => { window.__s23alerts++; }; return true; })()`);
+      const mark = requests.length;
+      await paste23(p, SVG_HOSTILE);
+      await p.wait(1200);
+      const msgs = await takeOps23(p);
+      const [F] = inserted23(msgs);
+      expect(NAME, msgs.length === 1 && !!F, `lotes: ${JSON.stringify(msgs.map((m) => m.intent))}`);
+      if (F) {
+        const json = JSON.stringify((await rpc<{ nodes: unknown[] }>("getNodes", { ids: [F], depth: 6 })).nodes);
+        const leaked = ["script", "javascript", "http", "onload", "onclick", "foreignObject", "svg+xml", "@import"].filter((s) => json.toLowerCase().includes(s.toLowerCase()));
+        expect(NAME, leaked.length === 0, `el documento contiene ${leaked.join(", ")}`);
+        const dom = await p.eval<{ bad: number; html: string }>(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${F}"]'); return { bad: el ? el.querySelectorAll("script, foreignObject, iframe, img, image, use, a").length : -1, html: el ? el.outerHTML : "" }; })()`);
+        expect(NAME, dom.bad === 0 && !/javascript:|onload|onclick|127\.0\.0\.1:9/.test(dom.html), `DOM del canvas: ${dom.bad} elementos peligrosos`);
+      }
+      const net = requests.slice(mark).filter((u) => u.includes("127.0.0.1:9/") || u.startsWith("data:image/svg"));
+      expect(NAME, net.length === 0, `peticiones: ${net.join(", ")}`);
+      expect(NAME, (await p.eval<number>(`window.__s23alerts`)) === 0, "se llamó a alert()");
+      const tips = await toastTips23(p);
+      expect(NAME, /script/i.test(tips) && /foreignObject/.test(tips) && /imágenes externas/.test(tips), `aviso de lo ignorado: «${tips}»`);
+      notes[NAME] = `aviso: ${tips.replace(/\n/g, " · ")}`;
+      await shotAs(p, `${NAME}-toast`);
+      await closeToasts(p);
+      await paste23(p, SVG_DOCTYPE);
+      await p.wait(700);
+      const after = await takeOps23(p);
+      const alert = await alerts23(p);
+      expect(NAME, after.length === 0, `el DOCTYPE envió ${after.length} lotes`);
+      expect(NAME, alert.includes("No se pudo importar el SVG: usa DOCTYPE o entidades, que no se admiten"), `aviso del DOCTYPE: «${alert}»`);
+      await shotAs(p, `${NAME}-doctype`);
+      await p.move(4, 4);
+    },
+    after: async (p) => {
+      await closeAlerts23(p);
+      await closeToasts(p);
+      await closeRotStates(p);
+    },
+  },
+  "svg-import-error": {
+    about: "Errores sin lote: SVG sin nada dibujable (pegado), «grande.svg» de más de 1 MB (soltado) y XML roto (pegado) → aviso rojo «No se pudo importar el SVG: el XML no es válido (línea 2: falta cerrar <g>)»",
+    run: async (p) => {
+      const NAME = "svg-import-error";
+      await anchor23(p);
+      const cases: { label: string; run: () => Promise<unknown>; want: string | RegExp }[] = [
+        { label: "vacío", run: () => paste23(p, `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>`), want: "No se pudo importar el SVG: no tiene nada que importar" },
+        {
+          label: "más de 1 MB",
+          run: async () => drop23(p, [{ name: "grande.svg", text: `<svg xmlns="http://www.w3.org/2000/svg"><!--${"x".repeat(1_050_000)}--><rect width="1" height="1"/></svg>` }], centre16(await screenRect(p, S23_ANCHOR))),
+          want: "No se pudo importar «grande.svg»: pesa más de 1 MB",
+        },
+        { label: "XML roto", run: () => paste23(p, SVG_BROKEN), want: /No se pudo importar el SVG: el XML no es válido \(línea 2: falta cerrar <g>\)/ },
+      ];
+      for (const c of cases) {
+        await closeAlerts23(p);
+        await c.run();
+        await p.wait(900);
+        const msgs = await takeOps23(p);
+        const alert = await alerts23(p);
+        expect(NAME, msgs.length === 0, `${c.label}: envió ${msgs.length} lotes`);
+        expect(NAME, typeof c.want === "string" ? alert.includes(c.want) : c.want.test(alert), `${c.label}: aviso «${alert}»`);
+      }
+      await p.move(4, 4);
+    },
+    after: async (p) => {
+      await closeAlerts23(p);
+      await closeRotStates(p);
+    },
+  },
+  "svg-import-perf": {
+    about: "SVG de ~4000 elementos y ~40 000 puntos (999 trazados de 40 puntos en tres <g> de un hijo que se aplanan): un lote con 1000 capas; ms de la conversión en Node, del manejador de pegar (conversión + lote) y hasta pintarse, en report.json",
+    timeout: 240_000,
+    run: async (p) => {
+      const NAME = "svg-import-perf";
+      const svg = perfSvg23();
+      const { svgToNode } = (await import(join(ROOT, "src/core/operations/svgImport.ts"))) as { svgToNode: (t: string) => { stats: { nodes: number; points: number } } };
+      const t0 = performance.now();
+      const conv = svgToNode(svg);
+      const nodeMs = performance.now() - t0;
+      expect(NAME, conv.stats.nodes === 1000 && conv.stats.points === 39_960, `conversión: ${JSON.stringify(conv.stats)}`);
+      await anchor23(p);
+      const handlerMs = await paste23(p, svg);
+      const t1 = Date.now();
+      let painted = 0;
+      while (Date.now() - t1 < 20_000) {
+        painted = await p.eval<number>(`document.querySelectorAll('[data-jav-world] [data-jav-type="path"]').length`);
+        if (painted >= 999) break;
+        await p.wait(100);
+      }
+      const paintMs = Date.now() - t1;
+      const msgs = await takeOps23(p);
+      inserted23(msgs);
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Importar SVG" && msgs[0]!.ops.length === 1, `lotes: ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.length]))}`);
+      expect(NAME, painted >= 999, `trazados pintados: ${painted}`);
+      expect(NAME, (await alerts23(p)) === "", `aviso: ${await alerts23(p)}`);
+      notes[NAME] = `${(svg.length / 1024).toFixed(0)} KB, 3997 elementos, 1000 capas, 39 960 puntos: conversión en Node ${nodeMs.toFixed(0)} ms; manejador de pegar en el editor ${handlerMs.toFixed(0)} ms; pintado ${paintMs} ms después`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+      expect(NAME, handlerMs < 1500, `el manejador de pegar bloquea ${handlerMs.toFixed(0)} ms`);
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "svg-agent": {
+    about: "importSvg por POST /api/rpc (jav_import_svg) firmado «Claude»: un lote con el resaltado del agente, avisos devueltos («1 texto…»); un agente de grupo («Zoe · Diseñador») importa dentro de su contenedor y fuera se rechaza con el texto de zona; un DOCTYPE da el error del parser",
+    run: async (p) => {
+      const NAME = "svg-agent";
+      await seedRot(p, [{ id: S23_ZONE, type: "frame", name: S23_ZONE_NAME, x: 0, y: ROT_Y, width: 640, height: 400, fill: "#ffffff", children: [] }], []);
+      const res = await rpc<{ id: string; name: string; width: number; height: number; nodes: number; warnings: string[] }>("importSvg", { svg: SVG_AGENT, agent: "Claude", x: 700, y: ROT_Y });
+      rotSeeded.push(res.id);
+      expect(NAME, res.name === "Logo del agente" && res.width === 160 && res.nodes === 3 && res.warnings.some((w) => /texto/.test(w)), `respuesta: ${JSON.stringify(res)}`);
+      await p.wait(400);
+      const flash = await p.eval<number>(`document.querySelectorAll(".jav-flash").length`);
+      expect(NAME, flash > 0, "sin resaltado del agente en el canvas");
+      const inside = await rpc<{ id: string }>("importSvg", { svg: SVG_LOGO, agent: `${S23_AGENT} · Diseñador`, parentId: S23_ZONE, x: 40, y: 40, name: "Logo de Zoe" }).then(
+        (r) => r.id,
+        (e: Error) => `ERROR ${e.message}`,
+      );
+      const zoneKids = (await v20Kids(S23_ZONE)).map((n) => String(n.id));
+      expect(NAME, zoneKids.includes(inside), `dentro de su contenedor: ${inside}`);
+      const outside = await rpc("importSvg", { svg: SVG_LOGO, agent: `${S23_AGENT} · Diseñador`, x: 2000, y: ROT_Y }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(NAME, outside.includes(`solo puede cambiar lo que hay dentro de «${S23_ZONE_NAME}»`), `fuera de la zona: «${outside || "aceptado"}»`);
+      const doctype = await rpc("importSvg", { svg: SVG_DOCTYPE, agent: "Claude" }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(NAME, doctype.includes("No se pudo importar el SVG: usa DOCTYPE o entidades, que no se admiten"), `DOCTYPE: «${doctype}»`);
+      notes[NAME] = `importSvg → ${res.nodes} capas, avisos ${JSON.stringify(res.warnings)}; zona: «${outside}»`;
+      await selectLayer(p, S23_ZONE);
+      await selectLayer(p, res.id, [], true);
+      await blur14(p);
+      await p.keyMod("@", "Digit2", 50, 8);
+      await p.wait(300);
+      await p.keyMod("-", "Minus", 189, 4);
+      for (let i = 0; i < 2; i++) await p.key("Escape", "Escape", 27);
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  // ——— Spec 023 · recortar imágenes ———
+  "image-crop": {
+    about: "Modo recorte con doble clic (-mode: ventana, imagen completa atenuada, 8 tiradores, barra, píldora, sin transiciones); tirador nw con Mayús mantiene 4:3 (-dragging); arrastrar dentro mueve la imagen (-move); flechas sin lote; Enter → un lote «Recortar» con crop y caja (-applied); Esc a mitad de un arrastre cancela el gesto y no el modo; Esc sale sin ops (-cancel); clic fuera aplica",
+    run: async (p) => {
+      const NAME = "image-crop";
+      const F = `${S23}-crop`;
+      const I = `${F}-img`;
+      await seedRot(p, [{ id: F, type: "frame", name: "Recorte", x: 0, y: ROT_Y, width: 640, height: 460, fill: "#ffffff", children: [{ id: I, type: "image", name: "Cuadrantes", x: 120, y: 80, width: 400, height: 300, src: S23_QUAD_SRC }] }], [I], [F]);
+      const rb = await p.eval<{ disabled: boolean; keys: string | null } | null>(`(() => { const b = [...((${S23_IMG_SECTION})?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === "Recortar"); return b ? { disabled: b.getAttribute("aria-disabled") === "true", keys: b.getAttribute("aria-keyshortcuts") } : null; })()`);
+      expect(NAME, !!rb && !rb.disabled && rb.keys === "Enter", `«Recortar» del Inspector: ${JSON.stringify(rb)}`);
+      const c0 = centre16(await screenRect(p, I));
+      await dbl20(p, c0);
+      if (!(await waitCrop23(p, 1500))) {
+        notes[NAME] = "el primer doble clic seleccionó; el segundo entró en recorte";
+        await dbl20(p, c0);
+      }
+      expect(NAME, await waitCrop23(p), "el doble clic no entró en recorte");
+      const handles = await cropHandles23(p);
+      expect(NAME, handles.join(",") === "e,n,ne,nw,s,se,sw,w", `tiradores: ${handles.join(",")}`);
+      const bar = await cropBar23(p);
+      expect(NAME, !!bar && bar.hint === S23_HINT && bar.hintShown && bar.inside && bar.sw <= bar.cw, `barra: ${JSON.stringify(bar && { hint: bar.hint, shown: bar.hintShown, inside: bar.inside, sw: bar.sw, cw: bar.cw })}`);
+      expect(NAME, !!bar && bar.cls.includes("animate-fade-in") && bar.cls.includes("motion-reduce:animate-none"), `clases de la barra: ${bar?.cls}`);
+      const btn = (t: string) => bar?.buttons.find((b) => b.visible && (b.text === t || b.label === t));
+      expect(NAME, btn("Aplicar")?.keys === "Enter" && btn("Cancelar")?.keys === "Escape" && !!btn("Restablecer") && !btn("Aplicar")?.disabled, `botones: ${JSON.stringify(bar?.buttons)}`);
+      const view = await p.eval<{ dim: number; hidden: string; pill: string }>(`(() => ({
+        dim: document.querySelectorAll('[data-jav-crop-surface] img.opacity-40').length,
+        hidden: getComputedStyle(document.querySelector('[data-jav-world] [data-jav-id="${I}"]')).opacity,
+        pill: [...document.querySelectorAll('[data-jav-crop-surface] .tabular-nums')].map((e) => e.textContent.trim()).join(""),
+      }))()`);
+      expect(NAME, view.dim === 1 && view.hidden === "0" && view.pill === "400 × 300", `vista del modo: ${JSON.stringify(view)}`);
+      expect(NAME, (await cropAnnounce23(p)) === "Recortando imagen. Enter aplica, Esc cancela.", `anuncio: «${await cropAnnounce23(p)}»`);
+      const tr = await canvasTransitions(p);
+      expect(NAME, tr.length === 0, `transiciones en el canvas: ${tr.join(", ")}`);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-mode`);
+      // Tirador nw con Mayús: la ventana mantiene 4:3.
+      let pill = "";
+      await handleDrag(p, "crop-nw", 100, 60, SHIFT, async () => {
+        pill = await pillOf(p);
+        await shot20(p, `${NAME}-dragging`);
+      });
+      const [pw, ph] = pill.split(" × ").map(Number);
+      expect(NAME, !!pw && !!ph && Math.abs(pw / ph - 4 / 3) < 0.03 && pw < 400, `píldora con Mayús: «${pill}»`);
+      // Arrastrar dentro mueve la imagen: la ventana (y la píldora) no cambian.
+      const win = await p.eval<Rect14>(`(() => { const r = document.querySelector('[data-jav-handle="crop-nw"]').parentElement.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+      await drag20(p, centre16(win), { x: centre16(win).x + 30, y: centre16(win).y + 20 });
+      expect(NAME, (await pillOf(p)) === pill, `mover la imagen cambió la ventana: «${await pillOf(p)}» (antes «${pill}»)`);
+      await p.key("ArrowLeft", "ArrowLeft", 37);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-move`);
+      expect(NAME, (await takeOps23(p)).length === 0, "ajustar el recorte envió lotes antes de aplicar");
+      await p.key("Enter", "Enter", 13);
+      await p.wait(800);
+      const applied = await takeOps23(p);
+      const props = (applied[0]?.ops[0]?.props ?? {}) as Record<string, unknown>;
+      const crop = props.crop as { x: number; y: number; w: number; h: number } | undefined;
+      expect(NAME, applied.length === 1 && applied[0]!.intent === "Recortar" && applied[0]!.ops.length === 1 && applied[0]!.ops[0]!.op === "update", `lotes al aplicar: ${JSON.stringify(applied.map((m) => [m.intent, m.ops.map((o) => o.op)]))}`);
+      expect(NAME, !!crop && crop.w < 1 && crop.h < 1 && crop.x > 0 && ["x", "y", "width", "height"].every((k) => typeof props[k] === "number"), `props de «Recortar»: ${JSON.stringify(props)}`);
+      expect(NAME, !(await cropBar23(p)) && (await cropAnnounce23(p)) === "Recorte aplicado", `tras aplicar: barra ${!!(await cropBar23(p))}, anuncio «${await cropAnnounce23(p)}»`);
+      const bg = await p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-world] [data-jav-id="${I}"]')).backgroundSize`);
+      expect(NAME, bg !== "cover" && /%/.test(bg), `background-size tras recortar: ${bg}`);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-applied`);
+      const saved = JSON.stringify((await node23(I)).crop);
+      // Esc a mitad de un arrastre: cancela el gesto, el modo sigue; otra Esc sale sin enviar nada.
+      expect(NAME, await enterCrop23(p), "Enter no volvió a entrar en recorte");
+      const se = await handleAt(p, "crop-se");
+      if (se) {
+        await p.move(se.x, se.y);
+        await mouse(p, "mousePressed", se.x, se.y);
+        for (let i = 1; i <= 4; i++) await mouse(p, "mouseMoved", se.x - 15 * i, se.y - 10 * i);
+        await p.key("Escape", "Escape", 27);
+        await mouse(p, "mouseReleased", se.x - 60, se.y - 40);
+        await p.wait(200);
+        expect(NAME, !!(await cropBar23(p)), "Esc durante el arrastre salió del modo (debía cancelar solo el gesto)");
+      }
+      await handleDrag(p, "crop-se", -60, -40);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(500);
+      const cancelled = await takeOps23(p);
+      expect(NAME, cancelled.length === 0 && !(await cropBar23(p)) && JSON.stringify((await node23(I)).crop) === saved, `Esc: ${cancelled.length} lotes, barra ${!!(await cropBar23(p))}`);
+      expect(NAME, (await cropAnnounce23(p)) === "Recorte cancelado", `anuncio al cancelar: «${await cropAnnounce23(p)}»`);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-cancel`);
+      // Clic fuera de la imagen aplica.
+      expect(NAME, await enterCrop23(p), "Enter no entró en recorte (clic fuera)");
+      await handleDrag(p, "crop-se", -30, -20);
+      const fr = await screenRect(p, F);
+      await click20(p, { x: fr.x + 12, y: fr.y + 12 });
+      await p.wait(500);
+      const outside = await takeOps23(p);
+      expect(NAME, outside.length === 1 && outside[0]!.intent === "Recortar", `clic fuera: ${JSON.stringify(outside.map((m) => m.intent))}`);
+      await selectLayer(p, I, [F]);
+      await p.tab("Diseño");
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "image-crop-rotated": {
+    about: "Imagen girada 30° y volteada en horizontal: la ventana y la imagen atenuada giran con la capa (matriz en la caja local); tirador se con Mayús deja fija la esquina nw en pantalla, flecha mueve la imagen, Enter → un lote «Recortar» y la esquina nw de la capa queda donde estaba la de la ventana (±1.5 px)",
+    run: async (p) => {
+      const NAME = "image-crop-rotated";
+      const F = `${S23}-rot`;
+      const I = `${F}-img`;
+      await seedRot(p, [{ id: F, type: "frame", name: "Recorte girado", x: 0, y: ROT_Y, width: 760, height: 620, fill: "#ffffff", children: [{ id: I, type: "image", name: "Girada", x: 180, y: 160, width: 400, height: 300, rotation: 30, flipX: true, src: S23_QUAD_SRC }] }], [I], [F]);
+      expect(NAME, await enterCrop23(p), "Enter no entró en recorte");
+      const t = await p.eval<string>(`document.querySelector('[data-jav-crop-surface] > div')?.style.transform ?? ""`);
+      expect(NAME, t.startsWith("matrix("), `caja local sin matriz: «${t}»`);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-mode`);
+      const nw0 = await handleAt(p, "crop-nw");
+      const se0 = await handleAt(p, "crop-se");
+      if (!nw0 || !se0) return expect(NAME, false, "faltan tiradores");
+      await handleDrag(p, "crop-se", (nw0.x - se0.x) * 0.3, (nw0.y - se0.y) * 0.3, SHIFT);
+      const nw1 = await handleAt(p, "crop-nw");
+      expect(NAME, !!nw1 && Math.hypot(nw1.x - nw0.x, nw1.y - nw0.y) <= 1.5, `la esquina nw se movió: ${JSON.stringify(nw0)} → ${JSON.stringify(nw1)}`);
+      await p.key("ArrowRight", "ArrowRight", 39);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-dragged`);
+      await p.key("Enter", "Enter", 13);
+      await p.wait(900);
+      const msgs = await takeOps23(p);
+      const props = (msgs[0]?.ops[0]?.props ?? {}) as Record<string, unknown>;
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Recortar" && !!props.crop && typeof props.width === "number", `lotes: ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.map((o) => o.props)]))}`);
+      const n = await node23(I);
+      expect(NAME, n.rotation === 30 && n.flipX === true, `rotación y volteo tras recortar: ${n.rotation} ${n.flipX}`);
+      const g = await rotGeom(p, I);
+      const nw2 = cornerOf(g, await zoomOf(p), -1, -1);
+      expect(NAME, Math.hypot(nw2.x - nw0.x, nw2.y - nw0.y) <= 1.5, `la capa saltó: esquina nw ${JSON.stringify(nw0)} → ${JSON.stringify(nw2)}`);
+      notes[NAME] = `esquina nw fija: ventana ${JSON.stringify(nw0)} → capa ${JSON.stringify({ x: Math.round(nw2.x * 10) / 10, y: Math.round(nw2.y * 10) / 10 })}`;
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "image-crop-autolayout": {
+    about: "Imagen hija de un auto layout: la barra dice «En auto layout solo cambia el tamaño…»; tiradores nw y se; Enter → un lote «Recortar» con crop, width y height y sin x/y (la posición la da el flujo)",
+    run: async (p) => {
+      const NAME = "image-crop-autolayout";
+      const F = `${S23}-flow`;
+      const I = `${F}-a`;
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Galería", x: 0, y: ROT_Y, width: 760, height: 320, fill: "#ffffff", layout: "horizontal", gap: 16, padding: 24,
+        children: [
+          { id: I, type: "image", name: "Primera", width: 320, height: 240, src: S23_QUAD_SRC },
+          { id: `${F}-b`, type: "image", name: "Segunda", width: 320, height: 240, src: S23_QUAD_SRC },
+        ],
+      }], [I], [F]);
+      expect(NAME, await enterCrop23(p), "Enter no entró en recorte");
+      const bar = await cropBar23(p);
+      expect(NAME, bar?.hint === S23_HINT_FLOW && bar.hintShown, `pista: «${bar?.hint}»`);
+      await handleDrag(p, "crop-nw", 40, 30);
+      await handleDrag(p, "crop-se", -50, -40);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-mode`);
+      await p.key("Enter", "Enter", 13);
+      await p.wait(800);
+      const msgs = await takeOps23(p);
+      const props = (msgs[0]?.ops[0]?.props ?? {}) as Record<string, unknown>;
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Recortar" && !!props.crop && typeof props.width === "number" && typeof props.height === "number" && !("x" in props) && !("y" in props), `lote: ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.map((o) => o.props)]))}`);
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "image-crop-inspector": {
+    about: "Inspector de una imagen recortada: nota «Con recorte, el ajuste no se aplica.» en vez de «Ajuste de la imagen», «Recortar» (Enter) y «Quitar recorte» (-section); quitarlo es un lote «Quitar recorte» con crop: null y vuelve el Segmented (-removed); menú contextual con «Recortar imagen»; imagen bloqueada y sin src: «Recortar» y la opción del menú aria-disabled con su motivo",
+    run: async (p) => {
+      const NAME = "image-crop-inspector";
+      const F = `${S23}-insp`;
+      const I = `${F}-img`;
+      const L = `${F}-locked`;
+      const E = `${F}-empty`;
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Inspector de imagen", x: 0, y: ROT_Y, width: 760, height: 260, fill: "#ffffff",
+        children: [
+          { id: I, type: "image", name: "Recortada", x: 20, y: 30, width: 300, height: 200, src: S23_QUAD_SRC, crop: { x: 0.25, y: 0.2, w: 0.5, h: 0.6 } },
+          { id: L, type: "image", name: "Bloqueada", x: 340, y: 30, width: 200, height: 200, src: S23_QUAD_SRC, locked: true },
+          { id: E, type: "image", name: "Sin imagen", x: 560, y: 30, width: 180, height: 200 },
+        ],
+      }], [I], [F]);
+      const sec = () => p.eval<{ note: string; fit: boolean; buttons: { text: string; disabled: boolean; tip: string | null; keys: string | null }[] } | null>(`(() => {
+        const s = ${S23_IMG_SECTION};
+        if (!s) return null;
+        return {
+          note: [...s.querySelectorAll("p")].map((x) => x.textContent.trim()).join(" "),
+          fit: !!s.querySelector('[role="radiogroup"][aria-label="Ajuste de la imagen"]'),
+          buttons: [...s.querySelectorAll("button")].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip"), keys: b.getAttribute("aria-keyshortcuts") })),
+        };
+      })()`);
+      const s1 = await sec();
+      expect(NAME, !!s1 && s1.note === "Con recorte, el ajuste no se aplica." && !s1.fit, `sección Imagen con recorte: ${JSON.stringify(s1)}`);
+      expect(NAME, !!s1 && s1.buttons.some((b) => b.text === "Recortar" && !b.disabled && b.keys === "Enter") && s1.buttons.some((b) => b.text === "Quitar recorte"), `botones: ${JSON.stringify(s1?.buttons)}`);
+      await clipShot(p, `${NAME}-section`, S23_IMG_SECTION, 8);
+      const items = await menu23(p, I);
+      const it = item23(items, "Recortar imagen");
+      expect(NAME, !!it && !it.disabled && it.keys === "Enter", `menú: ${JSON.stringify(it ?? items.map((i) => i.text))}`);
+      await p.key("Escape", "Escape", 27);
+      await takeOps23(p);
+      await clickEl(p, `[...((${S23_IMG_SECTION})?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === "Quitar recorte")`);
+      await p.wait(700);
+      const msgs = await takeOps23(p);
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Quitar recorte" && JSON.stringify(msgs[0]!.ops[0]?.props) === '{"crop":null}', `«Quitar recorte»: ${JSON.stringify(msgs)}`);
+      const s2 = await sec();
+      expect(NAME, !!s2 && s2.fit && !s2.buttons.some((b) => b.text === "Quitar recorte") && (await node23(I)).crop === undefined, `tras quitar: ${JSON.stringify(s2)}`);
+      await clipShot(p, `${NAME}-removed`, S23_IMG_SECTION, 8);
+      for (const [id, why] of [[E, "Añade una imagen primero"], [L, "La capa está bloqueada"]] as const) {
+        await selectLayer(p, id, [F]);
+        await p.tab("Diseño");
+        const s = await sec();
+        const b = s?.buttons.find((x) => x.text === "Recortar");
+        expect(NAME, !!b && b.disabled && b.tip === why, `«Recortar» de ${id.slice(F.length + 1)}: ${JSON.stringify(b)}`);
+        const m = item23(await menu23(p, id, true), "Recortar imagen");
+        expect(NAME, !!m && m.disabled && m.tip === why, `menú de ${id.slice(F.length + 1)}: ${JSON.stringify(m)}`);
+        await p.key("Escape", "Escape", 27);
+      }
+      await blur14(p);
+      await p.key("Enter", "Enter", 13);
+      await p.wait(300);
+      expect(NAME, !(await cropBar23(p)), "Enter sobre una imagen bloqueada entró en recorte");
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "image-crop-narrow": {
+    about: "Inspector a 320 px y canvas de 400 px: sección Imagen con «Recortar» y «Quitar recorte» sin desbordar (-inspector); en recorte la barra cabe en el canvas, sin pista y con «Restablecer» como icono RotateCcw con aria-label y data-tip; con reduced motion la barra entra sin animación",
+    run: async (p) => {
+      const NAME = "image-crop-narrow";
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      const F = `${S23}-narrow`;
+      const I = `${F}-img`;
+      await seedRot(p, [{ id: F, type: "frame", name: "Estrecho", x: 0, y: ROT_Y, width: 480, height: 360, fill: "#ffffff", children: [{ id: I, type: "image", name: "Imagen con un nombre bastante largo para el panel", x: 40, y: 30, width: 400, height: 300, src: S23_QUAD_SRC, crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }] }], [I], [F]);
+      await canvasWidth20(p, 400, NAME);
+      const ov = await asideOverflow23(p, S23_IMG_SECTION);
+      expect(NAME, !!ov && ov.panel <= 322 && ov.sw <= ov.cw && ov.outside.length === 0, `Inspector a 320 px: ${JSON.stringify(ov)}`);
+      await clipShot(p, `${NAME}-inspector`, S23_IMG_SECTION, 8);
+      await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      expect(NAME, await enterCrop23(p), "Enter no entró en recorte");
+      const bar = await cropBar23(p);
+      await p.send("Emulation.setEmulatedMedia", { features: [] });
+      expect(NAME, !!bar && bar.inside && bar.sw <= bar.cw && !bar.hintShown, `barra a 400 px: ${JSON.stringify(bar && { inside: bar.inside, sw: bar.sw, cw: bar.cw, hint: bar.hintShown })}`);
+      const reset = bar?.buttons.filter((b) => b.visible && (b.label === "Restablecer" || b.text === "Restablecer")) ?? [];
+      expect(NAME, reset.length === 1 && reset[0]!.label === "Restablecer" && reset[0]!.text === "" && reset[0]!.tip === "Ver la imagen completa", `«Restablecer»: ${JSON.stringify(reset)}`);
+      expect(NAME, bar?.anim === "none", `animación con reduced motion: ${bar?.anim}`);
+      await p.move(4, 4);
+    },
+    after: async (p) => {
+      await p.send("Emulation.setEmulatedMedia", { features: [] });
+      await p.viewport();
+      await closeRotStates(p);
+    },
+  },
+  "image-crop-export": {
+    about: "Imagen 300 × 200 con crop {x .25, y .2, w .5, h .6} de una imagen 400 × 300 de cuatro cuadrantes: exportHtml y exportReact (TSX compilado + Tailwind v4) frente al canvas, caja ±1 px y color en 5 puntos (los cuatro cuadrantes y fuera) (-render)",
+    run: async (p) => {
+      const NAME = "image-crop-export";
+      const F = `${S23}-cex`;
+      const I = `${F}-img`;
+      await seedRot(p, [{ id: F, type: "frame", name: "Recorte exportado", x: 0, y: ROT_Y, width: 400, height: 300, fill: "#ffffff", children: [{ id: I, type: "image", name: "Recortada", x: 50, y: 50, width: 300, height: 200, src: S23_QUAD_SRC, crop: { x: 0.25, y: 0.2, w: 0.5, h: 0.6 } }] }], [F]);
+      const samples: Sample23[] = [
+        { label: "arriba izq.", x: 125, y: 100, want: S23_QUAD[0] },
+        { label: "arriba der.", x: 275, y: 100, want: S23_QUAD[1] },
+        { label: "abajo izq.", x: 125, y: 200, want: S23_QUAD[2] },
+        { label: "abajo der.", x: 275, y: 200, want: S23_QUAD[3] },
+        { label: "fuera", x: 20, y: 20, want: [255, 255, 255] },
+      ];
+      const { html, tsx } = await exports23(p, NAME, F, [I], 400, 300, samples);
+      expect(NAME, /background-size:\s*200%/.test(html), "exportHtml sin el background-size del recorte");
+      expect(NAME, tsx.includes("<img") && /overflow-hidden/.test(tsx) && !/className="[^"]*-50%/.test(tsx), "exportReact sin el <img> recortado en su caja");
+    },
+    after: async (p) => {
+      await p.eval(`(document.getElementById("__s23cmp")?.remove(), true)`);
+      await closeRotStates(p);
+    },
+  },
+  // ——— Spec 023 · máscaras ———
+  "mask-apply": {
+    about: "Rect abajo + imagen y texto encima: menú contextual con «Usar como máscara» (⌃⌘M) y, con una capa suelta, el motivo (-menu); ⌃⌘M → un lote «Usar como máscara», «Grupo de máscara» seleccionado, Capas con «Máscara» y lo de encima solo dentro del rect (-applied); máscara de imagen por alfa (-image); máscara oculta no recorta (-hidden); ⌃⌘M otra vez → «Quitar máscara» y el grupo se queda (-remove)",
+    run: async (p) => {
+      const NAME = "mask-apply";
+      const F = `${S23}-mask`;
+      const M = `${F}-m`, P = `${F}-p`, T = `${F}-t`, A = `${F}-a`, B = `${F}-b`;
+      const FW = 980, FH = 420;
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Máscaras", x: 0, y: ROT_Y, width: FW, height: FH, fill: "#ffffff",
+        children: [
+          { id: M, type: "rect", name: "Forma", x: 160, y: 80, width: 320, height: 260, radius: 32, fill: "#888888" },
+          { id: P, type: "image", name: "Foto", x: 80, y: 40, width: 480, height: 340, src: S23_QUAD_SRC },
+          { id: T, type: "text", name: "Título", x: 200, y: 180, text: "Recortado", fontSize: 40, fontWeight: 600, color: "#14131A" },
+          { id: A, type: "image", name: "Círculo", x: 680, y: 110, width: 200, height: 200, src: S23_ALPHA_SRC },
+          { id: B, type: "rect", name: "Azul", x: 680, y: 110, width: 200, height: 200, fill: "#0362F3" },
+        ],
+      }], [T], [F]);
+      const at = (label: string, x: number, y: number, want: V20Rgb) => ({ label, x, y, want });
+      const red = S23_QUAD[0];
+      // Una capa suelta: la opción sigue en su sitio, desactivada con el motivo; por atajo, un aviso.
+      const solo = item23(await menu23(p, T), "Usar como máscara");
+      expect(NAME, !!solo && solo.disabled && solo.tip === "Selecciona la forma de la máscara y las capas que debe recortar" && solo.keys === "Control+Meta+M", `con una capa: ${JSON.stringify(solo)}`);
+      await p.key("Escape", "Escape", 27);
+      await maskKey23(p);
+      expect(NAME, (await toastText16(p)).includes("No se puede usar como máscara: Selecciona la forma"), `aviso por atajo: «${await toastText16(p)}»`);
+      await closeToasts(p);
+      await takeOps23(p);
+      for (const [i, id] of [M, P, T].entries()) await selectLayer(p, id, [F], i > 0);
+      await p.tab("Diseño");
+      const items = await menu23(p, P);
+      const use = item23(items, "Usar como máscara");
+      expect(NAME, !!use && !use.disabled && use.keys === "Control+Meta+M", `menú con 3 capas: ${JSON.stringify(use ?? items.map((x) => x.text))}`);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-menu`);
+      await p.key("Escape", "Escape", 27);
+      await maskKey23(p);
+      const msgs = await takeOps23(p);
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Usar como máscara", `lotes: ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.map((o) => o.op)]))}`);
+      const kids = await v20Kids(F);
+      const G = kids.find((n) => n.type === "group");
+      const gk = ((G?.children ?? []) as Record<string, unknown>[]);
+      expect(NAME, G?.name === "Grupo de máscara" && gk.map((n) => n.id).join(",") === [M, P, T].join(",") && gk[0]?.mask === true, `grupo: ${JSON.stringify({ name: G?.name, kids: gk.map((n) => [n.id, n.mask]) })}`);
+      const GID = String(G?.id ?? "");
+      expect(NAME, sameSet(await selection16(), [GID]), `selección: ${JSON.stringify(await selection16())}`);
+      const css = await maskCss23(p, GID);
+      const mcss = await maskCss23(p, M);
+      expect(NAME, !!css && css.clip.startsWith("path(") && mcss?.vis === "hidden", `CSS: grupo ${JSON.stringify(css)}, máscara ${JSON.stringify(mcss)}`);
+      await selectLayer(p, M, [F, GID]);
+      const row = await p.eval<{ text: string; icon: boolean } | null>(`(() => { const r = document.querySelector('[data-layer-id="${M}"]'); return r ? { text: r.textContent.trim(), icon: !!r.querySelector("svg.lucide-square-dashed") } : null; })()`);
+      expect(NAME, !!row && row.text.includes("Máscara") && row.icon, `fila de la máscara: ${JSON.stringify(row)}`);
+      await selectLayer(p, GID, [F]);
+      await p.tab("Diseño");
+      await p.move(4, 4);
+      await p.wait(300);
+      const inside = [at("dentro del rect", 240, 140, red), at("fuera del rect", 100, 60, [255, 255, 255])];
+      notes[NAME] = `forma: ${colorCheck23(NAME, await sample23(p, await screenRect(p, F), FW, FH, inside), inside, "máscara de forma")}`;
+      await shot20(p, `${NAME}-applied`);
+      // Máscara de imagen: el alfa del círculo recorta al rect azul.
+      await selectLayer(p, A, [F]);
+      await selectLayer(p, B, [F], true);
+      await maskKey23(p);
+      const imgMsgs = await takeOps23(p);
+      const G2 = (await v20Kids(F)).find((n) => n.type === "group" && n.id !== GID);
+      const css2 = G2 ? await maskCss23(p, String(G2.id)) : null;
+      expect(NAME, imgMsgs.length === 1 && !!css2 && css2.mask.startsWith("url("), `máscara de imagen: ${imgMsgs.length} lotes, CSS ${JSON.stringify(css2)}`);
+      await p.move(4, 4);
+      await p.wait(300);
+      const alpha = [at("dentro del círculo", 780, 210, [0x03, 0x62, 0xf3]), at("fuera del círculo", 692, 122, [255, 255, 255])];
+      notes[NAME] += ` · imagen: ${colorCheck23(NAME, await sample23(p, await screenRect(p, F), FW, FH, alpha), alpha, "máscara de imagen")}`;
+      await shot20(p, `${NAME}-image`);
+      // Máscara oculta: el grupo no recorta; la fila sigue diciendo «Máscara».
+      await selectLayer(p, M, [F, GID]);
+      await clickEl(p, `document.querySelector('[data-layer-id="${M}"] button[aria-label^="Ocultar"]')`);
+      await p.wait(600);
+      const hidden = await maskCss23(p, GID);
+      const hrow = await p.eval<string>(`document.querySelector('[data-layer-id="${M}"]')?.textContent.trim() ?? ""`);
+      expect(NAME, (await node23(M)).visible === false && hidden?.clip === "none" && hrow.includes("Máscara"), `oculta: ${JSON.stringify(hidden)} fila «${hrow}»`);
+      await p.move(4, 4);
+      const free = [at("fuera del rect, sin recorte", 100, 60, red)];
+      colorCheck23(NAME, await sample23(p, await screenRect(p, F), FW, FH, free), free, "máscara oculta");
+      await shot20(p, `${NAME}-hidden`);
+      await clickEl(p, `document.querySelector('[data-layer-id="${M}"] button[aria-label^="Ocultar"]')`);
+      await p.wait(500);
+      // ⌃⌘M sobre el grupo: «Quitar máscara»; el grupo se queda y la forma vuelve a verse.
+      await selectLayer(p, GID, [F]);
+      await takeOps23(p);
+      await maskKey23(p);
+      const rm = await takeOps23(p);
+      const after = await v20Kids(F);
+      const still = after.find((n) => n.id === GID);
+      const rcss = await maskCss23(p, M);
+      expect(NAME, rm.length === 1 && rm[0]!.intent === "Quitar máscara" && !!still && ((still.children ?? []) as Record<string, unknown>[])[0]?.mask === undefined && rcss?.vis === "visible", `quitar: ${JSON.stringify(rm.map((m) => m.intent))}, grupo ${!!still}, CSS ${JSON.stringify(rcss)}`);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-remove`);
+    },
+    after: async (p) => {
+      await closeToasts(p);
+      await closeRotStates(p);
+    },
+  },
+  "mask-inspector": {
+    about: "Inspector a 320 px: sección «Máscara» en la capa máscara (nota de qué recorta y «Quitar máscara» ⌃⌘M, -mask) y en su grupo («Recorta con «Forma».», -group); «Usar como máscara» en el Inspector múltiple, activo con dos rects (-multi) y aria-disabled con «La capa de abajo debe ser una forma o una imagen» si la de abajo es un texto; nada desborda",
+    run: async (p) => {
+      const NAME = "mask-inspector";
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      const F = `${S23}-minsp`;
+      const G = `${F}-g`, M = `${F}-m`;
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Inspector de máscaras", x: 0, y: ROT_Y, width: 640, height: 280, fill: "#ffffff",
+        children: [
+          { id: G, type: "group", name: "Grupo de máscara", x: 20, y: 20, children: [
+            { id: M, type: "rect", name: "Forma", x: 0, y: 0, width: 200, height: 200, radius: 24, fill: "#888888", mask: true },
+            { id: `${F}-e`, type: "ellipse", name: "Elipse", x: 60, y: 60, width: 200, height: 200, fill: "#FF7A45" },
+          ] },
+          { id: `${F}-r1`, type: "rect", name: "Base", x: 300, y: 20, width: 120, height: 120, fill: "#0362F3" },
+          { id: `${F}-r2`, type: "rect", name: "Encima", x: 340, y: 60, width: 120, height: 120, fill: "#1FB98A" },
+          { id: `${F}-t`, type: "text", name: "Texto", x: 480, y: 20, text: "Texto", fontSize: 24, color: "#14131A" },
+          { id: `${F}-r3`, type: "rect", name: "Rect", x: 480, y: 80, width: 120, height: 120, fill: "#B98CFF" },
+        ],
+      }], [M], [F, G]);
+      const info = () => p.eval<{ note: string; button: { text: string; disabled: boolean; tip: string | null; keys: string | null } | null } | null>(`(() => {
+        const s = ${SECTION("Máscara")};
+        if (!s) return null;
+        const b = s.querySelector("button:not([aria-label])") ?? [...s.querySelectorAll("button")].find((x) => x.textContent.includes("máscara"));
+        return { note: [...s.querySelectorAll("p")].map((x) => x.textContent.trim()).join(" "), button: b ? { text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip"), keys: b.getAttribute("aria-keyshortcuts") } : null };
+      })()`);
+      const check = async (label: string, title: string) => {
+        const ov = await asideOverflow23(p, SECTION(title));
+        expect(NAME, !!ov && ov.panel <= 322 && ov.sw <= ov.cw && ov.outside.length === 0, `${label} a 320 px: ${JSON.stringify(ov)}`);
+      };
+      const m1 = await info();
+      expect(NAME, m1?.note === "Recorta las capas de encima en «Grupo de máscara». Su relleno y su borde no se ven." && m1.button?.text === "Quitar máscara" && m1.button.keys === "Control+Meta+M", `máscara: ${JSON.stringify(m1)}`);
+      await check("máscara", "Máscara");
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-mask`);
+      await selectLayer(p, G, [F]);
+      await p.tab("Diseño");
+      const m2 = await info();
+      expect(NAME, m2?.note === "Recorta con «Forma»." && m2.button?.text === "Quitar máscara", `grupo: ${JSON.stringify(m2)}`);
+      await check("grupo", "Máscara");
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-group`);
+      const multi = () => p.eval<{ disabled: boolean; tip: string | null; keys: string | null } | null>(`(() => { const b = [...document.querySelectorAll("aside button")].find((x) => x.textContent.trim() === "Usar como máscara"); return b ? { disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip"), keys: b.getAttribute("aria-keyshortcuts") } : null; })()`);
+      await selectLayer(p, `${F}-r1`, [F]);
+      await selectLayer(p, `${F}-r2`, [F], true);
+      await p.tab("Diseño");
+      const u1 = await multi();
+      expect(NAME, !!u1 && !u1.disabled && u1.keys === "Control+Meta+M", `múltiple con dos rects: ${JSON.stringify(u1)}`);
+      await p.move(4, 4);
+      await shot20(p, `${NAME}-multi`);
+      await selectLayer(p, `${F}-t`, [F]);
+      await selectLayer(p, `${F}-r3`, [F], true);
+      await p.tab("Diseño");
+      const u2 = await multi();
+      expect(NAME, !!u2 && u2.disabled && u2.tip === "La capa de abajo debe ser una forma o una imagen", `múltiple con un texto abajo: ${JSON.stringify(u2)}`);
+      const ov = await p.eval<{ sw: number; cw: number } | null>(`(() => { const sc = [...document.querySelectorAll("aside button")].find((x) => x.textContent.trim() === "Usar como máscara")?.closest(".overflow-y-auto"); return sc ? { sw: sc.scrollWidth, cw: sc.clientWidth } : null; })()`);
+      expect(NAME, !!ov && ov.sw <= ov.cw, `múltiple a 320 px: ${JSON.stringify(ov)}`);
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  "mask-export": {
+    about: "Máscaras de elipse, trazado evenodd (aro), estrella girada 20° e imagen con alfa sobre rects de color: exportHtml y exportReact (TSX compilado + Tailwind v4) frente al canvas, cajas de los 4 grupos ±1 px y color en 8 puntos dentro y fuera de cada forma (-render)",
+    run: async (p) => {
+      const NAME = "mask-export";
+      const F = `${S23}-mex`;
+      const g = (k: string, x: number, mask: Record<string, unknown>, fill: string, top: Record<string, unknown> = {}) => ({
+        id: `${F}-${k}`, type: "group", name: `Máscara ${k}`, x, y: 30,
+        children: [{ id: `${F}-${k}-m`, x: 0, y: 0, width: 100, height: 100, fill: "#888888", mask: true, ...mask }, { id: `${F}-${k}-r`, type: "rect", x: 0, y: 0, width: 100, height: 100, fill, ...top }],
+      });
+      const ring = [{ points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }], closed: true }, { points: [{ x: 30, y: 30 }, { x: 70, y: 30 }, { x: 70, y: 70 }, { x: 30, y: 70 }], closed: true }];
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Máscaras exportadas", x: 0, y: ROT_Y, width: 500, height: 160, fill: "#ffffff",
+        children: [
+          g("elipse", 10, { type: "ellipse" }, "#0362F3"),
+          g("aro", 120, { type: "path", viewBox: [0, 0, 100, 100], fillRule: "evenodd", paths: ring }, "#FF7A45"),
+          g("estrella", 250, { type: "star", pointCount: 5, innerRadius: 0.45, rotation: 20 }, "#1FB98A", { x: -20, y: -20, width: 140, height: 140 }),
+          g("imagen", 380, { type: "image", src: S23_ALPHA_SRC }, "#B98CFF"),
+        ],
+      }], [F]);
+      const W: V20Rgb = [255, 255, 255];
+      const samples: Sample23[] = [
+        { label: "elipse dentro", x: 60, y: 80, want: [0x03, 0x62, 0xf3] },
+        { label: "elipse fuera", x: 14, y: 34, want: W },
+        { label: "aro", x: 135, y: 80, want: [0xff, 0x7a, 0x45] },
+        { label: "hueco del aro", x: 170, y: 80, want: W },
+        { label: "estrella dentro", x: 300, y: 80, want: [0x1f, 0xb9, 0x8a] },
+        { label: "estrella fuera", x: 236, y: 16, want: W },
+        { label: "imagen dentro", x: 430, y: 80, want: [0xb9, 0x8c, 0xff] },
+        { label: "imagen fuera", x: 384, y: 34, want: W },
+      ];
+      const { html, tsx } = await exports23(p, NAME, F, ["elipse", "aro", "estrella", "imagen"].map((k) => `${F}-${k}`), 500, 160, samples);
+      expect(NAME, html.includes("clip-path:path(") && html.includes("-webkit-mask-image") && html.includes("visibility:hidden"), "exportHtml sin clip-path, -webkit-mask-image o visibility:hidden");
+      expect(NAME, tsx.includes("clipPath") && tsx.includes("maskImage") && tsx.includes("invisible"), "exportReact sin clipPath, maskImage o invisible");
+    },
+    after: async (p) => {
+      await p.eval(`(document.getElementById("__s23cmp")?.remove(), true)`);
+      await closeRotStates(p);
+    },
+  },
+  "mask-legacy": {
+    about: "Documento sin máscaras ni recortes: ningún grupo con clip-path o mask-image ni capa con visibility: hidden en el canvas; un grupo, una imagen sin crop y un rect sembrados pintan como antes (cover, centro) y seleccionarlos no envía nada; exportHtml/exportReact sin mask, visibility ni invisible",
+    run: async (p) => {
+      const NAME = "mask-legacy";
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      const scan = () => p.eval<{ groups: number; hidden: number; masked: number }>(`(() => {
+        const all = [...document.querySelectorAll('[data-jav-world] [data-jav-id]')];
+        return {
+          groups: all.filter((e) => e.getAttribute("data-jav-type") === "group" && (e.style.clipPath || e.style.maskImage)).length,
+          hidden: all.filter((e) => e.style.visibility === "hidden").length,
+          masked: all.filter((e) => e.style.maskImage || e.style.webkitMaskImage).length,
+        };
+      })()`);
+      const s0 = await scan();
+      expect(NAME, s0.groups === 0 && s0.hidden === 0 && s0.masked === 0, `documento inicial: ${JSON.stringify(s0)}`);
+      const F = `${S23}-legacy`;
+      const G = `${F}-g`, I = `${F}-img`;
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Sin máscaras", x: 0, y: ROT_Y, width: 640, height: 300, fill: "#ffffff",
+        children: [
+          { id: G, type: "group", name: "Grupo", x: 20, y: 20, children: [{ type: "rect", x: 0, y: 0, width: 160, height: 160, fill: "#0362F3" }, { type: "ellipse", x: 60, y: 60, width: 160, height: 160, fill: "#FF7A45" }] },
+          { id: I, type: "image", name: "Foto", x: 280, y: 20, width: 300, height: 200, src: S23_QUAD_SRC },
+          { id: `${F}-r`, type: "rect", name: "Rect", x: 280, y: 240, width: 300, height: 40, fill: "#1FB98A" },
+        ],
+      }], [G, I, `${F}-r`], [F]);
+      await p.wait(400);
+      const ops = await takeOps23(p);
+      expect(NAME, ops.length === 0, `seleccionar envió ${ops.length} lotes`);
+      const s1 = await scan();
+      expect(NAME, s1.groups === 0 && s1.hidden === 0 && s1.masked === 0, `con el grupo y la imagen: ${JSON.stringify(s1)}`);
+      const bg = await p.eval<{ size: string; pos: string }>(`(() => { const cs = getComputedStyle(document.querySelector('[data-jav-world] [data-jav-id="${I}"]')); return { size: cs.backgroundSize, pos: cs.backgroundPosition }; })()`);
+      expect(NAME, bg.size === "cover" && bg.pos === "50% 50%", `imagen sin crop: ${JSON.stringify(bg)}`);
+      const html = (await rpc<{ html: string }>("exportHtml", { id: F })).html;
+      const tsx = (await rpc<{ tsx: string }>("exportReact", { id: F })).tsx;
+      const hb = ["mask-image", "visibility:hidden", "clip-path"].filter((s) => html.includes(s));
+      const rb = ["maskImage", "invisible", "clipPath", "max-w-none"].filter((s) => tsx.includes(s));
+      expect(NAME, hb.length === 0 && rb.length === 0, `exportaciones con restos: HTML ${hb.join(",")} · React ${rb.join(",")}`);
+      expect(NAME, /object-cover/.test(tsx), "exportReact: la imagen sin crop no usa object-cover");
+      await p.move(4, 4);
+    },
+    after: closeRotStates,
+  },
+  };
+}
+
+/** Estados de las specs 021 y 022. Una fusión los dejó fuera de STATES; van en una función para no moverlos. */
+function states021(): Record<string, ShotState> {
+  return {
   // ——— Spec 021 · agentes en paralelo (T12) ———
   "agent-multi-empty": {
     about: "Lanzador vacío (spec 021): Repartir, 3 agentes, partes y encargo vacíos → Lanzar deshabilitado «Escribe el encargo»",
@@ -6856,7 +8012,8 @@ async function renderReact20(tsx: string) {
   },
   // ——— Spec 022 · Chat más completo (estados en states022, más abajo) ———
   ...states022(),
-};
+  };
+}
 
 // ——— Ayudantes de los estados de la spec 021 (agentes en paralelo) ———
 
@@ -9715,9 +10872,6 @@ const KEEP_FOCUS = new Set([
   "inspector-effects",
   "flip-inspector",
   "scroll-inspector-menu",
-]);
-// Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
   "agent-multi-compare",
   "agent-plus-multi",
   "agent-plus-multi-off",
@@ -9739,7 +10893,7 @@ const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-tex
   "agent-slash-chip",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e", "agent-variants-launch", "agent-variants-style", "agent-variants-nosource", "agent-variants-narrow", "agent-variants-e2e", "agent-usage", "agent-usage-narrow", "agent-bell", "agent-bell-denied", "agent-empty-slash", "agent-plus-capture-off", "agent-slash-sent", "agent-interrupt", "agent-capture-sent", "agent-checkpoint-conflict", "agent-narrow-020", "agent-composer-matrix"]);
+const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e", "agent-variants-launch", "agent-variants-style", "agent-variants-nosource", "agent-variants-narrow", "agent-variants-e2e", "agent-usage", "agent-usage-narrow", "agent-bell", "agent-bell-denied", "agent-empty-slash", "agent-plus-capture-off", "agent-slash-sent", "agent-interrupt", "agent-capture-sent", "agent-checkpoint-conflict", "agent-narrow-020", "agent-composer-matrix", "image-crop-narrow", "mask-inspector"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
@@ -9860,6 +11014,15 @@ if (requested.some((s) => S022_STATE.test(s))) {
     threads.push(t);
     SHOT_THREADS.set(String(t.id), t);
   }
+  writeFileSync(file, JSON.stringify(threads));
+}
+// Spec 023 (svg-agent): un hilo de grupo «Zoe» con su contenedor, para el rechazo de zona de importSvg.
+if (requested.includes("svg-agent")) {
+  const file = join(docs, ".agents.json");
+  const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
+  const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;
+  const threads = JSON.parse(readFileSync(file, "utf8")) as unknown[];
+  threads.push(svgZoneThread(docId));
   writeFileSync(file, JSON.stringify(threads));
 }
 const fakeBin = join(tmp, "bin");

@@ -52,6 +52,8 @@ export const BLEND_MODES = [
 ] as const;
 export type BlendMode = (typeof BLEND_MODES)[number];
 export type ImageFit = "cover" | "contain" | "stretch";
+/** Parte visible de la imagen en fracción de la imagen original (0–1). w, h ≥ 0.01; x + w ≤ 1; y + h ≤ 1. Spec 023 · D6. */
+export interface ImageCrop { x: number; y: number; w: number; h: number }
 
 interface PaintBase {
   /** 0–1. Ausente = 1. */
@@ -229,6 +231,10 @@ export interface NodeProps {
   /** Solo path: remates del primer y del último punto de cada subtrayecto abierto. Ausente = "none". */
   startArrow?: ArrowHead;
   endArrow?: ArrowHead;
+  /** Solo image: parte de la imagen que se ve, estirada a la caja. Con crop, `fit` no se aplica. Ausente = sin recorte. */
+  crop?: ImageCrop;
+  /** Solo rect, ellipse, path, polygon, star e image, y solo como primer hijo (el de ABAJO) de un group: recorta a sus hermanos. */
+  mask?: boolean;
 }
 
 export interface JavNode extends NodeProps {
