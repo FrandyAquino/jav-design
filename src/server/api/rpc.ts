@@ -19,6 +19,7 @@ import { findResolved } from "../../core/render/resolve.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, JavPage, Variable } from "../../core/model/types.ts";
 import { compactPathsView } from "../../core/model/vector.ts";
+import { slotsOf } from "../../core/model/slots.ts";
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
 import { historyMessage, pageOpsIn, pageOpsMessage, variablePatchViolations, variablesMessage, zoneMessage, zoneViolations, type Zone } from "../../core/agents/zones.ts";
 import { guidelines } from "./guidelines.ts";
@@ -67,6 +68,12 @@ function feedSummary(...args: Parameters<typeof describeBatch>): string {
 }
 
 const sizeOf = (n: JavNode) => ({ width: n.width, height: n.height });
+
+/** `slots` de un componente en `getState` (spec 030): solo si tiene alguno, así un documento sin slots responde igual. */
+const slotsEntry = (doc: JavDocument, compId: string) => {
+  const slots = slotsOf(doc, compId);
+  return slots.length ? { slots } : {};
+};
 
 /**
  * Página de una entrada del feed: la del primer nodo cambiado que siga existiendo; si no, la última página
@@ -443,7 +450,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           ...sizeOf(n),
           childCount: n.children?.length ?? 0,
         })),
-        components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id) })),
+        components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id), ...slotsEntry(doc, c.id) })),
         variableCount: Object.keys(doc.variables).length,
         themes: themesOf(doc),
         fonts: ownFonts(doc),

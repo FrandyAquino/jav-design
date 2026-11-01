@@ -1,4 +1,5 @@
 import { isFreeChild } from "../model/layout.ts";
+import { containerRefOf, layoutParentOf } from "../model/slots.ts";
 import { locate, type Located } from "../model/tree.ts";
 import type { JavDocument } from "../model/types.ts";
 import { MAX_BOOLEAN_OPERANDS } from "../model/vector.ts";
@@ -41,9 +42,15 @@ export function booleanProblem(doc: JavDocument, ids: readonly string[]): string
     found.push(loc);
   }
   if (found.some((l) => !SHAPE_TYPES.has(l.node.type))) return "Solo formas: rectángulos, elipses, polígonos, estrellas y trazados";
-  const container = (l: Located) => (l.parent ? `n:${l.parent.id}` : `p:${l.page.id}`);
+  // Contenido de un slot (spec 030): el contenedor es `inst/slot` y el padre de layout, el frame slot.
+  const container = (l: Located) => {
+    const ref = containerRefOf(doc, l.node.id);
+    return ref ? `n:${ref}` : `p:${l.page.id}`;
+  };
   if (new Set(found.map(container)).size > 1) return "Elige capas del mismo contenedor";
-  if (found.some((l) => !isFreeChild(l.node, l.parent))) return "En un auto layout, las formas deben tener posición absoluta";
+  if (found.some((l) => !isFreeChild(l.node, l.parent?.type === "instance" ? layoutParentOf(doc, l.node.id) : l.parent))) {
+    return "En un auto layout, las formas deben tener posición absoluta";
+  }
   if (found.some((l) => l.node.locked)) return "Hay capas bloqueadas";
   return null;
 }

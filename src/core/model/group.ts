@@ -14,14 +14,19 @@ export const GROUP_KEYS = [
 export type GroupKey = (typeof GROUP_KEYS)[number];
 
 const ALLOWED: ReadonlySet<string> = new Set(GROUP_KEYS);
-/** Claves de estructura de un nodo de entrada: no son props y no se comprueban. */
-const STRUCTURAL: ReadonlySet<string> = new Set(["id", "type", "children", "as"]);
+/**
+ * Claves de estructura de un nodo de entrada: no son props y no se comprueban. `slotOf` (spec 030) dice en qué
+ * slot de su instancia va un grupo de contenido.
+ */
+const STRUCTURAL: ReadonlySet<string> = new Set(["id", "type", "children", "as", "slotOf"]);
 
 export const isGroup = (node: { type?: unknown } | null | undefined): node is JavNode & { type: "group" } =>
   !!node && node.type === "group";
 
 /** Texto del error de una clave no admitida en un grupo (sin prefijo de ruta). */
 export const groupPropMessage = (key: string) =>
+  // Mismo texto que `checkSlots` para un slot en algo que no es frame (spec 030 · D2).
+  key === "slot" ? 'slot: solo un frame puede ser slot (tipo "group")' :
   `un grupo no admite "${key}": su caja es la de sus hijos; usa un frame si necesitas fondo, borde, tamaño o auto layout`;
 
 /**

@@ -1,4 +1,5 @@
 import { CONSTRAINTS_X, CONSTRAINTS_Y, isFreeChild } from "../../../core/model/layout.ts";
+import { layoutParentOf } from "../../../core/model/slots.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { ConstraintX, ConstraintY, JavDocument, NodeProps } from "../../../core/model/types.ts";
 
@@ -74,7 +75,8 @@ export function absolutePatch(on: boolean, offset?: { x: number; y: number }): {
 /** El interruptor sale si el padre es un frame con auto layout y la capa no es interna de una instancia. */
 export function showAbsoluteSwitch(doc: JavDocument, id: string): boolean {
   if (id.includes("/")) return false;
-  const parent = locate(doc, id)?.parent;
+  // Contenido de un slot: el padre de layout es el frame slot (spec 030 · D4).
+  const parent = layoutParentOf(doc, id);
   if (!parent || parent.type !== "frame") return false;
   return (parent.layout ?? "none") !== "none";
 }
@@ -83,6 +85,7 @@ export function showAbsoluteSwitch(doc: JavDocument, id: string): boolean {
 export function showConstraints(doc: JavDocument, id: string): boolean {
   if (id.includes("/")) return false;
   const found = locate(doc, id);
-  if (!found?.parent || found.parent.type !== "frame") return false;
-  return isFreeChild(found.node, found.parent);
+  const parent = layoutParentOf(doc, id);
+  if (!found || !parent || parent.type !== "frame") return false;
+  return isFreeChild(found.node, parent);
 }

@@ -210,6 +210,10 @@ export interface NodeProps {
   reusable?: boolean;
   ref?: string;
   overrides?: Record<string, Partial<NodeProps>>;
+  /** Solo frames dentro de un componente (spec 030): el frame es un hueco que rellena cada instancia. */
+  slot?: SlotDef;
+  /** Solo hijos directos de una instancia: id del frame slot (del componente) donde se pinta. */
+  slotOf?: string;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
   theme?: Record<string, string>;
   /** Solo path. Geometría en coordenadas de `viewBox`. */
@@ -229,6 +233,11 @@ export interface NodeProps {
   /** Solo path: remates del primer y del último punto de cada subtrayecto abierto. Ausente = "none". */
   startArrow?: ArrowHead;
   endArrow?: ArrowHead;
+}
+
+export interface SlotDef {
+  /** Ids de componentes (reusable) que el editor ofrece para insertar; máx. 8, sin repetir, nunca el propio. */
+  suggested?: string[];
 }
 
 export interface JavNode extends NodeProps {

@@ -26,6 +26,7 @@ import {
 import { buildMenu, type MenuAction } from "./contextMenuModel.ts";
 import { requestVariants } from "../agent/variantsIntent.ts";
 import { pickCurrentVariant } from "./pickVariantAction.ts";
+import { convertToSlot, removeSlot } from "../../state/slotActions.ts";
 import { flipSelection } from "../../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../../state/vectorActions.ts";
 import { pageRoots } from "../../lib/doc.ts";
@@ -65,6 +66,8 @@ const RUN: Record<MenuAction, () => void> = {
   backward: () => arrange("backward"),
   back: () => arrange("back"),
   makeComponent,
+  makeSlot: () => convertToSlot(),
+  removeSlot: () => removeSlot(),
   goToComponent: goToMainComponent,
   resetInstance,
   detach: detachInstance,

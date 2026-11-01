@@ -34,7 +34,7 @@ Tres capas con dependencias en una sola dirección. `tests/architecture.test.ts`
 ```
 src/
   core/        Dominio puro (sin Node, DOM ni React). Lo comparten servidor y editor.
-    model/       Tipos .jav, esquema zod, árbol, páginas, ids, clonado, validadores (safe.ts).
+    model/       Tipos .jav, esquema zod, árbol, páginas, ids, clonado, validadores (safe.ts), slots de componentes (slots.ts).
     operations/  applyOps (lotes atómicos), edición (pegar, agrupar, alinear), informe de lotes, delta de documento y puntos de control (`revert.ts`: `recordCommit`/`planRevert`, deshacer solo lo de un agente).
     render/      nodeStyle (CSS), resolución de instancias y variables, iconos Lucide.
     export/      Exportación HTML y React + Tailwind v4.
@@ -133,6 +133,7 @@ Tercer modo de grupo, `variants` (2…6 Diseñadores): el contenedor de cada age
 - Vectores: `path` (subtrayectos con `viewBox`, `core/model/path.ts`), `polygon`/`star` paramétricos (`shapes.ts`); render con `clip-path` + SVG (`core/render/vector.ts`); booleanas destructivas (`operations/boolean.ts`, polygon-clipping). Spec 020.
 - Estilos (core/library/styles/): datos puros validados por StyleSchema; aplicarlos solo escribe variables style.* con applyVariablesPatch (RPC applyStyle, jav_apply_style) sin pisar salvo overwrite. Familias exactas del catálogo de Google, contraste probado en Claro y Oscuro, sin URLs. Spec 018.
 - Agentes en paralelo: la vista de grupo (y en variantes, el juicio del Crítico y la elegida) se deriva de los hilos (`group`, `judge`), nunca se guarda aparte; los mensajes de un agente de grupo se firman `Nombre · Rol` y su zona sale del nombre, así que no renombres `agentName` de un hilo de grupo. Toda restricción nueva para agentes en grupo va al RPC (comprobación con `zoneOf`) y a `toolsFor(…, grouped)`, no solo a la guía `parallel`. Spec 021.
+- Slots (spec 030): frame de componente con `slot` (`SlotDef`); contenido = hijos reales de la instancia con `slotOf`, colocados por `expandInstance`; reglas, padre de layout y contenedor en `core/model/slots.ts` (`checkSlots`, `layoutParentOf`, `containerRefOf`); ops con `parent: "inst/slot"`. En React, un slot es `children` (o una prop con nombre si hay varios) de tipo `ReactNode`.
 - Copia documentos con `cloneDocumentData` (no duplica las cadenas de imágenes del historial).
 - Sincronización: `doc:subscribe` (protocol 1) → `doc:delta` con revisiones; un desajuste pide `doc:resync`. Los deltas son datos autoritativos, no ops.
 - Cambios en `core/export/exportReact.ts`: compílalo de verdad (Vite + Tailwind v4) y compáralo con `jav_screenshot`.

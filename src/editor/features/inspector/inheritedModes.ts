@@ -1,5 +1,6 @@
 import { applyTheme, defaultModes, modesAt } from "../../../core/render/theme.ts";
 import { expandInstance } from "../../../core/render/resolve.ts";
+import { slotHostId } from "../../../core/model/slots.ts";
 import { locate, walk } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode, ThemeModes } from "../../../core/model/types.ts";
 
@@ -13,7 +14,9 @@ import type { JavDocument, JavNode, ThemeModes } from "../../../core/model/types
 export function inheritedModes(doc: JavDocument, id: string): ThemeModes {
   const located = locate(doc, id);
   if (located) {
-    const base = located.parent ? modesAt(doc, located.parent.id) : defaultModes(doc);
+    // Contenido de un slot: hereda del frame slot expandido (`inst/slot`), como se pinta (spec 030 · D4).
+    const host = slotHostId(doc, id);
+    const base = host ? modesAt(doc, host) : located.parent ? modesAt(doc, located.parent.id) : defaultModes(doc);
     if (located.node.type !== "instance") return base;
     const comp = located.node.ref ? locate(doc, located.node.ref)?.node : undefined;
     return applyTheme(doc, base, comp?.theme);

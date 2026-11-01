@@ -1,5 +1,6 @@
 import { isFreeChild } from "../../core/model/layout.ts";
 import { pageById } from "../../core/model/pages.ts";
+import { layoutParentOf } from "../../core/model/slots.ts";
 import { locate } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, JavPage } from "../../core/model/types.ts";
 
@@ -16,12 +17,15 @@ export function pageRoots(doc: JavDocument | null, pageId: string): JavNode[] {
   return (doc && pageById(doc, pageId)?.children) || NO_ROOTS;
 }
 
-/** ¿Se puede mover libremente (x/y)? En la raíz, dentro de frames sin auto layout o `absolute` en un auto layout. */
+/**
+ * ¿Se puede mover libremente (x/y)? En la raíz, dentro de frames sin auto layout o `absolute` en un auto layout.
+ * El contenido de un slot mira el layout de su frame slot, no el de la instancia (spec 030 · D4).
+ */
 export function isAbsolute(doc: JavDocument, id: string): boolean {
   if (id.includes("/")) return false;
   const found = locate(doc, id);
   if (!found) return false;
-  return isFreeChild(found.node, found.parent);
+  return isFreeChild(found.node, found.parent?.type === "instance" ? layoutParentOf(doc, id) : found.parent);
 }
 
 /** Tipo de nodo en español: lo que se muestra cuando una capa no tiene nombre (nunca el id ni el tipo crudo). */

@@ -5,6 +5,8 @@ import { applyTheme } from "../../../core/render/theme.ts";
 import { scrollAxisOf } from "../../../core/model/overflow.ts";
 import type { JavDocument, JavNode, ParentLayout, ThemeModes } from "../../../core/model/types.ts";
 import { isVector } from "../../../core/model/vector.ts";
+import { isSlotFrame } from "../../../core/model/slots.ts";
+import { slotIdOf } from "./slotOverlayModel.ts";
 import { VECTOR_SVG_BASE, vectorRender } from "../../../core/render/vector.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { updateNode } from "../../services/net.ts";
@@ -39,6 +41,9 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
     ...(instance ? { "data-jav-instance": "" } : {}),
     ...(n.reusable ? { "data-jav-component": "" } : {}),
     ...(scroll ? { "data-jav-scroll": scroll } : {}),
+    // Slot (spec 030 · D7): solo marcas para `SlotOverlay`; ni estilo ni tamaño cambian. En una instancia el id es
+    // `inst/slot` y la marca lleva el del slot en su componente.
+    ...(isSlotFrame(n) ? { "data-jav-slot": slotIdOf(n.id), ...(n.children?.length ? {} : { "data-jav-slot-empty": "" }) } : {}),
     // El enlace solo se usa al exportar: en el canvas nunca hay `<a>` ni se navega (spec 011 · D6).
     ...(n.href && (n.type === "text" || n.type === "frame") ? { "data-jav-href": n.href } : {}),
     style,

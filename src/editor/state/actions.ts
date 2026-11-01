@@ -6,6 +6,7 @@ import { newId } from "../../core/model/id.ts";
 import { sniffImage, type ImageInfo } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { collectIds, locate } from "../../core/model/tree.ts";
+import { slotHostId } from "../../core/model/slots.ts";
 import { activePage, isAbsolute, isLocked } from "../lib/doc.ts";
 import { chunkOps, confirmHint, confirmMessage, deletedMessage, deleteOps, needsConfirm, planDeletion, trimName, type DeletionPlan } from "../lib/deletion.ts";
 import { dismissToast, pushToast } from "./toasts.ts";
@@ -144,8 +145,11 @@ export function goToMainComponent() {
 
 /** Esc: de un hijo a su contenedor; sin contenedor (o con varias capas), vacía la selección. */
 export function selectParent() {
-  const { selection, setSelection } = useEditor.getState();
-  const parent = selection.length === 1 ? parentIdOf(selection[0]!) : null;
+  const { doc, selection, setSelection } = useEditor.getState();
+  const only = selection.length === 1 ? selection[0]! : null;
+  // Contenido de un slot (spec 030): sube a la instancia, no al frame slot interno que lo pinta.
+  const slotInst = doc && only && !only.includes("/") && slotHostId(doc, only) ? (locate(doc, only)?.parent?.id ?? null) : null;
+  const parent = slotInst ?? (only ? parentIdOf(only) : null);
   setSelection(parent ? [parent] : []);
 }
 

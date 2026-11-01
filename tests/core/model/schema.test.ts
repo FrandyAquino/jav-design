@@ -392,7 +392,7 @@ test("group: children válidos y solo las props de GROUP_KEYS", () => {
   // La primera clave no admitida en el orden de propsShape (width va antes que fill).
   assert.throws(() => parseNodeInput({ type: "group", fill: "#fff", width: 10 }), /no admite "width"/);
   assert.throws(() => parseNodeInput({ type: "group", children: [{ type: "group", stroke: { color: "#000", width: 1 } }] }), /node\.children\[0\]: un grupo no admite "stroke"/);
-  assert.throws(() => parseNodeInput({ type: "text", text: "a", children: [] }), /solo los frames y los grupos pueden tener children \(tipo "text"\)/);
+  assert.throws(() => parseNodeInput({ type: "text", text: "a", children: [] }), /solo los frames, los grupos y las instancias pueden tener children \(tipo "text"\)/);
 });
 
 test("group en validateDocument y repairDocument", () => {
@@ -483,7 +483,7 @@ test("insert de path, polygon y star válidos", () => {
 
 test("insert de path sin paths, con hijos o con claves de otro tipo", () => {
   assert.throws(() => parseNodeInput({ type: "path", width: 10, height: 10 }), { message: 'node: un path necesita "paths"' });
-  assert.throws(() => parseNodeInput({ type: "star", children: [] }), /solo los frames y los grupos pueden tener children/);
+  assert.throws(() => parseNodeInput({ type: "star", children: [] }), /solo los frames, los grupos y las instancias pueden tener children/);
   assert.throws(
     () => parseNodeInput({ type: "star", layout: "horizontal" }, "op[0].node"),
     { message: 'op[0].node: un star no admite "layout": los vectores no tienen auto layout ni hijos' },

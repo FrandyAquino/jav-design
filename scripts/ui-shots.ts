@@ -6256,6 +6256,10 @@ async function renderReact20(tsx: string) {
   const Comp = mod.exports[name];
   if (typeof Comp !== "function") throw new Error(`el TSX exportado no tiene el componente ${name}`);
   return renderToStaticMarkup(createElement(Comp as () => null));
+}
+
+// Arreglo de la fusión ea6bb2b: estos estados quedaron dentro de renderReact20; vuelven a STATES (al final, como estaban).
+Object.assign(STATES, {
   // ——— Spec 021 · agentes en paralelo (T12) ———
   "agent-multi-empty": {
     about: "Lanzador vacío (spec 021): Repartir, 3 agentes, partes y encargo vacíos → Lanzar deshabilitado «Escribe el encargo»",
@@ -6856,7 +6860,7 @@ async function renderReact20(tsx: string) {
   },
   // ——— Spec 022 · Chat más completo (estados en states022, más abajo) ———
   ...states022(),
-};
+} satisfies Record<string, ShotState>);
 
 // ——— Ayudantes de los estados de la spec 021 (agentes en paralelo) ———
 
@@ -9668,6 +9672,392 @@ async function backToLayers(p: Page) {
   await p.eval(`localStorage.setItem("jav.leftTab", "layers")`);
 }
 
+// ——— Spec 030 · slots de componentes (T5): siembran por RPC en y = 40000 «Tarjeta» (slots «Cuerpo» y «Acciones»),
+// «Fila de lista» y una pantalla con dos instancias; registran las `ops` del socket y limpian al salir ———
+const SL = "shot-slot";
+const SL_Y = 40000;
+const SL_ROW = `${SL}-row`;
+const SL_CARD = `${SL}-card`;
+const SL_BODY = `${SL}-body`;
+const SL_ACTIONS = `${SL}-actions`;
+const SL_NOTES = `${SL}-notes`;
+const SL_SCREEN = `${SL}-screen`;
+const SL_I1 = `${SL}-i1`;
+const SL_I2 = `${SL}-i2`;
+const SL_R1 = `${SL}-r1`;
+const SL_R2 = `${SL}-r2`;
+const SL_A1 = `${SL}-a1`;
+/** Estados de slots que se capturan con un menú abierto: el runner no debe quitar el foco. */
+const SLOT_KEEP_FOCUS = ["slot-inspector-component", "slot-instance-insert"];
+let slotSeeded: string[] = [];
+
+/** Raíces de la siembra; `slots: false` deja «Cuerpo» y «Acciones» como frames normales (para convertirlos). */
+function slotSeed(slots: boolean): Record<string, unknown>[] {
+  const slot = (suggested?: string[]) => (slots ? { slot: suggested ? { suggested } : {} } : {});
+  return [
+    {
+      id: SL_ROW, type: "frame", name: "Fila de lista", reusable: true, x: 340, y: SL_Y, width: 248, height: 36, layout: "horizontal", padding: 8, radius: 8, fill: "#EEF0FF",
+      children: [{ id: `${SL_ROW}-label`, type: "text", text: "Fila de lista", fontSize: 13, color: "#2A2A40" }],
+    },
+    {
+      id: SL_CARD, type: "frame", name: "Tarjeta", reusable: true, x: 0, y: SL_Y, width: 280, height: 320, layout: "vertical", gap: 12, padding: 16, radius: 12, fill: "#FFFFFF",
+      children: [
+        { id: `${SL_CARD}-title`, type: "text", text: "Tarjeta", fontSize: 16, fontWeight: 600, color: "#111111" },
+        { id: SL_BODY, type: "frame", name: "Cuerpo", width: "fill", height: 140, layout: "vertical", gap: 8, ...slot([SL_ROW]) },
+        { id: SL_ACTIONS, type: "frame", name: "Acciones", width: "fill", height: 44, layout: "horizontal", gap: 8, ...slot() },
+        { id: SL_NOTES, type: "frame", name: "Notas", width: "fill", height: 24, children: [{ id: `${SL_NOTES}-t`, type: "text", text: "Notas", fontSize: 11, color: "#6B6B7A" }] },
+      ],
+    },
+    {
+      id: SL_SCREEN, type: "frame", name: "Pantalla", x: 0, y: SL_Y + 380, width: 640, height: 360, fill: "#F2F2F5",
+      children: [
+        { id: SL_I1, type: "instance", ref: SL_CARD, name: "Tarjeta A", x: 24, y: 20 },
+        { id: SL_I2, type: "instance", ref: SL_CARD, name: "Tarjeta B", x: 336, y: 20 },
+      ],
+    },
+  ];
+}
+
+async function dropSlots() {
+  if (!slotSeeded.length) return;
+  const ids = slotSeeded;
+  slotSeeded = [];
+  // La pantalla primero: sus instancias referencian al componente.
+  for (const id of [...ids].reverse()) await rpc("batch", { ops: [{ op: "delete", id }] }).catch(() => undefined);
+}
+
+async function closeSlots(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropSlots();
+  await p.wait(600);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("!", "Digit1", 49, 8);
+  await p.wait(300);
+}
+
+/**
+ * Siembra (con `content`, contenido por RPC en `inst/slot`), encuadra las tres raíces con ⇧2 y arranca el
+ * registro de `ops` sin selección: lo que venga después es de la persona.
+ */
+async function seedSlots(p: Page, o: { slots: boolean; content?: ("body2" | "actions")[] }) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropSlots();
+  const roots = slotSeed(o.slots);
+  await rpc("batch", { ops: roots.map((node) => ({ op: "insert", node })) });
+  slotSeeded = roots.map((n) => String(n.id));
+  const content: object[] = [];
+  if (o.content) content.push({ op: "insert", parent: `${SL_I1}/${SL_BODY}`, node: { id: SL_R1, type: "instance", ref: SL_ROW } });
+  if (o.content?.includes("body2")) content.push({ op: "insert", parent: `${SL_I1}/${SL_BODY}`, node: { id: SL_R2, type: "instance", ref: SL_ROW, name: "Fila 2" } });
+  if (o.content?.includes("actions")) {
+    content.push({ op: "insert", parent: `${SL_I1}/${SL_ACTIONS}`, node: { id: SL_A1, type: "frame", name: "Botón Aceptar", width: 96, height: 32, radius: 8, fill: "#0362F3", layout: "horizontal", justify: "center", align: "center", children: [{ id: `${SL_A1}-t`, type: "text", text: "Aceptar", fontSize: 12, color: "#FFFFFF" }] } });
+  }
+  if (content.length) await rpc("batch", { ops: content });
+  await p.wait(2900); // deja pasar el resaltado de agente
+  for (const [i, id] of slotSeeded.entries()) await selectLayer(p, id, [], i > 0);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  await p.eval(WATCH_OPS);
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await p.tab("Diseño");
+}
+
+/** Centro en pantalla de un nodo del canvas (también `inst/slot`). */
+const slotCentre = (p: Page, id: string) =>
+  p.eval<RotPoint | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+/** Marcas del indicador de slots (`SlotOverlay`): id, si es caja (vacío) o contorno, y etiqueta. */
+const slotMarksInfo = (p: Page) =>
+  p.eval<{ id: string; box: boolean; label: string; transition: string }[]>(`[...document.querySelectorAll("[data-jav-slot-mark]")].map((m) => ({ id: m.getAttribute("data-jav-slot-mark"), box: m.className.includes("bg-component"), label: m.textContent.trim(), transition: getComputedStyle(m).transitionDuration }))`);
+/** Fila de Capas: texto visible, nombre accesible extra (sr-only), chip, huérfano y opacidad. */
+const layerRowInfo = (p: Page, id: string) =>
+  p.eval<{ text: string; sr: string; chip: string; chipShown: boolean; orphan: boolean; opacity: string; level: string } | null>(`(() => {
+    const row = document.querySelector('[data-layer-id="${id}"]');
+    if (!row) return null;
+    const chip = row.querySelector('span[data-tip^="En el slot"]');
+    return {
+      text: row.querySelector("span[data-tip]")?.textContent.trim() ?? "",
+      sr: row.querySelector(".sr-only")?.textContent ?? "",
+      chip: chip?.textContent.trim() ?? "",
+      chipShown: !!chip && getComputedStyle(chip).display !== "none",
+      orphan: !!row.querySelector('span[data-tip^="Su slot ya no existe"]'),
+      opacity: getComputedStyle(row).opacity,
+      level: row.getAttribute("aria-level") ?? "",
+    };
+  })()`);
+const slotNode = async (id: string) => (await rpc<{ nodes: Record<string, unknown>[] }>("getNodes", { ids: [id], depth: 1 })).nodes[0] ?? null;
+const sectionTitles = (p: Page) => p.eval<string[]>(`[...document.querySelectorAll("aside section h3")].map((h) => h.textContent.trim())`);
+const openMenuItems = (p: Page) =>
+  p.eval<{ text: string; disabled: boolean; tip: string; group: string }[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((m) => ({ text: m.textContent.trim(), disabled: m.getAttribute("aria-disabled") === "true", tip: m.getAttribute("data-tip") ?? "", group: m.closest('[role="group"]')?.getAttribute("aria-label") ?? "" }))`);
+const clickMenuItem = (p: Page, text: string) =>
+  p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((m) => m.textContent.trim().startsWith(${JSON.stringify(text)})); if (!el) return false; ${`el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));`} return true; })()`);
+/** Texto de avisos y errores visibles (toasts y el aviso rojo). */
+const noticesText = (p: Page) =>
+  p.eval<string>(`[...document.querySelectorAll('[role="region"][aria-label="Avisos"] *, [role="alert"]')].filter((e) => e.childElementCount === 0 && !e.closest(".sr-only")).map((e) => e.textContent.trim()).filter(Boolean).join(" · ")`);
+/** Sin desborde horizontal en el panel derecho (scroll del Inspector). */
+const inspectorOverflow = (p: Page) =>
+  p.eval<{ sw: number; cw: number; panel: number } | null>(`(() => { const sc = (${SECTION("Slot")})?.closest(".overflow-y-auto"); if (!sc) return null; return { sw: sc.scrollWidth, cw: sc.clientWidth, panel: Math.round(sc.closest("aside").getBoundingClientRect().width) }; })()`);
+
+/** Despliega una fila de Capas (si está plegada). */
+async function expandLayer(p: Page, id: string) {
+  await p.tab("Capas");
+  await p.eval(`(() => { const b = document.querySelector('[data-layer-id="${id}"] button[aria-label^="Desplegar"]'); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!b; })()`);
+  await p.wait(250);
+}
+
+/** Arrastre de Capas (HTML5 DnD sintético) de la fila `from` a `pos` de la fila `to`. */
+async function layerDrag(p: Page, from: string, to: string, pos: "before" | "after" | "inside") {
+  const t = pos === "before" ? 0.1 : pos === "after" ? 0.9 : 0.5;
+  const ok = await p.eval<boolean>(`(() => {
+    const src = document.querySelector('[data-layer-id="${from}"]');
+    const dst = document.querySelector('[data-layer-id="${to}"]');
+    if (!src || !dst) return false;
+    const dt = new DataTransfer();
+    const r = dst.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 40, clientY: r.top + r.height * ${t} };
+    src.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent("dragenter", at));
+    dst.dispatchEvent(new DragEvent("dragover", at));
+    dst.dispatchEvent(new DragEvent("drop", at));
+    src.dispatchEvent(new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    return true;
+  })()`);
+  if (!ok) throw new Error(`no encontré las filas ${from} → ${to} en Capas`);
+  await p.wait(700);
+}
+
+function states030(): Record<string, ShotState> {
+  return {
+    "slot-convert": {
+      about: "Menú contextual sobre «Cuerpo» → «Convertir en slot»: un lote; caja discontinua y etiqueta en el componente y en las dos instancias (`-disabled`: «Notas» con hijos, motivo en el tip)",
+      run: async (p) => {
+        const NAME = "slot-convert";
+        await seedSlots(p, { slots: false });
+        const before = await slotMarksInfo(p);
+        expect(NAME, before.length === 0, `marcas de slot antes de convertir: ${JSON.stringify(before)}`);
+        const items = await contextMenuOn(p, SL_BODY);
+        const item = items.find((i) => i.text.startsWith("Convertir en slot"));
+        expect(NAME, !!item && !item.disabled, `«Convertir en slot» en el menú: ${JSON.stringify(items.map((i) => i.text))}`);
+        await clickMenuItem(p, "Convertir en slot");
+        await p.wait(900);
+        const ops = await takeOps(p);
+        expect(NAME, ops.length === 1 && ops[0]!.intent === "Convertir en slot", `lotes: ${JSON.stringify(ops.map((o) => ({ intent: o.intent, ops: o.ops })))}`);
+        const body = await slotNode(SL_BODY);
+        expect(NAME, !!body?.slot, `«Cuerpo» tras convertir: ${JSON.stringify(body)}`);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.wait(300);
+        const marks = await slotMarksInfo(p);
+        const want = [SL_BODY, `${SL_I1}/${SL_BODY}`, `${SL_I2}/${SL_BODY}`];
+        expect(NAME, want.every((id) => marks.some((m) => m.id === id && m.box)), `cajas de slot vacío: ${JSON.stringify(marks)}`);
+        expect(NAME, marks.every((m) => m.transition === "0s"), `marcas con transición: ${JSON.stringify(marks.map((m) => m.transition))}`);
+        notes[NAME] = `marcas: ${marks.map((m) => `${m.id}${m.label ? ` «${m.label}»` : ""}`).join(", ")}`;
+      },
+      after: async (p) => {
+        const NAME = "slot-convert";
+        const items = await contextMenuOn(p, SL_NOTES);
+        const item = items.find((i) => i.text.startsWith("Convertir en slot"));
+        expect(NAME, !!item?.disabled && item.tip === "Vacía el frame: el contenido del slot lo pone cada instancia", `«Convertir en slot» sobre «Notas»: ${JSON.stringify(item)}`);
+        await shotAs(p, `${NAME}-disabled`);
+        await closeSlots(p);
+      },
+    },
+    "slot-inspector-component": {
+      about: "Frame slot «Cuerpo» del componente: sección «Slot» con 1 sugerido («Fila de lista») y el menú «Añadir sugerido» abierto (`-narrow` a 320 px sin desborde)",
+      run: async (p) => {
+        const NAME = "slot-inspector-component";
+        await seedSlots(p, { slots: true });
+        await selectLayer(p, SL_BODY, [SL_CARD]);
+        await p.tab("Diseño");
+        await scrollToSection(p, "Slot");
+        const titles = await sectionTitles(p);
+        expect(NAME, titles.includes("Slot"), `secciones: ${JSON.stringify(titles)}`);
+        const rows = await p.eval<string[]>(`[...document.querySelectorAll('aside ul[aria-label="Componentes sugeridos"] li')].map((l) => l.textContent.trim())`);
+        expect(NAME, rows.length === 1 && rows[0] === "Fila de lista", `sugeridos: ${JSON.stringify(rows)}`);
+        expect(NAME, await p.clickText("Añadir sugerido"), "no encontré «Añadir sugerido»");
+        await p.wait(300);
+        const items = await openMenuItems(p);
+        expect(NAME, items.length > 0 && !items.some((i) => i.text.startsWith("Fila de lista") || (i.text.startsWith("Tarjeta") && !i.text.startsWith("Tarjeta de "))), `menú «Añadir sugerido» (sin el propio ni los ya sugeridos): ${JSON.stringify(items.map((i) => i.text))}`);
+        expect(NAME, (await takeOps(p)).length === 0, "seleccionar y abrir el menú escribió ops");
+      },
+      after: async (p) => {
+        const NAME = "slot-inspector-component";
+        await p.key("Escape", "Escape", 27);
+        await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+        await p.reload();
+        await selectLayer(p, SL_BODY, [SL_CARD]);
+        await p.tab("Diseño");
+        await scrollToSection(p, "Slot");
+        await p.clickText("Añadir sugerido");
+        await p.wait(300);
+        const o = await inspectorOverflow(p);
+        expect(NAME, !!o && o.panel <= 322 && o.sw <= o.cw, `a 320 px: ${JSON.stringify(o)}`);
+        await shotAs(p, `${NAME}-narrow`);
+        await p.key("Escape", "Escape", 27);
+        await p.eval(`localStorage.removeItem("jav.panel.right")`);
+        await closeSlots(p);
+      },
+    },
+    "slot-instance-insert": {
+      about: "Inspector «Slots» de la instancia «Tarjeta A» con el menú «Insertar en «Cuerpo»» abierto (Sugeridos / Todos); `-after`: elegido «Fila de lista» (un lote «Insertar en slot», seleccionado, solo en esa instancia); `-undo`: ⌘Z lo quita",
+      run: async (p) => {
+        const NAME = "slot-instance-insert";
+        await seedSlots(p, { slots: true });
+        await selectLayer(p, SL_I1, [SL_SCREEN]);
+        await p.tab("Diseño");
+        await scrollToSection(p, "Slots");
+        const rows = await p.eval<string[]>(`[...((${SECTION("Slots")})?.querySelectorAll(".h-8") ?? [])].map((r) => r.textContent.trim())`);
+        expect(NAME, rows.length === 2 && rows[0]!.startsWith("Cuerpo") && rows[0]!.includes("Vacío") && rows[1]!.startsWith("Acciones"), `filas de «Slots»: ${JSON.stringify(rows)}`);
+        expect(NAME, await p.click('aside button[aria-label="Insertar en «Cuerpo»"]'), "no encontré «Insertar en «Cuerpo»»");
+        await p.wait(300);
+        const items = await openMenuItems(p);
+        const suggested = items.filter((i) => i.group === "Sugeridos").map((i) => i.text);
+        const all = items.filter((i) => i.group === "Todos los componentes").map((i) => i.text);
+        expect(NAME, suggested.length === 1 && suggested[0] === "Fila de lista", `Sugeridos: ${JSON.stringify(suggested)}`);
+        expect(NAME, all.length > 0 && !all.includes("Tarjeta"), `Todos (sin el componente de la instancia): ${JSON.stringify(all)}`);
+      },
+      after: async (p) => {
+        const NAME = "slot-instance-insert";
+        expect(NAME, await clickMenuItem(p, "Fila de lista"), "no pude elegir «Fila de lista»");
+        await p.wait(900);
+        const ops = await takeOps(p);
+        const insert = ops[0]?.ops[0] as { op?: string; parent?: string } | undefined;
+        expect(NAME, ops.length === 1 && ops[0]!.intent === "Insertar en slot" && insert?.op === "insert" && insert.parent === `${SL_I1}/${SL_BODY}`, `lotes: ${JSON.stringify(ops)}`);
+        const sel = await selection16();
+        const i1 = await slotNode(SL_I1);
+        const i2 = await slotNode(SL_I2);
+        const kids = (i1?.children ?? []) as { id: string; slotOf?: string }[];
+        expect(NAME, sel.length === 1 && !sel[0]!.includes("/") && kids.some((k) => k.id === sel[0] && k.slotOf === SL_BODY), `selección ${JSON.stringify(sel)}; contenido de A: ${JSON.stringify(kids)}`);
+        expect(NAME, !((i2?.children as unknown[] | undefined)?.length), `«Tarjeta B» también recibió contenido: ${JSON.stringify(i2?.children)}`);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await shotAs(p, `${NAME}-after`);
+        await p.keyMod("z", "KeyZ", 90, META);
+        await p.wait(900);
+        const undone = await slotNode(SL_I1);
+        expect(NAME, !((undone?.children as unknown[] | undefined)?.length), `tras ⌘Z, contenido de A: ${JSON.stringify(undone?.children)}`);
+        await shotAs(p, `${NAME}-undo`);
+        await closeSlots(p);
+      },
+    },
+    "slot-select": {
+      about: "Clic en el contenido elige la instancia; doble clic elige el contenido (id real, sin «/»); Esc vuelve a la instancia; clic en «Acciones» vacío con la instancia seleccionada elige `inst/slot` y su Inspector «Slot «Acciones»»",
+      run: async (p) => {
+        const NAME = "slot-select";
+        await seedSlots(p, { slots: true, content: [] });
+        const pt = await slotCentre(p, SL_R1);
+        if (!pt) throw new Error("no veo el contenido del slot en el canvas");
+        await click16(p, pt);
+        const one = await selection16();
+        expect(NAME, sameSet(one, [SL_I1]), `clic en el contenido: ${JSON.stringify(one)}`);
+        await click16(p, pt, 2);
+        const two = await selection16();
+        expect(NAME, sameSet(two, [SL_R1]), `doble clic en el contenido: ${JSON.stringify(two)}`);
+        await shotAs(p, `${NAME}-content`);
+        await p.key("Escape", "Escape", 27);
+        const esc = await selection16();
+        expect(NAME, sameSet(esc, [SL_I1]), `Esc desde el contenido: ${JSON.stringify(esc)}`);
+        const empty = await slotCentre(p, `${SL_I1}/${SL_ACTIONS}`);
+        if (!empty) throw new Error("no veo «Acciones» de la instancia");
+        await click16(p, empty);
+        const slotSel = await selection16();
+        expect(NAME, sameSet(slotSel, [`${SL_I1}/${SL_ACTIONS}`]), `clic en el slot vacío con la instancia seleccionada: ${JSON.stringify(slotSel)}`);
+        await p.tab("Diseño");
+        const titles = await sectionTitles(p);
+        expect(NAME, titles.includes("Slot «Acciones»"), `secciones: ${JSON.stringify(titles)}`);
+        expect(NAME, (await takeOps(p)).length === 0, "seleccionar escribió ops");
+        await scrollToSection(p, "Slot «Acciones»");
+        await p.move(4, 4);
+      },
+      after: closeSlots,
+    },
+    "slot-layers": {
+      about: "Capas: la instancia con contenido despliega sus filas con el chip del slot (2 slots); arrastrar «Fila 2» junto a «Botón Aceptar» la pasa a «Acciones» (`move` con `inst/slot` e índice); `-narrow`: 200 px, sin chip",
+      run: async (p) => {
+        const NAME = "slot-layers";
+        await seedSlots(p, { slots: true, content: ["body2", "actions"] });
+        await selectLayer(p, SL_I1, [SL_SCREEN]);
+        await expandLayer(p, SL_I1);
+        const r1 = await layerRowInfo(p, SL_R1);
+        const a1 = await layerRowInfo(p, SL_A1);
+        expect(NAME, !!r1 && r1.chip === "Cuerpo" && r1.chipShown && r1.sr === ", en el slot Cuerpo", `fila de «Cuerpo»: ${JSON.stringify(r1)}`);
+        expect(NAME, !!a1 && a1.chip === "Acciones" && a1.chipShown, `fila de «Acciones»: ${JSON.stringify(a1)}`);
+        const expanded = await p.eval<string | null>(`document.querySelector('[data-layer-id="${SL_I1}"]')?.getAttribute("aria-expanded") ?? null`);
+        expect(NAME, expanded === "true", `aria-expanded de la instancia: ${expanded}`);
+        await shotAs(p, `${NAME}-before`);
+        await layerDrag(p, SL_R2, SL_A1, "after");
+        const ops = await takeOps(p);
+        const move = ops[0]?.ops[0] as { op?: string; parent?: string; index?: number } | undefined;
+        expect(NAME, ops.length === 1 && move?.op === "move" && move.parent === `${SL_I1}/${SL_ACTIONS}` && move.index === 1, `lotes: ${JSON.stringify(ops)}`);
+        const kids = ((await slotNode(SL_I1))?.children ?? []) as { id: string; slotOf?: string }[];
+        expect(NAME, kids.find((k) => k.id === SL_R2)?.slotOf === SL_ACTIONS, `contenido tras soltar: ${JSON.stringify(kids)}`);
+        // «Dentro» de una instancia con dos slots no se ofrece: se queda en antes/después.
+        const inside = await p.eval<boolean>(`(() => {
+          const src = document.querySelector('[data-layer-id="${SL_R1}"]'), dst = document.querySelector('[data-layer-id="${SL_I2}"]');
+          if (!src || !dst) return false;
+          const dt = new DataTransfer(), r = dst.getBoundingClientRect();
+          src.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+          dst.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 40, clientY: r.top + r.height / 2 }));
+          const box = !!dst.querySelector(".inset-0\\\\.5");
+          src.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+          return box;
+        })()`);
+        expect(NAME, !inside, "«dentro» de una instancia con dos slots se marca como destino");
+        await p.move(4, 4);
+      },
+      after: async (p) => {
+        const NAME = "slot-layers";
+        await p.eval(`localStorage.setItem("jav.panel.layers", "200")`);
+        await p.reload();
+        await selectLayer(p, SL_R1, [SL_SCREEN, SL_I1]);
+        const r1 = await layerRowInfo(p, SL_R1);
+        expect(NAME, !!r1 && !r1.chipShown, `a 200 px el chip sigue visible: ${JSON.stringify(r1)}`);
+        const overflow = await p.eval<boolean>(`(() => { const t = document.querySelector('[role="tree"]'); return !!t && t.scrollWidth > t.clientWidth; })()`);
+        expect(NAME, !overflow, "Capas a 200 px desborda en horizontal");
+        await shotAs(p, `${NAME}-narrow`);
+        await p.eval(`localStorage.removeItem("jav.panel.layers")`);
+        await closeSlots(p);
+      },
+    },
+    "slot-orphan": {
+      about: "Borrar «Acciones» en el componente con contenido en «Tarjeta A»: aviso del lote, «Botón Aceptar» huérfano en Capas (60 %, icono) e Inspector («1 capa fuera de slot»); `-undo`: ⌘Z lo devuelve",
+      run: async (p) => {
+        const NAME = "slot-orphan";
+        await seedSlots(p, { slots: true, content: ["actions"] });
+        await selectLayer(p, SL_ACTIONS, [SL_CARD]);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.key("Delete", "Delete", 46);
+        await p.wait(900);
+        const ops = await takeOps(p);
+        expect(NAME, ops.length === 1 && ops[0]!.ops.some((o) => o.op === "delete" && o.id === SL_ACTIONS), `lotes: ${JSON.stringify(ops)}`);
+        const notices = await noticesText(p);
+        notes[NAME] = `avisos tras borrar: «${notices}»`;
+        expect(NAME, !!(await slotNode(SL_A1)), "el contenido huérfano no se conservó");
+        await selectLayer(p, SL_I1, [SL_SCREEN]);
+        await expandLayer(p, SL_I1);
+        const row = await layerRowInfo(p, SL_A1);
+        expect(NAME, !!row && row.orphan && row.opacity === "0.6" && row.sr === ", fuera de slot" && !row.chip, `fila huérfana: ${JSON.stringify(row)}`);
+        const marks = await slotMarksInfo(p);
+        expect(NAME, !(await slotCentre(p, SL_A1)), "el huérfano se pinta en el canvas");
+        await p.tab("Diseño");
+        await scrollToSection(p, "Slots");
+        const orphanRow = await p.eval<string>(`[...((${SECTION("Slots")})?.querySelectorAll(".h-8") ?? [])].map((r) => r.textContent.trim()).find((t) => t.includes("fuera de slot")) ?? ""`);
+        expect(NAME, orphanRow.startsWith("1 capa fuera de slot"), `fila de huérfanos en el Inspector: «${orphanRow}»; marcas ${JSON.stringify(marks)}`);
+        await p.move(4, 4);
+      },
+      after: async (p) => {
+        const NAME = "slot-orphan";
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.keyMod("z", "KeyZ", 90, META);
+        await p.wait(900);
+        expect(NAME, !!(await slotNode(SL_ACTIONS)), "⌘Z no devolvió «Acciones»");
+        const row = await layerRowInfo(p, SL_A1);
+        expect(NAME, !!row && !row.orphan && row.chip === "Acciones", `tras ⌘Z: ${JSON.stringify(row)}`);
+        await shotAs(p, `${NAME}-undo`);
+        await closeSlots(p);
+      },
+    },
+  };
+}
+Object.assign(STATES, states030());
+
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
@@ -9715,9 +10105,6 @@ const KEEP_FOCUS = new Set([
   "inspector-effects",
   "flip-inspector",
   "scroll-inspector-menu",
-]);
-// Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
   "agent-multi-compare",
   "agent-plus-multi",
   "agent-plus-multi-off",
@@ -9739,7 +10126,9 @@ const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-tex
   "agent-slash-chip",
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
-const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e", "agent-variants-launch", "agent-variants-style", "agent-variants-nosource", "agent-variants-narrow", "agent-variants-e2e", "agent-usage", "agent-usage-narrow", "agent-bell", "agent-bell-denied", "agent-empty-slash", "agent-plus-capture-off", "agent-slash-sent", "agent-interrupt", "agent-capture-sent", "agent-checkpoint-conflict", "agent-narrow-020", "agent-composer-matrix"]);
+const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow","inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e", "agent-variants-launch", "agent-variants-style", "agent-variants-nosource", "agent-variants-narrow", "agent-variants-e2e", "agent-usage", "agent-usage-narrow", "agent-bell", "agent-bell-denied", "agent-empty-slash", "agent-plus-capture-off", "agent-slash-sent", "agent-interrupt", "agent-capture-sent", "agent-checkpoint-conflict", "agent-narrow-020", "agent-composer-matrix"]);
+for (const s of SLOT_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of ["slot-inspector-component", "slot-layers"]) DIRTY.add(s);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 

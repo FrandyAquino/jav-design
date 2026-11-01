@@ -24,6 +24,7 @@ import { PagePanel } from "./PagePanel.tsx";
 import { showAbsoluteSwitch, showConstraints } from "./layoutChildModel.ts";
 import { FIT_OPTIONS } from "./paintModel.ts";
 import { SizeLimitsRow } from "./SizeLimitsRow.tsx";
+import { SlotSection } from "./SlotSection.tsx";
 import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
 import { TransformRow } from "./TransformRow.tsx";
@@ -141,6 +142,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       </Section>
 
       {themable && <ThemeSection id={id} theme={source ? source.theme : node.theme} />}
+      <SlotSection id={id} />
 
       <Section title="Posición y tamaño">
         {showAbsoluteSwitch(doc, id) && (
