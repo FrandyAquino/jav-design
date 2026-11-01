@@ -5,6 +5,7 @@ import type { Op } from "../../core/operations/ops.ts";
 import { svgImportOp } from "../../core/operations/svgImport.ts";
 import { sendOps, showError } from "../services/net.ts";
 import { insertImages } from "./actions.ts";
+import { IMPORT_BUSY, importJavFiles, isImportingJav, showIgnored, splitJavFiles } from "./importJav.ts";
 import { pushToast } from "./toasts.ts";
 import { useEditor } from "./store.ts";
 
@@ -168,6 +169,20 @@ export async function readSvgFiles<F extends FileLike>(files: readonly F[]): Pro
  * a continuación, sin pisarse. Más de 10 SVG: aviso y ninguno de ellos entra.
  */
 export async function insertDroppedFiles(files: File[], at: { x: number; y: number }): Promise<void> {
+  // Spec 024 · D4: los `.jav` (por contenido) se separan antes que los SVG y antes de mirar `doc`; si hay alguno,
+  // el gesto solo importa documentos y lo demás se ignora con aviso (cambiar de documento escondería lo insertado).
+  if (files.length > 0) {
+    const { javs, others: rest } = await splitJavFiles(files);
+    if (javs.length > 0) {
+      if (isImportingJav()) {
+        showError(IMPORT_BUSY);
+        return;
+      }
+      showIgnored(rest.length);
+      await importJavFiles(javs, "drop");
+      return;
+    }
+  }
   if (!useEditor.getState().doc || files.length === 0) return;
   const { svgs, others } = await splitSvgFiles(files);
   let x = at.x;

@@ -33,7 +33,8 @@ type ServerMessage =
   | { type: "agent:skills"; skills: SkillInfo[]; dir: string; errors: SkillError[] }
   | { type: "agent:reverted"; ref: string; threadId: string; checkpointId: string; reverted: number; conflicts: RevertConflict[] }
   | { type: "presence"; entry: Omit<AgentPresence, "at"> }
-  | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string };
+  | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string }
+  | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string };
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -173,6 +174,68 @@ export async function addFonts(inputs: FontInput[]): Promise<FontsResult> {
 /** Quita archivos de fuente del documento (un commit; se deshace con ⌘Z). `warnings` trae los textos afectados. */
 export function removeFonts(ids: string[]): Promise<FontsResult> {
   return sendFonts({ remove: ids.slice(0, FONTS_CHUNK_ITEMS) });
+}
+
+/**
+ * Tope del mensaje `doc:import` ya serializado (spec 024 · D2): el WS corta a 25 MB **cerrando el socket**, así
+ * que lo que se pase no se envía. 1 MB de margen cubre `type`, `ref` y `name`.
+ */
+export const MAX_IMPORT_MESSAGE_BYTES = 24 * 1024 * 1024;
+/** Lo que confirma el servidor de un `.jav` importado (spec 024 · D1). `dropped` llega acotado a 50. */
+export interface ImportedDocument {
+  id: string;
+  name: string;
+  dropped: string[];
+  droppedCount: number;
+}
+
+interface PendingImport {
+  resolve: (r: ImportedDocument) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+/** Peticiones `doc:import` sin respuesta, por `ref` (el servidor contesta `doc:imported` con el mismo `ref`). */
+const pendingImports = new Map<string, PendingImport>();
+const IMPORT_TIMEOUT_MS = 60_000;
+
+function settleImport(ref: string, result: { ok: true; value: ImportedDocument } | { ok: false; error: Error }) {
+  const p = pendingImports.get(ref);
+  if (!p) return;
+  pendingImports.delete(ref);
+  clearTimeout(p.timer);
+  if (result.ok) p.resolve(result.value);
+  else p.reject(result.error);
+}
+
+/**
+ * Un `.jav` ya leído → `doc:import`. Rechaza con un Error cuyo `message` es el motivo en minúscula
+ * (tabla de «Experiencia»): sin conexión, mensaje > 24 MB (sin enviar), `ok:false` del servidor, 60 s, conexión perdida.
+ */
+export function importDocumentText(content: string, name: string): Promise<ImportedDocument> {
+  const ws = socket;
+  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("no hay conexión con el servidor"));
+  const ref = Math.random().toString(36).slice(2);
+  const json = JSON.stringify({ type: "doc:import", ref, name, content });
+  // Cada unidad UTF-16 da al menos un byte: si ya se pasa en caracteres, no hace falta codificarlo.
+  if (json.length > MAX_IMPORT_MESSAGE_BYTES || new TextEncoder().encode(json).byteLength > MAX_IMPORT_MESSAGE_BYTES) {
+    return Promise.reject(new Error("es demasiado grande para enviarlo al servidor (máx. 24 MB)"));
+  }
+  return new Promise<ImportedDocument>((resolve, reject) => {
+    pendingImports.set(ref, {
+      resolve,
+      reject,
+      timer: setTimeout(() => settleImport(ref, { ok: false, error: new Error("el servidor no confirmó la importación a tiempo") }), IMPORT_TIMEOUT_MS),
+    });
+    ws.send(json);
+  });
+}
+
+/** `doc:imported` con forma comprobada (el servidor ya acota; aquí solo se descarta lo que no tenga forma). */
+function importedOf(msg: { id?: unknown; name?: unknown; dropped?: unknown; droppedCount?: unknown }): ImportedDocument | null {
+  if (typeof msg.id !== "string" || !msg.id) return null;
+  const dropped = Array.isArray(msg.dropped) ? msg.dropped.filter((d): d is string => typeof d === "string").slice(0, 50) : [];
+  const count = typeof msg.droppedCount === "number" && Number.isSafeInteger(msg.droppedCount) && msg.droppedCount >= dropped.length ? msg.droppedCount : dropped.length;
+  return { id: msg.id, name: typeof msg.name === "string" && msg.name ? msg.name : msg.id, dropped, droppedCount: count };
 }
 
 let pendingRef = "";
@@ -454,6 +517,9 @@ function rejectPending() {
   for (const ref of [...pendingVariants.keys()]) {
     settleVariant(ref, null, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar.") });
   }
+  for (const ref of [...pendingImports.keys()]) {
+    settleImport(ref, { ok: false, error: new Error("se perdió la conexión antes de confirmarlo; revisa la lista de documentos") });
+  }
 }
 
 function openThread(threadId: string | undefined) {
@@ -622,6 +688,12 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       if (msg.ok) settleFonts(msg.ref, { ok: true, value: { ids: msg.ids ?? [], warnings: msg.warnings ?? [] } });
       else settleFonts(msg.ref, { ok: false, error: new Error(msg.error ?? "No se pudieron guardar las fuentes.") });
       return;
+    case "doc:imported": {
+      const value = msg.ok ? importedOf(msg) : null;
+      if (value) settleImport(msg.ref, { ok: true, value });
+      else settleImport(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar el documento") });
+      return;
+    }
     case "error":
       // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.
       if (pendingPage && typeof msg.message === "string" && msg.message.includes(`"${pendingPage.page}"`)) pendingPage = null;

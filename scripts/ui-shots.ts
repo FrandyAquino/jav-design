@@ -6022,6 +6022,7 @@ const STATES: Record<string, ShotState> = {
   },
   ...states023(),
   ...states021(),
+  ...states024(),
 };
 
 // ——— Ayudantes de los estados de la spec 020 (vectores) ———
@@ -7405,6 +7406,378 @@ function states023(): Record<string, ShotState> {
       await p.move(4, 4);
     },
     after: closeRotStates,
+  },
+  };
+}
+
+// ——— Spec 024 · importar `.jav` desde la web (T4) ———
+// Cada estado cambia el documento activo: `after024` cierra avisos y vuelve al documento con el que empezó.
+
+type Fixtures024 = Record<string, string>;
+let fixtures024: Fixtures024 | null = null;
+/** Documento con el que empezó el estado (para volver a él en `after`). */
+let start024 = "";
+
+/** Documento mínimo v2 con un frame; `extra` se mezcla en la raíz. */
+function jav024(name: string, children: Record<string, unknown>[], extra: Record<string, unknown> = {}): string {
+  // Con `meta`, como todo `.jav` que escribe Jav (sin él, `DocStore.list` falla: ver informe de T4).
+  const meta = { createdWith: "Jav Design", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" };
+  return JSON.stringify({ format: "jav", version: 2, name, variables: {}, pages: [{ id: "page-1", name: "Página 1", children }], meta, ...extra }, null, 2);
+}
+const frame024 = (id: string, title: string, fill = "#ffffff") => ({
+  id, type: "frame", name: title, x: 0, y: 0, width: 480, height: 320, layout: "vertical", padding: 32, gap: 8, fill,
+  children: [{ id: `${id}-t`, type: "text", text: title, fontSize: 24, fontWeight: 700, color: "#111111" }],
+});
+
+/** Fixtures en línea, validados en Node con el esquema real antes de usarlos (el roto, con `repairDocument`). */
+async function fixtures(): Promise<Fixtures024> {
+  if (fixtures024) return fixtures024;
+  const schema = (await import(join(ROOT, "src/core/model/schema.ts"))) as {
+    validateDocument: (raw: unknown, where?: string) => unknown;
+    repairDocument: (raw: unknown) => string[];
+  };
+  const heavy = `data:image/png;base64,${HEAVY_PNG.toString("base64")}`;
+  const f: Fixtures024 = {
+    importado: jav024("Importado desde la web", [frame024("imp-web", "Importado desde la web")]),
+    grande: jav024("Importado grande", [
+      { id: "imp-big", type: "frame", name: "Fotos", x: 0, y: 0, width: 1200, height: 560, layout: "horizontal", gap: 0, fill: "#ffffff", children: [
+        { id: "imp-big-a", type: "image", name: "Ruido A", width: 600, height: 560, src: heavy, fit: "cover" },
+        { id: "imp-big-b", type: "image", name: "Ruido B", width: 600, height: 560, src: heavy, fit: "cover" },
+      ] },
+    ]),
+    reparar: jav024("Con valores rotos", [{ ...frame024("imp-rep", "Con valores rotos"), fill: "url(javascript:alert(1))" }], {
+      variables: { marca: { type: "color", value: "#3355ff" }, rota: { type: "color", value: "url(javascript:alert(1))" } },
+    }),
+    copia: jav024("Copia en texto", [frame024("imp-copy", "Copia en texto", "#f4f4f6")]),
+    otro: jav024("Otro documento", [frame024("imp-other", "Otro documento", "#eef6ff")]),
+    roto: `{"format": "jav", "pages": [`,
+  };
+  for (const k of ["importado", "grande", "copia", "otro"]) schema.validateDocument(JSON.parse(f[k]!), k);
+  const broken = JSON.parse(f.reparar!) as unknown;
+  let invalid = false;
+  try {
+    schema.validateDocument(structuredClone(broken), "reparar");
+  } catch {
+    invalid = true;
+  }
+  const dropped = schema.repairDocument(broken);
+  schema.validateDocument(broken, "reparar (reparado)");
+  if (!invalid || dropped.length < 1) throw new Error(`fixture reparar.jav: debería fallar y descartar ≥ 1 valor (descartó ${dropped.length})`);
+  if (f.grande!.length < 8_000_000) throw new Error(`fixture grande.jav: ${f.grande!.length} caracteres (esperaba ~9 MB)`);
+  fixtures024 = f;
+  return f;
+}
+
+/**
+ * Registro de `doc:import` enviados (sin el contenido: nombre, longitud y ms) y de las respuestas `doc:imported`
+ * del socket que los manda. Aparte de `WATCH_OPS` (que solo apunta `ops`); se instala una vez por página.
+ */
+const WATCH_IMPORTS = `(() => {
+  if (!WebSocket.prototype.__javImportWatch) {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (d) {
+      try {
+        const s = String(d);
+        if (s.startsWith('{"type":"doc:import"')) {
+          const m = JSON.parse(s);
+          (window.__javImports ??= []).push({ ref: m.ref, name: m.name, chars: m.content.length, bytes: new TextEncoder().encode(s).byteLength, at: performance.now() });
+          if (!this.__javImportListen) {
+            this.__javImportListen = true;
+            this.addEventListener("message", (e) => {
+              try { const r = JSON.parse(String(e.data)); if (r.type === "doc:imported") (window.__javImported ??= []).push({ ...r, at: performance.now() }); } catch {}
+            });
+          }
+        }
+      } catch {}
+      return send.call(this, d);
+    };
+    WebSocket.prototype.__javImportWatch = true;
+  }
+  window.__javImports = [];
+  window.__javImported = [];
+  return true;
+})()`;
+type Sent024 = { ref: string; name: string; chars: number; bytes: number; at: number };
+type Reply024 = { ref: string; ok: boolean; id?: string; name?: string; droppedCount?: number; error?: string; at: number };
+const takeImports = (p: Page) =>
+  p.eval<{ sent: Sent024[]; replies: Reply024[] }>(`(() => { const o = { sent: window.__javImports ?? [], replies: window.__javImported ?? [] }; window.__javImports = []; window.__javImported = []; return o; })()`);
+
+/** Guarda los textos de los fixtures en la página una sola vez (el grande pesa ~9 MB). */
+async function stash024(p: Page, names: string[]) {
+  const f = await fixtures();
+  for (const n of names) {
+    const has = await p.eval<boolean>(`!!window.__jav024?.[${JSON.stringify(n)}]`);
+    if (!has) await p.eval(`((window.__jav024 ??= {})[${JSON.stringify(n)}] = ${JSON.stringify(f[n])}, true)`);
+  }
+}
+/** Archivo a crear en la página: `fixture` (de `__jav024`), texto, base64 o `size` bytes tras una cabecera `.jav`. */
+type File024 = { name: string; fixture?: string; text?: string; b64?: string; size?: number; type?: string };
+const FILES024 = (files: File024[]) => `${JSON.stringify(files)}.map((f) => {
+  if (f.size) {
+    const head = new TextEncoder().encode('{"format": "jav", "version": 2, "name": "Grande", "pages": [], "pad": "');
+    const bytes = new Uint8Array(f.size);
+    bytes.fill(32);
+    bytes.set(head, 0);
+    return new File([bytes], f.name, { type: f.type ?? "" });
+  }
+  const bytes = f.b64 ? Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0)) : new TextEncoder().encode(f.fixture ? window.__jav024[f.fixture] : (f.text ?? ""));
+  return new File([bytes], f.name, { type: f.type ?? "" });
+})`;
+/** Entrega archivos al input oculto de «Importar…» como lo haría el selector del sistema. */
+const pick024 = (p: Page, files: File024[]) =>
+  p.eval<boolean>(`(() => {
+    const input = document.querySelector('input[data-jav-import="jav"]');
+    if (!input) return false;
+    const dt = new DataTransfer();
+    for (const f of ${FILES024(files)}) dt.items.add(f);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`);
+/** Suelta archivos en el centro del lienzo (como `drop23`, con los fixtures de la página). */
+const drop024 = (p: Page, files: File024[]) =>
+  p.eval<boolean>(`(() => {
+    const cv = document.querySelector('[aria-label="Canvas de diseño"]');
+    if (!cv) return false;
+    const r = cv.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const el = document.elementFromPoint(x, y);
+    if (!el || !cv.contains(el)) return false;
+    const dt = new DataTransfer();
+    for (const f of ${FILES024(files)}) dt.items.add(f);
+    const init = { dataTransfer: dt, clientX: x, clientY: y, bubbles: true, cancelable: true };
+    el.dispatchEvent(new DragEvent("dragover", init));
+    el.dispatchEvent(new DragEvent("drop", init));
+    return true;
+  })()`);
+const activeDoc024 = () => rpc<{ active: string; documents: { id: string; name: string }[] }>("listDocuments", {});
+const docButton024 = (p: Page) => p.eval<string>(`document.querySelector('header button[aria-label^="Documento: "]')?.getAttribute("aria-label") ?? ""`);
+/** Texto de avisos (toasts) y alertas visibles. */
+const notices024 = (p: Page) =>
+  p.eval<string>(`[...[...document.querySelectorAll('[role="region"][aria-label="Avisos"] *')].filter((e) => e.childElementCount === 0 && !e.closest(".sr-only")), ...document.querySelectorAll('[role="alert"]')].map((e) => e.textContent.trim()).filter(Boolean).join(" · ")`);
+/** Espera hasta `ms` a que `test(avisos)` se cumpla; devuelve el último texto visto. */
+async function waitNotice024(p: Page, test: (t: string) => boolean, ms = 8000): Promise<string> {
+  const t0 = Date.now();
+  let t = "";
+  while (Date.now() - t0 < ms) {
+    t = await notices024(p);
+    if (test(t)) return t;
+    await p.wait(100);
+  }
+  return t;
+}
+async function clearNotices024(p: Page) {
+  await p.eval(`(document.querySelectorAll('[role="region"][aria-label="Avisos"] button[aria-label="Cerrar aviso"], [role="alert"] button[aria-label="Cerrar aviso"]').forEach((b) => b.click()), true)`);
+  await p.wait(250);
+}
+/** Arranque común: documento de partida, registros de `ops` e importaciones, sin avisos. */
+async function begin024(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  start024 = (await activeDoc024()).active;
+  await clearNotices024(p);
+  await p.eval(WATCH_OPS);
+  await p.eval(WATCH_IMPORTS);
+}
+async function after024(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await clearNotices024(p);
+  await p.eval(`(window.__jav024 = undefined, true)`);
+  if (start024 && (await activeDoc024()).active !== start024) {
+    await rpc("openDocument", { id: start024 });
+    await p.wait(1200);
+  }
+  await clearNotices024(p);
+}
+/** Info del menú «Documentos» abierto. */
+type Menu024 = {
+  items: { role: string; text: string; tip: string | null; disabled: boolean }[];
+  sepBeforeImport: boolean; listOverflow: string; listMaxH: string; right: number; vw: number;
+  importTrunc: boolean; importCls: string; anim: string;
+};
+const menu024 = (p: Page) =>
+  p.eval<Menu024 | null>(`(() => {
+    const m = document.querySelector('[role="menu"][aria-label="Documentos"]');
+    if (!m) return null;
+    const items = [...m.querySelectorAll('[role^="menuitem"]')];
+    const imp = items.find((b) => b.textContent.trim() === "Importar…");
+    const span = imp?.querySelector("span");
+    const list = m.querySelector(".overflow-y-auto");
+    const cs = list ? getComputedStyle(list) : null;
+    return {
+      items: items.map((b) => ({ role: b.getAttribute("role"), text: b.textContent.trim(), tip: b.getAttribute("data-tip"), disabled: b.getAttribute("aria-disabled") === "true" })),
+      sepBeforeImport: imp?.previousElementSibling?.getAttribute("role") === "separator",
+      listOverflow: cs?.overflowY ?? "", listMaxH: cs?.maxHeight ?? "",
+      right: m.getBoundingClientRect().right, vw: innerWidth,
+      importTrunc: !!span && span.scrollWidth > span.clientWidth,
+      importCls: imp?.className ?? "", anim: getComputedStyle(m).animationName,
+    };
+  })()`);
+async function openDocMenu024(p: Page) {
+  await p.click('header button[aria-label^="Documento: "]');
+  await p.wait(300);
+  return menu024(p);
+}
+
+function states024(): Record<string, ShotState> {
+  return {
+  "import-jav-menu": {
+    about: "«Documentos» › «Importar…» (spec 024): -open con «Importar…» bajo el separador; elegir importado.jav por el input oculto → un doc:import con name «importado», documento nuevo activo y aviso «Documento importado: «Importado desde la web»» (-done); a 1024 px «Importar…» cabe sin truncar (-1024); después uno de ~9 MB entra sin cerrar el socket (ms hasta doc:imported en report.json)",
+    timeout: 120_000,
+    run: async (p) => {
+      const NAME = "import-jav-menu";
+      await begin024(p);
+      await stash024(p, ["importado", "grande"]);
+      const before = await activeDoc024();
+      const m = await openDocMenu024(p);
+      expect(NAME, !!m, "no se abrió el menú «Documentos»");
+      if (!m) return;
+      const imp = m.items.find((i) => i.text === "Importar…");
+      expect(NAME, imp?.role === "menuitem" && !imp.disabled && imp.tip === "Abre archivos .jav como documentos nuevos", `ítem «Importar…»: ${JSON.stringify(imp)}`);
+      expect(NAME, m.items.at(-1)?.text === "Importar…" && m.sepBeforeImport, `«Importar…» no está al final bajo el separador: ${JSON.stringify(m.items.map((i) => i.text))}`);
+      expect(NAME, m.items.filter((i) => i.role === "menuitemradio").length === before.documents.length, `filas de documento: ${m.items.length - 1} (hay ${before.documents.length})`);
+      expect(NAME, m.listOverflow === "auto" && m.listMaxH !== "none", `la lista no tiene tope de alto con scroll: overflow ${m.listOverflow}, max-height ${m.listMaxH}`);
+      expect(NAME, /motion-reduce:transition-none/.test(m.importCls), `el hover de «Importar…» no respeta reduced motion: ${m.importCls}`);
+      const hidden = await p.eval<{ tab: number; hidden: boolean; aria: string | null; accept: string; multiple: boolean } | null>(`(() => { const i = document.querySelector('input[data-jav-import="jav"]'); return i ? { tab: i.tabIndex, hidden: i.hidden, aria: i.getAttribute("aria-hidden"), accept: i.accept, multiple: i.multiple } : null; })()`);
+      expect(NAME, !!hidden && hidden.tab === -1 && hidden.hidden && hidden.aria === "true" && hidden.accept === ".jav,application/json" && hidden.multiple, `input oculto: ${JSON.stringify(hidden)}`);
+      await p.hover('[role="menu"][aria-label="Documentos"] [role="menuitem"]');
+      await p.wait(200);
+      await shotAs(p, `${NAME}-open`);
+      // Clic en «Importar…»: cierra el menú y pide el selector (se intercepta el clic del input: sin diálogo nativo).
+      await p.eval(`(() => { const i = document.querySelector('input[data-jav-import="jav"]'); window.__javPicked = 0; i.click = () => { window.__javPicked++; }; return true; })()`);
+      await p.eval(`(() => { const b = [...document.querySelectorAll('[role="menu"][aria-label="Documentos"] [role="menuitem"]')].find((x) => x.textContent.trim() === "Importar…"); b?.click(); return !!b; })()`);
+      await p.wait(300);
+      const picked = await p.eval<number>(`window.__javPicked ?? 0`);
+      const closed = !(await p.eval<boolean>(`!!document.querySelector('[role="menu"][aria-label="Documentos"]')`));
+      await p.eval(`(delete document.querySelector('input[data-jav-import="jav"]').click, true)`);
+      expect(NAME, picked === 1 && closed, `«Importar…»: selector pedido ${picked} veces, menú cerrado ${closed}`);
+      // El archivo elegido.
+      expect(NAME, await pick024(p, [{ name: "importado.jav", fixture: "importado", type: "application/octet-stream" }]), "no encontré el input oculto");
+      const toast = await waitNotice024(p, (t) => t.includes("Documento importado"));
+      await p.wait(400);
+      const io = await takeImports(p);
+      const after = await activeDoc024();
+      const created = after.documents.find((d) => d.id === after.active);
+      expect(NAME, io.sent.length === 1 && io.sent[0]!.name === "importado", `doc:import enviados: ${JSON.stringify(io.sent.map((s) => s.name))}`);
+      expect(NAME, io.replies.length === 1 && io.replies[0]!.ok && io.replies[0]!.name === "Importado desde la web", `respuestas: ${JSON.stringify(io.replies.map(({ at: _, ...r }) => r))}`);
+      expect(NAME, after.active !== before.active && created?.name === "Importado desde la web" && !before.documents.some((d) => d.id === after.active), `documento activo: ${after.active} «${created?.name}» (antes ${before.active})`);
+      expect(NAME, (await docButton024(p)) === "Documento: Importado desde la web", `barra superior: ${await docButton024(p)}`);
+      expect(NAME, toast.includes("Documento importado: «Importado desde la web»"), `aviso: ${toast}`);
+      expect(NAME, (await takeOps(p)).length === 0, "importar envió lotes ops");
+      await p.move(4, 4);
+      await shotAs(p, `${NAME}-done`);
+      // El menú marca el nuevo como activo.
+      const m2 = await openDocMenu024(p);
+      const checked = await p.eval<string>(`[...document.querySelectorAll('[role="menu"][aria-label="Documentos"] [role="menuitemradio"][aria-checked="true"]')].map((b) => b.textContent.trim()).join("|")`);
+      expect(NAME, !!m2 && checked === "Importado desde la web", `fila marcada: «${checked}»`);
+      await p.key("Escape", "Escape", 27);
+      // Ancho mínimo: 1024 px de ventana.
+      await p.viewport(1024, 768);
+      await p.wait(400);
+      const narrow = await openDocMenu024(p);
+      expect(NAME, !!narrow && !narrow.importTrunc && narrow.right <= narrow.vw - 8, `a 1024 px: truncado ${narrow?.importTrunc}, borde derecho ${narrow?.right} de ${narrow?.vw}`);
+      await shotAs(p, `${NAME}-1024`);
+      await p.key("Escape", "Escape", 27);
+      await p.viewport();
+      await p.wait(400);
+      await clearNotices024(p);
+      // ~9 MB (dos imágenes data: de 4,4 MB): entra y el socket sigue abierto.
+      await pick024(p, [{ name: "grande-9mb.jav", fixture: "grande" }]);
+      const big = await waitNotice024(p, (t) => t.includes("Documento importado") || /No se pudo/.test(t), 60_000);
+      const bio = await takeImports(p);
+      const s = bio.sent[0], r = bio.replies[0];
+      expect(NAME, big.includes("Documento importado: «Importado grande»"), `aviso del grande: ${big}`);
+      expect(NAME, bio.sent.length === 1 && !!s && s.bytes < 24 * 1024 * 1024 && s.chars > 8_000_000, `doc:import del grande: ${JSON.stringify(bio.sent)}`);
+      expect(NAME, !!r?.ok, `respuesta del grande: ${JSON.stringify(r && { ...r, at: undefined })}`);
+      const health = await rpc<{ editorConnected: boolean }>("health", {}).catch(() => ({ editorConnected: false }));
+      expect(NAME, health.editorConnected, "el editor se desconectó tras importar el fixture de ~9 MB");
+      const ms = s && r ? Math.round(r.at - s.at) : -1;
+      notes[NAME] = `importado.jav → «Importado desde la web»; grande-9mb.jav: ${s ? (s.bytes / 1048576).toFixed(1) : "?"} MB enviados, ${ms} ms hasta doc:imported`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+      await clearNotices024(p);
+    },
+    after: after024,
+  },
+  "import-jav-dropped": {
+    about: "Soltar reparar.jav (valores no válidos) + copia.txt (un .jav con otra extensión) en el canvas: dos doc:import, ningún lote ops, activo el último y aviso «2 documentos importados · abierto «Copia en texto» · N valores no válidos descartados» con la lista en el tip (-toast); después logo.svg + otro.jav: solo se importa otro.jav y sale «Se ignoró 1 archivo que no es .jav…», sin lote «Importar SVG»",
+    timeout: 60_000,
+    run: async (p) => {
+      const NAME = "import-jav-dropped";
+      await begin024(p);
+      await stash024(p, ["reparar", "copia", "otro"]);
+      const before = await activeDoc024();
+      expect(NAME, await drop024(p, [{ name: "reparar.jav", fixture: "reparar" }, { name: "copia.txt", fixture: "copia", type: "text/plain" }]), "no pude soltar en el lienzo");
+      const toast = await waitNotice024(p, (t) => t.includes("documentos importados"));
+      await p.wait(400);
+      const io = await takeImports(p);
+      const ops = await takeOps(p);
+      const after = await activeDoc024();
+      const active = after.documents.find((d) => d.id === after.active);
+      expect(NAME, io.sent.map((s) => s.name).join(",") === "reparar,copia", `doc:import enviados: ${JSON.stringify(io.sent.map((s) => s.name))}`);
+      expect(NAME, io.replies.length === 2 && io.replies.every((r) => r.ok), `respuestas: ${JSON.stringify(io.replies.map(({ at: _, ...r }) => r))}`);
+      expect(NAME, ops.length === 0, `soltar .jav envió lotes ops: ${JSON.stringify(ops.map((o) => o.intent))}`);
+      expect(NAME, after.active !== before.active && active?.name === "Copia en texto", `activo: «${active?.name}» (esperaba el último, «Copia en texto»)`);
+      const n = io.replies.reduce((a, r) => a + (r.droppedCount ?? 0), 0);
+      const want = `2 documentos importados · abierto «Copia en texto» · ${n === 1 ? "1 valor no válido descartado" : `${n} valores no válidos descartados`}`;
+      expect(NAME, n >= 1 && toast.includes(want), `aviso: «${toast}» (esperaba «${want}»)`);
+      const tips = await toastTips23(p);
+      expect(NAME, tips.includes("Valores descartados:") && tips.includes("Con valores rotos:"), `tip del aviso: ${tips}`);
+      await p.move(4, 4);
+      await shotAs(p, `${NAME}-toast`);
+      await clipShot(p, `${NAME}-toast-zoom`, `document.querySelector('[role="region"][aria-label="Avisos"]')`, 12);
+      await clearNotices024(p);
+      // SVG + .jav: solo entra el .jav.
+      expect(NAME, await drop024(p, [{ name: "logo.svg", text: SVG_LOGO, type: "image/svg+xml" }, { name: "otro.jav", fixture: "otro" }]), "no pude soltar logo.svg + otro.jav");
+      const t2 = await waitNotice024(p, (t) => t.includes("Documento importado") && t.includes("Se ignoró"));
+      await p.wait(400);
+      const io2 = await takeImports(p);
+      const ops2 = await takeOps(p);
+      const a2 = await activeDoc024();
+      expect(NAME, io2.sent.map((s) => s.name).join(",") === "otro", `doc:import con el SVG: ${JSON.stringify(io2.sent.map((s) => s.name))}`);
+      expect(NAME, !ops2.some((o) => o.intent === "Importar SVG") && ops2.length === 0, `lotes con el SVG: ${JSON.stringify(ops2.map((o) => o.intent))}`);
+      expect(NAME, t2.includes("Se ignoró 1 archivo que no es .jav. Suéltalo por separado.") && t2.includes("Documento importado: «Otro documento»"), `avisos: ${t2}`);
+      expect(NAME, a2.documents.find((d) => d.id === a2.active)?.name === "Otro documento", "otro.jav no quedó activo");
+      await shotAs(p, `${NAME}-ignored`);
+    },
+    after: after024,
+  },
+  "import-jav-error": {
+    about: "Por el input, uno a uno: roto.jav → «No se pudo importar «roto.jav»: el archivo no es un documento Jav (JSON inválido)» (-alert); grande.jav de 20 MB + 1 byte → «… pesa más de 20 MB» sin doc:import; foto.png → «… no es un documento .jav» sin doc:import; 11 archivos → «Importa como mucho 10 documentos a la vez» sin doc:import; el documento activo no cambia",
+    timeout: 60_000,
+    run: async (p) => {
+      const NAME = "import-jav-error";
+      await begin024(p);
+      await stash024(p, ["roto", "importado"]);
+      const before = await activeDoc024();
+      const cases: { files: File024[]; want: string; sends: number; shot?: string }[] = [
+        { files: [{ name: "roto.jav", fixture: "roto" }], want: "No se pudo importar «roto.jav»: el archivo no es un documento Jav (JSON inválido)", sends: 1, shot: `${NAME}-alert` },
+        { files: [{ name: "grande.jav", size: 20 * 1024 * 1024 + 1 }], want: "No se pudo importar «grande.jav»: pesa más de 20 MB", sends: 0 },
+        { files: [{ name: "foto.png", b64: S23_PNG_B64, type: "image/png" }], want: "No se pudo importar «foto.png»: no es un documento .jav", sends: 0 },
+        { files: Array.from({ length: 11 }, (_, i) => ({ name: `doc-${i + 1}.jav`, fixture: "importado" })), want: "Importa como mucho 10 documentos a la vez", sends: 0 },
+      ];
+      for (const c of cases) {
+        await clearNotices024(p);
+        expect(NAME, await pick024(p, c.files), "no encontré el input oculto");
+        const alert = await waitNotice024(p, (t) => t.includes(c.want));
+        await p.wait(c.sends ? 300 : 600);
+        const io = await takeImports(p);
+        const now = await activeDoc024();
+        const label = c.files.length > 1 ? `${c.files.length} archivos` : c.files[0]!.name;
+        expect(NAME, alert.includes(c.want), `${label}: aviso «${alert}» (esperaba «${c.want}»)`);
+        expect(NAME, io.sent.length === c.sends, `${label}: ${io.sent.length} doc:import (esperaba ${c.sends})`);
+        if (c.sends) expect(NAME, io.replies.length === 1 && !io.replies[0]!.ok, `${label}: respuesta ${JSON.stringify(io.replies.map(({ at: _, ...r }) => r))}`);
+        expect(NAME, now.active === before.active && now.documents.length === before.documents.length, `${label}: cambió el documento activo o la lista (${before.active} → ${now.active}, ${before.documents.length} → ${now.documents.length})`);
+        expect(NAME, !/Documento importado|documentos importados/.test(alert), `${label}: aviso de éxito inesperado: ${alert}`);
+        const role = await p.eval<number>(`[...document.querySelectorAll('[role="alert"]')].filter((a) => a.textContent.includes(${JSON.stringify(c.want)})).length`);
+        expect(NAME, role === 1, `${label}: el error no está en un único role="alert" (${role})`);
+        if (c.shot) {
+          await p.move(4, 4);
+          await shotAs(p, c.shot);
+        }
+      }
+      expect(NAME, (await takeOps(p)).length === 0, "los errores enviaron lotes ops");
+      expect(NAME, (await docButton024(p)) === `Documento: ${before.documents.find((d) => d.id === before.active)?.name}`, `barra superior: ${await docButton024(p)}`);
+    },
+    after: after024,
   },
   };
 }

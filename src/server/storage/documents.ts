@@ -174,7 +174,7 @@ export class DocStore extends EventEmitter {
     for (const id of ids) {
       const cached = this.docs.get(id);
       if (cached) {
-        out.push({ id, name: cached.name, updatedAt: cached.meta.updatedAt });
+        out.push({ id, name: cached.name, updatedAt: cached.meta?.updatedAt ?? "" });
         continue;
       }
       try {
@@ -184,7 +184,7 @@ export class DocStore extends EventEmitter {
         if (known?.signature === signature) { out.push({ ...known.info }); continue; }
         // Validate external files as before, but do not retain their nodes/images just to list them.
         const doc = await this.readDocument(id);
-        const entry = { id, name: doc.name, updatedAt: doc.meta.updatedAt };
+        const entry = { id, name: doc.name, updatedAt: doc.meta?.updatedAt ?? "" };
         this.metadata.set(id, { signature, info: entry });
         out.push({ ...entry });
       } catch {
@@ -276,6 +276,14 @@ export class DocStore extends EventEmitter {
     }
     const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim().slice(0, 120) : fallbackName;
     parsed.name = name;
+    // validateDocument no exige `meta`: un .jav escrito a mano sin él rompería `list()` (lee `meta.updatedAt`).
+    const now = new Date().toISOString();
+    const meta: Partial<JavDocument["meta"]> = parsed.meta && typeof parsed.meta === "object" ? parsed.meta : {};
+    parsed.meta = {
+      createdWith: "Jav Design",
+      createdAt: typeof meta.createdAt === "string" ? meta.createdAt : now,
+      updatedAt: typeof meta.updatedAt === "string" ? meta.updatedAt : now,
+    };
     const existing = new Set(await this.fileIds());
     const base = slugify(name) || "documento";
     let id = base;

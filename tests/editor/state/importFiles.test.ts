@@ -137,3 +137,30 @@ test("pastedSvgText: image/svg+xml o text/plain que lo parece; texto normal, no"
 test("tope de 10 SVG por gesto", () => {
   assert.equal(MAX_SVG_FILES, 10);
 });
+
+// Spec 024 · D4: un gesto con `.jav` solo importa documentos.
+test("insertDroppedFiles: con un .jav no inserta imágenes ni SVG y avisa de los ignorados", async () => {
+  const { insertDroppedFiles } = await import("../../../src/editor/state/importFiles.ts");
+  const { useEditor } = await import("../../../src/editor/state/store.ts");
+  const { useToasts } = await import("../../../src/editor/state/toasts.ts");
+  const { blankDocument } = await import("../../../src/core/library/starter.ts");
+  const doc = blankDocument("Actual");
+  useEditor.setState({ doc, connected: false, error: null });
+  useToasts.setState({ toasts: [] });
+  const jav = file("copia.txt", '{"format": "jav", "pages": []}');
+  const png = file("foto.png", "\u0089PNG\r\n\u001a\n....");
+  const svg = file("logo.svg", SVG);
+  await insertDroppedFiles([png, jav, svg] as unknown as File[], { x: 0, y: 0 });
+  // Sin conexión el .jav da su error (no el de «no es una imagen compatible») y el documento no cambia.
+  assert.equal(useEditor.getState().error, "No se pudo importar «copia.txt»: no hay conexión con el servidor");
+  assert.equal(useEditor.getState().doc, doc);
+  assert.deepEqual(useToasts.getState().toasts.map((t) => t.message), ["Se ignoraron 2 archivos que no son .jav. Suéltalos por separado."]);
+});
+
+test("insertDroppedFiles: sin documento, un .jav se importa igual (va antes de mirar doc)", async () => {
+  const { insertDroppedFiles } = await import("../../../src/editor/state/importFiles.ts");
+  const { useEditor } = await import("../../../src/editor/state/store.ts");
+  useEditor.setState({ doc: null, connected: false, error: null });
+  await insertDroppedFiles([file("p.jav", '{"format":"jav"}')] as unknown as File[], { x: 0, y: 0 });
+  assert.equal(useEditor.getState().error, "No se pudo importar «p.jav»: no hay conexión con el servidor");
+});
