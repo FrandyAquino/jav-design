@@ -1,8 +1,9 @@
-import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, FileUp, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KITS } from "../../core/library/kits.ts";
 import { locate } from "../../core/model/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../services/net.ts";
+import { importJavFiles, isImportingJav, onImportingJav } from "../state/importJav.ts";
 import { useEditor } from "../state/store.ts";
 import { Popover } from "../ui/Popover.tsx";
 
@@ -140,6 +141,9 @@ export function TopBar() {
   const scope = selected ? `&node=${encodeURIComponent(selected)}` : pageId ? `&page=${encodeURIComponent(pageId)}` : "";
   const q = (format: string) => `/api/export?format=${format}${scope}`;
   const emptyHint = pageName ? `Exporta la página «${pageName}» como HTML` : "Exporta la página activa como HTML";
+  const importing = useSyncExternalStore(onImportingJav, isImportingJav);
+  const importInput = useRef<HTMLInputElement>(null);
+  const importBlocked = !connected ? "Sin conexión con el servidor Jav" : importing ? "Ya se está importando un documento" : null;
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-panel px-3">
@@ -153,7 +157,7 @@ export function TopBar() {
         align="left"
         role="menu"
         label="Documentos"
-        className="w-[260px]"
+        className="w-[260px] max-w-[calc(100vw-16px)]"
         trigger={() => (
           <button
             data-tip={currentName}
@@ -167,25 +171,63 @@ export function TopBar() {
       >
         {(close) => (
           <div className="flex flex-col">
-            {documents.map((d) => (
-              <button
-                key={d.id}
-                role="menuitemradio"
-                aria-checked={d.id === docId}
-                data-tip={d.name}
-                onClick={() => {
-                  if (d.id !== docId) openDocument(d.id);
-                  close();
-                }}
-                className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] focus-visible:outline-offset-[-2px] ${d.id === docId ? "bg-panel-hi text-fg" : "text-fg hover:bg-field"}`}
-              >
-                <span className="min-w-0 flex-1 truncate">{d.name}</span>
-                {d.id === docId && <Check size={14} className="shrink-0 text-accent-soft" />}
-              </button>
-            ))}
+            <div className="flex max-h-[min(360px,60vh)] flex-col overflow-y-auto">
+              {documents.map((d) => (
+                <button
+                  key={d.id}
+                  role="menuitemradio"
+                  aria-checked={d.id === docId}
+                  data-tip={d.name}
+                  onClick={() => {
+                    if (d.id !== docId) openDocument(d.id);
+                    close();
+                  }}
+                  className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] focus-visible:outline-offset-[-2px] ${d.id === docId ? "bg-panel-hi text-fg" : "text-fg hover:bg-field"}`}
+                >
+                  <span className="min-w-0 flex-1 truncate">{d.name}</span>
+                  {d.id === docId && <Check size={14} className="shrink-0 text-accent-soft" />}
+                </button>
+              ))}
+            </div>
+            <div role="separator" className="my-1 h-px bg-line" />
+            <button
+              role="menuitem"
+              aria-disabled={importBlocked ? "true" : undefined}
+              data-tip={importBlocked ?? "Abre archivos .jav como documentos nuevos"}
+              onClick={(e) => {
+                if (importBlocked) {
+                  e.preventDefault();
+                  return;
+                }
+                close();
+                // En el mismo manejador: el selector necesita la activación de usuario del clic.
+                importInput.current?.click();
+              }}
+              className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg focus-visible:outline-offset-[-2px] ${importBlocked ? "cursor-not-allowed opacity-50" : "transition-colors duration-150 hover:bg-field motion-reduce:transition-none"}`}
+            >
+              <FileUp size={14} className="shrink-0 text-muted-hi" />
+              <span className="min-w-0 flex-1 truncate">Importar…</span>
+            </button>
           </div>
         )}
       </Popover>
+      {/* Fuera del Popover: su contenido se desmonta al cerrar y el selector seguiría abierto sin destino. */}
+      <input
+        ref={importInput}
+        type="file"
+        accept=".jav,application/json"
+        multiple
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        data-jav-import="jav"
+        onChange={(e) => {
+          const files = Array.from(e.currentTarget.files ?? []);
+          // Vaciar permite volver a elegir el mismo archivo.
+          e.currentTarget.value = "";
+          if (files.length) void importJavFiles(files, "menu");
+        }}
+      />
       <Popover
         align="left"
         role="dialog"

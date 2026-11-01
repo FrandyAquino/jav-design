@@ -13,6 +13,13 @@ user-invocable: false
 - La carga no muestra texto hasta 300 ms. «Aplicar» explica por qué está deshabilitado si carga, falla o no hay conexión. En auto layout se avisa que la posición la da el flujo.
 - Máscara: la capa de abajo recorta las de encima en un grupo; Control+Meta+M en Mac y Control+Alt+M fuera alternan usar/quitar. Quitar conserva el grupo. Menú e Inspector explican bloqueos, instancias y tipos incompatibles. Reordenar fuera del primer puesto elimina `mask` con aviso y se puede deshacer.
 
+## Importar documentos `.jav` (spec 024)
+
+- Dos entradas que hacen lo mismo: «Documentos» › «Importar…» (debajo de la lista, tras un separador) y soltar o pegar `.jav` sobre el canvas. Crea documentos **nuevos** y nunca pisa uno existente, así que no pide confirmación ni necesita deshacer. Queda activo el último que entró.
+- Se decide por contenido (cabecera de 4 KB con `"format": "jav"`), no por extensión: un `.jav` llamado `.txt` entra y un PNG llamado `.jav` sigue siendo imagen. Si en un gesto van `.jav` y otros archivos, solo entran los `.jav` y un aviso dice cuántos se ignoraron («Suéltalos por separado»).
+- Topes antes de leer: 20 MB por archivo (el mismo que el escritorio) y 10 archivos por gesto; uno detrás de otro y una sola importación a la vez («Importar…» deshabilitado con el motivo en `data-tip`).
+- Feedback: nada hasta 300 ms; después, un aviso de progreso que el resultado sustituye (mismo `group`). Éxito: «Documento importado: «Nombre»» (con descartes, el recuento y la lista en el `tip`, 8 s). Errores: un único aviso rojo al final con todos («No se pudo importar «x.jav»: motivo»), el documento activo no cambia. Sin atajo ⌘O (es del navegador y del menú nativo del escritorio).
+
 Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El usuario debe sentir control total, ver todo lo que pasa y poder deshacerlo.
 
 ## Principios

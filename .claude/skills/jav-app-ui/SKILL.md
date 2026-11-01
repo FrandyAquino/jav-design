@@ -13,6 +13,12 @@ user-invocable: false
 - Inspector de 320 px: «Recortar» / «Quitar recorte» en Imagen, y sección «Máscara» tras Posición y tamaño. Con `crop`, sustituye Ajuste por «Con recorte, el ajuste no se aplica.».
 - Capas: máscara con `SquareDashed` 12 px y sufijo «Máscara» 11 px. Motivos no disponibles en `aria-disabled` + `data-tip`; atajos en `aria-keyshortcuts`.
 
+## Menú de documento con acción (spec 024)
+
+- «Documentos» (`TopBar.tsx`, `Popover role="menu"` `w-[260px] max-w-[calc(100vw-16px)]`): la lista de `menuitemradio` va en un contenedor con tope de alto `flex max-h-[min(360px,60vh)] flex-col overflow-y-auto`; debajo, siempre visibles, el separador `role="separator"` `my-1 h-px bg-line` y la acción.
+- Ítem de acción en un menú de lista: `role="menuitem"` con las mismas medidas que las filas (`h-8 rounded-md px-2.5 text-[12px]`), icono 14 `text-muted-hi` a la izquierda (`FileUp` en «Importar…»), texto `truncate`, hover `bg-field` con `transition-colors duration-150 motion-reduce:transition-none`. No disponible: `aria-disabled` + `opacity-50 cursor-not-allowed` + motivo en `data-tip`, sin hover.
+- Un `<input type="file">` que abre un ítem de menú va **fuera** del `Popover` (su contenido se desmonta al cerrar), `hidden`, `tabIndex={-1}`, `aria-hidden`, y el clic se hace en el mismo manejador del ítem (activación de usuario). Capturas: `import-jav-menu` (`-open`, `-done`, `-1024`).
+
 Estética: herramienta profesional oscura, densa pero respirable, precisa. Referentes: Figma, Linear, Pencil. Nada decorativo: cada píxel de color comunica estado o jerarquía.
 
 ## Tokens (src/editor/styles.css → clases Tailwind)

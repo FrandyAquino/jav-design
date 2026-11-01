@@ -41,6 +41,11 @@ export type EditorMessage =
    * `f-…`) en un solo commit. Responde a este socket con `fonts:result` y el mismo `ref`.
    */
   | { type: "fonts"; ref?: string; add?: FontInput[]; remove?: string[] }
+  /**
+   * Importar un `.jav` desde la web (spec 024 · D1): crea un documento nuevo y lo activa. Responde solo a este
+   * socket con `doc:imported` y el mismo `ref`; un fallo va en `ok:false`, nunca como `{type:"error"}`.
+   */
+  | { type: "doc:import"; ref: string; name: string; content: string }
   | {
       type: "agent:send";
       ref: string;
@@ -108,6 +113,30 @@ function groupIdOf(raw: unknown): string {
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Tope de `content` en `doc:import` (defensa en profundidad: el WS corta a 25 MB y `DocStore` a 50 MB). */
+export const MAX_IMPORT_CHARS = 24 * 1024 * 1024;
+const IMPORT_NAME_MAX = 120;
+const IMPORT_FALLBACK_NAME = "Importado";
+const IMPORT_DROPPED_MAX = 50;
+const IMPORT_DROPPED_CHARS = 120;
+const IMPORT_EMPTY = "el archivo está vacío";
+const IMPORT_TOO_BIG = "el archivo es demasiado grande (máx. 24 MB)";
+// Controles, DEL y separadores de línea/párrafo Unicode: el texto vuelve al editor y debe caber en una línea.
+const LINE_BREAKS = /[\u0000-\u001f\u007f\u2028\u2029]/g;
+const oneLine = (s: string, max: number) => s.replace(LINE_BREAKS, " ").trim().slice(0, max);
+
+/** Nombre de reserva de `doc:import`: una línea, ≤ 120; si no es texto o queda vacío, «Importado». */
+export function importNameOf(raw: unknown): string {
+  if (typeof raw !== "string") return IMPORT_FALLBACK_NAME;
+  return oneLine(raw, IMPORT_NAME_MAX) || IMPORT_FALLBACK_NAME;
+}
+
+/** Valores descartados acotados: un `.jav` con miles de valores rotos no debe dar una respuesta enorme. */
+export function droppedOf(list: string[]): { dropped: string[]; droppedCount: number } {
+  const all = Array.isArray(list) ? list : [];
+  return { dropped: all.slice(0, IMPORT_DROPPED_MAX).map((d) => oneLine(String(d), IMPORT_DROPPED_CHARS)), droppedCount: all.length };
+}
 
 // Ids que genera el servidor (hilos y `c…` puntos de control; la cola usa `QUEUE_ID`): cortos y sin estructura.
 const THREAD_ID = /^[\w-]{1,64}$/;
@@ -201,6 +230,25 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
           // Y el aviso de siempre (`{type:"error"}` → showError).
           throw err;
         }
+        return;
+      }
+      case "doc:import": {
+        const ref = refOf(msg.ref);
+        const fail = (error: string) => ws.send(JSON.stringify({ type: "doc:imported", ref, ok: false, error }));
+        const content: unknown = msg.content;
+        if (typeof content !== "string" || !content) return fail(IMPORT_EMPTY);
+        if (content.length > MAX_IMPORT_CHARS) return fail(IMPORT_TOO_BIG);
+        let reply: Record<string, unknown>;
+        try {
+          // Campo a campo y firmado «Tú»: `agent`, `docId`, `chat` o `group` del cliente no llegan al RPC.
+          const result = (await rpc.importDocument({ content, name: importNameOf(msg.name), agent: USER })) as { id: string; dropped: string[] };
+          const doc = await store.get(result.id);
+          reply = { type: "doc:imported", ref, ok: true, id: result.id, name: doc.name, ...droppedOf(result.dropped) };
+        } catch (err) {
+          // Sin relanzar: el editor ya avisa con el nombre del archivo; `{type:"error"}` daría un segundo aviso rojo.
+          return fail(errorText(err));
+        }
+        ws.send(JSON.stringify(reply));
         return;
       }
       case "agent:send": {

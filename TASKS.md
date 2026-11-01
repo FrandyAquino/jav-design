@@ -138,8 +138,8 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [ ] Abrir un `.fig` completo con imágenes.
 - [ ] Pegar capas copiadas de Figma.
 
-### 3.5 Importar `.jav` desde la web · `editor`
-- [ ] Botón Importar en la web (hoy solo existe en la app de escritorio).
+### 3.5 Importar `.jav` desde la web · `editor` · hecho en eec9fde, spec 024
+- [x] Botón Importar en la web (hoy solo existe en la app de escritorio). También soltar/pegar un `.jav` sobre el canvas (spec 024, eec9fde).
 
 ---
 

@@ -260,3 +260,14 @@ test("commitIf carga el documento si no estaba en memoria (y rechaza otra instan
   const loaded = await fresh.get(id);
   assert.equal(await fresh.commitIf(id, loaded, withPage(loaded, "p2", "Dos"), { agent: "Tú", summary: "x", nodeIds: [] }), true);
 });
+
+test("importar un .jav sin meta lo completa y la lista de documentos sigue funcionando", async () => {
+  const s = await store();
+  const raw = JSON.stringify({ format: "jav", version: 2, name: "Sin meta", variables: {}, pages: [{ id: "p1", name: "Página 1", children: [] }] });
+  const { id } = await s.importDocument(raw, "Importado");
+  const doc = await s.get(id);
+  assert.equal(doc.meta.createdWith, "Jav Design");
+  assert.equal(typeof doc.meta.updatedAt, "string");
+  const list = await s.list();
+  assert.ok(list.some((d) => d.id === id && d.name === "Sin meta"));
+});
