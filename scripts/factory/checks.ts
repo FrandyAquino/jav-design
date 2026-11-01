@@ -15,9 +15,15 @@ import { sandboxed } from "./sandbox.ts";
 import { jobDir } from "./store.ts";
 import { candidate as currentCandidate } from "./workspace.ts";
 
-// ui-shots completo ya roza los 15 min (≈ 880 s antes de la spec 017, ≈ 1075 s con sus estados).
-export const CHECK_TIMEOUT_MS = 25 * 60_000;
+// ui-shots completo ya roza los 15 min (≈ 880 s antes de la spec 017, ≈ 1075 s con sus estados) y la spec 020
+// lo lleva a ≈ 27 min con sus 15 estados de vectores: 25 min lo cortaba en los tres últimos.
+export const CHECK_TIMEOUT_MS = 40 * 60_000;
 const MAX_LOG = 2 * 1024 * 1024;
+
+function shotsPortArgs(): string[] {
+  const port = process.env.JAV_FACTORY_SHOTS_PORT;
+  return port && /^\d{4,5}$/.test(port) ? ["--port", port] : [];
+}
 
 function command(name: CheckName, shotsDir: string): [string, string[]] {
   switch (name) {
@@ -30,7 +36,8 @@ function command(name: CheckName, shotsDir: string): [string, string[]] {
     case "ui-shots":
       // Compila su propio dist (sin --no-build): no ejecuta en Chrome, fuera del sandbox, un dist que dejó otra
       // comprobación y que la huella del candidato no ve (está ignorado por git).
-      return ["npx", ["tsx", "scripts/ui-shots.ts", "--out", shotsDir]];
+      // JAV_FACTORY_SHOTS_PORT: varios worktrees comprobando a la vez chocarían en el 4590 por defecto.
+      return ["npx", ["tsx", "scripts/ui-shots.ts", "--out", shotsDir, ...shotsPortArgs()]];
   }
 }
 

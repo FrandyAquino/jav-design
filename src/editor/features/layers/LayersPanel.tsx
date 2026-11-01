@@ -1,4 +1,4 @@
-import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Smile, Square, Type, Unlock } from "lucide-react";
+import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Pentagon, Smile, Spline, Square, Star, Type, Unlock } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { reorderIndex } from "../../../core/operations/edit.ts";
@@ -102,6 +102,12 @@ function TypeIcon({ node }: { node: JavNode }) {
       return <Smile size={size} />;
     case "instance":
       return <Diamond size={size} className="text-component" />;
+    case "path":
+      return <Spline size={size} />;
+    case "polygon":
+      return <Pentagon size={size} />;
+    case "star":
+      return <Star size={size} />;
   }
 }
 

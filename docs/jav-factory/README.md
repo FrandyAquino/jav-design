@@ -41,7 +41,8 @@ hace la fábrica; `advance` no puede forzarlas.
   token) ni los `.env` del repositorio. Límites conocidos: sí puede hablar con servicios en localhost salvo
   los puertos de Jav (4573, 4574, 5173 y los de `JAV_PORT`/`JAV_DEV_PORT`); si la app de escritorio cayó a
   otro puerto libre, ese no está vetado. Y `ui-shots` compila y arranca la app del candidato sin sandbox
-  (por eso pide persona).
+  (por eso pide persona). `ui-shots` usa el puerto 4590; con varios worktrees comprobando a la vez, da a
+  cada uno el suyo con `JAV_FACTORY_SHOTS_PORT=48xx`.
 - **Recibos auténticos.** Solo `typecheck`, `test`, `build`, `ui-shots` (catálogo cerrado), sin shell; log
   redactado con sha256 en `.factory/jobs/<id>/logs/`. Un `skipped` o un recibo de otro candidato no cuenta.
 - **La fábrica lanza a los revisores.** `review-run <id>` ejecuta en paralelo los carriles pendientes con su

@@ -1,6 +1,7 @@
 import { walk } from "../model/tree.ts";
 import type { JavDocument, NodeProps } from "../model/types.ts";
-import { MAX_OPS_PER_BATCH, type Op } from "./ops.ts";
+import { MAX_OPS_PER_BATCH } from "./limits.ts";
+import type { Op } from "./ops.ts";
 import { chunkScaleOps, opsFromPlan } from "./scale.ts";
 
 /**

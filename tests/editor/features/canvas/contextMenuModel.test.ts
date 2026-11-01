@@ -103,3 +103,64 @@ test("seleccionar similares: ⌥⌘A, junto a Seleccionar contenedor; deshabilit
   // Con alguna capa editable, se puede (las internas se ignoran como semilla).
   assert.equal(item(buildMenu(doc, ["cta", "cta/btn-label"], noParent, true), "selectSimilar")!.disabled, undefined);
 });
+
+function docWithShapes() {
+  const base = starterDocument();
+  const page = base.pages[0]!.id;
+  return applyOps(base, [
+    { op: "insert", parent: null, page, node: { id: "vs-a", type: "rect", x: 0, y: 40000, width: 40, height: 40 } },
+    { op: "insert", parent: null, page, node: { id: "vs-b", type: "ellipse", x: 20, y: 40000, width: 40, height: 40 } },
+  ]).doc;
+}
+
+test("vectores: una sola forma ofrece Editar puntos (Enter) y Convertir en trazado (⌘E) tras Agrupar", () => {
+  const menu = buildMenu(docWithShapes(), ["vs-a"], noParent, true);
+  const edit = item(menu, "editPoints")!;
+  const flatten = item(menu, "flatten")!;
+  assert.deepEqual([edit.label, edit.keys, edit.disabled], ["Editar puntos", "Enter", undefined]);
+  assert.deepEqual([flatten.label, flatten.keys, flatten.disabled], ["Convertir en trazado", "Meta+E", undefined]);
+  const at = menu.findIndex((s) => s.some((i) => i.action === "editPoints"));
+  assert.equal(at, menu.findIndex((s) => s.some((i) => i.action === "group")) + 1);
+  assert.equal(item(menu, "union"), undefined, "con una sola capa no hay booleanas");
+});
+
+test("vectores: un trazado no se convierte; frames e hijos de instancia no se editan", () => {
+  const base = docWithShapes();
+  const doc = applyOps(base, [
+    {
+      op: "insert",
+      parent: null,
+      page: base.pages[0]!.id,
+      node: { id: "vs-path", type: "path", x: 0, y: 40100, width: 10, height: 10, paths: [{ points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }] },
+    },
+  ]).doc;
+  const menu = buildMenu(doc, ["vs-path"], noParent, true);
+  assert.ok(item(menu, "editPoints"));
+  assert.equal(item(menu, "flatten"), undefined);
+  assert.equal(item(buildMenu(doc, ["cta"], noParent, true), "editPoints"), undefined);
+  assert.equal(item(buildMenu(doc, ["cta/btn-label"], () => "cta", true), "editPoints"), undefined);
+});
+
+test("vectores: una capa bloqueada explica por qué no se edita", () => {
+  const doc = applyOps(docWithShapes(), [{ op: "update", id: "vs-a", props: { locked: true } }]).doc;
+  const menu = buildMenu(doc, ["vs-a"], noParent, true);
+  assert.equal(item(menu, "editPoints")!.disabled, "La capa está bloqueada");
+  assert.equal(item(menu, "flatten")!.disabled, "La capa está bloqueada");
+});
+
+test("booleanas: cuatro opciones con ≥ 2 capas, con sus atajos y el motivo de booleanProblem", () => {
+  const doc = docWithShapes();
+  const menu = buildMenu(doc, ["vs-a", "vs-b"], noParent, true);
+  assert.deepEqual(
+    (["union", "subtract", "intersect", "exclude"] as const).map((a) => [item(menu, a)!.label, item(menu, a)!.keys, item(menu, a)!.disabled]),
+    [
+      ["Unir selección", "Alt+Shift+U", undefined],
+      ["Restar selección", "Alt+Shift+S", undefined],
+      ["Intersecar selección", "Alt+Shift+I", undefined],
+      ["Excluir selección", "Alt+Shift+X", undefined],
+    ],
+  );
+  assert.equal(item(menu, "editPoints"), undefined);
+  assert.equal(item(buildMenu(doc, ["vs-a", "cta"], noParent, true), "union")!.disabled, "Solo formas: rectángulos, elipses, polígonos, estrellas y trazados");
+  assert.match(item(buildMenu(doc, ["vs-a", "cta/btn-label"], noParent, true), "subtract")!.disabled!, /parte de una instancia/);
+});

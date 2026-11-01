@@ -181,7 +181,7 @@ server.registerTool(
     inputSchema: {
       docId,
       query: z.string().optional().describe("Texto a buscar; puede ir vacío si filtras por type (lista todos los de ese tipo)"),
-      type: z.enum(["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance"]).optional(),
+      type: z.enum(["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance", "path", "polygon", "star"]).optional(),
       page: z.string().optional().describe('Página: id, nombre o "*" para todas; por defecto la activa'),
     },
   },
@@ -216,6 +216,8 @@ server.registerTool(
       "justify \"around\" y align \"baseline\"; constraintX/constraintY solo afectan al redimensionar en el editor. Guía: jav_get_guidelines(\"layout\").\n" +
       "- overflow \"scroll-y\" | \"scroll-x\" | \"scroll\" hace scroll en un frame de tamaño fijo; \"hidden\" recorta (igual que clip: true). Guía: jav_get_guidelines(\"layout\").\n" +
       "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
+      "- Vectores: type \"path\" con paths (subtrayectos de puntos con manejadores, o un d de SVG), viewBox, fillRule, startArrow/endArrow; \"polygon\" (pointCount) y \"star\" (pointCount, innerRadius); " +
+      "op boolean {\"op\":\"boolean\",\"operation\":\"union\",\"ids\":[\"a\",\"b\"]}. Guía: jav_get_guidelines(\"vectors\").\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,
     inputSchema: {
@@ -239,6 +241,7 @@ server.registerTool(
               "movePage",
               "duplicatePage",
               "deletePage",
+              "boolean",
             ]),
           }),
         )

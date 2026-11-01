@@ -808,3 +808,69 @@ test("export HTML: una lista scroll-y sale con overflow-y:auto y barra fina (spe
   assert.match(html, /overflow-x:hidden;overflow-y:auto;scrollbar-width:thin/);
   assert.doesNotMatch(html, /overscroll-behavior/);
 });
+
+test("export HTML: path con relleno, borde y flecha → div con clip-path:path( y <svg> (spec 020 · D3)", () => {
+  const doc = withScreen([
+    {
+      id: "v-arrow",
+      type: "path",
+      name: "Flecha <b>",
+      absolute: true,
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      viewBox: [0, 0, 100, 50],
+      fillRule: "evenodd",
+      paths: [{ points: [{ x: 0, y: 50 }, { x: 100, y: 0 }] }],
+      fill: "#FF0000",
+      stroke: { color: "#14131A", width: 2, style: "dashed" },
+      strokeCap: "round",
+      endArrow: "triangle",
+      shadow: { x: 0, y: 2, blur: 4, color: "#00000040" },
+    } as JavNode,
+  ]);
+  const html = exportHtml(doc, "t7-screen");
+  const block = html.slice(html.indexOf('data-name="Flecha &lt;b&gt;"'));
+  assert.match(block, /^data-name="Flecha &lt;b&gt;">\n/);
+  assert.match(html, /overflow:visible;filter:drop-shadow\(0px 2px 4px #00000040\)/);
+  assert.match(block, /<div aria-hidden="true" style="position:absolute;inset:0;background:#FF0000;clip-path:path\(evenodd, &quot;M0 50 L100 0&quot;\)"><\/div>/);
+  assert.match(block, /<svg width="100" height="50" viewBox="0 0 100 50" style="position:absolute;inset:0;overflow:visible" fill="none" aria-hidden="true">/);
+  assert.match(block, /<path d="M0 50 [^"]*" stroke="#14131A" stroke-width="2" stroke-linecap="round" stroke-dasharray="6 4"\/>/);
+  assert.match(block, /<path d="M100 0 [^"]* Z" fill="#14131A"\/><\/svg>/);
+  // La caja no lleva pintura propia.
+  const box = html.match(/<div style="([^"]*)" data-name="Flecha/)![1];
+  assert.doesNotMatch(box, /background|box-shadow|border-radius|outline/);
+});
+
+test("export HTML: una línea recta (alto 0) pinta un <svg> de 1 px de alto con su flecha (spec 020 · D3)", () => {
+  const doc = withScreen([
+    {
+      id: "v-hline",
+      type: "path",
+      absolute: true,
+      width: 120,
+      height: 0,
+      viewBox: [0, 0, 120, 0],
+      paths: [{ points: [{ x: 0, y: 0 }, { x: 120, y: 0 }] }],
+      stroke: { color: "#14131A", width: 2 },
+      endArrow: "triangle",
+    } as JavNode,
+  ]);
+  const html = exportHtml(doc, "t7-screen");
+  assert.match(html, /<svg width="120" height="1" viewBox="0 0 120 1" /);
+  assert.match(html, /<path d="M0 0 L116 0" stroke="#14131A" stroke-width="2"\/>/);
+  assert.match(html, /<path d="M120 0 [^"]* Z" fill="#14131A"\/><\/svg>/);
+  assert.doesNotMatch(html, /height="0"|viewBox="0 0 120 0"/);
+});
+
+test("export HTML: polígono sin borde → solo el relleno; sin pintura → div vacío", () => {
+  const doc = withScreen([
+    { id: "v-poly", type: "polygon", absolute: true, width: 40, height: 40, fill: "#00FF00" } as JavNode,
+    { id: "v-none", type: "star", absolute: true, width: 40, height: 40 } as JavNode,
+  ]);
+  const html = exportHtml(doc, "t7-screen");
+  assert.match(html, /clip-path:path\(&quot;M20 0 L/);
+  assert.equal((html.match(/<svg /g) ?? []).length, 0);
+  assert.match(html, /<div style="[^"]*overflow:visible[^"]*"><\/div>/);
+});

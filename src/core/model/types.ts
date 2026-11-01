@@ -4,7 +4,30 @@ export type Size = number | "fill" | "hug";
 /** Número literal o referencia a variable (`$jav.space.md`). */
 export type NumValue = number | string;
 
-export type NodeType = "frame" | "group" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance";
+export type NodeType = "frame" | "group" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance" | "path" | "polygon" | "star";
+
+/** Punto de un subtrayecto, en las coordenadas de `viewBox`. Manejadores relativos al punto. */
+export interface PathPoint {
+  x: number;
+  y: number;
+  /** Manejador de entrada (hacia el punto anterior), relativo. Ausente o [0,0] = sin manejador. */
+  in?: [number, number];
+  /** Manejador de salida (hacia el siguiente), relativo. */
+  out?: [number, number];
+  /** "smooth": los dos manejadores son colineales (al mover uno, el otro gira). Ausente = "corner". */
+  type?: "corner" | "smooth";
+}
+export interface SubPath {
+  /** ≥ 2 puntos (1 se acepta al entrar y se descarta al normalizar). */
+  points: PathPoint[];
+  /** Cerrado: segmento del último al primero. Ausente = abierto. */
+  closed?: boolean;
+}
+export type FillRule = "nonzero" | "evenodd";
+export type StrokeCap = "butt" | "round" | "square";
+export type StrokeJoin = "miter" | "round" | "bevel";
+/** Remate de los extremos de un subtrayecto abierto. */
+export type ArrowHead = "none" | "line" | "triangle" | "circle" | "diamond" | "bar";
 
 export type Layout = "none" | "horizontal" | "vertical";
 export type Align = "start" | "center" | "end" | "stretch" | "baseline";
@@ -189,6 +212,23 @@ export interface NodeProps {
   overrides?: Record<string, Partial<NodeProps>>;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
   theme?: Record<string, string>;
+  /** Solo path. Geometría en coordenadas de `viewBox`. */
+  paths?: SubPath[];
+  /** Solo path. Ausente = "nonzero". */
+  fillRule?: FillRule;
+  /** Solo path: [minX, minY, ancho, alto] del sistema de `paths`; se estira a width × height. */
+  viewBox?: [number, number, number, number];
+  /** polygon: lados (3–60, ausente = 3) · star: puntas (3–60, ausente = 5). */
+  pointCount?: number;
+  /** Solo star: radio interior como fracción del exterior (0.01–1). Ausente = 0.382. */
+  innerRadius?: number;
+  /** path, polygon, star. Ausente = "butt". */
+  strokeCap?: StrokeCap;
+  /** path, polygon, star. Ausente = "miter". */
+  strokeJoin?: StrokeJoin;
+  /** Solo path: remates del primer y del último punto de cada subtrayecto abierto. Ausente = "none". */
+  startArrow?: ArrowHead;
+  endArrow?: ArrowHead;
 }
 
 export interface JavNode extends NodeProps {

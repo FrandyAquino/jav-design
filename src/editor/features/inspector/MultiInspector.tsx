@@ -7,6 +7,7 @@ import { commitSizeMany, updateMany } from "../../state/constraintActions.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Field, Grid, NumberInput, Section, Segmented, SelectInput } from "../../ui/fields.tsx";
 import { AlignRow } from "./AlignRow.tsx";
+import { BooleanRow, hasBooleanShapes } from "./BooleanRow.tsx";
 import { opacityPatch } from "./appearanceModel.ts";
 import { MIXED, MIXED_LABEL, multiState, placeholderOf, sharedNumber, sharedRadius, sharedValue, shown } from "./multiModel.ts";
 import { BLEND_OPTIONS } from "./paintModel.ts";
@@ -53,6 +54,7 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
           {summary}
         </p>
         <AlignRow />
+        {hasBooleanShapes(doc, ids) && <BooleanRow />}
         <button
           type="button"
           className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi motion-reduce:transition-none"

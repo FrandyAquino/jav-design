@@ -1,4 +1,4 @@
-import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
+import type { JavDocument, JavNode, JavPage, NodeType } from "../model/types.ts";
 
 /** Transport patches describe authoritative document data, not commands to replay.
  * Child order is an ID list, so moving/inserting nodes never retransmits sibling images.
@@ -65,7 +65,12 @@ export function createDocumentDelta(before: JavDocument, after: JavDocument): Do
 }
 
 const forbidden = new Set(["__proto__", "prototype", "constructor"]);
-const nodeTypes = new Set(["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance"]);
+// Un registro por tipo (no una lista): añadir un NodeType sin listarlo aquí no compila.
+const NODE_TYPE_KEYS: Record<NodeType, true> = {
+  frame: true, group: true, rect: true, ellipse: true, text: true, image: true, icon: true, instance: true,
+  path: true, polygon: true, star: true,
+};
+const nodeTypes: ReadonlySet<string> = new Set(Object.keys(NODE_TYPE_KEYS));
 function change(value: unknown, update: ValueChange, depth = 0): unknown {
   if (!Array.isArray(update.path) || update.path.some((key) => typeof key !== "string" || forbidden.has(key))) throw new Error("ruta de cambio inválida");
   if (depth === update.path.length) return "remove" in update ? undefined : update.value;

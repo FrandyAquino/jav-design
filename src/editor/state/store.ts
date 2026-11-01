@@ -2,9 +2,31 @@ import { create } from "zustand";
 import type { ProviderCapabilities } from "../../core/agents/settings.ts";
 import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
 import type { JavDocument, NodeProps } from "../../core/model/types.ts";
+import type { PointRef } from "../../core/operations/pathEdit.ts";
 import { openPage } from "../services/net.ts";
 
-export type Tool = "select" | "frame" | "rect" | "ellipse" | "text" | "scale" | "interact" | "hand";
+/** Formas de la barra «Formas» (spec 020 · D8). */
+export type ShapeTool = "rect" | "line" | "arrow" | "ellipse" | "polygon" | "star";
+export const SHAPE_TOOLS: readonly ShapeTool[] = ["rect", "line", "arrow", "ellipse", "polygon", "star"];
+export const isShapeTool = (tool: string): tool is ShapeTool => (SHAPE_TOOLS as readonly string[]).includes(tool);
+
+export type Tool = "select" | "frame" | "text" | "scale" | "interact" | "hand" | "pen" | ShapeTool;
+
+/** Edición de puntos de un vector: capa, puntos seleccionados y sub-modo (Mover / Pluma). */
+export interface PathEditState {
+  id: string;
+  points: PointRef[];
+  mode: "move" | "pen";
+}
+
+function loadLastShape(): ShapeTool {
+  try {
+    const saved = localStorage.getItem("jav.lastShape");
+    return saved && isShapeTool(saved) ? saved : "rect";
+  } catch {
+    return "rect";
+  }
+}
 
 export interface Camera {
   x: number;
@@ -113,6 +135,7 @@ export function enterPage(state: Pick<EditorState, "docId" | "pageId" | "camera"
     selection: [],
     hover: null,
     editingText: null,
+    pathEdit: null,
     patches: {},
     fitTarget: null,
     ...(camera ? { camera } : { fitRequest: state.fitRequest + 1 }),
@@ -148,6 +171,10 @@ interface EditorState {
   selection: string[];
   hover: string | null;
   tool: Tool;
+  /** Última forma elegida en «Formas» (el botón principal de la barra la repite). */
+  lastShape: ShapeTool;
+  /** Modo edición de puntos; null = normal. Cambiar de herramienta, selección o página sale. */
+  pathEdit: PathEditState | null;
   camera: Camera;
   editingText: string | null;
   /** Cambios locales en curso (arrastre, redimensionado) antes de confirmarlos al servidor. */
@@ -193,6 +220,7 @@ interface EditorState {
   setSelection: (ids: string[]) => void;
   setHover: (id: string | null) => void;
   setTool: (tool: Tool) => void;
+  setPathEdit: (pathEdit: PathEditState | null) => void;
   setCamera: (camera: Camera) => void;
   setEditingText: (id: string | null) => void;
   setPatches: (patches: Record<string, Partial<NodeProps>>) => void;
@@ -213,6 +241,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   selection: [],
   hover: null,
   tool: "select",
+  lastShape: loadLastShape(),
+  pathEdit: null,
   camera: { x: 80, y: 80, zoom: 0.6 },
   editingText: null,
   patches: {},
@@ -243,10 +273,23 @@ export const useEditor = create<EditorState>((set, get) => ({
     openPage(pageId);
   },
   setStage: (pageId) => set((s) => ({ stage: pageId ? { pageId, nonce: (s.stage?.nonce ?? 0) + 1 } : null })),
-  setSelection: (selection) => set({ selection }),
+  // Cambiar la selección (salvo a la propia capa en edición) saca del modo edición de puntos.
+  setSelection: (selection) =>
+    set((s) => (s.pathEdit && !(selection.length === 1 && selection[0] === s.pathEdit.id) ? { selection, pathEdit: null } : { selection })),
   setHover: (hover) => set({ hover }),
   // Interactuar no pinta hover: se limpia al entrar para que no quede una caja colgada.
-  setTool: (tool) => set(tool === "interact" ? { tool, hover: null } : { tool }),
+  // Elegir una forma la recuerda; cualquier cambio de herramienta sale de la edición de puntos.
+  setTool: (tool) => {
+    if (isShapeTool(tool)) {
+      try {
+        localStorage.setItem("jav.lastShape", tool);
+      } catch {
+        // Sin almacenamiento: se recuerda solo en esta sesión.
+      }
+    }
+    set({ tool, pathEdit: null, ...(tool === "interact" ? { hover: null } : {}), ...(isShapeTool(tool) ? { lastShape: tool } : {}) });
+  },
+  setPathEdit: (pathEdit) => set({ pathEdit }),
   setCamera: (camera) => {
     set({ camera });
     // Se guarda al rato (no en cada rueda) y siempre al salir de la página (`enterPage`).

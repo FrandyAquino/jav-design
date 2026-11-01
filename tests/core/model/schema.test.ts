@@ -462,3 +462,127 @@ test("padding: una forma no admitida dice qué formas valen (no «Invalid input�
   assert.deepEqual(parseUpdateProps({ padding: [0, 64] }), { padding: [0, 64] });
   assert.deepEqual(parseUpdateProps({ padding: "$space" }), { padding: "$space" });
 });
+
+// ——— Vectores (spec 020 · D1) ———
+
+const line = (n = 2) => Array.from({ length: n }, (_, i) => ({ x: i, y: i }));
+
+test("insert de path, polygon y star válidos", () => {
+  const p = parseNodeInput({
+    type: "path", width: 24, height: 24, viewBox: [0, 0, 24, 24], fillRule: "evenodd", strokeCap: "round", strokeJoin: "round",
+    startArrow: "none", endArrow: "triangle",
+    paths: [{ points: [{ x: 12, y: 2, out: [4, 0], type: "smooth", in: [-4, 0] }, { x: 22, y: 22 }, { x: 2, y: 22 }], closed: true }],
+  });
+  assert.equal(p.type, "path");
+  assert.equal(p.paths?.[0].points[0].type, "smooth");
+  assert.equal(parseNodeInput({ type: "polygon", pointCount: 6, radius: 4 }).pointCount, 6);
+  assert.equal(parseNodeInput({ type: "star", pointCount: 5, innerRadius: 0.382, radius: "$r" }).innerRadius, 0.382);
+  // Un subtrayecto de un punto se acepta al entrar (se descarta al normalizar).
+  assert.doesNotThrow(() => parseNodeInput({ type: "path", paths: [{ points: [{ x: 0, y: 0 }] }] }));
+});
+
+test("insert de path sin paths, con hijos o con claves de otro tipo", () => {
+  assert.throws(() => parseNodeInput({ type: "path", width: 10, height: 10 }), { message: 'node: un path necesita "paths"' });
+  assert.throws(() => parseNodeInput({ type: "star", children: [] }), /solo los frames y los grupos pueden tener children/);
+  assert.throws(
+    () => parseNodeInput({ type: "star", layout: "horizontal" }, "op[0].node"),
+    { message: 'op[0].node: un star no admite "layout": los vectores no tienen auto layout ni hijos' },
+  );
+  assert.throws(() => parseNodeInput({ type: "rect", paths: [{ points: line() }] }), { message: 'node: "paths" solo vale en nodos path' });
+  assert.throws(() => parseNodeInput({ type: "frame", pointCount: 5 }), /"pointCount" solo vale en nodos polygon y star/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: line() }], width: "fill" }), { message: 'node: width: un path necesita un número (no "fill" ni "hug")' });
+  assert.throws(() => parseNodeInput({ type: "polygon", radius: [1, 2, 3, 4] }), { message: "node: un polygon admite un solo radio" });
+  // Dentro de los hijos de un frame, con su ruta.
+  assert.throws(() => parseNodeInput({ type: "frame", children: [{ type: "path" }] }), /node\.children\[0\]: un path necesita "paths"/);
+});
+
+test("límites de la geometría", () => {
+  const many = Array.from({ length: 5001 }, (_, i) => ({ x: i % 100, y: 0 }));
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: many }] }), /node\.paths: máximo 5000 puntos por trazado \(hay 5001\)/);
+  assert.doesNotThrow(() => parseNodeInput({ type: "path", paths: [{ points: many.slice(0, 5000) }] }));
+  const subs = Array.from({ length: 101 }, () => ({ points: line() }));
+  assert.throws(() => parseNodeInput({ type: "path", paths: subs }), /máximo 100 subtrayectos/);
+  assert.doesNotThrow(() => parseNodeInput({ type: "path", paths: subs.slice(0, 100) }));
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: [{ x: 1e6, y: 0 }, { x: 0, y: 0 }] }] }), /coordenada inválida/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: [{ x: 0, y: 0, out: [0, -1e6] }, { x: 0, y: 0 }] }] }), /coordenada inválida/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: line() }], viewBox: [0, 0, 1e6, 1] }), /coordenada inválida/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: line() }], viewBox: [0, 0, -1, 1] }), /viewBox/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [] }), /entre 1 y 100 subtrayectos/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: [] }] }), /necesita una lista de puntos/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: [{ x: 0, y: 0, z: 1 }] }] }), /z/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: [{ x: "$a", y: 0 }] }] }), /coordenada inválida/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: [{ x: Number.NaN, y: 0 }] }] }), /coordenada inválida/);
+  assert.throws(() => parseNodeInput({ type: "polygon", pointCount: 2 }), /pointCount: un entero entre 3 y 60/);
+  assert.throws(() => parseNodeInput({ type: "star", pointCount: 61 }), /pointCount: un entero entre 3 y 60/);
+  assert.throws(() => parseNodeInput({ type: "star", pointCount: 5.5 }), /pointCount/);
+  assert.doesNotThrow(() => parseNodeInput({ type: "star", pointCount: 60 }));
+  assert.throws(() => parseNodeInput({ type: "star", innerRadius: 0 }), /innerRadius/);
+  assert.throws(() => parseNodeInput({ type: "star", innerRadius: 1.5 }), /innerRadius/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: line() }], fillRule: "odd" }), /fillRule/);
+  assert.throws(() => parseNodeInput({ type: "path", paths: [{ points: line() }], endArrow: "arrow" }), /triangle/);
+});
+
+test("update de vectores: el esquema valida los valores (las claves por tipo, vectorPropProblem en applyOps)", () => {
+  assert.deepEqual(parseUpdateProps({ pointCount: 8, innerRadius: null }), { pointCount: 8, innerRadius: null });
+  assert.throws(() => parseUpdateProps({ pointCount: 61 }), /props\.pointCount/);
+  assert.throws(() => parseUpdateProps({ paths: [{ points: [{ x: 2e5, y: 0 }] }] }), /props\.paths/);
+});
+
+const comp = (): JavNode => ({
+  id: "card", type: "frame", reusable: true,
+  children: [
+    { id: "card-star", type: "star", width: 20, height: 20, pointCount: 5 },
+    { id: "card-box", type: "rect", width: 20, height: 20 },
+  ],
+});
+
+test("overrides con claves por tipo del destino (validateDocument)", () => {
+  const ok = doc([comp(), { id: "i", type: "instance", ref: "card", overrides: { "card-star": { pointCount: 7 }, "card-box": { radius: [1, 2, 3, 4] } } }]);
+  assert.doesNotThrow(() => validateDocument(ok));
+  const bad = doc([comp(), { id: "i", type: "instance", ref: "card", overrides: { "card-star": { radius: [1, 2, 3, 4] } } }]);
+  assert.throws(() => validateDocument(bad), /overrides\.card-star: un star admite un solo radio/);
+  const bad2 = doc([comp(), { id: "i", type: "instance", ref: "card", overrides: { "card-box": { innerRadius: 0.5 } } }]);
+  assert.throws(() => validateDocument(bad2), /overrides\.card-box: "innerRadius" solo vale en nodos star/);
+});
+
+test("repairDocument quita las claves que el tipo no admite y los paths inválidos", () => {
+  const d = doc([
+    comp(),
+    {
+      id: "f", type: "frame", children: [
+        { id: "s1", type: "star", layout: "horizontal", width: "fill", radius: [1, 2, 3, 4], pointCount: 99, name: "Estrella" } as JavNode,
+        { id: "p1", type: "path", width: 10, height: 10, paths: [{ points: [{ x: 1e9, y: 0 }] }] } as JavNode,
+        { id: "r1", type: "rect", paths: [{ points: line() }], strokeCap: "round" } as JavNode,
+      ],
+    },
+    { id: "i", type: "instance", ref: "card", overrides: { "card-star": { layout: "vertical", pointCount: 6 }, "card-box": { viewBox: [0, 0, 1, 1] } } } as JavNode,
+  ]);
+  const dropped = repairDocument(d);
+  assert.deepEqual(dropped.sort(), [
+    "i/card-box.viewBox", "i/card-star.layout", "p1.paths", "r1.paths", "r1.strokeCap", "s1.layout", "s1.pointCount", "s1.radius", "s1.width",
+  ].sort());
+  // Un path sin paths (reparado) se puede abrir: se pinta vacío.
+  assert.doesNotThrow(() => validateDocument(d));
+  const [, frame, inst] = d.pages[0].children;
+  assert.deepEqual(frame.children?.[0], { id: "s1", type: "star", name: "Estrella" });
+  assert.deepEqual(inst.overrides, { "card-star": { pointCount: 6 } });
+});
+
+test("un documento con vectores válidos valida y repairDocument no lo cambia", () => {
+  const d = doc([{
+    id: "f", type: "frame", children: [
+      { id: "p", type: "path", x: 0, y: 0, width: 24, height: 0, viewBox: [0, 0, 24, 0], strokeCap: "round", endArrow: "line", stroke: { color: "#000", width: 2 }, paths: [{ points: [{ x: 0, y: 0 }, { x: 24, y: 0 }] }] },
+      { id: "g", type: "polygon", width: 40, height: 40, pointCount: 6, radius: 2, fill: "#f00" },
+      { id: "s", type: "star", width: 40, height: 40, innerRadius: 0.5, strokeJoin: "round" },
+    ],
+  }]);
+  const before = structuredClone(d);
+  validateDocument(d);
+  assert.deepEqual(repairDocument(d), []);
+  assert.deepEqual(d, before);
+});
+
+test("validateDocument rechaza claves de otro tipo en un vector guardado", () => {
+  assert.throws(() => validateDocument(doc([{ id: "s", type: "star", gap: 4 } as JavNode])), /pages\[0\]\.children\[0\]: un star no admite "gap"/);
+  assert.throws(() => validateDocument(doc([{ id: "r", type: "rect", fillRule: "evenodd" } as JavNode])), /"fillRule" solo vale en nodos path/);
+});

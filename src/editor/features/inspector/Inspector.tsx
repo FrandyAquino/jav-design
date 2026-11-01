@@ -10,6 +10,7 @@ import { nodeEl } from "../../lib/dom.ts";
 import { sendOps, showError, updateNode } from "../../services/net.ts";
 import { commitSize, setAbsolute } from "../../state/constraintActions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
+import { enterPathEdit } from "../../state/vectorActions.ts";
 import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
@@ -27,6 +28,8 @@ import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
 import { TransformRow } from "./TransformRow.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
+import { VectorSection } from "./VectorSection.tsx";
+import { isShape } from "./vectorModel.ts";
 import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
@@ -81,7 +84,10 @@ export function Inspector() {
 
 function DesignTab() {
   const doc = useEditor((s) => s.doc);
-  const selection = useEditor((s) => s.selection);
+  const rawSelection = useEditor((s) => s.selection);
+  // Tras deshacer (o un borrado de otro lado) la selección puede apuntar a capas que ya no existen: se ignoran
+  // y, si no queda ninguna, se muestra el panel de la página en vez de un Inspector en blanco.
+  const selection = useMemo(() => (doc ? rawSelection.filter((id) => findResolved(doc, id)) : rawSelection), [doc, rawSelection]);
   if (!doc) return null;
   if (selection.length === 0) return <PagePanel />;
   if (selection.length > 1) return <MultiInspector key={selection.join(",")} ids={selection} />;
@@ -114,6 +120,9 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const painted = node.type !== "text" && node.type !== "icon" && !isGroup;
   // Modos efectivos del nodo (incluido su `theme`): las muestras de color resuelven `$variable` en ellos.
   const modes = useMemo(() => modesAt(doc, id), [doc, id]);
+  // Vectores (spec 020 · D13): W/H numéricos, sección propia y pintura como una forma.
+  const vector = isShape(node.type);
+  const size = (axis: "width" | "height") => node[axis];
   const themable = isFrame || isGroup || source?.type === "instance";
 
   return (
@@ -143,18 +152,21 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
             <NumberInput label="Y" value={node.y ?? 0} onCommit={(v) => typeof v === "number" && commit({ y: v })} />
           </Grid>
         )}
-        {isGroup ? (
+        {isGroup || vector ? (
+          <>
           <Grid>
             {(["width", "height"] as const).map((axis) => (
               <NumberInput
                 key={axis}
                 label={axis === "width" ? "W" : "H"}
-                title={GROUP_SIZE_TIP}
-                value={Math.round(axis === "width" ? measuredW : measuredH)}
+                title={isGroup ? GROUP_SIZE_TIP : undefined}
+                value={Math.round(vector && typeof size(axis) === "number" ? (size(axis) as number) : axis === "width" ? measuredW : measuredH)}
                 onCommit={(v) => typeof v === "number" && commitSize(id, axis, v)}
               />
             ))}
           </Grid>
+          {vector && <SizeLimitsRow id={id} node={node} />}
+          </>
         ) : (
           <>
             <SizeInput label="W" value={node.width ?? defaultSize(node, "width")} measured={measuredW} noFill={inGroup} onCommit={(v) => commitSize(id, "width", v)} />
@@ -164,6 +176,8 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         )}
         <TransformRow id={id} node={node} />
       </Section>
+
+      {vector && <VectorSection id={id} node={node} onEditPoints={() => enterPathEdit(id)} />}
 
       {source && showConstraints(doc, id) && <ConstraintsSection id={id} node={source} />}
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JavValidationError, parseNodeInput, parseUpdateProps, repairDocument, validateDocument } from "../../../src/core/model/schema.ts";
 import { expandInstance } from "../../../src/core/render/resolve.ts";
-import { nodeStyle, strokeShadows, strokeSides, withSides } from "../../../src/core/render/style.ts";
+import { nodeLayers, nodeStyle, strokeShadows, strokeSides, withSides } from "../../../src/core/render/style.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
 function doc(children: JavNode[] = []): JavDocument {
@@ -444,4 +444,52 @@ test("instancia con scroll: la raíz expandida lleva el CSS del modo (override d
   const s = nodeStyle(d, inst, "root");
   assert.equal(s.overflowY, "auto");
   assert.equal(s.scrollbarWidth, "thin");
+});
+
+test("020 · vector: caja sin pintura (fondo, radio, bordes, sombras) y overflow visible", () => {
+  const node = {
+    id: "v",
+    type: "star",
+    x: 10,
+    y: 20,
+    width: 100,
+    height: 80,
+    radius: 6,
+    fill: "#ff0000",
+    stroke: [{ color: "#000000", width: 2 }, { color: "#111111", width: 1, style: "dashed" }],
+    shadow: [{ x: 0, y: 4, blur: 8, spread: 3, color: "#00000040" }, { x: 1, y: 1, blur: 1, color: "#ff0000", inset: true }],
+    blur: 2,
+    backdropBlur: 10,
+    blendMode: "multiply",
+    opacity: 0.5,
+    rotation: 30,
+  } as unknown as JavNode;
+  const s = nodeStyle(doc(), node, "root");
+  for (const k of ["background", "borderRadius", "boxShadow", "outline", "outlineOffset", "border", "backdropFilter", "isolation"]) assert.equal(s[k], undefined, k);
+  assert.equal(s.overflow, "visible");
+  assert.equal(s.filter, "drop-shadow(0px 4px 8px #00000040) blur(2px)");
+  assert.equal(s.mixBlendMode, "multiply");
+  assert.equal(s.opacity, 0.5);
+  assert.equal(s.width, "100px");
+  assert.equal(s.left, "10px");
+  assert.equal(s.position, "absolute");
+  assert.match(String(s.transform), /rotate\(30deg\)/);
+});
+
+test("020 · vector: overflow visible aunque traiga clip; modo capas → isolation; nodeLayers null", () => {
+  const path = {
+    id: "p",
+    type: "path",
+    width: 10,
+    height: 10,
+    clip: true,
+    paths: [{ points: [{ x: 0, y: 0 }, { x: 10, y: 10 }] }],
+    fill: [{ type: "image", src: "https://example.com/a.png", opacity: 0.5 }],
+  } as unknown as JavNode;
+  const s = nodeStyle(doc(), path, "horizontal");
+  assert.equal(s.overflow, "visible");
+  assert.equal(s.isolation, "isolate");
+  assert.equal(s.flexShrink, 0);
+  assert.equal(nodeLayers(doc(), path, "root"), null);
+  assert.equal(nodeStyle(doc(), { id: "q", type: "polygon", width: 10, height: 10 } as JavNode, "root").filter, undefined);
 });

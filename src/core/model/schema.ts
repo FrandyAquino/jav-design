@@ -4,6 +4,8 @@ import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from 
 import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES } from "./paints.ts";
 import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeStopColor, isSafeText, isSafeThemeId, isSafeThemeName } from "./safe.ts";
 import { disallowedGroupKeys, groupPropProblem } from "./group.ts";
+import { isPathDataError, parsePathData } from "./path.ts";
+import { disallowedVectorKeys, MAX_COORD, MAX_PATH_DATA, MAX_PATH_POINTS, MAX_POINT_COUNT, MAX_SUBPATHS, MIN_INNER_RADIUS, MIN_POINT_COUNT, pathPointTotal, vectorPropProblem } from "./vector.ts";
 import { walk } from "./tree.ts";
 import { BLEND_MODES } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
@@ -206,7 +208,37 @@ export const ROTATION_MESSAGE = "rotation inválido: grados entre -360 y 360 (po
 // z.number de zod 4 ya rechaza NaN e Infinity (con el mismo mensaje).
 const rotation = z.number({ error: ROTATION_MESSAGE }).min(-360, ROTATION_MESSAGE).max(360, ROTATION_MESSAGE);
 
-export const NODE_TYPES = ["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance"] as const;
+export const NODE_TYPES = ["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance", "path", "polygon", "star"] as const satisfies readonly NodeType[];
+
+// Geometría de vectores (spec 020 · D1): números puros, sin $variables (no hay ruta a CSS).
+const COORD_MESSAGE = `coordenada inválida: un número entre -${MAX_COORD} y ${MAX_COORD}`;
+const coord = z.number({ error: COORD_MESSAGE }).finite(COORD_MESSAGE).min(-MAX_COORD, COORD_MESSAGE).max(MAX_COORD, COORD_MESSAGE);
+const HANDLE_MESSAGE = "manejador inválido: usa [dx, dy]";
+const handle = z.tuple([coord, coord], { error: HANDLE_MESSAGE });
+const pathPoint = z
+  .object({ x: coord, y: coord, in: handle.optional(), out: handle.optional(), type: z.enum(["corner", "smooth"], { error: 'type: usa "corner" o "smooth"' }).optional() })
+  .strict();
+const POINTS_MESSAGE = "un subtrayecto necesita una lista de puntos {x, y}";
+const subPath = z
+  .object({ points: z.array(pathPoint, { error: POINTS_MESSAGE }).min(1, POINTS_MESSAGE), closed: z.boolean().optional() })
+  .strict();
+const SUBPATHS_MESSAGE = `entre 1 y ${MAX_SUBPATHS} subtrayectos`;
+const pathsSchema = z
+  .array(subPath, { error: 'usa una lista de subtrayectos [{ points: [{x, y}, …], closed? }]' })
+  .min(1, SUBPATHS_MESSAGE)
+  .max(MAX_SUBPATHS, `máximo ${MAX_SUBPATHS} subtrayectos por trazado`)
+  .superRefine((paths, ctx) => {
+    const total = pathPointTotal(paths);
+    if (total > MAX_PATH_POINTS) ctx.addIssue({ code: "custom", message: `máximo ${MAX_PATH_POINTS} puntos por trazado (hay ${total})` });
+  });
+const VIEWBOX_MESSAGE = "viewBox: usa [minX, minY, ancho, alto] con ancho y alto ≥ 0";
+const viewBox = z
+  .tuple([coord, coord, coord, coord], { error: VIEWBOX_MESSAGE })
+  .refine((v) => v[2] >= 0 && v[3] >= 0, VIEWBOX_MESSAGE);
+const POINT_COUNT_MESSAGE = `pointCount: un entero entre ${MIN_POINT_COUNT} y ${MAX_POINT_COUNT}`;
+const INNER_RADIUS_MESSAGE = `innerRadius: entre ${MIN_INNER_RADIUS} y 1 (fracción del radio exterior)`;
+const ARROW_MESSAGE = "usa none, line, triangle, circle, diamond o bar";
+const arrowHead = z.enum(["none", "line", "triangle", "circle", "diamond", "bar"], { error: ARROW_MESSAGE });
 
 export const propsShape = {
   name: z.string(),
@@ -264,6 +296,15 @@ export const propsShape = {
   // Los overrides se validan con las mismas reglas que las props (ver OverridePatchSchema).
   overrides: z.record(overrideKey, z.record(z.string().refine(notReserved, "clave reservada"), z.unknown())),
   theme: themeTheme,
+  paths: pathsSchema,
+  fillRule: z.enum(["nonzero", "evenodd"], { error: "fillRule: usa nonzero o evenodd" }),
+  viewBox,
+  pointCount: z.number({ error: POINT_COUNT_MESSAGE }).int(POINT_COUNT_MESSAGE).min(MIN_POINT_COUNT, POINT_COUNT_MESSAGE).max(MAX_POINT_COUNT, POINT_COUNT_MESSAGE),
+  innerRadius: z.number({ error: INNER_RADIUS_MESSAGE }).min(MIN_INNER_RADIUS, INNER_RADIUS_MESSAGE).max(1, INNER_RADIUS_MESSAGE),
+  strokeCap: z.enum(["butt", "round", "square"], { error: "strokeCap: usa butt, round o square" }),
+  strokeJoin: z.enum(["miter", "round", "bevel"], { error: "strokeJoin: usa miter, round o bevel" }),
+  startArrow: arrowHead,
+  endArrow: arrowHead,
 };
 
 type PropKey = keyof typeof propsShape;
@@ -336,8 +377,16 @@ function checkReservedOverrides(raw: unknown, where: string) {
 }
 
 export function parseNodeInput(raw: unknown, where = "node"): NodeInput {
+  return parseNode(raw, where, false);
+}
+
+/**
+ * `stored`: nodo ya guardado (validateDocument). Un `path` guardado puede no tener `paths` (repairDocument
+ * borra uno inválido y el nodo se pinta vacío); uno nuevo (insert/replace) sí lo necesita.
+ */
+function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   checkReservedOverrides(raw, where);
-  const head = NodeHeadSchema.safeParse(raw);
+  const head = NodeHeadSchema.safeParse(stored ? raw : withPathData(raw, where));
   if (!head.success) throw new JavValidationError(formatIssues(head.error, where));
   const { children, ...rest } = head.data;
   const type = rest.type as NodeType;
@@ -348,12 +397,56 @@ export function parseNodeInput(raw: unknown, where = "node"): NodeInput {
     const problem = groupPropProblem(rest);
     if (problem) throw new JavValidationError(`${where}: ${problem}`);
   }
+  if (type !== "group") {
+    const problem = vectorPropProblem(type, rest);
+    if (problem) throw new JavValidationError(`${where}: ${problem}`);
+  }
+  if (type === "path" && !stored && rest.paths === undefined) {
+    throw new JavValidationError(`${where}: un path necesita "paths"`);
+  }
   if (type === "instance" && !rest.ref) {
     throw new JavValidationError(`${where}: una instancia necesita "ref" con el id del componente`);
   }
   const node = rest as NodeInput;
-  if (children) node.children = children.map((c, i) => parseNodeInput(c, `${where}.children[${i}]`));
+  if (children) node.children = children.map((c, i) => parseNode(c, `${where}.children[${i}]`, stored));
   return node;
+}
+
+/** `d` de SVG → subtrayectos, con los topes del esquema; errores con la ruta (`node.paths: SVG inválido…`). */
+function pathsFromData(d: string, where: string): unknown {
+  try {
+    return parsePathData(d, { maxLength: MAX_PATH_DATA, maxPoints: MAX_PATH_POINTS, maxSubpaths: MAX_SUBPATHS });
+  } catch (e) {
+    if (isPathDataError(e)) throw new JavValidationError(`${where}.paths: ${e.message}`);
+    throw e;
+  }
+}
+
+/**
+ * Spec 020 · D5: en `insert`, `replace`, `update` y overrides, `paths` acepta también un `d` de SVG que se
+ * convierte aquí, antes de validar; se guarda siempre la forma estructurada. Copia lo que cambia: nunca
+ * muta la entrada. Lo que no es un objeto o no trae un `d` sale tal cual (el esquema dará el error).
+ */
+function withPathData(raw: unknown, where: string): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const input = raw as Record<string, unknown>;
+  let out: Record<string, unknown> | null = null;
+  if (typeof input.paths === "string") out = { ...input, paths: pathsFromData(input.paths, where) };
+  const overrides = input.overrides;
+  if (overrides && typeof overrides === "object" && !Array.isArray(overrides)) {
+    let patched: Record<string, unknown> | null = null;
+    for (const [key, patch] of Object.entries(overrides)) {
+      if (!patch || typeof patch !== "object" || typeof (patch as Record<string, unknown>).paths !== "string") continue;
+      patched ??= { ...overrides };
+      // defineProperty: la clave viene del agente (las reservadas ya las rechazó checkReservedOverrides).
+      Object.defineProperty(patched, key, {
+        value: { ...patch, paths: pathsFromData((patch as { paths: string }).paths, `${where}.overrides.${key}`) },
+        enumerable: true, writable: true, configurable: true,
+      });
+    }
+    if (patched) out = { ...(out ?? input), overrides: patched };
+  }
+  return out ?? raw;
 }
 
 export function parseUpdateProps(raw: unknown, where = "props"): Record<string, unknown> {
@@ -361,7 +454,7 @@ export function parseUpdateProps(raw: unknown, where = "props"): Record<string, 
     throw new JavValidationError(`${where}: no se puede cambiar type, id ni children con update; usa replace o insert`);
   }
   checkReservedOverrides(raw, where);
-  const parsed = UpdatePropsSchema.safeParse(raw);
+  const parsed = UpdatePropsSchema.safeParse(withPathData(raw, where));
   if (!parsed.success) throw new JavValidationError(formatIssues(parsed.error, where));
   return parsed.data;
 }
@@ -634,18 +727,28 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
       }
     }
   };
-  const visit = (node: JavNode) => {
-    clean(node as unknown as Record<string, unknown>, node.id);
-    if (node.type === "group") {
-      for (const key of disallowedGroupKeys(node)) {
-        delete (node as unknown as Record<string, unknown>)[key];
-        dropped.push(`${node.id}.${key}`);
-      }
+  const dropKeys = (target: Record<string, unknown>, keys: string[], where: string) => {
+    for (const key of keys) {
+      delete target[key];
+      dropped.push(`${where}.${key}`);
     }
+  };
+  // Tipo de cada nodo por id (únicos en todo el documento, también dentro de componentes): resuelve a qué
+  // tipo apunta un override `hijo` o `instancia/hijo` para quitarle las claves que su tipo no admite.
+  const typeOf = nodeTypesById(pages);
+  const visit = (node: JavNode) => {
+    const target = node as unknown as Record<string, unknown>;
+    clean(target, node.id);
+    if (node.type === "group") dropKeys(target, disallowedGroupKeys(node), node.id);
+    else dropKeys(target, disallowedVectorKeys(node.type, node), node.id);
     repairNodeTheme(doc.themes, node, node.id, dropped);
     for (const [child, patch] of Object.entries(node.overrides ?? {})) {
       clean(patch, `${node.id}/${child}`);
-      if (repairNodeTheme(doc.themes, patch, `${node.id}/${child}`, dropped) && Object.keys(patch).length === 0) {
+      const childType = overrideTarget(typeOf, child);
+      const wrongKeys = childType && childType !== "group" ? disallowedVectorKeys(childType, patch) : [];
+      dropKeys(patch, wrongKeys, `${node.id}/${child}`);
+      const themeDropped = repairNodeTheme(doc.themes, patch, `${node.id}/${child}`, dropped);
+      if ((themeDropped || wrongKeys.length > 0) && Object.keys(patch).length === 0) {
         delete node.overrides![child];
       }
     }
@@ -655,6 +758,23 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   for (const page of pages) if (Array.isArray(page.children)) page.children.forEach(visit);
   return dropped;
 }
+
+/**
+ * Tipo de cada nodo por id (únicos en todo el documento, también dentro de componentes). Resuelve a qué tipo
+ * apunta un override `hijo` o `instancia/hijo` (su último segmento) para comprobar las claves por tipo.
+ */
+export function nodeTypesById(pages: readonly JavPage[]): Map<string, string> {
+  const types = new Map<string, string>();
+  for (const page of pages) {
+    if (!Array.isArray(page.children)) continue;
+    walk(page.children, (n) => {
+      if (n && typeof n.id === "string" && typeof n.type === "string" && !types.has(n.id)) types.set(n.id, n.type);
+    });
+  }
+  return types;
+}
+
+export const overrideTarget = (types: ReadonlyMap<string, string>, key: string): string | undefined => types.get(key.slice(key.lastIndexOf("/") + 1));
 
 /** Solo `type`, `value` y `description`: lo que decide si una variable se conserva al reparar. */
 function baseVariable(v: object): Record<string, unknown> {
@@ -843,11 +963,17 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
     const { children, id, ...rest } = node as JavNode;
     if (typeof id !== "string" || !/^[\w-]+$/.test(id)) throw new JavValidationError(`${path}: id inválido`);
     if (reservedSegment(id)) throw new JavValidationError(`${path}: ${reservedKeyMessage(id)}`);
-    const parsed = parseNodeInput({ ...rest, id }, path);
+    const parsed = parseNode({ ...rest, id }, path, true);
     checkTheme(parsed.theme, path);
-    for (const [child, patch] of Object.entries(parsed.overrides ?? {})) checkTheme(patch.theme, `${path}.overrides.${child}`);
+    for (const [child, patch] of Object.entries(parsed.overrides ?? {})) {
+      checkTheme(patch.theme, `${path}.overrides.${child}`);
+      const childType = overrideTarget(typeOf, child);
+      const problem = childType && childType !== "group" ? vectorPropProblem(childType, patch) : null;
+      if (problem) throw new JavValidationError(`${path}.overrides.${child}: ${problem}`);
+    }
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
   };
+  const typeOf = nodeTypesById(doc.pages.filter(isPageObject));
   const pageIds = new Map<string, string>();
   const names = new Map<string, string>();
   doc.pages.forEach((page: unknown, i) => {

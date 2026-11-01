@@ -7,6 +7,8 @@ import { locate } from "../model/tree.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type ThemeModes } from "../model/types.ts";
 import { googleFont } from "../render/googleFonts.ts";
+import { fmt as num } from "../model/path.ts";
+import { VECTOR_SVG_BASE, vectorRender, type VectorRender } from "../render/vector.ts";
 import { fontFaceCss, fontUsage, googleEntries, googleHref, isDocumentFamily } from "./fonts.ts";
 
 const LUCIDE_CDN = "https://unpkg.com/lucide@1.62.0/dist/umd/lucide.min.js";
@@ -77,6 +79,11 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     const icon = canonicalIcon(concrete.icon) ?? FALLBACK_ICON;
     return `${indent}<div style="${escapeHtml(style)}"${name}><i data-lucide="${escapeHtml(icon)}" style="width:100%;height:100%"></i></div>`;
   }
+  if (concrete.type === "path" || concrete.type === "polygon" || concrete.type === "star") {
+    const v = vectorRender(doc, concrete, modes);
+    const inner = v ? vectorHtml(v, indent + "  ") : "";
+    return inner ? `${indent}${open}\n${inner}\n${indent}</${tag}>` : `${indent}${open}</${tag}>`;
+  }
   // Modo capas (spec 012, D3): un `div` por capa de relleno, de abajo arriba, antes que los hijos. `z-index:-1` (viene de `fillCss`)
   // (dentro del `isolation:isolate` del nodo): debajo de los hijos y del `outline` discontinuo, como en React.
   const layers = (nodeLayers(doc, concrete, parentLayout, modes) ?? []).map(
@@ -87,6 +94,38 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null)),
   ].join("\n");
   return children ? `${omitted}${indent}${open}\n${children}\n${indent}</${tag}>` : `${omitted}${indent}${open}</${tag}>`;
+}
+
+/**
+ * Interior de un vector (spec 020 · D3): `div` del relleno (o una por capa) con `clip-path: path(…)` y un `<svg>`
+ * con los bordes (de abajo arriba) y los remates. Los `d` salen de `pathD`; todo atributo pasa por `escapeHtml`.
+ */
+function vectorHtml(v: VectorRender, indent: string): string {
+  const lines = (v.layers ?? (v.fill ? [v.fill] : [])).map((l) => `${indent}<div aria-hidden="true" style="${escapeHtml(cssText(l))}"></div>`);
+  const attr = (name: string, value: string | number) => ` ${name}="${escapeHtml(String(value))}"`;
+  const paths = [
+    ...v.strokes.map(
+      (s) =>
+        `<path${attr("d", s.d)}${attr("stroke", s.color)}${attr("stroke-width", num(s.width))}` +
+        `${s.cap !== "butt" ? attr("stroke-linecap", s.cap) : ""}${s.join !== "miter" ? attr("stroke-linejoin", s.join) : ""}` +
+        `${s.dash ? attr("stroke-dasharray", s.dash) : ""}/>`,
+    ),
+    ...v.arrows.map((a) =>
+      a.fill
+        ? `<path${attr("d", a.d)}${attr("fill", a.fill)}/>`
+        : `<path${attr("d", a.d)}${attr("stroke", a.stroke ?? "none")}${attr("stroke-width", num(a.width))}` +
+          `${a.cap !== "butt" ? attr("stroke-linecap", a.cap) : ""}${a.join !== "miter" ? attr("stroke-linejoin", a.join) : ""}/>`,
+    ),
+  ];
+  if (paths.length) {
+    const w = num(v.svgWidth), h = num(v.svgHeight);
+    lines.push(
+      `${indent}<svg${attr("width", w)}${attr("height", h)}${attr("viewBox", `0 0 ${w} ${h}`)}${attr("style", cssText(VECTOR_SVG_BASE))} fill="none" aria-hidden="true">` +
+        paths.join("") +
+        "</svg>",
+    );
+  }
+  return lines.join("\n");
 }
 
 /** Pesos de Inter que el HTML enlaza siempre (cuerpo y textos sin familia). */

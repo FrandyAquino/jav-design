@@ -1,0 +1,7 @@
+/**
+ * Límites de un lote de ops. Viven aparte de `ops.ts` para que el editor los use sin arrastrar `applyOps`
+ * (y con él el recorte de formas de las booleanas) a su bundle.
+ */
+export const MAX_OPS_PER_BATCH = 40;
+/** Nodos máximos que puede crear un lote (insert, replace, duplicate y repeat, descendientes incluidos). */
+export const MAX_CREATED_PER_BATCH = 2000;

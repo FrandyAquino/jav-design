@@ -109,6 +109,7 @@ Dependencias permitidas:
 - Libre = `isFreeChild` (`core/model/layout.ts`): raíz, frame sin layout o `absolute` en auto layout (para «¿se coloca con X/Y?» usa esto, no `parentLayoutOf`). Constraints: `core/model/constraints.ts`, solo en el editor (no en `applyOps`/MCP ni en la exportación). Spec 015.
 - Grupos: `type: "group"` sin caja propia (`core/model/group.ts`: `GROUP_KEYS`, `normalizeGroups` al final de cada lote); hijos con x/y relativos, render en rejilla de una celda. Spec 016.
 - Desbordamiento = `overflowOf` (`core/model/overflow.ts`); `clip: true` es la forma canónica de recortar; el scroll no se guarda en el documento. Spec 017.
+- Vectores: `path` (subtrayectos con `viewBox`, `core/model/path.ts`), `polygon`/`star` paramétricos (`shapes.ts`); render con `clip-path` + SVG (`core/render/vector.ts`); booleanas destructivas (`operations/boolean.ts`, polygon-clipping). Spec 020.
 - Copia documentos con `cloneDocumentData` (no duplica las cadenas de imágenes del historial).
 - Sincronización: `doc:subscribe` (protocol 1) → `doc:delta` con revisiones; un desajuste pide `doc:resync`. Los deltas son datos autoritativos, no ops.
 - Cambios en `core/export/exportReact.ts`: compílalo de verdad (Vite + Tailwind v4) y compáralo con `jav_screenshot`.

@@ -5,6 +5,8 @@ import { isSafeFont, isSafeSrc } from "../model/safe.ts";
 import { transformCss } from "../model/transform.ts";
 import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
 import { overflowOf } from "../model/overflow.ts";
+import { isVector } from "../model/vector.ts";
+import { vectorShadowFilter } from "./vector.ts";
 import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type Size, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
 
 export { SIDE_OFFSET };
@@ -132,6 +134,7 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
 
   if (node.visible === false) s.display = "none";
   if (node.opacity !== undefined && node.opacity < 1) s.opacity = node.opacity;
+  if (isVector(node)) return vectorBoxStyle(doc, node, s, m);
   Object.assign(s, overflowCss(node));
 
   if (node.type === "frame") {
@@ -225,6 +228,27 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
   return s;
 }
 
+/**
+ * Resto del CSS de la caja de un vector (spec 020 · D3): sin `background`, `border-radius`, `border`,
+ * `outline` ni `box-shadow` (relleno y borde van en hijos, ver `vectorRender`); `overflow: visible` para que el
+ * borde centrado y los remates asomen. Sombras exteriores → `drop-shadow(...)` y luego el `blur(...)` de capa.
+ * El desenfoque de fondo va en el `div` del relleno, recortado a la forma.
+ */
+function vectorBoxStyle(doc: JavDocument, node: JavNode, s: Css, m: ThemeModes | undefined): Css {
+  s.overflow = "visible";
+  const fmt: ColorFormat = (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;
+  const blur = effectCss(doc, { ...node, backdropBlur: undefined, blendMode: undefined }, m).filter;
+  const filter = [vectorShadowFilter(doc, node, m, fmt), blur].filter(Boolean).join(" ");
+  if (filter) s.filter = filter;
+  const blend = typeof node.blendMode === "string" && node.blendMode !== "normal" && BLENDS.has(node.blendMode) ? node.blendMode : null;
+  if (blend) s.mixBlendMode = blend;
+  // Modo capas: las capas del relleno van con z-index -1 y necesitan su contexto de apilado.
+  if (typeof (node as { fill?: unknown }).fill === "object" && fillCss(doc, node, m, fmt).layers) s.isolation = "isolate";
+  const transform = transformCss(node);
+  if (transform) s.transform = transform;
+  return s;
+}
+
 const hugInGroup = (size: Size, ctx: ParentLayout): Size => (ctx === "group" && size === "fill" ? "hug" : size);
 
 /**
@@ -265,7 +289,8 @@ function legacyEdges(node: JavNode): boolean {
  * para pintarlas como primeros hijos. `null` si el nodo se pinta solo con `background`.
  */
 export function nodeLayers(doc: JavDocument, node: JavNode, _parentLayout: ParentLayout, modes?: ThemeModes): Css[] | null {
-  if (node.type === "group") return null;
+  // Los vectores pintan sus capas recortadas a la forma (`vectorRender`), no aquí.
+  if (node.type === "group" || isVector(node)) return null;
   if ((node as { fill?: unknown }).fill === undefined || typeof node.fill === "string") return null;
   const m = node.theme ? applyTheme(doc, modes ?? defaultModes(doc), node.theme) : modes;
   const fmt: ColorFormat = (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;

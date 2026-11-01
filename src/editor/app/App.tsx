@@ -41,10 +41,14 @@ import { allowedInInteract } from "../features/canvas/interactKeys.ts";
 import { arrowScroll } from "../features/canvas/interactModel.ts";
 import { scrollActiveBy } from "../state/interactActions.ts";
 import { flipSelection } from "../state/transformActions.ts";
+import { booleanSelection, enterPathEdit, flattenSelection } from "../state/vectorActions.ts";
+import type { BooleanOperation } from "../../core/operations/booleanCheck.ts";
 
 const CONTROLS = "button, a[href], summary, [role=button], [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch], [role=checkbox], [role=slider], [role=combobox]";
 const CONTROL_KEYS = new Set(["Backspace", "Delete", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
-const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", k: "scale", i: "interact", h: "hand" };
+const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", p: "pen", k: "scale", i: "interact", h: "hand" };
+/** ⌥⇧ + letra (por código: ⌥ cambia e.key en Mac) = booleana de la selección (spec 020 · D14). */
+const BOOLEAN_KEYS: Record<string, BooleanOperation> = { KeyU: "union", KeyS: "subtract", KeyI: "intersect", KeyX: "exclude" };
 
 function useShortcuts() {
   useEffect(() => {
@@ -82,6 +86,12 @@ function useShortcuts() {
       } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
         e.preventDefault();
         openContextMenuAtSelection("canvas");
+      } else if (!mod && e.altKey && e.shiftKey && BOOLEAN_KEYS[e.code]) {
+        e.preventDefault();
+        if (!e.repeat) booleanSelection(BOOLEAN_KEYS[e.code]!);
+      } else if (mod && !e.altKey && !e.shiftKey && e.code === "KeyE") {
+        e.preventDefault();
+        if (!e.repeat) flattenSelection();
       } else if (mod && (e.code === "BracketRight" || e.code === "BracketLeft")) {
         // Por código: ⌥ cambia e.key en Mac. ⌘] sube, ⌘[ baja; con ⌥, al frente o al fondo.
         e.preventDefault();
@@ -170,6 +180,7 @@ function useShortcuts() {
       } else if (key === "enter" && s.selection.length === 1) {
         const node = s.doc && locate(s.doc, s.selection[0])?.node;
         if (node?.type === "text") s.setEditingText(node.id);
+        else if (node && !e.repeat && enterPathEdit(node.id)) e.preventDefault();
         else if (node?.children?.length) s.setSelection([node.children[0].id]);
       } else if (key.startsWith("arrow") && s.doc) {
         const step = e.shiftKey ? 10 : 1;
@@ -180,6 +191,9 @@ function useShortcuts() {
         // ⇧H/⇧V voltean la selección (spec 013); sin selección no hacen nada ni cambian de herramienta.
         e.preventDefault();
         if (s.selection.length) flipSelection(e.code === "KeyH" ? "x" : "y");
+      } else if (!mod && !e.altKey && e.code === "KeyL") {
+        // L = Línea, ⇧L = Flecha. Por código: ⇧ cambia e.key y ⌘⇧L (bloquear) ya salió arriba.
+        s.setTool(e.shiftKey ? "arrow" : "line");
       } else if (!mod && !e.altKey && TOOL_KEYS[key]) {
         s.setTool(TOOL_KEYS[key]);
       }

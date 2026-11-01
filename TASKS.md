@@ -117,12 +117,12 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ## Sprint 3 · Traer diseños desde fuera (P2)
 
-### 3.1 Vectores · `core` `editor` `export`
-- [ ] Tipo `path` con puntos (suave o esquina) y regla de relleno.
-- [ ] Herramienta Pluma (P), editar puntos y manejadores, insertar y cortar segmentos.
-- [ ] Polígono y estrella; línea y flecha.
-- [ ] Operaciones booleanas (unir, restar, intersecar, excluir).
-- [ ] Exportación a SVG en línea en HTML y React.
+### 3.1 Vectores · `core` `editor` `export` · hecho (spec 020, 5b9883a)
+- [x] Tipo `path` con puntos (suave o esquina) y regla de relleno. (spec 020, 5b9883a)
+- [x] Herramienta Pluma (P), editar puntos y manejadores, insertar y cortar segmentos. (spec 020, 5b9883a)
+- [x] Polígono y estrella; línea y flecha. (spec 020, 5b9883a)
+- [x] Operaciones booleanas (unir, restar, intersecar, excluir). (spec 020, 5b9883a)
+- [x] Exportación a SVG en línea en HTML y React. (spec 020, 5b9883a)
 
 ### 3.2 Importar SVG e imágenes · `core` `editor`
 - [ ] Pegar o soltar SVG y convertirlo en vectores editables.

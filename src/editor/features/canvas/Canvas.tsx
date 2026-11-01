@@ -30,6 +30,8 @@ import { hitIds, marqueeCandidates, marqueeScope } from "./marqueeModel.ts";
 import { pointerOnScrollbar, useCanvasWheel } from "./useCanvasWheel.ts";
 import { isClick, linkAction } from "./interactModel.ts";
 import { openCanvasLink } from "../../state/interactActions.ts";
+import { LINE_TOOLS, drawnShape, isDrawnShape, lineEnd, shapeBox } from "./penModel.ts";
+import { LinePreview, PenLayer } from "./PenLayer.tsx";
 
 type Point = { x: number; y: number };
 type TransformDrag = HandleDrag & { snap: SnapTargets | null; moved: boolean };
@@ -103,6 +105,8 @@ export function Canvas() {
   // Mientras se rota: ángulo para la píldora y cursor fijo en todo el viewport (D6).
   const [rotating, setRotating] = useState<{ angle: number; cursor: string } | null>(null);
   const [scaling, setScaling] = useState<number | null>(null);
+  /** Línea o flecha en curso (spec 020 · D9): la vista previa es la línea, no la caja. */
+  const [line, setLine] = useState<{ a: Point; b: Point } | null>(null);
   /** Último puntero (mundo) del arrastre: Mayús/Alt/⌘ recalculan la vista previa sin mover el ratón (D3). */
   const lastWorld = useRef<Point>({ x: 0, y: 0 });
 
@@ -433,6 +437,7 @@ export function Canvas() {
       setRotating((r) => (r && r.angle === rotation ? r : { angle: rotation, cursor: r?.cursor ?? "crosshair" }));
     } else if (d.kind === "create" || d.kind === "marquee") {
       if (d.kind === "create") d.current = world;
+      if (d.kind === "create" && LINE_TOOLS.has(d.tool)) return setLine({ a: toScreen(d.start), b: toScreen(lineEnd(d.start, world, e.shiftKey)) });
       if (d.kind === "marquee" && d.pending) {
         if (Math.hypot(e.clientX - d.pending.client.x, e.clientY - d.pending.client.y) < 3) return;
         d.pending = null;
@@ -440,7 +445,9 @@ export function Canvas() {
       }
       const a = toScreen(d.start);
       const b = { x: e.clientX - vp.left, y: e.clientY - vp.top };
-      const r = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+      // Polígono y estrella: Mayús = 1:1, ⌥ = desde el centro (D9).
+      const sb = d.kind === "create" && isDrawnShape(d.tool) ? shapeBox(d.start, world, { shift: e.shiftKey, alt: e.altKey }) : null;
+      const r = sb ? { ...toScreen(sb), w: sb.w * state.camera.zoom, h: sb.h * state.camera.zoom } : { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
       setBoxRect({ r, kind: d.kind });
       if (d.kind === "marquee" && state.doc) {
         const rectOf = (id: string) => {
@@ -472,6 +479,7 @@ export function Canvas() {
     setDropLine(null);
     setRotating(null);
     setScaling(null);
+    setLine(null);
     if (!d || !state.doc) return;
 
     // Interactuar: un clic sin arrastrar sobre un enlace avisa; el lienzo nunca navega (D6).
@@ -508,8 +516,10 @@ export function Canvas() {
       const h = Math.round(Math.abs(d.current.y - d.start.y));
       const size = w > 4 && h > 4 ? { w, h } : null;
       const id = newId(collectIds(state.doc));
-      const node = { ...newNode(d.tool, state.doc, size), id } as Record<string, unknown>;
-      if (!d.flow) {
+      // Polígono, estrella, línea y flecha (D9); las de siempre siguen con `newNode`.
+      const shape = drawnShape(state.doc, d, { shift: e.shiftKey, alt: e.altKey }, state.camera.zoom);
+      const node = { ...(shape ?? newNode(d.tool, state.doc, size)), id } as Record<string, unknown>;
+      if (!shape && !d.flow) {
         const x = size ? Math.min(d.start.x, d.current.x) : d.start.x;
         const y = size ? Math.min(d.start.y, d.current.y) : d.start.y;
         node.x = Math.round(x - d.origin.x);
@@ -642,12 +652,15 @@ export function Canvas() {
         key={pageId}
         data-jav-world=""
         className="absolute top-0 left-0 animate-fade-in motion-reduce:animate-none"
-        style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0" }}
+        // `--jav-zoom`: el trazo invisible del hit-test de los vectores mide 8 px de pantalla a cualquier zoom (D12).
+        style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0", ["--jav-zoom" as string]: camera.zoom }}
       >
         {roots.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} scaling={scaling} />
       {tool === "scale" && <ScaleBar />}
+      {line && <LinePreview a={line.a} b={line.b} />}
+      {tool === "pen" && <PenLayer viewportRef={viewportRef} space={space} />}
       <DocumentFonts />
       {doc && roots.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">

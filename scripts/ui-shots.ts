@@ -5240,7 +5240,1021 @@ const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; a
       await closeRotStates(p);
     },
   },
+  // ——— Vectores (spec 020 · T18): siembran por RPC en y = 40000, registran las `ops` del socket y limpian ———
+  "vector-legacy": {
+    about: "Documento sin vectores: ningún nodo path/polygon/star, ninguna op al seleccionar y la barra con «Rectángulo» como botón principal de Formas (+ «Más formas» y «Pluma»)",
+    run: async (p) => {
+      const NAME = "vector-legacy";
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await p.eval(WATCH_OPS);
+      const vectors = await p.eval<number>(`document.querySelectorAll('[data-jav-world] [data-jav-type="path"], [data-jav-world] [data-jav-type="polygon"], [data-jav-world] [data-jav-type="star"]').length`);
+      expect(NAME, vectors === 0, `el documento inicial pinta ${vectors} vectores`);
+      const roots = await p.eval<string[]>(`[...document.querySelectorAll('[role="tree"] [data-layer-id]')].slice(0, 2).map((r) => r.getAttribute("data-layer-id"))`);
+      for (const id of roots) await selectLayer(p, id);
+      await p.tab("Diseño");
+      await p.wait(400);
+      const ops = await takeOps(p);
+      expect(NAME, roots.length > 0 && ops.length === 0, `seleccionar ${roots.length} capas envió ${ops.length} lotes`);
+      const bar = await p.eval<{ main: string | null; keys: string | null; more: string | null; pen: string | null; order: string[] }>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Herramientas"]');
+        const main = g?.querySelector('button[aria-label="Más formas"]')?.parentElement?.parentElement?.querySelector("button");
+        return {
+          main: main?.getAttribute("aria-label") ?? null, keys: main?.getAttribute("aria-keyshortcuts") ?? null,
+          more: g?.querySelector('button[aria-label="Más formas"]')?.getAttribute("aria-haspopup") ?? null,
+          pen: g?.querySelector('button[aria-label="Pluma"]')?.getAttribute("aria-keyshortcuts") ?? null,
+          order: [...(g?.querySelectorAll("button[aria-label]") ?? [])].map((b) => b.getAttribute("aria-label")).filter((l) => !/agente|chat/i.test(l)),
+        };
+      })()`);
+      expect(NAME, bar.main === "Rectángulo" && bar.keys === "R" && !!bar.more && bar.pen === "P", `barra: ${JSON.stringify(bar)}`);
+      expect(NAME, bar.order.slice(0, 8).join(",") === "Seleccionar,Frame,Rectángulo,Más formas,Pluma,Texto,Escala,Interactuar", `orden de la barra: ${bar.order.join(", ")}`);
+    },
+    after: closeV20,
+  },
+  "shapes-menu": {
+    about: "Menú de Formas abierto (chevron «Más formas»): seis formas con su icono, atajos (R, L, ⇧L, O) y Check en la actual; sale hacia arriba sin salirse del canvas",
+    run: async (p) => {
+      await openShapesMenu(p, "shapes-menu");
+    },
+    after: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await closeV20(p);
+    },
+  },
+  "shapes-menu-narrow": {
+    about: "Canvas de 400 px: barra de herramientas con Formas y Pluma sin desbordar y el menú de Formas entero dentro del canvas",
+    run: async (p) => {
+      const NAME = "shapes-menu-narrow";
+      await canvasWidth20(p, 400, NAME);
+      const tools = await p.eval<{ sw: number; cw: number; outside: string[] } | null>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Herramientas"]');
+        const cv = document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();
+        if (!g) return null;
+        const outside = [...g.querySelectorAll("button")].filter((b) => { const r = b.getBoundingClientRect(); return r.left < cv.left - 0.5 || r.right > cv.right + 0.5; }).map((b) => b.getAttribute("aria-label") ?? "");
+        return { sw: g.scrollWidth, cw: g.clientWidth, outside };
+      })()`);
+      expect(NAME, !!tools && tools.sw <= tools.cw && tools.outside.length === 0, `barra de herramientas a 400 px: ${JSON.stringify(tools)}`);
+      await openShapesMenu(p, NAME);
+    },
+    after: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.viewport();
+      await closeV20(p);
+    },
+  },
+  "shapes-draw": {
+    about: "Polígono y estrella (Mayús, 1:1) desde el menú de Formas, línea con Mayús a 45° (L) y flecha (⇧L) arrastrados de verdad: un lote «Crear» por forma con el nodo esperado; tras crear, seleccionado y Seleccionar",
+    run: async (p) => {
+      const NAME = "shapes-draw";
+      const F = `${V20}-draw`;
+      await seedRot(p, [{ id: F, type: "frame", name: "Formas", x: 0, y: ROT_Y, width: 800, height: 500, fill: "#ffffff", children: [] }], []);
+      const r = await screenRect(p, F);
+      const at = (fx: number, fy: number): RotPoint => ({ x: r.x + r.w * fx, y: r.y + r.h * fy });
+      const created = async (label: string, check: (n: Record<string, unknown>) => string | null) => {
+        await p.wait(500);
+        const msgs = await takeOps(p);
+        const node = msgs[0]?.ops[0] ? ((msgs[0].ops[0] as Record<string, unknown>).node as Record<string, unknown> | undefined) : undefined;
+        const ok = msgs.length === 1 && msgs[0]!.intent === "Crear" && msgs[0]!.ops.length === 1 && msgs[0]!.ops[0]!.op === "insert" && !!node;
+        expect(NAME, ok, `${label}: ${msgs.length} lotes ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.map((o) => o.op)]))}`);
+        const bad = node ? check(node) : "sin nodo";
+        expect(NAME, !bad, `${label}: ${bad}`);
+        expect(NAME, (await toolPressed(p)) === "Seleccionar", `${label}: tras crear la herramienta es «${await toolPressed(p)}»`);
+        const sel = await selection16();
+        expect(NAME, sel.length === 1 && sel[0] === node?.id, `${label}: seleccionado ${JSON.stringify(sel)} (esperaba ${String(node?.id)})`);
+      };
+      await pickShape(p, "Polígono");
+      await drag20(p, at(0.05, 0.1), at(0.25, 0.45));
+      await created("polígono", (n) => (n.type === "polygon" && n.name === "Polígono" && n.pointCount === 3 && Number(n.width) > 100 ? null : JSON.stringify(n)));
+      await pickShape(p, "Estrella");
+      await drag20(p, at(0.32, 0.1), at(0.5, 0.35), SHIFT);
+      await created("estrella con Mayús", (n) => (n.type === "star" && n.innerRadius === 0.382 && n.pointCount === 5 && n.width === n.height ? null : `${n.type} ${n.width}×${n.height} r ${n.innerRadius}`));
+      await blur14(p);
+      await p.key("l", "KeyL", 76);
+      expect(NAME, (await toolPressed(p)) === "Línea", `L activa «${await toolPressed(p)}»`);
+      const l0 = at(0.6, 0.1);
+      await drag20(p, l0, { x: l0.x + 130, y: l0.y + 100 }, SHIFT, 8, false);
+      await shot20(p, `${NAME}-line-dragging`);
+      await mouse(p, "mouseReleased", l0.x + 130, l0.y + 100, SHIFT);
+      await created("línea a 45°", (n) => {
+        const pts = ((n.paths as { points: RotPoint[] }[] | undefined)?.[0]?.points ?? []) as RotPoint[];
+        const w = Number(n.width), h = Number(n.height);
+        return n.type === "path" && n.name === "Línea" && pts.length === 2 && Math.abs(w - h) < 0.6 && w > 50 && n.strokeCap === "round" && (n.stroke as { width?: number })?.width === 2 && !n.endArrow ? null : `${n.name} ${w}×${h} ${pts.length} puntos cap ${n.strokeCap}`;
+      });
+      await blur14(p);
+      await p.keyMod("L", "KeyL", 76, SHIFT);
+      expect(NAME, (await toolPressed(p)) === "Flecha", `⇧L activa «${await toolPressed(p)}»`);
+      await drag20(p, at(0.55, 0.65), at(0.9, 0.85));
+      await created("flecha", (n) => (n.type === "path" && n.name === "Flecha" && n.endArrow === "line" ? null : `${n.name} endArrow ${n.endArrow}`));
+      const kids = (await v20Kids(F)).map((n) => String(n.type));
+      expect(NAME, kids.join(",") === "polygon,star,path,path", `hijos del frame: ${kids.join(",")}`);
+      await p.move(r.x + r.w + 60, r.y + r.h / 2);
+    },
+    after: closeV20,
+  },
+  "pen-draw": {
+    about: "Pluma (P): barra «Pluma» (-bar, «Terminar» deshabilitado con motivo); Esc con 1 punto descarta y sigue en Pluma; tres clics + un arrastre (-curve), ⌫ quita el último; clic en el primero cierra: un solo insert «Trazado» (-closed); ⌘Z lo quita entero. La captura final: borrador con el puntero sobre el primer punto",
+    run: async (p) => {
+      const NAME = "pen-draw";
+      const F = `${V20}-pen`;
+      await seedRot(p, [{ id: F, type: "frame", name: "Pluma", x: 0, y: ROT_Y, width: 800, height: 500, fill: "#ffffff", children: [] }], []);
+      const r = await screenRect(p, F);
+      const at = (fx: number, fy: number): RotPoint => ({ x: r.x + r.w * fx, y: r.y + r.h * fy });
+      await blur14(p);
+      await p.key("p", "KeyP", 80);
+      expect(NAME, (await toolPressed(p)) === "Pluma", `P activa «${await toolPressed(p)}»`);
+      const bar = await p.eval<{ finish: boolean; tip: string | null; cancel: string | null; hint: boolean; anim: string } | null>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Pluma"]');
+        if (!g) return null;
+        const b = [...g.querySelectorAll("button")];
+        const fin = b.find((x) => x.textContent.trim() === "Terminar");
+        const hint = [...g.querySelectorAll("span")].find((s) => s.textContent.startsWith("Clic añade"));
+        return { finish: !!fin?.disabled, tip: fin?.getAttribute("data-tip") ?? null, cancel: b.find((x) => x.textContent.trim() === "Cancelar")?.getAttribute("aria-keyshortcuts") ?? null, hint: !!hint && getComputedStyle(hint).display !== "none", anim: g.className };
+      })()`);
+      expect(NAME, !!bar && bar.finish && bar.tip === "Añade al menos dos puntos" && bar.cancel === null && bar.hint, `PenBar sin puntos: ${JSON.stringify(bar && { ...bar, anim: undefined })}`);
+      expect(NAME, !!bar && bar.anim.includes("animate-fade-in") && bar.anim.includes("motion-reduce:animate-none"), "PenBar sin animate-fade-in + motion-reduce:animate-none");
+      await clipShot(p, `${NAME}-bar`, `document.querySelector('[role="group"][aria-label="Pluma"]')`, 12);
+      // Esc con 1 punto: descarta y sigue en Pluma; otra Esc vuelve a Seleccionar.
+      await click20(p, at(0.5, 0.5));
+      expect(NAME, (await penPoints(p)) === 1, `un clic: ${await penPoints(p)} puntos`);
+      await p.key("Escape", "Escape", 27);
+      expect(NAME, (await toolPressed(p)) === "Pluma" && (await penPoints(p)) === 0, `Esc con 1 punto: herramienta «${await toolPressed(p)}», ${await penPoints(p)} puntos`);
+      await p.key("Escape", "Escape", 27);
+      expect(NAME, (await toolPressed(p)) === "Seleccionar", `Esc sin borrador: «${await toolPressed(p)}»`);
+      // Tres clics + un arrastre.
+      await p.key("p", "KeyP", 80);
+      const a = at(0.12, 0.2), b = at(0.42, 0.14), c = at(0.5, 0.66), d = at(0.18, 0.82);
+      await click20(p, a);
+      await click20(p, b);
+      await drag20(p, c, { x: c.x + 90, y: c.y + 40 });
+      await click20(p, d);
+      await p.move(at(0.32, 0.92).x, at(0.32, 0.92).y);
+      await p.wait(150);
+      expect(NAME, (await penPoints(p)) === 4, `borrador: ${await penPoints(p)} puntos (esperaba 4)`);
+      await shot20(p, `${NAME}-curve`);
+      await p.key("Backspace", "Backspace", 8);
+      expect(NAME, (await penPoints(p)) === 3, `⌫: ${await penPoints(p)} puntos (esperaba 3)`);
+      await click20(p, d);
+      expect(NAME, (await takeOps(p)).length === 0 && (await v20Kids(F)).length === 0, "el borrador envió ops antes de terminar");
+      await click20(p, { x: a.x + 3, y: a.y + 2 });
+      await p.wait(500);
+      const msgs = await takeOps(p);
+      const node = ((msgs[0]?.ops[0] as Record<string, unknown> | undefined)?.node ?? {}) as Record<string, unknown>;
+      const sub = (node.paths as { points: { type?: string }[]; closed?: boolean }[] | undefined)?.[0];
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Trazado" && msgs[0]!.ops.length === 1 && msgs[0]!.ops[0]!.op === "insert", `cerrar: ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.map((o) => o.op)]))}`);
+      expect(NAME, node.type === "path" && node.name === "Trazado" && sub?.closed === true && sub.points.length === 4 && sub.points[2]?.type === "smooth", `trazado: ${node.type} «${node.name}» ${sub?.points.length} puntos cerrado ${sub?.closed} tipo del 3.º ${sub?.points[2]?.type}`);
+      expect(NAME, (node.stroke as { width?: number })?.width === 2 && node.strokeJoin === "round" && node.strokeCap === "round", `estilo: ${JSON.stringify({ stroke: node.stroke, join: node.strokeJoin, cap: node.strokeCap })}`);
+      expect(NAME, (await toolPressed(p)) === "Seleccionar" && JSON.stringify(await selection16()) === JSON.stringify([node.id]), `tras cerrar: «${await toolPressed(p)}», selección ${JSON.stringify(await selection16())}`);
+      await p.move(r.x + r.w + 60, r.y + r.h / 2);
+      await shot20(p, `${NAME}-closed`);
+      await blur14(p);
+      await p.keyMod("z", "KeyZ", 90, META);
+      await p.wait(600);
+      expect(NAME, (await v20Kids(F)).length === 0, "un ⌘Z no quitó el trazado entero");
+      // Captura final: borrador de dos puntos con el puntero sobre el primero (se agranda: cerrar).
+      await p.key("p", "KeyP", 80);
+      await click20(p, at(0.6, 0.3));
+      await click20(p, at(0.85, 0.55));
+      await click20(p, at(0.62, 0.7));
+      await p.move(at(0.6, 0.3).x + 2, at(0.6, 0.3).y + 1);
+      await p.wait(150);
+    },
+    after: closeV20,
+  },
+  "path-edit": {
+    about: "Editar trazado (Enter): sin caja ni tiradores y sin ops al entrar; mover un punto, insertar en un tramo (-insert), doble clic suave (-smooth), ⌥ sobre un tramo en danger y ⌥ clic corta (-cut), Supr (-delete): un lote «Editar trazado» por gesto y los demás puntos quietos (±1 px); capa girada 30° y volteada (-rotated) igual; barra (-bar). Captura final: la girada tras insertar",
+    run: async (p) => {
+      const NAME = "path-edit";
+      const F = `${V20}-edit`;
+      const A = `${F}-a`;
+      const B = `${F}-b`;
+      const shape = { viewBox: [0, 0, 200, 120], paths: [{ points: [{ x: 0, y: 120 }, { x: 60, y: 0, out: [60, 0] }, { x: 200, y: 60 }, { x: 140, y: 120 }], closed: true }], fill: "#FFE3D6", stroke: { color: "#14131A", width: 2 } };
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Edición", x: 0, y: ROT_Y, width: 640, height: 300, fill: "#ffffff",
+        children: [
+          { id: A, type: "path", name: "Forma", x: 40, y: 80, width: 200, height: 120, ...shape },
+          { id: B, type: "path", name: "Girada", x: 360, y: 80, width: 200, height: 120, rotation: 30, flipX: true, ...shape },
+        ],
+      }], [A], [F]);
+      await blur14(p);
+      expect(NAME, (await handlesOf(p)).length > 0, "sin tiradores antes de editar");
+      await p.key("Enter", "Enter", 13);
+      expect(NAME, await editing20(p), "Enter no entró en «Editar trazado»");
+      expect(NAME, (await handlesOf(p)).length === 0, `en edición quedan ${(await handlesOf(p)).length} tiradores`);
+      expect(NAME, (await takeOps(p)).length === 0, "entrar en edición envió ops");
+      let pts = await editPoints(p);
+      expect(NAME, pts.length === 4, `${pts.length} puntos visibles (esperaba 4)`);
+      const fixedAfter = async (label: string, before: V20Point[], moved: string[]) => {
+        await p.wait(500);
+        const after = await editPoints(p);
+        // Al insertar cambian los índices: cada punto de antes debe seguir en su sitio (el más cercano de después).
+        const d = before.filter((q) => !moved.includes(q.id)).map((q) => Math.round(Math.min(...after.map((n) => Math.hypot(n.x - q.x, n.y - q.y))) * 100) / 100);
+        expect(NAME, d.every((v) => v <= 1), `${label}: los demás puntos se movieron ${JSON.stringify(d)} px`);
+        return after;
+      };
+      const oneBatch = async (label: string) => {
+        const m = await takeOps(p);
+        expect(NAME, m.length === 1 && m[0]!.intent === "Editar trazado" && m[0]!.ops.length === 1 && m[0]!.ops[0]!.op === "update", `${label}: ${JSON.stringify(m.map((x) => [x.intent, x.ops.map((o) => o.op)]))}`);
+        return (m[0]?.ops[0]?.props ?? {}) as { paths?: { points: { type?: string }[]; closed?: boolean }[] };
+      };
+      // Mover un punto.
+      const p2 = pts.find((q) => q.id === "0:2")!;
+      await drag20(p, p2, { x: p2.x + 40, y: p2.y + 30 });
+      await oneBatch("mover");
+      pts = await fixedAfter("mover", pts, ["0:2"]);
+      const m2 = pts.find((q) => q.id === "0:2")!;
+      expect(NAME, Math.hypot(m2.x - (p2.x + 40), m2.y - (p2.y + 30)) <= 1.5, `el punto movido no siguió al puntero: ${JSON.stringify(m2)}`);
+      // Insertar en un tramo (fantasma al pasar, el nuevo queda seleccionado).
+      const s0 = pts.find((q) => q.id === "0:3")!, s1 = pts.find((q) => q.id === "0:0")!;
+      const mid = { x: (s0.x + s1.x) / 2, y: (s0.y + s1.y) / 2 };
+      await p.move(mid.x, mid.y);
+      await p.wait(120);
+      expect(NAME, await p.eval<boolean>(`!!document.querySelector("[data-jav-edit-ghost]")`), "sin punto fantasma sobre el tramo");
+      await click20(p, mid);
+      await oneBatch("insertar");
+      pts = await fixedAfter("insertar", pts, []);
+      expect(NAME, pts.length === 5 && pts.find((q) => q.id === "0:4")?.sel === true, `insertar: ${pts.map((q) => q.id + (q.sel ? "*" : "")).join(" ")}`);
+      await shot20(p, `${NAME}-insert`);
+      // Doble clic: esquina → suave.
+      const pc = pts.find((q) => q.id === "0:3")!;
+      await dbl20(p, pc);
+      const sm = await oneBatch("doble clic");
+      expect(NAME, sm.paths?.[0]?.points[3]?.type === "smooth" && (await editing20(p)), `doble clic: tipo ${sm.paths?.[0]?.points[3]?.type}, editando ${await editing20(p)}`);
+      await p.wait(500);
+      await shot20(p, `${NAME}-smooth`);
+      // ⌥ sobre un tramo: rojo; ⌥ clic: corta.
+      pts = await editPoints(p);
+      const c0 = pts.find((q) => q.id === "0:0")!, c1 = pts.find((q) => q.id === "0:1")!;
+      const cut = { x: c0.x + (c1.x - c0.x) * 0.3, y: c0.y + (c1.y - c0.y) * 0.3 };
+      await modKey(p, "rawKeyDown", "Alt", ALT);
+      await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: cut.x, y: cut.y, button: "none", modifiers: ALT, pointerType: "mouse" });
+      await p.wait(150);
+      const danger = await p.eval<{ on: boolean; cursor: string }>(`({ on: !!document.querySelector("svg path.stroke-danger"), cursor: getComputedStyle(document.elementFromPoint(${cut.x}, ${cut.y})).cursor })`);
+      expect(NAME, danger.on && danger.cursor === "crosshair", `⌥ sobre el tramo: danger ${danger.on}, cursor ${danger.cursor}`);
+      await shot20(p, `${NAME}-cut`);
+      await mouse(p, "mousePressed", cut.x, cut.y, ALT);
+      await mouse(p, "mouseReleased", cut.x, cut.y, ALT);
+      await modKey(p, "keyUp", "Alt", 0);
+      await p.wait(300);
+      const cp = await oneBatch("⌥ clic");
+      expect(NAME, cp.paths?.length === 1 && cp.paths[0]!.closed !== true, `cortar: ${JSON.stringify(cp.paths?.map((s) => [s.points.length, !!s.closed]))}`);
+      await p.wait(500);
+      // Supr: borra el punto seleccionado.
+      pts = await editPoints(p);
+      await click20(p, pts[2]!);
+      expect(NAME, (await takeOps(p)).length === 0, "seleccionar un punto envió ops");
+      await p.key("Delete", "Delete", 46);
+      await oneBatch("Supr");
+      await p.wait(500);
+      const left = await editPoints(p);
+      expect(NAME, left.length === pts.length - 1, `Supr: ${pts.length} → ${left.length} puntos`);
+      await shot20(p, `${NAME}-delete`);
+      // Esc deselecciona los puntos (si queda alguno) y otra Esc sale; la capa sigue seleccionada.
+      for (let i = 0; i < 2 && (await editing20(p)); i++) await p.key("Escape", "Escape", 27);
+      expect(NAME, !(await editing20(p)) && (await handlesOf(p)).length > 0 && JSON.stringify(await selection16()) === JSON.stringify([A]), `Esc: editando ${await editing20(p)}, selección ${JSON.stringify(await selection16())}`);
+      // Girada 30° y volteada.
+      await selectLayer(p, B, [F]);
+      await p.tab("Diseño");
+      await blur14(p);
+      await p.key("Enter", "Enter", 13);
+      expect(NAME, await editing20(p), "Enter no entró en la capa girada");
+      await takeOps(p);
+      const al = await contourGap(p, B);
+      expect(NAME, al !== null && al <= 1, `girada: contorno de edición a ${al} px del trazado pintado`);
+      const g0 = await editPoints(p);
+      await shot20(p, `${NAME}-rotated`);
+      const gp = g0.find((q) => q.id === "0:1")!;
+      await drag20(p, gp, { x: gp.x - 50, y: gp.y - 35 });
+      await oneBatch("girada · mover");
+      const g1 = await fixedAfter("girada · mover", g0, ["0:1"]);
+      const gm = g1.find((q) => q.id === "0:1")!;
+      expect(NAME, Math.hypot(gm.x - (gp.x - 50), gm.y - (gp.y - 35)) <= 1.5, `girada: el punto no siguió al puntero ${JSON.stringify(gm)}`);
+      const al2 = await contourGap(p, B);
+      expect(NAME, al2 !== null && al2 <= 1, `girada tras editar: contorno a ${al2} px del pintado`);
+      const e0 = g1.find((q) => q.id === "0:2")!, e1 = g1.find((q) => q.id === "0:3")!;
+      await click20(p, { x: (e0.x + e1.x) / 2, y: (e0.y + e1.y) / 2 });
+      await oneBatch("girada · insertar");
+      await fixedAfter("girada · insertar", g1, []);
+      // Barra (sola, a 2×) y transiciones.
+      await clipShot(p, `${NAME}-bar`, `document.querySelector('[role="group"][aria-label="Editar trazado"]')`, 12);
+      const bar = await p.eval<{ seg: string | null; done: string | null; anim: string } | null>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Editar trazado"]');
+        if (!g) return null;
+        return { seg: g.querySelector('[role="radiogroup"]')?.getAttribute("aria-label") ?? null, done: [...g.querySelectorAll("button")].find((b) => b.textContent.trim() === "Hecho")?.getAttribute("aria-keyshortcuts") ?? null, anim: g.className };
+      })()`);
+      expect(NAME, bar?.seg === "Herramienta de edición" && bar.done === "Enter" && bar.anim.includes("animate-fade-in") && bar.anim.includes("motion-reduce:animate-none"), `PathEditBar: ${JSON.stringify(bar && { seg: bar.seg, done: bar.done })}`);
+      const moving = await p.eval<number>(`[...document.querySelectorAll("[data-jav-edit-point], [data-jav-edit-handle], [data-jav-edit-contour]")].filter((e) => getComputedStyle(e).transitionDuration.split(",").some((d) => parseFloat(d) > 0)).length`);
+      expect(NAME, moving === 0, `${moving} elementos de la capa de edición con transición`);
+      await p.move(4, 4);
+    },
+    after: closeV20,
+  },
+  "path-edit-convert": {
+    about: "Enter sobre un rectángulo con radio: muestra sus 8 puntos sin convertirlo; salir sin editar → ninguna op; la primera edición → un lote con un solo `replace` a path (mismo id y relleno) con la geometría, y los demás puntos quietos",
+    run: async (p) => {
+      const NAME = "path-edit-convert";
+      const R = `${V20}-rect`;
+      await seedRot(p, [{ id: R, type: "rect", name: "Caja", x: 0, y: ROT_Y, width: 240, height: 150, radius: 16, fill: "#0362F3" }], [R]);
+      await blur14(p);
+      await p.key("Enter", "Enter", 13);
+      const pts = await editPoints(p);
+      expect(NAME, (await editing20(p)) && pts.length === 8, `rect con radio: editando ${await editing20(p)}, ${pts.length} puntos (esperaba 8)`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(300);
+      expect(NAME, !(await editing20(p)) && (await takeOps(p)).length === 0, "entrar y salir sin editar envió ops o no salió");
+      expect(NAME, (await fxNode(R)).type === "rect", "el rect cambió de tipo sin editarlo");
+      await p.key("Enter", "Enter", 13);
+      const pts2 = await editPoints(p);
+      await drag20(p, pts2[0]!, { x: pts2[0]!.x - 30, y: pts2[0]!.y - 20 });
+      const msgs = await takeOps(p);
+      const op = (msgs[0]?.ops[0] ?? {}) as Record<string, unknown>;
+      const node = (op.node ?? {}) as Record<string, unknown>;
+      expect(NAME, msgs.length === 1 && msgs[0]!.ops.length === 1 && op.op === "replace" && node.type === "path" && node.id === R && node.fill === "#0362F3" && Array.isArray(node.paths) && Array.isArray(node.viewBox), `primera edición: ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.map((o) => o.op)]))} ${JSON.stringify({ type: node.type, id: node.id, fill: node.fill })}`);
+      await p.wait(500);
+      const pts3 = await editPoints(p);
+      const d = [2, 4, 6].map((i) => Math.round(Math.hypot(pts2[i]!.x - (pts3[i]?.x ?? 1e9), pts2[i]!.y - (pts3[i]?.y ?? 1e9)) * 100) / 100);
+      expect(NAME, (await editing20(p)) && d.every((v) => v <= 1), `tras convertir: editando ${await editing20(p)}, otros puntos movidos ${JSON.stringify(d)}`);
+      expect(NAME, (await fxNode(R)).type === "path", `tipo guardado: ${(await fxNode(R)).type}`);
+      await p.move(4, 4);
+    },
+    after: closeV20,
+  },
+  "vector-hit": {
+    about: "Hit-test por forma: clic en la caja de una estrella pero fuera de su forma no la selecciona (atraviesa al frame); dentro sí; una línea de 1 px se selecciona con un clic a 3 px de ella a zoom ≤ 0.25",
+    run: async (p) => {
+      const NAME = "vector-hit";
+      const F = `${V20}-hit`;
+      const S = `${F}-star`;
+      const L = `${F}-line`;
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Hit", x: 0, y: ROT_Y, width: 1600, height: 900, fill: "#ffffff",
+        children: [
+          { id: S, type: "star", name: "Estrella", x: 100, y: 100, width: 500, height: 500, fill: "#F5B042" },
+          { id: L, type: "path", name: "Línea fina", x: 100, y: 780, width: 1400, height: 0, viewBox: [0, 0, 1400, 0], paths: [{ points: [{ x: 0, y: 0 }, { x: 1400, y: 0 }] }], stroke: { color: "#14131A", width: 1 } },
+        ],
+      }], []);
+      await blur14(p);
+      const s = await screenRect(p, S);
+      await click20(p, { x: s.x + s.w * 0.06, y: s.y + s.h * 0.06 });
+      const outside = await selection16();
+      expect(NAME, !outside.includes(S), `clic en la esquina vacía de la estrella seleccionó ${JSON.stringify(outside)}`);
+      await click20(p, { x: s.x + s.w / 2, y: s.y + s.h / 2 });
+      expect(NAME, JSON.stringify(await selection16()) === JSON.stringify([S]), `clic dentro de la estrella: ${JSON.stringify(await selection16())}`);
+      await p.key("Escape", "Escape", 27);
+      for (let i = 0; i < 12 && (await zoomOf(p)) > 0.25; i++) await p.keyMod("-", "Minus", 189, META);
+      const z = await zoomOf(p);
+      const css = await p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-world]')).getPropertyValue("--jav-zoom").trim()`);
+      expect(NAME, z <= 0.25 && Math.abs(Number(css) - z) < 1e-6, `zoom ${z}, --jav-zoom «${css}»`);
+      await p.key("Escape", "Escape", 27);
+      const l = await screenRect(p, L);
+      await click20(p, { x: l.x + l.w / 2, y: l.y + 3 });
+      expect(NAME, JSON.stringify(await selection16()) === JSON.stringify([L]), `clic a 3 px de la línea de 1 px (zoom ${z.toFixed(3)}): ${JSON.stringify(await selection16())}`);
+      await click20(p, { x: l.x + l.w / 2, y: l.y + 12 });
+      expect(NAME, !(await selection16()).includes(L), "un clic a 12 px de la línea también la selecciona");
+      await selectLayer(p, L, [F]);
+      await p.tab("Diseño");
+      notes[NAME] = `zoom ${z.toFixed(3)}: estrella por forma, línea de 1 px a 3 px seleccionable`;
+    },
+    after: closeV20,
+  },
+  "vector-inspector": {
+    about: "Inspector de un trazado: título «Trazado», resumen «2 subtrayectos · 7 puntos», «Regla de relleno», «Editar puntos» y W/H numéricos (sin Ajustar/Llenar); -polygon «Lados» → lote «Polígono» y nota de conversión; -star «Puntas» y «Radio interior» → lote «Estrella»; -line «Fin: Triángulo» → lote «Extremos»; -stroke posición del borde bloqueada salvo Centro y lados deshabilitados; -effects sin «Sombra interior» ni «Extensión»",
+    run: async (p) => {
+      const NAME = "vector-inspector";
+      await seedInspector20(p);
+      const PATH = `${V20}-insp-path`;
+      await selectLayer(p, PATH, [V20_INSP]);
+      await p.tab("Diseño");
+      const info = await p.eval<{ titles: string[]; summary: string; rule: string | null; edit: boolean; selects: number } | null>(`(() => {
+        const s = ${V20_SECTION};
+        if (!s) return null;
+        const pos = ${SECTION("Posición y tamaño")};
+        return {
+          titles: [...document.querySelectorAll("aside section h3")].map((h) => h.textContent.trim()),
+          summary: [...s.querySelectorAll("p")].map((x) => x.textContent.trim()).find((t) => /subtrayecto/.test(t)) ?? "",
+          rule: s.querySelector('[role="radiogroup"]')?.getAttribute("aria-label") ?? null,
+          edit: [...s.querySelectorAll("button")].some((b) => b.textContent.trim() === "Editar puntos" && b.getAttribute("aria-keyshortcuts") === "Enter"),
+          selects: pos ? pos.querySelectorAll("select").length : -1,
+        };
+      })()`);
+      expect(NAME, !!info && info.summary === "2 subtrayectos · 7 puntos" && info.rule === "Regla de relleno" && info.edit, `sección Trazado: ${JSON.stringify(info)}`);
+      expect(NAME, !!info && info.titles.includes("Trazado") && info.selects === 0, `títulos ${JSON.stringify(info?.titles)}, ${info?.selects} select de tamaño en W/H`);
+      expect(NAME, !!info && !info.titles.includes("Auto layout"), "un trazado muestra «Auto layout»");
+      await shot20(p, `${NAME}-path`);
+      // Polígono: Lados.
+      const POLY = `${V20}-insp-poly`;
+      await selectLayer(p, POLY, [V20_INSP]);
+      await p.tab("Diseño");
+      await takeOps(p);
+      const sides = `${FIELD(V20_SECTION, "Lados")}`;
+      expect(NAME, (await p.eval<string>(`${sides}?.value ?? ""`)) === "6", `Lados = ${await p.eval<string>(`${sides}?.value ?? ""`)}`);
+      await setInput(p, sides, "8");
+      const pm = await takeOps(p);
+      expect(NAME, pm.length === 1 && pm[0]!.intent === "Polígono" && (pm[0]!.ops[0]?.props as Record<string, unknown>)?.pointCount === 8, `Lados 8: ${JSON.stringify(pm.map((m) => [m.intent, m.ops.map((o) => o.props)]))}`);
+      const pnote = await p.eval<{ note: boolean; corners: boolean; radius: boolean }>(`(() => {
+        const s = ${V20_SECTION};
+        const ap = ${SECTION("Apariencia")};
+        return { note: [...(s?.querySelectorAll("p") ?? [])].some((x) => x.textContent.trim() === "Al editar puntos se convierte en trazado."), corners: !!ap?.querySelector('button[aria-label="Esquinas independientes"]'), radius: !!${FIELD(SECTION("Apariencia"), "Radio")} };
+      })()`);
+      expect(NAME, pnote.note && pnote.radius && !pnote.corners, `polígono: ${JSON.stringify(pnote)}`);
+      await p.wait(300);
+      await shot20(p, `${NAME}-polygon`);
+      // Estrella: Puntas y Radio interior.
+      const STAR = `${V20}-insp-star`;
+      await selectLayer(p, STAR, [V20_INSP]);
+      await p.tab("Diseño");
+      await takeOps(p);
+      await setInput(p, FIELD(V20_SECTION, "Puntas"), "6");
+      await setInput(p, FIELD(V20_SECTION, "Radio interior"), "50");
+      const sm = await takeOps(p);
+      const sp = sm.map((m) => m.ops[0]?.props as Record<string, unknown>);
+      expect(NAME, sm.length === 2 && sm.every((m) => m.intent === "Estrella") && sp[0]?.pointCount === 6 && sp[1]?.innerRadius === 0.5, `estrella: ${JSON.stringify(sm.map((m) => [m.intent, m.ops.map((o) => o.props)]))}`);
+      await p.wait(300);
+      await shot20(p, `${NAME}-star`);
+      // Borde de la estrella: centrado y sin lados.
+      await scrollToSection(p, "Borde");
+      await clickEl(p, `(${SECTION("Borde")})?.querySelector('button[aria-label^="Posición del borde:"]')`);
+      const pos = await menuOptions(p, "Posición del borde");
+      const sideGroup = await p.eval<{ disabled: string | null; tip: string } | null>(`(() => { const g = (${SECTION("Borde")})?.querySelector('[role="group"][aria-label="Lados del borde"]'); return g ? { disabled: g.getAttribute("aria-disabled"), tip: [...g.querySelectorAll("button")].map((b) => b.getAttribute("data-tip") ?? "").join(" | ") } : null; })()`);
+      const trigger = await p.eval<string>(`(${SECTION("Borde")})?.querySelector('button[aria-label^="Posición del borde:"]')?.getAttribute("aria-label") ?? ""`);
+      expect(NAME, trigger === "Posición del borde: centro" || trigger === "Posición del borde: Centro", `disparador: «${trigger}»`);
+      expect(NAME, pos.filter((o) => o.disabled).map((o) => o.text).join(",") === "Interior,Exterior" && pos.every((o) => !o.disabled || o.tip === "Los vectores llevan el borde centrado"), `posición del borde: ${JSON.stringify(pos)}`);
+      expect(NAME, sideGroup?.disabled === "true" && sideGroup.tip.includes("Los vectores no tienen lados"), `lados del borde: ${JSON.stringify(sideGroup)}`);
+      await shot20(p, `${NAME}-stroke`);
+      await p.key("Escape", "Escape", 27);
+      // Efectos de la estrella: sin sombra interior ni extensión.
+      await scrollToSection(p, "Efectos");
+      const spread = await p.eval<{ disabled: boolean; tip: string } | null>(`(() => { const i = ${FIELD(SECTION("Efectos"), "Extensión")}; if (!i) return null; const l = i.closest("label"); return { disabled: i.disabled, tip: (i.getAttribute("data-tip") ?? l?.getAttribute("data-tip") ?? i.getAttribute("aria-description") ?? "") }; })()`);
+      expect(NAME, !!spread && spread.disabled, `Extensión: ${JSON.stringify(spread)}`);
+      await clickEl(p, `(${SECTION("Efectos")})?.querySelector('button[aria-label^="Tipo de efecto:"]')`);
+      const fx = await menuOptions(p, "Tipo de efecto");
+      const inner = fx.find((o) => o.text === "Sombra interior");
+      expect(NAME, !!inner && inner.disabled && inner.tip === "Las sombras interiores no se aplican a vectores", `tipo de efecto: ${JSON.stringify(fx)}`);
+      await shot20(p, `${NAME}-effects`);
+      await p.key("Escape", "Escape", 27);
+      // Línea abierta: Extremos.
+      const LINE = `${V20}-insp-line`;
+      await selectLayer(p, LINE, [V20_INSP]);
+      await p.tab("Diseño");
+      await takeOps(p);
+      await scrollToSection(p, "Trazado");
+      const okFin = await pickOption(p, V20_SECTION, "Fin", "Triángulo");
+      const lm = await takeOps(p);
+      expect(NAME, okFin && lm.length === 1 && lm[0]!.intent === "Extremos" && (lm[0]!.ops[0]?.props as Record<string, unknown>)?.endArrow === "triangle", `Fin: Triángulo: ${JSON.stringify(lm.map((m) => [m.intent, m.ops.map((o) => o.props)]))}`);
+      const ends = await p.eval<string[]>(`[...((${V20_SECTION})?.querySelectorAll("label span") ?? [])].map((s) => s.textContent.trim()).filter((t) => /^(Inicio|Fin|Terminación|Uniones)$/.test(t))`);
+      expect(NAME, ends.join(",") === "Inicio,Fin,Terminación,Uniones", `campos de extremos: ${ends.join(",")}`);
+      await p.wait(300);
+      await shot20(p, `${NAME}-line`);
+      // Captura final: el trazado con su sección arriba.
+      await selectLayer(p, PATH, [V20_INSP]);
+      await p.tab("Diseño");
+      await scrollToSection(p, "Trazado");
+    },
+    after: closeV20,
+  },
+  "vector-inspector-narrow": {
+    about: "Panel derecho a 320 px con una línea abierta seleccionada: sección «Trazado» (Inicio, Fin, Terminación, Uniones) sin scroll horizontal, sin controles fuera del panel ni disparadores recortados",
+    run: async (p) => {
+      const NAME = "vector-inspector-narrow";
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await p.reload();
+      await seedInspector20(p);
+      const LINE = `${V20}-insp-line`;
+      await selectLayer(p, LINE, [V20_INSP]);
+      await p.tab("Diseño");
+      await blur14(p);
+      await scrollToSection(p, "Trazado");
+      const fit = await p.eval<{ panel: number; sw: number; cw: number; outside: string[]; cut: string[] } | null>(`(() => {
+        const s = ${V20_SECTION};
+        const sc = s?.closest(".overflow-y-auto");
+        if (!s || !sc) return null;
+        const box = sc.getBoundingClientRect();
+        const els = [...s.querySelectorAll("button, input, p")];
+        const outside = els.filter((e) => { const b = e.getBoundingClientRect(); return b.right > box.right + 0.5 || b.left < box.left - 0.5; }).map((e) => e.getAttribute("aria-label") ?? e.textContent.trim());
+        const cut = [...s.querySelectorAll('button[aria-haspopup] span')].filter((x) => x.textContent.trim() && x.scrollWidth > x.clientWidth + 0.5).map((x) => x.textContent.trim());
+        return { panel: Math.round(sc.closest("aside").getBoundingClientRect().width), sw: sc.scrollWidth, cw: sc.clientWidth, outside, cut };
+      })()`);
+      expect(NAME, !!fit && fit.panel <= 322 && fit.sw <= fit.cw && fit.outside.length === 0 && fit.cut.length === 0, `Inspector a 320 px: ${JSON.stringify(fit)}`);
+    },
+    after: async (p) => {
+      await closeV20(p);
+      await p.eval(`(localStorage.removeItem("jav.panel.right"), true)`);
+      await p.reload();
+    },
+  },
+  "boolean-ops": {
+    about: "Booleanas: fila «Combinar» con 2 formas (-row; con un texto, bloqueada con motivo); menú contextual (-menu); unir con el botón (-union), restar con ⌥⇧S (-subtract), intersecar desde el menú (-intersect), excluir con el botón (-exclude): un lote, un path con el relleno de la de abajo, seleccionado, y ⌘Z devuelve los dos operandos; intersección vacía → «Error · La intersección está vacía…» sin cambios (-empty). Captura final: operandos restaurados",
+    run: async (p) => {
+      const NAME = "boolean-ops";
+      const F = `${V20}-bool`;
+      const R = `${F}-rect`;
+      const E = `${F}-circle`;
+      const FAR = `${F}-far`;
+      const T = `${F}-text`;
+      await seedRot(p, [{
+        id: F, type: "frame", name: "Booleanas", x: 0, y: ROT_Y, width: 640, height: 360, fill: "#ffffff",
+        children: [
+          { id: R, type: "rect", name: "Base", x: 60, y: 80, width: 220, height: 180, radius: 12, fill: "#0362F3" },
+          { id: E, type: "ellipse", name: "Círculo", x: 200, y: 40, width: 160, height: 160, fill: "#FF7A45" },
+          { id: FAR, type: "rect", name: "Lejos", x: 460, y: 220, width: 120, height: 100, fill: "#1FB98A" },
+          { id: T, type: "text", name: "Texto", x: 460, y: 60, text: "Hola", fontSize: 24, color: "#14131A" },
+        ],
+      }], [R, E], [F]);
+      const row = () => p.eval<{ label: string; disabled: boolean; tip: string; keys: string | null }[] | null>(`(() => { const g = document.querySelector('aside [role="group"][aria-label="Combinar formas"]'); return g ? [...g.querySelectorAll("button")].map((b) => ({ label: b.getAttribute("aria-label"), disabled: b.disabled || b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "", keys: b.getAttribute("aria-keyshortcuts") })) : null; })()`);
+      const r1 = await row();
+      expect(NAME, !!r1 && r1.map((b) => b.label).join(",") === "Unir selección,Restar selección,Intersecar selección,Excluir selección" && r1.every((b) => !b.disabled) && r1.map((b) => b.keys).join(",") === "Alt+Shift+U,Alt+Shift+S,Alt+Shift+I,Alt+Shift+X", `fila Combinar: ${JSON.stringify(r1)}`);
+      await shot20(p, `${NAME}-row`);
+      await selectLayer(p, T, [F], true);
+      const r2 = await row();
+      expect(NAME, !!r2 && r2.every((b) => b.disabled && b.tip.length > 0), `con un texto: ${JSON.stringify(r2)}`);
+      const ids = async () => (await v20Kids(F)).map((n) => String(n.id)).sort().join(",");
+      const base = await ids();
+      const select2 = async () => {
+        await selectLayer(p, R, [F]);
+        await selectLayer(p, E, [F], true);
+        await p.tab("Diseño");
+        await blur14(p);
+        await takeOps(p);
+      };
+      const ctxMenu = async () => {
+        const c = centre16(await screenRect(p, R));
+        await p.eval(`(() => { const x = ${c.x - 40}, y = ${c.y + 30}; document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); return true; })()`);
+        await p.wait(300);
+      };
+      const result = async (label: string, intent: string, shot: string) => {
+        await p.wait(700);
+        const m = await takeOps(p);
+        expect(NAME, m.length === 1 && m[0]!.intent === intent && m[0]!.ops.length === 1 && m[0]!.ops[0]!.op === "boolean", `${label}: ${JSON.stringify(m.map((x) => [x.intent, x.ops.map((o) => o.op)]))}`);
+        const kids = await v20Kids(F);
+        const made = kids.filter((n) => n.id !== FAR && n.id !== T);
+        const sel = await selection16();
+        expect(NAME, made.length === 1 && made[0]!.type === "path" && made[0]!.fill === "#0362F3" && JSON.stringify(sel) === JSON.stringify([made[0]!.id]), `${label}: ${JSON.stringify(made.map((n) => [n.type, n.fill, n.name]))}, selección ${JSON.stringify(sel)}`);
+        await p.move(4, 4);
+        await shot20(p, shot);
+        await blur14(p);
+        await p.keyMod("z", "KeyZ", 90, META);
+        await p.wait(700);
+        expect(NAME, (await ids()) === base, `${label}: ⌘Z dejó ${await ids()} (esperaba ${base})`);
+      };
+      await select2();
+      await ctxMenu();
+      const items = await p.eval<string[]>(`[...document.querySelectorAll('[role="menu"][aria-label="Acciones de la selección"] [role="menuitem"]')].map((b) => b.textContent.trim())`);
+      expect(NAME, ["Unir selección", "Restar selección", "Intersecar selección", "Excluir selección"].every((t) => items.some((i) => i.startsWith(t))), `menú contextual: ${JSON.stringify(items)}`);
+      await shot20(p, `${NAME}-menu`);
+      await p.key("Escape", "Escape", 27);
+      // Unir con el botón de la fila.
+      await clickEl(p, `document.querySelector('aside button[aria-label="Unir selección"]')`);
+      await result("unir", "Unir selección", `${NAME}-union`);
+      // Restar con ⌥⇧S.
+      await select2();
+      await p.keyMod("S", "KeyS", 83, ALT | SHIFT);
+      await result("restar", "Restar selección", `${NAME}-subtract`);
+      // Intersecar desde el menú contextual.
+      await select2();
+      await ctxMenu();
+      await clickEl(p, `[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((b) => b.textContent.trim().startsWith("Intersecar selección"))`);
+      await result("intersecar", "Intersecar selección", `${NAME}-intersect`);
+      // Excluir con el botón.
+      await select2();
+      await clickEl(p, `document.querySelector('aside button[aria-label="Excluir selección"]')`);
+      await result("excluir", "Excluir selección", `${NAME}-exclude`);
+      // Intersección vacía.
+      await selectLayer(p, R, [F]);
+      await selectLayer(p, FAR, [F], true);
+      await p.tab("Diseño");
+      await blur14(p);
+      await p.keyMod("I", "KeyI", 73, ALT | SHIFT);
+      await p.wait(700);
+      const alert = await p.eval<string>(`[...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent.trim()).join(" | ")`);
+      expect(NAME, alert.includes("La intersección está vacía: las formas no se tocan"), `aviso: «${alert}»`);
+      expect(NAME, (await ids()) === base, `la intersección vacía cambió el frame: ${await ids()}`);
+      await shot20(p, `${NAME}-empty`);
+      await p.eval(`(document.querySelectorAll('[role="alert"] button[aria-label="Cerrar aviso"]').forEach((b) => b.click()), true)`);
+      await select2();
+      await p.move(4, 4);
+    },
+    after: closeV20,
+  },
+  "vector-export": {
+    about: "exportHtml y exportReact (TSX compilado con esbuild + react-dom y Tailwind v4 con @tailwindcss/node) de un frame con estrella, polígono con degradado, triángulo discontinuo y línea de 10 px con flecha, en dos iframes frente al canvas: caja de cada vector ±1 px y color en 5 puntos (relleno, degradado, borde, fuera de la forma) equivalente (-render)",
+    run: async (p) => {
+      const NAME = "vector-export";
+      const F = `${V20}-ex`;
+      await seedRot(p, [v20ExportFrame(F)], [F]);
+      await p.move(4, 4);
+      const html = (await rpc<{ html: string }>("exportHtml", { id: F })).html;
+      const rx = await rpc<{ tsx: string; css: string }>("exportReact", { id: F });
+      expect(NAME, html.includes("clip-path:path(") && html.includes("<svg"), "exportHtml sin clip-path:path( o sin <svg>");
+      expect(NAME, rx.tsx.includes("<svg") && rx.tsx.includes("clipPath"), "exportReact sin <svg> o sin clipPath");
+      const react = await renderReact20(rx.tsx);
+      const css = await tailwindFor(jsxClasses(rx.tsx), rx.css);
+      const plain = html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
+      const reactDoc = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0">${react}</body></html>`;
+      // Canvas primero (los iframes taparían el lienzo).
+      const kidsIds = V20_EX_KIDS.map((k) => `${F}-${k}`);
+      const canvasBoxes = await p.eval<number[][]>(`(() => {
+        const z = Number(/scale\\(([^)]+)\\)/.exec(document.querySelector("[data-jav-world]").style.transform)?.[1] ?? 1);
+        const q = (id) => document.querySelector('[data-jav-world] [data-jav-id="' + id + '"]');
+        const o = q(${JSON.stringify(F)}).getBoundingClientRect();
+        return ${JSON.stringify(kidsIds)}.map((id) => { const r = q(id).getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.width, r.height].map((v) => Math.round((v / z) * 10) / 10); });
+      })()`);
+      const root = await screenRect(p, F);
+      const canvasPx = await sample20(p, root, V20_EX_SAMPLES);
+      const frames = await p.eval<{ html: number[][]; react: number[][]; hroot: Rect14; rroot: Rect14 } | null>(`(async () => {
+        document.getElementById("__v20cmp")?.remove();
+        const wrap = document.createElement("div");
+        wrap.id = "__v20cmp";
+        wrap.style.cssText = "position:fixed;left:8px;top:8px;z-index:99999;display:flex;gap:8px;padding:8px;background:#fff;border:1px solid #ccc;pointer-events:none";
+        const frames = ${JSON.stringify([plain, reactDoc])}.map((src) => {
+          const f = document.createElement("iframe");
+          f.style.cssText = "width:440px;height:300px;border:0;background:#fff";
+          const loaded = new Promise((r) => f.addEventListener("load", r, { once: true }));
+          f.srcdoc = src;
+          wrap.appendChild(f);
+          return { f, loaded };
+        });
+        document.body.appendChild(wrap);
+        await Promise.all(frames.map((x) => x.loaded));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const hroot = frames[0].f.contentDocument.body.firstElementChild?.firstElementChild;
+        const rroot = frames[1].f.contentDocument.body.firstElementChild;
+        if (!hroot || !rroot) return null;
+        const rel = (root) => { const o = root.getBoundingClientRect(); return [...root.children].map((e) => { const r = e.getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.width, r.height].map((v) => Math.round(v * 10) / 10); }); };
+        const abs = (f, root) => { const a = f.getBoundingClientRect(), b = root.getBoundingClientRect(); return { x: a.left + b.left, y: a.top + b.top, w: b.width, h: b.height }; };
+        return { html: rel(hroot), react: rel(rroot), hroot: abs(frames[0].f, hroot), rroot: abs(frames[1].f, rroot) };
+      })()`);
+      if (!frames) {
+        expect(NAME, false, "no pude pintar las exportaciones");
+        return;
+      }
+      const bad: string[] = [];
+      for (const [label, list] of [["HTML", frames.html], ["React", frames.react]] as const) {
+        if (list.length !== kidsIds.length) bad.push(`${label}: ${list.length} cajas (esperaba ${kidsIds.length})`);
+        kidsIds.forEach((id, i) => {
+          const c = canvasBoxes[i]!, e = list[i];
+          if (!e || e.some((v, j) => Math.abs(v - c[j]!) > 1)) bad.push(`${id.slice(F.length + 1)} ${label} ${JSON.stringify(e)} ≠ canvas ${JSON.stringify(c)}`);
+        });
+      }
+      expect(NAME, bad.length === 0, `cajas: ${bad.join("; ")}`);
+      const htmlPx = await sample20(p, frames.hroot, V20_EX_SAMPLES);
+      const reactPx = await sample20(p, frames.rroot, V20_EX_SAMPLES);
+      const px: string[] = [];
+      V20_EX_SAMPLES.forEach((s, i) => {
+        const c = canvasPx[i]!;
+        for (const [label, got] of [["HTML", htmlPx[i]!], ["React", reactPx[i]!]] as const) if (!sameColor20(c, got, 28)) px.push(`${s.label} ${label} ${hex20(got)} ≠ canvas ${hex20(c)}`);
+        if (s.want && !sameColor20(c, s.want, 28)) px.push(`${s.label} canvas ${hex20(c)} (esperaba ≈ ${hex20(s.want)})`);
+      });
+      expect(NAME, px.length === 0, `píxeles: ${px.join("; ")}`);
+      notes[NAME] = `${kidsIds.length} cajas iguales (±1 px) y ${V20_EX_SAMPLES.length} muestras de color: ${V20_EX_SAMPLES.map((s, i) => `${s.label} ${hex20(canvasPx[i]!)}`).join(", ")}`;
+      await shot20(p, `${NAME}-render`);
+      await p.eval(`(document.getElementById("__v20cmp")?.remove(), true)`);
+    },
+    after: async (p) => {
+      await p.eval(`(document.getElementById("__v20cmp")?.remove(), true)`);
+      await closeV20(p);
+    },
+  },
+  "vector-screenshot": {
+    about: "jav_screenshot de un frame con vectores (estrella con degradado, triángulo con borde discontinuo y flecha): imagen del tamaño del frame, sin avisos, y colores del relleno, el degradado y la línea en su sitio (-rpc)",
+    run: async (p) => {
+      const NAME = "vector-screenshot";
+      const F = `${V20}-shot`;
+      await seedRot(p, [v20ExportFrame(F, true)], [F]);
+      const r = await shot16(NAME, { id: F }, `${NAME}-rpc`);
+      expect(NAME, r?.width === 400 && r?.height === 260 && !(r?.warnings ?? []).length, `captura ${r?.width}×${r?.height}, avisos ${JSON.stringify(r?.warnings)}`);
+      if (r) {
+        const img = decodePng20(Buffer.from(r.data, "base64"));
+        const k = img.width / 400;
+        const got = V20_EX_SAMPLES.map((s) => img.at(Math.round(s.x * k), Math.round(s.y * k)));
+        const bad = V20_EX_SAMPLES.map((s, i) => (s.shot && !sameColor20(got[i]!, s.shot, 36) ? `${s.label} ${hex20(got[i]!)} (esperaba ≈ ${hex20(s.shot)})` : "")).filter(Boolean);
+        expect(NAME, bad.length === 0, `colores de la captura: ${bad.join("; ")}`);
+        notes[NAME] = `captura ${r.width}×${r.height}: ${V20_EX_SAMPLES.map((s, i) => `${s.label} ${hex20(got[i]!)}`).join(", ")}`;
+      }
+      await p.move(4, 4);
+    },
+    after: closeV20,
+  },
+  "vector-agent": {
+    about: "Un agente («Claude») por RPC: batch con un path de `paths` como `d`, polígono, estrella y `boolean` (unión de dos con @alias) en un lote; getNodes devuelve `paths` como array con pocos puntos y como `d` (`pathsFormat: \"d\"`) con más de 200; la captura muestra el resultado en vivo con la etiqueta del agente",
+    run: async (p) => {
+      const NAME = "vector-agent";
+      const F = `${V20}-agent`;
+      await seedRot(p, [{ id: F, type: "frame", name: "Agente", x: 0, y: ROT_Y, width: 640, height: 320, fill: "#ffffff", children: [] }], []);
+      const ring = Array.from({ length: 240 }, (_, i) => { const a = (i / 240) * Math.PI * 2; const rr = 60 + (i % 2 ? 8 : 0); return `${i ? "L" : "M"}${(70 + rr * Math.cos(a)).toFixed(2)} ${(70 + rr * Math.sin(a)).toFixed(2)}`; }).join(" ") + " Z";
+      const res = await rpc<{ created?: Record<string, string>; ids?: string[] }>("batch", {
+        agent: "Claude",
+        intent: "Iconos vectoriales",
+        ops: [
+          { op: "insert", parent: F, node: { id: `${F}-tri`, type: "path", name: "Triángulo", x: 20, y: 20, width: 120, height: 120, paths: "M12 2 L22 22 L2 22 Z", viewBox: [0, 0, 24, 24], fill: "#FF5A6A" } },
+          { op: "insert", parent: F, node: { id: `${F}-gear`, type: "path", name: "Engranaje", x: 160, y: 20, width: 140, height: 140, paths: ring, viewBox: [0, 0, 140, 140], fill: "#0362F3" } },
+          { op: "insert", parent: F, node: { id: `${F}-poly`, type: "polygon", name: "Hexágono", x: 320, y: 20, width: 120, height: 120, pointCount: 6, fill: "#1FB98A" } },
+          { op: "insert", parent: F, node: { id: `${F}-star`, type: "star", name: "Estrella", x: 460, y: 20, width: 120, height: 120, pointCount: 5, innerRadius: 0.45, fill: "#F5B042" } },
+          { op: "insert", parent: F, as: "a", node: { type: "rect", x: 40, y: 180, width: 160, height: 100, fill: "#B98CFF" } },
+          { op: "insert", parent: F, as: "b", node: { type: "ellipse", x: 140, y: 170, width: 120, height: 120, fill: "#FF7A45" } },
+          { op: "boolean", operation: "union", ids: ["@a", "@b"] },
+        ],
+      });
+      await p.wait(800);
+      const kids = await v20Kids(F);
+      expect(NAME, kids.length === 5 && kids.at(-1)?.type === "path" && kids.at(-1)?.fill === "#B98CFF", `hijos tras el lote: ${JSON.stringify(kids.map((n) => [n.type, n.name, n.fill]))} · ${JSON.stringify(res).slice(0, 160)}`);
+      const view = await rpc<{ nodes: Record<string, unknown>[] }>("getNodes", { ids: [`${F}-tri`, `${F}-gear`], depth: 0 });
+      const [tri, gear] = view.nodes;
+      expect(NAME, Array.isArray(tri?.paths) && tri?.pathsFormat === undefined, `getNodes del triángulo: paths ${typeof tri?.paths}, pathsFormat ${String(tri?.pathsFormat)}`);
+      expect(NAME, typeof gear?.paths === "string" && gear?.pathsFormat === "d" && String(gear.paths).startsWith("M"), `getNodes de 240 puntos: paths ${typeof gear?.paths}, pathsFormat ${String(gear?.pathsFormat)}`);
+      const drawn = await p.eval<string[]>(`[...document.querySelectorAll('[data-jav-world] [data-jav-id="${F}"] [data-jav-type]')].map((e) => e.getAttribute("data-jav-type"))`);
+      expect(NAME, drawn.filter((t) => t === "path").length === 3 && drawn.includes("polygon") && drawn.includes("star"), `canvas: ${drawn.join(",")}`);
+      const bad = await rpc("batch", { agent: "Claude", ops: [{ op: "boolean", operation: "intersect", ids: [`${F}-tri`, `${F}-star`] }] }).then(() => "sin error", (e: Error) => e.message);
+      expect(NAME, bad.includes("La intersección está vacía: las formas no se tocan"), `intersección vacía del agente: «${bad}»`);
+      await p.wait(400); // la etiqueta del agente sigue en el canvas durante el resaltado
+    },
+    after: closeV20,
+  },
+  "vector-perf": {
+    about: "Trazado de 5000 puntos en edición de puntos: 60 eventos de arrastre de un punto sin errores de JS y un solo lote al soltar; ms por evento (hasta el fotograma) en report.json",
+    run: async (p) => {
+      const NAME = "vector-perf";
+      const P = `${V20}-perf`;
+      const N = 5000;
+      const pts = Array.from({ length: N }, (_, i) => ({ x: Math.round((i / (N - 1)) * 1000 * 100) / 100, y: Math.round((150 + 120 * Math.sin(i / 40)) * 100) / 100 }));
+      await seedRot(p, [{ id: P, type: "path", name: "5000 puntos", x: 0, y: ROT_Y, width: 1000, height: 300, viewBox: [0, 0, 1000, 300], paths: [{ points: pts }], stroke: { color: "#0362F3", width: 2 } }], [P]);
+      await blur14(p);
+      await p.key("Enter", "Enter", 13);
+      expect(NAME, await editing20(p), "Enter no entró en edición con 5000 puntos");
+      const r = await screenRect(p, P);
+      const k = r.w / 1000;
+      const target = pts[2500]!;
+      const at = { x: r.x + target.x * k, y: r.y + target.y * k };
+      await click20(p, at);
+      await takeOps(p);
+      const circles = await p.eval<number>(`document.querySelectorAll("[data-jav-edit-point]").length`);
+      const sel = (await editPoints(p)).filter((q) => q.sel).map((q) => q.id);
+      expect(NAME, sel.length === 1, `clic en el punto 2500: seleccionados ${JSON.stringify(sel)} (círculos pintados ${circles})`);
+      // Línea base: lo que tarda un movimiento sin arrastre fuera del canvas hasta el segundo fotograma.
+      const base: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const t0 = performance.now();
+        await p.move(4 + (i % 2), 4);
+        await p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+        base.push(performance.now() - t0);
+      }
+      const baseline = base.reduce((a, b) => a + b, 0) / base.length;
+      await p.move(at.x, at.y);
+      await mouse(p, "mousePressed", at.x, at.y);
+      const times: number[] = [];
+      for (let i = 1; i <= 60; i++) {
+        const t0 = performance.now();
+        await mouse(p, "mouseMoved", at.x + i, at.y - i * 1.5);
+        await p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+        times.push(performance.now() - t0);
+      }
+      await mouse(p, "mouseReleased", at.x + 60, at.y - 90);
+      await p.wait(1200);
+      const msgs = await takeOps(p);
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Editar trazado", `arrastre: ${msgs.length} lotes ${JSON.stringify(msgs.map((m) => m.intent))}`);
+      const mean = times.reduce((a, b) => a + b, 0) / times.length;
+      const sorted = [...times].sort((a, b) => a - b);
+      notes[NAME] = `${N} puntos, círculos pintados ${circles}; arrastre: media ${mean.toFixed(1)} ms/evento hasta el fotograma, p95 ${sorted[Math.floor(times.length * 0.95)]!.toFixed(1)} ms, máx ${sorted.at(-1)!.toFixed(1)} ms; línea base ${baseline.toFixed(1)} ms → coste ≈ ${(mean - baseline).toFixed(1)} ms/evento (60 eventos)`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+      expect(NAME, mean < 100, `el arrastre tarda ${mean.toFixed(1)} ms de media por evento`);
+      await p.move(4, 4);
+    },
+    after: closeV20,
+  },
 };
+
+// ——— Ayudantes de los estados de la spec 020 (vectores) ———
+
+const V20 = "shot-rot-v20"; // = `${ROT}-v20` (ROT se declara más abajo)
+const V20_INSP = `${V20}-insp`;
+/** Sección propia del vector (la que lleva «Editar puntos»), expresión JS. */
+const V20_SECTION = `[...document.querySelectorAll("aside section")].find((s) => [...s.querySelectorAll("button")].some((b) => b.textContent.trim() === "Editar puntos"))`;
+type V20Point = { id: string; x: number; y: number; sel: boolean };
+
+async function closeV20(p: Page) {
+  await closeRotStates(p);
+  // La última forma usada se guarda en localStorage: los demás estados esperan «Rectángulo» como botón principal.
+  const main = await p.eval<string>(`document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Más formas"]')?.parentElement?.parentElement?.querySelector("button")?.getAttribute("aria-label") ?? ""`);
+  if (main && main !== "Rectángulo") {
+    await pickShape(p, "Rectángulo");
+    await blur14(p);
+    await p.key("v", "KeyV", 86);
+  }
+  await p.move(4, 4);
+}
+
+/** Captura a mitad de estado sin el anillo de foco del canvas. */
+async function shot20(p: Page, name: string) {
+  await blur14(p);
+  await shotAs(p, name);
+}
+
+/** Hijos de un nodo (servidor aislado). */
+const v20Kids = async (id: string) =>
+  ((await rpc<{ nodes: { children?: Record<string, unknown>[] }[] }>("getNodes", { ids: [id], depth: 3 })).nodes[0]?.children ?? []) as Record<string, unknown>[];
+
+/** Elige una forma en el menú «Más formas» (clic de puntero). */
+async function pickShape(p: Page, label: string) {
+  await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Más formas"]')`);
+  await clickEl(p, `[...document.querySelectorAll('[role="menuitemradio"]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))`);
+}
+
+async function openShapesMenu(p: Page, NAME: string) {
+  for (let i = 0; i < 2; i++) await p.key("Escape", "Escape", 27);
+  await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Más formas"]')`);
+  const menu = await p.eval<{ items: { text: string; keys: string | null; checked: string | null; icon: boolean }[]; anim: string; inside: boolean; above: boolean } | null>(`(() => {
+    const m = [...document.querySelectorAll('[role="menu"]')].find((x) => x.querySelector('[role="menuitemradio"]') && x.textContent.includes("Estrella"));
+    if (!m) return null;
+    const r = m.getBoundingClientRect();
+    const cv = document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();
+    const tb = document.querySelector('[role="group"][aria-label="Herramientas"]').getBoundingClientRect();
+    return {
+      items: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => ({ text: b.textContent.trim(), keys: b.getAttribute("aria-keyshortcuts"), checked: b.getAttribute("aria-checked"), icon: !!b.querySelector("svg") })),
+      anim: m.className, inside: r.left >= cv.left - 0.5 && r.right <= cv.right + 0.5 && r.top >= cv.top - 0.5, above: r.bottom <= tb.top + 0.5,
+    };
+  })()`);
+  const want = ["Rectángulo", "Línea", "Flecha", "Elipse", "Polígono", "Estrella"];
+  expect(NAME, !!menu && menu.items.length === 6 && menu.items.every((it, i) => it.text.startsWith(want[i]!) && it.icon), `opciones: ${JSON.stringify(menu?.items.map((i) => i.text))}`);
+  expect(NAME, !!menu && menu.items.map((i) => i.keys ?? "").join(",") === "R,L,Shift+L,O,,", `atajos: ${JSON.stringify(menu?.items.map((i) => i.keys))}`);
+  expect(NAME, !!menu && menu.items[0]!.checked === "true" && menu.items.filter((i) => i.checked === "true").length === 1, "la forma actual (Rectángulo) no lleva aria-checked");
+  expect(NAME, !!menu && menu.inside && menu.above, `menú fuera del canvas o no sobre la barra: ${JSON.stringify(menu && { inside: menu.inside, above: menu.above })}`);
+  expect(NAME, !!menu && menu.anim.includes("animate-pop-in") && menu.anim.includes("origin-bottom-left"), `clases del menú: ${menu?.anim}`);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.move(4, 4);
+}
+
+/** Estrecha el viewport hasta que el canvas mida `w` px (como scroll-narrow). */
+async function canvasWidth20(p: Page, w: number, NAME: string) {
+  const cw0 = await p.eval<number>(`Math.round(document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect().width)`);
+  await p.viewport(WIDTH - (cw0 - w), HEIGHT);
+  await p.wait(300);
+  const cw = await p.eval<number>(`Math.round(document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect().width)`);
+  expect(NAME, Math.abs(cw - w) <= 2, `ancho del canvas ${cw} (esperaba ${w})`);
+}
+
+/** Clic de puntero real (CDP) con modificadores. */
+async function click20(p: Page, pt: RotPoint, mod = 0) {
+  await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: pt.x, y: pt.y, button: "none", modifiers: mod, pointerType: "mouse" });
+  await mouse(p, "mousePressed", pt.x, pt.y, mod);
+  await mouse(p, "mouseReleased", pt.x, pt.y, mod);
+  await p.wait(250);
+}
+
+/** Doble clic real (dos pulsaciones con clickCount 1 y 2). */
+async function dbl20(p: Page, pt: RotPoint) {
+  await p.move(pt.x, pt.y);
+  for (const count of [1, 2])
+    for (const type of ["mousePressed", "mouseReleased"])
+      await p.send("Input.dispatchMouseEvent", { type, x: pt.x, y: pt.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: count, pointerType: "mouse" });
+  await p.wait(400);
+}
+
+/** Arrastre real de `a` a `b` en `steps` pasos; sin `release` se queda pulsado (para capturar a mitad). */
+async function drag20(p: Page, a: RotPoint, b: RotPoint, mod = 0, steps = 8, release = true) {
+  await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: a.x, y: a.y, button: "none", modifiers: mod, pointerType: "mouse" });
+  await mouse(p, "mousePressed", a.x, a.y, mod);
+  for (let i = 1; i <= steps; i++) {
+    await mouse(p, "mouseMoved", a.x + ((b.x - a.x) * i) / steps, a.y + ((b.y - a.y) * i) / steps, mod);
+    await p.wait(20);
+  }
+  if (!release) return;
+  await mouse(p, "mouseReleased", b.x, b.y, mod);
+  await p.wait(350);
+}
+
+/** Puntos del borrador de la Pluma (círculos de 1.5 px de trazo de su capa). */
+const penPoints = (p: Page) =>
+  p.eval<number>(`document.querySelector('[role="group"][aria-label="Pluma"]')?.parentElement?.parentElement?.querySelectorAll(':scope > svg circle[stroke-width="1.5"]').length ?? 0`);
+const editing20 = (p: Page) => p.eval<boolean>(`!!document.querySelector('[role="group"][aria-label="Editar trazado"]')`);
+/** Puntos del modo edición en pantalla (centro de cada círculo `data-jav-edit-point`). */
+const editPoints = (p: Page) =>
+  p.eval<V20Point[]>(`[...document.querySelectorAll("[data-jav-edit-point]")].map((c) => { const r = c.getBoundingClientRect(); return { id: c.getAttribute("data-jav-edit-point"), x: r.left + r.width / 2, y: r.top + r.height / 2, sel: (c.getAttribute("class") ?? "").startsWith("fill-accent stroke-white") }; })`);
+/** Distancia máxima (px de pantalla) entre el trazado pintado del nodo y el contorno de edición (40 muestras). */
+const contourGap = (p: Page, id: string) =>
+  p.eval<number | null>(`(() => {
+    const a = document.querySelector('[data-jav-world] [data-jav-id="${id}"] svg path[data-jav-hit]'), b = document.querySelector("[data-jav-edit-contour]");
+    if (!a || !b) return null;
+    const toScreen = (el, q) => { const m = el.getScreenCTM(); return { x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f }; };
+    const la = a.getTotalLength(), lb = b.getTotalLength();
+    const bs = Array.from({ length: 400 }, (_, i) => toScreen(b, b.getPointAtLength((lb * i) / 399)));
+    let worst = 0;
+    for (let i = 0; i < 40; i++) { const q = toScreen(a, a.getPointAtLength((la * i) / 39)); worst = Math.max(worst, Math.min(...bs.map((s) => Math.hypot(s.x - q.x, s.y - q.y)))); }
+    return Math.round(worst * 100) / 100;
+  })()`);
+
+/** Captura de un elemento con margen, a 2× (barras). */
+async function clipShot(p: Page, name: string, el: string, pad: number) {
+  const b = await p.eval<Rect14 | null>(`(() => { const r = (${el})?.getBoundingClientRect(); return r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; })()`);
+  if (!b) return;
+  const r = (await p.send("Page.captureScreenshot", { format: "png", clip: { x: Math.max(0, b.x - pad), y: Math.max(0, b.y - pad), width: b.w + pad * 2, height: b.h + pad * 2, scale: 2 } })) as { result?: { data?: string } };
+  writeFileSync(join(OUT, `${name}.png`), Buffer.from(String(r.result?.data), "base64"));
+}
+
+/** Frame del Inspector de vectores: trazado de 2 subtrayectos, polígono, estrella con borde y sombra, línea abierta. */
+async function seedInspector20(p: Page) {
+  const F = V20_INSP;
+  await seedRot(p, [{
+    id: F, type: "frame", name: "Inspector de vectores", x: 0, y: ROT_Y, width: 720, height: 300, fill: "#ffffff",
+    children: [
+      { id: `${F}-path`, type: "path", name: "Marco", x: 20, y: 40, width: 160, height: 160, viewBox: [0, 0, 160, 160], fillRule: "evenodd", fill: "#0362F3",
+        paths: [{ points: [{ x: 0, y: 0 }, { x: 160, y: 0 }, { x: 160, y: 160 }, { x: 0, y: 160 }], closed: true }, { points: [{ x: 40, y: 40 }, { x: 120, y: 40 }, { x: 80, y: 120 }], closed: true }] },
+      { id: `${F}-poly`, type: "polygon", name: "Hexágono", x: 200, y: 40, width: 160, height: 160, pointCount: 6, radius: 8, fill: "#1FB98A" },
+      { id: `${F}-star`, type: "star", name: "Estrella", x: 380, y: 40, width: 160, height: 160, pointCount: 5, innerRadius: 0.382, fill: "#F5B042", stroke: { color: "#14131A", width: 2 }, strokeJoin: "round", shadow: { x: 0, y: 4, blur: 8, color: "#00000066" } },
+      { id: `${F}-line`, type: "path", name: "Flecha", x: 560, y: 60, width: 140, height: 120, viewBox: [0, 0, 140, 120], paths: [{ points: [{ x: 0, y: 120, out: [60, 0] }, { x: 140, y: 0, in: [-40, 40] }] }], stroke: { color: "#14131A", width: 3 }, strokeCap: "round" },
+    ],
+  }], []);
+}
+
+/** Hijos de `v20ExportFrame`, en orden. */
+const V20_EX_KIDS = ["star", "poly", "tri", "line"] as const;
+/** Frame 400 × 260 de las exportaciones y la captura; `gradient`: la estrella con degradado (captura). */
+function v20ExportFrame(F: string, gradient = false) {
+  return {
+    id: F, type: "frame", name: "Vectores", x: 0, y: ROT_Y, width: 400, height: 260, fill: "#ffffff",
+    children: [
+      { id: `${F}-star`, type: "star", name: "Estrella", x: 20, y: 20, width: 120, height: 120, fill: gradient ? { type: "linear", angle: 90, stops: [{ color: "#FF7A45", position: 0 }, { color: "#B98CFF", position: 1 }] } : "#F5B042", stroke: { color: "#14131A", width: 2 }, strokeJoin: "round" },
+      { id: `${F}-poly`, type: "polygon", name: "Hexágono", x: 160, y: 20, width: 120, height: 120, pointCount: 6, radius: 10, fill: { type: "linear", angle: 90, stops: [{ color: "#0362F3", position: 0 }, { color: "#B98CFF", position: 1 }] } },
+      { id: `${F}-tri`, type: "path", name: "Triángulo", x: 300, y: 20, width: 80, height: 120, viewBox: [0, 0, 24, 24], paths: [{ points: [{ x: 12, y: 2 }, { x: 22, y: 22 }, { x: 2, y: 22 }], closed: true }], fill: "#FF5A6A", stroke: { color: "#14131A", width: 3, style: "dashed" } },
+      { id: `${F}-line`, type: "path", name: "Flecha", x: 20, y: 200, width: 360, height: 0, viewBox: [0, 0, 360, 0], paths: [{ points: [{ x: 0, y: 0 }, { x: 360, y: 0 }] }], stroke: { color: "#14131A", width: 10 }, endArrow: "triangle" },
+    ],
+  };
+}
+type V20Rgb = [number, number, number];
+/** Muestras en px del frame: `want` color esperado en canvas/exportación (estrella sólida); `shot` en la captura (estrella con degradado). */
+const V20_EX_SAMPLES: { label: string; x: number; y: number; want?: V20Rgb; shot?: V20Rgb }[] = [
+  { label: "estrella", x: 80, y: 85, want: [0xf5, 0xb0, 0x42] },
+  { label: "fuera de la estrella", x: 26, y: 26, want: [255, 255, 255], shot: [255, 255, 255] },
+  { label: "degradado", x: 220, y: 80 },
+  { label: "triángulo", x: 340, y: 105, want: [0xff, 0x5a, 0x6a], shot: [0xff, 0x5a, 0x6a] },
+  { label: "línea de 10 px", x: 150, y: 200, want: [0x14, 0x13, 0x1a], shot: [0x14, 0x13, 0x1a] },
+];
+
+/** Colores de la pantalla en `samples` (px del frame) dentro de `root` (rect en pantalla). */
+async function sample20(p: Page, root: Rect14, samples: { x: number; y: number }[]): Promise<V20Rgb[]> {
+  const r = (await p.send("Page.captureScreenshot", { format: "png" })) as { result?: { data?: string } };
+  const img = decodePng20(Buffer.from(String(r.result?.data), "base64"));
+  const kx = img.width / WIDTH;
+  return samples.map((s) => img.at(Math.round((root.x + (s.x / 400) * root.w) * kx), Math.round((root.y + (s.y / 260) * root.h) * kx)));
+}
+const sameColor20 = (a: V20Rgb, b: V20Rgb, tol: number) => a.every((v, i) => Math.abs(v - b[i]!) <= tol);
+const hex20 = (c: V20Rgb) => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+
+/** PNG de 8 bits RGB/RGBA sin entrelazar (lo que da Chrome) → píxeles. */
+function decodePng20(buf: Buffer): { width: number; height: number; at: (x: number, y: number) => V20Rgb } {
+  let o = 8;
+  let width = 0, height = 0, ctype = 6;
+  const idat: Buffer[] = [];
+  while (o < buf.length) {
+    const len = buf.readUInt32BE(o);
+    const type = buf.toString("ascii", o + 4, o + 8);
+    const data = buf.subarray(o + 8, o + 8 + len);
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      ctype = data[9]!;
+    } else if (type === "IDAT") idat.push(data);
+    else if (type === "IEND") break;
+    o += 12 + len;
+  }
+  const bpp = ctype === 6 ? 4 : 3;
+  const raw = process.getBuiltinModule("node:zlib").inflateSync(Buffer.concat(idat));
+  const stride = width * bpp;
+  const out = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)]!;
+    const src = y * (stride + 1) + 1;
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? out[y * stride + x - bpp]! : 0;
+      const b = y > 0 ? out[(y - 1) * stride + x]! : 0;
+      const c = x >= bpp && y > 0 ? out[(y - 1) * stride + x - bpp]! : 0;
+      const v = raw[src + x]!;
+      const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
+      const pred = f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : f === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0;
+      out[y * stride + x] = (v + pred) & 0xff;
+    }
+  }
+  return {
+    width,
+    height,
+    at: (x, y) => {
+      const i = Math.min(height - 1, Math.max(0, y)) * stride + Math.min(width - 1, Math.max(0, x)) * bpp;
+      return [out[i]!, out[i + 1]!, out[i + 2]!];
+    },
+  };
+}
+
+/** TSX exportado → HTML estático: lo compila esbuild (JSX automático) y lo pinta react-dom/server, como en una app real. */
+async function renderReact20(tsx: string) {
+  const { transform } = await import("esbuild");
+  const { createRequire } = await import("node:module");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createElement } = await import("react");
+  const req = createRequire(join(ROOT, "package.json"));
+  const { code } = await transform(tsx, { loader: "tsx", jsx: "automatic", format: "cjs" });
+  const mod: { exports: Record<string, unknown> } = { exports: {} };
+  new Function("require", "module", "exports", code)(req, mod, mod.exports);
+  const name = /export function (\w+)/.exec(tsx)?.[1] ?? "";
+  const Comp = mod.exports[name];
+  if (typeof Comp !== "function") throw new Error(`el TSX exportado no tiene el componente ${name}`);
+  return renderToStaticMarkup(createElement(Comp as () => null));
+}
 
 // ——— Ayudantes de los estados de la spec 016 (selección y grupos) ———
 
