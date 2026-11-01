@@ -1,10 +1,16 @@
 import type { WebSocket } from "ws";
-import type { AgentProvider, AgentRole } from "../../core/agents/chat.ts";
+import { isAttachmentSource, type AgentProvider, type AgentRole } from "../../core/agents/chat.ts";
+import type { SkillInfo } from "../../core/agents/skills.ts";
+import { isPickAction } from "../../core/agents/variants.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import type { Variable } from "../../core/model/types.ts";
 import type { Op } from "../../core/operations/ops.ts";
-import type { AgentRunner, AttachmentInput } from "../agents/runner.ts";
+import { GROUP_NOT_FOUND, type Launcher } from "../agents/launcher.ts";
+import type { AgentRunner, AttachmentInput, SendInput } from "../agents/runner.ts";
+import type { CheckpointRecorder } from "../agents/checkpoints.ts";
+import { QUEUE_ID } from "../agents/queue.ts";
+import type { SkillStore } from "../agents/skills.ts";
 import type { Rpc } from "../api/rpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
@@ -48,7 +54,24 @@ export type EditorMessage =
       withSelection?: boolean;
       attachments?: AttachmentInput[];
       agentNames?: unknown;
+      /** Skill elegida con `/` (spec 022 · D4): solo el nombre; el servidor lee el cuerpo al enviar. */
+      skill?: unknown;
+      /** Con el hilo trabajando (D5): "queue" (por defecto) o "interrupt". */
+      delivery?: unknown;
     }
+  /** Cola de un hilo (D5): sin `ref`; la respuesta es el `agent:thread` emitido y un rechazo, `error`. */
+  | { type: "agent:queue"; threadId: string; action: string; queueId?: string }
+  /** Lista del menú `/` (D4): responde `agent:skills {skills, dir, errors}` solo a este socket, sin cuerpos. */
+  | { type: "agent:skills" }
+  /** «Deshacer lo que hizo Nova» (D7): responde `agent:reverted` o `agent:error`. */
+  | { type: "agent:revert"; ref: string; threadId: string; checkpointId: string }
+  /** Varios agentes en paralelo (spec 021 · D12): `spec` es un `LaunchSpec` sin validar; lo valida el lanzador. */
+  | { type: "agent:launch"; ref: string; spec: unknown }
+  | { type: "agent:stopGroup"; groupId: string }
+  /** Crítico de variantes a mano (spec 019 · V6): responde `agent:judging {ref, threadId}` o `agent:error`. */
+  | { type: "agent:judge"; ref: string; groupId: string }
+  /** «Usar esta variante» (V7): responde `agent:picked` o `agent:error`. Solo grupos lanzados desde el editor. */
+  | { type: "agent:pickVariant"; ref: string; groupId: string; zoneId: string; action: string }
   | { type: "agent:plan"; threadId: string; approve: boolean; note?: string }
   | { type: "agent:stop"; threadId: string }
   | { type: "agent:remove"; threadId: string }
@@ -59,10 +82,65 @@ interface Deps {
   rpc: Rpc;
   store: DocStore;
   agents: AgentRunner;
+  /** Lanzador de grupos (el mismo que usa `spawnAgents` del MCP, con los mismos topes). */
+  launcher: Pick<Launcher, "launch" | "stopGroup" | "judge" | "pick">;
+  /** Skills del usuario (spec 022 · D4). Sin él, `agent:skills` responde solo las de Jav… si el runner las tiene. */
+  skills?: Pick<SkillStore, "list">;
+  /** Puntos de control (D7). Sin él, `agent:revert` responde que el punto ya no existe. */
+  checkpoints?: Pick<CheckpointRecorder, "revert">;
 }
 
 /** Lo que hace el editor pasa por el mismo RPC que los agentes, firmado como "Tú". */
 const USER = "Tú";
+
+/** `ref` solo sirve para emparejar la respuesta: corto y sin estructura. */
+const refOf = (raw: unknown): string | null => (typeof raw === "string" ? raw.slice(0, 64) : null);
+
+// Mismos formatos que `core/agents/group.ts` (ids de grupo y de nodo): lo que no encaja no llega al lanzador.
+const GROUP_ID = /^g[a-z0-9]{1,31}$/;
+const NODE_ID = /^[\w-]{1,128}$/;
+const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
+const PICK_ACTION_MESSAGE = 'acción desconocida: usa "archive" (archivar) o "delete" (borrar)';
+
+function groupIdOf(raw: unknown): string {
+  if (typeof raw !== "string" || !GROUP_ID.test(raw)) throw new Error(GROUP_NOT_FOUND);
+  return raw;
+}
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+// Ids que genera el servidor (hilos y `c…` puntos de control; la cola usa `QUEUE_ID`): cortos y sin estructura.
+const THREAD_ID = /^[\w-]{1,64}$/;
+const SHORT_ID = /^[a-z0-9]{1,40}$/;
+const DELIVERIES = new Set(["queue", "interrupt"]);
+const QUEUE_ACTIONS = new Set(["remove", "now", "resume"]);
+const CHECKPOINT_MISSING = "Ese punto de control ya no existe";
+
+/** Lista del menú `/` campo a campo: nombre, descripción y origen (nunca el cuerpo ni rutas de archivos). */
+function skillInfoOf(s: SkillInfo): SkillInfo {
+  return { name: String(s.name), description: String(s.description), source: s.source === "jav" ? "jav" : "user" };
+}
+
+/**
+ * `SendInput` campo a campo: nada de `...msg`, así `group`, `agentName` u otras claves que mande un cliente
+ * nunca llegan al runner (solo `sendGrouped` pone grupo y nombre).
+ */
+function sendInputOf(msg: Extract<EditorMessage, { type: "agent:send" }>, attachments: AttachmentInput[] | undefined): SendInput {
+  return {
+    provider: msg.provider,
+    prompt: typeof msg.prompt === "string" ? msg.prompt : "",
+    ...(typeof msg.threadId === "string" && msg.threadId ? { threadId: msg.threadId } : {}),
+    ...(typeof msg.model === "string" ? { model: msg.model } : {}),
+    ...(msg.settings !== undefined ? { settings: msg.settings } : {}),
+    ...(typeof msg.role === "string" ? { role: msg.role } : {}),
+    ...(typeof msg.review === "number" ? { review: msg.review } : {}),
+    ...(typeof msg.withSelection === "boolean" ? { withSelection: msg.withSelection } : {}),
+    ...(attachments ? { attachments } : {}),
+    ...(msg.agentNames !== undefined ? { agentNames: msg.agentNames } : {}),
+    ...(typeof msg.skill === "string" && msg.skill ? { skill: msg.skill.slice(0, 64) } : {}),
+    ...(typeof msg.delivery === "string" && DELIVERIES.has(msg.delivery) ? { delivery: msg.delivery } : {}),
+  };
+}
 
 /** Del cliente solo se toman id, nombre y origen; tipo y medidas los deriva el servidor del disco. */
 function attachmentsOf(raw: unknown): AttachmentInput[] | undefined {
@@ -70,11 +148,11 @@ function attachmentsOf(raw: unknown): AttachmentInput[] | undefined {
   return raw.map((a): AttachmentInput => ({
     id: typeof a?.id === "string" ? a.id : "",
     ...(typeof a?.name === "string" ? { name: a.name.slice(0, 200) } : {}),
-    ...(a?.source === "capture" ? { source: "capture" } : {}),
+    ...(isAttachmentSource(a?.source) && a.source !== "upload" ? { source: a.source } : {}),
   }));
 }
 
-export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints }: Deps) {
   return async function handle(ws: WebSocket, msg: EditorMessage) {
     switch (msg.type) {
       case "doc:subscribe":
@@ -114,8 +192,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
           agent: USER,
         });
       case "fonts": {
-        // `ref` solo sirve para emparejar la respuesta: corto y sin estructura.
-        const ref = typeof msg.ref === "string" ? msg.ref.slice(0, 64) : null;
+        const ref = refOf(msg.ref);
         try {
           const result = (await rpc.setFonts({ add: msg.add, remove: msg.remove, agent: USER })) as { ids: string[]; warnings: string[] };
           ws.send(JSON.stringify({ type: "fonts:result", ref, ok: true, ids: result.ids, warnings: result.warnings }));
@@ -127,19 +204,144 @@ export function createEditorMessageHandler({ hub, rpc, store, agents }: Deps) {
         return;
       }
       case "agent:send": {
+        const ref = refOf(msg.ref);
         const attachments = attachmentsOf(msg.attachments);
-        let thread: Awaited<ReturnType<typeof agents.send>>;
+        let result: Awaited<ReturnType<typeof agents.submit>>;
         try {
           if (msg.attachments !== undefined && !attachments) throw new Error("adjuntos inválidos");
-          thread = await agents.send({ ...msg, attachments });
+          if (msg.skill !== undefined && msg.skill !== null && msg.skill !== "" && typeof msg.skill !== "string") throw new Error("skill no válida");
+          result = await agents.submit(sendInputOf(msg, attachments));
         } catch (err) {
           // Con su `ref`, para que el compositor que lo envió (y solo ese) recupere texto y adjuntos.
           // El `throw` mantiene el aviso visible de siempre (`{type:"error"}`).
-          ws.send(JSON.stringify({ type: "agent:error", ref: msg.ref, message: err instanceof Error ? err.message : String(err) }));
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: errorText(err) }));
           throw err;
         }
+        // En cola (D5): el compositor se vacía; la cola llega con el hilo (`agent:thread`).
+        if (result.queueId) {
+          ws.send(JSON.stringify({ type: "agent:queued", ref, threadId: result.thread.id, queueId: result.queueId }));
+          return;
+        }
         // Solo quien lo pidió abre la conversación nueva.
-        ws.send(JSON.stringify({ type: "agent:started", ref: msg.ref, threadId: thread.id }));
+        ws.send(JSON.stringify({ type: "agent:started", ref, threadId: result.thread.id }));
+        return;
+      }
+      case "agent:queue": {
+        // Campo a campo: hilo, acción de la lista blanca y, si hace falta, el id del mensaje.
+        const threadId = msg.threadId;
+        if (typeof threadId !== "string" || !THREAD_ID.test(threadId)) throw new Error("la conversación ya no existe");
+        const action: unknown = msg.action;
+        if (typeof action !== "string" || !QUEUE_ACTIONS.has(action)) throw new Error("acción de cola desconocida");
+        const queueId: unknown = msg.queueId;
+        if (action !== "resume" && (typeof queueId !== "string" || !QUEUE_ID.test(queueId))) throw new Error("ese mensaje ya no está en la cola");
+        // La respuesta es el hilo, que el runner difunde (`agent:thread`).
+        await agents.queueAction(threadId, action, action === "resume" ? undefined : queueId);
+        return;
+      }
+      case "agent:skills": {
+        const list = skills ? await skills.list() : null;
+        // Solo a este socket. Sin cuerpos: `SkillInfo` y errores reconstruidos campo a campo; `dir` es el del servidor.
+        ws.send(
+          JSON.stringify({
+            type: "agent:skills",
+            skills: (list?.skills ?? []).map(skillInfoOf),
+            dir: list?.dir ?? "",
+            errors: (list?.errors ?? []).map((e) => ({ name: String(e.name), message: String(e.message) })),
+          }),
+        );
+        return;
+      }
+      case "agent:revert": {
+        const ref = refOf(msg.ref);
+        let outcome: Awaited<ReturnType<CheckpointRecorder["revert"]>>;
+        try {
+          const threadId = msg.threadId;
+          const checkpointId = msg.checkpointId;
+          if (typeof threadId !== "string" || !THREAD_ID.test(threadId)) throw new Error("la conversación ya no existe");
+          if (!checkpoints || typeof checkpointId !== "string" || !SHORT_ID.test(checkpointId)) throw new Error(CHECKPOINT_MISSING);
+          // Hilo parado, documento activo, un solo commit firmado «Tú»: lo comprueba el recorder.
+          outcome = await checkpoints.revert(threadId, checkpointId);
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: errorText(err) }));
+          throw err;
+        }
+        ws.send(
+          JSON.stringify({
+            type: "agent:reverted",
+            ref,
+            threadId: outcome.threadId,
+            checkpointId: outcome.checkpointId,
+            reverted: outcome.reverted,
+            // Solo el resumen que pinta el editor; nunca valores del documento.
+            conflicts: outcome.conflicts.map((c) => ({ id: c.id, name: c.name, reason: c.reason })),
+          }),
+        );
+        return;
+      }
+      case "agent:launch": {
+        const ref = refOf(msg.ref);
+        let result: Awaited<ReturnType<typeof launcher.launch>>;
+        try {
+          // Firmado como «Tú» por el lanzador; mismos topes (6 trabajando) que el MCP.
+          result = await launcher.launch(msg.spec, "editor");
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: err instanceof Error ? err.message : String(err) }));
+          throw err;
+        }
+        // Solo a quien lo pidió: abre el primer agente del grupo.
+        ws.send(JSON.stringify({ type: "agent:launched", ref, groupId: result.groupId, threadIds: result.agents.map((a) => a.threadId) }));
+        return;
+      }
+      case "agent:stopGroup":
+        // Sin `origin`: la persona puede detener cualquier grupo, también los lanzados por un agente externo.
+        try {
+          launcher.stopGroup(String(msg.groupId));
+        } catch (err) {
+          // Grupo sin hilos (se borraron todos, o el editor tenía una vista antigua): no hay nada que detener.
+          if (!(err instanceof Error && err.message === GROUP_NOT_FOUND)) throw err;
+        }
+        return;
+      case "agent:judge": {
+        const ref = refOf(msg.ref);
+        let result: Awaited<ReturnType<typeof launcher.judge>>;
+        try {
+          result = await launcher.judge(groupIdOf(msg.groupId), "editor");
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: errorText(err) }));
+          throw err;
+        }
+        // Solo a quien lo pidió; el hilo del juez llega a todos por `agent:thread`.
+        ws.send(JSON.stringify({ type: "agent:judging", ref, threadId: result.threadId }));
+        return;
+      }
+      case "agent:pickVariant": {
+        const ref = refOf(msg.ref);
+        let result: Awaited<ReturnType<typeof launcher.pick>>;
+        let groupId: string;
+        try {
+          // Campo a campo: el cliente solo da grupo, elegida y acción; qué se mueve o borra sale de los hilos del grupo.
+          groupId = groupIdOf(msg.groupId);
+          const zoneId = msg.zoneId;
+          if (typeof zoneId !== "string" || !NODE_ID.test(zoneId) || RESERVED_IDS.has(zoneId)) throw new Error("Esa variante no es de este grupo");
+          const action: unknown = msg.action;
+          if (!isPickAction(action)) throw new Error(PICK_ACTION_MESSAGE);
+          result = await launcher.pick(groupId, zoneId, action, "editor");
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: errorText(err) }));
+          throw err;
+        }
+        ws.send(
+          JSON.stringify({
+            type: "agent:picked",
+            ref,
+            groupId,
+            threadId: result.threadId,
+            zoneId: result.zoneId,
+            action: result.action,
+            archived: result.archived,
+            deleted: result.deleted,
+          }),
+        );
         return;
       }
       case "agent:plan":

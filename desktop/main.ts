@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell, type MenuItemConstructorOptions } from "electron";
 import { exportTarget, writeGenerated } from "../src/server/storage/exports.ts";
+import { allowPermissionCheck, allowPermissionRequest } from "./permissions.ts";
 
 /** Carpeta de documentos de la versión de desarrollo que se copia la primera vez (la define el build). */
 declare const JAV_SEED_DIR: string;
@@ -459,11 +460,12 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     // En la .app el icono lo pone electron-builder; con `electron .` el Dock mostraría el de Electron.
     if (dev) app.dock?.setIcon(join(repo, "desktop", "icon.png"));
-    // Ningún permiso del navegador salvo escribir en el portapapeles (copiar variables, ids), y solo para el editor.
-    session.defaultSession.setPermissionRequestHandler((wc, permission, callback) =>
-      callback(permission === "clipboard-sanitized-write" && sameOrigin(wc.getURL())),
+    // Ningún permiso del navegador salvo escribir en el portapapeles (copiar variables, ids) y las
+    // notificaciones del chat (spec 022 · D3), y solo para el origen exacto del editor (desktop/permissions.ts).
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) =>
+      callback(allowPermissionRequest(permission, origin(), wc.getURL(), details.requestingUrl)),
     );
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => permission === "clipboard-sanitized-write" && requestingOrigin === origin());
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowPermissionCheck(permission, origin(), requestingOrigin));
     app.on("web-contents-created", (_e, contents) => contents.on("will-attach-webview", (event) => event.preventDefault()));
     try {
       await Promise.all([loadShellPath(), seedDocuments()]);

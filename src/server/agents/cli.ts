@@ -43,6 +43,8 @@ export interface TurnArgsInput {
   prompt: string;
   /** Turno de plan: solo lectura. */
   planning?: boolean;
+  /** Agente en paralelo (spec 021 · D5): `toolsFor` le quita deshacer, kits, estilos y documentos. Solo quita. */
+  grouped?: boolean;
   /** Sesión a reanudar; se descarta si no pasa `safeSession`. */
   session?: string;
   mcp: McpLaunch;
@@ -74,8 +76,8 @@ function mcpEnv(input: TurnArgsInput, tools: string[], remote: boolean): Record<
  * no dependen de las imágenes.
  */
 export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly ClaudeImage[] }): { args: string[]; stdin: string } {
-  const { settings, role, planning = false } = input;
-  const tools = toolsFor(settings.permissions, role, planning);
+  const { settings, role, planning = false, grouped = false } = input;
+  const tools = toolsFor(settings.permissions, role, planning, grouped);
   const remote = settings.permissions.remoteImages && !planning;
   const images = input.images ?? [];
   const config = {
@@ -118,8 +120,8 @@ export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly Claud
  * no dependen de las imágenes.
  */
 export function buildCodexArgs(input: TurnArgsInput & { images?: readonly string[] }): { args: string[]; stdin: string } {
-  const { settings, role, planning = false } = input;
-  const tools = toolsFor(settings.permissions, role, planning);
+  const { settings, role, planning = false, grouped = false } = input;
+  const tools = toolsFor(settings.permissions, role, planning, grouped);
   const remote = settings.permissions.remoteImages && !planning;
   const toml = (v: string) => JSON.stringify(v);
   const env = Object.entries(mcpEnv(input, tools, remote)).map(([k, v]) => `${k}=${toml(v)}`).join(",");

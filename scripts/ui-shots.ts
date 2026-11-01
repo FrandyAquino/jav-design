@@ -459,7 +459,9 @@ async function openVariables(p: Page, query = "") {
 const modeHeaders = (p: Page) => p.eval<string[]>(`[...document.querySelectorAll('button[aria-label^="Opciones del modo"]')].map((b) => b.textContent.trim())`);
 
 /** Cada estado deja la interfaz lista para la captura. Se ejecutan en orden, sobre la misma página. */
-const STATES: Record<string, { about: string; run: (p: Page) => Promise<void>; after?: (p: Page) => Promise<void> }> = {
+/** `timeout`: tope propio en ms para estados largos (la matriz del compositor); por defecto STATE_TIMEOUT_MS. */
+type ShotState = { about: string; run: (p: Page) => Promise<void>; after?: (p: Page) => Promise<void>; timeout?: number };
+const STATES: Record<string, ShotState> = {
   design: {
     about: "Canvas con un frame seleccionado y la pestaña Diseño",
     run: async (p) => {
@@ -6254,6 +6256,1138 @@ async function renderReact20(tsx: string) {
   const Comp = mod.exports[name];
   if (typeof Comp !== "function") throw new Error(`el TSX exportado no tiene el componente ${name}`);
   return renderToStaticMarkup(createElement(Comp as () => null));
+  // ——— Spec 021 · agentes en paralelo (T12) ———
+  "agent-multi-empty": {
+    about: "Lanzador vacío (spec 021): Repartir, 3 agentes, partes y encargo vacíos → Lanzar deshabilitado «Escribe el encargo»",
+    run: async (p) => {
+      await openLauncher(p, { mode: "split", count: 3 });
+      const r = await launcherInfo(p);
+      expect("agent-multi-empty", r.rows === 3 && r.mode === "Repartir", `filas ${r.rows}, modo «${r.mode}»`);
+      expect("agent-multi-empty", r.launchDisabled && r.launchTip === "Escribe el encargo", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
+      expect("agent-multi-empty", r.invalid === 0, `${r.invalid} partes marcadas en rojo antes de intentar lanzar`);
+      expect("agent-multi-empty", r.pill === "3 agentes", `píldora de la fila: «${r.pill}»`);
+    },
+  },
+  "agent-multi-split": {
+    about: "Repartir con 3 agentes, partes «Cabecera», «Precios» y una vacía: Lanzar con «Escribe la parte de cada agente», sin rojo",
+    run: async (p) => {
+      await openLauncher(p, { mode: "split", count: 3 });
+      await fillLauncher(p, "Landing para Brisa Café: hero, carta y reservas", ["Cabecera", "Precios", ""]);
+      const r = await launcherInfo(p);
+      expect("agent-multi-split", r.launchDisabled && r.launchTip === "Escribe la parte de cada agente", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
+      expect("agent-multi-split", r.invalid === 0, `la parte vacía ya sale en rojo (${r.invalid}) sin intento de lanzar`);
+      expect("agent-multi-split", new Set(r.dots).size === 3, `puntos de color repetidos: ${JSON.stringify(r.dots)}`);
+    },
+  },
+  "agent-multi-errors": {
+    about: "Tras intentar lanzar (Enter) con una parte vacía: esa parte con aria-invalid y borde danger/60",
+    run: async (p) => {
+      await openLauncher(p, { mode: "split", count: 3 });
+      await fillLauncher(p, "Landing para Brisa Café: hero, carta y reservas", ["Cabecera", "Precios", ""]);
+      await p.eval(`(document.querySelector('textarea[aria-label="Encargo para los agentes"]')?.focus(), true)`);
+      await p.key("Enter", "Enter", 13);
+      await p.wait(200);
+      const r = await launcherInfo(p);
+      expect("agent-multi-errors", r.invalid === 1, `partes con aria-invalid: ${r.invalid} (esperaba 1)`);
+      expect("agent-multi-errors", r.sent === 0, `se mandó agent:launch con una parte vacía (${r.sent})`);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+    },
+  },
+  "agent-multi-compare": {
+    about: "Lado a lado con 3 agentes y 3 modelos distintos; menú «Dónde» abierto",
+    run: async (p) => {
+      await openLauncher(p, { mode: "compare", count: 3 });
+      const r = await launcherInfo(p);
+      expect("agent-multi-compare", r.mode === "Lado a lado" && r.rows === 3, `modo «${r.mode}», filas ${r.rows}`);
+      expect("agent-multi-compare", new Set(r.models).size === 3, `modelos repetidos: ${JSON.stringify(r.models)}`);
+      await p.click('[role="group"][aria-label="Varios agentes"] button[aria-label^="Dónde"]');
+      await p.wait(200);
+      const opts = await p.eval<string[]>(`[...document.querySelectorAll('[role="menuitemradio"], [role="option"]')].map((o) => o.textContent.trim())`);
+      expect("agent-multi-compare", opts.some((o) => o.includes("Escritorio 1440")) && opts.some((o) => o.includes("Móvil 390")), `opciones de «Dónde»: ${JSON.stringify(opts)}`);
+      expect("agent-multi-compare", !opts.some((o) => o.startsWith("Secciones")), `Lado a lado ofrece secciones: ${JSON.stringify(opts)}`);
+    },
+  },
+  "agent-multi-sections": {
+    about: "Frame con auto layout vertical seleccionado → «Secciones dentro de «Landing Brisa»» por defecto en Repartir",
+    run: async (p) => {
+      await rpcBatch([{ op: "insert", node: { id: SHOT_LANDING, type: "frame", name: "Landing Brisa", x: -2400, y: 0, width: 1200, height: 900, layout: "vertical", fill: "#FFFFFF" } }]);
+      await openLauncher(p, { mode: "split", count: 3 });
+      await selectLayer(p, SHOT_LANDING);
+      await p.tab("Agente");
+      await p.wait(200);
+      const r = await launcherInfo(p);
+      expect("agent-multi-sections", r.where.startsWith("Dónde: Secciones dentro de «Landing Brisa»") || r.where.startsWith("Secciones dentro de «Landing Brisa»"), `«Dónde»: «${r.where}»`);
+    },
+    after: async () => {
+      await rpcBatch([{ op: "delete", id: SHOT_LANDING }]).catch(() => {});
+    },
+  },
+  "agent-multi-narrow": {
+    about: "Panel a 320 px con 6 agentes en Repartir: sin scroll horizontal; píldoras de modelo ≥ 56 px",
+    run: async (p) => {
+      await openLauncher(p, { mode: "split", count: 6, width: 320 });
+      await fillLauncher(p, "", ["Cabecera con navegación y buscador", "Precios", "Preguntas frecuentes", "Testimonios", "Contacto", "Pie de página"]);
+      const r = await p.eval<{ box: [number, number]; rows: [number, number][]; pills: number[]; up: string | null } | null>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
+        if (!g) return null;
+        const rows = [...g.querySelectorAll('[role="listitem"]')].map((r) => [r.scrollWidth, r.clientWidth]);
+        const pills = [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => Math.round(b.getBoundingClientRect().width));
+        return { box: [g.scrollWidth, g.clientWidth], rows, pills, up: g.querySelector('button[aria-label="Más agentes"]')?.getAttribute("data-tip") ?? null };
+      })()`);
+      expect("agent-multi-narrow", !!r && r.box[0] <= r.box[1], `el lanzador desborda: ${JSON.stringify(r?.box)}`);
+      expect("agent-multi-narrow", !!r && r.rows.length === 6 && r.rows.every(([s, c]) => s <= c), `filas que desbordan: ${JSON.stringify(r?.rows)}`);
+      expect("agent-multi-narrow", !!r && r.pills.every((w) => w >= 56), `píldoras de modelo por debajo de 56 px: ${JSON.stringify(r?.pills)}`);
+      expect("agent-multi-narrow", r?.up === "Máximo 6 agentes", `«Más agentes» con 6: data-tip «${r?.up}»`);
+    },
+  },
+  "agent-multi-limit": {
+    about: "Tope (D9): 4 agentes de grupo trabajando → Lanzar 3 deshabilitado «Ya hay 4 agentes trabajando en paralelo; puedes lanzar 2 más»",
+    run: async (p) => {
+      await setMultiPrefs(p, { mode: "split", count: 3 });
+      await resetGroupThreads(p, ["shot-ga-0", "shot-ga-1", "shot-gc-0", "shot-gc-1"]);
+      await openLauncher(p, { mode: "split", count: 3, reload: false });
+      await fillLauncher(p, "Landing para Brisa Café", ["Cabecera", "Precios", "Reservas"]);
+      const r = await launcherInfo(p);
+      await p.hover('button[aria-label^="Lanzar"]');
+      await p.wait(900);
+      expect("agent-multi-limit", r.launchDisabled && r.launchTip === "Ya hay 4 agentes trabajando en paralelo; puedes lanzar 2 más", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
+      // Colores libres (D3): trabajan A·0, A·1 (agent-1, agent-2) y C·0, C·1 (agent-3, agent-4) → las filas empiezan en agent-5, agent-6.
+      expect("agent-multi-limit", r.dots[0] === "var(--color-agent-5)" && r.dots[1] === "var(--color-agent-6)", `colores de las filas: ${JSON.stringify(r.dots)}`);
+    },
+    after: async (p) => {
+      await p.move(4, 4);
+    },
+  },
+  "agent-plus-multi": {
+    about: "Menú + de una conversación nueva con «Varios agentes…» (tras «Enviar la selección como contexto» y «Captura automática al enviar»)",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.click('button[aria-label="Contexto y sugerencias"]');
+      await p.wait(250);
+      const r = await multiItem(p);
+      expect("agent-plus-multi", !!r && !r.disabled, `«Varios agentes…»: ${JSON.stringify(r)}`);
+      // Orden real del menú + (ComposerPlusMenu): … · Enviar la selección como contexto · Captura automática al enviar (spec 022) · Varios agentes…
+      expect("agent-plus-multi", !!r && r.after === "Captura automática al enviar" && r.before === "Enviar la selección como contexto", `va después de «${r?.before}» · «${r?.after}»`);
+    },
+  },
+  "agent-plus-multi-off": {
+    about: "Menú + con una conversación abierta: «Varios agentes…» no disponible con su motivo",
+    run: async (p) => {
+      await p.key("Escape", "Escape", 27);
+      await openGroupThread(p, ["Rehaz este login"]);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.click('button[aria-label="Contexto y sugerencias"]');
+      await p.wait(250);
+      const r = await multiItem(p);
+      expect("agent-plus-multi-off", !!r && r.disabled && r.tip === "Empieza una conversación nueva para lanzar varios agentes", `«Varios agentes…»: ${JSON.stringify(r)}`);
+    },
+  },
+  "agent-group-bar": {
+    about: "Barra del grupo: Repartir · 5 agentes (2 trabajando, terminado, error, detenido), un único animate-ping, «Detener a …» en los dos que trabajan y «Detener todos»",
+    run: async (p) => {
+      await resetGroupThreads(p, ["shot-ga-0", "shot-ga-1"]);
+      await openGroupThread(p, ["Landing para Brisa Café", "Cabecera"]);
+      const r = await groupBarInfo(p);
+      expect("agent-group-bar", !!r && r.summary === "Repartir · 5 agentes", `resumen «${r?.summary}»`);
+      expect("agent-group-bar", !!r && r.running === "2 trabajando", `vivo «${r?.running}»`);
+      expect("agent-group-bar", !!r && r.pingsInBar === 1, `animate-ping en la barra: ${r?.pingsInBar} (esperaba 1)`);
+      expect(
+        "agent-group-bar",
+        JSON.stringify(r?.chips) === JSON.stringify(["Nova · Cabecera · trabajando", "Lía · Precios · trabajando", "Bruno · Preguntas frecuentes · terminado", "Vera · Testimonios · error", "Iker · Pie de página · detenido"]),
+        `chips: ${JSON.stringify(r?.chips)}`,
+      );
+      expect("agent-group-bar", JSON.stringify(r?.stops) === JSON.stringify(["Detener a Nova", "Detener a Lía"]), `botones Detener: ${JSON.stringify(r?.stops)}`);
+      expect("agent-group-bar", !!r && r.foreignInTabs === 0, `el tablist contiene ${r?.foreignInTabs} elementos que no son pestañas`);
+      expect("agent-group-bar", !!r && r.stopsBeside, "algún «Detener a …» no está pegado a su chip");
+      expect("agent-group-bar", !!r && r.stopAll, "falta «Detener todos»");
+      expect("agent-group-bar", !!r && r.selected === "Nova · Cabecera · trabajando", `chip activo: «${r?.selected}»`);
+    },
+  },
+  "agent-group-done": {
+    about: "Barra de un grupo que terminó del todo (Lado a lado, lanzado por un agente externo): sin indicador vivo ni «Detener todos»",
+    run: async (p) => {
+      await resetGroupThreads(p, []);
+      await openGroupThread(p, ["Pantalla de reservas", "Opus 5.5"]);
+      const r = await groupBarInfo(p);
+      expect("agent-group-done", !!r && r.summary === "Lanzado por Claude Code · Lado a lado · 3 agentes", `resumen «${r?.summary}»`);
+      expect("agent-group-done", !!r && r.pingsInBar === 0 && !r.running && !r.stopAll && r.stops.length === 0, `quedan controles de trabajo: ${JSON.stringify(r)}`);
+    },
+  },
+  "agent-group-narrow": {
+    about: "Panel a 320 px con un grupo de 6: chips con scroll horizontal y barra de una sola línea",
+    run: async (p) => {
+      await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+      await resetGroupThreads(p, ["shot-gb-0", "shot-gb-3"]);
+      await openGroupThread(p, ["Flujo de alta", "Bienvenida"]);
+      const r = await groupBarInfo(p);
+      expect("agent-group-narrow", !!r && r.chips.length === 6, `chips: ${r?.chips.length}`);
+      expect("agent-group-narrow", !!r && r.tabsScroll > r.tabsClient, `la fila de chips no hace scroll (${r?.tabsScroll} ≤ ${r?.tabsClient})`);
+      expect("agent-group-narrow", !!r && r.height <= 44, `la barra crece en alto: ${r?.height} px`);
+      expect("agent-group-narrow", !!r && r.barScroll <= r.barClient, `la barra desborda: ${r?.barScroll} > ${r?.barClient}`);
+    },
+  },
+  "agent-group-threads": {
+    about: "Conversaciones con hilos de grupo: punto de color y subtítulo «Repartir · Cabecera · Claude · hace 2 min» / «Lado a lado · Opus 5.5 · …»",
+    run: async (p) => {
+      await resetGroupThreads(p, ["shot-ga-0"]);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.click('[aria-label="Cambiar de conversación"]');
+      await p.wait(250);
+      const rows = await p.eval<{ dot: string | null; sub: string }[]>(`[...document.querySelectorAll('[role="menuitemradio"]')].map((b) => ({
+        dot: b.querySelector('span[aria-hidden][style]')?.style.background ?? null,
+        sub: b.querySelector(':scope > span.block')?.textContent.trim() ?? "",
+      }))`);
+      const nova = rows.find((r) => r.sub.startsWith("Repartir · Cabecera · Claude · "));
+      expect("agent-group-threads", !!nova && nova.dot === "var(--color-agent-1)" && nova.sub.endsWith("· trabajando"), `fila de Nova: ${JSON.stringify(nova)}`);
+      expect("agent-group-threads", rows.some((r) => r.sub.startsWith("Lado a lado · Opus 5.5 · ")), `sin subtítulo de Lado a lado: ${JSON.stringify(rows.map((r) => r.sub))}`);
+      expect("agent-group-threads", rows.some((r) => r.dot === null && r.sub.startsWith("Claude · ")), "los hilos sueltos deberían seguir sin punto y con «Claude · …»");
+    },
+  },
+  "agent-group-canvas": {
+    about: "Canvas con 3 agentes de grupo trabajando: 3 contornos discontinuos (data-agent-zone) y 3 cursores de 3 colores; un lote fuera de zona se rechaza",
+    run: async (p) => {
+      await rpcBatch(GROUP_ZONES.map((z, i) => ({ op: "insert", node: { id: z, type: "frame", name: GROUP_C[i]!.zoneName, x: 30000 + i * 1560, y: 0, width: 1440, height: 1024, fill: "#FFFFFF", clip: true } })));
+      await resetGroupThreads(p, ["shot-gc-0", "shot-gc-1", "shot-gc-2"]);
+      await p.tab("Diseño");
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await selectLayer(p, GROUP_ZONES[0]!);
+      await selectLayer(p, GROUP_ZONES[1]!, [], true);
+      await selectLayer(p, GROUP_ZONES[2]!, [], true);
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.keyMod("@", "Digit2", 50, 8);
+      await p.wait(400);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      // Zona real en el servidor (D4): un lote dentro del contenedor pasa; uno fuera se rechaza entero.
+      for (const [i, z] of GROUP_ZONES.entries()) {
+        await rpc("batch", { agent: `${GROUP_C[i]!.name} · Diseñador`, intent: "Hero", ops: [{ op: "insert", parent: z, node: { id: `${z}-hero`, type: "rect", x: 80, y: 80 + i * 60, width: 900, height: 360, fill: "#EDEAE4" } }] });
+      }
+      const outside = await rpc("batch", { agent: `${GROUP_C[0]!.name} · Diseñador`, ops: [{ op: "update", id: GROUP_ZONES[1], props: { fill: "#000000" } }] }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect("agent-group-canvas", outside.includes(`solo puede cambiar lo que hay dentro de «${GROUP_C[0]!.zoneName}»`), `lote fuera de la zona: «${outside || "aceptado"}»`);
+      await p.wait(900);
+      const r = await p.eval<{ zones: { id: string; color: string; dashed: boolean }[]; labels: { text: string; bg: string }[] }>(`(() => ({
+        zones: [...document.querySelectorAll('[data-agent-zone]')].map((z) => ({ id: z.getAttribute("data-agent-zone"), color: z.style.borderColor, dashed: getComputedStyle(z).borderStyle === "dashed" })),
+        labels: [...document.querySelectorAll('[role="status"][aria-label*=" · Diseñador:"]')].map((s) => { const l = s.querySelector("span"); return { text: l?.textContent.trim() ?? "", bg: l ? getComputedStyle(l).backgroundColor : "" }; }),
+      }))()`);
+      expect("agent-group-canvas", r.zones.length === 3 && r.zones.every((z) => z.dashed) && new Set(r.zones.map((z) => z.color)).size === 3, `contornos: ${JSON.stringify(r.zones)}`);
+      expect("agent-group-canvas", r.labels.length === 3 && new Set(r.labels.map((l) => l.bg)).size === 3, `cursores: ${JSON.stringify(r.labels)}`);
+    },
+    after: async () => {
+      await rpcBatch(GROUP_ZONES.map((id) => ({ op: "delete", id }))).catch(() => {});
+    },
+  },
+  "agent-group-toast": {
+    about: "Aviso de un grupo lanzado por MCP (agent:group simulado): «Un agente externo lanzó 3 agentes» con «Ver» y «Detener todos»",
+    run: async (p) => {
+      await resetGroupThreads(p, ["shot-gc-0", "shot-gc-1", "shot-gc-2"]);
+      await p.tab("Diseño");
+      await p.keyMod("!", "Digit1", 49, 8);
+      const ok = await p.eval<boolean>(`window.__javInject?.(${JSON.stringify({ type: "agent:group", groupId: "gshotsc", origin: "mcp", by: "Jav Agent", count: 3, threadIds: GROUP_C.map((m) => m.id) })}) ?? false`);
+      expect("agent-group-toast", ok, "no pude simular el mensaje agent:group (¿falta el gancho del WebSocket?)");
+      await p.wait(400);
+      const t = await toastInfo(p);
+      expect("agent-group-toast", t.texts.includes("Un agente externo lanzó 3 agentes"), `avisos: ${JSON.stringify(t.texts)}`);
+      expect("agent-group-toast", t.buttons.includes("Ver") && t.buttons.includes("Detener todos"), `botones: ${JSON.stringify(t.buttons)}`);
+    },
+    after: async (p) => {
+      await p.reload();
+    },
+  },
+  "agent-launch-e2e": {
+    about: "De punta a punta: Repartir con 2 agentes → «Lanzar» manda agent:launch, el servidor reserva 2 frames en un lote y abre la barra del grupo (CLI simulados, sin modelos reales)",
+    run: async (p) => {
+      const before = await rpc<{ topLevel: { id: string; name?: string }[] }>("getState", {}).then((s) => new Set(s.topLevel.map((r) => r.id)));
+      await openLauncher(p, { mode: "split", count: 2 });
+      await fillLauncher(p, "Landing para Brisa Café: prueba de lanzamiento", ["Cabecera", "Reservas"]);
+      const ready = await launcherInfo(p);
+      expect("agent-launch-e2e", !ready.launchDisabled, `Lanzar deshabilitado: «${ready.launchTip}»`);
+      await p.click('button[aria-label="Lanzar 2 agentes"]');
+      let launched: { groupId: string; threadIds: string[] } | null = null;
+      for (let i = 0; i < 25 && !launched; i++) {
+        await p.wait(200);
+        launched = await p.eval<{ groupId: string; threadIds: string[] } | null>(`(window.__javReceived ?? []).find((m) => m.type === "agent:launched") ?? null`);
+      }
+      const sent = await p.eval<{ type: string; spec?: { mode: string; agents: { part?: string }[]; target: { kind: string } } }[]>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch")`);
+      const err = await p.eval<string | null>(`(window.__javReceived ?? []).find((m) => m.type === "agent:error")?.message ?? null`);
+      expect("agent-launch-e2e", sent.length === 1 && sent[0]!.spec?.mode === "split" && sent[0]!.spec?.agents.map((a) => a.part).join("|") === "Cabecera|Reservas", `agent:launch enviado: ${JSON.stringify(sent)}`);
+      expect("agent-launch-e2e", !!launched && launched.threadIds.length === 2, `sin agent:launched (error: ${err})`);
+      const state = await rpc<{ topLevel: { id: string; name?: string; width?: number; height?: number }[] }>("getState", {});
+      const fresh = state.topLevel.filter((r) => !before.has(r.id));
+      e2eFrames = fresh.map((r) => r.id);
+      e2eThreads = launched?.threadIds ?? [];
+      expect("agent-launch-e2e", fresh.length === 2 && fresh.every((r) => / · (Cabecera|Reservas)$/.test(r.name ?? "")), `contenedores nuevos: ${JSON.stringify(fresh)}`);
+      const activity = await p.eval<string[]>(`[...document.querySelectorAll("*")].filter((e) => e.childElementCount === 0 && /Reservar 2 contenedores/.test(e.textContent ?? "")).map((e) => e.textContent.trim())`);
+      notes["agent-launch-e2e"] = `grupo ${launched?.groupId}; contenedores ${fresh.map((r) => `${r.name} (${r.id})`).join(", ")}; actividad visible: ${activity.length > 0}`;
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.keyMod("!", "Digit1", 49, 8);
+      await p.wait(900);
+      const bar = await groupBarInfo(p);
+      expect("agent-launch-e2e", !!bar && bar.summary === "Repartir · 2 agentes" && bar.chips.length === 2, `barra del grupo: ${JSON.stringify(bar)}`);
+    },
+    after: async (p) => {
+      // Los CLI simulados terminan solos; se detienen igual y se borran hilos y contenedores para no ensuciar los estados siguientes.
+      await p.eval(`(() => { const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1); if (!ws) return false; for (const id of ${JSON.stringify(e2eThreads)}) ws.send(JSON.stringify({ type: "agent:stop", threadId: id })); return true; })()`);
+      await p.wait(600);
+      await p.eval(`(() => { const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1); if (!ws) return false; for (const id of ${JSON.stringify(e2eThreads)}) ws.send(JSON.stringify({ type: "agent:remove", threadId: id })); return true; })()`);
+      if (e2eFrames.length) await rpcBatch(e2eFrames.map((id) => ({ op: "delete", id }))).catch(() => {});
+    },
+  },
+  // ——— Spec 019 · variantes (T13) ———
+  "agent-variants-launch": {
+    about: "Lanzador en Variantes (spec 019): «Hero» seleccionado, Layout, 3 filas con las direcciones por defecto de placeholder, Crítico activado, encargo vacío → «Pedir 3 variantes» disponible; píldora «3 variantes»",
+    run: async (p) => {
+      const NAME = "agent-variants-launch";
+      await openVariantsLauncher(p, { count: 3, select: VAR_SRC });
+      const r = await variantsLauncherInfo(p);
+      expect(NAME, r.mode === "Variantes" && r.rows === 3, `modo «${r.mode}», filas ${r.rows}`);
+      expect(NAME, r.axis === "Layout", `«Qué cambia»: «${r.axis}»`);
+      expect(NAME, JSON.stringify(r.placeholders) === JSON.stringify(["Columna centrada", "Dos columnas", "Tarjetas en rejilla"]), `placeholders: ${JSON.stringify(r.placeholders)}`);
+      expect(NAME, r.judge === "true", `Switch del Crítico: aria-checked=${r.judge}`);
+      expect(NAME, r.help === "Cada agente parte de una copia de «Hero» y explora otra dirección.", `ayuda: «${r.help}»`);
+      expect(NAME, r.task === "", `encargo: «${r.task}»`);
+      expect(NAME, !!r.launch && !r.launch.disabled && r.launch.label === "Pedir 3 variantes", `Pedir: ${JSON.stringify(r.launch)}`);
+      expect(NAME, r.pill === "3 variantes", `píldora: «${r.pill}»`);
+      expect(NAME, new Set(r.dots).size === 3, `colores repetidos: ${JSON.stringify(r.dots)}`);
+    },
+  },
+  "agent-variants-style": {
+    about: "Variantes con eje Estilo: 3 filas con 3 estilos distintos (ninguno el aplicado al documento)",
+    run: async (p) => {
+      const NAME = "agent-variants-style";
+      await openVariantsLauncher(p, { count: 3, axis: "style", select: VAR_SRC });
+      const r = await variantsLauncherInfo(p);
+      const applied = await rpc<{ variables: Record<string, { value?: unknown }> }>("getVariables", {}).then((v) => String(v.variables["style.id"]?.value ?? ""));
+      expect(NAME, r.axis === "Estilo" && r.rows === 3, `eje «${r.axis}», filas ${r.rows}`);
+      expect(NAME, r.styles.length === 3 && new Set(r.styles).size === 3 && r.styles.every(Boolean), `estilos: ${JSON.stringify(r.styles)}`);
+      expect(NAME, r.placeholders.length === 0, `en Estilo no hay campos de dirección: ${JSON.stringify(r.placeholders)}`);
+      notes[NAME] = `estilos ${r.styles.join(", ")}; aplicado al documento: «${applied || "ninguno"}»`;
+    },
+  },
+  "agent-variants-nosource": {
+    about: "Variantes sin origen: sin selección «Selecciona un frame para pedir variantes» (ayuda y data-tip de Pedir); con una instancia, el motivo de «no es frame»",
+    run: async (p) => {
+      const NAME = "agent-variants-nosource";
+      await openVariantsLauncher(p, { count: 3, select: VAR_INST });
+      const inst = await variantsLauncherInfo(p);
+      expect(NAME, inst.help.startsWith("Las variantes salen de un frame"), `con una instancia, ayuda: «${inst.help}»`);
+      expect(NAME, !!inst.launch && inst.launch.disabled && inst.launch.tip.startsWith("Las variantes salen de un frame"), `con una instancia, Pedir: ${JSON.stringify(inst.launch)}`);
+      // Sin selección (Esc con el foco fuera de los campos): la ayuda y Pedir se actualizan con el lanzador abierto.
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(300);
+      const r = await variantsLauncherInfo(p);
+      expect(NAME, r.help === "Selecciona un frame para pedir variantes", `sin selección, ayuda: «${r.help}»`);
+      expect(NAME, !!r.launch && r.launch.disabled && r.launch.tip === "Selecciona un frame para pedir variantes", `sin selección, Pedir: ${JSON.stringify(r.launch)}`);
+    },
+  },
+  "agent-variants-narrow": {
+    about: "Lanzador de Variantes a 320 px con 6 filas: sin scroll horizontal, «Modo de lanzamiento» sin iconos, píldoras ≥ 56 px",
+    run: async (p) => {
+      const NAME = "agent-variants-narrow";
+      await openVariantsLauncher(p, { count: 6, width: 320, select: VAR_SRC });
+      const r = await p.eval<{ box: [number, number]; rows: [number, number][]; pills: number[]; modeIcons: number; up: string | null } | null>(`(() => {
+        const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
+        if (!g) return null;
+        const rows = [...g.querySelectorAll('[role="listitem"]')].map((r) => [r.scrollWidth, r.clientWidth]);
+        const pills = [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => Math.round(b.getBoundingClientRect().width));
+        const mode = g.querySelector('[role="radiogroup"][aria-label="Modo de lanzamiento"]');
+        const modeIcons = mode ? [...mode.querySelectorAll("svg")].filter((s) => s.getBoundingClientRect().width > 0).length : -1;
+        return { box: [g.scrollWidth, g.clientWidth], rows, pills, modeIcons, up: g.querySelector('button[aria-label^="Más "]')?.getAttribute("data-tip") ?? null };
+      })()`);
+      expect(NAME, !!r && r.box[0] <= r.box[1], `el lanzador desborda: ${JSON.stringify(r?.box)}`);
+      expect(NAME, !!r && r.rows.length === 6 && r.rows.every(([s, c]) => s <= c), `filas que desbordan: ${JSON.stringify(r?.rows)}`);
+      expect(NAME, !!r && r.pills.length === 6 && r.pills.every((w) => w >= 56), `píldoras: ${JSON.stringify(r?.pills)}`);
+      expect(NAME, r?.modeIcons === 0, `iconos visibles en «Modo de lanzamiento» a 320 px: ${r?.modeIcons}`);
+      expect(NAME, r?.up === "Máximo 6 agentes", `«Más variantes» con 6: data-tip «${r?.up}»`);
+    },
+  },
+  "agent-variants-working": {
+    about: "3 variantes trabajando: copias de «Hero» lado a lado con 3 contornos de colores y cursores, «Elegir» aria-disabled «Espera a que terminen o detenlos», sin «Puntuar»",
+    run: async (p) => {
+      const NAME = "agent-variants-working";
+      await seedVariantFrames();
+      await resetGroupThreads(p, VAR_MEMBERS.map((m) => m.id));
+      // Aún sin Crítico: el hilo juez sembrado se suelta del grupo solo en el editor.
+      await injectThread(p, { ...SHOT_THREADS.get(VAR_JUDGE)!, judge: undefined });
+      await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      for (const [i, z] of VAR_ZONES.entries()) {
+        await rpc("batch", { agent: `${VAR_MEMBERS[i]!.name} · Diseñador`, intent: "Explorar", ops: [{ op: "update", id: `${z}-cta`, props: { fill: "#1F1B16" } }] });
+      }
+      await p.wait(900);
+      const bar = await groupBarInfo(p);
+      const acts = await variantActionsInfo(p);
+      const zones = await p.eval<{ id: string; color: string }[]>(`[...document.querySelectorAll('[data-agent-zone]')].map((z) => ({ id: z.getAttribute("data-agent-zone"), color: z.style.borderColor }))`);
+      expect(NAME, !!bar && bar.summary === "Variantes de «Hero» · 3 agentes" && bar.running === "3 trabajando", `barra: ${JSON.stringify(bar && { summary: bar.summary, running: bar.running })}`);
+      expect(NAME, !!bar && bar.pingsInBar === 1, `animate-ping: ${bar?.pingsInBar}`);
+      expect(NAME, !!bar && bar.chips.every((c) => !/de 10/.test(c)) && bar.chips.length === 3, `chips: ${JSON.stringify(bar?.chips)}`);
+      expect(NAME, acts.pick?.disabled === true && acts.pick.tip === "Espera a que terminen o detenlos", `Elegir: ${JSON.stringify(acts.pick)}`);
+      expect(NAME, !acts.judge, `«Puntuar» visible con agentes trabajando: ${JSON.stringify(acts.judge)}`);
+      expect(NAME, zones.length === 3 && new Set(zones.map((z) => z.color)).size === 3, `contornos: ${JSON.stringify(zones)}`);
+    },
+  },
+  "agent-variants-judging": {
+    about: "Variantes terminadas y el Crítico puntuando: chip del Crítico, un único animate-ping, «Elegir» con «El Crítico está puntuando; espera o detenlo»",
+    run: async (p) => {
+      const NAME = "agent-variants-judging";
+      await seedVariantFrames();
+      await resetGroupThreads(p, [VAR_JUDGE]);
+      await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      const bar = await groupBarInfo(p);
+      const acts = await variantActionsInfo(p);
+      expect(NAME, !!bar && bar.chips.at(-1) === "Crítico de variantes · trabajando", `chips: ${JSON.stringify(bar?.chips)}`);
+      // Un solo ping en la barra (spec 019); fuera de ella puede latir el indicador de la pestaña Agente u otro ajeno al grupo.
+      expect(NAME, !!bar && bar.pingsInBar === 1, `animate-ping en la barra: ${bar?.pingsInBar}`);
+      notes[NAME] = `animate-ping fuera de la barra: ${await p.eval<string>(`JSON.stringify([...document.querySelectorAll(".animate-ping")].filter((e) => !e.closest('[role="region"]')).map((e) => (e.closest("[aria-label]")?.getAttribute("aria-label") ?? e.parentElement?.className ?? "").slice(0, 60)))`)}`;
+      expect(NAME, !!bar && bar.running === "1 trabajando", `vivo «${bar?.running}»`);
+      expect(NAME, JSON.stringify(bar?.stops) === "[]" && acts.stopJudge, `Detener: ${JSON.stringify(bar?.stops)} · «Detener al Crítico» ${acts.stopJudge}`);
+      expect(NAME, acts.pick?.disabled === true && acts.pick.tip === "El Crítico está puntuando; espera o detenlo", `Elegir: ${JSON.stringify(acts.pick)}`);
+      expect(NAME, !acts.judge, `«Puntuar» visible con el Crítico trabajando: ${JSON.stringify(acts.judge)}`);
+    },
+  },
+  "agent-variants-scored": {
+    about: "Juicio terminado (8 / 6,5 / 7): notas en los chips, estrella solo en Sira, «Volver a puntuar», «Elegir» disponible",
+    run: async (p) => {
+      const NAME = "agent-variants-scored";
+      await seedVariantFrames();
+      await resetGroupThreads(p, []);
+      await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      const bar = await groupBarInfo(p);
+      const acts = await variantActionsInfo(p);
+      expect(
+        NAME,
+        JSON.stringify(bar?.chips) ===
+          JSON.stringify(["Sira · Dos columnas · terminado · 8 de 10 · recomendada por el Crítico", "Olmo · Tarjetas en rejilla · terminado · 6,5 de 10", "Cora · Asimétrica editorial · terminado · 7 de 10", "Crítico de variantes · terminado"]),
+        `chips: ${JSON.stringify(bar?.chips)}`,
+      );
+      expect(NAME, acts.stars === 1, `estrellas en la barra: ${acts.stars}`);
+      expect(NAME, !!acts.judge && acts.judge.label === "Volver a puntuar" && !acts.judge.disabled, `Puntuar: ${JSON.stringify(acts.judge)}`);
+      expect(NAME, !!acts.pick && !acts.pick.disabled, `Elegir: ${JSON.stringify(acts.pick)}`);
+      expect(NAME, !!bar && bar.pingsInBar === 0, `animate-ping sin nadie trabajando: ${bar?.pingsInBar}`);
+    },
+  },
+  "agent-variants-pick": {
+    about: "Selector «Elegir variante» abierto: Sira (recomendada) marcada, motivo del Crítico, «Archivar», ayuda del archivo y «Usar «Sira · Dos columnas»»",
+    run: async (p) => {
+      const NAME = "agent-variants-pick";
+      await seedVariantFrames();
+      await resetGroupThreads(p, []);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      await openPicker(p);
+      const r = await pickerInfo(p);
+      expect(NAME, !!r && r.checked === "Sira · Dos columnas · terminado · 8 de 10 · recomendada por el Crítico", `marcada: «${r?.checked}»`);
+      expect(NAME, !!r && r.rows.length === 3 && r.disabled === 0, `filas: ${JSON.stringify(r?.rows)} (desactivadas ${r?.disabled})`);
+      expect(NAME, !!r && r.reason === `Crítico: ${VAR_REASONS[0]}`, `motivo: «${r?.reason}»`);
+      expect(NAME, !!r && r.action === "Archivar", `Las demás: «${r?.action}»`);
+      expect(NAME, !!r && r.help === "Ocupa el lugar de «Hero». El original y las demás pasan a la página «Variantes». Se deshace con ⌘Z.", `ayuda: «${r?.help}»`);
+      expect(NAME, !!r && r.button === "Usar «Sira · Dos columnas»" && !r.buttonDisabled, `botón: «${r?.button}» disabled=${r?.buttonDisabled}`);
+      expect(NAME, !!r && r.width <= 288 && r.scroll <= r.client, `ancho ${r?.width}, scroll ${r?.scroll}/${r?.client}`);
+    },
+  },
+  "canvas-menu-variants": {
+    about: "Menú contextual: «Pedir variantes…» activa sobre «Hero» (antes de «Preguntar al agente») y «Usar esta variante» sobre la copia de Sira",
+    run: async (p) => {
+      const NAME = "canvas-menu-variants";
+      await seedVariantFrames();
+      await resetGroupThreads(p, []);
+      await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+      const hero = await contextMenuOn(p, VAR_SRC);
+      const ask = hero.findIndex((i) => i.text === "Preguntar al agente");
+      const req = hero.findIndex((i) => i.text === "Pedir variantes…");
+      expect(NAME, req >= 0 && !hero[req]!.disabled && (ask === req + 1 || hero[req + 1]?.text === "Usar esta variante"), `menú sobre «Hero»: ${JSON.stringify(hero)}`);
+      expect(NAME, !hero.some((i) => i.text === "Usar esta variante"), "«Usar esta variante» sobre el original");
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
+      const copy = await contextMenuOn(p, VAR_ZONES[0]!);
+      const use = copy.find((i) => i.text === "Usar esta variante");
+      const req2 = copy.find((i) => i.text === "Pedir variantes…");
+      expect(NAME, !!use && !use.disabled, `«Usar esta variante» sobre la copia: ${JSON.stringify(copy)}`);
+      expect(NAME, !!req2 && !req2.disabled, `«Pedir variantes…» sobre la copia: ${JSON.stringify(req2)}`);
+    },
+    after: async (p) => {
+      await p.key("Escape", "Escape", 27);
+    },
+  },
+  "agent-variants-threads": {
+    about: "Conversaciones con un grupo de Variantes: «Variantes · Dos columnas · hace 3 min» con su punto y «Crítico de variantes · hace …» con el punto del Crítico",
+    run: async (p) => {
+      const NAME = "agent-variants-threads";
+      await resetGroupThreads(p, []);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.click('[aria-label="Cambiar de conversación"]');
+      await p.wait(250);
+      const rows = await p.eval<{ dot: string | null; dotClass: string; sub: string }[]>(`[...document.querySelectorAll('[role="menuitemradio"]')].map((b) => {
+        const dot = b.querySelector('span[aria-hidden].rounded-full');
+        return { dot: dot?.style.background || null, dotClass: dot?.className ?? "", sub: b.querySelector(':scope > span.block')?.textContent.trim() ?? "" };
+      })`);
+      const nova = rows.find((r) => r.sub.startsWith("Variantes · Dos columnas · "));
+      const judge = rows.find((r) => r.sub.startsWith("Crítico de variantes · "));
+      expect(NAME, !!nova && nova.dot === "var(--color-agent-1)" && !nova.sub.includes("elegida"), `fila de Sira: ${JSON.stringify(nova)}`);
+      expect(NAME, !!judge && judge.dotClass.includes("bg-role-critic"), `fila del Crítico: ${JSON.stringify(judge)}`);
+    },
+  },
+  "agent-variants-picked": {
+    about: "Tras «Usar «Sira · Dos columnas»» (agent:pickVariant real): la elegida en el sitio y con el nombre de «Hero», página «Variantes» con el original y las otras dos, «· elegida Sira», BadgeCheck y aviso con «Deshacer»",
+    run: async (p) => {
+      const NAME = "agent-variants-picked";
+      await seedVariantFrames();
+      await resetGroupThreads(p, []);
+      await openGroupThread(p, ["Variantes · Dos columnas"]);
+      await openPicker(p);
+      const picked = await confirmPick(p);
+      expect(NAME, !!picked && picked.zoneId === VAR_ZONES[0] && picked.action === "archive", `agent:picked: ${JSON.stringify(picked)}`);
+      await p.wait(500);
+      const t = await toastInfo(p);
+      const page = await rpc<{ topLevel: { id: string; name?: string; x: number; y: number }[]; pages: { id: string; name: string; topLevel: number }[] }>("getState", {});
+      const chosen = page.topLevel.find((n) => n.id === VAR_ZONES[0]);
+      const archive = page.pages.find((pg) => pg.name === "Variantes");
+      const archived = archive ? await rpc<{ topLevel: { id: string; name?: string }[] }>("getState", { page: archive.id }) : null;
+      expect(NAME, !!chosen && chosen.name === "Hero" && chosen.x === VAR_X && chosen.y === 0, `elegida: ${JSON.stringify(chosen)}`);
+      expect(NAME, !page.topLevel.some((n) => n.id === VAR_SRC || n.id === VAR_ZONES[1] || n.id === VAR_ZONES[2]), "el original o las demás siguen en la página");
+      expect(NAME, !!archived && JSON.stringify(archived.topLevel.map((n) => n.name)) === JSON.stringify(["Hero · original", "Olmo · Tarjetas en rejilla", "Cora · Asimétrica editorial"]), `página «Variantes»: ${JSON.stringify(archived?.topLevel)}`);
+      expect(NAME, t.texts.includes("Usando «Sira · Dos columnas» · 2 variantes archivadas en «Variantes»") && t.buttons.includes("Deshacer"), `aviso: ${JSON.stringify(t)}`);
+      const bar = await groupBarInfo(p);
+      expect(NAME, !!bar && bar.summary === "Variantes de «Hero» · elegida Sira", `resumen «${bar?.summary}»`);
+      expect(NAME, !!bar && bar.chips[0]!.endsWith("· elegida") && bar.selected.startsWith("Sira"), `chips: ${JSON.stringify(bar?.chips)}, activo «${bar?.selected}»`);
+      expect(NAME, JSON.stringify((await rpc<{ selection: string[] }>("getState", {})).selection) === JSON.stringify([VAR_ZONES[0]]), "la selección no pasó a la elegida");
+      await frameVariants(p, [VAR_ZONES[0]!]);
+      await p.tab("Agente");
+    },
+    after: async () => {
+      await dropVariantFrames();
+    },
+  },
+  "agent-variants-e2e": {
+    about: "De punta a punta (CLI simulados): menú «Pedir variantes…» sobre «Tarjeta» → «Pedir 3 variantes» (agent:launch mode variants) → 3 copias junto al original → terminan, Crítico automático, juicio inyectado → elegir → la elegida en el sitio del original y las demás en «Variantes» → ⌘Z lo deshace",
+    run: async (p) => {
+      const NAME = "agent-variants-e2e";
+      await dropVariantFrames();
+      await rpcBatch([{ op: "insert", node: heroFrame(VAR_E2E, "Tarjeta", VAR_X, 0) }]);
+      await resetGroupThreads(p, []);
+      await frameVariants(p, [VAR_E2E]);
+      const before = await rpc<{ topLevel: { id: string }[] }>("getState", {}).then((s) => new Set(s.topLevel.map((r) => r.id)));
+      // 1 · Menú contextual → lanzador en Variantes con el foco en el texto.
+      const menu = await contextMenuOn(p, VAR_E2E);
+      expect(NAME, menu.some((i) => i.text === "Pedir variantes…" && !i.disabled), `menú: ${JSON.stringify(menu)}`);
+      await p.eval(`(() => { const el = [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.trim().startsWith("Pedir variantes")); if (!el) return false; ${CLICK} return true; })()`);
+      await p.wait(600);
+      const ready = await variantsLauncherInfo(p);
+      expect(NAME, ready.mode === "Variantes" && ready.rows === 3 && ready.help === "Cada agente parte de una copia de «Tarjeta» y explora otra dirección.", `lanzador: ${JSON.stringify(ready)}`);
+      expect(NAME, ready.focused, "el foco no está en el texto del lanzador");
+      expect(NAME, !!ready.launch && !ready.launch.disabled, `Pedir: ${JSON.stringify(ready.launch)}`);
+      // 2 · Pedir → agent:launch con mode variants → agent:launched.
+      await p.click('button[aria-label="Pedir 3 variantes"]');
+      const launched = await waitReceived<{ groupId: string; threadIds: string[] }>(p, "agent:launched", 6000);
+      const sent = await p.eval<{ spec?: { mode: string; agents: unknown[]; variant?: { sourceId: string; axis: string; judge: boolean } } }[]>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch")`);
+      const err = await p.eval<string | null>(`(window.__javReceived ?? []).filter((m) => m.type === "agent:error").at(-1)?.message ?? null`);
+      const spec = sent.at(-1)?.spec;
+      expect(NAME, !!spec && spec.mode === "variants" && spec.agents.length === 3 && spec.variant?.sourceId === VAR_E2E && spec.variant.axis === "layout" && spec.variant.judge, `agent:launch: ${JSON.stringify(spec)}`);
+      expect(NAME, !!launched && launched.threadIds.length === 3, `sin agent:launched (error: ${err})`);
+      e2eVarThreads = launched?.threadIds ?? [];
+      const state = await rpc<{ topLevel: { id: string; name?: string; x: number; y: number; width?: number }[] }>("getState", {});
+      const fresh = state.topLevel.filter((r) => !before.has(r.id));
+      e2eVarFrames = fresh.map((r) => r.id);
+      const src = state.topLevel.find((r) => r.id === VAR_E2E);
+      expect(
+        NAME,
+        fresh.length === 3 && JSON.stringify(fresh.map((r) => (r.name ?? "").split(" · ")[1])) === JSON.stringify(["Columna centrada", "Dos columnas", "Tarjetas en rejilla"]) && fresh.every((r) => r.y === 0 && r.x > (src?.x ?? 0)),
+        `copias: ${JSON.stringify(fresh)}`,
+      );
+      // 3 · Terminan (CLI simulados, ~8 s) y el Crítico automático entra y termina; su texto no trae notas: se inyecta un juicio.
+      const judgeId = await waitJudge(p, launched?.groupId ?? "", 40_000);
+      expect(NAME, !!judgeId, "el Crítico automático no llegó a terminar");
+      const names = await p.eval<string[]>(`(() => { const last = new Map(); for (const m of window.__javReceived ?? []) if (m.type === "agent:thread") last.set(m.thread.id, m.thread); return ${JSON.stringify(e2eVarThreads)}.map((id) => last.get(id)?.agentName ?? ""); })()`);
+      if (judgeId) {
+        e2eVarThreads.push(judgeId);
+        const jt = await p.eval<Record<string, unknown> & { items: { id: number }[] }>(`(() => { let t = null; for (const m of window.__javReceived ?? []) if (m.type === "agent:thread" && m.thread.id === ${JSON.stringify(judgeId)}) t = m.thread; return t; })()`);
+        const text = [...names.map((n, i) => `PUNTUACIÓN ${n}: ${[7, 8.5, 6][i]}/10 — ${["Clara pero plana", "Mejor jerarquía y ritmo", "Densa en móvil"][i]}`), `RECOMENDADA: ${names[1]}`].join("\n");
+        await injectThread(p, { ...jt, status: "idle", items: [...jt.items, { id: 999, kind: "assistant", role: "critic", text, at: new Date().toISOString() }] });
+        await p.wait(300);
+      }
+      // Tras pedir, el chat ya tiene abierta la conversación del primer agente del grupo nuevo.
+      const scored = await groupBarInfo(p);
+      expect(NAME, !!scored && scored.chips[1]?.includes("8,5 de 10 · recomendada por el Crítico") === true, `chips tras el juicio: ${JSON.stringify(scored?.chips)}`);
+      // 4 · Elegir (la recomendada, la 2.ª) → agent:pickVariant real.
+      await openPicker(p);
+      const pk = await pickerInfo(p);
+      expect(NAME, !!pk && pk.checked.startsWith(`${names[1]} · Dos columnas`), `marcada: «${pk?.checked}»`);
+      const picked = await confirmPick(p);
+      const chosenId = e2eVarFrames[1];
+      expect(NAME, !!picked && picked.zoneId === chosenId, `agent:picked: ${JSON.stringify(picked)}`);
+      await p.wait(500);
+      const after = await rpc<{ topLevel: { id: string; name?: string; x: number; y: number }[]; pages: { id: string; name: string }[] }>("getState", {});
+      const chosen = after.topLevel.find((n) => n.id === chosenId);
+      const archive = after.pages.find((pg) => pg.name === "Variantes");
+      const archived = archive ? await rpc<{ topLevel: { id: string; name?: string }[] }>("getState", { page: archive.id }) : null;
+      expect(NAME, !!chosen && chosen.name === "Tarjeta" && chosen.x === (src?.x ?? NaN) && chosen.y === (src?.y ?? NaN), `elegida: ${JSON.stringify(chosen)} (original en ${src?.x},${src?.y})`);
+      expect(NAME, !!archived && archived.topLevel.length === 3 && archived.topLevel[0]?.name === "Tarjeta · original", `página «Variantes»: ${JSON.stringify(archived?.topLevel)}`);
+      const t = await toastInfo(p);
+      expect(NAME, t.texts.some((x) => x.startsWith(`Usando «${names[1]} · Dos columnas» · 2 variantes archivadas`)), `aviso: ${JSON.stringify(t.texts)}`);
+      await shotAs(p, `${NAME}-picked`);
+      // 5 · ⌘Z deshace el lote entero: original, copias y sin página «Variantes».
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.tab("Diseño");
+      await p.keyMod("z", "KeyZ", 90, 4);
+      await p.wait(700);
+      const undone = await rpc<{ topLevel: { id: string; name?: string; x: number }[]; pages: { name: string }[] }>("getState", {});
+      const back = undone.topLevel.find((n) => n.id === chosenId);
+      expect(NAME, undone.topLevel.some((n) => n.id === VAR_E2E && n.name === "Tarjeta"), `tras ⌘Z, original: ${JSON.stringify(undone.topLevel.find((n) => n.id === VAR_E2E))}`);
+      expect(NAME, !!back && back.name !== "Tarjeta" && e2eVarFrames.every((id) => undone.topLevel.some((n) => n.id === id)), `tras ⌘Z, copias: ${JSON.stringify(undone.topLevel.filter((n) => e2eVarFrames.includes(n.id)))}`);
+      expect(NAME, !undone.pages.some((pg) => pg.name === "Variantes"), `tras ⌘Z sigue la página «Variantes»: ${JSON.stringify(undone.pages)}`);
+      notes[NAME] = `grupo ${launched?.groupId}; copias ${fresh.map((r) => `${r.name} (${r.id})`).join(", ")}; juez ${judgeId}; elegida ${chosenId}`;
+      await frameVariants(p, [VAR_E2E, ...e2eVarFrames]);
+      await p.tab("Agente");
+    },
+    after: async (p) => {
+      await p.eval(`(() => { const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1); if (!ws) return false; for (const id of ${JSON.stringify(e2eVarThreads)}) ws.send(JSON.stringify({ type: "agent:stop", threadId: id })); return true; })()`);
+      await p.wait(600);
+      await p.eval(`(() => { const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1); if (!ws) return false; for (const id of ${JSON.stringify(e2eVarThreads)}) ws.send(JSON.stringify({ type: "agent:remove", threadId: id })); return true; })()`);
+      await dropVariantFrames([VAR_E2E, ...e2eVarFrames]);
+    },
+  },
+  // ——— Spec 022 · Chat más completo (estados en states022, más abajo) ———
+  ...states022(),
+};
+
+// ——— Ayudantes de los estados de la spec 021 (agentes en paralelo) ———
+
+/** Estados de las specs 021 y 019: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
+const GROUP_STATE = /^(agent-(multi|group|plus-multi|launch-e2e|variants)|canvas-menu-variants)/;
+const SHOT_LANDING = "shot-landing";
+const GROUP_ZONES = ["shot-zone-c0", "shot-zone-c1", "shot-zone-c2"];
+let e2eFrames: string[] = [];
+let e2eThreads: string[] = [];
+
+interface ShotMember {
+  id: string;
+  name: string;
+  provider: "claude" | "codex";
+  model: string;
+  color: number;
+  part?: string;
+  zoneName: string;
+  /** Cómo quedó en disco (el estado «trabajando» se simula en el editor con `resetGroupThreads`). */
+  end: "done" | "error" | "stopped";
+}
+interface ShotGroup {
+  id: string;
+  mode: "split" | "compare";
+  origin: "editor" | "mcp";
+  by?: string;
+  title: string;
+  minutesAgo: number;
+  members: ShotMember[];
+}
+const member = (id: string, name: string, color: number, end: ShotMember["end"], label: string, model = "claude-sonnet-5-5", provider: "claude" | "codex" = "claude", part = true): ShotMember => ({
+  id, name, provider, model, color, end, zoneName: `${name} · ${label}`, ...(part ? { part: label } : {}),
+});
+const GROUP_A: ShotMember[] = [
+  member("shot-ga-0", "Nova", 0, "done", "Cabecera"),
+  member("shot-ga-1", "Lía", 1, "done", "Precios"),
+  member("shot-ga-2", "Bruno", 2, "done", "Preguntas frecuentes"),
+  member("shot-ga-3", "Vera", 3, "error", "Testimonios"),
+  member("shot-ga-4", "Iker", 4, "stopped", "Pie de página"),
+];
+const GROUP_B: ShotMember[] = [
+  member("shot-gb-0", "Marisol", 0, "done", "Bienvenida con ilustración y propuesta de valor"),
+  member("shot-gb-1", "Teo", 1, "done", "Registro"),
+  member("shot-gb-2", "Alba", 2, "done", "Verificación del correo"),
+  member("shot-gb-3", "Gael", 3, "done", "Permisos de notificaciones"),
+  member("shot-gb-4", "Inés", 4, "stopped", "Perfil"),
+  member("shot-gb-5", "Leo", 5, "done", "Listo"),
+];
+const GROUP_C: ShotMember[] = [
+  { ...member("shot-gc-0", "Ada", 2, "done", "Opus 5.5", "claude-opus-5-5", "claude", false), zoneName: "Ada · Opus 5.5" },
+  { ...member("shot-gc-1", "Max", 3, "done", "GPT-6.1 Sol", "gpt-6.1-sol", "codex", false), zoneName: "Max · GPT-6.1 Sol" },
+  { ...member("shot-gc-2", "Rui", 4, "done", "Sonnet 5.5", "claude-sonnet-5-5", "claude", false), zoneName: "Rui · Sonnet 5.5" },
+];
+const SHOT_GROUPS: ShotGroup[] = [
+  { id: "gshotsa", mode: "split", origin: "editor", title: "Landing para Brisa Café", minutesAgo: 2, members: GROUP_A },
+  { id: "gshotsb", mode: "split", origin: "editor", title: "Flujo de alta de la app", minutesAgo: 30, members: GROUP_B },
+  { id: "gshotsc", mode: "compare", origin: "mcp", by: "Claude Code", title: "Pantalla de reservas", minutesAgo: 5, members: GROUP_C },
+];
+
+/** Hilos de grupo tal como los guarda el runner en `.agents.json` (contenedores en `docId`; los de C se crean en agent-group-canvas). */
+function groupThreads(docId: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const g of SHOT_GROUPS) {
+    const at = new Date(Date.now() - g.minutesAgo * 60_000).toISOString();
+    g.members.forEach((m, index) => {
+      const items: Record<string, unknown>[] = [{ id: 1, kind: "user", role: "designer", text: g.title, at }];
+      if (m.end === "done") items.push({ id: 2, kind: "assistant", role: "designer", text: `Terminé «${m.zoneName}» dentro de mi contenedor.`, at });
+      if (m.end === "error") items.push({ id: 2, kind: "error", role: "designer", text: "El agente terminó con error: se agotó el presupuesto del turno.", at });
+      if (m.end === "stopped") items.push({ id: 2, kind: "status", role: "designer", text: "Detenido", at });
+      out.push({
+        id: m.id, provider: m.provider, model: m.model, title: g.title, agentName: m.name, status: m.end === "error" ? "error" : "idle", items, sessions: {},
+        group: { id: g.id, mode: g.mode, index, size: g.members.length, color: m.color, zoneId: g.id === "gshotsc" ? GROUP_ZONES[index] : `shot-zone-${g.id}-${index}`, docId, ...(m.part ? { part: m.part } : {}), origin: g.origin, ...(g.by ? { by: g.by } : {}) },
+        createdAt: at, updatedAt: at,
+      });
+    });
+  }
+  return out;
+}
+const SHOT_THREADS = new Map<string, Record<string, unknown>>();
+
+/**
+ * Gancho del WebSocket (antes de cargar la página): guarda los sockets (`__javSockets`), los mensajes `agent:*`
+ * enviados (`__javAgentSent`) y los recibidos (`__javReceived`), y deja simular mensajes del servidor con
+ * `__javInject(msg)` (agent:thread «trabajando», agent:group del MCP) sin lanzar ningún agente.
+ */
+const WS_HOOK = `(() => {
+  const Native = window.WebSocket;
+  if (Native.__javShots) return;
+  class Hooked extends Native {
+    constructor(...a) {
+      super(...a);
+      (window.__javSockets ??= []).push(this);
+      this.addEventListener("message", (e) => { try { const m = JSON.parse(String(e.data)); if (typeof m.type === "string" && m.type.startsWith("agent")) (window.__javReceived ??= []).push(m); } catch {} });
+    }
+    send(d) {
+      try { const m = JSON.parse(String(d)); if (typeof m.type === "string" && m.type.startsWith("agent:")) (window.__javAgentSent ??= []).push(m); } catch {}
+      return super.send(d);
+    }
+  }
+  Hooked.__javShots = true;
+  window.WebSocket = Hooked;
+  window.__javInject = (msg) => {
+    const ws = (window.__javSockets ?? []).filter((s) => s.readyState === 1).at(-1);
+    if (!ws || typeof ws.onmessage !== "function") return false;
+    ws.onmessage(new MessageEvent("message", { data: JSON.stringify(msg) }));
+    return true;
+  };
+})()`;
+
+/** Recarga (el store vuelve a lo que dice el servidor: nadie trabaja) y simula «trabajando» en `running`. */
+async function resetGroupThreads(p: Page, running: string[]) {
+  await p.key("Escape", "Escape", 27);
+  await p.reload();
+  for (let i = 0; i < 20; i++) {
+    if (await p.eval<boolean>(`(window.__javReceived ?? []).some((m) => m.type === "agents")`)) break;
+    await p.wait(150);
+  }
+  for (const id of running) {
+    const t = SHOT_THREADS.get(id);
+    if (!t) throw new Error(`hilo sembrado desconocido: ${id}`);
+    const ok = await p.eval<boolean>(`window.__javInject?.(${JSON.stringify({ type: "agent:thread", thread: { ...t, status: "running" } })}) ?? false`);
+    if (!ok) {
+      const why = await p.eval<string>(`JSON.stringify({ hook: typeof window.__javInject, sockets: (window.__javSockets ?? []).map((s) => [s.readyState, typeof s.onmessage]) })`);
+      throw new Error(`no pude simular agent:thread (gancho del WebSocket: ${why})`);
+    }
+  }
+  await p.tab("Agente");
+  await p.wait(200);
+}
+
+/** Recuerda modo y nº de agentes del lanzador (`prefs.multi`); se lee al montar el chat, así que hace falta recargar. */
+async function setMultiPrefs(p: Page, multi: { mode: "split" | "compare"; count: number }) {
+  await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.multi = { mode: ${JSON.stringify(multi.mode)}, count: ${multi.count}, preset: "desktop" }; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+}
+
+/** Conversación nueva → `+` → «Varios agentes…»: el compositor pasa a modo grupo. */
+async function openLauncher(p: Page, o: { mode: "split" | "compare"; count: number; width?: number; reload?: boolean }) {
+  await p.key("Escape", "Escape", 27);
+  if (o.reload !== false) {
+    await setMultiPrefs(p, o);
+    if (o.width) await p.eval(`localStorage.setItem("jav.panel.right", "${o.width}")`);
+    await p.reload();
+  }
+  await p.tab("Agente");
+  await p.click('button[aria-label="Nueva conversación"]');
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.click('button[aria-label="Contexto y sugerencias"]');
+  const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes")); if (!el) return false; ${CLICK} return true; })()`);
+  if (!ok) throw new Error("no encontré «Varios agentes…» en el menú +");
+  await p.wait(300);
+  if (!(await p.eval<boolean>(`!!document.querySelector('[role="group"][aria-label="Varios agentes"]')`))) throw new Error("el lanzador no apareció tras «Varios agentes…»");
+}
+
+/** Escribe el encargo y las partes como lo haría el usuario (setter nativo + input). */
+async function fillLauncher(p: Page, task: string, parts: string[]) {
+  await p.eval(`(() => {
+    const set = (el, proto, v) => { Object.getOwnPropertyDescriptor(proto.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); };
+    const t = document.querySelector('textarea[aria-label="Encargo para los agentes"]');
+    if (t && ${JSON.stringify(task)}) set(t, HTMLTextAreaElement, ${JSON.stringify(task)});
+    ${JSON.stringify(parts)}.forEach((v, i) => { const el = document.querySelector('input[aria-label="Parte del agente ' + (i + 1) + '"]'); if (el) set(el, HTMLInputElement, v); });
+    return true;
+  })()`);
+  await p.wait(200);
+}
+
+function launcherInfo(p: Page) {
+  return p.eval<{ rows: number; mode: string; launchDisabled: boolean; launchTip: string; invalid: number; pill: string; dots: string[]; models: string[]; where: string; sent: number }>(`(() => {
+    const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
+    const launch = document.querySelector('button[aria-label^="Lanzar"]');
+    const rows = g ? [...g.querySelectorAll('[role="listitem"]')] : [];
+    return {
+      rows: rows.length,
+      mode: g?.querySelector('[role="radio"][aria-checked="true"]')?.textContent.trim() ?? "",
+      launchDisabled: !!launch?.disabled,
+      launchTip: launch?.getAttribute("data-tip") ?? "",
+      invalid: g ? g.querySelectorAll('input[aria-invalid="true"]').length : 0,
+      pill: document.querySelector('button[aria-pressed="true"][data-tip="Volver a un agente"]')?.getAttribute("aria-label") ?? "",
+      dots: rows.map((r) => r.querySelector("span[aria-hidden][style]")?.style.background ?? ""),
+      models: g ? [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => (b.getAttribute("aria-label") ?? "").split(": ").slice(1).join(": ")) : [],
+      where: g?.querySelector('button[aria-label^="Dónde"]')?.getAttribute("aria-label") ?? "",
+      sent: (window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch").length,
+    };
+  })()`);
+}
+
+/** Opción «Varios agentes…» del menú `+` abierto. */
+const multiItem = (p: Page) =>
+  p.eval<{ disabled: boolean; tip: string | null; after: string; before: string } | null>(`(() => {
+    const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes"));
+    if (!el) return null;
+    // Solo la etiqueta de cada opción (sin el motivo de deshabilitado que va debajo).
+    const label = (b) => ((b?.querySelector("span.flex-col > span") ?? b?.querySelector("span.flex-1") ?? b)?.textContent ?? "").trim();
+    const prev = el.previousElementSibling;
+    return { disabled: el.getAttribute("aria-disabled") === "true", tip: el.getAttribute("data-tip"), after: label(prev), before: label(prev?.previousElementSibling) };
+  })()`);
+
+/** Abre la conversación cuyo elemento del menú contiene todos los `needles`. */
+async function openGroupThread(p: Page, needles: string[]) {
+  await p.tab("Agente");
+  let ok = false;
+  for (let i = 0; i < 5 && !ok; i++) {
+    if (i) {
+      await p.key("Escape", "Escape", 27);
+      await p.wait(300);
+    }
+    await p.click('[aria-label="Cambiar de conversación"]');
+    ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => ${JSON.stringify(needles)}.every((n) => (b.textContent ?? "").includes(n))); if (!el) return false; ${CLICK} return true; })()`);
+  }
+  if (!ok) throw new Error(`no encontré la conversación ${JSON.stringify(needles)}`);
+  await p.wait(500);
+}
+
+function groupBarInfo(p: Page) {
+  return p.eval<{ summary: string; running: string; pings: number; pingsInBar: number; chips: string[]; stops: string[]; foreignInTabs: number; stopsBeside: boolean; stopAll: boolean; selected: string; tabsScroll: number; tabsClient: number; height: number; barScroll: number; barClient: number } | null>(`(() => {
+    const tabs = document.querySelector('[role="tablist"][aria-label="Agentes del grupo"]');
+    const bar = tabs?.closest('[role="region"]');
+    // La fila que hace scroll envuelve el tablist y el grupo de Detener (los dos con display: contents).
+    const row = tabs?.closest('[data-chip-row]');
+    if (!tabs || !bar || !row) return null;
+    const spans = [...bar.children].filter((e) => e.tagName === "SPAN");
+    return {
+      summary: spans.find((s) => !s.querySelector(".animate-ping"))?.textContent.trim() ?? "",
+      running: spans.find((s) => s.querySelector(".animate-ping"))?.textContent.trim() ?? "",
+      pings: document.querySelectorAll(".animate-ping").length,
+      pingsInBar: bar.querySelectorAll(".animate-ping").length,
+      chips: [...tabs.querySelectorAll('[role="tab"]')].map((t) => t.getAttribute("aria-label") ?? ""),
+      stops: [...bar.querySelectorAll('[role="group"][aria-label="Detener agentes"] > button[aria-label^="Detener a "]')].map((b) => b.getAttribute("aria-label")),
+      // aria-required-children: dentro del tablist solo pestañas.
+      foreignInTabs: [...tabs.children].filter((c) => c.getAttribute("role") !== "tab").length + tabs.querySelectorAll('[role="tab"] button, button:not([role="tab"])').length,
+      stopsBeside: [...bar.querySelectorAll('button[aria-label^="Detener a "]')].every((b) => {
+        const name = b.getAttribute("aria-label").slice("Detener a ".length);
+        const tab = [...tabs.querySelectorAll('[role="tab"]')].find((t) => (t.getAttribute("aria-label") ?? "").startsWith(name + " · "));
+        if (!tab) return false;
+        const a = tab.getBoundingClientRect(), s = b.getBoundingClientRect();
+        return Math.abs(s.left - a.right) <= 1 && Math.abs((s.top + s.bottom) / 2 - (a.top + a.bottom) / 2) <= 1;
+      }),
+      stopAll: !!bar.querySelector('button[aria-label="Detener todos"]'),
+      selected: tabs.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("aria-label") ?? "",
+      tabsScroll: row.scrollWidth, tabsClient: row.clientWidth,
+      height: Math.round(bar.getBoundingClientRect().height),
+      barScroll: bar.scrollWidth, barClient: bar.clientWidth,
+    };
+  })()`);
+}
+
+/**
+ * CLI simulados de Claude y Codex (delante en el PATH del servidor aislado): ui-shots nunca lanza modelos reales.
+ * Leen el prompt por stdin, «trabajan» unos segundos (para ver la barra y los contornos en vivo) y terminan.
+ */
+function writeFakeClis(dir: string, control: string) {
+  mkdirSync(dir, { recursive: true });
+  // Claude simulado en Node (spec 022): sin `FAKE_CONTROL` hace lo de siempre (8 s y una respuesta). Con él, un
+  // estado puede pedir otra espera, lotes por RPC firmados como el agente (JAV_AGENT_NAME del --mcp-config, como
+  // haría el MCP) y un registro de cada llamada (firma, stdin recortado) para comprobar lo que llegó.
+  const claude = `#!/usr/bin/env node
+const fs = require("fs");
+let ctl = {};
+try { ctl = JSON.parse(fs.readFileSync(${JSON.stringify(control)}, "utf8")); } catch {}
+let input = "";
+process.stdin.on("data", (d) => (input += d));
+process.stdin.on("end", () => void main());
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+async function main() {
+  const args = process.argv.slice(2);
+  let env = {};
+  try { env = JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers["jav-design"].env; } catch {}
+  const r = args.indexOf("--resume");
+  const session = r >= 0 ? args[r + 1] : "shots-" + Date.now().toString(36);
+  if (ctl.log) fs.appendFileSync(ctl.log, JSON.stringify({ agent: env.JAV_AGENT_NAME ?? "", resume: r >= 0, stdin: input.replace(/"data":"[^"]*"/g, '"data":"…"').slice(0, 6000) }) + "\\n");
+  out({ type: "system", subtype: "init", session_id: session });
+  for (const ops of ctl.batches ?? []) {
+    await sleep(ctl.gap ?? 400);
+    const res = await fetch("http://127.0.0.1:" + env.JAV_PORT + "/api/rpc", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-jav-client": "mcp" },
+      body: JSON.stringify({ method: "batch", params: { ops, agent: env.JAV_AGENT_NAME, chat: true } }),
+    }).then((x) => x.json()).catch((e) => ({ ok: false, error: String(e) }));
+    if (ctl.log) fs.appendFileSync(ctl.log, JSON.stringify({ batch: res.ok === true, error: res.error }) + "\\n");
+  }
+  await sleep((ctl.sleep ?? 8) * 1000);
+  const usage = { input_tokens: 1200, cache_creation_input_tokens: 2000, cache_read_input_tokens: 30000, output_tokens: 400 };
+  out({ type: "assistant", message: { id: "msg_" + session, content: [{ type: "text", text: ctl.reply ?? "Simulado por ui-shots: no se lanzó ningún modelo." }], ...(ctl.batches ? { usage } : {}) }, session_id: session });
+  out({ type: "result", subtype: "success", is_error: false, total_cost_usd: ctl.batches ? 0.03 : 0, session_id: session });
+}
+`;
+  const codex = `#!/bin/sh\ncat > /dev/null\nsleep 8\n`;
+  writeFileSync(join(dir, "claude"), claude, { mode: 0o755 });
+  writeFileSync(join(dir, "codex"), codex, { mode: 0o755 });
+}
+
+// ——— Ayudantes de los estados de la spec 019 (variantes) ———
+
+const VAR_SRC = "shot-var-hero";
+const VAR_ZONES = ["shot-var-v0", "shot-var-v1", "shot-var-v2"];
+const VAR_COMP = "shot-var-comp";
+const VAR_INST = "shot-var-inst";
+const VAR_E2E = "shot-var-e2e";
+/** Lejos de lo que hay en la página: las copias del E2E van a la derecha de todo. */
+const VAR_X = 60000;
+const VAR_W = 960;
+const VAR_GAP = 120;
+const VAR_GROUP = "gshotsv";
+const VAR_JUDGE = "shot-gv-judge";
+const VAR_MEMBERS = [
+  { id: "shot-gv-0", name: "Sira", direction: "Dos columnas", score: "8" },
+  { id: "shot-gv-1", name: "Olmo", direction: "Tarjetas en rejilla", score: "6,5" },
+  { id: "shot-gv-2", name: "Cora", direction: "Asimétrica editorial", score: "7" },
+];
+const VAR_REASONS = ["Jerarquía clara y el CTA se ve a la primera", "Ordenada pero el título pierde peso", "Personalidad editorial; cuesta leer en móvil"];
+let e2eVarFrames: string[] = [];
+let e2eVarThreads: string[] = [];
+
+/** Hilos del grupo de Variantes sembrado (3 terminadas) y su Crítico, que ya puntuó (8 / 6,5 / 7 · Sira). */
+function variantThreads(docId: string, pageId: string): Record<string, unknown>[] {
+  const at = new Date(Date.now() - 3 * 60_000).toISOString();
+  const judgedAt = new Date(Date.now() - 60_000).toISOString();
+  const task = "Propón una variante de «Hero» siguiendo tu dirección.";
+  const variant = { sourceId: VAR_SRC, sourceName: "Hero", pageId, axis: "layout", judge: true };
+  const members = VAR_MEMBERS.map((m, index) => ({
+    id: m.id, provider: "claude", model: "claude-sonnet-5-5", title: task, agentName: m.name, status: "idle", sessions: {},
+    items: [
+      { id: 1, kind: "user", role: "designer", text: task, at },
+      { id: 2, kind: "assistant", role: "designer", text: `Dirección «${m.direction}»: reorganicé el hero dentro de mi copia.`, at },
+    ],
+    group: { id: VAR_GROUP, mode: "variants", index, size: 3, color: index, zoneId: VAR_ZONES[index], docId, zoneName: `${m.name} · ${m.direction}`, direction: m.direction, origin: "editor", variant },
+    createdAt: at, updatedAt: at,
+  }));
+  const verdict = [...VAR_MEMBERS.map((m, i) => `PUNTUACIÓN ${m.name}: ${m.score}/10 — ${VAR_REASONS[i]}`), "RECOMENDADA: Sira"].join("\n");
+  const judge = {
+    id: VAR_JUDGE, provider: "claude", model: "claude-sonnet-5-5", title: "Crítico de variantes", agentName: "Iris", status: "idle", sessions: {},
+    items: [
+      { id: 1, kind: "user", role: "critic", text: "Puntúa las variantes y recomienda una", at: judgedAt },
+      { id: 2, kind: "assistant", role: "critic", text: verdict, at: judgedAt },
+    ],
+    judge: { groupId: VAR_GROUP, origin: "editor" },
+    createdAt: judgedAt, updatedAt: judgedAt,
+  };
+  return [...members, judge];
+}
+
+/** Un hero sencillo (título, texto y botón); `layout` cambia la disposición para que las copias se distingan. */
+function heroFrame(id: string, name: string, x: number, y: number, layout: "vertical" | "horizontal" = "vertical", align: "start" | "center" = "start") {
+  return {
+    id, type: "frame", name, x, y, width: VAR_W, height: 540, layout, gap: 24, padding: 64, radius: 16, fill: "#FBF7F1", align, justify: "center", clip: true,
+    children: [
+      { id: `${id}-title`, type: "text", text: "Café de especialidad, tostado cada semana", width: layout === "horizontal" ? 420 : "fill", fontSize: 44, fontWeight: 700, color: "#1F1B16" },
+      {
+        id: `${id}-body`, type: "frame", layout: "vertical", gap: 16, width: layout === "horizontal" ? "fill" : "hug", align,
+        children: [
+          { id: `${id}-sub`, type: "text", text: "Granos de origen único y envío en 24 h a toda la península.", width: 380, fontSize: 18, color: "#5C534A" },
+          { id: `${id}-cta`, type: "frame", layout: "horizontal", padding: [12, 20], radius: 999, fill: "#B4541A", children: [{ id: `${id}-cta-label`, type: "text", text: "Ver la carta", fontSize: 15, fontWeight: 600, color: "#FFFFFF" }] },
+        ],
+      },
+    ],
+  };
+}
+
+/** Borra lo sembrado (cada uno en su lote: el que ya no existe no tumba a los demás) y la página «Variantes». */
+async function dropVariantFrames(ids: string[] = [VAR_SRC, ...VAR_ZONES, VAR_INST, VAR_COMP, VAR_E2E]) {
+  for (const id of ids) await rpcBatch([{ op: "delete", id }]).catch(() => {});
+  const s = await rpc<{ pages: { id: string; name: string }[] }>("getState", {});
+  for (const pg of s.pages.filter((x) => x.name === "Variantes")) await rpcBatch([{ op: "deletePage", page: pg.id }]).catch(() => {});
+}
+
+/** «Hero» y sus 3 copias (las zonas del grupo sembrado), más un componente y una instancia para «no es frame». */
+async function seedVariantFrames() {
+  await dropVariantFrames();
+  const layouts: ["vertical" | "horizontal", "start" | "center"][] = [["horizontal", "center"], ["vertical", "center"], ["vertical", "start"]];
+  await rpcBatch([
+    { op: "insert", node: heroFrame(VAR_SRC, "Hero", VAR_X, 0) },
+    ...VAR_ZONES.map((z, i) => ({ op: "insert", node: heroFrame(z, `${VAR_MEMBERS[i]!.name} · ${VAR_MEMBERS[i]!.direction}`, VAR_X + (VAR_W + VAR_GAP) * (i + 1), 0, ...layouts[i]!) })),
+    { op: "insert", node: { id: VAR_COMP, type: "frame", name: "Etiqueta", reusable: true, x: VAR_X, y: 700, layout: "horizontal", padding: [6, 12], radius: 999, fill: "#EDE4D8", children: [{ id: `${VAR_COMP}-t`, type: "text", text: "Nuevo", fontSize: 13, color: "#1F1B16" }] } },
+    { op: "insert", node: { id: VAR_INST, type: "instance", name: "Etiqueta", ref: VAR_COMP, x: VAR_X + 400, y: 700 } },
+  ]);
+}
+
+/** Encuadra `ids` (⇧2) y, salvo `keep`, quita la selección. */
+async function frameVariants(p: Page, ids: string[], keep = false) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  for (const [i, id] of ids.entries()) await selectLayer(p, id, [], i > 0);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  if (!keep) for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+}
+
+/** Simula un `agent:thread` del servidor (solo en el editor). */
+async function injectThread(p: Page, thread: Record<string, unknown>) {
+  const ok = await p.eval<boolean>(`window.__javInject?.(${JSON.stringify({ type: "agent:thread", thread })}) ?? false`);
+  if (!ok) throw new Error("no pude simular agent:thread (¿falta el gancho del WebSocket?)");
+  await p.wait(150);
+}
+
+/** Espera un mensaje `type` recibido después de `mark` (posición en `__javReceived`). */
+async function waitReceived<T>(p: Page, type: string, ms: number, mark = 0): Promise<T | null> {
+  for (let t = 0; t < ms; t += 200) {
+    const m = await p.eval<T | null>(`(window.__javReceived ?? []).slice(${mark}).find((m) => m.type === ${JSON.stringify(type)}) ?? null`);
+    if (m) return m;
+    await p.wait(200);
+  }
+  return null;
+}
+const receivedMark = (p: Page) => p.eval<number>(`(window.__javReceived ?? []).length`);
+
+/** Id del Crítico de variantes de `groupId` cuando ya respondió y dejó de trabajar; null si no llega a tiempo. */
+async function waitJudge(p: Page, groupId: string, ms: number): Promise<string | null> {
+  for (let t = 0; t < ms; t += 500) {
+    const id = await p.eval<string | null>(`(() => {
+      const last = new Map();
+      for (const m of window.__javReceived ?? []) if (m.type === "agent:thread" && m.thread?.judge?.groupId === ${JSON.stringify(groupId)}) last.set(m.thread.id, m.thread);
+      const done = [...last.values()].find((t) => t.status !== "running" && t.items.some((i) => i.kind === "assistant"));
+      return done?.id ?? null;
+    })()`);
+    if (id) return id;
+    await p.wait(500);
+  }
+  return null;
+}
+
+/** Recuerda el lanzador en Variantes, recarga, selecciona `select` y abre «Varios agentes…». */
+async function openVariantsLauncher(p: Page, o: { count: number; axis?: "layout" | "style"; width?: number; select?: string }) {
+  await p.key("Escape", "Escape", 27);
+  await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.multi = { mode: "variants", count: ${o.count}, preset: "desktop", axis: ${JSON.stringify(o.axis ?? "layout")}, judge: true, pickAction: "archive" }; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+  if (o.width) await p.eval(`localStorage.setItem("jav.panel.right", "${o.width}")`);
+  await p.reload();
+  await seedVariantFrames();
+  if (o.select) await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
+  if (o.select) await selectLayer(p, o.select);
+  // Como `openLauncher` pero sin su Esc inicial, que quitaría la selección (el origen).
+  await p.tab("Agente");
+  await p.click('button[aria-label="Nueva conversación"]');
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.click('button[aria-label="Contexto y sugerencias"]');
+  const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes")); if (!el) return false; ${CLICK} return true; })()`);
+  if (!ok) throw new Error("no encontré «Varios agentes…» en el menú +");
+  await p.wait(300);
+  if (!(await p.eval<boolean>(`!!document.querySelector('[role="group"][aria-label="Varios agentes"]')`))) throw new Error("el lanzador no apareció tras «Varios agentes…»");
+}
+
+function variantsLauncherInfo(p: Page) {
+  return p.eval<{
+    mode: string; axis: string; rows: number; placeholders: string[]; styles: string[]; judge: string | null; help: string; task: string; focused: boolean;
+    launch: { label: string; disabled: boolean; tip: string } | null; pill: string; dots: string[];
+  }>(`(() => {
+    const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
+    const checked = (label) => g?.querySelector('[role="radiogroup"][aria-label="' + label + '"] [role="radio"][aria-checked="true"]')?.textContent.trim() ?? "";
+    const rows = g ? [...g.querySelectorAll('[role="listitem"]')] : [];
+    const t = document.querySelector('textarea[aria-label="Encargo para las variantes"]');
+    const b = document.querySelector('button[aria-label^="Pedir "]');
+    return {
+      mode: checked("Modo de lanzamiento"),
+      axis: checked("Qué cambia"),
+      rows: rows.length,
+      placeholders: g ? [...g.querySelectorAll('input[aria-label^="Dirección de la variante"]')].map((i) => i.placeholder) : [],
+      styles: g ? [...g.querySelectorAll('button[aria-label^="Estilo de la variante"]')].map((x) => (x.getAttribute("aria-label") ?? "").split(": ").slice(1).join(": ")) : [],
+      judge: g?.querySelector('[role="switch"]')?.getAttribute("aria-checked") ?? null,
+      help: g?.querySelector("p[aria-live]")?.textContent.trim() ?? "",
+      task: t?.value ?? "(sin textarea)",
+      focused: !!t && document.activeElement === t,
+      launch: b ? { label: b.getAttribute("aria-label") ?? "", disabled: !!b.disabled || b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "" } : null,
+      pill: document.querySelector('button[aria-pressed="true"][data-tip="Volver a un agente"]')?.getAttribute("aria-label") ?? "",
+      dots: rows.map((r) => r.querySelector("span[aria-hidden][style]")?.style.background ?? ""),
+    };
+  })()`);
+}
+
+/** Acciones de Variantes de la barra del grupo. */
+function variantActionsInfo(p: Page) {
+  return p.eval<{ judge: { label: string; disabled: boolean; tip: string } | null; pick: { disabled: boolean; tip: string } | null; reveal: boolean; stopJudge: boolean; stars: number }>(`(() => {
+    const bar = document.querySelector('[role="tablist"][aria-label="Agentes del grupo"]')?.closest('[role="region"]');
+    const j = bar?.querySelector('button[aria-label="Puntuar"], button[aria-label="Volver a puntuar"]');
+    const pk = bar?.querySelector('button[aria-label="Elegir"]');
+    return {
+      judge: j ? { label: j.getAttribute("aria-label"), disabled: j.getAttribute("aria-disabled") === "true", tip: j.getAttribute("data-tip") ?? "" } : null,
+      pick: pk ? { disabled: pk.getAttribute("aria-disabled") === "true", tip: pk.getAttribute("data-tip") ?? "" } : null,
+      reveal: !!bar?.querySelector('button[aria-label="Ver en el canvas"]'),
+      stopJudge: !!bar?.querySelector('button[aria-label="Detener al Crítico"]'),
+      stars: bar ? bar.querySelectorAll('[role="tablist"] svg.lucide-star').length : -1,
+    };
+  })()`);
+}
+
+async function openPicker(p: Page) {
+  const ok = await p.eval<boolean>(`(() => { const el = document.querySelector('[role="region"] button[aria-label="Elegir"]:not([aria-disabled])'); if (!el) return false; ${CLICK} return true; })()`);
+  await p.wait(350);
+  if (!ok || !(await p.eval<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Elegir variante"]')`))) throw new Error("no se abrió el selector «Elegir variante»");
+}
+
+function pickerInfo(p: Page) {
+  return p.eval<{ rows: string[]; checked: string; disabled: number; reason: string; action: string; help: string; button: string; buttonDisabled: boolean; width: number; scroll: number; client: number } | null>(`(() => {
+    const d = document.querySelector('[role="dialog"][aria-label="Elegir variante"]');
+    if (!d) return null;
+    const radios = [...d.querySelectorAll('[role="radiogroup"][aria-label="Variante"] [role="radio"]')];
+    const ps = [...d.querySelectorAll("p")];
+    const btn = d.querySelector("button.bg-accent");
+    return {
+      rows: radios.map((r) => r.getAttribute("aria-label") ?? ""),
+      checked: radios.find((r) => r.getAttribute("aria-checked") === "true")?.getAttribute("aria-label") ?? "",
+      disabled: radios.filter((r) => r.getAttribute("aria-disabled") === "true").length,
+      reason: ps.find((x) => x.textContent.startsWith("Crítico:"))?.textContent.trim() ?? "",
+      action: d.querySelector('[role="radiogroup"][aria-label="Las demás"] [role="radio"][aria-checked="true"]')?.textContent.trim() ?? "",
+      help: ps.at(-1)?.textContent.trim() ?? "",
+      button: btn?.textContent.trim() ?? "",
+      buttonDisabled: !!btn?.disabled,
+      width: Math.round(d.getBoundingClientRect().width), scroll: d.scrollWidth, client: d.clientWidth,
+    };
+  })()`);
+}
+
+/** Pulsa «Usar «…»» y espera `agent:picked`. */
+async function confirmPick(p: Page) {
+  const mark = await receivedMark(p);
+  await p.eval(`(() => { const el = document.querySelector('[role="dialog"][aria-label="Elegir variante"] button.bg-accent'); if (!el) return false; ${CLICK} return true; })()`);
+  return waitReceived<{ zoneId: string; action: string; threadId: string; archived: number; deleted: number }>(p, "agent:picked", 8000, mark);
+}
+
+/** Selecciona `id` y abre el menú contextual sobre él (ya encuadrado); devuelve sus opciones. */
+async function contextMenuOn(p: Page, id: string) {
+  await selectLayer(p, id);
+  const ok = await p.eval<boolean>(`(() => {
+    const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]');
+    const r = el?.getBoundingClientRect();
+    if (!r || r.width < 4) return false;
+    const x = r.left + r.width * 0.3, y = r.top + Math.min(24, r.height / 2);
+    document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+    return true;
+  })()`);
+  if (!ok) throw new Error(`«${id}» no está a la vista para abrir el menú contextual`);
+  await p.wait(300);
+  return p.eval<{ text: string; disabled: boolean; tip: string }[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((m) => ({ text: m.textContent.trim(), disabled: m.getAttribute("aria-disabled") === "true", tip: m.getAttribute("data-tip") ?? "" }))`);
 }
 
 // ——— Ayudantes de los estados de la spec 016 (selección y grupos) ———
@@ -7429,24 +8563,46 @@ function emptyChatInfo(p: Page) {
   })()`);
 }
 
-/** Comprueba el compositor: modelo sin truncar, Enviar dentro y ningún control de la fila fuera del compositor. */
-async function checkComposer(p: Page, state: string, label: string) {
-  const r = await p.eval<{ model: string; sw: number; cw: number; send: boolean; outside: string[]; width: number } | null>(`(() => {
+/**
+ * Comprueba el compositor: el modelo (`span[data-model]`) ni se trunca ni lleva «…» (spec 022 · D8: la escalera
+ * baja a la etiqueta corta o al icono, nunca a «So…»), la píldora no recorta su contenido, los botones de la
+ * derecha que tocan (`need`: Enviar en reposo; Detener con el agente trabajando; Detener + «Poner en cola» si
+ * además hay texto) están dentro y ningún control de la fila se sale del compositor.
+ */
+async function checkComposer(p: Page, state: string, label: string, need: "send" | "stop" | "both" = "send") {
+  const r = await p.eval<{ model: string; shown: string; rung: string; sw: number; cw: number; pill: [number, number]; buttons: string[]; inside: string[]; outside: string[]; width: number } | null>(`(() => {
     const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
     const box = ta?.closest('[class*="@container"]');
-    const model = box?.querySelector('button[aria-label^="Modelo:"] span[data-model]');
-    const send = box?.querySelector('button[aria-label="Enviar"]');
-    if (!box || !model || !send) return null;
+    const pill = box?.querySelector('button[aria-label^="Modelo:"]');
+    const model = pill?.querySelector('span[data-model]');
+    if (!box || !pill || !model) return null;
     const b = box.getBoundingClientRect();
     const inside = (el) => { const r = el.getBoundingClientRect(); return r.width === 0 || (r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5); };
-    const outside = [...send.parentElement.parentElement.querySelectorAll("button")].filter((el) => !inside(el)).map((el) => el.getAttribute("aria-label") ?? el.textContent.trim());
-    return { model: model.textContent.trim(), sw: model.scrollWidth, cw: model.clientWidth, send: inside(send), outside, width: Math.round(b.width) };
+    const rowButtons = [...box.querySelectorAll("button")].filter((el) => el.closest('ul, [role="listbox"]') === null && el.getClientRects().length > 0 && el.compareDocumentPosition(ta) & Node.DOCUMENT_POSITION_PRECEDING);
+    const named = (el) => el.getAttribute("aria-label") ?? el.textContent.trim();
+    const right = ["Enviar", "Detener", "Poner en cola"];
+    return {
+      model: model.textContent.trim(),
+      shown: pill.innerText.trim(),
+      rung: pill.getAttribute("data-rung") ?? "",
+      sw: model.scrollWidth,
+      cw: model.clientWidth,
+      pill: [pill.scrollWidth, pill.clientWidth],
+      buttons: rowButtons.map(named).filter((n) => right.includes(n)),
+      inside: rowButtons.filter(inside).map(named),
+      outside: rowButtons.filter((el) => !inside(el)).map(named),
+      width: Math.round(b.width),
+    };
   })()`);
-  expect(state, !!r, `${label}: no encontré el compositor, el modelo (span[data-model]) o Enviar`);
+  expect(state, !!r, `${label}: no encontré el compositor o el modelo (span[data-model])`);
   if (!r) return;
-  expect(state, r.sw <= r.cw, `${label}: el modelo «${r.model}» se trunca (scrollWidth ${r.sw} > clientWidth ${r.cw}) con el compositor a ${r.width} px`);
-  expect(state, r.send, `${label}: Enviar se sale del compositor (${r.width} px)`);
-  expect(state, r.outside.length === 0, `${label}: controles fuera del compositor: ${r.outside.join(", ")}`);
+  const where = `con el compositor a ${r.width} px (peldaño «${r.rung}»)`;
+  expect(state, r.sw <= r.cw, `${label}: el modelo «${r.model}» se trunca (scrollWidth ${r.sw} > clientWidth ${r.cw}) ${where}`);
+  expect(state, !r.model.includes("…") && !r.shown.includes("…"), `${label}: el modelo sale con «…» («${r.shown}») ${where}`);
+  expect(state, r.pill[0] <= r.pill[1] + 1, `${label}: la píldora del modelo recorta su contenido (${r.pill[0]} > ${r.pill[1]}) ${where}`);
+  const wanted = need === "send" ? ["Enviar"] : need === "stop" ? ["Detener"] : ["Detener", "Poner en cola"];
+  for (const w of wanted) expect(state, r.inside.includes(w), `${label}: falta «${w}» dentro del compositor ${where}; botones: ${JSON.stringify(r.buttons)}`);
+  expect(state, r.outside.length === 0, `${label}: controles fuera del compositor ${where}: ${r.outside.join(", ")}`);
 }
 
 /** Avisos visibles (texto principal de cada uno), botones de la capa y lo anunciado por role="status". */
@@ -7526,6 +8682,973 @@ function seedMarkdownThread(file: string) {
   writeFileSync(file, JSON.stringify(threads, null, 2));
 }
 
+// ——— Spec 022 · Chat más completo ———
+
+/** Estados de la spec 022: enganchan el WebSocket (`__javInject`), siembran sus hilos y usan los CLI simulados. */
+const S022_STATE = /^agent-(usage|notify|slash|queue|interrupt|capture|checkpoint|composer-matrix|narrow-020|bell|plus-capture|empty-slash)/;
+/** Control del Claude simulado (ver writeFakeClis) y registro de sus llamadas; los fija el arranque. */
+let FAKE_CONTROL = "";
+let FAKE_LOG = "";
+/** Fechas antiguas a propósito: agent-thread sigue abriendo la conversación más reciente real. */
+const OLD_AT = "2001-01-01T00:00:00.000Z";
+const U_OK = "shot-u-ok";
+const U_WARN = "shot-u-warn";
+const U_FULL = "shot-u-full";
+const U_CODEX = "shot-u-codex";
+const Q_THREAD = "shot-q";
+const M_CLAUDE = "shot-m-claude";
+const M_CODEX = "shot-m-codex";
+const N_THREAD = "shot-n";
+const N_GROUP = "gshotsn";
+const N_MEMBERS = [
+  { id: "shot-ng-0", name: "Ada", part: "Cabecera" },
+  { id: "shot-ng-1", name: "Teo", part: "Precios" },
+  { id: "shot-ng-2", name: "Rui", part: "Pie de página" },
+];
+const CP_BASE = "shot-cp-base";
+const CP_A = "shot-cp-a";
+const CP_B = "shot-cp-b";
+const CP_BASE_FILL = "#e2e8f0";
+const TITLES: Record<string, string> = {
+  [U_OK]: "Ficha de producto",
+  [U_WARN]: "Landing con muchas secciones",
+  [U_FULL]: "Rediseño completo del panel",
+  [U_CODEX]: "Tabla de pedidos",
+  [Q_THREAD]: "Pantalla de ajustes",
+  [M_CLAUDE]: "Matriz del compositor · Claude",
+  [M_CODEX]: "Matriz del compositor · Codex",
+  [N_THREAD]: "Login móvil",
+};
+
+/** Uso de una conversación de Claude con ventana de 200 k: `tokens` de contexto (76 k = 38 %). */
+const usage020 = (tokens: number) => ({
+  inputTokens: 310_000, cachedTokens: 880_000, outputTokens: 42_000,
+  costBySession: { "shots-s1": 0.42 },
+  context: { tokens, window: 200_000, role: "designer" },
+});
+
+function thread020(id: string, agentName: string, o: { provider?: "claude" | "codex"; model?: string; usage?: object; group?: object; title?: string } = {}): Record<string, unknown> {
+  const title = o.title ?? TITLES[id] ?? id;
+  return {
+    id, provider: o.provider ?? "claude", model: o.model ?? "claude-sonnet-5-5", title, agentName, status: "idle",
+    items: [
+      { id: 1, kind: "user", role: "designer", text: title, at: OLD_AT },
+      { id: 2, kind: "assistant", role: "designer", text: "Listo: ajusté la jerarquía, el espaciado y los estados de los botones.", at: OLD_AT },
+    ],
+    sessions: {}, ...(o.usage ? { usage: o.usage } : {}), ...(o.group ? { group: o.group } : {}), createdAt: OLD_AT, updatedAt: OLD_AT,
+  };
+}
+
+/** Hilos sembrados de la spec 022 (como los guarda el runner; cola y puntos de control se simulan en el editor). */
+function threads022(docId: string): Record<string, unknown>[] {
+  return [
+    thread020(U_OK, "Lía", { usage: usage020(76_000) }),
+    thread020(U_WARN, "Bruno", { usage: usage020(172_000) }),
+    thread020(U_FULL, "Vera", { usage: usage020(192_000) }),
+    thread020(U_CODEX, "Iker", { provider: "codex", model: "gpt-6.1-sol", usage: { inputTokens: 98_000, cachedTokens: 22_000, outputTokens: 4_100, context: { tokens: 120_000, role: "designer", approx: true } } }),
+    thread020(Q_THREAD, "Lía", { usage: usage020(76_000) }),
+    thread020(M_CLAUDE, "Ciro"),
+    thread020(M_CODEX, "Dana", { provider: "codex", model: "gpt-6.1-sol" }),
+    thread020(N_THREAD, "Vera"),
+    ...N_MEMBERS.map((m, index) =>
+      thread020(m.id, m.name, {
+        title: "Tienda de plantas",
+        group: { id: N_GROUP, mode: "split", index, size: N_MEMBERS.length, color: index, zoneId: `shot-zone-${N_GROUP}-${index}`, docId, part: m.part, origin: "editor" },
+      }),
+    ),
+  ];
+}
+
+const QUEUE_TEXTS = [
+  "Después, pasa los colores repetidos a variables",
+  "Añade los estados de la lista de pedidos",
+  "Revisa el contraste del pie de página con el fondo oscuro y el tamaño de los enlaces del menú",
+  "Haz la versión móvil",
+  "Pule el copy del formulario de alta",
+];
+/** `n` mensajes en cola (el 1.º con una imagen, el 2.º con skill), con la forma de `QueuedMessage`. */
+const queued020 = (n: number) =>
+  QUEUE_TEXTS.slice(0, n).map((text, i) => ({
+    id: `qshots${i}`, text, role: "designer", review: 1, withSelection: true, at: OLD_AT,
+    settings: { model: "claude-sonnet-5-5", effort: "medium", plan: false, permissions: { level: "design", export: false, remoteImages: false } },
+    ...(i === 1 ? { skill: "estados" } : {}),
+    ...(i === 0 ? { attachments: [{ id: SEED_ID, type: "png", width: 1280, height: 720, bytes: SEED_PNG.length, name: "captura-login.png", source: "capture" }] } : {}),
+  }));
+
+/** Carpeta de skills del usuario: 2 válidas (carpeta con SKILL.md y archivo suelto) y 1 que choca con una de Jav. */
+function seedSkills(dir: string) {
+  mkdirSync(join(dir, "marca"), { recursive: true });
+  writeFileSync(join(dir, "marca", "SKILL.md"), "---\nname: marca\ndescription: Colores, tipografía y tono de Brisa Café\n---\nUsa la paleta cálida de Brisa Café y la tipografía Fraunces en los títulos.\n");
+  writeFileSync(join(dir, "tarjetas.md"), "---\nname: tarjetas\ndescription: Convierte listas largas en tarjetas\n---\nAgrupa cada elemento de la lista seleccionada en una tarjeta con título, texto y acción.\n");
+  // Con error: choca con una de Jav, y otra pasa de 32 KB (se listan deshabilitadas con su motivo).
+  writeFileSync(join(dir, "estados.md"), "---\nname: estados\ndescription: Mi versión de los estados\n---\nAñade vacío y error.\n");
+  writeFileSync(join(dir, "pesada.md"), `---\nname: pesada\ndescription: Demasiado larga\n---\n${"Texto de relleno. ".repeat(2200)}`);
+}
+
+/** Fija lo que hará el Claude simulado en sus próximas llamadas (null = comportamiento de siempre). */
+function control022(o: { sleep?: number; gap?: number; batches?: object[][]; reply?: string } | null) {
+  if (!o) {
+    rmSync(FAKE_CONTROL, { force: true });
+    return;
+  }
+  writeFileSync(FAKE_CONTROL, JSON.stringify({ ...o, log: FAKE_LOG }));
+}
+/** Llamadas registradas por el Claude simulado (firma, si reanudó, stdin recortado; o el resultado de cada lote). */
+function fakeLog(): { agent?: string; resume?: boolean; stdin?: string; batch?: boolean; error?: string }[] {
+  if (!existsSync(FAKE_LOG)) return [];
+  return readFileSync(FAKE_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}
+
+/** Simula un `agent:thread` de un hilo sembrado de la spec 022 con cambios encima. */
+async function inject022(p: Page, id: string, patch: Record<string, unknown> = {}) {
+  const t = SHOT_THREADS.get(id);
+  if (!t) throw new Error(`hilo sembrado desconocido: ${id}`);
+  // «Trabajando · 42s»: el contador cuenta desde el último mensaje, y los sembrados son de 2001.
+  const at = new Date(Date.now() - 42_000).toISOString();
+  const items = (patch.items ?? t.items) as Record<string, unknown>[];
+  await injectThread(p, { ...t, ...patch, ...(patch.status === "running" ? { items: items.map((i) => ({ ...i, at })) } : {}) });
+}
+
+/**
+ * Abre una conversación sembrada (por su id) desde «Cambiar de conversación» (el historial llega por WebSocket).
+ * Los hilos sembrados son de 2001 a propósito, así que son los más antiguos: en la suite completa, en cuanto los
+ * estados que envían de verdad pasan de MAX_THREADS (30) hilos, el runner poda justo esos (`prune`) y el editor ya
+ * no los recibe. Si falta, se vuelve a inyectar tal como se sembró (agent:thread) antes de buscarlo en el menú.
+ */
+async function openThread020(p: Page, id: string) {
+  const t = SHOT_THREADS.get(id);
+  if (!t) throw new Error(`hilo sembrado desconocido: ${id}`);
+  const title = String(t.title);
+  await p.key("Escape", "Escape", 27);
+  await p.tab("Agente");
+  await p.click('button[aria-label="Volver al chat"]');
+  // Mismo orden que net.ts: «agents» reemplaza la lista, agent:thread la añade y agent:removed la quita.
+  const known = await p.eval<boolean>(`(() => {
+    let seen = false;
+    for (const m of window.__javReceived ?? []) {
+      if (m.type === "agents") seen = (m.threads ?? []).some((x) => x?.id === ${JSON.stringify(id)});
+      else if (m.type === "agent:thread" && m.thread?.id === ${JSON.stringify(id)}) seen = true;
+      else if (m.type === "agent:removed" && m.id === ${JSON.stringify(id)}) seen = false;
+    }
+    return seen;
+  })()`);
+  if (!known) await injectThread(p, t);
+  let ok = false;
+  for (let i = 0; i < 6 && !ok; i++) {
+    if (i) {
+      await p.key("Escape", "Escape", 27);
+      await p.wait(400);
+      // Un hilo podado entre medias (otro envío) se vuelve a inyectar.
+      if (i === 2) await injectThread(p, t);
+    }
+    await p.click('[aria-label="Cambiar de conversación"]');
+    ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => (b.textContent ?? "").includes(${JSON.stringify(title)})); if (!el) return false; el.scrollIntoView({ block: "nearest" }); ${CLICK} return true; })()`);
+  }
+  if (!ok) throw new Error(`no encontré la conversación «${title}» (${id})`);
+  await p.wait(500);
+}
+
+/** Preferencias del chat (claves de primer nivel y ajustes de un proveedor); AgentChat las lee al montarse. */
+async function prefs022(p: Page, top: Record<string, unknown>, settings?: { provider: "claude" | "codex"; patch: Record<string, unknown> }) {
+  await p.eval(`(() => {
+    const k = "jav.agent.prefs";
+    const prefs = { ...JSON.parse(localStorage.getItem(k) ?? "{}"), ...${JSON.stringify(top)} };
+    const s = ${JSON.stringify(settings ?? null)};
+    if (s) prefs.settings = { ...prefs.settings, [s.provider]: { ...(prefs.settings?.[s.provider] ?? {}), ...s.patch } };
+    localStorage.setItem(k, JSON.stringify(prefs));
+  })()`);
+}
+/** Vuelve a montar el chat (pestaña Diseño → Agente) para que lea preferencias y permisos nuevos sin recargar. */
+async function remountChat(p: Page) {
+  await p.tab("Diseño");
+  await p.tab("Agente");
+  await p.wait(250);
+}
+
+/** Escribe en el compositor (setter nativo + input; el cursor queda al final, que es lo que mira el menú `/`). */
+async function type020(p: Page, text: string) {
+  await p.eval(`(() => { const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]'); ta?.focus(); return true; })()`);
+  await p.eval(TYPE_MESSAGE(text));
+  await p.wait(200);
+}
+/** Enter (o ⌘↵) en el compositor con el foco dentro, como lo pulsaría la persona. */
+async function enter022(p: Page, mod = 0) {
+  await p.eval(`(() => { document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.focus(); return true; })()`);
+  await p.keyMod("Enter", "Enter", 13, mod);
+}
+
+/** Espera a que `expr` (en la página) sea verdadero; false si no llega a tiempo. */
+async function until022(p: Page, expr: string, ms: number) {
+  for (let t = 0; t < ms; t += 200) {
+    if (await p.eval<boolean>(`(() => { try { return !!(${expr}); } catch { return false; } })()`)) return true;
+    await p.wait(200);
+  }
+  return false;
+}
+const PANEL_TEXT = `(document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.closest("aside")?.innerText ?? "")`;
+const METER = `document.querySelector('button[aria-label^="Uso de la conversación"]')`;
+const METER_DIALOG = `document.querySelector('[role="dialog"][aria-label="Uso de la conversación"]')`;
+
+/** Último hilo recibido con ese id (agent:thread o la lista `agents`). */
+function receivedThread(p: Page, id: string) {
+  return p.eval<{ agentName?: string; status?: string; items?: { kind: string; text: string }[]; checkpoints?: { id: string; state: string; changed: number }[] } | null>(`(() => {
+    const all = (window.__javReceived ?? []).flatMap((m) => m.type === "agent:thread" ? [m.thread] : m.type === "agents" ? m.threads : []);
+    return all.filter((t) => t?.id === ${JSON.stringify(id)}).at(-1) ?? null;
+  })()`);
+}
+
+/** Envía desde el compositor y devuelve el hilo que abrió el servidor (`agent:started`). */
+async function send020(p: Page, text: string): Promise<string> {
+  const mark = await receivedMark(p);
+  await type020(p, text);
+  await enter022(p);
+  const started = await waitReceived<{ threadId: string }>(p, "agent:started", 8000, mark);
+  if (!started) throw new Error(`el servidor no confirmó el envío de «${text}» (agent:started)`);
+  return started.threadId;
+}
+
+/** Simula la Notification API (permiso dado) y guarda las creadas en `__javNotes`; `hasFocus` falso si `away`. */
+const MOCK_NOTIFICATION = (permission: "granted" | "denied" | "default", away = false) => `(() => {
+  window.__javNativeNotification ??= window.Notification;
+  window.__javNotes = [];
+  window.Notification = class {
+    static permission = ${JSON.stringify(permission)};
+    static requestPermission = async () => ${JSON.stringify(permission)};
+    constructor(title, o = {}) { this.title = title; this.body = o.body; this.tag = o.tag; this.onclick = null; this.closed = false; window.__javNotes.push(this); }
+    close() { this.closed = true; }
+  };
+  if (${away}) document.hasFocus = () => false; else delete document.hasFocus;
+  return true;
+})()`;
+const RESTORE_NOTIFICATION = `(() => { if (window.__javNativeNotification) window.Notification = window.__javNativeNotification; delete document.hasFocus; return true; })()`;
+const notes022 = (p: Page) => p.eval<{ title: string; body: string; tag: string }[]>(`(window.__javNotes ?? []).map((n) => ({ title: n.title, body: n.body, tag: n.tag }))`);
+
+/** Opciones del menú `/` por grupo: nombre, deshabilitada y motivo. */
+function slashInfo(p: Page) {
+  return p.eval<{ open: boolean; groups: { title: string; options: { name: string; disabled: boolean; text: string }[] }[]; status: string; footer: string }>(`(() => {
+    const list = document.querySelector('[role="listbox"][aria-label="Skills"]');
+    if (!list) return { open: false, groups: [], status: "", footer: "" };
+    const groups = [...list.querySelectorAll('[role="group"]')].map((g) => ({
+      title: g.querySelector('[role="presentation"]')?.textContent.trim() ?? "",
+      options: [...g.querySelectorAll('[role="option"]')].map((o) => ({ name: (o.querySelector(".font-mono")?.textContent ?? "").trim(), disabled: o.getAttribute("aria-disabled") === "true", text: o.textContent.trim() })),
+    }));
+    return { open: true, groups, status: [...list.querySelectorAll('[role="status"]')].map((s) => s.textContent.trim()).join(" "), footer: list.parentElement?.innerText ?? "" };
+  })()`);
+}
+/** Abre el menú `/` con `text` en un chat nuevo (o en el abierto) y espera la lista. */
+async function openSlash(p: Page, text: string, fresh = true) {
+  if (fresh) await openNewChat(p);
+  await type020(p, "");
+  await type020(p, text);
+  await until022(p, `document.querySelector('[role="listbox"][aria-label="Skills"] [role="option"], [role="listbox"][aria-label="Skills"] [role="status"]')`, 3000);
+  await p.wait(250);
+}
+
+/**
+ * Nada del panel derecho se sale por los lados ni hace scroll horizontal (réplicas invisibles de medida y
+ * textos solo para lectores aparte). Devuelve lo que se sale.
+ */
+function panelOverflow(p: Page) {
+  return p.eval<string[]>(`(() => {
+    const panel = document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.closest("aside");
+    if (!panel) return ["sin panel"];
+    const pr = panel.getBoundingClientRect();
+    const out = [];
+    if (panel.scrollWidth > panel.clientWidth + 1) out.push("panel: scroll horizontal " + panel.scrollWidth + " > " + panel.clientWidth);
+    for (const el of panel.querySelectorAll("*")) {
+      if (el.closest(".invisible, .sr-only, [role=separator]")) continue;
+      const cs = getComputedStyle(el);
+      const name = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 40) || el.tagName;
+      if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && el.scrollWidth > el.clientWidth + 1) out.push("scroll horizontal en «" + name + "»");
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && (r.right > pr.right + 0.5 || r.left < pr.left - 0.5)) out.push("«" + name + "» se sale (" + Math.round(r.left) + "…" + Math.round(r.right) + " de " + Math.round(pr.left) + "…" + Math.round(pr.right) + ")");
+    }
+    return [...new Set(out)].slice(0, 8);
+  })()`);
+}
+
+/** Barras del punto de control visibles: texto, botón (texto, aria-disabled, data-tip) y data-tip de la barra. */
+function checkpointBars(p: Page) {
+  return p.eval<{ text: string; button: string | null; disabled: boolean; tip: string; boxTip: string }[]>(`(() => {
+    const icons = [...document.querySelectorAll("svg.lucide-rotate-ccw, svg.lucide-check")].filter((s) => s.parentElement?.className.includes("rounded-xl border"));
+    return icons.map((s) => {
+      const box = s.parentElement;
+      const b = box.querySelector("button");
+      return { text: box.textContent.trim(), button: b ? b.textContent.trim() : null, disabled: b?.getAttribute("aria-disabled") === "true", tip: b?.getAttribute("data-tip") ?? "", boxTip: box.getAttribute("data-tip") ?? "" };
+    });
+  })()`);
+}
+/** Centro de la barra n-ésima (o de su botón) para dejar el puntero encima y que salga su `data-tip`. */
+async function hoverBar(p: Page, index: number, button: boolean) {
+  const c = await p.eval<{ x: number; y: number } | null>(`(() => {
+    const icons = [...document.querySelectorAll("svg.lucide-rotate-ccw, svg.lucide-check")].filter((s) => s.parentElement?.className.includes("rounded-xl border"));
+    const box = icons[${index}]?.parentElement;
+    const el = ${button} ? box?.querySelector("button") : box;
+    const r = el?.getBoundingClientRect();
+    return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  })()`);
+  if (c) await p.move(c.x, c.y);
+  await p.wait(900);
+}
+
+const docId020 = async () => (await rpc<{ document: { id: string; name: string } }>("getState", {})).document;
+const topIds = async () => (await rpc<{ topLevel: { id: string }[] }>("getState", {})).topLevel.map((n) => n.id);
+const nodeFill = async (id: string) => (await rpc<{ nodes: { fill?: unknown }[] }>("getNodes", { ids: [id], depth: 0 })).nodes[0]?.fill;
+
+/** Lotes del encargo simulado: cambia la tarjeta base y crea dos insignias (3 capas). */
+const CP_BATCHES = (fill: string) => [
+  [{ op: "update", id: CP_BASE, props: { fill } }],
+  [{ op: "insert", node: { id: CP_A, type: "frame", name: "Insignia nueva", x: 460, y: -6000, width: 180, height: 80, radius: 40, fill: "#f59e0b", children: [] } }],
+  [{ op: "insert", node: { id: CP_B, type: "frame", name: "Insignia oferta", x: 680, y: -6000, width: 180, height: 80, radius: 40, fill: "#ef4444", children: [] } }],
+];
+/** Hilo del encargo E2E del punto de control y nombre de su agente (los fija agent-checkpoint). */
+let cpThread = "";
+let cpName = "";
+
+/** Encargo E2E: el Claude simulado hace 3 lotes firmados y la barra aparece al terminar. */
+async function runCheckpointTask(p: Page, state: string, text: string, fill: string, thread?: string) {
+  control022({ sleep: 1, gap: 500, batches: CP_BATCHES(fill), reply: "Pinté la tarjeta y añadí dos insignias." });
+  const before = fakeLog().length;
+  const id = await send020(p, text);
+  if (thread) expect(state, id === thread, `el segundo encargo abrió otra conversación (${id} ≠ ${thread})`);
+  const done = await until022(p, `[...document.querySelectorAll("button")].some((b) => b.textContent.trim().startsWith("Deshacer lo que hizo") && b.getAttribute("aria-disabled") !== "true")`, 30_000);
+  expect(state, done, "la barra «Deshacer lo que hizo …» no apareció (o siguió deshabilitada) al terminar el encargo");
+  control022(null);
+  const t = await receivedThread(p, id);
+  const calls = fakeLog().slice(before);
+  const name = t?.agentName ?? "";
+  expect(state, calls.some((c) => c.agent === `${name} · Diseñador`), `el CLI simulado no firmó como «${name} · Diseñador»: ${JSON.stringify(calls.map((c) => c.agent ?? c.batch))}`);
+  expect(state, calls.filter((c) => c.batch === true).length === 3, `esperaba 3 lotes aceptados por el RPC: ${JSON.stringify(calls.filter((c) => "batch" in c))}`);
+  return { id, name };
+}
+
+/** Matriz de D8: anchos × modelos × estado del hilo × permisos. */
+const MATRIX_MODELS = [
+  { provider: "claude" as const, model: "claude-sonnet-5-5", effort: "high", name: "Sonnet 5.5", thread: M_CLAUDE },
+  { provider: "claude" as const, model: "claude-fable-5-1", effort: "high", name: "Fable 5.1", thread: M_CLAUDE },
+  { provider: "codex" as const, model: "gpt-6.1-sol", effort: "xhigh", name: "GPT-6.1 Sol", thread: M_CODEX },
+  { provider: "codex" as const, model: "", effort: "xhigh", name: "Codex por defecto", thread: M_CODEX },
+];
+const MATRIX_PERMS = [
+  { name: "Editar", review: 1, plan: false, permissions: { level: "design", export: false, remoteImages: false } },
+  { name: "Acceso completo + Plan", review: 1, plan: true, permissions: { level: "documents", export: true, remoteImages: false } },
+  { name: "Crítico ↻3", review: 3, plan: false, permissions: { level: "design", export: false, remoteImages: false } },
+];
+
+function states022(): Record<string, ShotState> {
+  return {
+    // — Uso (D2) —
+    "agent-usage": {
+      about: "Medidor de uso en la cabecera: hilo Claude al 38 % (anillo + «38 %», aria-label con coste) con el panel por defecto (340 px) y a 420 px, sin desbordar",
+      run: async (p) => {
+        await p.eval(`localStorage.setItem("jav.panel.right", "340")`);
+        await resetGroupThreads(p, []);
+        await openThread020(p, U_OK);
+        const d = await p.eval<string | null>(`${METER}?.innerText.trim() ?? null`);
+        expect("agent-usage", d === "38 %", `con el panel por defecto (340 px) el medidor dice «${d}» (esperaba «38 %»)`);
+        const out340 = await panelOverflow(p);
+        expect("agent-usage", out340.length === 0, `a 340 px se sale del panel: ${out340.join("; ")}`);
+        await p.eval(`localStorage.setItem("jav.panel.right", "420")`);
+        await resetGroupThreads(p, []);
+        await openThread020(p, U_OK);
+        const m = await p.eval<{ label: string; text: string } | null>(`(() => { const b = ${METER}; return b ? { label: b.getAttribute("aria-label"), text: b.innerText.trim() } : null; })()`);
+        expect("agent-usage", !!m, "no hay medidor de uso en la cabecera");
+        expect("agent-usage", m?.text === "38 %", `el medidor dice «${m?.text}» (esperaba «38 %»)`);
+        expect("agent-usage", m?.label === "Uso de la conversación: 38 % del contexto, 0,42 US$", `aria-label del medidor: «${m?.label}»`);
+        expect("agent-usage", !(await p.eval<string>(PANEL_TEXT)).includes("Costo de la conversación"), "sigue la línea antigua «Costo de la conversación»");
+      },
+    },
+    "agent-usage-open": {
+      about: "Popover «Uso de la conversación»: contexto con barra, tokens con desglose, coste estimado y nota",
+      run: async (p) => {
+        await openThread020(p, U_OK);
+        await p.click('button[aria-label^="Uso de la conversación"]');
+        await p.wait(250);
+        const text = await p.eval<string>(`${METER_DIALOG}?.innerText ?? ""`);
+        for (const want of ["Uso de la conversación", "76 k de 200 k tokens (38 %)", "1,2 M en total", "Entrada 310 k · Caché 880 k · Salida 42 k", "Coste estimado", "0,42 US$", "Estimado por el CLI del agente; con tu suscripción puede no cobrarse aparte."])
+          expect("agent-usage-open", text.includes(want), `el popover no dice «${want}»: ${JSON.stringify(text)}`);
+        expect("agent-usage-open", !text.includes("Nueva conversación"), "al 38 % el popover no debería proponer «Nueva conversación»");
+      },
+    },
+    "agent-usage-warn": {
+      about: "Conversación al 86 %: medidor en ámbar y el popover propone «Nueva conversación»",
+      run: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await openThread020(p, U_WARN);
+        const cls = await p.eval<string>(`${METER}?.className ?? ""`);
+        expect("agent-usage-warn", cls.includes("text-role-critic"), `el medidor al 86 % no va en ámbar (text-role-critic): ${cls}`);
+        await p.click('button[aria-label^="Uso de la conversación"]');
+        await p.wait(250);
+        const text = await p.eval<string>(`${METER_DIALOG}?.innerText ?? ""`);
+        expect("agent-usage-warn", text.includes("86 %") && text.includes("La conversación se está llenando"), `el popover no avisa de que se llena: ${JSON.stringify(text)}`);
+        expect("agent-usage-warn", await p.eval<boolean>(`[...(${METER_DIALOG}?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Nueva conversación")`), "falta el botón «Nueva conversación» en el popover");
+      },
+    },
+    "agent-usage-full": {
+      about: "Conversación al 96 %: medidor en rojo (text-danger) y el mismo aviso con «Nueva conversación»",
+      run: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await openThread020(p, U_FULL);
+        const cls = await p.eval<string>(`${METER}?.className ?? ""`);
+        expect("agent-usage-full", cls.includes("text-danger"), `el medidor al 96 % no va en rojo (text-danger): ${cls}`);
+        await p.click('button[aria-label^="Uso de la conversación"]');
+        await p.wait(250);
+        const text = await p.eval<string>(`${METER_DIALOG}?.innerText ?? ""`);
+        expect("agent-usage-full", text.includes("96 %") && text.includes("Nueva conversación"), `popover al 96 %: ${JSON.stringify(text)}`);
+      },
+    },
+    "agent-usage-codex": {
+      about: "Codex: «Coste · Codex no lo informa» y contexto «aprox.» (ventana del catálogo)",
+      run: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await openThread020(p, U_CODEX);
+        await p.click('button[aria-label^="Uso de la conversación"]');
+        await p.wait(250);
+        const text = await p.eval<string>(`${METER_DIALOG}?.innerText ?? ""`);
+        expect("agent-usage-codex", text.includes("Codex no lo informa"), `el popover de Codex no dice «Codex no lo informa»: ${JSON.stringify(text)}`);
+        expect("agent-usage-codex", text.includes("aprox."), `el contexto de Codex no va marcado «aprox.»: ${JSON.stringify(text)}`);
+        expect("agent-usage-codex", !text.includes("US$"), "Codex no informa coste: no debería salir ningún importe");
+        expect("agent-usage-codex", !text.includes("Estimado por el CLI") && !text.includes("suscripción"), `sin coste, la nota no debería hablar de importes: ${JSON.stringify(text)}`);
+      },
+    },
+    "agent-usage-narrow": {
+      about: "Panel a 320 px: la cabecera (< 330 px) deja el medidor en solo anillo, sin número",
+      run: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+        await resetGroupThreads(p, []);
+        await openThread020(p, U_OK);
+        const m = await p.eval<{ text: string; w: number } | null>(`(() => { const b = ${METER}; return b ? { text: b.innerText.trim(), w: Math.round(b.getBoundingClientRect().width) } : null; })()`);
+        expect("agent-usage-narrow", !!m && m.w > 0, "el medidor no se ve a 320 px");
+        expect("agent-usage-narrow", m?.text === "", `a 320 px el medidor debería ser solo anillo; dice «${m?.text}»`);
+        const out = await panelOverflow(p);
+        expect("agent-usage-narrow", out.length === 0, `se sale del panel: ${out.join("; ")}`);
+      },
+    },
+    // — Campana (D3) —
+    "agent-bell": {
+      about: "Campana de la cabecera: activa (aria-pressed) por defecto y, al pulsarla, «No avisarme» con BellOff",
+      run: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await openThread020(p, U_OK);
+        await p.eval(MOCK_NOTIFICATION("granted"));
+        await remountChat(p);
+        const on = await p.eval<{ pressed: string | null; tip: string | null } | null>(`(() => { const b = document.querySelector('button[aria-label="Avisarme al terminar"]'); return b ? { pressed: b.getAttribute("aria-pressed"), tip: b.getAttribute("data-tip") } : null; })()`);
+        expect("agent-bell", on?.pressed === "true", `la campana no está activa por defecto: ${JSON.stringify(on)}`);
+        expect("agent-bell", on?.tip === "Avisarme al terminar", `data-tip de la campana: «${on?.tip}»`);
+        await p.click('button[aria-label="Avisarme al terminar"]');
+        const off = await p.eval<{ pressed: string | null; tip: string | null; off: boolean } | null>(`(() => { const b = document.querySelector('button[aria-label="No avisarme"]'); return b ? { pressed: b.getAttribute("aria-pressed"), tip: b.getAttribute("data-tip"), off: !!b.querySelector("svg.lucide-bell-off") } : null; })()`);
+        expect("agent-bell", off?.pressed === "false" && off.off, `tras pulsarla esperaba «No avisarme» sin pulsar y con BellOff: ${JSON.stringify(off)}`);
+        const saved = await p.eval<boolean>(`JSON.parse(localStorage.getItem("jav.agent.prefs") ?? "{}").notify === false`);
+        expect("agent-bell", saved, "la preferencia notify=false no se guardó");
+        await p.hover('button[aria-label="No avisarme"]');
+        await p.wait(900);
+      },
+      after: async (p) => {
+        await p.move(4, 4);
+        await p.eval(RESTORE_NOTIFICATION);
+      },
+    },
+    "agent-bell-denied": {
+      about: "Campana con las notificaciones del sistema denegadas: BellOff apagado y el motivo en su data-tip",
+      run: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await openThread020(p, U_OK);
+        await p.eval(MOCK_NOTIFICATION("denied"));
+        await remountChat(p);
+        const b = await p.eval<{ label: string | null; pressed: string | null; tip: string | null; off: boolean } | null>(`(() => { const b = [...document.querySelectorAll("button[aria-pressed]")].find((x) => x.querySelector("svg.lucide-bell, svg.lucide-bell-off")); return b ? { label: b.getAttribute("aria-label"), pressed: b.getAttribute("aria-pressed"), tip: b.getAttribute("data-tip"), off: !!b.querySelector("svg.lucide-bell-off") } : null; })()`);
+        expect("agent-bell-denied", b?.label === "Avisarme al terminar" && b.pressed === "true", `campana con permiso denegado: ${JSON.stringify(b)}`);
+        expect("agent-bell-denied", b?.off === true, "con el sistema denegado la campana debería mostrar BellOff");
+        expect("agent-bell-denied", b?.tip === "El sistema bloquea las notificaciones de Jav; solo verás avisos dentro de la app", `data-tip: «${b?.tip}»`);
+        await p.hover('button[aria-label="Avisarme al terminar"]');
+        await p.wait(900);
+      },
+      after: async (p) => {
+        await p.move(4, 4);
+        await p.eval(RESTORE_NOTIFICATION);
+      },
+    },
+    // — Avisos al terminar (D3) —
+    "agent-notify-toast": {
+      about: "Un hilo termina con la pestaña Diseño abierta: aviso «Vera terminó · «Login móvil»» con «Ver» y notificación del sistema simulada (solo el título del hilo); «Ver» abre el hilo",
+      run: async (p) => {
+        await resetGroupThreads(p, []);
+        await p.eval(MOCK_NOTIFICATION("granted", true));
+        await p.tab("Diseño");
+        await inject022(p, N_THREAD, { status: "running" });
+        await p.wait(400);
+        const reply = "He terminado: el login cabe en 390 px y el botón principal mide 48 px.";
+        const t = SHOT_THREADS.get(N_THREAD)!;
+        await inject022(p, N_THREAD, { status: "idle", items: [...(t.items as object[]), { id: 3, kind: "assistant", role: "designer", text: reply, at: new Date().toISOString() }] });
+        await p.wait(600);
+        const toasts = await toastInfo(p);
+        expect("agent-notify-toast", toasts.texts.includes("Vera terminó · «Login móvil»"), `avisos: ${JSON.stringify(toasts.texts)}`);
+        expect("agent-notify-toast", toasts.buttons.includes("Ver"), `el aviso no tiene «Ver»: ${JSON.stringify(toasts.buttons)}`);
+        const notes = await notes022(p);
+        expect("agent-notify-toast", notes.length === 1, `notificaciones del sistema: ${JSON.stringify(notes)}`);
+        const n = notes[0];
+        expect("agent-notify-toast", n?.title === "Vera terminó" && n.body === "Login móvil" && n.tag === `jav-${N_THREAD}`, `notificación del sistema: ${JSON.stringify(n)}`);
+        expect("agent-notify-toast", !JSON.stringify(notes).includes("390 px"), "la notificación del sistema lleva texto del agente");
+      },
+      after: async (p) => {
+        const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="region"][aria-label="Avisos"] button')].find((x) => x.textContent.trim() === "Ver"); if (!el) return false; ${CLICK} return true; })()`);
+        await p.wait(400);
+        const where = await p.eval<{ tab: string | null; title: string }>(`({ tab: [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim() === "Agente")?.getAttribute("aria-selected") ?? null, title: ${PANEL_TEXT} })`);
+        const left = await toastInfo(p);
+        expect("agent-notify-toast", ok && where.tab === "true" && where.title.includes("Login móvil"), `«Ver» debía abrir la pestaña Agente con «Login móvil»: ${JSON.stringify({ ok, ...where, avisos: left.texts })}`);
+        await p.eval(RESTORE_NOTIFICATION);
+      },
+    },
+    "agent-notify-group": {
+      about: "Grupo de 3 agentes: solo cuando termina el último sale un único aviso «Los 3 agentes terminaron»",
+      run: async (p) => {
+        await resetGroupThreads(p, []);
+        await p.eval(MOCK_NOTIFICATION("granted", true));
+        await p.tab("Diseño");
+        for (const m of N_MEMBERS) await inject022(p, m.id, { status: "running" });
+        await p.wait(300);
+        for (const m of N_MEMBERS.slice(0, 2)) await inject022(p, m.id, { status: "idle" });
+        await p.wait(500);
+        const early = (await toastInfo(p)).texts.filter((x) => x.includes("terminó") || x.includes("terminaron"));
+        expect("agent-notify-group", early.length === 0, `avisó antes de que terminara el último: ${JSON.stringify(early)}`);
+        await inject022(p, N_MEMBERS[2]!.id, { status: "idle" });
+        await p.wait(600);
+        const done = (await toastInfo(p)).texts.filter((x) => x.includes("terminó") || x.includes("terminaron"));
+        expect("agent-notify-group", done.length === 1 && !!done[0]?.startsWith("Los 3 agentes terminaron"), `avisos del grupo: ${JSON.stringify(done)}`);
+        const notes = await notes022(p);
+        expect("agent-notify-group", notes.length === 1 && notes[0]?.tag === `jav-${N_GROUP}`, `notificaciones del sistema del grupo: ${JSON.stringify(notes)}`);
+      },
+      after: async (p) => {
+        await p.eval(RESTORE_NOTIFICATION);
+      },
+    },
+    // — Chat vacío y menú + —
+    "agent-empty-slash": {
+      about: "Chat vacío con un agente: la línea de atajos ofrece «/ skills»; en modo grupo no",
+      run: async (p) => {
+        const hint = `[...document.querySelectorAll("p")].find((x) => x.textContent.includes("nueva línea"))?.textContent ?? ""`;
+        await openLauncher(p, { mode: "split", count: 2 });
+        const group = await p.eval<string>(hint);
+        expect("agent-empty-slash", group.includes("lanza") && !group.includes("skills"), `en modo grupo no debería ofrecer skills: «${group}»`);
+        await shotAs(p, "agent-empty-slash-group");
+        await p.eval(`localStorage.removeItem("jav.agent.prefs")`);
+        await p.reload();
+        await openNewChat(p);
+        const one = await p.eval<string>(hint);
+        expect("agent-empty-slash", one.includes("/ skills") || /\/\s*skills/.test(one), `con un agente la línea debería decir «/ skills»: «${one}»`);
+      },
+    },
+    "agent-plus-capture": {
+      about: "Menú + con una capa seleccionada: «Captura automática al enviar» marcada y activa, distinta de «Adjuntar captura de la selección»",
+      run: async (p) => {
+        await selectShotLogin(p);
+        await openNewChat(p);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.click('button[aria-label="Contexto y sugerencias"]');
+        const item = await p.eval<{ checked: string | null; disabled: string | null } | null>(`(() => { const b = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((x) => x.textContent.includes("Captura automática al enviar")); return b ? { checked: b.getAttribute("aria-checked"), disabled: b.getAttribute("aria-disabled") } : null; })()`);
+        expect("agent-plus-capture", item?.checked === "true" && !item.disabled, `opción de captura: ${JSON.stringify(item)}`);
+      },
+    },
+    "agent-plus-capture-off": {
+      about: "Menú + con «Enviar la selección como contexto» apagado: la opción de captura queda deshabilitada con su motivo",
+      run: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await prefs022(p, { withSelection: false });
+        await remountChat(p);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.click('button[aria-label="Contexto y sugerencias"]');
+        const item = await p.eval<{ disabled: string | null; tip: string | null; text: string } | null>(`(() => { const b = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((x) => x.textContent.includes("Captura automática al enviar")); return b ? { disabled: b.getAttribute("aria-disabled"), tip: b.getAttribute("data-tip"), text: b.textContent } : null; })()`);
+        const why = "Activa “Enviar la selección como contexto” para adjuntar su captura";
+        expect("agent-plus-capture-off", item?.disabled === "true", `la opción debería estar deshabilitada: ${JSON.stringify(item)}`);
+        expect("agent-plus-capture-off", item?.tip === why && item.text.includes(why), `motivo de la opción deshabilitada: ${JSON.stringify(item)}`);
+        await p.click('button[aria-label="Contexto y sugerencias"]');
+        await p.wait(150);
+        await p.click('button[aria-label="Contexto y sugerencias"]');
+      },
+    },
+    // — Skills `/` (D4) —
+    "agent-slash": {
+      about: "«/» al principio: lista «Skills» con «De Jav» (6) y «Tuyas» (2 válidas + las de error deshabilitadas con su motivo: > 32 KB y nombre de una de Jav)",
+      run: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await openSlash(p, "/");
+        const s = await slashInfo(p);
+        expect("agent-slash", s.open, "la lista de skills no se abrió con «/»");
+        const jav = s.groups.find((g) => g.title === "De Jav");
+        const mine = s.groups.find((g) => g.title === "Tuyas");
+        expect("agent-slash", jav?.options.length === 6, `«De Jav» debería tener 6: ${JSON.stringify(jav?.options.map((o) => o.name))}`);
+        expect("agent-slash", mine?.options.filter((o) => !o.disabled).length === 2, `«Tuyas» debería tener 2 válidas: ${JSON.stringify(mine?.options)}`);
+        const big = mine?.options.find((o) => o.disabled && o.name === "/pesada");
+        expect("agent-slash", !!big && big.text.includes("demasiado grande (máx. 32 KB)"), `falta la skill de más de 32 KB deshabilitada con su motivo: ${JSON.stringify(mine?.options)}`);
+        const clash = mine?.options.find((o) => o.disabled && o.name === "/estados");
+        expect("agent-slash", !!clash && clash.text.includes("es una skill de Jav; usa otro nombre"), `la skill del usuario «estados» (choca con una de Jav) no sale deshabilitada con su motivo: ${JSON.stringify(mine?.options)}`);
+        expect("agent-slash", s.footer.includes("Tus skills") && s.footer.includes("Copiar ruta"), `pie de la lista: ${JSON.stringify(s.footer)}`);
+        const aria = await p.eval<{ expanded: string | null; controls: string | null; active: string | null }>(`(() => { const t = document.querySelector('textarea[aria-label="Mensaje para el agente"]'); return { expanded: t.getAttribute("aria-expanded"), controls: t.getAttribute("aria-controls"), active: t.getAttribute("aria-activedescendant") }; })()`);
+        expect("agent-slash", aria.expanded === "true" && !!aria.controls && !!aria.active, `combobox del área de texto: ${JSON.stringify(aria)}`);
+      },
+    },
+    "agent-slash-filter": {
+      about: "«/est» filtra la lista: solo «estados» (la de Jav; la tuya del mismo nombre sale deshabilitada)",
+      run: async (p) => {
+        await openSlash(p, "/est", false);
+        const s = await slashInfo(p);
+        const enabled = s.groups.flatMap((g) => g.options.filter((o) => !o.disabled).map((o) => o.name));
+        expect("agent-slash-filter", JSON.stringify(enabled) === JSON.stringify(["/estados"]), `con «/est» esperaba solo «/estados»: ${JSON.stringify(enabled)}`);
+      },
+    },
+    "agent-slash-empty": {
+      about: "«/xyz» sin coincidencias: «Ninguna skill coincide con «/xyz». Enter lo envía como texto.»",
+      run: async (p) => {
+        await openSlash(p, "/xyz", false);
+        const s = await slashInfo(p);
+        expect("agent-slash-empty", s.status.includes("Ninguna skill coincide con «/xyz». Enter lo envía como texto."), `estado sin coincidencias: ${JSON.stringify(s)}`);
+      },
+    },
+    "agent-slash-chip": {
+      about: "Elegir «/estados» con Enter: chip «/estados ✕» sobre el área de texto y el foco sigue en ella",
+      run: async (p) => {
+        await openSlash(p, "/esta", false);
+        await enter022(p);
+        await p.wait(300);
+        const r = await p.eval<{ chip: boolean; value: string; focused: boolean; open: boolean }>(`(() => { const t = document.querySelector('textarea[aria-label="Mensaje para el agente"]'); return { chip: !!document.querySelector('[aria-label^="Quitar la skill"]'), value: t.value, focused: document.activeElement === t, open: !!document.querySelector('[role="listbox"][aria-label="Skills"]') }; })()`);
+        expect("agent-slash-chip", r.chip, "no apareció el chip de skill (aria-label «Quitar la skill …»)");
+        expect("agent-slash-chip", r.value.trim() === "", `el token «/esta» debía desaparecer del texto: «${r.value}»`);
+        expect("agent-slash-chip", r.focused, "el foco no sigue en el área de texto tras elegir");
+        expect("agent-slash-chip", !r.open, "la lista sigue abierta tras elegir");
+      },
+    },
+    "agent-slash-sent": {
+      about: "Enviar con el chip «/estados»: el mensaje lleva el chip, `agent:send.skill` y el bloque de la skill por stdin (CLI simulado)",
+      run: async (p) => {
+        if (!(await p.eval<boolean>(`!!document.querySelector('[aria-label^="Quitar la skill"]')`))) {
+          await openSlash(p, "/esta");
+          await enter022(p);
+          await p.wait(300);
+        }
+        await prefs022(p, { review: 0 });
+        await remountChat(p);
+        control022({ sleep: 2, reply: "Añadí vacío, carga, error y lleno a la lista de pedidos." });
+        const before = fakeLog().length;
+        await send020(p, "a la lista de pedidos");
+        const sent = await p.eval<{ skill?: string } | null>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:send").at(-1) ?? null`);
+        expect("agent-slash-sent", sent?.skill === "estados", `agent:send sin la skill: ${JSON.stringify(sent)}`);
+        const chip = await until022(p, `document.querySelector('[aria-label="Skill estados"]')`, 4000);
+        expect("agent-slash-sent", chip, "el mensaje enviado no muestra el chip «/estados»");
+        await until022(p, `false`, 1500);
+        const call = fakeLog().slice(before).find((c) => c.stdin);
+        expect("agent-slash-sent", !!call?.stdin?.includes("[Skill «estados»") && call.stdin.includes("<<<SKILL"), `stdin del CLI sin el bloque de la skill: ${JSON.stringify(call?.stdin?.slice(0, 300))}`);
+        control022(null);
+      },
+    },
+    // — Cola (D5) —
+    "agent-queue": {
+      about: "Hilo trabajando con 2 en cola y texto escrito: [■] [↑] y la lista «En cola · 2» con «Enviar ya» y «Quitar»",
+      run: async (p) => {
+        await resetGroupThreads(p, []);
+        await openThread020(p, Q_THREAD);
+        await inject022(p, Q_THREAD, { status: "running", queue: queued020(2) });
+        await type020(p, "Y luego la versión oscura");
+        const r = await p.eval<{ header: string; rows: number; now: number; remove: number; queueBtn: boolean; stop: boolean; help: string }>(`(() => {
+          const list = document.querySelector('ul[aria-label^="En cola"], ul[aria-label^="En pausa"]');
+          const box = list?.parentElement;
+          return {
+            header: list?.getAttribute("aria-label") ?? "", rows: list?.querySelectorAll('[role="listitem"]').length ?? 0,
+            now: list?.querySelectorAll('button[aria-label^="Interrumpir a"]').length ?? 0, remove: list?.querySelectorAll('button[aria-label="Quitar de la cola"]').length ?? 0,
+            queueBtn: !!document.querySelector('button[aria-label="Poner en cola"]'), stop: !!document.querySelector('button[aria-label="Detener"]'), help: box?.innerText ?? "",
+          };
+        })()`);
+        expect("agent-queue", r.header === "En cola · 2" && r.rows === 2, `lista de la cola: ${JSON.stringify(r)}`);
+        expect("agent-queue", r.now === 2 && r.remove === 2, `cada fila necesita «Enviar ya» y «Quitar»: ${JSON.stringify(r)}`);
+        expect("agent-queue", r.stop && r.queueBtn, `con texto y el agente trabajando deberían verse Detener y «Poner en cola»: ${JSON.stringify(r)}`);
+        expect("agent-queue", r.help.includes("Se envían al terminar."), `ayuda de la cola: ${JSON.stringify(r.help)}`);
+        await checkComposer(p, "agent-queue", "cola", "both");
+      },
+    },
+    "agent-queue-full": {
+      about: "Cola llena (5): «Poner en cola» deshabilitado con «Ya hay 5 mensajes en cola; espera o quita alguno»",
+      run: async (p) => {
+        await openThread020(p, Q_THREAD);
+        await inject022(p, Q_THREAD, { status: "running", queue: queued020(5) });
+        await type020(p, "Un sexto mensaje");
+        const b = await p.eval<{ disabled: boolean; tip: string | null; rows: number } | null>(`(() => { const b = document.querySelector('button[aria-label="Poner en cola"]'); return b ? { disabled: b.disabled, tip: b.getAttribute("data-tip"), rows: document.querySelectorAll('ul[aria-label^="En cola"] [role="listitem"]').length } : null; })()`);
+        expect("agent-queue-full", b?.disabled === true && b.tip === "Ya hay 5 mensajes en cola; espera o quita alguno", `«Poner en cola» con 5 en cola: ${JSON.stringify(b)}`);
+        expect("agent-queue-full", b?.rows === 5, `la lista debería tener 5 filas: ${b?.rows}`);
+        const scroll = await p.eval<boolean>(`(() => { const l = document.querySelector('ul[aria-label^="En cola"]'); return !!l && l.scrollHeight > l.clientHeight + 1; })()`);
+        expect("agent-queue-full", !scroll, "la cola de 5 no debería hacer scroll");
+      },
+    },
+    "agent-queue-paused": {
+      about: "Tras un error: «En pausa · 2» con «Reanudar»; no se envía nada solo",
+      run: async (p) => {
+        await openThread020(p, Q_THREAD);
+        await type020(p, "");
+        const t = SHOT_THREADS.get(Q_THREAD)!;
+        await inject022(p, Q_THREAD, { status: "error", queue: queued020(2), queuePaused: true, items: [...(t.items as object[]), { id: 3, kind: "error", role: "designer", text: "El agente terminó con error: se agotó el presupuesto del turno.", at: new Date().toISOString() }] });
+        const r = await p.eval<{ header: string; resume: boolean }>(`({ header: document.querySelector('ul[aria-label^="En pausa"]')?.getAttribute("aria-label") ?? "", resume: [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Reanudar") })`);
+        expect("agent-queue-paused", r.header === "En pausa · 2" && r.resume, `cola en pausa: ${JSON.stringify(r)}`);
+      },
+    },
+    "agent-interrupt": {
+      about: "⌘↵ con el agente trabajando (CLI simulado): `delivery: \"interrupt\"`, «Interrumpido · cambio de rumbo» y el mensaje nuevo en la misma sesión",
+      run: async (p) => {
+        await prefs022(p, { review: 0 });
+        await resetGroupThreads(p, []);
+        await openNewChat(p);
+        control022({ sleep: 30 });
+        const id = await send020(p, "Diseña una tarjeta de producto");
+        const running = await until022(p, `document.querySelector('button[aria-label="Detener"]')`, 6000);
+        expect("agent-interrupt", running, "el hilo no pasó a trabajando");
+        control022({ sleep: 3, reply: "Cambio de rumbo: la foto va a la izquierda." });
+        const before = fakeLog().length;
+        await type020(p, "Mejor en horizontal, con la foto a la izquierda");
+        await enter022(p, META);
+        await p.wait(300);
+        const sent = await p.eval<{ delivery?: string; threadId?: string } | null>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:send").at(-1) ?? null`);
+        expect("agent-interrupt", sent?.delivery === "interrupt" && sent.threadId === id, `⌘↵ debía mandar delivery "interrupt" al mismo hilo: ${JSON.stringify(sent)}`);
+        const marked = await until022(p, `${PANEL_TEXT}.includes("Interrumpido · cambio de rumbo")`, 10_000);
+        expect("agent-interrupt", marked, "no apareció «Interrumpido · cambio de rumbo» en el hilo");
+        const arrived = await until022(p, `${PANEL_TEXT}.includes("Mejor en horizontal, con la foto a la izquierda")`, 4000);
+        expect("agent-interrupt", arrived, "el mensaje nuevo no aparece en el hilo");
+        await until022(p, "false", 1200);
+        const call = fakeLog().slice(before).filter((c) => c.stdin).at(-1);
+        expect("agent-interrupt", !!call?.resume && !!call.stdin?.includes("La persona interrumpió tu turno anterior"), `el turno nuevo debía reanudar la sesión con el prefijo de interrupción: ${JSON.stringify({ resume: call?.resume, stdin: call?.stdin?.slice(0, 200) })}`);
+        control022(null);
+      },
+    },
+    // — Captura de la selección (D6) —
+    "agent-capture-chip": {
+      about: "Con una capa seleccionada y las dos preferencias: cámara en el chip de selección («Se adjuntará una captura de la selección»)",
+      run: async (p) => {
+        await selectShotLogin(p);
+        await openNewChat(p);
+        const r = await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.closest('[class*="@container"]')?.querySelector('[aria-label="Se adjuntará una captura de la selección"] svg.lucide-camera')`);
+        expect("agent-capture-chip", r, "el chip de selección no lleva la cámara");
+      },
+    },
+    "agent-capture-sent": {
+      about: "Enviar con selección: Enviar con aria-busy mientras captura, `agent:send` con un adjunto `source: \"selection\"` y la miniatura con la insignia «Selección»",
+      run: async (p) => {
+        if (!(await p.eval<boolean>(`!!document.querySelector('[aria-label="Se adjuntará una captura de la selección"]')`))) {
+          await selectShotLogin(p);
+          await openNewChat(p);
+        }
+        await prefs022(p, { review: 0 });
+        await remountChat(p);
+        control022({ sleep: 2, reply: "Ajusté el espaciado del login." });
+        const before = fakeLog().length;
+        await p.eval(`(() => {
+          window.__javBusy = "";
+          const seen = () => { const b = document.querySelector('button[aria-busy="true"]'); if (b && !window.__javBusy) window.__javBusy = b.getAttribute("aria-label") + (b.disabled ? " (deshabilitado)" : "") + (b.querySelector("svg.animate-spin") ? " · spinner" : ""); };
+          window.__javBusyObs?.disconnect();
+          window.__javBusyObs = new MutationObserver(seen);
+          window.__javBusyObs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy"] });
+          return true;
+        })()`);
+        const mark = await receivedMark(p);
+        await type020(p, "Ajusta el espaciado del login");
+        await p.click('button[aria-label="Enviar"]');
+        const started = await waitReceived<{ threadId: string }>(p, "agent:started", 8000, mark);
+        expect("agent-capture-sent", !!started, "el servidor no confirmó el envío (agent:started)");
+        const busy = await p.eval<string>(`(window.__javBusyObs?.disconnect(), window.__javBusy)`);
+        expect("agent-capture-sent", busy.startsWith("Capturando la selección") && busy.includes("(deshabilitado)") && busy.includes("spinner"), `Enviar no mostró el estado de captura (aria-busy): «${busy}»`);
+        const sent = await p.eval<{ attachments?: { source?: string; name?: string }[] } | null>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:send").at(-1) ?? null`);
+        const shot = sent?.attachments?.find((a) => a.source === "selection");
+        expect("agent-capture-sent", !!shot, `el agent:send no lleva la captura de la selección: ${JSON.stringify(sent?.attachments)}`);
+        expect("agent-capture-sent", !!shot?.name?.startsWith("seleccion-"), `nombre de la captura: ${shot?.name}`);
+        const badge = await until022(p, `[...document.querySelectorAll("span")].some((s) => s.textContent.trim() === "Selección" && s.className.includes("absolute"))`, 5000);
+        expect("agent-capture-sent", badge, "la miniatura del mensaje no lleva la insignia «Selección»");
+        await until022(p, "false", 1500);
+        const call = fakeLog().slice(before).find((c) => c.stdin);
+        expect("agent-capture-sent", !!call?.stdin?.includes("captura de la selección"), `el turno no presenta la captura de la selección: ${JSON.stringify(call?.stdin?.slice(0, 300))}`);
+        control022(null);
+      },
+    },
+    // — Punto de control (D7) —
+    "agent-checkpoint": {
+      about: "Encargo E2E (CLI simulado: 3 lotes por RPC firmados «Nova · Diseñador»): barra «Nova cambió 3 capas en este encargo» con «Deshacer lo que hizo Nova»",
+      run: async (p) => {
+        const state = "agent-checkpoint";
+        await p.key("Escape", "Escape", 27);
+        const ids0 = await topIds();
+        await rpcBatch([
+          ids0.includes(CP_BASE)
+            ? { op: "update", id: CP_BASE, props: { fill: CP_BASE_FILL } }
+            : { op: "insert", node: { id: CP_BASE, type: "frame", name: "Tarjeta base", x: 0, y: -6000, width: 420, height: 240, radius: 16, fill: CP_BASE_FILL, children: [] } },
+          ...[CP_A, CP_B].filter((id) => ids0.includes(id)).map((id) => ({ op: "delete", id })),
+        ]);
+        await prefs022(p, { agentNames: "Nova", review: 0 });
+        await resetGroupThreads(p, []);
+        await openNewChat(p);
+        const r = await runCheckpointTask(p, state, "Pinta la tarjeta de azul y añade dos insignias", "#2563eb");
+        cpThread = r.id;
+        cpName = r.name;
+        const bars = await checkpointBars(p);
+        expect(state, bars.some((b) => b.text.startsWith(`${cpName} cambió 3 capas en este encargo`) && b.button === `Deshacer lo que hizo ${cpName}`), `barra del punto de control: ${JSON.stringify(bars)}`);
+        const ids = await topIds();
+        expect(state, ids.includes(CP_A) && ids.includes(CP_B) && (await nodeFill(CP_BASE)) === "#2563eb", "el encargo simulado no dejó sus 3 cambios en el documento");
+        await frameVariants(p, [CP_BASE, CP_A, CP_B]);
+        await p.tab("Agente");
+        await p.wait(300);
+      },
+    },
+    "agent-checkpoint-done": {
+      about: "«Deshacer lo que hizo Nova»: un solo commit, capas de antes en el canvas, aviso «Deshiciste lo que hizo Nova (3 capas)» con «Rehacer» y barra «Deshecho · 3 capas»",
+      run: async (p) => {
+        const state = "agent-checkpoint-done";
+        expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
+        if (!cpThread) return;
+        const mark = await receivedMark(p);
+        await p.clickText(`Deshacer lo que hizo ${cpName}`);
+        const rev = await waitReceived<{ reverted: number; conflicts: unknown[] }>(p, "agent:reverted", 6000, mark);
+        expect(state, rev?.reverted === 3 && rev.conflicts.length === 0, `respuesta del deshacer: ${JSON.stringify(rev)}`);
+        await p.wait(400);
+        const t = await toastInfo(p);
+        expect(state, t.texts.includes(`Deshiciste lo que hizo ${cpName} (3 capas)`), `aviso del deshacer: ${JSON.stringify(t.texts)}`);
+        expect(state, t.buttons.includes("Rehacer"), `el aviso no tiene «Rehacer»: ${JSON.stringify(t.buttons)}`);
+        const bars = await checkpointBars(p);
+        expect(state, bars.some((b) => b.text === "Deshecho · 3 capas" && b.button === null), `barra tras deshacer: ${JSON.stringify(bars)}`);
+        const ids = await topIds();
+        expect(state, !ids.includes(CP_A) && !ids.includes(CP_B), "las insignias creadas por el agente siguen en el documento");
+        expect(state, (await nodeFill(CP_BASE)) === CP_BASE_FILL, `la tarjeta base no volvió a su relleno: ${JSON.stringify(await nodeFill(CP_BASE))}`);
+      },
+    },
+    "agent-checkpoint-conflict": {
+      about: "Segundo encargo y la persona cambia una insignia antes de deshacer: aviso «…salvo 1 capa que cambió después», esa capa intacta y barra «Deshecho · 1 capa se quedó como estaba» con su tip",
+      run: async (p) => {
+        const state = "agent-checkpoint-conflict";
+        expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
+        if (!cpThread) return;
+        await p.key("Escape", "Escape", 27);
+        await prefs022(p, { agentNames: "Nova", review: 0 });
+        await remountChat(p);
+        await runCheckpointTask(p, state, "Otra vez, ahora la tarjeta en verde", "#16a34a", cpThread);
+        // La persona («Tú», como firma el editor) cambia una de las 3 capas después del encargo.
+        const res = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "ui-shots" }, body: JSON.stringify({ method: "batch", params: { ops: [{ op: "update", id: CP_A, props: { fill: "#7c3aed" } }], agent: "Tú" } }) });
+        expect(state, ((await res.json()) as { ok: boolean }).ok, "no pude cambiar la insignia como «Tú»");
+        await p.wait(600);
+        const mark = await receivedMark(p);
+        await p.clickText(`Deshacer lo que hizo ${cpName}`);
+        const rev = await waitReceived<{ reverted: number; conflicts: { id: string; reason: string }[] }>(p, "agent:reverted", 6000, mark);
+        expect(state, rev?.conflicts.length === 1 && rev.conflicts[0]?.id === CP_A, `conflictos del deshacer: ${JSON.stringify(rev)}`);
+        await p.wait(400);
+        const t = await toastInfo(p);
+        expect(state, t.texts.includes(`Deshiciste lo que hizo ${cpName} salvo 1 capa que cambió después`), `aviso con conflicto: ${JSON.stringify(t.texts)}`);
+        expect(state, t.buttons.includes("Seleccionarlas") && t.buttons.includes("Rehacer"), `botones del aviso: ${JSON.stringify(t.buttons)}`);
+        const bars = await checkpointBars(p);
+        const last = bars.at(-1);
+        expect(state, last?.text === "Deshecho · 1 capa se quedó como estaba" && last.boxTip.includes("la cambiaste después"), `barra con conflicto: ${JSON.stringify(last)}`);
+        const ids = await topIds();
+        expect(state, ids.includes(CP_A) && (await nodeFill(CP_A)) === "#7c3aed", "la insignia que cambió la persona no se quedó como estaba");
+        expect(state, !ids.includes(CP_B) && (await nodeFill(CP_BASE)) === CP_BASE_FILL, "el resto del encargo no se deshizo");
+        await hoverBar(p, bars.length - 1, false);
+      },
+      after: async (p) => {
+        await p.move(4, 4);
+        const ids = await topIds();
+        await rpcBatch([CP_BASE, CP_A, CP_B].filter((id) => ids.includes(id)).map((id) => ({ op: "delete", id }))).catch(() => undefined);
+      },
+    },
+    "agent-checkpoint-running": {
+      about: "Barras bloqueadas: con el agente trabajando «Detén a Lía para deshacer su trabajo», demasiado grande con su motivo (y, parado, otro documento «Abre «Landing»…»)",
+      run: async (p) => {
+        const state = "agent-checkpoint-running";
+        await resetGroupThreads(p, []);
+        await openThread020(p, Q_THREAD);
+        const doc = await docId020();
+        const at = new Date().toISOString();
+        const items = [
+          { id: 1, kind: "user", role: "designer", text: "Rehaz la landing", at },
+          { id: 2, kind: "assistant", role: "designer", text: "Rehíce la landing con tres secciones.", at },
+          { id: 3, kind: "user", role: "designer", text: "Ajusta la pantalla de ajustes", at },
+          { id: 4, kind: "assistant", role: "designer", text: "Ordené los grupos de ajustes y sus interruptores.", at },
+          { id: 5, kind: "user", role: "designer", text: "Pasa todo a variables", at },
+          { id: 6, kind: "assistant", role: "designer", text: "Pasé colores y radios a variables en todo el documento.", at },
+        ];
+        const checkpoints = [
+          { id: "cshots1", itemId: 1, docId: "shots-otro", docName: "Landing", changed: 4, state: "ready" },
+          { id: "cshots3", itemId: 3, docId: doc.id, docName: doc.name, changed: 12, state: "ready" },
+          { id: "cshots5", itemId: 5, docId: doc.id, docName: doc.name, changed: 5001, state: "ready", tooBig: true },
+        ];
+        await inject022(p, Q_THREAD, { status: "idle", items, checkpoints });
+        const idle = await checkpointBars(p);
+        expect(state, idle[0]?.disabled === true && idle[0].tip === "Abre «Landing» para deshacer este encargo", `barra de otro documento: ${JSON.stringify(idle[0])}`);
+        expect(state, idle[1]?.disabled === false, `parado y en el documento activo, la barra debería poder usarse: ${JSON.stringify(idle[1])}`);
+        await inject022(p, Q_THREAD, { status: "running", items, checkpoints });
+        const bars = await checkpointBars(p);
+        expect(state, bars.length === 3, `esperaba 3 barras: ${JSON.stringify(bars)}`);
+        expect(state, bars[1]?.disabled === true && bars[1].tip === "Detén a Lía para deshacer su trabajo", `barra con el agente trabajando: ${JSON.stringify(bars[1])}`);
+        expect(state, bars[2]?.disabled === true && bars[2].tip === "Este encargo cambió demasiadas capas para deshacerlo de golpe; usa ⌘Z", `barra demasiado grande: ${JSON.stringify(bars[2])}`);
+        expect(state, bars[1]?.text.startsWith("Lía cambió 12 capas en este encargo") ?? false, `texto de la barra: ${JSON.stringify(bars[1]?.text)}`);
+        await hoverBar(p, 1, true);
+      },
+      after: async (p) => p.move(4, 4),
+    },
+    // — Anchos (D8 y mínimos) —
+    "agent-narrow-020": {
+      about: "Panel a 320 px con el hilo trabajando, 3 en cola, chip de skill, medidor y barra de punto de control: nada fuera del panel",
+      run: async (p) => {
+        const state = "agent-narrow-020";
+        await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+        await resetGroupThreads(p, []);
+        await openThread020(p, Q_THREAD);
+        const doc = await docId020();
+        await inject022(p, Q_THREAD, { status: "running", queue: queued020(3), checkpoints: [{ id: "cshotsn", itemId: 1, docId: doc.id, docName: doc.name, changed: 12, state: "ready" }] });
+        await openSlash(p, "/esta", false);
+        await enter022(p);
+        await p.wait(300);
+        await type020(p, "y la versión móvil");
+        expect(state, await p.eval<boolean>(`!!document.querySelector('[aria-label^="Quitar la skill"]')`), "no se puso el chip de skill");
+        const meter = await p.eval<string | null>(`${METER}?.innerText.trim() ?? null`);
+        expect(state, meter === "", `el medidor a 320 px debería ser solo anillo: «${meter}»`);
+        expect(state, (await checkpointBars(p)).length === 1, "falta la barra del punto de control");
+        const out = await panelOverflow(p);
+        expect(state, out.length === 0, `se sale del panel a 320 px: ${out.join("; ")}`);
+        await checkComposer(p, state, "320 px · cola + skill", "both");
+        await p.eval(`document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.closest('[class*="@container"]')?.parentElement?.scrollIntoView({ block: "end" })`);
+      },
+    },
+    "agent-composer-matrix": {
+      about: "Matriz de D8: 320–600 px × {Sonnet 5.5, Fable 5.1, GPT-6.1 Sol, Codex por defecto} × {parado, trabajando, trabajando con texto} × {Editar, Acceso completo + Plan, Crítico ↻3}: el modelo nunca sale con «…» ni nada se sale del compositor",
+      timeout: 600_000,
+      run: async (p) => {
+        const state = "agent-composer-matrix";
+        let cases = 0;
+        for (const w of [320, 340, 400, 466, 520, 560, 600]) {
+          await p.eval(`localStorage.setItem("jav.panel.right", "${w}")`);
+          await resetGroupThreads(p, []);
+          let open = "";
+          for (const m of MATRIX_MODELS) {
+            for (const perm of MATRIX_PERMS) {
+              await prefs022(p, { provider: m.provider, role: "designer", review: perm.review }, { provider: m.provider, patch: { model: m.model, effort: m.effort, plan: perm.plan, permissions: perm.permissions } });
+              await remountChat(p);
+              if (open !== m.thread) {
+                await openThread020(p, m.thread);
+                open = m.thread;
+              }
+              const label = `${w} px · ${m.name} · ${perm.name}`;
+              await inject022(p, m.thread, { status: "idle" });
+              await type020(p, "");
+              await p.wait(200);
+              await checkComposer(p, state, `${label} · parado`, "send");
+              await inject022(p, m.thread, { status: "running" });
+              await p.wait(250);
+              await checkComposer(p, state, `${label} · trabajando`, "stop");
+              await type020(p, "Haz la versión móvil de la ficha");
+              await p.wait(250);
+              await checkComposer(p, state, `${label} · trabajando con texto`, "both");
+              if (w === 320 && m.model === "claude-sonnet-5-5" && perm === MATRIX_PERMS[1]) await shotAs(p, `${state}-320-running`);
+              if (w === 340 && m.provider === "codex" && m.model === "" && perm === MATRIX_PERMS[1]) await shotAs(p, `${state}-340-codex`);
+              await type020(p, "");
+              cases += 3;
+            }
+          }
+        }
+        notes[state] = `${cases} casos comprobados`;
+      },
+    },
+  };
+}
+
 // Estados que cambian el documento (activo o su contenido) o tumban el servidor: siempre van al final y en este orden.
 const LAST = ["frame-labels", "canvas-empty", "canvas-empty-agent", "canvas-empty-created", "libraries-empty", "disconnected"];
 /** Escribe en el buscador de Librerías como lo haría el usuario (setter nativo + evento input). */
@@ -7595,6 +9718,28 @@ const KEEP_FOCUS = new Set([
 ]);
 // Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
 const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560"]);
+  "agent-multi-compare",
+  "agent-plus-multi",
+  "agent-plus-multi-off",
+  "agent-group-threads",
+  "agent-variants-pick",
+  "agent-variants-threads",
+  "canvas-menu-variants",
+  "agent-usage-open",
+  "agent-usage-warn",
+  "agent-usage-full",
+  "agent-usage-codex",
+  "agent-bell",
+  "agent-bell-denied",
+  "agent-plus-capture",
+  "agent-plus-capture-off",
+  "agent-slash",
+  "agent-slash-filter",
+  "agent-slash-empty",
+  "agent-slash-chip",
+]);
+// Estados que dejan anchos de panel o preferencias del agente en localStorage; el siguiente estado parte de los valores por defecto.
+const DIRTY = new Set(["multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e", "agent-variants-launch", "agent-variants-style", "agent-variants-nosource", "agent-variants-narrow", "agent-variants-e2e", "agent-usage", "agent-usage-narrow", "agent-bell", "agent-bell-denied", "agent-empty-slash", "agent-plus-capture-off", "agent-slash-sent", "agent-interrupt", "agent-capture-sent", "agent-checkpoint-conflict", "agent-narrow-020", "agent-composer-matrix"]);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 
@@ -7689,6 +9834,41 @@ if (requested.some((s) => s.startsWith("agent-markdown") || s === "keys-text-fie
   });
   writeFileSync(file, JSON.stringify(threads));
 }
+// Hilos de grupo (spec 021): se siembran como los guarda el runner; «trabajando» se simula después en el editor.
+if (requested.some((s) => GROUP_STATE.test(s))) {
+  const file = join(docs, ".agents.json");
+  const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
+  // Mismo criterio que DocStore.init sin .jav-state.json: jav-starter si existe (o si no hay ninguno), si no el primero.
+  const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;
+  const threads = JSON.parse(readFileSync(file, "utf8")) as unknown[];
+  // Página del grupo de Variantes: la primera del documento (el inicial que crea el servidor tiene `page-1`).
+  const docFile = join(docs, `${docId}.jav`);
+  const pageId = existsSync(docFile) ? String((JSON.parse(readFileSync(docFile, "utf8")) as { pages?: { id: string }[] }).pages?.[0]?.id ?? "page-1") : "page-1";
+  for (const t of [...groupThreads(docId), ...variantThreads(docId, pageId)]) {
+    threads.push(t);
+    SHOT_THREADS.set(String(t.id), t);
+  }
+  writeFileSync(file, JSON.stringify(threads));
+}
+// Hilos de la spec 022 (uso, cola, matriz, avisos): se siembran como los guarda el runner; lo demás se simula en el editor.
+if (requested.some((s) => S022_STATE.test(s))) {
+  const file = join(docs, ".agents.json");
+  const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
+  const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;
+  const threads = JSON.parse(readFileSync(file, "utf8")) as unknown[];
+  for (const t of threads022(docId)) {
+    threads.push(t);
+    SHOT_THREADS.set(String(t.id), t);
+  }
+  writeFileSync(file, JSON.stringify(threads));
+}
+const fakeBin = join(tmp, "bin");
+FAKE_CONTROL = join(tmp, "fake-control.json");
+FAKE_LOG = join(tmp, "fake-calls.jsonl");
+writeFakeClis(fakeBin, FAKE_CONTROL);
+// Skills del usuario aisladas (spec 022 · D4): 2 válidas y 1 con error; nunca se lee ~/.jav-design/skills.
+const skillsDir = join(tmp, "skills");
+seedSkills(skillsDir);
 // Caché de fuentes sembrada (spec 011): sin red, «Roboto» está «descargada» (con los bytes de Inter latin) y
 // cualquier otra familia de Google queda «sin conexión». Determinista y sin tocar ~/.jav-design/fonts.
 const fontsCache = join(tmp, "fonts");
@@ -7705,7 +9885,7 @@ const fontsCache = join(tmp, "fonts");
 children.push(
   spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache },
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir },
     stdio: "ignore",
     detached: true, // grupo propio: tsx lanza a node como hijo y hay que matar a los dos
   }),
@@ -7828,6 +10008,11 @@ const page: Page = {
 
 await send("Runtime.enable");
 await send("Network.enable");
+if (requested.some((s) => GROUP_STATE.test(s) || S022_STATE.test(s))) {
+  await send("Page.enable");
+  const hook = (await send("Page.addScriptToEvaluateOnNewDocument", { source: WS_HOOK })) as { result?: { identifier?: string }; error?: { message: string } };
+  if (!hook.result?.identifier) throw new Error(`no pude enganchar el WebSocket: ${JSON.stringify(hook)}`);
+}
 await page.viewport();
 await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.")) localStorage.removeItem(k); })()`);
 await page.reload();
@@ -7835,6 +10020,10 @@ await page.reload();
 // 4. Estados.
 mkdirSync(OUT, { recursive: true });
 const report: { state: string; about: string; file: string }[] = [];
+function writeReport() {
+  writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report.map((r) => (notes[r.state] ? { ...r, note: notes[r.state] } : r)), errors, failures }, null, 2));
+}
+const STATE_TIMEOUT_MS = 180_000;
 let widthsDirty = false;
 let pageMoved = false;
 for (const name of wanted) {
@@ -7865,7 +10054,29 @@ for (const name of wanted) {
     pageMoved = false;
   }
   if (MOVES_PAGE.has(name)) pageMoved = true;
-  await STATES[name]!.run(page);
+  // Un estado que se cuelga (p. ej. un evento CDP que no llega en una suite larga) falla y corta la
+  // ejecución en vez de bloquearla para siempre: lo que viene detrás ya no partiría de un estado limpio.
+  const limit = STATES[name]!.timeout ?? STATE_TIMEOUT_MS;
+  // Una excepción del estado tampoco tumba la suite sin informe: queda en `failures` con su nombre, se
+  // captura cómo quedó la pantalla y se recarga el editor para que el siguiente parta de un estado limpio.
+  const outcome = await Promise.race([
+    STATES[name]!.run(page).then(
+      () => "ok" as const,
+      (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }),
+    ),
+    sleep(limit).then(() => "hung" as const),
+  ]);
+  if (outcome === "hung") {
+    failures.push(`${name}: no terminó en ${limit / 1000} s; se corta la ejecución`);
+    writeReport();
+    console.error(`\nComprobaciones fallidas (${failures.length}):\n- ${failures.join("\n- ")}`);
+    process.exit(1);
+  }
+  const crashed = outcome !== "ok";
+  if (crashed) {
+    failures.push(`${name}: error en el estado: ${outcome.error}`);
+    console.error(`✗ ${name}: error en el estado: ${outcome.error}`);
+  }
   await sleep(350);
   if (!KEEP_FOCUS.has(name)) await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
   const shot = await send("Page.captureScreenshot", { format: "png", ...(CLIP ? { clip: { ...CLIP, scale: 2 } } : {}) });
@@ -7883,9 +10094,20 @@ for (const name of wanted) {
     await page.move(4, 4);
     await page.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
   }
-  await STATES[name]!.after?.(page); // limpieza tras la captura (pestaña, anchos)
+  let dirty = crashed;
+  try {
+    if (!crashed) await STATES[name]!.after?.(page); // limpieza tras la captura (pestaña, anchos)
+  } catch (err) {
+    failures.push(`${name}: error en la limpieza: ${err instanceof Error ? err.message : String(err)}`);
+    dirty = true;
+  }
+  if (dirty) {
+    await page.key("Escape", "Escape", 27);
+    await page.reload();
+    await page.tab("Diseño");
+  }
 }
-writeFileSync(join(OUT, "report.json"), JSON.stringify({ width: WIDTH, height: HEIGHT, states: report.map((r) => (notes[r.state] ? { ...r, note: notes[r.state] } : r)), errors, failures }, null, 2));
+writeReport();
 ws.close();
 
 for (const r of report) console.log(`${r.state.padEnd(18)} ${r.file}`);

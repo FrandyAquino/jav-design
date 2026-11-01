@@ -84,7 +84,8 @@ function ToastItem({ toast }: { toast: Toast }) {
       }`}
     >
       <div className="flex min-w-0 flex-1 flex-col">
-        <p className="min-w-0 truncate" data-tip={toast.tip}>
+        {/* Hasta 3 líneas: un aviso con nombres largos («… archivadas en «Variantes»») no pierde el final. */}
+        <p className="line-clamp-3 min-w-0 break-words text-pretty" data-tip={toast.tip}>
           {toast.message}
         </p>
         {toast.hint && <p className="min-w-0 truncate text-[11px] text-muted">{renderHint(toast.hint)}</p>}

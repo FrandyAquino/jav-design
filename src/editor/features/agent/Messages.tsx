@@ -5,6 +5,7 @@ import { parseCritique } from "./markdown.ts";
 import { MessageImages } from "./ChatAttachments.tsx";
 import { GENERATED_ID, ID_LEAD, LayerChip, inline, renderMarkdown, useLayerName } from "./MessageText.tsx";
 import { ROLE_STYLE, roleInfo } from "./roles.ts";
+import { formatElapsed } from "./elapsed.ts";
 
 /** Agrupa herramientas consecutivas del mismo rol en un solo bloque. */
 export function groupTools(items: ChatItem[]): (ChatItem | ChatItem[])[] {
@@ -52,7 +53,14 @@ export function Message({ item, showTarget = false }: { item: ChatItem; showTarg
           </span>
         )}
         {!!item.attachments?.length && <MessageImages attachments={item.attachments} />}
-        <div className="rounded-2xl rounded-tr-md bg-panel-hi px-3.5 py-2 text-[12.5px] leading-relaxed whitespace-pre-wrap text-fg">{item.text}</div>
+        {item.skill && (
+          <span className="max-w-full truncate rounded-full bg-accent/15 px-2.5 py-1 font-mono text-[11px] text-accent-soft" aria-label={`Skill ${item.skill}`}>
+            /{item.skill}
+          </span>
+        )}
+        {(item.text || !item.skill) && (
+          <div className="rounded-2xl rounded-tr-md bg-panel-hi px-3.5 py-2 text-[12.5px] leading-relaxed whitespace-pre-wrap text-fg">{item.text}</div>
+        )}
       </div>
     );
   }
@@ -187,16 +195,18 @@ export function Working({ thread }: { thread: ChatThread }) {
   }, [now]);
   const last = thread.items.findLast((i) => i.kind === "user" || i.kind === "status");
   const role = thread.items.at(-1)?.role ?? last?.role ?? "ui";
+  const pulseElsewhere = !!(thread.group || thread.judge);
   const secs = Math.max(0, Math.round((now - Date.parse(last?.at ?? thread.updatedAt)) / 1000));
   return (
     <div className="flex items-center gap-2 text-[11.5px] text-muted">
       <span className="relative flex size-2">
-        <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-60 motion-reduce:animate-none ${ROLE_STYLE[role].dot}`} />
+        {/* En un grupo (o el Crítico de variantes) la barra del grupo ya lleva el único pulso: aquí, punto quieto. */}
+        {!pulseElsewhere && <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-60 motion-reduce:animate-none ${ROLE_STYLE[role].dot}`} />}
         <span className={`relative inline-flex size-2 rounded-full ${ROLE_STYLE[role].dot}`} />
       </span>
       <span>
         <span className={ROLE_STYLE[role].text}>{roleInfo(role).label}</span> {role === "critic" ? "revisando" : "trabajando"} ·{" "}
-        {secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`}
+        {formatElapsed(secs)}
       </span>
     </div>
   );

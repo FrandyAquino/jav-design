@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { READ_TOOLS } from "../src/core/agents/settings.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const argv = process.argv.slice(2);
@@ -120,6 +121,21 @@ const { JAV_DEV: _dev, JAV_EXPORT_SANDBOX: _sb, JAV_ALLOWED_TOOLS: _tools, JAV_A
 const ENV = { ...baseEnv, JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS } as Record<string, string>;
 children.push(spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], { cwd: ROOT, env: ENV, stdio: "ignore", detached: true }));
 await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado");
+
+// RPC directo, como lo haría un cliente local sin navegador (spec 021: los métodos de agentes solo van por aquí).
+async function rawRpc(port: number, method: string, params: Record<string, unknown>) {
+  const res = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-jav-client": "smoke" },
+    body: JSON.stringify({ method, params }),
+  });
+  return (await res.json()) as { ok: boolean; result?: unknown; error?: string };
+}
+const SPAWN_PROBE = { task: "Landing", mode: "compare", agents: [{}], agent: "Jav Smoke" };
+// Antes de abrir Chrome: sin editor conectado no se lanza a nadie (D9 · 2).
+console.log("\n· Agentes en paralelo sin editor");
+const noEditor = await rawRpc(PORT, "spawnAgents", SPAWN_PROBE);
+check(!noEditor.ok && noEditor.error?.startsWith("Abre Jav Design para lanzar agentes"), "spawnAgents sin editor abierto se rechaza", noEditor);
 
 if (!existsSync(CHROME)) throw new Error(`no encontré Chrome en ${CHROME}; usa CHROME_PATH`);
 children.push(
@@ -646,6 +662,239 @@ await pageShot("Pantallas", "pagina-pantallas-imagen.png");
 const imgHtml = (await tool("jav_export_html", { id: imgBatch.bindings.ref })).text;
 check(imgHtml.includes("data:image/png"), "el HTML exportado de la imagen lleva el data:image/png");
 check((await editorPage()) === "Página 1", "tras todo el flujo la vista del editor sigue en «Página 1»", await editorPage());
+
+// ---------- 8. Estilos predefinidos (spec 018) ----------
+console.log("\n· Estilos (spec 018)");
+const styleNames = ["jav_list_styles", "jav_get_style", "jav_apply_style"];
+check(styleNames.every((n) => tools.some((t) => t.name === n)), "listTools ofrece jav_list_styles, jav_get_style y jav_apply_style");
+const styleDoc = JSON.parse((await tool("jav_create_document", { name: "Smoke estilos", template: "blank" })).text);
+const styleDocId: string = styleDoc.id ?? styleDoc.document?.id;
+const styleList = JSON.parse((await tool("jav_list_styles", { docId: styleDocId })).text);
+check(styleList.total >= 8 && styleList.styles.length === styleList.total && styleList.applied === null, "jav_list_styles da ≥ 8 estilos y applied null en un documento nuevo", { total: styleList.total, applied: styleList.applied });
+check(styleList.styles.every((st: { swatch?: string[]; fonts?: object }) => st.swatch?.length === 4 && st.fonts), "cada estilo trae swatch de 4 colores y fuentes");
+const dashList = JSON.parse((await tool("jav_list_styles", { tag: "dashboard" })).text);
+check(dashList.styles.some((st: { id: string }) => st.id === "dashboard"), "jav_list_styles({ tag: \"dashboard\" }) incluye Dashboard", dashList.styles.map((st: { id: string }) => st.id));
+const noirStyle = JSON.parse((await tool("jav_get_style", { style: "noir" })).text);
+check(noirStyle.defaultMode === "oscuro" && noirStyle.variables?.["style.glow"] && noirStyle.recipes?.image, "jav_get_style(\"noir\"): defaultMode oscuro, style.glow y recipes", { defaultMode: noirStyle.defaultMode });
+const editorialStyle = JSON.parse((await tool("jav_get_style", { style: "editorial" })).text);
+const applied = JSON.parse((await tool("jav_apply_style", { docId: styleDocId, style: "editorial" })).text);
+check(applied.ok === true && applied.added.includes("style.bg") && applied.skipped.length === 0, "jav_apply_style(\"editorial\") añade las style.*", { added: applied.added?.length, warnings: applied.warnings });
+const r = editorialStyle.recipes as Record<string, Record<string, unknown>>;
+const heroBatch = JSON.parse(
+  (
+    await tool("jav_batch_design", {
+      docId: styleDocId,
+      intent: "Hero con estilo",
+      ops: [
+        {
+          op: "insert",
+          as: "hero",
+          node: {
+            type: "frame", name: "Hero · Estilo", x: 0, y: 0, width: 1200, layout: "vertical", gap: "$style.space.md", padding: "$style.space.xl", fill: "$style.bg",
+            children: [
+              { type: "text", name: "Antetítulo", text: editorialStyle.type.eyebrowUppercase ? "NÚMERO 12 · OTOÑO" : "Número 12 · Otoño", ...r.eyebrow },
+              { type: "text", name: "Título", text: "Ideas que se leen despacio", width: "fill", ...r.heading, fontSize: "$style.text.size.display" },
+              { type: "text", name: "Entradilla", text: "Ensayos, entrevistas y fotografía de autor, cada mes.", width: "fill", fontFamily: "$style.font.body", fontSize: "$style.text.size.lg", lineHeight: "$style.text.leading.normal", color: "$style.muted" },
+              { type: "frame", name: "Botón · Suscribirse", ...r.button, children: [{ type: "text", text: "Suscribirse", ...r.buttonLabel }] },
+              { type: "frame", name: "Imagen: lector junto a una ventana", width: "fill", height: 360, ...r.image },
+            ],
+          },
+        },
+      ],
+    })
+  ).text,
+);
+check(!heroBatch.warnings?.some((w: string) => /fuente/.test(w)), "el hero con $style.font.* no da avisos de fuente", heroBatch.warnings);
+const heroId: string = heroBatch.bindings.hero;
+await sleep(2900);
+const heroShot = async (file: string) => {
+  await screenshot(heroId, file);
+  return readFileSync(join(OUT, file));
+};
+const claroShot = await heroShot("estilo-editorial-claro.png");
+await tool("jav_batch_design", { docId: styleDocId, ops: [{ op: "update", id: heroId, props: { theme: { modo: "oscuro" } } }] });
+await sleep(2900);
+const oscuroShot = await heroShot("estilo-editorial-oscuro.png");
+check(!claroShot.equals(oscuroShot), "el hero con theme modo oscuro pinta otros colores");
+const conflict = await client.callTool({ name: "jav_apply_style", arguments: { docId: styleDocId, style: "bento" } });
+const conflictText = (conflict.content as Content[])[0]?.text ?? "";
+check(conflict.isError === true && conflictText.includes("ya usa el estilo «Editorial»"), "jav_apply_style(\"bento\") sin overwrite falla", conflictText);
+const bento = JSON.parse((await tool("jav_apply_style", { docId: styleDocId, style: "bento", overwrite: true })).text);
+check(bento.replaced.includes("style.bg"), "jav_apply_style(\"bento\", overwrite) reemplaza las style.*", { replaced: bento.replaced?.length });
+await sleep(2900);
+const bentoShot = await heroShot("estilo-bento-oscuro.png");
+check(!bentoShot.equals(oscuroShot), "con Bento la captura del hero cambia");
+await tool("jav_undo", { docId: styleDocId });
+const afterUndo = JSON.parse((await tool("jav_get_variables", { docId: styleDocId })).text);
+check((afterUndo.variables ?? afterUndo)["style.id"]?.value === "editorial", "jav_undo vuelve a Editorial", (afterUndo.variables ?? afterUndo)["style.id"]);
+
+// Un MCP con solo herramientas de lectura (Crítico, plan) ve list/get pero no apply.
+const readClient = new Client({ name: "jav-smoke-read", version: "0.1.0" });
+await readClient.connect(
+  new StdioClientTransport({
+    command: join(ROOT, "node_modules/.bin/tsx"),
+    args: [join(ROOT, "src/server/mcp.ts")],
+    env: { ...ENV, JAV_AGENT_NAME: "Jav Smoke", JAV_ALLOWED_TOOLS: READ_TOOLS.join(",") },
+  }),
+);
+const readNames = (await readClient.listTools()).tools.map((t) => t.name);
+check(readNames.includes("jav_list_styles") && readNames.includes("jav_get_style") && !readNames.includes("jav_apply_style"), "JAV_ALLOWED_TOOLS de lectura ofrece list/get y no jav_apply_style", readNames);
+await readClient.close();
+
+// ---------- 9. Agentes en paralelo (spec 021 · D9) ----------
+// No lanza agentes reales (costaría dinero y depende de tener claude/codex): comprueba registro, rechazos y
+// que ningún rechazo deja contenedores. El lanzamiento real lo cubren las pruebas del lanzador y del runner.
+console.log("\n· Agentes en paralelo");
+const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents"];
+check(SPAWN_TOOLS.every((n) => tools.some((t) => t.name === n)), "listTools (agente externo) ofrece jav_spawn_agents, jav_agents_status y jav_stop_agents");
+check(!SPAWN_TOOLS.some((n) => readNames.includes(n)), "un MCP del chat (READ_TOOLS) no ve las herramientas de agentes", readNames);
+
+// MCP del chat con una sola herramienta: ni aparecen y sus llamadas van con chat: true sin romper nada.
+const chatClient = new Client({ name: "jav-smoke-chat", version: "0.1.0" });
+await chatClient.connect(
+  new StdioClientTransport({
+    command: join(ROOT, "node_modules/.bin/tsx"),
+    args: [join(ROOT, "src/server/mcp.ts")],
+    env: { ...ENV, JAV_AGENT_NAME: "Jav Smoke", JAV_ALLOWED_TOOLS: "jav_get_state" },
+  }),
+);
+const chatNames = (await chatClient.listTools()).tools.map((t) => t.name);
+check(chatNames.length === 1 && chatNames[0] === "jav_get_state", "con JAV_ALLOWED_TOOLS=jav_get_state solo aparece jav_get_state", chatNames);
+const chatState = await chatClient.callTool({ name: "jav_get_state", arguments: {} });
+check(chatState.isError !== true, "jav_get_state funciona desde un MCP del chat (con chat: true)", (chatState.content as Content[])[0]?.text?.slice(0, 200));
+const chatSpawn = await chatClient.callTool({ name: "jav_spawn_agents", arguments: { task: "x", mode: "compare", agents: [{}] } }).then(
+  (r) => r,
+  (e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }),
+);
+check(chatSpawn.isError === true, "un MCP del chat no puede llamar a jav_spawn_agents", chatSpawn);
+await chatClient.close();
+
+const recursion = await rawRpc(PORT, "spawnAgents", { ...SPAWN_PROBE, chat: true });
+check(!recursion.ok && recursion.error === "Un agente lanzado por Jav no puede lanzar más agentes.", "spawnAgents con chat: true se rechaza (sin recursión)", recursion);
+for (const method of ["agentsStatus", "stopAgents"]) {
+  const r = await rawRpc(PORT, method, { groupId: "gsmoke", chat: true });
+  check(!r.ok && r.error === "Un agente lanzado por Jav no puede lanzar más agentes.", `${method} con chat: true se rechaza`, r);
+}
+
+// Páginas con su cuenta de nodos y la fecha del documento: un lote de contenedores cambiaría ambas.
+const rootsOf = async () => {
+  const st = JSON.parse((await tool("jav_get_state")).text) as { document: { updatedAt: string }; pages: unknown[] };
+  return { updatedAt: st.document.updatedAt, pages: st.pages };
+};
+const before = JSON.stringify(await rootsOf());
+const badModel = await client.callTool({ name: "jav_spawn_agents", arguments: { task: "Compara una tarjeta", mode: "compare", agents: [{ model: "modelo-inventado" }] } });
+check(badModel.isError === true, "jav_spawn_agents con un modelo desconocido falla", (badModel.content as Content[])[0]?.text);
+const noPart = await client.callTool({ name: "jav_spawn_agents", arguments: { task: "Landing", mode: "split", agents: [{ part: "Cabecera" }, {}] } });
+check(noPart.isError === true, "jav_spawn_agents en split sin parte falla", (noPart.content as Content[])[0]?.text);
+check(JSON.stringify(await rootsOf()) === before, "los lanzamientos rechazados no dejan contenedores en la página");
+const tooMany = await client.callTool({ name: "jav_spawn_agents", arguments: { task: "x", mode: "compare", agents: Array.from({ length: 7 }, () => ({})) } }).then(
+  (r) => r,
+  (e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }),
+);
+check(tooMany.isError === true, "jav_spawn_agents con 7 agentes falla");
+const status = await client.callTool({ name: "jav_agents_status", arguments: { groupId: "gnoexiste", waitSeconds: 0 } });
+check(status.isError === true && ((status.content as Content[])[0]?.text ?? "").includes("Ese grupo no existe"), "jav_agents_status de un grupo inexistente falla", status.content);
+const stop = await client.callTool({ name: "jav_stop_agents", arguments: { groupId: "gnoexiste" } });
+check(stop.isError === true && ((stop.content as Content[])[0]?.text ?? "").includes("Ese grupo no existe"), "jav_stop_agents de un grupo inexistente falla", stop.content);
+// El WebSocket no expone los métodos del MCP: spawnAgents no está en el RPC del editor (lo comprueban las pruebas de messages.ts).
+
+// ---------- 9b. Variantes (spec 019 · V9) ----------
+// Igual que arriba: solo registro y rechazos. Cada rechazo llega antes de crear copias o lanzar a nadie.
+console.log("\n· Variantes");
+check(tools.some((t) => t.name === "jav_pick_variant"), "listTools (agente externo) ofrece jav_pick_variant");
+check(!readNames.includes("jav_pick_variant") && !chatNames.includes("jav_pick_variant"), "un MCP del chat (JAV_ALLOWED_TOOLS) no ve jav_pick_variant", { readNames, chatNames });
+type Schema = { properties?: Record<string, { enum?: string[]; items?: { properties?: Record<string, unknown> } }>; required?: string[] };
+const spawnSchema = tools.find((t) => t.name === "jav_spawn_agents")?.inputSchema as Schema | undefined;
+const spawnProps = spawnSchema?.properties ?? {};
+check(
+  ["split", "compare", "variants"].every((m) => spawnProps.mode?.enum?.includes(m)),
+  "el esquema de jav_spawn_agents tiene mode con variants",
+  spawnProps.mode,
+);
+check(
+  ["sourceId", "axis", "judge"].every((k) => k in spawnProps) && ["direction", "style"].every((k) => k in (spawnProps.agents?.items?.properties ?? {})),
+  "el esquema de jav_spawn_agents tiene sourceId, axis, judge y agents[].direction/style",
+  Object.keys(spawnProps),
+);
+check(!spawnSchema?.required?.includes("task"), "task es opcional en el esquema (variants la admite vacía)", spawnSchema?.required);
+const statusTool = tools.find((t) => t.name === "jav_agents_status");
+check(statusTool?.description?.includes("variants"), "la descripción de jav_agents_status menciona variants", statusTool?.description);
+const pickSchema = tools.find((t) => t.name === "jav_pick_variant")?.inputSchema as Schema | undefined;
+check(
+  JSON.stringify(pickSchema?.properties?.action?.enum ?? []) === '["archive","delete"]' && ["groupId", "zoneId"].every((k) => pickSchema?.required?.includes(k)),
+  "jav_pick_variant pide groupId y zoneId, con action archive|delete",
+  pickSchema,
+);
+
+const errText = (r: { content?: unknown }) => ((r.content as Content[] | undefined)?.[0]?.text ?? "");
+const callSafe = (name: string, args: Record<string, unknown>) =>
+  client.callTool({ name, arguments: args }).then(
+    (r) => r as { isError?: boolean; content?: unknown },
+    (e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }),
+  );
+// Sin Claude ni Codex instalados el rechazo es otro, pero sigue siendo un rechazo sin efectos.
+const NO_PROVIDER = /No hay ningún agente instalado/;
+const anyFrame = JSON.parse((await tool("jav_get_state")).text).topLevel?.find((n: { type?: string }) => n.type === "frame")?.id as string | undefined;
+const beforeVariants = JSON.stringify(await rootsOf());
+const variantRejects: [string, Record<string, unknown>, RegExp][] = [
+  ["1 agente", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{}] }, /al menos 2 variantes/],
+  ["sin sourceId", { mode: "variants", agents: [{}, {}] }, /Selecciona un frame para pedir variantes/],
+  ["con target", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{}, {}], target: { kind: "screens" } }, /junto al original/],
+  ["style con axis layout", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{ style: "editorial" }, {}] }, /./],
+  ["style desconocido", { mode: "variants", sourceId: anyFrame ?? "h1", axis: "style", agents: [{ style: "no-existe" }, {}] }, /estilo desconocido/],
+  ["origen inexistente", { mode: "variants", sourceId: "nadaaqui", agents: [{}, {}] }, /La selección ya no existe/],
+];
+for (const [what, args, expected] of variantRejects) {
+  const r = await callSafe("jav_spawn_agents", args);
+  const text = errText(r);
+  check(r.isError === true && (expected.test(text) || NO_PROVIDER.test(text)), `jav_spawn_agents variants ${what} se rechaza`, text);
+}
+const sevenVariants = await callSafe("jav_spawn_agents", { mode: "variants", sourceId: anyFrame ?? "h1", agents: Array.from({ length: 7 }, () => ({})) });
+check(sevenVariants.isError === true, "jav_spawn_agents variants con 7 agentes se rechaza", errText(sevenVariants));
+const longDirection = await callSafe("jav_spawn_agents", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{ direction: "x".repeat(81) }, {}] });
+check(longDirection.isError === true, "jav_spawn_agents variants con direction > 80 se rechaza", errText(longDirection));
+check(JSON.stringify(await rootsOf()) === beforeVariants, "los lanzamientos de variantes rechazados no dejan copias en el documento");
+
+const pickMissing = await callSafe("jav_pick_variant", { groupId: "gnoexiste", zoneId: "z1" });
+check(pickMissing.isError === true && errText(pickMissing).includes("Ese grupo no existe"), "jav_pick_variant de un grupo inexistente falla", errText(pickMissing));
+const pickBadAction = await callSafe("jav_pick_variant", { groupId: "gnoexiste", zoneId: "z1", action: "explode" });
+check(pickBadAction.isError === true, "jav_pick_variant con action desconocida falla", errText(pickBadAction));
+const pickRecursion = await rawRpc(PORT, "pickVariant", { groupId: "gsmoke", zoneId: "z1", chat: true });
+check(!pickRecursion.ok && pickRecursion.error === "Un agente lanzado por Jav no puede lanzar más agentes.", "pickVariant con chat: true se rechaza (sin recursión)", pickRecursion);
+const variantsRecursion = await rawRpc(PORT, "spawnAgents", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{}, {}], agent: "Jav Smoke", chat: true });
+check(!variantsRecursion.ok && variantsRecursion.error === "Un agente lanzado por Jav no puede lanzar más agentes.", "spawnAgents variants con chat: true se rechaza", variantsRecursion);
+check(JSON.stringify(await rootsOf()) === beforeVariants, "ningún rechazo de variantes ni de pickVariant cambia el documento");
+
+// Servidor con JAV_SPAWN=0: los métodos existen pero se niegan (otro puerto y otros documentos).
+const OFF_PORT = [PORT + 3, PORT + 4].find((p) => p !== 4573 && p !== 5173)!;
+const OFF_DOCS = join(tmp, "documents-spawn-off");
+mkdirSync(OFF_DOCS);
+children.push(
+  spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
+    cwd: ROOT,
+    env: { ...ENV, JAV_PORT: String(OFF_PORT), JAV_DOCS_DIR: OFF_DOCS, JAV_SPAWN: "0" },
+    stdio: "ignore",
+    detached: true,
+  }),
+);
+await until(async () => (await fetch(`http://127.0.0.1:${OFF_PORT}/api/health`)).ok, 15_000, "el servidor con JAV_SPAWN=0");
+const off = await rawRpc(OFF_PORT, "spawnAgents", SPAWN_PROBE);
+check(!off.ok && off.error === "El lanzamiento de agentes por MCP está desactivado (JAV_SPAWN=0).", "con JAV_SPAWN=0 spawnAgents se rechaza", off);
+const offChat = await rawRpc(OFF_PORT, "spawnAgents", { ...SPAWN_PROBE, chat: true });
+check(!offChat.ok && offChat.error === "Un agente lanzado por Jav no puede lanzar más agentes.", "con JAV_SPAWN=0, chat: true sigue dando el error de recursión primero", offChat);
+const offPick = await rawRpc(OFF_PORT, "pickVariant", { groupId: "gsmoke", zoneId: "z1", agent: "Jav Smoke" });
+check(!offPick.ok && offPick.error === "El lanzamiento de agentes por MCP está desactivado (JAV_SPAWN=0).", "con JAV_SPAWN=0 pickVariant se rechaza", offPick);
+// Política de siempre en /api/rpc: sin x-jav-client, 403; con Origin ajeno, 403; Host ajeno, 421.
+const noHeader = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, { method: "POST", body: JSON.stringify({ method: "spawnAgents", params: SPAWN_PROBE }) });
+check(noHeader.status === 403, "POST /api/rpc spawnAgents sin x-jav-client → 403", noHeader.status);
+const noHeaderPick = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, { method: "POST", body: JSON.stringify({ method: "pickVariant", params: { groupId: "gsmoke", zoneId: "z1" } }) });
+check(noHeaderPick.status === 403, "POST /api/rpc pickVariant sin x-jav-client → 403", noHeaderPick.status);
+const evil = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-jav-client": "x", origin: "https://evil.example" },
+  body: JSON.stringify({ method: "spawnAgents", params: SPAWN_PROBE }),
+});
+check(evil.status === 403, "POST /api/rpc spawnAgents con Origin ajeno → 403", evil.status);
 
 console.log((await tool("jav_get_guidelines", { topic: "workflow" })).text.split("\n")[0]);
 await client.close();

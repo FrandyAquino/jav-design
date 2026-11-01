@@ -15,9 +15,11 @@ import { sandboxed } from "./sandbox.ts";
 import { jobDir } from "./store.ts";
 import { candidate as currentCandidate } from "./workspace.ts";
 
-// ui-shots completo ya roza los 15 min (≈ 880 s antes de la spec 017, ≈ 1075 s con sus estados) y la spec 020
-// lo lleva a ≈ 27 min con sus 15 estados de vectores: 25 min lo cortaba en los tres últimos.
-export const CHECK_TIMEOUT_MS = 40 * 60_000;
+export const CHECK_TIMEOUT_MS = 15 * 60_000;
+// ui-shots recorre todos los estados con Chrome real: la spec 020 (vectores) la llevó a ≈ 27 min y las 021–022
+// (agentes, variantes, chat) añaden ≈ 15 min más; el resto de comprobaciones sigue con 15 min.
+export const UI_SHOTS_TIMEOUT_MS = 75 * 60_000;
+const timeoutOf = (name: string) => (name === "ui-shots" ? UI_SHOTS_TIMEOUT_MS : CHECK_TIMEOUT_MS);
 const MAX_LOG = 2 * 1024 * 1024;
 
 function shotsPortArgs(): string[] {
@@ -112,7 +114,7 @@ async function runCheckIn(root: string, jobId: string, name: CheckName, signal: 
       hard = setTimeout(() => killGroup("SIGKILL"), 5000);
       hard.unref();
     };
-    const timer = setTimeout(kill, CHECK_TIMEOUT_MS);
+    const timer = setTimeout(kill, timeoutOf(name));
     signal.addEventListener("abort", kill, { once: true });
     child.on("error", (err) => {
       collect(Buffer.from(String(err)));
@@ -140,6 +142,6 @@ async function runCheckIn(root: string, jobId: string, name: CheckName, signal: 
   const base = { name, exitCode, candidate: cand, durationMs, log: relative(root, logPath), logSha256, sandbox: run.mode, ...(run.reason ? { sandboxReason: run.reason } : {}) };
   if (signal.aborted) return { ...base, status: "cancelled", reason: "cancelado" };
   if (after !== cand) return { ...base, status: "invalid", reason: `el árbol cambió durante la comprobación (${cand} → ${after})` };
-  if (exitCode === null && durationMs >= CHECK_TIMEOUT_MS) return { ...base, status: "failed", reason: "tiempo agotado" };
+  if (exitCode === null && durationMs >= timeoutOf(name)) return { ...base, status: "failed", reason: "tiempo agotado" };
   return { ...base, status: exitCode === 0 ? "passed" : "failed" };
 }

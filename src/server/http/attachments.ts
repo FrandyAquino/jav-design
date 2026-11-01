@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ATTACHMENT_EXT, cleanAttachmentName, MAX_ATTACHMENT_BYTES, type ChatAttachment } from "../../core/agents/chat.ts";
+import { ATTACHMENT_EXT, cleanAttachmentName, isAttachmentSource, MAX_ATTACHMENT_BYTES, type ChatAttachment } from "../../core/agents/chat.ts";
 import { ATTACHMENT_ERRORS, ATTACHMENT_MIME, AttachmentError, type AttachmentStore } from "../storage/attachments.ts";
 import type { AccessPolicy } from "./access.ts";
 import { json, notFound, rawPath, readBinary, TooLarge } from "./respond.ts";
@@ -41,6 +41,8 @@ export function createAttachmentsHandler(attachments: AttachmentStore, access: A
       const status = err.message === ATTACHMENT_ERRORS.size ? 413 : err.message === ATTACHMENT_ERRORS.quota ? 507 : 400;
       return json(res, status, { ok: false, error: err.message });
     }
+    // Lista blanca (`upload`, `capture`, `selection`): cualquier otro valor cuenta como subida normal.
+    const source = url.searchParams.get("source");
     const attachment: ChatAttachment = {
       id: stored.id,
       type: stored.type,
@@ -48,7 +50,7 @@ export function createAttachmentsHandler(attachments: AttachmentStore, access: A
       height: stored.height,
       bytes: stored.bytes,
       name: cleanAttachmentName((url.searchParams.get("name") ?? "").slice(0, 200), stored.type),
-      source: url.searchParams.get("source") === "capture" ? "capture" : "upload",
+      source: isAttachmentSource(source) ? source : "upload",
     };
     // Nunca la ruta en disco.
     return json(res, 200, { ok: true, attachment });

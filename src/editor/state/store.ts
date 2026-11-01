@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ProviderCapabilities } from "../../core/agents/settings.ts";
 import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
+import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
 import type { JavDocument, NodeProps } from "../../core/model/types.ts";
 import type { PointRef } from "../../core/operations/pathEdit.ts";
 import { openPage } from "../services/net.ts";
@@ -161,6 +162,14 @@ export interface DocInfo {
 
 export type InspectorTab = "design" | "variables" | "agent";
 
+/** Skills del menú `/` (spec 022 · D4): la última lista que mandó el servidor (`agent:skills`). Sin cuerpos. */
+export interface SkillsState {
+  list: SkillInfo[];
+  /** Carpeta de las skills propias en el servidor (`~/.jav-design/skills` o `JAV_SKILLS_DIR`). */
+  dir: string;
+  errors: SkillError[];
+}
+
 interface EditorState {
   connected: boolean;
   docId: string;
@@ -210,6 +219,8 @@ interface EditorState {
   threads: Record<string, ChatThread>;
   /** Conversación abierta en el chat; null = nueva. */
   activeThread: string | null;
+  /** Skills del menú `/`; null hasta la primera respuesta («Cargando skills…»). Se conserva sin conexión. */
+  skills: SkillsState | null;
   /** Página que se pinta fuera de pantalla para capturarla sin cambiar la vista (`CaptureStage`). */
   stage: { pageId: string; nonce: number } | null;
 
@@ -264,6 +275,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   capabilities: null,
   threads: {},
   activeThread: null,
+  skills: null,
   stage: null,
 
   setPage: (pageId) => {

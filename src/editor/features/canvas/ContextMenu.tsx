@@ -24,6 +24,8 @@ import {
   zoomToSelection,
 } from "../../state/actions.ts";
 import { buildMenu, type MenuAction } from "./contextMenuModel.ts";
+import { requestVariants } from "../agent/variantsIntent.ts";
+import { pickCurrentVariant } from "./pickVariantAction.ts";
 import { flipSelection } from "../../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../../state/vectorActions.ts";
 import { pageRoots } from "../../lib/doc.ts";
@@ -74,6 +76,11 @@ const RUN: Record<MenuAction, () => void> = {
   copyPng: () => void copyAsPng(),
   copyReact: () => void copyAsReact(),
   askAgent,
+  requestVariants: () => {
+    useEditor.getState().setTab("agent");
+    requestVariants();
+  },
+  pickVariant: () => void pickCurrentVariant(),
 };
 
 const MARGIN = 8;
@@ -87,6 +94,8 @@ export function ContextMenu() {
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
   const panels = useEditor((s) => s.panels);
+  const threads = useEditor((s) => s.threads);
+  const docId = useEditor((s) => s.docId);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -141,7 +150,7 @@ export function ContextMenu() {
 
   if (!menu || !doc) return null;
   const mac = isMac();
-  const sections = buildMenu(doc, selection, parentIdOf, panels);
+  const sections = buildMenu(doc, selection, parentIdOf, panels, threads, docId);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // Tab saca el foco del menú: se cierra en vez de dejarlo abierto bloqueando los atajos.

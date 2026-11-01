@@ -8,8 +8,12 @@ import { CAPABILITIES } from "../core/agents/settings.ts";
 import { pageById } from "../core/model/pages.ts";
 import { findResolved } from "../core/render/resolve.ts";
 import { createPresenceReporter } from "./agents/presence.ts";
+import { createCheckpointRecorder } from "./agents/checkpoints.ts";
+import { createLauncher } from "./agents/launcher.ts";
 import { AgentRunner } from "./agents/runner.ts";
-import { createRpc } from "./api/rpc.ts";
+import { createSkillStore, defaultSkillsDir } from "./agents/skills.ts";
+import { createAgentsRpc } from "./api/agentsRpc.ts";
+import { createRpc, type Rpc } from "./api/rpc.ts";
 import { EditorHub } from "./editor/hub.ts";
 import { createEditorMessageHandler, type EditorMessage } from "./editor/messages.ts";
 import { createAccessPolicy } from "./http/access.ts";
@@ -37,6 +41,17 @@ const fonts = new GoogleFontCache({
   offline: process.env.JAV_FONTS_OFFLINE === "1",
 });
 
+// Skills del usuario para el menú `/` (spec 022 · D4): `JAV_SKILLS_DIR` o `~/.jav-design/skills`; nunca del cliente.
+const skillStore = createSkillStore({ dir: defaultSkillsDir() });
+// Punto de control por encargo (D7): escucha `committed` del DocStore; el runner abre y cierra cada encargo.
+// `agents` se crea justo después: las funciones solo se llaman con el servidor ya en marcha.
+const checkpoints = createCheckpointRecorder({
+  store,
+  // `isBusy` cubre también el hueco en que el encargo arranca (lee contexto, skill o imágenes) antes de `running`.
+  isRunning: (threadId) => agents.isBusy(threadId),
+  onChange: (threadId) => void agents.refreshCheckpoints(threadId),
+});
+
 const agents = new AgentRunner(store.dir, {
   port: JAV_PORT,
   mcp: process.env.JAV_MCP_BUNDLE
@@ -44,6 +59,8 @@ const agents = new AgentRunner(store.dir, {
       { command: process.execPath, args: [process.env.JAV_MCP_BUNDLE], env: { ELECTRON_RUN_AS_NODE: "1" } }
     : { command: join(ROOT, "node_modules/.bin/tsx"), args: [fileURLToPath(new URL("./mcp.ts", import.meta.url))] },
   attachments,
+  skills: skillStore,
+  checkpoints,
   async context() {
     const doc = await store.get();
     const pageId = store.activePage();
@@ -54,10 +71,31 @@ const agents = new AgentRunner(store.dir, {
 await agents.init();
 
 const hub = new EditorHub(store);
-const rpc = createRpc(store, hub.bridge, attachments);
+// Zonas de los agentes en paralelo (spec 021 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
+// El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
+const baseRpc = createRpc(store, hub.bridge, attachments, {
+  zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
+  groupDocOf: (agent) => agents.groupDocOf(agent),
+  readOnlyOf: (agent) => agents.readOnlyOf(agent),
+});
+const launcher = createLauncher({
+  runner: agents,
+  rpc: baseRpc,
+  store,
+  // Lo que lanza un agente externo se anuncia a todos los editores (aviso con «Ver» y «Detener todos»).
+  onLaunch: (e) => {
+    if (e.origin === "mcp") hub.broadcast({ type: "agent:group", groupId: e.groupId, origin: "mcp", by: e.by, count: e.count, threadIds: e.threadIds });
+  },
+});
+// Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents/pickVariant (D9 · 2); el WebSocket usa `baseRpc` y lanza,
+// puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.
+const rpc: Rpc = {
+  ...baseRpc,
+  ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),
+};
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
-const onEditorMessage = createEditorMessageHandler({ hub, rpc, store, agents });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints });
 
 // ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
@@ -126,7 +164,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     stopping = true;
     server.close();
     hub.terminateAll();
+    // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
+    launcher.dispose();
     agents.stopAll();
+    checkpoints.dispose();
     try {
       await Promise.all([store.flush(), agents.save()]);
       process.exit(0);

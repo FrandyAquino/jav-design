@@ -21,6 +21,31 @@ export interface Activity {
   pageId?: string;
 }
 
+export interface CommitInfo {
+  agent: string;
+  summary: string;
+  nodeIds: string[];
+  pageId?: string;
+}
+
+/**
+ * Evento `"committed"` (spec 022 · D7): cada cambio del documento con quién lo firmó y el antes/después.
+ * Se emite en `commit`, `commitIf` y en deshacer/rehacer (`travel`), después de `"change"`. `prev`/`next`
+ * son las instantáneas inmutables del historial: quien escucha no debe mutarlas.
+ */
+export interface CommittedEvent {
+  docId: string;
+  prev: JavDocument;
+  next: JavDocument;
+  /** Firma del cambio (`Nova · Diseñador`, `Tú`…). */
+  agent: string;
+  summary: string;
+  /** `commit` (incluye `commitIf` y `setVariables`) o un viaje por el historial. */
+  via: "commit" | "undo" | "redo";
+}
+
+export const COMMITTED_EVENT = "committed";
+
 export interface DocInfo {
   id: string;
   name: string;
@@ -294,8 +319,26 @@ export class DocStore extends EventEmitter {
     this.saveState();
   }
 
-  async commit(id: string, next: JavDocument, info: { agent: string; summary: string; nodeIds: string[]; pageId?: string }) {
+  async commit(id: string, next: JavDocument, info: CommitInfo) {
     const prev = await this.get(id);
+    this.apply(id, prev, next, info);
+  }
+
+  /**
+   * Commit condicional: solo si el documento sigue siendo `expected` (misma instancia) en el momento de
+   * aplicar. La comprobación y el commit van en el mismo tick síncrono, así que ningún otro commit puede
+   * colarse entre medias. Devuelve false sin tocar nada si cambió; quien llama recalcula con el actual.
+   */
+  async commitIf(id: string, expected: JavDocument, next: JavDocument, info: CommitInfo): Promise<boolean> {
+    await this.get(id);
+    const current = this.docs.get(id);
+    if (!current || current !== expected) return false;
+    this.apply(id, current, next, info);
+    return true;
+  }
+
+  /** Síncrono a propósito: `commitIf` depende de que nada se intercale entre leer y sustituir. */
+  private apply(id: string, prev: JavDocument, next: JavDocument, info: CommitInfo) {
     const undo = this.undoStack.get(id) ?? [];
     undo.push(prev);
     if (undo.length > HISTORY_LIMIT) undo.shift();
@@ -303,6 +346,18 @@ export class DocStore extends EventEmitter {
     this.redoStack.set(id, []);
     this.replace(id, next);
     this.log({ ...info, docId: id });
+    this.emitCommitted({ docId: id, prev, next, agent: info.agent, summary: info.summary, via: "commit" });
+  }
+
+  /** Un oyente que lanza no debe romper el commit (ya aplicado) ni a los demás oyentes. */
+  private emitCommitted(event: CommittedEvent) {
+    for (const listener of this.rawListeners(COMMITTED_EVENT)) {
+      try {
+        (listener as (e: CommittedEvent) => void)(event);
+      } catch (err) {
+        console.error("[jav] error en un oyente de committed:", err);
+      }
+    }
   }
 
   undo(id: string, agent: string): boolean {
@@ -329,6 +384,7 @@ export class DocStore extends EventEmitter {
     to.set(id, other);
     this.replace(id, target);
     this.log({ agent, summary: label, nodeIds: [], docId: id });
+    this.emitCommitted({ docId: id, prev: current, next: target, agent, summary: label, via: label === "Deshacer" ? "undo" : "redo" });
     return true;
   }
 

@@ -1,9 +1,10 @@
 import { ChevronDown, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AgentProvider, ChatThread } from "../../../core/agents/chat.ts";
+import type { ChatThread } from "../../../core/agents/chat.ts";
 import { removeThread } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
+import { groupColorVar, threadSubtitle } from "./groupModel.ts";
 
 // ── Conversaciones ────────────────────────────────────────────────────
 
@@ -51,9 +52,16 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                     close();
                   }}
                 >
-                  <span className="block truncate text-[12px] text-fg">{t.title}</span>
-                  <span className="text-[11px] text-muted">
-                    {providerLabel(t.provider)} · {relativeTime(t.updatedAt)}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {t.group ? (
+                      <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: groupColorVar(t.group.color) }} />
+                    ) : t.judge ? (
+                      <span aria-hidden className="size-2 shrink-0 rounded-full bg-role-critic" />
+                    ) : null}
+                    <span className="truncate text-[12px] text-fg">{t.title}</span>
+                  </span>
+                  <span className="block truncate text-[11px] text-muted">
+                    {threadSubtitle(t)}
                     {t.status === "running" && <span className="text-agent"> · trabajando</span>}
                   </span>
                 </button>
@@ -84,16 +92,4 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
       </Popover>
     </div>
   );
-}
-function providerLabel(id: AgentProvider) {
-  return id === "claude" ? "Claude" : "Codex";
-}
-
-function relativeTime(iso: string) {
-  const mins = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  if (mins < 1) return "ahora";
-  if (mins < 60) return `hace ${mins} min`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `hace ${hours} h`;
-  return new Date(iso).toLocaleDateString("es", { day: "numeric", month: "short" });
 }

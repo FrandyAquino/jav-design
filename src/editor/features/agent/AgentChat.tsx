@@ -1,13 +1,36 @@
-import { History, MessageSquarePlus } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { Bell, BellOff, History, MessageSquarePlus } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { PickAction } from "../../../core/agents/variants.ts";
 import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts";
+import { judgeVariants, showError, stopAgent, stopGroup } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ActivityList } from "./ActivityList.tsx";
+import { ContextMeter } from "./ContextMeter.tsx";
 import { Composer } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { EmptyChat } from "./EmptyChat.tsx";
+import { GroupBar } from "./GroupBar.tsx";
+import { bellPress, bellView, type NotifyPermission } from "./notifyModel.ts";
+import type { LaunchDraft } from "./launchModel.ts";
 import { ThreadMenu } from "./ThreadMenu.tsx";
 import { type Prefs, loadPrefs, savePrefs } from "./prefs.ts";
+import { onVariantsRequest } from "./variantsIntent.ts";
+import { pickAndFollow } from "./pickFlow.ts";
+import { variantsDraft } from "./useGroupLaunch.ts";
+
+const permission = (): NotifyPermission => (typeof Notification === "undefined" ? "unsupported" : Notification.permission);
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** «Puntuar»: el hilo juez llega por `agent:thread`; el error ya sale como aviso del servidor (se repite igual). */
+function judge(groupId: string) {
+  judgeVariants(groupId).catch((err: unknown) => showError(errorText(err)));
+}
+
+/** «Usar «X»» del selector (spec 019 · V7): lo de después de elegir es `pickAndFollow`, compartido con el menú contextual. */
+async function pick(groupId: string, zoneId: string, action: PickAction): Promise<void> {
+  await pickAndFollow(groupId, zoneId, action);
+}
 
 export function AgentChat() {
   const [view, setView] = useState<"chat" | "activity">("chat");
@@ -15,6 +38,29 @@ export function AgentChat() {
   const threads = useEditor((s) => s.threads);
   const activeId = useEditor((s) => s.activeThread);
   const thread = activeId ? threads[activeId] : undefined;
+  // Modo grupo del compositor (spec 021): borrador del lanzador o null. Aquí y no en el compositor para que
+  // sobreviva a la vista de actividad. Solo existe en una conversación nueva: abrir una lo cierra.
+  const [multi, setMulti] = useState<LaunchDraft | null>(null);
+  useEffect(() => {
+    if (activeId) setMulti(null);
+  }, [activeId]);
+  // Lo último de las preferencias para el oyente de «Pedir variantes…», que se suscribe una sola vez.
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  // Foco al texto cuando el lanzador se abre desde fuera del compositor.
+  const [focusKey, setFocusKey] = useState(0);
+  // «Pedir variantes…» (menú contextual): conversación nueva con el lanzador en Variantes sobre la selección.
+  useEffect(
+    () =>
+      onVariantsRequest(() => {
+        const s = useEditor.getState();
+        s.setActiveThread(null);
+        setView("chat");
+        setMulti(variantsDraft(prefsRef.current, s.providers, s.doc));
+        setFocusKey((k) => k + 1);
+      }),
+    [],
+  );
 
   // Bandeja y borrador son por hilo (viven en el store de adjuntos, fuera del compositor, para sobrevivir a la vista de
   // actividad): al cambiar de conversación se muestra la de ese hilo y las imágenes no viajan a otro agente.
@@ -30,18 +76,31 @@ export function AgentChat() {
       return next;
     });
 
+  // Campana (spec 022 · D3; bloqueada por el sistema = BellOff en el tono apagado de siempre con el motivo). El permiso del sistema no avisa al cambiar; se vuelve a pintar tras pedirlo.
+  const [, rerender] = useState(0);
+  const perm = permission();
+  const bell = bellView(prefs.notify, perm);
+  const pressBell = () => {
+    const next = bellPress(prefs.notify, perm);
+    // `useAgentNotifications` lee `loadPrefs().notify`: setPrefs lo guarda en el mismo paso.
+    setPrefs({ notify: next.notify });
+    if (next.requestPermission) void Notification.requestPermission().then(() => rerender((n) => n + 1));
+  };
+  const newConversation = () => {
+    useEditor.getState().setActiveThread(null);
+    setView("chat");
+  };
+
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line px-2">
         <ThreadMenu thread={thread} />
-        <div className="ml-auto flex items-center gap-0.5">
-          <HeaderButton
-            title="Nueva conversación"
-            onClick={() => {
-              useEditor.getState().setActiveThread(null);
-              setView("chat");
-            }}
-          >
+        {thread && <ContextMeter thread={thread} onNewConversation={newConversation} />}
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <HeaderButton title={bell.label} tip={bell.tip} pressed={bell.pressed} onClick={pressBell}>
+            {bell.icon === "Bell" ? <Bell size={15} /> : <BellOff size={15} />}
+          </HeaderButton>
+          <HeaderButton title="Nueva conversación" onClick={newConversation}>
             <MessageSquarePlus size={15} />
           </HeaderButton>
           <HeaderButton title={view === "chat" ? "Ver actividad del documento" : "Volver al chat"} active={view === "activity"} onClick={() => setView(view === "chat" ? "activity" : "chat")}>
@@ -53,21 +112,56 @@ export function AgentChat() {
         <ActivityList />
       ) : (
         <>
-          {thread ? <Conversation key={thread.id} thread={thread} /> : <EmptyChat role={prefs.role} prefs={prefs} setPrefs={setPrefs} />}
-          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} />
+          <GroupBar
+            threads={threads}
+            activeThreadId={activeId}
+            onOpen={(id) => useEditor.getState().setActiveThread(id)}
+            onStop={stopAgent}
+            onStopAll={stopGroup}
+            onJudge={judge}
+            onPick={pick}
+            pickAction={prefs.multi.pickAction}
+            onPickActionChange={(pickAction) => setPrefs({ multi: { ...prefs.multi, pickAction } })}
+          />
+          {thread ? <Conversation key={thread.id} thread={thread} /> : (
+            <EmptyChat
+              role={multi ? "designer" : prefs.role}
+              prefs={prefs}
+              setPrefs={setPrefs}
+              group={multi ? { mode: multi.mode, count: multi.rows.length, rounds: prefs.review, judge: multi.judge } : null}
+            />
+          )}
+          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey} />
         </>
       )}
     </div>
   );
 }
 
-function HeaderButton({ title, onClick, active, children }: { title: string; onClick: () => void; active?: boolean; children: ReactNode }) {
+function HeaderButton({
+  title,
+  tip,
+  onClick,
+  active,
+  pressed,
+  children,
+}: {
+  title: string;
+  /** `data-tip` si difiere de `title` (p. ej. el motivo de la campana bloqueada). */
+  tip?: string;
+  onClick: () => void;
+  active?: boolean;
+  /** Botón conmutador (`aria-pressed`): sin fondo de activo, el icono ya dice el estado. */
+  pressed?: boolean;
+  children: ReactNode;
+}) {
   return (
     <button
-      data-tip={title}
+      data-tip={tip ?? title}
       aria-label={title}
+      aria-pressed={pressed}
       onClick={onClick}
-      className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${active ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
+      className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${active ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
     >
       {children}
     </button>

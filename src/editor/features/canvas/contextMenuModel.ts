@@ -1,7 +1,11 @@
+import type { ChatThread } from "../../../core/agents/chat.ts";
+import { MIN_VARIANTS } from "../../../core/agents/variants.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { booleanProblem } from "../../../core/operations/booleanCheck.ts";
 import { isLocked } from "../../lib/doc.ts";
+import { sourceProblem, variantSource } from "../agent/launchModel.ts";
+import { variantOfNode } from "../agent/variantsModel.ts";
 
 export type MenuAction =
   | "copy"
@@ -41,6 +45,8 @@ export type MenuAction =
   | "togglePanels"
   | "copyPng"
   | "copyReact"
+  | "requestVariants"
+  | "pickVariant"
   | "askAgent";
 
 /** Tipos con puntos editables (los paramétricos se convierten en trazado al primer cambio). */
@@ -60,7 +66,14 @@ export interface MenuItem {
  * Opciones del menú contextual según la selección. Sin selección, las del lienzo vacío.
  * `parentOf` resuelve el contenedor de un id (en el editor sale del DOM: incluye hijos de instancia).
  */
-export function buildMenu(doc: JavDocument, selection: string[], parentOf: (id: string) => string | null, panels: boolean): MenuItem[][] {
+export function buildMenu(
+  doc: JavDocument,
+  selection: string[],
+  parentOf: (id: string) => string | null,
+  panels: boolean,
+  threads: Record<string, ChatThread> = {},
+  docId?: string,
+): MenuItem[][] {
   if (selection.length === 0) {
     return [
       [{ action: "paste", label: "Pegar", keys: "Meta+V" }, { action: "selectAll", label: "Seleccionar todo", keys: "Meta+A" }],
@@ -161,8 +174,23 @@ export function buildMenu(doc: JavDocument, selection: string[], parentOf: (id: 
     { action: "zoomSelection", label: "Zoom a la selección", keys: "Shift+2" },
     { action: "copyPng", label: "Copiar como PNG", disabled: single ? undefined : "Elige una sola capa" },
     { action: "copyReact", label: "Copiar como React", disabled: inside ?? (node ? undefined : "Elige una sola capa") },
+    ...variantItems(doc, selection, threads, docId),
     { action: "askAgent", label: "Preguntar al agente" },
   ]);
   sections.push([{ action: "delete", label: "Borrar", keys: "Backspace", disabled: inside, danger: true }]);
   return sections;
+}
+
+/**
+ * «Pedir variantes…» (spec 019): con cualquier selección; desactivada con el motivo de `variantSourceProblem`
+ * si no es un único frame válido. «Usar esta variante»: solo sobre el contenedor de una variante de un grupo del
+ * editor; desactivada mientras alguien trabaja (`blocker`).
+ */
+export function variantItems(doc: JavDocument, selection: string[], threads: Record<string, ChatThread>, docId?: string): MenuItem[] {
+  const items: MenuItem[] = [];
+  const problem = sourceProblem(variantSource(doc, selection, MIN_VARIANTS));
+  items.push({ action: "requestVariants", label: "Pedir variantes…", disabled: problem ?? undefined });
+  const variant = selection.length === 1 ? variantOfNode(threads, selection[0]!, docId) : null;
+  if (variant) items.push({ action: "pickVariant", label: "Usar esta variante", disabled: variant.blocker ?? undefined });
+  return items;
 }

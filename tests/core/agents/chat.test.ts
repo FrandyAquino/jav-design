@@ -5,8 +5,10 @@ import {
   agentLabel,
   AGENT_NAME_MAX,
   MAX_AGENT_NAMES,
+  isReservedAgentName,
   parseAgentNames,
   pickAgentName,
+  RESERVED_AGENT_NAMES,
   ATTACHMENT_ID,
   ATTACHMENT_NAME_MAX,
   attachmentUrl,
@@ -18,6 +20,9 @@ import {
   MAX_CANVAS_IMAGE_BYTES,
   PROVIDERS,
   toolLabel,
+  ATTACHMENT_SOURCES,
+  isAttachmentSource,
+  MAX_QUEUE,
 } from "../../../src/core/agents/chat.ts";
 
 test("toolLabel traduce herramientas conocidas y nunca muestra jav_* crudo", () => {
@@ -129,9 +134,29 @@ test("parseAgentNames limpia, deduplica y descarta nombres inválidos", () => {
   assert.deepEqual(parseAgentNames(undefined), []);
 });
 
+test("parseAgentNames: «Tú» y «Jav Agent» están reservados, con cualquier mayúscula o acento", () => {
+  assert.deepEqual([...RESERVED_AGENT_NAMES], ["Tú", "Jav Agent"]);
+  const variants = ["Tú", "tú", "TÚ", "Tu", "tu", "TU", "Tu\u0301", "TU\u0301", "Jav Agent", "jav agent", "JAV  AGENT", " Jáv Agent "];
+  for (const v of variants) assert.equal(isReservedAgentName(v), true, v);
+  assert.deepEqual(parseAgentNames(variants), []);
+  assert.deepEqual(parseAgentNames("Tú, Nova, Jav Agent, Tuna, Jav, Agent"), ["Nova", "Tuna", "Jav", "Agent"]);
+  assert.equal(isReservedAgentName("Tuna"), false);
+  assert.equal(isReservedAgentName("Jav Agente"), false);
+});
+
 test("pickAgentName usa los nombres propios y vuelve al banco si no hay", () => {
   assert.equal(pickAgentName([], () => 0, ["Ana", "Bea"]), "Ana");
   assert.equal(pickAgentName(["Ana"], () => 0, ["Ana", "Bea"]), "Bea");
   assert.equal(pickAgentName(["Ana", "Bea"], () => 0, ["Ana", "Bea"]), "Ana 2");
   assert.equal(pickAgentName([], () => 0, []), AGENT_NAMES[0]);
+});
+
+test("origen de adjuntos: lista blanca con «selection» (spec 022 · D6)", () => {
+  assert.deepEqual([...ATTACHMENT_SOURCES], ["upload", "capture", "selection"]);
+  for (const ok of ATTACHMENT_SOURCES) assert.ok(isAttachmentSource(ok));
+  for (const bad of ["", "Selection", "toString", "__proto__", 1, null, undefined]) assert.ok(!isAttachmentSource(bad));
+});
+
+test("cola: tope de 5 mensajes (spec 022 · D5)", () => {
+  assert.equal(MAX_QUEUE, 5);
 });

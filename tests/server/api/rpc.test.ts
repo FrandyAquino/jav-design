@@ -616,3 +616,304 @@ test("getNodes: un path de más de 200 puntos sale como d con pathsFormat; el do
   await rpc.batch({ ops: [{ op: "update", id: "big", props: { paths: byId[0]!.paths } }] });
   assert.equal(at(await rpc.getNodes({ ids: ["big"] }), "nodes", 0, "paths"), byId[0]!.paths);
 });
+
+// ── Zonas de agentes en paralelo (spec 021 · D4 · T5) ──────────────────
+
+const NOVA = "Nova · Diseñador";
+const ZONE = { zoneId: "z1", name: "Nova · Cabecera" };
+const OUTSIDE_HERO = 'Nova solo puede cambiar lo que hay dentro de «Nova · Cabecera» (z1). Fuera de su contenedor: «Hero» (h1). Inserta con parent "z1".';
+const PAGES_MSG = "Mientras trabaja en paralelo, Nova no puede crear ni cambiar páginas.";
+const HISTORY_MSG = "Mientras trabaja en paralelo, Nova no puede importar kits ni deshacer: el historial es de todos.";
+const EXISTING_VAR_MSG = "En paralelo solo se pueden añadir variables nuevas: «color.primary» ya existe y la comparten los demás agentes.";
+const THEMES_MSG = "En paralelo solo se pueden añadir variables nuevas: los temas (ejes y modos) los comparten los demás agentes.";
+
+/**
+ * RPC con `zoneOf` doble: Nova tiene zona `z1` solo en el documento activo al crearlo. Prepara (firmado
+ * como «Tú») un contenedor `z1` con un hijo `c1`, un «Hero» fuera y la variable `color.primary`.
+ */
+async function zoned() {
+  const docId = store.active;
+  const asked: [string, string][] = [];
+  const zrpc = createRpc(store, bridge, attachments, {
+    zoneOf: (agent, d) => {
+      asked.push([agent, d]);
+      return agent.split(" · ")[0] === "Nova" && d === docId ? ZONE : null;
+    },
+  });
+  await zrpc.batch({
+    agent: "Tú",
+    ops: [
+      { op: "insert", node: frame("z1", { name: "Nova · Cabecera", children: [{ type: "text", id: "c1", text: "Hola" }] }) },
+      { op: "insert", node: frame("h1", { name: "Hero", x: 400 }) },
+    ],
+    variables: { "color.primary": { type: "color", value: "#2563EB" } },
+  });
+  return { zrpc, docId, asked };
+}
+
+/** Comprueba que una llamada se rechaza con `message` y deja el documento exactamente igual (sin commit). */
+async function rejectsUnchanged(id: string, call: () => Promise<unknown>, message: string) {
+  const before = await store.get(id);
+  const json = JSON.stringify(before);
+  await assert.rejects(call(), { message });
+  const after = await store.get(id);
+  assert.equal(after, before, "no hubo commit");
+  assert.equal(JSON.stringify(after), json);
+}
+
+test("zona: lote dentro del contenedor → commit (crear, cambiar hijos y props del propio contenedor)", async () => {
+  const { zrpc, docId, asked } = await zoned();
+  const res = await zrpc.batch({
+    agent: NOVA,
+    ops: [
+      { op: "insert", parent: "z1", node: { type: "text", id: "c2", text: "Nuevo" } },
+      { op: "update", id: "c1", props: { text: "Adiós" } },
+      { op: "update", id: "z1", props: { height: 200 } },
+    ],
+  });
+  assert.ok((at(res, "changed") as string[]).includes("c2"));
+  const doc = await store.get(docId);
+  const z1 = doc.pages[0]!.children.find((n) => n.id === "z1")!;
+  assert.deepEqual(z1.children?.map((n) => n.id), ["c1", "c2"]);
+  assert.equal(z1.children?.[0]?.text, "Adiós");
+  assert.equal(z1.height, 200);
+  assert.deepEqual(asked.at(-1), [NOVA, docId]);
+});
+
+test("zona: tocar algo de fuera → rechazo con el texto de D4 y documento sin cambiar", async () => {
+  const { zrpc, docId } = await zoned();
+  await rejectsUnchanged(docId, () => zrpc.batch({ agent: NOVA, ops: [{ op: "update", id: "h1", props: { height: 10 } }] }), OUTSIDE_HERO);
+  // Mover algo de fuera hacia dentro también.
+  await rejectsUnchanged(docId, () => zrpc.batch({ agent: NOVA, ops: [{ op: "move", id: "h1", parent: "z1" }] }), OUTSIDE_HERO);
+  // Borrar el contenedor.
+  await assert.rejects(zrpc.batch({ agent: NOVA, ops: [{ op: "delete", id: "z1" }] }), /Nova solo puede cambiar lo que hay dentro de «Nova · Cabecera» \(z1\)\. Fuera de su contenedor: «Nova · Cabecera» \(z1\)/);
+});
+
+test("zona: todo o nada — un cambio dentro y otro fuera no aplica ninguno", async () => {
+  const { zrpc, docId } = await zoned();
+  await rejectsUnchanged(
+    docId,
+    () => zrpc.batch({ agent: NOVA, ops: [{ op: "update", id: "c1", props: { text: "Dentro" } }, { op: "update", id: "h1", props: { name: "Otro" } }] }),
+    'Nova solo puede cambiar lo que hay dentro de «Nova · Cabecera» (z1). Fuera de su contenedor: «Otro» (h1). Inserta con parent "z1".',
+  );
+  assert.equal((await store.get(docId)).pages[0]!.children.find((n) => n.id === "z1")!.children?.[0]?.text, "Hola");
+});
+
+test("zona: ops de página → rechazo aunque el resto del lote esté dentro", async () => {
+  const { zrpc, docId } = await zoned();
+  await rejectsUnchanged(docId, () => zrpc.batch({ agent: NOVA, ops: [{ op: "addPage", name: "Otra" }] }), PAGES_MSG);
+  await rejectsUnchanged(
+    docId,
+    () => zrpc.batch({ agent: NOVA, ops: [{ op: "update", id: "c1", props: { text: "x" } }, { op: "renamePage", page: store.activePage(docId), name: "X" }] }),
+    PAGES_MSG,
+  );
+});
+
+test("zona: batch con variables — nuevas sí; existentes, borrar o temas no", async () => {
+  const { zrpc, docId } = await zoned();
+  await zrpc.batch({ agent: NOVA, ops: [{ op: "update", id: "c1", props: { color: "$nova.accent" } }], variables: { "nova.accent": { type: "color", value: "#FF0000" } } });
+  assert.equal((await store.get(docId)).variables["nova.accent"]?.value, "#FF0000");
+  const inside = [{ op: "update", id: "c1", props: { text: "x" } }];
+  await rejectsUnchanged(docId, () => zrpc.batch({ agent: NOVA, ops: inside, variables: { "color.primary": { type: "color", value: "#000000" } } }), EXISTING_VAR_MSG);
+  await rejectsUnchanged(docId, () => zrpc.batch({ agent: NOVA, ops: inside, variables: { "color.primary": null } }), EXISTING_VAR_MSG);
+  await rejectsUnchanged(docId, () => zrpc.batch({ agent: NOVA, ops: inside, themes: {} }), THEMES_MSG);
+});
+
+test("zona: setVariables — variable nueva ok; existente, borrar o temas → rechazo sin commit", async () => {
+  const { zrpc, docId } = await zoned();
+  assert.deepEqual(await zrpc.setVariables({ agent: NOVA, variables: { "nova.gap": { type: "number", value: 12 } } }), { ok: true, warnings: [] });
+  assert.equal((await store.get(docId)).variables["nova.gap"]?.value, 12);
+  await rejectsUnchanged(docId, () => zrpc.setVariables({ agent: NOVA, variables: { "color.primary": { type: "color", value: "#000000" } } }), EXISTING_VAR_MSG);
+  await rejectsUnchanged(docId, () => zrpc.setVariables({ agent: NOVA, variables: { "color.primary": null } }), EXISTING_VAR_MSG);
+  await rejectsUnchanged(
+    docId,
+    () => zrpc.setVariables({ agent: NOVA, themes: { tono: { name: "Tono", modes: [{ id: "a", name: "A" }] } } }),
+    THEMES_MSG,
+  );
+});
+
+test("zona: importKit, undo y redo → rechazo; el historial sigue intacto para «Tú»", async () => {
+  const { zrpc, docId } = await zoned();
+  await zrpc.batch({ agent: "Tú", ops: [{ op: "update", id: "h1", props: { height: 20 } }] });
+  await rejectsUnchanged(docId, () => zrpc.importKit({ agent: NOVA, kit: "shadcn", includeDemo: false }), HISTORY_MSG);
+  await rejectsUnchanged(docId, () => zrpc.undo({ agent: NOVA }), HISTORY_MSG);
+  await rejectsUnchanged(docId, () => zrpc.redo({ agent: NOVA }), HISTORY_MSG);
+  assert.deepEqual(await zrpc.undo({ agent: "Tú" }), { undone: true });
+  assert.equal((await store.get(docId)).pages[0]!.children.find((n) => n.id === "h1")!.height, 80);
+  await rejectsUnchanged(docId, () => zrpc.redo({ agent: NOVA }), HISTORY_MSG);
+  assert.deepEqual(await zrpc.redo({ agent: "Tú" }), { redone: true });
+});
+
+test("zona: «Tú», otro agente u otro documento → todo como antes", async () => {
+  const { zrpc, docId } = await zoned();
+  // «Tú» y un agente sin zona pueden tocar cualquier cosa, también el contenedor y las páginas.
+  await zrpc.batch({ agent: "Tú", ops: [{ op: "update", id: "h1", props: { height: 30 } }, { op: "update", id: "z1", props: { name: "Mío" } }] });
+  await zrpc.batch({ agent: "Lumen · Diseñador", ops: [{ op: "addPage", name: "Otra" }, { op: "update", id: "h1", props: { height: 40 } }] });
+  await zrpc.setVariables({ agent: "Lumen · Diseñador", variables: { "color.primary": { type: "color", value: "#111111" } } });
+  await zrpc.batch({ ops: [{ op: "update", id: "h1", props: { height: 50 } }] });
+  const doc = await store.get(docId);
+  assert.equal(doc.pages[0]!.children.find((n) => n.id === "h1")!.height, 50);
+  assert.equal(doc.variables["color.primary"]?.value, "#111111");
+  assert.equal(doc.pages.length, 2);
+  assert.deepEqual(await zrpc.undo({ agent: "Lumen · Diseñador" }), { undone: true });
+  // Nova en otro documento no tiene zona.
+  const other = await store.create("Otro", "blank");
+  await zrpc.batch({ agent: NOVA, docId: other, ops: [{ op: "insert", node: frame("libre") }, { op: "addPage", name: "Extra" }] });
+  assert.equal((await store.get(other)).pages.length, 2);
+  // Sin zoneOf (createRpc de 3 parámetros), Nova no tiene zona.
+  await rpc.batch({ agent: NOVA, ops: [{ op: "update", id: "h1", props: { height: 60 } }] });
+});
+
+// ── Documento del grupo (spec 021 · D4): la zona no se escapa cambiando de documento ──────────────────
+
+const OTHER_DOC_MSG = "Nova solo puede trabajar en «Prueba»: es el documento de su trabajo en paralelo.";
+const DOCUMENTS_MSG = "Mientras trabaja en paralelo, Nova no puede abrir, crear ni importar documentos ni subir fuentes: el documento activo es de todos.";
+
+/** Como `zoned`, más `groupDocOf` doble: el grupo de Nova está en el documento activo al crearlo («Prueba»). */
+async function grouped(groupDoc?: string) {
+  const docId = store.active;
+  const zoneOf = (agent: string, d: string) => (agent.split(" · ")[0] === "Nova" && d === docId ? ZONE : null);
+  const groupDocOf = (agent: string) => (agent.split(" · ")[0] === "Nova" ? (groupDoc ?? docId) : null);
+  const grpc = createRpc(store, bridge, attachments, { zoneOf, groupDocOf });
+  await grpc.batch({ agent: "Tú", ops: [{ op: "insert", node: frame("z1", { name: "Nova · Cabecera" }) }, { op: "insert", node: frame("h1", { name: "Hero", x: 400 }) }] });
+  const other = await store.create("Otro", "blank");
+  await grpc.batch({ agent: "Tú", docId: other, ops: [{ op: "insert", node: frame("o1") }] });
+  return { grpc, docId, other };
+}
+
+test("documento del grupo: con docId de otro documento, todos los métodos que mutan se rechazan sin commit", async () => {
+  const { grpc, other } = await grouped();
+  const ops = [{ op: "insert", node: frame("libre") }];
+  await rejectsUnchanged(other, () => grpc.batch({ agent: NOVA, docId: other, ops }), OTHER_DOC_MSG);
+  await rejectsUnchanged(other, () => grpc.batch({ agent: NOVA, docId: other, ops: [{ op: "addPage", name: "X" }] }), OTHER_DOC_MSG);
+  await rejectsUnchanged(other, () => grpc.setVariables({ agent: NOVA, docId: other, variables: { "x.y": { type: "number", value: 1 } } }), OTHER_DOC_MSG);
+  await rejectsUnchanged(other, () => grpc.importKit({ agent: NOVA, docId: other, kit: "shadcn", includeDemo: false }), OTHER_DOC_MSG);
+  await rejectsUnchanged(other, () => grpc.undo({ agent: NOVA, docId: other }), OTHER_DOC_MSG);
+  await rejectsUnchanged(other, () => grpc.redo({ agent: NOVA, docId: other }), OTHER_DOC_MSG);
+  await rejectsUnchanged(other, () => grpc.applyStyle({ agent: NOVA, docId: other, style: "editorial" }), OTHER_DOC_MSG);
+  assert.deepEqual((await store.get(other)).pages[0]!.children.map((n) => n.id), ["o1"]);
+});
+
+test("documento del grupo: si la persona abre otro documento mientras el grupo trabaja, los lotes sin docId se rechazan", async () => {
+  const { grpc, docId, other } = await grouped();
+  await store.activate(other);
+  await rejectsUnchanged(other, () => grpc.batch({ agent: NOVA, ops: [{ op: "update", id: "o1", props: { height: 1 } }] }), OTHER_DOC_MSG);
+  await rejectsUnchanged(other, () => grpc.undo({ agent: NOVA }), OTHER_DOC_MSG);
+  // Con el docId de su grupo sigue trabajando dentro de su contenedor (y la zona sigue mandando).
+  await grpc.batch({ agent: NOVA, docId, ops: [{ op: "insert", parent: "z1", node: frame("dentro") }] });
+  await rejectsUnchanged(docId, () => grpc.batch({ agent: NOVA, docId, ops: [{ op: "update", id: "h1", props: { height: 10 } }] }), OUTSIDE_HERO);
+});
+
+test("documento del grupo: el mensaje nombra el documento por su id si ya no existe", async () => {
+  const { grpc, other } = await grouped("borrado");
+  await assert.rejects(grpc.batch({ agent: NOVA, docId: other, ops: [] }), {
+    message: "Nova solo puede trabajar en «borrado»: es el documento de su trabajo en paralelo.",
+  });
+});
+
+test("documento del grupo: abrir, crear o importar documentos y subir fuentes → rechazo; el activo no cambia", async () => {
+  const { grpc, docId, other } = await grouped();
+  const listed = JSON.stringify(await store.list());
+  await assert.rejects(grpc.openDocument({ agent: NOVA, id: other }), { message: DOCUMENTS_MSG });
+  await assert.rejects(grpc.createDocument({ agent: NOVA, name: "Nuevo" }), { message: DOCUMENTS_MSG });
+  await assert.rejects(grpc.importDocument({ agent: NOVA, name: "Importado", content: JSON.stringify(await store.get(docId)) }), { message: DOCUMENTS_MSG });
+  await rejectsUnchanged(docId, async () => grpc.setFonts({ agent: NOVA, add: [await interInput()] }), DOCUMENTS_MSG);
+  assert.equal(store.active, docId);
+  assert.equal(JSON.stringify(await store.list()), listed);
+});
+
+test("documento del grupo: «Tú», un agente sin grupo o sin groupDocOf → todo como antes", async () => {
+  const { grpc, docId, other } = await grouped();
+  await grpc.batch({ agent: "Tú", docId: other, ops: [{ op: "update", id: "o1", props: { height: 5 } }] });
+  await grpc.batch({ agent: "Lumen · Diseñador", docId: other, ops: [{ op: "update", id: "o1", props: { height: 6 } }] });
+  await grpc.openDocument({ agent: "Lumen · Diseñador", id: other });
+  assert.equal(store.active, other);
+  await grpc.openDocument({ agent: "Tú", id: docId });
+  const created = await grpc.createDocument({ agent: "Tú", name: "De la persona" });
+  assert.equal(store.active, at(created, "id"));
+  // createRpc sin groupDocOf: Nova no está atada a ningún documento.
+  await rpc.batch({ agent: NOVA, docId: other, ops: [{ op: "update", id: "o1", props: { height: 7 } }] });
+  await rpc.openDocument({ agent: NOVA, id: other });
+  assert.equal((await store.get(other)).pages[0]!.children[0]!.height, 7);
+});
+
+// ── Crítico de variantes (spec 019 · V6): firma de solo lectura ──────────────────────────────────────
+
+const JUDGE = "Iris · Crítico";
+const READ_ONLY_MSG = "El Crítico de variantes solo puede mirar: no cambia el documento.";
+
+/** RPC con `readOnlyOf` doble (solo Iris es juez) y un documento con «Hero», una variable y un paso de deshacer. */
+async function judged() {
+  const docId = store.active;
+  const asked: string[] = [];
+  const jrpc = createRpc(store, bridge, attachments, {
+    readOnlyOf: (agent) => {
+      asked.push(agent);
+      return agent.split(" · ")[0] === "Iris";
+    },
+  });
+  await jrpc.batch({ agent: "Tú", ops: [{ op: "insert", node: frame("h1", { name: "Hero" }) }], variables: { "color.primary": { type: "color", value: "#2563EB" } } });
+  await jrpc.batch({ agent: "Tú", ops: [{ op: "update", id: "h1", props: { height: 20 } }] });
+  return { jrpc, docId, asked };
+}
+
+test("juez: todos los métodos que mutan se rechazan con el texto de V6 y sin commit", async () => {
+  const { jrpc, docId, asked } = await judged();
+  const listed = JSON.stringify(await store.list());
+  await rejectsUnchanged(docId, () => jrpc.batch({ agent: JUDGE, ops: [{ op: "update", id: "h1", props: { height: 10 } }] }), READ_ONLY_MSG);
+  // Un lote vacío o con adjuntos inexistentes también: el rechazo va antes de validar y de cualquier E/S.
+  await rejectsUnchanged(docId, () => jrpc.batch({ agent: JUDGE, ops: [] }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.batch({ agent: JUDGE, ops: [{ op: "insert", node: { type: "image", id: "i", src: "attachment:nada" } }] }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.setVariables({ agent: JUDGE, variables: { "nuevo.x": { type: "number", value: 1 } } }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.applyStyle({ agent: JUDGE, style: "editorial" }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.importKit({ agent: JUDGE, kit: "shadcn", includeDemo: false }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.undo({ agent: JUDGE }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, () => jrpc.redo({ agent: JUDGE }), READ_ONLY_MSG);
+  await rejectsUnchanged(docId, async () => jrpc.setFonts({ agent: JUDGE, add: [await interInput()] }), READ_ONLY_MSG);
+  // Exportar: el MCP escribe a disco (path/dir) con lo que devuelve el RPC, que no lo ve; se rechaza siempre.
+  await assert.rejects(jrpc.exportHtml({ agent: JUDGE }), { message: READ_ONLY_MSG });
+  await assert.rejects(jrpc.exportHtml({ agent: JUDGE, id: "h1", path: "/tmp/x.html" }), { message: READ_ONLY_MSG });
+  await assert.rejects(jrpc.exportReact({ agent: JUDGE, id: "h1", dir: "/tmp" }), { message: READ_ONLY_MSG });
+  // Documentos: ni abrir, ni crear, ni importar; el activo y la lista no cambian.
+  const other = await store.create("Otro", "blank");
+  const withOther = JSON.stringify(await store.list());
+  await assert.rejects(jrpc.openDocument({ agent: JUDGE, id: other }), { message: READ_ONLY_MSG });
+  await assert.rejects(jrpc.createDocument({ agent: JUDGE, name: "Nuevo" }), { message: READ_ONLY_MSG });
+  await assert.rejects(jrpc.importDocument({ agent: JUDGE, name: "Importado", content: JSON.stringify(await store.get(docId)) }), { message: READ_ONLY_MSG });
+  assert.equal(store.active, docId);
+  assert.equal(JSON.stringify(await store.list()), withOther);
+  assert.notEqual(withOther, listed);
+  // El paso de deshacer de «Tú» sigue ahí.
+  assert.equal((await store.get(docId)).pages[0]!.children[0]!.height, 20);
+  assert.ok(asked.every((a) => a === JUDGE || a === "Tú"));
+});
+
+test("juez: las lecturas siguen permitidas (getState, getNodes, searchNodes, variables, estilos, captura)", async () => {
+  const { jrpc } = await judged();
+  assert.equal(at(await jrpc.getState({ agent: JUDGE }), "document", "name"), "Prueba");
+  assert.equal(at(await jrpc.getNodes({ agent: JUDGE, ids: ["h1"] }), "nodes", 0, "id"), "h1");
+  assert.equal(at(await jrpc.searchNodes({ agent: JUDGE, query: "hero" }), "total"), 1);
+  assert.equal(at(await jrpc.getVariables({ agent: JUDGE }), "variables", "color.primary", "value"), "#2563EB");
+  assert.ok(Array.isArray(at(await jrpc.listFonts({ agent: JUDGE }), "document")));
+  assert.equal(at(await jrpc.listStyles({ agent: JUDGE }), "total"), 11);
+  assert.equal(at(await jrpc.getStyle({ agent: JUDGE, style: "editorial" }), "id"), "editorial");
+  assert.ok(Array.isArray(at(await jrpc.listDocuments({ agent: JUDGE }), "documents")));
+  assert.ok(typeof at(await jrpc.guidelines({ agent: JUDGE, topic: "workflow" }), "text") === "string");
+  await jrpc.screenshot({ agent: JUDGE, id: "h1" });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { id: "h1", page: store.activePage(), scale: 1, context: 0 } });
+  assert.equal(at(await jrpc.findSpace({ agent: JUDGE }), "y"), 0);
+});
+
+test("juez: «Tú», otro agente o sin readOnlyOf → todo como antes", async () => {
+  const { jrpc, docId } = await judged();
+  await jrpc.batch({ agent: "Nova · Diseñador", ops: [{ op: "update", id: "h1", props: { height: 30 } }] });
+  await jrpc.setVariables({ agent: "Nova · Crítico", variables: { "color.primary": { type: "color", value: "#111111" } } });
+  assert.deepEqual(await jrpc.undo({ agent: "Tú" }), { undone: true });
+  assert.equal(typeof at(await jrpc.exportHtml({ agent: "Tú", id: "h1" }), "html"), "string");
+  await jrpc.batch({ ops: [{ op: "update", id: "h1", props: { height: 40 } }] });
+  assert.equal((await store.get(docId)).pages[0]!.children[0]!.height, 40);
+  // createRpc sin readOnlyOf: la misma firma muta como cualquier agente.
+  await rpc.batch({ agent: JUDGE, ops: [{ op: "update", id: "h1", props: { height: 50 } }] });
+  assert.equal((await store.get(docId)).pages[0]!.children[0]!.height, 50);
+  assert.deepEqual(await rpc.undo({ agent: JUDGE }), { undone: true });
+});

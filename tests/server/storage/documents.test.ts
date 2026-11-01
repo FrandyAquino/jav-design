@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { DocStore } from "../../../src/server/storage/documents.ts";
+import { COMMITTED_EVENT, DocStore, type CommittedEvent } from "../../../src/server/storage/documents.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
 
 let dir = "";
@@ -155,4 +155,108 @@ test(".jav-state.json con basura no rompe init", async () => {
   assert.equal(s.activePage("fine"), "page-1");
   assert.equal(s.activePage("../x"), "");
   assert.equal(s.activePage("ok"), "");
+});
+
+// ── Spec 022 · D7: evento committed y commitIf ─────────────────────────────
+
+test("committed: commit, undo y redo emiten firma, antes y después", async () => {
+  const s = await store();
+  const id = await s.create("Eventos");
+  const events: CommittedEvent[] = [];
+  s.on(COMMITTED_EVENT, (e: CommittedEvent) => events.push(e));
+  const before = await s.get(id);
+  const next = withPage(before, "p2", "Dos");
+  await s.commit(id, next, { agent: "Nova · Diseñador", summary: "página", nodeIds: [] });
+  assert.equal(events.length, 1);
+  assert.deepEqual({ ...events[0], prev: undefined, next: undefined }, { docId: id, agent: "Nova · Diseñador", summary: "página", via: "commit", prev: undefined, next: undefined });
+  assert.equal(events[0].prev, before);
+  assert.equal(events[0].next, next);
+
+  assert.equal(s.undo(id, "Tú"), true);
+  assert.equal(events[1].via, "undo");
+  assert.equal(events[1].agent, "Tú");
+  assert.equal(events[1].prev, next);
+  assert.equal(events[1].next, before);
+
+  assert.equal(s.redo(id, "Nova · Diseñador"), true);
+  assert.equal(events[2].via, "redo");
+  assert.equal(events[2].prev, before);
+  assert.equal(events[2].next, next);
+
+  // setVariables también es un commit.
+  await s.setVariables(id, { brand: { type: "color", value: "#ff0000" } }, "Nova · Diseñador");
+  assert.equal(events.length, 4);
+  assert.equal(events[3].via, "commit");
+  assert.equal(events[3].next.variables.brand?.value, "#ff0000");
+});
+
+test("committed: un oyente que lanza no rompe el commit ni a los demás oyentes", async () => {
+  const s = await store();
+  const id = await s.create("Oyentes");
+  const seen: string[] = [];
+  s.on(COMMITTED_EVENT, () => { throw new Error("boom"); });
+  s.on(COMMITTED_EVENT, (e: CommittedEvent) => seen.push(e.summary));
+  const original = console.error;
+  console.error = () => {};
+  try {
+    await s.commit(id, withPage(await s.get(id), "p2", "Dos"), { agent: "x", summary: "uno", nodeIds: [] });
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(seen, ["uno"]);
+  assert.equal((await s.get(id)).pages.length, 2);
+});
+
+test("commitIf aplica si el documento sigue igual y rechaza sin tocar nada si cambió", async () => {
+  const s = await store();
+  const id = await s.create("Condicional");
+  const base = await s.get(id);
+  assert.equal(await s.commitIf(id, base, withPage(base, "p2", "Dos"), { agent: "Tú", summary: "a", nodeIds: [] }), true);
+  const afterFirst = await s.get(id);
+  assert.equal(afterFirst.pages.length, 2);
+
+  // `base` ya no es el actual: rechazo, sin commit, sin evento, sin historial nuevo.
+  let events = 0;
+  s.on(COMMITTED_EVENT, () => events++);
+  const activity = s.activity.length;
+  assert.equal(await s.commitIf(id, base, withPage(base, "p3", "Tres"), { agent: "Tú", summary: "b", nodeIds: [] }), false);
+  assert.equal(await s.get(id), afterFirst);
+  assert.equal(events, 0);
+  assert.equal(s.activity.length, activity);
+  // Un ⌘Z sigue llevando al documento de antes del primer commitIf.
+  assert.equal(s.undo(id, "Tú"), true);
+  assert.equal((await s.get(id)).pages.length, 1);
+});
+
+test("commitIf en carrera: de dos con el mismo esperado solo gana uno, y un commit intercalado lo invalida", async () => {
+  const s = await store();
+  const id = await s.create("Carrera");
+  const base = await s.get(id);
+  const results = await Promise.all([
+    s.commitIf(id, base, withPage(base, "pa", "A"), { agent: "Tú", summary: "a", nodeIds: [] }),
+    s.commitIf(id, base, withPage(base, "pb", "B"), { agent: "Nova · Diseñador", summary: "b", nodeIds: [] }),
+  ]);
+  assert.deepEqual(results.filter(Boolean).length, 1);
+  assert.equal((await s.get(id)).pages.length, 2);
+
+  // Un commit normal que se lanza antes y termina entre medias gana; el commitIf posterior se rechaza.
+  const current = await s.get(id);
+  const racing = s.commit(id, withPage(current, "pc", "C"), { agent: "Otro · Diseñador", summary: "c", nodeIds: [] });
+  const guarded = s.commitIf(id, current, withPage(current, "pd", "D"), { agent: "Tú", summary: "d", nodeIds: [] });
+  await racing;
+  assert.equal(await guarded, false);
+  assert.deepEqual((await s.get(id)).pages.map((p) => p.id).slice(-1), ["pc"]);
+});
+
+test("commitIf carga el documento si no estaba en memoria (y rechaza otra instancia equivalente)", async () => {
+  const s = await store();
+  const id = await s.create("Frío");
+  await s.flush();
+  const fresh = new DocStore(dir);
+  opened.push(fresh);
+  await fresh.init();
+  const copy = structuredClone(await s.get(id));
+  assert.equal(await fresh.commitIf(id, copy, withPage(copy, "p2", "Dos"), { agent: "Tú", summary: "x", nodeIds: [] }), false);
+  const loaded = await fresh.get(id);
+  assert.equal(await fresh.commitIf(id, loaded, withPage(loaded, "p2", "Dos"), { agent: "Tú", summary: "x", nodeIds: [] }), true);
 });

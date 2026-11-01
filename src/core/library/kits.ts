@@ -217,7 +217,7 @@ export function importKit(doc: JavDocument, kitId: string, includeDemo = true, g
  * mismo id se le añaden al final los modos que no tiene, hasta MAX_MODES. Devuelve el parche y los
  * ejes resultantes, para encajar en ellos los valores de las variables del kit.
  */
-function mergeKitThemes(current: ThemeAxis[], kitThemes: ThemeAxis[]) {
+export function mergeKitThemes(current: ThemeAxis[], kitThemes: ThemeAxis[]) {
   const themes: Record<string, ThemeAxisInput> = {};
   const axes = new Map(current.map((a) => [a.id, a]));
   const warnings: string[] = [];
@@ -261,7 +261,7 @@ function mergeKitThemes(current: ThemeAxis[], kitThemes: ThemeAxis[]) {
  * Variable del kit encajada en los ejes del documento: si el primer modo del eje no es el del kit,
  * se intercambian `value` y `values`; los modos que el eje no tiene se descartan.
  */
-function fitVariable(v: Variable, kitThemes: ThemeAxis[], axes: Map<string, ThemeAxis>): Variable {
+export function fitVariable(v: Variable, kitThemes: ThemeAxis[], axes: Map<string, ThemeAxis>): Variable {
   if (v.axis === undefined) return structuredClone(v);
   const kitAxis = kitThemes.find((a) => a.id === v.axis);
   const axis = axes.get(v.axis);

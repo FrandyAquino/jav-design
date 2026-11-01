@@ -1,4 +1,6 @@
 /** Conversaciones con agentes lanzados desde el editor (compartido por servidor y editor). */
+import type { ThreadGroup } from "./group.ts";
+import type { JudgeLink } from "./variants.ts";
 import type { AgentSettings } from "./settings.ts";
 
 export type AgentProvider = "claude" | "codex";
@@ -53,9 +55,26 @@ export const MAX_AGENT_NAMES = 40;
 export const AGENT_NAME_MAX = 24;
 const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u;
 
+/** Sin acentos ni mayúsculas, para comparar nombres («Tú», «TU», «Tu» + acento combinado → «tu»). */
+const foldName = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Firmas que ya tienen dueño y no pueden ser nombre de agente: «Tú» (el editor, sin zona) y «Jav Agent»
+ * (la de un agente externo sin `JAV_AGENT_NAME`). Un agente con ese nombre se confundiría con ellos en la
+ * presencia, la actividad y las zonas.
+ */
+export const RESERVED_AGENT_NAMES = ["Tú", "Jav Agent"] as const;
+const RESERVED = new Set(RESERVED_AGENT_NAMES.map(foldName));
+
+/** true si `name` es una firma reservada (sin distinguir mayúsculas ni acentos). */
+export function isReservedAgentName(name: string): boolean {
+  return RESERVED.has(foldName(name.replace(/\s+/g, " ").trim()));
+}
+
 /**
  * Nombres que eligió la persona, como texto (separados por comas o líneas) o lista: recortados, sin repetir
- * (sin distinguir mayúsculas) y solo letras, números, espacios y `. _ ' -`. Lo que no cumple se descarta.
+ * (sin distinguir mayúsculas), solo letras, números, espacios y `. _ ' -` y nunca una firma reservada
+ * (`RESERVED_AGENT_NAMES`). Lo que no cumple se descarta.
  */
 export function parseAgentNames(raw: unknown): string[] {
   const parts = typeof raw === "string" ? raw.split(/[,\n]/) : Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
@@ -63,7 +82,7 @@ export function parseAgentNames(raw: unknown): string[] {
   const seen = new Set<string>();
   for (const part of parts) {
     const name = part.replace(/\s+/g, " ").trim();
-    if (!name || name.length > AGENT_NAME_MAX || !AGENT_NAME.test(name) || seen.has(name.toLowerCase())) continue;
+    if (!name || name.length > AGENT_NAME_MAX || !AGENT_NAME.test(name) || isReservedAgentName(name) || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
     out.push(name);
     if (out.length === MAX_AGENT_NAMES) break;
@@ -108,7 +127,75 @@ export interface ChatItem {
   ref?: string;
   /** Imágenes adjuntas a un mensaje del usuario (metadatos validados por el servidor). */
   attachments?: ChatAttachment[];
+  /** Skill que eligió la persona para este mensaje (solo el nombre; el cuerpo nunca se guarda). Spec 022 · D4. */
+  skill?: string;
   at: string;
+}
+
+/* ───────────── Uso: tokens, contexto y coste (spec 022 · D1) ───────────── */
+
+/**
+ * Último total conocido de una sesión del proveedor. Claude (`result.modelUsage`) y Codex (`turn.completed.usage`)
+ * informan totales **acumulados por sesión**, también al reanudar con `--resume`/`exec resume` (comprobado con los
+ * CLI instalados: `tests/fixtures/streams/`). Guardar el último por sesión evita sumar acumulados.
+ */
+export interface SessionTokens {
+  /** Entrada sin caché. */
+  input: number;
+  /** Caché leída + creada (Claude) · `cached_input_tokens` (Codex). */
+  cached: number;
+  output: number;
+}
+
+export interface ThreadUsage {
+  /** Suma de todas las llamadas del hilo (todos los roles): suma de `bySession`. */
+  inputTokens: number;
+  /** cache_read + cache_creation (Claude) · cached_input_tokens (Codex). */
+  cachedTokens: number;
+  outputTokens: number;
+  /** Último total por sesión del proveedor (las cifras de arriba se derivan de aquí). */
+  bySession?: Record<string, SessionTokens>;
+  /** Último `total_cost_usd` por sesión (Claude). Ausente en Codex. `legacy` = `costUsd` de un hilo antiguo. */
+  costBySession?: Record<string, number>;
+  /** Ocupación de la conversación tras la última llamada. */
+  context?: { tokens: number; window?: number; role: AgentRole; model?: string; approx?: true };
+}
+
+/* ───────────── Cola de mensajes (spec 022 · D5) ───────────── */
+
+export interface QueuedMessage {
+  /** "q" + base36. */
+  id: string;
+  /** ≤ MAX_PROMPT. */
+  text: string;
+  skill?: string;
+  role: AgentRole;
+  review: number;
+  /** Ya validados al encolar (`parseSettings` / `groupSettings`). */
+  settings: AgentSettings;
+  withSelection: boolean;
+  /** Ya resueltos al encolar. */
+  attachments?: ChatAttachment[];
+  at: string;
+}
+
+export const MAX_QUEUE = 5;
+
+/* ───────────── Puntos de control (spec 022 · D7) ───────────── */
+
+/** Resumen de un punto de control; los valores guardados solo viven en el servidor. */
+export interface CheckpointInfo {
+  /** "c" + base36. */
+  id: string;
+  /** Id del ChatItem del mensaje que abrió el encargo. */
+  itemId: number;
+  /** Documento tocado (un punto por documento). */
+  docId: string;
+  docName: string;
+  /** Unidades tocadas. */
+  changed: number;
+  state: "open" | "ready" | "reverted";
+  tooBig?: true;
 }
 
 export interface ChatThread {
@@ -124,11 +211,30 @@ export interface ChatThread {
   sessions: Partial<Record<AgentRole, string>>;
   /** Rondas de crítica pendientes del encargo en curso. */
   reviewLeft?: number;
+  /** @deprecated Solo para leer historiales antiguos (sumaba acumulados); usa `usage` y `usageOf`. */
   costUsd?: number;
+  /** Tokens, contexto y coste (spec 022 · D1). */
+  usage?: ThreadUsage;
+  /** Mensajes en espera mientras el agente trabaja (D5). No sobreviven a un reinicio del servidor. */
+  queue?: QueuedMessage[];
+  /** La cola no avanza sola (tras un error, «Detenido» o el tope de agentes trabajando). */
+  queuePaused?: true;
+  /** Puntos de control de los últimos encargos (D7), solo resumen. */
+  checkpoints?: CheckpointInfo[];
   /** Ajustes con que se envió el último mensaje (modelo, esfuerzo, plan, permisos…). */
   settings?: AgentSettings;
   /** Plan propuesto (modo "planificar primero"): ready = terminado, esperando aprobación. */
   pendingPlan?: { role: AgentRole; task: string; rounds: number; ready: boolean };
+  /**
+   * Agentes en paralelo (spec 021): este hilo es uno de los N de un lanzamiento. No hay «hilo de grupo»;
+   * la vista de grupo se deriva de los hilos. Fija su contenedor (zona), su color y sus herramientas.
+   */
+  group?: ThreadGroup;
+  /**
+   * Crítico de variantes (spec 019 · V6): hilo propio, de solo lectura, que puntúa las variantes de un grupo.
+   * No es miembro (no tiene `group` ni zona). Se valida al cargar con `parseJudgeLink`.
+   */
+  judge?: JudgeLink;
   createdAt: string;
   updatedAt: string;
 }
@@ -224,7 +330,17 @@ export interface ChatAttachment {
   bytes: number;
   /** Nombre limpio (`cleanAttachmentName`); es dato, no instrucciones. */
   name: string;
-  source: "upload" | "capture";
+  /** `selection`: captura automática de la selección al enviar (spec 022 · D6). */
+  source: AttachmentSource;
+}
+
+/** Lista blanca de orígenes de un adjunto. */
+export const ATTACHMENT_SOURCES = ["upload", "capture", "selection"] as const;
+export type AttachmentSource = (typeof ATTACHMENT_SOURCES)[number];
+
+/** true si `x` es un origen de adjunto admitido. */
+export function isAttachmentSource(x: unknown): x is AttachmentSource {
+  return typeof x === "string" && (ATTACHMENT_SOURCES as readonly string[]).includes(x);
 }
 
 /** Máximo de imágenes por mensaje. */

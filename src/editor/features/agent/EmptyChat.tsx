@@ -1,13 +1,13 @@
 import {
   ArrowRight, Camera, Component, Contrast, Crosshair, File, Files, Footprints, ImagePlus, Layers, LayoutDashboard, LayoutTemplate, LogIn,
-  Paintbrush, Palette, ScanSearch, Shuffle, Smartphone, SquarePlus, Wand2, type LucideIcon,
+  Paintbrush, Palette, ScanSearch, Shuffle, Smartphone, SquarePlus, Users, Wand2, type LucideIcon,
 } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { MAX_ATTACHMENTS, type AgentRole } from "../../../core/agents/chat.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { ACCEPT, MAX_MESSAGE, addCapture, addFiles, useTray } from "../../services/attachments.ts";
 import { useEditor } from "../../state/store.ts";
-import { emptyContext, emptySuggestions, type EmptyContext, type EmptyIcon } from "./emptyChatModel.ts";
+import { emptyContext, emptySuggestions, groupDescription, groupModeLine, type EmptyContext, type EmptyGroup, type EmptyIcon } from "./emptyChatModel.ts";
 import { planAllowed } from "./modes.ts";
 import type { Prefs } from "./prefs.ts";
 
@@ -21,7 +21,11 @@ const OFFLINE = "Sin conexión con el servidor Jav";
 
 const fillComposer = (text: string) => window.dispatchEvent(new CustomEvent("jav:prompt", { detail: text }));
 
-export function EmptyChat({ role, prefs, setPrefs }: { role: AgentRole; prefs: Prefs; setPrefs: (patch: Partial<Prefs>) => void }) {
+/**
+ * Chat vacío (spec 009 · A). Con `group` (modo grupo del compositor, spec 021) describe el lanzamiento en grupo: línea de
+ * modo propia, sin ideas de un solo agente (el lanzador ya ocupa el compositor) y pistas de teclado del lanzador (sin ⇧Tab).
+ */
+export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: AgentRole; prefs: Prefs; setPrefs: (patch: Partial<Prefs>) => void; group?: EmptyGroup | null }) {
   const providers = useEditor((s) => s.providers);
   const connected = useEditor((s) => s.connected);
   const doc = useEditor((s) => s.doc);
@@ -35,7 +39,7 @@ export function EmptyChat({ role, prefs, setPrefs }: { role: AgentRole; prefs: P
   const ctx = useMemo(() => emptyContext({ doc, pageId, selection, withSelection: prefs.withSelection, role }), [doc, pageId, selection, prefs.withSelection, role]);
   const ideas = useMemo(() => emptySuggestions(ctx, role), [ctx, role]);
   const ideasKey = ideas.map((i) => i.prompt).join("|");
-  const planOn = planAllowed(prefs.settings[prefs.provider], role);
+  const planOn = !group && planAllowed(prefs.settings[prefs.provider], role);
   const rounds = prefs.review;
 
   const uploadReason = full ? MAX_MESSAGE : !connected ? OFFLINE : undefined;
@@ -49,9 +53,13 @@ export function EmptyChat({ role, prefs, setPrefs }: { role: AgentRole; prefs: P
           <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={32} height={32} className="mb-1.5" draggable={false} />
           <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-fg">¿Qué diseñamos hoy?</h2>
           <p className="text-[12px] leading-relaxed text-muted">
-            {role === "critic" ? "El Crítico revisa con capturas y no edita nada." : "Describe lo que necesitas y el agente lo construye en el canvas."}
+            {group
+              ? groupDescription(group.mode)
+              : role === "critic"
+                ? "El Crítico revisa con capturas y no edita nada."
+                : "Describe lo que necesitas y el agente lo construye en el canvas."}
           </p>
-          <ModeLine role={role} rounds={rounds} />
+          {group ? <GroupModeLine group={group} /> : <ModeLine role={role} rounds={rounds} />}
         </header>
 
         {none && (
@@ -65,36 +73,38 @@ export function EmptyChat({ role, prefs, setPrefs }: { role: AgentRole; prefs: P
           <ContextChip ctx={ctx} elements={pageRoots(doc, pageId).length} onInclude={() => setPrefs({ withSelection: true })} />
         </section>
 
-        <section aria-labelledby="empty-ideas" className="flex flex-col gap-2">
-          <h3 id="empty-ideas" className="text-[11px] font-medium text-muted">
-            Ideas para empezar
-          </h3>
-          <div key={ideasKey} className="grid animate-fade-in grid-cols-1 gap-1.5 motion-reduce:animate-none @min-[480px]:grid-cols-2">
-            {ideas.map((s, i) => {
-              const Icon = ICONS[s.icon];
-              return (
-                <button
-                  key={s.prompt}
-                  onClick={() => {
-                    // Nunca pisa lo que el usuario ya escribió: la idea se añade al final.
-                    const draft = useTray.getState().draft.trim();
-                    fillComposer(draft ? `${draft}\n${s.prompt}` : s.prompt);
-                  }}
-                  data-tip={s.prompt}
-                  className={`flex min-w-0 items-center gap-2.5 rounded-xl bg-field px-3 py-2.5 text-left transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi ${i === 3 ? "@max-[359px]:hidden" : ""}`}
-                >
-                  <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel-hi text-muted">
-                    <Icon size={14} aria-hidden />
-                  </span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-[12px] font-medium text-fg">{s.title}</span>
-                    <span className="truncate text-[11px] text-muted">{s.description}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {!group && (
+          <section aria-labelledby="empty-ideas" className="flex flex-col gap-2">
+            <h3 id="empty-ideas" className="text-[11px] font-medium text-muted">
+              Ideas para empezar
+            </h3>
+            <div key={ideasKey} className="grid animate-fade-in grid-cols-1 gap-1.5 motion-reduce:animate-none @min-[480px]:grid-cols-2">
+              {ideas.map((s, i) => {
+                const Icon = ICONS[s.icon];
+                return (
+                  <button
+                    key={s.prompt}
+                    onClick={() => {
+                      // Nunca pisa lo que el usuario ya escribió: la idea se añade al final.
+                      const draft = useTray.getState().draft.trim();
+                      fillComposer(draft ? `${draft}\n${s.prompt}` : s.prompt);
+                    }}
+                    data-tip={s.prompt}
+                    className={`flex min-w-0 items-center gap-2.5 rounded-xl bg-field px-3 py-2.5 text-left transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi ${i === 3 ? "@max-[359px]:hidden" : ""}`}
+                  >
+                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel-hi text-muted">
+                      <Icon size={14} aria-hidden />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-[12px] font-medium text-fg">{s.title}</span>
+                      <span className="truncate text-[11px] text-muted">{s.description}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         <div className="flex flex-wrap gap-2">
           <input
@@ -123,7 +133,21 @@ export function EmptyChat({ role, prefs, setPrefs }: { role: AgentRole; prefs: P
         </div>
 
         <p className="text-[11px] text-muted">
-          <kbd className={KBD}>↵</kbd> envía · <kbd className={KBD}>⇧</kbd> <kbd className={KBD}>↵</kbd> nueva línea
+          <kbd className={KBD}>↵</kbd> {group ? "lanza" : "envía"} · <kbd className={KBD}>⇧</kbd> <kbd className={KBD}>↵</kbd> nueva línea
+          {/* `/` no se ofrece en modo grupo (spec 022 · fuera de alcance). */}
+          {!group && (
+            <>
+              {" "}· <kbd className={KBD}>/</kbd> <span data-tip="Al principio del mensaje">skills</span>
+            </>
+          )}
+          {group && (
+            <>
+              {" "}·{" "}
+              <span data-tip="Con el cursor en el encargo" className="whitespace-nowrap">
+                <kbd className={KBD}>Esc</kbd> vuelve a un agente
+              </span>
+            </>
+          )}
           {planOn && (
             <>
               {" "}· <kbd className={KBD}>⇧</kbd> <kbd className={KBD}>Tab</kbd> <span data-tip="Con el campo vacío">modo plan</span>
@@ -132,6 +156,18 @@ export function EmptyChat({ role, prefs, setPrefs }: { role: AgentRole; prefs: P
         </p>
       </div>
     </div>
+  );
+}
+
+function GroupModeLine({ group }: { group: EmptyGroup }) {
+  return (
+    // Icono centrado en la primera línea (caja de 1lh): si el texto se parte, sigue a su lado, no encima.
+    <p className="flex items-start gap-x-1.5 text-[11.5px] text-muted">
+      <span aria-hidden className="flex h-[1lh] shrink-0 items-center">
+        <Users size={12} className="text-accent-soft" />
+      </span>
+      <span className="min-w-0">{groupModeLine(group)}</span>
+    </p>
   );
 }
 

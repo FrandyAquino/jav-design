@@ -2,6 +2,8 @@ import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentRole, ChatItem, ChatThread } from "../../../core/agents/chat.ts";
 import { PlanCard } from "./AgentSettings.tsx";
+import { CheckpointBar } from "./CheckpointBar.tsx";
+import { checkpointAnchors } from "./checkpointModel.ts";
 import { Message, RoleHeader, ToolGroup, Working, groupTools } from "./Messages.tsx";
 
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -15,7 +17,10 @@ export function Conversation({ thread }: { thread: ChatThread }) {
 
   // Entradas ya presentes al abrir el hilo: no se animan (solo las nuevas).
   const seen = useRef<{ id: string; ids: Set<number> }>({ id: "", ids: new Set() });
+  // Igual con las barras de punto de control: solo entra con fundido la que aparece en vivo.
+  const seenCheckpoints = useRef<{ id: string; ids: Set<string> }>({ id: "", ids: new Set() });
   if (seen.current.id !== thread.id) seen.current = { id: thread.id, ids: new Set(thread.items.map((i) => i.id)) };
+  if (seenCheckpoints.current.id !== thread.id) seenCheckpoints.current = { id: thread.id, ids: new Set((thread.checkpoints ?? []).map((c) => c.id)) };
   // Marca de tiempo hasta la que el scroll suave en curso no cuenta como "el usuario se alejó".
   // Termina con `scrollend` si el navegador lo tiene (tope de seguridad 1,5 s); si no, a los 450 ms.
   const autoUntil = useRef(0);
@@ -68,6 +73,7 @@ export function Conversation({ thread }: { thread: ChatThread }) {
 
   // Nueva = no estaba al abrir el hilo y se creó hace pocos segundos (evita animar cargas tardías).
   const isNew = (i: ChatItem) => !seen.current.ids.has(i.id) && (!i.at || Date.now() - Date.parse(i.at) < 5000);
+  const anchors = checkpointAnchors(thread.items, thread.checkpoints);
   let lastRole: AgentRole | null = null;
   let lastUserRole: AgentRole | null = null;
   return (
@@ -98,6 +104,8 @@ export function Conversation({ thread }: { thread: ChatThread }) {
       <div className="flex flex-col gap-2.5">
         {groupTools(thread.items).map((entry) => {
           const first = Array.isArray(entry) ? entry[0]! : entry;
+          const last = Array.isArray(entry) ? entry.at(-1)! : entry;
+          const bars = anchors.get(last.id);
           const role = first.role ?? "ui";
           // Encabezado de rol cuando cambia quién habla (los mensajes del usuario lo reinician).
           const header = first.kind !== "user" && first.kind !== "status" && role !== lastRole;
@@ -109,14 +117,14 @@ export function Conversation({ thread }: { thread: ChatThread }) {
             <div key={first.id} className={`flex flex-col gap-2.5 ${isNew(first) ? "animate-fade-in motion-reduce:animate-none" : ""}`}>
               {header && <RoleHeader role={role} />}
               {Array.isArray(entry) ? <ToolGroup items={entry} /> : <Message item={entry} showTarget={showTarget} />}
+              {bars?.map((cp) => (
+                <CheckpointBar key={cp.id} thread={thread} checkpoint={cp} animate={!seenCheckpoints.current.ids.has(cp.id)} />
+              ))}
             </div>
           );
         })}
         {thread.status === "running" && <Working thread={thread} />}
         <PlanCard key={`${thread.id}-${thread.items.length}`} thread={thread} />
-        {thread.status !== "running" && typeof thread.costUsd === "number" && thread.costUsd > 0 && (
-          <p className="pt-1 text-center text-[11px] text-muted">Costo de la conversación · ${thread.costUsd.toFixed(3)}</p>
-        )}
       </div>
     </div>
       {away && (

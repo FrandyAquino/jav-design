@@ -114,6 +114,16 @@ test("POST /api/attachments: más de 5 MB → 413", async () => {
   assert.equal(json(r).error, "la imagen pesa más de 5 MB");
 });
 
+test("POST /api/attachments: source de la lista blanca (selection) se respeta; otro valor cuenta como upload", async () => {
+  const headers = { "x-jav-client": "editor", origin: ORIGIN() };
+  const sel = json(await upload(headers, png(20, 20), "?name=seleccion-hero.png&source=selection"));
+  assert.equal((sel.attachment as Record<string, unknown>).source, "selection");
+  for (const bad of ["admin", "Selection", "selection%00", "__proto__"]) {
+    const r = json(await upload(headers, png(20, 20), `?name=x.png&source=${bad}`));
+    assert.equal((r.attachment as Record<string, unknown>).source, "upload", bad);
+  }
+});
+
 test("POST con Origin bueno → 200 con metadatos; GET válido con nosniff, CORP y tipo real", async () => {
   const bytes = png(1280, 720);
   const r = await upload({ "x-jav-client": "editor", origin: ORIGIN() }, bytes, "?name=../../captura%20login.png&source=capture");
