@@ -124,10 +124,10 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Operaciones booleanas (unir, restar, intersecar, excluir). (spec 020, 5b9883a)
 - [x] Exportación a SVG en línea en HTML y React. (spec 020, 5b9883a)
 
-### 3.2 Importar SVG e imágenes · `core` `editor`
-- [ ] Pegar o soltar SVG y convertirlo en vectores editables.
-- [ ] Recortar imagen en el canvas.
-- [ ] Máscaras.
+### 3.2 Importar SVG e imágenes · `core` `editor` · hecho en 1524824, spec 023
+- [x] Pegar o soltar SVG y convertirlo en vectores editables (spec 023).
+- [x] Recortar imagen en el canvas (spec 023).
+- [x] Máscaras (spec 023).
 
 ### 3.3 Importar una web · `server` `editor` `desktop`
 - [ ] Importar una URL (también localhost) como capas editables, con tamaño de dispositivo.
