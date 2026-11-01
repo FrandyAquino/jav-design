@@ -21,6 +21,9 @@ BUDGET="${FACTORY_BUDGET_USD:-15}"
 BUDGET_ARGS=(--max-budget-usd "$BUDGET")
 [[ "$BUDGET" == "0" ]] && BUDGET_ARGS=()
 STAMP="$(date +%Y%m%d-%H%M)"
+# FACTORY_RESUME=<worktree>: retoma la última conversación del director en ese worktree (p. ej. si se cortó
+# esperando a sus subagentes); no crea worktree ni rama nuevos.
+RESUME="${FACTORY_RESUME:-}"
 TASK="${FACTORY_TASK:-}"
 if [[ -n "$TASK" ]]; then
   PROMPT="/jav-factory $TASK"
@@ -30,6 +33,14 @@ else
   BRANCH="factory/improve-$STAMP"
 fi
 WT="$HOME/.jav-design/factory/$STAMP"
+CONTINUE_ARGS=()
+if [[ -n "$RESUME" ]]; then
+  WT="${RESUME:A}"
+  STAMP="${WT:t}"
+  BRANCH="$(git -C "$WT" rev-parse --abbrev-ref HEAD)"
+  PROMPT="Retoma el encargo donde lo dejaste: la sesión se cortó mientras esperabas a tus subagentes y pueden haber quedado cambios a medias en el árbol. Mira el trabajo con npx tsx scripts/factory.ts list/status y el árbol con git status y git diff, relanza (en primer plano, esperando su resultado) lo que falte de la fase en curso y sigue el ciclo de la fábrica hasta el commit en tu rama."
+  CONTINUE_ARGS=(--continue)
+fi
 LOG="$REPO/.factory/runs/$STAMP.log"
 
 # Rama principal: main o master (la que exista).
@@ -45,6 +56,7 @@ if ! git -C "$REPO" show "$BASE:.claude/skills/jav-factory/SKILL.md" 2> /dev/nul
   exit 1
 fi
 
+if [[ -z "$RESUME" ]]; then
 mkdir -p "$REPO/.factory/runs" "${WT:h}"
 git -C "$REPO" worktree add -q -b "$BRANCH" "$WT" "$BASE"
 
@@ -60,13 +72,16 @@ trap cleanup ERR
 (cd "$WT" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
 mkdir -p "$WT/.factory/runs"
 trap - ERR
+fi
 
-echo "Fábrica · base $BASE · rama $BRANCH · worktree $WT · presupuesto \$$BUDGET" | tee "$LOG"
+echo "Fábrica${RESUME:+ (retomada)} · base $BASE · rama $BRANCH · worktree $WT · presupuesto \$$BUDGET" | tee -a "$LOG"
 cd "$WT"
 rc=0
+# Sin esto, `claude -p` corta a los 10 min a los subagentes que el director deja en segundo plano al cerrar su turno.
+export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 # JAV_FACTORY_UNATTENDED: el orquestador no abre trabajos desde fuera (issues, Sentry) en esta sesión. El
 # agente no puede quitarla: su Bash solo admite comandos que empiezan por `npx tsx scripts/factory.ts`.
-JAV_FACTORY_UNATTENDED=1 claude -p "$PROMPT" \
+JAV_FACTORY_UNATTENDED=1 claude -p "$PROMPT" "${CONTINUE_ARGS[@]}" \
   --permission-mode acceptEdits \
   "${BUDGET_ARGS[@]}" \
   --allowedTools Read Grep Glob Agent \
