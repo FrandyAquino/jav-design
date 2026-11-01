@@ -54,6 +54,24 @@ test("permisos: estilos predefinidos (spec 018)", () => {
   for (const name of ["jav_list_styles", "jav_get_style", "jav_apply_style"]) assert.ok(design.includes(name), name);
 });
 
+test("permisos: jav_import_svg solo con permisos de diseño (spec 023 · D5)", () => {
+  assert.ok(!READ_TOOLS.includes("jav_import_svg"));
+  assert.ok(!(SPAWN_TOOLS as readonly string[]).includes("jav_import_svg"));
+  for (const tools of [
+    toolsFor({ level: "read", export: true, remoteImages: true }, "designer", false),
+    toolsFor({ level: "documents", export: true, remoteImages: false }, "designer", true),
+    toolsFor({ level: "documents", export: true, remoteImages: false }, "critic", false),
+    toolsFor({ level: "documents", export: true, remoteImages: false }, "critic", false, true),
+  ]) {
+    assert.ok(!tools.includes("jav_import_svg"));
+  }
+  for (const level of ["design", "documents"] as const) {
+    assert.ok(toolsFor({ level, export: false, remoteImages: false }, "designer", false).includes("jav_import_svg"), level);
+  }
+  // Un agente de grupo sí: su zona la comprueba el lote.
+  assert.ok(toolsFor({ level: "design", export: false, remoteImages: false }, "designer", false, true).includes("jav_import_svg"));
+});
+
 test("permisos: agentes en paralelo (spec 021 · D5)", () => {
   const denied = ["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style"];
   const grouped = toolsFor({ level: "documents", export: true, remoteImages: false }, "designer", false, true);

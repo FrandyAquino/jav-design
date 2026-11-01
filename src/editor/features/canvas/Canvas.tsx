@@ -7,7 +7,7 @@ import type { Op } from "../../../core/operations/ops.ts";
 import { opsFromPatches } from "../../../core/operations/patchOps.ts";
 import { collectIds, locate } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../../core/model/types.ts";
-import { insertImages } from "../../state/actions.ts";
+import { insertDroppedFiles } from "../../state/importFiles.ts";
 import { pageById } from "../../../core/model/pages.ts";
 import { resolveColor } from "../../../core/render/resolve.ts";
 import { isLight } from "../../lib/color.ts";
@@ -645,7 +645,7 @@ export function Canvas() {
         }
         if (!e.dataTransfer.files.length) return;
         e.preventDefault();
-        void insertImages([...e.dataTransfer.files], toWorld(e.clientX, e.clientY));
+        void insertDroppedFiles([...e.dataTransfer.files], toWorld(e.clientX, e.clientY));
       }}
     >
       <div

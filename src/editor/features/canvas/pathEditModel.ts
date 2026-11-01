@@ -106,6 +106,8 @@ export function pathReplacement(node: JavNode, geometry: Record<string, unknown>
   const out: Record<string, unknown> = {};
   const src = node as unknown as Record<string, unknown>;
   for (const key of PATH_KEYS) if (src[key] !== undefined) out[key] = src[key];
+  // Una máscara rect/elipse sigue siéndolo al convertirse en trazado (spec 023 · D8).
+  if (src.mask !== undefined) out.mask = src.mask;
   return { ...out, ...geometry, id: node.id, type: "path", fillRule: "nonzero" };
 }
 

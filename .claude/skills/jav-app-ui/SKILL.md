@@ -6,6 +6,13 @@ user-invocable: false
 
 # UI de Jav Design (chrome del editor)
 
+## Importar SVG, recortar y máscaras (spec 023)
+
+- `CropBar` comparte la forma de `PenBar`: panel con borde, título 12 px, pista 11 px y un solo primario «Aplicar». Bajo 520 px la pista desaparece y «Restablecer» pasa a icono con `aria-label` y `data-tip`; debe caber en 400 px de canvas.
+- `CropLayer` usa la caja orientada del nodo y tiradores locales de 8 px, sin transiciones. La imagen completa se ve atenuada y la ventana a opacidad completa; las medidas permanecen horizontales.
+- Inspector de 320 px: «Recortar» / «Quitar recorte» en Imagen, y sección «Máscara» tras Posición y tamaño. Con `crop`, sustituye Ajuste por «Con recorte, el ajuste no se aplica.».
+- Capas: máscara con `SquareDashed` 12 px y sufijo «Máscara» 11 px. Motivos no disponibles en `aria-disabled` + `data-tip`; atajos en `aria-keyshortcuts`.
+
 Estética: herramienta profesional oscura, densa pero respirable, precisa. Referentes: Figma, Linear, Pencil. Nada decorativo: cada píxel de color comunica estado o jerarquía.
 
 ## Tokens (src/editor/styles.css → clases Tailwind)

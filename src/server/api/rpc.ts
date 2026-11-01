@@ -23,6 +23,7 @@ import { resolveAttachmentSources, type AttachmentSource } from "../storage/atta
 import { historyMessage, pageOpsIn, pageOpsMessage, variablePatchViolations, variablesMessage, zoneMessage, zoneViolations, type Zone } from "../../core/agents/zones.ts";
 import { guidelines } from "./guidelines.ts";
 import { createStyleRpc, READ_ONLY_MESSAGE } from "./styles.ts";
+import { createSvgRpc } from "./svgRpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 
 /**
@@ -383,8 +384,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     };
   };
 
-  return {
+  const rpc: Rpc = {
     ...createStyleRpc({ store, docId, exclusive, zoneOf: zoneFor, assertGroupDoc, readOnlyOf }),
+    // Spec 023 · D5: `importSvg` es un `insert` por este mismo `batch` (zonas, solo lectura, firma e historial).
+    ...createSvgRpc({ batch: (p) => rpc.batch!(p) }),
     async health() {
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
       return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };
@@ -720,4 +723,5 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       return { text: guidelines(str(p.topic, "topic")) };
     },
   };
+  return rpc;
 }

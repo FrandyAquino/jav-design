@@ -9,6 +9,7 @@ import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type Th
 import { googleFont } from "../render/googleFonts.ts";
 import { fmt as num } from "../model/path.ts";
 import { VECTOR_SVG_BASE, vectorRender, type VectorRender } from "../render/vector.ts";
+import { webkitMaskCss } from "../render/mask.ts";
 import { fontFaceCss, fontUsage, googleEntries, googleHref, isDocumentFamily } from "./fonts.ts";
 
 const LUCIDE_CDN = "https://unpkg.com/lucide@1.62.0/dist/umd/lucide.min.js";
@@ -54,6 +55,8 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   const concrete = node.type === "instance" ? expandInstance(doc, node) : node;
   if (!concrete) return `${indent}<!-- instancia sin componente: ${escapeHtml(node.id)} -->`;
   const css = nodeStyle(doc, concrete, parentLayout, modes);
+  // Grupo de máscara de imagen (spec 023 · D8): también con prefijo para navegadores sin `mask-*`.
+  if (concrete.type === "group" && css.maskImage !== undefined) Object.assign(css, webkitMaskCss(css));
   const own = applyTheme(doc, modes, concrete.theme);
   const name = concrete.name ? ` data-name="${escapeHtml(concrete.name)}"` : "";
   const href = linkOf(concrete);

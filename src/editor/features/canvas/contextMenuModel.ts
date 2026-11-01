@@ -4,6 +4,8 @@ import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { booleanProblem } from "../../../core/operations/booleanCheck.ts";
 import { isLocked } from "../../lib/doc.ts";
+import { cropProblem } from "../../state/cropActions.ts";
+import { maskKeys, maskState } from "../../state/maskActions.ts";
 import { sourceProblem, variantSource } from "../agent/launchModel.ts";
 import { variantOfNode } from "../agent/variantsModel.ts";
 
@@ -25,6 +27,8 @@ export type MenuAction =
   | "flipH"
   | "flipV"
   | "editPoints"
+  | "crop"
+  | "mask"
   | "flatten"
   | "union"
   | "subtract"
@@ -142,6 +146,8 @@ export function buildMenu(
     vector.push({ action: "editPoints", label: "Editar puntos", keys: "Enter", disabled: locked });
     if (node.type !== "path") vector.push({ action: "flatten", label: "Convertir en trazado", keys: "Meta+E", disabled: locked });
   }
+  // Recortar (spec 023 · D11): solo con una imagen; sin poder, el motivo en la opción.
+  if (node?.type === "image") vector.push({ action: "crop", label: "Recortar imagen", keys: "Enter", disabled: cropProblem(doc, node.id) ?? undefined });
   if (selection.length >= 2) {
     const problem = booleanProblem(doc, selection) ?? undefined;
     vector.push(
@@ -151,6 +157,13 @@ export function buildMenu(
       { action: "exclude", label: "Excluir selección", keys: "Alt+Shift+X", disabled: problem },
     );
   }
+  // Máscara (spec 023 · D11): alterna; sin poder, el motivo de `maskProblem` en la opción.
+  const mask = maskState(doc, selection);
+  vector.push(
+    mask.kind === "remove"
+      ? { action: "mask", label: "Quitar máscara", keys: maskKeys() }
+      : { action: "mask", label: "Usar como máscara", keys: maskKeys(), disabled: mask.problem ?? undefined },
+  );
   if (vector.length) sections.splice(3, 0, vector);
 
   const component: MenuItem[] = [];

@@ -1,4 +1,4 @@
-import { Check, Component, Copy } from "lucide-react";
+import { Check, Component, Copy, Crop } from "lucide-react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { modesAt } from "../../../core/render/theme.ts";
@@ -11,6 +11,7 @@ import { sendOps, showError, updateNode } from "../../services/net.ts";
 import { commitSize, setAbsolute } from "../../state/constraintActions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { enterPathEdit } from "../../state/vectorActions.ts";
+import { cropProblem, enterCrop, removeCrop } from "../../state/cropActions.ts";
 import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
@@ -19,6 +20,7 @@ import { AutoLayoutSection } from "./AutoLayoutSection.tsx";
 import { ConstraintsSection } from "./ConstraintsSection.tsx";
 import { EffectsSection } from "./EffectsSection.tsx";
 import { FillSection } from "./FillSection.tsx";
+import { MaskSection } from "./MaskSection.tsx";
 import { MultiInspector } from "./MultiInspector.tsx";
 import { PagePanel } from "./PagePanel.tsx";
 import { showAbsoluteSwitch, showConstraints } from "./layoutChildModel.ts";
@@ -97,7 +99,38 @@ function DesignTab() {
   return <NodeInspector key={id} id={id} node={node} />;
 }
 
-const ABSOLUTE_TIP = "Fuera del flujo del auto layout: se coloca con X e Y y no empuja a las demás capas";
+/** Fila «Recortar» / «Quitar recorte» de la sección Imagen (spec 023 · D7): el motivo, si no se puede, va en el botón. */
+function CropRow({ id, cropped }: { id: string; cropped: boolean }) {
+  const doc = useEditor((s) => s.doc);
+  const cropping = useEditor((s) => s.crop?.id === id);
+  const problem = doc ? cropProblem(doc, id) : null;
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        aria-disabled={problem || cropping ? true : undefined}
+        aria-keyshortcuts="Enter"
+        data-tip={problem ?? undefined}
+        onClick={() => {
+          if (!problem && !cropping) enterCrop(id);
+        }}
+        className={`inline-flex h-7 items-center gap-1.5 rounded-md bg-field px-2.5 text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none ${
+          problem || cropping ? "cursor-not-allowed opacity-40" : "hover:bg-panel-hi"
+        }`}
+      >
+        <Crop size={13} aria-hidden />
+        Recortar
+      </button>
+      {cropped && (
+        <button type="button" onClick={() => removeCrop(id)} className="rounded-sm text-[11px] text-accent-soft hover:underline">
+          Quitar recorte
+        </button>
+      )}
+    </div>
+  );
+}
+
+const ABSOLUTE_TIP ="Fuera del flujo del auto layout: se coloca con X e Y y no empuja a las demás capas";
 const GROUP_SIZE_TIP = "Cambiar el tamaño escala su contenido";
 
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
@@ -177,6 +210,8 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         <TransformRow id={id} node={node} />
       </Section>
 
+      <MaskSection id={id} node={node} />
+
       {vector && <VectorSection id={id} node={node} onEditPoints={() => enterPathEdit(id)} />}
 
       {source && showConstraints(doc, id) && <ConstraintsSection id={id} node={source} />}
@@ -202,12 +237,17 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {node.type === "image" && (
         <Section title="Imagen">
           <TextInput value={node.src ?? ""} placeholder="https://…" onCommit={(v) => commit({ src: v })} />
-          <Segmented
-            label="Ajuste de la imagen"
-            value={node.fit ?? "cover"}
-            onChange={(v) => commit({ fit: v === "cover" ? null : v })}
-            options={FIT_OPTIONS.map((o) => ({ value: o.value, label: o.label, title: o.tip }))}
-          />
+          {node.crop ? (
+            <p className="text-[11px] leading-snug text-muted">Con recorte, el ajuste no se aplica.</p>
+          ) : (
+            <Segmented
+              label="Ajuste de la imagen"
+              value={node.fit ?? "cover"}
+              onChange={(v) => commit({ fit: v === "cover" ? null : v })}
+              options={FIT_OPTIONS.map((o) => ({ value: o.value, label: o.label, title: o.tip }))}
+            />
+          )}
+          <CropRow id={id} cropped={!!node.crop} />
         </Section>
       )}
 

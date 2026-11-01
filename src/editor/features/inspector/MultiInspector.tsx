@@ -1,6 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2 } from "lucide-react";
+import { SquareDashed, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2 } from "lucide-react";
 import type { BlendMode, NodeProps } from "../../../core/model/types.ts";
+import { maskProblem } from "../../../core/operations/mask.ts";
+import { maskKeys, useAsMask } from "../../state/maskActions.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { deleteSelection } from "../../state/actions.ts";
 import { commitSizeMany, updateMany } from "../../state/constraintActions.ts";
@@ -13,6 +15,29 @@ import { MIXED, MIXED_LABEL, multiState, placeholderOf, sharedNumber, sharedRadi
 import { BLEND_OPTIONS } from "./paintModel.ts";
 import { formatRotation, parseRotation, rotationOf, rotationProp, stepRotation } from "./rotationInput.ts";
 import { weightOptions } from "./textSectionModel.ts";
+
+/**
+ * «Usar como máscara» (spec 023): sin poder sigue enfocable (`aria-disabled`) y dice el motivo; activarlo no hace nada.
+ * `h-8` como «Borrar selección», el botón a todo el ancho que tiene justo debajo.
+ */
+function UseMaskButton({ problem }: { problem: string | null }) {
+  return (
+    <button
+      type="button"
+      aria-keyshortcuts={maskKeys()}
+      aria-disabled={problem ? true : undefined}
+      data-tip={problem ?? undefined}
+      onClick={() => {
+        if (!problem) useAsMask();
+      }}
+      className={`flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none ${
+        problem ? "cursor-not-allowed opacity-40" : "hover:bg-panel-hi"
+      }`}
+    >
+      <SquareDashed size={13} aria-hidden /> Usar como máscara
+    </button>
+  );
+}
 
 const WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 type Align = NonNullable<NodeProps["textAlign"]>;
@@ -55,6 +80,7 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
         </p>
         <AlignRow />
         {hasBooleanShapes(doc, ids) && <BooleanRow />}
+        <UseMaskButton problem={maskProblem(doc, selected)} />
         <button
           type="button"
           className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi motion-reduce:transition-none"

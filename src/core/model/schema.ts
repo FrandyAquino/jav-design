@@ -7,6 +7,8 @@ import { disallowedGroupKeys, groupPropProblem } from "./group.ts";
 import { isPathDataError, parsePathData } from "./path.ts";
 import { disallowedVectorKeys, MAX_COORD, MAX_PATH_DATA, MAX_PATH_POINTS, MAX_POINT_COUNT, MAX_SUBPATHS, MIN_INNER_RADIUS, MIN_POINT_COUNT, pathPointTotal, vectorPropProblem } from "./vector.ts";
 import { walk } from "./tree.ts";
+import { isValidCrop } from "./crop.ts";
+import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withoutMask } from "./mask.ts";
 import { BLEND_MODES } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
@@ -240,6 +242,8 @@ const INNER_RADIUS_MESSAGE = `innerRadius: entre ${MIN_INNER_RADIUS} y 1 (fracci
 const ARROW_MESSAGE = "usa none, line, triangle, circle, diamond o bar";
 const arrowHead = z.enum(["none", "line", "triangle", "circle", "diamond", "bar"], { error: ARROW_MESSAGE });
 
+const cropNumber = z.number({ error: CROP_RANGE_MESSAGE }).finite(CROP_RANGE_MESSAGE);
+
 export const propsShape = {
   name: z.string(),
   x: z.number(),
@@ -305,6 +309,12 @@ export const propsShape = {
   strokeJoin: z.enum(["miter", "round", "bevel"], { error: "strokeJoin: usa miter, round o bevel" }),
   startArrow: arrowHead,
   endArrow: arrowHead,
+  // Spec 023 · D6/D8: el tipo lo comprueba cropMaskPropProblem (crop solo en image; mask en formas e imágenes).
+  crop: z
+    .object({ x: cropNumber, y: cropNumber, w: cropNumber, h: cropNumber }, { error: CROP_RANGE_MESSAGE })
+    .strict()
+    .refine(isValidCrop, CROP_RANGE_MESSAGE),
+  mask: z.boolean(),
 };
 
 type PropKey = keyof typeof propsShape;
@@ -393,12 +403,14 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (children && type !== "frame" && type !== "group") {
     throw new JavValidationError(`${where}: solo los frames y los grupos pueden tener children (tipo "${type}")`);
   }
+  const cropMask = cropMaskPropProblem(type, rest);
+  if (cropMask) throw new JavValidationError(`${where}: ${cropMask}`);
   if (type === "group") {
     const problem = groupPropProblem(rest);
     if (problem) throw new JavValidationError(`${where}: ${problem}`);
   }
   if (type !== "group") {
-    const problem = vectorPropProblem(type, rest);
+    const problem = vectorPropProblem(type, withoutMask(rest));
     if (problem) throw new JavValidationError(`${where}: ${problem}`);
   }
   if (type === "path" && !stored && rest.paths === undefined) {
@@ -740,7 +752,8 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     const target = node as unknown as Record<string, unknown>;
     clean(target, node.id);
     if (node.type === "group") dropKeys(target, disallowedGroupKeys(node), node.id);
-    else dropKeys(target, disallowedVectorKeys(node.type, node), node.id);
+    else dropKeys(target, disallowedVectorKeys(node.type, withoutMask(node)), node.id);
+    dropKeys(target, disallowedCropMaskKeys(node.type, node), node.id);
     repairNodeTheme(doc.themes, node, node.id, dropped);
     for (const [child, patch] of Object.entries(node.overrides ?? {})) {
       clean(patch, `${node.id}/${child}`);
@@ -968,8 +981,10 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
     for (const [child, patch] of Object.entries(parsed.overrides ?? {})) {
       checkTheme(patch.theme, `${path}.overrides.${child}`);
       const childType = overrideTarget(typeOf, child);
-      const problem = childType && childType !== "group" ? vectorPropProblem(childType, patch) : null;
+      const problem = childType && childType !== "group" ? vectorPropProblem(childType, withoutMask(patch)) : null;
       if (problem) throw new JavValidationError(`${path}.overrides.${child}: ${problem}`);
+      const cropMask = childType ? cropMaskPropProblem(childType, patch) : null;
+      if (cropMask) throw new JavValidationError(`${path}.overrides.${child}: ${cropMask}`);
     }
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
   };

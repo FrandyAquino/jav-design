@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { maskKeys } from "../state/maskActions.ts";
 import { useEditor } from "../state/store.ts";
 import { formatShortcut, isMac } from "../ui/tooltipModel.ts";
 
@@ -40,7 +41,9 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
       ["Renombrar capa", [{ aria: "F2" }]],
       ["Editar texto", [{ text: "Doble clic" }]],
       ["Editar puntos", [{ aria: "Enter" }]],
+      ["Recortar imagen", [{ aria: "Enter" }, { text: "Doble clic" }]],
       ["Convertir en trazado", [{ aria: "Meta+E" }]],
+      ["Usar como máscara · quitar máscara", [{ aria: maskKeys() }]],
       ["Unir · restar · intersecar · excluir", [{ aria: "Alt+Shift+U" }, { aria: "Alt+Shift+S" }, { aria: "Alt+Shift+I" }, { aria: "Alt+Shift+X" }]],
       ["Mover 1 px · 10 px", [{ text: "Flechas" }, { text: "⇧ Flechas" }]],
       ["Redimensionar con proporción · desde el centro", [{ text: "⇧ al arrastrar un tirador" }, { text: `${isMac() ? "⌥" : "Alt"} al arrastrar un tirador` }]],
@@ -58,6 +61,16 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
       ["Cortar tramo", [{ text: `${isMac() ? "⌥" : "Alt"} clic` }]],
       ["Romper simetría del manejador", [{ text: `${isMac() ? "⌥" : "Alt"} al arrastrar` }]],
       ["Salir", [{ aria: "Enter" }, { aria: "Escape" }]],
+    ],
+  },
+  {
+    title: "Recortar",
+    items: [
+      ["Mover la imagen", [{ text: "Arrastrar dentro" }, { text: "Flechas" }]],
+      ["Mantener proporción", [{ text: "⇧ al arrastrar un tirador" }]],
+      ["Desde el centro", [{ text: `${isMac() ? "⌥" : "Alt"} al arrastrar un tirador` }]],
+      ["Aplicar", [{ aria: "Enter" }]],
+      ["Cancelar", [{ aria: "Escape" }]],
     ],
   },
   {
