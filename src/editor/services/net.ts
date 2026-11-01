@@ -1,14 +1,15 @@
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import type { LaunchSpec } from "../../core/agents/group.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
-import type { AgentProvider, AgentRole, AttachmentType, ChatAttachment, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
+import { isAttachmentSource, type AgentProvider, type AgentRole, type AttachmentSource, type AttachmentType, type ChatAttachment, type ChatThread, type ProviderInfo } from "../../core/agents/chat.ts";
+import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { applyDocumentDelta, type DocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
-import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo } from "../state/store.ts";
+import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo, type SkillsState } from "../state/store.ts";
 import { pushToast } from "../state/toasts.ts";
 
 type ServerMessage =
@@ -28,6 +29,9 @@ type ServerMessage =
   | { type: "agent:group"; groupId: string; origin: "mcp"; by: string; count: number; threadIds: string[] }
   | { type: "agent:judging"; ref: string; threadId: string }
   | { type: "agent:picked"; ref: string; groupId: string; threadId: string; zoneId: string; action: PickAction; archived: number; deleted: number }
+  | { type: "agent:queued"; ref: string; threadId: string; queueId: string }
+  | { type: "agent:skills"; skills: SkillInfo[]; dir: string; errors: SkillError[] }
+  | { type: "agent:reverted"; ref: string; threadId: string; checkpointId: string; reverted: number; conflicts: RevertConflict[] }
   | { type: "presence"; entry: Omit<AgentPresence, "at"> }
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string };
 
@@ -180,7 +184,13 @@ export function onAgentError(listener: AgentErrorListener): () => void {
   return () => agentErrorListeners.delete(listener);
 }
 
-/** Envía un mensaje al agente. Devuelve el `ref` con el que el servidor confirma (`agent:started`) o falla (`agent:error`). */
+/** Con el hilo trabajando: `queue` lo deja en cola (por defecto en el servidor) e `interrupt` corta el turno y lo envía ya. */
+export type Delivery = "queue" | "interrupt";
+
+/**
+ * Envía un mensaje al agente. Devuelve el `ref` con el que el servidor confirma (`agent:started`, o `agent:queued`
+ * si quedó en cola) o falla (`agent:error`). Con el hilo parado, `delivery` se ignora (envío normal).
+ */
 export function sendToAgent(input: {
   threadId: string | null;
   provider: AgentProvider;
@@ -192,6 +202,9 @@ export function sendToAgent(input: {
   attachments?: ChatAttachment[];
   /** Nombres propios ya validados (`parseAgentNames`); vacío = los del banco. */
   agentNames?: string[];
+  /** Skill elegida con `/` (solo el nombre: el servidor lee el cuerpo al enviar). Spec 020 · D4. */
+  skill?: string;
+  delivery?: Delivery;
 }): string {
   pendingRef = Math.random().toString(36).slice(2);
   // Del adjunto solo viajan id, nombre y origen: tipo y medidas los deriva el servidor del disco.
@@ -209,7 +222,7 @@ export function sendToAgent(input: {
 export async function uploadAttachment(
   blob: Blob,
   name: string,
-  source: "upload" | "capture" = "upload",
+  source: AttachmentSource = "upload",
   type?: AttachmentType,
 ): Promise<ChatAttachment> {
   const fail = (reason: string) => new Error(`No se pudo adjuntar «${name}»: ${reason}`);
@@ -217,7 +230,9 @@ export async function uploadAttachment(
   try {
     // El servidor exige un Content-Type de imagen; `blob.type` puede venir vacío, así que manda el tipo detectado.
     const detected = type ?? (await sniffType(blob));
-    res = await fetch(`/api/attachments?name=${encodeURIComponent(name)}&source=${source}`, {
+    // Lista blanca también aquí: el valor acaba en la URL.
+    const origin = isAttachmentSource(source) ? source : "upload";
+    res = await fetch(`/api/attachments?name=${encodeURIComponent(name)}&source=${origin}`, {
       method: "POST",
       headers: { "x-jav-client": "editor", "Content-Type": detected ? `image/${detected}` : blob.type || "application/octet-stream" },
       body: blob,
@@ -243,6 +258,60 @@ async function sniffType(blob: Blob): Promise<AttachmentType | null> {
   }
 }
 export const stopAgent = (threadId: string) => send({ type: "agent:stop", threadId });
+
+// ── Chat más completo (spec 020) ──
+
+type AgentQueuedListener = (ref: string, threadId: string, queueId: string) => void;
+const agentQueuedListeners = new Set<AgentQueuedListener>();
+/** Un `agent:send` con el hilo trabajando quedó en cola (D5). La cola en sí llega con el hilo (`agent:thread`). */
+export function onAgentQueued(listener: AgentQueuedListener): () => void {
+  agentQueuedListeners.add(listener);
+  return () => agentQueuedListeners.delete(listener);
+}
+
+export type QueueAction = "remove" | "now" | "resume";
+/**
+ * Cola de un hilo (D5): `remove` quita `queueId`, `now` interrumpe y envía `queueId` ya, `resume` reanuda una cola
+ * en pausa (envía el primero). La respuesta es el hilo actualizado (`agent:thread`); un rechazo llega como `error`.
+ */
+export function queueAction(threadId: string, action: "resume"): void;
+export function queueAction(threadId: string, action: "remove" | "now", queueId: string): void;
+export function queueAction(threadId: string, action: QueueAction, queueId?: string): void {
+  send({ type: "agent:queue", threadId, action, ...(queueId ? { queueId } : {}) });
+}
+
+/**
+ * Pide la lista de skills para el menú `/` (D4). La respuesta (`agent:skills`, solo a este editor) se guarda en
+ * `useEditor().skills`; hasta entonces queda la última conocida (o `null`). Devuelve false sin conexión.
+ */
+export function requestSkills(): boolean {
+  if (socket?.readyState !== WebSocket.OPEN) return false;
+  send({ type: "agent:skills" });
+  return true;
+}
+
+/** Capa de un punto de control que se quedó como estaba al deshacer (D7). */
+export interface RevertConflict {
+  id: string;
+  name: string;
+  reason: string;
+}
+
+/** Respuesta de `agent:reverted`: cuántas unidades se restauraron y cuáles no. */
+export interface RevertedCheckpoint {
+  threadId: string;
+  checkpointId: string;
+  reverted: number;
+  conflicts: RevertConflict[];
+}
+
+type AgentRevertedListener = (ref: string, result: RevertedCheckpoint) => void;
+const agentRevertedListeners = new Set<AgentRevertedListener>();
+/** Cualquier `agent:reverted` (con su `ref`); quien pidió el deshacer ya lo recibe en la promesa de `revertCheckpoint`. */
+export function onAgentReverted(listener: AgentRevertedListener): () => void {
+  agentRevertedListeners.add(listener);
+  return () => agentRevertedListeners.delete(listener);
+}
 
 // ── Varios agentes (spec 017 · D12) ──
 
@@ -276,13 +345,16 @@ export interface PickedVariant {
 }
 
 interface PendingVariant {
-  /** `agent:judging` / `agent:picked`: solo la respuesta del tipo pedido cierra la promesa. */
-  kind: "judge" | "pick";
+  /** `agent:judging` / `agent:picked` / `agent:reverted`: solo la respuesta del tipo pedido cierra la promesa. */
+  kind: "judge" | "pick" | "revert";
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
-/** `agent:judge` / `agent:pickVariant` sin respuesta, por `ref`. Su `agent:error` (mismo `ref`) las rechaza. */
+/**
+ * `agent:judge` / `agent:pickVariant` / `agent:revert` sin respuesta, por `ref`. Su `agent:error` (mismo `ref`) las
+ * rechaza; también perder la conexión (`onclose`) o cerrarla (`dispose`): la respuesta ya no puede llegar.
+ */
 const pendingVariants = new Map<string, PendingVariant>();
 /** El lote de elegir es un paso del documento; lanzar al Crítico, reservar un nombre: ninguno tarda tanto. */
 const VARIANT_TIMEOUT_MS = 30_000;
@@ -297,6 +369,8 @@ function settleVariant(ref: string, kind: PendingVariant["kind"] | null, result:
   return true;
 }
 
+const REQUEST_TYPE: Record<PendingVariant["kind"], string> = { judge: "agent:judge", pick: "agent:pickVariant", revert: "agent:revert" };
+
 function requestVariant<T>(kind: PendingVariant["kind"], body: Record<string, unknown>, late: string): Promise<T> {
   if (socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor"));
   const ref = Math.random().toString(36).slice(2);
@@ -307,7 +381,7 @@ function requestVariant<T>(kind: PendingVariant["kind"], body: Record<string, un
       reject,
       timer: setTimeout(() => settleVariant(ref, null, { ok: false, error: new Error(late) }), VARIANT_TIMEOUT_MS),
     });
-    send({ type: kind === "judge" ? "agent:judge" : "agent:pickVariant", ref, ...body });
+    send({ type: REQUEST_TYPE[kind], ref, ...body });
   });
 }
 
@@ -326,6 +400,13 @@ export const judgeVariants = (groupId: string): Promise<{ threadId: string }> =>
 export const pickVariant = (groupId: string, zoneId: string, action: PickAction): Promise<PickedVariant> =>
   requestVariant("pick", { groupId, zoneId, action }, "El servidor no confirmó la elección a tiempo.");
 
+/**
+ * «Deshacer lo que hizo Nova» (D7): un solo commit firmado «Tú» en el servidor. Resuelve con `agent:reverted` y
+ * rechaza con el mensaje de `agent:error` (hilo trabajando, otro documento abierto, conflicto de commits…).
+ */
+export const revertCheckpoint = (threadId: string, checkpointId: string): Promise<RevertedCheckpoint> =>
+  requestVariant("revert", { threadId, checkpointId }, "El servidor no confirmó el deshacer a tiempo.");
+
 /** Detiene a todos los agentes de un grupo que sigan trabajando. Detener a uno es `stopAgent`. */
 export const stopGroup = (groupId: string) => send({ type: "agent:stopGroup", groupId });
 
@@ -337,6 +418,42 @@ const UNNAMED_SIGNER = "Jav Agent";
 export function externalGroupMessage(by: string, count: number): string {
   const who = by.trim();
   return `${who && who !== UNNAMED_SIGNER ? who : "Un agente externo"} lanzó ${agentsWord(count)}`;
+}
+
+const isText = (x: unknown): x is string => typeof x === "string";
+const count = (n: unknown) => (Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : 0);
+
+/** Lista de skills del servidor con forma comprobada (lo que no encaja se descarta). */
+export function parseSkillsMessage(msg: { skills?: unknown; dir?: unknown; errors?: unknown }): SkillsState {
+  const list = (Array.isArray(msg.skills) ? msg.skills : []).flatMap((s: unknown): SkillInfo[] => {
+    const r = s as Partial<SkillInfo> | null;
+    return r && isText(r.name) && r.name && (r.source === "jav" || r.source === "user")
+      ? [{ name: r.name, description: isText(r.description) ? r.description : "", source: r.source }]
+      : [];
+  });
+  const errors = (Array.isArray(msg.errors) ? msg.errors : []).flatMap((e: unknown): SkillError[] => {
+    const r = e as Partial<SkillError> | null;
+    return r && isText(r.name) && isText(r.message) ? [{ name: r.name, message: r.message }] : [];
+  });
+  return { list, dir: isText(msg.dir) ? msg.dir : "", errors };
+}
+
+/** Conflictos de `agent:reverted` con forma comprobada. */
+function parseConflicts(raw: unknown): RevertConflict[] {
+  return (Array.isArray(raw) ? raw : []).flatMap((c: unknown): RevertConflict[] => {
+    const r = c as Partial<RevertConflict> | null;
+    return r && isText(r.id) ? [{ id: r.id, name: isText(r.name) ? r.name : r.id, reason: isText(r.reason) ? r.reason : "" }] : [];
+  });
+}
+
+/** Rechaza todo lo que espera respuesta del servidor: la conexión se perdió o se cerró y no llegará. */
+function rejectPending() {
+  for (const ref of [...pendingFonts.keys()]) {
+    settleFonts(ref, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar las fuentes.") });
+  }
+  for (const ref of [...pendingVariants.keys()]) {
+    settleVariant(ref, null, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar.") });
+  }
 }
 
 function openThread(threadId: string | undefined) {
@@ -451,7 +568,6 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "agent:picked": {
       if (typeof msg.threadId !== "string" || typeof msg.zoneId !== "string") return;
-      const count = (n: unknown) => (Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : 0);
       const value: PickedVariant = {
         groupId: msg.groupId,
         threadId: msg.threadId,
@@ -461,6 +577,20 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         deleted: count(msg.deleted),
       };
       settleVariant(msg.ref, "pick", { ok: true, value });
+      return;
+    }
+    case "agent:queued":
+      if (!isText(msg.ref) || !isText(msg.threadId) || !isText(msg.queueId)) return;
+      for (const listener of agentQueuedListeners) listener(msg.ref, msg.threadId, msg.queueId);
+      return;
+    case "agent:skills":
+      useEditor.setState({ skills: parseSkillsMessage(msg) });
+      return;
+    case "agent:reverted": {
+      if (!isText(msg.threadId) || !isText(msg.checkpointId)) return;
+      const value: RevertedCheckpoint = { threadId: msg.threadId, checkpointId: msg.checkpointId, reverted: count(msg.reverted), conflicts: parseConflicts(msg.conflicts) };
+      settleVariant(msg.ref, "revert", { ok: true, value });
+      for (const listener of agentRevertedListeners) listener(msg.ref, value);
       return;
     }
     case "agent:launched":
@@ -551,12 +681,7 @@ export function connect() {
       if (stopped || socket !== ws) return;
       clearTimeout(snapshotTimer);
       useEditor.setState({ connected: false });
-      for (const ref of [...pendingFonts.keys()]) {
-        settleFonts(ref, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar las fuentes.") });
-      }
-      for (const ref of [...pendingVariants.keys()]) {
-        settleVariant(ref, null, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar.") });
-      }
+      rejectPending();
       retry = setTimeout(open, 1200);
     };
   };
@@ -567,6 +692,8 @@ export function connect() {
     clearTimeout(snapshotTimer);
     current.onopen = current.onmessage = current.onclose = null;
     current.close();
+    // Sin `onclose` (se acaba de quitar), nadie más las rechazaría: esperarían a su temporizador.
+    rejectPending();
     if (socket === current) {
       socket = null;
       useEditor.setState({ connected: false });

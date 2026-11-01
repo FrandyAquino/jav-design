@@ -63,6 +63,15 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
     ],
   },
   {
+    title: "Agente",
+    items: [
+      ["Enviar · nueva línea", [{ aria: "Enter" }, { aria: "Shift+Enter" }]],
+      ["Skills (al principio del mensaje)", [{ text: "/" }]],
+      ["Poner en cola con el agente trabajando", [{ aria: "Enter" }]],
+      ["Interrumpir y enviar ya", [{ aria: "Meta+Enter" }]],
+    ],
+  },
+  {
     title: "Vista",
     items: [
       ["Zoom", [{ text: `${isMac() ? "⌘" : "Ctrl"} + rueda` }, { aria: "Meta+Plus" }, { aria: "Meta+Minus" }]],

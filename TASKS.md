@@ -95,14 +95,14 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Elegir una (las demás se archivan o se borran) y seguir iterando sobre ella (spec 019).
 - [x] El Crítico puede puntuar las variantes y recomendar una (spec 019).
 
-### 2.3 Chat más completo · `editor` `server`
-- [ ] Uso de contexto, tokens y coste estimado por conversación.
-- [ ] Notificación al terminar un encargo (también del sistema en escritorio).
-- [ ] Comandos `/` con skills (y skills propias del usuario).
-- [ ] Cola de mensajes mientras el agente trabaja, e interrumpir con cambio de rumbo.
-- [ ] Captura automática de la selección como contexto visual del turno.
-- [ ] "Deshacer todo lo que hizo el agente" en un encargo (punto de control).
-- [ ] Compositor: arreglar el selector de modelo recortado ("So…") en paneles estrechos.
+### 2.3 Chat más completo · `editor` `server` · pendiente de commit, spec 020
+- [x] Uso de contexto, tokens y coste estimado por conversación. (pendiente de commit, spec 020)
+- [x] Notificación al terminar un encargo (también del sistema en escritorio). (pendiente de commit, spec 020)
+- [x] Comandos `/` con skills (y skills propias del usuario). (pendiente de commit, spec 020)
+- [x] Cola de mensajes mientras el agente trabaja, e interrumpir con cambio de rumbo. (pendiente de commit, spec 020)
+- [x] Captura automática de la selección como contexto visual del turno. (pendiente de commit, spec 020)
+- [x] "Deshacer todo lo que hizo el agente" en un encargo (punto de control). (pendiente de commit, spec 020)
+- [x] Compositor: arreglar el selector de modelo recortado ("So…") en paneles estrechos. (pendiente de commit, spec 020)
 
 ### 2.4 Estilos predefinidos · `server` `core` · hecho en 1de1771
 - [x] Catálogo de estilos visuales (arquetipos: editorial, técnico, bento, dashboard…) que el agente consulta y aplica.

@@ -1,4 +1,5 @@
-import type { AgentRole, ChatItem, ChatThread } from "../../core/agents/chat.ts";
+import type { AgentProvider, AgentRole, ChatItem, ChatThread, ThreadUsage } from "../../core/agents/chat.ts";
+import { applyClaudeUsage, applyCodexUsage, usageOf } from "../../core/agents/usage.ts";
 
 // Traduce los streams de `claude -p --output-format stream-json` y `codex exec --json` a la conversación.
 
@@ -55,8 +56,41 @@ function resultText(content: unknown): string {
 
 export type Json = Record<string, any>;
 
-/** Aplica una línea de `claude -p --output-format stream-json` a la conversación. */
-export function applyClaudeEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui") {
+/**
+ * Estado de un proceso del CLI que no se guarda en el hilo (spec 020 · D1): ids de mensaje de Claude ya contados
+ * (un mensaje con varios bloques llega repetido con el mismo `usage`) y llamadas a herramientas del turno de Codex
+ * (para estimar el contexto). Uno por proceso: al lanzar otro, otro estado.
+ */
+export interface StreamState {
+  seen: Set<string>;
+  calls: number;
+}
+
+export const newStreamState = (): StreamState => ({ seen: new Set(), calls: 0 });
+
+/** Escribe el uso nuevo solo si cambió: un evento sin uso no migra ni toca `thread.usage`. */
+function setUsage(thread: ChatThread, base: ThreadUsage | undefined, next: ThreadUsage | undefined) {
+  if (next && next !== base) thread.usage = next;
+}
+
+/**
+ * Aplicador de eventos para un proceso: `const apply = streamApplier(thread.provider)` al lanzar y
+ * `apply(thread, ev, role)` por línea. Guarda su propio `StreamState`.
+ */
+export function streamApplier(provider: AgentProvider): (thread: ChatThread, ev: Json, role: AgentRole) => void {
+  const state = newStreamState();
+  return provider === "claude" ? (t, ev, role) => applyClaudeEvent(t, ev, role, state) : (t, ev, role) => applyCodexEvent(t, ev, role, state);
+}
+
+/**
+ * Aplica una línea de `claude -p --output-format stream-json` a la conversación y a `thread.usage`.
+ * `state` debe ser el mismo durante todo el proceso (sin él, los bloques repetidos de un mensaje cuentan de más).
+ */
+export function applyClaudeEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui", state: StreamState = newStreamState()) {
+  if (ev?.type === "assistant" || ev?.type === "result") {
+    const base = usageOf(thread);
+    setUsage(thread, base, applyClaudeUsage(base, ev, role, state.seen));
+  }
   switch (ev.type) {
     case "system":
       if (ev.subtype === "init" && ev.session_id) thread.sessions[role] = ev.session_id;
@@ -77,20 +111,34 @@ export function applyClaudeEvent(thread: ChatThread, ev: Json, role: AgentRole =
       return;
     case "result":
       if (ev.session_id) thread.sessions[role] = ev.session_id;
-      if (typeof ev.total_cost_usd === "number") thread.costUsd = (thread.costUsd ?? 0) + ev.total_cost_usd;
       if (ev.is_error) push(thread, { kind: "error", text: String(ev.result || ev.subtype || "el agente terminó con error") });
       return;
   }
 }
 
-/** Aplica una línea de `codex exec --json` a la conversación. */
-export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui") {
+/**
+ * Aplica una línea de `codex exec --json` a la conversación y a `thread.usage`. `turn.completed` trae el acumulado
+ * del hilo de Codex: se pasa con su sesión (`thread_id` de `thread.started`) y las llamadas al modelo del turno
+ * (herramientas + 1), nunca se suma a lo anterior.
+ */
+export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui", state: StreamState = newStreamState()) {
   const item = ev.item as Json | undefined;
   switch (ev.type) {
     case "thread.started":
       thread.sessions[role] = ev.thread_id;
       return;
+    case "turn.started":
+      state.calls = 0;
+      return;
+    case "turn.completed": {
+      const session = thread.sessions[role];
+      const base = usageOf(thread);
+      setUsage(thread, base, applyCodexUsage(base, ev, role, { ...(typeof session === "string" ? { session } : {}), calls: state.calls + 1 }));
+      state.calls = 0;
+      return;
+    }
     case "item.started":
+      if (item?.type === "mcp_tool_call" || item?.type === "command_execution") state.calls++;
       if (item?.type === "mcp_tool_call") {
         push(thread, { kind: "tool", tool: item.tool, text: toolSummary(item.tool, item.arguments), status: "running", ref: item.id });
       } else if (item?.type === "command_execution") {

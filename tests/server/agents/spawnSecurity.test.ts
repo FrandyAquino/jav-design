@@ -267,9 +267,10 @@ test("agent:send no cuela `group` ni `agentName`: el hilo nuevo no tiene zona ni
     const victim = ctx.runner.threads.get(g.agents[0]!.threadId)!;
     const received: SendInput[] = [];
     const agents = Object.create(ctx.runner) as TestRunner;
-    agents.send = async (input: SendInput) => {
+    // messages.ts usa `submit` (spec 020 · D5: puede responder `agent:queued`).
+    agents.submit = async (input: SendInput) => {
       received.push(input);
-      return ctx.runner.send(input);
+      return ctx.runner.submit(input);
     };
     const handle = createEditorMessageHandler({ hub: {} as unknown as EditorHub, rpc: ctx.base, store: ctx.store, agents, launcher: ctx.launcher });
     const ws = { send: () => {} } as unknown as WebSocket;

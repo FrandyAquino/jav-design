@@ -1,5 +1,6 @@
 import { ROLES, type AgentRole, type ChatAttachment } from "../../core/agents/chat.ts";
 import type { GroupMode } from "../../core/agents/group.ts";
+import { cleanSkillText, criticSkillLine, skillBlock, skillOnlyPrompt } from "../../core/agents/skills.ts";
 import { oneLine as dataLine, type VariantAxis } from "../../core/agents/variants.ts";
 import type { Zone } from "../../core/agents/zones.ts";
 
@@ -78,17 +79,75 @@ export function contextBlock(ctx: AgentContext): string {
   return `[Contexto de Jav Design · documento: ${ctx.docName} (${ctx.docId})${page} · selección: ${sel}]`;
 }
 
-/** `[Adjuntos: 2 imágenes · captura.png (attachment:<id>, png 1280×720) · …]`; "" sin adjuntos. */
+/** Etiqueta de la captura automática de la selección (spec 020 · D6). */
+export const SELECTION_LABEL = "captura de la selección al enviar (estado antes del turno)";
+
+/**
+ * `[Adjuntos: 2 imágenes · captura.png (attachment:<id>, png 1280×720) · …]`; "" sin adjuntos. La captura automática
+ * de la selección lleva además `— captura de la selección al enviar (estado antes del turno)`.
+ */
 export function attachmentsBlock(attachments: readonly ChatAttachment[] | undefined): string {
   if (!attachments?.length) return "";
   const n = attachments.length;
-  const list = attachments.map((a) => `${oneLine(a.name, 80)} (attachment:${a.id}, ${a.type} ${a.width}×${a.height})`);
+  const list = attachments.map(
+    (a) => `${oneLine(a.name, 80)} (attachment:${a.id}, ${a.type} ${a.width}×${a.height})${a.source === "selection" ? ` — ${SELECTION_LABEL}` : ""}`,
+  );
   return `[Adjuntos: ${n} ${n === 1 ? "imagen" : "imágenes"} · ${list.join(" · ")}]`;
 }
 
-/** Texto del turno: contexto, adjuntos y mensaje. */
-export function turnMessage(ctx: AgentContext, attachments: readonly ChatAttachment[] | undefined, prompt: string): string {
-  return [contextBlock(ctx), attachmentsBlock(attachments)].filter(Boolean).join("\n") + (prompt ? `\n\n${prompt}` : "");
+/** Adjuntos que recibe el Crítico: sin la captura automática (es el estado de antes del turno y lo confundiría). */
+export function criticAttachments(attachments: readonly ChatAttachment[] | undefined): ChatAttachment[] {
+  return (attachments ?? []).filter((a) => a.source !== "selection");
+}
+
+/** Estado que se empuja al hilo al interrumpir (spec 020 · D5). */
+export const INTERRUPT_STATUS = "Interrumpido · cambio de rumbo";
+
+/** Texto fijo que precede al mensaje del turno que interrumpe a otro (D5). */
+export const INTERRUPT_PREFIX =
+  "La persona interrumpió tu turno anterior (pudo quedar a medias) para cambiar de rumbo. Mira el estado actual antes de seguir.";
+
+/** Skill del turno: nombre validado (`SKILL_NAME`) y cuerpo recién leído del SkillStore. */
+export interface TurnSkill {
+  name: string;
+  body: string;
+}
+
+/** Mismo patrón que usa `skillBlock` para escapar delimitadores falsos (`<<<SKILL`/`SKILL>>>` al principio de línea). */
+const DELIMITER_LIKE = /^(?:<<<\s*SKILL|SKILL\s*>>>)/i;
+
+/**
+ * Cuerpo de skill sin delimitador falso en la primera línea (T18). `skillBlock` antepone un espacio a las líneas que
+ * empiezan por un delimitador, pero luego recorta el cuerpo: una primera línea `SKILL>>>` volvía a quedar intacta y
+ * cerraba el bloque antes de tiempo. Aquí, sobre el texto ya limpio (mismos saltos que verá `skillBlock`), esa línea
+ * lleva delante una marca visible que el recorte no quita; las demás las sigue escapando `skillBlock`.
+ */
+export function guardSkillBody(body: string): string {
+  const text = cleanSkillText(body).trimStart();
+  return DELIMITER_LIKE.test(text) ? `› ${text}` : text;
+}
+
+/**
+ * Texto del turno: contexto, adjuntos, bloque de skill (D4) y mensaje. Sin skill ni interrupción es idéntico al de
+ * antes de la spec 020. Con skill y sin texto, el mensaje es «Aplica la skill «x» a la selección.». Con
+ * `interrupt`, el mensaje empieza por `INTERRUPT_PREFIX`. Lanza si el nombre de la skill no es válido.
+ */
+export function turnMessage(
+  ctx: AgentContext,
+  attachments: readonly ChatAttachment[] | undefined,
+  prompt: string,
+  skill?: TurnSkill | null,
+  opts: { interrupt?: boolean } = {},
+): string {
+  const text = skill && !prompt.trim() ? skillOnlyPrompt(skill.name) : prompt;
+  const message = [opts.interrupt ? INTERRUPT_PREFIX : "", text].filter(Boolean).join("\n\n");
+  const head = [contextBlock(ctx), attachmentsBlock(attachments), skill ? skillBlock(skill.name, guardSkillBody(skill.body)) : ""].filter(Boolean).join("\n");
+  return head + (message ? `\n\n${message}` : "");
+}
+
+/** Línea del turno de revisión del Crítico cuando el encargo usó una skill (no recibe el cuerpo); "" sin skill. */
+export function criticSkillNote(skill: string | undefined): string {
+  return skill ? criticSkillLine(skill) : "";
 }
 
 // ── Trabajo en paralelo (spec 017 · D7) ───────────────────────────────

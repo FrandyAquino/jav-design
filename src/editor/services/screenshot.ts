@@ -424,3 +424,52 @@ export async function captureSelection(): Promise<(CaptureBlob & { id: string })
   }
   return out;
 }
+
+// ── Captura de la selección al enviar (spec 020 · D6) ───────────────────────
+
+/** Margen (px de canvas) alrededor de la caja común y lado máximo de la imagen (px). */
+export const SELECTION_MARGIN = 16;
+export const SELECTION_MAX_SIDE = 1600;
+
+/** Caja común de `rects` con `margin` alrededor (puro); `null` sin cajas con tamaño. */
+export function selectionRegion(rects: readonly WorldRect[], margin = SELECTION_MARGIN): WorldRect | null {
+  const boxes = rects.filter((r) => r.w > 0 && r.h > 0 && [r.x, r.y, r.w, r.h].every(Number.isFinite));
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((r) => r.x)) - margin;
+  const y = Math.min(...boxes.map((r) => r.y)) - margin;
+  const right = Math.max(...boxes.map((r) => r.x + r.w)) + margin;
+  const bottom = Math.max(...boxes.map((r) => r.y + r.h)) + margin;
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+/** Escala para que el lado mayor de `region` no pase de `maxSide` px (puro). */
+export function selectionScale(region: Pick<WorldRect, "w" | "h">, base: number, maxSide = SELECTION_MAX_SIDE): number {
+  const side = Math.max(region.w, region.h);
+  return side * base > maxSide ? maxSide / side : base;
+}
+
+/**
+ * Una sola imagen PNG de la caja común de los nodos seleccionados de la página activa, con 16 px de margen y su
+ * fondo, como se ven en el lienzo (lado máx. 1 600 px, ≤ 5 MB). Los ids que no están en la página activa o no se
+ * ven se ignoran; si no queda ninguno, lanza.
+ */
+export async function captureSelectionContext(): Promise<CaptureBlob> {
+  const world = worldEl();
+  const { selection, doc, pageId } = useEditor.getState();
+  if (!world || !doc || !selection.length) throw new Error("no hay nada seleccionado que capturar");
+  const els = selection.flatMap((id) => {
+    if (pageOf(doc, id)?.id !== pageId) return [];
+    const el = world.querySelector<HTMLElement>(`[data-jav-id="${CSS.escape(id)}"]`);
+    return el && visible(el) ? [el] : [];
+  });
+  if (!els.length) throw new Error("la selección no se ve en la página activa");
+  const zoom = zoomOf(world);
+  const toWorld = worldMapper(world, zoom);
+  // `getBoundingClientRect` ya da la caja visual de un nodo girado.
+  const region = selectionRegion(els.map((el) => toWorld(el.getBoundingClientRect())));
+  if (!region) throw new Error("la selección no tiene tamaño; no hay nada que capturar");
+  // Entran también los vecinos que cortan la caja: se espera a todo el mundo.
+  await settle(world, "la selección");
+  const background = canvasBackground(pageId);
+  return fitBytes((s) => captureRegion(world, zoom, region, s, background), selectionScale(region, chatScale()));
+}

@@ -8,8 +8,10 @@ import { CAPABILITIES } from "../core/agents/settings.ts";
 import { pageById } from "../core/model/pages.ts";
 import { findResolved } from "../core/render/resolve.ts";
 import { createPresenceReporter } from "./agents/presence.ts";
+import { createCheckpointRecorder } from "./agents/checkpoints.ts";
 import { createLauncher } from "./agents/launcher.ts";
 import { AgentRunner } from "./agents/runner.ts";
+import { createSkillStore, defaultSkillsDir } from "./agents/skills.ts";
 import { createAgentsRpc } from "./api/agentsRpc.ts";
 import { createRpc, type Rpc } from "./api/rpc.ts";
 import { EditorHub } from "./editor/hub.ts";
@@ -39,6 +41,17 @@ const fonts = new GoogleFontCache({
   offline: process.env.JAV_FONTS_OFFLINE === "1",
 });
 
+// Skills del usuario para el menú `/` (spec 020 · D4): `JAV_SKILLS_DIR` o `~/.jav-design/skills`; nunca del cliente.
+const skillStore = createSkillStore({ dir: defaultSkillsDir() });
+// Punto de control por encargo (D7): escucha `committed` del DocStore; el runner abre y cierra cada encargo.
+// `agents` se crea justo después: las funciones solo se llaman con el servidor ya en marcha.
+const checkpoints = createCheckpointRecorder({
+  store,
+  // `isBusy` cubre también el hueco en que el encargo arranca (lee contexto, skill o imágenes) antes de `running`.
+  isRunning: (threadId) => agents.isBusy(threadId),
+  onChange: (threadId) => void agents.refreshCheckpoints(threadId),
+});
+
 const agents = new AgentRunner(store.dir, {
   port: JAV_PORT,
   mcp: process.env.JAV_MCP_BUNDLE
@@ -46,6 +59,8 @@ const agents = new AgentRunner(store.dir, {
       { command: process.execPath, args: [process.env.JAV_MCP_BUNDLE], env: { ELECTRON_RUN_AS_NODE: "1" } }
     : { command: join(ROOT, "node_modules/.bin/tsx"), args: [fileURLToPath(new URL("./mcp.ts", import.meta.url))] },
   attachments,
+  skills: skillStore,
+  checkpoints,
   async context() {
     const doc = await store.get();
     const pageId = store.activePage();
@@ -80,7 +95,7 @@ const rpc: Rpc = {
 };
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints });
 
 // ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
@@ -152,6 +167,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
     launcher.dispose();
     agents.stopAll();
+    checkpoints.dispose();
     try {
       await Promise.all([store.flush(), agents.save()]);
       process.exit(0);

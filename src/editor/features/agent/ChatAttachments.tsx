@@ -46,7 +46,22 @@ export function AttachButton() {
  * Miniatura ampliable (bandeja 56 px, mensajes 72 px): imagen entera con `object-contain` sobre `bg-canvas`
  * (sin recorte central) y, al pasar el puntero o con foco, un velo con el icono de ampliar.
  */
-function Thumb({ src, name, size, busy = false, onOpen }: { src?: string; name: string; size: "tray" | "message"; busy?: boolean; onOpen: (el: HTMLButtonElement, keyboard: boolean) => void }) {
+function Thumb({
+  src,
+  name,
+  size,
+  busy = false,
+  badge,
+  onOpen,
+}: {
+  src?: string;
+  name: string;
+  size: "tray" | "message";
+  busy?: boolean;
+  /** Insignia de esquina («Selección»): forma parte del nombre accesible. */
+  badge?: string;
+  onOpen: (el: HTMLButtonElement, keyboard: boolean) => void;
+}) {
   const [failed, setFailed] = useState<string | null>(null);
   // Por fuente: si la miniatura pasa del `blob:` local a la URL del servidor, se vuelve a intentar.
   const missing = !busy && (!src || failed === src);
@@ -54,7 +69,7 @@ function Thumb({ src, name, size, busy = false, onOpen }: { src?: string; name: 
   return (
     <button
       data-thumb
-      aria-label={missing ? `Ver «${name}». Imagen no disponible` : `Ver «${name}»`}
+      aria-label={`Ver «${name}»${badge ? `. ${badge}` : ""}${missing ? ". Imagen no disponible" : ""}`}
       data-tip={missing ? "Imagen no disponible" : busy ? `Subiendo «${name}»…` : name}
       aria-haspopup="dialog"
       onClick={(e) => onOpen(e.currentTarget, e.detail === 0)}
@@ -71,6 +86,11 @@ function Thumb({ src, name, size, busy = false, onOpen }: { src?: string; name: 
         <span className="pointer-events-none absolute inset-0 grid place-items-center text-fg transition-opacity duration-150 group-hover/thumb:opacity-0 group-focus-visible/thumb:opacity-0 motion-reduce:transition-none">
           <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden />
           <span className="sr-only">Subiendo</span>
+        </span>
+      )}
+      {badge && (
+        <span aria-hidden className="pointer-events-none absolute bottom-1 left-1 rounded bg-canvas/80 px-1 text-[11px] leading-4 text-fg">
+          {badge}
         </span>
       )}
       <span
@@ -221,6 +241,9 @@ export function DropZone({ className, children }: { className: string; children:
 
 // ── Historial ────────────────────────────────────────────────────────────
 
+/** Insignia de la captura automática de la selección (spec 020 · D6): la imagen es el estado antes del turno. */
+export const SELECTION_BADGE = "Selección";
+
 /** Rejilla de miniaturas de 72 px sobre el texto del mensaje del usuario; abren la galería del mensaje. */
 export function MessageImages({ attachments }: { attachments: ChatAttachment[] }) {
   const [open, setOpen] = useState<Opened | null>(null);
@@ -231,7 +254,7 @@ export function MessageImages({ attachments }: { attachments: ChatAttachment[] }
       <ul ref={list} aria-label="Imágenes del mensaje" className="flex flex-wrap justify-end gap-1.5">
         {attachments.map((a, index) => (
           <li key={a.id} data-thumb-key={a.id}>
-            <Thumb src={attachmentUrl(a)} name={a.name} size="message" onOpen={(_, keyboard) => setOpen({ key: a.id, index, keyboard })} />
+            <Thumb src={attachmentUrl(a)} name={a.name} size="message" badge={a.source === "selection" ? SELECTION_BADGE : undefined} onOpen={(_, keyboard) => setOpen({ key: a.id, index, keyboard })} />
           </li>
         ))}
       </ul>

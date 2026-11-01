@@ -1,20 +1,24 @@
-import { History, MessageSquarePlus } from "lucide-react";
+import { Bell, BellOff, History, MessageSquarePlus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { PickAction } from "../../../core/agents/variants.ts";
 import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts";
 import { judgeVariants, showError, stopAgent, stopGroup } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ActivityList } from "./ActivityList.tsx";
+import { ContextMeter } from "./ContextMeter.tsx";
 import { Composer } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { EmptyChat } from "./EmptyChat.tsx";
 import { GroupBar } from "./GroupBar.tsx";
+import { bellPress, bellView, type NotifyPermission } from "./notifyModel.ts";
 import type { LaunchDraft } from "./launchModel.ts";
 import { ThreadMenu } from "./ThreadMenu.tsx";
 import { type Prefs, loadPrefs, savePrefs } from "./prefs.ts";
 import { onVariantsRequest } from "./variantsIntent.ts";
 import { pickAndFollow } from "./pickFlow.ts";
 import { variantsDraft } from "./useGroupLaunch.ts";
+
+const permission = (): NotifyPermission => (typeof Notification === "undefined" ? "unsupported" : Notification.permission);
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -72,18 +76,31 @@ export function AgentChat() {
       return next;
     });
 
+  // Campana (spec 020 · D3; bloqueada por el sistema = BellOff en el tono apagado de siempre con el motivo). El permiso del sistema no avisa al cambiar; se vuelve a pintar tras pedirlo.
+  const [, rerender] = useState(0);
+  const perm = permission();
+  const bell = bellView(prefs.notify, perm);
+  const pressBell = () => {
+    const next = bellPress(prefs.notify, perm);
+    // `useAgentNotifications` lee `loadPrefs().notify`: setPrefs lo guarda en el mismo paso.
+    setPrefs({ notify: next.notify });
+    if (next.requestPermission) void Notification.requestPermission().then(() => rerender((n) => n + 1));
+  };
+  const newConversation = () => {
+    useEditor.getState().setActiveThread(null);
+    setView("chat");
+  };
+
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line px-2">
         <ThreadMenu thread={thread} />
-        <div className="ml-auto flex items-center gap-0.5">
-          <HeaderButton
-            title="Nueva conversación"
-            onClick={() => {
-              useEditor.getState().setActiveThread(null);
-              setView("chat");
-            }}
-          >
+        {thread && <ContextMeter thread={thread} onNewConversation={newConversation} />}
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <HeaderButton title={bell.label} tip={bell.tip} pressed={bell.pressed} onClick={pressBell}>
+            {bell.icon === "Bell" ? <Bell size={15} /> : <BellOff size={15} />}
+          </HeaderButton>
+          <HeaderButton title="Nueva conversación" onClick={newConversation}>
             <MessageSquarePlus size={15} />
           </HeaderButton>
           <HeaderButton title={view === "chat" ? "Ver actividad del documento" : "Volver al chat"} active={view === "activity"} onClick={() => setView(view === "chat" ? "activity" : "chat")}>
@@ -121,13 +138,30 @@ export function AgentChat() {
   );
 }
 
-function HeaderButton({ title, onClick, active, children }: { title: string; onClick: () => void; active?: boolean; children: ReactNode }) {
+function HeaderButton({
+  title,
+  tip,
+  onClick,
+  active,
+  pressed,
+  children,
+}: {
+  title: string;
+  /** `data-tip` si difiere de `title` (p. ej. el motivo de la campana bloqueada). */
+  tip?: string;
+  onClick: () => void;
+  active?: boolean;
+  /** Botón conmutador (`aria-pressed`): sin fondo de activo, el icono ya dice el estado. */
+  pressed?: boolean;
+  children: ReactNode;
+}) {
   return (
     <button
-      data-tip={title}
+      data-tip={tip ?? title}
       aria-label={title}
+      aria-pressed={pressed}
       onClick={onClick}
-      className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${active ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
+      className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${active ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
     >
       {children}
     </button>

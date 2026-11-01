@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a19414-4a6d-7481-9390-5261a5d19a24"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Hola 2"}}
+{"type":"turn.completed","usage":{"input_tokens":3000,"cached_input_tokens":300,"cache_write_input_tokens":0,"output_tokens":30,"reasoning_output_tokens":3}}

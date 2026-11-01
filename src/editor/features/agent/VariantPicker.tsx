@@ -1,5 +1,5 @@
 import { BadgeCheck, Star } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PickAction } from "../../../core/agents/variants.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { Segmented } from "../../ui/fields.tsx";
@@ -41,6 +41,14 @@ export function VariantPicker({ view, doc, connected, activeThreadId, action, on
   const options = pickOptions(view, doc);
   const [selected, setSelected] = useState<string | null>(() => defaultPick(view, activeThreadId, options));
   const [pending, setPending] = useState(false);
+  // `onPick` resuelve después de que el popover pueda haberse cerrado (Esc, clic fuera, otro hilo).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const chosen = options.find((o) => o.zoneId === selected) ?? null;
   const judgement = view.variant?.judge?.judgement ?? null;
   const reason = chosen ? judgeReasonLine(judgement, chosen.name) : null;
@@ -70,10 +78,10 @@ export function VariantPicker({ view, doc, connected, activeThreadId, action, on
     setPending(true);
     try {
       await onPick(view.id, chosen.zoneId, action);
-      close();
+      if (mounted.current) close();
     } catch {
       // El aviso de error lo pone quien envía; el selector sigue abierto para reintentar o elegir otra.
-      setPending(false);
+      if (mounted.current) setPending(false);
     }
   };
 
@@ -103,7 +111,7 @@ export function VariantPicker({ view, doc, connected, activeThreadId, action, on
                   o.disabled ? "cursor-not-allowed opacity-50" : "cursor-default hover:bg-field"
                 } ${checked ? "bg-panel-hi" : ""}`}
               >
-                <span aria-hidden className={`grid size-3.5 shrink-0 place-items-center rounded-full border ${checked ? "border-accent" : "border-muted"}`}>
+                <span aria-hidden className={`grid size-3.5 shrink-0 place-items-center rounded-full border ${checked ? "border-accent" : "border-muted-hi"}`}>
                   {checked && <span className="size-1.5 rounded-full bg-accent" />}
                 </span>
                 <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: o.colorVar }} />

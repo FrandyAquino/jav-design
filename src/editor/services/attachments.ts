@@ -11,17 +11,19 @@ import {
   MAX_CANVAS_IMAGE_BYTES,
   attachmentUrl,
   cleanAttachmentName,
+  type AttachmentSource,
   type AttachmentType,
   type ChatAttachment,
 } from "../../core/agents/chat.ts";
 import { newId } from "../../core/model/id.ts";
 import { sniffImage, type ImageInfo } from "../../core/model/imageInfo.ts";
-import { pageById } from "../../core/model/pages.ts";
+import { pageById, pageOf } from "../../core/model/pages.ts";
 import { findResolved } from "../../core/render/resolve.ts";
 import { collectIds } from "../../core/model/tree.ts";
 import { layerName } from "../lib/doc.ts";
 import { worldEl } from "../lib/dom.ts";
 import { sendOps, showError, uploadAttachment } from "./net.ts";
+import { pushToast } from "../state/toasts.ts";
 import type { CaptureBlob } from "./screenshot.ts";
 import { useEditor } from "../state/store.ts";
 
@@ -37,6 +39,8 @@ export interface TrayItem {
   /** Medidas de la validación local o de la captura: la ficha las muestra mientras sube. */
   width?: number;
   height?: number;
+  /** Origen desde que se añade (una captura manual aún sin subir ya cuenta como captura para D6). */
+  source?: AttachmentSource;
   attachment?: ChatAttachment;
 }
 
@@ -190,7 +194,7 @@ export async function checkImage(file: Blob, name: string): Promise<ImageInfo | 
 
 // ── Subida ───────────────────────────────────────────────────────────────
 
-async function upload(key: string, blob: Blob, name: string, source: "upload" | "capture", type?: AttachmentType) {
+async function upload(key: string, blob: Blob, name: string, source: AttachmentSource, type?: AttachmentType) {
   try {
     const attachment = await uploadAttachment(blob, name, source, type);
     // Si la quitaron mientras subía, no reaparece.
@@ -223,7 +227,7 @@ export async function addFiles(files: File[]) {
     }
     const name = cleanAttachmentName(original, checked.type);
     const key = nextKey();
-    setTray(tray, (prev) => [...prev, { key, name, preview: URL.createObjectURL(file), width: checked.width, height: checked.height }]);
+    setTray(tray, (prev) => [...prev, { key, name, preview: URL.createObjectURL(file), width: checked.width, height: checked.height, source: "upload" }]);
     // `File.type` puede venir vacío (o mal): se sube con el tipo detectado por magic bytes.
     void upload(key, file, name, "upload", checked.type);
   }
@@ -243,7 +247,7 @@ const captureError = (err: unknown) => showError(capitalize(err instanceof Error
 /** Reserva huecos con spinner mientras se captura, para que la bandeja responda al instante. */
 function reserve(tray: string, names: string[]): string[] {
   const keys = names.map(() => nextKey());
-  setTray(tray, (prev) => [...prev, ...names.map((name, i) => ({ key: keys[i]!, name }))]);
+  setTray(tray, (prev) => [...prev, ...names.map((name, i): TrayItem => ({ key: keys[i]!, name, source: "capture" }))]);
   return keys;
 }
 
@@ -292,6 +296,73 @@ export async function addCapture() {
     drop([key!]);
     captureError(err);
   }
+}
+
+// ── Captura de la selección al enviar (spec 020 · D6) ────────────────────
+
+/** Tope de espera de la captura automática (capturar + subir): pasado, se envía sin imagen. */
+export const SELECTION_CAPTURE_MS = 4000;
+export const SELECTION_CAPTURE_FAILED = "No se pudo capturar la selección; se envió sin imagen";
+export const SELECTION_CAPTURE_FULL = `Sin hueco para la captura (máx. ${MAX_ATTACHMENTS} imágenes)`;
+
+/** Por qué no habrá captura automática: sin selección, la bandeja ya tiene una captura manual o no tiene hueco. */
+export type SelectionCaptureSkip = "no-selection" | "manual" | "full";
+
+/** Una miniatura es una captura manual (subida o aún capturándose). */
+const isManualCapture = (i: TrayItem) => (i.attachment?.source ?? i.source) === "capture";
+
+/**
+ * ¿Se adjuntará la captura de la selección? (puro; la preferencia la mira quien llama). `null` = sí.
+ * Una captura manual en la bandeja gana: ya es el contexto visual que eligió la persona.
+ */
+export function selectionCaptureSkip(items: readonly TrayItem[], selected: number): SelectionCaptureSkip | null {
+  if (selected <= 0) return "no-selection";
+  if (items.some(isManualCapture)) return "manual";
+  if (items.length >= MAX_ATTACHMENTS) return "full";
+  return null;
+}
+
+/** Nombre del adjunto: `seleccion-<capa>.png` con la primera capa seleccionada (limpio, `cleanAttachmentName`). */
+export function selectionCaptureName(layer: string | undefined): string {
+  return cleanAttachmentName(`seleccion-${layer?.trim() || "capa"}.png`, "png");
+}
+
+/** `p`, o `null` si no termina en `ms` (lo que llegue después se ignora). */
+function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    p.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (err: unknown) => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
+/**
+ * Captura automática al enviar o encolar (D6): una imagen de la caja común de la selección de la página activa,
+ * subida con `source: "selection"`. No toca la bandeja: quien envía añade el adjunto a los del mensaje.
+ * Devuelve `null` sin hacer nada si `selectionCaptureSkip` lo descarta (bandeja `tray`, por defecto la activa);
+ * si la captura o la subida fallan o pasan de 4 s, `null` y el aviso info «No se pudo capturar la selección…».
+ */
+export async function captureForSend(tray = useTray.getState().current, timeoutMs = SELECTION_CAPTURE_MS): Promise<ChatAttachment | null> {
+  const { doc, selection, pageId } = useEditor.getState();
+  const onPage = doc ? selection.filter((id) => pageOf(doc, id)?.id === pageId) : [];
+  if (!doc || selectionCaptureSkip(trayOf(tray), onPage.length)) return null;
+  const first = findResolved(doc, onPage[0]!);
+  const name = selectionCaptureName(first ? layerName(first) : undefined);
+  const run = async () => {
+    const { captureSelectionContext } = await import("./screenshot.ts");
+    const shot = await captureSelectionContext();
+    return uploadAttachment(shot.blob, name, "selection", "png");
+  };
+  try {
+    const attachment = await within(run(), timeoutMs);
+    if (attachment) return attachment;
+  } catch (err) {
+    console.warn("[jav] captura de la selección:", err);
+  }
+  pushToast({ message: SELECTION_CAPTURE_FAILED, tone: "info", actions: [], duration: 6000, group: "selection-capture" });
+  return null;
 }
 
 // ── Historial y vista previa ─────────────────────────────────────────────

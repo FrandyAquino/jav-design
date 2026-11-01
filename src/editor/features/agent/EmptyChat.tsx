@@ -134,6 +134,12 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
 
         <p className="text-[11px] text-muted">
           <kbd className={KBD}>↵</kbd> {group ? "lanza" : "envía"} · <kbd className={KBD}>⇧</kbd> <kbd className={KBD}>↵</kbd> nueva línea
+          {/* `/` no se ofrece en modo grupo (spec 020 · fuera de alcance). */}
+          {!group && (
+            <>
+              {" "}· <kbd className={KBD}>/</kbd> <span data-tip="Al principio del mensaje">skills</span>
+            </>
+          )}
           {group && (
             <>
               {" "}·{" "}

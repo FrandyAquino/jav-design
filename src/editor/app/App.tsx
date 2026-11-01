@@ -8,6 +8,7 @@ import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
 import { LayersPanel } from "../features/layers/LayersPanel.tsx";
 import { Toolbar } from "../features/canvas/Toolbar.tsx";
+import { useAgentNotifications } from "../features/agent/useAgentNotifications.ts";
 import { TooltipLayer } from "../ui/Tooltip.tsx";
 import { ToastLayer } from "../ui/Toast.tsx";
 import { TopBar } from "./TopBar.tsx";
@@ -245,6 +246,8 @@ export function App() {
   useShortcuts();
   useClipboard();
   useErrorEvent();
+  // Aquí y no en AgentChat: el chat solo está montado con la pestaña Agente abierta (spec 020 · D3).
+  useAgentNotifications();
   const error = useEditor((s) => s.error);
   const connected = useEditor((s) => s.connected);
   const doc = useEditor((s) => s.doc);

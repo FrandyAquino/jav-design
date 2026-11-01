@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
 import { GROUP_NOT_FOUND, type LaunchOrigin, type LaunchResult, type PickResult } from "../../../src/server/agents/launcher.ts";
-import type { AgentRunner, SendInput } from "../../../src/server/agents/runner.ts";
+import type { CheckpointRecorder, RevertOutcome } from "../../../src/server/agents/checkpoints.ts";
+import type { AgentRunner, SendInput, SubmitResult } from "../../../src/server/agents/runner.ts";
+import type { SkillStore } from "../../../src/server/agents/skills.ts";
 import type { Rpc } from "../../../src/server/api/rpc.ts";
 import type { EditorHub } from "../../../src/server/editor/hub.ts";
 import { createEditorMessageHandler, type EditorMessage } from "../../../src/server/editor/messages.ts";
@@ -11,25 +13,62 @@ import type { DocStore } from "../../../src/server/storage/documents.ts";
 // Mensajes WS de agentes (spec 017 · D12): `agent:launch`, `agent:stopGroup` y `agent:send` sin `...msg`;
 // y de variantes (spec 019 · V8): `agent:judge` y `agent:pickVariant` campo a campo.
 
-function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResult>) {
+function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResult>, submit?: (input: SendInput) => SubmitResult) {
   const sent: Record<string, unknown>[] = [];
   const sends: SendInput[] = [];
   const launches: { raw: unknown; origin: LaunchOrigin; extra: number }[] = [];
   const stops: unknown[][] = [];
   const judges: unknown[][] = [];
   const picks: unknown[][] = [];
+  const queues: unknown[][] = [];
+  const reverts: unknown[][] = [];
   const ws = { send: (s: string) => sent.push(JSON.parse(s) as Record<string, unknown>) } as unknown as WebSocket;
   const agents = {
-    async send(input: SendInput) {
+    async submit(input: SendInput): Promise<SubmitResult> {
       sends.push(input);
-      return { id: "t1" };
+      return submit ? submit(input) : { thread: { id: "t1" } as SubmitResult["thread"] };
+    },
+    async queueAction(...args: unknown[]) {
+      queues.push(args);
+      return { id: args[0] };
     },
   } as unknown as AgentRunner;
+  const skills: Pick<SkillStore, "list"> = {
+    async list() {
+      // Lo que devolvería un store con campos de más: el mensaje no debe reenviarlos.
+      const extra = { body: "CUERPO SECRETO", path: "/etc/passwd" };
+      return {
+        skills: [
+          { name: "estados", description: "Vacío, carga, error", source: "jav", ...extra },
+          { name: "mia", description: "Mía", source: "user", ...extra },
+        ],
+        dir: "/home/x/.jav-design/skills",
+        errors: [{ name: "rota", message: "demasiado grande (máx. 32 KB)", path: "/home/x/.jav-design/skills/rota.md" }],
+      } as unknown as Awaited<ReturnType<SkillStore["list"]>>;
+    },
+  };
+  const checkpoints: Pick<CheckpointRecorder, "revert"> = {
+    async revert(threadId, checkpointId): Promise<RevertOutcome> {
+      reverts.push([threadId, checkpointId]);
+      if (checkpointId === "cbusy") throw new Error("Detén a Nova para deshacer su trabajo");
+      return {
+        threadId,
+        checkpointId,
+        docId: "d1",
+        reverted: 3,
+        revertedNodes: 2,
+        conflicts: [{ kind: "node", id: "n1", name: "Hero", reason: "La cambiaste después", code: "changed" } as RevertOutcome["conflicts"][number]],
+        info: { id: checkpointId, itemId: 4, docId: "d1", docName: "Doc", changed: 3, state: "reverted" },
+      };
+    },
+  };
   const handle = createEditorMessageHandler({
     hub: {} as EditorHub,
     rpc: {} as Rpc,
     store: {} as DocStore,
     agents,
+    skills,
+    checkpoints,
     launcher: {
       launch(raw, origin, ...rest) {
         launches.push({ raw, origin, extra: rest.length });
@@ -53,7 +92,7 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
       },
     },
   });
-  return { handle: (msg: unknown) => handle(ws, msg as EditorMessage), sent, sends, launches, stops, judges, picks };
+  return { handle: (msg: unknown) => handle(ws, msg as EditorMessage), sent, sends, launches, stops, judges, picks, queues, reverts };
 }
 
 const ok = async (): Promise<LaunchResult> => ({
@@ -180,4 +219,125 @@ test("agent:pickVariant de un grupo de otro origen: agent:error con su ref recor
   const h = make(ok);
   await assert.rejects(h.handle({ type: "agent:pickVariant", ref: "y".repeat(80), groupId: "gmcp", zoneId: "z1", action: "archive" }), new RegExp(GROUP_NOT_FOUND));
   assert.deepEqual(h.sent, [{ type: "agent:error", ref: "y".repeat(64), message: GROUP_NOT_FOUND }]);
+});
+
+// ── Spec 020 · T11: cola, skills, deshacer y adjuntos `selection` ──
+
+test("agent:send pasa skill y delivery válidos; body, group y delivery desconocida no llegan al runner", async () => {
+  const h = make(ok);
+  await h.handle({
+    type: "agent:send",
+    ref: "s1",
+    provider: "claude",
+    prompt: "",
+    skill: "estados",
+    delivery: "interrupt",
+    body: "instrucciones inyectadas",
+    group: { id: "gx" },
+    agentName: "Nova",
+  });
+  await h.handle({ type: "agent:send", ref: "s2", provider: "claude", prompt: "x", delivery: "now" });
+  assert.deepEqual(h.sends, [
+    { provider: "claude", prompt: "", skill: "estados", delivery: "interrupt" },
+    { provider: "claude", prompt: "x" },
+  ]);
+});
+
+test("agent:send con skill que no es texto → agent:error sin llamar al runner", async () => {
+  const h = make(ok);
+  await assert.rejects(h.handle({ type: "agent:send", ref: "s3", provider: "claude", prompt: "x", skill: { name: "estados" } }), /skill no válida/);
+  assert.deepEqual(h.sends, []);
+  assert.deepEqual(h.sent, [{ type: "agent:error", ref: "s3", message: "skill no válida" }]);
+});
+
+test("agent:send en cola responde agent:queued con ref (≤ 64), threadId y queueId; no agent:started", async () => {
+  const h = make(ok, () => ({ thread: { id: "t9" } as SubmitResult["thread"], queueId: "qabc" }));
+  await h.handle({ type: "agent:send", ref: "z".repeat(90), threadId: "t9", provider: "claude", prompt: "luego" });
+  assert.deepEqual(h.sent, [{ type: "agent:queued", ref: "z".repeat(64), threadId: "t9", queueId: "qabc" }]);
+});
+
+test("agent:send: adjuntos con source selection/capture se conservan; otros orígenes se descartan", async () => {
+  const h = make(ok);
+  await h.handle({
+    type: "agent:send",
+    ref: "s4",
+    provider: "claude",
+    prompt: "x",
+    attachments: [
+      { id: "a1", name: "seleccion-hero.png", source: "selection", type: "png", path: "/etc/x" },
+      { id: "a2", source: "capture" },
+      { id: "a3", source: "admin" },
+      { id: "a4", source: "upload" },
+    ],
+  });
+  assert.deepEqual(h.sends[0]!.attachments, [
+    { id: "a1", name: "seleccion-hero.png", source: "selection" },
+    { id: "a2", source: "capture" },
+    { id: "a3" },
+    { id: "a4" },
+  ]);
+});
+
+test("agent:queue pasa hilo, acción y queueId campo a campo; resume sin queueId", async () => {
+  const h = make(ok);
+  await h.handle({ type: "agent:queue", threadId: "t1", action: "remove", queueId: "qabc", extra: 1 });
+  await h.handle({ type: "agent:queue", threadId: "t1", action: "now", queueId: "qdef" });
+  await h.handle({ type: "agent:queue", threadId: "t1", action: "resume", queueId: "qzzz" });
+  assert.deepEqual(h.queues, [
+    ["t1", "remove", "qabc"],
+    ["t1", "now", "qdef"],
+    ["t1", "resume", undefined],
+  ]);
+  // Sin `ref` ni respuesta propia: el hilo llega por `agent:thread`.
+  assert.deepEqual(h.sent, []);
+});
+
+test("agent:queue con acción desconocida, hilo o queueId inválidos → error sin llamar al runner", async () => {
+  const h = make(ok);
+  await assert.rejects(h.handle({ type: "agent:queue", threadId: "t1", action: "explode", queueId: "qabc" }), /acción de cola desconocida/);
+  await assert.rejects(h.handle({ type: "agent:queue", threadId: "t1", action: "__proto__" }), /acción de cola desconocida/);
+  await assert.rejects(h.handle({ type: "agent:queue", threadId: "t1", action: "remove" }), /ya no está en la cola/);
+  await assert.rejects(h.handle({ type: "agent:queue", threadId: "t1", action: "now", queueId: "../q" }), /ya no está en la cola/);
+  await assert.rejects(h.handle({ type: "agent:queue", threadId: { id: "t1" }, action: "resume" }), /ya no existe/);
+  assert.deepEqual(h.queues, []);
+});
+
+test("agent:skills responde solo a este socket con nombre, descripción y origen: sin cuerpos ni rutas", async () => {
+  const h = make(ok);
+  await h.handle({ type: "agent:skills", dir: "/etc" });
+  assert.deepEqual(h.sent, [
+    {
+      type: "agent:skills",
+      skills: [
+        { name: "estados", description: "Vacío, carga, error", source: "jav" },
+        { name: "mia", description: "Mía", source: "user" },
+      ],
+      dir: "/home/x/.jav-design/skills",
+      errors: [{ name: "rota", message: "demasiado grande (máx. 32 KB)" }],
+    },
+  ]);
+  assert.ok(!JSON.stringify(h.sent).includes("SECRETO"));
+  assert.ok(!JSON.stringify(h.sent).includes("/etc"));
+});
+
+test("agent:revert responde agent:reverted con ref y solo el resumen de conflictos", async () => {
+  const h = make(ok);
+  await h.handle({ type: "agent:revert", ref: "v1", threadId: "t1", checkpointId: "cabc", agent: "Nova · Diseñador" });
+  assert.deepEqual(h.reverts, [["t1", "cabc"]]);
+  assert.deepEqual(h.sent, [
+    { type: "agent:reverted", ref: "v1", threadId: "t1", checkpointId: "cabc", reverted: 3, conflicts: [{ id: "n1", name: "Hero", reason: "La cambiaste después" }] },
+  ]);
+});
+
+test("agent:revert con error o ids inválidos → agent:error con su ref y mantiene el aviso", async () => {
+  const h = make(ok);
+  await assert.rejects(h.handle({ type: "agent:revert", ref: "v2", threadId: "t1", checkpointId: "cbusy" }), /Detén a Nova/);
+  await assert.rejects(h.handle({ type: "agent:revert", ref: "v3", threadId: "t1", checkpointId: "../c" }), /ya no existe/);
+  await assert.rejects(h.handle({ type: "agent:revert", ref: "w".repeat(70), threadId: 5, checkpointId: "cabc" }), /ya no existe/);
+  assert.deepEqual(h.reverts, [["t1", "cbusy"]]);
+  assert.deepEqual(h.sent, [
+    { type: "agent:error", ref: "v2", message: "Detén a Nova para deshacer su trabajo" },
+    { type: "agent:error", ref: "v3", message: "Ese punto de control ya no existe" },
+    { type: "agent:error", ref: "w".repeat(64), message: "la conversación ya no existe" },
+  ]);
 });

@@ -1,9 +1,9 @@
-import { Camera, Check, Crosshair, ImagePlus, Plus, Sparkles, Users } from "lucide-react";
+import { Camera, Check, Crosshair, ImagePlus, Plus, ScanEye, Sparkles, Users } from "lucide-react";
 import { MAX_MESSAGE } from "../../services/attachments.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
 import type { AgentRole } from "../../../core/agents/chat.ts";
-import type { Prefs } from "./prefs.ts";
+import { CAPTURE_TEXT, captureOption, type Prefs } from "./prefs.ts";
 import { SUGGESTIONS } from "./roles.ts";
 
 export const MENU_ITEM =
@@ -27,11 +27,12 @@ export interface ComposerPlusMenuProps {
   multi: { active: boolean; blocker: string | null; onToggle: () => void };
 }
 
-/** Menú `+` del compositor: imágenes, captura, selección como contexto, varios agentes y sugerencias. */
+/** Menú `+` del compositor: imágenes, captura, selección como contexto (y su captura automática), varios agentes y sugerencias. */
 export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onCapture, onSuggestion, multi }: ComposerPlusMenuProps) {
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
   const multiOff = !!multi.blocker;
+  const capture = captureOption(prefs);
   return (
     <Popover
       side="top"
@@ -91,6 +92,22 @@ export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onC
             <Crosshair size={14} className="text-muted" />
             <span className="flex-1">Enviar la selección como contexto</span>
             {prefs.withSelection && <Check size={14} className="text-accent-soft" />}
+          </button>
+          {/* Spec 020 · D6: solo tiene sentido si la selección viaja como contexto. */}
+          <button
+            role="menuitemcheckbox"
+            aria-checked={capture.checked}
+            aria-disabled={capture.disabled ? true : undefined}
+            data-tip={capture.disabled ?? CAPTURE_TEXT.optionTip}
+            className={`${MENU_ITEM} ${capture.disabled ? "cursor-not-allowed" : ""}`}
+            onClick={() => !capture.disabled && setPrefs({ captureSelection: !prefs.captureSelection })}
+          >
+            <ScanEye size={14} className={`shrink-0 text-muted ${capture.disabled ? "opacity-50" : ""}`} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className={capture.disabled ? "opacity-50" : undefined}>{CAPTURE_TEXT.option}</span>
+              {capture.disabled && <span className="text-[11px] text-muted">{capture.disabled}</span>}
+            </span>
+            {capture.checked && <Check size={14} className={`shrink-0 text-accent-soft ${capture.disabled ? "opacity-50" : ""}`} />}
           </button>
           <button
             role="menuitemcheckbox"

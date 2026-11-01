@@ -31,6 +31,12 @@ export interface ModelOption {
   id: string;
   label: string;
   hint: string;
+  /**
+   * Ventana de contexto en tokens, solo si se conoce de una fuente fiable (spec 020 · D1): es el respaldo
+   * cuando el stream no la trae. Claude la manda en `result.modelUsage[…].contextWindow`, así que sus modelos
+   * no la llevan. Codex: `model_context_window` que registra el propio CLI en sus sesiones.
+   */
+  contextTokens?: number;
 }
 
 export interface ProviderCapabilities {
@@ -61,9 +67,9 @@ export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
   codex: {
     models: [
       { id: "", label: "Codex por defecto", hint: "Tu modelo de Codex" },
-      { id: "gpt-6-astra", label: "GPT-6 Astra", hint: "Razonamiento profundo" },
-      { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", hint: "Equilibrado" },
-      { id: "gpt-6-luna", label: "GPT-6 Luna", hint: "Rápido y económico" },
+      { id: "gpt-6-astra", label: "GPT-6 Astra", hint: "Razonamiento profundo", contextTokens: 258_400 },
+      { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", hint: "Equilibrado", contextTokens: 475_000 },
+      { id: "gpt-6-luna", label: "GPT-6 Luna", hint: "Rápido y económico", contextTokens: 258_400 },
     ],
     defaultModel: "",
     efforts: [
@@ -78,6 +84,12 @@ export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
 
 /** Alias antiguos (conversaciones guardadas antes del catálogo). */
 const LEGACY_MODELS: Record<string, string> = { sonnet: "claude-sonnet-5-5", opus: "claude-opus-5-5", haiku: "claude-haiku-5-5" };
+
+/** Ventana de contexto del catálogo (`contextTokens`) o `undefined` si no se conoce. */
+export function modelContextTokens(provider: AgentProvider, model: string | undefined): number | undefined {
+  const id = model !== undefined && Object.hasOwn(LEGACY_MODELS, model) ? LEGACY_MODELS[model]! : model;
+  return CAPABILITIES[provider]?.models.find((m) => m.id === id)?.contextTokens;
+}
 
 export const DEFAULT_PERMISSIONS: AgentPermissions = { level: "design", export: false, remoteImages: false };
 

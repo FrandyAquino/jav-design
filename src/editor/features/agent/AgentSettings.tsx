@@ -1,9 +1,10 @@
-import { Check, ChevronDown, Eye, ListChecks, LockOpen, PencilLine, Users, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Eye, Hexagon, ListChecks, LockOpen, PencilLine, Sparkles, Users, X, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from "../../../core/agents/settings.ts";
 import { AGENT_NAMES, parseAgentNames, ROLES, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
 import { DEFAULT_MODE, permissionMode, withMode, type PermissionMode } from "./modes.ts";
 import { multiPillLabel } from "./launchModel.ts";
+import { fitRung, MODEL_RUNGS, rowSlack, rungLabel, type ModelRung, type RungLabel } from "./modelLabel.ts";
 import type { GroupMode } from "../../../core/agents/group.ts";
 import { decidePlan } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
@@ -16,9 +17,6 @@ function useCapabilities(provider: AgentProvider): ProviderCapabilities {
 
 /** Etiquetas cortas del esfuerzo en la píldora (el menú y el title usan la completa). */
 const EFFORT_SHORT: Record<string, string> = { max: "Máx." };
-
-/** Nombre del modelo en la píldora cuando el del menú es largo (el aria-label y el data-tip usan el completo). */
-const MODEL_SHORT: Record<string, string> = { "Codex por defecto": "Codex" };
 
 /** Partes de la píldora del modelo: "Sonnet 5.5" y, si no es el de por defecto, el esfuerzo ("Alto"). */
 function settingsSummary(caps: ProviderCapabilities, settings: AgentSettings): { model: string; effort: string | null; effortShort: string | null } {
@@ -37,7 +35,7 @@ function settingsSummary(caps: ProviderCapabilities, settings: AgentSettings): {
  * se suma al anterior: ≥ 600 etiquetas completas · < 600 rol abreviado, «Completo», Editar en icono ·
  * < 540 sin chip de rondas · < 520 sin esfuerzo (por encima, solo si cabe: se mide) · < 500 sin chevrons de
  * modo y permisos, permisos y Plan en icono, sin clip · < 360 modo solo con su punto y fila sin huecos.
- * El modelo no se trunca a ≥ 294 (panel de 320). 540 y 500 salen de medir el peor caso (spec 009 estimaba
+ * El modelo nunca se trunca: lo que no cabe lo resuelve su escalera (`useModelFit`). 540 y 500 salen de medir el peor caso (spec 009 estimaba
  * 520 y 440, pero «● Diseñar ↻1 ⌄» + «GPT-6.1 Sol ⌄» + «Completo ⌄» + «Plan» no caben ahí).
  */
 export const PILL =
@@ -65,9 +63,13 @@ const PILL_COMPACT =
  * esfuerzo lo cierra. Al pie, el límite de gasto por turno si el proveedor lo admite (Claude) y los nombres
  * de los agentes.
  *
+ * La etiqueta nunca se trunca (spec 020 · D8): baja por la escalera medida de `useModelFit` — completa →
+ * sin esfuerzo → corta («Sonnet») → solo el icono del proveedor —, con el nombre completo siempre en el
+ * aria-label y el data-tip.
+ *
  * `compact` (una fila del lanzador, spec 017): píldora `h-7 px-2 text-[11px]` sin esfuerzo (el menú sí lo
- * tiene), truncada con mínimo 56 px y chevron siempre visible; el menú no lleva límite de gasto (es por
- * proveedor, no por fila) ni nombres propios. Con el proveedor sin instalar, el modelo sale en `text-muted`.
+ * tiene) y chevron siempre visible; el menú no lleva límite de gasto (es por proveedor, no por fila) ni
+ * nombres propios. Con el proveedor sin instalar, el modelo sale en `text-muted`.
  */
 export function ModelPicker({
   provider,
@@ -102,17 +104,33 @@ export function ModelPicker({
   const caps = useCapabilities(provider);
   const { model, effort, effortShort } = settingsSummary(caps, settings);
   const full = effort ? `${model} · esfuerzo ${effort.toLowerCase()}` : model;
+  const pillEffort = compact ? null : effortShort;
   const wrap = useRef<HTMLDivElement>(null);
-  const effortFits = useEffortFits(wrap);
+  const rung = useModelFit(wrap, compact ? Number.POSITIVE_INFINITY : MODEL_PILL_MAX);
+  const shown = rungLabel(rung, model, pillEffort);
+  const ProviderIcon = PROVIDER_ICON[provider];
   // Sin lista del servidor todavía, se da por instalado (como el resto del compositor).
   const missing = providers.find((p) => p.id === provider)?.available === false;
   const missingTip = missing ? `${provider === "claude" ? "Claude Code" : "Codex"} no está instalado` : null;
+  const pill = compact ? PILL_COMPACT : `${PILL} max-w-[min(220px,100%)]`;
 
   return (
-    // Es lo único de la fila que se encoge. Bajo 520 px se esconde el esfuerzo (sigue en el aria-label, el
-    // data-tip y el menú) y el resto de la fila colapsa a iconos, así que el modelo se lee entero hasta un
-    // compositor de 294 px; por debajo, último recurso, se trunca (mín. 56 px). El chevron no desaparece nunca.
-    <div ref={wrap} className={`min-w-14 ${className}`}>
+    // Lo único de la fila que se encoge. Bajo 520 px la container query esconde el esfuerzo (sigue en el
+    // aria-label, el data-tip y el menú); lo que ella no sabe (largo del nombre, Detener + Enviar, otros chips)
+    // lo decide la escalera. `relative`: ancla las réplicas invisibles con las que se mide cada peldaño.
+    <div ref={wrap} className={`relative min-w-8 ${className}`}>
+      <span aria-hidden className="pointer-events-none invisible absolute top-0 left-0 h-0 w-0 overflow-hidden">
+        {MODEL_RUNGS.map((r) => {
+          const l = rungLabel(r, model, pillEffort);
+          // Peldaños que no aportan nada (sin esfuerzo, corta = completa) no se miden: se saltan.
+          const skip = (r === "full" && !l.effort) || (r === "short" && l.model === model);
+          return (
+            <span key={r} data-rung={r} data-skip={skip || undefined} className={`${pill} ${l.icon && !compact ? ICON_RUNG : ""} w-max! max-w-none!`}>
+              <PillContent label={l} Icon={ProviderIcon} compact={compact} />
+            </span>
+          );
+        })}
+      </span>
       <Popover
         side="top"
         align="left"
@@ -123,25 +141,10 @@ export function ModelPicker({
           <button
             aria-label={`${name}: ${full}`}
             data-tip={missingTip ? `${full}. ${missingTip}` : `${full}. Cambiar modelo y esfuerzo`}
-            className={
-              compact
-                ? `${PILL_COMPACT} ${open ? PILL_OPEN : missing ? "text-muted" : "text-fg"}`
-                : `${PILL} max-w-[min(220px,100%)] ${open ? PILL_OPEN : ""}`
-            }
+            data-rung={rung}
+            className={`${pill} ${shown.icon && !compact ? ICON_RUNG : ""} ${open ? PILL_OPEN : compact ? (missing ? "text-muted" : "text-fg") : ""}`}
           >
-            <span data-model className="min-w-0 truncate">
-              {MODEL_SHORT[model] ?? model}
-            </span>
-            {!compact && effortShort && (
-              <span
-                data-effort
-                aria-hidden
-                className={`-ml-0.5 shrink-0 whitespace-nowrap @max-[520px]:hidden ${effortFits ? "" : "pointer-events-none invisible absolute top-0 left-0"}`}
-              >
-                · {effortShort}
-              </span>
-            )}
-            <ChevronDown size={compact ? 12 : 13} aria-hidden className="-mr-0.5 ml-auto shrink-0" />
+            <PillContent label={shown} Icon={ProviderIcon} compact={compact} live />
           </button>
         )}
       >
@@ -213,39 +216,64 @@ export function ModelPicker({
   );
 }
 
+/** Tope de ancho de la píldora del compositor: el de su `max-w-[min(220px,100%)]` (la escalera lo aplica al medir). */
+const MODEL_PILL_MAX = 220;
+/** Peldaño de icono en el compositor: 32 × 32, como el resto de píldoras reducidas a icono. */
+const ICON_RUNG = "w-8 justify-center gap-0 px-0!";
+const PROVIDER_ICON: Record<AgentProvider, LucideIcon> = { claude: Sparkles, codex: Hexagon };
+
 /**
- * ¿Cabe el esfuerzo junto al modelo? Por encima de 520 px lo que más ocupa depende del estado (rondas, permisos
- * y plan con texto, largo del nombre del modelo), y una container query no lo sabe: se mide. Si el modelo se
- * trunca, el esfuerzo se esconde (sigue midiéndose, invisible y fuera del flujo); vuelve cuando el hueco libre
- * antes de Enviar le deja sitio. Sin oscilación: solo vuelve si cabe entero.
+ * Interior de la píldora en un peldaño. `live` es la de verdad: lleva `span[data-model]` siempre (en el
+ * peldaño de icono, oculto con el nombre completo), que es lo que comprueba `ui-shots`. Sin `truncate`: la
+ * escalera ya garantiza que cabe y, si un instante no cupiera, se recorta sin «…».
  */
-function useEffortFits(wrap: RefObject<HTMLDivElement | null>): boolean {
-  const [fits, setFits] = useState(true);
+function PillContent({ label, Icon, compact, live = false }: { label: RungLabel; Icon: LucideIcon; compact: boolean; live?: boolean }) {
+  return (
+    <>
+      {label.icon && <Icon size={14} aria-hidden className="shrink-0" />}
+      {(!label.icon || live) && (
+        <span data-model={live || undefined} className={label.icon ? "hidden" : "min-w-0 overflow-hidden whitespace-nowrap"}>
+          {label.model}
+        </span>
+      )}
+      {label.effort && (
+        <span aria-hidden className="-ml-0.5 shrink-0 whitespace-nowrap @max-[520px]:hidden">
+          · {label.effort}
+        </span>
+      )}
+      {(compact || !label.icon) && <ChevronDown size={compact ? 12 : 13} aria-hidden className="-mr-0.5 ml-auto shrink-0" />}
+    </>
+  );
+}
+
+/**
+ * Peldaño de la escalera de la píldora (D8; sustituye a `useEffortFits`). Mide cada peldaño con su réplica
+ * invisible (`[data-rung]`) y elige el más ancho que cabe en el sitio disponible: el ancho de la píldora más
+ * el hueco libre de su fila (`rowSlack`), que no cambia al cambiar de peldaño, así que no oscila. Si el
+ * envoltorio no se encoge (`shrink-0`, filas del lanzador) el sitio es su `max-width`. Se recalcula en cada
+ * render (Detener, chips nuevos…) y con `ResizeObserver` (ancho del panel, la propia fila).
+ */
+function useModelFit(wrap: RefObject<HTMLDivElement | null>, pillMax: number): ModelRung {
+  const [rung, setRung] = useState<ModelRung>("full");
   const check = useRef(() => {});
   check.current = () => {
     const root = wrap.current;
     const row = root?.parentElement;
-    const model = root?.querySelector<HTMLElement>("[data-model]");
-    const effort = root?.querySelector<HTMLElement>("[data-effort]");
-    // Sin esfuerzo, o escondido por la container query (< 520): no hay nada que decidir.
-    if (!row || !model || !effort || !effort.offsetWidth) return;
-    if (fits) {
-      if (model.scrollWidth > model.clientWidth) setFits(false);
-      return;
-    }
-    // Hueco libre: entre el último control y el bloque de Enviar (el que lleva el margen automático).
-    const end = row.lastElementChild;
-    if (!end) return;
-    let right = row.getBoundingClientRect().left;
-    for (const el of row.children) {
-      if (el === end || getComputedStyle(el).position === "absolute") continue;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0) right = Math.max(right, r.right);
-    }
-    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
-    const slack = end.getBoundingClientRect().left - right - gap;
-    // 4 px: el hueco entre modelo y esfuerzo (gap de la píldora menos el -ml-0.5).
-    if (slack >= effort.offsetWidth + 4) setFits(true);
+    if (!root || !row) return;
+    const widths = [...root.querySelectorAll<HTMLElement>("[data-rung]")]
+      .filter((el) => el.tagName === "SPAN")
+      .map((el) => (el.dataset.skip ? null : el.getBoundingClientRect().width));
+    const rs = getComputedStyle(row);
+    const rr = row.getBoundingClientRect();
+    const content = { left: rr.left + (Number.parseFloat(rs.paddingLeft) || 0) + row.clientLeft, right: rr.left + row.clientLeft + row.clientWidth - (Number.parseFloat(rs.paddingRight) || 0) };
+    const own = getComputedStyle(root);
+    const max = resolveMaxWidth(own.maxWidth, content.right - content.left);
+    const cap = Math.min(max, pillMax);
+    const available = Number.parseFloat(own.flexShrink) === 0
+      ? Math.min(cap, content.right - content.left)
+      : Math.min(cap, root.getBoundingClientRect().width + rowSlack(flexItems(row), content, Number.parseFloat(rs.columnGap) || 0));
+    const next = fitRung(widths, available);
+    if (next !== rung) setRung(next);
   };
   useLayoutEffect(() => check.current());
   useLayoutEffect(() => {
@@ -253,10 +281,28 @@ function useEffortFits(wrap: RefObject<HTMLDivElement | null>): boolean {
     if (!row || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => check.current());
     ro.observe(row);
-    if (wrap.current) ro.observe(wrap.current);
+    for (const el of row.children) ro.observe(el);
     return () => ro.disconnect();
   }, [wrap]);
-  return fits;
+  return rung;
+}
+
+/** Cajas de los elementos flex de una fila: atraviesa `display: contents` y salta los absolutos y ocultos. */
+function flexItems(row: Element): DOMRect[] {
+  const out: DOMRect[] = [];
+  for (const el of row.children) {
+    const cs = getComputedStyle(el);
+    if (cs.display === "contents") out.push(...flexItems(el));
+    else if (cs.display !== "none" && cs.position !== "absolute" && cs.position !== "fixed") out.push(el.getBoundingClientRect());
+  }
+  return out;
+}
+
+/** `max-width` calculado en px («none» = sin tope; los % sobre el ancho de contenido de la fila). */
+function resolveMaxWidth(value: string, base: number): number {
+  if (value.endsWith("%")) return (Number.parseFloat(value) / 100) * base;
+  const px = Number.parseFloat(value);
+  return Number.isFinite(px) ? px : Number.POSITIVE_INFINITY;
 }
 
 /** Máximo de niveles (con Auto) que caben en una fila a 288 px (12 px); con más, lista vertical con check. */

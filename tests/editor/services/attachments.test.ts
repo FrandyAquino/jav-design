@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatAttachment } from "../../../src/core/agents/chat.ts";
-import { focusAfterClose, galleryMove, trayItemInfo, trayThumbSrc } from "../../../src/editor/services/attachments.ts";
+import type { JavDocument } from "../../../src/core/model/types.ts";
+import {
+  SELECTION_CAPTURE_FAILED,
+  captureForSend,
+  focusAfterClose,
+  galleryMove,
+  selectionCaptureName,
+  selectionCaptureSkip,
+  trayItemInfo,
+  trayThumbSrc,
+  useTray,
+  type TrayItem,
+} from "../../../src/editor/services/attachments.ts";
+import { useEditor } from "../../../src/editor/state/store.ts";
+import { useToasts } from "../../../src/editor/state/toasts.ts";
 
 const attachment: ChatAttachment = { id: "0123456789abcdef0123456789abcdef", name: "captura.png", type: "png", width: 1280, height: 720, bytes: 112 * 1024, source: "upload" };
 
@@ -32,4 +46,61 @@ test("focusAfterClose: la que abrió, si no la siguiente, si no la última; null
   assert.equal(focusAfterClose(["a", "c"], "b", 1), "c");
   assert.equal(focusAfterClose(["a"], "c", 2), "a");
   assert.equal(focusAfterClose([], "a", 0), null);
+});
+
+test("selectionCaptureSkip: sin selección, con captura manual (subida o capturándose) o sin hueco no hay captura", () => {
+  const up = (key: string): TrayItem => ({ key, name: "foto.png", source: "upload" });
+  assert.equal(selectionCaptureSkip([], 0), "no-selection");
+  assert.equal(selectionCaptureSkip([], 2), null);
+  assert.equal(selectionCaptureSkip([up("a")], 1), null);
+  assert.equal(selectionCaptureSkip([{ key: "c", name: "captura.png", source: "capture" }], 1), "manual");
+  assert.equal(selectionCaptureSkip([{ key: "c", name: "captura.png", attachment: { ...attachment, source: "capture" } }], 1), "manual");
+  // Una selección automática anterior que volvió a la bandeja no cuenta como manual.
+  assert.equal(selectionCaptureSkip([{ key: "s", name: "s.png", attachment: { ...attachment, source: "selection" } }], 1), null);
+  assert.equal(selectionCaptureSkip(["a", "b", "c", "d", "e", "f"].map(up), 1), "full");
+});
+
+test("selectionCaptureName: seleccion-<capa>.png limpio", () => {
+  assert.equal(selectionCaptureName("Login"), "seleccion-Login.png");
+  assert.equal(selectionCaptureName("  "), "seleccion-capa.png");
+  assert.equal(selectionCaptureName(undefined), "seleccion-capa.png");
+});
+
+const pageDoc = {
+  version: 2,
+  name: "P",
+  variables: {},
+  pages: [
+    { id: "p1", name: "Página 1", children: [{ id: "a", type: "rect", name: "Botón", x: 0, y: 0, width: 10, height: 10 }] },
+    { id: "p2", name: "Página 2", children: [{ id: "b", type: "rect", x: 0, y: 0, width: 10, height: 10 }] },
+  ],
+} as unknown as JavDocument;
+
+test("captureForSend: sin selección de la página activa o con captura manual, null sin capturar ni avisar", async () => {
+  useToasts.setState({ toasts: [] });
+  useEditor.setState({ doc: pageDoc, pageId: "p1", selection: ["b"] });
+  assert.equal(await captureForSend(), null);
+  useEditor.setState({ selection: ["a"] });
+  useTray.setState({ trays: { new: [{ key: "c", name: "captura.png", source: "capture" }] }, current: "new" });
+  assert.equal(await captureForSend(), null);
+  assert.equal(useToasts.getState().toasts.length, 0);
+  useTray.setState({ trays: {}, items: [] });
+});
+
+test("captureForSend: si la captura falla, null y aviso info", async () => {
+  useToasts.setState({ toasts: [] });
+  useEditor.setState({ doc: pageDoc, pageId: "p1", selection: ["a"] });
+  useTray.setState({ trays: {}, items: [], current: "new" });
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    // Sin DOM (node) la captura lanza: se envía sin imagen.
+    assert.equal(await captureForSend(), null);
+  } finally {
+    console.warn = warn;
+  }
+  const [toast] = useToasts.getState().toasts;
+  assert.equal(toast?.message, SELECTION_CAPTURE_FAILED);
+  assert.equal(toast?.tone, "info");
+  useEditor.setState({ doc: null, selection: [] });
 });

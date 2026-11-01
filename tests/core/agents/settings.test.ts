@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRole } from "../../../src/core/agents/chat.ts";
-import { groupSettings, parseSettings, READ_TOOLS, SPAWN_TOOLS, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
+import { CAPABILITIES, groupSettings, modelContextTokens, parseSettings, READ_TOOLS, SPAWN_TOOLS, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
 
 test("ajustes: valores por defecto, alias antiguos y validación", () => {
   assert.deepEqual(parseSettings("claude", undefined), {
@@ -88,4 +88,19 @@ test("groupSettings: sin plan, documents → design y read es un error", () => {
   assert.equal(base.plan, true, "no muta el original");
   assert.equal(groupSettings(parseSettings("codex", undefined)).permissions.level, "design");
   assert.throws(() => groupSettings(parseSettings("claude", { permissions: { level: "read" } })), /Con Solo lectura los agentes no pueden diseñar; elige Editar\./);
+});
+
+test("contextTokens: solo valores conocidos y respaldo por modelo (spec 020 · D1)", () => {
+  // Claude manda la ventana en el stream (`modelUsage[…].contextWindow`): sin valor en el catálogo.
+  for (const m of CAPABILITIES.claude.models) assert.equal(m.contextTokens, undefined, m.id);
+  assert.equal(modelContextTokens("codex", "gpt-6.1-sol"), 475_000);
+  assert.equal(modelContextTokens("codex", "gpt-6-astra"), 258_400);
+  assert.equal(modelContextTokens("codex", "gpt-6-luna"), 258_400);
+  assert.equal(modelContextTokens("codex", ""), undefined, "el modelo por defecto de Codex es el de la persona");
+  assert.equal(modelContextTokens("claude", "sonnet"), undefined);
+  assert.equal(modelContextTokens("codex", "desconocido"), undefined);
+  assert.equal(modelContextTokens("codex", undefined), undefined);
+  for (const m of [...CAPABILITIES.claude.models, ...CAPABILITIES.codex.models]) {
+    if (m.contextTokens !== undefined) assert.ok(Number.isInteger(m.contextTokens) && m.contextTokens > 0, m.id);
+  }
 });
