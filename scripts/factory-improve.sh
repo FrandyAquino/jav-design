@@ -3,7 +3,7 @@
 # crea un worktree en una rama nueva desde la rama principal, ejecuta /jav-factory improve en modo
 # headless con presupuesto limitado y deja la rama lista para que la revises y la fusiones tú.
 #
-#   scripts/factory-improve.sh [n] [área]        (FACTORY_BUDGET_USD=15 por defecto)
+#   scripts/factory-improve.sh [n] [área]        (FACTORY_BUDGET_USD=15 por defecto; 0 = sin tope)
 #   FACTORY_TASK="<pedido>" scripts/factory-improve.sh   → ciclo completo de /jav-factory con ese encargo
 #
 # Límites: el agente solo puede editar dentro del worktree (ni .git, ni node_modules, ni el registro
@@ -17,6 +17,9 @@ REPO="${0:A:h:h}"
 N="${1:-3}"
 AREA="${2:-}"
 BUDGET="${FACTORY_BUDGET_USD:-15}"
+# 0 = sin tope de gasto estimado: la sesión solo se detiene al terminar, al bloquearse la fábrica o por la cuota del plan.
+BUDGET_ARGS=(--max-budget-usd "$BUDGET")
+[[ "$BUDGET" == "0" ]] && BUDGET_ARGS=()
 STAMP="$(date +%Y%m%d-%H%M)"
 TASK="${FACTORY_TASK:-}"
 if [[ -n "$TASK" ]]; then
@@ -65,7 +68,7 @@ rc=0
 # agente no puede quitarla: su Bash solo admite comandos que empiezan por `npx tsx scripts/factory.ts`.
 JAV_FACTORY_UNATTENDED=1 claude -p "$PROMPT" \
   --permission-mode acceptEdits \
-  --max-budget-usd "$BUDGET" \
+  "${BUDGET_ARGS[@]}" \
   --allowedTools Read Grep Glob Agent \
     "Edit(/$WT/**)" "Write(/$WT/**)" \
     "Bash(npm run typecheck:*)" "Bash(npm test:*)" "Bash(npm run build:*)" \
