@@ -18,6 +18,8 @@ import { isVector } from "../model/vector.ts";
 import { vectorRender, vectorShadowFilter, type VectorRender } from "../render/vector.ts";
 import { isMaskChild, maskGroupCss } from "../render/mask.ts";
 import { cropImgBox, isValidCrop } from "../model/crop.ts";
+import { slotContent, slotHostId, slotsOf } from "../model/slots.ts";
+import { pathToSlot, slotPropNames, slotSite } from "./reactSlots.ts";
 import type {
   GradientPaint,
   ImageCrop,
@@ -896,6 +898,8 @@ interface ComponentSpec {
   id: string;
   fn: string;
   textProps: Map<string, string>; // id del hijo de texto → nombre de prop
+  /** Id del frame slot → prop `ReactNode` (spec 030 · D5): `children` con un slot; con varios, por nombre. */
+  slotProps: Map<string, string>;
 }
 
 const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = [
@@ -959,7 +963,9 @@ class Generator {
     const comp = locate(this.doc, compId)?.node;
     if (!comp?.reusable) return null;
     const textProps = new Map<string, string>();
-    const taken = new Set(["className"]);
+    const slots = slotsOf(this.doc, compId);
+    // Con slots, `children` queda reservado para ellos (un texto `x-children` no se lo quita).
+    const taken = new Set(slots.length ? ["className", "children"] : ["className"]);
     walk(comp.children ?? [], (n) => {
       if (n.type === "instance") return false;
       if (n.type === "text") {
@@ -971,8 +977,9 @@ class Generator {
         textProps.set(n.id, prop);
       }
     });
-    if (!register) return { id: compId, fn: "", textProps };
-    const spec = { id: compId, fn: this.uniqueName(pascal(comp.name ?? comp.id)), textProps };
+    const slotProps = slotPropNames(slots, taken, camel);
+    if (!register) return { id: compId, fn: "", textProps, slotProps };
+    const spec = { id: compId, fn: this.uniqueName(pascal(comp.name ?? comp.id)), textProps, slotProps };
     this.specs.set(compId, spec);
     this.order.push(compId);
     return spec;
@@ -1032,7 +1039,9 @@ class Generator {
         // La raíz del componente no lleva `relative` (chocaría con un `absolute` de la llamada): si es bloque
         // contenedor (frame libre o capas de relleno, que son `absolute`), la llamada la posiciona.
         if (needsPosition(this.b, comp) && !box.includes("absolute") && !box.includes("relative")) box.push("relative");
-        return `${indent}<${spec.fn} ${[...props, attr(box)].join(" ")} />`;
+        const filled = this.slotFill(node, comp, spec, indent, modes, inLink);
+        if (filled.children === null) return `${indent}<${spec.fn} ${[...props, ...filled.props, attr(box)].join(" ")} />`;
+        return `${indent}<${spec.fn} ${[...props, ...filled.props, attr(box)].join(" ")}>\n${filled.children}\n${indent}</${spec.fn}>`;
       }
       const expanded = expandInstance(this.doc, node);
       if (!expanded) return `${indent}{/* componente "${commentSafe(node.ref ?? "")}" no encontrado */}`;
@@ -1087,6 +1096,12 @@ class Generator {
       return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src, own) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)}${style}${mark.attrs} />`;
     }
     const tag = link ? "a" : "div";
+    // Frame slot del componente que se está escribiendo: dentro va su prop (nunca vacío autocerrado).
+    const slotProp = node.type === "frame" ? this.slotBinding?.get(node.id) : undefined;
+    if (slotProp) {
+      const inner = [...layers, `${indent}  {${slotProp}}`].join("\n");
+      return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+    }
     const kids = node.children ?? [];
     if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label} />`;
     const inner = [
@@ -1172,6 +1187,32 @@ class Generator {
     return [open, ...paths, `${indent}</svg>`];
   }
 
+  /**
+   * Contenido de los slots de una instancia que se exporta como llamada (spec 030 · D5): con `children`, como
+   * hijos de la llamada; con props con nombre, `cuerpo={<>…</>}`. Cada capa sale con el layout de su frame slot y
+   * los modos de su sitio. Un slot sin contenido no pasa la prop; los huérfanos no se exportan.
+   */
+  slotFill(inst: JavNode, comp: JavNode, spec: ComponentSpec, indent: string, modes: ThemeModes, inLink: boolean): { props: string[]; children: string | null } {
+    const props: string[] = [];
+    let children: string | null = null;
+    if (!spec.slotProps.size) return { props, children };
+    const { bySlot } = slotContent(this.doc, inst);
+    for (const [slotId, prop] of spec.slotProps) {
+      const items = bySlot.get(slotId) ?? [];
+      const path = items.length ? pathToSlot(comp, slotId) : null;
+      if (!path) continue;
+      const site = slotSite(this.doc, path, modes);
+      const inner = indent + (prop === "children" ? "  " : "    ");
+      const jsx = items.map((k) => this.node(k, parentLayoutOf(site.slot), inner, undefined, site.modes, site.modes, inLink || site.inLink)).join("\n");
+      if (prop === "children") children = jsx;
+      else props.push(`${prop}={<>\n${jsx}\n${indent}  </>}`);
+    }
+    return { props, children };
+  }
+
+  /** Mientras se escribe un componente, sus frames slot → prop (lo lee `node`). */
+  slotBinding: Map<string, string> | undefined;
+
   componentSource(spec: ComponentSpec): string {
     const comp = locate(this.doc, spec.id)!.node;
     const compModes = applyTheme(this.doc, defaultModes(this.doc), comp.theme);
@@ -1197,14 +1238,17 @@ class Generator {
     const rootMask = comp.type === "group" && comp.visible !== false ? maskGroupCss(this.doc, comp, compModes) : null;
     const style = styleAttr(rootMask ? { ...(paint.style ?? {}), ...rootMask } : paint.style);
     const layers = (paint.layers ?? []).map((l) => `      <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
+    this.slotBinding = spec.slotProps.size ? spec.slotProps : undefined;
     // Un grupo raíz coloca a sus hijos como un frame libre (sin cambios), pero su máscara sigue siendo invisible.
     const groupRoot = comp.type === "group";
     const inner = [
       ...layers,
       ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes, compModes, false, false, groupRoot)),
     ].join("\n");
-    const sig = [...params.map((p) => `${p.prop} = ${p.def}`), `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
-    const types = [...params.map((p) => `${p.prop}?: string`), "className?: string"].join("; ");
+    this.slotBinding = undefined;
+    const slotNames = [...spec.slotProps.values()];
+    const sig = [...params.map((p) => `${p.prop} = ${p.def}`), ...slotNames, `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
+    const types = [...params.map((p) => `${p.prop}?: string`), ...slotNames.map((s) => `${s}?: ReactNode`), "className?: string"].join("; ");
     const open = `<div className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;
     const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
@@ -1232,7 +1276,9 @@ export function exportReact(doc: JavDocument, nodeId: string): ReactExport {
 
   // La raíz hereda los modos de su sitio en el documento y marca los que difieren de los predeterminados:
   // exportar el hijo de un frame oscuro lo exporta en oscuro.
-  const inherited = found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
+  // El contenido de un slot hereda los de su frame slot expandido (`inst/slot`), no los de la instancia (spec 030).
+  const host = slotHostId(doc, nodeId);
+  const inherited = host ? modesAt(doc, host) : found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
   // Fusión del nodo solo dentro de lo exportado (D7): la raíz aísla si algún nodo tiene `blendMode`.
   const isolate = usesBlend(doc, root);
   const body = g.node({ ...root, x: undefined, y: undefined }, "standalone", "    ", undefined, inherited, defaultModes(doc), false, isolate);
@@ -1240,7 +1286,9 @@ export function exportReact(doc: JavDocument, nodeId: string): ReactExport {
   const sources = new Map<string, string>();
   for (let i = 0; i < g.order.length; i++) sources.set(g.order[i], g.componentSource(g.specs.get(g.order[i])!));
 
-  const imports = g.b.icons.size ? `import { ${[...g.b.icons].sort().join(", ")} } from "lucide-react";\n\n` : "";
+  const reactTypes = g.order.some((id) => g.specs.get(id)!.slotProps.size > 0) ? `import type { ReactNode } from "react";\n` : "";
+  const icons = g.b.icons.size ? `import { ${[...g.b.icons].sort().join(", ")} } from "lucide-react";\n` : "";
+  const imports = reactTypes || icons ? `${reactTypes}${icons}\n` : "";
   const components = g.order.map((id) => sources.get(id)).join("\n\n");
   const tsx =
     `// Generado por Jav Design · ${commentSafe(doc.name)} · ${commentSafe(root.name ?? root.id)}\n` +

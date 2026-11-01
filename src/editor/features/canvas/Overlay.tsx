@@ -10,6 +10,7 @@ import { CORNERS, handlePosition, resizeCursor, rotateCursor, rotateZonePosition
 import { transformableIds, unionRect } from "./groupDrag.ts";
 import { formatScale } from "./scaleInput.ts";
 import { InteractBar } from "./InteractBar.tsx";
+import { SlotOverlay } from "./SlotOverlay.tsx";
 import { PathEditLayer, usePathEditEntry } from "./PathEditLayer.tsx";
 import { CropLayer, useCropEntry } from "./CropLayer.tsx";
 import { useRevealSelection } from "./useRevealSelection.ts";
@@ -130,6 +131,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
 
   return (
     <div className="pointer-events-none absolute inset-0">
+      {/* Debajo de todo: los slots son una pista del lienzo; selección, hover y agentes van encima (spec 030 · D7). */}
+      <SlotOverlay viewportRef={viewportRef} />
       <AgentCursors viewportRef={viewportRef} />
       {m.labels.map((l) => {
         // Recortada arriba del todo, la etiqueta queda sobre el propio frame: fondo de lienzo para mantener el contraste. Solo mientras el frame siga asomando en el viewport.

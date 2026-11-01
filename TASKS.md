@@ -165,10 +165,10 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ## Sprint 5 · Componentes y librerías (P2–P3)
 
-### 5.1 Slots · `core` `editor`
-- [ ] Marcar un frame vacío del componente como slot ("Convertir en slot").
-- [ ] La instancia rellena el slot con su contenido; componentes sugeridos.
-- [ ] Indicador visual del slot en el canvas.
+### 5.1 Slots · `core` `editor` · hecho en 35bd666, spec 030
+- [x] Marcar un frame vacío del componente como slot ("Convertir en slot") (spec 030).
+- [x] La instancia rellena el slot con su contenido; componentes sugeridos (spec 030).
+- [x] Indicador visual del slot en el canvas (spec 030).
 
 ### 5.2 Variantes y props de componente · `core` `editor` `export`
 (pen.dev no las tiene: sería ventaja nuestra.)

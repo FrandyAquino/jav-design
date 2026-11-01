@@ -12,6 +12,7 @@ import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
 import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPropProblem } from "../model/vector.ts";
 import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.ts";
+import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
 
 /**
  * Operaciones de diseño. Un id que empieza por `@` apunta a un alias creado
@@ -119,6 +120,10 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
   checkThemes(doc, ctx);
   checkOverrideTypes(doc, ctx);
+  // Slots (spec 030 · D2): lo tocado da error con su op; lo que el lote causa sin tocarlo, aviso.
+  const slots = checkSlots(doc, ctx.marked);
+  if (slots.errors.length) throw new JavOpError(slots.errors[0].opIndex, slots.errors[0].message);
+  ctx.warnings.push(...slots.warnings);
   // Vectores (spec 020 · D5): forma canónica antes de los grupos, que miden su caja con width/height.
   try {
     normalizeVectors(doc, ctx.changed, ctx.warnings);
@@ -277,22 +282,105 @@ function containerOf(
   parent: string | null | undefined,
   page: string | undefined,
   fallback: () => JavPage,
-): { list: JavNode[]; node: JavNode | null; page: JavPage } {
+): Container {
   const wanted = page === undefined ? undefined : pageRef(doc, ctx, page);
   if (parent === undefined || parent === null || parent === "root") {
     const target = wanted ?? fallback();
     return { list: target.children, node: null, page: target };
   }
+  // `inst/slot` (spec 030 · D3): el contenido va en `instance.children` con `slotOf`.
+  if (parent.includes("/")) return slotContainer(doc, ctx, parent, wanted);
   const found = locate(doc, ref(ctx, parent));
   if (!found) throw new Error(`padre "${parent}" no existe`);
   if (wanted && found.page.id !== wanted.id) {
     throw new Error(`"${parent}" está en la página «${found.page.name}», no en «${wanted.name}»`);
   }
-  if (found.node.type !== "frame" && found.node.type !== "group") {
+  if (found.node.type !== "frame" && found.node.type !== "group" && found.node.type !== "instance") {
     throw new Error(`"${parent}" es ${found.node.type}; solo los frames y los grupos contienen hijos`);
   }
   found.node.children ??= [];
   return { list: found.node.children, node: found.node, page: found.page };
+}
+
+interface Container {
+  list: JavNode[];
+  node: JavNode | null;
+  page: JavPage;
+  /** Slot pedido con `parent: "inst/slot"`: `index` cuenta dentro de él. */
+  slot?: string;
+}
+
+function slotContainer(doc: JavDocument, ctx: Ctx, parent: string, wanted: JavPage | undefined): Container {
+  const parts = parent.split("/");
+  if (parts.length > 2) {
+    throw new Error("solo se rellenan los slots del componente de la instancia; los de una instancia anidada se rellenan en su componente");
+  }
+  const [head, slotId] = parts;
+  if (!head || !slotId) throw new Error(`padre "${parent}" no existe`);
+  assertSafeKey(slotId);
+  const found = locate(doc, ref(ctx, head));
+  if (!found || found.node.type !== "instance") throw new Error(`padre "${parent}" no existe`);
+  if (wanted && found.page.id !== wanted.id) {
+    throw new Error(`"${parent}" está en la página «${found.page.name}», no en «${wanted.name}»`);
+  }
+  const inst = found.node;
+  if (!parseSlotRef(doc, `${inst.id}/${slotId}`)) {
+    const slots = slotsOf(doc, inst.ref ?? "");
+    if (slots.length === 0) {
+      const comp = inst.ref ? locate(doc, inst.ref)?.node : undefined;
+      throw new Error(`«${comp ? slotLabel(comp) : (inst.ref ?? inst.id)}» no tiene slots: sus instancias no admiten contenido propio`);
+    }
+    throw new Error(`«${slotLabel(inst)}» no tiene un slot "${slotId}"; usa parent "${inst.id}/${slots[0].id}" (slots: ${slots.map((s) => s.id).join(", ")})`);
+  }
+  inst.children ??= [];
+  return { list: inst.children, node: inst, page: found.page, slot: slotId };
+}
+
+/**
+ * Pone o quita `slotOf` según el destino (spec 030 · D3). En una instancia: el slot pedido, el `slotOf` que
+ * ya traía si es válido o el único slot del componente; con varios y sin elegir, error. Fuera de una
+ * instancia `strip` lo borra (move, duplicate, repeat); en insert lo avisa y borra `checkSlots`.
+ */
+function assignSlot(doc: JavDocument, c: Container, node: JavNode, strip: boolean) {
+  if (!c.node || c.node.type !== "instance") {
+    if (strip) delete node.slotOf;
+    return;
+  }
+  if (c.slot) {
+    node.slotOf = c.slot;
+    return;
+  }
+  const slots = slotsOf(doc, c.node.ref ?? "");
+  if (typeof node.slotOf === "string" && slots.some((s) => s.id === node.slotOf)) return;
+  if (slots.length === 1) node.slotOf = slots[0].id;
+  else if (slots.length > 1) {
+    throw new Error(`«${slotLabel(c.node)}» tiene varios slots; usa parent "${c.node.id}/${slots[0].id}" (slots: ${slots.map((s) => s.id).join(", ")})`);
+  }
+}
+
+/** Índice plano para insertar en `c`: dentro del slot si se pidió `inst/slot`; si no, el de siempre. */
+function containerIndex(c: Container, index: number | undefined): number | undefined {
+  return c.slot ? flatSlotIndex(c.list, c.slot, index) : index;
+}
+
+/**
+ * Las copias de una instancia (duplicate, repeat) no se llevan el contenido huérfano (spec 030 · D2): no se ve
+ * y, como capa nueva tocada, haría fallar el lote. Igual que al desvincular.
+ */
+function dropOrphanCopies(doc: JavDocument, copy: JavNode) {
+  walk([copy], (n) => {
+    if (n.type !== "instance" || !n.children?.length) return;
+    const valid = new Set(slotsOf(doc, n.ref ?? "").map((s) => s.id));
+    n.children = n.children.filter((c) => typeof c.slotOf === "string" && valid.has(c.slotOf));
+    if (n.children.length === 0) delete n.children;
+  });
+}
+
+/** `slot` y `slotOf` son de la estructura: nunca van en un override (`instancia/hijo`). */
+function assertNoSlotOverride(props: Record<string, unknown>, where: string) {
+  for (const key of ["slot", "slotOf"]) {
+    if (Object.hasOwn(props, key)) throw new Error(`${where}: "${key}" no se cambia dentro de una instancia; hazlo en el componente principal`);
+  }
 }
 
 // ---------- Avisos de iconos ----------
@@ -473,6 +561,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
     if (target.kind === "instance" && "overrides" in patch) {
       throw new Error(`${where}overrides.${key}: un hijo de instancia no admite overrides anidados`);
     }
+    if (target.kind === "instance") assertNoSlotOverride(patch, `${where}overrides.${key}`);
     return { key, target, patch };
   });
 
@@ -503,6 +592,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
     }
     if (spec.as) bind(ctx, `${spec.as}.${key.startsWith("@") ? key.slice(1) : key}`, bound);
   }
+  dropOrphanCopies(doc, copy);
   walk([copy], (n) => {
     mark(ctx, n.id);
   });
@@ -572,9 +662,11 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const input = parseNodeInput(op.node);
       if (op.as) input.as = op.as;
       checkInputIcons(ctx, input);
-      const { list, node: parent, page } = containerOf(doc, ctx, op.parent, op.page, () => defaultPage(doc, ctx));
+      const container = containerOf(doc, ctx, op.parent, op.page, () => defaultPage(doc, ctx));
+      const { list, node: parent, page } = container;
       const node = materialize(doc, ctx, input);
-      insertAt(list, node, op.index);
+      assignSlot(doc, container, node, false);
+      insertAt(list, node, containerIndex(container, op.index));
       ctx.entries.push({ index, op: "insert", parent: label(doc, parent), page: pageLabel(page), created: [node.id], nodes: countNodes(node) });
       return;
     }
@@ -598,6 +690,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         const inst = located?.node;
         if (located && inst?.type === "instance") {
           const key = id.slice(slash + 1);
+          assertNoSlotOverride(props, "props");
           assertOverrideGroupProps(doc, inst, key, props, "props");
           patchOverride(inst, key, props);
           mark(ctx, inst.id);
@@ -620,6 +713,8 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         ctx.taken.delete(n.id);
       });
       input.id ??= id;
+      // Sustituir contenido de un slot (spec 030): el nuevo sigue en el mismo slot si no dice otro.
+      if (found.parent?.type === "instance" && input.slotOf === undefined && found.node.slotOf !== undefined) input.slotOf = found.node.slotOf;
       const node = materialize(doc, ctx, input);
       found.siblings[found.index] = node;
       ctx.entries.push({ index, op: "replace", target: previous, parent: label(doc, found.parent), page: pageLabel(found.page), created: [node.id], nodes: countNodes(node) });
@@ -641,14 +736,19 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const id = ref(ctx, op.id);
       const found = locate(doc, id);
       if (!found) throw new Error(`nodo "${op.id}" no existe`);
-      const parentId = op.parent ? ref(ctx, op.parent) : null;
-      if (parentId && (parentId === id || isDescendant(found.node, parentId))) {
+      // `inst/slot` (y `@alias/slot`): containerOf resuelve el alias; aquí basta con la instancia.
+      const slash = op.parent ? op.parent.indexOf("/") : -1;
+      const parentId = op.parent ? (slash >= 0 ? op.parent : ref(ctx, op.parent)) : null;
+      const hostId = op.parent && slash >= 0 ? ref(ctx, op.parent.slice(0, slash)) : parentId;
+      if (hostId && (hostId === id || isDescendant(found.node, hostId))) {
         throw new Error("no se puede mover un nodo dentro de sí mismo");
       }
       // Sin parent ni page se queda en la raíz de su página actual.
-      const { list, node: parent, page } = containerOf(doc, ctx, parentId, op.page, () => found.page);
+      const container = containerOf(doc, ctx, parentId, op.page, () => found.page);
+      const { list, node: parent, page } = container;
       found.siblings.splice(found.index, 1);
-      insertAt(list, found.node, op.index);
+      assignSlot(doc, container, found.node, true);
+      insertAt(list, found.node, containerIndex(container, op.index));
       mark(ctx, id);
       ctx.entries.push({ index, op: "move", target: labelOf(found.node, doc), parent: label(doc, parent), page: pageLabel(page) });
       return;
@@ -666,7 +766,8 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         page = found.page;
       } else {
         const container = containerOf(doc, ctx, op.parent, op.page, () => found.page);
-        insertAt(container.list, copy, op.index);
+        assignSlot(doc, container, copy, true);
+        insertAt(container.list, copy, containerIndex(container, op.index));
         parent = container.node;
         page = container.page;
       }
@@ -686,6 +787,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       let parent: JavNode | null;
       let page: JavPage;
       let at: number;
+      let target: Container | null = null;
       if (op.parent === undefined && op.page === undefined) {
         list = found.siblings;
         parent = found.parent;
@@ -693,10 +795,11 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         at = op.index ?? found.index + 1;
       } else {
         const container = containerOf(doc, ctx, op.parent, op.page, () => found.page);
+        target = container;
         list = container.list;
         parent = container.node;
         page = container.page;
-        at = op.index ?? list.length;
+        at = container.slot ? flatSlotIndex(list, container.slot, op.index) : (op.index ?? list.length);
       }
       if (at < 0 || at > list.length) at = list.length;
       const created: string[] = [];
@@ -704,6 +807,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       let nodes = 0;
       items.forEach((item, i) => {
         const { copy, keys } = makeCopy(doc, ctx, snapshot, item, `items[${i}].`);
+        if (target) assignSlot(doc, target, copy, true);
         list.splice(at + i, 0, copy);
         created.push(copy.id);
         nodes += countNodes(copy);
@@ -837,6 +941,11 @@ function applyBoolean(doc: JavDocument, op: Extract<Op, { op: "boolean" }>, ctx:
   const operands = ids.map((id) => locate(doc, id)!);
   const parent = operands[0]!.parent;
   const page = operands[0]!.page;
+  // Contenido de un slot (spec 030 · D3): el resultado va al slot del operando de arriba.
+  if (parent?.type === "instance") {
+    const top = operands.reduce((a, b) => (b.index > a.index ? b : a));
+    if (top.node.slotOf !== undefined) input.slotOf = top.node.slotOf;
+  }
   const targets = operands.map((o) => labelOf(o.node, doc));
   for (const o of operands) {
     if (o.node.reusable) ctx.warnings.push(`se borró el componente "${o.node.name ?? o.node.id}"; sus instancias quedan vacías`);

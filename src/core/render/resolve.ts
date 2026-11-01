@@ -1,6 +1,7 @@
 import { isSafeColor } from "../model/safe.ts";
 import { aliasTarget, MAX_ALIAS_DEPTH } from "../model/themes.ts";
 import type { JavDocument, JavNode, NodeProps, ThemeModes, Variable, VariableValue } from "../model/types.ts";
+import { slotContent } from "../model/slots.ts";
 import { locate, walk } from "../model/tree.ts";
 
 /** Color que delata una variable inexistente en el canvas. */
@@ -123,7 +124,29 @@ export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0): JavN
       if (n.id === targetId) Object.assign(n, patch);
     });
   }
+  placeSlotContent(doc, inst, root);
   return root;
+}
+
+/**
+ * Spec 030 · D4: el contenido de la instancia pasa a ser los hijos de su frame slot clonado (`inst/slot`), con
+ * las mismas referencias del documento (nunca se mutan) y al final, para que ni las anidadas ni los overrides
+ * lo toquen. Los huérfanos no se colocan.
+ */
+function placeSlotContent(doc: JavDocument, inst: JavNode, root: JavNode) {
+  if (!inst.children || inst.children.length === 0) return;
+  const { bySlot } = slotContent(doc, inst);
+  if (bySlot.size === 0) return;
+  const hosts = new Map<string, JavNode[]>();
+  for (const [slot, content] of bySlot) hosts.set(`${inst.id}/${slot}`, content);
+  walk(root.children ?? [], (n) => {
+    const content = hosts.get(n.id);
+    if (content) {
+      n.children = [...content];
+      return false;
+    }
+    if (n.type === "instance") return false;
+  });
 }
 
 /** Busca un nodo, incluidos los internos de instancias (`instancia/hijo`). */

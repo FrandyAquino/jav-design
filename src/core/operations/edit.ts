@@ -1,8 +1,9 @@
 import type { Op } from "./ops.ts";
-import { expandInstance } from "../render/resolve.ts";
+import { expandInstance, findResolved } from "../render/resolve.ts";
 import { parentLayoutOf } from "../render/style.ts";
 import { isFreeChild } from "../model/layout.ts";
-import { locate } from "../model/tree.ts";
+import { containerRefOf, layoutParentOf, parseSlotRef, slotHostId } from "../model/slots.ts";
+import { locate, walk, type Located } from "../model/tree.ts";
 import { apply, composeTransform, nodeMatrix, transformCss } from "../model/transform.ts";
 import type { JavDocument, JavNode, Layout, ParentLayout } from "../model/types.ts";
 
@@ -62,11 +63,15 @@ export function parseClipboard(text: string): ClipboardPayload | null {
  * con un desplazamiento; si es un auto-layout se añaden al final y se quitan x/y.
  */
 export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: string | null, offset = 24): Op[] {
-  const parent = parentId ? locate(doc, parentId)?.node : null;
-  if (parentId && parent?.type !== "frame" && parent?.type !== "group") throw new Error("solo se puede pegar dentro de un frame o un grupo");
+  // `inst/slot` (spec 030): se pega en el slot; libre o en flujo según el frame slot expandido.
+  const slotRef = parentId ? parseSlotRef(doc, parentId) : null;
+  const parent = slotRef ? (findResolved(doc, parentId!) ?? slotRef.inst) : parentId ? locate(doc, parentId)?.node : null;
+  if (parentId && !slotRef && parent?.type !== "frame" && parent?.type !== "group") throw new Error("solo se puede pegar dentro de un frame o un grupo");
   const free = !parent || (parent.layout ?? "none") === "none";
   return payload.nodes.map((n): Op => {
     const node = withoutIds(n);
+    // El slot lo decide el destino (spec 030): copiado de un slot y pegado en otro sitio no arrastra el suyo.
+    delete node.slotOf;
     if (free) {
       const b = payload.bounds[n.id]?.inner ?? payload.bounds[n.id];
       node.x = Math.round((n.x ?? b?.x ?? 0) + offset);
@@ -92,9 +97,27 @@ function siblingsOf(doc: JavDocument, ids: string[]) {
     if (!l) throw new Error(`nodo "${id}" no existe`);
     return l;
   });
-  const parent = located[0].parent;
-  if (located.some((l) => l.parent?.id !== parent?.id)) throw new Error("para agrupar, los elementos deben tener el mismo padre");
-  return { located: located.sort((a, b) => a.index - b.index), parent };
+  // Contenido de un slot (spec 030 · D3): el contenedor de las ops es `inst/slot` y el de layout, el frame slot.
+  const refs = located.map((l) => containerRefOf(doc, l.node.id));
+  if (refs.some((r) => r !== refs[0])) {
+    if (located.some((l) => l.parent?.type === "instance")) throw new Error(SAME_SLOT);
+    throw new Error("para agrupar, los elementos deben tener el mismo padre");
+  }
+  const sorted = located.sort((a, b) => a.index - b.index);
+  const container = refs[0];
+  const inSlot = sorted[0].parent?.type === "instance";
+  const parent = inSlot ? layoutParentOf(doc, sorted[0].node.id) : sorted[0].parent;
+  /** Índice del primero en su contenedor: dentro del slot si es contenido. */
+  const first = inSlot ? slotIndexOf(sorted[0]) : sorted[0].index;
+  return { located: sorted, parent, container, first };
+}
+
+/** Motivo (y error) de una selección con capas de slots distintos. */
+const SAME_SLOT = "Elige capas del mismo slot";
+
+/** Posición de un nodo de contenido dentro de su slot (los hermanos con su mismo `slotOf`). */
+function slotIndexOf(l: Located): number {
+  return l.siblings.slice(0, l.index).filter((s) => s.slotOf === l.node.slotOf).length;
 }
 
 /** Dirección y gap que mejor describen cómo están colocadas las cajas. */
@@ -125,7 +148,7 @@ export type GroupKind = "group" | "frame" | "autoLayout";
  */
 export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string, Bounds>, kind: GroupKind | boolean): Op[] {
   const mode: GroupKind = kind === true ? "autoLayout" : kind === false ? "frame" : kind;
-  const { located, parent } = siblingsOf(doc, ids);
+  const { located, parent, container, first } = siblingsOf(doc, ids);
   const parentLayout = parentLayoutOf(parent);
   // Libres = se colocan con x/y (`isFreeChild`): si todas lo son, el grupo también; en un auto layout, como `absolute`.
   const freeParent = located.every((l) => isFreeChild(l.node, parent));
@@ -145,7 +168,7 @@ export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string,
       group.y = Math.round(minY);
       if (absoluteGroup) group.absolute = true;
     }
-    const ops: Op[] = [{ op: "insert", parent: parent?.id ?? null, index: located[0].index, node: group, as: "group" }];
+    const ops: Op[] = [{ op: "insert", parent: container, index: first, node: group, as: "group" }];
     for (const l of located) ops.push({ op: "move", id: l.node.id, parent: "@group" });
     located.forEach((l, i) => {
       // Dentro de un grupo todo es libre: x/y relativos medidos y sin `absolute`; `fill` no tiene caja que llenar.
@@ -178,7 +201,7 @@ export function groupOps(doc: JavDocument, ids: string[], bounds: Record<string,
     group.height = Math.round(maxY - minY);
   }
 
-  const ops: Op[] = [{ op: "insert", parent: parent?.id ?? null, index: located[0].index, node: group, as: "group" }];
+  const ops: Op[] = [{ op: "insert", parent: container, index: first, node: group, as: "group" }];
   for (const i of order) ops.push({ op: "move", id: located[i].node.id, parent: "@group" });
   for (const i of order) {
     const l = located[i];
@@ -217,9 +240,14 @@ export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<str
   if (!found) throw new Error(`nodo "${id}" no existe`);
   if (found.node.type !== "frame" && found.node.type !== "group") throw new Error("solo se pueden desagrupar frames y grupos");
   const children = found.node.children ?? [];
+  // Contenido de un slot (spec 030): los hijos van a `inst/slot` y el padre de layout es el frame slot.
+  const inSlot = found.parent?.type === "instance";
+  const layoutParent = inSlot ? layoutParentOf(doc, id) : found.parent;
+  const target = inSlot ? containerRefOf(doc, id) : (found.parent?.id ?? null);
+  const at = inSlot ? slotIndexOf(found) : found.index;
   // Los hijos ocupan el sitio del frame: libres si él lo era (`isFreeChild`); en un auto layout, como `absolute`.
-  const freeParent = isFreeChild(found.node, found.parent);
-  const parentLayout = parentLayoutOf(found.parent);
+  const freeParent = isFreeChild(found.node, layoutParent);
+  const parentLayout = parentLayoutOf(layoutParent);
   const absolute = freeParent && isStack(parentLayout) ? true : null;
   const fx = found.node.x ?? 0;
   const fy = found.node.y ?? 0;
@@ -227,7 +255,7 @@ export function ungroupOps(doc: JavDocument, id: string, childBounds: Record<str
   const turned = transformCss(frame) !== undefined;
   const ops: Op[] = [];
   children.forEach((c, k) => {
-    ops.push({ op: "move", id: c.id, parent: found.parent?.id ?? null, index: found.index + 1 + k });
+    ops.push({ op: "move", id: c.id, parent: target, index: at + 1 + k });
     // Frame girado o volteado: el hijo hereda la transformación compuesta (y `null` en lo que ya no trae).
     const turn: Record<string, unknown> = {};
     if (absolute || c.absolute !== undefined) turn.absolute = freeParent ? absolute : null;
@@ -284,8 +312,11 @@ export function arrangeOps(doc: JavDocument, ids: string[], mode: ArrangeMode): 
   for (const id of ids) {
     const found = locate(doc, id);
     if (!found) continue;
-    const key = found.parent ? `node:${found.parent.id}` : `page:${found.page.id}`;
-    const group = groups.get(key) ?? { parent: found.parent?.id ?? null, siblings: found.siblings, moving: new Set<string>() };
+    // Contenido de un slot (spec 030 · D3): se ordena dentro del slot, con `parent: "inst/slot"`.
+    const host = found.parent?.type === "instance" ? slotHostId(doc, id) : null;
+    const key = host ? `slot:${host}` : found.parent ? `node:${found.parent.id}` : `page:${found.page.id}`;
+    const siblings = host ? found.siblings.filter((s) => s.slotOf === found.node.slotOf) : found.siblings;
+    const group = groups.get(key) ?? { parent: host ?? found.parent?.id ?? null, siblings, moving: new Set<string>() };
     group.moving.add(id);
     groups.set(key, group);
   }
@@ -323,8 +354,26 @@ export function detachOps(doc: JavDocument, id: string): Op[] {
   if (inst?.type !== "instance") throw new Error("solo se puede desvincular una instancia");
   const expanded = expandInstance(doc, inst);
   if (!expanded) throw new Error("el componente de esta instancia ya no existe");
-  // Sin ids: el replace conserva el de la instancia y genera ids nuevos para los hijos.
-  return [{ op: "replace", id, node: withoutIds(expanded) }];
+  // Sin ids: el replace conserva el de la instancia y genera ids nuevos para los hijos. El contenido de sus
+  // slots (spec 030 · D3) conserva sus ids reales; los huérfanos no se colocan y no pasan a la copia.
+  const content = new Set<string>();
+  walk(inst.children ?? [], (n) => {
+    content.add(n.id);
+  });
+  return [{ op: "replace", id, node: detachedCopy(expanded, content, null) }];
+}
+
+/**
+ * Como `withoutIds`, pero conserva los ids de `keep` (contenido de slots) y quita `slot` de todo el subárbol
+ * (la copia ya no es un componente) y `slotOf` salvo en hijos directos de una instancia, que siguen en su slot.
+ */
+function detachedCopy(node: JavNode, keep: ReadonlySet<string>, parent: JavNode | null): Record<string, unknown> {
+  const { id, children, reusable: _reusable, slot: _slot, slotOf, ...rest } = node;
+  const out: Record<string, unknown> = { ...rest };
+  if (keep.has(id)) out.id = id;
+  if (slotOf !== undefined && parent?.type === "instance") out.slotOf = slotOf;
+  if (children) out.children = children.map((c) => detachedCopy(c, keep, node));
+  return out;
 }
 
 export type AlignMode = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
@@ -342,8 +391,12 @@ export function alignBlocker(doc: JavDocument, ids: string[]): string | null {
   if (own.length < 2) return "Selecciona al menos dos capas que no estén dentro de una instancia";
   const located = own.map((id) => locate(doc, id));
   if (located.some((l) => !l)) return "Alguna capa seleccionada ya no existe";
-  const parent = located[0]!.parent;
-  if (located.some((l) => l!.parent?.id !== parent?.id)) return "Para alinear, las capas deben tener el mismo padre";
+  // Contenido de un slot (spec 030 · D4): mismo slot y libre según el frame slot expandido.
+  const refs = own.map((id) => containerRefOf(doc, id));
+  if (refs.some((r) => r !== refs[0])) {
+    return located.some((l) => l!.parent?.type === "instance") ? SAME_SLOT : "Para alinear, las capas deben tener el mismo padre";
+  }
+  const parent = located[0]!.parent?.type === "instance" ? layoutParentOf(doc, own[0]) : located[0]!.parent;
   if (located.some((l) => !isFreeChild(l!.node, parent))) return "Están en un auto layout: su posición la decide el layout";
   return null;
 }

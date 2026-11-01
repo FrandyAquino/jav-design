@@ -1,3 +1,4 @@
+import { slotHostId } from "../model/slots.ts";
 import { locate } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, ThemeModes } from "../model/types.ts";
 import { expandInstance } from "./resolve.ts";
@@ -65,12 +66,24 @@ function pathTo(roots: JavNode[], id: string): JavNode[] | null {
 export function modesAt(doc: JavDocument, id: string): ThemeModes {
   const apply = (modes: ThemeModes, path: JavNode[]) => path.reduce((m, n) => applyTheme(doc, m, n.theme), modes);
   const base = defaultModes(doc);
+  /**
+   * Modos que hereda el último nodo de `path` (sin su propio `theme`). Bajo una instancia (contenido de un
+   * slot, spec 030 · D4) se hereda del frame slot expandido (`inst/slot`), como se pinta; un huérfano, de la
+   * instancia. Sin instancias en el camino, el recorrido de siempre.
+   */
+  const inherited = (path: JavNode[]): ThemeModes => {
+    let k = -1;
+    for (let i = 0; i < path.length - 1; i++) if (path[i].type === "instance") k = i;
+    if (k < 0) return apply(base, path.slice(0, -1));
+    const host = slotHostId(doc, path[k + 1].id);
+    return apply(modesAt(doc, host ?? path[k].id), path.slice(k + 1, -1));
+  };
   for (const page of doc.pages) {
     const path = pathTo(page.children, id);
     if (!path) continue;
-    const last = path[path.length - 1];
-    if (last.type === "instance") path[path.length - 1] = expandInstance(doc, last) ?? last;
-    return apply(base, path);
+    let last = path[path.length - 1];
+    if (last.type === "instance") last = expandInstance(doc, last) ?? last;
+    return applyTheme(doc, inherited(path), last.theme);
   }
   const slash = id.indexOf("/");
   if (slash <= 0) return base;
@@ -78,7 +91,7 @@ export function modesAt(doc: JavDocument, id: string): ThemeModes {
   const located = locate(doc, instId);
   if (!located || located.node.type !== "instance") return base;
   const instPath = pathTo(located.page.children, instId)!;
-  const outer = apply(base, instPath.slice(0, -1));
+  const outer = inherited(instPath);
   const expanded = expandInstance(doc, located.node);
   if (!expanded) return applyTheme(doc, outer, located.node.theme);
   const inner = pathTo([expanded], id);

@@ -225,6 +225,8 @@ server.registerTool(
       "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
       "- Vectores: type \"path\" con paths (subtrayectos de puntos con manejadores, o un d de SVG), viewBox, fillRule, startArrow/endArrow; \"polygon\" (pointCount) y \"star\" (pointCount, innerRadius); " +
       "op boolean {\"op\":\"boolean\",\"operation\":\"union\",\"ids\":[\"a\",\"b\"]}. Guía: jav_get_guidelines(\"vectors\").\n" +
+      "- Slots: un frame de un componente con slot:{} (o {\"suggested\":[\"id\"]}) es un hueco que rellena cada instancia: insert con parent \"<instancia>/<slot>\"; " +
+      "el contenido son capas normales con sus ids. Guía: jav_get_guidelines(\"components\").\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,
     inputSchema: {

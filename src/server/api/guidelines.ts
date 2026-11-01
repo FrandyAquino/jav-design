@@ -72,6 +72,7 @@ letterSpacing "$jav.text.tracking.tight" (shadcn: "$text.size.h2", "$text.weight
 Image: src (URL, data URI o "attachment:<id>" de una imagen adjunta en el chat), fit (cover|contain|stretch). Icon: icon (nombre Lucide en kebab-case, p. ej. "arrow-right"), color.
 Componentes: frame con "reusable": true. Instancia: {"type":"instance","ref":"<idComponente>","overrides":{"<idHijo>":{...}}}.
 Un componente sirve en todas las páginas: la instancia puede estar en «Pantallas» y el componente en «Componentes».
+Slots: un frame vacío dentro de un componente con "slot": {} (o {"suggested":["idComponente"]}) es un hueco que rellena cada instancia; insert/move con parent "<idInstancia>/<idSlot>" (index dentro del slot). El contenido son capas normales con sus ids (slotOf lo pone el servidor). Guía: jav_get_guidelines("components").
 Adjuntos del chat: {"type":"image","src":"attachment:<id>","width":640,"height":360,"fit":"contain"} con el id del bloque
 [Adjuntos: …] del mensaje y un tamaño proporcional al original. Vale en cualquier src (insert, replace, update.props,
 duplicate/repeat), también en una capa de imagen de fill. Máximo 3 MB por imagen y 12 MB por lote.
@@ -177,7 +178,15 @@ Componente o repeat
     {"as":"t2","overrides":{"Cita":{"text":"Lo montamos en una tarde."},"Autor":{"text":"Ana Ruiz"}}},
     {"as":"t3","overrides":{"Cita":{"text":"Por fin el diseño y el código coinciden."},"Autor":{"text":"Luis Pardo"}}}]}
   Las claves de overrides son el name (único), el id o un @alias de un hijo del original; "@t2.Cita" apunta al hijo de la copia.
-  Si el original contiene instancias, usa la clave "instancia/hijo".`,
+  Si el original contiene instancias, usa la clave "instancia/hijo".
+
+Slots
+- Un slot es un frame vacío dentro de un componente con "slot": {}; "suggested" lista ids de componentes que encajan (máx. 8).
+  {"op":"update","id":"card-body","props":{"slot":{"suggested":["list-row"]}}}. Quitar: "slot": null.
+- Rellenar en una instancia: {"op":"insert","parent":"card1/card-body","node":{"type":"instance","ref":"list-row"}}.
+  El contenido son capas normales de la instancia, con sus ids: edítalas con update por su id (no con overrides).
+- jav_get_state → components[].slots dice qué slots hay. Deja el slot vacío en el componente (con tamaño fijo o "fill").
+- Si borras un slot o cambias el ref de la instancia, su contenido queda oculto (warnings): muévelo o bórralo.`,
 
   "jav-style": `# Estilo Jav
 

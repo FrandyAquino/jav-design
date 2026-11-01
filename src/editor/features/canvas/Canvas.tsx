@@ -32,6 +32,8 @@ import { isClick, linkAction } from "./interactModel.ts";
 import { openCanvasLink } from "../../state/interactActions.ts";
 import { LINE_TOOLS, drawnShape, isDrawnShape, lineEnd, shapeBox } from "./penModel.ts";
 import { LinePreview, PenLayer } from "./PenLayer.tsx";
+import { containerChildren, doubleClickNext, reorderParent, slotZonePick } from "./slotPick.ts";
+import { containerRefOf } from "../../../core/model/slots.ts";
 
 type Point = { x: number; y: number };
 type TransformDrag = HandleDrag & { snap: SnapTargets | null; moved: boolean };
@@ -52,6 +54,9 @@ const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
 function pick(doc: JavDocument, path: string[], selection: string[], deep: boolean): string {
   if (deep) return path[path.length - 1];
+  // Zona vacía de un slot con su instancia elegida: el slot (spec 030 · D6).
+  const slot = slotZonePick(doc, path, selection);
+  if (slot) return slot;
   // Los marcos de primer nivel son contenedores (como en Figma): un clic sobre su contenido elige
   // el hijo directo; el marco se elige por su etiqueta o por su fondo vacío.
   const container = path.length > 1 && doc.pages.some((p) => p.children.some((n) => n.id === path[0] && n.type === "frame"));
@@ -182,10 +187,11 @@ export function Canvas() {
 
   /** Bordes y centros de hermanos y del padre, para alinear lo que se mueve o se redimensiona. */
   const snapTargets = (doc: JavDocument, ids: string[]): SnapTargets | null => {
-    const parents = new Set(ids.map((id) => locate(doc, id)?.parent?.id ?? null));
+    // El contenido de un slot se imanta a su slot (`inst/slot`) y a los demás de ese slot.
+    const parents = new Set(ids.map((id) => containerRefOf(doc, id)));
     if (parents.size !== 1) return null;
     const parentId = [...parents][0];
-    const siblings = parentId ? (locate(doc, parentId)?.node.children ?? []) : pageRoots(doc, useEditor.getState().pageId);
+    const siblings = parentId ? containerChildren(doc, parentId) : pageRoots(doc, useEditor.getState().pageId);
     const els = siblings.filter((s) => !ids.includes(s.id) && s.visible !== false).map((s) => nodeEl(s.id));
     if (parentId) els.push(nodeEl(parentId));
     return snapTargetsFrom(els.filter((el) => !!el).map(worldRectOf));
@@ -228,8 +234,9 @@ export function Canvas() {
   /** Posición de inserción al reordenar dentro de un auto-layout, y línea indicadora. */
   const reorderTarget = (d: Extract<Drag, { kind: "reorder" }>, world: Point) => {
     const state = useEditor.getState();
-    const parent = locate(state.doc!, d.parent)?.node;
-    const kids = (parent?.children ?? []).filter((k) => k.visible !== false && k.absolute !== true);
+    // `d.parent` puede ser `inst/slot`: los hermanos son el contenido de ese slot y el índice, el del slot.
+    const siblings = containerChildren(state.doc!, d.parent);
+    const kids = siblings.filter((k) => k.visible !== false && k.absolute !== true);
     let index = kids.length;
     let line: ScreenRect | null = null;
     const rects = kids.map((k) => ({ id: k.id, r: nodeEl(k.id) ? worldRectOf(nodeEl(k.id)!) : null }));
@@ -238,7 +245,7 @@ export function Canvas() {
       if (!r) continue;
       const mid = d.horizontal ? r.x + r.w / 2 : r.y + r.h / 2;
       if ((d.horizontal ? world.x : world.y) < mid) {
-        index = (parent?.children ?? []).findIndex((k) => k.id === rects[i].id);
+        index = siblings.findIndex((k) => k.id === rects[i].id);
         const a = toScreen({ x: r.x, y: r.y });
         const z = state.camera.zoom;
         line = d.horizontal ? { x: a.x - 2, y: a.y, w: 0, h: r.h * z } : { x: a.x, y: a.y - 2, w: r.w * z, h: 0 };
@@ -252,7 +259,7 @@ export function Canvas() {
         const a = toScreen({ x: last.x + (d.horizontal ? last.w : 0), y: last.y + (d.horizontal ? 0 : last.h) });
         line = d.horizontal ? { x: a.x + 2, y: a.y, w: 0, h: last.h * z } : { x: a.x, y: a.y + 2, w: last.w * z, h: 0 };
       }
-      index = parent?.children?.length ?? 0;
+      index = siblings.length;
     }
     return { index, line };
   };
@@ -391,9 +398,10 @@ export function Canvas() {
     }
     // Hijo de un auto-layout: arrastrar lo reordena.
     if (selection.length === 1 && !picked.includes("/") && !isLocked(state.doc, picked)) {
-      const parent = locate(state.doc, picked)?.parent;
-      if (parent && (parent.layout ?? "none") !== "none") {
-        drag.current = { kind: "reorder", id: picked, parent: parent.id, horizontal: parent.layout === "horizontal", start: world, moved: false, index: null };
+      // En un slot con auto layout, el contenedor es `inst/slot` (spec 030 · D6).
+      const target = reorderParent(state.doc, picked);
+      if (target) {
+        drag.current = { kind: "reorder", id: picked, parent: target.ref, horizontal: target.horizontal, start: world, moved: false, index: null };
       }
     }
   };
@@ -507,7 +515,7 @@ export function Canvas() {
     } else if (d.kind === "reorder") {
       state.setPatches({});
       if (!d.moved || d.index === null) return;
-      const siblings = locate(state.doc, d.parent)?.node.children ?? [];
+      const siblings = containerChildren(state.doc, d.parent);
       const from = siblings.findIndex((s) => s.id === d.id);
       const index = reorderIndex(siblings, d.id, d.index);
       if (index !== from) sendOps([{ op: "move", id: d.id, parent: d.parent, index }], "Reordenar");
@@ -560,15 +568,16 @@ export function Canvas() {
     const path = unlockedPath(state.doc, idPath(document.elementFromPoint(e.clientX, e.clientY)));
     if (!path.length) return;
     const current = state.selection[0];
-    const i = current ? path.indexOf(current) : -1;
+    const inPath = !!current && path.includes(current);
     const deepest = path[path.length - 1];
     if (current && current === deepest && nodeEl(current)?.dataset.javType === "text") {
       state.setEditingText(current);
       return;
     }
-    const next = i >= 0 && i + 1 < path.length ? path[i + 1] : path[0];
+    // Con slots se saltan los internos `inst/…` entre la instancia y su contenido (spec 030 · D6).
+    const next = doubleClickNext(state.doc, path, current);
     state.setSelection([next]);
-    if (next === deepest && nodeEl(next)?.dataset.javType === "text" && i >= 0) state.setEditingText(next);
+    if (next === deepest && nodeEl(next)?.dataset.javType === "text" && inPath) state.setEditingText(next);
   };
 
   const createCenteredFrame = () => {

@@ -5,7 +5,9 @@
  */
 import { kitById } from "./kits.ts";
 import { isFreeChild } from "../model/layout.ts";
+import { isSlotFrame, parseSlotRef, slotHostId } from "../model/slots.ts";
 import { collectIds, locate, walk } from "../model/tree.ts";
+import { findResolved } from "../render/resolve.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 
 export interface Point {
@@ -55,9 +57,13 @@ function usedComponents(doc: JavDocument, ref: string): Set<string> {
 
 /** ¿Puede `parentId` recibir una instancia de `ref`? */
 export function canContain(doc: JavDocument, parentId: string, ref?: string): boolean {
-  if (parentId.includes("/")) return false;
-  const found = locate(doc, parentId);
-  if (!found || found.node.type !== "frame") return false;
+  // Slot de una instancia (spec 030 · D3): `inst/slot` recibe contenido; el ciclo se mira desde la instancia.
+  const slot = parentId.includes("/") ? parseSlotRef(doc, parentId) : null;
+  if (parentId.includes("/") && !slot) return false;
+  const found = locate(doc, slot ? slot.inst.id : parentId);
+  if (!found) return false;
+  // Un slot del componente se deja vacío: lo que se suelta encima va al contenedor de fuera.
+  if (!slot && (found.node.type !== "frame" || isSlotFrame(found.node))) return false;
   if (!ref) return true;
   // Si el padre (o un ancestro) es un componente que `ref` ya usa, la instancia crearía un ciclo.
   const used = usedComponents(doc, ref);
@@ -120,23 +126,55 @@ export function dropTarget(doc: JavDocument, path: string[], point: Point, size:
   for (let i = path.length - 1; i >= 0; i--) {
     const id = path[i];
     if (!canContain(doc, id, ref)) continue;
-    return placeIn(locate(doc, id)!.node, point, size, rectOf);
+    return placeIn(containerNode(doc, id)!, point, size, rectOf);
   }
   return rootTarget(point, size);
+}
+
+/**
+ * Nodo contenedor por id: el frame slot expandido para `inst/slot` (su id ya es `inst/slot`, así que
+ * `placeIn` devuelve ese `parent`, `index` dentro del slot y x/y relativos al frame slot); si no, el nodo.
+ */
+function containerNode(doc: JavDocument, id: string): JavNode | null {
+  return id.includes("/") ? findResolved(doc, id) : (locate(doc, id)?.node ?? null);
+}
+
+/** Siguiente contenedor hacia fuera: el slot del contenido de un slot; desde un slot, el padre de su instancia. */
+function outerOf(doc: JavDocument, id: string): { node: JavNode | null; after: string } {
+  const slot = id.includes("/") ? parseSlotRef(doc, id) : null;
+  if (slot) return { node: locate(doc, slot.inst.id)?.parent ?? null, after: slot.inst.id };
+  const host = slotHostId(doc, id);
+  if (host) return { node: findResolved(doc, host), after: id };
+  return { node: locate(doc, id)?.parent ?? null, after: id };
 }
 
 /** Destino al hacer clic: frame seleccionado → dentro; nodo no frame → su padre, tras él; si no, raíz en `center`. */
 export function clickTarget(doc: JavDocument, selection: string[], center: Point, size: Size, rectOf: RectOf, ref?: string): InsertionTarget {
   if (selection.length !== 1) return rootTarget(center, size);
-  // Un nodo interno de instancia ("inst/hijo") no admite hijos: se parte de la propia instancia.
-  const sel = locate(doc, selection[0].split("/")[0]);
-  if (!sel) return rootTarget(center, size);
-
-  let candidate: JavNode | null = sel.node.type === "frame" ? sel.node : sel.parent;
-  let after: string | null = sel.node.type === "frame" ? null : sel.node.id;
+  let candidate: JavNode | null;
+  let after: string | null;
+  const slotSel = selection[0].includes("/") ? parseSlotRef(doc, selection[0]) : null;
+  if (slotSel) {
+    // Slot de una instancia seleccionado (spec 030): dentro de él.
+    candidate = findResolved(doc, selection[0]);
+    after = null;
+  } else {
+    // Un nodo interno de instancia ("inst/hijo") no admite hijos: se parte de la propia instancia.
+    const sel = locate(doc, selection[0].split("/")[0]);
+    if (!sel) return rootTarget(center, size);
+    if (sel.node.type === "frame") {
+      candidate = sel.node;
+      after = null;
+    } else {
+      const outer = outerOf(doc, sel.node.id);
+      candidate = outer.node;
+      after = outer.after;
+    }
+  }
   while (candidate && !canContain(doc, candidate.id, ref)) {
-    after = candidate.id;
-    candidate = locate(doc, candidate.id)?.parent ?? null;
+    const outer = outerOf(doc, candidate.id);
+    after = outer.after;
+    candidate = outer.node;
   }
   if (!candidate) return rootTarget(center, size);
 

@@ -8,6 +8,7 @@ import { cropProblem } from "../../state/cropActions.ts";
 import { maskKeys, maskState } from "../../state/maskActions.ts";
 import { sourceProblem, variantSource } from "../agent/launchModel.ts";
 import { variantOfNode } from "../agent/variantsModel.ts";
+import { slotItems } from "./slotMenu.ts";
 
 export type MenuAction =
   | "copy"
@@ -39,6 +40,8 @@ export type MenuAction =
   | "backward"
   | "back"
   | "makeComponent"
+  | "makeSlot"
+  | "removeSlot"
   | "goToComponent"
   | "resetInstance"
   | "detach"
@@ -177,6 +180,7 @@ export function buildMenu(
   } else if (nodes.some((n) => n.type === "frame" && !n.reusable)) {
     component.push({ action: "makeComponent", label: "Crear componente", keys: "Alt+Meta+K" });
   }
+  component.push(...slotItems(doc, node));
   if (component.length) sections.push(component);
 
   sections.push([

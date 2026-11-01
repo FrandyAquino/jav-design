@@ -9,6 +9,7 @@ import { countNodes } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { compactShadows, compactStrokes, MAX_BLUR, shadowsOf, strokesOf } from "../model/paints.ts";
 import { isFreeChild } from "../model/layout.ts";
+import { layoutParentOf, slotHostId } from "../model/slots.ts";
 import { locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, NodeProps, NumValue, Padding, Shadow, Stroke, ThemeModes } from "../model/types.ts";
 import { expandInstance, resolveNumber } from "../render/resolve.ts";
@@ -251,6 +252,8 @@ export function scalePatches(
     const prefix = `${inst.id}/`;
     const visit = (nodes: JavNode[] | undefined, parentModes: ThemeModes) => {
       for (const n of nodes ?? []) {
+        // El contenido de un slot (spec 030) ya colocado en la expansión son nodos reales: va por `visitContent`.
+        if (!n.id.startsWith(prefix)) continue;
         const m = applyTheme(doc, parentModes, n.theme);
         const s = scaleNodeProps(doc, n, factor, m);
         detached += s.detached;
@@ -267,11 +270,23 @@ export function scalePatches(
     return props;
   };
 
+  /**
+   * Contenido de los slots de una instancia (spec 030 · D3): nodos reales, con las reglas de siempre y los
+   * modos de su frame slot (un huérfano, los de la instancia).
+   */
+  const visitContent = (inst: JavNode, instModes: ThemeModes) => {
+    for (const c of inst.children ?? []) {
+      const host = slotHostId(doc, c.id);
+      visitChildren([c], host ? modesAt(doc, host) : instModes);
+    }
+  };
+
   /** Descendientes de un nodo del documento: `x/y` × f y el resto de la tabla. */
   const visitChildren = (nodes: JavNode[] | undefined, parentModes: ThemeModes) => {
     for (const n of nodes ?? []) {
       if (n.type === "instance") {
         emit(n.id, instanceProps(n, parentModes));
+        visitContent(n, applyTheme(doc, parentModes, n.theme));
         continue;
       }
       const m = applyTheme(doc, parentModes, n.theme);
@@ -299,7 +314,8 @@ export function scalePatches(
     // Colocación desde el ancla: el centro visual se mapea y se lleva al padre (como D6).
     delete props.x;
     delete props.y;
-    if (isFreeChild(node, parent) && typeof node.x === "number" && typeof node.y === "number") {
+    const layoutParent = parent?.type === "instance" ? layoutParentOf(doc, node.id) : parent;
+    if (isFreeChild(node, layoutParent) && typeof node.x === "number" && typeof node.y === "number") {
       const b = bounds[node.id];
       const w = b ? (b.inner ?? b).w : typeof node.width === "number" ? node.width : 0;
       const h = b ? (b.inner ?? b).h : typeof node.height === "number" ? node.height : 0;
@@ -313,6 +329,7 @@ export function scalePatches(
     }
     emit(node.id, props);
     if (node.type !== "instance") visitChildren(node.children, own);
+    else visitContent(node, own);
   }
   return { patches, roots, detached };
 }

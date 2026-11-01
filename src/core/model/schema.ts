@@ -315,6 +315,9 @@ export const propsShape = {
     .strict()
     .refine(isValidCrop, CROP_RANGE_MESSAGE),
   mask: z.boolean(),
+  // Slots (spec 030). El tope es MAX_SLOT_SUGGESTED de slots.ts (no se importa: slots.ts depende de este módulo).
+  slot: z.object({ suggested: z.array(nodeId("id de componente inválido")).max(8, "máximo 8 componentes sugeridos").optional() }).strict(),
+  slotOf: nodeId("slotOf inválido"),
 };
 
 type PropKey = keyof typeof propsShape;
@@ -335,7 +338,8 @@ export function parsePageBackground(raw: unknown, where = "background"): string 
 }
 
 /** Cambios de un hijo dentro de una instancia: mismas props y reglas que un nodo (sin anidar overrides). */
-const { overrides: _overrides, ...overridableShape } = optionalShape;
+// `slot` y `slotOf` (spec 030) son de la estructura del componente y del contenido: nunca van en overrides.
+const { overrides: _overrides, slot: _slot, slotOf: _slotOf, ...overridableShape } = optionalShape;
 const OverridePatchSchema = z.object(overridableShape).strict();
 const OverridesSchema = z.record(overrideKey, OverridePatchSchema);
 
@@ -400,8 +404,8 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (!head.success) throw new JavValidationError(formatIssues(head.error, where));
   const { children, ...rest } = head.data;
   const type = rest.type as NodeType;
-  if (children && type !== "frame" && type !== "group") {
-    throw new JavValidationError(`${where}: solo los frames y los grupos pueden tener children (tipo "${type}")`);
+  if (children && type !== "frame" && type !== "group" && type !== "instance") {
+    throw new JavValidationError(`${where}: solo los frames, los grupos y las instancias pueden tener children (tipo "${type}")`);
   }
   const cropMask = cropMaskPropProblem(type, rest);
   if (cropMask) throw new JavValidationError(`${where}: ${cropMask}`);
@@ -769,7 +773,38 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     node.children?.forEach(visit);
   };
   for (const page of pages) if (Array.isArray(page.children)) page.children.forEach(visit);
+  for (const page of pages) if (Array.isArray(page.children)) repairSlots(page.children, null, dropped);
   return dropped;
+}
+
+/**
+ * Spec 030: `slot` solo en frames, `slotOf` solo en hijos directos de una instancia y ninguno de los dos en
+ * overrides. Lo demás (slot fuera de un componente, huérfanos) se conserva: lo avisa `checkSlots`.
+ */
+function repairSlots(nodes: JavNode[], parent: JavNode | null, dropped: string[]) {
+  for (const node of nodes) {
+    if (!node || typeof node !== "object") continue;
+    if (node.slot !== undefined && node.type !== "frame") {
+      delete node.slot;
+      dropped.push(`${node.id}.slot`);
+    }
+    if (node.slotOf !== undefined && parent?.type !== "instance") {
+      delete node.slotOf;
+      dropped.push(`${node.id}.slotOf`);
+    }
+    for (const [child, patch] of Object.entries(node.overrides ?? {})) {
+      if (!patch || typeof patch !== "object") continue;
+      for (const key of ["slot", "slotOf"] as const) {
+        if (Object.hasOwn(patch, key)) {
+          delete patch[key];
+          dropped.push(`${node.id}/${child}.${key}`);
+        }
+      }
+      if (Object.keys(patch).length === 0) delete node.overrides![child];
+    }
+    if (node.overrides && Object.keys(node.overrides).length === 0) delete node.overrides;
+    if (Array.isArray(node.children)) repairSlots(node.children, node, dropped);
+  }
 }
 
 /**

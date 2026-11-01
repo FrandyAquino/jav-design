@@ -58,7 +58,8 @@ export const VECTOR_ONLY_KEYS: Readonly<Record<string, readonly VectorType[]>> =
 };
 
 /** Claves de estructura de un nodo de entrada: no son props y no se comprueban. */
-const STRUCTURAL: ReadonlySet<string> = new Set(["id", "type", "children", "as"]);
+// `slotOf` (spec 030): un vector puede ser contenido del slot de una instancia.
+const STRUCTURAL: ReadonlySet<string> = new Set(["id", "type", "children", "as", "slotOf"]);
 
 const LAYOUT = new Set(["layout", "gap", "padding", "align", "justify", "wrap", "clip", "overflow"]);
 const TEXT = new Set([

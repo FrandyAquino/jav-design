@@ -1,7 +1,6 @@
-import { ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Pentagon, Smile, Spline, Square, SquareDashed, Star, Type, Unlock } from "lucide-react";
+import { AlertTriangle, ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Pentagon, Smile, Spline, Square, SquareDashed, Star, Type, Unlock } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
-import { reorderIndex } from "../../../core/operations/edit.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavNode } from "../../../core/model/types.ts";
@@ -13,6 +12,7 @@ import { useEditor } from "../../state/store.ts";
 import { PagesPanel } from "./PagesPanel.tsx";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
 import { LibrariesPanel } from "../libraries/LibrariesPanel.tsx";
+import { acceptsInside, layerDropMove, slotRowMeta, slotRowSuffix, type SlotRowMeta } from "./slotLayers.ts";
 
 type LeftTab = "layers" | "libraries";
 const LEFT_TABS: { id: LeftTab; label: string }[] = [
@@ -56,30 +56,25 @@ const useDnd = create<{ dragging: string | null; over: { id: string; pos: DropPo
 function dropPosition(e: DragEvent<HTMLElement>, node: JavNode): DropPos {
   const r = e.currentTarget.getBoundingClientRect();
   const t = (e.clientY - r.top) / r.height;
-  if (node.type === "frame" || node.type === "group") return t < 0.25 ? "before" : t > 0.75 ? "after" : "inside";
+  // «Dentro»: frames, grupos e instancias de un componente con un solo slot (spec 030 · D10).
+  if (acceptsInside(useEditor.getState().doc, node)) return t < 0.25 ? "before" : t > 0.75 ? "after" : "inside";
   return t < 0.5 ? "before" : "after";
 }
 
 function drop(movingId: string, targetId: string, pos: DropPos) {
   const doc = useEditor.getState().doc;
-  if (!doc || movingId === targetId) return;
-  if (pos === "inside") {
-    const ops: Op[] = [{ op: "move", id: movingId, parent: targetId }];
-    if (locate(doc, targetId)?.node.type === "group") {
-      // Un hijo de grupo lleva x/y relativos al grupo: se mide antes de mover para que no salte.
-      const from = nodeEl(movingId);
-      const to = nodeEl(targetId);
-      if (from && to) ops.push({ op: "update", id: movingId, props: positionWithin(from.getBoundingClientRect(), to.getBoundingClientRect(), useEditor.getState().camera.zoom) });
-    }
-    sendOps(ops, "Mover capa");
-    return;
+  if (!doc) return;
+  // El destino (también `inst/slot` con índice del slot) sale de slotLayers.ts; aquí solo lo que mide el DOM.
+  const move = layerDropMove(doc, movingId, targetId, pos);
+  if (!move) return;
+  const ops: Op[] = [move];
+  if (pos === "inside" && locate(doc, targetId)?.node.type === "group") {
+    // Un hijo de grupo lleva x/y relativos al grupo: se mide antes de mover para que no salte.
+    const from = nodeEl(movingId);
+    const to = nodeEl(targetId);
+    if (from && to) ops.push({ op: "update", id: movingId, props: positionWithin(from.getBoundingClientRect(), to.getBoundingClientRect(), useEditor.getState().camera.zoom) });
   }
-  const target = locate(doc, targetId);
-  if (!target) return;
-  const index = reorderIndex(target.siblings, movingId, target.index + (pos === "after" ? 1 : 0));
-  const current = locate(doc, movingId);
-  if (current?.parent?.id === target.parent?.id && current?.index === index) return;
-  sendOps([{ op: "move", id: movingId, parent: target.parent?.id ?? null, index }], "Mover capa");
+  sendOps(ops, "Mover capa");
 }
 
 function TypeIcon({ node }: { node: JavNode }) {
@@ -150,7 +145,7 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
   );
 }
 
-function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: number; pos: number; size: number; tabbableId: string | null }) {
+function Row({ node, depth, pos, size, tabbableId, slot }: { node: JavNode; depth: number; pos: number; size: number; tabbableId: string | null; slot?: SlotRowMeta }) {
   const selected = useEditor((s) => s.selection.includes(node.id));
   const hovered = useEditor((s) => s.hover === node.id);
   const flashing = useEditor((s) => (s.flash[node.id]?.until ?? 0) > Date.now());
@@ -176,7 +171,12 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
   };
 
   let children: ReactNode = null;
-  if (open && hasChildren) children = node.children!.map((c, i, all) => <Row key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} tabbableId={tabbableId} />);
+  if (open && hasChildren) {
+    // Contenido de slots (spec 030): el árbol se repinta con cada cambio del documento, así que basta leerlo aquí.
+    const metas = node.type === "instance" ? slotRowMeta(useEditor.getState().doc, node) : null;
+    children = node.children!.map((c, i, all) => <Row key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} tabbableId={tabbableId} slot={metas?.get(c.id)} />);
+  }
+  const orphan = slot?.orphan === true;
 
   const select = (additive: boolean) => {
     const s = useEditor.getState();
@@ -280,7 +280,7 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
         onDragEnd={() => useDnd.setState({ dragging: null, over: null })}
         className={`group relative flex h-7 cursor-default items-center gap-1.5 pr-2 text-[12px] focus-visible:outline-offset-[-2px] ${
           selected ? "bg-accent/15 text-fg" : hovered ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
-        } ${hidden ? "opacity-50" : ""}`}
+        } ${hidden ? "opacity-50" : orphan ? "opacity-60" : ""}`}
         style={{ paddingLeft: 8 + depth * 14 }}
         onPointerEnter={() => useEditor.getState().setHover(node.id)}
         onPointerLeave={() => useEditor.getState().setHover(null)}
@@ -317,8 +317,20 @@ function Row({ node, depth, pos, size, tabbableId }: { node: JavNode; depth: num
         {editing ? (
           <RenameInput initial={name} onDone={finish} />
         ) : (
-          <span data-tip={name} className={`min-w-0 flex-1 truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
+          // Con chip de slot el nombre parte de su ancho (flex-auto) y el chip, que encoge 4×, se recorta antes.
+          <span data-tip={name} className={`min-w-0 ${slot?.chip ? "flex-auto" : "flex-1"} truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
             {name}
+            {slot && <span className="sr-only">{slotRowSuffix(slot)}</span>}
+          </span>
+        )}
+        {orphan && (
+          <span aria-hidden="true" data-tip="Su slot ya no existe: no se ve. Muévela o bórrala" className="grid shrink-0 place-items-center text-danger">
+            <AlertTriangle size={12} />
+          </span>
+        )}
+        {slot?.chip && !editing && (
+          <span aria-hidden="true" data-tip={`En el slot «${slot.chip}»`} className="hidden max-w-[72px] min-w-0 shrink-[4] truncate text-[11px] text-muted @[220px]:block">
+            {slot.chip}
           </span>
         )}
         {node.mask && !editing && <span className="shrink-0 text-[11px] text-muted">Máscara</span>}
@@ -524,7 +536,7 @@ function LayersTree() {
           });
         }}
         hidden={empty}
-        className="min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
+        className="@container min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
       >
         {roots.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} tabbableId={tabbableId} />)}
       </div>
