@@ -160,10 +160,10 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Exportar React de varios frames o de una página entera (spec 028).
 - [ ] Pendiente (revisión): el aviso «Copia estas N imágenes en ./assets/» cuenta las imágenes de todo el documento, no solo las del código generado (`core/export/code.ts`).
 
-### 4.3 Presentaciones · `editor` `export`
-- [ ] Frames de nivel superior como diapositivas, panel de diapositivas.
-- [ ] Modo presentar (⌘↵) a pantalla completa.
-- [ ] Exportar presentación a PDF multipágina.
+### 4.3 Presentaciones · `editor` `export` · hecho en 64c4f8c, spec 029
+- [x] Frames de nivel superior como diapositivas, panel de diapositivas (spec 029).
+- [x] Modo presentar (⌘↵) a pantalla completa (spec 029).
+- [x] Exportar presentación a PDF multipágina (spec 029).
 
 ---
 

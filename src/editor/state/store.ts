@@ -251,6 +251,8 @@ interface EditorState {
   skills: SkillsState | null;
   /** Página que se pinta fuera de pantalla para capturarla sin cambiar la vista (`CaptureStage`). */
   stage: { pageId: string; nonce: number } | null;
+  /** Modo presentar (spec 029): página y diapositiva actual; null = editando. Lo cambia `state/presentation.ts`. */
+  presenting: { pageId: string; index: number } | null;
 
   /** Cambia la página activa: estado local al momento y aviso al servidor. */
   setPage: (pageId: string) => void;
@@ -307,6 +309,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   activeThread: null,
   skills: null,
   stage: null,
+  presenting: null,
 
   setPage: (pageId) => {
     const state = get();

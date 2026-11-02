@@ -1,13 +1,15 @@
-import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, FileUp, Globe, ImageDown, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Check, ChevronDown, Code2, Download, FileCode2, FileDown, FilePlus2, FileUp, Globe, ImageDown, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
+import { activePage } from "../lib/doc.ts";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KITS } from "../../core/library/kits.ts";
 import { locate } from "../../core/model/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../services/net.ts";
 import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport, subscribeWebImport } from "../state/webImport.ts";
 import { WebImportDialog } from "../features/import/WebImportDialog.tsx";
 import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../state/importDocuments.ts";
-import { downloadSelectionImages } from "../state/exportImage.ts";
-import { selectionExportDetail } from "../state/exportImageModel.ts";
+import { slidesOf } from "../lib/slides.ts";
+import { downloadPresentationPdf, downloadSelectionImages } from "../state/exportImage.ts";
+import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
 import { useEditor } from "../state/store.ts";
 import { Popover } from "../ui/Popover.tsx";
 
@@ -141,8 +143,12 @@ export function TopBar() {
   const selectedName = selected && doc ? (locate(doc, selected)?.node.name ?? selected) : null;
   const currentName = documents.find((d) => d.id === docId)?.name ?? "Sin documento";
   const pageId = useEditor((s) => s.pageId);
+  const slidePage = useEditor((s) => activePage(s));
   const pageName = doc?.pages.find((p) => p.id === pageId)?.name;
   const imageDetail = selectionExportDetail(doc, selection);
+  // La página activa cae a la primera mientras `pageId` está vacío (documento recién abierto).
+  const slideCount = useMemo(() => (doc && slidePage ? slidesOf(doc, slidePage.id).length : 0), [doc, slidePage]);
+  const slidesBlocked = presentationBlocked(slideCount);
   const scope = selected ? `&node=${encodeURIComponent(selected)}` : pageId ? `&page=${encodeURIComponent(pageId)}` : "";
   const q = (format: string) => `/api/export?format=${format}${scope}`;
   const emptyHint = pageName ? `Exporta la página «${pageName}» como HTML` : "Exporta la página activa como HTML";
@@ -320,6 +326,17 @@ export function TopBar() {
               }}
               disabled={!imageDetail}
               disabledTip="Selecciona una capa para exportarla como imagen"
+            />
+            <MenuItem
+              icon={<FileDown size={14} />}
+              title="Presentación (PDF)"
+              detail={presentationDetail(slideCount) ?? ""}
+              onClick={() => {
+                close();
+                void downloadPresentationPdf(slidePage?.id);
+              }}
+              disabled={slidesBlocked !== null}
+              disabledTip={slidesBlocked ?? undefined}
             />
           </div>
         )}

@@ -110,6 +110,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
       ["Desplazar un frame sin salir de diseño", [{ text: `${isMac() ? "⌥" : "Alt"} + rueda` }]],
       ["Página anterior · siguiente", [{ text: "RePág" }, { text: "AvPág" }]],
       ["Mostrar u ocultar paneles", [{ aria: "Meta+\\" }]],
+      ["Presentar", [{ aria: "Meta+Enter" }]],
       ["Atajos de teclado", [{ text: "?" }]],
     ],
   },

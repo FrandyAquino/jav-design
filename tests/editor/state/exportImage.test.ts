@@ -9,7 +9,14 @@ import {
   exportPatch,
   exportPlan,
   exportSettingOf,
+  MAX_SLIDES,
   pdfPageSize,
+  presentationBlocked,
+  presentationDetail,
+  presentationFileName,
+  presentationProgress,
+  SLIDE_SCALE,
+  slideLimitError,
   reducedMessage,
   scaleReduced,
   selectionExportDetail,
@@ -68,4 +75,32 @@ test("detalle del item Imagen del menú Exportar", () => {
   assert.equal(selectionExportDetail(doc, ["stat-1"]), "PNG 1× · formato guardado en la capa");
   assert.equal(selectionExportDetail(doc, ["cta", "stat-1"]), "2 capas · cada una con su formato guardado");
   assert.equal(selectionExportDetail(base, ["cta", "stat-1"]), "2 capas · PNG 1× · una descarga por capa");
+});
+
+test("presentación: tope de 200 diapositivas", () => {
+  assert.equal(MAX_SLIDES, 200);
+  assert.equal(SLIDE_SCALE, 2);
+  assert.equal(slideLimitError(1), null);
+  assert.equal(slideLimitError(200), null);
+  assert.match(slideLimitError(201) ?? "", /201 diapositivas.*como mucho 200/);
+});
+
+test("presentación: nombre «documento · página» en PDF sin sufijo de escala", () => {
+  assert.equal(presentationFileName("Landing", "Página 1"), "Landing - Página 1.pdf");
+  assert.equal(presentationFileName("Q4 / Ventas", "Deck"), "Q4 - Ventas - Deck.pdf");
+});
+
+test("presentación: texto de progreso y página PDF a 2×", () => {
+  assert.equal(presentationProgress(3, 12), "Exportando 3/12…");
+  // La captura a 2× de un frame 1280×720 da una página de 1280×720 px CSS.
+  assert.deepEqual(pdfPageSize({ width: 2560, height: 1440, scale: SLIDE_SCALE }), { width: 1280, height: 720 });
+});
+
+test("presentación: detalle del menú o motivo de deshabilitarlo", () => {
+  assert.equal(presentationDetail(0), null);
+  assert.equal(presentationDetail(1), "1 diapositiva de la página");
+  assert.equal(presentationDetail(12), "12 diapositivas de la página");
+  assert.match(presentationBlocked(0) ?? "", /no tiene diapositivas/);
+  assert.equal(presentationBlocked(12), null);
+  assert.match(presentationBlocked(201) ?? "", /como mucho 200/);
 });
