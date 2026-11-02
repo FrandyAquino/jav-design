@@ -6025,6 +6025,7 @@ const STATES: Record<string, ShotState> = {
   ...states023(),
   ...states021(),
   ...states024(),
+  ...states026(),
 };
 
 // ——— Ayudantes de los estados de la spec 020 (vectores) ———
@@ -7634,14 +7635,14 @@ function states024(): Record<string, ShotState> {
       expect(NAME, !!m, "no se abrió el menú «Documentos»");
       if (!m) return;
       const imp = m.items.find((i) => i.text === "Importar…");
-      expect(NAME, imp?.role === "menuitem" && !imp.disabled && imp.tip === "Abre archivos .jav como documentos nuevos", `ítem «Importar…»: ${JSON.stringify(imp)}`);
+      expect(NAME, imp?.role === "menuitem" && !imp.disabled && imp.tip === "Abre archivos .jav o .fig como documentos nuevos", `ítem «Importar…»: ${JSON.stringify(imp)}`);
       // Bajo el separador: «Importar…» y, debajo, «Importar web…» (spec 025); las filas de documento van encima.
       expect(NAME, m.items.at(-2)?.text === "Importar…" && m.items.at(-1)?.text === "Importar web…" && m.sepBeforeImport, `bajo el separador no van «Importar…» y «Importar web…»: ${JSON.stringify(m.items.map((i) => i.text))}`);
       expect(NAME, m.items.filter((i) => i.role === "menuitemradio").length === before.documents.length, `filas de documento: ${m.items.length - 2} (hay ${before.documents.length})`);
       expect(NAME, m.listOverflow === "auto" && m.listMaxH !== "none", `la lista no tiene tope de alto con scroll: overflow ${m.listOverflow}, max-height ${m.listMaxH}`);
       expect(NAME, /motion-reduce:transition-none/.test(m.importCls), `el hover de «Importar…» no respeta reduced motion: ${m.importCls}`);
       const hidden = await p.eval<{ tab: number; hidden: boolean; aria: string | null; accept: string; multiple: boolean } | null>(`(() => { const i = document.querySelector('input[data-jav-import="jav"]'); return i ? { tab: i.tabIndex, hidden: i.hidden, aria: i.getAttribute("aria-hidden"), accept: i.accept, multiple: i.multiple } : null; })()`);
-      expect(NAME, !!hidden && hidden.tab === -1 && hidden.hidden && hidden.aria === "true" && hidden.accept === ".jav,application/json" && hidden.multiple, `input oculto: ${JSON.stringify(hidden)}`);
+      expect(NAME, !!hidden && hidden.tab === -1 && hidden.hidden && hidden.aria === "true" && hidden.accept === ".jav,.fig,application/json" && hidden.multiple, `input oculto: ${JSON.stringify(hidden)}`);
       await p.hover('[role="menu"][aria-label="Documentos"] [role="menuitem"]');
       await p.wait(200);
       await shotAs(p, `${NAME}-open`);
@@ -7781,6 +7782,801 @@ function states024(): Record<string, ShotState> {
       expect(NAME, (await docButton024(p)) === `Documento: ${before.documents.find((d) => d.id === before.active)?.name}`, `barra superior: ${await docButton024(p)}`);
     },
     after: after024,
+  },
+  };
+}
+
+// ——— Spec 026 · importar Figma (T6) ———
+// Fixtures sintéticos construidos en Node con `tests/helpers/figFixtures.ts` y comprobados con la lectura y la
+// conversión reales (`readFigFile` / `readFigmaClipboard` + `figToDocument` / `figToPasteNode` + `validateDocument`)
+// antes de usarlos. Viajan a la página en base64 (`window.__jav026`) y entran por el input de «Importar…», por el
+// lienzo (drop) o por un `ClipboardEvent("paste")` con `text/html`. Se registran `doc:import`, `ops` y todas las
+// peticiones de red de la página. Cada estado cambia el documento activo: `after026` vuelve al de partida.
+
+type FigFx026 = typeof import("../tests/helpers/figFixtures.ts");
+type Node026 = Record<string, unknown> & { id: string; type: string; name?: string; children?: Node026[] };
+type Fixtures026 = {
+  /** Archivos (bytes). */
+  files: Record<string, Uint8Array>;
+  /** `text/html` de portapapeles. */
+  html: Record<string, string>;
+  /** Motivo esperado de cada archivo con error (calculado en Node con la lectura real). */
+  reasons: Record<string, string>;
+  /** Imágenes: caracteres de un uso de la mediana y cuántos usos caben en el presupuesto. */
+  midChars: number;
+  midFits: number;
+  /** ¿El texto de 2 MB hace ilegible el archivo (Kiwi: strings ≤ 1 MB)? */
+  text2mbFails: boolean;
+};
+let fixtures026Cache: Fixtures026 | null = null;
+/** Ids pegados en el documento de partida por `fig-paste` (se borran en `after026` si siguen ahí). */
+let pasted026: string[] = [];
+/** Peticiones de red registradas al empezar el estado. */
+let net026 = 0;
+
+/** PNG RGB de W × H: las `noiseRows` primeras filas son ruido (no comprimen) y el resto un degradado repetido. */
+function bandPng026(fx: FigFx026, w: number, h: number, noiseRows: number): Uint8Array {
+  const row = w * 3 + 1;
+  const raw = Buffer.alloc(row * h);
+  const gradient = Buffer.alloc(row);
+  for (let x = 0; x < w; x++) gradient.set([Math.round((x / w) * 255), 120, 255 - Math.round((x / w) * 255)], 1 + x * 3);
+  for (let y = 0; y < h; y++) {
+    if (y < noiseRows) {
+      raw[y * row] = 0;
+      // Ruido barato y determinista: un generador lineal por fila.
+      let s = (y * 2654435761) >>> 0;
+      for (let i = 1; i < row; i++) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        raw[y * row + i] = s >>> 24;
+      }
+    } else gradient.copy(raw, y * row);
+  }
+  const chunk = (type: string, data: Uint8Array) => {
+    const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const be = (n: number) => Buffer.from([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+    return Buffer.concat([be(data.length), td, be(fx.crc32(td))]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]));
+}
+
+async function fixtures026(): Promise<Fixtures026> {
+  if (fixtures026Cache) return fixtures026Cache;
+  const fx = (await import(join(ROOT, "tests/helpers/figFixtures.ts"))) as FigFx026;
+  const archive = (await import(join(ROOT, "src/core/figma/figArchive.ts"))) as typeof import("../src/core/figma/figArchive.ts");
+  const clip = (await import(join(ROOT, "src/core/figma/figClipboard.ts"))) as typeof import("../src/core/figma/figClipboard.ts");
+  const conv = (await import(join(ROOT, "src/core/figma/figConvert.ts"))) as typeof import("../src/core/figma/figConvert.ts");
+  const schema = (await import(join(ROOT, "src/core/model/schema.ts"))) as typeof import("../src/core/model/schema.ts");
+  const { FigBuilder, matrix, solid, color, imagePaint, IDENTITY } = fx;
+  const NOW = "2026-11-01T00:00:00.000Z";
+  const utf8 = (s: string) => new TextEncoder().encode(s);
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  const text = (characters: string, family = "Inter", style = "Regular", size = 14) => ({
+    textData: { characters }, fontName: { family, style, postscript: "" }, fontSize: size, fillPaints: [solid(0.07, 0.07, 0.07)], textAutoResize: "WIDTH_AND_HEIGHT",
+  });
+
+  /** Lee y convierte como el worker (imágenes del ZIP ≤ 3 MB tal cual) y valida el documento con el esquema real. */
+  const convert = (label: string, bytes: Uint8Array) => {
+    const a = archive.readFigFile(bytes);
+    const images = { get: (h: string) => { const img = a.images.get(h); return img && img.length <= 3 * 1024 * 1024 ? { src: `data:image/png;base64,${b64(img)}`, width: 1, height: 1 } : null; } };
+    const res = conv.figToDocument(a.message, { name: a.fileName ?? label, images, now: NOW });
+    schema.validateDocument(JSON.parse(JSON.stringify(res.doc)), label);
+    return res;
+  };
+  const reasonOf = (bytes: Uint8Array): string => {
+    try {
+      archive.readFigFile(bytes);
+      return "";
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
+  };
+
+  // 1 · diseño.fig: ZIP stored, esquema deflate y mensaje zstd; dos páginas con casi todos los tipos de D6.
+  const PNG = fx.pngBytes(64, 48, [3, 98, 243, 255]);
+  const HASH = fx.sha1Hex(PNG);
+  const design = () => {
+    const b = new FigBuilder("Diseño");
+    const p1 = b.page("Portada");
+    const row = b.add(p1, "FRAME", {
+      name: "Fila", size: { x: 440, y: 96 }, transform: matrix(40, 40), fillPaints: [solid(1, 1, 1)], cornerRadius: 12,
+      stackMode: "HORIZONTAL", stackSpacing: 12, stackPadding: 16, stackPrimarySizing: "RESIZE_TO_FIT", stackCounterSizing: "RESIZE_TO_FIT", stackCounterAlignItems: "CENTER",
+    });
+    b.add(row, "RECTANGLE", { name: "Relleno", size: { x: 120, y: 64 }, transform: matrix(16, 16), fillPaints: [solid(0.2, 0.4, 1)], cornerRadius: 8, stackChildPrimaryGrow: 1 });
+    b.add(row, "TEXT", { name: "Saludo", size: { x: 90, y: 20 }, transform: matrix(148, 38), ...text("Hola Inter", "Inter", "Medium", 16) });
+    b.add(row, "TEXT", { name: "Código", size: { x: 110, y: 20 }, transform: matrix(250, 38), ...text("const x = 1", "Roboto Mono", "Regular", 14) });
+    b.add(row, "RECTANGLE", { name: "Insignia", size: { x: 24, y: 24 }, transform: matrix(412, -8), fillPaints: [solid(0.94, 0.27, 0.27)], cornerRadius: 12, stackPositioning: "ABSOLUTE" });
+    b.add(p1, "RECTANGLE", { name: "Foto", size: { x: 160, y: 120 }, transform: matrix(520, 40), fillPaints: [imagePaint(HASH)] });
+    b.add(p1, "VECTOR", {
+      name: "Triángulo", size: { x: 100, y: 100 }, transform: matrix(40, 200), fillPaints: [solid(1, 0.3, 0.3)],
+      fillGeometry: b.geometry([["M", 0, 100], ["L", 50, 0], ["L", 100, 100], ["Z"]]),
+    });
+    b.add(p1, "STAR", { name: "Estrella", size: { x: 96, y: 96 }, transform: matrix(180, 200), fillPaints: [solid(1, 0.75, 0.1)], count: 5, starInnerScale: 0.45 });
+    b.add(p1, "REGULAR_POLYGON", { name: "Hexágono", size: { x: 96, y: 96 }, transform: matrix(316, 200), fillPaints: [solid(0.13, 0.7, 0.45)], count: 6 });
+    b.add(p1, "LINE", { name: "Línea", size: { x: 140, y: 0 }, transform: matrix(452, 248), strokePaints: [solid(0.1, 0.1, 0.1)], strokeWeight: 2 });
+    b.add(p1, "ELLIPSE", {
+      name: "Círculo", size: { x: 110, y: 110 }, transform: matrix(620, 192),
+      fillPaints: [{ type: "GRADIENT_RADIAL", opacity: 1, visible: true, transform: IDENTITY, stops: [{ position: 0, color: color(1, 1, 1) }, { position: 1, color: color(0.36, 0.29, 1) }] }],
+    });
+    // Girado 30° y volteado en horizontal: M = R(30°)·S(-1, 1) (determinante negativo).
+    const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6);
+    const turned = b.add(p1, "FRAME", { name: "Girado", size: { x: 140, y: 80 }, transform: { m00: -c, m01: -s, m02: 900, m10: -s, m11: c, m12: 60 }, fillPaints: [solid(1, 0.48, 0.27)], cornerRadius: 10 });
+    b.add(turned, "TEXT", { name: "Texto girado", size: { x: 100, y: 18 }, transform: matrix(20, 30), ...text("30° volteado") });
+    const p2 = b.page("Componentes");
+    const symbol = b.add(p2, "SYMBOL", { name: "Botón", size: { x: 120, y: 40 }, transform: matrix(40, 40), fillPaints: [solid(0.09, 0.09, 0.11)], cornerRadius: 8 });
+    b.add(symbol, "TEXT", { name: "Etiqueta", size: { x: 24, y: 18 }, transform: matrix(48, 11), ...text("OK"), fillPaints: [solid(1, 1, 1)] });
+    b.add(p2, "INSTANCE", { name: "Botón fiel", size: { x: 120, y: 40 }, transform: matrix(40, 120), symbolData: { symbolID: symbol, symbolOverrides: [] } });
+    b.add(p2, "INSTANCE", { name: "Botón ancho", size: { x: 240, y: 40 }, transform: matrix(40, 200), symbolData: { symbolID: symbol, symbolOverrides: [] } });
+    return b.message();
+  };
+  const files: Record<string, Uint8Array> = {};
+  files.design = fx.figFile(design(), { images: [PNG], fileName: "Diseño", canvas: { schemaCompression: "deflate", messageCompression: "zstd" } });
+  convert("diseño.fig", files.design);
+  // 2 · antiguo.fig: `fig-kiwi` en bruto con el mensaje en deflate (los `.fig` antiguos), sin meta.json.
+  files.old = fx.figCanvas(fx.sampleMessage(), { messageCompression: "deflate" });
+  convert("antiguo.fig", files.old);
+
+  // 3 · Imágenes: una de 8000 × 6000 y ~5 MB (se recomprime a WebP) + un hash sin archivo; otra de ~2,7 MB usada 6 veces.
+  const BIG = bandPng026(fx, 8000, 6000, 165);
+  if (BIG.length <= 3 * 1024 * 1024 || BIG.length > 8 * 1024 * 1024) throw new Error(`fixture imagen grande: ${BIG.length} bytes (esperaba ~5 MB)`);
+  const MID = bandPng026(fx, 1000, 900, 900);
+  if (MID.length > 3 * 1024 * 1024) throw new Error(`fixture imagen mediana: ${MID.length} bytes (> 3 MB)`);
+  const MISSING = "ab".repeat(20);
+  {
+    const b = new FigBuilder("Fotos grandes");
+    const pg = b.page("Fotos");
+    b.add(pg, "RECTANGLE", { name: "Grande", size: { x: 400, y: 300 }, transform: matrix(40, 40), fillPaints: [imagePaint(fx.sha1Hex(BIG))] });
+    b.add(pg, "RECTANGLE", { name: "Perdida", size: { x: 160, y: 120 }, transform: matrix(480, 40), fillPaints: [imagePaint(MISSING)] });
+    files.imagesBig = fx.figFile(b.message(), { images: [BIG], fileName: "Fotos grandes" });
+    convert("fotos-grandes.fig", files.imagesBig);
+  }
+  {
+    const b = new FigBuilder("Muchas fotos");
+    const pg = b.page("Fotos");
+    for (let i = 0; i < 6; i++) b.add(pg, "RECTANGLE", { name: `Foto ${i + 1}`, size: { x: 200, y: 180 }, transform: matrix(40 + (i % 3) * 220, 40 + Math.floor(i / 3) * 200), fillPaints: [imagePaint(fx.sha1Hex(MID))] });
+    files.imagesMany = fx.figFile(b.message(), { images: [MID], fileName: "Muchas fotos" });
+    convert("muchas-fotos.fig", files.imagesMany);
+  }
+  const midChars = `data:image/png;base64,${b64(MID)}`.length;
+  const midFits = Math.floor(16_000_000 / midChars);
+
+  // 4 · Errores (uno a uno). El motivo esperado sale de la lectura real; se comprueba contra el copy de la spec.
+  const sample = fx.sampleMessage();
+  const kiwi = fx.encodeFigMessage(sample);
+  const miniSchema = fx.compress(fx.encodeKiwiSchema([fx.def("Message", "MESSAGE", ["n:uint"])]), "deflate");
+  const fcs = 1 << 30;
+  const bombFrame = Uint8Array.of(0x28, 0xb5, 0x2f, 0xfd, 0xe0, fcs & 255, (fcs >>> 8) & 255, (fcs >>> 16) & 255, fcs >>> 24, 0, 0, 0, 0, 0x03, 0x00, 0x00, 0x00);
+  files.figjam = fx.figCanvas(sample, { prelude: "fig-jam." });
+  files.slides = fx.figCanvas(sample, { prelude: "fig-deck" });
+  files.noCanvas = fx.zipFile([{ name: "documento.txt", data: utf8("hola") }]);
+  files.zip64 = fx.zipFile([{ name: "canvas.fig", data: fx.figCanvas(sample) }], { eocd64Locator: true });
+  files.truncated = fx.figFile(sample, { canvas: { messageBytes: kiwi.subarray(0, kiwi.length >> 1) } });
+  files.bomb = fx.canvasFromChunks([miniSchema, bombFrame]);
+  const reasons: Record<string, string> = {};
+  const want: Record<string, string> = {
+    figjam: archive.FIG_ERRORS.figjam, slides: archive.FIG_ERRORS.figdeck, noCanvas: archive.FIG_ERRORS.noCanvas,
+    zip64: archive.FIG_ERRORS.zip, truncated: archive.FIG_ERRORS.data, bomb: "descomprimido ocupa más de 200 MB",
+  };
+  for (const [k, w] of Object.entries(want)) {
+    reasons[k] = reasonOf(files[k]!);
+    if (reasons[k] !== w) throw new Error(`fixture ${k}: la lectura da «${reasons[k]}» (esperaba «${w}»)`);
+  }
+
+  // 5 · Hostil: nombres con HTML y saltos, colores fuera de rango, texto de 300 000 caracteres (se recorta a 100 000).
+  {
+    const b = new FigBuilder("Hostil <script>alert(1)</script>");
+    const pg = b.page("Página\n<img src=x onerror=alert(1)>");
+    b.add(pg, "RECTANGLE", { name: "<script>alert('capa')</script>", size: { x: 160, y: 100 }, transform: matrix(40, 40), fillPaints: [solid(5, -1, 0.5, 3)] });
+    b.add(pg, "RECTANGLE", { name: `Línea 1\nLínea 2\t${"x".repeat(200)}`, size: { x: 160, y: 100 }, transform: matrix(220, 40), fillPaints: [solid(1e9, 0.5, -1e9, -2)] });
+    b.add(pg, "TEXT", { name: "<b>negrita</b>", size: { x: 300, y: 20 }, transform: matrix(40, 180), ...text("<img src=x onerror=alert(1)><script>alert(2)</script>") });
+    b.add(pg, "TEXT", { name: "Texto largo", size: { x: 400, y: 120 }, transform: matrix(40, 240), ...text("A".repeat(300_000)), textAutoResize: "NONE" });
+    files.hostile = fx.figFile(b.message(), { fileName: "Hostil <script>alert(1)</script>" });
+    convert("hostil.fig", files.hostile);
+  }
+  // `__proto__` como nombre de campo de un esquema: se rechaza el esquema entero.
+  const protoSchema = fx.compress(new fx.KiwiWriter().uint(1).string("Message").byte(2).uint(1).string("__proto__").int(-4).byte(0).uint(1).finish(), "deflate");
+  files.proto = fx.canvasFromChunks([protoSchema, fx.compress(Uint8Array.of(0), "deflate")]);
+  reasons.proto = reasonOf(files.proto);
+  if (reasons.proto !== archive.FIG_ERRORS.schema) throw new Error(`fixture proto: «${reasons.proto}»`);
+  {
+    const b = new FigBuilder("Texto de 2 MB");
+    b.add(b.page("Página 1"), "TEXT", { name: "Enorme", size: { x: 400, y: 120 }, transform: matrix(0, 0), ...text("B".repeat(2_000_000)), textAutoResize: "NONE" });
+    files.text2mb = fx.figFile(b.message(), { fileName: "Texto de 2 MB" });
+    reasons.text2mb = reasonOf(files.text2mb);
+  }
+  const text2mbFails = reasons.text2mb !== "";
+  if (!text2mbFails) convert("texto-2mb.fig", files.text2mb);
+
+  // 6 · Rendimiento: 10 000 capas (100 frames × 99 rects + los 100 frames), mensaje zstd, sin imágenes.
+  {
+    const b = new FigBuilder("Rendimiento");
+    const pg = b.page("Capas");
+    for (let i = 0; i < 100; i++) {
+      const f = b.add(pg, "FRAME", { name: `Fila ${i + 1}`, size: { x: 990, y: 10 }, transform: matrix(0, i * 12), fillPaints: [solid(1, 1, 1)] });
+      for (let j = 0; j < 99; j++) b.add(f, "RECTANGLE", { name: `r${j}`, size: { x: 8, y: 8 }, transform: matrix(j * 10, 1), fillPaints: [solid(j / 99, i / 99, 0.5)] });
+    }
+    files.perf = fx.figFile(b.message(), { fileName: "Rendimiento", canvas: { messageCompression: "zstd" } });
+    const res = convert("rendimiento.fig", files.perf);
+    if (res.stats.nodes < 10_000) throw new Error(`fixture rendimiento: ${res.stats.nodes} capas`);
+  }
+
+  // 7 · Portapapeles: 3 capas (una con imagen), base64 roto, 2001 capas, buffer sin esquema.
+  const pasteMsg = () => {
+    const b = new FigBuilder("Portapapeles");
+    const pg = b.page("Página 1");
+    b.add(pg, "RECTANGLE", { name: "Tarjeta", size: { x: 240, y: 140 }, transform: matrix(0, 0), fillPaints: [solid(0.36, 0.29, 1)], cornerRadius: 16 });
+    b.add(pg, "TEXT", { name: "Título", size: { x: 120, y: 24 }, transform: matrix(20, 20), ...text("Desde Figma", "Inter", "Bold", 20), fillPaints: [solid(1, 1, 1)] });
+    b.add(pg, "RECTANGLE", { name: "Foto", size: { x: 96, y: 72 }, transform: matrix(260, 0), fillPaints: [imagePaint(HASH)] });
+    return b.message();
+  };
+  const html: Record<string, string> = {};
+  html.ok = fx.pasteHtml(pasteMsg());
+  const okPaste = clip.readFigmaClipboard(html.ok);
+  if (!okPaste) throw new Error("fixture pegar: no se reconoce como Figma");
+  const okNode = conv.figToPasteNode(okPaste.message, { x: 0, y: 0 });
+  if (okNode.node.children?.length !== 3) throw new Error(`fixture pegar: ${okNode.node.children?.length} capas`);
+  html.broken = `<meta charset="utf-8"><div><span data-buffer="<!--(figma)@@@esto-no-es-base64@@@(/figma)-->"></span></div>`;
+  {
+    const b = new FigBuilder("Muchas");
+    const pg = b.page("Página 1");
+    for (let i = 0; i < 2001; i++) b.add(pg, "RECTANGLE", { name: `r${i}`, size: { x: 4, y: 4 }, transform: matrix((i % 50) * 6, Math.floor(i / 50) * 6), fillPaints: [solid(0.5, 0.5, 0.5)] });
+    html.many = fx.pasteHtml(b.message());
+  }
+  html.noSchema = fx.clipboardHtml(fx.canvasFromChunks([fx.compress(fx.encodeFigMessage(pasteMsg()), "deflate")]));
+  for (const k of ["broken", "noSchema"]) {
+    let failed = false;
+    try {
+      clip.readFigmaClipboard(html[k]!);
+    } catch (e) {
+      failed = e instanceof Error && e.message === clip.FIG_PASTE_ERRORS.unreadable;
+    }
+    if (!failed) throw new Error(`fixture pegar ${k}: debería dar «${clip.FIG_PASTE_ERRORS.unreadable}»`);
+  }
+  if (!html.ok.includes("(figmeta)")) throw new Error("fixture pegar: sin (figmeta)");
+
+  fixtures026Cache = { files, html, reasons, midChars, midFits, text2mbFails };
+  return fixtures026Cache;
+}
+
+/** Copia en la página los fixtures que hagan falta (una vez por estado: `after026` los quita). */
+async function stash026(p: Page, files: string[], html: string[] = []) {
+  const f = await fixtures026();
+  await p.eval(`((window.__jav026 ??= {}), (window.__jav026h ??= {}), true)`);
+  for (const n of files) {
+    const has = await p.eval<boolean>(`!!window.__jav026[${JSON.stringify(n)}]`);
+    if (!has) await p.eval(`(window.__jav026[${JSON.stringify(n)}] = ${JSON.stringify(Buffer.from(f.files[n]!).toString("base64"))}, true)`);
+  }
+  for (const n of html) await p.eval(`(window.__jav026h[${JSON.stringify(n)}] = ${JSON.stringify(f.html[n])}, true)`);
+}
+/** Archivo a crear en la página: un fixture (`fx`), texto, o `size` bytes con `head` al principio. */
+type File026 = { name: string; fx?: string; text?: string; size?: number; head?: string; type?: string };
+const FILES026 = (files: File026[]) => `${JSON.stringify(files)}.map((f) => {
+  let bytes;
+  if (f.size) {
+    bytes = new Uint8Array(f.size);
+    if (f.head) bytes.set(new TextEncoder().encode(f.head), 0);
+  } else if (f.fx) {
+    const s = atob(window.__jav026[f.fx]);
+    bytes = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  } else bytes = new TextEncoder().encode(f.text ?? "");
+  return new File([bytes], f.name, { type: f.type ?? "" });
+})`;
+/** Entrega archivos al input oculto de «Importar…»; devuelve `performance.now()` del `change` (o -1). */
+const pick026 = (p: Page, files: File026[]) =>
+  p.eval<number>(`(() => {
+    const input = document.querySelector('input[data-jav-import="jav"]');
+    if (!input) return -1;
+    const dt = new DataTransfer();
+    for (const f of ${FILES026(files)}) dt.items.add(f);
+    input.files = dt.files;
+    const t0 = performance.now();
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return t0;
+  })()`);
+/** Suelta archivos en el centro del lienzo (como `drop023`/`drop024`). */
+const drop026 = (p: Page, files: File026[]) =>
+  p.eval<boolean>(`(() => {
+    const cv = document.querySelector('[aria-label="Canvas de diseño"]');
+    if (!cv) return false;
+    const r = cv.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const el = document.elementFromPoint(x, y);
+    if (!el || !cv.contains(el)) return false;
+    const dt = new DataTransfer();
+    for (const f of ${FILES026(files)}) dt.items.add(f);
+    const init = { dataTransfer: dt, clientX: x, clientY: y, bubbles: true, cancelable: true };
+    el.dispatchEvent(new DragEvent("dragover", init));
+    el.dispatchEvent(new DragEvent("drop", init));
+    return true;
+  })()`);
+/** ⌘V con el `text/html` de Figma (y el `text/plain` que Figma pone al lado). */
+const paste026 = (p: Page, html: string) =>
+  p.eval<boolean>(`(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const dt = new DataTransfer();
+    dt.setData("text/html", window.__jav026h[${JSON.stringify(html)}]);
+    dt.setData("text/plain", "Capa");
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+
+/** Documento activo entero (todas sus páginas, hasta 10 niveles) por RPC. */
+async function docTree026(): Promise<{ id: string; name: string; pages: { id: string; name: string; nodes: Node026[] }[] }> {
+  const st = await rpc<{ document: { id: string; name: string }; pages: { id: string; name: string }[] }>("getState", {});
+  const pages: { id: string; name: string; nodes: Node026[] }[] = [];
+  for (const pg of st.pages) pages.push({ id: pg.id, name: pg.name, nodes: (await rpc<{ nodes: Node026[] }>("getNodes", { page: pg.id, depth: 10 })).nodes });
+  return { id: st.document.id, name: st.document.name, pages };
+}
+const flat026 = (nodes: readonly Node026[]): Node026[] => nodes.flatMap((n) => [n, ...flat026(n.children ?? [])]);
+
+/** Peticiones de red nuevas desde `begin026`; `external` = fuera de este equipo (sin `data:`/`blob:`). */
+function network026() {
+  const all = requests.slice(net026).filter((u) => !u.startsWith("data:") && !u.startsWith("blob:"));
+  const external = all.filter((u) => {
+    try {
+      const h = new URL(u).hostname;
+      return h !== "localhost" && h !== "127.0.0.1";
+    } catch {
+      return true;
+    }
+  });
+  return { all, external, figma: all.filter((u) => /figma/i.test(u)) };
+}
+/** Común al final de cada estado: nada hacia fuera ni hacia Figma. */
+function expectNoNetwork026(NAME: string) {
+  const n = network026();
+  expect(NAME, n.external.length === 0 && n.figma.length === 0, `peticiones de red fuera del equipo o hacia Figma: ${JSON.stringify([...n.external, ...n.figma].slice(0, 6))}`);
+  return n;
+}
+
+async function begin026(p: Page) {
+  await begin024(p);
+  await p.send("Emulation.setEmulatedMedia", { features: [] });
+  net026 = requests.length;
+}
+async function after026(p: Page) {
+  await p.send("Emulation.setEmulatedMedia", { features: [] });
+  await p.eval(`(window.__jav026 = undefined, window.__jav026h = undefined, true)`);
+  await after024(p);
+  if (pasted026.length) {
+    const top = await topIds();
+    const left = pasted026.filter((id) => top.includes(id));
+    pasted026 = [];
+    if (left.length) await rpc("batch", { ops: left.map((id) => ({ op: "delete", id })) }).catch(() => undefined);
+  }
+}
+/** Un error de archivo: aviso rojo con el texto exacto, en un único `role="alert"`, sin `doc:import` ni cambio de documento. */
+async function expectFileError026(p: Page, NAME: string, label: string, want: string, before: { active: string; documents: unknown[] }) {
+  const alert = await waitNotice024(p, (t) => t.includes(want), 15_000);
+  await p.wait(500);
+  const io = await takeImports(p);
+  const now = await activeDoc024();
+  expect(NAME, alert.includes(want), `${label}: aviso «${alert}» (esperaba «${want}»)`);
+  expect(NAME, io.sent.length === 0, `${label}: ${io.sent.length} doc:import (esperaba 0)`);
+  expect(NAME, now.active === before.active && now.documents.length === before.documents.length, `${label}: cambió el documento activo o la lista`);
+  expect(NAME, !/Figma importado|documentos importados|Documento importado/.test(alert), `${label}: aviso de éxito inesperado: ${alert}`);
+  const role = await p.eval<number>(`[...document.querySelectorAll('[role="alert"]')].filter((a) => a.textContent.includes(${JSON.stringify(want)})).length`);
+  expect(NAME, role === 1, `${label}: el error no está en un único role="alert" (${role})`);
+}
+/** Animación de los avisos y del menú abierto (con reduced motion debe ser «none»). */
+const anims026 = (p: Page) =>
+  p.eval<string[]>(`[...document.querySelectorAll('[role="region"][aria-label="Avisos"] .animate-pop-in, [role="menu"][aria-label="Documentos"]')].map((e) => getComputedStyle(e).animationName)`);
+
+function states026(): Record<string, ShotState> {
+  return {
+  "fig-import-menu": {
+    about: "«Documentos» › «Importar…» con diseño.fig (spec 026; ZIP stored, esquema deflate, mensaje zstd): -open con el data-tip nuevo; un doc:import, documento nuevo «Diseño» activo con «Portada» y «Componentes», aviso «Figma importado: «Diseño» · 2 páginas · N avisos» (-done); tipos de D6 (frame con auto layout, textos Inter y Roboto Mono, imagen del ZIP, path, star, polygon, línea, elipse con radial, frame girado 30° y volteado, componente, instancia fiel e instancia separada); -layers, -page2, -instance; el worker sale de /assets/ y no contiene fetch; reduced motion sin animación",
+    timeout: 120_000,
+    run: async (p) => {
+      const NAME = "fig-import-menu";
+      await begin026(p);
+      await stash026(p, ["design"]);
+      const before = await activeDoc024();
+      const m = await openDocMenu024(p);
+      expect(NAME, !!m, "no se abrió el menú «Documentos»");
+      if (!m) return;
+      const imp = m.items.find((i) => i.text === "Importar…");
+      expect(NAME, imp?.role === "menuitem" && !imp.disabled && imp.tip === "Abre archivos .jav o .fig como documentos nuevos", `ítem «Importar…»: ${JSON.stringify(imp)}`);
+      const input = await p.eval<{ accept: string; multiple: boolean } | null>(`(() => { const i = document.querySelector('input[data-jav-import="jav"]'); return i ? { accept: i.accept, multiple: i.multiple } : null; })()`);
+      expect(NAME, input?.accept === ".jav,.fig,application/json" && input.multiple, `input oculto: ${JSON.stringify(input)}`);
+      await p.hover('[role="menu"][aria-label="Documentos"] [role="menuitem"]');
+      await p.wait(700);
+      await shotAs(p, `${NAME}-open`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
+      const t0 = await pick026(p, [{ name: "diseño.fig", fx: "design", type: "application/octet-stream" }]);
+      expect(NAME, t0 >= 0, "no encontré el input oculto");
+      const toast = await waitNotice024(p, (t) => t.includes("Figma importado") || t.includes("No se pudo"), 60_000);
+      await p.wait(600);
+      const io = await takeImports(p);
+      const after = await activeDoc024();
+      const created = after.documents.find((d) => d.id === after.active);
+      expect(NAME, io.sent.length === 1 && io.sent[0]!.name === "Diseño", `doc:import enviados: ${JSON.stringify(io.sent.map((s) => s.name))}`);
+      expect(NAME, io.replies.length === 1 && io.replies[0]!.ok && (io.replies[0]!.droppedCount ?? 0) === 0, `respuestas: ${JSON.stringify(io.replies.map(({ at: _, ...r }) => r))}`);
+      expect(NAME, after.active !== before.active && created?.name === "Diseño", `documento activo: «${created?.name}» (antes ${before.active})`);
+      const warnMatch = /Figma importado: «Diseño» · 2 páginas · (\d+) avisos?/.exec(toast);
+      expect(NAME, !!warnMatch, `aviso: «${toast}» (esperaba «Figma importado: «Diseño» · 2 páginas · N avisos»)`);
+      const tips = await toastTips23(p);
+      expect(NAME, tips.startsWith("Avisos:") && tips.includes("1 instancia se separó de su componente"), `tip del aviso: ${tips}`);
+      expect(NAME, (await takeOps(p)).length === 0, "importar envió lotes ops");
+      // El worker: archivo propio de /assets/, pedido por la página, sin API de red dentro.
+      const worker = requests.slice(net026).find((u) => /\/assets\/figWorker[^/]*\.js/.test(u));
+      expect(NAME, !!worker, `la página no pidió el worker de /assets/: ${JSON.stringify(requests.slice(net026).filter((u) => !u.startsWith("data:")).slice(0, 8))}`);
+      const assets = join(ROOT, "dist", "assets");
+      const wfile = existsSync(assets) ? readdirSync(assets).find((f) => /^figWorker.*\.js$/.test(f)) : undefined;
+      const wcode = wfile ? readFileSync(join(assets, wfile), "utf8") : "";
+      const netApis = ["fetch(", "XMLHttpRequest", "WebSocket", "importScripts", "EventSource", "sendBeacon"].filter((s) => wcode.includes(s));
+      expect(NAME, !!wfile && netApis.length === 0, `worker ${wfile ?? "no encontrado en dist/assets"}: usa ${netApis.join(", ")}`);
+      // Contenido del documento.
+      const tree = await docTree026();
+      expect(NAME, tree.pages.map((pg) => pg.name).join("|") === "Portada|Componentes", `páginas: ${tree.pages.map((pg) => pg.name).join("|")}`);
+      const p1 = flat026(tree.pages[0]?.nodes ?? []);
+      const p2 = flat026(tree.pages[1]?.nodes ?? []);
+      const byName = (nodes: Node026[], n: string) => nodes.find((x) => x.name === n);
+      const row = byName(p1, "Fila");
+      expect(NAME, row?.type === "frame" && row.layout === "horizontal" && row.gap === 12 && row.padding !== undefined, `frame con auto layout: ${JSON.stringify(row && { type: row.type, layout: row.layout, gap: row.gap, padding: row.padding, width: row.width, height: row.height })}`);
+      const fill = byName(p1, "Relleno"), badge = byName(p1, "Insignia");
+      expect(NAME, fill?.width === "fill", `hijo que rellena: ${JSON.stringify(fill && { width: fill.width })}`);
+      expect(NAME, badge?.absolute === true, `hijo absoluto: ${JSON.stringify(badge && { absolute: badge.absolute, x: badge.x, y: badge.y })}`);
+      const mono = byName(p1, "Código"), inter = byName(p1, "Saludo");
+      expect(NAME, mono?.type === "text" && mono.fontFamily === "Roboto Mono" && mono.text === "const x = 1", `texto Roboto Mono: ${JSON.stringify(mono && { type: mono.type, fontFamily: mono.fontFamily, text: mono.text })}`);
+      expect(NAME, inter?.type === "text" && (inter.fontFamily === undefined || inter.fontFamily === "Inter") && inter.fontWeight === 500, `texto Inter Medium: ${JSON.stringify(inter && { fontFamily: inter.fontFamily, fontWeight: inter.fontWeight })}`);
+      const photo = byName(p1, "Foto");
+      expect(NAME, photo?.type === "image" && typeof photo.src === "string" && photo.src.startsWith("data:image/png;base64,"), `imagen del ZIP: ${JSON.stringify(photo && { type: photo.type, src: String(photo.src ?? "").slice(0, 40) })}`);
+      const types = (n: string) => byName(p1, n)?.type;
+      expect(NAME, types("Triángulo") === "path" && types("Estrella") === "star" && types("Hexágono") === "polygon" && types("Línea") === "path" && types("Círculo") === "ellipse",
+        `tipos: ${JSON.stringify(["Triángulo", "Estrella", "Hexágono", "Línea", "Círculo"].map((n) => [n, types(n)]))}`);
+      const hex = byName(p1, "Hexágono");
+      expect(NAME, hex?.pointCount === 6, `polígono de 6 lados: ${JSON.stringify(hex?.pointCount)}`);
+      const circle = byName(p1, "Círculo");
+      expect(NAME, JSON.stringify(circle?.fill ?? "").includes("radial"), `elipse con degradado radial: ${JSON.stringify(circle?.fill)}`);
+      const turned = byName(p1, "Girado");
+      const rot = Number(turned?.rotation ?? 0);
+      expect(NAME, turned?.type === "frame" && turned.flipX === true && Math.abs(((rot % 360) + 360) % 360 - 30) < 0.5, `girado 30° y volteado: ${JSON.stringify(turned && { rotation: turned.rotation, flipX: turned.flipX, flipY: turned.flipY })}`);
+      const comp = p2.find((n) => n.reusable === true);
+      const faithful = byName(p2, "Botón fiel"), wide = byName(p2, "Botón ancho");
+      expect(NAME, comp?.name === "Botón", `componente: ${JSON.stringify(comp && { name: comp.name, type: comp.type })}`);
+      expect(NAME, faithful?.type === "instance" && faithful.ref === comp?.id, `instancia fiel: ${JSON.stringify(faithful && { type: faithful.type, ref: faithful.ref })}`);
+      expect(NAME, !!wide && wide.type !== "instance" && wide.width === 240, `instancia redimensionada (separada): ${JSON.stringify(wide && { type: wide.type, width: wide.width })}`);
+      notes[NAME] = `diseño.fig → «${tree.name}», ${tree.pages.length} páginas, ${p1.length + p2.length} capas, ${warnMatch?.[1] ?? "?"} avisos; ${Math.round((io.sent[0]?.at ?? t0) - t0)} ms hasta doc:import`;
+      await p.move(4, 4);
+      await shotAs(p, `${NAME}-done`);
+      // Reduced motion: avisos y menú sin animación.
+      await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await openDocMenu024(p);
+      const reduced = await anims026(p);
+      expect(NAME, reduced.length > 0 && reduced.every((a) => a === "none"), `con reduced motion animan: ${JSON.stringify(reduced)}`);
+      await p.key("Escape", "Escape", 27);
+      await p.send("Emulation.setEmulatedMedia", { features: [] });
+      await clearNotices024(p);
+      // Capas de la portada (el frame desplegado) y el canvas.
+      const child = byName(p1, "Relleno");
+      if (row && child) await selectLayer(p, child.id, [row.id]);
+      const rows = await p.eval<string[]>(`[...document.querySelectorAll('[role="tree"] [role="treeitem"]')].map((r) => r.textContent.trim())`);
+      expect(NAME, ["Fila", "Foto", "Estrella", "Girado"].every((t) => rows.some((r) => r.startsWith(t))), `filas de Capas: ${JSON.stringify(rows.slice(0, 16))}`);
+      await clipShot(p, `${NAME}-layers`, `document.querySelector('[role="tree"][aria-label="Capas"]')?.closest("aside")`, 0);
+      await p.key("Escape", "Escape", 27);
+      // Segunda página y la instancia fiel en el Inspector.
+      const moved = await p.eval<boolean>(`(() => { const el = ${PAGE_ROW("Componentes")}; el?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); return !!el; })()`);
+      expect(NAME, moved, "no encontré la página «Componentes» en la lista");
+      await p.wait(800);
+      await p.move(4, 4);
+      await shotAs(p, `${NAME}-page2`);
+      if (faithful) {
+        await selectLayer(p, faithful.id);
+        await p.tab("Diseño");
+        await p.wait(300);
+        const insp = await p.eval<string>(`[...document.querySelectorAll("aside")].map((a) => a.textContent).join(" ")`);
+        expect(NAME, insp.includes("Instancia de Botón"), "el Inspector de la instancia fiel no dice «Instancia de Botón»");
+        await p.move(4, 4);
+        await shotAs(p, `${NAME}-instance`);
+      }
+      expectNoNetwork026(NAME);
+      console.log(`${NAME}: ${notes[NAME]}`);
+    },
+    after: after026,
+  },
+  "fig-import-drop": {
+    about: "Soltar antiguo.fig (fig-kiwi en bruto, deflate) + notas.txt: un doc:import, aviso «Se ignoró 1 archivo que no es un documento (.fig o .jav). Suéltalo por separado.» y «Figma importado: «antiguo» · 2 páginas» (-ignored); después diseño.fig + otro.jav en un gesto: dos doc:import en orden y «2 documentos importados · abierto «Otro documento» · N avisos» (-two); ningún lote ops",
+    timeout: 120_000,
+    run: async (p) => {
+      const NAME = "fig-import-drop";
+      await begin026(p);
+      await stash026(p, ["old", "design"]);
+      const before = await activeDoc024();
+      expect(NAME, await drop026(p, [{ name: "antiguo.fig", fx: "old" }, { name: "notas.txt", text: "Notas de la reunión", type: "text/plain" }]), "no pude soltar en el lienzo");
+      const t1 = await waitNotice024(p, (t) => (t.includes("Figma importado") || t.includes("No se pudo")) && t.includes("Se ignoró"), 60_000);
+      await p.wait(500);
+      const io = await takeImports(p);
+      const a1 = await activeDoc024();
+      expect(NAME, io.sent.map((s) => s.name).join(",") === "antiguo", `doc:import enviados: ${JSON.stringify(io.sent.map((s) => s.name))}`);
+      expect(NAME, io.replies.length === 1 && io.replies[0]!.ok, `respuestas: ${JSON.stringify(io.replies.map(({ at: _, ...r }) => r))}`);
+      expect(NAME, t1.includes("Se ignoró 1 archivo que no es un documento (.fig o .jav). Suéltalo por separado."), `aviso de ignorados: ${t1}`);
+      expect(NAME, /Figma importado: «antiguo» · 2 páginas/.test(t1), `aviso de éxito: ${t1}`);
+      expect(NAME, a1.active !== before.active && a1.documents.find((d) => d.id === a1.active)?.name === "antiguo", "antiguo.fig no quedó activo");
+      await p.move(4, 4);
+      await shotAs(p, `${NAME}-ignored`);
+      await clearNotices024(p);
+      // .fig + .jav en un gesto: los dos, en orden, con un solo resumen.
+      await p.eval(`((window.__jav026.otro = btoa(unescape(encodeURIComponent(${JSON.stringify(jav024("Otro documento", [frame024("imp-other-026", "Otro documento", "#eef6ff")]))})))), true)`);
+      expect(NAME, await drop026(p, [{ name: "diseño.fig", fx: "design" }, { name: "otro.jav", fx: "otro" }]), "no pude soltar diseño.fig + otro.jav");
+      const t2 = await waitNotice024(p, (t) => t.includes("documentos importados") || t.includes("No se pudo"), 60_000);
+      await p.wait(500);
+      const io2 = await takeImports(p);
+      const a2 = await activeDoc024();
+      expect(NAME, io2.sent.map((s) => s.name).join(",") === "Diseño,otro", `doc:import enviados: ${JSON.stringify(io2.sent.map((s) => s.name))}`);
+      expect(NAME, io2.replies.length === 2 && io2.replies.every((r) => r.ok), `respuestas: ${JSON.stringify(io2.replies.map(({ at: _, ...r }) => r))}`);
+      expect(NAME, /2 documentos importados · abierto «Otro documento» · \d+ avisos?/.test(t2), `aviso: ${t2}`);
+      const tips = await toastTips23(p);
+      expect(NAME, tips.includes("Avisos:") && tips.includes("Diseño:"), `tip con la cabecera por documento: ${tips}`);
+      expect(NAME, a2.documents.find((d) => d.id === a2.active)?.name === "Otro documento", "otro.jav no quedó activo (el último)");
+      expect(NAME, (await takeOps(p)).length === 0, "soltar documentos envió lotes ops");
+      await p.move(4, 4);
+      await shotAs(p, `${NAME}-two`);
+      expectNoNetwork026(NAME);
+    },
+    after: after026,
+  },
+  "fig-import-images": {
+    about: "Imágenes del .fig: una de 8000 × 6000 y ~5 MB se recomprime en el worker a WebP ≤ 3 MB; un hash sin archivo es un marcador gris con «1 imagen no estaba en el archivo…»; una de ~2,7 MB usada 6 veces pasa el presupuesto de 16 M caracteres → marcadores y «N imágenes no cabían en el documento…» (-tip con la lista); el doc:import nunca pasa de 24 MB",
+    timeout: 170_000,
+    run: async (p) => {
+      const NAME = "fig-import-images";
+      await begin026(p);
+      const f = await fixtures026();
+      await stash026(p, ["imagesBig", "imagesMany"]);
+      // Grande + perdida.
+      const t0 = await pick026(p, [{ name: "fotos-grandes.fig", fx: "imagesBig" }]);
+      const t1 = await waitNotice024(p, (t) => t.includes("Figma importado") || t.includes("No se pudo"), 90_000);
+      await p.wait(500);
+      const io = await takeImports(p);
+      expect(NAME, /Figma importado: «Fotos grandes» · 1 página · 1 aviso/.test(t1), `aviso: ${t1}`);
+      const tips1 = await toastTips23(p);
+      expect(NAME, tips1.includes("1 imagen no estaba en el archivo: se puso un marcador gris"), `tip: ${tips1}`);
+      const big = flat026((await docTree026()).pages[0]?.nodes ?? []);
+      const grande = big.find((n) => n.name === "Grande"), perdida = big.find((n) => n.name === "Perdida");
+      const src = String(grande?.src ?? "");
+      const webpBytes = Math.floor(((src.length - "data:image/webp;base64,".length) * 3) / 4);
+      expect(NAME, grande?.type === "image" && src.startsWith("data:image/webp;base64,") && webpBytes <= 3 * 1024 * 1024, `imagen recomprimida: ${JSON.stringify({ type: grande?.type, head: src.slice(0, 24), bytes: webpBytes })}`);
+      expect(NAME, perdida?.type === "rect" && JSON.stringify(perdida.fill ?? "").toUpperCase().includes("#D9D9D9"), `marcador: ${JSON.stringify(perdida && { type: perdida.type, fill: perdida.fill })}`);
+      const ms = Math.round((io.sent[0]?.at ?? t0) - t0);
+      await clearNotices024(p);
+      // Muchas: el presupuesto por uso.
+      await pick026(p, [{ name: "muchas-fotos.fig", fx: "imagesMany" }]);
+      const t2 = await waitNotice024(p, (t) => t.includes("Figma importado") || t.includes("No se pudo"), 90_000);
+      await p.wait(500);
+      const io2 = await takeImports(p);
+      const over = 6 - f.midFits;
+      const wantWarn = `${over} imágenes no cabían en el documento (máx. 3 MB cada una y 16 MB en total): se pusieron marcadores grises`;
+      expect(NAME, /Figma importado: «Muchas fotos» · 1 página · 1 aviso/.test(t2), `aviso: ${t2}`);
+      const many = flat026((await docTree026()).pages[0]?.nodes ?? []);
+      const imgs = many.filter((n) => n.type === "image").length;
+      const marks = many.filter((n) => n.type === "rect" && JSON.stringify(n.fill ?? "").toUpperCase().includes("#D9D9D9")).length;
+      expect(NAME, imgs === f.midFits && marks === over, `imágenes ${imgs} (esperaba ${f.midFits}) y marcadores ${marks} (esperaba ${over})`);
+      const s2 = io2.sent[0];
+      expect(NAME, !!s2 && s2.bytes <= 24 * 1024 * 1024 && s2.chars >= f.midFits * f.midChars, `doc:import: ${JSON.stringify(s2 && { bytes: s2.bytes, chars: s2.chars })}`);
+      // El tip con la lista, visible al pasar por encima.
+      const tips2 = await toastTips23(p);
+      expect(NAME, tips2.includes(wantWarn), `tip: «${tips2}» (esperaba «${wantWarn}»)`);
+      await p.hover('[role="region"][aria-label="Avisos"] [data-tip]');
+      await p.wait(900);
+      await shotAs(p, `${NAME}-tip`);
+      await p.move(4, 4);
+      notes[NAME] = `8000×6000 de ${(f.files.imagesBig!.length / 1048576).toFixed(1)} MB → WebP de ${(webpBytes / 1048576).toFixed(2)} MB (${ms} ms hasta doc:import); ${f.midFits} usos de ${f.midChars} caracteres caben, ${over} marcadores; doc:import de ${s2 ? (s2.bytes / 1048576).toFixed(1) : "?"} MB`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+      expectNoNetwork026(NAME);
+    },
+    after: after026,
+  },
+  "fig-import-error": {
+    about: "Por el input, uno a uno: FigJam (-alert), Slides, ZIP sin canvas.fig, ZIP64, canvas.fig con Kiwi truncado, bomba zstd (marco que declara 1 GB) y .fig de 100 MB + 1 byte: cada uno con su motivo exacto («No se pudo importar «x.fig»: …»), en un único role=alert, sin doc:import y sin cambiar el documento activo",
+    timeout: 150_000,
+    run: async (p) => {
+      const NAME = "fig-import-error";
+      await begin026(p);
+      const f = await fixtures026();
+      await stash026(p, ["figjam", "slides", "noCanvas", "zip64", "truncated", "bomb"]);
+      const before = await activeDoc024();
+      const cases: { file: File026; reason: string; shot?: string }[] = [
+        { file: { name: "tablero.fig", fx: "figjam" }, reason: f.reasons.figjam!, shot: `${NAME}-alert` },
+        { file: { name: "presentacion.fig", fx: "slides" }, reason: f.reasons.slides! },
+        { file: { name: "sin-canvas.fig", fx: "noCanvas" }, reason: f.reasons.noCanvas! },
+        { file: { name: "zip64.fig", fx: "zip64" }, reason: f.reasons.zip64! },
+        { file: { name: "truncado.fig", fx: "truncated" }, reason: f.reasons.truncated! },
+        { file: { name: "bomba.fig", fx: "bomb" }, reason: f.reasons.bomb! },
+        { file: { name: "enorme.fig", size: 100 * 1024 * 1024 + 1, head: "fig-kiwi" }, reason: "pesa más de 100 MB" },
+      ];
+      for (const c of cases) {
+        await clearNotices024(p);
+        const t0 = await pick026(p, [c.file]);
+        expect(NAME, t0 >= 0, "no encontré el input oculto");
+        await expectFileError026(p, NAME, c.file.name, `No se pudo importar «${c.file.name}»: ${c.reason}`, before);
+        if (c.shot) {
+          await p.move(4, 4);
+          await shotAs(p, c.shot);
+        }
+      }
+      expect(NAME, (await takeOps(p)).length === 0, "los errores enviaron lotes ops");
+      expectNoNetwork026(NAME);
+    },
+    after: after026,
+  },
+  "fig-import-hostile": {
+    about: "hostil.fig (nombres con <script> y saltos, colores fuera de rango, texto de 300 000 caracteres): entra con nombres de una línea ≤ 60, colores hex válidos, texto recortado a 100 000, ningún elemento script/iframe en el lienzo; __proto__ como campo del esquema → «esquema ilegible»; texto de 2 MB → su motivo; pegar con fileKey en figmeta no lo usa; ninguna petición de red salvo /assets/ y /api/fonts/ del propio servidor",
+    timeout: 150_000,
+    run: async (p) => {
+      const NAME = "fig-import-hostile";
+      await begin026(p);
+      const f = await fixtures026();
+      await stash026(p, ["hostile", "proto", "text2mb"], ["ok"]);
+      await pick026(p, [{ name: "hostil.fig", fx: "hostile" }]);
+      const t1 = await waitNotice024(p, (t) => t.includes("Figma importado") || t.includes("No se pudo"), 60_000);
+      await p.wait(600);
+      const io = await takeImports(p);
+      expect(NAME, io.sent.length === 1 && io.replies[0]?.ok === true, `hostil.fig: ${t1} · ${JSON.stringify(io.replies.map(({ at: _, ...r }) => r))}`);
+      const tree = await docTree026();
+      const nodes = flat026(tree.pages.flatMap((pg) => pg.nodes));
+      const names = [tree.name, ...tree.pages.map((pg) => pg.name), ...nodes.map((n) => String(n.name ?? ""))];
+      const badNames = names.filter((n) => n.length > 60 || /[\n\r\t]/.test(n));
+      expect(NAME, badNames.length === 0, `nombres de más de 60 o con saltos: ${JSON.stringify(badNames.map((n) => n.slice(0, 80)))}`);
+      const fills = nodes.filter((n) => n.type === "rect").map((n) => n.fill);
+      expect(NAME, fills.length === 2 && fills.every((x) => typeof x === "string" && /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(x)), `colores fuera de rango: ${JSON.stringify(fills)}`);
+      const long = nodes.find((n) => n.name === "Texto largo");
+      expect(NAME, typeof long?.text === "string" && long.text.length === 100_000, `texto largo: ${String(long?.text ?? "").length} caracteres (esperaba 100 000)`);
+      expect(NAME, (await toastTips23(p)).includes("1 texto de más de 100 000 caracteres se recortó"), `tip: ${await toastTips23(p)}`);
+      const dom = await p.eval<{ scripts: number; iframes: number; imgs: number; layerText: boolean }>(`(() => {
+        const w = document.querySelector("[data-jav-world]");
+        return { scripts: w ? w.querySelectorAll("script").length : -1, iframes: w ? w.querySelectorAll("iframe, object, embed").length : -1,
+          imgs: w ? [...w.querySelectorAll("img")].filter((i) => !i.src.startsWith("data:") && !i.src.startsWith("blob:")).length : -1,
+          layerText: [...document.querySelectorAll('[role="tree"] [role="treeitem"]')].some((r) => r.textContent.includes("<script>")) };
+      })()`);
+      expect(NAME, dom.scripts === 0 && dom.iframes === 0 && dom.imgs === 0, `HTML del archivo en el lienzo: ${JSON.stringify(dom)}`);
+      await p.move(4, 4);
+      await shotAs(p, `${NAME}-doc`);
+      // __proto__ en el esquema y el texto de 2 MB.
+      const now = await activeDoc024();
+      await clearNotices024(p);
+      await pick026(p, [{ name: "proto.fig", fx: "proto" }]);
+      await expectFileError026(p, NAME, "proto.fig", `No se pudo importar «proto.fig»: ${f.reasons.proto}`, now);
+      await clearNotices024(p);
+      await pick026(p, [{ name: "texto-2mb.fig", fx: "text2mb" }]);
+      if (f.text2mbFails) await expectFileError026(p, NAME, "texto-2mb.fig", `No se pudo importar «texto-2mb.fig»: ${f.reasons.text2mb}`, now);
+      else {
+        const t = await waitNotice024(p, (x) => x.includes("Figma importado") || x.includes("No se pudo"), 60_000);
+        expect(NAME, t.includes("Figma importado"), `texto-2mb.fig: ${t}`);
+        await takeImports(p);
+      }
+      await clearNotices024(p);
+      // Pegar con `fileKey` en `(figmeta)`: nada lo usa.
+      await paste026(p, "ok");
+      await p.wait(1500);
+      const ops = await takeOps(p);
+      expect(NAME, ops.length === 1 && !JSON.stringify(ops).includes("AbCdEf123"), `pegar con figmeta: ${ops.length} lotes, fileKey en las ops: ${JSON.stringify(ops).includes("AbCdEf123")}`);
+      // Red: nada hacia fuera y, del propio servidor, solo el worker y las fuentes.
+      const n = expectNoNetwork026(NAME);
+      const odd = n.all.filter((u) => {
+        try {
+          const path = new URL(u).pathname;
+          return !path.startsWith("/assets/") && !path.startsWith("/api/fonts/");
+        } catch {
+          return true;
+        }
+      });
+      expect(NAME, odd.length === 0 && !n.all.some((u) => u.includes("AbCdEf123")), `peticiones nuevas no esperadas: ${JSON.stringify(odd.slice(0, 6))}`);
+      notes[NAME] = `${nodes.length} capas; ${n.all.length} peticiones nuevas (${[...new Set(n.all.map((u) => new URL(u).pathname.split("/").slice(0, 3).join("/")))].join(", ") || "ninguna"}); texto de 2 MB: ${f.text2mbFails ? `«${f.reasons.text2mb}»` : "entra recortado"}`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+    },
+    after: after026,
+  },
+  "fig-paste": {
+    about: "Pegar el text/html de Figma con 3 capas (una con imagen): un lote «Pegar de Figma» con una op insert de un grupo «Pegado de Figma» con 3 hijos, seleccionado, herramienta Seleccionar, aviso «Pegado desde Figma · 1 aviso» con el marcador en el tip (-done, con reduced motion: sin animación); ⌘Z lo quita entero (-undo)",
+    timeout: 60_000,
+    run: async (p) => {
+      const NAME = "fig-paste";
+      await begin026(p);
+      await stash026(p, [], ["ok"]);
+      await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      expect(NAME, await paste026(p, "ok"), "no pude pegar");
+      const toast = await waitNotice024(p, (t) => t.includes("Pegado desde Figma") || t.includes("No se pudo"), 20_000);
+      await p.wait(600);
+      const msgs = (await takeOps(p)) as unknown as { intent?: string; ops: { op: string; node?: Node026 }[] }[];
+      const node = msgs[0]?.ops[0]?.node;
+      expect(NAME, msgs.length === 1 && msgs[0]!.intent === "Pegar de Figma" && msgs[0]!.ops.length === 1 && msgs[0]!.ops[0]!.op === "insert", `lotes: ${JSON.stringify(msgs.map((m) => [m.intent, m.ops.map((o) => o.op)]))}`);
+      expect(NAME, node?.type === "group" && node.name === "Pegado de Figma" && node.children?.length === 3, `nodo: ${JSON.stringify(node && { type: node.type, name: node.name, kids: node.children?.map((c) => `${c.type}:${c.name}`) })}`);
+      const id = String(node?.id ?? "");
+      if (id) pasted026.push(id);
+      const ids = flat026(node ? [node] : []).map((n) => n.id);
+      expect(NAME, ids.length === 4 && new Set(ids).size === 4 && ids.every((x) => typeof x === "string" && x.length > 0), `ids del subárbol: ${JSON.stringify(ids)}`);
+      const mark = node?.children?.find((c) => c.name === "Foto");
+      expect(NAME, mark?.type === "rect" && JSON.stringify(mark.fill ?? "").toUpperCase().includes("#D9D9D9"), `marcador de la imagen: ${JSON.stringify(mark && { type: mark.type, fill: mark.fill })}`);
+      expect(NAME, sameSet(await selection16(), [id]), `selección tras pegar: ${JSON.stringify(await selection16())}`);
+      expect(NAME, (await toolPressed(p)) === "Seleccionar", `herramienta: ${await toolPressed(p)}`);
+      expect(NAME, toast.includes("Pegado desde Figma · 1 aviso"), `aviso: ${toast}`);
+      const tips = await toastTips23(p);
+      expect(NAME, tips.includes("Las imágenes no vienen en el portapapeles de Figma: se puso 1 marcador gris. Para traerlas, importa el archivo .fig."), `tip: ${tips}`);
+      const status = await p.eval<string>(`[...document.querySelectorAll('[role="status"]')].map((s) => s.textContent).join(" | ")`);
+      expect(NAME, status.includes("Pegado desde Figma"), `región status: ${status}`);
+      const reduced = await anims026(p);
+      expect(NAME, reduced.length > 0 && reduced.every((a) => a === "none"), `con reduced motion el aviso anima: ${JSON.stringify(reduced)}`);
+      await p.send("Emulation.setEmulatedMedia", { features: [] });
+      await p.move(4, 4);
+      await shotAs(p, `${NAME}-done`);
+      // ⌘Z quita el grupo entero.
+      await blur14(p);
+      await p.keyMod("z", "KeyZ", 90, META);
+      await p.wait(900);
+      expect(NAME, !(await topIds()).includes(id), "⌘Z no quitó lo pegado");
+      await clearNotices024(p);
+      await shotAs(p, `${NAME}-undo`);
+      expectNoNetwork026(NAME);
+    },
+    after: after026,
+  },
+  "fig-paste-error": {
+    about: "Pegar de Figma, uno a uno: base64 roto, 2001 capas y buffer sin esquema: «No se pudo pegar desde Figma: <motivo>» exacto en un role=alert (-alert del primero) y ningún lote ops",
+    timeout: 60_000,
+    run: async (p) => {
+      const NAME = "fig-paste-error";
+      await begin026(p);
+      await stash026(p, [], ["broken", "many", "noSchema"]);
+      const unreadable = "el contenido copiado no se pudo leer. Guarda una copia .fig (Archivo › Guardar copia local) e impórtala.";
+      const cases = [
+        { html: "broken", reason: unreadable, shot: `${NAME}-alert` },
+        { html: "many", reason: "tiene más de 2000 capas; copia menos a la vez o importa el archivo .fig" },
+        { html: "noSchema", reason: unreadable },
+      ];
+      for (const c of cases) {
+        await clearNotices024(p);
+        await paste026(p, c.html);
+        const want = `No se pudo pegar desde Figma: ${c.reason}`;
+        const alert = await waitNotice024(p, (t) => t.includes(want), 20_000);
+        await p.wait(400);
+        expect(NAME, alert.includes(want), `${c.html}: aviso «${alert}» (esperaba «${want}»)`);
+        const role = await p.eval<number>(`[...document.querySelectorAll('[role="alert"]')].filter((a) => a.textContent.includes(${JSON.stringify(want)})).length`);
+        expect(NAME, role === 1, `${c.html}: el error no está en un único role="alert" (${role})`);
+        const ops = await takeOps(p);
+        expect(NAME, ops.length === 0, `${c.html}: se enviaron ${ops.length} lotes ops`);
+        if (c.shot) {
+          await p.move(4, 4);
+          await shotAs(p, c.shot);
+        }
+      }
+      expectNoNetwork026(NAME);
+    },
+    after: after026,
+  },
+  "fig-import-perf": {
+    about: "rendimiento.fig con 10 000 capas (mensaje zstd, sin imágenes): ms hasta doc:import (lectura + conversión en el worker) y hasta doc:imported en report.json; el hilo principal sigue respondiendo durante la conversión (mayor hueco entre ticks de 50 ms)",
+    timeout: 170_000,
+    run: async (p) => {
+      const NAME = "fig-import-perf";
+      await begin026(p);
+      await stash026(p, ["perf"]);
+      // Ticks cada 50 ms hasta que sale el doc:import: el mayor hueco mide cuánto se bloquea el hilo principal.
+      await p.eval(`(() => { window.__jav026gap = 0; let last = performance.now(); const t = setInterval(() => { const now = performance.now(); window.__jav026gap = Math.max(window.__jav026gap, now - last); last = now; if ((window.__javImports ?? []).length) clearInterval(t); }, 50); return true; })()`);
+      const t0 = await pick026(p, [{ name: "rendimiento.fig", fx: "perf" }]);
+      const toast = await waitNotice024(p, (t) => t.includes("Figma importado") || t.includes("No se pudo"), 120_000);
+      await p.wait(500);
+      const io = await takeImports(p);
+      const gap = await p.eval<number>(`Math.round(window.__jav026gap ?? -1)`);
+      const s = io.sent[0], r = io.replies[0];
+      expect(NAME, /Figma importado: «Rendimiento» · 1 página/.test(toast), `aviso: ${toast}`);
+      expect(NAME, !!s && !!r?.ok, `doc:import ${JSON.stringify(s && { bytes: s.bytes })} · respuesta ${JSON.stringify(r && { ok: r.ok, error: r.error })}`);
+      const st = await rpc<{ pages: { nodes: number }[] }>("getState", {});
+      const total = st.pages.reduce((a, pg) => a + pg.nodes, 0);
+      expect(NAME, total >= 10_000, `capas en el documento: ${total}`);
+      expect(NAME, gap >= 0 && gap < 1000, `el hilo principal se bloqueó ${gap} ms durante la conversión`);
+      const conv = s ? Math.round(s.at - t0) : -1, all = r ? Math.round(r.at - t0) : -1;
+      notes[NAME] = `${total} capas; ${conv} ms hasta doc:import (lectura + conversión en el worker), ${all} ms hasta doc:imported; ${s ? (s.bytes / 1048576).toFixed(1) : "?"} MB enviados; mayor hueco del hilo principal ${gap} ms`;
+      console.log(`${NAME}: ${notes[NAME]}`);
+      await p.move(4, 4);
+      expectNoNetwork026(NAME);
+    },
+    after: after026,
   },
   };
 }

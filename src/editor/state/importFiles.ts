@@ -6,6 +6,8 @@ import { svgImportOp } from "../../core/operations/svgImport.ts";
 import { sendOps, showError } from "../services/net.ts";
 import { insertImages } from "./actions.ts";
 import { IMPORT_BUSY, importJavFiles, isImportingJav, showIgnored, splitJavFiles } from "./importJav.ts";
+import { importDocumentFiles, isImportingDocuments } from "./importDocuments.ts";
+import { showIgnoredDocuments, splitFigFiles } from "./importFig.ts";
 import { pushToast } from "./toasts.ts";
 import { useEditor } from "./store.ts";
 
@@ -169,12 +171,29 @@ export async function readSvgFiles<F extends FileLike>(files: readonly F[]): Pro
  * a continuación, sin pisarse. Más de 10 SVG: aviso y ninguno de ellos entra.
  */
 export async function insertDroppedFiles(files: File[], at: { x: number; y: number }): Promise<void> {
+  // Spec 026 · D11: los `.fig` (por sus 8 primeros bytes; todo ZIP) van antes que los `.jav` y los SVG. Si hay
+  // alguno, el gesto importa los `.fig` y los `.jav` como documentos, en su orden; lo demás se ignora con aviso.
+  if (files.length > 0) {
+    const { figs, others: notFig } = await splitFigFiles(files);
+    if (figs.length > 0) {
+      if (isImportingDocuments()) {
+        showError(IMPORT_BUSY);
+        return;
+      }
+      const { javs } = await splitJavFiles(notFig);
+      const docs = files.filter((f) => figs.includes(f) || javs.includes(f));
+      showIgnoredDocuments(files.length - docs.length);
+      await importDocumentFiles(docs, "drop");
+      return;
+    }
+  }
   // Spec 024 · D4: los `.jav` (por contenido) se separan antes que los SVG y antes de mirar `doc`; si hay alguno,
   // el gesto solo importa documentos y lo demás se ignora con aviso (cambiar de documento escondería lo insertado).
   if (files.length > 0) {
     const { javs, others: rest } = await splitJavFiles(files);
     if (javs.length > 0) {
-      if (isImportingJav()) {
+      // Spec 026: también mientras se importa un `.fig`.
+      if (isImportingJav() || isImportingDocuments()) {
         showError(IMPORT_BUSY);
         return;
       }

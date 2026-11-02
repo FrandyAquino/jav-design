@@ -3,9 +3,9 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { KITS } from "../../core/library/kits.ts";
 import { locate } from "../../core/model/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../services/net.ts";
-import { importJavFiles, isImportingJav, onImportingJav } from "../state/importJav.ts";
 import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport, subscribeWebImport } from "../state/webImport.ts";
 import { WebImportDialog } from "../features/import/WebImportDialog.tsx";
+import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../state/importDocuments.ts";
 import { useEditor } from "../state/store.ts";
 import { Popover } from "../ui/Popover.tsx";
 
@@ -143,7 +143,7 @@ export function TopBar() {
   const scope = selected ? `&node=${encodeURIComponent(selected)}` : pageId ? `&page=${encodeURIComponent(pageId)}` : "";
   const q = (format: string) => `/api/export?format=${format}${scope}`;
   const emptyHint = pageName ? `Exporta la página «${pageName}» como HTML` : "Exporta la página activa como HTML";
-  const importing = useSyncExternalStore(onImportingJav, isImportingJav);
+  const importing = useSyncExternalStore(onImportingDocuments, isImportingDocuments);
   const importInput = useRef<HTMLInputElement>(null);
   const importBlocked = !connected ? "Sin conexión con el servidor Jav" : importing ? "Ya se está importando un documento" : null;
   const webRunning = useSyncExternalStore(subscribeWebImport, getWebImport).phase === "running";
@@ -197,7 +197,7 @@ export function TopBar() {
             <button
               role="menuitem"
               aria-disabled={importBlocked ? "true" : undefined}
-              data-tip={importBlocked ?? "Abre archivos .jav como documentos nuevos"}
+              data-tip={importBlocked ?? "Abre archivos .jav o .fig como documentos nuevos"}
               onClick={(e) => {
                 if (importBlocked) {
                   e.preventDefault();
@@ -238,7 +238,7 @@ export function TopBar() {
       <input
         ref={importInput}
         type="file"
-        accept=".jav,application/json"
+        accept=".jav,.fig,application/json"
         multiple
         hidden
         tabIndex={-1}
@@ -248,7 +248,7 @@ export function TopBar() {
           const files = Array.from(e.currentTarget.files ?? []);
           // Vaciar permite volver a elegir el mismo archivo.
           e.currentTarget.value = "";
-          if (files.length) void importJavFiles(files, "menu");
+          if (files.length) void importDocumentFiles(files, "menu");
         }}
       />
       <WebImportDialog />

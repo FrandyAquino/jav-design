@@ -11,6 +11,10 @@ user-invocable: false
 - `CropBar` entra con `animate-fade-in motion-reduce:animate-none` y sale al instante; hover de botones con `transition-colors duration-150 motion-reduce:transition-none`. Aplicar reduce su escala solo sin reduced motion.
 - Imagen, ventana, tiradores y máscaras del canvas no llevan animación ni transición. El arrastre de recorte agrupa eventos con `requestAnimationFrame`; nunca envía operaciones durante el gesto. Cambiar `crop` o `mask` se refleja de inmediato, también al deshacer.
 
+## Importar Figma (spec 026)
+
+- Sin animaciones nuevas. Abrir un `.fig` y pegar desde Figma solo usan lo que ya existe: el menú «Documentos» (`animate-pop-in motion-reduce:animate-none`), el hover de «Importar…» (`transition-colors duration-150 motion-reduce:transition-none`) y los avisos (`animate-pop-in motion-reduce:animate-none`). El canvas no anima nada al cambiar de documento ni al pegar: lo pegado aparece seleccionado de golpe. Con reduced motion, menú y avisos sin animación (lo comprueban `fig-import-menu` y `fig-paste`).
+
 El movimiento explica causa y efecto: de dónde viene algo, qué cambió, qué está vivo. Si no explica nada, sobra. Debe sentirse rápido y preciso, nunca "juguetón".
 
 ## Diálogo de importar web (spec 025)

@@ -44,6 +44,7 @@ import { flipSelection } from "../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../state/vectorActions.ts";
 import { enterCrop } from "../state/cropActions.ts";
 import { importSvgTexts, insertDroppedFiles, onImportNotice, pastedSvgText } from "../state/importFiles.ts";
+import { onFigmaPasteNotice, pasteFigma, pastedFigmaHtml } from "../state/importFig.ts";
 import { isMaskShortcut, toggleMask } from "../state/maskActions.ts";
 import type { BooleanOperation } from "../../core/operations/booleanCheck.ts";
 
@@ -255,6 +256,13 @@ function useClipboard() {
         paste(payload);
         return;
       }
+      // 2b) capas de Figma (spec 026 · D10): `text/html` con `(figma)`…`(/figma)`. Antes del SVG: Figma también pone texto.
+      const figma = pastedFigmaHtml(e.clipboardData);
+      if (figma) {
+        e.preventDefault();
+        void pasteFigma(figma, center());
+        return;
+      }
       // 3) texto SVG (Figma, Illustrator, un editor de código): `image/svg+xml` o `text/plain` que lo parece.
       const svg = pastedSvgText(e.clipboardData);
       if (svg) {
@@ -291,6 +299,8 @@ function useErrorEvent() {
 function ImportAnnouncer() {
   const [message, setMessage] = useState("");
   useEffect(() => onImportNotice((m) => setMessage((prev) => (prev === m ? `${m} ` : m))), []);
+  // Spec 026: «Pegado desde Figma» por la misma región.
+  useEffect(() => onFigmaPasteNotice((m) => setMessage((prev) => (prev === m ? `${m} ` : m))), []);
   return (
     <p role="status" aria-live="polite" className="sr-only">
       {message}
