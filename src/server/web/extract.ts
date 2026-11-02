@@ -4,6 +4,7 @@
 // fuera de su propio cuerpo, y son síncronas (instantánea atómica: la página no intercala código a mitad).
 // El resultado vuelve como cadena JSON y el servidor lo trata como dato hostil (`parseWebTree`).
 import { WEB_LIMITS } from "../../core/web/webTree.ts";
+import { FONT_CAPTURE_LIMITS } from "./fonts.ts";
 
 export interface ExtractOptions {
   selector: string | null;
@@ -18,6 +19,8 @@ export interface ExtractOptions {
   maxPageHeight: number;
   maxShadows: number;
   maxRuns: number;
+  maxFaceRules: number;
+  maxFaceChars: number;
   /** Caracteres máximos de una imagen `data:` (las mayores quedan como rectángulo gris). */
   maxDataUrl: number;
 }
@@ -38,6 +41,8 @@ export function extractOptions(selector: string | null): ExtractOptions {
     maxPageHeight: WEB_LIMITS.maxPageHeight,
     maxShadows: WEB_LIMITS.maxShadows,
     maxRuns: WEB_LIMITS.maxRuns,
+    maxFaceRules: FONT_CAPTURE_LIMITS.maxPageRules,
+    maxFaceChars: FONT_CAPTURE_LIMITS.maxPageRuleChars,
     maxDataUrl: 1_500_000,
   };
 }
@@ -547,7 +552,6 @@ export function extractPage(o: ExtractOptions): string {
         const before = children.length;
         visit(n as Element, depth + 1, children);
         if (flex && children.length > before) {
-          // Fuera del flujo del flex: en Jav irá `absolute`.
           const pos = getComputedStyle(n as Element).position;
           if (pos === "absolute" || pos === "fixed") for (let i = before; i < children.length; i++) children[i].abs = true;
         }
@@ -599,22 +603,22 @@ export function extractPage(o: ExtractOptions): string {
   if (measuredH > o.maxPageHeight) counts.cut.height = true;
 
   // `@font-face` legibles (hojas en línea y del mismo origen, también las de CSSOM); las de otros orígenes las lee
-  // el servidor de la respuesta. Topes: 200 reglas y 1 M caracteres (una fuente `data:` mayor no entra).
+  // el servidor de la respuesta.
   const faces: Out[] = [];
   let faceChars = 0;
   const sheets = document.styleSheets;
-  for (let i = 0; i < sheets.length && faces.length < 200; i++) {
+  for (let i = 0; i < sheets.length && faces.length < o.maxFaceRules; i++) {
     let rules: CSSRuleList | null = null;
     try {
       rules = sheets[i].cssRules;
     } catch {
       continue;
     }
-    for (let j = 0; rules && j < rules.length && faces.length < 200; j++) {
+    for (let j = 0; rules && j < rules.length && faces.length < o.maxFaceRules; j++) {
       const rule = rules[j];
-      if (rule.type !== 5) continue; // CSSRule.FONT_FACE_RULE
+      if (rule.type !== CSSRule.FONT_FACE_RULE) continue;
       const css = rule.cssText;
-      if (faceChars + css.length > 1_000_000) continue;
+      if (faceChars + css.length > o.maxFaceChars) continue;
       faceChars += css.length;
       faces.push({ css, base: sheets[i].href || document.baseURI });
     }

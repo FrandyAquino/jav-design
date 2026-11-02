@@ -446,7 +446,7 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       });
 
       const faces: FaceSource[] = [];
-      for (const f of Array.isArray(parsed.faces) ? parsed.faces.slice(0, 200) : []) {
+      for (const f of Array.isArray(parsed.faces) ? parsed.faces.slice(0, FONT_CAPTURE_LIMITS.maxPageRules) : []) {
         const face = rec(f);
         if (typeof face.css === "string" && typeof face.base === "string") faces.push({ css: face.css, base: stripHash(face.base) });
       }

@@ -16,8 +16,7 @@ export const WEB_LAYOUT_TOLERANCE = 1.5;
 export interface WebLayout {
   layout: "horizontal" | "vertical";
   gap: number;
-  /** t, r, b, l. */
-  padding: [number, number, number, number];
+  padding: [top: number, right: number, bottom: number, left: number];
   align: Extract<Align, "start" | "center" | "end">;
   justify: Justify;
   wrap: boolean;

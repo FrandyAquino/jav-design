@@ -8,11 +8,8 @@
 import { isSafeFont } from "../model/safe.ts";
 
 export const WEB_FONT_LIMITS = {
-  /** Caracteres de CSS que se leen por hoja. */
   maxCssChars: 2_000_000,
-  /** Reglas `@font-face` por hoja. */
   maxFaces: 200,
-  /** URLs por regla (las de `src`, en orden de preferencia de la página). */
   maxUrls: 6,
   maxUrlChars: 2048,
 } as const;
@@ -86,9 +83,7 @@ function urlsOf(src: string, base: string): string[] {
       if (u.protocol !== "http:" && u.protocol !== "https:") continue;
       u.hash = "";
       out.push(u.href);
-    } catch {
-      /* URL inválida */
-    }
+    } catch {}
   }
   return out;
 }

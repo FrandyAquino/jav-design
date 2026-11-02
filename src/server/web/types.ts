@@ -16,7 +16,7 @@ export interface CapturedImage {
   contentType: string;
 }
 
-/** Archivo de fuente que la página cargó para una regla `@font-face` (bytes ya reconocidos por `sniffFont`). */
+/** Bytes ya reconocidos por `sniffFont`. */
 export interface CapturedFont {
   family: string;
   weight: number;

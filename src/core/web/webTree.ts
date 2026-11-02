@@ -72,10 +72,10 @@ export interface WebFont {
 export interface WebFlex {
   dir: "row" | "column" | "row-reverse" | "column-reverse";
   wrap: boolean;
-  align: string; // align-items computado («center», «flex-start», «normal»…), ≤ 24 caracteres
-  justify: string; // justify-content computado
-  gap: [number, number]; // row-gap, column-gap en px
-  pad: [number, number, number, number];
+  align: string;
+  justify: string;
+  gap: [row: number, column: number];
+  pad: [top: number, right: number, bottom: number, left: number];
 }
 /** Tramo de un texto con estilos mezclados: una línea de un solo estilo con su caja medida. */
 export interface WebRun { text: string; font: WebFont; box: WebBox }

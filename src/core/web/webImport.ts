@@ -199,7 +199,6 @@ class Converter {
   transformed = 0;
   /** Familias sin match (en minúsculas): solo se cuentan, nunca salen. */
   unknownFonts = new Set<string>();
-  /** Familias propias usadas (nombre exacto). */
   ownFonts = new Set<string>();
   full = false;
 

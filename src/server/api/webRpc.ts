@@ -9,6 +9,7 @@ import { JAV_FIXED_PORTS, MAX_URL_CHARS, normalizeUrlInput, parseWebUrl, WebUrlE
 import { webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
 import { parseWebTree, WEB_LIMITS, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
 import { READ_ONLY_MESSAGE } from "./styles.ts";
+import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
 import { WebImportError, type WebCapture, type WebCaptureRequest, type WebImporter, type WebImportStep } from "../web/types.ts";
 
 /**
@@ -263,11 +264,11 @@ function stringsOf(value: unknown, out: Set<string>, depth = 0): Set<string> {
 
 const FONT_EXT = { ttf: "ttf", otf: "otf", woff: "woff", woff2: "woff2" } as const;
 
-/** Fuentes capturadas → familias disponibles (minúsculas → nombre) y entradas para `setFonts`, solo las válidas. */
-function fontInputsOf(capture: WebCapture): { families: Map<string, string>; inputs: FontInput[] } {
+/** Fuentes capturadas válidas → familias disponibles (minúsculas → nombre) y sus caras, aún sin codificar. */
+function ownFontsOf(capture: WebCapture): { families: Map<string, string>; faces: (Omit<FontInput, "data"> & { bytes: Uint8Array })[] } {
   const families = new Map<string, string>();
-  const inputs: FontInput[] = [];
-  for (const f of Array.isArray(capture.fonts) ? capture.fonts.slice(0, 16) : []) {
+  const faces: (Omit<FontInput, "data"> & { bytes: Uint8Array })[] = [];
+  for (const f of Array.isArray(capture.fonts) ? capture.fonts.slice(0, FONT_CAPTURE_LIMITS.maxFaces) : []) {
     if (!f || typeof f.family !== "string" || !isSafeFont(f.family) || f.family.startsWith("$") || !(f.bytes instanceof Uint8Array)) continue;
     if (!Number.isInteger(f.weight) || f.weight < 1 || f.weight > 1000 || (f.style !== "normal" && f.style !== "italic")) continue;
     const info = sniffFont(f.bytes);
@@ -276,9 +277,9 @@ function fontInputsOf(capture: WebCapture): { families: Map<string, string>; inp
     const family = families.get(key) ?? f.family;
     families.set(key, family);
     const file = `${family}-${f.weight}${f.style === "italic" ? "-italic" : ""}.${FONT_EXT[info.format]}`;
-    inputs.push({ family, weight: f.weight, style: f.style, file: isSafeFontFile(file) ? file : `fuente.${FONT_EXT[info.format]}`, data: encodeBase64(f.bytes) });
+    faces.push({ family, weight: f.weight, style: f.style, file: isSafeFontFile(file) ? file : `fuente.${FONT_EXT[info.format]}`, bytes: f.bytes });
   }
-  return { families, inputs };
+  return { families, faces };
 }
 
 function errorMessage(err: unknown): string {
@@ -373,24 +374,26 @@ export function createWebRpc(deps: WebRpcDeps) {
         throw new Error(prefixed(TOO_COMPLEX));
       }
     };
-    let converted = convert();
-    const own = input.embedFonts === true && deps.setFonts ? fontInputsOf(capture) : null;
-    if (own && own.inputs.length > 0) {
+    const own = input.embedFonts === true && deps.setFonts ? ownFontsOf(capture) : null;
+    let converted: ReturnType<typeof webImportOp> | null = null;
+    if (own && own.faces.length > 0) {
       const withFonts = convert(own.families);
       const used = new Set(withFonts.fonts.map((f) => f.toLowerCase()));
-      const add = own.inputs.filter((f) => used.has(f.family.toLowerCase()));
-      if (add.length > 0) {
+      const add: FontInput[] = own.faces
+        .filter((f) => used.has(f.family.toLowerCase()))
+        .map(({ bytes, ...f }) => ({ ...f, data: encodeBase64(bytes) }));
+      if (add.length === 0) converted = withFonts;
+      else {
         hooks.signal?.throwIfAborted();
         try {
           // Antes que las capas, así los textos llegan ya con su fuente. Si no cabe (topes del documento, una
           // cara igual con otro archivo), la importación sigue con Inter y el aviso de siempre.
           await deps.setFonts!({ add, agent, ...(docId ? { docId } : {}) });
           converted = withFonts;
-        } catch {
-          /* sin fuentes propias */
-        }
+        } catch {}
       }
     }
+    converted ??= convert();
     const { op, warnings, stats } = converted;
     if (op.op !== "insert") throw new Error("webImportOp no devolvió un insert");
 

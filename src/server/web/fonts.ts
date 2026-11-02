@@ -6,13 +6,14 @@ import { parseFontFaces, type WebFontFace } from "../../core/web/webFonts.ts";
 import type { CapturedFont } from "./types.ts";
 
 export const FONT_CAPTURE_LIMITS = {
-  /** Archivos de fuente guardados en memoria mientras carga la página. */
   maxFiles: 40,
   maxFileBytes: MAX_FONT_BYTES,
   maxTotalBytes: MAX_FONTS_TOTAL_BYTES,
-  /** Texto de hojas con `@font-face` guardado (las demás no se guardan). */
   maxCssChars: 2_000_000,
   maxFaces: MAX_FONTS,
+  /** Reglas y caracteres que la extracción lee de `document.styleSheets` (una fuente `data:` mayor no entra). */
+  maxPageRules: 200,
+  maxPageRuleChars: 1_000_000,
 } as const;
 
 export interface FaceSource {
