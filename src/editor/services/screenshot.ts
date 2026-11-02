@@ -1,6 +1,7 @@
 import { toCanvas, toPng } from "html-to-image";
 import { pageById, pageOf } from "../../core/model/pages.ts";
 import { rotatedAabb, type Mat2 } from "../../core/model/transform.ts";
+import { EXPORT_MIME, type RasterFormat } from "../../core/model/types.ts";
 import { resolveColor } from "../../core/render/resolve.ts";
 import { waitForIcons } from "../lib/canvasIcons.ts";
 import { linearMatrixOf, linearOfTransform, worldEl } from "../lib/dom.ts";
@@ -39,10 +40,8 @@ export interface ScreenshotRequest {
   format?: unknown;
 }
 
-/** Formatos de imagen que sabe codificar la captura. */
-export type ShotFormat = "png" | "jpeg" | "webp";
-const SHOT_MIME: Record<ShotFormat, string> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" };
-const shotFormat = (f: unknown): ShotFormat => (f === "jpeg" || f === "webp" ? f : "png");
+/** Formato pedido, o PNG si no es uno que sepa codificar la captura. */
+const shotFormat = (f: unknown): RasterFormat => (f === "jpeg" || f === "webp" ? f : "png");
 
 export interface ScreenshotResult {
   /** Imagen (`mimeType`) en base64, sin el prefijo `data:`. */
@@ -183,12 +182,12 @@ type EncodeOptions = { pixelRatio: number; width: number; height: number; backgr
  * Codifica `target` como data URL. PNG con `toPng`; JPEG y WebP pasan por `toCanvas` y `toDataURL(mime, 0.92)`.
  * JPEG no tiene alfa: sin fondo propio se pinta sobre blanco (si no, lo transparente saldría negro).
  */
-async function encode(target: HTMLElement, opts: EncodeOptions, format: ShotFormat): Promise<string> {
+async function encode(target: HTMLElement, opts: EncodeOptions, format: RasterFormat): Promise<string> {
   if (format === "png") return toPng(target, opts);
   const canvas = await toCanvas(target, format === "jpeg" ? { ...opts, backgroundColor: opts.backgroundColor ?? "#ffffff" } : opts);
-  const url = canvas.toDataURL(SHOT_MIME[format], 0.92);
+  const url = canvas.toDataURL(EXPORT_MIME[format], 0.92);
   // Un navegador sin codificador WebP devuelve PNG: mejor fallar que mentir con el tipo.
-  if (!url.startsWith(`data:${SHOT_MIME[format]}`)) throw new Error(`este navegador no sabe codificar ${format.toUpperCase()}`);
+  if (!url.startsWith(`data:${EXPORT_MIME[format]}`)) throw new Error(`este navegador no sabe codificar ${format.toUpperCase()}`);
   return url;
 }
 
@@ -217,7 +216,7 @@ async function settle(root: HTMLElement, label: string): Promise<string | null> 
  * Nodo aislado en el origen (context = 0). Con `expand`, los frames con scroll del clon se despliegan y el
  * tamaño se mide tras el relayout, recortado a `EXPAND_CAP` por eje (`capped`).
  */
-async function captureNode(el: HTMLElement, scale: number, expand = false, format: ShotFormat = "png"): Promise<ScreenshotResult & { capped?: boolean }> {
+async function captureNode(el: HTMLElement, scale: number, expand = false, format: RasterFormat = "png"): Promise<ScreenshotResult & { capped?: boolean }> {
   const m = linearMatrixOf(el);
   const own = { w: el.offsetWidth, h: el.offsetHeight };
   // Copia fuera de pantalla en el origen: el original depende de su posición en el canvas y del
@@ -257,7 +256,7 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
     const url = await encode(target, { pixelRatio: s, width, height, cacheBust: true }, format);
     const w = Math.round(width * s);
     const h = Math.round(height * s);
-    return { data: base64(url), mimeType: SHOT_MIME[format], width: w, height: h, context: 0, nodeRect: { x: 0, y: 0, width: w, height: h }, scale: s, ...(capped ? { capped } : {}) };
+    return { data: base64(url), mimeType: EXPORT_MIME[format], width: w, height: h, context: 0, nodeRect: { x: 0, y: 0, width: w, height: h }, scale: s, ...(capped ? { capped } : {}) };
   } finally {
     host.remove();
   }
@@ -267,7 +266,7 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
  * Región del mundo (px de canvas) con el fondo del lienzo: se clonan los nodos de primer nivel
  * que la cortan y se desplazan en un host fuera de pantalla. No depende del zoom ni de la UI.
  */
-async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: ShotFormat = "png") {
+async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: RasterFormat = "png") {
   const toWorld = worldMapper(world, zoom);
   const s = fitScale(region.w, region.h, scale);
   const host = offscreenHost();
@@ -287,14 +286,14 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
   host.appendChild(box);
   try {
     const url = await encode(box, { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true }, format);
-    return { data: base64(url), mimeType: SHOT_MIME[format], width: Math.round(region.w * s), height: Math.round(region.h * s), scale: s };
+    return { data: base64(url), mimeType: EXPORT_MIME[format], width: Math.round(region.w * s), height: Math.round(region.h * s), scale: s };
   } finally {
     host.remove();
   }
 }
 
 /** Nodo con `context` px de canvas alrededor, tal como se ve en el lienzo. */
-async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number, background: string, format: ShotFormat): Promise<ScreenshotResult> {
+async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number, background: string, format: RasterFormat): Promise<ScreenshotResult> {
   const zoom = zoomOf(world);
   const node = worldMapper(world, zoom)(el.getBoundingClientRect());
   // Girado: la región y `nodeRect` son su AABB (la esquina ya la da `getBoundingClientRect`).
@@ -307,7 +306,7 @@ async function captureWithContext(el: HTMLElement, world: HTMLElement, context: 
 }
 
 /** Página entera: unión de sus raíces visibles, sin contexto. */
-async function capturePage(world: HTMLElement, pageName: string, scale: number, background: string, format: ShotFormat): Promise<ScreenshotResult> {
+async function capturePage(world: HTMLElement, pageName: string, scale: number, background: string, format: RasterFormat): Promise<ScreenshotResult> {
   const roots = [...world.children].filter(visible);
   if (!roots.length) throw new Error(`la página «${pageName}» no tiene nada visible que capturar`);
   const zoom = zoomOf(world);
@@ -447,7 +446,7 @@ export async function captureViewport(): Promise<CaptureBlob> {
     host.appendChild(box);
     try {
       const url = await toPng(box, { pixelRatio: s, width, height, backgroundColor: vs.backgroundColor, cacheBust: true });
-      return { data: base64(url), mimeType: SHOT_MIME.png, width: Math.round(width * s), height: Math.round(height * s), scale: s };
+      return { data: base64(url), mimeType: EXPORT_MIME.png, width: Math.round(width * s), height: Math.round(height * s), scale: s };
     } finally {
       host.remove();
     }

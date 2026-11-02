@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
+import { slidesOf as coreSlidesOf } from "../../../src/core/model/slides.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
 import { moveSlideOp, slideIndexOf, slidesOf, startSlide, stepSlide } from "../../../src/editor/lib/slides.ts";
 
@@ -16,21 +17,6 @@ function deck() {
   ]).doc;
   return { doc, page };
 }
-
-test("slidesOf: raíces frame visibles en el orden de page.children, con nombre o id y tamaño numérico", () => {
-  const { doc, page } = deck();
-  const slides = slidesOf(doc, page);
-  assert.deepEqual(
-    slides.map((s) => [s.id, s.name, s.index, s.width, s.height]),
-    [
-      ["s1", "Portada", 0, 1920, 1080],
-      ["s2", "s2", 1, 800, 720],
-      ["s3", "s3", 2, 640, 480],
-    ],
-  );
-  assert.deepEqual(slidesOf(doc, "no-existe"), []);
-  assert.deepEqual(slidesOf(blankDocument("Vacío"), blankDocument("Vacío").pages[0]!.id), []);
-});
 
 test("startSlide: la diapositiva seleccionada, la que contiene la selección o la primera", () => {
   const { doc, page } = deck();
@@ -75,4 +61,8 @@ test("moveSlideOp: reordena entre diapositivas con un move válido para applyOps
   assert.deepEqual(order(2, 0), ["s3", "s1", "s2"]);
   assert.deepEqual(order(0, 1), ["s2", "s1", "s3"]);
   assert.deepEqual(order(2, 1), ["s1", "s3", "s2"]);
+});
+
+test("slidesOf: el editor reexporta la de core (la misma para el panel y para el PDF de agentes)", () => {
+  assert.equal(slidesOf, coreSlidesOf);
 });

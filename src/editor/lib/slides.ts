@@ -1,42 +1,10 @@
-import { defaultSize } from "../../core/render/style.ts";
 import { pageById } from "../../core/model/pages.ts";
-import { locate } from "../../core/model/tree.ts";
-import type { JavDocument, JavNode } from "../../core/model/types.ts";
+import { slidesOf, type Slide } from "../../core/model/slides.ts";
+import { isDescendant, locate } from "../../core/model/tree.ts";
+import type { JavDocument } from "../../core/model/types.ts";
 
-/** Una diapositiva: raíz `frame` visible de la página, en el orden de capas (spec 029 · D1). */
-export interface Slide {
-  id: string;
-  name: string;
-  index: number;
-  width: number;
-  height: number;
-}
-
-/** Tamaño cuando el frame no tiene medida numérica (p. ej. `hug`/`fill`): el del render o un lienzo 16:9. */
-const FALLBACK = { width: 1280, height: 720 } as const;
-
-function numericSize(node: JavNode, axis: "width" | "height"): number {
-  const raw = node[axis] ?? defaultSize(node, axis);
-  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : FALLBACK[axis];
-}
-
-/** Diapositivas de una página. Sin dato nuevo en el documento: se derivan de `page.children`. */
-export function slidesOf(doc: JavDocument, pageId: string): Slide[] {
-  const page = pageById(doc, pageId);
-  if (!page) return [];
-  const slides: Slide[] = [];
-  for (const node of page.children) {
-    if (node.type !== "frame" || node.visible === false) continue;
-    slides.push({
-      id: node.id,
-      name: node.name?.trim() || node.id,
-      index: slides.length,
-      width: numericSize(node, "width"),
-      height: numericSize(node, "height"),
-    });
-  }
-  return slides;
-}
+// `slidesOf` vive en core (el servidor la usa para el PDF de agentes); se reexporta para no tocar a quien la importa.
+export { slidesOf, type Slide };
 
 /** Raíz de página que contiene un nodo (ids de instancia `a/b` cuentan como `a`). */
 function rootOf(doc: JavDocument, id: string): string | null {
@@ -46,14 +14,9 @@ function rootOf(doc: JavDocument, id: string): string | null {
   if (!found) return null;
   // Las raíces están en `page.children`; subimos buscando cuál contiene al nodo.
   for (const root of found.page.children) {
-    if (root.id === base || contains(root, base)) return root.id;
+    if (root.id === base || isDescendant(root, base)) return root.id;
   }
   return null;
-}
-
-function contains(node: JavNode, id: string): boolean {
-  for (const child of node.children ?? []) if (child.id === id || contains(child, id)) return true;
-  return false;
 }
 
 /** Índice inicial: la diapositiva seleccionada o la que contiene la selección (la primera que coincida); si no, 0. */

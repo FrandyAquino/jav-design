@@ -210,23 +210,22 @@ export async function copyAsHtml() {
     showError("Selecciona una capa para copiarla como HTML");
     return;
   }
-  let html: string;
+  // El HTML se genera tras cargar el exportador (import diferido). `clipboard.write` se llama ya, dentro del gesto,
+  // con promesas de Blob: Safari exige la activación del usuario y un `await` previo la perdería.
+  const html = import("../../core/export/code.ts").then(({ exportCode }) => exportCode(doc, { ids }, "html-css", { fullDocument: false, assets: true }).code);
+  const blob = (type: string) => html.then((text) => new Blob([text], { type }));
   try {
-    const { exportCode } = await import("../../core/export/code.ts");
-    html = exportCode(doc, { ids }, "html-css", { fullDocument: false, assets: true }).code;
-  } catch (err) {
-    showError(`No se pudo generar el HTML: ${err instanceof Error ? err.message : String(err)}`);
-    return;
-  }
-  try {
-    const item = new ClipboardItem({
-      "text/html": new Blob([html], { type: "text/html" }),
-      "text/plain": new Blob([html], { type: "text/plain" }),
-    });
-    await navigator.clipboard.write([item]);
+    await navigator.clipboard.write([new ClipboardItem({ "text/html": blob("text/html"), "text/plain": blob("text/plain") })]);
   } catch {
+    let text: string;
     try {
-      await navigator.clipboard.writeText(html);
+      text = await html;
+    } catch (err) {
+      showError(`No se pudo generar el HTML: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
     } catch (err) {
       showError(`No se pudo copiar como HTML: ${err instanceof Error ? err.message : String(err)}`);
     }

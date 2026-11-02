@@ -158,7 +158,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Opciones: documento completo, incluir assets, nombres o ids de capa como atributos (spec 028).
 - [x] Copiar como HTML (⌘⌥C) (spec 028).
 - [x] Exportar React de varios frames o de una página entera (spec 028).
-- [ ] Pendiente (revisión): el aviso «Copia estas N imágenes en ./assets/» cuenta las imágenes de todo el documento, no solo las del código generado (`core/export/code.ts`).
+- [x] El aviso «Copia estas N imágenes en ./assets/» lista solo las imágenes que usa el código generado (revisión).
 
 ### 4.3 Presentaciones · `editor` `export` · hecho en 64c4f8c, spec 029
 - [x] Frames de nivel superior como diapositivas, panel de diapositivas (spec 029).

@@ -1,18 +1,13 @@
 import { exportFileName } from "../../core/model/safe.ts";
 import { locate } from "../../core/model/tree.ts";
-import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_SCALES, type ExportFormat, type ExportScale, type ExportSetting, type JavDocument, type JavNode } from "../../core/model/types.ts";
+import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_SCALES, type ExportFormat, type ExportScale, type ExportSetting, type JavDocument, type JavNode, type RasterFormat } from "../../core/model/types.ts";
 
 /**
  * Modelo puro de las descargas de imagen (spec 027 · D5): ajuste efectivo de una capa, nombre del archivo,
  * formato que se pide a la captura y tamaño de la página PDF. `exportImage.ts` hace el DOM y la red.
  */
 
-/** Formatos que codifica la captura del editor (PDF se captura en JPEG y se envuelve aquí). */
-export type CaptureFormat = "png" | "jpeg" | "webp";
-
 export const FORMAT_LABEL: Record<ExportFormat, string> = { png: "PNG", jpeg: "JPEG", webp: "WebP", pdf: "PDF" };
-
-export const EXPORT_MIME: Record<ExportFormat, string> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp", pdf: "application/pdf" };
 
 const isFormat = (v: unknown): v is ExportFormat => typeof v === "string" && (EXPORT_FORMATS as readonly string[]).includes(v);
 const isScale = (v: unknown): v is ExportScale => typeof v === "number" && (EXPORT_SCALES as readonly number[]).includes(v);
@@ -30,7 +25,7 @@ export function exportPatch(current: ExportSetting, change: Partial<ExportSettin
 }
 
 /** Formato que se pide a la captura: PDF es un JPEG envuelto. */
-export const captureFormat = (format: ExportFormat): CaptureFormat => (format === "pdf" ? "jpeg" : format);
+export const captureFormat = (format: ExportFormat): RasterFormat => (format === "pdf" ? "jpeg" : format);
 
 /** «PNG 2×». */
 export const exportLabel = (s: ExportSetting) => `${FORMAT_LABEL[s.format]} ${s.scale}×`;

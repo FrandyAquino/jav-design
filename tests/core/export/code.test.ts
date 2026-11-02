@@ -156,7 +156,7 @@ test("html-tailwind: documento completo con Tailwind del navegador fijo, @theme 
   const doc = smallDoc();
   const out = exportCode(doc, { page: doc.pages[0].id }, "html-tailwind", { fullDocument: true });
   assert.match(out.code, /^<!doctype html>/);
-  assert.match(out.code, /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@tailwindcss\/browser@4\.1\.11"><\/script>/);
+  assert.match(out.code, /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/@tailwindcss\/browser@4\.1\.11\/dist\/index\.global\.js" integrity="sha384-[A-Za-z0-9+\/=]+" crossorigin="anonymous"><\/script>/);
   assert.match(out.code, /<style type="text\/tailwindcss">\n\/\* Tokens[\s\S]*@theme \{[\s\S]*<\/style>/);
   assert.match(out.code, /fonts\.googleapis\.com\/css2\?family=Inter/);
   assert.match(out.code, /unpkg\.com\/lucide@[^"]+" integrity="sha384-/);
@@ -190,6 +190,17 @@ test("assets: false cambia cada data: por ./assets/<nombre>.<ext> únicos y avis
   assert.match(inline.code, /data:image\/png/);
   assert.deepEqual(inline.warnings, []);
   assert.equal((doc.pages[0].children.find((n) => n.id === "home")!.children![2] as JavNode).src, PNG);
+});
+
+test("assets: false solo avisa de las imágenes que usa el código exportado, no de todo el documento", () => {
+  const doc = smallDoc((d) => {
+    const about = d.pages[0].children.find((n) => n.id === "about")!;
+    about.children!.push({ id: "about-photo", type: "image", name: "Otra página", width: 10, height: 10, src: JPG });
+  });
+  for (const format of ["react-tailwind", "html-tailwind", "html-css"] as const) {
+    const out = exportCode(doc, { ids: ["home"] }, format, { assets: false });
+    assert.deepEqual(out.warnings, ["Copia esta imagen en ./assets/: foto-heroe.png"], format);
+  }
 });
 
 test("assets: false también en rellenos de imagen y en variables", () => {

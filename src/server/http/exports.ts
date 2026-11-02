@@ -1,14 +1,19 @@
 import type { ServerResponse } from "node:http";
-import { pageParam, type Rpc } from "../api/rpc.ts";
+import { pageParam, reactIds, type Rpc } from "../api/rpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { errorMessage, json } from "./respond.ts";
 
 /** GET /api/export?format=html|react|theme&node=<id>&nodes=<id,id>&page=<ref>: descarga desde el menú Exportar del editor. */
 export function createExportHandler(rpc: Rpc, store: DocStore) {
   return async (res: ServerResponse, url: URL) => {
-    const node = url.searchParams.get("node") ?? undefined;
+    const node = url.searchParams.get("node") || undefined;
     const pageRef = url.searchParams.get("page") || undefined;
     const format = url.searchParams.get("format") ?? "html";
+    const nodes = (url.searchParams.get("nodes") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    // Destino ambiguo: es un error de quien llama (400), no se elige uno en silencio.
+    if ([node, nodes.length ? nodes : undefined, pageRef].filter((v) => v !== undefined).length > 1) {
+      return json(res, 400, { ok: false, error: 'usa solo uno de "node", "nodes" o "page"' });
+    }
     const doc = await store.get();
     const download = (body: string, type: string, filename: string) => {
       res.writeHead(200, { "content-type": `${type}; charset=utf-8`, "content-disposition": `attachment; filename="${filename}"` });
@@ -29,10 +34,15 @@ export function createExportHandler(rpc: Rpc, store: DocStore) {
       return download(html, "text/html", `${base.replace(/[^\w.-]+/g, "-")}.html`);
     }
     // React: un nodo (node), varios en un solo .tsx (nodes=a,b) o, sin ellos, la página pedida (spec 028 · D4).
-    const nodes = (url.searchParams.get("nodes") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     let target: Record<string, unknown>;
     if (node) target = { id: node };
-    else if (nodes.length) target = { ids: nodes };
+    else if (nodes.length) {
+      try {
+        target = { ids: reactIds(nodes) };
+      } catch (err) {
+        return json(res, 400, { ok: false, error: errorMessage(err) });
+      }
+    }
     else if (pageRef) {
       try {
         target = { page: pageParam(doc, { page: pageRef }, store.activePage()).id };

@@ -69,8 +69,8 @@ Cada uno devuelve hallazgos con severidad y `VEREDICTO`.
 
 ## Modo rápido (`new … --rapido`)
 La política lo guarda en el trabajo y cambia sus reglas:
-- **Comprobaciones:** solo `typecheck` + las pruebas espejo de los archivos tocados (`src/a/b.ts` → `tests/a/b.test.ts`, `scripts/x.ts` → `tests/scripts/x.test.ts`, y los `tests/**/*.test.ts` tocados). `check` las ejecuta con `npx tsx --test <archivos>`, nunca `npm test`. Sin build ni ui-shots obligatorios.
-- **Carriles:** solo `code-review`; `security` solo si el diff toca `src/server/`, `desktop/` o `src/core/export/` (servidor, procesos, disco).
+- **Comprobaciones:** solo `typecheck` + las pruebas espejo de los archivos tocados (`src/a/b.ts` → `tests/a/b.test.ts`, `scripts/x.ts` → `tests/scripts/x.test.ts`, y los `tests/**/*.test.ts` tocados). `check` las ejecuta con `npx tsx --test <archivos>`; solo si el diff borra un archivo de prueba pide la suite completa (`npm test`). Sin build ni ui-shots obligatorios.
+- **Carriles:** solo `code-review`; `security` solo si el diff toca `src/server/`, `desktop/` o `src/core/export/` (servidor, procesos, disco) o una frontera de confianza (`safe.ts`, `agents/settings.ts`, dependencias, `scripts/factory`, `.claude/`, AGENTS.md, CLAUDE.md, `docs/jav-factory/`); los pedidos con `--lanes` se exigen siempre.
 - **Una sola ronda de correcciones** (`maxRepairs` = 1). Lo que quede tras ella va al informe como pendiente: no hay bucle.
 - **Sin spec-writer** para cambios de ≤ 6 archivos: el director escribe una spec corta (solo decisiones) o pasa de TRIAGING a IMPLEMENTING.
 - Si quieres una captura, lánzala tú una vez al final (`npx tsx scripts/ui-shots.ts --states …`), no por ronda.

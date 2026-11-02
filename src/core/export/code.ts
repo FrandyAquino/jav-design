@@ -1,3 +1,4 @@
+import { safeBaseName } from "../model/safe.ts";
 import type { JavDocument } from "../model/types.ts";
 import { codeRoots, exportHtmlCode, externalizeImages } from "./exportHtml.ts";
 import { componentName, exportHtmlTailwind, exportReact, exportReactMany } from "./exportReact.ts";
@@ -26,21 +27,7 @@ export interface CodeResult {
 /** Línea de uso del tema en el TSX: solo con `fullDocument` (el fragmento es solo el componente). */
 const USAGE_LINE = /^\/\/ Estilos: Tailwind CSS v4\..*\n/m;
 
-/**
- * Nombre de archivo seguro (como `exportFileName`): sin separadores de ruta, controles ni puntos iniciales,
- * ≤ 80 caracteres.
- */
-function htmlFileName(name: string): string {
-  const base =
-    name
-      .normalize("NFC")
-      .replace(/[^\p{L}\p{N} ._-]+/gu, "-")
-      .replace(/[\s-]+/g, "-")
-      .replace(/^[\s.-]+|[\s.-]+$/g, "")
-      .slice(0, 80)
-      .replace(/[\s.-]+$/g, "") || "jav";
-  return `${base}.html`;
-}
+const htmlFileName = (name: string): string => `${safeBaseName(name, "jav", "-")}.html`;
 
 /** Nombre que da el destino al archivo: el nodo, la página o, con varios, el documento. */
 function targetName(doc: JavDocument, target: CodeTarget): string {
@@ -54,24 +41,29 @@ export function exportCode(doc: JavDocument, target: CodeTarget, format: CodeFor
   // Sin assets en línea: cada imagen `data:` pasa a `./assets/…` antes de generar, igual en los tres formatos.
   const assets = o.assets ? { doc, files: [] as string[] } : externalizeImages(doc);
   const source = assets.doc;
-  const warnings = assets.files.length
-    ? [`Copia ${assets.files.length === 1 ? "esta imagen" : `estas ${assets.files.length} imágenes`} en ./assets/: ${assets.files.join(", ")}`]
-    : [];
+  // El aviso lista solo las imágenes que el código generado usa de verdad, no todas las del documento.
+  const withWarnings = (result: CodeResult): CodeResult => {
+    const text = `${result.code}\n${result.css ?? ""}`;
+    const used = assets.files.filter((file) => text.includes(`./assets/${file}`));
+    if (used.length) result.warnings = [`Copia ${used.length === 1 ? "esta imagen" : `estas ${used.length} imágenes`} en ./assets/: ${used.join(", ")}`];
+    return result;
+  };
+  const warnings: string[] = [];
   const gen = { layerAttrs: o.layerAttrs };
 
   if (format === "react-tailwind") {
     const single = "ids" in target && target.ids.length === 1;
     const out = single ? exportReact(source, target.ids[0], gen) : exportReactMany(source, target, gen);
     const code = o.fullDocument ? out.tsx : out.tsx.replace(USAGE_LINE, "");
-    return { code, language: "tsx", css: out.css, filename: `${componentName(out.name)}.tsx`, warnings };
+    return withWarnings({ code, language: "tsx", css: out.css, filename: `${componentName(out.name)}.tsx`, warnings });
   }
   if (format === "html-tailwind") {
     const out = exportHtmlTailwind(source, target, { ...gen, fullDocument: o.fullDocument });
     const result: CodeResult = { code: out.html, language: "html", filename: htmlFileName(targetName(source, target)), warnings };
     // Documento completo: el tema ya va dentro, en `<style type="text/tailwindcss">`.
     if (!o.fullDocument) result.css = out.css;
-    return result;
+    return withWarnings(result);
   }
   const html = exportHtmlCode(source, target, o.fullDocument, o.layerAttrs);
-  return { code: html, language: "html", filename: htmlFileName(targetName(source, target)), warnings };
+  return withWarnings({ code: html, language: "html", filename: htmlFileName(targetName(source, target)), warnings });
 }

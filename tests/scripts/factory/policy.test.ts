@@ -57,7 +57,7 @@ test("comprobaciones obligatorias según lo que cambia", () => {
   assert.deepEqual(requiredChecks(job("audit-only", []), []), []);
 });
 
-test("modo rápido: typecheck + pruebas espejo, solo code-review y seguridad solo con servidor, procesos o disco", () => {
+test("modo rápido: typecheck + pruebas espejo, solo code-review y seguridad con servidor, procesos, disco o fronteras de confianza", () => {
   const rapido = job("feature", [], { rapido: true, maxRepairs: 1 });
   const files = ["src/core/model/safe.ts", "src/editor/x.tsx", "scripts/factory/policy.ts", "tests/core/a.test.ts", "docs/x.md"];
   const existing = new Set(["tests/core/model/safe.test.ts", "tests/scripts/factory/policy.test.ts", "tests/core/a.test.ts"]);
@@ -68,9 +68,20 @@ test("modo rápido: typecheck + pruebas espejo, solo code-review y seguridad sol
   const tests = requiredChecks(rapido, ["scripts/factory/policy.ts", "src/editor/x.tsx"], repo).find((c) => c.name === "test");
   assert.deepEqual(tests?.files, ["tests/scripts/factory/policy.test.ts"]);
   assert.deepEqual(planLanes(rapido, EDITOR.files, 10).lanes.map((l) => l.lane), ["code-review"]);
-  assert.deepEqual(planLanes(rapido, ["scripts/factory/policy.ts"], 10).lanes.map((l) => l.lane), ["code-review"]);
+  // Fronteras de confianza: el modo rápido no relaja la revisión de seguridad de saneadores, permisos ni de su propio gate.
+  for (const f of ["scripts/factory/policy.ts", "src/core/model/safe.ts", "src/core/agents/settings.ts", "package.json", ".claude/agents/x.md", "AGENTS.md"]) {
+    assert.deepEqual(planLanes(rapido, [f], 10).lanes.map((l) => l.lane).sort(), ["code-review", "security"], f);
+  }
+  assert.deepEqual(planLanes(rapido, ["scripts/ui-shots.ts", "src/core/model/tree.ts"], 10).lanes.map((l) => l.lane), ["code-review"]);
   assert.deepEqual(planLanes(rapido, SERVER.files, 10).lanes.map((l) => l.lane).sort(), ["code-review", "security"]);
   assert.deepEqual(planLanes(rapido, ["src/core/export/png.ts"], 10).lanes.map((l) => l.lane).sort(), ["code-review", "security"]);
+  // Borrar la prueba espejo no deja el cambio en solo typecheck: pide la suite completa (sin lista de archivos).
+  const deletedTest = requiredChecks(rapido, ["src/core/model/safe.ts", "tests/core/model/borrada.test.ts"], repo).find((c) => c.name === "test");
+  assert.ok(deletedTest, "una prueba borrada exige la comprobación test");
+  assert.equal(deletedTest.files, undefined);
+  // --lanes explícito gana también en modo rápido.
+  const pedido = job("feature", [], { rapido: true, maxRepairs: 1, lanes: ["design"] });
+  assert.deepEqual(planLanes(pedido, EDITOR.files, 10).lanes.map((l) => l.lane).sort(), ["code-review", "design"]);
   // Una sola ronda: tras ella, CONSOLIDATING no puede volver a VERIFYING.
   const spent = job("feature", [...TO_CONSOLIDATING, { type: "state.changed", data: { from: "CONSOLIDATING", to: "FIXING", reason: "" } }, ...path("FIXING", "VERIFYING", "REVIEWING", "CONSOLIDATING")], { rapido: true, maxRepairs: 1 });
   assert.match(guard(spent, "VERIFYING", { ...EDITOR, candidate: "c2" }) ?? "", /rondas de corrección/);

@@ -19,7 +19,7 @@ type ServerMessage =
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
-  | { type: "screenshot"; reqId: number; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown }
+  | { type: "screenshot"; reqId: number; docId?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown }
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
   | { type: "agent:thread"; thread: ChatThread }
   | { type: "agent:removed"; id: string }
@@ -821,6 +821,11 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "screenshot": {
       if (pendingCaptures >= 16) {
         ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: "hay demasiadas capturas pendientes" }));
+        return;
+      }
+      // El servidor dice en qué documento resolvió la capa; si es otro el abierto, el id podría ser otra capa.
+      if (typeof msg.docId === "string" && msg.docId !== state.docId) {
+        ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: "el editor tiene abierto otro documento" }));
         return;
       }
       const docId = state.docId;

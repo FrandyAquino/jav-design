@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { createRpc, MAX_REACT_IDS, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { createExportHandler } from "../../../src/server/http/exports.ts";
+import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
+import { DocStore } from "../../../src/server/storage/documents.ts";
+
+// GET /api/export: errores de quien llama son 400, no 500.
+
+const bridge: EditorBridge = { connected: () => false, async request() { return {}; } };
+
+let dir = "";
+let store: DocStore;
+let server: Server;
+let base = "";
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "jav-http-export-"));
+  store = new DocStore(dir);
+  await store.init();
+  await store.activate(await store.create("Prueba", "blank"));
+  const rpc = createRpc(store, bridge, new AttachmentStore(dir));
+  await rpc.batch({ ops: [{ op: "insert", node: { type: "frame", id: "hero", name: "Hero", width: 100, height: 80 } }] });
+  const handler = createExportHandler(rpc, store);
+  server = createServer((req, res) => {
+    handler(res, new URL(req.url ?? "/", "http://127.0.0.1")).catch(() => {
+      res.writeHead(500);
+      res.end();
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const address = server.address();
+  base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+});
+
+afterEach(async () => {
+  await new Promise<void>((r) => server.close(() => r()));
+  await store.flush();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const get = (q: string) => fetch(`${base}/api/export?${q}`);
+
+test("export: más de uno de node/nodes/page → 400", async () => {
+  const page = encodeURIComponent(store.activePage());
+  for (const q of [`format=react&node=hero&nodes=hero`, `format=react&node=hero&page=${page}`, `format=react&nodes=hero&page=${page}`, `format=html&node=hero&page=${page}`]) {
+    const res = await get(q);
+    assert.equal(res.status, 400, q);
+    assert.match(((await res.json()) as { error: string }).error, /usa solo uno de "node", "nodes" o "page"/);
+  }
+});
+
+test(`export: nodes con más de ${MAX_REACT_IDS} ids → 400`, async () => {
+  const res = await get(`format=react&nodes=${Array.from({ length: MAX_REACT_IDS + 1 }, () => "hero").join(",")}`);
+  assert.equal(res.status, 400);
+  assert.match(((await res.json()) as { error: string }).error, new RegExp(`como máximo ${MAX_REACT_IDS}`));
+});
+
+test("export: un solo destino sigue descargando", async () => {
+  assert.equal((await get("format=react&nodes=hero")).status, 200);
+  assert.equal((await get("format=react&node=hero")).status, 200);
+  assert.equal((await get(`format=html&page=${encodeURIComponent(store.activePage())}`)).status, 200);
+  // `node=` vacío cuenta como ausente.
+  assert.equal((await get(`format=html&node=&page=${encodeURIComponent(store.activePage())}`)).status, 200);
+});

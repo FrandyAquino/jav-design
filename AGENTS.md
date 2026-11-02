@@ -63,7 +63,7 @@ src/
     services/    Red (WebSocket), capturas, adjuntos.
                  Spec 026: worker de Figma (`figWorker.ts`: convierte fuera del hilo de React, sin store, socket ni red), su cliente (`figClient.ts`: un worker por trabajo, `ArrayBuffer` transferido, 60 s y `terminate()`) e imágenes del `.fig` (`figImages.ts`: `data:` ≤ 3 MB o recompresión a WebP con `OffscreenCanvas`).
     ui/          Primitivas reutilizables: Popover, Tooltip, ResizeHandle, fields.
-    lib/         Utilidades puras del editor (dom, doc, iconos del canvas). Spec 029: `slides.ts` (diapositivas = frames raíz visibles de la página, en orden de capas; sin dato en el documento).
+    lib/         Utilidades puras del editor (dom, doc, iconos del canvas). Spec 029: `slides.ts` (inicio, paso, reordenar; `slidesOf` y `Slide` se reexportan de `core/model/slides.ts`: diapositivas = frames raíz visibles de la página, en orden de capas; sin dato en el documento).
 tests/         Réplica de src/ (tests/core/model/pages.test.ts prueba src/core/model/pages.ts) y de scripts/factory/.
 desktop/       Proceso principal de Electron.
 scripts/       Herramientas de desarrollo (capturas, smoke, benchmarks, build de escritorio).
@@ -84,7 +84,7 @@ Dependencias permitidas:
 2. `DocStore` emite `change` → `EditorHub` envía `doc:delta` (o snapshot `doc`) a los editores.
 3. El editor manda `ops` por WebSocket; pasan por el mismo RPC firmados como "Tú".
 4. Cada RPC de un agente genera presencia (`agents/presence.ts`): cursor y seguimiento en vivo.
-5. Capturas (`jav_screenshot`) y descargas (`jav_export_image`, spec 027): RPC → `EditorHub.bridge.request` → el editor renderiza con html-to-image (PNG, o JPEG/WebP con `format`) → `result`; el PDF lo envuelve el servidor con `imagesToPdf`.
+5. Capturas (`jav_screenshot`) y descargas (`jav_export_image`, spec 027): RPC → `EditorHub.bridge.request` → el editor renderiza con html-to-image (PNG, o JPEG/WebP con `format`) → `result`; el PDF lo envuelve el servidor con `imagesToPdf`. Presentación (`jav_export_presentation` → `exportPresentation`): `slidesOf` en el servidor y una captura JPEG en serie por diapositiva (cada una con su tiempo), un PDF de ≤ 200 páginas. Código (`jav_export_html` con `format`/`ids`/opciones → `exportCode`, spec 028); sin opciones nuevas sigue por `exportHtml`.
 6. Importar una web (spec 025): editor WS `web:import {ref, url, device, selector?}` (o MCP `jav_import_web` → `importWeb`) → `webRpc.runWebImport` → `importer.capture` (Chrome aislado; cada petición por `netPolicy` + `fetcher`) → `parseWebTree` → imágenes `sniffImage` → adjuntos → `webImportOp` → `batch` «Importar web» (un commit, un ⌘Z) → resumen `ImportWebResult` sin texto de la página. Progreso `web:progress {step}`; `web:cancel` o cerrar el socket cancelan.
 
 ### Chat de agentes del editor

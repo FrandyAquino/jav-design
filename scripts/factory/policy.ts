@@ -79,8 +79,20 @@ const MEDIUM_RISK_PATHS = [/^src\/core\//, /^vite\.config\.ts$/, /^tsconfig\.jso
 const EDITOR_PATHS = [/^src\/editor\//];
 const BUILD_PATHS = [/^src\/editor\//, /^src\/core\//, /^vite\.config\.ts$/, /^desktop\//, /^package(-lock)?\.json$/];
 
-// Modo rápido: seguridad solo si el diff toca servidor, procesos (escritorio) o lo que escribe en disco (export).
-const RAPID_SECURITY_PATHS = [/^src\/server\//, /^desktop\//, /^src\/core\/export\//];
+// Modo rápido: seguridad si el diff toca servidor, procesos (escritorio), lo que escribe en disco (export) o las
+// fronteras de confianza que el modo normal también vigila: saneadores, permisos de agentes, dependencias y las
+// reglas con las que la fábrica se juzga a sí misma (un cambio rápido no puede relajar su propio gate sin revisión).
+const RAPID_SECURITY_PATHS = [
+  /^src\/server\//,
+  /^desktop\//,
+  /^src\/core\/export\//,
+  /^src\/core\/model\/safe\.ts$/,
+  /^src\/core\/agents\/settings\.ts$/,
+  /^package(-lock)?\.json$/,
+  /^scripts\/factory(\.ts|\/)/,
+  /^\.claude\//,
+  ...RULE_PATHS,
+];
 
 const any = (files: readonly string[], patterns: RegExp[]) => files.filter((f) => patterns.some((re) => re.test(f)));
 
@@ -122,7 +134,8 @@ export function planLanes(snap: Pick<JobSnapshot, "created">, files: readonly st
   if (snap.created.rapido) {
     add("design", false, "modo rápido: sin crítico de diseño");
     const security = any(files, RAPID_SECURITY_PATHS);
-    add("security", security.length > 0, security.length ? `modo rápido, superficie sensible: ${preview(security)}` : "modo rápido: no toca servidor, procesos ni disco");
+    add("security", security.length > 0, security.length ? `modo rápido, superficie sensible: ${preview(security)}` : "modo rápido: no toca servidor, procesos, disco ni fronteras de confianza");
+    promoteRequested(requested, lanes, skipped);
     return { lanes, skipped, risk, riskReasons: reasons };
   }
   const editor = any(files, EDITOR_PATHS);
@@ -131,12 +144,19 @@ export function planLanes(snap: Pick<JobSnapshot, "created">, files: readonly st
   const security = any(files, SECURITY_PATHS);
   if (security.length) add("security", true, `superficie sensible: ${preview(security)}`);
   else add("security", risk === "high", risk === "high" ? "riesgo alto" : "no toca servidor, export, procesos, disco ni dependencias");
+  promoteRequested(requested, lanes, skipped);
+  return { lanes, skipped, risk, riskReasons: reasons };
+}
+
+// Un carril pedido con --lanes gana también en modo rápido: lo registrado en el trabajo y lo que exige el gate no pueden divergir.
+function promoteRequested(requested: readonly string[] | undefined, lanes: Lane[], skipped: Lane[]): void {
   for (const lane of requested ?? []) {
     const i = skipped.findIndex((l) => l.lane === lane);
     if (i >= 0) lanes.push({ ...skipped.splice(i, 1)[0]!, required: true, reason: "pedido explícitamente" });
   }
-  return { lanes, skipped, risk, riskReasons: reasons };
 }
+
+const TEST_FILE = /^tests\/.+\.test\.tsx?$/;
 
 /**
  * Pruebas que corresponden a los archivos tocados (ruta espejo en tests/): `src/a/b.ts` → `tests/a/b.test.ts`,
@@ -145,7 +165,7 @@ export function planLanes(snap: Pick<JobSnapshot, "created">, files: readonly st
 export function mirrorTests(files: readonly string[], exists: (path: string) => boolean): string[] {
   const out = new Set<string>();
   for (const file of files) {
-    if (/^tests\/.+\.test\.tsx?$/.test(file)) {
+    if (TEST_FILE.test(file)) {
       if (exists(file)) out.add(file);
       continue;
     }
@@ -162,7 +182,14 @@ export function requiredChecks(snap: Pick<JobSnapshot, "created">, files: readon
   if (snap.created.workflow === "audit-only") return [];
   if (snap.created.rapido) {
     const out: RequiredCheck[] = [{ name: "typecheck", reason: "siempre" }];
-    const tests = mirrorTests(files, (p) => existsSync(join(root, p)));
+    const exists = (p: string) => existsSync(join(root, p));
+    // Borrar una prueba no puede dejar el cambio sin pruebas: falla cerrado y pide la suite completa.
+    const deleted = files.filter((f) => TEST_FILE.test(f) && !exists(f));
+    if (deleted.length) {
+      out.push({ name: "test", reason: `modo rápido con pruebas borradas (${preview(deleted)}): suite completa` });
+      return out;
+    }
+    const tests = mirrorTests(files, exists);
     if (tests.length) out.push({ name: "test", reason: `modo rápido: solo ${preview(tests)}`, files: tests });
     return out;
   }

@@ -98,9 +98,13 @@ hace la fábrica; `advance` no puede forzarlas.
 
 - `requiredChecks`: `typecheck` + `test` solo con las pruebas espejo de los archivos tocados
   (`mirrorTests`: `src/a/b.ts` → `tests/a/b.test.ts`, `scripts/x.ts` → `tests/scripts/x.test.ts`, y los
-  archivos de prueba tocados). Si no hay ninguna, no hay recibo de `test`. Nada de build ni ui-shots.
+  archivos de prueba tocados). Si no hay ninguna, no hay recibo de `test`. Si el diff borra un archivo de
+  prueba, falla cerrado: `test` pide la suite completa (`npm test`). Nada de build ni ui-shots.
 - `check` ejecuta esas pruebas con `npx tsx --test <archivos>` (en el mismo sandbox), no `npm test`.
-- `planLanes`: solo `code-review`; `security` si el diff toca `src/server/`, `desktop/` o `src/core/export/`.
+- `planLanes`: solo `code-review`; `security` si el diff toca `src/server/`, `desktop/` o `src/core/export/`, o una
+  frontera de confianza que el modo normal también vigila (`safe.ts`, `agents/settings.ts`, dependencias,
+  `scripts/factory`, `.claude/`, AGENTS.md, CLAUDE.md, `docs/jav-factory/`): el modo rápido no relaja su propio gate.
+  Los carriles pedidos con `--lanes` se exigen igual que fuera del modo rápido.
 - `maxRepairs` = 1 (`--max-repairs` mayor se rechaza): lo que siga abierto tras la ronda va al informe.
 - El director no lanza spec-writer para cambios de ≤ 6 archivos.
 

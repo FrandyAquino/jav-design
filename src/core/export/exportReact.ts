@@ -1432,8 +1432,13 @@ export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: 
   return { name, tsx, css: themeCss(p.doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.doc) } };
 }
 
-/** Tailwind v4 para el navegador (versión fija): compila las clases del HTML y el `@theme` en el propio navegador. */
-export const TAILWIND_BROWSER_CDN = "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11";
+/** Tailwind v4 para el navegador (versión y archivo fijos): compila las clases del HTML y el `@theme` en el propio navegador. */
+export const TAILWIND_BROWSER_CDN = "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11/dist/index.global.js";
+/**
+ * SRI del archivo exacto (el mismo en jsDelivr y unpkg): si el CDN sirviera otra cosa, el navegador no lo ejecuta.
+ * Recalcúlalo al cambiar de versión, como LUCIDE_SRI en exportHtml.ts.
+ */
+const TAILWIND_BROWSER_SRI = "sha384-XXN6/S6yXj8EpXnBTw3JGR9ZM+hixGxFCLYn0FHtg9cWh0ziKmAgTPEhecbCDOmj";
 
 /** CSS dentro de `<style>`: un `</style` (p. ej. en el nombre del documento, que va a un comentario) no lo cierra. */
 const styleSafe = (css: string) => css.replace(/<\/(style)/gi, "<\\/$1");
@@ -1456,7 +1461,7 @@ export function exportHtmlTailwind(doc: JavDocument, target: CodeTarget, options
   if (!full) return { html: `${markup}\n`, css };
   const head = [
     fontHead(p.doc, roots),
-    `  <script src="${TAILWIND_BROWSER_CDN}"></script>`,
+    `  <script src="${TAILWIND_BROWSER_CDN}" integrity="${TAILWIND_BROWSER_SRI}" crossorigin="anonymous"></script>`,
     `  <style type="text/tailwindcss">\n${styleSafe(css)}  </style>`,
   ].filter(Boolean).join("\n");
   const title = page ? `${doc.name} · ${page.name}` : doc.name;

@@ -97,6 +97,9 @@ const GUIDELINES: Record<string, string> = {
 6. Cerrar: revisa la pantalla completa con jav_screenshot (sin id captura la página entera) y resume lo que hiciste.
 7. Código (si lo piden): jav_export_react con dir absoluto → componente .tsx + tema Tailwind v4.
 8. Imagen (si la piden): jav_export_image con format png|jpeg|webp|pdf (o el guardado en la capa) y path relativo a ~/.jav-design/exports.
+9. Presentación (si la piden): los frames de primer nivel visibles de una página son sus diapositivas, en el orden de capas;
+   jav_export_presentation (page, path .pdf relativo a ~/.jav-design/exports) da un PDF con una página por diapositiva.
+   HTML: jav_export_html con format html-css (estilos en línea, por defecto) o html-tailwind, ids, fullDocument, assets y layerAttrs.
 
 Reglas:
 - Usa auto-layout (layout horizontal/vertical) en vez de posiciones absolutas dentro de pantallas.

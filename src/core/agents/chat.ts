@@ -285,6 +285,7 @@ export const TOOL_LABELS: Record<string, string> = {
   jav_export_react: "Exportando React",
   jav_export_html: "Exportando HTML",
   jav_export_image: "Exportando imagen",
+  jav_export_presentation: "Exportando presentación",
   jav_list_kits: "Kits",
   jav_import_kit: "Importando kit",
   jav_undo: "Deshaciendo",

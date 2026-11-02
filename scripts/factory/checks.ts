@@ -27,13 +27,14 @@ function shotsPortArgs(): string[] {
   return port && /^\d{4,5}$/.test(port) ? ["--port", port] : [];
 }
 
-function command(name: CheckName, shotsDir: string, testFiles?: readonly string[]): [string, string[]] {
+export function command(name: CheckName, shotsDir: string, testFiles?: readonly string[]): [string, string[]] {
   switch (name) {
     case "typecheck":
       return ["npm", ["run", "typecheck"]];
     case "test":
       // Modo rápido: solo las pruebas espejo de los archivos tocados.
-      return testFiles ? ["npx", ["tsx", "--test", ...testFiles]] : ["npm", ["test"]];
+      // Una lista vacía no puede acabar en `tsx --test` sin archivos: cae a la suite completa.
+      return testFiles?.length ? ["npx", ["tsx", "--test", ...testFiles]] : ["npm", ["test"]];
     case "build":
       return ["npm", ["run", "build"]];
     case "ui-shots":

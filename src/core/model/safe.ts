@@ -128,17 +128,26 @@ export function isSafeFontFile(value: unknown): value is string {
 const EXPORT_EXT: Record<ExportFormat, string> = { png: ".png", jpeg: ".jpg", webp: ".webp", pdf: ".pdf" };
 
 /**
- * Nombre de archivo para descargar una capa (spec 027 · D2): sin separadores de ruta, controles ni puntos
- * iniciales (ni `..` ni archivos ocultos), ≤ 80 caracteres, sufijo `@2x`/`@3x` y extensión del formato.
+ * Base de un nombre de archivo sin extensión: sin separadores de ruta, controles ni puntos iniciales (ni `..` ni
+ * archivos ocultos), ≤ 80 caracteres. Un único saneado para todas las descargas: una corrección aquí llega a todas.
+ * `joiner` "-" convierte también espacios en guiones (nombres de archivo de código).
  */
-export function exportFileName(name: string, setting: ExportSetting): string {
-  const base =
+export function safeBaseName(name: string, fallback: string, joiner: " " | "-" = " "): string {
+  return (
     name
       .normalize("NFC")
       .replace(/[^\p{L}\p{N} ._-]+/gu, "-")
-      .replace(/\s+/g, " ")
+      .replace(joiner === "-" ? /[\s-]+/g : /\s+/g, joiner)
       .replace(/^[\s.-]+|[\s.-]+$/g, "")
       .slice(0, 80)
-      .replace(/[\s.-]+$/g, "") || "capa";
-  return `${base}${setting.scale > 1 ? `@${setting.scale}x` : ""}${EXPORT_EXT[setting.format]}`;
+      .replace(/[\s.-]+$/g, "") || fallback
+  );
+}
+
+/**
+ * Nombre de archivo para descargar una capa (spec 027 · D2): base saneada (`safeBaseName`), sufijo `@2x`/`@3x`
+ * y extensión del formato.
+ */
+export function exportFileName(name: string, setting: ExportSetting): string {
+  return `${safeBaseName(name, "capa")}${setting.scale > 1 ? `@${setting.scale}x` : ""}${EXPORT_EXT[setting.format]}`;
 }

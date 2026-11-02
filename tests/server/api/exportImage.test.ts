@@ -136,11 +136,17 @@ test("exportImage: formato inválido se rechaza sin llamar al editor", async () 
   assert.equal(bridge.calls.length, 0);
 });
 
-test("exportImage: rechaza un mimeType distinto del pedido; sin mimeType lo deriva del formato", async () => {
+test("exportImage: rechaza un mimeType distinto del pedido", async () => {
   bridge.reply = () => ({ data: "aW1n", width: 100, height: 80, scale: 1, mimeType: "image/png" });
   await assert.rejects(rpc.exportImage({ id: "plain", format: "webp" }), /image\/png en vez de image\/webp/);
+});
+
+test("exportImage: sin mimeType es PNG (editor antiguo): vale para png y pide recargar para jpeg/webp/pdf", async () => {
   bridge.reply = () => ({ data: "aW1n", width: 100, height: 80, scale: 1 });
-  assert.equal(at(await rpc.exportImage({ id: "plain", format: "jpeg" }), "mimeType"), "image/jpeg");
+  assert.equal(at(await rpc.exportImage({ id: "plain", format: "png" }), "mimeType"), "image/png");
+  for (const format of ["jpeg", "webp", "pdf"]) {
+    await assert.rejects(rpc.exportImage({ id: "plain", format }), /el editor devolvió PNG en vez de .*recarga el editor/, format);
+  }
 });
 
 test("exportImage: nodo inexistente o editor cerrado → error", async () => {

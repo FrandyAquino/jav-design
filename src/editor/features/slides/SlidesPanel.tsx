@@ -45,11 +45,9 @@ export function SlidesPanel() {
   useEffect(() => {
     const id = pendingFocus.current;
     if (!id) return;
-    const el = itemRefs.current.get(id);
-    if (el) {
-      el.focus();
-      pendingFocus.current = null;
-    }
+    // Un solo documento nuevo basta: si la op se perdió o se rechazó, no se queda esperando para siempre.
+    pendingFocus.current = null;
+    itemRefs.current.get(id)?.focus();
   }, [slides]);
 
   const selectedIds = new Set(selection);
@@ -83,8 +81,17 @@ export function SlidesPanel() {
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
       e.stopPropagation();
+      // `sendOps` no es optimista: hasta que vuelve el documento, `slides` es el de antes y un segundo ⌥↑/⌥↓
+      // (o la tecla mantenida) repetiría el mismo movimiento en vez de dar otro paso.
+      if (e.repeat || pendingFocus.current) return;
       const to = index + (e.key === "ArrowUp" ? -1 : 1);
-      if (to >= 0 && to < slides.length && move(index, to)) pendingFocus.current = slide.id;
+      if (to >= 0 && to < slides.length && move(index, to)) {
+        pendingFocus.current = slide.id;
+        // Sin respuesta (sin conexión, op rechazada) el panel vuelve a aceptar teclas.
+        setTimeout(() => {
+          if (pendingFocus.current === slide.id) pendingFocus.current = null;
+        }, 2000);
+      }
       return;
     }
     const next = e.key === "ArrowDown" ? index + 1 : e.key === "ArrowUp" ? index - 1 : e.key === "Home" ? 0 : e.key === "End" ? slides.length - 1 : null;

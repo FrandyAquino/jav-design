@@ -17,8 +17,10 @@ import { availableWeights, fontSource, hasItalic, usedFonts } from "../../core/r
 import { applyVariablesPatch, type ThemeAxisInput, type VariablesPatch } from "../../core/model/themes.ts";
 import { findResolved } from "../../core/render/resolve.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
-import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type JavDocument, type JavNode, type JavPage, type Variable } from "../../core/model/types.ts";
-import { imagesToPdf } from "../../core/export/pdf.ts";
+import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_MIME, type ExportFormat, type JavDocument, type JavNode, type JavPage, type RasterFormat, type Variable } from "../../core/model/types.ts";
+import { imagesToPdf, type PdfPage } from "../../core/export/pdf.ts";
+import { exportCode, type CodeFormat, type CodeOptions, type CodeTarget, type LayerAttrs } from "../../core/export/code.ts";
+import { slidesOf } from "../../core/model/slides.ts";
 import { compactPathsView } from "../../core/model/vector.ts";
 import { slotsOf } from "../../core/model/slots.ts";
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
@@ -42,6 +44,8 @@ export interface EditorBridge {
 /** Carga de `bridge.request("screenshot", …)`. */
 export interface ScreenshotRequest {
   [key: string]: unknown;
+  /** Documento en el que el servidor resolvió `id`/`page`; el editor rechaza la captura si tiene otro abierto. */
+  docId: string;
   id?: string;
   /** Id de página (siempre presente). */
   page: string;
@@ -52,10 +56,6 @@ export interface ScreenshotRequest {
   /** Solo para `exportImage` (spec 027 · D3); ausente = PNG. */
   format?: RasterFormat;
 }
-
-/** Formatos que el editor sabe rasterizar; el PDF lo arma el servidor a partir de un JPEG. */
-export type RasterFormat = Exclude<ExportFormat, "pdf">;
-export const RASTER_MIME: Record<RasterFormat, string> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" };
 
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
@@ -72,13 +72,53 @@ const str = (v: unknown, name: string): string => {
 export const MAX_REACT_IDS = 50;
 
 /** `ids` de `exportReact`: array de 1 a `MAX_REACT_IDS` strings no vacíos. */
-function reactIds(v: unknown): string[] {
+export function reactIds(v: unknown): string[] {
   if (!Array.isArray(v) || v.length === 0) throw new Error('"ids" debe ser una lista no vacía de ids');
   if (v.length > MAX_REACT_IDS) throw new Error(`"ids" admite como máximo ${MAX_REACT_IDS} frames`);
   return v.map((x) => {
     if (typeof x !== "string" || !x) throw new Error('"ids" solo admite ids no vacíos');
     return x;
   });
+}
+
+/** Formatos de `exportCode` (spec 028): los mismos del panel Código del editor. */
+export const CODE_FORMATS: readonly CodeFormat[] = ["react-tailwind", "html-tailwind", "html-css"];
+const LAYER_ATTRS: readonly LayerAttrs[] = ["none", "names", "ids"];
+
+/** Opciones de `exportCode` validadas una a una: lo que no se pasa queda con el valor por defecto del panel. */
+function codeOptions(p: Params): Partial<CodeOptions> {
+  const out: Partial<CodeOptions> = {};
+  for (const key of ["fullDocument", "assets"] as const) {
+    if (p[key] === undefined) continue;
+    if (typeof p[key] !== "boolean") throw new Error(`"${key}" debe ser true o false`);
+    out[key] = p[key];
+  }
+  if (p.layerAttrs !== undefined) {
+    if (typeof p.layerAttrs !== "string" || !(LAYER_ATTRS as readonly string[]).includes(p.layerAttrs)) {
+      throw new Error(`"layerAttrs" inválido; usa uno de: ${LAYER_ATTRS.join(", ")}`);
+    }
+    out.layerAttrs = p.layerAttrs as LayerAttrs;
+  }
+  return out;
+}
+
+/** Máximo de diapositivas en un PDF de presentación (spec 029): cada una es una captura en serie del editor. */
+export const MAX_SLIDES = 200;
+
+/** Mensaje cuando el editor no respeta el `format` pedido: es una pestaña con código de antes de spec 027. */
+const RELOAD_EDITOR = "recarga el editor y vuelve a intentarlo";
+
+/**
+ * MIME de la captura, comprobado contra el pedido. Un editor antiguo ignora `format` y no manda `mimeType`:
+ * lo que devuelve es PNG, así que se trata como tal y se falla en vez de etiquetar un PNG como JPEG/WebP.
+ */
+function capturedMime(result: Record<string, unknown>, raster: RasterFormat): string {
+  if (result.mimeType === undefined) {
+    if (raster !== "png") throw new Error(`el editor devolvió PNG en vez de ${raster.toUpperCase()}; ${RELOAD_EDITOR}`);
+    return EXPORT_MIME.png;
+  }
+  if (result.mimeType !== EXPORT_MIME[raster]) throw new Error(`el editor devolvió ${String(result.mimeType)} en vez de ${EXPORT_MIME[raster]}`);
+  return result.mimeType;
 }
 
 /** Línea del feed de actividad: la primera frase del lote, sin ids, y cuántos cambios más hubo. */
@@ -352,7 +392,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
    * `scale`, `context` y `expand`; `format` solo se reenvía si se pide (la captura de siempre sigue siendo PNG).
    */
   const capture = async (p: Params, format?: RasterFormat): Promise<{ result: Record<string, unknown> }> => {
-    const doc = await store.get(store.active);
+    // Se fija el documento de origen: `id` y `page` solo tienen sentido en él (un id repetido en otro sería otra capa).
+    const source = store.active;
+    const doc = await store.get(source);
     const id = typeof p.id === "string" && p.id ? p.id : undefined;
     let page: JavPage;
     if (id) {
@@ -372,11 +414,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     // Solo un booleano `true` cuenta ("yes", 1… se tratan como no pedido); fuera de id + context 0 se ignora con aviso.
     const wantsExpand = p.expand === true;
     const expand = wantsExpand && !!id && context === 0;
-    const payload: ScreenshotRequest = id ? { id, page: page.id, scale, context } : { page: page.id, scale, context: 0 };
+    const payload: ScreenshotRequest = id ? { docId: source, id, page: page.id, scale, context } : { docId: source, page: page.id, scale, context: 0 };
     if (expand) payload.expand = true;
     if (format) payload.format = format;
     const shot = await bridge.request("screenshot", payload, 20_000);
     if (!shot || typeof shot !== "object" || Array.isArray(shot)) throw new Error("el editor no devolvió una captura");
+    if (store.active !== source) throw new Error("se cambió de documento durante la captura");
     // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
     const result: Record<string, unknown> = { ...shot, page: pageRef(page) };
     if (wantsExpand && !expand) {
@@ -705,8 +748,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       // El editor no sabe hacer PDF: se le pide un JPEG y el servidor lo envuelve (D4).
       const raster: RasterFormat = format === "pdf" ? "jpeg" : format;
       const { result } = await capture({ ...p, scale }, raster);
-      const mimeType = result.mimeType === undefined ? RASTER_MIME[raster] : result.mimeType;
-      if (mimeType !== RASTER_MIME[raster]) throw new Error(`el editor devolvió ${String(mimeType)} en vez de ${RASTER_MIME[raster]}`);
+      const mimeType = capturedMime(result, raster);
       if (format !== "pdf") return { ...result, format, mimeType };
       if (typeof result.data !== "string" || typeof result.width !== "number" || typeof result.height !== "number") {
         throw new Error("el editor no devolvió una imagen");
@@ -724,6 +766,39 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         warnings: Array.isArray(result.warnings) ? result.warnings : [],
         page: result.page,
       };
+    },
+
+    /**
+     * PDF de presentación (spec 029) para agentes: una página por diapositiva de `page`, cada una capturada en serie
+     * como JPEG (cada captura con su propio tiempo del bridge, no uno global para todo el PDF).
+     */
+    async exportPresentation(p) {
+      refuseReadOnly(p);
+      // Documento fijado al empezar: entre capturas no puede cambiar, o el PDF mezclaría dos documentos.
+      const source = store.active;
+      const doc = await store.get(source);
+      const page = pageFor(doc, source, p);
+      const slides = slidesOf(doc, page.id);
+      if (!slides.length) {
+        throw new Error(`la página «${page.name}» no tiene diapositivas: son los frames de primer nivel visibles de la página`);
+      }
+      if (slides.length > MAX_SLIDES) throw new Error(`la página «${page.name}» tiene ${slides.length} diapositivas; como mucho ${MAX_SLIDES} por PDF`);
+      const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 1), 3) : 2;
+      const pages: PdfPage[] = [];
+      const warnings = new Set<string>();
+      for (const slide of slides) {
+        if (store.active !== source) throw new Error("se cambió de documento durante la exportación");
+        const { result } = await capture({ id: slide.id, scale, context: 0 }, "jpeg");
+        capturedMime(result, "jpeg");
+        if (typeof result.data !== "string" || typeof result.width !== "number" || typeof result.height !== "number") {
+          throw new Error(`el editor no devolvió la diapositiva «${slide.name}»`);
+        }
+        const real = typeof result.scale === "number" && result.scale > 0 ? result.scale : scale;
+        pages.push({ jpeg: new Uint8Array(Buffer.from(result.data, "base64")), width: result.width / real, height: result.height / real });
+        if (Array.isArray(result.warnings)) for (const w of result.warnings) if (typeof w === "string") warnings.add(w);
+      }
+      const pdf = imagesToPdf(pages);
+      return { format: "pdf", pdf: Buffer.from(pdf).toString("base64"), pages: pages.length, scale, page: pageRef(page), warnings: [...warnings] };
     },
 
     async findSpace(p) {
@@ -759,6 +834,25 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       if (p.ids !== undefined) return exportReactMany(doc, { ids: reactIds(p.ids) });
       if (p.page !== undefined && p.page !== null) return exportReactMany(doc, { page: pageFor(doc, id, p).id });
       return exportReact(doc, str(p.id, "id"));
+    },
+
+    /** Código del panel Código (spec 028) para agentes: `ids` (≤ 50), `id` o `page` (por defecto la activa). */
+    async exportCode(p) {
+      refuseReadOnly(p);
+      if (typeof p.format !== "string" || !(CODE_FORMATS as readonly string[]).includes(p.format)) {
+        throw new Error(`formato inválido; usa uno de: ${CODE_FORMATS.join(", ")}`);
+      }
+      const format = p.format as CodeFormat;
+      const options = codeOptions(p);
+      const given = [p.id !== undefined, p.ids !== undefined, p.page !== undefined && p.page !== null].filter(Boolean).length;
+      if (given > 1) throw new Error('usa solo uno de "id", "ids" o "page"');
+      const id = docId(p);
+      const doc = await store.get(id);
+      let target: CodeTarget;
+      if (p.ids !== undefined) target = { ids: reactIds(p.ids) };
+      else if (p.id !== undefined) target = { ids: [str(p.id, "id")] };
+      else target = { page: pageFor(doc, id, p).id };
+      return exportCode(doc, target, format, options);
     },
 
     async listKits() {

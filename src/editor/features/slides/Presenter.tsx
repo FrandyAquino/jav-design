@@ -4,7 +4,16 @@ import { pageRoots } from "../../lib/doc.ts";
 import { stopPresentation } from "../../state/presentation.ts";
 import { useEditor } from "../../state/store.ts";
 import { NodeView } from "../canvas/NodeView.tsx";
-import { COUNTER_IDLE_MS, applyAction, clampIndex, counterText, fitScale, presenterAction, slideAnnouncement } from "./presenterModel.ts";
+import { COUNTER_IDLE_MS, applyAction, clampIndex, counterText, fitScale, presenterAction, slideAnnouncement, type PresenterAction } from "./presenterModel.ts";
+
+/** Avanza o retrocede leyendo el store en el momento (teclado y clic comparten este único camino). */
+function step(action: Exclude<PresenterAction, "exit">): void {
+  const s = useEditor.getState();
+  const current = s.presenting;
+  if (!current || !s.doc) return;
+  const next = applyAction(action, current.index, slidesOf(s.doc, current.pageId).length);
+  if (next !== current.index) useEditor.setState({ presenting: { pageId: current.pageId, index: next } });
+}
 
 /**
  * Modo presentar (spec 029 · D3): capa fija a pantalla completa, fondo negro y la diapositiva actual pintada con el
@@ -83,12 +92,7 @@ export function Presenter() {
         stopPresentation();
         return;
       }
-      const s = useEditor.getState();
-      const current = s.presenting;
-      if (!current || !s.doc) return;
-      const total = slidesOf(s.doc, current.pageId).length;
-      const next = applyAction(action, current.index, total);
-      if (next !== current.index) useEditor.setState({ presenting: { pageId: current.pageId, index: next } });
+      step(action);
     };
     // Si el foco se escapa (clic en otra ventana que vuelve, un aviso que se enfoca…), vuelve a la capa.
     const onFocusIn = (e: FocusEvent) => {
@@ -140,13 +144,7 @@ export function Presenter() {
       tabIndex={-1}
       data-jav-presenter=""
       className={`fixed inset-0 z-[100] grid place-items-center overflow-hidden bg-black outline-none select-none ${idle ? "cursor-none" : ""}`}
-      onClick={() => {
-        const s = useEditor.getState();
-        const current = s.presenting;
-        if (!current || !s.doc) return;
-        const next = applyAction("next", current.index, slidesOf(s.doc, current.pageId).length);
-        if (next !== current.index) useEditor.setState({ presenting: { pageId: current.pageId, index: next } });
-      }}
+      onClick={() => step("next")}
       onContextMenu={(e) => e.preventDefault()}
     >
       {node && (

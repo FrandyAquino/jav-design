@@ -53,7 +53,7 @@ const ascii = (s: string) => new TextEncoder().encode(s);
 const fmt = (n: number) => (Math.round(n * 100) / 100).toString();
 
 /** Construye el PDF. Lanza `PdfError` si no hay páginas, hay demasiadas o una imagen no es JPEG. */
-export function imagesToPdf(pages: readonly PdfPage[]): Uint8Array {
+export function imagesToPdf(pages: readonly PdfPage[]): Uint8Array<ArrayBuffer> {
   if (!pages.length) throw new PdfError("no hay páginas que exportar");
   if (pages.length > MAX_PDF_PAGES) throw new PdfError(`como mucho ${MAX_PDF_PAGES} páginas por PDF`);
   const chunks: Uint8Array[] = [];

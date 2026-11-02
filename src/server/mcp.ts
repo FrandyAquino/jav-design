@@ -5,6 +5,9 @@ import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./storage/exports.ts";
+import { imageTarget, inlineImage, presentationTarget, writeImage } from "./storage/imageExport.ts";
+import { codeExportParams, HTML_CODE_FORMATS, inlineCode, wantsCodeExport, writeCode } from "./storage/codeExport.ts";
+import type { CodeResult } from "../core/export/code.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/operations/ops.ts";
 import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./api/guidelines.ts";
 import { omitFontData } from "../core/export/omitFontData.ts";
@@ -378,14 +381,6 @@ server.registerTool(
   },
 );
 
-/** Extensiones válidas de `path` por formato (spec 027 · D6): la extensión siempre dice lo que hay dentro. */
-const IMAGE_EXT: Record<(typeof EXPORT_FORMATS)[number], string[]> = {
-  png: [".png"],
-  jpeg: [".jpg", ".jpeg"],
-  webp: [".webp"],
-  pdf: [".pdf"],
-};
-
 interface ExportImageResult extends Partial<ScreenshotResult> {
   format: (typeof EXPORT_FORMATS)[number];
   mimeType?: string;
@@ -415,32 +410,57 @@ server.registerTool(
   },
   async (args) => {
     try {
-      // Validar el destino antes de pedir la captura: un path inválido no debe costar un render.
-      const target = args.path === undefined ? null : exportTarget(args.path, { sandbox: true });
-      if (!target && args.format === "pdf") throw new Error("PDF necesita path: indica un archivo .pdf dentro de " + EXPORT_ROOT);
+      const target = imageTarget(args.path, args.format);
       const { path: _path, overwrite: _overwrite, ...params } = args;
       const shot = (await call("exportImage", params)) as ExportImageResult;
       const text = screenshotText(args.id, args.page, args.scale ?? shot.scale ?? 1, { data: "", width: 0, height: 0, ...shot });
       if (!target) {
-        // Sin format ni path, el formato guardado en la capa puede ser PDF: no hay imagen que devolver.
-        if (shot.format === "pdf" || typeof shot.data !== "string") throw new Error("PDF necesita path: indica un archivo .pdf dentro de " + EXPORT_ROOT);
         return {
           content: [
-            { type: "image", data: shot.data, mimeType: shot.mimeType ?? "image/png" },
+            { type: "image", data: inlineImage(shot), mimeType: shot.mimeType ?? "image/png" },
             { type: "text", text: `${shot.format.toUpperCase()} · ${text}` },
           ],
         } satisfies ToolResult;
       }
-      const base64 = shot.format === "pdf" ? shot.pdf : shot.data;
-      if (typeof base64 !== "string") throw new Error("el servidor no devolvió la imagen");
-      const bytes = new Uint8Array(Buffer.from(base64, "base64"));
-      // Cualquier agente (también los externos) escribe solo en el sandbox: es contenido binario elegido por el render.
-      await writeGenerated(target, bytes, { allowedExt: IMAGE_EXT[shot.format], overwrite: args.overwrite, sandboxRoot: EXPORT_ROOT });
-      return { content: [{ type: "text", text: `Imagen escrita en ${target} (${shot.format.toUpperCase()}, ${bytes.length} bytes). ${text}` }] } satisfies ToolResult;
+      const written = await writeImage(target, shot, args.overwrite);
+      return { content: [{ type: "text", text: `Imagen escrita en ${target} (${shot.format.toUpperCase()}, ${written} bytes). ${text}` }] } satisfies ToolResult;
     } catch (err) {
       return { content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }], isError: true } satisfies ToolResult;
     }
   },
+);
+
+server.registerTool(
+  "jav_export_presentation",
+  {
+    description:
+      "Exporta una presentación como PDF: una página por diapositiva. Las diapositivas son los frames de primer nivel visibles de la página, " +
+      "en el orden de capas. Cada una se captura en el editor (requiere el editor abierto) como JPEG a scale (1–3, por defecto 2). " +
+      `Siempre escribe en disco dentro de ${EXPORT_ROOT} (path .pdf relativo a esa carpeta, obligatorio); reemplazar un archivo que ya existe exige overwrite: true.`,
+    inputSchema: {
+      page,
+      scale: z.number().optional().describe("Resolución de cada diapositiva (1–3, se recorta); por defecto 2"),
+      path: z.string().describe(`Archivo .pdf de destino, relativo a ${EXPORT_ROOT}`),
+      overwrite: z.boolean().optional(),
+    },
+  },
+  (args) =>
+    run(async () => {
+      const target = presentationTarget(args.path);
+      // Sin tiempo global: el servidor captura en serie y cada captura tiene el suyo con el editor.
+      const out = (await call("exportPresentation", { page: args.page, scale: args.scale })) as {
+        pdf: string;
+        pages: number;
+        scale: number;
+        page?: { name: string };
+        warnings?: unknown[];
+      };
+      const written = await writeImage(target, { format: "pdf", pdf: out.pdf }, args.overwrite);
+      const label = out.page?.name ? `«${out.page.name}»` : "la página";
+      let text = `Presentación de ${label} escrita en ${target}: ${out.pages} ${out.pages === 1 ? "diapositiva" : "diapositivas"} a ${out.scale}× (${written} bytes).`;
+      for (const w of out.warnings ?? []) if (typeof w === "string") text += `\nAviso: ${w}`;
+      return text;
+    }),
 );
 
 server.registerTool(
@@ -456,17 +476,37 @@ server.registerTool(
   "jav_export_html",
   {
     description:
-      "Exporta un nodo (o, sin id, la página entera) como HTML autocontenido. Con path (.html) lo escribe en disco; si no, devuelve el HTML " +
-      "(sin los archivos de las fuentes propias, que solo van completos al escribir en disco). " +
+      "Exporta un nodo (id), varios (ids, máx. 50) o, sin ellos, la página entera como HTML. format: html-css (por defecto, estilos en línea) " +
+      "o html-tailwind (clases de Tailwind CSS v4; sin documento completo, el tema va aparte). fullDocument (por defecto true) da un HTML " +
+      "autocontenido; false, solo el fragmento. assets: false saca las imágenes a ./assets/ (te dice cuáles copiar). layerAttrs: names (data-layer) o ids (data-jav-id) " +
+      "marca cada capa. Con path (.html) lo escribe en disco (con html-tailwind en fragmento, también <nombre>.css al lado); " +
+      "si no, devuelve el código (sin los archivos de las fuentes propias, que solo van completos al escribir en disco). " +
       (sandboxed() ? `Solo puedes escribir dentro de ${EXPORT_ROOT} (path relativo a esa carpeta).` : "path absoluto; no pisa archivos ajenos salvo overwrite: true."),
-    inputSchema: { docId, id: z.string().optional(), page, path: z.string().optional(), overwrite: z.boolean().optional() },
+    inputSchema: {
+      docId,
+      id: z.string().optional(),
+      ids: z.array(z.string()).optional().describe("Varios nodos en un solo HTML (máx. 50), en vez de id o page"),
+      page,
+      format: z.enum(HTML_CODE_FORMATS).optional().describe("html-css (por defecto) o html-tailwind"),
+      fullDocument: z.boolean().optional().describe("HTML completo con <head> (por defecto true) o solo el fragmento"),
+      assets: z.boolean().optional().describe("Imágenes en línea (por defecto true) o en ./assets/"),
+      layerAttrs: z.enum(["none", "names", "ids"]).optional().describe("Marca de cada capa: names (data-layer con el nombre) o ids (data-jav-id); por defecto none"),
+      path: z.string().optional(),
+      overwrite: z.boolean().optional(),
+    },
   },
   (args) =>
     run(async () => {
+      const sandboxRoot = sandboxed() ? EXPORT_ROOT : undefined;
+      // Destino validado antes de exportar: un path inválido no debe costar la exportación.
+      const target = args.path ? exportTarget(args.path, { sandbox: sandboxed() }) : null;
+      if (wantsCodeExport(args)) {
+        const result = (await call("exportCode", codeExportParams(args))) as CodeResult;
+        return target ? writeCode(target, result, args.overwrite, sandboxRoot) : inlineCode(result);
+      }
       const { html } = (await call("exportHtml", { docId: args.docId, id: args.id, page: args.page })) as { html: string };
-      if (!args.path) return omitFontData(html).text;
-      const target = exportTarget(args.path, { sandbox: sandboxed() });
-      await writeGenerated(target, html, { allowedExt: [".html", ".htm"], overwrite: args.overwrite, sandboxRoot: sandboxed() ? EXPORT_ROOT : undefined });
+      if (!target) return omitFontData(html).text;
+      await writeGenerated(target, html, { allowedExt: [".html", ".htm"], overwrite: args.overwrite, sandboxRoot });
       return `HTML escrito en ${target} (${html.length} bytes)`;
     }),
 );

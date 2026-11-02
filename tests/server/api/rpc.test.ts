@@ -177,10 +177,23 @@ test("screenshot sin id pasa page al bridge; con id usa la página del nodo", as
   const doc = await store.get();
   const shot = await rpc.screenshot({ page: "Pantallas", scale: 2 });
   assert.deepEqual(at(shot, "page"), { id: doc.pages[1].id, name: "Pantallas" });
-  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { page: doc.pages[1].id, scale: 2, context: 0 } });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { docId: store.active, page: doc.pages[1].id, scale: 2, context: 0 } });
   const byId = await rpc.screenshot({ id: "btn-1", context: 40 });
   assert.deepEqual(at(byId, "page"), { id: doc.pages[1].id, name: "Pantallas" });
-  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { id: "btn-1", page: doc.pages[1].id, scale: 1, context: 40 } });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { docId: store.active, id: "btn-1", page: doc.pages[1].id, scale: 1, context: 40 } });
+});
+
+test("screenshot: si se cambia de documento durante la captura, falla en vez de etiquetar la de otro", async () => {
+  await rpc.batch({ ops: [{ op: "insert", node: frame("solo") }] });
+  const other = await store.create("Otro", "blank");
+  const switching = createRpc(store, {
+    connected: () => true,
+    async request() {
+      await store.activate(other);
+      return { data: "", width: 1, height: 1 };
+    },
+  }, attachments);
+  await assert.rejects(switching.screenshot({ id: "solo" }), /se cambió de documento/);
 });
 
 test("screenshot: expand solo pasa como true con id y context 0; si no, se ignora con aviso", async () => {
@@ -188,12 +201,12 @@ test("screenshot: expand solo pasa como true con id y context 0; si no, se ignor
   const doc = await store.get();
   const pageId = doc.pages[1].id;
   const shot = await rpc.screenshot({ id: "btn-1", expand: true });
-  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { id: "btn-1", page: pageId, scale: 1, context: 0, expand: true } });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { docId: store.active, id: "btn-1", page: pageId, scale: 1, context: 0, expand: true } });
   assert.equal(at(shot, "warnings"), undefined);
   // No booleano o false: como si no se pidiera, sin aviso.
   for (const expand of ["yes", 1, "true", false, null]) {
     const r = await rpc.screenshot({ id: "btn-1", expand });
-    assert.deepEqual(bridge.calls.at(-1)?.payload, { id: "btn-1", page: pageId, scale: 1, context: 0 }, String(expand));
+    assert.deepEqual(bridge.calls.at(-1)?.payload, { docId: store.active, id: "btn-1", page: pageId, scale: 1, context: 0 }, String(expand));
     assert.equal(at(r, "warnings"), undefined);
   }
   // Con context o sin id: no se reenvía y se avisa (una vez, tras los avisos del editor).
@@ -201,7 +214,7 @@ test("screenshot: expand solo pasa como true con id y context 0; si no, se ignor
   assert.equal(bridge.calls.at(-1)?.payload.expand, undefined);
   assert.deepEqual(at(withContext, "warnings"), [EXPAND_IGNORED]);
   const wholePage = await rpc.screenshot({ page: "Pantallas", expand: true });
-  assert.deepEqual(bridge.calls.at(-1)?.payload, { page: pageId, scale: 1, context: 0 });
+  assert.deepEqual(bridge.calls.at(-1)?.payload, { docId: store.active, page: pageId, scale: 1, context: 0 });
   assert.deepEqual(at(wholePage, "warnings"), [EXPAND_IGNORED]);
   assert.equal(EXPAND_IGNORED, "expand solo se aplica con id y context 0; se ignoró");
 });
@@ -900,7 +913,7 @@ test("juez: las lecturas siguen permitidas (getState, getNodes, searchNodes, var
   assert.ok(Array.isArray(at(await jrpc.listDocuments({ agent: JUDGE }), "documents")));
   assert.ok(typeof at(await jrpc.guidelines({ agent: JUDGE, topic: "workflow" }), "text") === "string");
   await jrpc.screenshot({ agent: JUDGE, id: "h1" });
-  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { id: "h1", page: store.activePage(), scale: 1, context: 0 } });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { docId: store.active, id: "h1", page: store.activePage(), scale: 1, context: 0 } });
   assert.equal(at(await jrpc.findSpace({ agent: JUDGE }), "y"), 0);
 });
 

@@ -18,6 +18,8 @@ const ACTIONS: Record<string, string> = {
   exportReact: "Exportando",
   exportHtml: "Exportando",
   exportImage: "Exportando",
+  exportCode: "Exportando",
+  exportPresentation: "Exportando presentación",
   undo: "Deshaciendo",
 };
 

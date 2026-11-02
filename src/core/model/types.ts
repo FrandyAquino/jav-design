@@ -246,6 +246,10 @@ export interface NodeProps {
 /** Formatos y escalas de exportación de imagen (spec 027 · D1). */
 export const EXPORT_FORMATS = ["png", "jpeg", "webp", "pdf"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+/** Formatos que rasteriza el editor; el PDF es un JPEG envuelto (en el editor o en el servidor). */
+export type RasterFormat = Exclude<ExportFormat, "pdf">;
+/** Única tabla de MIME: editor (captura y descarga) y servidor (comprobación de la respuesta) leen esta. */
+export const EXPORT_MIME: Record<ExportFormat, string> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp", pdf: "application/pdf" };
 export const EXPORT_SCALES = [1, 2, 3] as const;
 export type ExportScale = (typeof EXPORT_SCALES)[number];
 /** Ajuste de exportación guardado en la capa. Ausente = `DEFAULT_EXPORT`. */
