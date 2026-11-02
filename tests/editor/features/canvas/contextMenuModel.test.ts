@@ -217,3 +217,14 @@ test("Usar esta variante: solo en un contenedor de variante; desactivada si algu
   assert.match(variantItems(doc, ["z1"], busy, "d1").find((i) => i.action === "pickVariant")!.disabled!, /Espera a que terminen/);
   assert.equal(buildMenu(doc, [], noParent, true).flat().some((i) => i.action === "requestVariants"), false);
 });
+
+test("exportar imagen: con cualquier selección, también varias capas e hijos de instancia", () => {
+  const doc = starterDocument();
+  for (const sel of [["cta"], ["cta", "stat-1"], ["cta/btn-label"]]) {
+    const exp = item(buildMenu(doc, sel, noParent, true), "exportImage")!;
+    assert.deepEqual([exp.label, exp.disabled], ["Exportar imagen", undefined]);
+  }
+  const section = buildMenu(doc, ["cta"], noParent, true).find((s) => s.some((i) => i.action === "copyPng"))!;
+  const at = section.findIndex((i) => i.action === "copyPng");
+  assert.equal(section[at + 1]!.action, "exportImage");
+});

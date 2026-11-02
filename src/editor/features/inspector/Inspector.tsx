@@ -19,6 +19,7 @@ import { AppearanceSection } from "./AppearanceSection.tsx";
 import { AutoLayoutSection } from "./AutoLayoutSection.tsx";
 import { ConstraintsSection } from "./ConstraintsSection.tsx";
 import { EffectsSection } from "./EffectsSection.tsx";
+import { ExportSection } from "./ExportSection.tsx";
 import { FillSection } from "./FillSection.tsx";
 import { MaskSection } from "./MaskSection.tsx";
 import { MultiInspector } from "./MultiInspector.tsx";
@@ -276,6 +277,8 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
           )}
         </Section>
       )}
+
+      {source && !insideInstance && <ExportSection id={id} node={source} />}
     </div>
   );
 }

@@ -43,8 +43,12 @@ export function exportTarget(raw: string, opts: { sandbox: boolean; root?: strin
   return target;
 }
 
-/** Escribe un archivo generado sin seguir enlaces simbólicos ni pisar archivos ajenos. */
-export async function writeGenerated(path: string, content: string, opts: { allowedExt: string[]; overwrite?: boolean; sandboxRoot?: string }) {
+/**
+ * Escribe un archivo generado sin seguir enlaces simbólicos ni pisar archivos ajenos.
+ * `content` binario (imágenes y PDF de `jav_export_image`) se escribe tal cual. Un binario no lleva
+ * `GENERATED_MARKERS`, así que reemplazar un archivo binario existente exige `overwrite: true`.
+ */
+export async function writeGenerated(path: string, content: string | Uint8Array, opts: { allowedExt: string[]; overwrite?: boolean; sandboxRoot?: string }) {
   if (!opts.allowedExt.includes(extname(path).toLowerCase())) {
     throw new ExportPathError(`extensión no permitida (${extname(path) || "sin extensión"}); usa ${opts.allowedExt.join(", ")}`);
   }

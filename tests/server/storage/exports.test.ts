@@ -77,3 +77,20 @@ test("en sandbox se detecta una imagen remota dentro de una capa de relleno, tam
   assert.throws(() => assertNoRemoteUrls([{ op: "insert", node: { type: "rect", fill: [{ type: "image", src: "https://evil.com/z" }] } }]), ExportPathError);
   assert.equal(findRemoteUrl([{ op: "insert", node: { type: "rect", fill: [{ type: "image", src: "data:image/png;base64,AAAA" }] } }]), null);
 });
+
+test("writeGenerated escribe binario tal cual y con las mismas protecciones", async () => {
+  const sandboxRoot = mkdtempSync(join(tmpdir(), "jav-exports-bin-"));
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x0a, 0x0d]);
+  const file = join(sandboxRoot, "img", "Tarjeta@2x.png");
+  await writeGenerated(file, bytes, { allowedExt: [".png"], sandboxRoot });
+  assert.deepEqual(new Uint8Array(readFileSync(file)), bytes);
+  // Un binario no lleva marca de Jav: reemplazarlo exige overwrite, y la extensión sigue siendo fija.
+  await assert.rejects(writeGenerated(file, bytes, { allowedExt: [".png"], sandboxRoot }), /overwrite: true/);
+  await writeGenerated(file, new Uint8Array([1, 2, 3]), { allowedExt: [".png"], sandboxRoot, overwrite: true });
+  assert.deepEqual(new Uint8Array(readFileSync(file)), new Uint8Array([1, 2, 3]));
+  await assert.rejects(writeGenerated(join(sandboxRoot, "x.pdf"), bytes, { allowedExt: [".png"], sandboxRoot }), /extensión no permitida/);
+  const link = join(sandboxRoot, "link.png");
+  symlinkSync(join(sandboxRoot, "fuera.png"), link);
+  await assert.rejects(writeGenerated(link, bytes, { allowedExt: [".png"], sandboxRoot, overwrite: true }), /enlace simbólico/);
+  assert.equal(existsSync(join(sandboxRoot, "fuera.png")), false);
+});

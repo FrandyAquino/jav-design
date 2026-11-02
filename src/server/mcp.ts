@@ -10,6 +10,7 @@ import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./api/guidelines.ts";
 import { omitFontData } from "../core/export/omitFontData.ts";
 import { CATEGORY_CODES } from "../core/render/googleFonts.ts";
 import { STYLE_TAGS } from "../core/library/styles/types.ts";
+import { EXPORT_FORMATS } from "../core/model/types.ts";
 
 const PORT = Number(process.env.JAV_PORT ?? 4573);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -371,6 +372,71 @@ server.registerTool(
           { type: "text", text: screenshotText(args.id, args.page, args.scale ?? 1, shot) },
         ],
       } satisfies ToolResult;
+    } catch (err) {
+      return { content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }], isError: true } satisfies ToolResult;
+    }
+  },
+);
+
+/** Extensiones válidas de `path` por formato (spec 027 · D6): la extensión siempre dice lo que hay dentro. */
+const IMAGE_EXT: Record<(typeof EXPORT_FORMATS)[number], string[]> = {
+  png: [".png"],
+  jpeg: [".jpg", ".jpeg"],
+  webp: [".webp"],
+  pdf: [".pdf"],
+};
+
+interface ExportImageResult extends Partial<ScreenshotResult> {
+  format: (typeof EXPORT_FORMATS)[number];
+  mimeType?: string;
+  /** Solo en PDF: el documento en base64. */
+  pdf?: string;
+}
+
+server.registerTool(
+  "jav_export_image",
+  {
+    description:
+      "Exporta un nodo (o, sin id, la página entera) como imagen PNG, JPEG, WebP o PDF (raster) renderizada en el editor (requiere el editor abierto). " +
+      "Mismos id, page, scale, context y expand que jav_screenshot. Sin format usa el ajuste de exportación guardado en la capa, o png; sin scale, el de la capa, o 1. " +
+      "Sin path devuelve la imagen (el PDF necesita path). " +
+      `Con path la escribe en disco, siempre dentro de ${EXPORT_ROOT} (path relativo a esa carpeta), con la extensión del formato (.png, .jpg/.jpeg, .webp, .pdf); ` +
+      "reemplazar un archivo que ya existe exige overwrite: true.",
+    inputSchema: {
+      id: z.string().optional().describe("Nodo a exportar; sin id, la página entera"),
+      page,
+      scale: z.number().optional().describe("Escala de la imagen (0.25–3, se recorta); por defecto la de la capa o 1"),
+      context: z.number().optional().describe("Px de canvas alrededor del nodo (0–800, se recorta)"),
+      expand: z.boolean().optional().describe("Despliega los frames con scroll del nodo (solo con id y context 0)"),
+      format: z.enum(EXPORT_FORMATS).optional().describe("png, jpeg, webp o pdf; por defecto el guardado en la capa, o png"),
+      path: z.string().optional().describe(`Archivo de destino, relativo a ${EXPORT_ROOT}`),
+      overwrite: z.boolean().optional(),
+    },
+  },
+  async (args) => {
+    try {
+      // Validar el destino antes de pedir la captura: un path inválido no debe costar un render.
+      const target = args.path === undefined ? null : exportTarget(args.path, { sandbox: true });
+      if (!target && args.format === "pdf") throw new Error("PDF necesita path: indica un archivo .pdf dentro de " + EXPORT_ROOT);
+      const { path: _path, overwrite: _overwrite, ...params } = args;
+      const shot = (await call("exportImage", params)) as ExportImageResult;
+      const text = screenshotText(args.id, args.page, args.scale ?? shot.scale ?? 1, { data: "", width: 0, height: 0, ...shot });
+      if (!target) {
+        // Sin format ni path, el formato guardado en la capa puede ser PDF: no hay imagen que devolver.
+        if (shot.format === "pdf" || typeof shot.data !== "string") throw new Error("PDF necesita path: indica un archivo .pdf dentro de " + EXPORT_ROOT);
+        return {
+          content: [
+            { type: "image", data: shot.data, mimeType: shot.mimeType ?? "image/png" },
+            { type: "text", text: `${shot.format.toUpperCase()} · ${text}` },
+          ],
+        } satisfies ToolResult;
+      }
+      const base64 = shot.format === "pdf" ? shot.pdf : shot.data;
+      if (typeof base64 !== "string") throw new Error("el servidor no devolvió la imagen");
+      const bytes = new Uint8Array(Buffer.from(base64, "base64"));
+      // Cualquier agente (también los externos) escribe solo en el sandbox: es contenido binario elegido por el render.
+      await writeGenerated(target, bytes, { allowedExt: IMAGE_EXT[shot.format], overwrite: args.overwrite, sandboxRoot: EXPORT_ROOT });
+      return { content: [{ type: "text", text: `Imagen escrita en ${target} (${shot.format.toUpperCase()}, ${bytes.length} bytes). ${text}` }] } satisfies ToolResult;
     } catch (err) {
       return { content: [{ type: "text", text: `Error: ${err instanceof Error ? err.message : String(err)}` }], isError: true } satisfies ToolResult;
     }

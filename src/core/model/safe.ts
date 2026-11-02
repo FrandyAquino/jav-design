@@ -4,6 +4,8 @@
  * llaves, `;` ni `url(` que permitan romper el contexto donde se insertan.
  */
 
+import type { ExportFormat, ExportSetting } from "./types.ts";
+
 const VAR_REF = /^\$[\w.-]+$/;
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const NAMED = /^[a-z]{3,20}$/i;
@@ -121,4 +123,22 @@ export function isSafeFontFile(value: unknown): value is string {
     value.trim() === value &&
     !/[\u0000-\u001f\u007f\u2028\u2029\/\\<>{}`"';*]/.test(value)
   );
+}
+
+const EXPORT_EXT: Record<ExportFormat, string> = { png: ".png", jpeg: ".jpg", webp: ".webp", pdf: ".pdf" };
+
+/**
+ * Nombre de archivo para descargar una capa (spec 027 · D2): sin separadores de ruta, controles ni puntos
+ * iniciales (ni `..` ni archivos ocultos), ≤ 80 caracteres, sufijo `@2x`/`@3x` y extensión del formato.
+ */
+export function exportFileName(name: string, setting: ExportSetting): string {
+  const base =
+    name
+      .normalize("NFC")
+      .replace(/[^\p{L}\p{N} ._-]+/gu, "-")
+      .replace(/\s+/g, " ")
+      .replace(/^[\s.-]+|[\s.-]+$/g, "")
+      .slice(0, 80)
+      .replace(/[\s.-]+$/g, "") || "capa";
+  return `${base}${setting.scale > 1 ? `@${setting.scale}x` : ""}${EXPORT_EXT[setting.format]}`;
 }

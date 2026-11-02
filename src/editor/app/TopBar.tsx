@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, FileUp, Globe, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, FileUp, Globe, ImageDown, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KITS } from "../../core/library/kits.ts";
 import { locate } from "../../core/model/tree.ts";
@@ -6,6 +6,8 @@ import { createDocument, openDocument, redo, undo } from "../services/net.ts";
 import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport, subscribeWebImport } from "../state/webImport.ts";
 import { WebImportDialog } from "../features/import/WebImportDialog.tsx";
 import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../state/importDocuments.ts";
+import { downloadSelectionImages } from "../state/exportImage.ts";
+import { selectionExportDetail } from "../state/exportImageModel.ts";
 import { useEditor } from "../state/store.ts";
 import { Popover } from "../ui/Popover.tsx";
 
@@ -14,7 +16,7 @@ export function JavLogo({ size = 32 }: { size?: number }) {
 }
 
 
-function MenuItem({ icon, title, detail, href, onClick, disabled }: { icon: ReactNode; title: string; detail: string; href?: string; onClick?: () => void; disabled?: boolean }) {
+function MenuItem({ icon, title, detail, href, onClick, disabled, disabledTip = "Selecciona un frame para exportar" }: { icon: ReactNode; title: string; detail: string; href?: string; onClick?: () => void; disabled?: boolean; disabledTip?: string }) {
   const cls = `flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left focus-visible:outline-offset-[-2px] ${disabled ? "cursor-not-allowed opacity-50" : "hover:bg-field"}`;
   const body = (
     <>
@@ -27,7 +29,7 @@ function MenuItem({ icon, title, detail, href, onClick, disabled }: { icon: Reac
   );
   if (disabled) {
     return (
-      <button role="menuitem" aria-disabled="true" data-tip="Selecciona un frame para exportar" className={cls} onClick={(e) => e.preventDefault()}>
+      <button role="menuitem" aria-disabled="true" data-tip={disabledTip} className={cls} onClick={(e) => e.preventDefault()}>
         {body}
       </button>
     );
@@ -140,6 +142,7 @@ export function TopBar() {
   const currentName = documents.find((d) => d.id === docId)?.name ?? "Sin documento";
   const pageId = useEditor((s) => s.pageId);
   const pageName = doc?.pages.find((p) => p.id === pageId)?.name;
+  const imageDetail = selectionExportDetail(doc, selection);
   const scope = selected ? `&node=${encodeURIComponent(selected)}` : pageId ? `&page=${encodeURIComponent(pageId)}` : "";
   const q = (format: string) => `/api/export?format=${format}${scope}`;
   const emptyHint = pageName ? `Exporta la página «${pageName}» como HTML` : "Exporta la página activa como HTML";
@@ -306,6 +309,17 @@ export function TopBar() {
               detail={selected ? "Página con la selección" : `Todo lo que hay en ${pageName ? `«${pageName}»` : "la página activa"}`}
               href={q("html")}
               onClick={close}
+            />
+            <MenuItem
+              icon={<ImageDown size={14} />}
+              title="Imagen"
+              detail={imageDetail ?? ""}
+              onClick={() => {
+                close();
+                void downloadSelectionImages();
+              }}
+              disabled={!imageDetail}
+              disabledTip="Selecciona una capa para exportarla como imagen"
             />
           </div>
         )}

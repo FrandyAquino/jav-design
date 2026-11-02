@@ -148,7 +148,8 @@ export const READ_TOOLS = [
 // `jav_import_svg` (spec 023 · D5) escribe: es un `insert` por el mismo `batch`, nunca va en READ_TOOLS.
 const DESIGN_TOOLS = ["jav_batch_design", "jav_set_variables", "jav_find_space", "jav_import_kit", "jav_apply_style", "jav_import_svg", "jav_undo"];
 const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];
-const EXPORT_TOOLS = ["jav_export_html", "jav_export_react"];
+// `jav_export_image` (spec 027 · D6) escribe a disco aunque sea dentro del sandbox: va aquí, nunca en READ_TOOLS.
+const EXPORT_TOOLS = ["jav_export_html", "jav_export_react", "jav_export_image"];
 
 /**
  * Herramientas para que un agente externo lance subagentes (spec 021 · D9). Solo existen en el MCP sin
