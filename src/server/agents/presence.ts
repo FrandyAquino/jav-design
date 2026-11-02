@@ -17,6 +17,7 @@ const ACTIONS: Record<string, string> = {
   importKit: "Importando kit",
   exportReact: "Exportando",
   exportHtml: "Exportando",
+  exportImage: "Exportando",
   undo: "Deshaciendo",
 };
 

@@ -216,6 +216,8 @@ export interface NodeProps {
   slot?: SlotDef;
   /** Solo hijos directos de una instancia: id del frame slot (del componente) donde se pinta. */
   slotOf?: string;
+  /** Formato y escala con que se descarga la capa (spec 027). No va en overrides. */
+  export?: ExportSetting;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
   theme?: Record<string, string>;
   /** Solo path. Geometría en coordenadas de `viewBox`. */
@@ -240,6 +242,18 @@ export interface NodeProps {
   /** Solo rect, ellipse, path, polygon, star e image, y solo como primer hijo (el de ABAJO) de un group: recorta a sus hermanos. */
   mask?: boolean;
 }
+
+/** Formatos y escalas de exportación de imagen (spec 027 · D1). */
+export const EXPORT_FORMATS = ["png", "jpeg", "webp", "pdf"] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+export const EXPORT_SCALES = [1, 2, 3] as const;
+export type ExportScale = (typeof EXPORT_SCALES)[number];
+/** Ajuste de exportación guardado en la capa. Ausente = `DEFAULT_EXPORT`. */
+export interface ExportSetting {
+  format: ExportFormat;
+  scale: ExportScale;
+}
+export const DEFAULT_EXPORT: ExportSetting = { format: "png", scale: 1 };
 
 export interface SlotDef {
   /** Ids de componentes (reusable) que el editor ofrece para insertar; máx. 8, sin repetir, nunca el propio. */

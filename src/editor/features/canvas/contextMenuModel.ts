@@ -51,6 +51,7 @@ export type MenuAction =
   | "fit"
   | "togglePanels"
   | "copyPng"
+  | "exportImage"
   | "copyReact"
   | "requestVariants"
   | "pickVariant"
@@ -190,6 +191,7 @@ export function buildMenu(
   sections.push([
     { action: "zoomSelection", label: "Zoom a la selección", keys: "Shift+2" },
     { action: "copyPng", label: "Copiar como PNG", disabled: single ? undefined : "Elige una sola capa" },
+    { action: "exportImage", label: "Exportar imagen", disabled: selection.length ? undefined : "Selecciona una capa para exportar" },
     { action: "copyReact", label: "Copiar como React", disabled: inside ?? (node ? undefined : "Elige una sola capa") },
     ...variantItems(doc, selection, threads, docId),
     { action: "askAgent", label: "Preguntar al agente" },

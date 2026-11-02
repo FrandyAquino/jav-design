@@ -17,7 +17,8 @@ import { availableWeights, fontSource, hasItalic, usedFonts } from "../../core/r
 import { applyVariablesPatch, type ThemeAxisInput, type VariablesPatch } from "../../core/model/themes.ts";
 import { findResolved } from "../../core/render/resolve.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
-import type { JavDocument, JavNode, JavPage, Variable } from "../../core/model/types.ts";
+import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type JavDocument, type JavNode, type JavPage, type Variable } from "../../core/model/types.ts";
+import { imagesToPdf } from "../../core/export/pdf.ts";
 import { compactPathsView } from "../../core/model/vector.ts";
 import { slotsOf } from "../../core/model/slots.ts";
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
@@ -48,7 +49,13 @@ export interface ScreenshotRequest {
   context: number;
   /** Solo presente (y `true`) con `id` y `context` 0; ausente = capturar los scrolls en su inicio. */
   expand?: true;
+  /** Solo para `exportImage` (spec 027 · D3); ausente = PNG. */
+  format?: RasterFormat;
 }
+
+/** Formatos que el editor sabe rasterizar; el PDF lo arma el servidor a partir de un JPEG. */
+export type RasterFormat = Exclude<ExportFormat, "pdf">;
+export const RASTER_MIME: Record<RasterFormat, string> = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" };
 
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
@@ -327,6 +334,44 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   const zoneFor = (agent: string, id: string): Zone | null => options.zoneOf?.(agent, id) ?? null;
   const groupDocFor = (agent: string): string | null => options.groupDocOf?.(agent) ?? null;
   const readOnlyOf = (agent: string): boolean => options.readOnlyOf?.(agent) === true;
+  /**
+   * Captura en el editor compartida por `screenshot` y `exportImage` (spec 027 · D6): mismos `id`, `page`,
+   * `scale`, `context` y `expand`; `format` solo se reenvía si se pide (la captura de siempre sigue siendo PNG).
+   */
+  const capture = async (p: Params, format?: RasterFormat): Promise<{ result: Record<string, unknown> }> => {
+    const doc = await store.get(store.active);
+    const id = typeof p.id === "string" && p.id ? p.id : undefined;
+    let page: JavPage;
+    if (id) {
+      if (!findResolved(doc, id)) throw new Error(`nodo "${id}" no existe en el documento activo "${store.active}"`);
+      // El nodo manda: se captura en su página aunque no sea la visible (`page` del parámetro no filtra).
+      page = pageOf(doc, id) ?? pageFor(doc, store.active, p);
+    } else {
+      page = pageFor(doc, store.active, p);
+      if (!page.children.length) throw new Error(`la página «${page.name}» está vacía; no hay nada que capturar`);
+    }
+    if (!bridge.connected()) {
+      throw new Error("el editor no está abierto; abre http://localhost:4573 (o npm run dev) para poder hacer capturas");
+    }
+    const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 0.25), 3) : 1;
+    // Px de canvas alrededor del nodo; el MCP ya no lo rechaza: se acota aquí y en el editor.
+    const context = typeof p.context === "number" && Number.isFinite(p.context) ? Math.min(Math.max(Math.round(p.context), 0), 800) : 0;
+    // Solo un booleano `true` cuenta ("yes", 1… se tratan como no pedido); fuera de id + context 0 se ignora con aviso.
+    const wantsExpand = p.expand === true;
+    const expand = wantsExpand && !!id && context === 0;
+    const payload: ScreenshotRequest = id ? { id, page: page.id, scale, context } : { page: page.id, scale, context: 0 };
+    if (expand) payload.expand = true;
+    if (format) payload.format = format;
+    const shot = await bridge.request("screenshot", payload, 20_000);
+    if (!shot || typeof shot !== "object" || Array.isArray(shot)) throw new Error("el editor no devolvió una captura");
+    // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
+    const result: Record<string, unknown> = { ...shot, page: pageRef(page) };
+    if (wantsExpand && !expand) {
+      const prev = Array.isArray(result.warnings) ? result.warnings.filter((w) => w !== EXPAND_IGNORED) : [];
+      result.warnings = [...prev, EXPAND_IGNORED];
+    }
+    return { result };
+  };
   /**
    * Un Crítico de variantes solo mira (V6, defensa en profundidad tras `READ_TOOLS`): primera línea de cada
    * método que muta o escribe fuera del RPC, antes de validar parámetros y de cualquier E/S.
@@ -628,37 +673,44 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async screenshot(p) {
+      return (await capture(p)).result;
+    },
+
+    async exportImage(p) {
+      // `jav_export_image` escribe a disco: un agente de solo lectura no exporta (como exportHtml/exportReact).
+      refuseReadOnly(p);
       const doc = await store.get(store.active);
       const id = typeof p.id === "string" && p.id ? p.id : undefined;
-      let page: JavPage;
-      if (id) {
-        if (!findResolved(doc, id)) throw new Error(`nodo "${id}" no existe en el documento activo "${store.active}"`);
-        // El nodo manda: se captura en su página aunque no sea la visible (`page` del parámetro no filtra).
-        page = pageOf(doc, id) ?? pageFor(doc, store.active, p);
-      } else {
-        page = pageFor(doc, store.active, p);
-        if (!page.children.length) throw new Error(`la página «${page.name}» está vacía; no hay nada que capturar`);
+      // El ajuste guardado en la capa (spec 027 · D1) solo rellena lo que no se pidió; sin capa, PNG 1×.
+      const saved = id ? (locate(doc, id)?.node ?? findResolved(doc, id))?.export : undefined;
+      const rawFormat = p.format === undefined || p.format === null || p.format === "" ? (saved?.format ?? DEFAULT_EXPORT.format) : p.format;
+      if (typeof rawFormat !== "string" || !(EXPORT_FORMATS as readonly string[]).includes(rawFormat)) {
+        throw new Error(`formato inválido; usa uno de: ${EXPORT_FORMATS.join(", ")}`);
       }
-      if (!bridge.connected()) {
-        throw new Error("el editor no está abierto; abre http://localhost:4573 (o npm run dev) para poder hacer capturas");
+      const format = rawFormat as ExportFormat;
+      const scale = typeof p.scale === "number" ? p.scale : (saved?.scale ?? DEFAULT_EXPORT.scale);
+      // El editor no sabe hacer PDF: se le pide un JPEG y el servidor lo envuelve (D4).
+      const raster: RasterFormat = format === "pdf" ? "jpeg" : format;
+      const { result } = await capture({ ...p, scale }, raster);
+      const mimeType = result.mimeType === undefined ? RASTER_MIME[raster] : result.mimeType;
+      if (mimeType !== RASTER_MIME[raster]) throw new Error(`el editor devolvió ${String(mimeType)} en vez de ${RASTER_MIME[raster]}`);
+      if (format !== "pdf") return { ...result, format, mimeType };
+      if (typeof result.data !== "string" || typeof result.width !== "number" || typeof result.height !== "number") {
+        throw new Error("el editor no devolvió una imagen");
       }
-      const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 0.25), 3) : 1;
-      // Px de canvas alrededor del nodo; el MCP ya no lo rechaza: se acota aquí y en el editor.
-      const context = typeof p.context === "number" && Number.isFinite(p.context) ? Math.min(Math.max(Math.round(p.context), 0), 800) : 0;
-      // Solo un booleano `true` cuenta ("yes", 1… se tratan como no pedido); fuera de id + context 0 se ignora con aviso.
-      const wantsExpand = p.expand === true;
-      const expand = wantsExpand && !!id && context === 0;
-      const payload: ScreenshotRequest = id ? { id, page: page.id, scale, context } : { page: page.id, scale, context: 0 };
-      if (expand) payload.expand = true;
-      const shot = await bridge.request("screenshot", payload, 20_000);
-      if (!shot || typeof shot !== "object" || Array.isArray(shot)) return shot;
-      const result: Record<string, unknown> = { ...shot, page: pageRef(page) };
-      if (wantsExpand && !expand) {
-        const prev = Array.isArray(result.warnings) ? result.warnings.filter((w) => w !== EXPAND_IGNORED) : [];
-        result.warnings = [...prev, EXPAND_IGNORED];
-      }
-      // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
-      return result;
+      // `width`/`height` son px de la imagen; la página del PDF va en px CSS (la imagen lleva `scale`× de resolución).
+      const real = typeof result.scale === "number" && result.scale > 0 ? result.scale : scale;
+      const jpeg = new Uint8Array(Buffer.from(result.data, "base64"));
+      const pdf = imagesToPdf([{ jpeg, width: result.width / real, height: result.height / real }]);
+      return {
+        format,
+        pdf: Buffer.from(pdf).toString("base64"),
+        width: result.width,
+        height: result.height,
+        scale: real,
+        warnings: Array.isArray(result.warnings) ? result.warnings : [],
+        page: result.page,
+      };
     },
 
     async findSpace(p) {

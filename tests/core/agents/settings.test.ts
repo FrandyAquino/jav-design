@@ -27,6 +27,8 @@ test("permisos: cada nivel recibe solo sus herramientas", () => {
   assert.ok(design.includes("jav_batch_design") && !design.includes("jav_create_document") && !design.includes("jav_export_react"));
   const all = toolsFor({ level: "documents", export: true, remoteImages: false }, "ux", false);
   assert.ok(all.includes("jav_open_document") && all.includes("jav_export_html"));
+  // jav_export_image escribe a disco (spec 027 · D6): va con el permiso de exportar, nunca en READ_TOOLS.
+  assert.ok(all.includes("jav_export_image") && !design.includes("jav_export_image") && !READ_TOOLS.includes("jav_export_image"));
   // Solo lectura, plan y Crítico: nunca editan, aunque los permisos digan otra cosa.
   for (const tools of [
     toolsFor({ level: "read", export: true, remoteImages: true }, "ui", false),

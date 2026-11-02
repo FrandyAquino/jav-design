@@ -31,6 +31,7 @@ import { flipSelection } from "../../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../../state/vectorActions.ts";
 import { enterCrop } from "../../state/cropActions.ts";
 import { toggleMask } from "../../state/maskActions.ts";
+import { downloadSelectionImages } from "../../state/exportImage.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
@@ -81,6 +82,7 @@ const RUN: Record<MenuAction, () => void> = {
   fit: () => useEditor.getState().requestFit(),
   togglePanels: () => useEditor.getState().togglePanels(),
   copyPng: () => void copyAsPng(),
+  exportImage: () => void downloadSelectionImages(),
   copyReact: () => void copyAsReact(),
   askAgent,
   requestVariants: () => {

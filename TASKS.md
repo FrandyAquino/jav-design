@@ -148,10 +148,10 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ## Sprint 4 · Salida (P2)
 
-### 4.1 Descargas de imagen · `editor` `server` `export`
-- [ ] Exportar PNG, JPEG, WebP y PDF con escala (1×, 2×, 3×) desde el Inspector y el menú.
-- [ ] Ajustes de exportación por capa (formato y escala guardados en el nodo).
-- [ ] MCP `jav_export_image` (hoy solo `jav_screenshot`).
+### 4.1 Descargas de imagen · `editor` `server` `export` · hecho en 276ca73, spec 027
+- [x] Exportar PNG, JPEG, WebP y PDF con escala (1×, 2×, 3×) desde el Inspector y el menú (spec 027).
+- [x] Ajustes de exportación por capa (formato y escala guardados en el nodo) (spec 027).
+- [x] MCP `jav_export_image` (spec 027).
 
 ### 4.2 Panel Código · `editor` `export`
 - [ ] Panel con el código de la selección: React + Tailwind, HTML + Tailwind, HTML + CSS.

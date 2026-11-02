@@ -10,7 +10,7 @@ import { walk } from "./tree.ts";
 import { breakComponentCycles, componentCycleMessage, componentCycles } from "./componentCycles.ts";
 import { isValidCrop } from "./crop.ts";
 import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withoutMask } from "./mask.ts";
-import { BLEND_MODES } from "./types.ts";
+import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
 /**
@@ -319,6 +319,13 @@ export const propsShape = {
   // Slots (spec 030). El tope es MAX_SLOT_SUGGESTED de slots.ts (no se importa: slots.ts depende de este módulo).
   slot: z.object({ suggested: z.array(nodeId("id de componente inválido")).max(8, "máximo 8 componentes sugeridos").optional() }).strict(),
   slotOf: nodeId("slotOf inválido"),
+  // Spec 027 · D1: ajuste de exportación de la capa.
+  export: z
+    .object({
+      format: z.enum(EXPORT_FORMATS, { error: "export.format: usa png, jpeg, webp o pdf" }),
+      scale: z.union([z.literal(EXPORT_SCALES[0]), z.literal(EXPORT_SCALES[1]), z.literal(EXPORT_SCALES[2])], { error: "export.scale: usa 1, 2 o 3" }),
+    })
+    .strict(),
 };
 
 type PropKey = keyof typeof propsShape;
@@ -340,7 +347,8 @@ export function parsePageBackground(raw: unknown, where = "background"): string 
 
 /** Cambios de un hijo dentro de una instancia: mismas props y reglas que un nodo (sin anidar overrides). */
 // `slot` y `slotOf` (spec 030) son de la estructura del componente y del contenido: nunca van en overrides.
-const { overrides: _overrides, slot: _slot, slotOf: _slotOf, ...overridableShape } = optionalShape;
+// `export` (spec 027) es de la capa que se descarga, no de lo que pinta una instancia.
+const { overrides: _overrides, slot: _slot, slotOf: _slotOf, export: _export, ...overridableShape } = optionalShape;
 const OverridePatchSchema = z.object(overridableShape).strict();
 const OverridesSchema = z.record(overrideKey, OverridePatchSchema);
 
