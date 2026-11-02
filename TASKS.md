@@ -236,10 +236,113 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ---
 
+Los sprints 8–14 salen de comparar Jav con Figma (Config 2026: Slides, Dev Mode, Sites, Motion, Code Layers), Framer 3.0, Penpot, Paper, Pitch, Magic Patterns, tldraw y Canva (noviembre 2026). Entre paréntesis, quién lo tiene como referencia. Esfuerzo: S días · M 1–2 semanas · L un sprint o más.
+
+## Sprint 8 · Presentaciones completas (P2)
+
+Amplía 4.3 (hacer 4.3 primero).
+
+### 8.1 Presentar como PowerPoint · `editor` · M
+- [ ] Vista de presentador: notas por diapositiva, siguiente diapositiva y temporizador (Figma Slides, Pitch).
+- [ ] Zoom y paneo durante la presentación; modo «tour» que viaja por el canvas de frame en frame (Prezi, tldraw).
+- [ ] Puntero láser, dibujar encima y spotlight (Figma Slides, Keynote). S
+
+### 8.2 Transiciones · `editor` `core` · M
+- [ ] Transiciones entre diapositivas (fundido, deslizar) y Smart Animate: anima las capas con el mismo nombre o id entre frames (Figma, Keynote Magic Move).
+
+### 8.3 Decks con agentes y salida · `server` `core` `export` · M–L
+- [ ] Plantillas de diapositivas (portada, sección, contenido, cierre) y agente que arma el deck desde un brief con los estilos de 2.4 (Pitch Agent, Gamma).
+- [ ] Exportar a `.pptx` editable (Pitch, Canva). L
+
+---
+
+## Sprint 9 · Prototipado y motion (P2)
+
+### 9.1 Prototipo · `core` `editor` `export` · L
+- [ ] Enlaces entre frames (clic, hover, tras tiempo), overlays, «volver» y modo jugar a pantalla completa (Figma, Framer, Penpot). pen.dev no lo tiene.
+- [ ] Exportación HTML que respeta los enlaces del prototipo.
+- [ ] MCP para que el agente cree y lea los enlaces.
+
+### 9.2 Motion · `core` `editor` `export` · L
+- [ ] Línea de tiempo con keyframes y easing por propiedad (Figma Motion, Jitter, Rive).
+- [ ] Exportar a video (MP4/WebM), GIF y Lottie.
+
+### 9.3 Estados interactivos · `core` `editor` · M (depende de 5.2)
+- [ ] Hover, pressed y focus de componentes visibles en el modo jugar (Framer, variantes interactivas de Figma).
+
+---
+
+## Sprint 10 · Web y responsive (P2)
+
+### 10.1 Breakpoints · `core` `editor` `export` · L
+- [ ] Un frame web con desktop, tablet y móvil; los cambios del principal se heredan y cada breakpoint pisa lo suyo (Figma Sites, Framer, Webflow).
+- [ ] Estilos de texto y componentes con valores por breakpoint; exportación con media queries y clases Tailwind responsive.
+
+### 10.2 Publicar · `server` `export` · M
+- [ ] Publicar como sitio estático local (carpeta o servidor de vista previa) y, más adelante, con enlace (Figma Sites, Framer, Paper).
+
+### 10.3 Código en el canvas · `core` `editor` `server` · L
+- [ ] «Code layers»: componente React real dentro del canvas, aislado (Figma Code Layers, Framer).
+- [ ] Nodo de código: script que genera nodos (gráficos, relojes, patrones), al estilo «Code on Canvas».
+
+### 10.4 Shaders · `core` `editor` `export` · M
+- [ ] Shaders como relleno o efecto: gradiente mesh, grano, halftone, metal líquido (Paper Shaders, Figma 2026).
+
+---
+
+## Sprint 11 · Handoff para desarrolladores (P2)
+
+### 11.1 Modo dev · `editor` · M
+- [ ] Medidas, specs y CSS/Tailwind al pasar el cursor; estado «listo para dev» por frame (Figma Dev Mode, Penpot Inspect). Complementa 4.2.
+- [ ] Anotaciones atadas a capas que se mueven con el diseño y se ocultan según el zoom (Figma Dev Mode). S
+
+### 11.2 Comparar versiones · `core` `editor` · M
+- [ ] Diferencias entre dos versiones o entre antes y después de un encargo, en visual y en código (Figma compare changes). Clave con varios agentes tocando el documento.
+
+### 11.3 Conexión con el repo · `core` `server` `export` · M–L
+- [ ] Sincronización bidireccional de variables con `globals.css`, Style Dictionary y tokens W3C (Penpot tokens, Tokens Studio).
+- [ ] Code Connect: mapear componentes de Jav a los del repo para que la exportación React los use (Figma Code Connect). L
+
+---
+
+## Sprint 12 · IA y agentes (P2)
+
+### 12.1 Comentarios que el agente resuelve · `core` `editor` `server` · M
+- [ ] Comentarios anclados a capas o puntos del canvas; el agente los lee, los resuelve y responde (Magic Patterns, Figma agent).
+
+### 12.2 Del boceto al diseño · `editor` `server` · M
+- [ ] Dibujar a mano o pegar una captura y que el agente la convierta en capas editables (tldraw «make real», Figma Make).
+
+### 12.3 Auditoría · `core` `server` · M
+- [ ] Revisión automática de contraste, accesibilidad, tokens sin usar e inconsistencias, con arreglos propuestos; apoyada en el Crítico (Stark, lint de Figma).
+
+### 12.4 Marca y contenido · `server` `core` · S–M
+- [ ] Guía de marca (paleta, tipos, estilo) desde un logo o una URL; se guarda como estilo de 2.4 (Framer agent, Pitch Agent).
+- [ ] Contenido realista: textos, datos falsos coherentes y avatares (Content Reel). S
+- [ ] Localizar un diseño: variantes por idioma y aviso de textos que no caben (Framer). Baja prioridad.
+- [ ] Redimensionar mágico: un diseño a varios formatos (post, story, banner) (Canva Magic Resize, Figma Buzz).
+
+---
+
+## Sprint 13 · Colaboración (P3)
+
+- [ ] Multijugador humano: varias personas en el mismo documento con cursores y selección (Figma, Penpot, Pitch). L
+- [ ] Ramas de documento: crear, revisar y fusionar (Figma Branching, Abstract). L
+- [ ] Plugins de terceros con API pública y permisos acotados (Figma, Penpot, Framer). L, baja prioridad: superficie de seguridad nueva.
+- [ ] Analíticas de un enlace compartido: vistas y tiempo por frame (Pitch, DocSend). Depende de «Compartir por enlace» (Sprint 7). Baja prioridad.
+
+---
+
+## Sprint 14 · Editor+ (P1–P3)
+
+- [ ] Paleta de comandos ⌘K con todas las acciones y atajos (Figma Actions, Framer). S, **P1**: hacerla pronto.
+- [ ] Tablas como nodo nativo, con filas y columnas editables (FigJam, Penpot). M
+- [ ] Gráficos enlazados a datos (CSV/JSON → chart), sobre los kits de charts de Arc (Pitch, Canva). M
+- [ ] Dibujo libre: lápiz, pincel y texto en trayecto (Figma Draw, Sketch). M, baja prioridad.
+- [ ] Minimapa y vista general del documento (Miro, tldraw). S, baja prioridad.
+
+---
+
 ## Ideas sin priorizar
 
-- Prototipado básico (enlaces entre frames y transiciones). pen.dev no lo tiene.
-- Comentarios en el lienzo que el agente resuelve.
-- Nodo de código en el canvas (script que genera nodos: gráficos, relojes, patrones), al estilo "Code on Canvas".
-- Shaders como relleno o efecto.
-- Sincronización bidireccional de variables con `globals.css` del proyecto.
+(Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)
