@@ -195,6 +195,14 @@ Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El u
 - **Atajos y diálogo «?»:** Herramientas «Pluma» P y «Línea · flecha» L ⇧L; Edición «Editar puntos» Enter, «Convertir en trazado» ⌘E y las cuatro booleanas; sección «Editar trazado» con mover/pluma, curva ↔ esquina, insertar, cortar y romper la simetría del manejador (⌥ al arrastrar).
 - Estados de `scripts/ui-shots.ts`: `vector-legacy`, `shapes-menu` (`-narrow`), `shapes-draw`, `pen-draw`, `path-edit`, `path-edit-convert`, `vector-hit`, `vector-inspector` (`-narrow`), `boolean-ops`, `vector-export`, `vector-screenshot`, `vector-agent`, `vector-perf`.
 
+### Importar una web (spec 025)
+
+- Entrada única donde ya está importar: «Documentos» › «Importar web…» (y Archivo › «Importar web…» en escritorio, por el evento fijo `jav:import-web`). Sin atajo. Cae en la página activa, a la derecha de lo que hay; al terminar queda seleccionado y encuadrado, y un ⌘Z lo quita entero.
+- Lo que se sabe sin red (esquema, credenciales, puertos de Jav, 0.0.0.0, vacío) se dice bajo el campo tras salir de él o al pulsar Importar, y **no se envía**; lo demás lo decide el servidor y sale en el pie con el motivo completo. El foco vuelve a «Dirección» con lo escrito intacto.
+- Progreso por pasos con nombre («Abriendo un navegador aparte…», «Cargando la página…», …) y segundos; solo se anuncia el cambio de paso. Mientras trabaja, el foco pasa a «Cancelar».
+- **Esc sube un nivel**: importando, cancela (aviso «Importación cancelada», el diálogo sigue con los valores); otra Esc cierra y devuelve el foco a «Documento: …». Tab queda atrapado en el diálogo. Éxito: aviso «Web importada: «…» · N capas» con los avisos en el `tip`.
+- Es una importación para partir, no un clon (sin auto layout, textos de un estilo, fuentes no Google → Inter): los avisos lo dicen con cifras, nunca con texto de la página.
+
 ### Mensajes del chat (markdown soportado)
 - Los agentes escriben markdown mínimo y se ve maquetado (`features/agent/markdown.ts`): párrafos, `#`–`###` (negrita), listas `-`/`*`/`•` y `1.`/`1)` aunque no haya línea en blanco tras la introducción (la numerada respeta su primer número), continuación con sangría, bloques ``` y ids sueltos como chips. Sin enlaces ni HTML: el texto viene de agentes que leen documentos.
 - Crítico: los hallazgos (numerados, o numerados con `alta:` o `[alta]`; viñetas solo con `[alta]`/`[media]`/`[baja]`) salen como lista con insignia de severidad; basta uno con severidad. El texto suelto conserva su posición (antes, entre o después de los hallazgos). Con un solo hallazgo no hay columna de número. Viñetas sin severidad = markdown normal.

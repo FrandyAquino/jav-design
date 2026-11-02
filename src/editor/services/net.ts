@@ -34,7 +34,9 @@ type ServerMessage =
   | { type: "agent:reverted"; ref: string; threadId: string; checkpointId: string; reverted: number; conflicts: RevertConflict[] }
   | { type: "presence"; entry: Omit<AgentPresence, "at"> }
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string }
-  | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string };
+  | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string }
+  | { type: "web:progress"; ref: string; step?: unknown }
+  | ({ type: "web:imported"; ref: string; ok: boolean; error?: unknown } & Record<string, unknown>);
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -236,6 +238,108 @@ function importedOf(msg: { id?: unknown; name?: unknown; dropped?: unknown; drop
   const dropped = Array.isArray(msg.dropped) ? msg.dropped.filter((d): d is string => typeof d === "string").slice(0, 50) : [];
   const count = typeof msg.droppedCount === "number" && Number.isSafeInteger(msg.droppedCount) && msg.droppedCount >= dropped.length ? msg.droppedCount : dropped.length;
   return { id: msg.id, name: typeof msg.name === "string" && msg.name ? msg.name : msg.id, dropped, droppedCount: count };
+}
+
+// ── Importar una web (spec 025 · Técnico › Editor) ───────────────────────────────────────────────────
+
+export type WebImportStep = "launch" | "load" | "settle" | "extract" | "images" | "insert";
+export const WEB_IMPORT_STEPS: readonly WebImportStep[] = ["launch", "load", "settle", "extract", "images", "insert"];
+
+/** Resumen de `web:imported` (D10): solo cifras y nombres construidos por Jav, nunca texto de la página. */
+export interface ImportWebResult {
+  id: string;
+  name: string;
+  origin: string;
+  nodes: number;
+  texts: number;
+  images: number;
+  warnings: string[];
+}
+
+export interface WebImportInput {
+  url: string;
+  device: "desktop" | "tablet" | "mobile";
+  selector?: string;
+}
+
+/** Rechazo de `importWeb` al cancelar desde el editor: no es un error que haya que enseñar. */
+export class WebImportCanceled extends Error {
+  constructor() {
+    super("importación cancelada");
+    this.name = "WebImportCanceled";
+  }
+}
+
+interface PendingWeb {
+  resolve: (r: ImportWebResult) => void;
+  reject: (err: Error) => void;
+  onStep: (step: WebImportStep) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+/** Importaciones de web sin respuesta, por `ref`. El servidor corta a 45 s; el cliente, por si acaso, a 60 s. */
+const pendingWeb = new Map<string, PendingWeb>();
+const WEB_IMPORT_CLIENT_TIMEOUT_MS = 60_000;
+const MAX_WEB_WARNINGS = 8;
+
+function settleWeb(ref: string, result: { ok: true; value: ImportWebResult } | { ok: false; error: Error }) {
+  const p = pendingWeb.get(ref);
+  if (!p) return;
+  pendingWeb.delete(ref);
+  clearTimeout(p.timer);
+  if (result.ok) p.resolve(result.value);
+  else p.reject(result.error);
+}
+
+const webCount = (x: unknown): number => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0);
+
+/** `web:imported` con forma comprobada; lo que no tenga forma se descarta (el servidor ya acota). */
+export function webResultOf(msg: Record<string, unknown>): ImportWebResult | null {
+  if (typeof msg.id !== "string" || !msg.id) return null;
+  const warnings = Array.isArray(msg.warnings) ? msg.warnings.filter((w): w is string => typeof w === "string").slice(0, MAX_WEB_WARNINGS) : [];
+  return {
+    id: msg.id,
+    name: typeof msg.name === "string" && msg.name ? msg.name : "Web importada",
+    origin: typeof msg.origin === "string" ? msg.origin : "",
+    nodes: webCount(msg.nodes),
+    texts: webCount(msg.texts),
+    images: webCount(msg.images),
+    warnings,
+  };
+}
+
+/**
+ * `web:import` → `web:progress`* → `web:imported` (solo a este socket). `cancel()` manda `web:cancel` y rechaza
+ * con `WebImportCanceled`; la respuesta que llegue después se ignora (ya no hay `ref` pendiente). Rechaza con
+ * un Error cuyo `message` es el motivo: sin conexión, `ok:false` del servidor, 60 s o conexión perdida.
+ */
+export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) => void): { promise: Promise<ImportWebResult>; cancel(): void } {
+  const ws = socket;
+  if (ws?.readyState !== WebSocket.OPEN) return { promise: Promise.reject(new Error("no hay conexión con el servidor")), cancel: () => {} };
+  const ref = Math.random().toString(36).slice(2);
+  const cancelOnServer = () => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "web:cancel", ref }));
+  };
+  const promise = new Promise<ImportWebResult>((resolve, reject) => {
+    pendingWeb.set(ref, {
+      resolve,
+      reject,
+      onStep,
+      timer: setTimeout(() => {
+        cancelOnServer();
+        settleWeb(ref, { ok: false, error: new Error("el servidor no respondió a tiempo; la importación se canceló") });
+      }, WEB_IMPORT_CLIENT_TIMEOUT_MS),
+    });
+    // Campo a campo: el servidor no acepta nada más (firma «Tú», página y documento son suyos).
+    ws.send(JSON.stringify({ type: "web:import", ref, url: input.url, device: input.device, ...(input.selector ? { selector: input.selector } : {}) }));
+  });
+  return {
+    promise,
+    cancel: () => {
+      if (!pendingWeb.has(ref)) return;
+      cancelOnServer();
+      settleWeb(ref, { ok: false, error: new WebImportCanceled() });
+    },
+  };
 }
 
 let pendingRef = "";
@@ -520,6 +624,9 @@ function rejectPending() {
   for (const ref of [...pendingImports.keys()]) {
     settleImport(ref, { ok: false, error: new Error("se perdió la conexión antes de confirmarlo; revisa la lista de documentos") });
   }
+  for (const ref of [...pendingWeb.keys()]) {
+    settleWeb(ref, { ok: false, error: new Error("se perdió la conexión con el servidor; la importación se canceló") });
+  }
 }
 
 function openThread(threadId: string | undefined) {
@@ -692,6 +799,17 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       const value = msg.ok ? importedOf(msg) : null;
       if (value) settleImport(msg.ref, { ok: true, value });
       else settleImport(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar el documento") });
+      return;
+    }
+    case "web:progress": {
+      const step = WEB_IMPORT_STEPS.find((s) => s === msg.step);
+      if (step) pendingWeb.get(msg.ref)?.onStep(step);
+      return;
+    }
+    case "web:imported": {
+      const value = msg.ok ? webResultOf(msg) : null;
+      if (value) settleWeb(msg.ref, { ok: true, value });
+      else settleWeb(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar la web") });
       return;
     }
     case "error":

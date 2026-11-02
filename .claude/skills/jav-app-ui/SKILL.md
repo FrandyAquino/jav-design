@@ -21,6 +21,13 @@ user-invocable: false
 
 Estética: herramienta profesional oscura, densa pero respirable, precisa. Referentes: Figma, Linear, Pencil. Nada decorativo: cada píxel de color comunica estado o jerarquía.
 
+## Diálogo modal de formulario (spec 025 · Importar web)
+
+- `features/import/WebImportDialog.tsx`, montado una vez en `TopBar`. Fondo `fixed inset-0 z-50 grid place-items-center bg-black/50 p-4`; caja `@container w-[min(440px,100%)] max-h-[calc(100dvh-32px)] overflow-y-auto rounded-xl border border-line bg-panel shadow-2xl shadow-black/50` (como `ShortcutsDialog`). `role="dialog" aria-modal aria-labelledby` + `aria-describedby` con la ayuda.
+- Cabecera `h-12 border-b px-4`: título 13 px 600 y X `size-7` (`aria-label="Cerrar"`, `aria-keyshortcuts="Escape"`). Cuerpo `<fieldset>` `flex flex-col gap-3 p-4` (se deshabilita entero al 60 % mientras trabaja); etiquetas 11 px `text-muted`; campos `h-8 rounded-md border bg-field px-2.5 text-[12px]`, en `font-mono` si son técnicos (URL, selector), placeholder en sans; `Segmented` de `ui/fields.tsx` con iconos 13. Problema de un campo: 11 px `text-danger` bajo él, `role="alert"`, y el campo con `border-danger`.
+- Pie `flex items-center gap-2 border-t p-3`: a la izquierda el estado (spinner `Loader2` 14 + paso en `role="status"` + segundos `aria-hidden tabular-nums`, o el error 12 px `text-danger line-clamp-3 break-words` con `role="alert"`), a la derecha «Cancelar» (`bg-field`) y el primario (`bg-accent`). Primario no disponible: `aria-disabled` + `opacity-40` + motivo en `data-tip`, sigue en el orden de Tab.
+- Estrecho: con `@container` y umbral `@[400px]` el segmentado de dispositivos deja solo el nombre (el ancho va en `data-tip`). A 360 px de ventana cabe sin scroll horizontal. Ítem «Importar web…» (`Globe` 14) en «Documentos», bajo «Importar…», con la misma forma de ítem de acción. Capturas: `web-import-dialog` (`-menu`, `-empty`, `-filled`, `-1024`, `-narrow`, `-reduced`), `web-import-errors`, `web-import-progress`.
+
 ## Tokens (src/editor/styles.css → clases Tailwind)
 | Uso | Token / clase |
 |---|---|

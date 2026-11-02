@@ -158,6 +158,14 @@ const EXPORT_TOOLS = ["jav_export_html", "jav_export_react"];
 export const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents", "jav_pick_variant"] as const;
 
 /**
+ * Importar una web (spec 025 · D9). Como `SPAWN_TOOLS`: solo en el MCP sin `JAV_ALLOWED_TOOLS` y `toolsFor` no la
+ * concede nunca (ningún rol, nivel, plan, `remoteImages` ni grupo): sería una salida a Internet para procesos que
+ * leen contenido hostil y pueden leer el disco (la URL misma es un canal de exfiltración). El RPC rechaza además
+ * `chat: true` y las firmas de hilos del chat.
+ */
+export const WEB_TOOLS = ["jav_import_web"] as const;
+
+/**
  * Lo que un agente en paralelo no recibe (spec 021 · D5), porque afecta a lo que es de todos:
  * - `jav_undo`: el historial es compartido (desharía el trabajo de otro agente o de la persona).
  * - `jav_import_kit`: añade componentes y variables globales de golpe.

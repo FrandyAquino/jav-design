@@ -1,0 +1,626 @@
+/**
+ * Árbol de una página web → nodos `.jav` (spec 025 · D3, D10). Puro: lo usa el servidor (`importWeb`).
+ *
+ * El resultado es **un** frame raíz para **un** `insert` (un lote, un ⌘Z) que pasa por `applyOps` como
+ * cualquier otro; aun así la conversión no confía en sí misma (S9): colores hex comprobados con
+ * `isSafeColor`, imágenes solo `attachment:<id>` o `data:` raster (nunca `http(s)` ni `data:image/svg+xml`),
+ * SVG solo por `svgToNode` (vectores, sin HTML), ningún `href` y ningún nombre de capa sacado de la página:
+ * los nombres salen del catálogo por etiqueta. Los avisos son un catálogo cerrado con cifras.
+ */
+import { oneLine } from "../agents/variants.ts";
+import { isSafeColor, isSafeFont } from "../model/safe.ts";
+import type { NodeInput } from "../model/schema.ts";
+import type { Shadow, Stroke, StrokeSide } from "../model/types.ts";
+import { MAX_BLUR } from "../model/paints.ts";
+import { MAX_COORD } from "../model/vector.ts";
+import { MAX_CREATED_PER_BATCH } from "../operations/limits.ts";
+import type { Op } from "../operations/ops.ts";
+import { svgToNode } from "../operations/svgImport.ts";
+import { googleFont } from "../render/googleFonts.ts";
+import { WEB_LIMITS, WebTreeError, type WebBox, type WebFont, type WebNode, type WebStyle, type WebTree } from "./webTree.ts";
+
+/** `src` = `"attachment:<id>"` (lo que guarda el servidor) o `data:image/{png,jpeg,gif,webp};base64,…`. */
+export type WebImageRef = { src: string; width: number; height: number } | { svg: string };
+export interface WebImportOptions {
+  name: string; // lo pone el servidor (D10), no la página
+  x?: number;
+  y?: number;
+  images: ReadonlyMap<number, WebImageRef>; // índice de tree.images → adjunto o SVG; ausente = no se pudo
+  /**
+   * `true`: la raíz del árbol es el elemento de un selector (frame del tamaño del elemento en su (0, 0)).
+   * Ausente: se deduce (`html`/`body` = página entera).
+   */
+  element?: boolean;
+  /** Peticiones bloqueadas (las cuenta el servidor): entra como un aviso más del catálogo. */
+  blocked?: number;
+}
+export interface WebImportResult {
+  node: NodeInput; // frame raíz, sin ids
+  warnings: string[]; // catálogo fijo de D10, máx. 8, sin texto de la página
+  stats: { nodes: number; texts: number; images: number; svgs: number; placeholders: number; skipped: number };
+}
+
+/** Nodos que puede crear una importación (el lote admite `MAX_CREATED_PER_BATCH`; margen de 100). */
+export const MAX_WEB_CREATED = MAX_CREATED_PER_BATCH - 100;
+/**
+ * Niveles de anidamiento del resultado. El `batch` resuelve `attachment:` recorriendo como mucho 64 niveles
+ * de objeto (`RESOLVE_MAX_DEPTH`): un nodo de nivel L está a 2 + 2L y su relleno de imagen a 4 + 2L. Con 24 hay
+ * margen; más hondo, los frames con pintura se quedan sin hijos y los hijos suben a su lado.
+ */
+export const MAX_WEB_OUTPUT_DEPTH = 24;
+export const MAX_WEB_WARNINGS = 8;
+const GRAY = "#e5e7eb";
+const PLACEHOLDER_STROKE = "#9ca3af";
+const PLACEHOLDER_TEXT = "#9ca3af";
+const NAME_MAX = 120;
+
+// ── Avisos (D10) ─────────────────────────────────────────────────────────────────────────────
+
+const fmt = (n: number) => n.toLocaleString("es-ES").replace(/ /g, " ");
+/** Miles con punto fino como en la copy («16 000»): espacio, no punto, para que no parezca un decimal. */
+const thousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+
+/** Catálogo cerrado de avisos: solo cifras, nunca texto de la página. */
+export const WEB_WARNINGS = {
+  height: (px: number) => `La página medía ${thousands(px)} px de alto; se importaron los primeros ${thousands(WEB_LIMITS.maxPageHeight)}.`,
+  nodes: (n: number) =>
+    n === 1
+      ? `Se importó 1 capa; el resto de la página no entró (máx. ${thousands(WEB_LIMITS.maxNodes)}).`
+      : `Se importaron ${thousands(n)} capas; el resto de la página no entró (máx. ${thousands(WEB_LIMITS.maxNodes)}).`,
+  images: (n: number) =>
+    n === 1
+      ? "1 imagen no se pudo cargar o no es compatible: queda como un rectángulo gris."
+      : `${thousands(n)} imágenes no se pudieron cargar o no son compatibles: quedan como rectángulos grises.`,
+  fonts: (n: number) =>
+    n === 1 ? "1 familia de fuente no está en Google Fonts: se usó Inter." : `${thousands(n)} familias de fuente no están en Google Fonts: se usó Inter.`,
+  gradients: (n: number) => (n === 1 ? "1 degradado se importó como color sólido." : `${thousands(n)} degradados se importaron como color sólido.`),
+  placeholders: (n: number) =>
+    n === 1 ? "1 iframe, vídeo o lienzo queda como rectángulo." : `${thousands(n)} iframes, vídeos o lienzos quedan como rectángulos.`,
+  mixed: (n: number) =>
+    n === 1
+      ? "1 texto con estilos mezclados se importó con un solo estilo."
+      : `${thousands(n)} textos con estilos mezclados se importaron con un solo estilo.`,
+  transformed: (n: number) =>
+    n === 1
+      ? "1 elemento transformado se importó sin la transformación."
+      : `${thousands(n)} elementos transformados se importaron sin la transformación.`,
+  pseudo: (n: number) => (n === 1 ? "Se ignoró 1 pseudo-elemento (::before, ::after)." : `Se ignoraron ${thousands(n)} pseudo-elementos (::before, ::after).`),
+  blocked: (n: number) =>
+    n === 1
+      ? "Se bloqueó 1 petición de la página (otros orígenes, conexiones o direcciones no permitidas)."
+      : `Se bloquearon ${thousands(n)} peticiones de la página (otros orígenes, conexiones o direcciones no permitidas).`,
+} as const;
+
+// ── Nombres de capa (D3): solo del catálogo, nunca de la página ──────────────────────────────
+
+const TAG_NAMES: Readonly<Record<string, string>> = Object.assign(Object.create(null) as Record<string, string>, {
+  header: "Cabecera",
+  nav: "Navegación",
+  main: "Principal",
+  footer: "Pie",
+  section: "Sección",
+  article: "Artículo",
+  aside: "Lateral",
+  form: "Formulario",
+  button: "Botón",
+  a: "Enlace",
+  ul: "Lista",
+  ol: "Lista",
+  li: "Elemento de lista",
+  h1: "Título",
+  h2: "Título",
+  h3: "Título",
+  h4: "Título",
+  h5: "Título",
+  h6: "Título",
+  img: "Imagen",
+  picture: "Imagen",
+  input: "Campo",
+  textarea: "Campo",
+  select: "Campo",
+});
+export const webLayerName = (tag: string): string | undefined => (Object.hasOwn(TAG_NAMES, tag) ? TAG_NAMES[tag] : undefined);
+
+const PLACEHOLDER_NAMES = { iframe: "Iframe", video: "Vídeo", canvas: "Lienzo", embed: "Contenido incrustado", object: "Contenido incrustado" } as const;
+
+// ── Utilidades ───────────────────────────────────────────────────────────────────────────────
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const inCoord = (v: number) => Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
+/** Margen de ancho para textos de una línea centrados o a la derecha (no pueden ir con hug sin mover su ancla). */
+const SINGLE_LINE_SLACK = 0.15;
+
+/** ¿El texto ocupaba una sola línea en la web? Sin «\n» y caja ≤ 1,5 líneas (normal = fontSize × 1,4). */
+function singleLine(text: string, boxH: number, font: WebFont): boolean {
+  if (text.includes("\n")) return false;
+  const line = font.lineHeight !== null && font.lineHeight > 0 ? font.lineHeight : font.size * 1.4;
+  return line > 0 && boxH <= line * 1.5;
+}
+const safeHex = (c: string | undefined) => (c && isSafeColor(c) && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/.test(c) ? c : undefined);
+
+const ATTACHMENT_SRC = /^attachment:[a-f0-9]{32}$/;
+const RASTER_DATA = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
+/** Única fuente de imagen admitida (S9): adjunto validado por el servidor o `data:` raster. */
+export const isWebImageSrc = (src: unknown): src is string =>
+  typeof src === "string" && (ATTACHMENT_SRC.test(src) || (src.length <= 4_500_000 && RASTER_DATA.test(src)));
+
+/** Familias genéricas o del sistema: no cuentan como «no está en Google Fonts». */
+const GENERIC_FAMILIES = new Set([
+  "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-sans-serif", "ui-serif", "ui-monospace",
+  "ui-rounded", "-apple-system", "blinkmacsystemfont", "emoji", "math", "fangsong", "inherit", "initial",
+  "apple color emoji", "segoe ui emoji", "segoe ui symbol", "noto color emoji",
+]);
+
+/** Primera familia del catálogo de Google (nombre canónico) o `null`; `unknown` = primera no genérica sin match. */
+function pickFamily(families: string[]): { family: string | null; unknown: string | null } {
+  let unknown: string | null = null;
+  for (const raw of families) {
+    const key = raw.trim().toLowerCase();
+    if (GENERIC_FAMILIES.has(key)) continue;
+    const match = googleFont(key);
+    if (match && isSafeFont(match.family)) return { family: match.family, unknown: null };
+    unknown ??= key;
+  }
+  return { family: null, unknown };
+}
+
+// ── Conversión ───────────────────────────────────────────────────────────────────────────────
+
+interface Origin {
+  x: number;
+  y: number;
+}
+
+class Converter {
+  nodes = 1; // el frame raíz
+  texts = 0;
+  images = 0;
+  svgs = 0;
+  placeholders = 0;
+  skipped = 0;
+  missingImages = 0;
+  gradients = 0;
+  mixed = 0;
+  transformed = 0;
+  /** Familias sin match (en minúsculas): solo se cuentan, nunca salen. */
+  unknownFonts = new Set<string>();
+  full = false;
+
+  constructor(
+    private tree: WebTree,
+    private refs: ReadonlyMap<number, WebImageRef>,
+    private maxY: number,
+  ) {}
+
+  /** ¿Caben `n` nodos más? Si no, se corta aquí (orden de documento) y no se crea nada a medias. */
+  private take(n: number): boolean {
+    if (this.full || this.nodes + n > MAX_WEB_CREATED) {
+      this.full = true;
+      return false;
+    }
+    this.nodes += n;
+    return true;
+  }
+
+  /** Caja relativa al padre; `null` si no es representable o queda entera bajo el corte de alto. */
+  private place(box: WebBox, origin: Origin): { x: number; y: number; w: number; h: number } | null {
+    const x = box.x - origin.x, y = box.y - origin.y;
+    if (!inCoord(x) || !inCoord(y) || !inCoord(box.w) || !inCoord(box.h) || box.y >= this.maxY) return null;
+    return { x: r2(x), y: r2(y), w: r2(Math.max(0, box.w)), h: r2(Math.max(0, Math.min(box.h, this.maxY - box.y))) };
+  }
+
+  children(list: WebNode[], origin: Origin, depth: number): NodeInput[] {
+    const out: NodeInput[] = [];
+    for (const child of list) {
+      if (this.full) {
+        this.skipped++;
+        continue;
+      }
+      out.push(...this.node(child, origin, depth));
+    }
+    return out;
+  }
+
+  node(n: WebNode, origin: Origin, depth: number): NodeInput[] {
+    switch (n.k) {
+      case "box":
+        return this.box(n, origin, depth);
+      case "text":
+        return this.text(n, origin);
+      case "image":
+        return this.image(n, origin);
+      case "svg":
+        return this.inlineSvg(n.box, this.tree.svgs[n.svg] ?? "", origin);
+      case "placeholder":
+        return this.placeholder(n, origin);
+      case "field":
+        return this.field(n, origin);
+    }
+  }
+
+  private skip(): NodeInput[] {
+    this.skipped++;
+    return [];
+  }
+
+  /** Pintura de una caja (fondo, imagen de fondo, borde, radio, sombras, opacidad, recorte, desenfoques). */
+  private paint(style: WebStyle, w: number, h: number, node: NodeInput): { bgSvg: string | null } {
+    let bgSvg: string | null = null;
+    let color = safeHex(style.bg);
+    if (style.gradientStops && style.gradientStops.length > 0) {
+      this.gradients++;
+      color ??= safeHex(style.gradientStops[0]);
+    }
+    const layers: (string | { type: "image"; src: string; fit: "cover" | "contain" | "stretch" })[] = [];
+    if (style.bgImage !== undefined) {
+      const ref = this.refs.get(style.bgImage);
+      if (ref && "svg" in ref) bgSvg = ref.svg;
+      else if (ref && isWebImageSrc(ref.src)) layers.push({ type: "image", src: ref.src, fit: style.bgFit ?? "cover" });
+      else this.missingImages++;
+    }
+    if (color) layers.push(color);
+    if (layers.length === 1) node.fill = layers[0] as string;
+    else if (layers.length > 1) node.fill = layers as unknown as string;
+
+    const stroke = strokeOf(style);
+    if (stroke) node.stroke = stroke as Stroke;
+    if (style.radius) {
+      const max = Math.min(w, h) / 2;
+      const rad = style.radius.map((v) => r2(clamp(v, 0, Math.max(0, max)))) as [number, number, number, number];
+      if (rad.some((v) => v > 0)) node.radius = rad.every((v) => v === rad[0]) ? rad[0] : rad;
+    }
+    if (style.shadows && style.shadows.length > 0) {
+      const list: Shadow[] = [];
+      for (const s of style.shadows.slice(0, WEB_LIMITS.maxShadows)) {
+        const c = safeHex(s.color);
+        if (!c) continue;
+        const sh: Shadow = { x: r2(clamp(s.x, -10_000, 10_000)), y: r2(clamp(s.y, -10_000, 10_000)), blur: r2(clamp(s.blur, 0, 10_000)), color: c };
+        if (s.spread !== 0) sh.spread = r2(clamp(s.spread, -10_000, 10_000));
+        if (s.inset) sh.inset = true;
+        list.push(sh);
+      }
+      if (list.length === 1) node.shadow = list[0];
+      else if (list.length > 1) node.shadow = list as unknown as Shadow;
+    }
+    if (style.opacity !== undefined && style.opacity < 1) node.opacity = r3(clamp(style.opacity, 0, 1));
+    if (style.clipsContent) node.clip = true;
+    if (style.blur) node.blur = r2(clamp(style.blur, 0, MAX_BLUR));
+    if (style.backdropBlur) node.backdropBlur = r2(clamp(style.backdropBlur, 0, MAX_BLUR));
+    if (style.transformed) this.transformed++;
+    return { bgSvg };
+  }
+
+  private box(n: Extract<WebNode, { k: "box" }>, origin: Origin, depth: number): NodeInput[] {
+    const p = this.place(n.box, origin);
+    if (!p) return this.skip();
+    const s = n.style;
+    const painted =
+      s.bg !== undefined || s.bgImage !== undefined || (s.gradientStops?.length ?? 0) > 0 || strokeOf(s) !== null ||
+      (s.shadows?.length ?? 0) > 0 || (s.radius?.some((v) => v > 0) ?? false) || s.clipsContent === true ||
+      (s.opacity !== undefined && s.opacity < 1) || !!s.blur || !!s.backdropBlur;
+    if (!painted) {
+      // Sin pintura propia: se aplana (sus hijos suben al padre con coordenadas recalculadas).
+      if (s.transformed) this.transformed++;
+      return this.children(n.children, origin, depth);
+    }
+    if (p.w <= 0 && p.h <= 0 && n.children.length === 0) return this.skip();
+    if (!this.take(1)) return this.skip();
+    const frame: NodeInput = { type: "frame", x: p.x, y: p.y, width: p.w, height: p.h };
+    const name = webLayerName(n.tag);
+    if (name) frame.name = name;
+    const { bgSvg } = this.paint(s, p.w, p.h, frame);
+    const inner: NodeInput[] = [];
+    if (bgSvg !== null) inner.push(...this.svgNode({ x: 0, y: 0, w: p.w, h: p.h }, bgSvg));
+    if (depth >= MAX_WEB_OUTPUT_DEPTH) {
+      // Demasiado hondo: el frame conserva su pintura y sus hijos van a su lado (encima, como en la página).
+      if (inner.length > 0) frame.children = inner;
+      return [frame, ...this.children(n.children, origin, depth)];
+    }
+    inner.push(...this.children(n.children, { x: n.box.x, y: n.box.y }, depth + 1));
+    if (inner.length > 0) frame.children = inner;
+    return [frame];
+  }
+
+  private textProps(font: WebFont, node: NodeInput) {
+    const size = r2(clamp(font.size, 1, 1000));
+    node.fontSize = size;
+    node.fontWeight = clamp(Math.round(font.weight / 100) * 100, 100, 900);
+    if (font.italic) node.fontStyle = "italic";
+    node.color = safeHex(font.color) ?? "#000000";
+    if (font.lineHeight !== null && font.lineHeight > 0) node.lineHeight = r3(clamp(font.lineHeight / size, 0.1, 10));
+    if (font.letterSpacing !== 0) node.letterSpacing = r2(clamp(font.letterSpacing, -100, 100));
+    if (font.align === "center" || font.align === "right") node.textAlign = font.align;
+    if (font.transform !== "none") node.textTransform = font.transform;
+    if (font.decoration !== "none") node.textDecoration = font.decoration;
+    const { family, unknown } = pickFamily(font.families);
+    node.fontFamily = family ?? "Inter";
+    if (!family && unknown) this.unknownFonts.add(unknown);
+  }
+
+  private text(n: Extract<WebNode, { k: "text" }>, origin: Origin): NodeInput[] {
+    const p = this.place(n.box, origin);
+    if (!p || n.text.trim().length === 0) return this.skip();
+    if (!this.take(1)) return this.skip();
+    // El Chrome importador mide con la fuente de la página (o una de reserva) y Jav pinta con la elegida
+    // (Google o Inter), que puede ser más ancha: un ancho fijo al medido parte textos de una línea.
+    const node: NodeInput = { type: "text", text: n.text, x: p.x, y: p.y, width: Math.min(MAX_COORD, Math.ceil(p.w) + 1), height: "hug" };
+    if (singleLine(n.text, n.box.h, n.font)) {
+      if (n.font.align === "center" || n.font.align === "right") {
+        // Con hug no se sabe el ancho final: margen del 15 % y x desplazada para que el centro / borde derecho no se mueva.
+        const w = Math.min(MAX_COORD, Math.ceil(p.w * (1 + SINGLE_LINE_SLACK)) + 1);
+        const extra = w - p.w;
+        node.width = w;
+        node.x = r2(p.x - (n.font.align === "center" ? extra / 2 : extra));
+      } else {
+        node.width = "hug"; // sin salto de línea (white-space: pre)
+      }
+    }
+    this.textProps(n.font, node);
+    if (n.mixed) this.mixed++;
+    this.texts++;
+    return [node];
+  }
+
+  private gray(p: { x: number; y: number; w: number; h: number }, name: string): NodeInput {
+    return { type: "rect", name, x: p.x, y: p.y, width: p.w, height: p.h, fill: GRAY };
+  }
+
+  private image(n: Extract<WebNode, { k: "image" }>, origin: Origin): NodeInput[] {
+    const p = this.place(n.box, origin);
+    if (!p || p.w <= 0 || p.h <= 0) return this.skip();
+    const ref = n.image >= 0 ? this.refs.get(n.image) : undefined;
+    if (ref && "svg" in ref) return this.svgNode(p, ref.svg);
+    if (!this.take(1)) return this.skip();
+    if (!ref || !isWebImageSrc(ref.src)) {
+      this.missingImages++;
+      return [this.gray(p, "Imagen no disponible")];
+    }
+    const node: NodeInput = { type: "image", name: "Imagen", src: ref.src, fit: n.fit, x: p.x, y: p.y, width: p.w, height: p.h };
+    // Sin imagen de fondo ni fondo sobre la imagen: solo borde, radio, sombras, opacidad y desenfoques.
+    this.paint({ ...n.style, bg: undefined, bgImage: undefined, gradientStops: undefined, clipsContent: undefined }, p.w, p.h, node);
+    this.images++;
+    return [node];
+  }
+
+  private inlineSvg(box: WebBox, text: string, origin: Origin): NodeInput[] {
+    const p = this.place(box, origin);
+    if (!p || p.w <= 0 || p.h <= 0) return this.skip();
+    return this.svgNode(p, text);
+  }
+
+  /** SVG → frame de vectores escalado a su caja (`svgToNode`); si no se puede, rectángulo gris (aviso). */
+  private svgNode(p: { x: number; y: number; w: number; h: number }, text: string): NodeInput[] {
+    if (this.full) return this.skip();
+    let converted: { node: NodeInput; nodes: number } | null = null;
+    if (text.length > 0 && text.length <= WEB_LIMITS.maxSvgChars) {
+      try {
+        const r = svgToNode(text, { name: "SVG", x: 0, y: 0 });
+        converted = { node: r.node, nodes: r.stats.nodes };
+      } catch {
+        converted = null;
+      }
+    }
+    if (!converted) {
+      if (!this.take(1)) return this.skip();
+      this.missingImages++;
+      return [this.gray(p, "Imagen no disponible")];
+    }
+    const kids = sanitizeSvg(converted.node.children ?? []);
+    const count = countNodes(kids) + 1;
+    if (!this.take(count)) return this.skip();
+    const w0 = typeof converted.node.width === "number" ? converted.node.width : p.w;
+    const h0 = typeof converted.node.height === "number" ? converted.node.height : p.h;
+    // Escala uniforme centrada (lo que hace el navegador con preserveAspectRatio por defecto).
+    const s = w0 > 0 && h0 > 0 ? Math.min(p.w / w0, p.h / h0) : 1;
+    const dx = (p.w - w0 * s) / 2, dy = (p.h - h0 * s) / 2;
+    const scaled = Math.abs(s - 1) < 1e-3 && Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 ? kids : kids.map((k) => scaleNode(k, s, dx, dy));
+    const frame: NodeInput = { type: "frame", name: "SVG", x: p.x, y: p.y, width: p.w, height: p.h, clip: true };
+    if (converted.node.opacity !== undefined) frame.opacity = converted.node.opacity;
+    if (scaled.length > 0) frame.children = scaled;
+    this.svgs++;
+    return [frame];
+  }
+
+  private placeholder(n: Extract<WebNode, { k: "placeholder" }>, origin: Origin): NodeInput[] {
+    const p = this.place(n.box, origin);
+    if (!p || p.w <= 0 || p.h <= 0) return this.skip();
+    if (!this.take(1)) return this.skip();
+    this.placeholders++;
+    return [
+      {
+        type: "rect",
+        name: PLACEHOLDER_NAMES[n.tag],
+        x: p.x,
+        y: p.y,
+        width: p.w,
+        height: p.h,
+        fill: GRAY,
+        stroke: { color: PLACEHOLDER_STROKE, width: 1, align: "inside", style: "dashed" },
+      },
+    ];
+  }
+
+  private field(n: Extract<WebNode, { k: "field" }>, origin: Origin): NodeInput[] {
+    const p = this.place(n.box, origin);
+    if (!p || p.w <= 0 || p.h <= 0) return this.skip();
+    const text = n.text.trim().length > 0 ? n.text : "";
+    // Campo + su texto, o nada: no se queda a medias.
+    if (!this.take(text ? 2 : 1)) return this.skip();
+    const frame: NodeInput = {
+      type: "frame",
+      name: webLayerName(n.tag) ?? "Campo",
+      x: p.x,
+      y: p.y,
+      width: p.w,
+      height: p.h,
+      clip: true,
+      layout: "horizontal",
+      align: "center",
+      padding: [0, 8],
+    };
+    if (n.tag === "button") frame.justify = "center";
+    this.paint(n.style, p.w, p.h, frame);
+    if (text) {
+      const label: NodeInput = { type: "text", text, width: n.tag === "button" ? "hug" : "fill", height: "hug" };
+      this.textProps(n.font, label);
+      if (n.placeholder) label.color = PLACEHOLDER_TEXT;
+      frame.children = [label];
+      this.texts++;
+    }
+    return [frame];
+  }
+}
+
+/** Borde de una caja: uniforme → un `stroke`; por lados → uno por (color, ancho) con `sides`. */
+function strokeOf(style: WebStyle): Stroke | Stroke[] | null {
+  const b = style.border;
+  if (!b) return null;
+  const SIDES: StrokeSide[] = ["top", "right", "bottom", "left"];
+  const sides = SIDES.map((side, i) => ({ side, w: r2(clamp(b.w[i]!, 0, 1000)), c: safeHex(b.c[i]) }))
+    .filter((s) => s.w > 0 && s.c && !(s.c.length === 9 && s.c.endsWith("00")));
+  if (sides.length === 0) return null;
+  if (sides.length === 4 && sides.every((s) => s.w === sides[0]!.w && s.c === sides[0]!.c)) {
+    const stroke: Stroke = { color: sides[0]!.c!, width: sides[0]!.w, align: "inside" };
+    if (b.style !== "solid") stroke.style = b.style;
+    return stroke;
+  }
+  const groups = new Map<string, Stroke>();
+  for (const s of sides) {
+    const key = `${s.c}|${s.w}`;
+    const g = groups.get(key);
+    if (g) g.sides!.push(s.side);
+    else groups.set(key, { color: s.c!, width: s.w, sides: [s.side], align: "inside" });
+  }
+  const list = [...groups.values()];
+  return list.length === 1 ? list[0]! : list;
+}
+
+function countNodes(list: NodeInput[]): number {
+  let n = 0;
+  const stack = [...list];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    n++;
+    if (node.children) stack.push(...node.children);
+  }
+  return n;
+}
+
+/**
+ * Lo que sale de `svgToNode` pasa otra vez por aquí (S9): sin nombres (vienen de `id`/`<title>` del SVG,
+ * que es contenido de la página), sin `href` y sin imágenes que no sean raster `data:`.
+ */
+function sanitizeSvg(list: NodeInput[]): NodeInput[] {
+  const out: NodeInput[] = [];
+  for (const node of list) {
+    if (node.type === "image" && !(typeof node.src === "string" && RASTER_DATA.test(node.src))) continue;
+    const { name: _name, href: _href, ...rest } = node;
+    const clean: NodeInput = rest;
+    if (node.children) clean.children = sanitizeSvg(node.children);
+    out.push(clean);
+  }
+  return out;
+}
+
+const scaleNum = (v: unknown, s: number) => (typeof v === "number" ? r2(v * s) : v);
+
+/** Escala la geometría de un nodo de `svgToNode` (y sus hijos) y lo desplaza `dx, dy`. */
+function scaleNode(node: NodeInput, s: number, dx: number, dy: number): NodeInput {
+  const out: NodeInput = { ...node };
+  if (typeof node.x === "number") out.x = r2(node.x * s + dx);
+  else if (dx !== 0 && node.type !== "group") out.x = r2(dx);
+  if (typeof node.y === "number") out.y = r2(node.y * s + dy);
+  else if (dy !== 0 && node.type !== "group") out.y = r2(dy);
+  if (typeof node.width === "number") out.width = r2(Math.max(0, node.width * s));
+  if (typeof node.height === "number") out.height = r2(Math.max(0, node.height * s));
+  if (node.radius !== undefined) out.radius = (Array.isArray(node.radius) ? node.radius.map((v) => scaleNum(v, s)) : scaleNum(node.radius, s)) as NodeInput["radius"];
+  const strokes = node.stroke as Stroke | Stroke[] | undefined;
+  if (strokes) {
+    const fix = (st: Stroke): Stroke => ({ ...st, width: scaleNum(st.width, s) as Stroke["width"] });
+    out.stroke = (Array.isArray(strokes) ? strokes.map(fix) : fix(strokes)) as Stroke;
+  }
+  if (node.children) {
+    // Un grupo no tiene caja propia: sus hijos van en las coordenadas del padre (mismo desplazamiento).
+    const [cdx, cdy] = node.type === "group" ? [dx, dy] : [0, 0];
+    out.children = node.children.map((c) => scaleNode(c, s, cdx, cdy));
+  }
+  return out;
+}
+
+const PAGE_TAGS = new Set(["html", "body"]);
+
+/** Convierte el árbol validado (`parseWebTree`) en el frame raíz de la importación. */
+export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImportResult {
+  const root = tree.root;
+  const element = options.element ?? !("tag" in root && PAGE_TAGS.has(root.tag));
+  const finite = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? clamp(v, -MAX_COORD, MAX_COORD) : 0);
+  const pageH = Math.min(tree.page.h, WEB_LIMITS.maxPageHeight);
+  // Página entera: el lienzo es el viewport × alto del documento en coordenadas de página. Elemento: su caja en (0, 0).
+  const origin = element ? { x: root.box.x, y: root.box.y } : { x: 0, y: 0 };
+  const width = element ? root.box.w : tree.viewport.w;
+  const height = element ? Math.min(root.box.h, WEB_LIMITS.maxPageHeight) : pageH;
+  const conv = new Converter(tree, options.images, origin.y + height);
+
+  let children: NodeInput[];
+  const bg = safeHex(tree.page.bg) ?? "#ffffff";
+  if (root.k === "box" && !element) {
+    // El fondo del body/html suele ser el de la página: no se repite en otro frame encima.
+    const style = safeHex(root.style.bg) === bg ? { ...root.style, bg: undefined } : root.style;
+    children = conv.node({ ...root, style }, origin, 1);
+  } else {
+    children = conv.node(root, origin, 1);
+  }
+  if (children.length === 0) throw new WebTreeError("empty", "la página no tiene nada que importar");
+
+  const name = oneLine(typeof options.name === "string" ? options.name : "", NAME_MAX) || "Web";
+  const node: NodeInput = {
+    type: "frame",
+    name,
+    x: Math.round(finite(options.x)),
+    y: Math.round(finite(options.y)),
+    width: r2(clamp(width, 1, MAX_COORD)),
+    height: r2(clamp(height, 1, MAX_COORD)),
+    fill: bg,
+    clip: true,
+    children,
+  };
+
+  const cutNodes = tree.counts.cut.nodes || conv.full;
+  const warnings: string[] = [];
+  if (tree.counts.cut.height && tree.page.measuredH > WEB_LIMITS.maxPageHeight) warnings.push(WEB_WARNINGS.height(tree.page.measuredH));
+  if (cutNodes) warnings.push(WEB_WARNINGS.nodes(conv.nodes));
+  if (conv.missingImages > 0) warnings.push(WEB_WARNINGS.images(conv.missingImages));
+  if (conv.unknownFonts.size > 0) warnings.push(WEB_WARNINGS.fonts(conv.unknownFonts.size));
+  if (conv.gradients > 0) warnings.push(WEB_WARNINGS.gradients(conv.gradients));
+  if (conv.placeholders > 0) warnings.push(WEB_WARNINGS.placeholders(conv.placeholders));
+  if (conv.mixed > 0) warnings.push(WEB_WARNINGS.mixed(conv.mixed));
+  if (conv.transformed > 0) warnings.push(WEB_WARNINGS.transformed(conv.transformed));
+  if (tree.counts.pseudo > 0) warnings.push(WEB_WARNINGS.pseudo(tree.counts.pseudo));
+  const blocked = Number.isInteger(options.blocked) && options.blocked! > 0 ? options.blocked! : 0;
+  if (blocked > 0) warnings.push(WEB_WARNINGS.blocked(blocked));
+
+  return {
+    node,
+    warnings: warnings.slice(0, MAX_WEB_WARNINGS),
+    stats: {
+      nodes: conv.nodes,
+      texts: conv.texts,
+      images: conv.images,
+      svgs: conv.svgs,
+      placeholders: conv.placeholders,
+      skipped: conv.skipped,
+    },
+  };
+}
+
+/** Op `insert` del frame importado (un lote, un ⌘Z) en `parent` (o la raíz de la página con `null`), alias `web`. */
+export function webImportOp(
+  tree: WebTree,
+  options: WebImportOptions,
+  parent: string | null,
+): { op: Op; warnings: string[]; stats: WebImportResult["stats"] } {
+  const { node, warnings, stats } = webTreeToNode(tree, options);
+  return { op: { op: "insert", parent, node, as: "web" }, warnings, stats };
+}

@@ -1,9 +1,11 @@
-import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, FileUp, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Code2, Download, FileCode2, FilePlus2, FileUp, Globe, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KITS } from "../../core/library/kits.ts";
 import { locate } from "../../core/model/tree.ts";
 import { createDocument, openDocument, redo, undo } from "../services/net.ts";
 import { importJavFiles, isImportingJav, onImportingJav } from "../state/importJav.ts";
+import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport, subscribeWebImport } from "../state/webImport.ts";
+import { WebImportDialog } from "../features/import/WebImportDialog.tsx";
 import { useEditor } from "../state/store.ts";
 import { Popover } from "../ui/Popover.tsx";
 
@@ -144,6 +146,8 @@ export function TopBar() {
   const importing = useSyncExternalStore(onImportingJav, isImportingJav);
   const importInput = useRef<HTMLInputElement>(null);
   const importBlocked = !connected ? "Sin conexión con el servidor Jav" : importing ? "Ya se está importando un documento" : null;
+  const webRunning = useSyncExternalStore(subscribeWebImport, getWebImport).phase === "running";
+  const webBlocked = !connected ? OFFLINE_REASON : webRunning ? BUSY_REASON : null;
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-panel px-3">
@@ -208,6 +212,25 @@ export function TopBar() {
               <FileUp size={14} className="shrink-0 text-muted-hi" />
               <span className="min-w-0 flex-1 truncate">Importar…</span>
             </button>
+            <button
+              role="menuitem"
+              aria-disabled={webBlocked ? "true" : undefined}
+              data-tip={webBlocked ?? "Convierte una página web en capas de este documento"}
+              onClick={(e) => {
+                if (webBlocked) {
+                  e.preventDefault();
+                  return;
+                }
+                // El ítem se desmonta al cerrar: el foco volverá al disparador «Documento: …» del menú.
+                const trigger = e.currentTarget.closest('[role="menu"]')?.previousElementSibling;
+                close();
+                openWebImport(trigger instanceof HTMLElement ? trigger : null);
+              }}
+              className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg focus-visible:outline-offset-[-2px] ${webBlocked ? "cursor-not-allowed opacity-50" : "transition-colors duration-150 hover:bg-field motion-reduce:transition-none"}`}
+            >
+              <Globe size={14} className="shrink-0 text-muted-hi" />
+              <span className="min-w-0 flex-1 truncate">Importar web…</span>
+            </button>
           </div>
         )}
       </Popover>
@@ -228,6 +251,7 @@ export function TopBar() {
           if (files.length) void importJavFiles(files, "menu");
         }}
       />
+      <WebImportDialog />
       <Popover
         align="left"
         role="dialog"

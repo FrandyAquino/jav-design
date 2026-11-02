@@ -392,6 +392,8 @@ function buildMenu() {
       submenu: [
         { label: "Nuevo documento", accelerator: "CmdOrCtrl+N", click: run(newDocument) },
         { label: "Abrir…", accelerator: "CmdOrCtrl+O", click: run(openDialog) },
+        // Cadena fija, nada del usuario; sin preload ni IPC: el editor escucha el evento y abre su diálogo (spec 025 · D11).
+        { label: "Importar web…", click: () => void win?.webContents.executeJavaScript('window.dispatchEvent(new CustomEvent("jav:import-web"))').catch(() => {}) },
         { label: "Mostrar documentos en el Finder", click: () => void shell.openPath(docsDir) },
         { type: "separator" },
         { label: "Exportar selección a React…", accelerator: "Shift+CmdOrCtrl+E", click: run(exportReactToFolder) },

@@ -13,6 +13,11 @@ user-invocable: false
 
 El movimiento explica causa y efecto: de dónde viene algo, qué cambió, qué está vivo. Si no explica nada, sobra. Debe sentirse rápido y preciso, nunca "juguetón".
 
+## Diálogo de importar web (spec 025)
+
+- Entrada: fondo `animate-fade-in` + caja `animate-pop-in`, ambos con `motion-reduce:animate-none`; salida inmediata. «Selector CSS» aparece con `animate-fade-in motion-reduce:animate-none`, sin animar la altura.
+- El spinner `Loader2 animate-spin` del progreso **se mantiene** con reduced motion (es estado, no adorno); los segundos cambian sin animación y no se anuncian. Primario con `active:scale-[0.97]` solo sin reduced motion. Nada en el canvas: el encuadre del resultado usa `requestFit`. Verificado en `web-import-dialog-reduced` y `web-import-progress`.
+
 ## Tokens (src/editor/styles.css)
 | Token | Clase Tailwind | Uso |
 |---|---|---|
