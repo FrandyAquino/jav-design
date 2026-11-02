@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeKiwiMessage, decodeKiwiSchema, decodeUtf8, KIWI_LIMITS, KiwiError, type KiwiDefinition } from "../../../src/core/figma/kiwi.ts";
+import { ARRAY_WEIGHT, decodeKiwiMessage, decodeKiwiSchema, decodeUtf8, KIWI_LIMITS, KiwiError, OBJECT_WEIGHT, type KiwiDefinition } from "../../../src/core/figma/kiwi.ts";
 import { def, encodeFigMessage, encodeKiwiMessage, encodeKiwiSchema, enumDef, FIG_SCHEMA, KiwiWriter, sampleMessage } from "../../helpers/figFixtures.ts";
 
 const ALL: KiwiDefinition[] = [
@@ -196,13 +196,31 @@ test("KIWI_LIMITS.maxArray: 10 M pasa, 10 M + 1 falla", () => {
   assert.throws(() => one({ raw: new Uint8Array(KIWI_LIMITS.maxArray + 1) }), /máx\. 10000000/);
 });
 
-test("KIWI_LIMITS.maxValues (presupuesto de trabajo): el límite pasa, uno más falla", () => {
-  assert.equal(KIWI_LIMITS.maxValues, 30_000_000);
+test("KIWI_LIMITS.maxValues (presupuesto de trabajo con peso): el límite pasa, uno más falla", () => {
+  assert.equal(KIWI_LIMITS.maxValues, 4_000_000);
   const schema = decodeKiwiSchema(encodeKiwiSchema(ALL));
-  // Raíz (1) + 9 elementos = 10 valores.
+  // Raíz (objeto, OBJECT_WEIGHT) + lista (ARRAY_WEIGHT) + 9 elementos.
   const bytes = encodeKiwiMessage(ALL, "T", { list: [1, 2, 3, 4, 5, 6, 7, 8, 9] });
-  assert.doesNotThrow(() => decodeKiwiMessage(schema, "T", bytes, { ...KIWI_LIMITS, maxValues: 10 }));
-  assert.throws(() => decodeKiwiMessage(schema, "T", bytes, { ...KIWI_LIMITS, maxValues: 9 }), /valores/);
+  const cost = OBJECT_WEIGHT + ARRAY_WEIGHT + 9;
+  assert.doesNotThrow(() => decodeKiwiMessage(schema, "T", bytes, { ...KIWI_LIMITS, maxValues: cost }));
+  assert.throws(() => decodeKiwiMessage(schema, "T", bytes, { ...KIWI_LIMITS, maxValues: cost - 1 }), /valores/);
+});
+
+test("KIWI_LIMITS.maxValues: millones de objetos vacíos se cortan pronto (memoria acotada)", () => {
+  const schema = decodeKiwiSchema(encodeKiwiSchema([def("M", "MESSAGE", ["a:E[]"]), def("E", "MESSAGE", ["name:string"])]));
+  // 2 M de mensajes vacíos (1 byte cada uno): pesarían 8 M, el doble del presupuesto.
+  const n = 2_000_000;
+  const head = [1];
+  for (let v = n; ; v >>>= 7) {
+    if (v < 128) {
+      head.push(v);
+      break;
+    }
+    head.push((v & 127) | 128);
+  }
+  const bytes = new Uint8Array(head.length + n + 1);
+  bytes.set(head);
+  assert.throws(() => decodeKiwiMessage(schema, "M", bytes), /más de 4000000 valores/);
 });
 
 test("mensaje sintético de Figma: ida y vuelta con nombres de «Hechos»", () => {

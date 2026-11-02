@@ -20,8 +20,18 @@ export const KIWI_LIMITS = {
   maxDepth: 64,
   maxStringBytes: 1_048_576,
   maxArray: 10_000_000,
-  maxValues: 30_000_000,
+  /**
+   * Presupuesto de trabajo y memoria en «valores» con peso: primitivo 1, objeto `OBJECT_WEIGHT`, lista
+   * `ARRAY_WEIGHT` + sus elementos. Lo que pesa en el heap son los objetos (~200 B cada uno en V8): con 30 M
+   * valores planos un mensaje hostil de 30 MB llegaba a 5,7 GB; con 4 M y estos pesos, ≤ 1 M objetos (~200 MB).
+   */
+  maxValues: 4_000_000,
 } as const;
+
+/** Peso de un objeto (message o struct) en `maxValues`, contando ya el valor que lo contiene. */
+export const OBJECT_WEIGHT = 4;
+/** Peso de una lista (sin sus elementos) en `maxValues`. */
+export const ARRAY_WEIGHT = 2;
 
 export type KiwiLimits = { readonly [K in keyof typeof KIWI_LIMITS]: number };
 
@@ -355,8 +365,9 @@ class MessageDecoder {
     readonly defs: CDef[],
   ) {}
 
-  tick(): void {
-    if (++this.values > this.r.limits.maxValues) this.r.fail(`más de ${this.r.limits.maxValues} valores`);
+  tick(weight = 1): void {
+    this.values += weight;
+    if (this.values > this.r.limits.maxValues) this.r.fail(`más de ${this.r.limits.maxValues} valores`);
   }
 
   field(f: CField, depth: number): KiwiValue {
@@ -368,6 +379,7 @@ class MessageDecoder {
       this.r.pos += n;
       return view;
     }
+    this.tick(ARRAY_WEIGHT);
     const out: KiwiValue[] = [];
     for (let i = 0; i < n; i++) out.push(this.single(f.type, depth));
     return out;
@@ -396,6 +408,8 @@ class MessageDecoder {
 
   object(def: CDef, depth: number): KiwiRecord {
     if (depth > this.r.limits.maxDepth) this.r.fail(`profundidad mayor que ${this.r.limits.maxDepth}`);
+    // `single` ya contó 1 por el valor; el objeto pesa OBJECT_WEIGHT en total.
+    this.tick(OBJECT_WEIGHT - 1);
     const out = Object.create(null) as KiwiRecord;
     if (def.kind === STRUCT) {
       for (const f of def.fields) out[f.name] = this.field(f, depth);

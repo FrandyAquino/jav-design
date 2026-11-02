@@ -219,6 +219,27 @@ test("tras cancelar, una importación nueva espera a que la anterior limpie (nun
   for (const pid of ctx.pids()) assert.equal(alive(pid), false);
 });
 
+test("una nueva cancelada mientras espera a la que limpia no toma el candado: la siguiente en espera importa", async () => {
+  const ctx = cancelSetup({ slowKillMs: 300 });
+  const ac = new AbortController();
+  const first = ctx.importer.capture({ url: `${base}/`, device: "desktop" }, { signal: ac.signal });
+  first.catch(() => {});
+  await waitFor(ctx.navigated);
+  ac.abort();
+  const ac2 = new AbortController();
+  const second = ctx.importer.capture({ url: `${base}/`, device: "desktop" }, { signal: ac2.signal });
+  second.catch(() => {});
+  const third = ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {});
+  ac2.abort();
+  await assert.rejects(second, code("canceled"));
+  const res = await third;
+  assert.equal(JSON.parse(res.tree).v, 1);
+  await assert.rejects(first, code("canceled"));
+  assert.equal(ctx.atLaunch.length, 2, "la cancelada en espera no arrancó Chrome");
+  assert.deepEqual(readdirSync(ctx.tmpRoot), []);
+  for (const pid of ctx.pids()) assert.equal(alive(pid), false);
+});
+
 test("cancelar mientras arranca Chrome: el que llega tarde se mata antes de soltar el candado", async () => {
   const ctx = cancelSetup({ slowLaunchMs: 300 });
   const ac = new AbortController();
@@ -265,6 +286,25 @@ test("navegación de más de 20 s (acortado) → navTimeout", async () => {
   const ctx = setup({ hangNavigate: true }, { limits: { navMs: 200 } });
   await assert.rejects(ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {}), code("navTimeout"));
   assertCleaned(ctx);
+});
+
+test("si matar el navegador falla al limpiar, el motivo real (navTimeout) no se tapa", async () => {
+  n += 1;
+  const tmpRoot = mkdtempSync(join(dir, `root-${n}-`));
+  const path = writeFakeChrome(dir, { log: join(dir, `fake-${n}.log`), hangNavigate: true }, `fake-${n}.mjs`);
+  const importer = createWebImporter({
+    policy: createNetPolicy({ javPorts: () => [], allowPrivate: false, selfAddresses: () => [] }),
+    findChrome: () => path,
+    tmpRoot,
+    limits: { ...FAST, navMs: 200 },
+    launch: async (o) => {
+      const proc = await launchChrome(o);
+      const kill = proc.kill;
+      return { ...proc, kill: async () => (await kill(), Promise.reject(new Error("kill falló"))) };
+    },
+  });
+  await assert.rejects(importer.capture({ url: `${base}/`, device: "desktop" }, {}), code("navTimeout"));
+  assert.equal(importer.busy(), false);
 });
 
 test("el proceso falla al arrancar → crashed y sin perfil", async () => {

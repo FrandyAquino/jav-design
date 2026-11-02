@@ -438,7 +438,8 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       // Abortada mientras arrancaba: se espera (con tope) al proceso que llegue tarde y se mata aquí, para que
       // `done` no se resuelva con un Chrome vivo y la siguiente importación nunca conviva con él.
       const late = chrome ?? (launching ? await Promise.race([launching.catch(() => null), delay(limits.launchMs).then(() => null)]) : null);
-      await late?.kill();
+      // Un fallo al matarlo no debe tapar el motivo real de la importación.
+      await late?.kill().catch(() => {});
     }
   }
 
@@ -449,6 +450,8 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       if (disposed) throw err("busy", WEB_BUSY_ERROR);
       if (running && !(await waitForAborted())) throw err("busy", WEB_BUSY_ERROR);
       if (running || disposed) throw err("busy", WEB_BUSY_ERROR);
+      // Cancelada mientras esperaba a la anterior: no toma el candado.
+      if (hooks.signal?.aborted) throw err("canceled", "importación cancelada");
       running = true;
       let markIdle!: () => void;
       const idle = new Promise<void>((r) => (markIdle = r));

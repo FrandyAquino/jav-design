@@ -159,6 +159,107 @@ function isInside(tree: FigTree, key: string, ancestor: string): boolean {
   return false;
 }
 
+// ---------------------------------------------------------------------------
+// Ciclos de componentes
+
+/**
+ * Componente fuertemente conexo de cada `SYMBOL` en el grafo «el componente A contiene una instancia de B»
+ * (Tarjan iterativo, una vez por árbol). Dos componentes en el mismo grupo se contienen mutuamente.
+ */
+const SCC_CACHE = new WeakMap<FigTree, Map<string, number>>();
+
+function symbolTargets(tree: FigTree, inst: FigNodeProps): string[] {
+  const out: string[] = [];
+  for (const g of [inst.overriddenSymbolID, inst.symbolData?.symbolID]) {
+    if (!g) continue;
+    const k = figKey(g);
+    if (tree.byKey.get(k)?.type === "SYMBOL" && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
+function symbolComponents(tree: FigTree): Map<string, number> {
+  const cached = SCC_CACHE.get(tree);
+  if (cached) return cached;
+  const edges = new Map<string, string[]>();
+  for (const sym of tree.byKey.values()) {
+    if (sym.type !== "SYMBOL") continue;
+    const out = new Set<string>();
+    const seen = new Set<string>([sym.key]);
+    const stack = [...(tree.children.get(sym.key) ?? [])];
+    while (stack.length > 0) {
+      const n = stack.pop()!;
+      if (seen.has(n.key)) continue;
+      seen.add(n.key);
+      if (n.type === "INSTANCE") for (const t of symbolTargets(tree, n)) out.add(t);
+      for (const c of tree.children.get(n.key) ?? []) if (!seen.has(c.key)) stack.push(c);
+    }
+    edges.set(sym.key, [...out]);
+  }
+  const index = new Map<string, number>(), low = new Map<string, number>(), comp = new Map<string, number>();
+  const onStack = new Set<string>(), sccStack: string[] = [];
+  let counter = 0, comps = 0;
+  for (const start of edges.keys()) {
+    if (index.has(start)) continue;
+    const work: { key: string; i: number }[] = [{ key: start, i: 0 }];
+    index.set(start, counter);
+    low.set(start, counter++);
+    sccStack.push(start);
+    onStack.add(start);
+    while (work.length > 0) {
+      const top = work[work.length - 1]!;
+      const list = edges.get(top.key)!;
+      if (top.i < list.length) {
+        const next = list[top.i++]!;
+        if (!index.has(next)) {
+          index.set(next, counter);
+          low.set(next, counter++);
+          sccStack.push(next);
+          onStack.add(next);
+          work.push({ key: next, i: 0 });
+        } else if (onStack.has(next)) low.set(top.key, Math.min(low.get(top.key)!, index.get(next)!));
+        continue;
+      }
+      work.pop();
+      if (work.length > 0) {
+        const parent = work[work.length - 1]!.key;
+        low.set(parent, Math.min(low.get(parent)!, low.get(top.key)!));
+      }
+      if (low.get(top.key) === index.get(top.key)) {
+        for (;;) {
+          const k = sccStack.pop()!;
+          onStack.delete(k);
+          comp.set(k, comps);
+          if (k === top.key) break;
+        }
+        comps++;
+      }
+    }
+  }
+  SCC_CACHE.set(tree, comp);
+  return comp;
+}
+
+/**
+ * ¿La instancia mete a `sym` dentro de sí mismo? Sí si `sym` es un ancestro suyo o si, siguiendo las
+ * instancias de los componentes, `sym` vuelve a un componente que la contiene (mismo grupo conexo). Como
+ * `instance` real, expandirla no acabaría: se separa (y la separación está acotada en profundidad y nodos).
+ */
+export function cyclicInstance(tree: FigTree, inst: FigNode, sym: FigNode): boolean {
+  const comps = symbolComponents(tree);
+  const target = comps.get(sym.key);
+  const seen = new Set<string>();
+  let cur: FigNode | undefined = inst;
+  while (cur?.parentIndex) {
+    const p = figKey(cur.parentIndex.guid);
+    if (seen.has(p)) return true; // padres en ciclo: dato hostil, mejor separar
+    seen.add(p);
+    cur = tree.byKey.get(p);
+    if (cur?.type === "SYMBOL" && (cur.key === sym.key || (target !== undefined && comps.get(cur.key) === target))) return true;
+  }
+  return false;
+}
+
 /** Clave de override de Jav para `guidPath` dentro del componente `symKey`, y el nodo de Figma de destino. */
 function resolvePath(host: FaithfulHost, symKey: string, path: readonly FigGuid[]): { key: string; target: FigNode; type: string } | null {
   const segs: string[] = [];
@@ -264,6 +365,7 @@ export function faithfulInstance(host: FaithfulHost, inst: FigNode, warn: PaintC
   if (!sym) return null;
   const comp = host.converted(sym.key);
   if (!comp || comp.reusable !== true) return null;
+  if (cyclicInstance(host.tree, inst, sym)) return null;
   const a = inst.size, b = sym.size;
   if (!a || !b || Math.abs(a.x - b.x) > SIZE_TOLERANCE || Math.abs(a.y - b.y) > SIZE_TOLERANCE) return null;
   if (!sameVisuals(inst, sym)) return null;

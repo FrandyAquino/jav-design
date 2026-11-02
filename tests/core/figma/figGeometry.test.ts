@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commandsToPaths, geometryParts, geometryPath, toPathGeometry } from "../../../src/core/figma/figGeometry.ts";
+import { type BlobPaths, commandsToPaths, type FigGeometryPart, geometryParts, geometryPath, TOO_COMPLEX, toPathGeometry } from "../../../src/core/figma/figGeometry.ts";
 import { toFigNode, type KiwiValue, type WarningKey } from "../../../src/core/figma/figTypes.ts";
 import { cubicAt, segmentsOf } from "../../../src/core/model/path.ts";
 import { MAX_PATH_POINTS, MAX_SUBPATHS } from "../../../src/core/model/vector.ts";
@@ -124,7 +124,7 @@ test("geometryPath: reglas distintas → null (T3 hace un grupo con geometryPart
   const blobs = [blob(M(0, 0), L(1, 0), L(1, 1), Z), blob(M(2, 2), L(3, 2), L(3, 3), Z)];
   const n = node({ fillGeometry: [{ windingRule: "ODD", commandsBlob: 0 }, { windingRule: "NONZERO", commandsBlob: 1 }] });
   assert.equal(geometryPath(n, blobs, "fill"), null);
-  const parts = geometryParts(n, blobs, "fill")!;
+  const parts = geometryParts(n, blobs, "fill") as FigGeometryPart[];
   assert.deepEqual(parts.map((p) => p.fillRule), ["evenodd", "nonzero"]);
   assert.deepEqual(toPathGeometry(parts[1]!.paths, parts[1]!.fillRule)!.bounds, { x: 2, y: 2, w: 1, h: 1 });
 });
@@ -144,4 +144,25 @@ test("toPathGeometry: redondeo a 2 decimales y topes de puntos, subtrayectos y c
   assert.equal(toPathGeometry([{ points: [{ x: 0, y: 0 }, { x: 200_000, y: 1 }] }], "nonzero", warn), null);
   assert.deepEqual(keys, ["pathTooComplex", "pathTooComplex", "pathTooComplex"]);
   assert.equal(toPathGeometry([], "nonzero"), null);
+});
+
+test("geometryParts: un blob por encima de los topes se corta (TOO_COMPLEX) y geometryPath avisa pathTooComplex", () => {
+  const pts: [number, ...number[]][] = [M(0, 0)];
+  for (let i = 0; i < MAX_PATH_POINTS + MAX_SUBPATHS + 5; i++) pts.push(L(i % 100, i % 7));
+  const big = blob(...pts);
+  const n = node({ fillGeometry: [{ commandsBlob: 0 }] });
+  assert.equal(geometryParts(n, [big], "fill"), TOO_COMPLEX);
+  const keys: string[] = [];
+  assert.equal(geometryPath(n, [big], "fill", (k) => keys.push(k)), null);
+  assert.deepEqual(keys, ["pathTooComplex"]);
+});
+
+test("geometryParts: con caché cada blob se lee una vez por índice (también los ilegibles)", () => {
+  const cache: BlobPaths = new Map();
+  const blobs = [blob(M(0, 0), L(1, 0), L(1, 1), Z), new Uint8Array([7])];
+  const a = geometryParts(node({ fillGeometry: [{ commandsBlob: 0 }] }), blobs, "fill", cache) as FigGeometryPart[];
+  const b = geometryParts(node({ fillGeometry: [{ commandsBlob: 0 }] }), blobs, "fill", cache) as FigGeometryPart[];
+  assert.equal(a[0]!.paths, b[0]!.paths);
+  assert.equal(geometryParts(node({ fillGeometry: [{ commandsBlob: 1 }] }), blobs, "fill", cache), null);
+  assert.deepEqual([...cache.keys()].sort(), [0, 1]);
 });

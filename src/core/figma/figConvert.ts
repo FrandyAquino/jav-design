@@ -26,7 +26,7 @@ import {
   detachedFrameSource, effectiveNode, enterInstance, faithfulInstance, figName, symbolOf,
   type DetachScope, type FaithfulHost, MAX_INSTANCE_DEPTH,
 } from "./figComponents.ts";
-import { geometryParts, toPathGeometry, type FigGeometryPart } from "./figGeometry.ts";
+import { type BlobPaths, geometryParts, TOO_COMPLEX, toPathGeometry, type FigGeometryPart } from "./figGeometry.ts";
 import {
   EMPTY_INSTANCE_FILL, figColor, figPaintProps, figStrokeShape, figStrokes, type FigImages, type PaintContext,
 } from "./figPaints.ts";
@@ -143,6 +143,13 @@ class Converter implements FaithfulHost {
   private readonly deferred: Deferred[] = [];
   private readonly deferredByKey = new Map<string, Deferred>();
   private readonly instanceState = new Map<string, "resolving" | { symbolKey: string } | null>();
+  private readonly subtreeSizes = new Map<string, number>();
+  /** Componentes cuyo contenido se está copiando ahora (instancias separadas, de fuera a dentro). */
+  private readonly detaching = new Set<string>();
+  /** Geometrías ya leídas, por índice de blob (un blob se comparte entre nodos y copias de instancias). */
+  private readonly blobPaths: BlobPaths = new Map();
+  /** Instancias decidiéndose ahora mismo, una dentro de otra (`resolveInstance` → `isRealInstance`). */
+  private resolving = 0;
   private readonly budget: { chars: number };
 
   constructor(
@@ -182,6 +189,16 @@ class Converter implements FaithfulHost {
     return this.mode === "paste" ? undefined : this.freshId();
   }
 
+  /**
+   * Tamaño del subárbol de Figma (para los avisos de lo omitido), memorizado por clave: las copias de una
+   * instancia separada repiten claves y, sin memoria, cada fallo volvería a recorrer el mismo subárbol.
+   */
+  private sizeOf(fig: FigNode): number {
+    let n = this.subtreeSizes.get(fig.key);
+    if (n === undefined) this.subtreeSizes.set(fig.key, (n = subtreeSize(this.tree, fig, FIG_CONVERT_LIMITS.maxNodeChanges)));
+    return n;
+  }
+
   private get maxNodes(): number {
     return this.mode === "paste" ? FIG_CONVERT_LIMITS.maxPasteNodes : FIG_CONVERT_LIMITS.maxNodes;
   }
@@ -190,7 +207,7 @@ class Converter implements FaithfulHost {
   private take(fig: FigNode | null, k = 1): boolean {
     if (this.nodes + k > this.maxNodes) {
       if (this.mode === "paste") throw new FigImportError(FIG_CONVERT_ERRORS.tooManyPasteLayers);
-      this.warnings.add("nodesCapped", undefined, fig ? subtreeSize(this.tree, fig, FIG_CONVERT_LIMITS.maxNodeChanges) : k);
+      this.warnings.add("nodesCapped", undefined, fig ? this.sizeOf(fig) : k);
       return false;
     }
     this.nodes += k;
@@ -288,7 +305,7 @@ class Converter implements FaithfulHost {
 
   private convert(fig: FigNode, n: FigNode, env: Env): Out | null {
     if (env.depth > FIG_CONVERT_LIMITS.maxDepth) {
-      this.warnings.add("tooDeep", undefined, subtreeSize(this.tree, fig, FIG_CONVERT_LIMITS.maxNodeChanges));
+      this.warnings.add("tooDeep", undefined, this.sizeOf(fig));
       return null;
     }
     let node: Out | null;
@@ -499,17 +516,22 @@ class Converter implements FaithfulHost {
    * o sesgo en la matriz, la parte lineal se hornea en los puntos.
    */
   private vector(fig: FigNode, n: FigNode, env: Env, boolean: boolean, quiet = false): Out | null {
-    let parts: FigGeometryPart[] | null = null;
+    let read: ReturnType<typeof geometryParts> = null;
     let fromStroke = false;
-    if ((n.fillGeometry?.length ?? 0) > 0) {
-      parts = geometryParts(n, this.blobs, "fill");
-      if (!parts && !quiet) this.warn("unreadable");
-    } else if ((n.strokeGeometry?.length ?? 0) > 0) {
-      parts = geometryParts(n, this.blobs, "stroke");
-      fromStroke = !!parts;
-      if (!parts && !quiet) this.warn("unreadable");
-    } else if (!quiet) this.warn("unreadable");
-    if (!parts) return null;
+    if ((n.fillGeometry?.length ?? 0) > 0) read = geometryParts(n, this.blobs, "fill", this.blobPaths);
+    else if ((n.strokeGeometry?.length ?? 0) > 0) {
+      read = geometryParts(n, this.blobs, "stroke", this.blobPaths);
+      fromStroke = Array.isArray(read);
+    }
+    if (read === TOO_COMPLEX) {
+      this.warn("pathTooComplex");
+      return null;
+    }
+    if (!read) {
+      if (!quiet) this.warn("unreadable");
+      return null;
+    }
+    let parts: FigGeometryPart[] = read;
 
     const m = parentMatrix(n);
     const rigid = isRigid(m);
@@ -608,11 +630,17 @@ class Converter implements FaithfulHost {
   private detach(fig: FigNode, n: FigNode, env: Env, into: Out | undefined, warnDetached: boolean): Out | null {
     const depth = (env.scope?.depth ?? 0) + 1;
     const sym = depth <= MAX_INSTANCE_DEPTH ? symbolOf(this.tree, n) : null;
-    if (!sym) return this.emptyInstance(fig, n, env, into);
+    // Un componente que reaparece dentro de su propia copia separada es un ciclo: hueco vacío, no otra copia.
+    if (!sym || this.detaching.has(sym.key)) return this.emptyInstance(fig, n, env, into);
     if (warnDetached) this.warn("instanceDetached");
     const src = detachedFrameSource(sym, n);
     const scope = enterInstance(env.scope, fig, n);
-    return this.frame(fig, src, env, childrenOf(this.tree, sym), scope, into);
+    this.detaching.add(sym.key);
+    try {
+      return this.frame(fig, src, env, childrenOf(this.tree, sym), scope, into);
+    } finally {
+      this.detaching.delete(sym.key);
+    }
   }
 
   private emptyInstance(fig: FigNode, n: FigNode, env: Env, into: Out | undefined): Out | null {
@@ -636,8 +664,17 @@ class Converter implements FaithfulHost {
     const state = this.instanceState.get(d.fig.key);
     if (state === "resolving") return null;
     if (state !== undefined) return state;
+    // La cascada (overrides que atraviesan instancias anidadas) va como mucho MAX_INSTANCE_DEPTH niveles: más
+    // hondo, quien pregunta la trata como no real y se separa; esta se decide después, desde fuera.
+    if (this.resolving >= MAX_INSTANCE_DEPTH) return null;
     this.instanceState.set(d.fig.key, "resolving");
-    const res = faithfulInstance(this, d.n, this.warn);
+    this.resolving++;
+    let res: ReturnType<typeof faithfulInstance>;
+    try {
+      res = faithfulInstance(this, d.n, this.warn);
+    } finally {
+      this.resolving--;
+    }
     if (res) {
       d.node.type = "instance";
       d.node.ref = res.ref;

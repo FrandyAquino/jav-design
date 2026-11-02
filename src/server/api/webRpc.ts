@@ -329,6 +329,7 @@ export function createWebRpc(deps: WebRpcDeps) {
       if (typeof space?.x === "number" && Number.isFinite(space.x)) x = space.x;
       if (typeof space?.y === "number" && Number.isFinite(space.y)) y = space.y;
     }
+    hooks.signal?.throwIfAborted();
     const width = customWidth ?? WEB_DEVICES[device].width;
     const name = webImportName(target.host, device, width, selector);
     const blocked = Number.isInteger(capture.blocked) && capture.blocked > 0 ? capture.blocked : 0;
@@ -347,6 +348,8 @@ export function createWebRpc(deps: WebRpcDeps) {
     const params: Params = { ops: [{ ...op, as: ALIAS }], intent: IMPORT_WEB_LABEL, agent };
     if (docId) params.docId = docId;
     let result: { bindings?: Record<string, string> };
+    // Cancelada durante `findSpace` o la conversión: nada entra en el documento.
+    hooks.signal?.throwIfAborted();
     try {
       result = (await batch(params)) as { bindings?: Record<string, string> };
     } catch (e) {

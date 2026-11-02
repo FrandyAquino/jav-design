@@ -361,6 +361,23 @@ test("un error del lote que cite texto de la página se devuelve genérico", asy
   await rejects(() => plain.http.importWeb({ url: "localhost:3000" }), 'No se pudo importar la web: el nodo "caja" no existe');
 });
 
+test("cancelada durante findSpace: no se llama al lote ni entra nada en el documento", async () => {
+  const ac = new AbortController();
+  let batches = 0;
+  const web = make(fakeImporter(), {
+    batch: async (p) => (batches++, rpc.batch!(p)),
+    findSpace: async (p) => {
+      const space = await rpc.findSpace!(p);
+      ac.abort();
+      return space;
+    },
+  });
+  const before = await rootIds();
+  await assert.rejects(() => web.runWebImport({ url: "localhost:3000", agent: "Jav Agent" }, { signal: ac.signal }), (e: unknown) => e instanceof Error && e.name === "AbortError");
+  assert.equal(batches, 0);
+  assert.deepEqual(await rootIds(), before);
+});
+
 test("el Crítico de solo lectura del RPC real también se rechaza por readOnlyOf antes de capturar", async () => {
   const importer = fakeImporter();
   const web = make(importer, { runner: runnerOf({ readOnly: new Set(["Juez"]) }) });
