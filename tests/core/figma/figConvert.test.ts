@@ -204,7 +204,9 @@ test("VECTOR: fillGeometry, strokeGeometry relleno con el borde, varias reglas ‚
     n("VECTOR", 1, "a", { fillGeometry: [{ windingRule: "ODD", commandsBlob: 0 }], fillPaints: [solid()], transform: T(5, 5) }),
     n("VECTOR", 1, "b", { strokeGeometry: [{ windingRule: "NONZERO", commandsBlob: 1 }], strokePaints: [solid({ r: 0, g: 0, b: 1, a: 1 })] }),
     n("VECTOR", 1, "c", { fillGeometry: [{ windingRule: "ODD", commandsBlob: 0 }, { windingRule: "NONZERO", commandsBlob: 1 }] }),
-    n("VECTOR", 1, "d", {}),
+    n("VECTOR", 1, "d", { fillPaints: [solid()] }),
+    // Sin relleno ni borde visibles Figma no guarda geometr√≠a: es invisible y se omite sin aviso.
+    n("VECTOR", 1, "f", { fillPaints: [{ ...solid(), visible: false }] }),
     n("BOOLEAN_OPERATION", 1, "e", { fillGeometry: [{ commandsBlob: 0 }] }, 40),
     n("RECTANGLE", 40, "a"),
   ], { blobs: [SQUARE, TRI] });

@@ -36,10 +36,10 @@ test("ni Figma ni ZIP (PNG, vacío, texto) → «no es un archivo de Figma»", (
   fails(() => readFigCanvas(zipFile([])), FIG_ERRORS.notFig);
 });
 
-test("más de 100 MB → «pesa más de 100 MB» sin leer", () => {
+test("más de 256 MB → «pesa más de 256 MB» sin leer", () => {
   const big = new Uint8Array(FIG_LIMITS.maxFileBytes + 1);
   big.set(raw("fig-kiwi"));
-  fails(() => readFigFile(big), "pesa más de 100 MB");
+  fails(() => readFigFile(big), "pesa más de 256 MB");
 });
 
 test("ZIP sin canvas.fig (o fuera de la raíz) → «no es un archivo de Figma (falta canvas.fig)»", () => {
@@ -87,9 +87,9 @@ test("bomba sin declarar: mensaje deflate de 200 MB + 1 → «descomprimido ocup
   fails(() => readFigFile(canvasFromChunks([schema(), compress(zeros, "deflate", 1)])), "descomprimido ocupa más de 200 MB");
 });
 
-test("canvas.fig que declara más de 100 MB en el ZIP → se corta antes de leer", () => {
+test("canvas.fig que declara más de 200 MB en el ZIP → se corta antes de leer", () => {
   const canvas = figCanvas(sampleMessage());
-  fails(() => readFigFile(zipFile([{ name: "canvas.fig", data: canvas, method: "deflate", size: FIG_LIMITS.maxCanvasBytes + 1 }])), "descomprimido ocupa más de 100 MB");
+  fails(() => readFigFile(zipFile([{ name: "canvas.fig", data: canvas, method: "deflate", size: FIG_LIMITS.maxCanvasBytes + 1 }])), "descomprimido ocupa más de 200 MB");
 });
 
 test("zstd con diccionario → «usa una compresión que no se admite (diccionario zstd)»", () => {

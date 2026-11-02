@@ -8373,7 +8373,7 @@ function states026(): Record<string, ShotState> {
     after: after026,
   },
   "fig-import-error": {
-    about: "Por el input, uno a uno: FigJam (-alert), Slides, ZIP sin canvas.fig, ZIP64, canvas.fig con Kiwi truncado, bomba zstd (marco que declara 1 GB) y .fig de 100 MB + 1 byte: cada uno con su motivo exacto («No se pudo importar «x.fig»: …»), en un único role=alert, sin doc:import y sin cambiar el documento activo",
+    about: "Por el input, uno a uno: FigJam (-alert), Slides, ZIP sin canvas.fig, ZIP64, canvas.fig con Kiwi truncado, bomba zstd (marco que declara 1 GB) y .fig de 256 MB + 1 byte: cada uno con su motivo exacto («No se pudo importar «x.fig»: …»), en un único role=alert, sin doc:import y sin cambiar el documento activo",
     timeout: 150_000,
     run: async (p) => {
       const NAME = "fig-import-error";
@@ -8388,7 +8388,7 @@ function states026(): Record<string, ShotState> {
         { file: { name: "zip64.fig", fx: "zip64" }, reason: f.reasons.zip64! },
         { file: { name: "truncado.fig", fx: "truncated" }, reason: f.reasons.truncated! },
         { file: { name: "bomba.fig", fx: "bomb" }, reason: f.reasons.bomb! },
-        { file: { name: "enorme.fig", size: 100 * 1024 * 1024 + 1, head: "fig-kiwi" }, reason: "pesa más de 100 MB" },
+        { file: { name: "enorme.fig", size: 256 * 1024 * 1024 + 1, head: "fig-kiwi" }, reason: "pesa más de 256 MB" },
       ];
       for (const c of cases) {
         await clearNotices024(p);

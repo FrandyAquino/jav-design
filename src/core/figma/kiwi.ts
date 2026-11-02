@@ -21,11 +21,16 @@ export const KIWI_LIMITS = {
   maxStringBytes: 1_048_576,
   maxArray: 10_000_000,
   /**
-   * Presupuesto de trabajo y memoria en «valores» con peso: primitivo 1, objeto `OBJECT_WEIGHT`, lista
-   * `ARRAY_WEIGHT` + sus elementos. Lo que pesa en el heap son los objetos (~200 B cada uno en V8): con 30 M
-   * valores planos un mensaje hostil de 30 MB llegaba a 5,7 GB; con 4 M y estos pesos, ≤ 1 M objetos (~200 MB).
+   * Presupuesto de trabajo en «valores» con peso: primitivo 1, objeto `OBJECT_WEIGHT`, lista `ARRAY_WEIGHT` +
+   * sus elementos. Medido con .fig reales de UI kits (spec 026, prueba manual): de 6 M a 17 M valores con peso
+   * (0,4 por byte del mensaje); 24 M deja margen.
    */
-  maxValues: 4_000_000,
+  maxValues: 24_000_000,
+  /**
+   * Lo que pesa en el heap son los objetos (~200 B cada uno en V8): un mensaje hostil de objetos vacíos (1 byte
+   * cada uno) pedía 5,7 GB. Los .fig reales medidos traen hasta 2,3 M objetos; 3 M acota el peor caso.
+   */
+  maxObjects: 3_000_000,
 } as const;
 
 /** Peso de un objeto (message o struct) en `maxValues`, contando ya el valor que lo contiene. */
@@ -239,20 +244,22 @@ class Reader {
     return { hi, lo };
   }
 
-  uint64(): number {
-    const at = this.pos;
+  // Los .fig reales traen enteros de 64 bits fuera de MAX_SAFE_INTEGER (ids internos que la conversión no usa):
+  // en vez de fallar se devuelven exactos como texto decimal.
+  uint64(): number | string {
     const { hi, lo } = this.wide();
-    if (hi > Math.floor((MAX_SAFE - lo) / TWO_28)) this.fail("uint64 fuera de Number.MAX_SAFE_INTEGER", at);
+    if (hi > Math.floor((MAX_SAFE - lo) / TWO_28)) return (BigInt(hi) * BigInt(TWO_28) + BigInt(lo)).toString();
     return hi * TWO_28 + lo;
   }
 
-  int64(): number {
-    const at = this.pos;
+  int64(): number | string {
     const { hi, lo } = this.wide();
-    if (hi > 2 ** 26) this.fail("int64 fuera de Number.MAX_SAFE_INTEGER", at);
     const mag = hi * 2 ** 27 + Math.floor(lo / 2);
     const odd = lo % 2 === 1;
-    if (mag > (odd ? MAX_SAFE - 1 : MAX_SAFE)) this.fail("int64 fuera de Number.MAX_SAFE_INTEGER", at);
+    if (hi > 2 ** 26 || mag > (odd ? MAX_SAFE - 1 : MAX_SAFE)) {
+      const n = BigInt(hi) * BigInt(TWO_28) + BigInt(lo);
+      return ((n >> 1n) ^ -(n & 1n)).toString();
+    }
     return odd ? -mag - 1 : mag;
   }
 
@@ -360,6 +367,7 @@ export function decodeKiwiSchema(bytes: Uint8Array, limits: KiwiLimits = KIWI_LI
 
 class MessageDecoder {
   values = 0;
+  objects = 0;
   constructor(
     readonly r: Reader,
     readonly defs: CDef[],
@@ -410,6 +418,7 @@ class MessageDecoder {
     if (depth > this.r.limits.maxDepth) this.r.fail(`profundidad mayor que ${this.r.limits.maxDepth}`);
     // `single` ya contó 1 por el valor; el objeto pesa OBJECT_WEIGHT en total.
     this.tick(OBJECT_WEIGHT - 1);
+    if (++this.objects > this.r.limits.maxObjects) this.r.fail(`más de ${this.r.limits.maxObjects} objetos`);
     const out = Object.create(null) as KiwiRecord;
     if (def.kind === STRUCT) {
       for (const f of def.fields) out[f.name] = this.field(f, depth);
