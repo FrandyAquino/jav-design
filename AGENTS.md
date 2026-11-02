@@ -63,7 +63,7 @@ src/
     services/    Red (WebSocket), capturas, adjuntos.
                  Spec 026: worker de Figma (`figWorker.ts`: convierte fuera del hilo de React, sin store, socket ni red), su cliente (`figClient.ts`: un worker por trabajo, `ArrayBuffer` transferido, 60 s y `terminate()`) e imágenes del `.fig` (`figImages.ts`: `data:` ≤ 3 MB o recompresión a WebP con `OffscreenCanvas`).
     ui/          Primitivas reutilizables: Popover, Tooltip, ResizeHandle, fields.
-    lib/         Utilidades puras del editor (dom, doc, iconos del canvas).
+    lib/         Utilidades puras del editor (dom, doc, iconos del canvas). Spec 029: `slides.ts` (diapositivas = frames raíz visibles de la página, en orden de capas; sin dato en el documento).
 tests/         Réplica de src/ (tests/core/model/pages.test.ts prueba src/core/model/pages.ts) y de scripts/factory/.
 desktop/       Proceso principal de Electron.
 scripts/       Herramientas de desarrollo (capturas, smoke, benchmarks, build de escritorio).
