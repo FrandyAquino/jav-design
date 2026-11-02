@@ -7,6 +7,7 @@ import { disallowedGroupKeys, groupPropProblem } from "./group.ts";
 import { isPathDataError, parsePathData } from "./path.ts";
 import { disallowedVectorKeys, MAX_COORD, MAX_PATH_DATA, MAX_PATH_POINTS, MAX_POINT_COUNT, MAX_SUBPATHS, MIN_INNER_RADIUS, MIN_POINT_COUNT, pathPointTotal, vectorPropProblem } from "./vector.ts";
 import { walk } from "./tree.ts";
+import { breakComponentCycles, componentCycleMessage, componentCycles } from "./componentCycles.ts";
 import { isValidCrop } from "./crop.ts";
 import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withoutMask } from "./mask.ts";
 import { BLEND_MODES } from "./types.ts";
@@ -773,6 +774,8 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     node.children?.forEach(visit);
   };
   for (const page of pages) if (Array.isArray(page.children)) page.children.forEach(visit);
+  // Antes que los slots: la instancia que cierra un ciclo pasa a frame y sus hijos pierden `slotOf`.
+  dropped.push(...breakComponentCycles(pages));
   for (const page of pages) if (Array.isArray(page.children)) repairSlots(page.children, null, dropped);
   return dropped;
 }
@@ -1051,5 +1054,7 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
       if (pageIds.has(n.id)) throw new JavValidationError(`${pageIds.get(n.id)}: el id de página "${n.id}" ya lo usa un nodo`);
     });
   }
+  const cycle = componentCycles(doc.pages)[0];
+  if (cycle) throw new JavValidationError(`${where}: ${componentCycleMessage(cycle)}`);
   return doc;
 }

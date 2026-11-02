@@ -78,19 +78,60 @@ const INSTANCE_PROPS: (keyof NodeProps)[] = [
 /** Props de la raíz del componente que describen su sitio en *su* padre: la instancia no las hereda. */
 const NOT_INHERITED: (keyof NodeProps)[] = ["absolute", "constraintX", "constraintY"];
 
+/** Instancias anidadas como mucho dentro de una expansión. */
+export const MAX_INSTANCE_DEPTH = 8;
+/**
+ * Nodos clonados como mucho por expansión raíz (incluidas todas sus anidadas). Un componente con varias
+ * instancias de otro que a su vez tiene varias crece de forma exponencial con la profundidad: sin tope, una
+ * sola instancia de un documento hostil congela el hilo principal.
+ */
+export const MAX_EXPANDED_NODES = 20_000;
+
+interface ExpandBudget {
+  /** Nodos que aún se pueden clonar. */
+  left: number;
+  /** Componentes que se están expandiendo (los de fuera): uno que se repite es un ciclo. */
+  chain: Set<string>;
+}
+
+/**
+ * Hueco inerte para una anidada que no se expande (ciclo, profundidad o presupuesto): un `frame` sin `ref`
+ * ni hijos, para que ningún render la vuelva a expandir por su cuenta.
+ */
+function inertInstance(n: JavNode): JavNode {
+  const { ref: _ref, overrides: _overrides, children: _children, ...rest } = n;
+  return { ...rest, type: "frame" };
+}
+
 /**
  * Expande una instancia en un árbol concreto. Los ids internos quedan como
- * `instancia/idOriginal`, que es la forma de apuntar a un override.
+ * `instancia/idOriginal`, que es la forma de apuntar a un override. Acotada en profundidad
+ * (`MAX_INSTANCE_DEPTH`), en nodos (`MAX_EXPANDED_NODES` por llamada raíz) y contra ciclos de `ref`
+ * (el modelo ya los rechaza; esto es defensa en profundidad).
  */
 export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0): JavNode | null {
-  if (depth > 8 || !inst.ref) return null;
+  return expand(doc, inst, depth, { left: MAX_EXPANDED_NODES, chain: new Set() });
+}
+
+function expand(doc: JavDocument, inst: JavNode, depth: number, budget: ExpandBudget): JavNode | null {
+  if (depth > MAX_INSTANCE_DEPTH || !inst.ref) return null;
   const comp = locate(doc, inst.ref)?.node;
   if (!comp || !comp.reusable) return null;
+  if (budget.chain.has(comp.id) || budget.left <= 0) return null;
 
   const prefix = inst.id;
   const cloneTree = (node: JavNode): JavNode => {
+    budget.left--;
     const copy: JavNode = { ...node, id: `${prefix}/${node.id}` };
-    if (node.children) copy.children = node.children.map(cloneTree);
+    if (node.children) {
+      // Sin presupuesto, el resto del subárbol no se clona (queda vacío).
+      const kids: JavNode[] = [];
+      for (const c of node.children) {
+        if (budget.left <= 0) break;
+        kids.push(cloneTree(c));
+      }
+      copy.children = kids;
+    }
     return copy;
   };
   const root = cloneTree(comp);
@@ -104,19 +145,23 @@ export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0): JavN
   if (inst.theme && comp.theme) root.theme = { ...comp.theme, ...inst.theme };
 
   // Las instancias anidadas se expanden ya, para que los overrides alcancen cualquier nivel.
+  budget.chain.add(comp.id);
   const expandNested = (nodes: JavNode[] | undefined) => {
     if (!nodes) return;
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (n.type === "instance") {
-        const expanded = expandInstance(doc, { ...n }, depth + 1);
+        const blocked = depth + 1 > MAX_INSTANCE_DEPTH || budget.left <= 0 || (n.ref !== undefined && budget.chain.has(n.ref));
+        const expanded = blocked ? null : expand(doc, { ...n }, depth + 1, budget);
         if (expanded) nodes[i] = expanded;
+        else if (blocked) nodes[i] = inertInstance(n);
       } else {
         expandNested(n.children);
       }
     }
   };
   expandNested(root.children);
+  budget.chain.delete(comp.id);
 
   for (const [key, patch] of Object.entries(inst.overrides ?? {})) {
     const targetId = `${prefix}/${key}`;

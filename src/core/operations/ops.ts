@@ -13,6 +13,7 @@ import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
 import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPropProblem } from "../model/vector.ts";
 import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.ts";
 import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
+import { componentCycleMessage, componentCycles } from "../model/componentCycles.ts";
 
 /**
  * Operaciones de diseño. Un id que empieza por `@` apunta a un alias creado
@@ -116,6 +117,13 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     const comp = locate(doc, id)?.node;
     if (!comp) throw new JavOpError(opIndex, `componente "${id}" no existe`);
     if (!comp.reusable) throw new JavOpError(opIndex, `"${id}" no es un componente (reusable: true)`);
+  }
+  // Un componente no puede contenerse a sí mismo (directa o indirectamente): expandirlo no acabaría.
+  // Se mira el documento entero porque también lo crean `move`, `update` de `reusable` o `duplicate`.
+  const cycle = componentCycles(doc.pages)[0];
+  if (cycle) {
+    const at = ctx.marked.get(cycle.instanceId) ?? ctx.marked.get(cycle.component) ?? ctx.opIndex;
+    throw new JavOpError(at, componentCycleMessage(cycle));
   }
   // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
   checkThemes(doc, ctx);

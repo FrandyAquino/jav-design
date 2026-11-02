@@ -32,6 +32,8 @@ export type FigWorkerResponse =
 
 /** Motivo del documento convertido que no cabe en un `doc:import`. */
 export const REASON_DOC_TOO_BIG = "el documento convertido es demasiado grande (más de 24 MB)";
+/** Motivo del pegado cuyo `insert` no cabe en un mensaje del socket (que cierra a 25 MB). */
+export const REASON_PASTE_TOO_BIG = "lo copiado es demasiado grande para pegarlo (más de 24 MB); copia menos capas o importa el archivo .fig";
 const NAME_MAX = 120;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 
@@ -42,6 +44,15 @@ export function figDocName(fileName: string, metaName?: string): string {
     return line.length > NAME_MAX ? `${line.slice(0, NAME_MAX - 1)}…` : line;
   };
   return clean(metaName ?? "") || clean(fileName.replace(/\.[^./\\]+$/, "")) || "Figma";
+}
+
+/**
+ * ¿El `insert` de este nodo pasa de `max` (24 MB) serializado? Se mide la op tal cual viaja (los ids nuevos
+ * que pone el editor apenas cambian el tamaño; el margen hasta los 25 MB del socket los cubre).
+ */
+export function pasteTooBig(node: NodeInput, max: number = FIG_CONVERT_LIMITS.maxDocChars): boolean {
+  const json = JSON.stringify({ op: "insert", parent: null, node });
+  return json.length > max || new TextEncoder().encode(json).byteLength > max;
 }
 
 /** Solo el motivo de los errores conocidos; cualquier otra excepción es «datos ilegibles» (sin detalles internos). */
@@ -72,6 +83,7 @@ export async function runFigJob(req: FigWorkerRequest, recompress: Recompress = 
     const clip = readFigmaClipboard(req.html);
     if (!clip) return { id, ok: false, error: FIG_PASTE_ERRORS.unreadable };
     const res = figToPasteNode(clip.message, req.at);
+    if (pasteTooBig(res.node)) return { id, ok: false, error: REASON_PASTE_TOO_BIG };
     return { id, ok: true, kind: "paste", node: res.node, warnings: res.warnings, nodes: res.nodes };
   } catch (err) {
     return { id, ok: false, error: reasonOf(err, FIG_PASTE_ERRORS.unreadable) };

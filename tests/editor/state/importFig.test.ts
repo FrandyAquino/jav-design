@@ -10,11 +10,11 @@ import {
   FIG_WORKER_TIMEOUT_MS, REASON_TIMEOUT, convertFigFile, convertFigPaste, setFigWorkerFactory, type WorkerLike,
 } from "../../../src/editor/services/figClient.ts";
 import { FIG_IMAGE_LIMITS, prepareFigImages, prepareImage, type Recompress } from "../../../src/editor/services/figImages.ts";
-import { REASON_DOC_TOO_BIG, figDocName, runFigJob, type FigWorkerRequest } from "../../../src/editor/services/figWorker.ts";
+import { REASON_DOC_TOO_BIG, REASON_PASTE_TOO_BIG, figDocName, pasteTooBig, runFigJob, type FigWorkerRequest } from "../../../src/editor/services/figWorker.ts";
 import type { ImportedDocument } from "../../../src/editor/services/net.ts";
 import {
   MAX_FIG_FILE_BYTES, PASTE_INTENT, convertingMessage, countInputNodes, documentsSummary, ignoredDocumentsMessage,
-  importFigFile, pasteErrorMessage, pasteFigma, pasteToast, pastedFigmaHtml, planFigPaste, splitFigFiles,
+  REASON_PASTE_MOVED, importFigFile, pasteErrorMessage, pasteFigma, pasteToast, pastedFigmaHtml, planFigPaste, splitFigFiles,
   type DocumentDone, type FigFileLike,
 } from "../../../src/editor/state/importFig.ts";
 import { REASON_OFFLINE } from "../../../src/editor/state/importJav.ts";
@@ -310,6 +310,55 @@ test("pasteFigma: error → aviso rojo y nada se envía; sin documento no hace n
   await pasteFigma("html", { x: 0, y: 0 }, async () => Promise.reject(new Error(FIG_PASTE_ERRORS.unreadable)));
   assert.equal(useEditor.getState().error, `No se pudo pegar desde Figma: ${FIG_PASTE_ERRORS.unreadable}`);
   assert.deepEqual(useToasts.getState().toasts, []);
+});
+
+test("pasteFigma: si cambian el documento o la página mientras se convierte, no inserta y lo dice", async () => {
+  const node = (): NodeInput => ({ type: "rect", name: "Caja", x: 0, y: 0, width: 10, height: 10 }) as NodeInput;
+  for (const change of [{ docId: "otro" }, { pageId: "otra" }]) {
+    useEditor.setState({ doc: blankDocument("Actual"), docId: "doc-a", pageId: "page-a", error: null, selection: [], tool: "rect" });
+    useToasts.setState({ toasts: [] });
+    await pasteFigma("html", { x: 0, y: 0 }, async () => {
+      useEditor.setState(change);
+      return { node: node(), warnings: [], nodes: 1 };
+    });
+    assert.equal(useEditor.getState().error, pasteErrorMessage(REASON_PASTE_MOVED));
+    assert.equal(useEditor.getState().error, "No se pudo pegar desde Figma: cambiaste de documento o de página mientras se convertía; vuelve a pegar");
+    assert.deepEqual(useEditor.getState().selection, [], "no se seleccionó nada pegado");
+    assert.equal(useEditor.getState().tool, "rect");
+    assert.deepEqual(useToasts.getState().toasts, []);
+  }
+});
+
+test("pasteFigma: el punto se redondea a enteros antes de convertir", async () => {
+  useEditor.setState({ doc: blankDocument("Actual"), error: null });
+  let seen: { x: number; y: number } | null = null;
+  await pasteFigma("html", { x: 1004.65, y: -20.5 }, async (_html, at) => {
+    seen = at;
+    throw new Error("parar");
+  });
+  assert.deepEqual(seen, { x: 1005, y: -20 });
+});
+
+test("oneLine quita también los C1 (\\u0080-\\u009f), como el worker", () => {
+  assert.equal(pasteErrorMessage("a\u0085b\u009bc\u0080d"), "No se pudo pegar desde Figma: a b c d");
+});
+
+test("pasteTooBig / worker: el insert pegado de más de 24 MB serializado se rechaza con motivo exacto", async () => {
+  assert.equal(REASON_PASTE_TOO_BIG, "lo copiado es demasiado grande para pegarlo (más de 24 MB); copia menos capas o importa el archivo .fig");
+  const n = { type: "text", name: "ñññ", text: "ñ".repeat(100) } as NodeInput;
+  const chars = JSON.stringify({ op: "insert", parent: null, node: n }).length;
+  const bytes = new TextEncoder().encode(JSON.stringify({ op: "insert", parent: null, node: n })).byteLength;
+  assert.equal(pasteTooBig(n, bytes), false);
+  assert.equal(pasteTooBig(n, chars - 1), true, "en caracteres");
+  assert.equal(pasteTooBig(n, bytes - 1), true, "en bytes UTF-8 aunque quepa en caracteres");
+  assert.equal(pasteTooBig(n), false);
+  // Pasa por el worker: 1300 textos de 20 000 caracteres (bajo el tope de capas, ~26 MB de JSON).
+  const b = new FigBuilder();
+  const page = b.page("P");
+  const text = "a".repeat(20_000);
+  for (let i = 0; i < 1300; i++) b.add(page, "TEXT", { name: "T", size: { x: 40, y: 40 }, transform: matrix(0, 0), fillPaints: [solid(0, 0, 0)], textData: { characters: text } });
+  const res = await runFigJob({ id: 9, kind: "paste", html: pasteHtml(b.message()), at: { x: 0, y: 0 } });
+  assert.deepEqual(res, { id: 9, ok: false, error: REASON_PASTE_TOO_BIG });
 });
 
 /** WebSocket falso para `connect()`: guarda lo enviado. */

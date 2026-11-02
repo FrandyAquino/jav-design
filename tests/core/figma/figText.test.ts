@@ -54,6 +54,14 @@ test("lineHeight en píxeles, porcentaje, crudo y automático", () => {
   assert.equal(run(text({})).props.lineHeight, undefined);
 });
 
+test("lineHeight > 0 que redondea a 0 se omite (validateDocument exige > 0)", () => {
+  const lh = (v: KiwiValue) => run(text({ lineHeight: v })).props.lineHeight;
+  assert.equal(lh({ value: 0.0001, units: "RAW" }), undefined);
+  assert.equal(lh({ value: 0.001, units: "PIXELS" }), undefined);
+  assert.equal(lh({ value: 0.04, units: "PERCENT" }), undefined);
+  assert.equal(lh({ value: 0.001, units: "RAW" }), 0.001);
+});
+
 test("letterSpacing en píxeles y en porcentaje del tamaño", () => {
   const ls = (v: KiwiValue) => run(text({ letterSpacing: v })).props.letterSpacing;
   assert.equal(ls({ value: 1.5, units: "PIXELS" }), 1.5);

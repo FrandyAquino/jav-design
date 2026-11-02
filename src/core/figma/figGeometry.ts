@@ -22,6 +22,17 @@ const SAME = 1e-6;
  * lineal en el tamaño del blob.
  */
 export function commandsToPaths(blob: Uint8Array): SubPath[] | null {
+  const r = readCommands(blob, Number.POSITIVE_INFINITY);
+  return r === TOO_COMPLEX ? null : r;
+}
+
+/** Marca de «el blob supera `MAX_PATH_POINTS`/`MAX_SUBPATHS`»: se deja de leer en cuanto se pasa. */
+export const TOO_COMPLEX = "tooComplex" as const;
+
+/** `commandsToPaths` que corta al pasar `maxPoints` puntos (o `MAX_SUBPATHS` subtrayectos si es finito). */
+function readCommands(blob: Uint8Array, maxPoints: number): SubPath[] | null | typeof TOO_COMPLEX {
+  const maxSubpaths = Number.isFinite(maxPoints) ? MAX_SUBPATHS : Number.POSITIVE_INFINITY;
+  let points = 0;
   const view = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
   const out: SubPath[] = [];
   let cur: SubPath | null = null;
@@ -40,6 +51,7 @@ export function commandsToPaths(blob: Uint8Array): SubPath[] | null {
     return cur.points[0]!;
   };
   while (i < blob.length) {
+    if (points > maxPoints || out.length > maxSubpaths) return TOO_COMPLEX;
     const cmd = blob[i++]!;
     const n = ARGS[cmd];
     if (n === undefined || i + n * 4 > blob.length) return null;
@@ -62,6 +74,7 @@ export function commandsToPaths(blob: Uint8Array): SubPath[] | null {
       }
       continue;
     }
+    points++;
     if (cmd === 1) {
       finish();
       start = { x: a[0]!, y: a[1]! };
@@ -87,6 +100,7 @@ export function commandsToPaths(blob: Uint8Array): SubPath[] | null {
     }
   }
   finish();
+  if (points > maxPoints || out.length > maxSubpaths) return TOO_COMPLEX;
   return out;
 }
 
@@ -120,17 +134,38 @@ export interface FigGeometryPart {
 
 const ruleOf = (g: FigGeometry): FillRule => (g.windingRule === "ODD" || g.windingRule === "EVENODD" ? "evenodd" : "nonzero");
 
-/** Cada geometría del nodo (`which`) leída, en coordenadas locales. Alguna ilegible o ninguna → `null`. */
-export function geometryParts(node: FigNodeProps, blobs: readonly Uint8Array[], which: "fill" | "stroke"): FigGeometryPart[] | null {
+/** Caché de blobs leídos por índice (`readBlob`): lo comparte toda una conversión. Solo lectura. */
+export type BlobPaths = Map<number, readonly SubPath[] | null | typeof TOO_COMPLEX>;
+
+/** Blob `index` leído una sola vez por conversión y cortado al pasar los topes del modelo. */
+function readBlob(blobs: readonly Uint8Array[], index: number, cache?: BlobPaths): readonly SubPath[] | null | typeof TOO_COMPLEX {
+  const hit = cache?.get(index);
+  if (hit !== undefined) return hit;
+  const blob = Number.isInteger(index) && index >= 0 ? blobs[index] : undefined;
+  // Holgura de un punto por subtrayecto: el «cerrar» funde el último punto con el primero después de contarlo.
+  const r = blob ? readCommands(blob, MAX_PATH_POINTS + MAX_SUBPATHS) : null;
+  cache?.set(index, r);
+  return r;
+}
+
+/**
+ * Cada geometría del nodo (`which`) leída, en coordenadas locales. Alguna ilegible o ninguna → `null`; alguna
+ * por encima de `MAX_PATH_POINTS`/`MAX_SUBPATHS` → `TOO_COMPLEX` (sin leer el resto del blob). Con `cache`, cada
+ * blob se lee una vez por conversión; los subtrayectos devueltos se comparten y no se deben mutar.
+ */
+export function geometryParts(
+  node: FigNodeProps,
+  blobs: readonly Uint8Array[],
+  which: "fill" | "stroke",
+  cache?: BlobPaths,
+): FigGeometryPart[] | null | typeof TOO_COMPLEX {
   const geoms = (which === "fill" ? node.fillGeometry : node.strokeGeometry) ?? [];
   if (geoms.length === 0) return null;
   const out: FigGeometryPart[] = [];
   for (const g of geoms) {
-    const blob = blobs[g.commandsBlob];
-    if (!blob) return null;
-    const paths = commandsToPaths(blob);
-    if (!paths) return null;
-    if (paths.length > 0) out.push({ paths, fillRule: ruleOf(g) });
+    const paths = readBlob(blobs, g.commandsBlob, cache);
+    if (paths === null || paths === TOO_COMPLEX) return paths;
+    if (paths.length > 0) out.push({ paths: paths as SubPath[], fillRule: ruleOf(g) });
   }
   return out.length > 0 ? out : null;
 }
@@ -185,6 +220,10 @@ export function geometryPath(
   const geoms = (which === "fill" ? node.fillGeometry : node.strokeGeometry) ?? [];
   if (geoms.length === 0) return null;
   const parts = geometryParts(node, blobs, which);
+  if (parts === TOO_COMPLEX) {
+    warn?.("pathTooComplex");
+    return null;
+  }
   if (!parts) {
     warn?.("unreadable");
     return null;

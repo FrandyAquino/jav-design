@@ -129,7 +129,9 @@ export function figTextProps(node: FigNode | FigNodeProps, warn: PaintContext["w
   if (lh) {
     const units = lh.units ?? "RAW";
     const v = units === "PIXELS" ? lh.value / fontSize : units === "PERCENT" ? lh.value / 100 : units === "RAW" ? lh.value : NaN;
-    if (Number.isFinite(v) && v > 0) out.lineHeight = round(Math.min(v, 100), 3);
+    // Un valor > 0 que redondea a 0 no pasaría `validateDocument` (lineHeight > 0): se omite.
+    const r = Number.isFinite(v) && v > 0 ? round(Math.min(v, 100), 3) : 0;
+    if (r > 0) out.lineHeight = r;
   }
   const ls = style.letterSpacing;
   if (ls) {

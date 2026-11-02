@@ -30,7 +30,7 @@ const REASON_MAX = 300;
 /** Avisos que caben en el `tip`, en total. */
 const TIP_WARNINGS = 20;
 
-const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]+/g;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 function oneLine(text: string, max = NAME_MAX): string {
   const line = text.replace(CONTROL, " ").replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
@@ -238,6 +238,9 @@ export function pasteToast(warnings: readonly string[]): { message: string; tip:
   return { message: `${PASTE_ANNOUNCE} · ${warningsWord(warnings.length)}`, tip: warnings.map((w) => oneLine(w, REASON_MAX)).join("\n") };
 }
 
+/** Motivo cuando el documento o la página activa cambian durante la conversión. */
+export const REASON_PASTE_MOVED = "cambiaste de documento o de página mientras se convertía; vuelve a pegar";
+
 export const pasteErrorMessage = (reason: string): string => `No se pudo pegar desde Figma: ${oneLine(reason, REASON_MAX)}`;
 
 type NoticeListener = (message: string) => void;
@@ -263,12 +266,21 @@ export async function pasteFigma(html: string, at: { x: number; y: number }, con
   const timer = setTimeout(() => {
     progress.id = pushToast({ message: PASTE_PROGRESS, tone: "info", actions: [], duration: 0, group: PASTE_TOAST_GROUP });
   }, PROGRESS_DELAY_MS);
+  // Documento y página de entrada: si cambian mientras se convierte, lo pegado no entra en otro sitio.
+  const { docId, pageId } = useEditor.getState();
   try {
-    const res = await convert(html, at);
+    // Coordenadas enteras (como el resto del lienzo): sin X 1004.65.
+    const res = await convert(html, { x: Math.round(at.x), y: Math.round(at.y) });
     // El documento pudo cambiar durante la conversión: los ids se reservan ahora.
-    const doc = useEditor.getState().doc;
+    const now = useEditor.getState();
+    const doc = now.doc;
     if (!doc) {
       if (progress.id) dismissToast(progress.id);
+      return;
+    }
+    if (now.docId !== docId || now.pageId !== pageId) {
+      if (progress.id) dismissToast(progress.id);
+      showError(pasteErrorMessage(REASON_PASTE_MOVED));
       return;
     }
     const { op, id } = planFigPaste(res.node, collectIds(doc));
