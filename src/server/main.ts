@@ -110,6 +110,8 @@ const webRpc = createWebRpc({
   runner: agents,
   enabled: process.env.JAV_WEB_IMPORT !== "0",
   javPorts: webPorts,
+  setFonts: (p) => baseRpc.setFonts!(p),
+  fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
 });
 // Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents/pickVariant (D9 · 2); el WebSocket usa `baseRpc` y lanza,
 // puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.

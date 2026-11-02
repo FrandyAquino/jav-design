@@ -133,7 +133,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Importar una URL (también localhost) como capas editables, con tamaño de dispositivo (spec 025, 11186e0).
 - [x] Importar solo un elemento (selector) o la página completa (spec 025, 11186e0).
 - [x] Herramienta MCP equivalente para que el agente lo haga: `jav_import_web` (spec 025, 11186e0).
-- [ ] Pendiente: textos con estilos mezclados, auto layout y fuentes que no son de Google se importan simplificados (con aviso).
+- [x] Textos con estilos mezclados (una fila por línea, un texto por tramo), auto layout de los contenedores flex (solo si Jav los reproduce en su sitio) y fuentes propias de la página (`@font-face` que cargó, al documento solo si importa la persona desde el editor) (spec 025 · «Fidelidad ampliada»).
 
 ### 3.4 Importar Figma · `core` `editor` · hecho en 07f1938, spec 026
 - [x] Abrir un `.fig` completo con imágenes (ZIP/fig-kiwi, deflate y zstd propios; imágenes > 3 MB recomprimidas o marcadores) (spec 026, 07f1938).

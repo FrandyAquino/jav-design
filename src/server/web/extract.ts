@@ -4,6 +4,7 @@
 // fuera de su propio cuerpo, y son síncronas (instantánea atómica: la página no intercala código a mitad).
 // El resultado vuelve como cadena JSON y el servidor lo trata como dato hostil (`parseWebTree`).
 import { WEB_LIMITS } from "../../core/web/webTree.ts";
+import { FONT_CAPTURE_LIMITS } from "./fonts.ts";
 
 export interface ExtractOptions {
   selector: string | null;
@@ -17,6 +18,9 @@ export interface ExtractOptions {
   maxImages: number;
   maxPageHeight: number;
   maxShadows: number;
+  maxRuns: number;
+  maxFaceRules: number;
+  maxFaceChars: number;
   /** Caracteres máximos de una imagen `data:` (las mayores quedan como rectángulo gris). */
   maxDataUrl: number;
 }
@@ -36,6 +40,9 @@ export function extractOptions(selector: string | null): ExtractOptions {
     maxImages: WEB_LIMITS.maxImages,
     maxPageHeight: WEB_LIMITS.maxPageHeight,
     maxShadows: WEB_LIMITS.maxShadows,
+    maxRuns: WEB_LIMITS.maxRuns,
+    maxFaceRules: FONT_CAPTURE_LIMITS.maxPageRules,
+    maxFaceChars: FONT_CAPTURE_LIMITS.maxPageRuleChars,
     maxDataUrl: 1_500_000,
   };
 }
@@ -334,6 +341,76 @@ export function extractPage(o: ExtractOptions): string {
     return false;
   }
 
+  /** Contenedor flex (para el auto layout): dirección, alineación, huecos y padding + borde por lado. */
+  function flexOf(cs: CSSStyleDeclaration): Out | null {
+    if (cs.display !== "flex" && cs.display !== "inline-flex") return null;
+    const side = (p: string, b: string, st: string) => px(p) + (st === "none" || st === "hidden" ? 0 : px(b));
+    const gap = (v: string) => (v === "normal" ? 0 : Math.max(0, px(v)));
+    return {
+      dir: cs.flexDirection,
+      wrap: cs.flexWrap !== "nowrap",
+      align: cs.alignItems,
+      justify: cs.justifyContent,
+      gap: [gap(cs.rowGap), gap(cs.columnGap)],
+      pad: [
+        side(cs.paddingTop, cs.borderTopWidth, cs.borderTopStyle),
+        side(cs.paddingRight, cs.borderRightWidth, cs.borderRightStyle),
+        side(cs.paddingBottom, cs.borderBottomWidth, cs.borderBottomStyle),
+        side(cs.paddingLeft, cs.borderLeftWidth, cs.borderLeftStyle),
+      ].map((n) => r2(Math.max(0, n))),
+    };
+  }
+
+  /**
+   * Tramos de un texto con estilos mezclados: palabra a palabra (un `Range` cada una), juntando las seguidas del
+   * mismo nodo de texto y la misma línea. `null` si hay demasiados (el texto queda con un solo estilo).
+   */
+  function runsOf(el: Element): Out[] | null {
+    const out: Out[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let budget = o.maxRuns * 40; // palabras medidas como mucho
+    type Cur = { node: Text; font: Out; text: string; l: number; t: number; r: number; b: number };
+    let cur: Cur | null = null;
+    const flush = () => {
+      if (cur && cur.text.trim()) out.push({ text: cur.text, font: cur.font, box: boxOfRect({ left: cur.l, top: cur.t, width: cur.r - cur.l, height: cur.b - cur.t }) });
+      cur = null;
+    };
+    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+      const parent = n.parentElement;
+      if (!parent || !n.data.trim()) continue;
+      const pcs = getComputedStyle(parent);
+      if (pcs.visibility === "hidden") continue;
+      const font = fontOf(pcs);
+      const re = /\S+/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(n.data))) {
+        if (--budget < 0 || out.length >= o.maxRuns) return null;
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const rects = range.getClientRects();
+        let q: DOMRect | null = null;
+        for (let i = 0; i < rects.length; i++) if (rects[i].width > 0 && rects[i].height > 0) {
+          q = rects[i];
+          break;
+        }
+        if (!q) continue;
+        const c = cur as Cur | null;
+        if (c && c.node === n && Math.abs(q.top - c.t) < 1 && q.left >= c.l) {
+          c.text += " " + m[0];
+          c.r = Math.max(c.r, q.right);
+          c.b = Math.max(c.b, q.bottom);
+        } else {
+          flush();
+          cur = { node: n, font, text: m[0], l: q.left, t: q.top, r: q.right, b: q.bottom };
+        }
+      }
+      flush();
+    }
+    flush();
+    return out.length >= o.maxRuns ? null : out;
+  }
+
   function fieldText(el: Element, tag: string): { text: string; placeholder: boolean } {
     if (tag === "input") {
       const input = el as HTMLInputElement;
@@ -450,8 +527,17 @@ export function extractPage(o: ExtractOptions): string {
     if (text) {
       const tbox = rangeBox(el) || box;
       const mixed = mixedStyle(el, cs);
-      if (mixed) counts.mixed++;
-      const node: Out = { k: "text", tag: short, box: tbox, text: clipText(text), font: fontOf(cs), mixed };
+      const runs = mixed && nodes < o.maxNodes - o.maxRuns ? runsOf(el) : null;
+      let node: Out;
+      if (runs && runs.length > 0) {
+        // El texto del bloque sale de los tramos: el tope de texto se cobra una sola vez.
+        nodes += runs.length;
+        for (const r of runs) r.text = clipText(r.text as string);
+        node = { k: "text", tag: short, box: tbox, text: runs.map((r) => r.text).join(" "), font: fontOf(cs), mixed: false, runs };
+      } else {
+        if (mixed) counts.mixed++;
+        node = { k: "text", tag: short, box: tbox, text: clipText(text), font: fontOf(cs), mixed };
+      }
       if (!s.painted) {
         nodes++;
         out.push(node);
@@ -463,8 +549,16 @@ export function extractPage(o: ExtractOptions): string {
     }
 
     const children: Out[] = [];
+    const flex = hidden ? null : flexOf(cs);
     for (let n = el.firstChild; n; n = n.nextSibling) {
-      if (n.nodeType === 1) visit(n as Element, depth + 1, children);
+      if (n.nodeType === 1) {
+        const before = children.length;
+        visit(n as Element, depth + 1, children);
+        if (flex && children.length > before) {
+          const pos = getComputedStyle(n as Element).position;
+          if (pos === "absolute" || pos === "fixed") for (let i = before; i < children.length; i++) children[i].abs = true;
+        }
+      }
       else if (n.nodeType === 3 && !hidden && (n as Text).data.trim()) {
         // Texto suelto entre bloques: un nodo de texto con el estilo del padre.
         const t = collapse((n as Text).data, cs.whiteSpace);
@@ -479,7 +573,9 @@ export function extractPage(o: ExtractOptions): string {
     if ((box.w <= 0 || box.h <= 0) && children.length === 0) return;
     if (!s.painted && children.length === 0 && !s.style.clipsContent) return;
     nodes++;
-    out.push({ k: "box", tag: short, box, style: s.style, children });
+    const boxNode: Out = { k: "box", tag: short, box, style: s.style, children };
+    if (flex) boxNode.flex = flex;
+    out.push(boxNode);
   }
 
   let rootEl: Element | null = null;
@@ -509,6 +605,28 @@ export function extractPage(o: ExtractOptions): string {
   }
   if (measuredH > o.maxPageHeight) counts.cut.height = true;
 
+  // `@font-face` legibles (hojas en línea y del mismo origen, también las de CSSOM); las de otros orígenes las lee
+  // el servidor de la respuesta.
+  const faces: Out[] = [];
+  let faceChars = 0;
+  const sheets = document.styleSheets;
+  for (let i = 0; i < sheets.length && faces.length < o.maxFaceRules; i++) {
+    let rules: CSSRuleList | null = null;
+    try {
+      rules = sheets[i].cssRules;
+    } catch {
+      continue;
+    }
+    for (let j = 0; rules && j < rules.length && faces.length < o.maxFaceRules; j++) {
+      const rule = rules[j];
+      if (rule.type !== CSSRule.FONT_FACE_RULE) continue;
+      const css = rule.cssText;
+      if (faceChars + css.length > o.maxFaceChars) continue;
+      faceChars += css.length;
+      faces.push({ css, base: sheets[i].href || document.baseURI });
+    }
+  }
+
   const bodyBg = body ? getComputedStyle(body).backgroundColor : "";
   const htmlBg = getComputedStyle(root).backgroundColor;
   const bg = !transparent(bodyBg) ? bodyBg : !transparent(htmlBg) ? htmlBg : "rgb(255, 255, 255)";
@@ -520,5 +638,6 @@ export function extractPage(o: ExtractOptions): string {
     images,
     svgs,
     counts,
+    faces,
   });
 }

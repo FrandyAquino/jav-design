@@ -400,3 +400,119 @@ test("texto de una línea: hug a la izquierda; centrado/derecha con +15 % y ancl
   assert.deepEqual([multi.x, multi.width], [10, 101]);
   assert.deepEqual([br.x, br.width], [10, 101]);
 });
+
+// ── Auto layout inferido y textos con estilos mezclados ─────────────────────────────────────
+
+const flexBox = (box: { x: number; y: number; w: number; h: number }, flex: Record<string, unknown>, children: unknown[], style: Record<string, unknown> = {}) =>
+  ({ k: "box", tag: "div", box, style, children, flex: { dir: "row", wrap: false, align: "normal", justify: "normal", gap: [0, 0], pad: [0, 0, 0, 0], ...flex } });
+const card = (x: number, y: number, w = 100, h = 60) => painted(x, y, w, h);
+
+test("flex en fila con hueco uniforme → auto layout horizontal; los hijos sin x/y y Jav los pone donde estaban", () => {
+  // Contenedor en (100, 100) 400 × 100 con padding 20 + borde 0, hueco 24, align center.
+  const tree = treeOf([
+    flexBox({ x: 100, y: 100, w: 400, h: 100 }, { align: "center", gap: [24, 24], pad: [20, 20, 20, 20] }, [card(120, 120), card(244, 125, 100, 50), card(368, 120)], { bg: "rgb(250, 250, 250)" }),
+  ]);
+  const { node } = webTreeToNode(tree, opts());
+  const row = node.children![0]!;
+  assert.deepEqual([row.layout, row.gap, row.padding, row.align, row.justify], ["horizontal", 24, 20, "center", undefined]);
+  for (const kid of row.children!) assert.deepEqual([kid.x, kid.y, kid.width], [undefined, undefined, 100]);
+  const { result } = apply({ op: "insert", parent: null, node, as: "web" });
+  assert.ok(result.doc.pages[0]!.children.length === 1);
+});
+
+test("flex en columna sin pintura: se conserva como frame (no se aplana) y sus hijos sin pintura también", () => {
+  const tree = treeOf([
+    flexBox({ x: 0, y: 0, w: 300, h: 200 }, { dir: "column", gap: [10, 0] }, [
+      { k: "box", tag: "div", box: { x: 0, y: 0, w: 300, h: 50 }, style: {}, children: [textNode(0, 10)] },
+      card(0, 60, 300, 50),
+    ]),
+  ]);
+  const { node } = webTreeToNode(tree, opts());
+  const col = node.children![0]!;
+  assert.equal(col.type, "frame");
+  assert.equal(col.fill, undefined);
+  assert.deepEqual([col.layout, col.gap, col.padding], ["vertical", 10, undefined]);
+  assert.equal(col.children!.length, 2);
+  assert.equal(col.children![0]!.type, "frame"); // la caja sin pintura es un hijo del layout
+  assert.equal(col.children![0]!.children![0]!.y, 10); // y su texto, libre dentro
+});
+
+test("huecos irregulares, solapes o align-self → sin auto layout (posiciones libres de siempre)", () => {
+  const irregular = treeOf([flexBox({ x: 0, y: 0, w: 500, h: 60 }, { gap: [0, 10] }, [card(0, 0), card(110, 0), card(240, 0)], { bg: "#eee" })]);
+  const a = webTreeToNode(irregular, opts()).node.children![0]!;
+  assert.equal(a.layout, undefined);
+  assert.deepEqual(a.children!.map((c) => c.x), [0, 110, 240]);
+  const misaligned = treeOf([flexBox({ x: 0, y: 0, w: 500, h: 100 }, { align: "flex-start" }, [card(0, 0), card(100, 30)], { bg: "#eee" })]);
+  assert.equal(webTreeToNode(misaligned, opts()).node.children![0]!.layout, undefined);
+  const evenly = treeOf([flexBox({ x: 0, y: 0, w: 500, h: 60 }, { justify: "space-evenly" }, [card(100, 0), card(300, 0)], { bg: "#eee" })]);
+  assert.equal(webTreeToNode(evenly, opts()).node.children![0]!.layout, undefined);
+});
+
+test("justify space-between y end; hijo absolute fuera del flujo; texto de una línea con hug", () => {
+  const tree = treeOf([
+    flexBox({ x: 0, y: 0, w: 1000, h: 80 }, { justify: "space-between", align: "center", pad: [0, 40, 0, 40] }, [
+      card(40, 10),
+      { ...textNode(860, 30), abs: undefined },
+      { ...card(500, 0, 20, 20), abs: true },
+    ], { bg: "#fff" }),
+    flexBox({ x: 0, y: 100, w: 400, h: 60 }, { justify: "flex-end" }, [card(180, 100), card(300, 100)], { bg: "#fff" }),
+  ]);
+  const { node } = webTreeToNode(tree, opts());
+  const [bar, end] = node.children! as [NodeInput, NodeInput];
+  assert.deepEqual([bar.layout, bar.justify, bar.align, bar.padding], ["horizontal", "between", "center", [0, 40]]);
+  const [first, label, badge] = bar.children! as [NodeInput, NodeInput, NodeInput];
+  assert.equal(first.x, undefined);
+  assert.deepEqual([label.type, label.width, label.x], ["text", "hug", undefined]);
+  assert.deepEqual([badge.absolute, badge.x, badge.y], [true, 500, 0]);
+  assert.deepEqual([end.layout, end.justify, end.gap, end.padding], ["horizontal", "end", 20, undefined]);
+});
+
+test("texto con estilos mezclados: un frame «Texto»/de su etiqueta con un texto por tramo, sin aviso", () => {
+  const bold = { ...FONT, weight: 700 };
+  const tree = treeOf([
+    {
+      k: "text", tag: "p", box: { x: 10, y: 20, w: 300, h: 44 }, text: "Hola mundo y más", font: FONT, mixed: false,
+      runs: [
+        { text: "Hola ", font: FONT, box: { x: 10, y: 22, w: 40, h: 18 } },
+        { text: "mundo", font: bold, box: { x: 52, y: 22, w: 50, h: 18 } },
+        { text: "!", font: FONT, box: { x: 106, y: 22, w: 4, h: 18 } },
+        { text: "y más", font: FONT, box: { x: 10, y: 44, w: 40, h: 18 } },
+      ],
+    },
+  ]);
+  const { node, warnings, stats } = webTreeToNode(tree, opts());
+  const frame = node.children![0]!;
+  assert.deepEqual([frame.type, frame.x, frame.y, frame.width], ["frame", 10, 20, 300]);
+  const [l1, l2] = frame.children! as [NodeInput, NodeInput];
+  assert.equal(frame.children!.length, 2);
+  // Una fila por línea: auto layout horizontal por línea base, en su sitio (centro 31 − media línea 11,2 − 20).
+  assert.deepEqual([l1.layout, l1.align, l1.x, l1.y, l1.width], ["horizontal", "baseline", 0, -0.2, "hug"]);
+  assert.deepEqual([l2.x, l2.y], [0, 21.8]);
+  // Hueco medido ≥ 0,15 em (2,4 px) = había un espacio: va al final del tramo. 2 px entre «Hola» y «mundo» no.
+  assert.deepEqual(l1.children!.map((c) => [c.text, c.fontWeight, c.x]), [["Hola", 400, undefined], ["mundo ", 700, undefined], ["!", 400, undefined]]);
+  assert.deepEqual(l2.children!.map((c) => c.text), ["y más"]);
+  assert.equal(stats.texts, 4);
+  assert.ok(!warnings.some((w) => w.includes("estilos mezclados")));
+  apply({ op: "insert", parent: null, node, as: "web" });
+});
+
+test("flex aceptado por las cajas pero con un hijo que no da un nodo: sale igual que sin flex (libre y aplanado)", () => {
+  // Huecos uniformes (10 y 10), así que las cajas aceptan el layout; pero la imagen de ancho 0 no da ningún nodo.
+  const kids = [card(0, 0), { k: "image", tag: "img", box: { x: 110, y: 0, w: 0, h: 60 }, style: {}, image: -1, fit: "cover" }, card(120, 0)];
+  const flexed = treeOf([flexBox({ x: 0, y: 0, w: 400, h: 60 }, { gap: [10, 10] }, kids)]);
+  const plain = treeOf([{ k: "box", tag: "div", box: { x: 0, y: 0, w: 400, h: 60 }, style: {}, children: kids }]);
+  const a = webTreeToNode(flexed, opts());
+  const b = webTreeToNode(plain, opts());
+  assert.deepEqual(a.node, b.node);
+  assert.deepEqual(a.stats, b.stats);
+  assert.ok(all(a.node).every((n) => n.layout === undefined && n.absolute === undefined));
+});
+
+test("flex anidados que fallan todos (página hostil): la conversión no crece exponencialmente", () => {
+  const zero = { k: "image", tag: "img", box: { x: 110, y: 0, w: 0, h: 60 }, style: {}, image: -1, fit: "cover" };
+  let node: unknown = card(0, 0, 100, 60);
+  for (let i = 0; i < 40; i++) node = flexBox({ x: 0, y: 0, w: 100, h: 60 }, { gap: [10, 10] }, [node, zero, card(120, 0)], { bg: "#eee" });
+  const t0 = performance.now();
+  webTreeToNode(treeOf([node]), opts());
+  assert.ok(performance.now() - t0 < 2000);
+});

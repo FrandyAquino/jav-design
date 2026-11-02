@@ -16,6 +16,14 @@ export interface CapturedImage {
   contentType: string;
 }
 
+/** Bytes ya reconocidos por `sniffFont`. */
+export interface CapturedFont {
+  family: string;
+  weight: number;
+  style: "normal" | "italic";
+  bytes: Uint8Array;
+}
+
 export interface WebCapture {
   /** JSON crudo de la extracción (≤ 4 MB); lo valida `parseWebTree`. */
   tree: string;
@@ -23,6 +31,8 @@ export interface WebCapture {
   images: Map<number, CapturedImage>;
   origin: string;
   blocked: number;
+  /** Fuentes propias de la página (no las de Google), ≤ 16 caras y ≤ 24 MB; ausente = ninguna. */
+  fonts?: CapturedFont[];
 }
 
 export interface WebImporter {

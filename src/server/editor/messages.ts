@@ -223,6 +223,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
               ...(typeof msg.device === "string" ? { device: msg.device } : {}),
               ...(typeof msg.selector === "string" ? { selector: msg.selector } : {}),
               agent: USER,
+              embedFonts: true,
             },
             {
               signal: controller.signal,

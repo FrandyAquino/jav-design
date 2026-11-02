@@ -17,7 +17,8 @@ import { MAX_CREATED_PER_BATCH } from "../operations/limits.ts";
 import type { Op } from "../operations/ops.ts";
 import { svgToNode } from "../operations/svgImport.ts";
 import { googleFont } from "../render/googleFonts.ts";
-import { WEB_LIMITS, WebTreeError, type WebBox, type WebFont, type WebNode, type WebStyle, type WebTree } from "./webTree.ts";
+import { compactPadding, inferWebLayout } from "./webLayout.ts";
+import { WEB_LIMITS, WebTreeError, type WebBox, type WebFont, type WebNode, type WebRun, type WebStyle, type WebTree } from "./webTree.ts";
 
 /** `src` = `"attachment:<id>"` (lo que guarda el servidor) o `data:image/{png,jpeg,gif,webp};base64,…`. */
 export type WebImageRef = { src: string; width: number; height: number } | { svg: string };
@@ -33,10 +34,17 @@ export interface WebImportOptions {
   element?: boolean;
   /** Peticiones bloqueadas (las cuenta el servidor): entra como un aviso más del catálogo. */
   blocked?: number;
+  /**
+   * Familias propias de la página que entran al documento (`doc.fonts`), en minúsculas → nombre exacto. Solo las
+   * pone el servidor cuando importa la persona desde el editor; sin ellas, lo que no es de Google pasa a Inter.
+   */
+  fonts?: ReadonlyMap<string, string>;
 }
 export interface WebImportResult {
   node: NodeInput; // frame raíz, sin ids
   warnings: string[]; // catálogo fijo de D10, máx. 8, sin texto de la página
+  /** Familias de `options.fonts` que usa algún texto (nombre exacto): solo esas se suben al documento. */
+  fonts: string[];
   stats: { nodes: number; texts: number; images: number; svgs: number; placeholders: number; skipped: number };
 }
 
@@ -49,6 +57,7 @@ export const MAX_WEB_CREATED = MAX_CREATED_PER_BATCH - 100;
  */
 export const MAX_WEB_OUTPUT_DEPTH = 24;
 export const MAX_WEB_WARNINGS = 8;
+const MAX_LAYOUT_RETRIES = 64;
 const GRAY = "#e5e7eb";
 const PLACEHOLDER_STROKE = "#9ca3af";
 const PLACEHOLDER_TEXT = "#9ca3af";
@@ -153,17 +162,22 @@ const GENERIC_FAMILIES = new Set([
   "apple color emoji", "segoe ui emoji", "segoe ui symbol", "noto color emoji",
 ]);
 
-/** Primera familia del catálogo de Google (nombre canónico) o `null`; `unknown` = primera no genérica sin match. */
-function pickFamily(families: string[]): { family: string | null; unknown: string | null } {
+/**
+ * Primera familia del catálogo de Google (nombre canónico) o de las propias de la página que entran al documento;
+ * `null` si ninguna. `unknown` = primera no genérica sin match; `own` = la elegida es propia.
+ */
+function pickFamily(families: string[], own?: ReadonlyMap<string, string>): { family: string | null; unknown: string | null; own: boolean } {
   let unknown: string | null = null;
   for (const raw of families) {
     const key = raw.trim().toLowerCase();
     if (GENERIC_FAMILIES.has(key)) continue;
     const match = googleFont(key);
-    if (match && isSafeFont(match.family)) return { family: match.family, unknown: null };
+    if (match && isSafeFont(match.family)) return { family: match.family, unknown: null, own: false };
+    const mine = own?.get(key);
+    if (mine && isSafeFont(mine)) return { family: mine, unknown: null, own: true };
     unknown ??= key;
   }
-  return { family: null, unknown };
+  return { family: null, unknown, own: false };
 }
 
 // ── Conversión ───────────────────────────────────────────────────────────────────────────────
@@ -186,12 +200,14 @@ class Converter {
   transformed = 0;
   /** Familias sin match (en minúsculas): solo se cuentan, nunca salen. */
   unknownFonts = new Set<string>();
+  ownFonts = new Set<string>();
   full = false;
 
   constructor(
     private tree: WebTree,
     private refs: ReadonlyMap<number, WebImageRef>,
     private maxY: number,
+    private own?: ReadonlyMap<string, string>,
   ) {}
 
   /** ¿Caben `n` nodos más? Si no, se corta aquí (orden de documento) y no se crea nada a medias. */
@@ -223,12 +239,13 @@ class Converter {
     return out;
   }
 
-  node(n: WebNode, origin: Origin, depth: number): NodeInput[] {
+  /** `item`: hijo de un auto layout (un nodo por hijo: las cajas sin pintura no se aplanan). */
+  node(n: WebNode, origin: Origin, depth: number, item = false): NodeInput[] {
     switch (n.k) {
       case "box":
-        return this.box(n, origin, depth);
+        return this.box(n, origin, depth, item);
       case "text":
-        return this.text(n, origin);
+        return n.runs ? this.runs(n, n.runs, origin) : this.text(n, origin, item);
       case "image":
         return this.image(n, origin);
       case "svg":
@@ -292,15 +309,37 @@ class Converter {
     return { bgSvg };
   }
 
-  private box(n: Extract<WebNode, { k: "box" }>, origin: Origin, depth: number): NodeInput[] {
+  /**
+   * Intentos de auto layout deshechos. Cada uno vuelve a convertir su subárbol: con un tope, unos flex anidados
+   * que fallan todos (página hostil) cuestan como mucho `MAX_LAYOUT_RETRIES` conversiones más, no 2^profundidad.
+   */
+  private retries = 0;
+
+  /** Contadores de la conversión, para deshacer un intento de auto layout que no sale. */
+  private snapshot() {
+    const { nodes, texts, images, svgs, placeholders, skipped, missingImages, gradients, mixed, transformed, full } = this;
+    return { nodes, texts, images, svgs, placeholders, skipped, missingImages, gradients, mixed, transformed, full, unknownFonts: new Set(this.unknownFonts), ownFonts: new Set(this.ownFonts) };
+  }
+
+  private restore(s: ReturnType<Converter["snapshot"]>) {
+    Object.assign(this, s);
+  }
+
+  private box(n: Extract<WebNode, { k: "box" }>, origin: Origin, depth: number, item = false, free = false): NodeInput[] {
     const p = this.place(n.box, origin);
     if (!p) return this.skip();
+    const saved = this.snapshot();
     const s = n.style;
     const painted =
       s.bg !== undefined || s.bgImage !== undefined || (s.gradientStops?.length ?? 0) > 0 || strokeOf(s) !== null ||
       (s.shadows?.length ?? 0) > 0 || (s.radius?.some((v) => v > 0) ?? false) || s.clipsContent === true ||
       (s.opacity !== undefined && s.opacity < 1) || !!s.blur || !!s.backdropBlur;
-    if (!painted) {
+    const flow = n.children.filter((c) => !c.abs);
+    const layout =
+      !free && this.retries < MAX_LAYOUT_RETRIES && n.flex && depth < MAX_WEB_OUTPUT_DEPTH && flow.length > 0 && p.h >= n.box.h - 0.01
+        ? inferWebLayout(n.box, n.flex, flow.map((c) => c.box))
+        : null;
+    if (!painted && !layout && !item) {
       // Sin pintura propia: se aplana (sus hijos suben al padre con coordenadas recalculadas).
       if (s.transformed) this.transformed++;
       return this.children(n.children, origin, depth);
@@ -318,9 +357,47 @@ class Converter {
       if (inner.length > 0) frame.children = inner;
       return [frame, ...this.children(n.children, origin, depth)];
     }
+    if (layout && bgSvg === null) {
+      const kids = this.layoutChildren(n.children, { x: n.box.x, y: n.box.y }, depth + 1);
+      if (!kids) {
+        // Algún hijo no da exactamente un nodo: se deshace el intento y el frame sale libre, como sin flex.
+        this.restore(saved);
+        this.retries++;
+        return this.box(n, origin, depth, item, true);
+      }
+      frame.layout = layout.layout;
+      if (layout.gap > 0) frame.gap = layout.gap;
+      const padding = compactPadding(layout.padding);
+      if (padding !== undefined) frame.padding = padding;
+      if (layout.align !== "start") frame.align = layout.align;
+      if (layout.justify !== "start") frame.justify = layout.justify;
+      if (layout.wrap) frame.wrap = true;
+      if (kids.length > 0) frame.children = kids;
+      return [frame];
+    }
     inner.push(...this.children(n.children, { x: n.box.x, y: n.box.y }, depth + 1));
     if (inner.length > 0) frame.children = inner;
     return [frame];
+  }
+
+  /**
+   * Hijos de un auto layout: cada hijo en flujo da exactamente un nodo (sin x/y; lo coloca el layout) y los de
+   * fuera del flujo van `absolute`. `null` si alguno no da uno solo (cortado, sin caja, sin sitio).
+   */
+  private layoutChildren(list: WebNode[], origin: Origin, depth: number): NodeInput[] | null {
+    const nodes: NodeInput[] = [];
+    for (const child of list) {
+      if (this.full) return null;
+      const out = this.node(child, origin, depth, !child.abs);
+      if (child.abs) out.forEach((o) => (o.absolute = true));
+      else if (out.length !== 1) return null;
+      else {
+        delete out[0]!.x;
+        delete out[0]!.y;
+      }
+      nodes.push(...out);
+    }
+    return nodes;
   }
 
   private textProps(font: WebFont, node: NodeInput) {
@@ -334,12 +411,13 @@ class Converter {
     if (font.align === "center" || font.align === "right") node.textAlign = font.align;
     if (font.transform !== "none") node.textTransform = font.transform;
     if (font.decoration !== "none") node.textDecoration = font.decoration;
-    const { family, unknown } = pickFamily(font.families);
+    const { family, unknown, own } = pickFamily(font.families, this.own);
     node.fontFamily = family ?? "Inter";
     if (!family && unknown) this.unknownFonts.add(unknown);
+    if (family && own) this.ownFonts.add(family);
   }
 
-  private text(n: Extract<WebNode, { k: "text" }>, origin: Origin): NodeInput[] {
+  private text(n: Extract<WebNode, { k: "text" }>, origin: Origin, item = false): NodeInput[] {
     const p = this.place(n.box, origin);
     if (!p || n.text.trim().length === 0) return this.skip();
     if (!this.take(1)) return this.skip();
@@ -347,7 +425,9 @@ class Converter {
     // (Google o Inter), que puede ser más ancha: un ancho fijo al medido parte textos de una línea.
     const node: NodeInput = { type: "text", text: n.text, x: p.x, y: p.y, width: Math.min(MAX_COORD, Math.ceil(p.w) + 1), height: "hug" };
     if (singleLine(n.text, n.box.h, n.font)) {
-      if (n.font.align === "center" || n.font.align === "right") {
+      // En un auto layout el ancla la pone el layout: hug sin margen.
+      if (item) node.width = "hug";
+      else if (n.font.align === "center" || n.font.align === "right") {
         // Con hug no se sabe el ancho final: margen del 15 % y x desplazada para que el centro / borde derecho no se mueva.
         const w = Math.min(MAX_COORD, Math.ceil(p.w * (1 + SINGLE_LINE_SLACK)) + 1);
         const extra = w - p.w;
@@ -361,6 +441,50 @@ class Converter {
     if (n.mixed) this.mixed++;
     this.texts++;
     return [node];
+  }
+
+  /**
+   * Texto con estilos mezclados: un frame sin pintura del tamaño del bloque con una fila por línea (auto layout
+   * horizontal alineado por la línea base) y un texto por tramo. La fila hace que los tramos se sigan aunque Jav
+   * pinte con otra fuente que la que midió el navegador; el espacio entre tramos va al final del texto (hug = `pre`).
+   */
+  private runs(n: Extract<WebNode, { k: "text" }>, runs: WebRun[], origin: Origin): NodeInput[] {
+    const p = this.place(n.box, origin);
+    if (!p) return this.skip();
+    const list = runs.filter((r) => r.text.trim().length > 0 && this.place(r.box, n.box) !== null);
+    if (list.length === 0) return this.skip();
+    // Líneas: un tramo va en la última línea si su centro cae dentro de ella (orden de documento = orden de lectura).
+    const lines: WebRun[][] = [];
+    for (const r of list) {
+      const line = lines[lines.length - 1];
+      const mid = r.box.y + r.box.h / 2;
+      const top = line ? Math.min(...line.map((x) => x.box.y)) : 0, bottom = line ? Math.max(...line.map((x) => x.box.y + x.box.h)) : 0;
+      if (line && mid >= top && mid <= bottom) line.push(r);
+      else lines.push([r]);
+    }
+    if (!this.take(1 + lines.length + list.length)) return this.skip();
+    const children = lines.map((line): NodeInput => {
+      let lineH = 0;
+      const kids = line.map((r, i): NodeInput => {
+        const next = line[i + 1];
+        // Hueco medido entre tramos ≥ 0,15 em: había un espacio.
+        const spaced = !!next && next.box.x - (r.box.x + r.box.w) >= r.font.size * 0.15;
+        const node: NodeInput = { type: "text", text: r.text.trim() + (spaced ? " " : ""), width: "hug", height: "hug" };
+        this.textProps(r.font, node);
+        delete node.textAlign;
+        const size = typeof node.fontSize === "number" ? node.fontSize : 16;
+        lineH = Math.max(lineH, (typeof node.lineHeight === "number" ? node.lineHeight : 1.4) * size);
+        return node;
+      });
+      const left = Math.min(...line.map((r) => r.box.x));
+      const mid = (Math.min(...line.map((r) => r.box.y)) + Math.max(...line.map((r) => r.box.y + r.box.h))) / 2;
+      return {
+        type: "frame", name: "Línea", x: r2(left - n.box.x), y: r2(mid - lineH / 2 - n.box.y),
+        width: "hug", height: "hug", layout: "horizontal", align: "baseline", children: kids,
+      };
+    });
+    this.texts += list.length;
+    return [{ type: "frame", name: webLayerName(n.tag) ?? "Texto", x: p.x, y: p.y, width: p.w, height: p.h, children }];
   }
 
   private gray(p: { x: number; y: number; w: number; h: number }, name: string): NodeInput {
@@ -561,7 +685,7 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   const origin = element ? { x: root.box.x, y: root.box.y } : { x: 0, y: 0 };
   const width = element ? root.box.w : tree.viewport.w;
   const height = element ? Math.min(root.box.h, WEB_LIMITS.maxPageHeight) : pageH;
-  const conv = new Converter(tree, options.images, origin.y + height);
+  const conv = new Converter(tree, options.images, origin.y + height, options.fonts);
 
   let children: NodeInput[];
   const bg = safeHex(tree.page.bg) ?? "#ffffff";
@@ -604,6 +728,7 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   return {
     node,
     warnings: warnings.slice(0, MAX_WEB_WARNINGS),
+    fonts: [...conv.ownFonts],
     stats: {
       nodes: conv.nodes,
       texts: conv.texts,
@@ -620,7 +745,7 @@ export function webImportOp(
   tree: WebTree,
   options: WebImportOptions,
   parent: string | null,
-): { op: Op; warnings: string[]; stats: WebImportResult["stats"] } {
-  const { node, warnings, stats } = webTreeToNode(tree, options);
-  return { op: { op: "insert", parent, node, as: "web" }, warnings, stats };
+): { op: Op; warnings: string[]; fonts: string[]; stats: WebImportResult["stats"] } {
+  const { node, warnings, fonts, stats } = webTreeToNode(tree, options);
+  return { op: { op: "insert", parent, node, as: "web" }, warnings, fonts, stats };
 }
