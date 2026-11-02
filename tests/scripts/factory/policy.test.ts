@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { reduce, type EventBody, type FactoryEvent, type JobState, type Workflow } from "../../../scripts/factory/model.ts";
-import { classifyRisk, evaluateGate, guard, planLanes, requiredChecks, type Live } from "../../../scripts/factory/policy.ts";
+import { classifyRisk, evaluateGate, guard, mirrorTests, planLanes, requiredChecks, type Live } from "../../../scripts/factory/policy.ts";
 
 function job(workflow: Workflow, bodies: EventBody[], extra: Partial<Extract<EventBody, { type: "job.created" }>["data"]> = {}) {
   const created: EventBody = {
@@ -55,6 +55,25 @@ test("comprobaciones obligatorias según lo que cambia", () => {
   assert.deepEqual(requiredChecks(job("feature", []), EDITOR.files).map((c) => c.name), ["typecheck", "test", "build", "ui-shots"]);
   assert.deepEqual(requiredChecks(job("feature", []), ["src/server/http/router.ts"]).map((c) => c.name), ["typecheck", "test"]);
   assert.deepEqual(requiredChecks(job("audit-only", []), []), []);
+});
+
+test("modo rápido: typecheck + pruebas espejo, solo code-review y seguridad solo con servidor, procesos o disco", () => {
+  const rapido = job("feature", [], { rapido: true, maxRepairs: 1 });
+  const files = ["src/core/model/safe.ts", "src/editor/x.tsx", "scripts/factory/policy.ts", "tests/core/a.test.ts", "docs/x.md"];
+  const existing = new Set(["tests/core/model/safe.test.ts", "tests/scripts/factory/policy.test.ts", "tests/core/a.test.ts"]);
+  assert.deepEqual(mirrorTests(files, (p) => existing.has(p)), ["tests/core/a.test.ts", "tests/core/model/safe.test.ts", "tests/scripts/factory/policy.test.ts"]);
+  // Sin build ni ui-shots aunque cambie el editor; sin `test` si no hay pruebas espejo.
+  assert.deepEqual(requiredChecks(rapido, EDITOR.files, "/no/existe").map((c) => c.name), ["typecheck"]);
+  const repo = new URL("../../..", import.meta.url).pathname;
+  const tests = requiredChecks(rapido, ["scripts/factory/policy.ts", "src/editor/x.tsx"], repo).find((c) => c.name === "test");
+  assert.deepEqual(tests?.files, ["tests/scripts/factory/policy.test.ts"]);
+  assert.deepEqual(planLanes(rapido, EDITOR.files, 10).lanes.map((l) => l.lane), ["code-review"]);
+  assert.deepEqual(planLanes(rapido, ["scripts/factory/policy.ts"], 10).lanes.map((l) => l.lane), ["code-review"]);
+  assert.deepEqual(planLanes(rapido, SERVER.files, 10).lanes.map((l) => l.lane).sort(), ["code-review", "security"]);
+  assert.deepEqual(planLanes(rapido, ["src/core/export/png.ts"], 10).lanes.map((l) => l.lane).sort(), ["code-review", "security"]);
+  // Una sola ronda: tras ella, CONSOLIDATING no puede volver a VERIFYING.
+  const spent = job("feature", [...TO_CONSOLIDATING, { type: "state.changed", data: { from: "CONSOLIDATING", to: "FIXING", reason: "" } }, ...path("FIXING", "VERIFYING", "REVIEWING", "CONSOLIDATING")], { rapido: true, maxRepairs: 1 });
+  assert.match(guard(spent, "VERIFYING", { ...EDITOR, candidate: "c2" }) ?? "", /rondas de corrección/);
 });
 
 test("advance no puede saltarse el gate ni las comprobaciones", () => {

@@ -25,6 +25,7 @@ Herramienta compartida de "ojos": `npx tsx scripts/ui-shots.ts [--states …]` (
 - `/jav-factory <pedido>` → ciclo completo (abajo).
 - `/jav-factory review` → trabajo `review-only`: `check` + gates sobre el diff actual, sin editar.
 - `/jav-factory audit <área>` → trabajo `audit-only` (`--lanes design[,security]`): crítico + (seguridad si aplica) sobre el estado actual sin diff; produce una lista priorizada y, si el usuario quiere, se convierte en spec.
+- `/jav-factory <pedido> --rapido` → **modo rápido** (ver abajo): para bloques de un sprint cuando la velocidad importa más que la ceremonia.
 - `/jav-factory improve [n] [área]` → **auto-mejora**: audita, elige las `n` mejoras de más impacto (3 por defecto) y las lleva por el ciclo completo **en una rama propia**. Ver abajo.
 
 ## Orquestador (obligatorio)
@@ -65,6 +66,14 @@ Cada uno devuelve hallazgos con severidad y `VEREDICTO`.
 **5 · QA.** Los recibos de `check` (en VERIFYING, antes de los gates) son la QA. `jav-qa` solo si quieres un informe legible; nunca sustituye a `check`.
 
 **6 · Informe al usuario.** `deliver` + `status`/`report` del trabajo. Tabla: tarea · agente · estado; veredictos finales de cada gate; capturas (`.factory/shots/…`) de los estados clave; pendientes de severidad baja; costo aproximado (número de agentes lanzados). Commit solo si el usuario lo pidió (mensaje en español, explicando el porqué).
+
+## Modo rápido (`new … --rapido`)
+La política lo guarda en el trabajo y cambia sus reglas:
+- **Comprobaciones:** solo `typecheck` + las pruebas espejo de los archivos tocados (`src/a/b.ts` → `tests/a/b.test.ts`, `scripts/x.ts` → `tests/scripts/x.test.ts`, y los `tests/**/*.test.ts` tocados). `check` las ejecuta con `npx tsx --test <archivos>`, nunca `npm test`. Sin build ni ui-shots obligatorios.
+- **Carriles:** solo `code-review`; `security` solo si el diff toca `src/server/`, `desktop/` o `src/core/export/` (servidor, procesos, disco).
+- **Una sola ronda de correcciones** (`maxRepairs` = 1). Lo que quede tras ella va al informe como pendiente: no hay bucle.
+- **Sin spec-writer** para cambios de ≤ 6 archivos: el director escribe una spec corta (solo decisiones) o pasa de TRIAGING a IMPLEMENTING.
+- Si quieres una captura, lánzala tú una vez al final (`npx tsx scripts/ui-shots.ts --states …`), no por ronda.
 
 ## Modo improve (auto-mejora)
 1. **Rama:** si estás en la rama principal (`main`/`master`) o hay cambios sin commit que no son tuyos, no toques ese árbol: trabaja en una rama `factory/improve-AAAAMMDD-HHMM`. Nunca hagas commit en la rama principal, ni push, ni `--no-verify`. Añade archivos con rutas explícitas (`git add -- <rutas>`), nunca `-A`.

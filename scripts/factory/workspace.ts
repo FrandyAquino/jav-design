@@ -76,7 +76,7 @@ export function live(root: string, base: string): Live {
   for (const file of extra) {
     diffLines += readRegular(join(root, file))?.toString("utf8").split("\n").length ?? 0;
   }
-  return { candidate: candidate(root), files: [...new Set([...tracked, ...extra])].sort(), diffLines };
+  return { candidate: candidate(root), files: [...new Set([...tracked, ...extra])].sort(), diffLines, root };
 }
 
 /** Archivos que nunca deben viajar en un parche aunque no estén ignorados. */

@@ -136,6 +136,8 @@ export type EventBody =
         lanes?: string[];
         /** La persona quiere firmar la entrega (`new --aprobar`). Por defecto no: los motivos quedan como avisos. */
         requireHumanApproval?: boolean;
+        /** Modo rápido (`new --rapido`): typecheck + pruebas espejo, solo code-review (y seguridad si toca servidor/procesos/disco), una ronda. */
+        rapido?: boolean;
         /** sha256 del contenido externo (issue o incidente) del que salió el trabajo. */
         payloadSha256?: string;
       };

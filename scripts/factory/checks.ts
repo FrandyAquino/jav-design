@@ -27,12 +27,13 @@ function shotsPortArgs(): string[] {
   return port && /^\d{4,5}$/.test(port) ? ["--port", port] : [];
 }
 
-function command(name: CheckName, shotsDir: string): [string, string[]] {
+function command(name: CheckName, shotsDir: string, testFiles?: readonly string[]): [string, string[]] {
   switch (name) {
     case "typecheck":
       return ["npm", ["run", "typecheck"]];
     case "test":
-      return ["npm", ["test"]];
+      // Modo rápido: solo las pruebas espejo de los archivos tocados.
+      return testFiles ? ["npx", ["tsx", "--test", ...testFiles]] : ["npm", ["test"]];
     case "build":
       return ["npm", ["run", "build"]];
     case "ui-shots":
@@ -59,7 +60,7 @@ export function childEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-export async function runCheck(root: string, jobId: string, name: CheckName, signal: AbortSignal, opts: { sandbox?: boolean } = {}): Promise<Receipt> {
+export async function runCheck(root: string, jobId: string, name: CheckName, signal: AbortSignal, opts: { sandbox?: boolean; testFiles?: readonly string[] } = {}): Promise<Receipt> {
   // Temporal propio de esta comprobación (TMPDIR y caché de npm dentro del sandbox); se borra al terminar.
   const tmp = mkdtempSync(join(tmpdir(), "jav-factory-check-"));
   try {
@@ -69,13 +70,13 @@ export async function runCheck(root: string, jobId: string, name: CheckName, sig
   }
 }
 
-async function runCheckIn(root: string, jobId: string, name: CheckName, signal: AbortSignal, opts: { sandbox?: boolean }, tmp: string): Promise<Receipt> {
+async function runCheckIn(root: string, jobId: string, name: CheckName, signal: AbortSignal, opts: { sandbox?: boolean; testFiles?: readonly string[] }, tmp: string): Promise<Receipt> {
   const cand = currentCandidate(root);
   const dir = jobDir(root, jobId);
   const logs = join(dir, "logs");
   mkdirSync(logs, { recursive: true });
   const shotsDir = join(dir, "shots", cand.replace("+", "-"));
-  const [cmdBin, cmdArgs] = command(name, shotsDir);
+  const [cmdBin, cmdArgs] = command(name, shotsDir, opts.testFiles);
   // ui-shots lanza Chrome, que no arranca dentro de sandbox-exec: va sin él y el recibo lo declara.
   let run;
   try {

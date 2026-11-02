@@ -92,6 +92,18 @@ hace la fábrica; `advance` no puede forzarlas.
 - **Entrega.** `deliver` escribe parche (redactado, sin `.env*` ni claves) y borrador de PR; nunca hace commit,
   push ni PR.
 
+## Modo rápido
+
+`new "<pedido>" --rapido` guarda `rapido: true` en `job.created` y la política cambia para ese trabajo:
+
+- `requiredChecks`: `typecheck` + `test` solo con las pruebas espejo de los archivos tocados
+  (`mirrorTests`: `src/a/b.ts` → `tests/a/b.test.ts`, `scripts/x.ts` → `tests/scripts/x.test.ts`, y los
+  archivos de prueba tocados). Si no hay ninguna, no hay recibo de `test`. Nada de build ni ui-shots.
+- `check` ejecuta esas pruebas con `npx tsx --test <archivos>` (en el mismo sandbox), no `npm test`.
+- `planLanes`: solo `code-review`; `security` si el diff toca `src/server/`, `desktop/` o `src/core/export/`.
+- `maxRepairs` = 1 (`--max-repairs` mayor se rechaza): lo que siga abierto tras la ronda va al informe.
+- El director no lanza spec-writer para cambios de ≤ 6 archivos.
+
 ## Entrada desde GitHub y Sentry
 
 - **Fuentes de confianza.** Solo una persona, en su terminal, decide qué repositorios y proyectos pueden

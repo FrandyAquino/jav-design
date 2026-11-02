@@ -137,6 +137,22 @@ test("tras un cierre, un proceso perdido deja el trabajo INTERRUPTED y se reanud
   assert.equal(loadJob(dir, id).runs[0]!.finished?.status, "interrupted");
 });
 
+test("new --rapido: una sola ronda, solo code-review y typecheck + pruebas espejo", () => {
+  const dir = repo();
+  assert.match(cli(dir, "new", "Cambio pequeño", "--rapido", "--max-repairs", "2").out, /como mucho 1 ronda/);
+  const id = ok(dir, "new", "Cambio pequeño", "--rapido");
+  assert.equal(loadJob(dir, id).maxRepairs, 1);
+  assert.equal(loadJob(dir, id).created.rapido, true);
+  mkdirSync(join(dir, "tests", "editor"), { recursive: true });
+  writeFileSync(join(dir, "tests", "editor", "x.test.ts"), "export {};\n");
+  writeFileSync(join(dir, "src", "editor", "x.tsx"), "export const x = 2;\n");
+  const lanes = ok(dir, "lanes", id);
+  assert.match(lanes, /revisar\s+code-review/);
+  assert.doesNotMatch(lanes, /revisar\s+(design|security)/);
+  assert.match(lanes, /Comprobaciones: typecheck, test$/m);
+  assert.match(ok(dir, "status", id), /test — modo rápido: solo tests\/editor\/x\.test\.ts/);
+});
+
 test("roles y agentes salen del registro existente de .claude/agents", () => {
   const dir = repo();
   const id = ok(dir, "new", "Tarea", "--workflow", "ui-change");

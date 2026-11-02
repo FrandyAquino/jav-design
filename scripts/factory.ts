@@ -4,8 +4,10 @@
  * rechaza cada transición. Registro en .factory/jobs/<id>/. Guía: docs/jav-factory/README.md.
  *
  *   npx tsx scripts/factory.ts new "<pedido>" [--workflow feature|bugfix|ui-change|refactor|review-only|audit-only]
- *                              [--lanes design,security] [--aprobar] [--aprobar-spec] [--max-repairs 2] [--source manual] [--allow-dirty]
+ *                              [--lanes design,security] [--aprobar] [--aprobar-spec] [--max-repairs 2] [--source manual] [--allow-dirty] [--rapido]
  *     Por defecto nada pide firma humana; --aprobar (entrega) y --aprobar-spec la activan para ese trabajo.
+ *     --rapido: typecheck + pruebas espejo de los archivos tocados, solo code-review (seguridad si toca servidor,
+ *     procesos o disco) y una sola ronda de correcciones.
  *   npx tsx scripts/factory.ts new --from-issue <owner/repo#n | URL> | --from-sentry <evento.json>   (fuentes de confianza)
  *   npx tsx scripts/factory.ts trust github <owner/repo> | trust sentry <proyecto> [--remove]   (solo humano) · sources
  *   npx tsx scripts/factory.ts dashboard [--open]   (panel HTML local en .factory/runs/dashboard.html)
@@ -54,6 +56,7 @@ import {
   approvalBinding,
   CHECKS,
   DEFAULT_MAX_REPAIRS,
+  RAPID_MAX_REPAIRS,
   evaluateGate,
   guard,
   LANE_AGENTS,
@@ -90,7 +93,7 @@ const [cmd, ...rest] = process.argv.slice(2);
 const positional: string[] = [];
 const flags = new Map<string, string | true>();
 // Banderas sin valor: no se tragan el argumento siguiente (`check <id> --no-sandbox typecheck`).
-const BOOLEAN_FLAGS = new Set(["no-sandbox", "allow-dirty", "aprobar", "aprobar-spec", "reject", "remove", "allow-codex-home-read", "open"]);
+const BOOLEAN_FLAGS = new Set(["no-sandbox", "allow-dirty", "aprobar", "aprobar-spec", "reject", "remove", "allow-codex-home-read", "open", "rapido"]);
 for (let i = 0; i < rest.length; i++) {
   const a = rest[i]!;
   if (a.startsWith("--")) {
@@ -167,7 +170,7 @@ function printLanes(snap: JobSnapshot) {
   console.log(`Riesgo: ${plan.risk} — ${plan.riskReasons.join("; ")}`);
   for (const lane of plan.lanes) console.log(`  revisar  ${lane.lane.padEnd(12)} ${lane.agent.padEnd(24)} ${lane.reason}`);
   for (const lane of plan.skipped) console.log(`  omitido  ${lane.lane.padEnd(12)} ${"".padEnd(24)} ${lane.reason}`);
-  const checks = requiredChecks(snap, l.files);
+  const checks = requiredChecks(snap, l.files, ROOT);
   if (checks.length) console.log(`Comprobaciones: ${checks.map((c) => c.name).join(", ")}`);
 }
 
@@ -236,7 +239,10 @@ async function checks(snap: JobSnapshot) {
   const unknown = requested.filter((n) => !(CHECKS as readonly string[]).includes(n));
   if (unknown.length) throw new Refused(`Comprobación fuera del catálogo: ${unknown.join(", ")}. Válidas: ${CHECKS.join(", ")}.`);
   const l = liveOf(snap);
-  const names = (requested.length ? requested : requiredChecks(snap, l.files).map((c) => c.name)) as CheckName[];
+  const required = requiredChecks(snap, l.files, ROOT);
+  const names = (requested.length ? requested : required.map((c) => c.name)) as CheckName[];
+  // Modo rápido: `test` ejecuta solo las pruebas espejo de los archivos tocados, no la suite completa.
+  const testFiles = snap.created.rapido ? required.find((c) => c.name === "test")?.files : undefined;
   const ordered = CHECKS.filter((c) => names.includes(c));
   if (!ordered.length) {
     console.log("No hay comprobaciones obligatorias para este trabajo.");
@@ -261,7 +267,7 @@ async function checks(snap: JobSnapshot) {
       if (loadJob(ROOT, snap.id).state === "CANCEL_REQUESTED") abort.abort();
       if (abort.signal.aborted) break;
       process.stdout.write(`· ${name}… `);
-      const receipt = await runCheck(ROOT, snap.id, name, abort.signal, { sandbox: !noSandbox });
+      const receipt = await runCheck(ROOT, snap.id, name, abort.signal, { sandbox: !noSandbox, testFiles });
       append(ROOT, snap.id, FACTORY, { type: "check.recorded", data: receipt }, `check:${runId}:${name}`);
       console.log(`${receipt.status}${receipt.exitCode !== null ? ` (código ${receipt.exitCode})` : ""}${receipt.reason ? ` — ${receipt.reason}` : ""} · sandbox: ${receipt.sandbox ?? "none"} · ${receipt.log}`);
       if (receipt.status === "failed") failed = true;
@@ -753,8 +759,10 @@ async function main() {
       const lanes = flag("lanes")?.split(",").map((s) => s.trim()).filter(Boolean);
       const badLane = lanes?.find((x) => !lookup(LANE_AGENTS, x));
       if (badLane) throw new Refused(`Carril no válido: ${badLane}.`);
-      const maxRepairs = Number(flag("max-repairs") ?? DEFAULT_MAX_REPAIRS);
+      const rapido = flags.has("rapido");
+      const maxRepairs = Number(flag("max-repairs") ?? (rapido ? RAPID_MAX_REPAIRS : DEFAULT_MAX_REPAIRS));
       if (!Number.isInteger(maxRepairs) || maxRepairs < 0 || maxRepairs > 5) throw new Refused("--max-repairs entre 0 y 5.");
+      if (rapido && maxRepairs > RAPID_MAX_REPAIRS) throw new Refused(`El modo rápido admite como mucho ${RAPID_MAX_REPAIRS} ronda de corrección.`);
       const readOnly = workflow === "review-only" || workflow === "audit-only";
       const dirty = dirtyFiles(ROOT);
       if (!readOnly) {
@@ -790,6 +798,7 @@ async function main() {
             maxRepairs,
             requireSpecApproval: flags.has("aprobar-spec"),
             requireHumanApproval: flags.has("aprobar"),
+            ...(rapido ? { rapido } : {}),
             ...(lanes?.length ? { lanes } : {}),
             ...(intake ? { payloadSha256: intake.payloadSha256 } : {}),
           },

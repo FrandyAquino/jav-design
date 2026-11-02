@@ -3,6 +3,8 @@
  * transición y decisión del gate. Es código, no opinión de un modelo: el director (la sesión que
  * coordina) propone transiciones y esta política las acepta o las rechaza con un motivo.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { atLeast, dedupe } from "./findings.ts";
 import {
   isHuman,
@@ -23,6 +25,8 @@ import {
 
 export const POLICY_VERSION = "1";
 export const DEFAULT_MAX_REPAIRS = 2;
+/** Modo rápido (`new --rapido`): una sola ronda de correcciones; lo que quede va al informe como pendiente. */
+export const RAPID_MAX_REPAIRS = 1;
 /** Severidad a partir de la cual un hallazgo abierto bloquea (la fábrica corrige altas y medias). */
 export const BLOCK_AT: Severity = "medium";
 export const LARGE_DIFF_LINES = 800;
@@ -75,6 +79,9 @@ const MEDIUM_RISK_PATHS = [/^src\/core\//, /^vite\.config\.ts$/, /^tsconfig\.jso
 const EDITOR_PATHS = [/^src\/editor\//];
 const BUILD_PATHS = [/^src\/editor\//, /^src\/core\//, /^vite\.config\.ts$/, /^desktop\//, /^package(-lock)?\.json$/];
 
+// Modo rápido: seguridad solo si el diff toca servidor, procesos (escritorio) o lo que escribe en disco (export).
+const RAPID_SECURITY_PATHS = [/^src\/server\//, /^desktop\//, /^src\/core\/export\//];
+
 const any = (files: readonly string[], patterns: RegExp[]) => files.filter((f) => patterns.some((re) => re.test(f)));
 
 export function classifyRisk(files: readonly string[], diffLines: number): { risk: Risk; reasons: string[]; humanApproval: string[] } {
@@ -112,6 +119,12 @@ export function planLanes(snap: Pick<JobSnapshot, "created">, files: readonly st
     return { lanes, skipped, risk, riskReasons: reasons };
   }
   add("code-review", true, "siempre");
+  if (snap.created.rapido) {
+    add("design", false, "modo rápido: sin crítico de diseño");
+    const security = any(files, RAPID_SECURITY_PATHS);
+    add("security", security.length > 0, security.length ? `modo rápido, superficie sensible: ${preview(security)}` : "modo rápido: no toca servidor, procesos ni disco");
+    return { lanes, skipped, risk, riskReasons: reasons };
+  }
   const editor = any(files, EDITOR_PATHS);
   if (workflow === "ui-change") add("design", true, "flujo ui-change");
   else add("design", editor.length > 0, editor.length ? `cambia el editor: ${preview(editor)}` : "no cambia src/editor");
@@ -125,9 +138,35 @@ export function planLanes(snap: Pick<JobSnapshot, "created">, files: readonly st
   return { lanes, skipped, risk, riskReasons: reasons };
 }
 
-export function requiredChecks(snap: Pick<JobSnapshot, "created">, files: readonly string[]): { name: CheckName; reason: string }[] {
+/**
+ * Pruebas que corresponden a los archivos tocados (ruta espejo en tests/): `src/a/b.ts` → `tests/a/b.test.ts`,
+ * `scripts/x.ts` → `tests/scripts/x.test.ts`; un archivo de prueba tocado cuenta él mismo. Solo las que existen.
+ */
+export function mirrorTests(files: readonly string[], exists: (path: string) => boolean): string[] {
+  const out = new Set<string>();
+  for (const file of files) {
+    if (/^tests\/.+\.test\.tsx?$/.test(file)) {
+      if (exists(file)) out.add(file);
+      continue;
+    }
+    const m = /^(?:src\/)?(.+)\.tsx?$/.exec(file);
+    if (!m || file.startsWith("tests/")) continue;
+    for (const ext of [".test.ts", ".test.tsx"]) if (exists(`tests/${m[1]}${ext}`)) out.add(`tests/${m[1]}${ext}`);
+  }
+  return [...out].sort();
+}
+
+export type RequiredCheck = { name: CheckName; reason: string; files?: string[] };
+
+export function requiredChecks(snap: Pick<JobSnapshot, "created">, files: readonly string[], root = "."): RequiredCheck[] {
   if (snap.created.workflow === "audit-only") return [];
-  const out: { name: CheckName; reason: string }[] = [
+  if (snap.created.rapido) {
+    const out: RequiredCheck[] = [{ name: "typecheck", reason: "siempre" }];
+    const tests = mirrorTests(files, (p) => existsSync(join(root, p)));
+    if (tests.length) out.push({ name: "test", reason: `modo rápido: solo ${preview(tests)}`, files: tests });
+    return out;
+  }
+  const out: RequiredCheck[] = [
     { name: "typecheck", reason: "siempre" },
     { name: "test", reason: "siempre" },
   ];
@@ -138,7 +177,7 @@ export function requiredChecks(snap: Pick<JobSnapshot, "created">, files: readon
 }
 
 /** Estado real del árbol de trabajo que la política necesita (lo calcula git.ts). */
-export type Live = { candidate: string; files: string[]; diffLines: number };
+export type Live = { candidate: string; files: string[]; diffLines: number; root?: string };
 
 export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   const missing: string[] = [];
@@ -152,7 +191,7 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   if (!readOnly && !live.files.length) blockers.push("no hay cambios que entregar");
 
   const receipts = receiptsFor(snap, candidate);
-  for (const check of requiredChecks(snap, live.files)) {
+  for (const check of requiredChecks(snap, live.files, live.root)) {
     const r = receipts.get(check.name);
     if (!r) missing.push(`falta el recibo de ${check.name} para ${candidate}`);
     else if (r.status !== "passed") blockers.push(`${check.name}: ${r.status}${r.exitCode !== null ? ` (código ${r.exitCode})` : ""}${r.reason ? ` — ${r.reason}` : ""}`);
@@ -182,7 +221,7 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   const humanApproval = readOnly ? [] : [...classifyRisk(live.files, live.diffLines).humanApproval];
   // El código del candidato corrió sin aislamiento (también ui-shots, que no puede tenerlo: carga la app
   // con tu usuario): firma una persona.
-  const unsandboxed = requiredChecks(snap, live.files)
+  const unsandboxed = requiredChecks(snap, live.files, live.root)
     .map((c) => receipts.get(c.name))
     .filter((r) => r && r.sandbox !== "macos-seatbelt")
     .map((r) => r!.name);
@@ -279,7 +318,7 @@ export function guard(snap: JobSnapshot, to: JobState, live: Live, opts: { gated
 
   if (from === "VERIFYING") {
     const receipts = receiptsFor(snap, live.candidate);
-    const required = requiredChecks(snap, live.files);
+    const required = requiredChecks(snap, live.files, live.root);
     const absent = required.filter((c) => !receipts.has(c.name)).map((c) => c.name);
     const notPassed = required.filter((c) => receipts.get(c.name) && receipts.get(c.name)!.status !== "passed").map((c) => c.name);
     // cancelled/invalid no son defectos: se repite `check`, no se gasta una ronda.

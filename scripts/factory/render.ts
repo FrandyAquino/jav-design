@@ -38,7 +38,7 @@ export function renderStatus(snap: JobSnapshot, live: Live): string {
     if (isReadOnly(snap) && ["Spec (jav-spec-writer)", "Plan", "Construcción", "Entrega (parche + borrador de PR)"].includes(step.label)) continue;
     lines.push(`${stepMark(snap, step.states)} ${step.label}`);
     if (step.label === "Comprobaciones") {
-      for (const check of requiredChecks(snap, live.files)) {
+      for (const check of requiredChecks(snap, live.files, live.root)) {
         const r = receipts.get(check.name);
         lines.push(`    ${r ? (r.status === "passed" ? "[✓]" : "[✗]") : "[ ]"} ${check.name}${r ? ` ${r.status}` : ""} — ${check.reason}`);
       }
