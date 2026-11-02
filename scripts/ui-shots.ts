@@ -8220,7 +8220,7 @@ function states026(): Record<string, ShotState> {
       const row = byName(p1, "Fila");
       expect(NAME, row?.type === "frame" && row.layout === "horizontal" && row.gap === 12 && row.padding !== undefined, `frame con auto layout: ${JSON.stringify(row && { type: row.type, layout: row.layout, gap: row.gap, padding: row.padding, width: row.width, height: row.height })}`);
       const fill = byName(p1, "Relleno"), badge = byName(p1, "Insignia");
-      expect(NAME, fill?.width === "fill", `hijo que rellena: ${JSON.stringify(fill && { width: fill.width })}`);
+      expect(NAME, fill?.width === 120, `hijo que rellena (fill en un padre hug pasa a fijo): ${JSON.stringify(fill && { width: fill.width })}`);
       expect(NAME, badge?.absolute === true, `hijo absoluto: ${JSON.stringify(badge && { absolute: badge.absolute, x: badge.x, y: badge.y })}`);
       const mono = byName(p1, "Código"), inter = byName(p1, "Saludo");
       expect(NAME, mono?.type === "text" && mono.fontFamily === "Roboto Mono" && mono.text === "const x = 1", `texto Roboto Mono: ${JSON.stringify(mono && { type: mono.type, fontFamily: mono.fontFamily, text: mono.text })}`);
