@@ -186,7 +186,7 @@ export interface DocInfo {
   updatedAt: string;
 }
 
-export type InspectorTab = "design" | "variables" | "agent";
+export type InspectorTab = "design" | "variables" | "agent" | "code";
 
 /** Skills del menú `/` (spec 022 · D4): la última lista que mandó el servidor (`agent:skills`). Sin cuerpos. */
 export interface SkillsState {

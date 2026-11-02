@@ -228,3 +228,15 @@ test("exportar imagen: con cualquier selección, también varias capas e hijos d
   const at = section.findIndex((i) => i.action === "copyPng");
   assert.equal(section[at + 1]!.action, "exportImage");
 });
+
+test("copiar como HTML: tras «Copiar como React», con ⌘⌥C y disponible con varias capas e hijos de instancia", () => {
+  const doc = starterDocument();
+  for (const sel of [["cta"], ["cta", "stat-1"], ["cta/btn-label"]]) {
+    const html = item(buildMenu(doc, sel, noParent, true), "copyHtml")!;
+    assert.deepEqual([html.label, html.keys, html.disabled], ["Copiar como HTML", "Alt+Meta+C", undefined]);
+  }
+  const section = buildMenu(doc, ["cta"], noParent, true).find((s) => s.some((i) => i.action === "copyReact"))!;
+  const at = section.findIndex((i) => i.action === "copyReact");
+  assert.equal(section[at + 1]!.action, "copyHtml");
+  assert.equal(buildMenu(doc, [], noParent, true).flat().some((i) => i.action === "copyHtml"), false);
+});

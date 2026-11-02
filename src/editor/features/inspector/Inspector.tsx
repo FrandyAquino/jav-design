@@ -38,12 +38,14 @@ import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, T
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
 const TextSection = lazy(() => import("./TextSection.tsx"));
+// Diferida: «Código» arrastra los exportadores de core/export, que solo hacen falta al abrir la pestaña.
+const CodePanel = lazy(() => import("../code/CodePanel.tsx"));
 
 export function Inspector() {
   const tab = useEditor((s) => s.tab);
   const setTab = useEditor((s) => s.setTab);
   const busyRole = useEditor((s) => runningRole(s.threads));
-  // Un solo ancho para las tres pestañas: cambiar de pestaña no mueve el canvas.
+  // Un solo ancho para todas las pestañas: cambiar de pestaña no mueve el canvas.
   // Mínimo 320 porque el chat no cabe en menos.
   const panel = usePanelWidth("right", 340, 320, 680);
   const shown = useEditor((s) => s.panels);
@@ -51,6 +53,7 @@ export function Inspector() {
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
     { id: "agent", label: "Agente" },
+    { id: "code", label: "Código" },
   ];
   return (
     // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
@@ -73,6 +76,12 @@ export function Inspector() {
       {tab === "agent" ? (
         <div className="min-h-0 flex-1">
           <AgentChat />
+        </div>
+      ) : tab === "code" ? (
+        <div className="min-h-0 flex-1">
+          <Suspense fallback={null}>
+            <CodePanel />
+          </Suspense>
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">

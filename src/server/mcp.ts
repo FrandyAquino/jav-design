@@ -475,15 +475,24 @@ server.registerTool(
   "jav_export_react",
   {
     description:
-      "Exporta un frame como componente React + Tailwind CSS v4 (.tsx) más el tema del documento (@theme con sus tokens). " +
-      "Los componentes Jav usados se generan como funciones con props para sus textos. Con dir escribe <Nombre>.tsx y <documento>.theme.css. " +
+      "Exporta un frame (id), varios frames en un solo .tsx (ids, máx. 50) o una página entera (page) como React + Tailwind CSS v4 (.tsx) " +
+      "más el tema del documento (@theme con sus tokens). Usa solo uno de id, ids o page. Con varios, cada raíz es una función exportada; " +
+      "con page, además un componente de la página que las coloca en columna. " +
+      "Los componentes Jav usados se generan una vez como funciones con props para sus textos. Con dir escribe <Nombre>.tsx y <documento>.theme.css. " +
       "fonts.googleHref es la hoja de Google Fonts para un <link> en index.html. Sin dir, las fuentes propias se omiten de la respuesta; con dir van completas. " +
       (sandboxed() ? `Solo puedes escribir dentro de ${EXPORT_ROOT} (dir relativo a esa carpeta).` : "dir absoluto; no pisa archivos ajenos salvo overwrite: true."),
-    inputSchema: { docId, id: z.string(), dir: z.string().optional(), overwrite: z.boolean().optional() },
+    inputSchema: {
+      docId,
+      id: z.string().optional(),
+      ids: z.array(z.string()).optional(),
+      page: z.string().optional().describe("Página entera a exportar (en vez de id o ids): id, nombre o @alias"),
+      dir: z.string().optional(),
+      overwrite: z.boolean().optional(),
+    },
   },
   (args) =>
     run(async () => {
-      const out = (await call("exportReact", { docId: args.docId, id: args.id })) as {
+      const out = (await call("exportReact", { docId: args.docId, id: args.id, ids: args.ids, page: args.page })) as {
         name: string;
         tsx: string;
         css: string;

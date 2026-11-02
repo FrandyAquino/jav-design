@@ -3,6 +3,7 @@ import {
   addAutoLayout,
   arrange,
   askAgent,
+  copyAsHtml,
   copyAsPng,
   copyAsReact,
   copySelection,
@@ -84,6 +85,7 @@ const RUN: Record<MenuAction, () => void> = {
   copyPng: () => void copyAsPng(),
   exportImage: () => void downloadSelectionImages(),
   copyReact: () => void copyAsReact(),
+  copyHtml: () => void copyAsHtml(),
   askAgent,
   requestVariants: () => {
     useEditor.getState().setTab("agent");

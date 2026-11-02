@@ -8,7 +8,8 @@ import { blurPx, boxShadows, fillCss, gradientCss, outlineCss, type ColorFormat 
 import { isCssGradient, paintsOf, strokesOf } from "../model/paints.ts";
 import { BLEND_MODES } from "../model/types.ts";
 import { fontSlug } from "../render/googleFonts.ts";
-import { linkOf, usesBlend } from "./exportHtml.ts";
+import { codeRoots, escapeHtml, externalizeImages, fontHead, htmlComment, htmlDocument, layerAttr, linkOf, usesBlend } from "./exportHtml.ts";
+import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { documentFontUsage, fontFaceCss, googleEntries, googleHref } from "./fonts.ts";
 import { locate, walk } from "../model/tree.ts";
 import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
@@ -20,6 +21,7 @@ import { isMaskChild, maskGroupCss } from "../render/mask.ts";
 import { cropImgBox, isValidCrop } from "../model/crop.ts";
 import { slotContent, slotHostId, slotsOf } from "../model/slots.ts";
 import { pathToSlot, slotPropNames, slotSite } from "./reactSlots.ts";
+import type { CodeOptions, CodeTarget, LayerAttrs } from "./code.ts";
 import type {
   GradientPaint,
   ImageCrop,
@@ -916,6 +918,26 @@ interface ThemeMarks {
 
 const NO_MARKS: ThemeMarks = { attrs: "", dark: false };
 
+/**
+ * Cómo escribe el generador (spec 028 · D2–D3). `html`: HTML + Tailwind (`class`, atributos HTML, instancias
+ * expandidas en línea, iconos `<i data-lucide>`); si no, JSX. `layers`: atributo de capa en cada elemento de nodo.
+ */
+interface GenMode {
+  html: boolean;
+  layers: LayerAttrs;
+}
+
+const JSX_MODE: GenMode = { html: false, layers: "none" };
+
+/** Elementos HTML vacíos: sin etiqueta de cierre. */
+const VOID_TAGS: ReadonlySet<string> = new Set(["img"]);
+
+/** CSS en línea de un `InlineStyle` (camelCase → kebab, `WebkitX` → `-webkit-x`), como `cssText` del HTML. */
+const inlineCss = (style: InlineStyle) =>
+  Object.entries(style)
+    .map(([k, v]) => `${k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())}:${v}`)
+    .join(";");
+
 class Generator {
   b: Builder;
   specs = new Map<string, ComponentSpec>();
@@ -925,10 +947,54 @@ class Generator {
   axes: ThemeAxis[];
   darkMode: { axis: ThemeAxis; mode: ThemeMode } | null;
 
-  constructor(public doc: JavDocument) {
+  constructor(
+    public doc: JavDocument,
+    public mode: GenMode = JSX_MODE,
+  ) {
     this.b = new Builder(doc);
     this.axes = safeAxes(doc);
     this.darkMode = darkModeOf(this.axes);
+  }
+
+  // Piezas de marcado que cambian entre JSX y HTML. En JSX dan exactamente lo de siempre.
+
+  /** `className="…"` o `class="…"` (escapado: las clases arbitrarias pueden llevar `&`). */
+  cls(classes: string[]): string {
+    if (!this.mode.html) return attr(classes);
+    return `class="${escapeHtml([...new Set(classes.filter(Boolean).map(cleanClass))].join(" "))}"`;
+  }
+
+  /** Atributo con valor de texto (dato del documento): `jsxAttr` o HTML escapado. */
+  at(name: string, value: string): string {
+    return this.mode.html ? `${name}="${escapeHtml(value)}"` : jsxAttr(name, value);
+  }
+
+  /** Estilo en línea: `style={{…}}` en JSX, `style="…"` escapado en HTML. */
+  st(style: InlineStyle | null): string {
+    if (!this.mode.html) return styleAttr(style);
+    return style && Object.keys(style).length ? ` style="${escapeHtml(inlineCss(style))}"` : "";
+  }
+
+  /** Cierre de un elemento sin hijos: ` />` en JSX; en HTML, `>` (vacíos) o `></tag>`. */
+  end(tag: string): string {
+    if (!this.mode.html) return " />";
+    return VOID_TAGS.has(tag) ? ">" : `></${tag}>`;
+  }
+
+  get hidden(): string {
+    return this.mode.html ? 'aria-hidden="true"' : "aria-hidden";
+  }
+
+  /** Atributo de capa de un elemento de nodo (vacío con `layers: "none"`). */
+  layer(node: JavNode): string {
+    if (this.mode.layers === "none") return "";
+    if (this.mode.html) return layerAttr(node, this.mode.layers);
+    return this.mode.layers === "names" ? ` ${jsxAttr("data-layer", node.name ?? node.id)}` : ` ${jsxAttr("data-jav-id", node.id)}`;
+  }
+
+  /** Número en un atributo: `{n}` en JSX, `"n"` en HTML. */
+  num(n: number): string {
+    return this.mode.html ? `"${fmtNumber(n)}"` : `{${fmtNumber(n)}}`;
   }
 
   /**
@@ -944,7 +1010,7 @@ class Generator {
       const mode = own[axis.id];
       if (Object.hasOwn(from, axis.id) && from[axis.id] === mode) continue;
       if (!axis.modes.some((m) => m.id === mode) || !isSafeThemeId(mode)) continue;
-      attrs += ` ${jsxAttr(`data-theme-${axis.id}`, mode)}`;
+      attrs += ` ${this.at(`data-theme-${axis.id}`, mode)}`;
       if (this.darkMode?.axis === axis && this.darkMode.mode.id === mode) dark = true;
     }
     return attrs ? { attrs, dark } : NO_MARKS;
@@ -1009,6 +1075,12 @@ class Generator {
     /** Hijo de un grupo que es raíz de componente: se coloca como en un frame libre, pero puede ser su máscara. */
     inGroupRoot = false,
   ): string {
+    if (node.type === "instance" && this.mode.html) {
+      // HTML sin funciones de componente: toda instancia se expande en línea.
+      const expanded = expandInstance(this.doc, node);
+      if (!expanded) return `${indent}<!-- ${htmlComment(`componente "${node.ref ?? ""}" no encontrado`)} -->`;
+      return this.node(expanded, ctx, indent, undefined, modes, from, inLink, isolate, inGroupRoot);
+    }
     if (node.type === "instance") {
       const comp = node.ref ? locate(this.doc, node.ref)?.node : null;
       const probe = node.ref ? this.spec(node.ref, false) : null;
@@ -1049,7 +1121,9 @@ class Generator {
     }
 
     const own = applyTheme(this.doc, modes, node.theme);
-    const mark = this.marks(own, from);
+    const themeMark = this.marks(own, from);
+    // Las marcas de tema y el atributo de capa van juntos en cada elemento del nodo.
+    const mark = { dark: themeMark.dark, attrs: themeMark.attrs + this.layer(node) };
     this.b.modes = own;
     const box = this.b.box(node, ctx);
     const positioned = box.includes("absolute");
@@ -1061,54 +1135,59 @@ class Generator {
     if (paint.layers && !classes.includes("absolute") && !classes.includes("relative")) classes.push("relative");
     // Grupo de máscara: `clip-path` o `mask-*` en línea (datos, nunca en `className`). Sin máscara, `null`.
     const groupMask = node.type === "group" && node.visible !== false ? maskGroupCss(this.doc, node, own) : null;
-    const style = styleAttr(groupMask ? { ...(paint.style ?? {}), ...groupMask } : paint.style);
-    const layers = (paint.layers ?? []).map((l) => `${indent}  <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
-    const label = (node.name && (node.type === "frame" || node.type === "group") ? ` ${jsxAttr("data-name", node.name)}` : "") + mark.attrs;
+    const style = this.st(groupMask ? { ...(paint.style ?? {}), ...groupMask } : paint.style);
+    const layers = (paint.layers ?? []).map((l) => `${indent}  <div ${this.hidden} ${this.cls([LAYER_CLASSES])}${this.st(l)}${this.end("div")}`);
+    const label = (node.name && (node.type === "frame" || node.type === "group") ? ` ${this.at("data-name", node.name)}` : "") + mark.attrs;
     // Enlace: `<a>` en lugar de `<p>`/`<div>`; dentro de otro enlace se omite (`<a>` anidado no es HTML válido).
     const href = linkOf(node);
     const link = href && !inLink ? href : null;
-    const omitted = href && inLink ? `${indent}{/* enlace omitido: dentro de otro enlace */}\n` : "";
+    const omitted = href && inLink ? `${indent}${this.mode.html ? "<!-- enlace omitido: dentro de otro enlace -->" : "{/* enlace omitido: dentro de otro enlace */}"}\n` : "";
     // `<a>` es inline: sin `flex`/`hidden`, `block` (como el `<p>`/`<div>` al que sustituye).
     if (link && !classes.includes("flex") && !classes.includes("hidden")) classes.push("block");
-    const linkAttr = link ? ` ${jsxAttr("href", link)}${/^https?:/i.test(link) ? ' target="_blank" rel="noopener noreferrer"' : ""}` : "";
+    const linkAttr = link ? ` ${this.at("href", link)}${/^https?:/i.test(link) ? ' target="_blank" rel="noopener noreferrer"' : ""}` : "";
     if (isVector(node)) return this.vector(node, classes, indent, modes, mark.attrs);
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
       const tag = link ? "a" : "p";
-      const content = prop ? `{${prop}}` : jsxText(node.text ?? "");
+      const content = prop ? `{${prop}}` : this.mode.html ? escapeHtml(node.text ?? "") : jsxText(node.text ?? "");
       const clamp = textClampStyle(node);
-      const inner = clamp ? `<span className="line-clamp-${clamp.WebkitLineClamp}">${content}</span>` : content;
-      return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
+      const inner = clamp ? `<span ${this.cls([`line-clamp-${clamp.WebkitLineClamp}`])}>${content}</span>` : content;
+      return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
+    }
+    if (node.type === "icon" && this.mode.html) {
+      // Como en exportHtml: Lucide ignora nombres que no conoce, así que siempre un canónico o el de reserva.
+      const icon = canonicalIcon(node.icon) ?? FALLBACK_ICON;
+      return `${indent}<div ${this.cls(classes)}${style}${mark.attrs}><i data-lucide="${escapeHtml(icon)}" style="width:100%;height:100%"></i></div>`;
     }
     if (node.type === "icon") {
       // Solo nombres de la lista de Lucide: un icono inexistente rompería el import.
       const icon = iconComponent(node.icon);
       this.b.icons.add(icon);
-      return `${indent}<${icon} ${attr(classes)}${style}${mark.attrs} aria-hidden />`;
+      return `${indent}<${icon} ${this.cls(classes)}${style}${mark.attrs} aria-hidden />`;
     }
     if (node.type === "image") {
       // En modo capas la imagen es una capa más (un `<img>` no puede tener hijos).
       if (layers.length) {
         const imgClasses = classes.filter((cl) => !cl.startsWith("object-"));
-        return `${indent}<div role="img" ${jsxAttr("aria-label", node.name ?? "")} ${attr(imgClasses)}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
+        return `${indent}<div role="img" ${this.at("aria-label", node.name ?? "")} ${this.cls(imgClasses)}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
       }
       if (isValidCrop(node.crop)) return this.croppedImage(node, node.crop, classes, style, indent, own, mark.attrs);
-      return `${indent}<img ${jsxAttr("src", safeSrc(this.doc, node.src, own) ?? "")} ${jsxAttr("alt", node.name ?? "")} ${attr(classes)}${style}${mark.attrs} />`;
+      return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")} ${this.at("alt", node.name ?? "")} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;
     }
     const tag = link ? "a" : "div";
     // Frame slot del componente que se está escribiendo: dentro va su prop (nunca vacío autocerrado).
     const slotProp = node.type === "frame" ? this.slotBinding?.get(node.id) : undefined;
     if (slotProp) {
       const inner = [...layers, `${indent}  {${slotProp}}`].join("\n");
-      return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+      return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
     }
     const kids = node.children ?? [];
-    if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label} />`;
+    if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}${this.end(tag)}`;
     const inner = [
       ...layers,
       ...kids.map((k) => this.node(k, parentLayoutOf(node), indent + "  ", textBinding, own, own, inLink || link !== null)),
     ].join("\n");
-    return `${omitted}${indent}<${tag}${linkAttr} ${attr(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+    return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
   }
 
   /**
@@ -1124,8 +1203,8 @@ class Generator {
     // `absolute` (frame libre) ya es bloque contenedor; `relative` junto a `absolute` ganaría en Tailwind v4.
     if (!boxClasses.includes("absolute") && !boxClasses.includes("relative")) boxClasses.push("relative");
     boxClasses.push("overflow-hidden");
-    const img = `${indent}  <img ${jsxAttr("src", safeSrc(this.doc, node.src, modes) ?? "")} ${jsxAttr("alt", node.name ?? "")} className="absolute max-w-none"${styleAttr(imgStyle)} />`;
-    return `${indent}<div ${attr(boxClasses)}${style}${attrs}>\n${img}\n${indent}</div>`;
+    const img = `${indent}  <img ${this.at("src", safeSrc(this.doc, node.src, modes) ?? "")} ${this.at("alt", node.name ?? "")} ${this.cls(["absolute max-w-none"])}${this.st(imgStyle)}${this.end("img")}`;
+    return `${indent}<div ${this.cls(boxClasses)}${style}${attrs}>\n${img}\n${indent}</div>`;
   }
 
   /**
@@ -1136,8 +1215,8 @@ class Generator {
   vector(node: JavNode, classes: string[], indent: string, modes: ThemeModes, attrs: string): string {
     const vr = vectorRender(this.doc, node, modes);
     const kids = vr ? [...this.vectorFillJsx(node, vr, indent + "  "), ...this.vectorSvgJsx(node, vr, indent + "  ")] : [];
-    if (!kids.length) return `${indent}<div ${attr(classes)}${attrs} />`;
-    return `${indent}<div ${attr(classes)}${attrs}>\n${kids.join("\n")}\n${indent}</div>`;
+    if (!kids.length) return `${indent}<div ${this.cls(classes)}${attrs}${this.end("div")}`;
+    return `${indent}<div ${this.cls(classes)}${attrs}>\n${kids.join("\n")}\n${indent}</div>`;
   }
 
   private vectorFillJsx(node: JavNode, vr: VectorRender, indent: string): string[] {
@@ -1148,14 +1227,14 @@ class Generator {
     const backdropClass = backdrop > 0 ? [`backdrop-blur-[${backdrop}px]`] : [];
     const clip: InlineStyle = { clipPath: vr.clipPath };
     if (paint.layers) {
-      const backdropDiv = backdrop > 0 ? [`${indent}<div aria-hidden ${attr(["pointer-events-none", "absolute", "inset-0", ...backdropClass])}${styleAttr(clip)} />`] : [];
+      const backdropDiv = backdrop > 0 ? [`${indent}<div ${this.hidden} ${this.cls(["pointer-events-none", "absolute", "inset-0", ...backdropClass])}${this.st(clip)}${this.end("div")}`] : [];
       return [
         ...backdropDiv,
-        ...paint.layers.map((l) => `${indent}<div aria-hidden className="pointer-events-none absolute inset-0"${styleAttr({ ...l, ...clip })} />`),
+        ...paint.layers.map((l) => `${indent}<div ${this.hidden} ${this.cls(["pointer-events-none absolute inset-0"])}${this.st({ ...l, ...clip })}${this.end("div")}`),
       ];
     }
     const style: InlineStyle = { ...(paint.style ?? {}), ...clip };
-    return [`${indent}<div aria-hidden ${attr(["pointer-events-none", "absolute", "inset-0", ...paint.classes, ...backdropClass])}${styleAttr(style)} />`];
+    return [`${indent}<div ${this.hidden} ${this.cls(["pointer-events-none", "absolute", "inset-0", ...paint.classes, ...backdropClass])}${this.st(style)}${this.end("div")}`];
   }
 
   private vectorSvgJsx(node: JavNode, vr: VectorRender, indent: string): string[] {
@@ -1163,27 +1242,31 @@ class Generator {
     // `vectorRender` da los bordes de ABAJO arriba; los colores crudos van con el de ARRIBA primero.
     const raw = this.b.vectorStrokeColors(node);
     const strokeRaw = raw.length === vr.strokes.length ? [...raw].reverse() : [];
-    const num = (n: number) => `{${fmtNumber(n)}}`;
+    const html = this.mode.html;
     const lineAttrs = (width: number, cap: string, join: string, dash?: string) =>
-      ` strokeWidth=${num(width)}${cap !== "butt" ? ` strokeLinecap="${cap}"` : ""}${join !== "miter" ? ` strokeLinejoin="${join}"` : ""}${dash ? ` strokeDasharray="${dash}"` : ""}`;
+      ` ${html ? "stroke-width" : "strokeWidth"}=${this.num(width)}` +
+      `${cap !== "butt" ? ` ${html ? "stroke-linecap" : "strokeLinecap"}="${cap}"` : ""}` +
+      `${join !== "miter" ? ` ${html ? "stroke-linejoin" : "strokeLinejoin"}="${join}"` : ""}` +
+      `${dash ? ` ${html ? "stroke-dasharray" : "strokeDasharray"}="${dash}"` : ""}`;
     const paths: string[] = [];
     vr.strokes.forEach((s, i) => {
       if (!PATH_D_SAFE.test(s.d)) return;
       const cls = this.b.vectorColor("stroke", strokeRaw[i], s.color);
-      paths.push(`${indent}  <path d="${s.d}" ${attr([cls])}${lineAttrs(s.width, s.cap, s.join, s.dash)} />`);
+      paths.push(`${indent}  <path d="${s.d}" ${this.cls([cls])}${lineAttrs(s.width, s.cap, s.join, s.dash)} />`);
     });
     // Los remates llevan el color del borde de ARRIBA (el primero del documento).
     const top = raw.length === vr.strokes.length ? raw[0] : undefined;
     for (const a of vr.arrows) {
       if (!PATH_D_SAFE.test(a.d)) continue;
-      if (a.fill !== null) paths.push(`${indent}  <path d="${a.d}" ${attr([this.b.vectorColor("fill", top, a.fill)])} />`);
-      else if (a.stroke !== null) paths.push(`${indent}  <path d="${a.d}" ${attr([this.b.vectorColor("stroke", top, a.stroke)])}${lineAttrs(a.width, a.cap, a.join)} />`);
+      if (a.fill !== null) paths.push(`${indent}  <path d="${a.d}" ${this.cls([this.b.vectorColor("fill", top, a.fill)])} />`);
+      else if (a.stroke !== null) paths.push(`${indent}  <path d="${a.d}" ${this.cls([this.b.vectorColor("stroke", top, a.stroke)])}${lineAttrs(a.width, a.cap, a.join)} />`);
     }
     if (!paths.length) return [];
     // Un `<svg>` de 0 px (o con un `viewBox` de 0) no se pinta: una línea recta horizontal o vertical lo sería.
     // Con 1 px mínimo el `viewBox` sigue siendo 1:1 con la caja y `overflow-visible` deja ver el trazo.
-    const w = fmtNumber(Math.max(1, vr.width)), h = fmtNumber(Math.max(1, vr.height));
-    const open = `${indent}<svg className="pointer-events-none absolute inset-0 overflow-visible" width={${w}} height={${h}} viewBox="0 0 ${w} ${h}" fill="none" aria-hidden="true">`;
+    const wn = Math.max(1, vr.width), hn = Math.max(1, vr.height);
+    const w = fmtNumber(wn), h = fmtNumber(hn);
+    const open = `${indent}<svg ${this.cls(["pointer-events-none absolute inset-0 overflow-visible"])} width=${this.num(wn)} height=${this.num(hn)} viewBox="0 0 ${w} ${h}" fill="none" aria-hidden="true">`;
     return [open, ...paths, `${indent}</svg>`];
   }
 
@@ -1228,7 +1311,8 @@ class Generator {
     });
     // El `theme` de la raíz del componente vale en cualquier sitio donde se use: se marca siempre.
     const empty: ThemeModes = {};
-    const mark = this.marks(applyTheme(this.doc, empty, comp.theme), empty);
+    const themeMark = this.marks(applyTheme(this.doc, empty, comp.theme), empty);
+    const mark = { dark: themeMark.dark, attrs: themeMark.attrs + this.layer(comp) };
     // La raíz combina sus clases propias con las de tamaño/posición que decide quien la usa.
     // Sin `relative`: la posición la decide la llamada (`absolute`, o `relative` en la llamada y por defecto).
     const rootClasses = [...this.b.intrinsic({ ...comp, reusable: false }, true), ...(mark.dark ? ["dark"] : [])];
@@ -1267,34 +1351,117 @@ function hasAbsoluteChild(node: JavNode): boolean {
 
 export const themeFileName = (doc: JavDocument) => `${slug(doc.name) || "jav"}.theme.css`;
 
-export function exportReact(doc: JavDocument, nodeId: string): ReactExport {
-  const found = locate(doc, nodeId);
-  if (!found) throw new Error(`nodo "${nodeId}" no existe`);
-  const g = new Generator(doc);
-  const root = found.node;
-  const name = g.uniqueName(pascal(root.name ?? root.id));
+/** Modo de escritura y documento a exportar según las opciones del panel Código (sin opciones: lo de siempre). */
+function prepared(doc: JavDocument, options: Partial<CodeOptions> | undefined, html: boolean): { doc: JavDocument; mode: GenMode } {
+  const source = options?.assets === false ? externalizeImages(doc).doc : doc;
+  const layers = options?.layerAttrs ?? "none";
+  return { doc: source, mode: html || layers !== "none" ? { html, layers } : JSX_MODE };
+}
 
+/** Cuerpo JSX de una raíz exportada: hereda los modos de su sitio y aísla la fusión dentro de lo exportado (D7). */
+function rootBody(g: Generator, doc: JavDocument, root: JavNode, indent: string): string {
   // La raíz hereda los modos de su sitio en el documento y marca los que difieren de los predeterminados:
   // exportar el hijo de un frame oscuro lo exporta en oscuro.
   // El contenido de un slot hereda los de su frame slot expandido (`inst/slot`), no los de la instancia (spec 030).
-  const host = slotHostId(doc, nodeId);
-  const inherited = host ? modesAt(doc, host) : found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
-  // Fusión del nodo solo dentro de lo exportado (D7): la raíz aísla si algún nodo tiene `blendMode`.
+  const found = locate(doc, root.id);
+  const host = slotHostId(doc, root.id);
+  const inherited = host ? modesAt(doc, host) : found?.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
   const isolate = usesBlend(doc, root);
-  const body = g.node({ ...root, x: undefined, y: undefined }, "standalone", "    ", undefined, inherited, defaultModes(doc), false, isolate);
-  // Los componentes pueden usar otros componentes: se generan hasta que no aparezcan nuevos.
+  return g.node({ ...root, x: undefined, y: undefined }, "standalone", indent, undefined, inherited, defaultModes(doc), false, isolate);
+}
+
+/** Imports y componentes Jav que la generación fue registrando (los componentes pueden usar otros: hasta que no salgan nuevos). */
+function sharedSource(g: Generator): { imports: string; components: string } {
   const sources = new Map<string, string>();
   for (let i = 0; i < g.order.length; i++) sources.set(g.order[i], g.componentSource(g.specs.get(g.order[i])!));
-
   const reactTypes = g.order.some((id) => g.specs.get(id)!.slotProps.size > 0) ? `import type { ReactNode } from "react";\n` : "";
   const icons = g.b.icons.size ? `import { ${[...g.b.icons].sort().join(", ")} } from "lucide-react";\n` : "";
   const imports = reactTypes || icons ? `${reactTypes}${icons}\n` : "";
-  const components = g.order.map((id) => sources.get(id)).join("\n\n");
+  return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n") };
+}
+
+export function exportReact(doc: JavDocument, nodeId: string, options?: Partial<CodeOptions>): ReactExport {
+  const p = prepared(doc, options, false);
+  const found = locate(p.doc, nodeId);
+  if (!found) throw new Error(`nodo "${nodeId}" no existe`);
+  const g = new Generator(p.doc, p.mode);
+  const root = found.node;
+  const name = g.uniqueName(pascal(root.name ?? root.id));
+  const body = rootBody(g, p.doc, root, "    ");
+  const { imports, components } = sharedSource(g);
   const tsx =
     `// Generado por Jav Design · ${commentSafe(doc.name)} · ${commentSafe(root.name ?? root.id)}\n` +
     `// Estilos: Tailwind CSS v4. Importa ${themeFileName(doc)} en tu CSS global, después de @import "tailwindcss".\n` +
     imports +
     (components ? `${components}\n\n` : "") +
     `export function ${name}() {\n  return (\n${body}\n  );\n}\n`;
-  return { name, tsx, css: themeCss(doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(doc) } };
+  return { name, tsx, css: themeCss(p.doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.doc) } };
 }
+
+/** Columna de las raíces de una página (D4): en flujo, arriba a la izquierda, con aire entre pantallas. */
+const STACK_CLASSES = ["flex", "flex-col", "items-start", "gap-10"];
+
+/**
+ * Varios frames o una página en un único `.tsx` (spec 028 · D4): los componentes Jav se escriben una sola vez y
+ * cada raíz es su propia función exportada (nombres únicos). Con `{ page }`, además una función con el nombre de
+ * la página que las pinta en columna, en el orden del canvas (de arriba abajo y de izquierda a derecha).
+ */
+export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: Partial<CodeOptions>): ReactExport {
+  const p = prepared(doc, options, false);
+  const { roots, page } = codeRoots(p.doc, target);
+  const g = new Generator(p.doc, p.mode);
+  // Nombres de las raíces (y de la página) antes que los de los componentes, como en `exportReact`.
+  const named = roots.map((r) => ({ node: r.node, fn: g.uniqueName(pascal(r.node.name ?? r.node.id)) }));
+  const pageFn = page ? g.uniqueName(pascal(page.name)) : null;
+  const bodies = named.map((r) => ({ ...r, body: rootBody(g, p.doc, r.node, "    ") }));
+  const { imports, components } = sharedSource(g);
+  const functions = bodies.map((r) => `export function ${r.fn}() {\n  return (\n${r.body}\n  );\n}\n`);
+  if (page && pageFn) {
+    const order = [...named].sort((a, b) => (a.node.y ?? 0) - (b.node.y ?? 0) || (a.node.x ?? 0) - (b.node.x ?? 0));
+    const calls = order.map((r) => `      <${r.fn} />`).join("\n");
+    functions.push(`export function ${pageFn}() {\n  return (\n    <div className="${STACK_CLASSES.join(" ")}">\n${calls}\n    </div>\n  );\n}\n`);
+  }
+  const what = page ? `página ${commentSafe(page.name)}` : named.map((r) => commentSafe(r.node.name ?? r.node.id)).join(", ");
+  const tsx =
+    `// Generado por Jav Design · ${commentSafe(doc.name)} · ${commentSafe(what)}\n` +
+    `// Estilos: Tailwind CSS v4. Importa ${themeFileName(doc)} en tu CSS global, después de @import "tailwindcss".\n` +
+    imports +
+    (components ? `${components}\n\n` : "") +
+    functions.join("\n");
+  const name = pageFn ?? named[0].fn;
+  return { name, tsx, css: themeCss(p.doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.doc) } };
+}
+
+/** Tailwind v4 para el navegador (versión fija): compila las clases del HTML y el `@theme` en el propio navegador. */
+export const TAILWIND_BROWSER_CDN = "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11";
+
+/** CSS dentro de `<style>`: un `</style` (p. ej. en el nombre del documento, que va a un comentario) no lo cierra. */
+const styleSafe = (css: string) => css.replace(/<\/(style)/gi, "<\\/$1");
+
+/**
+ * HTML + Tailwind (spec 028 · D2): el mismo generador de clases que el TSX, en modo HTML. `fullDocument`: documento
+ * con el script de Tailwind para el navegador, el `@theme` en `<style type="text/tailwindcss">`, fuentes y Lucide;
+ * si no, solo el marcado (el tema va aparte, en `css`). Varias raíces o una página: en columna, una tras otra.
+ */
+export function exportHtmlTailwind(doc: JavDocument, target: CodeTarget, options?: Partial<CodeOptions>): { html: string; css: string } {
+  const p = prepared(doc, options, true);
+  const { roots, page } = codeRoots(p.doc, target);
+  const g = new Generator(p.doc, p.mode);
+  const full = options?.fullDocument === true;
+  const single = roots.length === 1 && !page;
+  const indent = full ? (single ? "    " : "      ") : single ? "" : "  ";
+  const bodies = roots.map((r) => rootBody(g, p.doc, r.node, indent));
+  const markup = single ? bodies[0] : `${full ? "    " : ""}<div class="${STACK_CLASSES.join(" ")}">\n${bodies.join("\n")}\n${full ? "    " : ""}</div>`;
+  const css = themeCss(p.doc);
+  if (!full) return { html: `${markup}\n`, css };
+  const head = [
+    fontHead(p.doc, roots),
+    `  <script src="${TAILWIND_BROWSER_CDN}"></script>`,
+    `  <style type="text/tailwindcss">\n${styleSafe(css)}  </style>`,
+  ].filter(Boolean).join("\n");
+  const title = page ? `${doc.name} · ${page.name}` : doc.name;
+  const background = roots[0].background ?? "#f4f3ef";
+  return { html: htmlDocument(title, head, background, 'class="relative min-h-screen"', markup), css };
+}
+
+export { pascal as componentName };
