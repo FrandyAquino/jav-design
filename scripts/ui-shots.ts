@@ -472,6 +472,11 @@ const STATES: Record<string, ShotState> = {
       await p.eval(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="jav-dashboard"]'); const r = el?.getBoundingClientRect(); if (!r) return; for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + 20, clientY: r.top + 20, button: 0, pointerId: 1 })); })()`);
     },
   },
+  "slides-panel": {
+    about: "Spec 029: pestaña Diapositivas del panel izquierdo (frames de primer nivel como diapositivas)",
+    run: async (p) => void (await p.tab("Diapositivas")),
+    after: async (p) => void (await p.tab("Capas")),
+  },
   "panels-closed": {
     about: "Paneles ocultos con el botón de la barra superior: el canvas ocupa todo el ancho",
     run: async (p) => void (await p.click('button[aria-label="Ocultar paneles"]')),

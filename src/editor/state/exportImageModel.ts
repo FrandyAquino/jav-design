@@ -69,3 +69,34 @@ export function selectionExportDetail(doc: JavDocument | null, selection: readon
   if (labels.size === 1) return `${selection.length} capas · ${[...labels][0]} · una descarga por capa`;
   return `${selection.length} capas · cada una con su formato guardado`;
 }
+
+/* ── Presentación en PDF (spec 029 · D4) ── */
+
+/** Tope de diapositivas por PDF de presentación. */
+export const MAX_SLIDES = 200;
+
+/** Escala de captura de cada diapositiva. */
+export const SLIDE_SCALE = 2;
+
+/** Error si hay demasiadas diapositivas para un PDF; `null` si cabe. */
+export function slideLimitError(count: number): string | null {
+  return count > MAX_SLIDES ? `La página tiene ${count} diapositivas y el PDF admite como mucho ${MAX_SLIDES}; reparte los frames en varias páginas` : null;
+}
+
+/** Nombre del PDF: «documento · página» saneado, sin sufijo de escala. */
+export const presentationFileName = (docName: string, pageName: string) => exportFileName(`${docName} · ${pageName}`, { format: "pdf", scale: 1 });
+
+/** «Exportando 3/12…» (la diapositiva que se está capturando, 1-based). */
+export const presentationProgress = (current: number, total: number) => `Exportando ${current}/${total}…`;
+
+/** Texto de cantidad: «1 diapositiva» / «12 diapositivas». */
+const slidesWord = (count: number) => `${count} ${count === 1 ? "diapositiva" : "diapositivas"}`;
+
+/** Detalle del item «Presentación (PDF)»: «12 diapositivas de la página», o `null` si no hay ninguna. */
+export const presentationDetail = (count: number): string | null => (count > 0 ? `${slidesWord(count)} de la página` : null);
+
+/** Motivo para deshabilitar el item (`null` si se puede exportar). */
+export function presentationBlocked(count: number): string | null {
+  if (count <= 0) return "La página no tiene diapositivas: cada frame de primer nivel es una diapositiva";
+  return count > MAX_SLIDES ? `Demasiadas diapositivas (${count}); como mucho ${MAX_SLIDES} por PDF` : null;
+}

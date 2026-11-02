@@ -12,17 +12,20 @@ import { useEditor } from "../../state/store.ts";
 import { PagesPanel } from "./PagesPanel.tsx";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
 import { LibrariesPanel } from "../libraries/LibrariesPanel.tsx";
+import { SlidesPanel } from "../slides/SlidesPanel.tsx";
 import { acceptsInside, layerDropMove, slotRowMeta, slotRowSuffix, type SlotRowMeta } from "./slotLayers.ts";
 
-type LeftTab = "layers" | "libraries";
+type LeftTab = "layers" | "libraries" | "slides";
 const LEFT_TABS: { id: LeftTab; label: string }[] = [
   { id: "layers", label: "Capas" },
   { id: "libraries", label: "Librerías" },
+  { id: "slides", label: "Diapositivas" },
 ];
 
 function readLeftTab(): LeftTab {
   try {
-    return localStorage.getItem("jav.leftTab") === "libraries" ? "libraries" : "layers";
+    const saved = localStorage.getItem("jav.leftTab");
+    return saved === "libraries" || saved === "slides" ? saved : "layers";
   } catch {
     return "layers";
   }
@@ -374,10 +377,10 @@ export function LayersPanel() {
   const shown = useEditor((s) => s.panels);
   const count = useEditor((s) => pageRoots(s.doc, s.pageId || s.doc?.pages[0]?.id || "").length);
   const [tab, setTabState] = useState<LeftTab>(readLeftTab);
-  // Renombrar desde el menú contextual con Librerías abierta: vuelve a Capas para mostrar el campo.
+  // Renombrar desde el menú contextual con otra pestaña abierta: vuelve a Capas para mostrar el campo.
   const renaming = useEditor((s) => s.renaming);
   if (renaming && tab !== "layers") setTabState("layers");
-  const tabRefs = useRef<Record<LeftTab, HTMLButtonElement | null>>({ layers: null, libraries: null });
+  const tabRefs = useRef<Record<LeftTab, HTMLButtonElement | null>>({ layers: null, libraries: null, slides: null });
   const setTab = (next: LeftTab) => {
     setTabState(next);
     try {
@@ -399,11 +402,12 @@ export function LayersPanel() {
   };
   return (
     // Cerrado se oculta sin desmontar: conserva plegado, foco y scroll del árbol.
-    <aside hidden={!shown} aria-label="Capas y librerías" style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
+    <aside hidden={!shown} aria-label="Capas, librerías y diapositivas" style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-r border-line bg-panel">
       <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
       <PagesPanel />
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-1.5 pr-4">
-        <div role="tablist" aria-label="Panel izquierdo" className="flex min-w-0 items-center gap-1">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line pl-1.5 pr-3">
+        {/* Tres pestañas a 200 px de panel no caben siempre: la lista se desplaza en horizontal antes que recortar nombres. */}
+        <div role="tablist" aria-label="Panel izquierdo" className="flex min-w-0 items-center gap-0.5 overflow-x-auto p-px [scrollbar-width:none]">
           {LEFT_TABS.map((t) => (
             <button
               key={t.id}
@@ -417,7 +421,7 @@ export function LayersPanel() {
               tabIndex={tab === t.id ? 0 : -1}
               onClick={() => setTab(t.id)}
               onKeyDown={onTabKey}
-              className={`flex h-7 shrink-0 items-center rounded-md px-2.5 text-[12px] font-medium transition-colors duration-150 ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
+              className={`flex h-7 shrink-0 items-center rounded-md px-2 text-[12px] font-medium transition-colors duration-150 ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
             >
               {t.label}
             </button>
@@ -439,7 +443,7 @@ export function LayersPanel() {
           hidden={tab !== t.id}
           className={`min-h-0 flex-1 flex-col ${tab === t.id ? "flex animate-fade-in motion-reduce:animate-none" : "hidden"}`}
         >
-          {tab === t.id && (t.id === "layers" ? <LayersTree /> : <LibrariesPanel />)}
+          {tab === t.id && (t.id === "layers" ? <LayersTree /> : t.id === "libraries" ? <LibrariesPanel /> : <SlidesPanel />)}
         </div>
       ))}
     </aside>

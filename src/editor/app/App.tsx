@@ -44,6 +44,8 @@ import { scrollActiveBy } from "../state/interactActions.ts";
 import { flipSelection } from "../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../state/vectorActions.ts";
 import { enterCrop } from "../state/cropActions.ts";
+import { startPresentation } from "../state/presentation.ts";
+import { Presenter } from "../features/slides/Presenter.tsx";
 import { importSvgTexts, insertDroppedFiles, onImportNotice, pastedSvgText } from "../state/importFiles.ts";
 import { onFigmaPasteNotice, pasteFigma, pastedFigmaHtml } from "../state/importFig.ts";
 import { isMaskShortcut, toggleMask } from "../state/maskActions.ts";
@@ -72,6 +74,13 @@ function useShortcuts() {
       if (s.contextMenu || s.shortcutsOpen) return;
       // Con un diálogo modal abierto (galería de imágenes…) el canvas de detrás no recibe atajos.
       if (document.querySelector('[aria-modal="true"]')) return;
+      // ⌘↵ / Ctrl+↵: presentar la página (spec 029 · D3). Los campos editables ya salieron arriba, así que el ⌘↵
+      // del compositor del chat (interrumpir) nunca llega aquí. Antes del filtro de Interactuar: también vale ahí.
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === "Enter") {
+        e.preventDefault();
+        if (!e.repeat) startPresentation();
+        return;
+      }
       // Interactuar: las flechas desplazan el frame activo (40 px, Mayús 400); nunca mueven capas (spec 017 · D4).
       const arrow = s.tool === "interact" && !e.metaKey && !e.ctrlKey && !e.altKey ? arrowScroll(e.key, e.shiftKey) : null;
       if (arrow) {
@@ -322,6 +331,7 @@ export function App() {
   const error = useEditor((s) => s.error);
   const connected = useEditor((s) => s.connected);
   const doc = useEditor((s) => s.doc);
+  const presenting = useEditor((s) => s.presenting !== null);
 
   // El servidor guarda la selección para que los agentes sepan qué estás mirando.
   useEffect(() => useEditor.subscribe((s, prev) => {
@@ -381,6 +391,7 @@ export function App() {
       <ContextMenu />
       <ShortcutsDialog />
       <TooltipLayer />
+      {presenting && <Presenter />}
     </div>
   );
 }
