@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Diamond } from "lucide-react";
-import { nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
+import { nodeEl, orientedRect, rectIn, rootElements, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { isAbsolute, isLocked, layerName, pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
@@ -100,8 +100,9 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         const el = nodeEl(id);
         if (el) next.flash.push({ id, o: orientedRect(el, box, zoom), agent: f.agent });
       }
+      const roots = rootElements();
       for (const n of pageRoots(s.doc, s.pageId)) {
-        const el = nodeEl(n.id);
+        const el = roots.get(n.id) ?? nodeEl(n.id);
         if (el && n.type !== "text") next.labels.push({ id: n.id, r: rectIn(el, box), name: layerName(n), component: !!n.reusable });
       }
       const key = JSON.stringify(next);

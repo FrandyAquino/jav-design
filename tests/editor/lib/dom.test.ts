@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { boundsOf, linearMatrixOf, linearOfTransform, measureSubtree, orientedRect, type Mat2 } from "../../../src/editor/lib/dom.ts";
+import { boundsOf, linearMatrixOf, linearOfTransform, measureSubtree, orientedRect, rootElements, type Mat2 } from "../../../src/editor/lib/dom.ts";
 
 /** Elemento falso: lo justo que usan las medidas de `dom.ts`. */
 interface Fake {
@@ -137,4 +137,54 @@ test("measureSubtree: salta los ocultos (offsetParent null), que medirían 0", (
   const withAttr = (f: Fake) => Object.assign(f, { getAttribute: (n: string) => f.attrs[n] ?? null });
   (root as unknown as { querySelectorAll: (s: string) => Fake[] }).querySelectorAll = () => [shown, hidden].map(withAttr);
   assert.deepEqual(measureSubtree("root"), { shown: { w: 40, h: 20 } });
+});
+
+/** Árbol falso mínimo para `rootElements`: hijos y atributos, recorrido en orden de documento como `querySelector`. */
+interface TreeEl {
+  attrs: Record<string, string>;
+  children: TreeEl[];
+  getAttribute(name: string): string | null;
+}
+const treeEl = (attrs: Record<string, string>, children: TreeEl[] = []): TreeEl => ({ attrs, children, getAttribute: (n) => attrs[n] ?? null });
+function firstById(root: TreeEl, id: string): TreeEl | null {
+  for (const child of root.children) {
+    if (child.getAttribute("data-jav-id") === id) return child;
+    const deep = firstById(child, id);
+    if (deep) return deep;
+  }
+  return null;
+}
+
+test("rootElements da, para cada raíz, el mismo elemento que la búsqueda en orden de documento", () => {
+  let seed = 42;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (let round = 0; round < 50; round++) {
+    let n = 0;
+    const build = (depth: number): TreeEl[] =>
+      Array.from({ length: 1 + Math.floor(rand() * 4) }, () => {
+        const id = `n${round}-${n++}`;
+        const kids = depth < 3 && rand() > 0.4 ? build(depth + 1) : [];
+        // Internos de instancia (`inst/hijo`) y envoltorios sin id, como en el lienzo real.
+        if (rand() > 0.8) kids.push(treeEl({ "data-jav-id": `${id}/btn-label` }));
+        if (rand() > 0.85) kids.push(treeEl({ class: "wrapper" }, [treeEl({ "data-jav-id": `w${round}-${n++}` })]));
+        return treeEl({ "data-jav-id": id }, kids);
+      });
+    const roots = build(0);
+    const world = treeEl({ "data-jav-world": "" }, [...roots, treeEl({ class: "decor" })]);
+    const map = rootElements(world as unknown as Element);
+    assert.equal(map.size, roots.length);
+    for (const root of roots) {
+      const id = root.getAttribute("data-jav-id")!;
+      assert.equal(map.get(id), firstById(world, id), id);
+    }
+  }
+});
+
+test("rootElements: sin mundo, vacío; lo que no es raíz no aparece (el Overlay recurre a nodeEl)", () => {
+  assert.equal(rootElements(null).size, 0);
+  const deep = treeEl({ "data-jav-id": "deep" });
+  const world = treeEl({ "data-jav-world": "" }, [treeEl({ "data-jav-id": "a" }, [deep])]);
+  const map = rootElements(world as unknown as Element);
+  assert.equal(map.get("a"), world.children[0]);
+  assert.equal(map.has("deep"), false);
 });

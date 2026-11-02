@@ -16,6 +16,22 @@ export function nodeEl(id: string): HTMLElement | null {
   return worldEl()?.querySelector<HTMLElement>(`[data-jav-id="${CSS.escape(id)}"]`) ?? null;
 }
 
+/**
+ * Elementos de las raíces de la página, en una sola pasada por los hijos directos del mundo. Con ids
+ * únicos, el hijo directo es justo lo que devolvería `nodeEl` (el primero en orden de documento), pero
+ * sin un `querySelector` sobre todo el lienzo por raíz: con miles de raíces eso era O(raíces × DOM)
+ * en cada frame del Overlay.
+ */
+export function rootElements(world: Pick<Element, "children"> | null = worldEl()): Map<string, HTMLElement> {
+  const out = new Map<string, HTMLElement>();
+  if (!world) return out;
+  for (const child of world.children) {
+    const id = child.getAttribute("data-jav-id");
+    if (id && !out.has(id)) out.set(id, child as HTMLElement);
+  }
+  return out;
+}
+
 /** Ids desde el nodo de primer nivel hasta el más profundo bajo el elemento. */
 export function idPath(target: Element | null): string[] {
   const path: string[] = [];
