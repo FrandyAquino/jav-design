@@ -53,6 +53,7 @@ export type MenuAction =
   | "copyPng"
   | "exportImage"
   | "copyReact"
+  | "copyHtml"
   | "requestVariants"
   | "pickVariant"
   | "askAgent";
@@ -193,6 +194,8 @@ export function buildMenu(
     { action: "copyPng", label: "Copiar como PNG", disabled: single ? undefined : "Elige una sola capa" },
     { action: "exportImage", label: "Exportar imagen", disabled: selection.length ? undefined : "Selecciona una capa para exportar" },
     { action: "copyReact", label: "Copiar como React", disabled: inside ?? (node ? undefined : "Elige una sola capa") },
+    // Varias capas e hijos de instancia valen: se copia el fragmento de cada raíz (la instancia entera, si es un hijo).
+    { action: "copyHtml", label: "Copiar como HTML", keys: "Alt+Meta+C" },
     ...variantItems(doc, selection, threads, docId),
     { action: "askAgent", label: "Preguntar al agente" },
   ]);

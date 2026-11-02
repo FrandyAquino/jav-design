@@ -36,6 +36,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
     title: "Edición",
     items: [
       ["Copiar, cortar, pegar", [{ aria: "Meta+C" }, { aria: "Meta+X" }, { aria: "Meta+V" }]],
+      ["Copiar como HTML", [{ aria: "Alt+Meta+C" }]],
       ["Duplicar", [{ aria: "Meta+D" }]],
       ["Borrar", [{ aria: "Backspace" }]],
       ["Renombrar capa", [{ aria: "F2" }]],

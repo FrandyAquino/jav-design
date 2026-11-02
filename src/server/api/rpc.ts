@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { exportHtml } from "../../core/export/exportHtml.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
-import { exportReact } from "../../core/export/exportReact.ts";
+import { exportReact, exportReactMany } from "../../core/export/exportReact.ts";
 import { importKit, kitById, KITS, missingKits } from "../../core/library/kits.ts";
 import { clip, countNodes, describeBatch } from "../../core/operations/batchReport.ts";
 import { applyOps, pageNotFoundMessage, type Op } from "../../core/operations/ops.ts";
@@ -67,6 +67,19 @@ const str = (v: unknown, name: string): string => {
   if (typeof v !== "string" || !v) throw new Error(`falta el parámetro "${name}"`);
   return v;
 };
+
+/** Máximo de frames en un solo `.tsx` de `exportReact` con `ids` (spec 028 · D4). */
+export const MAX_REACT_IDS = 50;
+
+/** `ids` de `exportReact`: array de 1 a `MAX_REACT_IDS` strings no vacíos. */
+function reactIds(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length === 0) throw new Error('"ids" debe ser una lista no vacía de ids');
+  if (v.length > MAX_REACT_IDS) throw new Error(`"ids" admite como máximo ${MAX_REACT_IDS} frames`);
+  return v.map((x) => {
+    if (typeof x !== "string" || !x) throw new Error('"ids" solo admite ids no vacíos');
+    return x;
+  });
+}
 
 /** Línea del feed de actividad: la primera frase del lote, sin ids, y cuántos cambios más hubo. */
 function feedSummary(...args: Parameters<typeof describeBatch>): string {
@@ -739,7 +752,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     async exportReact(p) {
       refuseReadOnly(p);
-      const doc = await store.get(docId(p));
+      const id = docId(p);
+      const doc = await store.get(id);
+      const given = [p.id !== undefined, p.ids !== undefined, p.page !== undefined && p.page !== null].filter(Boolean).length;
+      if (given > 1) throw new Error('usa solo uno de "id", "ids" o "page"');
+      if (p.ids !== undefined) return exportReactMany(doc, { ids: reactIds(p.ids) });
+      if (p.page !== undefined && p.page !== null) return exportReactMany(doc, { page: pageFor(doc, id, p).id });
       return exportReact(doc, str(p.id, "id"));
     },
 

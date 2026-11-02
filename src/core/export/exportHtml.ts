@@ -5,22 +5,24 @@ import { commentSafe, isSafeHref } from "../model/safe.ts";
 import { cssText, DEFAULT_FONT, nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
-import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type ThemeModes } from "../model/types.ts";
+import { BLEND_MODES, type JavDocument, type JavNode, type JavPage, type ParentLayout, type ThemeModes } from "../model/types.ts";
 import { googleFont } from "../render/googleFonts.ts";
 import { fmt as num } from "../model/path.ts";
 import { VECTOR_SVG_BASE, vectorRender, type VectorRender } from "../render/vector.ts";
 import { webkitMaskCss } from "../render/mask.ts";
 import { fontFaceCss, fontUsage, googleEntries, googleHref, isDocumentFamily } from "./fonts.ts";
+import type { CodeTarget, LayerAttrs } from "./code.ts";
+import { slotHostId } from "../model/slots.ts";
 
 const LUCIDE_CDN = "https://unpkg.com/lucide@1.62.0/dist/umd/lucide.min.js";
 /** SRI del archivo exacto: si el CDN sirviera otra cosa, el navegador no lo ejecuta. Recalcúlalo al cambiar de versión. */
 const LUCIDE_SRI = "sha384-KbBG+Cdzk6eN6IszNtkSQeU6IJq84TBpyLQN+W8Fn8y0QNsTNiB+j8vFW5Rn1SGZ";
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Texto seguro dentro de `<!-- … -->`: una línea, escapado y sin `--` (que podría cerrar o invalidar el comentario). */
-const htmlComment = (s: string) => escapeHtml(commentSafe(s)).replace(/-{2,}/g, (m) => m.split("").join(" "));
+export const htmlComment = (s: string) => escapeHtml(commentSafe(s)).replace(/-{2,}/g, (m) => m.split("").join(" "));
 
 /** Enlace exportable: solo en textos y frames, con un `href` de la lista blanca. */
 export function linkOf(node: JavNode): string | null {
@@ -44,6 +46,18 @@ export function usesBlend(doc: JavDocument, node: JavNode, depth = 0): boolean {
   return (concrete.children ?? []).some((c) => usesBlend(doc, c, depth + 1));
 }
 
+const NO_LAYER_ATTRS: LayerAttrs = "none";
+
+/**
+ * Atributo que identifica la capa de un elemento (spec 028 · D3): su nombre (o su id si no tiene) o su id.
+ * Ambos son datos del documento: siempre escapados.
+ */
+export function layerAttr(node: JavNode, mode: LayerAttrs): string {
+  if (mode === "names") return ` data-layer="${escapeHtml(node.name ?? node.id)}"`;
+  if (mode === "ids") return ` data-jav-id="${escapeHtml(node.id)}"`;
+  return "";
+}
+
 const OMITTED_LINK = "<!-- enlace omitido: dentro de otro enlace -->";
 
 /**
@@ -51,14 +65,14 @@ const OMITTED_LINK = "<!-- enlace omitido: dentro de otro enlace -->";
  * modos efectivos (los heredados ⊕ su `theme`), igual que en el canvas. `inLink`: ya hay un `<a>` arriba
  * (un `<a>` dentro de otro no es HTML válido, así que el interior se exporta sin enlace).
  */
-function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes, inLink = false): string {
+function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes, inLink = false, layers = NO_LAYER_ATTRS): string {
   const concrete = node.type === "instance" ? expandInstance(doc, node) : node;
   if (!concrete) return `${indent}<!-- instancia sin componente: ${escapeHtml(node.id)} -->`;
   const css = nodeStyle(doc, concrete, parentLayout, modes);
   // Grupo de máscara de imagen (spec 023 · D8): también con prefijo para navegadores sin `mask-*`.
   if (concrete.type === "group" && css.maskImage !== undefined) Object.assign(css, webkitMaskCss(css));
   const own = applyTheme(doc, modes, concrete.theme);
-  const name = concrete.name ? ` data-name="${escapeHtml(concrete.name)}"` : "";
+  const name = (concrete.name ? ` data-name="${escapeHtml(concrete.name)}"` : "") + layerAttr(concrete, layers);
   const href = linkOf(concrete);
   const link = href && !inLink ? href : null;
   const omitted = href && inLink ? `${indent}${OMITTED_LINK}\n` : "";
@@ -89,12 +103,12 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   }
   // Modo capas (spec 012, D3): un `div` por capa de relleno, de abajo arriba, antes que los hijos. `z-index:-1` (viene de `fillCss`)
   // (dentro del `isolation:isolate` del nodo): debajo de los hijos y del `outline` discontinuo, como en React.
-  const layers = (nodeLayers(doc, concrete, parentLayout, modes) ?? []).map(
+  const paintLayers = (nodeLayers(doc, concrete, parentLayout, modes) ?? []).map(
     (l) => `${indent}  <div aria-hidden="true" style="${escapeHtml(cssText(l))}"></div>`,
   );
   const children = [
-    ...layers,
-    ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null)),
+    ...paintLayers,
+    ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null, layers)),
   ].join("\n");
   return children ? `${omitted}${indent}${open}\n${children}\n${indent}</${tag}>` : `${omitted}${indent}${open}</${tag}>`;
 }
@@ -138,7 +152,7 @@ const BASE_INTER = [400, 500, 600, 700, 800];
  * `<link>` de Google Fonts (Inter de siempre + familias del catálogo usadas en lo exportado, con sus pesos y
  * estilos) y `<style>` con un `@font-face` en `data:` por archivo propio de las familias usadas.
  */
-function fontHead(doc: JavDocument, roots: { node: JavNode; modes: ThemeModes }[]): string {
+export function fontHead(doc: JavDocument, roots: { node: JavNode; modes: ThemeModes }[]): string {
   const usage = fontUsage(doc, roots);
   const entries = googleEntries(doc, usage, { skipDefault: true });
   const inter = googleFont(DEFAULT_FONT);
@@ -167,7 +181,7 @@ export type HtmlTarget = string | { id?: string; page?: string };
  * - `{ page }`: las raíces de esa página (id o nombre sin distinguir mayúsculas).
  * - Sin destino: la primera página.
  */
-export function exportHtml(doc: JavDocument, target?: HtmlTarget): string {
+export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerAttrs = NO_LAYER_ATTRS): string {
   const { id: nodeId, page: pageRef } = typeof target === "string" ? { id: target, page: undefined } : (target ?? {});
   let body: string;
   let roots: { node: JavNode; modes: ThemeModes }[];
@@ -183,18 +197,31 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget): string {
     const layout = parentLayoutOf(found.parent) === "root" ? "root" : "none";
     // Un nodo suelto se pinta con los modos que hereda en el documento (un hijo de un frame oscuro, en oscuro).
     const inherited = found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
-    body = render(doc, placed, layout, "    ", inherited);
+    body = render(doc, placed, layout, "    ", inherited, false, layers);
     roots = [{ node: placed, modes: inherited }];
   } else {
     const page = pageRef === undefined ? doc.pages[0] : resolvePage(doc, pageRef);
     if (!page) throw new Error(`página "${pageRef}" no existe; usa el id o el nombre que da jav_get_state`);
     title = `${doc.name} · ${page.name}`;
     background = resolveColor(doc, page.background) ?? background;
-    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc)))].join("\n");
+    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc), false, layers))].join("\n");
     roots = page.children.map((node) => ({ node, modes: defaultModes(doc) }));
   }
   // Fusión del nodo solo dentro de lo exportado, no con el fondo del body (D7). Sin `blendMode`, el HTML de siempre.
   const isolate = roots.some((r) => usesBlend(doc, r.node));
+  return htmlDocument(title, fontHead(doc, roots), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, body);
+}
+
+/** Scripts de Lucide (versión fija con SRI) que convierten cada `<i data-lucide>` en su `<svg>`. */
+export const LUCIDE_SCRIPTS = `  <script src="${LUCIDE_CDN}" integrity="${LUCIDE_SRI}" crossorigin="anonymous"></script>
+  <script>window.lucide && lucide.createIcons();</script>`;
+
+/**
+ * Documento HTML completo. `head`: líneas ya formadas del `<head>` (fuentes, estilos); `wrapper`: estilo en línea
+ * del contenedor del cuerpo, o `class="…"` ya formado si empieza por `class=`.
+ */
+export function htmlDocument(title: string, head: string, background: string, wrapper: string, body: string): string {
+  const open = wrapper.startsWith("class=") ? `<div ${wrapper}>` : `<div style="${wrapper}">`;
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -202,16 +229,139 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget): string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="generator" content="Jav Design">
   <title>${escapeHtml(title)}</title>
-${fontHead(doc, roots)}
+${head}
   <style>body{margin:0;background:${background};font-family:Inter,system-ui,sans-serif}</style>
 </head>
 <body>
-  <div style="position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}">
+  ${open}
 ${body}
   </div>
-  <script src="${LUCIDE_CDN}" integrity="${LUCIDE_SRI}" crossorigin="anonymous"></script>
-  <script>window.lucide && lucide.createIcons();</script>
+${LUCIDE_SCRIPTS}
 </body>
 </html>
 `;
+}
+
+// ── Panel Código (spec 028) ────────────────────────────────────────────
+
+/** Una raíz de lo exportado: el nodo, los modos que hereda en su sitio y el fondo de su página. */
+export interface CodeRoot {
+  node: JavNode;
+  modes: ThemeModes;
+  background: string | undefined;
+}
+
+/** Raíces de un destino: cada id (en cualquier página, sin repetir) o las raíces de una página. Errores claros si no hay nada. */
+export function codeRoots(doc: JavDocument, target: CodeTarget): { roots: CodeRoot[]; page: JavPage | null } {
+  if ("page" in target) {
+    const page = resolvePage(doc, target.page);
+    if (!page) throw new Error(`página "${target.page}" no existe; usa el id o el nombre que da jav_get_state`);
+    if (!page.children.length) throw new Error(`la página "${page.name}" está vacía`);
+    const background = resolveColor(doc, page.background);
+    return { roots: page.children.map((node) => ({ node, modes: defaultModes(doc), background })), page };
+  }
+  const ids = [...new Set(target.ids)];
+  if (!ids.length) throw new Error("no hay nada seleccionado: pasa al menos un id");
+  const roots = ids.map((id) => {
+    const found = locate(doc, id);
+    if (!found) throw new Error(`nodo "${id}" no existe`);
+    // Mismos modos que exportReact: el contenido de un slot hereda los de su frame slot expandido (spec 030).
+    const host = slotHostId(doc, id);
+    const modes = host ? modesAt(doc, host) : found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
+    return { node: found.node, modes, background: resolveColor(doc, found.page.background) };
+  });
+  return { roots, page: null };
+}
+
+/** Columna en la que van varias raíces seguidas (selección múltiple): en flujo, alineadas arriba a la izquierda. */
+export const STACK_STYLE = "display:flex;flex-direction:column;align-items:flex-start;gap:40px";
+
+/** Raíz en flujo (sin x/y ni `absolute`): así un fragmento o una columna de varias no se solapan. */
+const inFlow = (node: JavNode): JavNode => ({ ...node, x: undefined, y: undefined, absolute: undefined });
+
+/**
+ * HTML con estilos en línea para el panel Código (D2 · `html-css`). Con `fullDocument`, el documento de
+ * `exportHtml` (varios ids: uno detrás de otro en una columna); sin él, solo el marcado del cuerpo, sin
+ * `<head>` ni scripts.
+ */
+export function exportHtmlCode(doc: JavDocument, target: CodeTarget, fullDocument: boolean, layers: LayerAttrs): string {
+  const { roots, page } = codeRoots(doc, target);
+  if (fullDocument) {
+    if (page) return exportHtml(doc, { page: page.id }, layers);
+    if (roots.length === 1) return exportHtml(doc, roots[0].node.id, layers);
+    const body = roots.map((r) => render(doc, inFlow(r.node), "vertical", "      ", r.modes, false, layers)).join("\n");
+    const isolate = roots.some((r) => usesBlend(doc, r.node));
+    const wrapped = `    <div style="${STACK_STYLE}">\n${body}\n    </div>`;
+    const background = roots[0].background ?? "#f4f3ef";
+    return htmlDocument(doc.name, fontHead(doc, roots), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, wrapped);
+  }
+  if (page) {
+    // Una página conserva sus posiciones: un contenedor posicionado para que las raíces `absolute` se coloquen en él.
+    const body = page.children.map((n) => render(doc, n, "root", "  ", defaultModes(doc), false, layers)).join("\n");
+    return `<div style="position:relative">\n${body}\n</div>\n`;
+  }
+  if (roots.length === 1) return `${render(doc, inFlow(roots[0].node), "vertical", "", roots[0].modes, false, layers)}\n`;
+  const body = roots.map((r) => render(doc, inFlow(r.node), "vertical", "  ", r.modes, false, layers)).join("\n");
+  return `<div style="${STACK_STYLE}">\n${body}\n</div>\n`;
+}
+
+/** Extensión de archivo por subtipo MIME de imagen (los mismos que admite `isSafeSrc`). */
+const IMAGE_EXT: Record<string, string> = {
+  png: "png", jpeg: "jpg", jpg: "jpg", gif: "gif", webp: "webp", avif: "avif", "svg+xml": "svg", bmp: "bmp",
+  "x-icon": "ico", "vnd.microsoft.icon": "ico", tiff: "tiff", heic: "heic", heif: "heif",
+};
+
+const DATA_IMAGE_HEAD = /^data:image\/([a-z0-9.+-]+);base64,/i;
+
+/** Nombre de archivo seguro: solo `a-z0-9-` (sin rutas, puntos iniciales ni nada que salga de `./assets/`). */
+function assetBase(hint: string): string {
+  const s = hint
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .toLowerCase()
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+  return s || "imagen";
+}
+
+/**
+ * Copia del documento con cada imagen `data:` (nodos, rellenos, overrides y variables) cambiada por
+ * `./assets/<nombre>.<ext>` (D3 · `assets: false`). La misma imagen da el mismo archivo; nombres únicos a partir del
+ * nombre (o id) del objeto que la contiene. `http(s)` y rutas relativas se quedan como están. `files` va en orden.
+ */
+export function externalizeImages(doc: JavDocument): { doc: JavDocument; files: string[] } {
+  const byData = new Map<string, string>();
+  const used = new Set<string>();
+  const fileFor = (data: string, hint: string): string | null => {
+    const head = DATA_IMAGE_HEAD.exec(data);
+    if (!head) return null;
+    const known = byData.get(data);
+    if (known) return known;
+    const ext = IMAGE_EXT[head[1].toLowerCase()] ?? "img";
+    const base = assetBase(hint);
+    let file = `${base}.${ext}`;
+    for (let i = 2; used.has(file); i++) file = `${base}-${i}.${ext}`;
+    used.add(file);
+    byData.set(data, file);
+    return file;
+  };
+  const copy = (value: unknown, hint: string, depth: number): unknown => {
+    if (typeof value === "string") {
+      const file = fileFor(value, hint);
+      return file ? `./assets/${file}` : value;
+    }
+    // Mismo tope de profundidad que el resto del export: un documento validado nunca llega aquí.
+    if (depth > 256 || value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map((v) => copy(v, hint, depth + 1));
+    const obj = value as Record<string, unknown>;
+    const own = typeof obj.name === "string" && obj.name ? obj.name : typeof obj.id === "string" ? obj.id : hint;
+    // `fromEntries` crea propiedades propias: una clave `__proto__` no toca el prototipo.
+    return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, copy(v, own, depth + 1)]));
+  };
+  const variables = Object.fromEntries(Object.entries(doc.variables).map(([name, v]) => [name, copy(v, name, 0)])) as JavDocument["variables"];
+  const pages = doc.pages.map((p) => copy(p, "imagen", 0)) as JavPage[];
+  if (!byData.size) return { doc, files: [] };
+  return { doc: { ...doc, variables, pages }, files: [...byData.values()] };
 }

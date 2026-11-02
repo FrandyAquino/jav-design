@@ -17,6 +17,7 @@ import {
   addAutoLayout,
   arrange,
   clipboardPayload,
+  copyAsHtml,
   copyPayload,
   deleteSelection,
   detachInstance,
@@ -97,6 +98,10 @@ function useShortcuts() {
         // ⌃⌘M (Ctrl+Alt+M fuera de Mac), por código: ⌥ cambia e.key en Mac. Alterna usar / quitar máscara.
         e.preventDefault();
         if (!e.repeat) toggleMask();
+      } else if (mod && e.altKey && !e.shiftKey && e.code === "KeyC") {
+        // ⌘⌥C (Ctrl+Alt+C fuera de Mac), por código: ⌥ cambia e.key en Mac («ç»). Copiar como HTML (spec 028 · D6).
+        e.preventDefault();
+        if (!e.repeat && s.selection.length) void copyAsHtml();
       } else if (mod && !e.altKey && !e.shiftKey && e.code === "KeyE") {
         e.preventDefault();
         if (!e.repeat) flattenSelection();

@@ -1,4 +1,5 @@
 import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload, type GroupKind } from "../../core/operations/edit.ts";
+import { codeSelection } from "../lib/codeTarget.ts";
 import { similarIds } from "../../core/operations/similar.ts";
 import type { AttachmentType } from "../../core/agents/chat.ts";
 import { MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
@@ -193,6 +194,42 @@ export async function copyAsReact() {
     await navigator.clipboard.writeText(await res.text());
   } catch (err) {
     showError(`No se pudo copiar como React: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * Copiar como HTML (⌘⌥C, spec 028 · D6): el fragmento `html-css` de la selección como `text/html` y `text/plain`;
+ * si el navegador no acepta `ClipboardItem`, solo el texto. Hijos de instancia: se copia su instancia raíz.
+ * El exportador se carga al usarlo: no va en el chunk principal.
+ */
+export async function copyAsHtml() {
+  const { doc, selection } = useEditor.getState();
+  if (!doc) return;
+  const { ids } = codeSelection(doc, selection);
+  if (!ids.length) {
+    showError("Selecciona una capa para copiarla como HTML");
+    return;
+  }
+  let html: string;
+  try {
+    const { exportCode } = await import("../../core/export/code.ts");
+    html = exportCode(doc, { ids }, "html-css", { fullDocument: false, assets: true }).code;
+  } catch (err) {
+    showError(`No se pudo generar el HTML: ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  }
+  try {
+    const item = new ClipboardItem({
+      "text/html": new Blob([html], { type: "text/html" }),
+      "text/plain": new Blob([html], { type: "text/plain" }),
+    });
+    await navigator.clipboard.write([item]);
+  } catch {
+    try {
+      await navigator.clipboard.writeText(html);
+    } catch (err) {
+      showError(`No se pudo copiar como HTML: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 }
 

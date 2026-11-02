@@ -3,7 +3,7 @@ import { pageParam, type Rpc } from "../api/rpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { errorMessage, json } from "./respond.ts";
 
-/** GET /api/export?format=html|react|theme&node=<id>&page=<ref>: descarga desde el menú Exportar del editor. */
+/** GET /api/export?format=html|react|theme&node=<id>&nodes=<id,id>&page=<ref>: descarga desde el menú Exportar del editor. */
 export function createExportHandler(rpc: Rpc, store: DocStore) {
   return async (res: ServerResponse, url: URL) => {
     const node = url.searchParams.get("node") ?? undefined;
@@ -28,8 +28,19 @@ export function createExportHandler(rpc: Rpc, store: DocStore) {
       const base = pageName && doc.pages.length > 1 ? `${doc.name}-${pageName}` : doc.name;
       return download(html, "text/html", `${base.replace(/[^\w.-]+/g, "-")}.html`);
     }
-    if (!node) return json(res, 400, { ok: false, error: "selecciona un frame para exportar a React" });
-    const out = (await rpc.exportReact({ id: node })) as { name: string; tsx: string; css: string; themeFile: string };
+    // React: un nodo (node), varios en un solo .tsx (nodes=a,b) o, sin ellos, la página pedida (spec 028 · D4).
+    const nodes = (url.searchParams.get("nodes") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    let target: Record<string, unknown>;
+    if (node) target = { id: node };
+    else if (nodes.length) target = { ids: nodes };
+    else if (pageRef) {
+      try {
+        target = { page: pageParam(doc, { page: pageRef }, store.activePage()).id };
+      } catch (err) {
+        return json(res, 404, { ok: false, error: errorMessage(err) });
+      }
+    } else return json(res, 400, { ok: false, error: "selecciona un frame para exportar a React" });
+    const out = (await rpc.exportReact(target)) as { name: string; tsx: string; css: string; themeFile: string };
     if (format === "react") return download(out.tsx, "text/plain", `${out.name}.tsx`);
     if (format === "theme") return download(out.css, "text/css", out.themeFile);
     return json(res, 400, { ok: false, error: `formato desconocido "${format}"` });
