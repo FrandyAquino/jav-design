@@ -78,7 +78,7 @@ test("web:import: campo a campo y «Tú» aunque el mensaje traiga agent/chat/do
   const a = socket();
   const done = handle(a.ws, importMsg({ agent: "Nova · Diseñador", chat: true, docId: "otro", group: { id: "g1" }, parentId: "x", width: 999 }));
   await tick();
-  assert.deepEqual(fake.calls[0]!.input, { url: "localhost:3000", device: "mobile", selector: "#precios", agent: "Tú" });
+  assert.deepEqual(fake.calls[0]!.input, { url: "localhost:3000", device: "mobile", selector: "#precios", agent: "Tú", embedFonts: true });
   fake.release();
   await done;
   assert.deepEqual(a.sent, [
@@ -94,7 +94,7 @@ test("web:import: tipos raros del cliente no pasan (url no texto → vacía; dev
   const a = socket();
   const done = handle(a.ws, importMsg({ url: { toString: () => "x" }, device: 3, selector: ["a"] }));
   await tick();
-  assert.deepEqual(fake.calls[0]!.input, { url: "", agent: "Tú" });
+  assert.deepEqual(fake.calls[0]!.input, { url: "", agent: "Tú", embedFonts: true });
   fake.release();
   await done;
 });

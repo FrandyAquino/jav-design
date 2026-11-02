@@ -12409,7 +12409,9 @@ const HEAD025 = `<meta charset="utf-8"><meta name="viewport" content="width=devi
 const PAGE_A025 = `<!doctype html><html lang="es"><head>${HEAD025}<title>Fixture A</title>
 <link rel="stylesheet" href="${B025}/estilo.css">
 <style>
+  @font-face { font-family: "Propia Fixture"; src: url(/propia.woff2) format("woff2"); font-weight: 100 900; }
   body { margin: 0; font-family: Inter, sans-serif; background: #ffffff; color: #14131a; }
+  .card p { font-family: "Propia Fixture", sans-serif; }
   header { display: flex; align-items: center; gap: 16px; height: 72px; padding: 0 32px; background: #14131a; color: #ffffff; }
   #logo { display: block; width: 40px; height: 40px; }
   .hero { padding: 48px 32px; background: linear-gradient(90deg, #0362f3, #b98cff); color: #ffffff; }
@@ -12489,6 +12491,7 @@ function ensureFixtures025(): Promise<void> {
     await serve025("A", S025_A, (path, res) => {
       if (path === "/") return html025(res, PAGE_A025);
       if (path === "/foto.png") return void res.writeHead(200, { "content-type": "image/png" }).end(FOTO_A025);
+      if (path === "/propia.woff2") return void res.writeHead(200, { "content-type": "font/woff2" }).end(INTER_WOFF2);
       if (path === "/spa") return html025(res, PAGE_SPA025);
       if (path === "/app.js") return void res.writeHead(200, { "content-type": "text/javascript" }).end(JS_SPA025);
       if (path === "/lento") {
@@ -12665,9 +12668,12 @@ const reply025 = (msgs: In025[]) => {
   return m?.raw ? (JSON.parse(m.raw) as Record<string, unknown>) : null;
 };
 
-type WebNode025 = { id: string; type: string; name?: string; x?: number; y?: number; width?: number; height?: number; src?: string; text?: string; children?: WebNode025[] };
-/** Nodo importado entero (getNodes recorta a 10 niveles: suficiente para la fixture) con cajas absolutas respecto al frame. */
-async function tree025(id: string) {
+type WebNode025 = { id: string; type: string; name?: string; x?: number; y?: number; width?: number; height?: number; src?: string; text?: string; layout?: string; fontWeight?: number; children?: WebNode025[] };
+/**
+ * Nodo importado entero (getNodes recorta a 10 niveles: suficiente para la fixture) con cajas absolutas respecto al
+ * frame. Con `p`, las cajas salen del canvas pintado (los hijos de un auto layout no guardan x/y: los coloca Jav).
+ */
+async function tree025(id: string, p?: Page) {
   const root = (await rpc<{ nodes: WebNode025[] }>("getNodes", { ids: [id], depth: 10 })).nodes[0]!;
   const flat: (WebNode025 & { ax: number; ay: number; depth: number })[] = [];
   const walk = (n: WebNode025, ox: number, oy: number, depth: number) => {
@@ -12676,6 +12682,23 @@ async function tree025(id: string) {
     for (const c of n.children ?? []) walk(c, ax, ay, depth + 1);
   };
   walk(root, 0, 0, 0);
+  if (p) {
+    const rects = await p.eval<Record<string, { x: number; y: number; w: number; h: number; s: number }>>(`(() => {
+      const ids = ${JSON.stringify(flat.map((n) => n.id))};
+      const q = (i) => document.querySelector('[data-jav-world] [data-jav-id="' + i + '"]');
+      const r0 = q(ids[0])?.getBoundingClientRect();
+      if (!r0) return {};
+      const out = {};
+      for (const i of ids) { const b = q(i)?.getBoundingClientRect(); if (b) out[i] = { x: b.left - r0.left, y: b.top - r0.top, w: b.width, h: b.height, s: r0.width }; }
+      return out;
+    })()`);
+    const scale = (rects[root.id]?.s ?? 0) / (root.width ?? 1);
+    if (scale > 0) for (const n of flat) {
+      const r = rects[n.id];
+      if (!r) continue;
+      Object.assign(n, { ax: r.x / scale, ay: r.y / scale, width: r.w / scale, height: r.h / scale });
+    }
+  }
   return { root, flat };
 }
 type Box025 = { x: number; y: number; w: number; h: number };
@@ -13087,9 +13110,19 @@ function states025(): Record<string, ShotState> {
       expect(NAME, toast.includes(want) && warnings.length >= 2, `aviso «${toast}» (esperaba «${want}», avisos ${JSON.stringify(warnings)})`);
       const tip = await toastTips23(p);
       expect(NAME, warnings.every((x) => tip.includes(x)), `tip del aviso: «${tip}»`);
-      expect(NAME, warnings.some((x) => /familia de fuente no está en Google Fonts/.test(x)) && warnings.some((x) => /degradado/.test(x)) && warnings.some((x) => /estilos mezclados/.test(x)), `avisos esperados (fuente, degradado, mezclados): ${JSON.stringify(warnings)}`);
+      expect(NAME, warnings.some((x) => /familia de fuente no está en Google Fonts/.test(x)) && warnings.some((x) => /degradado/.test(x)) && !warnings.some((x) => /estilos mezclados/.test(x)), `avisos esperados (fuente, degradado; sin mezclados): ${JSON.stringify(warnings)}`);
       // Árbol: capas, imágenes, logo.
-      const { root, flat } = await tree025(id);
+      const { root, flat } = await tree025(id, p);
+      // Auto layout inferido (cabecera, fotos y precios son flex) y el párrafo con <strong> en tramos con su estilo.
+      const layouts = flat.filter((n) => n.layout === "horizontal").map((n) => n.name ?? n.type);
+      expect(NAME, layouts.includes("Cabecera") && layouts.length >= 3, `auto layout: ${JSON.stringify(layouts)}`);
+      // Fuente propia de la página: entra en doc.fonts y los precios la usan (Inter con aviso solo «Inventada Sans»).
+      const docFonts = ((await rpc<{ fonts?: { family: string }[] }>("getState", {})).fonts ?? []).map((f) => f.family);
+      const priced = flat.filter((n) => n.type === "text" && /€ al mes/.test(n.text ?? "")).map((n) => (n as { fontFamily?: string }).fontFamily);
+      expect(NAME, docFonts.includes("Propia Fixture") && priced.length === 3 && priced.every((f) => f === "Propia Fixture"), `fuentes propias: doc ${JSON.stringify(docFonts)} · precios ${JSON.stringify(priced)}`);
+      const line = flat.find((n) => n.name === "Línea" && (n.children ?? []).some((c) => c.text?.trim() === "negrita"));
+      const runs = line?.children ?? [];
+      expect(NAME, line?.layout === "horizontal" && runs.length === 3 && runs.find((c) => c.text?.trim() === "negrita")?.fontWeight === 700 && runs.filter((c) => c.fontWeight === 400).length === 2, `tramos: ${JSON.stringify(runs.map((c) => [c.text, c.fontWeight]))}`);
       const names = new Set(flat.map((n) => n.name));
       expect(NAME, ["Cabecera", "Sección", "Título", "Imagen"].every((n) => names.has(n)), `capas: ${[...names].join(", ")}`);
       const json = JSON.stringify(root);
@@ -13124,8 +13157,8 @@ function states025(): Record<string, ShotState> {
       await p.move(4, 4);
       await shotAs(p, `${NAME}-canvas`);
       await clipShot(p, `${NAME}-toast`, `document.querySelector('[role="region"][aria-label="Avisos"]')`, 12);
-      // Capas: despliega el frame y, dentro, la cabecera y las secciones (flecha derecha en la fila enfocada).
-      const ids = [id, ...flat.filter((n) => n.depth === 1 && n.type === "frame" && /^(Cabecera|Sección)$/.test(n.name ?? "")).map((n) => n.id)];
+      // Capas: despliega el frame y, dentro, sus frames (cabecera, secciones y la fila de fotos, que es un auto layout).
+      const ids = [id, ...flat.filter((n) => n.depth === 1 && n.type === "frame" && n.name !== "SVG").map((n) => n.id)];
       for (const lid of ids) {
         const ok = await p.eval<boolean>(`(() => { const r = document.querySelector('[role="tree"] [data-layer-id="${lid}"]'); if (!r) return false; r.focus(); return r.getAttribute("aria-expanded") === "false"; })()`);
         if (ok) await p.key("ArrowRight", "ArrowRight", 39);

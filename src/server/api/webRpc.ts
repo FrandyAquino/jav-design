@@ -1,5 +1,8 @@
 import { oneLine } from "../../core/agents/variants.ts";
+import { encodeBase64, sniffFont } from "../../core/model/fontInfo.ts";
+import type { FontInput } from "../../core/model/fontsPatch.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
+import { isSafeFont, isSafeFontFile } from "../../core/model/safe.ts";
 import { MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { isWebDevice, MAX_WEB_WIDTH, MIN_WEB_WIDTH, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { JAV_FIXED_PORTS, MAX_URL_CHARS, normalizeUrlInput, parseWebUrl, WebUrlError, type WebTarget } from "../../core/web/urlPolicy.ts";
@@ -34,6 +37,8 @@ export interface WebRpcDeps {
   enabled: boolean;
   /** Puertos de Jav además de los fijos (JAV_PORT, JAV_DEV_PORT y el real): rechazo temprano sin red. */
   javPorts?: () => Iterable<number>;
+  /** El `setFonts` de `createRpc`: sube las fuentes propias de la página (solo importaciones de la persona). */
+  setFonts?: (p: Params) => Promise<unknown>;
 }
 
 export interface ImportWebResult {
@@ -63,6 +68,11 @@ export interface WebImportInput {
   docId?: unknown;
   agent: string;
   chat?: unknown;
+  /**
+   * Subir al documento las fuentes propias de la página que usen los textos. Solo lo pone el WS del editor (la
+   * persona importa): las fuentes del documento solo las sube la persona (AGENTS.md). El MCP nunca lo pasa.
+   */
+  embedFonts?: boolean;
 }
 
 export interface WebImportHooks {
@@ -251,6 +261,26 @@ function stringsOf(value: unknown, out: Set<string>, depth = 0): Set<string> {
   return out;
 }
 
+const FONT_EXT = { ttf: "ttf", otf: "otf", woff: "woff", woff2: "woff2" } as const;
+
+/** Fuentes capturadas → familias disponibles (minúsculas → nombre) y entradas para `setFonts`, solo las válidas. */
+function fontInputsOf(capture: WebCapture): { families: Map<string, string>; inputs: FontInput[] } {
+  const families = new Map<string, string>();
+  const inputs: FontInput[] = [];
+  for (const f of Array.isArray(capture.fonts) ? capture.fonts.slice(0, 16) : []) {
+    if (!f || typeof f.family !== "string" || !isSafeFont(f.family) || f.family.startsWith("$") || !(f.bytes instanceof Uint8Array)) continue;
+    if (!Number.isInteger(f.weight) || f.weight < 1 || f.weight > 1000 || (f.style !== "normal" && f.style !== "italic")) continue;
+    const info = sniffFont(f.bytes);
+    if (info === "invalid" || info === "collection") continue;
+    const key = f.family.toLowerCase();
+    const family = families.get(key) ?? f.family;
+    families.set(key, family);
+    const file = `${family}-${f.weight}${f.style === "italic" ? "-italic" : ""}.${FONT_EXT[info.format]}`;
+    inputs.push({ family, weight: f.weight, style: f.style, file: isSafeFontFile(file) ? file : `fuente.${FONT_EXT[info.format]}`, data: encodeBase64(f.bytes) });
+  }
+  return { families, inputs };
+}
+
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -334,12 +364,32 @@ export function createWebRpc(deps: WebRpcDeps) {
     const name = webImportName(target.host, device, width, selector);
     const blocked = Number.isInteger(capture.blocked) && capture.blocked > 0 ? capture.blocked : 0;
 
-    let converted: ReturnType<typeof webImportOp>;
-    try {
-      converted = webImportOp(tree, { name, images, element: !!selector, blocked, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) }, parent);
-    } catch (e) {
-      if (e instanceof WebTreeError) throw new Error(prefixed(e.code === "empty" ? EMPTY : TOO_COMPLEX));
-      throw new Error(prefixed(TOO_COMPLEX));
+    const convert = (fonts?: ReadonlyMap<string, string>): ReturnType<typeof webImportOp> => {
+      try {
+        const options = { name, images, element: !!selector, blocked, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), ...(fonts ? { fonts } : {}) };
+        return webImportOp(tree, options, parent);
+      } catch (e) {
+        if (e instanceof WebTreeError) throw new Error(prefixed(e.code === "empty" ? EMPTY : TOO_COMPLEX));
+        throw new Error(prefixed(TOO_COMPLEX));
+      }
+    };
+    let converted = convert();
+    const own = input.embedFonts === true && deps.setFonts ? fontInputsOf(capture) : null;
+    if (own && own.inputs.length > 0) {
+      const withFonts = convert(own.families);
+      const used = new Set(withFonts.fonts.map((f) => f.toLowerCase()));
+      const add = own.inputs.filter((f) => used.has(f.family.toLowerCase()));
+      if (add.length > 0) {
+        hooks.signal?.throwIfAborted();
+        try {
+          // Antes que las capas, así los textos llegan ya con su fuente. Si no cabe (topes del documento, una
+          // cara igual con otro archivo), la importación sigue con Inter y el aviso de siempre.
+          await deps.setFonts!({ add, agent, ...(docId ? { docId } : {}) });
+          converted = withFonts;
+        } catch {
+          /* sin fuentes propias */
+        }
+      }
     }
     const { op, warnings, stats } = converted;
     if (op.op !== "insert") throw new Error("webImportOp no devolvió un insert");

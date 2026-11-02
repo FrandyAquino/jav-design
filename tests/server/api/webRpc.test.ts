@@ -400,3 +400,43 @@ test("MCP: jav_import_web solo se registra dentro del bloque `if (!CHAT)`; guía
   assert.match(text, /jav_screenshot/);
   assert.match(text, /JAV_WEB_IMPORT_PRIVATE=1/);
 });
+
+// ── Fuentes propias de la página ─────────────────────────────────────────────────────────────
+
+const WOFF2 = new Uint8Array(readFileSync(join(import.meta.dirname, "../../fixtures/fonts/inter-vietnamese-wght-normal.woff2")));
+const acmeTree = treeOf([
+  { k: "text", tag: "p", box: { x: 10, y: 10, w: 100, h: 20 }, text: "Hola", font: { ...FONT, families: ["Acme Sans", "sans-serif"] }, mixed: false },
+]);
+const acmeCapture = { tree: acmeTree, fonts: [
+  { family: "Acme Sans", weight: 400, style: "normal" as const, bytes: WOFF2 },
+  { family: "Sin Uso", weight: 400, style: "normal" as const, bytes: WOFF2 },
+] };
+const textsOf = async () => {
+  const out: { fontFamily?: string }[] = [];
+  walk((await store.get()).pages[0]!.children, (n) => void (n.type === "text" && out.push(n)));
+  return out;
+};
+
+test("desde el editor (embedFonts): la familia usada entra en doc.fonts y el texto la usa; sin aviso de Inter", async () => {
+  const web = make(fakeImporter(acmeCapture), { setFonts: (p) => rpc.setFonts!(p) });
+  const result = await web.runWebImport({ url: "localhost:3000", agent: "Tú", embedFonts: true });
+  const doc = await store.get();
+  const fonts = Object.values(doc.fonts ?? {});
+  assert.deepEqual(fonts.map((f) => [f.family, f.weight, f.style, f.format, f.file]), [["Acme Sans", 400, "normal", "woff2", "Acme Sans-400.woff2"]]);
+  assert.equal((await textsOf())[0]!.fontFamily, "Acme Sans");
+  assert.ok(!result.warnings.some((w) => w.includes("Google Fonts")));
+  assert.doesNotMatch(JSON.stringify(result), /Acme/);
+});
+
+test("por MCP (sin embedFonts) o si setFonts falla: Inter con aviso y el documento sin fuentes", async () => {
+  let calls = 0;
+  const mcp = make(fakeImporter(acmeCapture), { setFonts: async (p) => (calls++, rpc.setFonts!(p)) });
+  const viaMcp = await mcp.http.importWeb({ url: "localhost:3000" });
+  assert.equal(calls, 0);
+  assert.ok(viaMcp.warnings.some((w) => w.includes("Google Fonts")));
+  const broken = make(fakeImporter(acmeCapture), { setFonts: async () => Promise.reject(new Error("Este documento ya tiene 16 archivos")) });
+  const result = await broken.runWebImport({ url: "localhost:3000", agent: "Tú", embedFonts: true });
+  assert.ok(result.warnings.some((w) => w.includes("Google Fonts")));
+  assert.equal((await store.get()).fonts, undefined);
+  assert.deepEqual((await textsOf()).map((t) => t.fontFamily), ["Inter", "Inter"]);
+});

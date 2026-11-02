@@ -10,6 +10,7 @@ import { type CdpClient, type CdpParams, CdpClosedError, createCdp } from "./cdp
 import { type ChromeProcess, CHROME_MISSING_MESSAGE, type LaunchOptions, findChrome, launchChrome } from "./chrome.ts";
 import { eagerExpression, extractExpression, probeExpression, type SelectorProbe } from "./extract.ts";
 import { type FetchBlockReason, createFetchBudget, createFetcher } from "./fetcher.ts";
+import { type FaceSource, FONT_CAPTURE_LIMITS, resolveFonts } from "./fonts.ts";
 import type { NetPolicy, PageState } from "./netPolicy.ts";
 import {
   type CapturedImage,
@@ -273,6 +274,11 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       const imageCache = new Map<string, CapturedImage>();
       const imageNext = new Map<string, string>();
       let imageBytes = 0;
+      // Fuentes y hojas con `@font-face` que cargó la página: de aquí salen las fuentes propias (nunca de otra petición).
+      const fontFiles = new Map<string, Uint8Array>();
+      const fontSheets: FaceSource[] = [];
+      let fontBytes = 0;
+      let sheetChars = 0;
       let blocked = 0;
       let pending = 0;
       let idleSince: number | null = Date.now();
@@ -324,6 +330,18 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
               else if (res.status >= 200 && res.status < 300 && res.body.byteLength > 0 && imageBytes + res.body.byteLength <= limits.maxImageBytes) {
                 imageBytes += res.body.byteLength;
                 imageCache.set(stripHash(url), { bytes: res.body, contentType: res.contentType });
+              }
+            }
+            const ok = res.status >= 200 && res.status < 300 && res.body.byteLength > 0;
+            if (ok && resourceType === "Font" && fontFiles.size < FONT_CAPTURE_LIMITS.maxFiles && res.body.byteLength <= FONT_CAPTURE_LIMITS.maxFileBytes && fontBytes + res.body.byteLength <= FONT_CAPTURE_LIMITS.maxTotalBytes) {
+              fontBytes += res.body.byteLength;
+              fontFiles.set(stripHash(url), res.body);
+            }
+            if (ok && resourceType === "Stylesheet" && sheetChars + res.body.byteLength <= FONT_CAPTURE_LIMITS.maxCssChars) {
+              const css = new TextDecoder().decode(res.body);
+              if (/@font-face/i.test(css)) {
+                sheetChars += css.length;
+                fontSheets.push({ css, base: stripHash(url) });
               }
             }
             if (frozen || finished) return void (await failRequest(requestId));
@@ -427,7 +445,14 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
         images.set(index, image);
       });
 
-      return { tree: value, images, origin: page.origin, blocked };
+      const faces: FaceSource[] = [];
+      for (const f of Array.isArray(parsed.faces) ? parsed.faces.slice(0, 200) : []) {
+        const face = rec(f);
+        if (typeof face.css === "string" && typeof face.base === "string") faces.push({ css: face.css, base: stripHash(face.base) });
+      }
+      const fonts = resolveFonts([...faces, ...fontSheets], fontFiles);
+
+      return { tree: value, images, origin: page.origin, blocked, ...(fonts.length > 0 ? { fonts } : {}) };
     } catch (e) {
       // Errores de CDP, de spawn o del disco no llevan nada de la página, pero tampoco tienen copy: «se cerró».
       if (!(e instanceof WebImportError)) throw crashed();

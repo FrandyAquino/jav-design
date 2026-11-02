@@ -24,6 +24,7 @@ export const WEB_LIMITS = {
   maxImages: 40,
   maxPageHeight: 16_000, // px; lo de debajo no se importa (aviso)
   maxShadows: 4,
+  maxRuns: 200, // tramos de un texto con estilos mezclados (más: un solo estilo, con aviso)
 } as const;
 
 /** Tope de cualquier coordenada o medida del árbol (como `MAX_COORD` de los vectores). */
@@ -64,15 +65,31 @@ export interface WebFont {
   transform: "none" | "uppercase" | "lowercase" | "capitalize";
   decoration: "none" | "underline" | "line-through";
 }
+/**
+ * Contenedor flex tal como lo calculó la página (para inferir auto layout). `pad` = padding + borde por lado
+ * (t, r, b, l): Jav pinta los bordes por dentro sin ocupar sitio, así que el contenido empieza ahí.
+ */
+export interface WebFlex {
+  dir: "row" | "column" | "row-reverse" | "column-reverse";
+  wrap: boolean;
+  align: string; // align-items computado («center», «flex-start», «normal»…), ≤ 24 caracteres
+  justify: string; // justify-content computado
+  gap: [number, number]; // row-gap, column-gap en px
+  pad: [number, number, number, number];
+}
+/** Tramo de un texto con estilos mezclados: una línea de un solo estilo con su caja medida. */
+export interface WebRun { text: string; font: WebFont; box: WebBox }
 export type WebPlaceholderTag = "iframe" | "video" | "canvas" | "embed" | "object";
 export type WebFieldTag = "input" | "textarea" | "select" | "button";
-export type WebNode =
-  | { k: "box"; tag: string; box: WebBox; style: WebStyle; children: WebNode[] }
-  | { k: "text"; tag: string; box: WebBox; text: string; font: WebFont; mixed: boolean }
+/** `abs`: fuera del flujo de su padre (position absolute/fixed): solo lo marca la extracción en hijos de un flex. */
+export type WebNode = (
+  | { k: "box"; tag: string; box: WebBox; style: WebStyle; children: WebNode[]; flex?: WebFlex }
+  | { k: "text"; tag: string; box: WebBox; text: string; font: WebFont; mixed: boolean; runs?: WebRun[] }
   | { k: "image"; tag: string; box: WebBox; style: WebStyle; image: number; fit: "cover" | "contain" | "stretch" }
   | { k: "svg"; box: WebBox; svg: number } // índice en tree.svgs (XML ya serializado)
   | { k: "placeholder"; tag: WebPlaceholderTag; box: WebBox }
-  | { k: "field"; tag: WebFieldTag; box: WebBox; style: WebStyle; text: string; font: WebFont; placeholder: boolean };
+  | { k: "field"; tag: WebFieldTag; box: WebBox; style: WebStyle; text: string; font: WebFont; placeholder: boolean }
+) & { abs?: true };
 export interface WebCounts {
   pseudo: number;
   mixed: number;
@@ -400,6 +417,52 @@ function textOf(v: unknown, ctx: Ctx): string | null {
   return t;
 }
 
+const FLEX_DIRS = ["row", "column", "row-reverse", "column-reverse"] as const;
+const KEYWORD = /^[a-z-]{1,24}$/;
+
+function flexOf(v: unknown): WebFlex | undefined {
+  const o = rec(v);
+  if (!o) return undefined;
+  const dir = own(o, "dir");
+  const gap = own(o, "gap");
+  const pad = quad(own(o, "pad"), 0, WEB_MAX_COORD);
+  const g = Array.isArray(gap) && gap.length === 2 ? gap.map((n) => num(n, 0, WEB_MAX_COORD)) : null;
+  if (!(FLEX_DIRS as readonly unknown[]).includes(dir) || !pad || !g || g.some((n) => n === null)) return undefined;
+  const keyword = (k: string) => {
+    const x = own(o, k);
+    return typeof x === "string" && KEYWORD.test(x) ? x : "normal";
+  };
+  const flex = blank<WebFlex>();
+  flex.dir = dir as WebFlex["dir"];
+  flex.wrap = bool(own(o, "wrap"));
+  flex.align = keyword("align");
+  flex.justify = keyword("justify");
+  flex.gap = g as [number, number];
+  flex.pad = pad;
+  return flex;
+}
+
+/** Tramos de un texto mezclado; `undefined` si alguno no es válido (el texto queda con un solo estilo). */
+function runsOf(v: unknown, ctx: Ctx): WebRun[] | undefined {
+  if (!Array.isArray(v) || v.length === 0 || v.length > WEB_LIMITS.maxRuns) return undefined;
+  const out: WebRun[] = [];
+  for (const item of v) {
+    const o = rec(item);
+    const box = o && boxOf(own(o, "box"));
+    const font = o && fontOf(own(o, "font"));
+    if (!o || !box || !font || typeof own(o, "text") !== "string") return undefined;
+    const text = textOf(own(o, "text"), ctx);
+    if (text === null) return undefined;
+    if (text.trim().length === 0) continue;
+    const run = blank<WebRun>();
+    run.text = text;
+    run.font = font;
+    run.box = box;
+    out.push(run);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 // ── Nodos ────────────────────────────────────────────────────────────────────────────────────
 
 type ParsedNode = WebNode | "skip";
@@ -419,7 +482,8 @@ function nodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
       const style = styleOf(own(o, "style"), ctx);
       if (!style) return null;
       if (style.opacity === 0) return "skip";
-      return { k: "box", tag, box, style, children: [] };
+      const flex = flexOf(own(o, "flex"));
+      return flex ? { k: "box", tag, box, style, children: [], flex } : { k: "box", tag, box, style, children: [] };
     }
     case "text": {
       const tag = tagOf(own(o, "tag"));
@@ -428,7 +492,8 @@ function nodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
       const text = font ? textOf(own(o, "text"), ctx) : null;
       if (!font || text === null) return null;
       if (text.trim().length === 0) return "skip";
-      return { k: "text", tag, box, text, font, mixed: bool(own(o, "mixed")) };
+      const runs = own(o, "runs") !== undefined ? runsOf(own(o, "runs"), ctx) : undefined;
+      return runs ? { k: "text", tag, box, text, font, mixed: false, runs } : { k: "text", tag, box, text, font, mixed: bool(own(o, "mixed")) };
     }
     case "image": {
       const tag = tagOf(own(o, "tag"));
@@ -550,6 +615,7 @@ export function parseWebTree(raw: unknown): WebTree {
       invalid++;
       continue;
     }
+    if (bool(own(item!, "abs"))) node.abs = true;
     nodes++;
     frame.into.push(node);
     if (node.k === "box") {

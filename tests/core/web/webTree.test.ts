@@ -265,3 +265,27 @@ test("alto de página: se limita a 16 000 y marca cut.height", () => {
   assert.equal(tree.counts.cut.height, true);
   assert.equal(tree.page.bg, "#000000");
 });
+
+test("flex, abs y runs: se validan; formas inválidas se ignoran sin tirar el nodo", () => {
+  const flex = { dir: "row", wrap: true, align: "center", justify: "space-between", gap: [4, 8], pad: [1, 2, 3, 4] };
+  const tree = parseWebTree(
+    treeOf([
+      { ...boxNode([{ ...text(0), abs: true }]), flex },
+      { ...boxNode(), flex: { ...flex, dir: "grid" } },
+      { ...boxNode(), flex: { ...flex, align: "<script>", gap: [NaN, 1] } },
+      { ...text(10), mixed: true, runs: [{ text: "a", font: FONT, box: { x: 0, y: 0, w: 5, h: 5 } }, { text: "  ", font: FONT, box: { x: 0, y: 0, w: 5, h: 5 } }] },
+      { ...text(20), mixed: true, runs: [{ text: "a", font: FONT, box: { x: 0, y: 0, w: Infinity, h: 5 } }] },
+      { ...text(30), mixed: true, runs: Array.from({ length: WEB_LIMITS.maxRuns + 1 }, () => ({ text: "a", font: FONT, box: { x: 0, y: 0, w: 5, h: 5 } })) },
+    ]),
+  );
+  const [a, b, c, d, e, f] = kidsOf(tree) as [WebNode, WebNode, WebNode, WebNode, WebNode, WebNode];
+  assert.ok(a.k === "box" && a.flex);
+  assert.deepEqual({ ...a.flex }, flex);
+  assert.equal(Object.getPrototypeOf(a.flex), null);
+  assert.equal(a.k === "box" && a.children[0]!.abs, true);
+  assert.ok(b.k === "box" && b.flex === undefined);
+  assert.ok(c.k === "box" && c.flex === undefined);
+  assert.ok(d.k === "text" && d.runs?.length === 1 && d.mixed === false); // el tramo en blanco no cuenta
+  assert.ok(e.k === "text" && e.runs === undefined && e.mixed === true); // un tramo roto: un solo estilo
+  assert.ok(f.k === "text" && f.runs === undefined && f.mixed === true);
+});
