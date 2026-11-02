@@ -489,11 +489,14 @@ function nodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
       const tag = tagOf(own(o, "tag"));
       if (tag === null) return "skip";
       const font = fontOf(own(o, "font"));
-      const text = font ? textOf(own(o, "text"), ctx) : null;
-      if (!font || text === null) return null;
-      if (text.trim().length === 0) return "skip";
+      if (!font) return null;
+      // Con tramos válidos, el texto del bloque es el de los tramos: el tope de texto se cobra una sola vez.
       const runs = own(o, "runs") !== undefined ? runsOf(own(o, "runs"), ctx) : undefined;
-      return runs ? { k: "text", tag, box, text, font, mixed: false, runs } : { k: "text", tag, box, text, font, mixed: bool(own(o, "mixed")) };
+      if (runs) return { k: "text", tag, box, text: runs.map((r) => r.text).join(" ").slice(0, WEB_LIMITS.maxText), font, mixed: false, runs };
+      const text = textOf(own(o, "text"), ctx);
+      if (text === null) return null;
+      if (text.trim().length === 0) return "skip";
+      return { k: "text", tag, box, text, font, mixed: bool(own(o, "mixed")) };
     }
     case "image": {
       const tag = tagOf(own(o, "tag"));

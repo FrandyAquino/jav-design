@@ -495,3 +495,24 @@ test("texto con estilos mezclados: un frame «Texto»/de su etiqueta con un text
   assert.ok(!warnings.some((w) => w.includes("estilos mezclados")));
   apply({ op: "insert", parent: null, node, as: "web" });
 });
+
+test("flex aceptado por las cajas pero con un hijo que no da un nodo: sale igual que sin flex (libre y aplanado)", () => {
+  // Huecos uniformes (10 y 10), así que las cajas aceptan el layout; pero la imagen de ancho 0 no da ningún nodo.
+  const kids = [card(0, 0), { k: "image", tag: "img", box: { x: 110, y: 0, w: 0, h: 60 }, style: {}, image: -1, fit: "cover" }, card(120, 0)];
+  const flexed = treeOf([flexBox({ x: 0, y: 0, w: 400, h: 60 }, { gap: [10, 10] }, kids)]);
+  const plain = treeOf([{ k: "box", tag: "div", box: { x: 0, y: 0, w: 400, h: 60 }, style: {}, children: kids }]);
+  const a = webTreeToNode(flexed, opts());
+  const b = webTreeToNode(plain, opts());
+  assert.deepEqual(a.node, b.node);
+  assert.deepEqual(a.stats, b.stats);
+  assert.ok(all(a.node).every((n) => n.layout === undefined && n.absolute === undefined));
+});
+
+test("flex anidados que fallan todos (página hostil): la conversión no crece exponencialmente", () => {
+  const zero = { k: "image", tag: "img", box: { x: 110, y: 0, w: 0, h: 60 }, style: {}, image: -1, fit: "cover" };
+  let node: unknown = card(0, 0, 100, 60);
+  for (let i = 0; i < 40; i++) node = flexBox({ x: 0, y: 0, w: 100, h: 60 }, { gap: [10, 10] }, [node, zero, card(120, 0)], { bg: "#eee" });
+  const t0 = performance.now();
+  webTreeToNode(treeOf([node]), opts());
+  assert.ok(performance.now() - t0 < 2000);
+});

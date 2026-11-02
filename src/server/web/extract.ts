@@ -526,15 +526,18 @@ export function extractPage(o: ExtractOptions): string {
     const text = !hidden && inlineOnly(el) ? collapse(rawText(el), cs.whiteSpace) : "";
     if (text) {
       const tbox = rangeBox(el) || box;
-      let mixed = mixedStyle(el, cs);
+      const mixed = mixedStyle(el, cs);
       const runs = mixed && nodes < o.maxNodes - o.maxRuns ? runsOf(el) : null;
+      let node: Out;
       if (runs && runs.length > 0) {
-        mixed = false;
+        // El texto del bloque sale de los tramos: el tope de texto se cobra una sola vez.
         nodes += runs.length;
         for (const r of runs) r.text = clipText(r.text as string);
-      } else if (mixed) counts.mixed++;
-      const node: Out = { k: "text", tag: short, box: tbox, text: clipText(text), font: fontOf(cs), mixed };
-      if (runs && runs.length > 0) node.runs = runs;
+        node = { k: "text", tag: short, box: tbox, text: runs.map((r) => r.text).join(" "), font: fontOf(cs), mixed: false, runs };
+      } else {
+        if (mixed) counts.mixed++;
+        node = { k: "text", tag: short, box: tbox, text: clipText(text), font: fontOf(cs), mixed };
+      }
       if (!s.painted) {
         nodes++;
         out.push(node);

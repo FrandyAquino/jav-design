@@ -57,6 +57,7 @@ export const MAX_WEB_CREATED = MAX_CREATED_PER_BATCH - 100;
  */
 export const MAX_WEB_OUTPUT_DEPTH = 24;
 export const MAX_WEB_WARNINGS = 8;
+const MAX_LAYOUT_RETRIES = 64;
 const GRAY = "#e5e7eb";
 const PLACEHOLDER_STROKE = "#9ca3af";
 const PLACEHOLDER_TEXT = "#9ca3af";
@@ -308,9 +309,26 @@ class Converter {
     return { bgSvg };
   }
 
-  private box(n: Extract<WebNode, { k: "box" }>, origin: Origin, depth: number, item = false): NodeInput[] {
+  /**
+   * Intentos de auto layout deshechos. Cada uno vuelve a convertir su subárbol: con un tope, unos flex anidados
+   * que fallan todos (página hostil) cuestan como mucho `MAX_LAYOUT_RETRIES` conversiones más, no 2^profundidad.
+   */
+  private retries = 0;
+
+  /** Contadores de la conversión, para deshacer un intento de auto layout que no sale. */
+  private snapshot() {
+    const { nodes, texts, images, svgs, placeholders, skipped, missingImages, gradients, mixed, transformed, full } = this;
+    return { nodes, texts, images, svgs, placeholders, skipped, missingImages, gradients, mixed, transformed, full, unknownFonts: new Set(this.unknownFonts), ownFonts: new Set(this.ownFonts) };
+  }
+
+  private restore(s: ReturnType<Converter["snapshot"]>) {
+    Object.assign(this, s);
+  }
+
+  private box(n: Extract<WebNode, { k: "box" }>, origin: Origin, depth: number, item = false, free = false): NodeInput[] {
     const p = this.place(n.box, origin);
     if (!p) return this.skip();
+    const saved = this.snapshot();
     const s = n.style;
     const painted =
       s.bg !== undefined || s.bgImage !== undefined || (s.gradientStops?.length ?? 0) > 0 || strokeOf(s) !== null ||
@@ -318,7 +336,7 @@ class Converter {
       (s.opacity !== undefined && s.opacity < 1) || !!s.blur || !!s.backdropBlur;
     const flow = n.children.filter((c) => !c.abs);
     const layout =
-      n.flex && depth < MAX_WEB_OUTPUT_DEPTH && flow.length > 0 && p.h >= n.box.h - 0.01
+      !free && this.retries < MAX_LAYOUT_RETRIES && n.flex && depth < MAX_WEB_OUTPUT_DEPTH && flow.length > 0 && p.h >= n.box.h - 0.01
         ? inferWebLayout(n.box, n.flex, flow.map((c) => c.box))
         : null;
     if (!painted && !layout && !item) {
@@ -341,16 +359,20 @@ class Converter {
     }
     if (layout && bgSvg === null) {
       const kids = this.layoutChildren(n.children, { x: n.box.x, y: n.box.y }, depth + 1);
-      if (kids.ok) {
-        frame.layout = layout.layout;
-        if (layout.gap > 0) frame.gap = layout.gap;
-        const padding = compactPadding(layout.padding);
-        if (padding !== undefined) frame.padding = padding;
-        if (layout.align !== "start") frame.align = layout.align;
-        if (layout.justify !== "start") frame.justify = layout.justify;
-        if (layout.wrap) frame.wrap = true;
+      if (!kids) {
+        // Algún hijo no da exactamente un nodo: se deshace el intento y el frame sale libre, como sin flex.
+        this.restore(saved);
+        this.retries++;
+        return this.box(n, origin, depth, item, true);
       }
-      if (kids.nodes.length > 0) frame.children = kids.nodes;
+      frame.layout = layout.layout;
+      if (layout.gap > 0) frame.gap = layout.gap;
+      const padding = compactPadding(layout.padding);
+      if (padding !== undefined) frame.padding = padding;
+      if (layout.align !== "start") frame.align = layout.align;
+      if (layout.justify !== "start") frame.justify = layout.justify;
+      if (layout.wrap) frame.wrap = true;
+      if (kids.length > 0) frame.children = kids;
       return [frame];
     }
     inner.push(...this.children(n.children, { x: n.box.x, y: n.box.y }, depth + 1));
@@ -359,32 +381,23 @@ class Converter {
   }
 
   /**
-   * Hijos de un auto layout: cada hijo en flujo debe dar exactamente un nodo (sin x/y; lo coloca el layout) y los
-   * de fuera del flujo van `absolute`. Si alguno no da uno solo (cortado, sin caja), `ok: false` y el frame queda
-   * libre con los mismos nodos (conservan su x/y).
+   * Hijos de un auto layout: cada hijo en flujo da exactamente un nodo (sin x/y; lo coloca el layout) y los de
+   * fuera del flujo van `absolute`. `null` si alguno no da uno solo (cortado, sin caja, sin sitio).
    */
-  private layoutChildren(list: WebNode[], origin: Origin, depth: number): { ok: boolean; nodes: NodeInput[] } {
+  private layoutChildren(list: WebNode[], origin: Origin, depth: number): NodeInput[] | null {
     const nodes: NodeInput[] = [];
-    const flow: NodeInput[] = [];
-    let ok = true;
     for (const child of list) {
-      if (this.full) {
-        this.skipped++;
-        ok = false;
-        continue;
-      }
+      if (this.full) return null;
       const out = this.node(child, origin, depth, !child.abs);
       if (child.abs) out.forEach((o) => (o.absolute = true));
-      else if (out.length === 1) flow.push(out[0]!);
-      else ok = false;
+      else if (out.length !== 1) return null;
+      else {
+        delete out[0]!.x;
+        delete out[0]!.y;
+      }
       nodes.push(...out);
     }
-    if (ok) for (const node of flow) {
-      delete node.x;
-      delete node.y;
-    }
-    else for (const node of nodes) delete node.absolute;
-    return { ok, nodes };
+    return nodes;
   }
 
   private textProps(font: WebFont, node: NodeInput) {

@@ -40,6 +40,8 @@ export interface WebRpcDeps {
   javPorts?: () => Iterable<number>;
   /** El `setFonts` de `createRpc`: sube las fuentes propias de la página (solo importaciones de la persona). */
   setFonts?: (p: Params) => Promise<unknown>;
+  /** Ids de las fuentes que ya tiene el documento (para quitar solo las que añadió una importación que no termina). */
+  fontIds?: (docId?: string) => Promise<string[]>;
 }
 
 export interface ImportWebResult {
@@ -374,26 +376,30 @@ export function createWebRpc(deps: WebRpcDeps) {
         throw new Error(prefixed(TOO_COMPLEX));
       }
     };
-    const own = input.embedFonts === true && deps.setFonts ? ownFontsOf(capture) : null;
-    let converted: ReturnType<typeof webImportOp> | null = null;
-    if (own && own.faces.length > 0) {
-      const withFonts = convert(own.families);
-      const used = new Set(withFonts.fonts.map((f) => f.toLowerCase()));
-      const add: FontInput[] = own.faces
-        .filter((f) => used.has(f.family.toLowerCase()))
-        .map(({ bytes, ...f }) => ({ ...f, data: encodeBase64(bytes) }));
-      if (add.length === 0) converted = withFonts;
-      else {
-        hooks.signal?.throwIfAborted();
-        try {
-          // Antes que las capas, así los textos llegan ya con su fuente. Si no cabe (topes del documento, una
-          // cara igual con otro archivo), la importación sigue con Inter y el aviso de siempre.
-          await deps.setFonts!({ add, agent, ...(docId ? { docId } : {}) });
-          converted = withFonts;
-        } catch {}
+    const own = input.embedFonts === true && deps.setFonts && deps.fontIds ? ownFontsOf(capture) : null;
+    let converted = own && own.faces.length > 0 ? convert(own.families) : convert();
+    const used = new Set(converted.fonts.map((f) => f.toLowerCase()));
+    const add: FontInput[] = (own?.faces ?? [])
+      .filter((f) => used.has(f.family.toLowerCase()))
+      .map(({ bytes, ...f }) => ({ ...f, data: encodeBase64(bytes) }));
+    /** Caras que esta importación añadió al documento: si no llega a insertar las capas, se quitan. */
+    let added: string[] = [];
+    if (add.length > 0) {
+      hooks.signal?.throwIfAborted();
+      try {
+        // Antes que las capas (así ⌘Z quita el frame y los textos llegan con su fuente). Si no caben (topes del
+        // documento, una cara igual con otro archivo), la importación sigue con Inter y el aviso de siempre.
+        const before = new Set(await deps.fontIds!(docId));
+        const res = (await deps.setFonts!({ add, agent, ...(docId ? { docId } : {}) })) as { ids?: unknown };
+        added = Array.isArray(res?.ids) ? res.ids.filter((i): i is string => typeof i === "string" && !before.has(i)) : [];
+      } catch {
+        converted = convert();
       }
     }
-    converted ??= convert();
+    const rollback = async () => {
+      if (added.length === 0) return;
+      await deps.setFonts!({ remove: added, agent, ...(docId ? { docId } : {}) }).catch(() => {});
+    };
     const { op, warnings, stats } = converted;
     if (op.op !== "insert") throw new Error("webImportOp no devolvió un insert");
 
@@ -401,11 +407,13 @@ export function createWebRpc(deps: WebRpcDeps) {
     const params: Params = { ops: [{ ...op, as: ALIAS }], intent: IMPORT_WEB_LABEL, agent };
     if (docId) params.docId = docId;
     let result: { bindings?: Record<string, string> };
-    // Cancelada durante `findSpace` o la conversión: nada entra en el documento.
-    hooks.signal?.throwIfAborted();
     try {
+      // Cancelada durante `findSpace`, la conversión o la subida de fuentes: nada se queda en el documento.
+      hooks.signal?.throwIfAborted();
       result = (await batch(params)) as { bindings?: Record<string, string> };
     } catch (e) {
+      await rollback();
+      if (hooks.signal?.aborted) throw e;
       // S10: un error de validación podría citar un valor del nodo (texto de la página): entonces, genérico.
       const message = errorMessage(e);
       const leaks = [...stringsOf(op.node, new Set())].some((s) => message.includes(s));

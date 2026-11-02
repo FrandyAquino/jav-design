@@ -289,3 +289,15 @@ test("flex, abs y runs: se validan; formas inválidas se ignoran sin tirar el no
   assert.ok(e.k === "text" && e.runs === undefined && e.mixed === true); // un tramo roto: un solo estilo
   assert.ok(f.k === "text" && f.runs === undefined && f.mixed === true);
 });
+
+test("texto con tramos: el tope total de texto se cobra una vez (los tramos), no dos", () => {
+  const run = (t: string) => ({ text: t, font: FONT, box: { x: 0, y: 0, w: 5, h: 5 } });
+  const half = "a".repeat(WEB_LIMITS.maxText / 2 - 1);
+  // Bloques que, cobrados dos veces, agotarían el tope a mitad de página.
+  const count = Math.ceil(WEB_LIMITS.maxTotalText / (half.length * 2)) + 2;
+  const blocks = Array.from({ length: count }, (_, i) => ({ ...text(i * 30, `${half} ${half}`), mixed: true, runs: [run(half), run(half)] }));
+  const tree = parseWebTree(treeOf(blocks));
+  const kids = kidsOf(tree);
+  const total = kids.reduce((n, k) => n + (k.k === "text" ? (k.runs ?? []).reduce((m, r) => m + r.text.length, 0) : 0), 0);
+  assert.ok(total >= WEB_LIMITS.maxTotalText - WEB_LIMITS.maxText, `solo ${total} caracteres en tramos`);
+});

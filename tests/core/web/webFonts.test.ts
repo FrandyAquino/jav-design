@@ -30,3 +30,13 @@ test("topes: reglas por hoja y URLs por regla; entradas que no son cadenas no la
   assert.equal(parseFontFaces(`@font-face{font-family:U;src:${urls}}`, BASE)[0]!.urls.length, WEB_FONT_LIMITS.maxUrls);
   assert.deepEqual(parseFontFaces(null as unknown as string, BASE), []);
 });
+
+test("hojas hostiles: «url(» y «@font-face{» sin cerrar, y comentarios sin cerrar, se leen en tiempo lineal", () => {
+  const n = WEB_FONT_LIMITS.maxCssChars;
+  for (const css of ["@font-face{font-family:X;src:" + "url(".repeat(n / 4), "@font-face{".repeat(n / 11), "/*".repeat(n / 2), "@font-face{src:" + "url(\"".repeat(n / 5)]) {
+    const t0 = performance.now();
+    parseFontFaces(css, BASE);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 500, `${ms.toFixed(0)} ms para ${css.slice(0, 20)}…`);
+  }
+});
