@@ -153,11 +153,12 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Ajustes de exportación por capa (formato y escala guardados en el nodo) (spec 027).
 - [x] MCP `jav_export_image` (spec 027).
 
-### 4.2 Panel Código · `editor` `export`
-- [ ] Panel con el código de la selección: React + Tailwind, HTML + Tailwind, HTML + CSS.
-- [ ] Opciones: documento completo, incluir assets, nombres o ids de capa como atributos.
-- [ ] Copiar como HTML (⌘⌥C).
-- [ ] Exportar React de varios frames o de una página entera.
+### 4.2 Panel Código · `editor` `export` · hecho en d72a969, spec 028
+- [x] Panel con el código de la selección: React + Tailwind, HTML + Tailwind, HTML + CSS (spec 028).
+- [x] Opciones: documento completo, incluir assets, nombres o ids de capa como atributos (spec 028).
+- [x] Copiar como HTML (⌘⌥C) (spec 028).
+- [x] Exportar React de varios frames o de una página entera (spec 028).
+- [ ] Pendiente (revisión): el aviso «Copia estas N imágenes en ./assets/» cuenta las imágenes de todo el documento, no solo las del código generado (`core/export/code.ts`).
 
 ### 4.3 Presentaciones · `editor` `export`
 - [ ] Frames de nivel superior como diapositivas, panel de diapositivas.
