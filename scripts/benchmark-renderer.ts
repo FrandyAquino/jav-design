@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { blankDocument } from "../src/core/library/starter.ts";
+import { summarize } from "./bench/stats.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const tmp = await mkdtemp(join(tmpdir(), "jav-benchmark-"));
@@ -69,7 +70,7 @@ try {
     const id = ++seq;
     let timer: ReturnType<typeof setTimeout>;
     const result = await new Promise<any>((resolve, reject) => {
-      timer = setTimeout(() => { waiting.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, 15_000);
+      timer = setTimeout(() => { waiting.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, 60_000); // 1100 frames ≈ 18 s de carga medida
       waiting.set(id, resolve);
       ws!.send(JSON.stringify({ id, method, params }));
     }).finally(() => clearTimeout(timer));
@@ -85,31 +86,32 @@ try {
   await send("Page.enable");
   await send("Performance.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `
-    window.__measure = { rectReads: 0, frames: 0 };
+    window.__measure = { rectReads: 0, frames: 0, deltas: [], last: 0 };
     const rect = Element.prototype.getBoundingClientRect;
     Element.prototype.getBoundingClientRect = function() { window.__measure.rectReads++; return rect.call(this); };
     const raf = window.requestAnimationFrame;
-    window.requestAnimationFrame = cb => raf(t => { window.__measure.frames++; cb(t); });
+    window.requestAnimationFrame = cb => raf(t => { const m = window.__measure; m.frames++; if (m.last && t !== m.last) m.deltas.push(t - m.last); m.last = t; cb(t); });
   ` });
   await send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
   await until(() => evaluate(`document.querySelectorAll('[data-jav-world] [data-jav-id]').length === 1000`));
   await sleep(1500);
   const metrics = async () => Object.fromEntries((await send("Performance.getMetrics")).metrics.map((m: { name: string; value: number }) => [m.name, m.value]));
   const measure = async (work: string) => {
-    await evaluate(`window.__measure = { rectReads: 0, frames: 0 }`);
+    await evaluate(`window.__measure = { rectReads: 0, frames: 0, deltas: [], last: 0 }`);
     const before = await metrics();
     await evaluate(work);
     const after = await metrics();
-    return { ...await evaluate("window.__measure"), taskMs: (after.TaskDuration - before.TaskDuration) * 1000,
+    const { deltas, ...m } = await evaluate("window.__measure");
+    return { ...m, frameMs: summarize(deltas), taskMs: (after.TaskDuration - before.TaskDuration) * 1000,
       heapMB: after.JSHeapUsedSize / 1024 / 1024 };
   };
   const idle = await measure(`new Promise(r => setTimeout(r, 2000))`);
   const pan = await measure(`new Promise(resolve => {
     const viewport = document.querySelector('[data-jav-world]').parentElement;
     let n = 0; const tick = () => { viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 2, deltaY: 1, bubbles: true, cancelable: true }));
-      if (++n < 120) requestAnimationFrame(tick); else resolve(); }; requestAnimationFrame(tick);
+      if (++n < 1100) requestAnimationFrame(tick); else resolve(); }; requestAnimationFrame(tick);
   })`);
-  const report = { workload: "1000 nodes; 2s idle; 120 wheel events", runtime: await evaluate("navigator.userAgent"), serverReadyMs, idle, pan, errors };
+  const report = { workload: "1000 nodes; 2s idle; 1100 wheel events (one per frame)", runtime: await evaluate("navigator.userAgent"), serverReadyMs, idle, pan, errors };
   if (process.argv[2]) await writeFile(resolve(process.argv[2]), JSON.stringify(report, null, 2) + "\n");
   console.log(JSON.stringify(report, null, 2));
   if (errors.length) process.exitCode = 1;

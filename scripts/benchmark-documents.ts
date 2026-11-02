@@ -11,6 +11,7 @@ import { performance } from "node:perf_hooks";
 import { applyOps } from "../src/core/operations/ops.ts";
 import { blankDocument } from "../src/core/library/starter.ts";
 import { DocStore } from "../src/server/storage/documents.ts";
+import { summarize } from "./bench/stats.ts";
 
 if (!global.gc) throw new Error("Run Node with --expose-gc");
 const heap = () => { global.gc!(); return process.memoryUsage().heapUsed / 1024 / 1024; };
@@ -28,18 +29,19 @@ try {
   await store.get();
   const startHeap = heap();
   const times: number[] = [];
-  for (let i = 1; i <= 100; i++) {
+  // 1100 ediciones (100 de calentamiento): el historial se queda en su tope, así el heap mide el estado estable.
+  for (let i = 1; i <= 1100; i++) {
     const start = performance.now();
     const result = applyOps(await store.get(), [{ op: "update", id: "node-0", props: { x: i } }]);
     await store.commit(store.active, result.doc, { agent: "benchmark", summary: "move", nodeIds: ["node-0"] });
-    times.push(performance.now() - start);
+    if (i > 100) times.push(performance.now() - start);
   }
   await store.flush();
   const historyHeap = heap();
   for (let i = 0; i < 100; i++) assert.equal(store.undo(store.active, "benchmark"), true);
-  assert.equal((await store.get()).pages[0]!.children[0]!.x, 0);
+  assert.equal((await store.get()).pages[0]!.children[0]!.x, 1000);
   for (let i = 0; i < 100; i++) assert.equal(store.redo(store.active, "benchmark"), true);
-  assert.equal((await store.get()).pages[0]!.children[0]!.x, 100);
+  assert.equal((await store.get()).pages[0]!.children[0]!.x, 1100);
   await store.flush();
   const beforeList = heap();
   const firstStart = performance.now();
@@ -49,11 +51,10 @@ try {
   const warmStart = performance.now();
   assert.equal((await store.list()).length, 16);
   const warmListMs = performance.now() - warmStart;
-  times.sort((a, b) => a - b);
   const report = {
     node: process.versions.node, arch: process.arch,
     fixture: { nodes: doc.pages[0]!.children.length, documentMiB: Buffer.byteLength(serialized) / 1024 / 1024, revisions: 100, libraryDocuments: 16 },
-    history: { retainedHeapDeltaMiB: historyHeap - startHeap, editMedianMs: times[50], editP95Ms: times[95], undoRedoVerified: true },
+    history: { retainedHeapDeltaMiB: historyHeap - startHeap, edit: summarize(times), undoRedoVerified: true },
     library: { retainedHeapDeltaMiB: listHeap - beforeList, firstListMs, warmListMs },
   };
   if (process.argv[2]) await writeFile(process.argv[2], JSON.stringify(report, null, 2) + "\n");
