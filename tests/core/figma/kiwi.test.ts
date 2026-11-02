@@ -95,14 +95,14 @@ test("enum con un valor que el esquema no conoce → el número", () => {
   assert.equal(one({ kind: 42 }).kind, 42);
 });
 
-test("int64/uint64 seguros pasan; fuera de MAX_SAFE_INTEGER → error", () => {
+test("int64/uint64 seguros como número; fuera de MAX_SAFE_INTEGER → texto decimal exacto (los .fig reales los traen)", () => {
   const max = Number.MAX_SAFE_INTEGER;
   for (const i64 of [0, -1, 1, 2 ** 40, -(2 ** 40), max, -max]) assert.equal(one({ i64 }).i64, i64);
   for (const u64 of [0, 127, 2 ** 35, max]) assert.equal(one({ u64 }).u64, u64);
-  assert.throws(() => one({ u64: BigInt(max) + 1n }), KiwiError);
-  assert.throws(() => one({ u64: 2n ** 64n - 1n }), KiwiError);
-  assert.throws(() => one({ i64: BigInt(max) + 1n }), KiwiError);
-  assert.throws(() => one({ i64: -BigInt(max) - 1n }), KiwiError);
+  assert.equal(one({ u64: BigInt(max) + 1n }).u64, String(BigInt(max) + 1n));
+  assert.equal(one({ u64: 2n ** 64n - 1n }).u64, String(2n ** 64n - 1n));
+  assert.equal(one({ i64: BigInt(max) + 1n }).i64, String(BigInt(max) + 1n));
+  assert.equal(one({ i64: -BigInt(max) - 2n }).i64, String(-BigInt(max) - 2n));
   assert.equal(new KiwiWriter().uint64(2n ** 64n - 1n).length, 9);
 });
 
@@ -197,7 +197,8 @@ test("KIWI_LIMITS.maxArray: 10 M pasa, 10 M + 1 falla", () => {
 });
 
 test("KIWI_LIMITS.maxValues (presupuesto de trabajo con peso): el límite pasa, uno más falla", () => {
-  assert.equal(KIWI_LIMITS.maxValues, 4_000_000);
+  assert.equal(KIWI_LIMITS.maxValues, 24_000_000);
+  assert.equal(KIWI_LIMITS.maxObjects, 3_000_000);
   const schema = decodeKiwiSchema(encodeKiwiSchema(ALL));
   // Raíz (objeto, OBJECT_WEIGHT) + lista (ARRAY_WEIGHT) + 9 elementos.
   const bytes = encodeKiwiMessage(ALL, "T", { list: [1, 2, 3, 4, 5, 6, 7, 8, 9] });
@@ -206,10 +207,10 @@ test("KIWI_LIMITS.maxValues (presupuesto de trabajo con peso): el límite pasa, 
   assert.throws(() => decodeKiwiMessage(schema, "T", bytes, { ...KIWI_LIMITS, maxValues: cost - 1 }), /valores/);
 });
 
-test("KIWI_LIMITS.maxValues: millones de objetos vacíos se cortan pronto (memoria acotada)", () => {
+test("KIWI_LIMITS.maxObjects: millones de objetos vacíos se cortan pronto (memoria acotada)", () => {
   const schema = decodeKiwiSchema(encodeKiwiSchema([def("M", "MESSAGE", ["a:E[]"]), def("E", "MESSAGE", ["name:string"])]));
-  // 2 M de mensajes vacíos (1 byte cada uno): pesarían 8 M, el doble del presupuesto.
-  const n = 2_000_000;
+  // 3,5 M de mensajes vacíos (1 byte cada uno): pasan del tope de 3 M objetos.
+  const n = 3_500_000;
   const head = [1];
   for (let v = n; ; v >>>= 7) {
     if (v < 128) {
@@ -220,7 +221,7 @@ test("KIWI_LIMITS.maxValues: millones de objetos vacíos se cortan pronto (memor
   }
   const bytes = new Uint8Array(head.length + n + 1);
   bytes.set(head);
-  assert.throws(() => decodeKiwiMessage(schema, "M", bytes), /más de 4000000 valores/);
+  assert.throws(() => decodeKiwiMessage(schema, "M", bytes), /más de 3000000 objetos/);
 });
 
 test("mensaje sintético de Figma: ida y vuelta con nombres de «Hechos»", () => {

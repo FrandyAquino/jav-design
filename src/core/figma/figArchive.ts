@@ -17,10 +17,10 @@ import { readZipDirectory, readZipEntry, ZipError, type ZipEntry } from "./zip.t
 const MB = 1024 * 1024;
 
 export const FIG_LIMITS = {
-  maxFileBytes: 100 * MB,
+  maxFileBytes: 256 * MB,
   maxZipEntries: 10_000,
   /** `canvas.fig` descomprimido del ZIP. */
-  maxCanvasBytes: 100 * MB,
+  maxCanvasBytes: 200 * MB,
   maxSchemaBytes: 2 * MB,
   maxMessageBytes: 200 * MB,
   maxImageBytes: 32 * MB,
@@ -34,7 +34,7 @@ export const FIG_LIMITS = {
 
 /** Motivos (en minúscula) de «Copy exacto · Motivos del `.fig`». */
 export const FIG_ERRORS = {
-  tooBig: "pesa más de 100 MB",
+  tooBig: "pesa más de 256 MB",
   figjam: "es un archivo de FigJam; solo se importan archivos de diseño de Figma",
   figdeck: "es una presentación de Figma Slides; solo se importan archivos de diseño de Figma",
   notFig: "no es un archivo de Figma",

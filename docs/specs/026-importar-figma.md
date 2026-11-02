@@ -449,3 +449,17 @@ Ninguna bloqueante. Reversibles (decididas arriba, se pueden revisar después si
 4. **Texto enriquecido**: Jav necesitaría tramos de estilo en `text`; con eso, `characterStyleIDs` se traduciría directo.
 
 Fuentes del formato consultadas: [evanw/kiwi](https://github.com/evanw/kiwi) (`js/bb.ts`, `js/binary.ts`), [fig-reader](https://github.com/AzazelN28/fig-reader), [Grida · .fig Format](https://grida.co/docs/wg/feat-fig/), [Grida · copy paste figma](https://grida.co/docs/editor/features/copy-paste-figma), [easylogic · .fig header](https://easylogic.medium.com/7252bef141da), [openfig-core](https://socket.dev/npm/package/openfig-core/diff/0.3.0), [agent-native · import-figma-clipboard](https://cdn.jsdelivr.net/npm/@agent-native/core@0.124.6/corpus/templates/design/actions/import-figma-clipboard.ts), [Simon Willison · the web's clipboard](https://simonwillison.net/2024/Sep/19/the-webs-clipboard), RFC 1950/1951, RFC 8878.
+
+## Prueba manual con `.fig` reales (2026-11-01)
+
+Cinco UI kits reales de la comunidad (4,9 MB a 193 MB, versiones de `fig-kiwi` actuales, ZIP con `canvas.fig`, `meta.json`, `thumbnail.png` e `images/<sha1>`), por el camino real: «Importar…» del editor en Chrome (worker, recompresión WebP, `doc:import`) y, aparte, en Node (`readFigFile` → `figToDocument` → `validateDocument`).
+
+- **Resultado:** los cinco importan; documentos válidos sin reparaciones, ≤ 24 MB; 0,2–1,5 s de lectura y conversión en Node, 7,9 s de punta a punta para el de 72 MB en el navegador. La portada importada coincide con la miniatura que guarda Figma (posiciones, textos, logos, imágenes, degradados, píldoras).
+- **Fallos que encontró y se corrigieron:**
+  - `KIWI_LIMITS.maxValues` (4 M tras la revisión de seguridad) rechazaba hasta el de 4,9 MB: los reales traen 6–17 M valores con peso y hasta 2,3 M objetos. Ahora 24 M valores y un tope aparte de **3 M objetos**, que es lo que acota la memoria (la bomba de objetos vacíos sigue cortándose).
+  - `uint64`/`int64` fuera de `MAX_SAFE_INTEGER` en datos reales: se leen como texto decimal exacto en vez de fallar.
+  - Tope por archivo de 100 MB → **256 MB** (un kit real pesa 193 MB); `canvas.fig` descomprimido hasta 200 MB.
+  - Vectores sin geometría precalculada salían como «capas ilegibles» (790–2270 por archivo): son vectores sin relleno ni borde visibles, que Figma no pinta; ahora se omiten sin aviso.
+  - Imágenes presentes en el ZIP pero sin preparar se avisaban como «no estaban en el archivo»; ahora cuentan como «no cabían».
+- **Puntos «a verificar» confirmados:** `commandsBlob` (0 fallos en ~7300 geometrías), nombres de imagen `images/<sha1>` en minúsculas, transformaciones relativas al padre (posiciones correctas en las portadas) y degradados lineales con su matriz (franja del degradado en su sitio).
+- **Límites que se ven con archivos reales (avisados, sin cambio):** los kits grandes pasan de 20 000 capas y se recortan; fuentes que no son de Google (Satoshi, SF Pro…) pasan a Inter y algunos títulos parten distinto; imágenes repetidas agotan el presupuesto de 16 M caracteres y salen como marcadores; textos con varios estilos usan el primero.

@@ -23,6 +23,8 @@ import {
 /** Imágenes ya preparadas por el editor (D9b): hash (40 hex, minúscula) → `data:` y tamaño. */
 export interface FigImages {
   get(hash: string): { src: string; width: number; height: number } | null;
+  /** true si el archivo trae esa imagen aunque `get` no la dé (no se pudo preparar o pasa de 3 MB). */
+  has?(hash: string): boolean;
 }
 
 export interface PaintContext {
@@ -223,7 +225,8 @@ function figPaint(paint: unknown, ctx: PaintContext): Paint | null {
       const hash = hashHex(field(field(paint, "image"), "hash"));
       const img = hash ? ctx.images.get(hash) : null;
       if (!img || !isSafeSrc(img.src)) {
-        ctx.warn("imageMissing");
+        // Está en el archivo pero no se pudo preparar (p. ej. > 3 MB sin recompresión): no «falta», no cabe.
+        ctx.warn(hash && ctx.images.has?.(hash) ? "imageBudget" : "imageMissing");
         return solid(IMAGE_PLACEHOLDER, { ...(b.visible === false ? { visible: false } : {}) });
       }
       if (img.src.length > ctx.budget.chars) {

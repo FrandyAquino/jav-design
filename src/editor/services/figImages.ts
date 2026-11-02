@@ -106,5 +106,5 @@ export async function prepareFigImages(
     const prepared = await prepareImage(images.get(hash)!, recompress);
     if (prepared) ready.set(hash, prepared);
   }
-  return { get: (hash) => ready.get(hash.toLowerCase()) ?? null, size: ready.size };
+  return { get: (hash) => ready.get(hash.toLowerCase()) ?? null, has: (hash) => images.has(hash.toLowerCase()), size: ready.size };
 }

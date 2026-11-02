@@ -55,12 +55,12 @@ test("splitFigFiles: por contenido; un .fig llamado .png va a Figma, un PNG llam
   assert.deepEqual(others.map((f) => f.name), ["diseño.fig", "roto"]);
 });
 
-test("importFigFile: 100 MB + 1 no se lee; sin conexión no se lee; lectura fallida", async () => {
-  assert.equal(MAX_FIG_FILE_BYTES, 100 * 1024 * 1024);
+test("importFigFile: 256 MB + 1 no se lee; sin conexión no se lee; lectura fallida", async () => {
+  assert.equal(MAX_FIG_FILE_BYTES, 256 * 1024 * 1024);
   let reads = 0;
   const neverConvert = async () => assert.fail("no debe convertirse");
   useEditor.setState({ connected: true });
-  assert.deepEqual(await importFigFile(bin("g.fig", ascii("fig-kiwi"), { size: MAX_FIG_FILE_BYTES + 1, onRead: () => reads++ }), undefined, neverConvert), { reason: "pesa más de 100 MB" });
+  assert.deepEqual(await importFigFile(bin("g.fig", ascii("fig-kiwi"), { size: MAX_FIG_FILE_BYTES + 1, onRead: () => reads++ }), undefined, neverConvert), { reason: "pesa más de 256 MB" });
   useEditor.setState({ connected: false });
   assert.deepEqual(await importFigFile(bin("p.fig", ascii("fig-kiwi"), { onRead: () => reads++ }), undefined, neverConvert), { reason: REASON_OFFLINE });
   assert.equal(reads, 0);

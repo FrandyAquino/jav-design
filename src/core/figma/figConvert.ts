@@ -528,7 +528,8 @@ class Converter implements FaithfulHost {
       return null;
     }
     if (!read) {
-      if (!quiet) this.warn("unreadable");
+      // Figma no precalcula geometría de vectores sin relleno ni borde visibles: son invisibles, no ilegibles.
+      if (!quiet && hasVisiblePaint(n)) this.warn("unreadable");
       return null;
     }
     let parts: FigGeometryPart[] = read;
@@ -904,4 +905,12 @@ export function figToPasteNode(message: FigMessage, opts: { x: number; y: number
     node = makeGroup(nodes, { name: PASTE_GROUP_NAME });
   }
   return { node, warnings: conv.warnings.list(FIG_CONVERT_LIMITS.maxWarnings), nodes: conv.nodes };
+}
+
+/** ¿Tiene algún relleno o borde visible? Un vector sin ninguno no se ve en Figma. */
+function hasVisiblePaint(n: FigNode): boolean {
+  for (const list of [n.fillPaints, n.strokePaints]) {
+    for (const p of list ?? []) if (field(p, "visible") !== false) return true;
+  }
+  return false;
 }

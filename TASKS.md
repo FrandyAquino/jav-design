@@ -138,7 +138,8 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 ### 3.4 Importar Figma · `core` `editor` · hecho en 07f1938, spec 026
 - [x] Abrir un `.fig` completo con imágenes (ZIP/fig-kiwi, deflate y zstd propios; imágenes > 3 MB recomprimidas o marcadores) (spec 026, 07f1938).
 - [x] Pegar capas copiadas de Figma (un insert; imágenes como marcadores) (spec 026, 07f1938).
-- [ ] Pendiente: prueba manual con un `.fig` real (pasos y puntos a verificar en la spec 026); sin texto enriquecido, variables, prototipos, FigJam/Slides, ZIP64 ni diccionarios zstd.
+- [x] Prueba manual con `.fig` reales: cinco UI kits (4,9–193 MB) importan y coinciden con la miniatura de Figma; corrige topes y lectura de datos reales (spec 026, «Prueba manual»).
+- Fuera de alcance (con aviso): texto enriquecido, variables, prototipos, FigJam/Slides, ZIP64, diccionarios zstd; kits de más de 20 000 capas se recortan.
 
 ### 3.5 Importar `.jav` desde la web · `editor` · hecho en eec9fde, spec 024
 - [x] Botón Importar en la web (hoy solo existe en la app de escritorio). También soltar/pegar un `.jav` sobre el canvas (spec 024, eec9fde).

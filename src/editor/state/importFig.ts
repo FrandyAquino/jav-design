@@ -115,7 +115,7 @@ export async function importFigFile(
   convert: FigConverter = convertFigFile,
 ): Promise<DocumentDone | { reason: string }> {
   if (file.size > MAX_FIG_FILE_BYTES) return { reason: FIG_ERRORS.tooBig };
-  // Sin conexión no tiene sentido leer ni convertir 100 MB que no se van a poder enviar.
+  // Sin conexión no tiene sentido leer ni convertir 256 MB que no se van a poder enviar.
   if (!useEditor.getState().connected) return { reason: REASON_OFFLINE };
   let bytes: ArrayBuffer;
   try {
