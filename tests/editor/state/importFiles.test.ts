@@ -164,3 +164,72 @@ test("insertDroppedFiles: sin documento, un .jav se importa igual (va antes de m
   await insertDroppedFiles([file("p.jav", '{"format":"jav"}')] as unknown as File[], { x: 0, y: 0 });
   assert.equal(useEditor.getState().error, "No se pudo importar «p.jav»: no hay conexión con el servidor");
 });
+
+// Spec 026 · D11: un gesto con `.fig` solo importa documentos (`.fig` y `.jav`), en su orden.
+function binFile(name: string, bytes: Uint8Array) {
+  const ab = (b: Uint8Array) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  return {
+    name,
+    size: bytes.length,
+    slice: (s = 0, e = bytes.length) => ({ arrayBuffer: async () => ab(bytes.slice(s, e)), text: async () => new TextDecoder().decode(bytes.slice(s, e)) }),
+    text: async () => new TextDecoder().decode(bytes),
+    arrayBuffer: async () => ab(bytes),
+  };
+}
+const FIG_HEAD = new TextEncoder().encode("fig-kiwi0\u0000\u0000\u0000");
+
+test("insertDroppedFiles: con un .fig no inserta imágenes ni SVG; importa .fig y .jav y avisa de los ignorados", async () => {
+  const { insertDroppedFiles } = await import("../../../src/editor/state/importFiles.ts");
+  const { useEditor } = await import("../../../src/editor/state/store.ts");
+  const { useToasts } = await import("../../../src/editor/state/toasts.ts");
+  const { blankDocument } = await import("../../../src/core/library/starter.ts");
+  const doc = blankDocument("Actual");
+  useEditor.setState({ doc, connected: false, error: null });
+  useToasts.setState({ toasts: [] });
+  const fig = binFile("diseño.png", FIG_HEAD);
+  const jav = binFile("notas.txt", new TextEncoder().encode('{"format": "jav", "pages": []}'));
+  const png = binFile("foto.png", new TextEncoder().encode("\u0089PNG\r\n\u001a\n...."));
+  const svg = binFile("logo.svg", new TextEncoder().encode(SVG));
+  await insertDroppedFiles([png, fig, svg, jav] as unknown as File[], { x: 0, y: 0 });
+  // Sin conexión: los dos documentos dan su error (no «no es una imagen compatible») y el documento no cambia.
+  assert.equal(
+    useEditor.getState().error,
+    "No se pudieron importar 2 archivos: «diseño.png» (no hay conexión con el servidor) · «notas.txt» (no hay conexión con el servidor)",
+  );
+  assert.equal(useEditor.getState().doc, doc);
+  assert.deepEqual(useToasts.getState().toasts.map((t) => t.message), ["Se ignoraron 2 archivos que no son documentos (.fig o .jav). Suéltalos por separado."]);
+});
+
+test("insertDroppedFiles: un ZIP cualquiera va al camino de Figma; sin .fig, el .jav sigue como en la 024", async () => {
+  const { insertDroppedFiles } = await import("../../../src/editor/state/importFiles.ts");
+  const { useEditor } = await import("../../../src/editor/state/store.ts");
+  const { useToasts } = await import("../../../src/editor/state/toasts.ts");
+  useEditor.setState({ doc: null, connected: false, error: null });
+  useToasts.setState({ toasts: [] });
+  await insertDroppedFiles([binFile("cosas.zip", Uint8Array.of(0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0))] as unknown as File[], { x: 0, y: 0 });
+  assert.equal(useEditor.getState().error, "No se pudo importar «cosas.zip»: no hay conexión con el servidor");
+  assert.deepEqual(useToasts.getState().toasts, []);
+  useEditor.setState({ error: null });
+  await insertDroppedFiles([binFile("p.jav", new TextEncoder().encode('{"format":"jav"}')), file("foto.png", "\u0089PNG")] as unknown as File[], { x: 0, y: 0 });
+  assert.deepEqual(useToasts.getState().toasts.map((t) => t.message), ["Se ignoró 1 archivo que no es .jav. Suéltalo por separado."]);
+});
+
+test("insertDroppedFiles: soltar un .fig con una importación en curso → «Espera a que termine…» sin leer", async () => {
+  const { insertDroppedFiles } = await import("../../../src/editor/state/importFiles.ts");
+  const { useEditor } = await import("../../../src/editor/state/store.ts");
+  const { setImportingFig } = await import("../../../src/editor/state/importFig.ts");
+  useEditor.setState({ connected: true, error: null });
+  setImportingFig(true);
+  try {
+    const fig = { ...binFile("d.fig", FIG_HEAD), arrayBuffer: async () => assert.fail("no debe leerse") };
+    await insertDroppedFiles([fig] as unknown as File[], { x: 0, y: 0 });
+    assert.equal(useEditor.getState().error, "Espera a que termine la importación en curso");
+    useEditor.setState({ error: null });
+    // También un .jav suelto mientras se importa un .fig.
+    await insertDroppedFiles([binFile("p.jav", new TextEncoder().encode('{"format":"jav"}'))] as unknown as File[], { x: 0, y: 0 });
+    assert.equal(useEditor.getState().error, "Espera a que termine la importación en curso");
+  } finally {
+    setImportingFig(false);
+    useEditor.setState({ connected: false });
+  }
+});
