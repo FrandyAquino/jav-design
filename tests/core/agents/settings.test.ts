@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRole } from "../../../src/core/agents/chat.ts";
-import { CAPABILITIES, groupSettings, modelContextTokens, parseSettings, READ_TOOLS, SPAWN_TOOLS, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
+import { CAPABILITIES, groupSettings, modelContextTokens, parseSettings, READ_TOOLS, SPAWN_TOOLS, toolsFor, WEB_TOOLS, type PermissionLevel } from "../../../src/core/agents/settings.ts";
 
 test("ajustes: valores por defecto, alias antiguos y validación", () => {
   assert.deepEqual(parseSettings("claude", undefined), {
@@ -121,4 +121,21 @@ test("contextTokens: solo valores conocidos y respaldo por modelo (spec 022 · D
   for (const m of [...CAPABILITIES.claude.models, ...CAPABILITIES.codex.models]) {
     if (m.contextTokens !== undefined) assert.ok(Number.isInteger(m.contextTokens) && m.contextTokens > 0, m.id);
   }
+});
+
+test("permisos: ninguna combinación concede jav_import_web (spec 025 · D9)", () => {
+  assert.deepEqual([...WEB_TOOLS], ["jav_import_web"]);
+  const roles: AgentRole[] = ["designer", "critic", "ui", "ux"];
+  const levels: PermissionLevel[] = ["read", "design", "documents"];
+  for (const role of roles)
+    for (const level of levels)
+      for (const planning of [false, true])
+        for (const exp of [false, true])
+          for (const remoteImages of [false, true])
+            for (const grouped of [false, true]) {
+              const tools = toolsFor({ level, export: exp, remoteImages }, role, planning, grouped);
+              for (const web of WEB_TOOLS) assert.ok(!tools.includes(web), `${web} en ${role}/${level}/plan:${planning}/remotas:${remoteImages}/grupo:${grouped}`);
+            }
+  assert.ok(!(READ_TOOLS as readonly string[]).includes("jav_import_web"));
+  assert.ok(!(SPAWN_TOOLS as readonly string[]).includes("jav_import_web"), "lista propia, no mezclada con lanzar agentes");
 });

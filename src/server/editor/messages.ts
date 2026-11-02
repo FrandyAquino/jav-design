@@ -12,6 +12,7 @@ import type { CheckpointRecorder } from "../agents/checkpoints.ts";
 import { QUEUE_ID } from "../agents/queue.ts";
 import type { SkillStore } from "../agents/skills.ts";
 import type { Rpc } from "../api/rpc.ts";
+import type { WebRpc } from "../api/webRpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
 
@@ -46,6 +47,13 @@ export type EditorMessage =
    * socket con `doc:imported` y el mismo `ref`; un fallo va en `ok:false`, nunca como `{type:"error"}`.
    */
   | { type: "doc:import"; ref: string; name: string; content: string }
+  /**
+   * Importar una web (spec 025 · D9): responde solo a este socket con `web:progress {ref, step}`* y un único
+   * `web:imported {ref, ok: true, ...ImportWebResult}` | `{ref, ok: false, error, code?}`. Campo a campo y firmado «Tú».
+   */
+  | { type: "web:import"; ref: string; url: string; device?: string; selector?: string }
+  /** Cancela la importación de este socket con ese `ref`; de otro socket u otro `ref` no hace nada. */
+  | { type: "web:cancel"; ref: string }
   | {
       type: "agent:send";
       ref: string;
@@ -93,6 +101,8 @@ interface Deps {
   skills?: Pick<SkillStore, "list">;
   /** Puntos de control (D7). Sin él, `agent:revert` responde que el punto ya no existe. */
   checkpoints?: Pick<CheckpointRecorder, "revert">;
+  /** Importar una web (spec 025). Sin él, `web:import` responde que está desactivada. */
+  web?: Pick<WebRpc, "runWebImport">;
 }
 
 /** Lo que hace el editor pasa por el mismo RPC que los agentes, firmado como "Tú". */
@@ -181,9 +191,67 @@ function attachmentsOf(raw: unknown): AttachmentInput[] | undefined {
   }));
 }
 
-export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints }: Deps) {
+/** Mensaje de `web:import` sin `web` (no debería pasar: main.ts siempre lo da). */
+const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPORT=0).";
+const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
+const WEB_CANCELED = "Importación cancelada";
+
+export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web }: Deps) {
+  /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
+  const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
+
   return async function handle(ws: WebSocket, msg: EditorMessage) {
     switch (msg.type) {
+      case "web:import": {
+        const ref = refOf(msg.ref);
+        const reply = (body: Record<string, unknown>) => ws.send(JSON.stringify({ type: "web:imported", ref, ...body }));
+        if (!web) return reply({ ok: false, error: WEB_UNAVAILABLE });
+        if (webImports.has(ws)) return reply({ ok: false, error: WEB_RUNNING, code: "busy" });
+        const controller = new AbortController();
+        const entry = { ref, controller };
+        webImports.set(ws, entry);
+        // Sin socket no hay a quién entregar el resultado: cerrar cancela (y el servidor mata Chrome y borra el perfil).
+        const onClose = () => controller.abort();
+        const closable = ws as unknown as { once?: (e: string, f: () => void) => void; off?: (e: string, f: () => void) => void };
+        closable.once?.("close", onClose);
+        let body: Record<string, unknown>;
+        try {
+          // Campo a campo y firmado «Tú»: `agent`, `chat`, `docId`, `group`, `parentId`… del cliente no llegan.
+          const result = await web.runWebImport(
+            {
+              url: typeof msg.url === "string" ? msg.url : "",
+              ...(typeof msg.device === "string" ? { device: msg.device } : {}),
+              ...(typeof msg.selector === "string" ? { selector: msg.selector } : {}),
+              agent: USER,
+            },
+            {
+              signal: controller.signal,
+              onStep: (step) => {
+                if (!controller.signal.aborted) ws.send(JSON.stringify({ type: "web:progress", ref, step }));
+              },
+            },
+          );
+          body = { ok: true, ...result };
+        } catch (err) {
+          const canceled = controller.signal.aborted;
+          // Sin relanzar: el diálogo muestra el motivo; `{type:"error"}` daría un segundo aviso.
+          body = { ok: false, error: canceled ? WEB_CANCELED : errorText(err), ...(canceled ? { code: "canceled" } : {}) };
+        } finally {
+          if (webImports.get(ws) === entry) webImports.delete(ws);
+          closable.off?.("close", onClose);
+        }
+        reply(body);
+        return;
+      }
+      case "web:cancel": {
+        const entry = webImports.get(ws);
+        if (!entry || entry.ref !== refOf(msg.ref)) return;
+        // Fuera del mapa ya: un `web:import` justo después no es «en curso»; el importador espera a que la
+        // cancelada termine de limpiar (mata Chrome, borra el perfil) antes de lanzar la nueva.
+        webImports.delete(ws);
+        entry.controller.abort();
+        return;
+      }
       case "doc:subscribe":
         return hub.subscribe(ws, msg.protocol);
       case "doc:resync":

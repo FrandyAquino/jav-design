@@ -14,6 +14,7 @@ import { AgentRunner } from "./agents/runner.ts";
 import { createSkillStore, defaultSkillsDir } from "./agents/skills.ts";
 import { createAgentsRpc } from "./api/agentsRpc.ts";
 import { createRpc, type Rpc } from "./api/rpc.ts";
+import { createWebRpc } from "./api/webRpc.ts";
 import { EditorHub } from "./editor/hub.ts";
 import { createEditorMessageHandler, type EditorMessage } from "./editor/messages.ts";
 import { createAccessPolicy } from "./http/access.ts";
@@ -21,6 +22,8 @@ import { createHttpHandler } from "./http/router.ts";
 import { AttachmentStore } from "./storage/attachments.ts";
 import { DocStore } from "./storage/documents.ts";
 import { GoogleFontCache } from "./storage/fontCache.ts";
+import { createWebImporter } from "./web/importer.ts";
+import { createNetPolicy } from "./web/netPolicy.ts";
 
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
 /** Puerto de Vite: solo se admite con `npm run dev` (JAV_DEV=1). */
@@ -87,15 +90,37 @@ const launcher = createLauncher({
     if (e.origin === "mcp") hub.broadcast({ type: "agent:group", groupId: e.groupId, origin: "mcp", by: e.by, count: e.count, threadIds: e.threadIds });
   },
 });
+// Importar una web (spec 025 · D4, D9, S12): `JAV_WEB_IMPORT`, `JAV_WEB_IMPORT_PRIVATE` y `CHROME_PATH` solo se
+// leen aquí, del entorno del servidor. Puertos de Jav prohibidos: los fijos, JAV_PORT, JAV_DEV_PORT (aunque no
+// sea modo dev) y el real en el que escucha el servidor (la app de escritorio usa uno libre).
+const webPorts = (): number[] => {
+  const ports = [JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)];
+  const address = server.address();
+  if (address && typeof address === "object") ports.push(address.port);
+  return ports.filter((n) => Number.isInteger(n) && n > 0);
+};
+const webPolicy = createNetPolicy({ javPorts: webPorts, allowPrivate: process.env.JAV_WEB_IMPORT_PRIVATE === "1" });
+const webImporter = createWebImporter({ policy: webPolicy, chromePath: process.env.CHROME_PATH });
+// Solo `POST /api/rpc` (`importWeb`) y el WS (`web:import`, firmado «Tú»); nunca `baseRpc`.
+const webRpc = createWebRpc({
+  importer: webImporter,
+  batch: (p) => baseRpc.batch!(p),
+  findSpace: (p) => baseRpc.findSpace!(p),
+  attachments,
+  runner: agents,
+  enabled: process.env.JAV_WEB_IMPORT !== "0",
+  javPorts: webPorts,
+});
 // Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents/pickVariant (D9 · 2); el WebSocket usa `baseRpc` y lanza,
 // puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.
 const rpc: Rpc = {
   ...baseRpc,
   ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),
+  ...webRpc.http,
 };
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc });
 
 // ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
@@ -168,6 +193,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     launcher.dispose();
     agents.stopAll();
     checkpoints.dispose();
+    // Mata el Chrome de una importación en curso y borra su perfil temporal.
+    await webImporter.dispose().catch(() => {});
     try {
       await Promise.all([store.flush(), agents.save()]);
       process.exit(0);

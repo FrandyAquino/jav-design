@@ -1,0 +1,524 @@
+// Extracción de la página (spec 025 · D2). Estas funciones NO se ejecutan en Node: se inyectan con
+// `fn.toString()` en un mundo aislado de la página (`Page.createIsolatedWorld`), donde la página no puede
+// sustituir `getComputedStyle`, `getBoundingClientRect` ni prototipos. Por eso no usan imports, ni nada de
+// fuera de su propio cuerpo, y son síncronas (instantánea atómica: la página no intercala código a mitad).
+// El resultado vuelve como cadena JSON y el servidor lo trata como dato hostil (`parseWebTree`).
+import { WEB_LIMITS } from "../../core/web/webTree.ts";
+
+export interface ExtractOptions {
+  selector: string | null;
+  maxVisited: number;
+  maxNodes: number;
+  maxDepth: number;
+  maxText: number;
+  maxTotalText: number;
+  maxSvgs: number;
+  maxSvgChars: number;
+  maxImages: number;
+  maxPageHeight: number;
+  maxShadows: number;
+  /** Caracteres máximos de una imagen `data:` (las mayores quedan como rectángulo gris). */
+  maxDataUrl: number;
+}
+
+export type SelectorProbe = "ok" | "invalid" | "missing" | "empty";
+
+export function extractOptions(selector: string | null): ExtractOptions {
+  return {
+    selector,
+    maxVisited: WEB_LIMITS.maxVisited,
+    maxNodes: WEB_LIMITS.maxNodes,
+    maxDepth: WEB_LIMITS.maxDepth,
+    maxText: WEB_LIMITS.maxText,
+    maxTotalText: WEB_LIMITS.maxTotalText,
+    maxSvgs: WEB_LIMITS.maxSvgs,
+    maxSvgChars: WEB_LIMITS.maxSvgChars,
+    maxImages: WEB_LIMITS.maxImages,
+    maxPageHeight: WEB_LIMITS.maxPageHeight,
+    maxShadows: WEB_LIMITS.maxShadows,
+    maxDataUrl: 1_500_000,
+  };
+}
+
+// `tsx`/esbuild con `keepNames` mete llamadas a `__name(fn, "x")` en el cuerpo de las funciones: en la página no
+// existe, así que se define antes (no hace nada).
+const PRELUDE = "var __name = function (f) { return f; };";
+
+/** Expresión para `Runtime.evaluate` que devuelve el árbol como cadena JSON. */
+export function extractExpression(selector: string | null): string {
+  return `(function () { ${PRELUDE} return (${extractPage.toString()})(${JSON.stringify(extractOptions(selector))}); })()`;
+}
+
+/** Expresión que comprueba el selector: "ok" | "invalid" | "missing" | "empty". */
+export function probeExpression(selector: string): string {
+  return `(function () { ${PRELUDE} return (${probeSelector.toString()})(${JSON.stringify(selector)}); })()`;
+}
+
+/** Antes de esperar a la red: que las imágenes perezosas del documento se pidan ya. */
+export function eagerExpression(): string {
+  return `(function () { ${PRELUDE} return (${eagerImages.toString()})(); })()`;
+}
+
+export function probeSelector(selector: string): SelectorProbe {
+  let el: Element | null;
+  try {
+    el = document.querySelector(selector);
+  } catch {
+    return "invalid";
+  }
+  if (!el) return "missing";
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? "ok" : "empty";
+}
+
+export function eagerImages(): number {
+  let n = 0;
+  const list = document.querySelectorAll("img");
+  for (let i = 0; i < list.length; i++) {
+    const img = list[i] as HTMLImageElement;
+    if (img.loading === "lazy") {
+      img.loading = "eager";
+      n++;
+    }
+  }
+  return n;
+}
+
+export function extractPage(o: ExtractOptions): string {
+  type Box = { x: number; y: number; w: number; h: number };
+  type Out = Record<string, unknown>;
+  const SKIP: Record<string, true> = { script: true, style: true, template: true, noscript: true, head: true, meta: true, link: true, title: true, base: true };
+  const PLACEHOLDER: Record<string, true> = { iframe: true, video: true, canvas: true, embed: true, object: true };
+  const FIELD: Record<string, true> = { input: true, textarea: true, select: true, button: true };
+  const MAX = 100000;
+  const images: string[] = [];
+  const svgs: string[] = [];
+  const counts = { pseudo: 0, mixed: 0, transformed: 0, gradients: 0, placeholders: 0, lazy: 0, cut: { nodes: false, depth: false, height: false, text: false } };
+  let visited = 0;
+  let nodes = 0;
+  let textLeft = o.maxTotalText;
+
+  window.scrollTo(0, 0);
+  const sx = window.scrollX, sy = window.scrollY;
+  const root = document.documentElement;
+  const body = document.body;
+  const measuredH = Math.max(root.scrollHeight, body ? body.scrollHeight : 0, root.getBoundingClientRect().height);
+  const pageW = Math.max(root.clientWidth, window.innerWidth);
+
+  const r2 = (n: number) => Math.round(Math.max(-MAX, Math.min(MAX, n)) * 100) / 100;
+  const boxOfRect = (r: { left: number; top: number; width: number; height: number }): Box => ({ x: r2(r.left + sx), y: r2(r.top + sy), w: r2(r.width), h: r2(r.height) });
+  const px = (v: string) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const transparent = (c: string) => !c || c === "transparent" || /^rgba\([^)]*,\s*0\)$/.test(c) || /\/\s*0\)$/.test(c);
+
+  function imageIndex(url: string): number {
+    if (!url) return -1;
+    let ok = /^https?:\/\//i.test(url) && url.length <= 2048;
+    if (/^data:image\//i.test(url)) ok = url.length <= o.maxDataUrl && /;base64,/i.test(url);
+    if (!ok) return -1;
+    const at = images.indexOf(url);
+    if (at !== -1) return at;
+    if (images.length >= o.maxImages) return -1;
+    images.push(url);
+    return images.length - 1;
+  }
+
+  function splitTop(v: string): string[] {
+    const out: string[] = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < v.length; i++) {
+      const ch = v[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (ch === "," && depth === 0) {
+        out.push(v.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    out.push(v.slice(start).trim());
+    return out.filter((s) => s.length > 0);
+  }
+
+  function shadowsOf(v: string): Out[] {
+    if (!v || v === "none") return [];
+    const out: Out[] = [];
+    for (const part of splitTop(v).slice(0, o.maxShadows)) {
+      const color = (part.match(/(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)|#[0-9a-f]{3,8}\b/i) || ["rgba(0, 0, 0, 1)"])[0];
+      const rest = part.replace(color, " ");
+      const lens = (rest.match(/-?\d*\.?\d+px|\b0\b/g) || []).map(px);
+      if (lens.length < 2) continue;
+      out.push({ x: lens[0], y: lens[1], blur: Math.max(0, lens[2] || 0), spread: lens[3] || 0, color, inset: /\binset\b/.test(rest) });
+    }
+    return out;
+  }
+
+  function radiusOf(cs: CSSStyleDeclaration, w: number, h: number): number[] | null {
+    const corners = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius];
+    const out = corners.map((c) => {
+      const first = (c || "0").split(" ")[0];
+      return first.endsWith("%") ? (px(first) / 100) * Math.min(w, h) : px(first);
+    });
+    return out.some((n) => n > 0) ? out.map((n) => r2(Math.max(0, n))) : null;
+  }
+
+  function styleOf(el: Element, cs: CSSStyleDeclaration, box: Box): { style: Out; painted: boolean } {
+    const s: Out = {};
+    let painted = false;
+    if (!transparent(cs.backgroundColor)) {
+      s.bg = cs.backgroundColor;
+      painted = true;
+    }
+    const bgi = cs.backgroundImage;
+    if (bgi && bgi !== "none") {
+      const url = bgi.match(/url\(\s*["']?([^"')]+)["']?\s*\)/);
+      if (url) {
+        const idx = imageIndex(url[1]);
+        if (idx !== -1) {
+          s.bgImage = idx;
+          const size = cs.backgroundSize;
+          s.bgFit = size === "contain" ? "contain" : size === "100% 100%" ? "stretch" : "cover";
+          painted = true;
+        }
+      } else if (/gradient\(/.test(bgi)) {
+        counts.gradients++;
+        const stops = bgi.match(/(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)|#[0-9a-f]{3,8}\b/gi);
+        if (stops && stops.length) {
+          s.gradientStops = stops.slice(0, 16);
+          painted = true;
+        }
+      }
+    }
+    const bw = [px(cs.borderTopWidth), px(cs.borderRightWidth), px(cs.borderBottomWidth), px(cs.borderLeftWidth)];
+    const styles = [cs.borderTopStyle, cs.borderRightStyle, cs.borderBottomStyle, cs.borderLeftStyle];
+    for (let i = 0; i < 4; i++) if (styles[i] === "none" || styles[i] === "hidden") bw[i] = 0;
+    if (bw.some((n) => n > 0)) {
+      const st = styles.find((x) => x !== "none" && x !== "hidden") || "solid";
+      s.border = {
+        w: bw.map((n) => Math.min(1000, n)),
+        c: [cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor],
+        style: st === "dashed" || st === "dotted" ? st : "solid",
+      };
+      painted = true;
+    }
+    const radius = radiusOf(cs, box.w, box.h);
+    if (radius) s.radius = radius;
+    const shadows = shadowsOf(cs.boxShadow);
+    if (shadows.length) {
+      s.shadows = shadows;
+      painted = true;
+    }
+    const op = parseFloat(cs.opacity);
+    if (Number.isFinite(op) && op < 1) s.opacity = Math.max(0, op);
+    if (/hidden|clip/.test(cs.overflowX) || /hidden|clip/.test(cs.overflowY)) s.clipsContent = true;
+    const blur = (cs.filter || "").match(/blur\(\s*(-?\d*\.?\d+)px/);
+    if (blur) s.blur = px(blur[1]);
+    const backdrop = (cs.backdropFilter || "").match(/blur\(\s*(-?\d*\.?\d+)px/);
+    if (backdrop) {
+      s.backdropBlur = px(backdrop[1]);
+      painted = true;
+    }
+    if (cs.transform && cs.transform !== "none") {
+      s.transformed = true;
+      counts.transformed++;
+    }
+    if (el.tagName.toLowerCase() === "body" || el.tagName.toLowerCase() === "html") painted = painted || !transparent(cs.backgroundColor);
+    return { style: s, painted };
+  }
+
+  function fontOf(cs: CSSStyleDeclaration): Out {
+    const families = (cs.fontFamily || "")
+      .split(",")
+      .map((f) => f.trim().replace(/^["']|["']$/g, "").slice(0, 80))
+      .filter((f) => f.length > 0)
+      .slice(0, 8);
+    const ta = cs.textAlign;
+    const align = ta === "center" || ta === "-webkit-center" ? "center" : ta === "right" || ta === "end" || ta === "-webkit-right" ? "right" : ta === "justify" ? "justify" : "left";
+    const tt = cs.textTransform;
+    const deco = cs.textDecorationLine || "";
+    const weight = parseFloat(cs.fontWeight);
+    return {
+      families,
+      size: px(cs.fontSize) || 16,
+      weight: Number.isFinite(weight) ? weight : 400,
+      italic: cs.fontStyle === "italic" || cs.fontStyle.indexOf("oblique") === 0,
+      lineHeight: cs.lineHeight === "normal" ? null : px(cs.lineHeight) || null,
+      letterSpacing: cs.letterSpacing === "normal" ? 0 : px(cs.letterSpacing),
+      color: cs.color,
+      align,
+      transform: tt === "uppercase" || tt === "lowercase" || tt === "capitalize" ? tt : "none",
+      decoration: deco.indexOf("underline") !== -1 ? "underline" : deco.indexOf("line-through") !== -1 ? "line-through" : "none",
+    };
+  }
+
+  function clipText(t: string): string {
+    if (t.length > o.maxText) {
+      t = t.slice(0, o.maxText - 1) + "…";
+      counts.cut.text = true;
+    }
+    if (t.length > textLeft) {
+      t = textLeft > 1 ? t.slice(0, textLeft - 1) + "…" : "";
+      counts.cut.text = true;
+    }
+    textLeft -= t.length;
+    return t;
+  }
+
+  /** Texto como lo pinta CSS: `<br>` es salto, el espacio se colapsa según `white-space`. */
+  function collapse(raw: string, ws: string): string {
+    if (ws === "pre" || ws === "pre-wrap" || ws === "break-spaces") return raw.replace(/\u2028/g, "\n");
+    if (ws === "pre-line") return raw.replace(/[ \t\f\r]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\u2028/g, "\n").trim();
+    return raw.replace(/[ \t\n\f\r]+/g, " ").replace(/ ?\u2028 ?/g, "\n").trim();
+  }
+
+  function rawText(node: Node): string {
+    let out = "";
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let n: Node | null = walker.nextNode();
+    while (n) {
+      if (n.nodeType === 3) out += (n as Text).data;
+      else if ((n as Element).tagName === "BR") out += "\u2028";
+      n = walker.nextNode();
+    }
+    return out;
+  }
+
+  function rangeBox(target: Node): Box | null {
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    const rects = range.getClientRects();
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (let i = 0; i < rects.length; i++) {
+      const q = rects[i];
+      if (q.width <= 0 && q.height <= 0) continue;
+      l = Math.min(l, q.left);
+      t = Math.min(t, q.top);
+      r = Math.max(r, q.right);
+      b = Math.max(b, q.bottom);
+    }
+    if (!Number.isFinite(l)) return null;
+    return boxOfRect({ left: l, top: t, width: r - l, height: b - t });
+  }
+
+  function countPseudo(el: Element): void {
+    for (const p of ["::before", "::after"]) {
+      const c = getComputedStyle(el, p).content;
+      if (c && c !== "none" && c !== "normal") counts.pseudo++;
+    }
+  }
+
+  /** ¿Solo hay texto y elementos en línea sin contenido propio (strong, em, a, span…)? */
+  function inlineOnly(el: Element): boolean {
+    const kids = el.children;
+    for (let i = 0; i < kids.length; i++) {
+      const k = kids[i];
+      const tag = k.tagName.toLowerCase();
+      if (tag === "br") continue;
+      if (SKIP[tag]) continue;
+      const d = getComputedStyle(k).display;
+      if (d !== "inline" && d !== "contents") return false;
+      if (tag === "img" || tag === "svg" || PLACEHOLDER[tag] || FIELD[tag]) return false;
+      if (!inlineOnly(k)) return false;
+    }
+    return true;
+  }
+
+  function mixedStyle(el: Element, cs: CSSStyleDeclaration): boolean {
+    const list = el.querySelectorAll("*");
+    for (let i = 0; i < list.length; i++) {
+      const k = getComputedStyle(list[i]);
+      if (!(list[i].textContent || "").trim()) continue;
+      if (k.fontWeight !== cs.fontWeight || k.fontStyle !== cs.fontStyle || k.color !== cs.color || k.fontSize !== cs.fontSize || k.textDecorationLine !== cs.textDecorationLine || k.fontFamily !== cs.fontFamily) return true;
+    }
+    return false;
+  }
+
+  function fieldText(el: Element, tag: string): { text: string; placeholder: boolean } {
+    if (tag === "input") {
+      const input = el as HTMLInputElement;
+      const type = (input.getAttribute("type") || "text").toLowerCase();
+      if (type === "checkbox" || type === "radio" || type === "range" || type === "color" || type === "file") return { text: "", placeholder: false };
+      // Solo el atributo de la página (nadie escribe). Una contraseña nunca sale: se enmascara.
+      const value = input.getAttribute("value") || "";
+      if (type === "password") return value ? { text: "••••••••", placeholder: false } : { text: input.getAttribute("placeholder") || "", placeholder: true };
+      if (type === "submit" || type === "button" || type === "reset") return { text: value || (type === "reset" ? "Reset" : "Enviar"), placeholder: false };
+      return value ? { text: value, placeholder: false } : { text: input.getAttribute("placeholder") || "", placeholder: true };
+    }
+    if (tag === "textarea") {
+      const value = el.textContent || "";
+      return value ? { text: value, placeholder: false } : { text: el.getAttribute("placeholder") || "", placeholder: true };
+    }
+    if (tag === "select") {
+      const sel = el as HTMLSelectElement;
+      const opt = sel.options[sel.selectedIndex] || sel.options[0];
+      return { text: opt ? opt.textContent || "" : "", placeholder: false };
+    }
+    return { text: el.textContent || "", placeholder: false };
+  }
+
+  function serializeSvg(el: SVGSVGElement, box: Box): number {
+    if (svgs.length >= o.maxSvgs) return -1;
+    const copy = el.cloneNode(true) as SVGSVGElement;
+    const src = [el as Element].concat(Array.prototype.slice.call(el.querySelectorAll("*")));
+    const dst = [copy as Element].concat(Array.prototype.slice.call(copy.querySelectorAll("*")));
+    for (let i = 0; i < src.length && i < dst.length; i++) {
+      const cs = getComputedStyle(src[i]);
+      const d = dst[i];
+      d.setAttribute("fill", cs.fill);
+      d.setAttribute("stroke", cs.stroke);
+      d.setAttribute("stroke-width", cs.strokeWidth);
+      if (cs.opacity !== "1") d.setAttribute("opacity", cs.opacity);
+      d.setAttribute("color", cs.color);
+      d.removeAttribute("class");
+      d.removeAttribute("style");
+    }
+    copy.setAttribute("width", String(box.w));
+    copy.setAttribute("height", String(box.h));
+    if (!copy.getAttribute("xmlns")) copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const xml = new XMLSerializer().serializeToString(copy);
+    if (xml.length > o.maxSvgChars) return -1;
+    svgs.push(xml);
+    return svgs.length - 1;
+  }
+
+  /** Nodos de `el` para su padre (0, 1 o varios si `display: contents`). */
+  function visit(el: Element, depth: number, out: Out[]): void {
+    const tag = el.tagName.toLowerCase();
+    if (SKIP[tag]) return;
+    if (visited >= o.maxVisited || nodes >= o.maxNodes) {
+      counts.cut.nodes = true;
+      return;
+    }
+    if (depth > o.maxDepth) {
+      counts.cut.depth = true;
+      return;
+    }
+    visited++;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none") return;
+    if (cs.display === "contents") {
+      for (let i = 0; i < el.children.length; i++) visit(el.children[i], depth, out);
+      return;
+    }
+    if (parseFloat(cs.opacity) === 0) return;
+    const hidden = cs.visibility === "hidden" || cs.visibility === "collapse";
+    const box = boxOfRect(el.getBoundingClientRect());
+    if (box.y >= o.maxPageHeight) {
+      counts.cut.height = true;
+      return;
+    }
+    countPseudo(el);
+    const short = tag.length <= 16 && /^[a-z0-9-]+$/.test(tag) ? tag : "div";
+
+    if (!hidden && box.w > 0 && box.h > 0) {
+      if (tag === "img") {
+        const img = el as HTMLImageElement;
+        if (!img.complete || img.naturalWidth === 0) counts.lazy++;
+        const of = cs.objectFit;
+        const s = styleOf(el, cs, box);
+        nodes++;
+        out.push({ k: "image", tag: short, box, style: s.style, image: imageIndex(img.currentSrc || img.src), fit: of === "cover" ? "cover" : of === "fill" ? "stretch" : "contain" });
+        return;
+      }
+      if (tag === "svg") {
+        const idx = serializeSvg(el as SVGSVGElement, box);
+        if (idx !== -1) {
+          nodes++;
+          out.push({ k: "svg", box, svg: idx });
+        }
+        return;
+      }
+      if (PLACEHOLDER[tag]) {
+        counts.placeholders++;
+        nodes++;
+        out.push({ k: "placeholder", tag, box });
+        return;
+      }
+      if (FIELD[tag]) {
+        const f = fieldText(el, tag);
+        const s = styleOf(el, cs, box);
+        nodes++;
+        out.push({ k: "field", tag, box, style: s.style, text: clipText(collapse(f.text, tag === "textarea" ? "pre-wrap" : "normal")), font: fontOf(cs), placeholder: f.placeholder });
+        return;
+      }
+    }
+    if (tag === "svg" || PLACEHOLDER[tag] || FIELD[tag] || tag === "img") return;
+
+    const s = hidden ? { style: {}, painted: false } : styleOf(el, cs, box);
+    const text = !hidden && inlineOnly(el) ? collapse(rawText(el), cs.whiteSpace) : "";
+    if (text) {
+      const tbox = rangeBox(el) || box;
+      const mixed = mixedStyle(el, cs);
+      if (mixed) counts.mixed++;
+      const node: Out = { k: "text", tag: short, box: tbox, text: clipText(text), font: fontOf(cs), mixed };
+      if (!s.painted) {
+        nodes++;
+        out.push(node);
+        return;
+      }
+      nodes += 2;
+      out.push({ k: "box", tag: short, box, style: s.style, children: [node] });
+      return;
+    }
+
+    const children: Out[] = [];
+    for (let n = el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType === 1) visit(n as Element, depth + 1, children);
+      else if (n.nodeType === 3 && !hidden && (n as Text).data.trim()) {
+        // Texto suelto entre bloques: un nodo de texto con el estilo del padre.
+        const t = collapse((n as Text).data, cs.whiteSpace);
+        const tbox = t ? rangeBox(n) : null;
+        if (t && tbox && nodes < o.maxNodes) {
+          nodes++;
+          children.push({ k: "text", tag: short, box: tbox, text: clipText(t), font: fontOf(cs), mixed: false });
+        }
+      }
+    }
+    if (hidden && children.length === 0) return;
+    if ((box.w <= 0 || box.h <= 0) && children.length === 0) return;
+    if (!s.painted && children.length === 0 && !s.style.clipsContent) return;
+    nodes++;
+    out.push({ k: "box", tag: short, box, style: s.style, children });
+  }
+
+  let rootEl: Element | null = null;
+  if (o.selector) {
+    try {
+      rootEl = document.querySelector(o.selector);
+    } catch {
+      return JSON.stringify({ error: "selectorInvalid" });
+    }
+    if (!rootEl) return JSON.stringify({ error: "selectorMissing" });
+  } else rootEl = body || root;
+
+  const list: Out[] = [];
+  visit(rootEl, 1, list);
+  let top: Out | undefined = list.length === 1 ? list[0] : undefined;
+  if (!o.selector && (!top || top.k !== "box")) {
+    // Página entera: la raíz siempre es la caja del documento.
+    top = { k: "box", tag: "body", box: { x: 0, y: 0, w: r2(pageW), h: r2(Math.min(measuredH, o.maxPageHeight)) }, style: {}, children: list };
+  } else if (o.selector && !top) {
+    if (list.length === 0) return JSON.stringify({ error: "selectorEmpty" });
+    const r = rootEl.getBoundingClientRect();
+    top = { k: "box", tag: "div", box: boxOfRect(r), style: {}, children: list };
+  }
+  if (!o.selector && top) {
+    // La caja del body puede ser más baja que el documento (márgenes, absolutos): la raíz cubre la página.
+    top.box = { x: 0, y: 0, w: r2(pageW), h: r2(Math.min(measuredH, o.maxPageHeight)) };
+  }
+  if (measuredH > o.maxPageHeight) counts.cut.height = true;
+
+  const bodyBg = body ? getComputedStyle(body).backgroundColor : "";
+  const htmlBg = getComputedStyle(root).backgroundColor;
+  const bg = !transparent(bodyBg) ? bodyBg : !transparent(htmlBg) ? htmlBg : "rgb(255, 255, 255)";
+  return JSON.stringify({
+    v: 1,
+    viewport: { w: window.innerWidth, h: window.innerHeight },
+    page: { w: r2(pageW), h: r2(Math.min(measuredH, o.maxPageHeight)), measuredH: Math.round(measuredH), bg },
+    root: top,
+    images,
+    svgs,
+    counts,
+  });
+}

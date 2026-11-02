@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "__proto__": { "polluted": true },
+  "constructor": { "prototype": { "polluted": true } },
+  "viewport": { "w": 390, "h": 844, "__proto__": { "polluted": true } },
+  "page": { "w": 390, "h": 2000, "measuredH": 2000, "bg": "url(javascript:alert(1))" },
+  "images": ["javascript:alert(1)", "data:text/html;base64,PHNjcmlwdD4=", "file:///etc/passwd", 42],
+  "svgs": ["<script>alert(1)</script>", 7],
+  "counts": { "pseudo": -5, "mixed": "x", "transformed": 1e99, "gradients": 0, "placeholders": 0, "lazy": 0, "cut": { "nodes": "yes", "depth": false, "height": false, "text": false } },
+  "root": {
+    "k": "box", "tag": "body", "box": { "x": 0, "y": 0, "w": 390, "h": 2000 }, "style": { "__proto__": { "bg": "rgb(255,0,0)" } },
+    "children": [
+      { "k": "box", "tag": "DIV", "box": { "x": 0, "y": 0, "w": 100, "h": 100 }, "style": { "bg": "rgb(1, 2, 3)" }, "children": [] },
+      { "k": "box", "tag": "<script>", "box": { "x": 0, "y": 100, "w": 100, "h": 100 }, "style": { "bg": "expression(alert(1))" }, "children": [] },
+      { "k": "box", "tag": "script", "box": { "x": 0, "y": 200, "w": 100, "h": 100 }, "style": { "bg": "rgb(0,0,0)" }, "children": [] },
+      { "k": "box", "tag": "div", "box": { "x": "NaN", "y": 0, "w": 10, "h": 10 }, "style": { "bg": "rgb(0,0,0)" }, "children": [] },
+      { "k": "box", "tag": "div", "box": { "x": 1e9, "y": 0, "w": 10, "h": 10 }, "style": { "bg": "rgb(0,0,0)" }, "children": [] },
+      { "k": "image", "tag": "img", "box": { "x": 0, "y": 300, "w": 50, "h": 50 }, "style": {}, "image": 99, "fit": "cover" },
+      { "k": "svg", "box": { "x": 0, "y": 400, "w": 50, "h": 50 }, "svg": 99 },
+      { "k": "html", "box": { "x": 0, "y": 0, "w": 1, "h": 1 } },
+      { "k": "text", "tag": "p", "box": { "x": 0, "y": 500, "w": 100, "h": 20 }, "text": "<img src=x onerror=alert(1)>", "font": { "families": ["\"Roboto\"", "x\u0000y"], "size": 14, "weight": 400, "italic": false, "lineHeight": null, "letterSpacing": 0, "color": "url(javascript:alert(1))", "align": "left", "transform": "none", "decoration": "none" }, "mixed": false, "href": "javascript:alert(1)" },
+      { "k": "text", "tag": "p", "box": { "x": 0, "y": 600, "w": 100, "h": 20 }, "text": "x", "font": { "families": [], "size": "Infinity", "weight": 400 }, "mixed": false },
+      "no soy un nodo",
+      null
+    ]
+  }
+}
