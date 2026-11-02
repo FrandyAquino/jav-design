@@ -1,5 +1,5 @@
 import { AlertTriangle, ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Pentagon, Smile, Spline, Square, SquareDashed, Star, Type, Unlock } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import type { Op } from "../../../core/operations/ops.ts";
 import { locate } from "../../../core/model/tree.ts";
@@ -31,7 +31,9 @@ function readLeftTab(): LeftTab {
 type DropPos = "before" | "after" | "inside";
 // focusId: última fila enfocada. open: plegado manual por id (por defecto solo el nivel 0 está desplegado).
 // El estado de plegado vive aquí para que el panel pueda derivar qué filas son visibles.
-const useTreeFocus = create<{ focusId: string | null; open: Record<string, boolean> }>(() => ({ focusId: null, open: {} }));
+// tabbableId: la única fila con tabIndex 0. Lo deriva el panel y cada fila lo lee con su selector: como
+// prop obligaba a repintar todas las filas (memo inútil) en cada cambio de selección.
+const useTreeFocus = create<{ focusId: string | null; open: Record<string, boolean>; tabbableId: string | null }>(() => ({ focusId: null, open: {}, tabbableId: null }));
 const isOpen = (open: Record<string, boolean>, id: string, depth: number) => open[id] ?? depth < 1;
 
 function visibleIds(nodes: JavNode[], depth: number, open: Record<string, boolean>, out: string[] = []): string[] {
@@ -145,7 +147,8 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
   );
 }
 
-function Row({ node, depth, pos, size, tabbableId, slot }: { node: JavNode; depth: number; pos: number; size: number; tabbableId: string | null; slot?: SlotRowMeta }) {
+/** Memoizada: con miles de capas, un clic en el lienzo solo repinta las filas cuyo estado cambia. */
+const Row = memo(function Row({ node, depth, pos, size, slot }: { node: JavNode; depth: number; pos: number; size: number; slot?: SlotRowMeta }) {
   const selected = useEditor((s) => s.selection.includes(node.id));
   const hovered = useEditor((s) => s.hover === node.id);
   const flashing = useEditor((s) => (s.flash[node.id]?.until ?? 0) > Date.now());
@@ -153,7 +156,10 @@ function Row({ node, depth, pos, size, tabbableId, slot }: { node: JavNode; dept
   const setOpen = (v: boolean) => useTreeFocus.setState((t) => ({ open: { ...t.open, [node.id]: v } }));
   const name = layerLabel(node);
   const hidden = node.visible === false;
-  const tabbable = tabbableId === node.id;
+  const tabbable = useTreeFocus((t) => t.tabbableId === node.id);
+  // Los slots de una instancia salen del documento (su componente), no solo del nodo: esas filas se
+  // repintan con cada cambio del documento, como cuando el árbol entero se repintaba.
+  const doc = useEditor((s) => (node.type === "instance" ? s.doc : null));
   const hasChildren = !!node.children?.length;
   const over = useDnd((d) => (d.over?.id === node.id ? d.over.pos : null));
 
@@ -173,8 +179,8 @@ function Row({ node, depth, pos, size, tabbableId, slot }: { node: JavNode; dept
   let children: ReactNode = null;
   if (open && hasChildren) {
     // Contenido de slots (spec 030): el árbol se repinta con cada cambio del documento, así que basta leerlo aquí.
-    const metas = node.type === "instance" ? slotRowMeta(useEditor.getState().doc, node) : null;
-    children = node.children!.map((c, i, all) => <Row key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} tabbableId={tabbableId} slot={metas?.get(c.id)} />);
+    const metas = node.type === "instance" ? slotRowMeta(doc, node) : null;
+    children = node.children!.map((c, i, all) => <Row key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} slot={metas?.get(c.id)} />);
   }
   const orphan = slot?.orphan === true;
 
@@ -367,7 +373,7 @@ function Row({ node, depth, pos, size, tabbableId, slot }: { node: JavNode; dept
       {children}
     </>
   );
-}
+});
 
 export function LayersPanel() {
   const panel = usePanelWidth("layers", 240, 200, 440);
@@ -496,6 +502,10 @@ function LayersTree() {
   // si no la primera seleccionada visible, si no la primera.
   const visible = visibleIds(roots, 0, open);
   const tabbableId = (focusId && visible.includes(focusId) ? focusId : visible.find((id) => selection.includes(id))) ?? visible[0] ?? null;
+  // Antes de pintar: nunca se ve un frame sin fila tabbable.
+  useLayoutEffect(() => {
+    if (useTreeFocus.getState().tabbableId !== tabbableId) useTreeFocus.setState({ tabbableId });
+  }, [tabbableId]);
 
   // Si la fila enfocada se borró del documento, el foco pasa a la vecina (siguiente visible, si no la anterior, si no el árbol).
   useEffect(() => {
@@ -538,7 +548,7 @@ function LayersTree() {
         hidden={empty}
         className="@container min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
       >
-        {roots.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} tabbableId={tabbableId} />)}
+        {roots.map((n, i, all) => <Row key={n.id} node={n} depth={0} pos={i + 1} size={all.length} />)}
       </div>
       {empty && (
         <p className="px-4 py-6 text-[12px] leading-relaxed text-muted">
