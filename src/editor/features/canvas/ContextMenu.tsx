@@ -37,6 +37,7 @@ import { downloadSelectionImages } from "../../state/exportImage.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
+import { openLibrarySourceOfSelection } from "../../state/libraries.ts";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { hideTooltip } from "../../ui/Tooltip.tsx";
 
@@ -81,6 +82,7 @@ const RUN: Record<MenuAction, () => void> = {
   propText: () => createPropFromLayer("text"),
   propSwap: () => createPropFromLayer("ref"),
   goToComponent: goToMainComponent,
+  openLibrarySource: openLibrarySourceOfSelection,
   resetInstance,
   detach: detachInstance,
   toggleVisible: toggleVisibility,

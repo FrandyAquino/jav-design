@@ -5,7 +5,8 @@ import { isFreeChild } from "../model/layout.ts";
 import { containerRefOf, layoutParentOf, parseSlotRef, slotHostId } from "../model/slots.ts";
 import { locate, walk, type Located } from "../model/tree.ts";
 import { apply, composeTransform, nodeMatrix, transformCss } from "../model/transform.ts";
-import type { JavDocument, JavNode, Layout, ParentLayout } from "../model/types.ts";
+import type { JavDocument, JavNode, Layout, ParentLayout, ThemeAxis, Variable } from "../model/types.ts";
+import type { ClipboardSource } from "./pastePlan.ts";
 
 /** Caja de un nodo en coordenadas locales de su padre (medida en el editor). */
 export interface Bounds {
@@ -24,6 +25,16 @@ export interface ClipboardPayload {
   nodes: JavNode[];
   /** Caja de cada nodo copiado, para poder pegarlo con posición aunque venga de un auto-layout. */
   bounds: Record<string, Bounds>;
+  /** Spec 032 · D10 (opcionales, aditivos; los rellena `clipboardExtras`): de dónde viene lo copiado. */
+  source?: ClipboardSource;
+  /** Variables del cierre de lo copiado (≤ 500). */
+  variables?: Record<string, Variable>;
+  /** Ejes de esas variables y de los `theme` de lo copiado. */
+  themes?: ThemeAxis[];
+  /** Componentes que usan las instancias copiadas y no están en lo copiado (cierre ≤ 2000 nodos). */
+  components?: JavNode[];
+  /** Componente → copia de librería de origen (`lib` + id original). */
+  libraryRefs?: Record<string, { lib: string; id: string }>;
 }
 
 /** Copia sin ids (se regeneran al insertar). Un componente pegado deja de ser componente. */

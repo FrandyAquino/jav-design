@@ -7,6 +7,7 @@ import type { JavDocument, JavPage } from "../../../core/model/types.ts";
 import { activePage } from "../../lib/doc.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { pageMoveIndex, visiblePages } from "../libraries/sharedLibrariesModel.ts";
 
 /** Igual que en AgentPresence: una presencia deja de contar a los 9 s sin noticias del agente. */
 const PRESENCE_MS = 9000;
@@ -70,24 +71,28 @@ function duplicatePage(page: JavPage) {
   sendOps([{ op: "duplicatePage", page: page.id, name }], "Duplicar página");
 }
 
-/** Mueve la página a la posición final `index` (0 = la primera), como `movePage`. */
+/**
+ * Mueve la página a la posición final `index` entre las visibles (0 = la primera); las páginas ocultas de
+ * librería (spec 032) no cuentan y el índice real de `movePage` sale de `pageMoveIndex`.
+ */
 function movePage(pageId: string, index: number, keepFocus: boolean) {
   const doc = useEditor.getState().doc;
   if (!doc) return;
-  const from = doc.pages.findIndex((p) => p.id === pageId);
-  if (from < 0 || index < 0 || index >= doc.pages.length || index === from) return;
+  const real = pageMoveIndex(doc, pageId, index);
+  if (real === null) return;
   if (keepFocus) usePagesUi.setState({ refocus: pageId });
-  sendOps([{ op: "movePage", page: pageId, index }], "Mover página");
+  sendOps([{ op: "movePage", page: pageId, index: real }], "Mover página");
 }
 
 /** Borra sin preguntar. Si era la activa, antes activa la siguiente (o la anterior si era la última). */
 function deletePage(pageId: string, keepFocus: boolean) {
   const s = useEditor.getState();
   const doc = s.doc;
-  if (!doc || doc.pages.length <= 1) return;
-  const i = doc.pages.findIndex((p) => p.id === pageId);
+  const shown = doc ? visiblePages(doc) : [];
+  if (!doc || shown.length <= 1) return;
+  const i = shown.findIndex((p) => p.id === pageId);
   if (i < 0) return;
-  const neighbor = (doc.pages[i + 1] ?? doc.pages[i - 1])!;
+  const neighbor = (shown[i + 1] ?? shown[i - 1])!;
   if (s.pageId === pageId) s.setPage(neighbor.id);
   // El foco pasa a la fila vecina (la que ocupa su sitio), como al borrar una capa.
   if (keepFocus) usePagesUi.setState({ refocus: neighbor.id });
@@ -97,7 +102,7 @@ function deletePage(pageId: string, keepFocus: boolean) {
 /** Borrar desde el menú o el teclado: vacía, directo; con capas, diálogo de confirmación. */
 function requestDelete(page: JavPage, anchor: Anchor, keyboard: boolean) {
   const doc = useEditor.getState().doc;
-  if (!doc || doc.pages.length <= 1) return;
+  if (!doc || visiblePages(doc).length <= 1) return;
   if (page.children.length === 0) {
     usePagesUi.setState({ floating: null });
     deletePage(page.id, keyboard);
@@ -237,7 +242,8 @@ function MenuItem({ icon, label, hint, disabledTitle, danger, onSelect }: { icon
 function PageMenu({ page, floating }: { page: JavPage; floating: Floating }) {
   const doc = useEditor((s) => s.doc);
   if (!doc) return null;
-  const i = doc.pages.findIndex((p) => p.id === page.id);
+  const shown = visiblePages(doc);
+  const i = shown.findIndex((p) => p.id === page.id);
   const close = (restore: boolean) => {
     usePagesUi.setState({ floating: null });
     if (restore) queueMicrotask(() => rowEl(page.id)?.focus());
@@ -276,7 +282,7 @@ function PageMenu({ page, floating }: { page: JavPage; floating: Floating }) {
         icon={<ArrowDown size={14} />}
         label="Bajar"
         hint="⌥↓"
-        disabledTitle={i >= doc.pages.length - 1 ? "Ya es la última" : null}
+        disabledTitle={i >= shown.length - 1 ? "Ya es la última" : null}
         onSelect={() => {
           close(floating.keyboard);
           movePage(page.id, i + 1, floating.keyboard);
@@ -287,7 +293,7 @@ function PageMenu({ page, floating }: { page: JavPage; floating: Floating }) {
         icon={<Trash2 size={14} />}
         label="Borrar página"
         danger
-        disabledTitle={doc.pages.length <= 1 ? "Un documento necesita al menos una página" : null}
+        disabledTitle={shown.length <= 1 ? "Un documento necesita al menos una página" : null}
         onSelect={() => requestDelete(page, floating.anchor, floating.keyboard)}
       />
     </FloatingLayer>
@@ -480,8 +486,9 @@ function PageRow({ page, index, total, active, tabbable, agents }: { page: JavPa
     usePagesUi.setState({ dnd: { dragging: null, over: null } });
     const doc = useEditor.getState().doc;
     if (!doc || !dragging || !target) return;
-    const from = doc.pages.findIndex((p) => p.id === dragging);
-    const slot = doc.pages.findIndex((p) => p.id === target.id) + (target.pos === "after" ? 1 : 0);
+    const shown = visiblePages(doc);
+    const from = shown.findIndex((p) => p.id === dragging);
+    const slot = shown.findIndex((p) => p.id === target.id) + (target.pos === "after" ? 1 : 0);
     movePage(dragging, from < slot ? slot - 1 : slot, false);
   };
 
@@ -566,7 +573,8 @@ export function PagesPanel() {
   const [tick, setTick] = useState(0);
   const listId = useId();
 
-  const pages = doc?.pages ?? [];
+  // Spec 032: las páginas de librería (copias de componentes) no se ven ni se cuentan.
+  const pages = useMemo(() => (doc ? visiblePages(doc) : []), [doc]);
   const active = useEditor((s) => activePage(s)?.id ?? "");
 
   const setOpen = (v: boolean) => {
@@ -638,7 +646,7 @@ export function PagesPanel() {
 
   const tabbableId = focusId && pages.some((p) => p.id === focusId) ? focusId : active;
   const activeName = pages.find((p) => p.id === active)?.name ?? "";
-  const full = pages.length >= MAX_PAGES;
+  const full = (doc?.pages.length ?? 0) >= MAX_PAGES;
   const floatingPage = floating ? pages.find((p) => p.id === floating.pageId) : undefined;
 
   return (

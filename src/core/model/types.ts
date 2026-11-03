@@ -251,6 +251,8 @@ export interface NodeProps {
   crop?: ImageCrop;
   /** Solo rect, ellipse, path, polygon, star e image, y solo como primer hijo (el de ABAJO) de un group: recorta a sus hermanos. */
   mask?: boolean;
+  /** Spec 032 · solo raíces de una página de librería: de dónde viene la copia. No va en overrides. */
+  libraryRef?: LibraryRef;
 }
 
 /** Formatos y escalas de exportación de imagen (spec 027 · D1). */
@@ -329,6 +331,8 @@ export interface JavPage {
   name: string;
   /** Color del lienzo de la página ($variable o color). Lo usan el editor, las capturas y la exportación HTML. */
   background?: string;
+  /** Spec 032 · id de la librería cuyas copias guarda esta página (oculta en el panel Páginas). */
+  library?: string;
   children: JavNode[];
 }
 
@@ -360,12 +364,43 @@ export interface JavDocument {
   themes?: ThemeAxis[];
   /** Archivos de fuente propios por id (`f-<12 hex>`). Ausente = ninguno. */
   fonts?: Record<string, DocumentFont>;
+  /** Spec 032 · el documento está publicado como librería. */
+  library?: LibraryInfo;
+  /** Spec 032 · librerías que usa este documento (≤ 10). */
+  libraries?: LibraryLink[];
   meta: {
     createdWith: "Jav Design";
     createdAt: string;
     updatedAt: string;
   };
 }
+
+/** Spec 032 · el documento está publicado como librería. */
+export interface LibraryInfo { id: string; name: string; publishedAt: string }
+/** Spec 032 · qué hacer con una variable que ya existe con otro valor. */
+export type VariableConflictMode = "keep" | "replace" | "rename";
+/** Spec 032 · librería que usa este documento. */
+export interface LibraryLink {
+  /** `LibraryInfo.id` del origen: identidad estable (reconectar = encontrarlo por este id). */
+  id: string;
+  /** Documento donde se encontró la última vez (pista; si cambia, se reconecta). */
+  docId: string;
+  /** Nombre del origen al último sync (para pintarlo sin leer el origen). */
+  name: string;
+  /** Prefijo de los ids de las copias, elegido libre al vincular: /^l[a-z0-9]{4}_$/. */
+  prefix: string;
+  /** Página oculta con las copias. */
+  page: string;
+  /** Política para variables que chocan (D9). */
+  variables: VariableConflictMode;
+  /** Variables que trajo esta librería (se actualizan con ella). ≤ 500. */
+  owned?: string[];
+  /** Con "rename": nombre en el origen → nombre aquí. ≤ 500. */
+  renamed?: Record<string, string>;
+  syncedAt: string;
+}
+/** Spec 032 · solo en las raíces de una página de librería: de dónde viene la copia. */
+export interface LibraryRef { lib: string; id: string; hash: string }
 
 /** Forma antigua (una sola lista de hijos raíz), solo para migrar. */
 export interface JavDocumentV1 extends Omit<JavDocument, "version" | "pages"> {

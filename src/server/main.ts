@@ -1,4 +1,5 @@
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
+import { randomInt } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -16,11 +17,12 @@ import { createAgentsRpc } from "./api/agentsRpc.ts";
 import { createRpc, type Rpc } from "./api/rpc.ts";
 import { createWebRpc } from "./api/webRpc.ts";
 import { EditorHub } from "./editor/hub.ts";
-import { createEditorMessageHandler, type EditorMessage } from "./editor/messages.ts";
+import { createEditorMessageHandler, createLibraryChangeNotifier, type EditorMessage } from "./editor/messages.ts";
 import { createAccessPolicy } from "./http/access.ts";
 import { createHttpHandler } from "./http/router.ts";
 import { AttachmentStore } from "./storage/attachments.ts";
 import { DocStore } from "./storage/documents.ts";
+import { LibraryIndex } from "./storage/libraries.ts";
 import { GoogleFontCache } from "./storage/fontCache.ts";
 import { createWebImporter } from "./web/importer.ts";
 import { createNetPolicy } from "./web/netPolicy.ts";
@@ -74,12 +76,18 @@ const agents = new AgentRunner(store.dir, {
 await agents.init();
 
 const hub = new EditorHub(store);
+// Librerías compartidas (spec 032): un índice para todo el servidor (caché de hashes por documento) e ids de
+// librería y prefijos con el generador criptográfico (`randomInt` no tiene sesgo de módulo).
+const libraries = new LibraryIndex(store);
+const randomId = (alphabet: string, length: number) => Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join("");
 // Zonas de los agentes en paralelo (spec 021 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
 // El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
 const baseRpc = createRpc(store, hub.bridge, attachments, {
   zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
   groupDocOf: (agent) => agents.groupDocOf(agent),
   readOnlyOf: (agent) => agents.readOnlyOf(agent),
+  libraries,
+  randomId,
 });
 const launcher = createLauncher({
   runner: agents,
@@ -130,6 +138,9 @@ store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("page", (docId: string, page: string) => hub.broadcast({ type: "page", id: docId, page }));
 agents.on("thread", (thread) => hub.broadcast({ type: "agent:thread", thread }));
 agents.on("removed", (id: string) => hub.broadcast({ type: "agent:removed", id }));
+// Spec 032 · D7/S9: una librería que cambia avisa sin contenido, como mucho una vez cada 1,5 s por librería.
+const libraryChanges = createLibraryChangeNotifier({ broadcast: (msg) => hub.broadcast(msg) });
+store.on("change", (id: string, doc: { library?: { id?: unknown } } | undefined) => libraryChanges.change(id, doc));
 
 // ── HTTP + WebSocket ──────────────────────────────────────────────────
 const server = createServer(
@@ -195,6 +206,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     launcher.dispose();
     agents.stopAll();
     checkpoints.dispose();
+    libraryChanges.dispose();
     // Mata el Chrome de una importación en curso y borra su perfil temporal.
     await webImporter.dispose().catch(() => {});
     try {

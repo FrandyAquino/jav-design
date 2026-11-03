@@ -13,7 +13,10 @@ import { chunkOps, confirmHint, confirmMessage, deletedMessage, deleteOps, needs
 import { dismissToast, pushToast } from "./toasts.ts";
 import { boundsOf, nodeEl, parentIdOf } from "../lib/dom.ts";
 import { screenshot } from "../services/screenshot.ts";
-import { sendOps, showError } from "../services/net.ts";
+import { sendOps, sendOpsPatch, showError } from "../services/net.ts";
+import { clipboardExtras, planPaste, type PastePlan } from "../../core/operations/pastePlan.ts";
+import type { VariableConflictMode } from "../../core/model/types.ts";
+import { askPasteConflict } from "./pasteConflicts.ts";
 import { useEditor } from "./store.ts";
 
 /** Selección editable: sin nodos internos de instancias. */
@@ -31,11 +34,12 @@ function attempt(fn: () => void) {
 let lastCopy: ClipboardPayload | null = null;
 
 export function copyPayload(): ClipboardPayload | null {
-  const { doc, camera } = useEditor.getState();
+  const { doc, docId, camera } = useEditor.getState();
   const ids = editableSelection();
   if (!doc || ids.length === 0) return null;
   const nodes = ids.map((id) => locate(doc, id)?.node).filter((n) => !!n);
-  lastCopy = { kind: CLIPBOARD_MARK, nodes, bounds: boundsOf(ids, camera.zoom) };
+  // Spec 032 · D10: origen, variables, ejes y componentes para pegar en otro documento (opcionales).
+  lastCopy = { kind: CLIPBOARD_MARK, nodes, bounds: boundsOf(ids, camera.zoom), ...clipboardExtras(doc, docId, nodes) };
   return lastCopy;
 }
 
@@ -383,33 +387,70 @@ function restoreDeleted(plan: DeletionPlan) {
   useEditor.getState().setSelection(plan.ids);
 }
 
+/** Dónde pegar: dentro del frame seleccionado, o junto al original si sigue en la página activa (mismo documento). */
+function pasteTarget(payload: ClipboardPayload): { parent: string | null; offset: number } | null {
+  const { doc, docId, selection, pageId } = useEditor.getState();
+  if (!doc) return null;
+  const copied = new Set(payload.nodes.map((n) => n.id));
+  const target = selection.length === 1 && !selection[0].includes("/") ? locate(doc, selection[0]) : null;
+  if (target?.node.type === "frame" && !copied.has(target.node.id)) return { parent: target.node.id, offset: 0 };
+  // De otro documento, un id igual aquí es casualidad: en la raíz.
+  if (typeof payload.source?.docId === "string" && payload.source.docId !== docId) return { parent: null, offset: 24 };
+  // Junto al original solo si sigue en la página activa; si no (cortar/copiar de otra página), en la raíz.
+  const original = locate(doc, payload.nodes[0].id);
+  return { parent: original && original.page.id === pageId ? (original.parent?.id ?? null) : null, offset: 24 };
+}
+
+/** Plan de pegar sobre el documento actual (ids nuevos en las raíces insertadas). */
+function planCurrentPaste(payload: ClipboardPayload, mode: VariableConflictMode): { plan: PastePlan; ids: string[] } | null {
+  const { doc, docId } = useEditor.getState();
+  const where = pasteTarget(payload);
+  if (!doc || !where) return null;
+  const plan = planPaste(doc, docId, payload, where.parent, where.offset, mode);
+  const taken = collectIds(doc);
+  const ids: string[] = [];
+  for (const op of plan.ops) {
+    if (op.op !== "insert") continue;
+    const id = newId(taken);
+    (op.node as Record<string, unknown>).id = id;
+    ids.push(id);
+  }
+  return { plan, ids };
+}
+
+/** Un solo lote «Pegar» (ops + variables + ejes: un commit, un ⌘Z) y selección de lo pegado. */
+function sendPaste({ plan, ids }: { plan: PastePlan; ids: string[] }) {
+  if (plan.variables || plan.themes) sendOpsPatch(plan.ops, "Pegar", { variables: plan.variables, themes: plan.themes });
+  else sendOps(plan.ops, "Pegar");
+  useEditor.getState().setSelection(ids);
+  if (plan.warnings.length) {
+    const [first, ...rest] = plan.warnings;
+    pushToast({ message: first!, hint: rest.length ? (rest.length === 1 ? rest[0] : `y ${rest.length} avisos más`) : undefined, tone: "info", actions: [], duration: 6000, group: "paste" });
+  }
+}
+
+/**
+ * Pegar (spec 032 · D10). Mismo documento o portapapeles antiguo: como siempre (`planPaste` = `pasteOps`). De
+ * otro documento con variables que chocan: pregunta con el diálogo «Variables con el mismo nombre» y, con la
+ * elección, vuelve a planear sobre el documento de ese momento. Cancelar no envía nada.
+ */
 export function paste(payload: ClipboardPayload) {
   attempt(() => {
-    const { doc, selection, pageId } = useEditor.getState();
-    if (!doc) return;
-    const copied = new Set(payload.nodes.map((n) => n.id));
-    const target = selection.length === 1 && !selection[0].includes("/") ? locate(doc, selection[0]) : null;
-    let parent: string | null;
-    let offset = 24;
-    if (target?.node.type === "frame" && !copied.has(target.node.id)) {
-      parent = target.node.id;
-      offset = 0;
-    } else {
-      // Junto al original solo si sigue en la página activa; si no (cortar/copiar de otra página), en la raíz.
-      const original = locate(doc, payload.nodes[0].id);
-      parent = original && original.page.id === pageId ? (original.parent?.id ?? null) : null;
+    const first = planCurrentPaste(payload, "keep");
+    if (!first) return;
+    if (!first.plan.conflicts.length) {
+      sendPaste(first);
+      return;
     }
-    const taken = collectIds(doc);
-    const ops = pasteOps(doc, payload, parent, offset);
-    const ids: string[] = [];
-    for (const op of ops) {
-      if (op.op !== "insert") continue;
-      const id = newId(taken);
-      (op.node as Record<string, unknown>).id = id;
-      ids.push(id);
-    }
-    sendOps(ops, "Pegar");
-    useEditor.getState().setSelection(ids);
+    const docId = useEditor.getState().docId;
+    void askPasteConflict({ source: typeof payload.source?.name === "string" ? payload.source.name : "otro documento", conflicts: first.plan.conflicts }).then((mode) => {
+      if (!mode || useEditor.getState().docId !== docId) return;
+      // El documento pudo cambiar con el diálogo abierto: se planea otra vez (ids libres, conflictos al día).
+      attempt(() => {
+        const next = planCurrentPaste(payload, mode);
+        if (next) sendPaste(next);
+      });
+    });
   });
 }
 

@@ -9,9 +9,13 @@ import { boundEditOps } from "../../core/operations/instanceOps.ts";
 import { applyDocumentDelta, type DocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
+import type { LibraryUnit } from "../../core/library/shared.ts";
+import type { LinkState, LinkStatus } from "../../core/library/sync.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo, type SkillsState } from "../state/store.ts";
 import { pushToast } from "../state/toasts.ts";
+import type { ConflictItem } from "../state/pasteConflicts.ts";
+import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
 
 type ServerMessage =
   | { type: "doc"; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[] }
@@ -37,7 +41,10 @@ type ServerMessage =
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string }
   | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string }
   | { type: "web:progress"; ref: string; step?: unknown }
-  | ({ type: "web:imported"; ref: string; ok: boolean; error?: unknown } & Record<string, unknown>);
+  | ({ type: "web:imported"; ref: string; ok: boolean; error?: unknown } & Record<string, unknown>)
+  | ({ type: "library:list"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
+  | ({ type: "library:done"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
+  | { type: "library:changed"; id?: unknown; docId?: unknown };
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,6 +77,16 @@ function send(message: unknown) {
 export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, Variable | null>) => {
   const page = useEditor.getState().pageId;
   send({ type: "ops", ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
+};
+/**
+ * Spec 032 · D10: ops + parche de variables **y ejes** en un solo lote (un commit, un ⌘Z). Lo usa pegar entre
+ * documentos (T6); el servidor vuelve a validarlo todo (`applyOps` + zod + `applyVariablesPatch`).
+ */
+export const sendOpsPatch = (ops: Op[], intent: string, patch: { variables?: Record<string, Variable>; themes?: Record<string, ThemeAxisInput> }) => {
+  const page = useEditor.getState().pageId;
+  const variables = patch.variables && Object.keys(patch.variables).length ? patch.variables : undefined;
+  const themes = patch.themes && Object.keys(patch.themes).length ? patch.themes : undefined;
+  send({ type: "ops", ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 };
 /** Cuánto se espera el eco `{type:"page"}` de un cambio de página local antes de volver a aceptar la del servidor. */
 const PAGE_ECHO_MS = 2000;
@@ -364,6 +381,204 @@ export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) =
   };
 }
 
+
+// ── Librerías compartidas (spec 032 · T4/T5) ─────────────────────────────────────────────────────────
+
+/** Rechazo de `libraryAction`: el texto del servidor y, si los hay, los conflictos de variables (D9). */
+export class LibraryRequestError extends Error {
+  readonly conflicts: ConflictItem[];
+  constructor(message: string, conflicts: ConflictItem[] = []) {
+    super(message);
+    this.name = "LibraryRequestError";
+    this.conflicts = conflicts;
+  }
+}
+
+/** Texto de los motivos sin conexión (copy de la spec). */
+export const LIBRARY_OFFLINE = "Sin conexión con Jav";
+const LIBRARY_LOST = "Se perdió la conexión con Jav antes de confirmar.";
+const LIBRARY_LIST_TIMEOUT_MS = 15_000;
+/** Una acción lee el origen y sustituye una página entera: más margen que listar. */
+const LIBRARY_ACTION_TIMEOUT_MS = 60_000;
+const LINK_STATES: readonly LinkState[] = ["ok", "outdated", "moved", "ambiguous", "missing", "unpublished", "broken"];
+/** Topes de lo que se acepta del servidor (ya acota; aquí solo se descarta lo que no tenga forma). */
+const MAX_REPLY_ITEMS = 200;
+const MAX_REPLY_TEXT = 400;
+
+interface PendingLibrary {
+  kind: "list" | "action";
+  /** `library:list` con `library`: a qué librería pertenecen las `units` de la respuesta. */
+  library?: string;
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+/** `library:list` / `library:action` sin respuesta, por `ref` (como `pendingImports`). */
+const pendingLibraries = new Map<string, PendingLibrary>();
+
+function settleLibrary(ref: string, kind: PendingLibrary["kind"] | null, result: { ok: true; value: unknown } | { ok: false; error: Error }) {
+  const p = pendingLibraries.get(ref);
+  if (!p || (kind && p.kind !== kind)) return;
+  pendingLibraries.delete(ref);
+  clearTimeout(p.timer);
+  if (result.ok) p.resolve(result.value);
+  else p.reject(result.error);
+}
+
+function requestLibrary<T>(kind: PendingLibrary["kind"], body: Record<string, unknown>, timeout: number, late: string, library?: string): Promise<T> {
+  const ws = socket;
+  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new LibraryRequestError(LIBRARY_OFFLINE));
+  const ref = Math.random().toString(36).slice(2);
+  return new Promise<T>((resolve, reject) => {
+    pendingLibraries.set(ref, {
+      kind,
+      library,
+      resolve: resolve as (value: unknown) => void,
+      reject,
+      timer: setTimeout(() => settleLibrary(ref, null, { ok: false, error: new LibraryRequestError(late) }), timeout),
+    });
+    ws.send(JSON.stringify({ type: kind === "list" ? "library:list" : "library:action", ref, ...body }));
+  });
+}
+
+/** Librerías de la carpeta, este documento y sus vínculos con estado; con `library`, además sus unidades. */
+export function listLibraries(library?: string): Promise<LibrariesReply> {
+  return requestLibrary<LibrariesReply>("list", library ? { library } : {}, LIBRARY_LIST_TIMEOUT_MS, "El servidor no respondió a tiempo.", library);
+}
+
+/** Publicar, dejar de compartir, usar, actualizar, reconectar o quitar: un lote firmado «Tú» en el servidor. */
+export function libraryAction(input: LibraryActionInput): Promise<LibraryDone> {
+  // Campo a campo: el servidor no acepta nada más (firma, documento y grupo son suyos).
+  const body: Record<string, unknown> = { action: input.action };
+  if (input.library !== undefined) body.library = input.library;
+  if (input.components?.length) body.components = input.components.slice(0, 20);
+  if (input.to !== undefined) body.to = input.to;
+  if (input.variables !== undefined) body.variables = input.variables;
+  return requestLibrary<LibraryDone>("action", body, LIBRARY_ACTION_TIMEOUT_MS, "El servidor no confirmó la acción a tiempo.");
+}
+
+type LibraryChangedListener = (id: string) => void;
+const libraryChangedListeners = new Set<LibraryChangedListener>();
+/** `library:changed { id }`: el origen de esa librería guardó cambios (sin contenido; D7). */
+export function onLibraryChanged(cb: LibraryChangedListener): () => void {
+  libraryChangedListeners.add(cb);
+  return () => libraryChangedListeners.delete(cb);
+}
+
+const replyText = (x: unknown, max = MAX_REPLY_TEXT): string | null => (typeof x === "string" && x.length > 0 ? x.slice(0, max) : null);
+const whole = (x: unknown): number => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0);
+const records = (x: unknown): Record<string, unknown>[] =>
+  (Array.isArray(x) ? x : []).slice(0, MAX_REPLY_ITEMS).filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r));
+const strings = (x: unknown): string[] => (Array.isArray(x) ? x : []).flatMap((s) => (replyText(s) ? [replyText(s)!] : [])).slice(0, MAX_REPLY_ITEMS);
+
+function namedList(x: unknown): { id: string; name: string }[] {
+  return records(x).flatMap((r) => {
+    const id = replyText(r.id);
+    return id ? [{ id, name: replyText(r.name) ?? id }] : [];
+  });
+}
+
+function variableOf(x: unknown): Variable | null {
+  if (!x || typeof x !== "object") return null;
+  const v = x as Record<string, unknown>;
+  if (v.type !== "color" && v.type !== "number" && v.type !== "string") return null;
+  if (typeof v.value !== "string" && typeof v.value !== "number") return null;
+  const out: Variable = { type: v.type, value: v.value };
+  if (typeof v.axis === "string") out.axis = v.axis;
+  if (v.values && typeof v.values === "object" && !Array.isArray(v.values)) {
+    const values: Record<string, string | number> = {};
+    for (const [k, val] of Object.entries(v.values as Record<string, unknown>)) {
+      if (typeof val === "string" || typeof val === "number") values[k] = val;
+    }
+    out.values = values;
+  }
+  return out;
+}
+
+/**
+ * Conflictos de variables con forma comprobada (D9). El servidor puede mandar solo nombres (`string[]`) o
+ * conflictos completos; los valores que no tengan forma se omiten (la fila enseña lo que haya).
+ */
+export function parseVariableConflicts(raw: unknown): ConflictItem[] {
+  return (Array.isArray(raw) ? raw : []).slice(0, MAX_REPLY_ITEMS).flatMap((item): ConflictItem[] => {
+    if (typeof item === "string") return item ? [{ name: item.slice(0, 120) }] : [];
+    if (!item || typeof item !== "object") return [];
+    const r = item as Record<string, unknown>;
+    const name = replyText(r.name, 120);
+    if (!name) return [];
+    const out: ConflictItem = { name };
+    const here = variableOf(r.here);
+    const copied = variableOf(r.copied);
+    const renameTo = replyText(r.renameTo, 120);
+    if (here) out.here = here;
+    if (copied) out.copied = copied;
+    if (renameTo) out.renameTo = renameTo;
+    return [out];
+  });
+}
+
+function parseLinkStatus(r: Record<string, unknown>): LinkStatus | null {
+  const id = replyText(r.id);
+  const state = LINK_STATES.find((s) => s === r.state);
+  if (!id || !state) return null;
+  return { id, name: replyText(r.name) ?? id, docId: replyText(r.docId) ?? "", state, outdated: namedList(r.outdated), removed: namedList(r.removed), units: whole(r.units) };
+}
+
+function parseEntry(r: Record<string, unknown>): LibraryEntry | null {
+  const id = replyText(r.id);
+  const docId = replyText(r.docId);
+  if (!id || !docId) return null;
+  return { id, docId, name: replyText(r.name) ?? docId, units: whole(r.units), updatedAt: replyText(r.updatedAt, 40) ?? "", duplicate: r.duplicate === true };
+}
+
+function parseUnit(r: Record<string, unknown>): LibraryUnit | null {
+  const id = replyText(r.id);
+  if (!id) return null;
+  const unit: LibraryUnit = { id, name: replyText(r.name) ?? id, kind: r.kind === "set" ? "set" : "component", page: replyText(r.page) ?? "", nodes: whole(r.nodes) };
+  if (whole(r.variants) > 0) unit.variants = whole(r.variants);
+  return unit;
+}
+
+function parseUnits(msg: Record<string, unknown>, library: string | undefined): LibraryUnitsReply | undefined {
+  if (!library || msg.units === undefined) return undefined;
+  // `units` puede llegar como lista o como `{ items, total }`; `total` también suelto.
+  const box = msg.units && typeof msg.units === "object" && !Array.isArray(msg.units) ? (msg.units as Record<string, unknown>) : null;
+  const items = records(box ? (box.items ?? box.units) : msg.units).flatMap((r) => parseUnit(r) ?? []);
+  const total = Math.max(items.length, whole(box?.total ?? msg.unitsTotal ?? msg.total));
+  return { library, items, total };
+}
+
+/** `library:list` con forma comprobada (lo que no encaja se descarta). Puro; exportado para pruebas. */
+export function parseLibrariesReply(msg: Record<string, unknown>, library?: string): LibrariesReply {
+  const selfRaw = msg.self && typeof msg.self === "object" ? (msg.self as Record<string, unknown>) : null;
+  const selfId = selfRaw ? replyText(selfRaw.id) : null;
+  const reply: LibrariesReply = {
+    self: selfRaw && selfId ? { id: selfId, name: replyText(selfRaw.name) ?? selfId, units: whole(selfRaw.units) } : null,
+    available: records(msg.available).flatMap((r) => parseEntry(r) ?? []),
+    links: records(msg.links).flatMap((r) => parseLinkStatus(r) ?? []),
+  };
+  const units = parseUnits(msg, library);
+  if (units) reply.units = units;
+  return reply;
+}
+
+/** `library:done` con forma comprobada. Puro; exportado para pruebas. */
+export function parseLibraryDone(msg: Record<string, unknown>): LibraryDone {
+  const added = records(msg.added).flatMap((r) => {
+    const original = replyText(r.original);
+    const id = replyText(r.id);
+    return original && id ? [{ original, id, name: replyText(r.name) ?? original }] : [];
+  });
+  return {
+    summary: replyText(msg.summary) ?? "",
+    added,
+    updated: strings(msg.updated),
+    kept: strings(msg.kept),
+    warnings: strings(msg.warnings).slice(0, 8),
+    conflicts: parseVariableConflicts(msg.conflicts),
+  };
+}
+
 let pendingRef = "";
 type AgentErrorListener = (ref: string, message: string) => void;
 const agentErrorListeners = new Set<AgentErrorListener>();
@@ -649,6 +864,9 @@ function rejectPending() {
   for (const ref of [...pendingWeb.keys()]) {
     settleWeb(ref, { ok: false, error: new Error("se perdió la conexión con el servidor; la importación se canceló") });
   }
+  for (const ref of [...pendingLibraries.keys()]) {
+    settleLibrary(ref, null, { ok: false, error: new LibraryRequestError(LIBRARY_LOST) });
+  }
 }
 
 function openThread(threadId: string | undefined) {
@@ -832,6 +1050,24 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       const value = msg.ok ? webResultOf(msg) : null;
       if (value) settleWeb(msg.ref, { ok: true, value });
       else settleWeb(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar la web") });
+      return;
+    }
+    case "library:list": {
+      const p = pendingLibraries.get(msg.ref);
+      if (!p || p.kind !== "list") return;
+      if (msg.ok === false) settleLibrary(msg.ref, "list", { ok: false, error: new LibraryRequestError(replyText(msg.error) ?? "No se pudo leer la carpeta de documentos.") });
+      else settleLibrary(msg.ref, "list", { ok: true, value: parseLibrariesReply(msg, p.library) });
+      return;
+    }
+    case "library:done":
+      if (msg.ok === false) {
+        settleLibrary(msg.ref, "action", { ok: false, error: new LibraryRequestError(replyText(msg.error) ?? "El servidor rechazó la acción.", parseVariableConflicts(msg.conflicts)) });
+      } else settleLibrary(msg.ref, "action", { ok: true, value: parseLibraryDone(msg) });
+      return;
+    case "library:changed": {
+      const id = replyText(msg.id, 64);
+      if (!id) return;
+      for (const listener of libraryChangedListeners) listener(id);
       return;
     }
     case "error":

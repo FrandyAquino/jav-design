@@ -183,10 +183,12 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [ ] Pendiente (diseño, bajo): `DefaultSwitch` de `ComponentPropsSection` reimplementa la pista de `Switch`; extraer una variante compacta en `ui/fields.tsx`.
 - [ ] Pendiente (fábrica): el trabajo 20261103-133112-c56a quedó BLOCKED tras 2 rondas con el último hallazgo ya corregido en 99ad12f; `grant` en tu terminal si quieres cerrarlo en el registro.
 
-### 5.3 Librerías compartidas · `core` `server` `editor`
-- [ ] Convertir un documento en librería y usarla desde otros documentos.
-- [ ] Propagar cambios del origen y reconectar si se mueve.
-- [ ] Resolver conflictos de variables al pegar entre documentos.
+### 5.3 Librerías compartidas · `core` `server` `editor` · hecho en 99126d9, spec 032
+- [x] Convertir un documento en librería y usarla desde otros documentos (spec 032).
+- [x] Propagar cambios del origen y reconectar si se mueve (spec 032).
+- [x] Resolver conflictos de variables al pegar entre documentos (spec 032).
+- [ ] Pendiente (fábrica): el trabajo 20261103-171503-a4c9 quedó BLOCKED tras su única ronda; los dos hallazgos medios restantes se corrigieron en 99126d9. `grant` en tu terminal si quieres cerrarlo en el registro.
+- [ ] Pendiente: `DocStore.readDocument` de documentos normales aún sigue enlaces simbólicos al abrirlos por id (el listado ya los omite); endurecer en otra spec.
 
 ### 5.4 Kits más grandes · `core`
 - [x] Ampliar shadcn a la colección completa con claro/oscuro (63 componentes; 1d27b82).

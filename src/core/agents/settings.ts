@@ -144,9 +144,23 @@ export const READ_TOOLS = [
   "jav_list_fonts",
   "jav_list_styles",
   "jav_get_style",
+  // Spec 032 · D11/S10: solo nombres, ids, recuentos y estado de vínculos (nada que no den ya
+  // `jav_list_documents` + `jav_get_state`). También para el Crítico y los turnos de plan.
+  "jav_list_libraries",
 ];
 // `jav_import_svg` (spec 023 · D5) escribe: es un `insert` por el mismo `batch`, nunca va en READ_TOOLS.
-const DESIGN_TOOLS = ["jav_batch_design", "jav_set_variables", "jav_find_space", "jav_import_kit", "jav_apply_style", "jav_import_svg", "jav_undo"];
+// `jav_library` y `jav_copy_nodes` (spec 032 · D11) escriben en el documento: diseño, nunca en READ_TOOLS.
+const DESIGN_TOOLS = [
+  "jav_batch_design",
+  "jav_set_variables",
+  "jav_find_space",
+  "jav_import_kit",
+  "jav_apply_style",
+  "jav_import_svg",
+  "jav_undo",
+  "jav_library",
+  "jav_copy_nodes",
+];
 const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];
 // `jav_export_image` (spec 027 · D6) y `jav_export_presentation` (spec 029) escriben a disco aunque sea dentro del
 // sandbox: van aquí, nunca en READ_TOOLS.
@@ -175,8 +189,11 @@ export const WEB_TOOLS = ["jav_import_web"] as const;
  * - `jav_apply_style` (spec 018): escribe un juego entero de variables `style.*` compartidas y, con
  *   `overwrite`, pisa las existentes; en paralelo solo se pueden añadir variables nuevas (D4). Las nuevas
  *   que necesite las crea con `jav_set_variables`. Leer estilos (`jav_list_styles`/`jav_get_style`) sí puede.
+ * - `jav_library` (spec 032 · S10): vincular, actualizar o quitar una librería sustituye una página oculta
+ *   entera y variables poseídas, fuera de cualquier zona (el RPC lo rechaza también con zona). Sí recibe
+ *   `jav_copy_nodes`, que va por `batch` (zona y «variables solo nuevas»).
  */
-const GROUP_DENIED = new Set(["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style"]);
+const GROUP_DENIED = new Set(["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style", "jav_library"]);
 
 /**
  * Herramientas que recibe un turno. El Crítico y los turnos de plan solo leen, sean cuales sean los permisos.

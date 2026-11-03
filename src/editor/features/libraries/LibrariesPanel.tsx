@@ -1,5 +1,5 @@
-import { ChevronRight, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ChevronRight, Library, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { KITS } from "../../../core/library/kits.ts";
 import { kitInDocument, matchesQuery } from "../../../core/library/catalog.ts";
 import { components } from "../../../core/model/tree.ts";
@@ -9,10 +9,13 @@ import { worldEl } from "../../lib/dom.ts";
 import { ComponentGrid } from "./ComponentGrid.tsx";
 import { IconGrid } from "./IconGrid.tsx";
 import { KitList } from "./KitList.tsx";
+import { SharedLibraries } from "./SharedLibraries.tsx";
+import { hasChanges, linkRows, SECTION_TITLE } from "./sharedLibrariesModel.ts";
+import { getSharedLibraries, subscribeSharedLibraries } from "../../state/libraries.ts";
 
-type SectionId = "components" | "kits" | "icons";
+type SectionId = "components" | "shared" | "kits" | "icons";
 type OpenState = Record<SectionId, boolean>;
-const ALL_OPEN: OpenState = { components: true, kits: true, icons: true };
+const ALL_OPEN: OpenState = { components: true, shared: true, kits: true, icons: true };
 const OPEN_KEY = "jav.libraries.open";
 
 function readOpen(): OpenState {
@@ -21,6 +24,7 @@ function readOpen(): OpenState {
     if (!raw || typeof raw !== "object") return ALL_OPEN;
     return {
       components: raw.components !== false,
+      shared: raw.shared !== false,
       kits: raw.kits !== false,
       icons: raw.icons !== false,
     };
@@ -37,6 +41,8 @@ function Section({
   open,
   onToggle,
   hidden,
+  icon,
+  dot,
   children,
 }: {
   id: SectionId;
@@ -46,6 +52,9 @@ function Section({
   open: boolean;
   onToggle: () => void;
   hidden?: boolean;
+  icon?: ReactNode;
+  /** Punto `bg-accent` 6 px con su texto para lectores (spec 032: librerías con cambios). */
+  dot?: string;
   children: ReactNode;
 }) {
   const bodyId = `lib-section-${id}`;
@@ -58,9 +67,12 @@ function Section({
         className="sticky top-0 z-10 flex h-8 w-full items-center gap-1.5 bg-panel px-3 text-left text-[12px] font-semibold text-fg transition-colors duration-150 hover:bg-field focus-visible:outline-offset-[-2px]"
       >
         <ChevronRight size={11} className={`shrink-0 text-muted transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
+        {icon}
         <span className="min-w-0 flex-1 truncate" title={hint ?? title}>
           {title}
+          {dot && <span className="sr-only">. {dot}</span>}
         </span>
+        {dot && <span aria-hidden data-tip={dot} className="size-1.5 shrink-0 rounded-full bg-accent" />}
         {count !== null && <span className="shrink-0 text-[11px] font-normal text-muted tabular-nums">{count}</span>}
       </button>
       {/* Plegada se oculta en lugar de desmontarse: los iconos ya cargados no se vuelven a pedir. */}
@@ -108,6 +120,8 @@ export function LibrariesPanel() {
 
   const allComponents = useMemo(() => (doc ? components(doc) : []), [doc]);
   const foundComponents = useMemo(() => allComponents.filter((c) => matchesQuery(c.name ?? c.id, q)), [allComponents, q]);
+  const shared = useSyncExternalStore(subscribeSharedLibraries, getSharedLibraries);
+  const sharedChanges = useMemo(() => !!doc && hasChanges(linkRows(doc, shared.reply?.links ?? [])), [doc, shared.reply]);
   const allKits = useMemo(() => Object.values(KITS), []);
   const foundKits = useMemo(() => allKits.filter((k) => matchesQuery(`${k.name} ${k.description}`, q)), [allKits, q]);
 
@@ -193,6 +207,18 @@ export function LibrariesPanel() {
         )}
         <Section id="components" title="Componentes" hint="Componentes de este documento" count={foundComponents.length} open={open.components} onToggle={() => toggle("components")} hidden={nothing}>
           <ComponentGrid items={foundComponents} total={allComponents.length} disabled={disabled} hasJav={inDoc.jav === true} searching={!!q} pending={pending !== null} onAddJav={() => addKit("jav")} />
+        </Section>
+        <Section
+          id="shared"
+          title={SECTION_TITLE}
+          icon={<Library size={13} aria-hidden className="shrink-0 text-muted" />}
+          dot={sharedChanges ? "Hay cambios" : undefined}
+          count={null}
+          open={open.shared}
+          onToggle={() => toggle("shared")}
+          hidden={nothing}
+        >
+          <SharedLibraries />
         </Section>
         <Section id="kits" title="Kits" count={foundKits.length} open={open.kits} onToggle={() => toggle("kits")} hidden={nothing}>
           <KitList kits={foundKits} disabled={disabled} inDoc={inDoc} pending={pending} onAdd={addKit} />
