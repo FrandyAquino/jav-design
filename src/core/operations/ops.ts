@@ -3,14 +3,15 @@ import { libraryLockProblem } from "../library/shared.ts";
 import { BOOLEAN_OPERATIONS, booleanNode, type BooleanOperation } from "./boolean.ts";
 import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
-import { FALLBACK_ICON, iconWarning } from "../render/icons.ts";
-import { expandInstance } from "../render/resolve.ts";
+import { emptyIconWarning, iconWarning } from "../render/icons.ts";
+import { iconSetOf, isIconSet } from "../render/iconSets.ts";
+import { expandInstance, findResolved } from "../render/resolve.ts";
 import { groupPropProblem, isGroup, normalizeGroups } from "../model/group.ts";
 import { newId } from "../model/id.ts";
 import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "../model/pages.ts";
 import { JavValidationError, nodeTypesById, overrideTarget, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, themeProblem, type NodeInput } from "../model/schema.ts";
 import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
-import type { JavDocument, JavNode, JavPage, PropValue } from "../model/types.ts";
+import type { IconSetId, JavDocument, JavNode, JavPage, PropValue } from "../model/types.ts";
 import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPropProblem } from "../model/vector.ts";
 import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.ts";
 import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
@@ -104,7 +105,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     changed: new Set(),
     marked: new Map(),
     warnings: [],
-    warnedIcons: new Set(),
+    iconChecks: [],
     refs: [],
     entries: [],
     created: 0,
@@ -137,6 +138,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
   checkThemes(doc, ctx);
   checkOverrideTypes(doc, ctx);
+  warnIcons(doc, ctx);
   // Slots (spec 030 · D2): lo tocado da error con su op; lo que el lote causa sin tocarlo, aviso.
   const slots = checkSlots(doc, ctx.marked);
   if (slots.errors.length) throw new JavOpError(slots.errors[0].opIndex, slots.errors[0].message);
@@ -173,8 +175,8 @@ interface Ctx {
   /** Nodos tocados → última op que los tocó, para validar `theme` al final del lote. */
   marked: Map<string, number>;
   warnings: string[];
-  /** Iconos ya avisados en este lote (un aviso por nombre). */
-  warnedIcons: Set<string>;
+  /** Spec 033 · D7: iconos por revisar al final del lote, con la familia del documento resultante. */
+  iconChecks: IconCheck[];
   refs: { ref: string; opIndex: number }[];
   entries: OpEntry[];
   /** Nodos creados en el lote, para MAX_CREATED_PER_BATCH. */
@@ -411,32 +413,68 @@ function assertNoSlotOverride(props: Record<string, unknown>, where: string) {
 
 // ---------- Avisos de iconos ----------
 
-function warnIcon(ctx: Ctx, name: unknown) {
-  // `$variable`: se resuelve al renderizar; no se puede comprobar aquí.
-  if (typeof name !== "string" || name.startsWith("$") || ctx.warnedIcons.has(name)) return;
-  const text = name.trim()
-    ? iconWarning(name)
-    : `icono vacío; se verá como ${FALLBACK_ICON}. Usa un nombre de Lucide como "arrow-right".`;
-  if (!text) return;
-  ctx.warnedIcons.add(name);
-  ctx.warnings.push(`op[${ctx.opIndex}] · ${text}`);
+/**
+ * Un icono por revisar (spec 033 · D7). `target` es el id del nodo o `instancia/capa` del override; `name` falta
+ * cuando el parche solo cambia `iconSet` (el nombre sale del nodo resultante).
+ */
+interface IconCheck {
+  opIndex: number;
+  name?: string;
+  set?: IconSetId;
+  target: string;
 }
 
-/** Revisa `icon` de un parche de props y de sus `overrides` de instancia. */
-function checkPatchIcons(ctx: Ctx, patch: Record<string, unknown> | undefined) {
+/** Encola los iconos de un parche de props (y de sus `overrides`) aplicado a `target`. */
+function checkPatchIcons(ctx: Ctx, patch: Record<string, unknown> | undefined, target: string) {
   if (!patch) return;
-  warnIcon(ctx, patch.icon);
+  queueIcon(ctx, patch, target);
   const overrides = patch.overrides;
   if (overrides && typeof overrides === "object") {
-    for (const sub of Object.values(overrides as Record<string, Record<string, unknown> | null>)) {
-      if (sub && typeof sub === "object") warnIcon(ctx, sub.icon);
+    for (const [key, sub] of Object.entries(overrides as Record<string, Record<string, unknown> | null>)) {
+      if (sub && typeof sub === "object") queueIcon(ctx, sub, `${target}/${key}`);
     }
   }
 }
 
-function checkInputIcons(ctx: Ctx, input: NodeInput) {
-  checkPatchIcons(ctx, input as unknown as Record<string, unknown>);
-  for (const c of input.children ?? []) checkInputIcons(ctx, c);
+function queueIcon(ctx: Ctx, patch: Record<string, unknown>, target: string) {
+  const hasIcon = Object.hasOwn(patch, "icon") && patch.icon !== null;
+  const hasSet = Object.hasOwn(patch, "iconSet");
+  if (!hasIcon && !hasSet) return;
+  ctx.iconChecks.push({
+    opIndex: ctx.opIndex,
+    name: hasIcon ? (patch.icon as string) : undefined,
+    // `iconSet: null` quita la clave: vuelve a Lucide.
+    set: hasSet ? (isIconSet(patch.iconSet) ? patch.iconSet : "lucide") : undefined,
+    target,
+  });
+}
+
+/** Encola los iconos de un nodo recién creado y de su subárbol. */
+function checkNodeIcons(ctx: Ctx, node: JavNode) {
+  walk([node], (n) => {
+    checkPatchIcons(ctx, n as unknown as Record<string, unknown>, n.id);
+  });
+}
+
+/**
+ * Familia efectiva: la del parche; si no trae, la del nodo resultante (en un override, la capa de la instancia
+ * expandida, que ya combina override y componente). Un aviso por familia y nombre en el lote.
+ */
+function warnIcons(doc: JavDocument, ctx: Ctx) {
+  const warned = new Set<string>();
+  for (const check of ctx.iconChecks) {
+    const node = check.set && check.name !== undefined ? null : findResolved(doc, check.target);
+    const set = check.set ?? iconSetOf(node ?? {});
+    const name = check.name ?? node?.icon;
+    // `$variable`: se resuelve al renderizar; no se puede comprobar aquí.
+    if (typeof name !== "string" || name.startsWith("$")) continue;
+    const key = `${set}\n${name}`;
+    if (warned.has(key)) continue;
+    const text = name.trim() ? iconWarning(name, set) : emptyIconWarning(set);
+    if (!text) continue;
+    warned.add(key);
+    ctx.warnings.push(`op[${check.opIndex}] · ${text}`);
+  }
 }
 
 // ---------- Creación y clonación ----------
@@ -596,12 +634,11 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
   delete copy.reusable;
   if (props) {
     assertGroupProps(copy, props, `${where}props`);
-    checkPatchIcons(ctx, props);
+    checkPatchIcons(ctx, props, copy.id);
     applyProps(copy, props);
   }
   if (spec.as) bind(ctx, spec.as, copy.id);
   for (const { key, target, patch } of patches) {
-    checkPatchIcons(ctx, patch);
     let bound: string;
     if (target.kind === "node") {
       const copyId = map.get(target.id)!;
@@ -616,6 +653,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
       patchOverride(inst, target.child, patch);
       bound = `${instId}/${target.child}`;
     }
+    checkPatchIcons(ctx, patch, bound);
     if (spec.as) bind(ctx, `${spec.as}.${key.startsWith("@") ? key.slice(1) : key}`, bound);
   }
   dropOrphanCopies(doc, copy);
@@ -687,10 +725,10 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
     case "insert": {
       const input = parseNodeInput(op.node);
       if (op.as) input.as = op.as;
-      checkInputIcons(ctx, input);
       const container = containerOf(doc, ctx, op.parent, op.page, () => defaultPage(doc, ctx));
       const { list, node: parent, page } = container;
       const node = materialize(doc, ctx, input);
+      checkNodeIcons(ctx, node);
       assignSlot(doc, container, node, false);
       insertAt(list, node, containerIndex(container, op.index));
       ctx.entries.push({ index, op: "insert", parent: label(doc, parent), page: pageLabel(page), created: [node.id], nodes: countNodes(node) });
@@ -699,7 +737,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
     case "update": {
       const id = ref(ctx, op.id);
       const props = parseUpdateProps(op.props);
-      checkPatchIcons(ctx, props);
+      checkPatchIcons(ctx, props, id);
       const keys = Object.keys(props);
       const found = locate(doc, id);
       if (found) {
@@ -733,7 +771,6 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const previous = labelOf(found.node, doc);
       const input = parseNodeInput(op.node);
       if (op.as) input.as = op.as;
-      checkInputIcons(ctx, input);
       // Los ids del subárbol anterior quedan libres para el nuevo.
       walk([found.node], (n) => {
         ctx.taken.delete(n.id);
@@ -742,6 +779,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       // Sustituir contenido de un slot (spec 030): el nuevo sigue en el mismo slot si no dice otro.
       if (found.parent?.type === "instance" && input.slotOf === undefined && found.node.slotOf !== undefined) input.slotOf = found.node.slotOf;
       const node = materialize(doc, ctx, input);
+      checkNodeIcons(ctx, node);
       found.siblings[found.index] = node;
       ctx.entries.push({ index, op: "replace", target: previous, parent: label(doc, found.parent), page: pageLabel(found.page), created: [node.id], nodes: countNodes(node) });
       return;

@@ -147,6 +147,8 @@ export const READ_TOOLS = [
   // Spec 032 · D11/S10: solo nombres, ids, recuentos y estado de vínculos (nada que no den ya
   // `jav_list_documents` + `jav_get_state`). También para el Crítico y los turnos de plan.
   "jav_list_libraries",
+  // Spec 033 · D12: solo nombres de iconos del catálogo (no lee ni escribe nada del usuario).
+  "jav_list_icons",
 ];
 // `jav_import_svg` (spec 023 · D5) escribe: es un `insert` por el mismo `batch`, nunca va en READ_TOOLS.
 // `jav_library` y `jav_copy_nodes` (spec 032 · D11) escriben en el documento: diseño, nunca en READ_TOOLS.

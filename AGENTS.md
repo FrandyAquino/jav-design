@@ -15,7 +15,9 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npm run desktop` / `desktop:build` | App de Electron en local / `.app` firmada ad-hoc en `release/`. |
 | `npx tsx scripts/ui-shots.ts --states a,b` | Capturas del editor con servidor y documentos aislados (`.factory/shots/`). |
 | `npx tsx scripts/smoke-mcp.ts` | Prueba de punta a punta del MCP con servidor y Chrome aislados. |
-| `npx tsx scripts/check-react-export.ts` | Compila de verdad (tsc + Vite + Tailwind v4) la exportación React de variantes y propiedades (spec 031); `--keep` conserva el proyecto temporal. |
+| `npx tsx scripts/check-react-export.ts` | Compila de verdad (tsc + Vite + Tailwind v4) la exportación React de variantes y propiedades (spec 031), una pantalla con iconos de las tres familias y las demos de Folio, Pulso y Brote (spec 033); `--keep` conserva el proyecto temporal. |
+| `npx tsx scripts/gen-icon-sets.ts` | Regenera los datos de trazado de Lucide, Material Symbols y Phosphor en `src/core/render/iconsets/` (lee solo `node_modules`, sin red; falla si se pasa un tope). |
+| `npx tsx scripts/check-bundle.ts [--json]` | `vite build` real y topes de peso del bundle del editor (spec 033 · D5). |
 | `npx tsx scripts/factory.ts <comando>` | Orquestador de `/jav-factory`: trabajos, recibos, gates (`docs/jav-factory/README.md`). `dashboard --open`: panel HTML local. |
 | `npx tsx scripts/factory-eval.ts [--live]` | Evaluación de la fábrica: 12 controles de seguridad; `--live` mide a los revisores con defectos sembrados. |
 | `npx tsx scripts/gen-lucide-icons.ts` | Regenera `src/core/render/lucideIcons.gen.ts` al actualizar lucide-react. |
@@ -37,7 +39,7 @@ src/
   core/        Dominio puro (sin Node, DOM ni React). Lo comparten servidor y editor.
     model/       Tipos .jav, esquema zod, árbol, páginas, ids, clonado, validadores (safe.ts), slots de componentes (slots.ts), variantes y propiedades de componente (`componentVariants.ts`, `componentProps.ts`, spec 031).
     operations/  applyOps (lotes atómicos), edición (pegar, agrupar, alinear), informe de lotes, delta de documento y puntos de control (`revert.ts`: `recordCommit`/`planRevert`, deshacer solo lo de un agente).
-    render/      nodeStyle (CSS), resolución de instancias y variables, iconos Lucide.
+    render/      nodeStyle (CSS), resolución de instancias y variables, iconos (spec 033: `iconSets.ts` con Lucide, Material Symbols y Phosphor; datos en `iconsets/`, fragmentos solo por `import()`).
                  Spec 023: importar SVG (`model/svgXml.ts` tokenizador, `model/svgGeometry.ts` matrices y formas, `operations/svgImport.ts` + `svgStyle.ts` conversión), recorte (`model/crop.ts`) y máscaras (`model/mask.ts`, `operations/mask.ts`, `render/mask.ts`).
     compress/    Spec 026: descompresión propia y acotada en TS puro: `inflate.ts` (deflate en bruto y zlib) y `zstd.ts` (sin diccionarios); errores `DecompressError`.
     figma/       Spec 026: leer Figma. `zip.ts` (ZIP mínimo), `kiwi.ts` (Kiwi genérico guiado por el esquema del archivo), `figArchive.ts` (`.fig` ZIP o `fig-kiwi` en bruto, `sniffFig`, motivos `FIG_ERRORS`), `figClipboard.ts` (`text/html` copiado en Figma), `figTypes.ts` (contrato y `Warnings` con su copy), `figTree.ts`/`figTransform.ts`/`figComponents.ts`/`figPaints.ts`/`figText.ts`/`figGeometry.ts` y `figConvert.ts` (`figToDocument`, `figToPasteNode`, topes `FIG_CONVERT_LIMITS`).
@@ -156,6 +158,7 @@ Tercer modo de grupo, `variants` (2…6 Diseñadores): el contenedor de cada age
 - Copia documentos con `cloneDocumentData` (no duplica las cadenas de imágenes del historial).
 - Sincronización: `doc:subscribe` (protocol 1) → `doc:delta` con revisiones; un desajuste pide `doc:resync`. Los deltas son datos autoritativos, no ops.
 - Cambios en `core/export/exportReact.ts`: compílalo de verdad (Vite + Tailwind v4) y compáralo con `jav_screenshot`.
+- Iconos (spec 033): `iconSet` (`lucide` por defecto, `material`, `phosphor`) en el nodo `icon`. Los exportadores son síncronos y reciben un `IconResolver` (`preloadIconGlyphs(iconRefsIn(doc, raíces))`) para Material y Phosphor; sin él lanzan «faltan los trazados…». Solo Lucide: salida byte a byte la de siempre (`legacy-exports.json`). React: Lucide de `lucide-react`, Phosphor de `@phosphor-icons/react` (`<Pascal>Icon`), Material como función en línea; HTML: `<svg>` en línea con atribución en `<head>`. El servidor llama a `ensureIconCatalogs()` antes de `batch` (avisos de D7) y `jav_list_icons` (`listIcons`) busca nombres. `@phosphor-icons/*` y `@material-symbols/*` son devDependencies: nunca en el editor ni el servidor.
 
 ## Seguridad (no negociable)
 

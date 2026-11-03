@@ -28,8 +28,9 @@ Alias: "as":"card" en una op permite usar "@card" como id en ops posteriores del
 Con "as" en duplicate/repeat también se crea "@as.<clave>" por cada clave de overrides (p. ej. "@t2.Cita").
 
 Respuesta: summary (una frase por op), created (árbol de lo creado: id · tipo «nombre» @alias), bindings (alias → id),
-changed (ids tocados) y warnings. Un icono que no existe en Lucide no hace fallar el lote: se ve como circle-question-mark
-y warnings trae parecidos. Lucide no tiene logotipos de marcas (chrome, github, twitter…): usa una imagen o un texto.
+changed (ids tocados) y warnings. Un icono que no existe en su familia no hace fallar el lote: se ve como el de reserva
+(circle-question-mark, help o question) y warnings trae parecidos o la familia donde sí existe.
+Lucide no tiene logotipos de marcas (chrome, github, twitter…): usa una imagen o un texto.
 
 Tipos de nodo: frame, group, rect, ellipse, text, image, icon, instance, path, polygon, star.
 group: contenedor sin caja propia: {"type":"group","name":"Logo","x":40,"y":40,"children":[…]} con hijos colocados con x/y
@@ -69,7 +70,7 @@ textDecoration "underline"|"line-through", textTransform "uppercase"|"lowercase"
 alto automático: width número o "fill" y height "hug"; fijo: los dos números. Busca fuentes con jav_list_fonts; guía: jav_get_guidelines("typography").
 Usa tokens de tipografía: fontSize "$jav.text.size.h2", fontWeight "$jav.text.weight.bold", lineHeight "$jav.text.leading.tight",
 letterSpacing "$jav.text.tracking.tight" (shadcn: "$text.size.h2", "$text.weight.semibold", "$text.leading.normal", "$text.tracking.h2").
-Image: src (URL, data URI o "attachment:<id>" de una imagen adjunta en el chat), fit (cover|contain|stretch). Icon: icon (nombre Lucide en kebab-case, p. ej. "arrow-right"), color.
+Image: src (URL, data URI o "attachment:<id>" de una imagen adjunta en el chat), fit (cover|contain|stretch). Icon: icon (nombre de su familia) e iconSet: "lucide" (por defecto; kebab-case, "arrow-right"), "material" (Material Symbols Outlined; snake_case, "arrow_forward") o "phosphor" (Phosphor Regular; kebab-case, "arrow-right"); color. Búscalos con jav_list_icons.
 Componentes: frame con "reusable": true. Instancia: {"type":"instance","ref":"<idComponente>","overrides":{"<idHijo>":{...}}}.
 Un componente sirve en todas las páginas: la instancia puede estar en «Pantallas» y el componente en «Componentes».
 Slots: un frame vacío dentro de un componente con "slot": {} (o {"suggested":["idComponente"]}) es un hueco que rellena cada instancia; insert/move con parent "<idInstancia>/<idSlot>" (index dentro del slot). El contenido son capas normales con sus ids (slotOf lo pone el servidor). Guía: jav_get_guidelines("components").
@@ -220,7 +221,7 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   leading relaxed; cuerpo body o lg; etiquetas eyebrow semibold con tracking wide. Si faltan en el documento, créalos con jav_set_variables.
 - Encabezado de sección: instancia de jav-section-heading (hijos jav-sechead-eyebrow, jav-sechead-title, jav-sechead-description).
 - Radios: $jav.radius.sm (8) en botones, $jav.radius.md (14) en tarjetas, $jav.radius.lg (22) en contenedores grandes.
-- Iconos Lucide de 16–20 px, del mismo color que el texto que acompañan.
+- Iconos de una sola familia por diseño, de 16–20 px, del mismo color que el texto que acompañan.
 - Usa el violeta en una sola acción principal por pantalla.`,
 
   kits: `# Kits de componentes
@@ -277,6 +278,23 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un único c
   "arc-ai-plus" (más IA; trae también "arc-ai") y "arc-special" (dock, cristal, efectos y mascotas como fotograma fijo).
   Busca un componente concreto con jav_search_nodes tras importar el kit. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
   Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
+- folio (editorial, iconos Phosphor): ids fo-*, variables $fo.*: colores $fo.{paper, surface, ink, muted, line, accent, on-accent,
+  accent-soft, olive, danger}; radios $fo.radius.{sm 3, md 6, lg 10}; fuentes $fo.font.{display Fraunces, body Instrument Sans};
+  $fo.text.size.*, $fo.text.leading.*, $fo.text.tracking.*, $fo.space.{1…7}; sin sombras. Conjuntos de variantes fo-button-set
+  (variante primario/secundario/enlace × tamano sm/md; props etiqueta, conIcono, icono), fo-tag-set, fo-field-set, fo-notice-set;
+  componentes fo-article-card, fo-quote, fo-byline, fo-section-heading, fo-nav, fo-subscribe, fo-pagination, fo-footer y
+  fo-icon-{arrow, bookmark, share, search, user, quote}. Demo fo-demo.
+- pulso (técnico y denso, iconos Material Symbols): ids pu-*, variables $pu.*: colores $pu.{bg, surface, surface-2, fg, muted, line,
+  accent, on-accent, ok, warn, err, info}, sombra $pu.shadow; radios $pu.radius.{xs 2, sm 4, md 6}; fuentes $pu.font.{ui Space Grotesk,
+  mono JetBrains Mono}; $pu.text.size.*, $pu.space.{1…6}. Conjuntos pu-button-set (variante solido/contorno/fantasma × tamano sm/md),
+  pu-status-set, pu-switch-set, pu-tab-set, pu-nav-item-set; componentes pu-metric, pu-search, pu-table-head, pu-service-row,
+  pu-log-line, pu-kbd, pu-toast, pu-section-heading y pu-icon-{rocket, play, undo, search, more, terminal, chart, server, check}. Demo pu-demo.
+- brote (amable, móvil, iconos Lucide): ids br-*, variables $br.*: colores $br.{bg, surface, fg, muted, line, primary, on-primary,
+  primary-soft, peach, on-peach, sun, danger}, sombra $br.shadow; radios $br.radius.{md 12, lg 20, pill}; fuentes
+  $br.font.{display Bricolage Grotesque, body Figtree}; $br.text.size.*, $br.space.{1…6}. Conjuntos br-button-set (variante
+  primario/suave/contorno × tamano md/lg), br-chip-set, br-check-set, br-step-set; componentes br-habit-card, br-progress, br-field,
+  br-greeting, br-badge, br-empty, br-tabbar, br-section-heading y br-icon-{arrow, heart, sparkles, home, calendar, user, check, leaf}. Demo br-demo.
+- Folio, Pulso y Brote: cambia variante con setInstance ({"variant":{"variante":"secundario"},"props":{"etiqueta":"Leer"}}).
 - jav: variables $jav.* (incluidas $jav.text.size.*, $jav.text.weight.*, $jav.text.leading.* y $jav.text.tracking.*) y componentes jav-button, jav-section-heading…
 - Construye pantallas con instancias del kit; así jav_export_react genera <ShadcnButtonDefault label="…" /> en vez de divs sueltos.
 - Para un diseño con estilo shadcn usa sus variables ($background, $foreground, $card, $text.size.*…) en lugar de las $jav.*.

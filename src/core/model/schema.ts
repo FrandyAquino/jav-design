@@ -379,6 +379,7 @@ export const propsShape = {
   src,
   fit: z.enum(["cover", "contain", "stretch"]),
   icon: ident("icono"),
+  iconSet: z.enum(["lucide", "material", "phosphor"], { message: 'iconSet inválido: usa "lucide", "material" o "phosphor"' }),
   reusable: z.boolean(),
   ref: nodeId("ref inválido"),
   // Los overrides se validan con las mismas reglas que las props (ver OverridePatchSchema).

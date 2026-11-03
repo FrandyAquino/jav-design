@@ -4,6 +4,9 @@ export type Size = number | "fill" | "hug";
 /** Número literal o referencia a variable (`$jav.space.md`). */
 export type NumValue = number | string;
 
+/** Spec 033 · familias de iconos. */
+export type IconSetId = "lucide" | "material" | "phosphor";
+
 export type NodeType = "frame" | "group" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance" | "path" | "polygon" | "star";
 
 /** Punto de un subtrayecto, en las coordenadas de `viewBox`. Manejadores relativos al punto. */
@@ -209,6 +212,8 @@ export interface NodeProps {
   src?: string;
   fit?: ImageFit;
   icon?: string;
+  /** Spec 033 · familia del icono. Ausente = "lucide". */
+  iconSet?: IconSetId;
   reusable?: boolean;
   ref?: string;
   overrides?: Record<string, Partial<NodeProps>>;

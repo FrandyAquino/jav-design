@@ -14204,6 +14204,375 @@ function states031(): Record<string, ShotState> {
 Object.assign(STATES, states031());
 Object.assign(STATES, states032());
 
+// ——— Spec 033 · familias de iconos y kits propios (T3) ———
+// Siembran por RPC en y = 46 000 con el prefijo `shot-ico` y limpian al salir. Los `kit-*` crean un documento aislado
+// por estado (`shot-ico-kit-*`), importan el kit con su demo y lo borran al terminar.
+
+const ICO = "shot-ico";
+const ICO_Y = 46000;
+const ICO_FRAME = `${ICO}-canvas`;
+const ICO_ROWS: { set: "lucide" | "material" | "phosphor"; label: string; icons: string[] }[] = [
+  { set: "lucide", label: "Lucide", icons: ["house", "search", "settings", "user", "heart", "star", "bell", "trash-2"] },
+  { set: "material", label: "Material", icons: ["home", "search", "settings", "person", "favorite", "star", "notifications", "delete"] },
+  { set: "phosphor", label: "Phosphor", icons: ["house", "magnifying-glass", "gear", "user", "heart", "star", "bell", "trash"] },
+];
+let ico033Seeded: string[] = [];
+
+function ico033CanvasNode(): Record<string, unknown> {
+  return {
+    id: ICO_FRAME, type: "frame", name: "Iconos · tres familias", x: 0, y: ICO_Y, width: "hug", height: "hug", layout: "vertical", gap: 16, padding: 24, radius: 12, fill: "#ffffff",
+    children: ICO_ROWS.map((row) => ({
+      id: `${ICO}-row-${row.set}`, type: "frame", name: row.label, width: "hug", height: "hug", layout: "horizontal", gap: 16, align: "center",
+      children: [
+        { id: `${ICO}-label-${row.set}`, type: "text", name: "Familia", text: row.label, width: 80, fontSize: 12, fontWeight: 600, color: "#52525b" },
+        ...row.icons.map((icon, i) => ({ id: `${ICO}-${row.set}-${i}`, type: "icon", name: icon, icon, ...(row.set === "lucide" ? {} : { iconSet: row.set }), width: 24, height: 24, color: "#18181b" })),
+      ],
+    })),
+  };
+}
+
+async function ico033Drop() {
+  // Uno a uno: un id que no existe no debe impedir borrar los demás.
+  for (const id of new Set([...ico033Seeded, ICO_FRAME, `${ICO}-missing`])) await rpc("batch", { ops: [{ op: "delete", id }] }).catch(() => undefined);
+  ico033Seeded = [];
+}
+
+/** Siembra el frame de las tres filas (y, si se pide, un icono suelto) y lo encuadra con ⇧2. */
+async function ico033Seed(p: Page, extra: Record<string, unknown>[] = []) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await ico033Drop();
+  const roots = [ico033CanvasNode(), ...extra];
+  await rpc("batch", { ops: roots.map((node) => ({ op: "insert", node })) });
+  ico033Seeded = roots.map((n) => String(n.id));
+  await p.wait(2900); // deja pasar el resaltado de agente
+  for (const [i, id] of ico033Seeded.entries()) await selectLayer(p, id, [], i > 0);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+}
+
+async function ico033Close(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await ico033Drop();
+  // ⇧1: encuadra todo para que el siguiente estado no herede la cámara sobre un hueco.
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("!", "Digit1", 49, 8);
+  await p.tab("Capas");
+}
+
+/** Espera a que no quede ningún icono cargando dentro de `sel`. */
+async function ico033Settled(p: Page, sel: string, ms = 6000): Promise<boolean> {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (await p.eval<boolean>(`(() => { const r = document.querySelector(${JSON.stringify(sel)}); return !!r && !r.querySelector("[data-jav-icon-pending]") && !r.querySelector('[aria-busy="true"]'); })()`)) return true;
+    await p.wait(150);
+  }
+  return false;
+}
+
+/** Abre Librerías con la sección Iconos desplegada, la familia `set` y la búsqueda `q`. */
+async function ico033Picker(p: Page, set: string, q: string, narrow = false) {
+  await p.eval(`(localStorage.setItem("jav.icons.set", ${JSON.stringify(set)}), localStorage.setItem("jav.libraries.open", JSON.stringify({ components: false, shared: false, kits: false, icons: true })), ${narrow ? `localStorage.setItem("jav.panel.layers", "200")` : "0"}, true)`);
+  await p.reload();
+  await p.tab("Librerías");
+  await setSearch(p, q);
+  await p.wait(900); // catálogos y fragmentos por import()
+  await ico033Settled(p, '[aria-controls="lib-section-icons"]', 200);
+  await p.eval(`document.querySelector('[aria-controls="lib-section-icons"]')?.closest("section")?.scrollIntoView({ block: "start" })`);
+  await ico033Settled(p, "#lib-section-icons");
+}
+
+async function ico033PickerClose(p: Page) {
+  await setSearch(p, "");
+  await p.eval(`(localStorage.removeItem("jav.icons.set"), localStorage.removeItem("jav.libraries.open"), localStorage.removeItem("jav.panel.layers"), true)`);
+  await p.reload();
+  await backToLayers(p);
+}
+
+const ico033Segmented = (p: Page, label: string) =>
+  p.eval<{ checked: string; options: string[]; tips: string[] } | null>(`(() => {
+    const g = document.querySelector('[role="radiogroup"][aria-label=${JSON.stringify(label)}]');
+    if (!g) return null;
+    const radios = [...g.querySelectorAll('[role="radio"]')];
+    return { checked: radios.find((r) => r.getAttribute("aria-checked") === "true")?.textContent.trim() ?? "", options: radios.map((r) => r.textContent.trim()), tips: radios.map((r) => r.getAttribute("data-tip") ?? "") };
+  })()`);
+
+/** Documento nuevo con el kit y su demo; encuadra la demo (`theme` oscuro si se pide) y devuelve el id del documento. */
+async function kit033Open(p: Page, kit: string, demo: string, dark = false): Promise<string> {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  const { id } = await rpc<{ id: string }>("createDocument", { name: `shot-ico-kit-${kit}` });
+  await rpc("importKit", { kit, includeDemo: true });
+  if (dark) await rpc("batch", { ops: [{ op: "update", id: demo, props: { theme: { modo: "oscuro" } } }] });
+  await p.reload();
+  const t0 = Date.now();
+  while (Date.now() - t0 < 8000 && !(await p.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id="${demo}"]')`))) await p.wait(200);
+  await selectLayer(p, demo);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(500);
+  await ico033Settled(p, `[data-jav-world] [data-jav-id="${demo}"]`, 8000);
+  await p.wait(600); // fuentes de Google
+  return id;
+}
+
+async function kit033Close(p: Page) {
+  const fs = await import("node:fs");
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  const { documents } = await rpc<{ documents: { id: string; name?: string }[] }>("listDocuments", {});
+  const home = documents.find((d) => d.id === "jav-starter") ?? documents.find((d) => !(d.name ?? d.id).startsWith("shot-ico-kit-"));
+  if (home) await rpc("openDocument", { id: home.id });
+  await p.wait(1200); // guardados pendientes antes de borrar los archivos
+  const mine = new Set(documents.filter((d) => (d.name ?? "").startsWith("shot-ico-kit-") || d.id.startsWith("shot-ico-kit-")).map((d) => d.id));
+  for (const f of fs.readdirSync(docs)) if (mine.has(f.replace(/\.jav$/, "")) || f.startsWith("shot-ico-kit-")) fs.rmSync(join(docs, f), { force: true });
+  await p.reload();
+  await p.tab("Capas");
+}
+
+function kit033State(kit: string, prefix: string, dark: boolean): ShotState {
+  const demo = `${prefix}demo`;
+  return {
+    about: `Spec 033 · documento desde el kit «${kit}» con su demo encuadrada en ${dark ? "Oscuro (theme modo: oscuro en la demo)" : "Claro"}`,
+    timeout: 90_000,
+    run: async (p) => {
+      const NAME = `kit-${kit}${dark ? "-dark" : ""}`;
+      await kit033Open(p, kit, demo, dark);
+      const info = await p.eval<{ w: number; h: number; icons: number; pending: number } | null>(`(() => {
+        const el = document.querySelector('[data-jav-world] [data-jav-id="${demo}"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { w: r.width, h: r.height, icons: el.querySelectorAll("svg path").length, pending: el.querySelectorAll("[data-jav-icon-pending]").length };
+      })()`);
+      expect(NAME, !!info && info.w > 0 && info.h > 0, `la demo ${demo} no se pinta: ${JSON.stringify(info)}`);
+      expect(NAME, !!info && info.pending === 0, `iconos aún cargando en la demo: ${JSON.stringify(info)}`);
+      notes[NAME] = `demo ${demo}: ${JSON.stringify(info)}`;
+    },
+    after: kit033Close,
+  };
+}
+
+function states033(): Record<string, ShotState> {
+  return {
+    "icons-picker": {
+      about: "Spec 033 · Librerías › Iconos con la familia Material y la búsqueda «arrow»; puntero sobre la primera celda (pista `nombre · Material`)",
+      run: async (p) => {
+        const NAME = "icons-picker";
+        await ico033Picker(p, "material", "arrow");
+        const seg = await ico033Segmented(p, "Familia de iconos");
+        expect(NAME, seg?.checked === "Material" && seg.options.join("|") === "Lucide|Material|Phosphor", `segmentado: ${JSON.stringify(seg)}`);
+        expect(NAME, seg?.tips.join("|") === "Lucide 1.62.0 · ISC|Material Symbols Outlined 0.48.0 · Apache-2.0|Phosphor Regular 2.1.1 · MIT", `tooltips: ${JSON.stringify(seg?.tips)}`);
+        const cells = await p.eval<string[]>(`[...document.querySelectorAll('[role="listbox"][aria-label="Iconos"] [role="option"]')].map((c) => c.getAttribute("aria-label"))`);
+        expect(NAME, cells.length > 0 && cells.every((c) => c.endsWith(" de Material Symbols")), `celdas: ${cells.slice(0, 3).join(", ")} (${cells.length})`);
+        const count = await p.eval<string>(`document.querySelector('[aria-controls="lib-section-icons"] .tabular-nums')?.textContent ?? ""`);
+        expect(NAME, Number(count) >= cells.length, `contador de la sección «${count}» con ${cells.length} celdas`);
+        await p.hover('[role="listbox"][aria-label="Iconos"] [role="option"]');
+        await p.wait(200);
+        const hint = await p.eval<string>(`document.querySelector('[role="listbox"][aria-label="Iconos"]')?.nextElementSibling?.textContent ?? ""`);
+        expect(NAME, / · Material$/.test(hint), `pista «${hint}»`);
+        notes[NAME] = `${count} de Material con «arrow»; pista «${hint}»`;
+      },
+      after: async (p) => {
+        await p.move(4, 4);
+        await ico033PickerClose(p);
+      },
+    },
+    "icons-picker-phosphor": {
+      about: "Spec 033 · Librerías › Iconos con la familia Phosphor, sin búsqueda (primera página de 96)",
+      run: async (p) => {
+        const NAME = "icons-picker-phosphor";
+        await ico033Picker(p, "phosphor", "");
+        const seg = await ico033Segmented(p, "Familia de iconos");
+        expect(NAME, seg?.checked === "Phosphor", `segmentado: ${JSON.stringify(seg)}`);
+        const r = await p.eval<{ cells: number; painted: number; more: string }>(`(() => {
+          const cells = [...document.querySelectorAll('[role="listbox"][aria-label="Iconos"] [role="option"]')];
+          return { cells: cells.length, painted: cells.filter((c) => c.querySelector("svg path")).length, more: [...document.querySelectorAll("#lib-section-icons button")].find((b) => b.textContent.startsWith("Mostrar más"))?.textContent ?? "" };
+        })()`);
+        expect(NAME, r.cells === 96 && r.painted === 96 && /^Mostrar más \(\d+ restantes\)$/.test(r.more), `primera página: ${JSON.stringify(r)}`);
+        notes[NAME] = JSON.stringify(r);
+      },
+      after: ico033PickerClose,
+    },
+    "icons-picker-other": {
+      about: "Spec 033 · familia Lucide con la búsqueda «rocket launch»: «Sin coincidencias en Lucide.» y los botones de las otras familias",
+      run: async (p) => {
+        const NAME = "icons-picker-other";
+        await ico033Picker(p, "lucide", "rocket launch");
+        const text = await p.eval<string>(`document.querySelector("#lib-section-icons")?.innerText ?? ""`);
+        expect(NAME, text.includes("Sin coincidencias en Lucide.") && text.includes("En Material: 1") && text.includes("En Phosphor: 1"), `texto: «${text}»`);
+        const tips = await p.eval<string[]>(`[...document.querySelectorAll("#lib-section-icons button[data-tip]")].map((b) => b.getAttribute("data-tip"))`);
+        expect(NAME, tips.includes("Ver en Material") && tips.includes("Ver en Phosphor"), `botones: ${JSON.stringify(tips)}`);
+        const nothing = await p.eval<boolean>(`document.body.innerText.includes("Nada coincide con")`);
+        expect(NAME, !nothing, "el panel dice «Nada coincide» con resultados en otras familias");
+        notes[NAME] = text.replace(/\s+/g, " ").trim();
+      },
+      after: ico033PickerClose,
+    },
+    "icons-picker-narrow": {
+      about: "Spec 033 · columna izquierda a 200 px con la familia Material: el segmentado ocupa el ancho, sin scroll horizontal",
+      run: async (p) => {
+        const NAME = "icons-picker-narrow";
+        await ico033Picker(p, "material", "", true);
+        const r = await p.eval<{ seg: number; col: number; overflow: boolean; clipped: string[] } | null>(`(() => {
+          const g = document.querySelector('[role="radiogroup"][aria-label="Familia de iconos"]');
+          const col = document.querySelector("#lib-section-icons");
+          if (!g || !col) return null;
+          const sc = col.closest(".overflow-y-auto");
+          return { seg: g.getBoundingClientRect().width, col: col.getBoundingClientRect().width, overflow: !!sc && sc.scrollWidth > sc.clientWidth, clipped: [...g.querySelectorAll('[role="radio"]')].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent) };
+        })()`);
+        expect(NAME, !!r && !r.overflow && r.clipped.length === 0 && r.seg >= r.col - 24 - 1, `a 200 px: ${JSON.stringify(r)}`);
+        notes[NAME] = JSON.stringify(r);
+      },
+      after: ico033PickerClose,
+    },
+    "icons-canvas": {
+      about: "Spec 033 · frame con tres filas (Lucide, Material, Phosphor) de 8 conceptos a 24 px, en Claro",
+      run: async (p) => {
+        const NAME = "icons-canvas";
+        await ico033Seed(p);
+        const ok = await ico033Settled(p, `[data-jav-world] [data-jav-id="${ICO_FRAME}"]`);
+        expect(NAME, ok, "quedan iconos cargando en el canvas");
+        const rows = await p.eval<{ set: string; svgs: number; fill: string[]; stroke: string[]; vb: string[] }[]>(`${JSON.stringify(ICO_ROWS.map((r) => r.set))}.map((set) => {
+          const icons = [...Array(8).keys()].map((i) => document.querySelector('[data-jav-world] [data-jav-id="${ICO}-' + set + '-' + i + '"] svg'));
+          const ok = icons.filter(Boolean);
+          return { set, svgs: ok.length, fill: [...new Set(ok.map((s) => s.getAttribute("fill")))], stroke: [...new Set(ok.map((s) => s.getAttribute("stroke-width") ?? ""))], vb: [...new Set(ok.map((s) => s.getAttribute("viewBox")))] };
+        })`);
+        const want = { lucide: { fill: "none", vb: "0 0 24 24" }, material: { fill: "currentColor", vb: "0 -960 960 960" }, phosphor: { fill: "currentColor", vb: "0 0 256 256" } } as const;
+        for (const r of rows) {
+          const w = want[r.set as keyof typeof want];
+          expect(NAME, r.svgs === 8 && r.fill.join() === w.fill && r.vb.join() === w.vb && (r.set !== "lucide" || r.stroke.join() === "2"), `fila ${r.set}: ${JSON.stringify(r)}`);
+        }
+        notes[NAME] = rows.map((r) => `${r.set} ${r.svgs}/8 ${r.vb.join()}`).join(" · ");
+      },
+      after: ico033Close,
+    },
+    "icons-inspector": {
+      about: "Spec 033 · icono Phosphor `house` seleccionado: Inspector › Icono con Familia en Phosphor, marcador y enlace de la familia",
+      run: async (p) => {
+        const NAME = "icons-inspector";
+        await ico033Seed(p);
+        const id = `${ICO}-phosphor-0`;
+        await selectLayer(p, id, [ICO_FRAME, `${ICO}-row-phosphor`]);
+        await p.tab("Diseño");
+        await p.wait(500);
+        const seg = await ico033Segmented(p, "Familia");
+        expect(NAME, seg?.checked === "Phosphor", `Familia: ${JSON.stringify(seg)}`);
+        const link = await p.eval<{ text: string; href: string } | null>(`(() => { const a = [...document.querySelectorAll("aside a")].find((x) => x.textContent.includes("Phosphor")); return a ? { text: a.textContent.trim(), href: a.getAttribute("href") } : null; })()`);
+        expect(NAME, link?.text === "Ver iconos Phosphor" && link.href === "https://phosphoricons.com", `enlace: ${JSON.stringify(link)}`);
+        const hint = await p.eval<boolean>(`!!document.querySelector('aside [role="status"]')?.textContent.includes("No está en")`);
+        expect(NAME, !hint, "pista de inexistente con un nombre que existe");
+        await p.eval(`document.querySelector('[role="radiogroup"][aria-label="Familia"]')?.closest("section")?.scrollIntoView({ block: "nearest" })`);
+        notes[NAME] = `Familia ${seg?.checked}; ${link?.text}`;
+      },
+      after: ico033Close,
+    },
+    "icons-inspector-missing": {
+      about: "Spec 033 · icono `magnifying-glass` con familia Material (no existe; sí en Phosphor): pista «No está en Material Symbols…» y la reserva `help` en el canvas",
+      run: async (p) => {
+        const NAME = "icons-inspector-missing";
+        const id = `${ICO}-missing`;
+        await ico033Seed(p, [{ id, type: "icon", name: "magnifying-glass", icon: "magnifying-glass", iconSet: "material", x: 640, y: ICO_Y, width: 48, height: 48, color: "#18181b" }]);
+        await selectLayer(p, id);
+        await p.tab("Diseño");
+        await p.wait(800);
+        const hint = await p.eval<string>(`document.querySelector('aside [role="status"]')?.textContent.trim() ?? ""`);
+        expect(NAME, hint === "No está en Material Symbols: se verá como «help».", `pista «${hint}»`);
+        const seg = await ico033Segmented(p, "Familia");
+        expect(NAME, seg?.checked === "Material", `Familia: ${JSON.stringify(seg)}`);
+        const placeholder = await p.eval<string>(`[...document.querySelectorAll("aside input")].filter((i) => i.value === "magnifying-glass").pop()?.placeholder ?? ""`);
+        expect(NAME, placeholder === "arrow_forward", `marcador «${placeholder}»`);
+        await p.eval(`document.querySelector('[role="radiogroup"][aria-label="Familia"]')?.closest("section")?.scrollIntoView({ block: "nearest" })`);
+        notes[NAME] = hint;
+      },
+      after: ico033Close,
+    },
+    "icons-export": {
+      about: "Spec 033 · la pantalla de `icons-canvas` exportada a React, compilada con buildReactProject (`-react`) y su jav_screenshot (`-canvas`)",
+      timeout: 240_000,
+      run: async (p) => {
+        const NAME = "icons-export";
+        await ico033Seed(p);
+        await ico033Settled(p, `[data-jav-world] [data-jav-id="${ICO_FRAME}"]`);
+        const { buildReactProject, reactProjectFiles, removeReactProject } = await import("./check-react-export.ts");
+        const exp = await rpc<{ name: string; tsx: string; css: string; themeFile: string; fonts: { googleHref: string | null } }>("exportReact", { id: ICO_FRAME });
+        expect(NAME, /from "lucide-react"/.test(exp.tsx) && /from "@phosphor-icons\/react"/.test(exp.tsx) && /function MaterialHome\(/.test(exp.tsx), "el TSX no trae lucide-react, @phosphor-icons/react y MaterialHome");
+        const files = reactProjectFiles(exp as never);
+        const t0 = Date.now();
+        const built = await buildReactProject(files);
+        const buildMs = Date.now() - t0;
+        try {
+          const react = await serveDist031(built.dist, (url) => reactBoxes031(url, `${NAME}-react`));
+          expect(NAME, !!react && react.kids.length === 3, `React pinta ${react?.kids.length ?? 0} filas`);
+          const shot = await shot16(NAME, { id: ICO_FRAME, context: 0 }, `${NAME}-canvas`);
+          const z = await zoomOf(p);
+          const canvas = await p.eval<{ w: number; h: number } | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${ICO_FRAME}"]')?.getBoundingClientRect(); return r ? { w: r.width / ${z}, h: r.height / ${z} } : null; })()`);
+          if (react && canvas) expect(NAME, Math.abs(react.root.w - canvas.w) <= 1 && Math.abs(react.root.h - canvas.h) <= 1, `caja React ${react.root.w}×${react.root.h} ≠ canvas ${canvas.w}×${canvas.h}`);
+          notes[NAME] = `tsc + vite build ${buildMs} ms; React ${react?.root.w}×${react?.root.h}, canvas ${canvas?.w}×${canvas?.h}; screenshot ${shot ? "ok" : "falló"}`;
+        } finally {
+          removeReactProject(built.dir);
+        }
+      },
+      after: ico033Close,
+    },
+    "kit-list": {
+      about: "Spec 033 · Librerías › Kits: Folio, Pulso y Brote justo después de shadcn/ui",
+      run: async (p) => {
+        const NAME = "kit-list";
+        await p.eval(`(localStorage.setItem("jav.libraries.open", JSON.stringify({ components: false, shared: false, kits: true, icons: false })), true)`);
+        await p.reload();
+        await p.tab("Librerías");
+        await setSearch(p, "");
+        await p.wait(400);
+        await p.eval(`document.querySelector('[aria-controls="lib-section-kits"]')?.closest("section")?.scrollIntoView({ block: "start" })`);
+        const text = await p.eval<string>(`document.querySelector("#lib-section-kits")?.innerText ?? ""`);
+        const at = (n: string) => text.indexOf(n);
+        expect(NAME, at("shadcn") >= 0 && at("shadcn") < at("Folio") && at("Folio") < at("Pulso") && at("Pulso") < at("Brote"), `orden de kits: «${text.slice(0, 400)}»`);
+        notes[NAME] = text.split("\n").filter(Boolean).slice(0, 12).join(" | ");
+      },
+      after: async (p) => {
+        await p.eval(`(localStorage.removeItem("jav.libraries.open"), true)`);
+        await p.reload();
+        await backToLayers(p);
+      },
+    },
+    "kit-folio": kit033State("folio", "fo-", false),
+    "kit-folio-dark": kit033State("folio", "fo-", true),
+    "kit-pulso": kit033State("pulso", "pu-", false),
+    "kit-pulso-dark": kit033State("pulso", "pu-", true),
+    "kit-brote": kit033State("brote", "br-", false),
+    "kit-brote-dark": kit033State("brote", "br-", true),
+    "kit-variants": {
+      about: "Spec 033 · instancia de «Folio/Botón» seleccionada en la demo de Folio: secciones Variante y Propiedades del inspector",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "kit-variants";
+        await kit033Open(p, "folio", "fo-demo");
+        // La primera instancia del conjunto «Folio/Botón» dentro de la demo.
+        const { nodes } = await rpc<{ nodes: { id: string; type: string; ref?: string; children?: unknown[] }[] }>("getNodes", { ids: ["fo-demo"], depth: 20 });
+        type N = { id: string; type: string; ref?: string; children?: N[] };
+        let found: { id: string; path: string[] } | null = null;
+        const visit = (n: N, path: string[]) => {
+          if (found) return;
+          if (n.type === "instance" && typeof n.ref === "string" && n.ref.startsWith("fo-button-")) found = { id: n.id, path };
+          else for (const c of n.children ?? []) visit(c, [...path, n.id]);
+        };
+        for (const n of nodes as N[]) visit(n, []);
+        if (!found) throw new Error("la demo de Folio no tiene instancias de fo-button-*");
+        const hit = found as { id: string; path: string[] };
+        await selectLayer(p, hit.id, hit.path);
+        await p.tab("Diseño");
+        await p.wait(500);
+        const titles = await sectionTitles(p);
+        expect(NAME, titles.includes("Variante") && titles.includes("Propiedades"), `secciones: ${JSON.stringify(titles)}`);
+        await p.eval(`[...document.querySelectorAll("aside section h3")].find((h) => h.textContent.trim() === "Variante")?.closest("section")?.scrollIntoView({ block: "nearest" })`);
+        notes[NAME] = `${hit.id}: ${titles.join(", ")}`;
+      },
+      after: kit033Close,
+    },
+  };
+}
+
+Object.assign(STATES, states033());
+
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];

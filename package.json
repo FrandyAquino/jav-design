@@ -28,6 +28,9 @@
     "zustand": "^5.0.16"
   },
   "devDependencies": {
+    "@material-symbols/svg-400": "0.48.0",
+    "@phosphor-icons/core": "2.1.1",
+    "@phosphor-icons/react": "2.1.10",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.6.5",
     "@types/react": "^19.3.0",

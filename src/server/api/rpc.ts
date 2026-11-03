@@ -34,6 +34,9 @@ import { createLibraryRpc } from "./libraryRpc.ts";
 import { libraryPageOf, linkOf } from "../../core/library/shared.ts";
 import { libraryStatus } from "../../core/library/sync.ts";
 import { LibraryIndex } from "../storage/libraries.ts";
+import { codeRoots } from "../../core/export/exportHtml.ts";
+import { iconRefsIn } from "../../core/render/iconRefs.ts";
+import { ensureIconCatalogs, ICON_SET_INFO, ICON_SETS, isIconSet, loadIconCatalog, preloadIconGlyphs, type IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
 
 /**
@@ -435,6 +438,53 @@ async function librariesState(doc: JavDocument, index: LibraryIndex) {
   return { extra, component, page };
 }
 
+/**
+ * Glifos de los iconos Material y Phosphor que pinta `roots` (spec 033 · D9), precargados para los exportadores
+ * síncronos. Solo Lucide: `undefined` (la exportación es la de siempre, byte a byte).
+ */
+async function iconResolverFor(doc: JavDocument, roots: readonly JavNode[]): Promise<IconResolver | undefined> {
+  const refs = iconRefsIn(doc, roots);
+  return refs.some((r) => r.set !== "lucide") ? preloadIconGlyphs(refs) : undefined;
+}
+
+/** Topes de `listIcons` (spec 033 · D12). */
+export const MAX_ICON_QUERY = 64;
+export const MAX_ICON_LIMIT = 100;
+const DEFAULT_ICON_LIMIT = 30;
+
+/**
+ * Iconos para agentes (solo lectura): busca por nombre en una familia o en las tres (hasta `limit` por familia;
+ * exacto > prefijo > contiene). `matches` cuenta todas las coincidencias de cada familia.
+ */
+export async function listIcons(p: Params) {
+  let query = "";
+  if (p.query !== undefined && p.query !== null) {
+    if (typeof p.query !== "string") throw new Error("query debe ser texto");
+    if (p.query.length > MAX_ICON_QUERY) throw new Error(`query demasiado larga (máx. ${MAX_ICON_QUERY} caracteres)`);
+    query = p.query;
+  }
+  let only: (typeof ICON_SETS)[number] | null = null;
+  if (p.set !== undefined && p.set !== null && p.set !== "") {
+    if (!isIconSet(p.set)) throw new Error(`familia inválida; usa una de: ${ICON_SETS.join(", ")}`);
+    only = p.set;
+  }
+  const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.min(Math.max(Math.round(p.limit), 1), MAX_ICON_LIMIT) : DEFAULT_ICON_LIMIT;
+  await ensureIconCatalogs();
+  const catalogs = await Promise.all(ICON_SETS.map((s) => loadIconCatalog(s)));
+  const sets: Record<string, unknown>[] = [];
+  const icons: { set: string; name: string }[] = [];
+  const matches: Record<string, number> = {};
+  for (const catalog of catalogs) {
+    const found = catalog.search(query, limit);
+    matches[catalog.set] = found.total;
+    if (only && catalog.set !== only) continue;
+    const info = ICON_SET_INFO[catalog.set];
+    sets.push({ id: info.id, name: info.name, style: info.style, version: info.version, license: info.license, naming: info.naming, example: info.example, fallback: info.fallback, total: catalog.names.length });
+    for (const name of found.names) icons.push({ set: catalog.set, name });
+  }
+  return { sets, icons, matches };
+}
+
 /** Rechazo de una escritura de un agente de grupo en otro documento (D4): la zona solo existe en el suyo. */
 export function otherDocumentMessage(agent: string, docName: string): string {
   return `${clip(shortName(agent)) || "El agente"} solo puede trabajar en «${clip(docName)}»: es el documento de su trabajo en paralelo.`;
@@ -693,6 +743,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       // Adjuntos antes de leer el documento: un error descarta el lote entero y la E/S
       // no queda entre la lectura y el commit.
       const ops = await resolveAttachmentSources(p.ops as Op[], attachments);
+      // Spec 033 · D7: con los catálogos de Material y Phosphor cargados, applyOps avisa de sus iconos inexistentes.
+      // Idempotente: solo cuesta la primera vez.
+      await ensureIconCatalogs();
       return exclusive(id, async () => {
         const before = await store.get(id);
         let doc = before;
@@ -907,8 +960,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       refuseReadOnly(p);
       const id = docId(p);
       const doc = await store.get(id);
-      if (typeof p.id === "string" && p.id) return { html: exportHtml(doc, { id: p.id }) };
-      return { html: exportHtml(doc, { page: pageFor(doc, id, p).id }) };
+      if (typeof p.id === "string" && p.id) {
+        const node = locate(doc, p.id)?.node;
+        return { html: exportHtml(doc, { id: p.id }, undefined, node ? await iconResolverFor(doc, [node]) : undefined) };
+      }
+      const page = pageFor(doc, id, p);
+      return { html: exportHtml(doc, { page: page.id }, undefined, await iconResolverFor(doc, page.children)) };
     },
 
     async exportReact(p) {
@@ -917,9 +974,17 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const doc = await store.get(id);
       const given = [p.id !== undefined, p.ids !== undefined, p.page !== undefined && p.page !== null].filter(Boolean).length;
       if (given > 1) throw new Error('usa solo uno de "id", "ids" o "page"');
-      if (p.ids !== undefined) return exportReactMany(doc, { ids: reactIds(p.ids) });
-      if (p.page !== undefined && p.page !== null) return exportReactMany(doc, { page: pageFor(doc, id, p).id });
-      return exportReact(doc, str(p.id, "id"));
+      const nodes = (ids: string[]) => ids.flatMap((n) => locate(doc, n)?.node ?? []);
+      if (p.ids !== undefined) {
+        const ids = reactIds(p.ids);
+        return exportReactMany(doc, { ids }, undefined, await iconResolverFor(doc, nodes(ids)));
+      }
+      if (p.page !== undefined && p.page !== null) {
+        const page = pageFor(doc, id, p);
+        return exportReactMany(doc, { page: page.id }, undefined, await iconResolverFor(doc, page.children));
+      }
+      const nodeId = str(p.id, "id");
+      return exportReact(doc, nodeId, undefined, await iconResolverFor(doc, nodes([nodeId])));
     },
 
     /** Código del panel Código (spec 028) para agentes: `ids` (≤ 50), `id` o `page` (por defecto la activa). */
@@ -938,7 +1003,19 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       if (p.ids !== undefined) target = { ids: reactIds(p.ids) };
       else if (p.id !== undefined) target = { ids: [str(p.id, "id")] };
       else target = { page: pageFor(doc, id, p).id };
-      return exportCode(doc, target, format, options);
+      // Raíces de lo exportado (los errores de destino los da exportCode con su texto de siempre).
+      let roots: JavNode[] = [];
+      try {
+        roots = codeRoots(doc, target).roots.map((r) => r.node);
+      } catch {
+        roots = [];
+      }
+      return exportCode(doc, target, format, options, await iconResolverFor(doc, roots));
+    },
+
+    /** Spec 033 · D12: `jav_list_icons` (solo lectura, sin documento). */
+    async listIcons(p) {
+      return listIcons(p);
     },
 
     async listKits() {

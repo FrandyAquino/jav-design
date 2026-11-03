@@ -1,6 +1,9 @@
 import { Check, Copy, TriangleAlert } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { exportCode, type CodeResult } from "../../../core/export/code.ts";
+import { codeRoots } from "../../../core/export/exportHtml.ts";
+import { iconRefsIn } from "../../../core/render/iconRefs.ts";
+import { preloadIconGlyphs, type IconResolver } from "../../../core/render/iconSets.ts";
 import { showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Field, Section, Segmented, SelectInput, Switch } from "../../ui/fields.tsx";
@@ -18,7 +21,7 @@ import {
 } from "./codeModel.ts";
 import { loadCodePrefs, saveCodePrefs } from "./codePrefs.ts";
 
-type Outcome = { result: CodeResult; widened: boolean } | { error: string } | null;
+type Outcome = { result: CodeResult; widened: boolean } | { error: string } | { loading: true } | null;
 
 /**
  * Pestaña «Código» del panel derecho (spec 028 · D5): el código de la selección o de la página, calculado en el
@@ -36,16 +39,46 @@ export default function CodePanel() {
   const deferredSelection = useDeferredValue(selection);
   const stale = deferredDoc !== doc || deferredSelection !== selection;
 
-  const outcome = useMemo<Outcome>(() => {
-    if (!deferredDoc) return null;
-    const plan = targetFor(deferredDoc, deferredSelection, pageId, scope);
-    if (!plan) return null;
+  const plan = useMemo(() => (deferredDoc ? targetFor(deferredDoc, deferredSelection, pageId, scope) : null), [deferredDoc, deferredSelection, pageId, scope]);
+
+  // Spec 033 · D9: los iconos de Material y Phosphor salen de sus trazados, que se precargan antes de exportar.
+  // El resolutor lee la caché común de glifos: el último sirve para todo lo ya cargado.
+  const iconRefs = useMemo(() => {
+    if (!deferredDoc || !plan) return [];
     try {
-      return { result: exportCode(deferredDoc, plan.target, prefs.format, prefs.options), widened: plan.widened };
+      return iconRefsIn(deferredDoc, codeRoots(deferredDoc, plan.target).roots.map((r) => r.node)).filter((r) => r.set !== "lucide");
+    } catch {
+      return [];
+    }
+  }, [deferredDoc, plan]);
+  const iconKey = iconRefs.map((r) => `${r.set}:${r.name}`).join("\n");
+  const [icons, setIcons] = useState<{ key: string; resolve: IconResolver | null; error?: string } | null>(null);
+  const iconsReady = !iconKey || icons?.key === iconKey;
+  useEffect(() => {
+    if (!iconKey || icons?.key === iconKey) return;
+    let alive = true;
+    preloadIconGlyphs(iconRefs).then(
+      (resolve) => alive && setIcons({ key: iconKey, resolve }),
+      (err: unknown) => alive && setIcons((prev) => ({ key: iconKey, resolve: prev?.resolve ?? null, error: err instanceof Error ? err.message : String(err) })),
+    );
+    return () => {
+      alive = false;
+    };
+    // iconRefs cambia de identidad con cada documento; iconKey es lo que importa.
+  }, [iconKey]);
+
+  const outcome = useMemo<Outcome>(() => {
+    if (!deferredDoc || !plan) return null;
+    if (iconsReady && icons?.key === iconKey && icons.error) return { error: `no se pudieron cargar los iconos: ${icons.error}` };
+    try {
+      const resolver = iconKey ? (icons?.resolve ?? undefined) : undefined;
+      return { result: exportCode(deferredDoc, plan.target, prefs.format, prefs.options, resolver), widened: plan.widened };
     } catch (err) {
+      // Faltan glifos que aún se están cargando: en un momento se vuelve a calcular.
+      if (!iconsReady) return { loading: true };
       return { error: err instanceof Error ? err.message : String(err) };
     }
-  }, [deferredDoc, deferredSelection, pageId, scope, prefs]);
+  }, [deferredDoc, plan, prefs, icons, iconKey, iconsReady]);
 
   const update = (next: CodePrefs) => {
     setPrefs(next);
@@ -99,6 +132,15 @@ function CodeView({ outcome, stale }: { outcome: Outcome; stale: boolean }) {
     return (
       <div className="flex flex-1 items-center justify-center px-6 text-center">
         <p className="text-[12px] leading-snug text-muted">{EMPTY_MESSAGE}</p>
+      </div>
+    );
+  }
+  if ("loading" in outcome) {
+    return (
+      <div className="px-4 py-3.5">
+        <p role="status" className="text-[11px] leading-snug text-muted">
+          Cargando iconos…
+        </p>
       </div>
     );
   }

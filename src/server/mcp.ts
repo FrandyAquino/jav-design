@@ -212,7 +212,8 @@ server.registerTool(
       "- fill, stroke y shadow aceptan la forma simple o capas en lista (la primera, arriba): degradados lineal/radial/angular con stops [\"$a\",\"#b\"], " +
       "imagen {\"type\":\"image\",\"src\":\"attachment:<id>\",\"fit\":\"cover\"}, bordes con align/style, sombras con inset; además blur, backdropBlur y blendMode. " +
       "Guía: jav_get_guidelines(\"effects\").\n" +
-      "- Un icono que no existe en Lucide no falla: se ve como circle-question-mark y warnings sugiere parecidos.\n" +
+      "- Icono: {\"type\":\"icon\",\"icon\":\"arrow_forward\",\"iconSet\":\"material\"}; iconSet \"lucide\" (por defecto, omítelo), \"material\" (snake_case) o \"phosphor\" (kebab-case); busca nombres con jav_list_icons. " +
+      "Uno que no existe en su familia no falla: se ve como el de reserva (circle-question-mark, help o question) y warnings sugiere parecidos o la familia donde existe.\n" +
       "- type \"group\": contenedor sin tamaño propio (caja = unión de los hijos, x/y de los hijos relativos al grupo). Guía: jav_get_guidelines().\n" +
       "- Páginas: addPage, renamePage, updatePage (fondo: props.background), movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
       "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
@@ -288,6 +289,20 @@ server.registerTool(
     },
   },
   (args) => run(() => call("listFonts", args)),
+);
+
+server.registerTool(
+  "jav_list_icons",
+  {
+    description:
+      'Iconos disponibles (solo lectura) de las tres familias: lucide (Lucide, kebab-case, "arrow-right"; la de por defecto), material (Material Symbols Outlined, snake_case, "arrow_forward") y phosphor (Phosphor Regular, kebab-case, "arrow-right"). Busca por nombre en inglés (query); sin set devuelve hasta limit por familia; matches cuenta todas las coincidencias. Usa el nombre tal cual en icon y la familia en iconSet (omítelo para Lucide).',
+    inputSchema: {
+      query: z.string().max(64).optional().describe("Parte del nombre en inglés (arrow, user, chart…); vacío lista por orden alfabético"),
+      set: z.enum(["lucide", "material", "phosphor"]).optional().describe("Solo esta familia; sin set, las tres"),
+      limit: z.number().int().min(1).max(100).optional().describe("Máximo por familia (1–100; por defecto 30)"),
+    },
+  },
+  (args) => run(() => call("listIcons", args)),
 );
 
 server.registerTool(
@@ -557,7 +572,7 @@ server.registerTool(
       const sandboxRoot = sandboxed() ? EXPORT_ROOT : undefined;
       await writeGenerated(tsxPath, out.tsx, { allowedExt: [".tsx"], overwrite: args.overwrite, sandboxRoot });
       await writeGenerated(cssPath, out.css, { allowedExt: [".css"], overwrite: args.overwrite, sandboxRoot });
-      return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos.\n${fontsLine}`;
+      return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos Lucide y @phosphor-icons/react si hay iconos Phosphor; los de Material van en línea.\n${fontsLine}`;
     }),
 );
 

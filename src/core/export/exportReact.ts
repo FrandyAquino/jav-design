@@ -10,6 +10,8 @@ import { BLEND_MODES } from "../model/types.ts";
 import { fontSlug } from "../render/googleFonts.ts";
 import { codeRoots, escapeHtml, externalizeImages, fontHead, htmlComment, htmlDocument, layerAttr, linkOf, usesBlend } from "./exportHtml.ts";
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
+import { assertIconGlyphs, iconAttribution, iconGlyphOf, iconUse, inlineIconSvg, type IconUse } from "./exportHtml.ts";
+import { ICON_PATH_PATTERN, ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, type IconGlyph, type IconResolver } from "../render/iconSets.ts";
 import { documentFontUsage, fontFaceCss, googleEntries, googleHref } from "./fonts.ts";
 import { locate, walk } from "../model/tree.ts";
 import { effectiveParentLayout, sizeLimits } from "../model/layout.ts";
@@ -955,10 +957,19 @@ class Generator {
   axes: ThemeAxis[];
   darkMode: { axis: ThemeAxis; mode: ThemeMode } | null;
 
+  /** Spec 033 · D9: iconos Material y Phosphor (glifos precargados, familias usadas y los que faltan). */
+  iconUse: IconUse;
+  /** Phosphor: export de `@phosphor-icons/react` → nombre local (`HouseIcon` o `PhHouseIcon` si choca). */
+  phosphor = new Map<string, string>();
+  /** Material: canónico → función en línea del final del archivo y su glifo. */
+  material = new Map<string, { fn: string; glyph: IconGlyph }>();
+
   constructor(
     public doc: JavDocument,
     public mode: GenMode = JSX_MODE,
+    icons?: IconResolver,
   ) {
+    this.iconUse = iconUse(icons);
     this.b = new Builder(doc);
     this.axes = safeAxes(doc);
     this.darkMode = darkModeOf(this.axes);
@@ -1029,6 +1040,35 @@ class Generator {
     for (let i = 2; this.names.has(name); i++) name = `${base}${i}`;
     this.names.add(name);
     return name;
+  }
+
+  /**
+   * Componente de un icono Phosphor (spec 033 · D9): el export `<Pascal>Icon` de `@phosphor-icons/react` (del catálogo,
+   * nunca del texto del documento; inexistente → la reserva). Si el nombre ya lo usa otra función del archivo, alias `Ph…`.
+   */
+  phosphorIcon(name: string | undefined): string {
+    // Solo hace falta el catálogo (el paquete pinta el glifo); sin él, el icono cuenta como no precargado.
+    if (!iconCatalogIfLoaded("phosphor")) iconGlyphOf(this.iconUse, "phosphor", name);
+    this.iconUse.used.add("phosphor");
+    const exported = iconComponent(name, "phosphor");
+    let local = this.phosphor.get(exported);
+    if (!local) {
+      local = this.names.has(exported) ? this.uniqueName(`Ph${exported}`) : this.uniqueName(exported);
+      this.phosphor.set(exported, local);
+    }
+    return local;
+  }
+
+  /** Función en línea de un icono Material (`MaterialArrowForward`; si choca, `…2`), con el glifo precargado. */
+  materialIcon(name: string | undefined): string {
+    const glyph = iconGlyphOf(this.iconUse, "material", name);
+    const canonical = canonicalIcon(name, "material") ?? ICON_SET_INFO.material.fallback;
+    let entry = this.material.get(canonical);
+    if (!entry) {
+      entry = { fn: this.uniqueName(iconComponent(canonical, "material")), glyph: glyph ?? { viewBox: ICON_SET_INFO.material.viewBox, mode: "fill", paths: [] } };
+      this.material.set(canonical, entry);
+    }
+    return entry.fn;
   }
 
   spec(compId: string, register = true): ComponentSpec | null {
@@ -1170,6 +1210,15 @@ class Generator {
       const clamp = textClampStyle(node);
       const inner = clamp ? `<span ${this.cls([`line-clamp-${clamp.WebkitLineClamp}`])}>${content}</span>` : content;
       return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
+    }
+    if (node.type === "icon" && this.mode.html && iconSetOf(node) !== "lucide") {
+      // Material y Phosphor (spec 033 · D9): `<svg>` en línea desde los datos, como en exportHtml.
+      const glyph = iconGlyphOf(this.iconUse, iconSetOf(node), node.icon);
+      return `${indent}<div ${this.cls(classes)}${style}${mark.attrs}>${glyph ? inlineIconSvg(glyph) : ""}</div>`;
+    }
+    if (node.type === "icon" && iconSetOf(node) !== "lucide") {
+      const icon = iconSetOf(node) === "phosphor" ? this.phosphorIcon(node.icon) : this.materialIcon(node.icon);
+      return `${indent}<${icon} ${this.cls(classes)}${style}${mark.attrs} aria-hidden />`;
     }
     if (node.type === "icon" && this.mode.html) {
       // Como en exportHtml: Lucide ignora nombres que no conoce, así que siempre un canónico o el de reserva.
@@ -1551,7 +1600,7 @@ function rootBody(g: Generator, doc: JavDocument, root: JavNode, indent: string)
 }
 
 /** Imports y componentes Jav que la generación fue registrando (los componentes pueden usar otros: hasta que no salgan nuevos). */
-function sharedSource(g: Generator): { imports: string; components: string } {
+function sharedSource(g: Generator): { imports: string; components: string; tail: string } {
   const sources = new Map<string, string>();
   for (let i = 0; i < g.order.length; i++) sources.set(g.order[i], g.componentSource(g.specs.get(g.order[i])!));
   const reactTypes = reactTypeImport(
@@ -1559,25 +1608,56 @@ function sharedSource(g: Generator): { imports: string; components: string } {
     g.order.some((id) => (g.specs.get(id)!.swapAliases?.size ?? 0) > 0),
   );
   const icons = g.b.icons.size ? `import { ${[...g.b.icons].sort().join(", ")} } from "lucide-react";\n` : "";
-  const imports = reactTypes || icons ? `${reactTypes}${icons}\n` : "";
-  return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n") };
+  assertIconGlyphs(g.iconUse);
+  if (!g.phosphor.size && !g.material.size) {
+    const imports = reactTypes || icons ? `${reactTypes}${icons}\n` : "";
+    return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n"), tail: "" };
+  }
+  // Spec 033 · D9: `SVGProps` para las funciones Material, imports de Phosphor ordenados y las funciones al final.
+  const types = g.material.size ? withSvgProps(reactTypes) : reactTypes;
+  const phosphor = g.phosphor.size
+    ? `import { ${[...g.phosphor].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([exp, local]) => (exp === local ? exp : `${exp} as ${local}`)).join(", ")} } from "@phosphor-icons/react";\n`
+    : "";
+  const imports = `${types}${icons}${phosphor}\n`;
+  const material = [...g.material.values()].sort((a, b) => (a.fn < b.fn ? -1 : a.fn > b.fn ? 1 : 0));
+  const tail = material.length ? `\n${MATERIAL_ATTRIBUTION}\n${material.map((m) => materialSource(m.fn, m.glyph)).join("\n\n")}\n` : "";
+  return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n"), tail };
 }
 
-export function exportReact(doc: JavDocument, nodeId: string, options?: Partial<CodeOptions>): ReactExport {
+/** Línea de atribución sobre las funciones Material del final del `.tsx` (spec 033 · D9). */
+const MATERIAL_ATTRIBUTION = "// Material Symbols Outlined (Google, Apache-2.0): trazados en línea, sin dependencia.";
+
+/** `import type { … } from "react"` con `SVGProps` (lo crea si no había). */
+function withSvgProps(reactTypes: string): string {
+  if (!reactTypes) return `import type { SVGProps } from "react";\n`;
+  return reactTypes.replace(/ \} from "react";\n$/, `, SVGProps } from "react";\n`);
+}
+
+/** Función en línea de un icono Material: los `d` del catálogo (casan ICON_PATH_PATTERN) como literal JSX. */
+function materialSource(fn: string, glyph: IconGlyph): string {
+  const paths = glyph.paths.filter((d) => ICON_PATH_PATTERN.test(d)).map((d) => `      <path d=${JSON.stringify(d)} />`);
+  return (
+    `function ${fn}(props: SVGProps<SVGSVGElement>) {\n  return (\n` +
+    `    <svg viewBox=${JSON.stringify(glyph.viewBox)} fill="currentColor" aria-hidden="true" {...props}>\n${paths.join("\n")}\n    </svg>\n  );\n}`
+  );
+}
+
+export function exportReact(doc: JavDocument, nodeId: string, options?: Partial<CodeOptions>, icons?: IconResolver): ReactExport {
   const p = prepared(doc, options, false);
   const found = locate(p.doc, nodeId);
   if (!found) throw new Error(`nodo "${nodeId}" no existe`);
-  const g = new Generator(p.doc, p.mode);
+  const g = new Generator(p.doc, p.mode, icons);
   const root = found.node;
   const name = g.uniqueName(pascal(root.name ?? root.id));
   const body = rootBody(g, p.doc, root, "    ");
-  const { imports, components } = sharedSource(g);
+  const { imports, components, tail } = sharedSource(g);
   const tsx =
     `// Generado por Jav Design · ${commentSafe(doc.name)} · ${commentSafe(root.name ?? root.id)}\n` +
     `// Estilos: Tailwind CSS v4. Importa ${themeFileName(doc)} en tu CSS global, después de @import "tailwindcss".\n` +
     imports +
     (components ? `${components}\n\n` : "") +
-    `export function ${name}() {\n  return (\n${body}\n  );\n}\n`;
+    `export function ${name}() {\n  return (\n${body}\n  );\n}\n` +
+    tail;
   return { name, tsx, css: themeCss(p.doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.doc) } };
 }
 
@@ -1589,15 +1669,15 @@ const STACK_CLASSES = ["flex", "flex-col", "items-start", "gap-10"];
  * cada raíz es su propia función exportada (nombres únicos). Con `{ page }`, además una función con el nombre de
  * la página que las pinta en columna, en el orden del canvas (de arriba abajo y de izquierda a derecha).
  */
-export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: Partial<CodeOptions>): ReactExport {
+export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: Partial<CodeOptions>, icons?: IconResolver): ReactExport {
   const p = prepared(doc, options, false);
   const { roots, page } = codeRoots(p.doc, target);
-  const g = new Generator(p.doc, p.mode);
+  const g = new Generator(p.doc, p.mode, icons);
   // Nombres de las raíces (y de la página) antes que los de los componentes, como en `exportReact`.
   const named = roots.map((r) => ({ node: r.node, fn: g.uniqueName(pascal(r.node.name ?? r.node.id)) }));
   const pageFn = page ? g.uniqueName(pascal(page.name)) : null;
   const bodies = named.map((r) => ({ ...r, body: rootBody(g, p.doc, r.node, "    ") }));
-  const { imports, components } = sharedSource(g);
+  const { imports, components, tail } = sharedSource(g);
   const functions = bodies.map((r) => `export function ${r.fn}() {\n  return (\n${r.body}\n  );\n}\n`);
   if (page && pageFn) {
     const order = [...named].sort((a, b) => (a.node.y ?? 0) - (b.node.y ?? 0) || (a.node.x ?? 0) - (b.node.x ?? 0));
@@ -1610,7 +1690,8 @@ export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: 
     `// Estilos: Tailwind CSS v4. Importa ${themeFileName(doc)} en tu CSS global, después de @import "tailwindcss".\n` +
     imports +
     (components ? `${components}\n\n` : "") +
-    functions.join("\n");
+    functions.join("\n") +
+    tail;
   const name = pageFn ?? named[0].fn;
   return { name, tsx, css: themeCss(p.doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.doc) } };
 }
@@ -1631,18 +1712,20 @@ const styleSafe = (css: string) => css.replace(/<\/(style)/gi, "<\\/$1");
  * con el script de Tailwind para el navegador, el `@theme` en `<style type="text/tailwindcss">`, fuentes y Lucide;
  * si no, solo el marcado (el tema va aparte, en `css`). Varias raíces o una página: en columna, una tras otra.
  */
-export function exportHtmlTailwind(doc: JavDocument, target: CodeTarget, options?: Partial<CodeOptions>): { html: string; css: string } {
+export function exportHtmlTailwind(doc: JavDocument, target: CodeTarget, options?: Partial<CodeOptions>, icons?: IconResolver): { html: string; css: string } {
   const p = prepared(doc, options, true);
   const { roots, page } = codeRoots(p.doc, target);
-  const g = new Generator(p.doc, p.mode);
+  const g = new Generator(p.doc, p.mode, icons);
   const full = options?.fullDocument === true;
   const single = roots.length === 1 && !page;
   const indent = full ? (single ? "    " : "      ") : single ? "" : "  ";
   const bodies = roots.map((r) => rootBody(g, p.doc, r.node, indent));
+  assertIconGlyphs(g.iconUse);
   const markup = single ? bodies[0] : `${full ? "    " : ""}<div class="${STACK_CLASSES.join(" ")}">\n${bodies.join("\n")}\n${full ? "    " : ""}</div>`;
   const css = themeCss(p.doc);
   if (!full) return { html: `${markup}\n`, css };
   const head = [
+    iconAttribution(g.iconUse.used),
     fontHead(p.doc, roots),
     `  <script src="${TAILWIND_BROWSER_CDN}" integrity="${TAILWIND_BROWSER_SRI}" crossorigin="anonymous"></script>`,
     `  <style type="text/tailwindcss">\n${styleSafe(css)}  </style>`,

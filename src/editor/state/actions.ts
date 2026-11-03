@@ -17,6 +17,7 @@ import { sendOps, sendOpsPatch, showError } from "../services/net.ts";
 import { clipboardExtras, planPaste, type PastePlan } from "../../core/operations/pastePlan.ts";
 import type { VariableConflictMode } from "../../core/model/types.ts";
 import { askPasteConflict } from "./pasteConflicts.ts";
+import { exportIconResolver } from "../lib/canvasIcons.ts";
 import { useEditor } from "./store.ts";
 
 /** Selección editable: sin nodos internos de instancias. */
@@ -217,7 +218,11 @@ export async function copyAsHtml() {
   }
   // El HTML se genera tras cargar el exportador (import diferido). `clipboard.write` se llama ya, dentro del gesto,
   // con promesas de Blob: Safari exige la activación del usuario y un `await` previo la perdería.
-  const html = import("../../core/export/code.ts").then(({ exportCode }) => exportCode(doc, { ids }, "html-css", { fullDocument: false, assets: true }).code);
+  // Spec 033 · D9: los trazados de Material y Phosphor se precargan antes de exportar (sin ellos, `undefined`).
+  const roots = ids.map((id) => locate(doc, id)?.node).filter((n): n is NonNullable<typeof n> => !!n);
+  const html = Promise.all([import("../../core/export/code.ts"), exportIconResolver(doc, roots)]).then(([{ exportCode }, icons]) =>
+    exportCode(doc, { ids }, "html-css", { fullDocument: false, assets: true }, icons).code,
+  );
   const blob = (type: string) => html.then((text) => new Blob([text], { type }));
   try {
     await navigator.clipboard.write([new ClipboardItem({ "text/html": blob("text/html"), "text/plain": blob("text/plain") })]);

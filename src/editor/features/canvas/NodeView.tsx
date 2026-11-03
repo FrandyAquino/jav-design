@@ -8,7 +8,9 @@ import { isVector } from "../../../core/model/vector.ts";
 import { isSlotFrame } from "../../../core/model/slots.ts";
 import { slotIdOf } from "./slotOverlayModel.ts";
 import { VECTOR_SVG_BASE, vectorRender } from "../../../core/render/vector.ts";
+import { iconSetOf, type IconSetId } from "../../../core/render/iconSets.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
+import { IconGlyph } from "../../ui/IconGlyph.tsx";
 import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
@@ -68,7 +70,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
     }
     return <div {...attrs}>{n.text}</div>;
   }
-  if (n.type === "icon") return <IconView attrs={attrs} name={n.icon} />;
+  if (n.type === "icon") return <IconView attrs={attrs} set={iconSetOf(n)} name={n.icon} />;
   if (isVector(n)) return <VectorView attrs={attrs} doc={doc} node={n} modes={inherited} />;
   const children = n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={parentLayoutOf(n)} />);
   // Modo capas (spec 012 · D3): divs de pintura antes que los hijos, así quedan debajo. Sin `data-jav-id`
@@ -147,13 +149,13 @@ function EditableText({ id, text, style }: { id: string; text: string; style: CS
   );
 }
 
-/** Nodo icono: el contenedor ya tiene su tamaño, así que mientras el chunk carga queda vacío sin mover nada. */
-function IconView({ attrs, name }: { attrs: Record<string, unknown>; name: string | undefined }) {
-  const Icon = useCanvasIcon(name);
-  if (!Icon) return <div {...attrs} {...{ [ICON_PENDING_ATTR]: "" }} />;
+/** Nodo icono: el contenedor ya tiene su tamaño, así que mientras el fragmento carga queda vacío sin mover nada. */
+function IconView({ attrs, set, name }: { attrs: Record<string, unknown>; set: IconSetId; name: string | undefined }) {
+  const glyph = useCanvasIcon(set, name);
+  if (!glyph) return <div {...attrs} {...{ [ICON_PENDING_ATTR]: "" }} />;
   return (
     <div {...attrs}>
-      <Icon width="100%" height="100%" />
+      <IconGlyph glyph={glyph} />
     </div>
   );
 }
