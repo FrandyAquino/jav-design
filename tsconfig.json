@@ -13,5 +13,5 @@
     "verbatimModuleSyntax": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "tests", "desktop", "scripts/build-desktop.ts", "scripts/benchmark-renderer.ts", "scripts/benchmark-documents.ts", "scripts/benchmark-document-sync.ts", "scripts/smoke-desktop.ts", "scripts/factory.ts", "scripts/factory-eval.ts", "scripts/doc-to-kit.ts", "scripts/factory", "vite.config.ts"]
+  "include": ["src", "tests", "desktop", "scripts/build-desktop.ts", "scripts/benchmark-renderer.ts", "scripts/benchmark-documents.ts", "scripts/benchmark-document-sync.ts", "scripts/smoke-desktop.ts", "scripts/factory.ts", "scripts/factory-eval.ts", "scripts/doc-to-kit.ts", "scripts/check-react-export.ts", "scripts/factory", "vite.config.ts"]
 }

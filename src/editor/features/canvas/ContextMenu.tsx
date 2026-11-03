@@ -28,6 +28,7 @@ import { buildMenu, type MenuAction } from "./contextMenuModel.ts";
 import { requestVariants } from "../agent/variantsIntent.ts";
 import { pickCurrentVariant } from "./pickVariantAction.ts";
 import { convertToSlot, removeSlot } from "../../state/slotActions.ts";
+import { addVariant, combineAsVariants, createPropFromLayer } from "../../state/variantActions.ts";
 import { flipSelection } from "../../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../../state/vectorActions.ts";
 import { enterCrop } from "../../state/cropActions.ts";
@@ -74,6 +75,11 @@ const RUN: Record<MenuAction, () => void> = {
   makeComponent,
   makeSlot: () => convertToSlot(),
   removeSlot: () => removeSlot(),
+  combineVariants: () => combineAsVariants(),
+  addVariant: () => addVariant(),
+  propVisible: () => createPropFromLayer("visible"),
+  propText: () => createPropFromLayer("text"),
+  propSwap: () => createPropFromLayer("ref"),
   goToComponent: goToMainComponent,
   resetInstance,
   detach: detachInstance,

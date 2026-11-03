@@ -231,6 +231,8 @@ server.registerTool(
       "op boolean {\"op\":\"boolean\",\"operation\":\"union\",\"ids\":[\"a\",\"b\"]}. Guía: jav_get_guidelines(\"vectors\").\n" +
       "- Slots: un frame de un componente con slot:{} (o {\"suggested\":[\"id\"]}) es un hueco que rellena cada instancia: insert con parent \"<instancia>/<slot>\"; " +
       "el contenido son capas normales con sus ids. Guía: jav_get_guidelines(\"components\").\n" +
+      "- Variantes y propiedades: un frame con variantSet agrupa componentes-variante (variant: {eje: valor}); componentProps en el componente o el conjunto; bind en sus capas; " +
+      "en una instancia, {\"op\":\"setInstance\",\"id\":\"…\",\"variant\":{…},\"props\":{…}}. Guía: jav_get_guidelines(\"components\").\n" +
       "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
       OPS_REFERENCE,
     inputSchema: {
@@ -255,6 +257,7 @@ server.registerTool(
               "duplicatePage",
               "deletePage",
               "boolean",
+              "setInstance",
             ]),
           }),
         )

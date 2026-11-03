@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Lock, Pentagon, Smile, Spline, Square, SquareDashed, Star, Type, Unlock } from "lucide-react";
+import { AlertTriangle, Boxes, ChevronRight, Circle, Component, Diamond, Eye, EyeOff, Frame, Group, Image, Link2, Lock, Pentagon, Smile, Spline, Square, SquareDashed, Star, Type, Unlock } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import type { Op } from "../../../core/operations/ops.ts";
@@ -14,6 +14,7 @@ import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
 import { LibrariesPanel } from "../libraries/LibrariesPanel.tsx";
 import { SlidesPanel } from "../slides/SlidesPanel.tsx";
 import { acceptsInside, layerDropMove, slotRowMeta, slotRowSuffix, type SlotRowMeta } from "./slotLayers.ts";
+import { bindMark, childPropNames, isSetRow, variantChips, type VariantChip } from "./variantLayers.ts";
 
 type LeftTab = "layers" | "libraries" | "slides";
 const LEFT_TABS: { id: LeftTab; label: string }[] = [
@@ -83,6 +84,8 @@ function drop(movingId: string, targetId: string, pos: DropPos) {
 function TypeIcon({ node }: { node: JavNode }) {
   const size = 12;
   if (node.reusable) return <Component size={size} className="text-component" />;
+  // Spec 031 · D13: un conjunto de variantes es un frame, pero se distingue como componente.
+  if (isSetRow(node)) return <Boxes size={size} className="text-component" />;
   // Spec 023 · D11: la máscara lleva su propio icono en vez del de su tipo.
   if (node.mask) return <SquareDashed size={size} />;
   switch (node.type) {
@@ -148,7 +151,30 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
   );
 }
 
-function Row({ node, depth, pos, size, tabbableId, slot }: { node: JavNode; depth: number; pos: number; size: number; tabbableId: string | null; slot?: SlotRowMeta }) {
+function Row({
+  node,
+  depth,
+  pos,
+  size,
+  tabbableId,
+  slot,
+  variant,
+  propNames = null,
+  inSet = false,
+}: {
+  node: JavNode;
+  depth: number;
+  pos: number;
+  size: number;
+  tabbableId: string | null;
+  slot?: SlotRowMeta;
+  /** Spec 031: chip de valores si la fila es una variante de un conjunto. */
+  variant?: VariantChip;
+  /** Spec 031: nombres de las propiedades que puede vincular esta capa (del componente o conjunto que la contiene). */
+  propNames?: ReadonlyMap<string, string> | null;
+  /** La fila es hija directa de un conjunto. */
+  inSet?: boolean;
+}) {
   const selected = useEditor((s) => s.selection.includes(node.id));
   const hovered = useEditor((s) => s.hover === node.id);
   const flashing = useEditor((s) => (s.flash[node.id]?.until ?? 0) > Date.now());
@@ -177,9 +203,16 @@ function Row({ node, depth, pos, size, tabbableId, slot }: { node: JavNode; dept
   if (open && hasChildren) {
     // Contenido de slots (spec 030): el árbol se repinta con cada cambio del documento, así que basta leerlo aquí.
     const metas = node.type === "instance" ? slotRowMeta(useEditor.getState().doc, node) : null;
-    children = node.children!.map((c, i, all) => <Row key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} tabbableId={tabbableId} slot={metas?.get(c.id)} />);
+    // Variantes y propiedades (spec 031): lo calcula el padre para que cada fila no tenga que buscar a sus ancestros.
+    const chips = variantChips(node);
+    const names = childPropNames(node, inSet, propNames);
+    children = node.children!.map((c, i, all) => (
+      <Row key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} tabbableId={tabbableId} slot={metas?.get(c.id)} variant={chips?.get(c.id)} propNames={names} inSet={!!chips} />
+    ));
   }
   const orphan = slot?.orphan === true;
+  const bound = bindMark(node, propNames);
+  const isSet = isSetRow(node);
 
   const select = (additive: boolean) => {
     const s = useEditor.getState();
@@ -321,9 +354,25 @@ function Row({ node, depth, pos, size, tabbableId, slot }: { node: JavNode; dept
           <RenameInput initial={name} onDone={finish} />
         ) : (
           // Con chip de slot el nombre parte de su ancho (flex-auto) y el chip, que encoge 4×, se recorta antes.
-          <span data-tip={name} className={`min-w-0 ${slot?.chip ? "flex-auto" : "flex-1"} truncate ${node.reusable || node.type === "instance" ? "text-component" : ""}`}>
+          // Con chip de variante el nombre solo toma el sobrante (flex-1) pero no baja de 40 px; el chip (≤ 96 px)
+          // se recorta después: sus valores dicen más que el nombre, que suele repetirlos.
+          <span data-tip={name} className={`${variant ? "min-w-10" : "min-w-0"} ${slot?.chip ? "flex-auto" : bound ? "shrink" : "flex-1"} truncate ${node.reusable || isSet || node.type === "instance" ? "text-component" : ""}`}>
             {name}
             {slot && <span className="sr-only">{slotRowSuffix(slot)}</span>}
+            {variant && <span className="sr-only">{variant.suffix}</span>}
+            {bound && <span className="sr-only">{bound.suffix}</span>}
+          </span>
+        )}
+        {bound && !editing && (
+          <span aria-hidden="true" data-tip={bound.tip} data-jav-bind-mark="" className="grid shrink-0 place-items-center text-component/80">
+            <Link2 size={11} />
+          </span>
+        )}
+        {/* Con marca de vínculo el nombre ya no llena la fila: este hueco empuja los botones a la derecha. */}
+        {bound && !editing && <span aria-hidden="true" className="flex-1" />}
+        {variant && !editing && (
+          <span aria-hidden="true" data-tip={variant.tip} data-jav-variant-chip="" className="hidden max-w-[96px] min-w-0 truncate text-[11px] text-muted @[220px]:block">
+            {variant.chip}
           </span>
         )}
         {orphan && (

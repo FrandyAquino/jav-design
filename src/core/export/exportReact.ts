@@ -21,6 +21,7 @@ import { isMaskChild, maskGroupCss } from "../render/mask.ts";
 import { cropImgBox, isValidCrop } from "../model/crop.ts";
 import { slotContent, slotHostId, slotsOf } from "../model/slots.ts";
 import { pathToSlot, slotPropNames, slotSite } from "./reactSlots.ts";
+import { propAttrs, propCallable, propModel, propParams, reactTypeImport, swapAlias, swapDefault, unionSlots, variantCondition, type PropModel } from "./reactProps.ts";
 import type { CodeOptions, CodeTarget, LayerAttrs } from "./code.ts";
 import type {
   GradientPaint,
@@ -902,6 +903,13 @@ interface ComponentSpec {
   textProps: Map<string, string>; // id del hijo de texto → nombre de prop
   /** Id del frame slot → prop `ReactNode` (spec 030 · D5): `children` con un slot; con varios, por nombre. */
   slotProps: Map<string, string>;
+  /** Spec 031 · variantes y propiedades (ausente: el componente sale exactamente como antes). */
+  model?: PropModel;
+  /** Id del conjunto cuando la función es un conjunto de variantes (también es `id`). */
+  setId?: string;
+  /** Prop de intercambio → alias local (`IconSwap`) y → función de su componente por defecto. */
+  swapAliases?: Map<string, string>;
+  swapFns?: Map<string, string>;
 }
 
 const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = [
@@ -1026,6 +1034,8 @@ class Generator {
   spec(compId: string, register = true): ComponentSpec | null {
     const existing = this.specs.get(compId);
     if (existing) return existing;
+    const withProps = this.propSpec(compId, register);
+    if (withProps) return withProps;
     const comp = locate(this.doc, compId)?.node;
     if (!comp?.reusable) return null;
     const textProps = new Map<string, string>();
@@ -1054,6 +1064,7 @@ class Generator {
   /** Una instancia se exporta como llamada al componente si solo cambia textos y tamaño. */
   callable(inst: JavNode, spec: ComponentSpec): boolean {
     if (INSTANCE_ROOT_PROPS.some((k) => inst[k] !== undefined)) return false;
+    if (spec.model) return propCallable(inst, spec.model, spec.textProps);
     return Object.entries(inst.overrides ?? {}).every(
       ([key, patch]) => spec.textProps.has(key) && Object.keys(patch).every((k) => k === "text"),
     );
@@ -1075,6 +1086,11 @@ class Generator {
     /** Hijo de un grupo que es raíz de componente: se coloca como en un frame libre, pero puede ser su máscara. */
     inGroupRoot = false,
   ): string {
+    // Spec 031: dentro de la función de un componente con propiedades, capas vinculadas y anidadas.
+    if (this.propCtx) {
+      const bound = this.boundNode(node, ctx, indent, textBinding, modes, from, inLink, isolate, inGroupRoot);
+      if (bound !== null) return bound;
+    }
     if (node.type === "instance" && this.mode.html) {
       // HTML sin funciones de componente: toda instancia se expande en línea.
       const expanded = expandInstance(this.doc, node);
@@ -1105,6 +1121,7 @@ class Generator {
           const text = node.overrides?.[childId]?.text;
           return typeof text === "string" ? [jsxAttr(prop, text)] : [];
         });
+        if (spec.model) props.push(...this.propCallAttrs(node, spec));
         // `box` resuelve medidas con `this.b.modes`: fíjalos al sitio de la instancia, no al último nodo visitado.
         this.b.modes = modes;
         const box = this.b.box(sized, ctx);
@@ -1297,6 +1314,7 @@ class Generator {
   slotBinding: Map<string, string> | undefined;
 
   componentSource(spec: ComponentSpec): string {
+    if (spec.model) return this.propComponentSource(spec, spec.model);
     const comp = locate(this.doc, spec.id)!.node;
     const compModes = applyTheme(this.doc, defaultModes(this.doc), comp.theme);
     this.b.modes = compModes;
@@ -1337,6 +1355,168 @@ class Generator {
     const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
   }
+
+  // ── Spec 031 · variantes y propiedades (la lógica pura está en reactProps.ts) ──
+
+  /** Mientras se escribe la función de un componente con propiedades: su modelo y alias de intercambio (lo lee `node`). */
+  propCtx: { model: PropModel; aliases: Map<string, string> } | undefined;
+
+  /** Spec de un componente con variantes o propiedades (la de su conjunto si es variante); null si no tiene (sale como siempre). */
+  propSpec(compId: string, register: boolean): ComponentSpec | null {
+    const model = propModel(this.doc, compId);
+    if (!model) return null;
+    const key = model.setId ?? compId;
+    const existing = this.specs.get(key);
+    if (existing) return existing;
+    const taken = new Set(["className", ...model.axes.map((a) => a.id), ...model.props.map((p) => p.id)]);
+    const union = model.setId ? unionSlots(this.doc, model.comps) : null;
+    const slots = union ? union.reps : slotsOf(this.doc, compId);
+    if (slots.length) taken.add("children");
+    // Textos automáticos solo en un componente suelto (los ids de los textos difieren entre variantes) y sin vínculo.
+    const textProps = new Map<string, string>();
+    if (!model.setId) {
+      walk(model.comps[0].children ?? [], (n) => {
+        if (n.type === "instance") return false;
+        if (n.type === "text" && !model.boundText.has(n.id)) {
+          const short = camel(n.id.split(/[-_]/).pop() ?? n.id);
+          let prop = taken.has(short) ? camel(n.id) : short;
+          for (let i = 2; taken.has(prop); i++) prop = `${camel(n.id)}${i}`;
+          taken.add(prop);
+          textProps.set(n.id, prop);
+        }
+      });
+    }
+    const names = slotPropNames(slots, taken, camel);
+    const slotProps = union ? new Map([...union.repOf].map(([slotId, rep]) => [slotId, names.get(rep)!])) : names;
+    const base: ComponentSpec = { id: key, fn: "", textProps, slotProps, model, ...(model.setId ? { setId: model.setId } : {}) };
+    if (!register) return base;
+    const spec: ComponentSpec = { ...base, fn: this.uniqueName(pascal(model.owner.name ?? model.owner.id)), swapAliases: new Map(), swapFns: new Map() };
+    this.specs.set(key, spec);
+    this.order.push(key);
+    // El `default` de cada intercambio registra (y exporta) su función; el alias local no choca con ninguna.
+    for (const def of model.props) {
+      if (def.type !== "swap") continue;
+      const target = swapDefault(this.doc, model.owner.id, def);
+      const fn = target ? this.spec(target)?.fn : undefined;
+      if (!fn) continue;
+      spec.swapFns!.set(def.id, fn);
+      spec.swapAliases!.set(def.id, swapAlias(pascal(def.id), this.names));
+    }
+    return spec;
+  }
+
+  /** Atributos de variantes y propiedades de una llamada (D9). */
+  propCallAttrs(inst: JavNode, spec: ComponentSpec): string[] {
+    const ready = new Set(spec.swapFns?.keys() ?? []);
+    return propAttrs(this.doc, inst, spec.model!, ready, jsxAttr, (id) => this.spec(id)?.fn || null);
+  }
+
+  /**
+   * Capa vinculada dentro de la función que se escribe: `{prop && (…)}` para una visibilidad, `<Alias className=… />`
+   * para un intercambio. Una instancia anidada sin vínculo se escribe sin el contexto (sus capas son de su componente).
+   * null: sigue el camino de siempre.
+   */
+  boundNode(node: JavNode, ctx: Context, indent: string, textBinding: Map<string, string> | undefined, modes: ThemeModes, from: ThemeModes, inLink: boolean, isolate: boolean, inGroupRoot: boolean): string | null {
+    const { model, aliases } = this.propCtx!;
+    const vis = model.boundVisible.get(node.id);
+    const bind = node.bind && typeof node.bind === "object" ? node.bind : undefined;
+    if (vis && bind && Object.hasOwn(bind, "visible")) {
+      // La capa se escribe sin su `visible` propio: lo decide la prop.
+      const { visible: _v, ...rest } = bind;
+      const plain: JavNode = { ...node, visible: undefined, bind: rest };
+      const inner = this.node(plain, ctx, indent + "  ", textBinding, modes, from, inLink, isolate, inGroupRoot);
+      const trimmed = inner.trimStart();
+      if (!trimmed.includes("\n")) return `${indent}{${vis.prop} && ${trimmed}}`;
+      if (!trimmed.startsWith("{/*")) return `${indent}{${vis.prop} && (\n${inner}\n${indent})}`;
+      // Comentario + elemento: dos nodos, en un fragmento.
+      const nested = this.node(plain, ctx, indent + "    ", textBinding, modes, from, inLink, isolate, inGroupRoot);
+      return `${indent}{${vis.prop} && (\n${indent}  <>\n${nested}\n${indent}  </>\n${indent})}`;
+    }
+    if (node.type !== "instance") return null;
+    const swap = model.boundSwap.get(node.id);
+    const alias = swap ? aliases.get(swap.prop) : undefined;
+    if (alias) {
+      const own = node.ref ? locate(this.doc, node.ref)?.node : undefined;
+      const def = model.props.find((p) => p.id === swap!.prop);
+      const comp = own?.reusable ? own : def ? locate(this.doc, String(def.default))?.node : undefined;
+      if (comp) {
+        const sized = { ...comp, x: node.x, y: node.y, width: node.width ?? comp.width, height: node.height ?? comp.height, absolute: node.absolute, minWidth: node.minWidth ?? comp.minWidth, maxWidth: node.maxWidth ?? comp.maxWidth, minHeight: node.minHeight ?? comp.minHeight, maxHeight: node.maxHeight ?? comp.maxHeight };
+        this.b.modes = modes;
+        const box = this.b.box(sized, ctx);
+        if (needsPosition(this.b, comp) && !box.includes("absolute") && !box.includes("relative")) box.push("relative");
+        return `${indent}<${alias} ${attr(box)} />`;
+      }
+    }
+    const saved = this.propCtx;
+    this.propCtx = undefined;
+    try {
+      return this.node(node, ctx, indent, textBinding, modes, from, inLink, isolate, inGroupRoot);
+    } finally {
+      this.propCtx = saved;
+    }
+  }
+
+  /** Raíz JSX de un componente (o variante) dentro de su función; en un conjunto, `className ?? "<su caja>"`. */
+  variantRoot(comp: JavNode, textBinding: Map<string, string>, inSet: boolean): { body: string; defaults: string[] } {
+    const compModes = applyTheme(this.doc, defaultModes(this.doc), comp.theme);
+    this.b.modes = compModes;
+    const defaults = this.b.box(comp, "standalone");
+    const empty: ThemeModes = {};
+    const themeMark = this.marks(applyTheme(this.doc, empty, comp.theme), empty);
+    const mark = { dark: themeMark.dark, attrs: themeMark.attrs + this.layer(comp) };
+    const rootClasses = [...this.b.intrinsic({ ...comp, reusable: false }, true), ...(mark.dark ? ["dark"] : [])];
+    const paint = this.b.fill(comp);
+    const rootClass = rootClasses.map(cleanClass).join(" ");
+    const rootMask = comp.type === "group" && comp.visible !== false ? maskGroupCss(this.doc, comp, compModes) : null;
+    const style = styleAttr(rootMask ? { ...(paint.style ?? {}), ...rootMask } : paint.style);
+    const layers = (paint.layers ?? []).map((l) => `      <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
+    const groupRoot = comp.type === "group";
+    const inner = [
+      ...layers,
+      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", textBinding, compModes, compModes, false, false, groupRoot)),
+    ].join("\n");
+    const cls = inSet ? `\${className ?? ${JSON.stringify(defaults.join(" "))}}` : "\${className}";
+    const open = `<div className={\`${rootClass} ${cls}\`}${style}${mark.attrs}`;
+    const body = inner ? `    ${open}>\n${inner}\n    </div>` : `    ${open} />`;
+    return { body, defaults };
+  }
+
+  /** Función de un componente con propiedades o de un conjunto de variantes (D9). */
+  propComponentSource(spec: ComponentSpec, model: PropModel): string {
+    const aliases = spec.swapAliases ?? new Map<string, string>();
+    const { sig, types } = propParams(model, aliases, spec.swapFns ?? new Map());
+    const textBinding = new Map(spec.textProps);
+    for (const [id, b] of model.boundText) textBinding.set(id, b.prop);
+    const slotNames = [...new Set(spec.slotProps.values())];
+    const saved = { ctx: this.propCtx, slots: this.slotBinding };
+    this.propCtx = { model, aliases };
+    this.slotBinding = spec.slotProps.size ? spec.slotProps : undefined;
+    try {
+      if (model.setId) {
+        const branches = model.variants.slice(1).map((v) => {
+          const { body } = this.variantRoot(locate(this.doc, v.id)!.node, textBinding, true);
+          return `  if (${variantCondition(model.axes, v.values)}) return (\n${body}\n  );\n`;
+        });
+        const { body } = this.variantRoot(model.comps[0], textBinding, true);
+        const allSig = [...sig, ...slotNames, "className"].join(", ");
+        const allTypes = [...types, ...slotNames.map((s) => `${s}?: ReactNode`), "className?: string"].join("; ");
+        return `export function ${spec.fn}({ ${allSig} }: { ${allTypes} }) {\n${branches.join("")}  return (\n${body}\n  );\n}`;
+      }
+      const comp = model.comps[0];
+      const texts = new Map<string, string>();
+      walk(comp.children ?? [], (n) => {
+        if (n.type === "text") texts.set(n.id, n.text ?? "");
+      });
+      const auto = [...spec.textProps].map(([childId, prop]) => ({ prop, def: JSON.stringify(texts.get(childId) ?? "") }));
+      const { body, defaults } = this.variantRoot(comp, textBinding, false);
+      const allSig = [...auto.map((p) => `${p.prop} = ${p.def}`), ...sig, ...slotNames, `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
+      const allTypes = [...auto.map((p) => `${p.prop}?: string`), ...types, ...slotNames.map((s) => `${s}?: ReactNode`), "className?: string"].join("; ");
+      return `export function ${spec.fn}({ ${allSig} }: { ${allTypes} }) {\n  return (\n${body}\n  );\n}`;
+    } finally {
+      this.propCtx = saved.ctx;
+      this.slotBinding = saved.slots;
+    }
+  }
 }
 
 /** ¿La raíz de un componente tiene que ser bloque contenedor? Frame libre, capas de relleno o hijos `absolute`. */
@@ -1374,7 +1554,10 @@ function rootBody(g: Generator, doc: JavDocument, root: JavNode, indent: string)
 function sharedSource(g: Generator): { imports: string; components: string } {
   const sources = new Map<string, string>();
   for (let i = 0; i < g.order.length; i++) sources.set(g.order[i], g.componentSource(g.specs.get(g.order[i])!));
-  const reactTypes = g.order.some((id) => g.specs.get(id)!.slotProps.size > 0) ? `import type { ReactNode } from "react";\n` : "";
+  const reactTypes = reactTypeImport(
+    g.order.some((id) => g.specs.get(id)!.slotProps.size > 0),
+    g.order.some((id) => (g.specs.get(id)!.swapAliases?.size ?? 0) > 0),
+  );
   const icons = g.b.icons.size ? `import { ${[...g.b.icons].sort().join(", ")} } from "lucide-react";\n` : "";
   const imports = reactTypes || icons ? `${reactTypes}${icons}\n` : "";
   return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n") };

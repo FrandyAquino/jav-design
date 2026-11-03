@@ -28,14 +28,26 @@ export function Grid({ children }: { children: ReactNode }) {
 const inputClass =
   "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none";
 
+/**
+ * Confirmación de un borrador: `onCommit` puede devolver `false` si no aplicó nada (vacío, duplicado…); entonces
+ * el borrador vuelve al guardado, porque `value` no cambia y el efecto de `useDraft` no lo repondría.
+ */
+export type DraftCommit = (v: string) => boolean | void;
+
+/** Borrador tras salir del campo: el mismo si no cambió o se aplicó; el guardado si el commit se rechazó. */
+export function draftAfterBlur(draft: string, value: string, onCommit: DraftCommit): string {
+  if (draft === value) return draft;
+  return onCommit(draft) === false ? value : draft;
+}
+
 /** Input con estado local que confirma al salir o con Enter. */
-export function useDraft(value: string, onCommit: (v: string) => void) {
+export function useDraft(value: string, onCommit: DraftCommit) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return {
     value: draft,
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
-    onBlur: () => draft !== value && onCommit(draft),
+    onBlur: () => setDraft(draftAfterBlur(draft, value, onCommit)),
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (e.key === "Enter" && !(e.currentTarget instanceof HTMLTextAreaElement && !e.metaKey)) e.currentTarget.blur();
       if (e.key === "Escape") {
@@ -56,8 +68,19 @@ export function Field({ label, title, children }: { label: string; title?: strin
   );
 }
 
-export function TextInput({ value, onCommit, placeholder }: { value: string; onCommit: (v: string) => void; placeholder?: string }) {
-  return <input className={inputClass} placeholder={placeholder} {...useDraft(value, onCommit)} />;
+export function TextInput({
+  value,
+  onCommit,
+  placeholder,
+  "aria-label": ariaLabel,
+}: {
+  value: string;
+  onCommit: DraftCommit;
+  placeholder?: string;
+  /** Nombre accesible cuando el campo no tiene etiqueta visible. */
+  "aria-label"?: string;
+}) {
+  return <input className={inputClass} placeholder={placeholder} aria-label={ariaLabel} {...useDraft(value, onCommit)} />;
 }
 
 export function TextArea({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
@@ -89,7 +112,7 @@ export function NumberInput({
       <input
         className={`${inputClass} tabular-nums`}
         placeholder={placeholder}
-        {...useDraft(value === undefined ? "" : String(value), (v) => onCommit(v.trim() === "" ? null : parseNum(v)))}
+        {...useDraft(value === undefined ? "" : String(value), (v) => void onCommit(v.trim() === "" ? null : parseNum(v)))}
       />
     </Field>
   );
@@ -157,7 +180,7 @@ export function ColorInput({
   const resolved = value ? resolveColor(doc, value, modes) : undefined;
   const isHex = !!resolved && /^#[0-9a-f]{6}$/i.test(resolved);
   const colorVars = Object.entries(doc.variables).filter(([, v]) => v.type === "color");
-  const draft = useDraft(value ?? "", (v) => onCommit(v.trim() || (allowEmpty ? null : "#000000")));
+  const draft = useDraft(value ?? "", (v) => void onCommit(v.trim() || (allowEmpty ? null : "#000000")));
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line bg-checker has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">

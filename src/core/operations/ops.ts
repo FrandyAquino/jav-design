@@ -9,11 +9,14 @@ import { newId } from "../model/id.ts";
 import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "../model/pages.ts";
 import { JavValidationError, nodeTypesById, overrideTarget, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, themeProblem, type NodeInput } from "../model/schema.ts";
 import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
-import type { JavDocument, JavNode, JavPage } from "../model/types.ts";
+import type { JavDocument, JavNode, JavPage, PropValue } from "../model/types.ts";
 import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPropProblem } from "../model/vector.ts";
 import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.ts";
 import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
 import { componentCycleMessage, componentCycles } from "../model/componentCycles.ts";
+import { checkVariantSets, setOfVariant } from "../model/componentVariants.ts";
+import { checkComponentProps } from "../model/componentProps.ts";
+import { applySetInstance } from "./instanceOps.ts";
 
 /**
  * Operaciones de diseño. Un id que empieza por `@` apunta a un alias creado
@@ -40,7 +43,12 @@ export type Op =
    * Booleana destructiva (spec 020 · D6): combina `ids` (2–32, admiten `@alias`; manda el orden de apilado),
    * borra los operandos e inserta el `path` resultante en el índice del de arriba. `as` nombra el resultado.
    */
-  | { op: "boolean"; operation: BooleanOperation; ids: string[]; name?: string; as?: string };
+  | { op: "boolean"; operation: BooleanOperation; ids: string[]; name?: string; as?: string }
+  /**
+   * Configura una instancia (spec 031 · D4): `variant` elige variante por ejes (id o nombre) y traduce overrides
+   * y slots; `props` da valores a sus propiedades (`null` vuelve al `default`). Primero la variante.
+   */
+  | { op: "setInstance"; id: string; variant?: Record<string, string>; props?: Record<string, PropValue | null> };
 
 export interface ApplyOptions {
   /** Página por defecto de los `insert` sin `parent` ni `page`: id o nombre. Sin ella, la primera. */
@@ -132,6 +140,12 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   const slots = checkSlots(doc, ctx.marked);
   if (slots.errors.length) throw new JavOpError(slots.errors[0].opIndex, slots.errors[0].message);
   ctx.warnings.push(...slots.warnings);
+  // Variantes y propiedades (spec 031 · D3): mismo contrato que los slots.
+  for (const check of [checkVariantSets, checkComponentProps]) {
+    const result = check(doc, ctx.marked);
+    if (result.errors.length) throw new JavOpError(result.errors[0].opIndex, result.errors[0].message);
+    ctx.warnings.push(...result.warnings);
+  }
   // Vectores (spec 020 · D5): forma canónica antes de los grupos, que miden su caja con width/height.
   try {
     normalizeVectors(doc, ctx.changed, ctx.warnings);
@@ -921,9 +935,25 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       applyBoolean(doc, op, ctx);
       return;
     }
+    case "setInstance": {
+      const id = ref(ctx, op.id);
+      const found = locate(doc, id);
+      if (!found) throw new Error(`nodo "${op.id}" no existe`);
+      const before = new Map((found.node.children ?? []).map((c) => [c.id, c.slotOf]));
+      const { keys } = applySetInstance(doc, found.node, { variant: op.variant, props: op.props }, ctx.warnings);
+      mark(ctx, id);
+      // El contenido con otro `slotOf` cambió, pero no se marca: un huérfano tocado sería error de checkSlots.
+      for (const c of found.node.children ?? []) if (before.get(c.id) !== c.slotOf) ctx.changed.add(c.id);
+      // Una instancia sin nombre se nombra por su conjunto («Botón»), no por la variante elegida.
+      const target = labelOf(found.node, doc);
+      const set = !found.node.name && found.node.ref ? setOfVariant(doc, found.node.ref) : null;
+      if (set?.name) target.name = set.name;
+      ctx.entries.push({ index, op: "setInstance", target, page: pageLabel(found.page), keys });
+      return;
+    }
     default:
       throw new Error(
-        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat, boolean para combinar formas o una op de página (addPage, renamePage, updatePage, movePage, duplicatePage, deletePage)`,
+        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat, boolean para combinar formas, setInstance para configurar una instancia o una op de página (addPage, renamePage, updatePage, movePage, duplicatePage, deletePage)`,
       );
   }
 }

@@ -23,6 +23,8 @@ import { exportCode, type CodeFormat, type CodeOptions, type CodeTarget, type La
 import { slidesOf } from "../../core/model/slides.ts";
 import { compactPathsView } from "../../core/model/vector.ts";
 import { slotsOf } from "../../core/model/slots.ts";
+import { setOfVariant, variantSets } from "../../core/model/componentVariants.ts";
+import { propDefsOf } from "../../core/model/componentProps.ts";
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
 import { historyMessage, pageOpsIn, pageOpsMessage, variablePatchViolations, variablesMessage, zoneMessage, zoneViolations, type Zone } from "../../core/agents/zones.ts";
 import { guidelines } from "./guidelines.ts";
@@ -135,6 +137,30 @@ const slotsEntry = (doc: JavDocument, compId: string) => {
   const slots = slotsOf(doc, compId);
   return slots.length ? { slots } : {};
 };
+
+/**
+ * Variantes y propiedades en `getState` (spec 031 · D11), aditivo como `slotsEntry`: sin conjuntos ni propiedades
+ * no añade nada, así un documento de antes responde igual. `variantSets` solo si hay alguno; en `components[]`,
+ * `variantOf`/`variant` en las variantes válidas y `props` (definiciones) solo en componentes sueltos con propiedades.
+ */
+function variantsState(doc: JavDocument) {
+  const sets = variantSets(doc);
+  const variantOf = new Map<string, { variantOf: string; variant: Record<string, string> }>();
+  for (const set of sets) for (const v of set.variants) variantOf.set(v.id, { variantOf: set.id, variant: v.values });
+  const entry = (compId: string) => {
+    const asVariant = variantOf.get(compId);
+    if (asVariant) return asVariant;
+    // Un componente dentro de un conjunto sin combinación válida no es «suelto»: sus propiedades serían las del conjunto.
+    if (setOfVariant(doc, compId)) return {};
+    const props = propDefsOf(doc, compId);
+    return props.length ? { props } : {};
+  };
+  const list = sets.map((set) => {
+    const own = locate(doc, set.id)?.node.componentProps;
+    return { id: set.id, name: set.name, page: set.page, axes: set.def.axes, variants: set.variants, props: Array.isArray(own) ? own : [] };
+  });
+  return { entry, extra: list.length ? { variantSets: list } : {} };
+}
 
 /**
  * Página de una entrada del feed: la del primer nodo cambiado que siga existiendo; si no, la última página
@@ -533,6 +559,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const doc = await store.get(id);
       const page = pageFor(doc, id, p);
       const active = pageById(doc, store.activePage(id)) ?? doc.pages[0];
+      const variants = variantsState(doc);
       return {
         document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
         editorConnected: bridge.connected(),
@@ -554,7 +581,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           ...sizeOf(n),
           childCount: n.children?.length ?? 0,
         })),
-        components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id), ...slotsEntry(doc, c.id) })),
+        components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id), ...slotsEntry(doc, c.id), ...variants.entry(c.id) })),
+        ...variants.extra,
         variableCount: Object.keys(doc.variables).length,
         themes: themesOf(doc),
         fonts: ownFonts(doc),

@@ -8,7 +8,7 @@ import type { JavDocument, JavNode, NodeProps } from "./types.ts";
  */
 export const GROUP_KEYS = [
   "name", "x", "y", "absolute", "constraintX", "constraintY", "visible", "locked",
-  "opacity", "blendMode", "rotation", "flipX", "flipY", "theme", "export",
+  "opacity", "blendMode", "rotation", "flipX", "flipY", "theme", "export", "bind",
 ] as const satisfies readonly (keyof NodeProps)[];
 
 export type GroupKey = (typeof GROUP_KEYS)[number];

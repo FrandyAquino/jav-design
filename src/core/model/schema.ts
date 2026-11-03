@@ -10,6 +10,8 @@ import { walk } from "./tree.ts";
 import { breakComponentCycles, componentCycleMessage, componentCycles } from "./componentCycles.ts";
 import { isValidCrop } from "./crop.ts";
 import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withoutMask } from "./mask.ts";
+import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
+import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
 import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
@@ -245,6 +247,86 @@ const arrowHead = z.enum(["none", "line", "triangle", "circle", "diamond", "bar"
 
 const cropNumber = z.number({ error: CROP_RANGE_MESSAGE }).finite(CROP_RANGE_MESSAGE);
 
+// Spec 031 · D2: variantes y propiedades de componente. Ids = nombre de la prop React (camelCase, no reservado).
+const PROP_ID_MESSAGE = "id inválido: camelCase de 1 a 32 letras o números, empezando por minúscula (\"mostrarIcono\")";
+const propId = z
+  .string({ error: PROP_ID_MESSAGE })
+  .regex(PROP_ID, PROP_ID_MESSAGE)
+  .refine((s) => !RESERVED_PROP_IDS.has(s), { error: (iss) => `"${String(iss.input)}" es un nombre reservado: elige otro id` });
+const ONE_LINE = /^[^\p{Cc}\u2028\u2029]*$/u;
+const shortName = (what: string, max: number) => {
+  const message = `${what}: de 1 a ${max} caracteres en una línea`;
+  return z
+    .string({ error: message })
+    .refine((s) => s.trim().length > 0 && s.length <= max && ONE_LINE.test(s), message);
+};
+const axisValue = shortName("valor de variante", VARIANT_NAME_MAX);
+const variantAxis = z
+  .object({
+    id: propId,
+    name: shortName("nombre del eje", VARIANT_NAME_MAX),
+    values: z
+      .array(axisValue, { error: "values: una lista de valores" })
+      .min(1, `values: entre 1 y ${MAX_AXIS_VALUES} valores`)
+      .max(MAX_AXIS_VALUES, `values: entre 1 y ${MAX_AXIS_VALUES} valores`),
+  })
+  .strict();
+const variantSetSchema = z
+  .object({
+    axes: z
+      .array(variantAxis, { error: "axes: una lista de ejes {id, name, values}" })
+      .min(1, `axes: entre 1 y ${MAX_VARIANT_AXES} ejes`)
+      .max(MAX_VARIANT_AXES, `axes: entre 1 y ${MAX_VARIANT_AXES} ejes`),
+  })
+  .strict()
+  .superRefine((def, ctx) => {
+    const ids = new Set<string>();
+    def.axes.forEach((axis, i) => {
+      if (ids.has(axis.id)) ctx.addIssue({ code: "custom", path: ["axes", i, "id"], message: `"${axis.id}" está repetido` });
+      ids.add(axis.id);
+      const values = new Set<string>();
+      axis.values.forEach((v, j) => {
+        if (values.has(v)) ctx.addIssue({ code: "custom", path: ["axes", i, "values", j], message: `"${v}" está repetido en "${axis.id}"` });
+        values.add(v);
+      });
+    });
+  });
+const variantSchema = noReservedKeys(
+  z.record(propId, axisValue).refine((r) => Object.keys(r).length <= MAX_VARIANT_AXES, `máximo ${MAX_VARIANT_AXES} ejes`),
+);
+const propName = shortName("nombre de la propiedad", VARIANT_NAME_MAX);
+const propText = z.string({ error: "un texto" }).max(MAX_PROP_TEXT, `máximo ${MAX_PROP_TEXT} caracteres`);
+const componentPropSchema = z.discriminatedUnion(
+  "type",
+  [
+    z.object({ id: propId, name: propName, type: z.literal("boolean"), default: z.boolean({ error: "default: true o false" }) }).strict(),
+    z.object({ id: propId, name: propName, type: z.literal("text"), default: propText }).strict(),
+    z
+      .object({
+        id: propId,
+        name: propName,
+        type: z.literal("swap"),
+        default: nodeId("default: id de componente inválido"),
+        preferred: z
+          .array(nodeId("id de componente inválido"))
+          .max(MAX_SWAP_PREFERRED, `máximo ${MAX_SWAP_PREFERRED} preferidos`)
+          .refine((list) => new Set(list).size === list.length, "preferred: hay ids repetidos")
+          .optional(),
+      })
+      .strict(),
+  ],
+  { error: "type de propiedad inválido: usa boolean, text o swap" },
+);
+const componentPropsSchema = z
+  .array(componentPropSchema, { error: "componentProps: una lista de propiedades" })
+  .max(MAX_COMPONENT_PROPS, `máximo ${MAX_COMPONENT_PROPS} propiedades`);
+const bindSchema = z.object({ visible: propId.optional(), text: propId.optional(), ref: propId.optional() }).strict();
+const propValuesSchema = noReservedKeys(
+  z
+    .record(propId, z.union([z.boolean(), propText], { error: "un valor es true/false o un texto" }))
+    .refine((r) => Object.keys(r).length <= MAX_COMPONENT_PROPS, `máximo ${MAX_COMPONENT_PROPS} propiedades`),
+);
+
 export const propsShape = {
   name: z.string(),
   x: z.number(),
@@ -319,6 +401,12 @@ export const propsShape = {
   // Slots (spec 030). El tope es MAX_SLOT_SUGGESTED de slots.ts (no se importa: slots.ts depende de este módulo).
   slot: z.object({ suggested: z.array(nodeId("id de componente inválido")).max(8, "máximo 8 componentes sugeridos").optional() }).strict(),
   slotOf: nodeId("slotOf inválido"),
+  // Variantes y propiedades (spec 031 · D2). Dónde valen lo comprueban componentVariants.ts y componentProps.ts.
+  variantSet: variantSetSchema,
+  variant: variantSchema,
+  componentProps: componentPropsSchema,
+  bind: bindSchema,
+  propValues: propValuesSchema,
   // Spec 027 · D1: ajuste de exportación de la capa.
   export: z
     .object({
@@ -348,7 +436,19 @@ export function parsePageBackground(raw: unknown, where = "background"): string 
 /** Cambios de un hijo dentro de una instancia: mismas props y reglas que un nodo (sin anidar overrides). */
 // `slot` y `slotOf` (spec 030) son de la estructura del componente y del contenido: nunca van en overrides.
 // `export` (spec 027) es de la capa que se descarga, no de lo que pinta una instancia.
-const { overrides: _overrides, slot: _slot, slotOf: _slotOf, export: _export, ...overridableShape } = optionalShape;
+// Las cinco claves de la spec 031 son estructura del componente o de la instancia: tampoco van en overrides.
+const {
+  overrides: _overrides,
+  slot: _slot,
+  slotOf: _slotOf,
+  export: _export,
+  variantSet: _variantSet,
+  variant: _variant,
+  componentProps: _componentProps,
+  bind: _bind,
+  propValues: _propValues,
+  ...overridableShape
+} = optionalShape;
 const OverridePatchSchema = z.object(overridableShape).strict();
 const OverridesSchema = z.record(overrideKey, OverridePatchSchema);
 
@@ -785,6 +885,7 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   // Antes que los slots: la instancia que cierra un ciclo pasa a frame y sus hijos pierden `slotOf`.
   dropped.push(...breakComponentCycles(pages));
   for (const page of pages) if (Array.isArray(page.children)) repairSlots(page.children, null, dropped);
+  repairComponentModel(pages, dropped);
   return dropped;
 }
 

@@ -73,6 +73,7 @@ Image: src (URL, data URI o "attachment:<id>" de una imagen adjunta en el chat),
 Componentes: frame con "reusable": true. Instancia: {"type":"instance","ref":"<idComponente>","overrides":{"<idHijo>":{...}}}.
 Un componente sirve en todas las páginas: la instancia puede estar en «Pantallas» y el componente en «Componentes».
 Slots: un frame vacío dentro de un componente con "slot": {} (o {"suggested":["idComponente"]}) es un hueco que rellena cada instancia; insert/move con parent "<idInstancia>/<idSlot>" (index dentro del slot). El contenido son capas normales con sus ids (slotOf lo pone el servidor). Guía: jav_get_guidelines("components").
+Variantes: un frame con "variantSet": {"axes":[{"id":"size","name":"Tamaño","values":["sm","md"]}]} agrupa componentes con "variant": {"size":"sm"}. Propiedades: "componentProps" en el componente o el conjunto y "bind" ({"text"|"visible"|"ref": idProp}) en sus capas. En una instancia: {"op":"setInstance","id":"…","variant":{"size":"md"},"props":{"label":"…"}}. Guía: jav_get_guidelines("components").
 Adjuntos del chat: {"type":"image","src":"attachment:<id>","width":640,"height":360,"fit":"contain"} con el id del bloque
 [Adjuntos: …] del mensaje y un tamaño proporcional al original. Vale en cualquier src (insert, replace, update.props,
 duplicate/repeat), también en una capa de imagen de fill. Máximo 3 MB por imagen y 12 MB por lote.
@@ -190,7 +191,20 @@ Slots
 - Rellenar en una instancia: {"op":"insert","parent":"card1/card-body","node":{"type":"instance","ref":"list-row"}}.
   El contenido son capas normales de la instancia, con sus ids: edítalas con update por su id (no con overrides).
 - jav_get_state → components[].slots dice qué slots hay. Deja el slot vacío en el componente (con tamaño fijo o "fill").
-- Si borras un slot o cambias el ref de la instancia, su contenido queda oculto (warnings): muévelo o bórralo.`,
+- Si borras un slot o cambias el ref de la instancia, su contenido queda oculto (warnings): muévelo o bórralo.
+
+Variantes y propiedades
+- Conjunto: frame (no reusable) con "variantSet": {"axes":[{"id":"size","name":"Tamaño","values":["sm","md","lg"]}]};
+  sus hijos directos son componentes con "variant": {"size":"sm"} (una combinación distinta cada uno; la primera es la predeterminada).
+- Propiedades: "componentProps" en un componente suelto o en el conjunto:
+  {"id":"label","name":"Etiqueta","type":"text","default":"Comprar"} · {"id":"showIcon","name":"Icono","type":"boolean","default":true}
+  · {"id":"icon","name":"Icono","type":"swap","default":"ico-arrow","preferred":["ico-heart"]}. Ids en camelCase.
+- Vincula capas del componente: {"op":"update","id":"btn-md-label","props":{"bind":{"text":"label"}}}; visible → booleana; ref → intercambio
+  (la instancia intercambiable solo lleva posición y tamaño propios). En un conjunto, vincula la capa equivalente de cada variante.
+- En una instancia: {"op":"setInstance","id":"cta","variant":{"size":"lg"},"props":{"label":"Pagar","showIcon":false}}.
+  Cambiar de variante conserva los cambios con capa equivalente (mismo camino de nombres) y el contenido de slots; lo demás sale en warnings.
+- Precedencia: variante < default < props de la instancia < overrides. Usa setInstance para textos vinculados, no overrides.
+- jav_get_state → variantSets (ejes, variantes, propiedades) y components[].variantOf/variant/props.`,
 
   "jav-style": `# Estilo Jav
 

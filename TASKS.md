@@ -176,9 +176,9 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ### 5.2 Variantes y props de componente · `core` `editor` `export`
 (pen.dev no las tiene: sería ventaja nuestra.)
-- [ ] Conjuntos de variantes (Tamaño, Estado…) con selector en la instancia.
-- [ ] Props booleanas (mostrar/ocultar), de texto y de intercambio de instancia.
-- [ ] Exportación React con esas props.
+- [ ] Conjuntos de variantes (Tamaño, Estado…) con selector en la instancia (spec 031).
+- [ ] Props booleanas (mostrar/ocultar), de texto y de intercambio de instancia (spec 031).
+- [ ] Exportación React con esas props (spec 031).
 
 ### 5.3 Librerías compartidas · `core` `server` `editor`
 - [ ] Convertir un documento en librería y usarla desde otros documentos.
