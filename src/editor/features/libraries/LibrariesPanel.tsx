@@ -1,5 +1,5 @@
 import { ChevronRight, Library, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { KITS } from "../../../core/library/kits.ts";
 import { kitInDocument, matchesQuery } from "../../../core/library/catalog.ts";
 import { components } from "../../../core/model/tree.ts";
@@ -89,6 +89,12 @@ export function LibrariesPanel() {
   const [query, setQuery] = useState("");
   const [open, setOpenState] = useState<OpenState>(readOpen);
   const [iconCount, setIconCount] = useState<number | null>(null);
+  // Coincidencias de iconos en todas las familias (spec 033 · D10): la sección cuenta la activa, el «nada» todas.
+  const [iconTotal, setIconTotal] = useState<number | null>(null);
+  const onIconCount = useCallback((active: number | null, total: number | null) => {
+    setIconCount(active);
+    setIconTotal(total);
+  }, []);
   // IconGrid carga la lista al montarse: solo cuando se abre la sección o se busca por primera vez.
   const [iconsMounted, setIconsMounted] = useState(() => readOpen().icons);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -102,6 +108,7 @@ export function LibrariesPanel() {
   const changeQuery = (next: string) => {
     if (next.trim() !== q) {
       setIconCount(null);
+      setIconTotal(null);
       // Los resultados cambian de alto: se vuelve arriba para que la cabecera fija no tape el primero.
       scrollRef.current?.scrollTo({ top: 0 });
     }
@@ -143,7 +150,7 @@ export function LibrariesPanel() {
     setPending(id);
     importKit(id, false);
   };
-  const nothing = !!q && foundComponents.length === 0 && foundKits.length === 0 && iconCount === 0;
+  const nothing = !!q && foundComponents.length === 0 && foundKits.length === 0 && iconTotal === 0;
 
   const focusFirstOption = () => {
     const root = rootRef.current;
@@ -224,7 +231,7 @@ export function LibrariesPanel() {
           <KitList kits={foundKits} disabled={disabled} inDoc={inDoc} pending={pending} onAdd={addKit} />
         </Section>
         <Section id="icons" title="Iconos" count={iconCount} open={open.icons} onToggle={() => toggle("icons")} hidden={nothing}>
-          {iconsMounted && <IconGrid query={q} onCount={setIconCount} />}
+          {iconsMounted && <IconGrid query={q} onCount={onIconCount} />}
         </Section>
       </div>
     </div>

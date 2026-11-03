@@ -64,3 +64,82 @@ test("iconWarning explica el icono inexistente", () => {
     `icono "github" no existe en Lucide ${LUCIDE_VERSION}; se verá como circle-question-mark. Lucide ya no incluye logotipos de marcas: usa una imagen o un texto.`,
   );
 });
+
+// ---------- Spec 033 · D7: avisos por familia ----------
+
+import { applyOps } from "../../../src/core/operations/ops.ts";
+import { blankDocument } from "../../../src/core/library/starter.ts";
+import { ensureIconCatalogs, iconCatalogIfLoaded } from "../../../src/core/render/iconSets.ts";
+import { emptyIconWarning } from "../../../src/core/render/icons.ts";
+
+test("canonicalIcon e iconComponent por familia", async () => {
+  await ensureIconCatalogs();
+  assert.equal(canonicalIcon("ArrowForward", "material"), "arrow_forward");
+  assert.equal(canonicalIcon("ArrowRightIcon", "phosphor"), "arrow-right");
+  assert.equal(iconComponent("arrow-right", "phosphor"), "ArrowRightIcon");
+  assert.equal(iconComponent("nada-de-nada", "phosphor"), "QuestionIcon");
+  assert.equal(iconComponent("arrow_forward", "material"), "MaterialArrowForward");
+  assert.equal(iconComponent("10k", "material"), "Material10k");
+  assert.equal(iconComponent("no_existe", "material"), "MaterialHelp");
+  assert.equal(iconComponent("arrow-right"), "ArrowRight", "Lucide igual que hoy");
+});
+
+test("iconWarning por familia: textos exactos de D7", async () => {
+  await ensureIconCatalogs();
+  assert.equal(iconWarning("arrow_forward", "material"), null);
+  const parecidos = iconWarning("arow_forward", "material");
+  assert.match(parecidos!, /^icono "arow_forward" no existe en Material Symbols 0\.48\.0; se verá como help\. Parecidos: "arrow_forward"/);
+  // magnifying-glass no está en Material ni en Lucide, sí en Phosphor.
+  assert.equal(iconCatalogIfLoaded("lucide")!.canonical("magnifying-glass"), null);
+  assert.equal(
+    iconWarning("magnifying-glass", "lucide"),
+    `icono "magnifying-glass" no existe en Lucide ${LUCIDE_VERSION}; se verá como circle-question-mark. Existe en Phosphor: añade "iconSet": "phosphor".`,
+  );
+  // Separadores mezclados (D2): arrow-right vale en Material como arrow_right.
+  assert.equal(iconWarning("arrow-right", "material"), null);
+  assert.match(iconWarning("chevrons-up-down", "material")!, / Existe en Lucide: añade "iconSet": "lucide"\.$/);
+  // Lucide sin parecidos ni otra familia: el final de siempre.
+  assert.match(iconWarning("github")!, /Lucide ya no incluye logotipos de marcas: usa una imagen o un texto\.$/);
+  assert.equal(emptyIconWarning("material"), 'icono vacío; se verá como help. Usa un nombre de Material Symbols como "arrow_forward".');
+  assert.equal(emptyIconWarning("phosphor"), 'icono vacío; se verá como question. Usa un nombre de Phosphor como "arrow-right".');
+  assert.equal(emptyIconWarning(), 'icono vacío; se verá como circle-question-mark. Usa un nombre de Lucide como "arrow-right".');
+});
+
+test("applyOps avisa con la familia efectiva: parche, nodo resultante y capa del componente", async () => {
+  await ensureIconCatalogs();
+  const doc = blankDocument("Iconos");
+  const r1 = applyOps(doc, [
+    { op: "insert", node: { id: "i1", type: "icon", icon: "arrow_forward", iconSet: "material" } },
+    { op: "insert", node: { id: "i2", type: "icon", icon: "magnifying-glass", iconSet: "material" } },
+    { op: "insert", node: { id: "i3", type: "icon", icon: " ", iconSet: "phosphor" } },
+  ]);
+  assert.deepEqual(r1.warnings.filter((w) => w.includes("icono")), [
+    `op[1] · ${iconWarning("magnifying-glass", "material")}`,
+    'op[2] · icono vacío; se verá como question. Usa un nombre de Phosphor como "arrow-right".',
+  ]);
+  // Solo cambia la familia: el nombre sale del nodo resultante.
+  const r2 = applyOps(r1.doc, [{ op: "update", id: "i1", props: { iconSet: "phosphor" } }]);
+  assert.deepEqual(r2.warnings, [`op[0] · ${iconWarning("arrow_forward", "phosphor")}`]);
+  // Sin iconSet en el parche: la del nodo resultante, también si un op posterior la cambia.
+  const r3 = applyOps(r1.doc, [
+    { op: "update", id: "i1", props: { icon: "house" } },
+    { op: "update", id: "i1", props: { iconSet: "phosphor" } },
+  ]);
+  assert.deepEqual(r3.warnings, []);
+  // Override de instancia: la capa del componente es Material.
+  const r4 = applyOps(r1.doc, [
+    { op: "insert", node: { id: "c", type: "frame", reusable: true, children: [{ id: "g", type: "icon", icon: "home", iconSet: "material" }] } },
+    { op: "insert", node: { id: "inst", type: "instance", ref: "c", overrides: { g: { icon: "magnifying-glass" } } } },
+  ]);
+  assert.deepEqual(r4.warnings, [`op[1] · ${iconWarning("magnifying-glass", "material")}`]);
+  assert.match(r4.warnings[0], /Existe en Phosphor: añade "iconSet": "phosphor"\.$/);
+  // …y si después el override cambia a Phosphor, el documento resultante ya no avisa.
+  const r6 = applyOps(r4.doc, [
+    { op: "update", id: "inst/g", props: { icon: "magnifying-glass" } },
+    { op: "update", id: "inst/g", props: { iconSet: "phosphor" } },
+  ]);
+  assert.deepEqual(r6.warnings, []);
+  // Lucide sigue igual.
+  const r5 = applyOps(doc, [{ op: "insert", node: { type: "icon", icon: "github" } }]);
+  assert.deepEqual(r5.warnings, [`op[0] · ${iconWarning("github")}`]);
+});

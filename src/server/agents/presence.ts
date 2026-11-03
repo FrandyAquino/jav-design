@@ -21,6 +21,7 @@ const ACTIONS: Record<string, string> = {
   exportCode: "Exportando",
   exportPresentation: "Exportando presentación",
   undo: "Deshaciendo",
+  listIcons: "Buscando iconos",
 };
 
 export interface PresenceEntry {

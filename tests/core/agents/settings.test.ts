@@ -143,3 +143,12 @@ test("permisos: ninguna combinación concede jav_import_web (spec 025 · D9)", (
   assert.ok(!(READ_TOOLS as readonly string[]).includes("jav_import_web"));
   assert.ok(!(SPAWN_TOOLS as readonly string[]).includes("jav_import_web"), "lista propia, no mezclada con lanzar agentes");
 });
+
+test("033 · jav_list_icons es de solo lectura: en READ_TOOLS y lo recibe el Crítico, el plan y los agentes de grupo", () => {
+  assert.ok(READ_TOOLS.includes("jav_list_icons"));
+  const all = { level: "documents", export: true, remoteImages: false } as const;
+  assert.ok(toolsFor(all, "critic", false).includes("jav_list_icons"));
+  assert.ok(toolsFor(all, "designer", true).includes("jav_list_icons"));
+  assert.ok(toolsFor(all, "designer", false, true).includes("jav_list_icons"));
+  assert.ok(toolsFor({ level: "read", export: false, remoteImages: false }, "designer", false).includes("jav_list_icons"));
+});

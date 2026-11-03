@@ -2,6 +2,7 @@ import { safeBaseName } from "../model/safe.ts";
 import type { JavDocument } from "../model/types.ts";
 import { codeRoots, exportHtmlCode, externalizeImages } from "./exportHtml.ts";
 import { componentName, exportHtmlTailwind, exportReact, exportReactMany } from "./exportReact.ts";
+import type { IconResolver } from "../render/iconSets.ts";
 
 /**
  * Código de la selección o de una página para el panel Código (spec 028). Todo puro: el editor lo calcula con
@@ -36,7 +37,8 @@ function targetName(doc: JavDocument, target: CodeTarget): string {
   return roots.length === 1 ? (roots[0].node.name ?? roots[0].node.id) : doc.name;
 }
 
-export function exportCode(doc: JavDocument, target: CodeTarget, format: CodeFormat, options?: Partial<CodeOptions>): CodeResult {
+/** `icons`: glifos precargados (`preloadIconGlyphs`); hace falta si lo exportado tiene iconos Material o Phosphor (spec 033). */
+export function exportCode(doc: JavDocument, target: CodeTarget, format: CodeFormat, options?: Partial<CodeOptions>, icons?: IconResolver): CodeResult {
   const o: CodeOptions = { ...DEFAULT_CODE_OPTIONS, ...options };
   // Sin assets en línea: cada imagen `data:` pasa a `./assets/…` antes de generar, igual en los tres formatos.
   const assets = o.assets ? { doc, files: [] as string[] } : externalizeImages(doc);
@@ -53,17 +55,17 @@ export function exportCode(doc: JavDocument, target: CodeTarget, format: CodeFor
 
   if (format === "react-tailwind") {
     const single = "ids" in target && target.ids.length === 1;
-    const out = single ? exportReact(source, target.ids[0], gen) : exportReactMany(source, target, gen);
+    const out = single ? exportReact(source, target.ids[0], gen, icons) : exportReactMany(source, target, gen, icons);
     const code = o.fullDocument ? out.tsx : out.tsx.replace(USAGE_LINE, "");
     return withWarnings({ code, language: "tsx", css: out.css, filename: `${componentName(out.name)}.tsx`, warnings });
   }
   if (format === "html-tailwind") {
-    const out = exportHtmlTailwind(source, target, { ...gen, fullDocument: o.fullDocument });
+    const out = exportHtmlTailwind(source, target, { ...gen, fullDocument: o.fullDocument }, icons);
     const result: CodeResult = { code: out.html, language: "html", filename: htmlFileName(targetName(source, target)), warnings };
     // Documento completo: el tema ya va dentro, en `<style type="text/tailwindcss">`.
     if (!o.fullDocument) result.css = out.css;
     return withWarnings(result);
   }
-  const html = exportHtmlCode(source, target, o.fullDocument, o.layerAttrs);
+  const html = exportHtmlCode(source, target, o.fullDocument, o.layerAttrs, icons);
   return withWarnings({ code: html, language: "html", filename: htmlFileName(targetName(source, target)), warnings });
 }

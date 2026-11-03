@@ -64,3 +64,31 @@ test("core no depende de Node, del DOM ni de React", () => {
 test("las pruebas viven en tests/, no junto al código", () => {
   assert.deepEqual(sources(SRC).filter((f) => f.endsWith(".test.ts")).map((f) => relative(ROOT, f)), []);
 });
+
+// Spec 033 · D5: Lucide entero, Phosphor y Material fuera del chunk de entrada del editor.
+test("el editor no importa lucide-react entero ni dynamicIconImports", () => {
+  const offenders = sources(join(SRC, "editor")).filter((file) => {
+    const text = readFileSync(file, "utf8");
+    return /import\s+\*\s+as\s+\w+\s+from\s+["']lucide-react["']/.test(text) || /["']lucide-react\/dynamicIconImports["']/.test(text);
+  });
+  assert.deepEqual(offenders.map((f) => relative(ROOT, f)), []);
+});
+
+test("nadie importa @phosphor-icons/* ni @material-symbols/* desde src/", () => {
+  const offenders = sources(SRC).filter((file) => /^\s*(?:import|export)\b[^\n]*["']@(?:phosphor-icons|material-symbols)\//m.test(readFileSync(file, "utf8")) || /import\(\s*["']@(?:phosphor-icons|material-symbols)\//.test(readFileSync(file, "utf8")));
+  assert.deepEqual(offenders.map((f) => relative(ROOT, f)), []);
+});
+
+test("solo iconsets/index.gen.ts referencia fragmentos y catálogos de iconos, y solo con import()", () => {
+  const ICONSET_FILE = /["'][^"']*\b(?:lucide|material|phosphor)\.(?:\d+|names)\.gen(?:\.ts)?["']/g;
+  const violations: string[] = [];
+  for (const file of sources(SRC)) {
+    const text = readFileSync(file, "utf8");
+    const isIndex = relative(SRC, file) === "core/render/iconsets/index.gen.ts";
+    for (const m of text.matchAll(ICONSET_FILE)) {
+      const before = text.slice(Math.max(0, m.index! - 12), m.index);
+      if (!isIndex || !/import\(\s*$/.test(before)) violations.push(`${relative(ROOT, file)}: ${m[0]}`);
+    }
+  }
+  assert.deepEqual(violations, []);
+});

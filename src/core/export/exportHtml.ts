@@ -13,6 +13,8 @@ import { webkitMaskCss } from "../render/mask.ts";
 import { fontFaceCss, fontUsage, googleEntries, googleHref, isDocumentFamily } from "./fonts.ts";
 import type { CodeTarget, LayerAttrs } from "./code.ts";
 import { slotHostId } from "../model/slots.ts";
+import { ICON_PATH_PATTERN, ICON_SET_INFO, iconSetOf, type IconGlyph, type IconResolver } from "../render/iconSets.ts";
+import type { IconSetId } from "../model/types.ts";
 
 const LUCIDE_CDN = "https://unpkg.com/lucide@1.62.0/dist/umd/lucide.min.js";
 /** SRI del archivo exacto: si el CDN sirviera otra cosa, el navegador no lo ejecuta. Recalcúlalo al cambiar de versión. */
@@ -60,12 +62,60 @@ export function layerAttr(node: JavNode, mode: LayerAttrs): string {
 
 const OMITTED_LINK = "<!-- enlace omitido: dentro de otro enlace -->";
 
+// ── Iconos Material y Phosphor en línea (spec 033 · D9) ─────────────────
+
+/**
+ * Iconos de una exportación: el resolutor (glifos ya precargados), las familias en línea usadas (para la
+ * atribución) y los que faltan (se lanza al terminar, con todos). Lucide no lo usa: va con `<i data-lucide>`.
+ */
+export interface IconUse {
+  resolve?: IconResolver;
+  used: Set<IconSetId>;
+  missing: string[];
+}
+
+export const iconUse = (resolve?: IconResolver): IconUse => ({ resolve, used: new Set(), missing: [] });
+
+/** Glifo (canónico o reserva) de un icono que no es Lucide; null si no está precargado (queda apuntado en `missing`). */
+export function iconGlyphOf(use: IconUse, set: IconSetId, name: string | undefined): IconGlyph | null {
+  use.used.add(set);
+  const glyph = use.resolve?.(set, name ?? "") ?? null;
+  if (!glyph) {
+    const key = `${set}:${name ?? ""}`;
+    if (!use.missing.includes(key)) use.missing.push(key);
+  }
+  return glyph;
+}
+
+/** Lanza si a la exportación le faltó algún glifo (lista todos). */
+export function assertIconGlyphs(use: IconUse): void {
+  if (use.missing.length) throw new Error(`faltan los trazados de los iconos ${use.missing.join(", ")}; precárgalos con preloadIconGlyphs`);
+}
+
+/** `<svg>` en línea de un glifo de relleno: `viewBox` y `d` escapados (los `d` casan además ICON_PATH_PATTERN). */
+export function inlineIconSvg(glyph: IconGlyph): string {
+  const paths = glyph.paths.filter((d) => ICON_PATH_PATTERN.test(d)).map((d) => `<path d="${escapeHtml(d)}"/>`);
+  return `<svg viewBox="${escapeHtml(glyph.viewBox)}" fill="currentColor" aria-hidden="true" style="width:100%;height:100%">${paths.join("")}</svg>`;
+}
+
+/** Atribución del `<head>` con las familias en línea usadas (vacía si ninguna): `<!-- Iconos: Material Symbols (Google, Apache-2.0) · Phosphor (MIT) -->`. */
+export function iconAttribution(used: ReadonlySet<IconSetId>): string {
+  const parts = [
+    ...(used.has("material") ? [`${ICON_SET_INFO.material.name} (Google, ${ICON_SET_INFO.material.license})`] : []),
+    ...(used.has("phosphor") ? [`${ICON_SET_INFO.phosphor.name} (${ICON_SET_INFO.phosphor.license})`] : []),
+  ];
+  return parts.length ? `  <!-- Iconos: ${parts.join(" · ")} -->` : "";
+}
+
+/** `head` con la atribución de iconos delante; sin familias en línea, `head` tal cual (byte a byte). */
+const withIconHead = (head: string, use: IconUse) => [iconAttribution(use.used), head].filter(Boolean).join("\n");
+
 /**
  * HTML estático de un nodo. `modes` son los modos heredados del padre: cada nodo se resuelve con sus
  * modos efectivos (los heredados ⊕ su `theme`), igual que en el canvas. `inLink`: ya hay un `<a>` arriba
  * (un `<a>` dentro de otro no es HTML válido, así que el interior se exporta sin enlace).
  */
-function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes, inLink = false, layers = NO_LAYER_ATTRS): string {
+function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes, inLink = false, layers = NO_LAYER_ATTRS, icons: IconUse = iconUse()): string {
   const concrete = node.type === "instance" ? expandInstance(doc, node) : node;
   if (!concrete) return `${indent}<!-- instancia sin componente: ${escapeHtml(node.id)} -->`;
   const css = nodeStyle(doc, concrete, parentLayout, modes);
@@ -91,6 +141,11 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     const inner = clamp ? `<span style="${escapeHtml(cssText(clamp))}">${text}</span>` : text;
     return `${omitted}${indent}${open}${inner}</${tag}>`;
   }
+  if (concrete.type === "icon" && iconSetOf(concrete) !== "lucide") {
+    // Material y Phosphor (spec 033 · D9): `<svg>` en línea desde los datos, sin red.
+    const glyph = iconGlyphOf(icons, iconSetOf(concrete), concrete.icon);
+    return `${indent}<div style="${escapeHtml(style)}"${name}>${glyph ? inlineIconSvg(glyph) : ""}</div>`;
+  }
   if (concrete.type === "icon") {
     // Lucide ignora nombres que no conoce y el icono quedaría vacío: siempre un canónico o el de reserva.
     const icon = canonicalIcon(concrete.icon) ?? FALLBACK_ICON;
@@ -108,7 +163,7 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   );
   const children = [
     ...paintLayers,
-    ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null, layers)),
+    ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null, layers, icons)),
   ].join("\n");
   return children ? `${omitted}${indent}${open}\n${children}\n${indent}</${tag}>` : `${omitted}${indent}${open}</${tag}>`;
 }
@@ -181,7 +236,8 @@ export type HtmlTarget = string | { id?: string; page?: string };
  * - `{ page }`: las raíces de esa página (id o nombre sin distinguir mayúsculas).
  * - Sin destino: la primera página.
  */
-export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerAttrs = NO_LAYER_ATTRS): string {
+export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerAttrs = NO_LAYER_ATTRS, icons?: IconResolver): string {
+  const use = iconUse(icons);
   const { id: nodeId, page: pageRef } = typeof target === "string" ? { id: target, page: undefined } : (target ?? {});
   let body: string;
   let roots: { node: JavNode; modes: ThemeModes }[];
@@ -197,19 +253,20 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerA
     const layout = parentLayoutOf(found.parent) === "root" ? "root" : "none";
     // Un nodo suelto se pinta con los modos que hereda en el documento (un hijo de un frame oscuro, en oscuro).
     const inherited = found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
-    body = render(doc, placed, layout, "    ", inherited, false, layers);
+    body = render(doc, placed, layout, "    ", inherited, false, layers, use);
     roots = [{ node: placed, modes: inherited }];
   } else {
     const page = pageRef === undefined ? doc.pages[0] : resolvePage(doc, pageRef);
     if (!page) throw new Error(`página "${pageRef}" no existe; usa el id o el nombre que da jav_get_state`);
     title = `${doc.name} · ${page.name}`;
     background = resolveColor(doc, page.background) ?? background;
-    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc), false, layers))].join("\n");
+    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc), false, layers, use))].join("\n");
     roots = page.children.map((node) => ({ node, modes: defaultModes(doc) }));
   }
   // Fusión del nodo solo dentro de lo exportado, no con el fondo del body (D7). Sin `blendMode`, el HTML de siempre.
   const isolate = roots.some((r) => usesBlend(doc, r.node));
-  return htmlDocument(title, fontHead(doc, roots), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, body);
+  assertIconGlyphs(use);
+  return htmlDocument(title, withIconHead(fontHead(doc, roots), use), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, body);
 }
 
 /** Scripts de Lucide (versión fija con SRI) que convierten cada `<i data-lucide>` en su `<svg>`. */
@@ -284,25 +341,33 @@ const inFlow = (node: JavNode): JavNode => ({ ...node, x: undefined, y: undefine
  * `exportHtml` (varios ids: uno detrás de otro en una columna); sin él, solo el marcado del cuerpo, sin
  * `<head>` ni scripts.
  */
-export function exportHtmlCode(doc: JavDocument, target: CodeTarget, fullDocument: boolean, layers: LayerAttrs): string {
+export function exportHtmlCode(doc: JavDocument, target: CodeTarget, fullDocument: boolean, layers: LayerAttrs, icons?: IconResolver): string {
   const { roots, page } = codeRoots(doc, target);
+  const use = iconUse(icons);
+  const draw = (node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes) => render(doc, node, parentLayout, indent, modes, false, layers, use);
   if (fullDocument) {
-    if (page) return exportHtml(doc, { page: page.id }, layers);
-    if (roots.length === 1) return exportHtml(doc, roots[0].node.id, layers);
-    const body = roots.map((r) => render(doc, inFlow(r.node), "vertical", "      ", r.modes, false, layers)).join("\n");
+    if (page) return exportHtml(doc, { page: page.id }, layers, icons);
+    if (roots.length === 1) return exportHtml(doc, roots[0].node.id, layers, icons);
+    const body = roots.map((r) => draw(inFlow(r.node), "vertical", "      ", r.modes)).join("\n");
+    assertIconGlyphs(use);
     const isolate = roots.some((r) => usesBlend(doc, r.node));
     const wrapped = `    <div style="${STACK_STYLE}">\n${body}\n    </div>`;
     const background = roots[0].background ?? "#f4f3ef";
-    return htmlDocument(doc.name, fontHead(doc, roots), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, wrapped);
+    return htmlDocument(doc.name, withIconHead(fontHead(doc, roots), use), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, wrapped);
   }
+  let out: string;
   if (page) {
     // Una página conserva sus posiciones: un contenedor posicionado para que las raíces `absolute` se coloquen en él.
-    const body = page.children.map((n) => render(doc, n, "root", "  ", defaultModes(doc), false, layers)).join("\n");
-    return `<div style="position:relative">\n${body}\n</div>\n`;
+    const body = page.children.map((n) => draw(n, "root", "  ", defaultModes(doc))).join("\n");
+    out = `<div style="position:relative">\n${body}\n</div>\n`;
+  } else if (roots.length === 1) {
+    out = `${draw(inFlow(roots[0].node), "vertical", "", roots[0].modes)}\n`;
+  } else {
+    const body = roots.map((r) => draw(inFlow(r.node), "vertical", "  ", r.modes)).join("\n");
+    out = `<div style="${STACK_STYLE}">\n${body}\n</div>\n`;
   }
-  if (roots.length === 1) return `${render(doc, inFlow(roots[0].node), "vertical", "", roots[0].modes, false, layers)}\n`;
-  const body = roots.map((r) => render(doc, inFlow(r.node), "vertical", "  ", r.modes, false, layers)).join("\n");
-  return `<div style="${STACK_STYLE}">\n${body}\n</div>\n`;
+  assertIconGlyphs(use);
+  return out;
 }
 
 /** Extensión de archivo por subtipo MIME de imagen (los mismos que admite `isSafeSrc`). */

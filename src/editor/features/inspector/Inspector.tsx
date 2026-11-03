@@ -3,6 +3,8 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { modesAt } from "../../../core/render/theme.ts";
 import { defaultSize } from "../../../core/render/style.ts";
+import { ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, loadIconCatalog, type IconCatalog, type IconSetId } from "../../../core/render/iconSets.ts";
+import { familyPatch, ICON_SET_OPTIONS, iconPlaceholder, missingHint } from "../libraries/iconPicker.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavNode, NodeProps } from "../../../core/model/types.ts";
 import { NODE_TYPE_LABEL, isAbsolute } from "../../lib/doc.ts";
@@ -149,6 +151,63 @@ function CropRow({ id, cropped }: { id: string; cropped: boolean }) {
 const ABSOLUTE_TIP ="Fuera del flujo del auto layout: se coloca con X e Y y no empuja a las demás capas";
 const GROUP_SIZE_TIP = "Cambiar el tamaño escala su contenido";
 
+const ICON_LINK_TEXT: Record<IconSetId, string> = { lucide: "Ver iconos Lucide", material: "Ver Material Symbols", phosphor: "Ver iconos Phosphor" };
+
+/**
+ * Familia y nombre del icono (spec 033 · D11). Cambiar de familia es un lote «Cambiar familia de icono» con `iconSet`
+ * y, si el nombre existe en la nueva, su canónico; si no, se conserva y aparece la pista (solo con el catálogo cargado).
+ */
+function IconFields({ id, node }: { id: string; node: JavNode }) {
+  const set = iconSetOf(node);
+  const [catalogs, setCatalogs] = useState<Partial<Record<IconSetId, IconCatalog>>>(() => ({ lucide: iconCatalogIfLoaded("lucide") ?? undefined }));
+  const catalog = catalogs[set] ?? iconCatalogIfLoaded(set);
+  useEffect(() => {
+    if (catalog) return;
+    let alive = true;
+    loadIconCatalog(set).then(
+      (c) => alive && setCatalogs((prev) => ({ ...prev, [set]: c })),
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  }, [set, catalog]);
+  const changeSet = async (next: IconSetId) => {
+    if (next === set) return;
+    let target: IconCatalog | null = iconCatalogIfLoaded(next);
+    try {
+      target ??= await loadIconCatalog(next);
+    } catch {
+      target = null;
+    }
+    // Tras el await el nodo pudo cambiar o desaparecer: el parche sale del vigente.
+    const doc = useEditor.getState().doc;
+    const current = doc ? locate(doc, id)?.node : null;
+    if (current?.type !== "icon") return;
+    sendOps([{ op: "update", id, props: familyPatch(current.icon, next, target) }], "Cambiar familia de icono");
+  };
+  const hint = missingHint(node.icon, set, catalog);
+  return (
+    <>
+      {/* Fila de Field sin <label>: un clic en el texto activaría la primera opción del radiogroup. */}
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span aria-hidden className="min-w-4 shrink-0 text-[11px] text-muted">
+          Familia
+        </span>
+        <div className="min-w-0 flex-1">
+          <Segmented label="Familia" value={set} onChange={(v) => void changeSet(v)} options={ICON_SET_OPTIONS} />
+        </div>
+      </div>
+      <TextInput value={node.icon ?? ""} placeholder={iconPlaceholder(set)} onCommit={(v) => updateNode(id, { icon: v })} />
+      {hint && (
+        <p role="status" className="text-[11px] leading-snug text-muted">
+          {hint}
+        </p>
+      )}
+    </>
+  );
+}
+
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const doc = useEditor((s) => s.doc)!;
   const located = locate(doc, id);
@@ -248,10 +307,10 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
 
       {node.type === "icon" && (
         <Section title="Icono">
-          <TextInput value={node.icon ?? ""} placeholder="arrow-right" onCommit={(v) => commit({ icon: v })} />
+          <IconFields id={id} node={node} />
           <ColorInput modes={modes} value={node.color} onCommit={(v) => commit({ color: v })} />
-          <a className="self-start rounded-sm text-[11px] text-accent-soft hover:underline" href="https://lucide.dev/icons" target="_blank" rel="noreferrer">
-            Ver iconos Lucide
+          <a className="self-start rounded-sm text-[11px] text-accent-soft hover:underline" href={ICON_SET_INFO[iconSetOf(node)].url} target="_blank" rel="noreferrer">
+            {ICON_LINK_TEXT[iconSetOf(node)]}
           </a>
         </Section>
       )}

@@ -5,10 +5,11 @@ import { collectIds } from "../../../core/model/tree.ts";
 import { idPath, nodeEl, worldEl } from "../../lib/dom.ts";
 import { sendOps, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { isIconSet, type IconSetId } from "../../../core/render/iconSets.ts";
 
 export const LIBRARY_MIME = "application/x-jav-library";
 
-export type LibraryItem = { kind: "component"; ref: string; name: string } | { kind: "icon"; icon: string };
+export type LibraryItem = { kind: "component"; ref: string; name: string } | { kind: "icon"; icon: string; iconSet?: IconSetId };
 
 const MAX_LEN = 200;
 const FALLBACK_SIZE = { w: 120, h: 48 };
@@ -49,7 +50,11 @@ export function readLibraryDrag(e: DragEvent): LibraryItem | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
   if (o.kind === "component" && isText(o.ref) && isText(o.name)) return { kind: "component", ref: o.ref, name: o.name };
-  if (o.kind === "icon" && isText(o.icon)) return { kind: "icon", icon: o.icon };
+  if (o.kind === "icon" && isText(o.icon)) {
+    // Lucide nunca se escribe (spec 033 · D2); una familia desconocida invalida el payload entero.
+    if (o.iconSet === undefined || o.iconSet === "lucide") return { kind: "icon", icon: o.icon };
+    return isIconSet(o.iconSet) ? { kind: "icon", icon: o.icon, iconSet: o.iconSet } : null;
+  }
   return null;
 }
 
@@ -88,7 +93,14 @@ export function insertLibraryItem(item: LibraryItem, at?: { clientX: number; cli
     const base =
       item.kind === "component"
         ? { type: "instance", ref: item.ref, name: item.name }
-        : { type: "icon", icon: item.icon, name: item.icon, width: ICON_SIZE.w, height: ICON_SIZE.h };
+        : {
+            type: "icon",
+            icon: item.icon,
+            ...(item.iconSet && item.iconSet !== "lucide" ? { iconSet: item.iconSet } : {}),
+            name: item.icon,
+            width: ICON_SIZE.w,
+            height: ICON_SIZE.h,
+          };
     const node: Record<string, unknown> = { ...base, id };
     if (target.x !== undefined && target.y !== undefined) {
       node.x = target.x;

@@ -1,4 +1,6 @@
 // Spec 031 · D10: compila de verdad la exportación React de variantes y propiedades (tsc estricto + Vite + Tailwind v4).
+// Spec 033 · D9: además una pantalla con iconos de las tres familias (Lucide, Material en línea, Phosphor de
+// `@phosphor-icons/react` del node_modules del repo) y las demos de los kits Folio, Pulso y Brote, en un segundo proyecto.
 // Uso: npx tsx scripts/check-react-export.ts [--keep]. Sale con 1 si algo falla.
 // Solo escribe en un `mkdtemp` del sistema (lo borra en `finally` salvo `--keep`); `tsc` se lanza con `spawnSync`,
 // sin shell y con argumentos fijos. `variantsFixture` y `buildReactProject` los usa también `ui-shots` (variants-export).
@@ -8,7 +10,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { exportReact, type ReactExport } from "../src/core/export/exportReact.ts";
-import type { JavDocument, JavNode } from "../src/core/model/types.ts";
+import { kitById, kitDocument } from "../src/core/library/kits.ts";
+import { locate } from "../src/core/model/tree.ts";
+import { iconRefsIn } from "../src/core/render/iconRefs.ts";
+import { ensureIconCatalogs, loadIconGlyph, preloadIconGlyphs } from "../src/core/render/iconSets.ts";
+import type { IconSetId, JavDocument, JavNode } from "../src/core/model/types.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -200,6 +206,99 @@ export function variantsFixture(): JavDocument {
 export const FIXTURE_CLASSES = ["w-[120px]", "w-[140px]", "w-[168px]", "h-[32px]", "h-[48px]", "bg-[#4f46e5]", "bg-[#4338ca]", "bg-[#a5b4fc]", "bg-[#dcfce7]", "bg-[#fef3c7]"];
 export const FIXTURE_TEXTS = ["Comprar", "Pagar", "Pagar ya", "Extra", "Resumen", "Nuevo", "Beta", "Ver más"];
 
+// ── Iconos de las tres familias y demos de los kits (spec 033) ─────────
+
+/** Ocho conceptos por familia (los de `icons-canvas` en ui-shots): casa, buscar, ajustes, usuario, corazón, estrella, campana, papelera. */
+export const ICON_ROWS: Record<IconSetId, string[]> = {
+  lucide: ["house", "search", "settings", "user", "heart", "star", "bell", "trash-2"],
+  material: ["home", "search", "settings", "person", "favorite", "star", "notifications", "delete"],
+  phosphor: ["house", "magnifying-glass", "gear", "user", "heart", "star", "bell", "trash"],
+};
+
+/** Pantalla con una fila por familia (24 px, color oscuro); Phosphor incluye un nombre inexistente (→ `question`). */
+export function iconsFixture(): JavDocument {
+  const now = "2026-11-03T00:00:00.000Z";
+  const row = (set: IconSetId, names: string[]): JavNode => ({
+    id: `ico-row-${set}`,
+    type: "frame",
+    name: `Fila ${set}`,
+    width: "hug",
+    height: "hug",
+    layout: "horizontal",
+    gap: 12,
+    children: names.map((icon, i) => ({
+      id: `ico-${set}-${i}`,
+      type: "icon",
+      icon,
+      ...(set === "lucide" ? {} : { iconSet: set }),
+      width: 24,
+      height: 24,
+      color: "#1f2937",
+    })) as JavNode[],
+  });
+  const screen: JavNode = {
+    id: "icons-screen",
+    type: "frame",
+    name: "Iconos",
+    x: 0,
+    y: 0,
+    width: 360,
+    height: "hug",
+    layout: "vertical",
+    gap: 16,
+    padding: 24,
+    fill: "#ffffff",
+    children: [row("lucide", ICON_ROWS.lucide), row("material", ICON_ROWS.material), row("phosphor", [...ICON_ROWS.phosphor, "no-existe-nunca"])],
+  };
+  return {
+    format: "jav",
+    version: 2,
+    name: "Iconos",
+    variables: {},
+    pages: [{ id: "p1", name: "Página", children: [screen] }],
+    meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now },
+  } as JavDocument;
+}
+
+/** Kits propios cuya demo se compila (spec 033 · D13). */
+export const OWN_KIT_IDS = ["folio", "pulso", "brote"] as const;
+
+/** Exportación React de un nodo con sus iconos precargados (como el RPC). */
+export async function exportWithIcons(doc: JavDocument, nodeId: string): Promise<ReactExport> {
+  await ensureIconCatalogs();
+  const node = locate(doc, nodeId)?.node;
+  if (!node) throw new Error(`nodo "${nodeId}" no existe`);
+  return exportReact(doc, nodeId, undefined, await preloadIconGlyphs(iconRefsIn(doc, [node])));
+}
+
+/** Demo de un kit propio exportada; null si el kit aún es un stub sin demo con componentes (se avisa y se reintenta). */
+export async function kitDemoExport(kitId: string): Promise<ReactExport | null> {
+  const kit = kitById(kitId);
+  if (!kit) return null;
+  return exportWithIcons(kitDocument(kitId, kit.name), kit.demo.id);
+}
+
+/** Proyecto con varios `.tsx` (uno por exportación): `main.tsx` los pinta uno debajo de otro. */
+export function multiProjectFiles(exps: ReactExport[]): Record<string, string> {
+  const files: Record<string, string> = {};
+  const names = new Set<string>();
+  for (const exp of exps) {
+    if (names.has(exp.name)) throw new Error(`dos exportaciones se llaman ${exp.name}`);
+    names.add(exp.name);
+    Object.assign(files, reactProjectFiles(exp));
+    files[`src/${exp.themeFile}`] = exp.css;
+  }
+  files["src/index.css"] =
+    `@import "tailwindcss";\n${[...new Set(exps.map((e) => e.themeFile))].map((f) => `@import "./${f}";`).join("\n")}\nbody { margin: 0; font-family: system-ui, sans-serif; }\n`;
+  files["src/main.tsx"] =
+    `import "./index.css";\nimport { createRoot } from "react-dom/client";\n` +
+    exps.map((e) => `import { ${e.name} } from "./${e.name}";\n`).join("") +
+    `\ncreateRoot(document.getElementById("root")!).render(\n  <div id="shot" style={{ width: "fit-content" }}>\n` +
+    exps.map((e) => `    <${e.name} />\n`).join("") +
+    `  </div>,\n);\n`;
+  return files;
+}
+
 // ── Proyecto temporal ─────────────────────────────────────────────────
 
 const TSCONFIG = {
@@ -314,6 +413,41 @@ async function main(): Promise<number> {
   } finally {
     if (dir && !keep) removeReactProject(dir);
     else if (dir) console.log(`proyecto conservado en ${dir}`);
+  }
+
+  // Spec 033: iconos de las tres familias y demos de Folio, Pulso y Brote.
+  let iconsDir: string | null = null;
+  try {
+    const icons = await exportWithIcons(iconsFixture(), "icons-screen");
+    const demos: ReactExport[] = [];
+    for (const id of OWN_KIT_IDS) {
+      const demo = await kitDemoExport(id);
+      check(demo !== null, `el kit ${id} existe y exporta su demo`);
+      if (demo) demos.push(demo);
+    }
+    const started = Date.now();
+    const built = await buildReactProject(multiProjectFiles([icons, ...demos]), { keep });
+    iconsDir = built.dir;
+    console.log(`✓ tsc estricto y vite build de iconos + ${demos.map((d) => d.name).join(", ")} (${Date.now() - started} ms)`);
+    check(/^import \{ [^}]*\bHouse\b[^}]* \} from "lucide-react";$/m.test(icons.tsx), "el TSX de iconos importa Lucide de lucide-react");
+    check(/^import \{ [^}]*\bHouseIcon\b[^}]*\bQuestionIcon\b[^}]* \} from "@phosphor-icons\/react";$/m.test(icons.tsx), "el TSX de iconos importa Phosphor (con la reserva QuestionIcon)");
+    check(/function MaterialHome\(props: SVGProps<SVGSVGElement>\)/.test(icons.tsx), "el TSX de iconos tiene la función en línea MaterialHome");
+    const home = await loadIconGlyph("material", "home");
+    check(!!home && built.js.includes(home.paths[0]), "el JS compilado tiene el trazado de Material home");
+    check(/["'`]house["'`]/.test(built.js), "el JS compilado tiene el icono Lucide house");
+    // `@phosphor-icons/react` entra de verdad: su contexto de peso por defecto («regular») y su trazado de la casa.
+    check(built.js.includes("regular") && /M219\.31,108\.68/.test(built.js), "el JS compilado usa @phosphor-icons/react (HouseIcon regular)");
+    const folio = demos.find((d) => /phosphor-icons/.test(d.tsx));
+    const pulso = demos.find((d) => /function Material/.test(d.tsx));
+    check(!!folio, "la demo de Folio usa @phosphor-icons/react");
+    check(!!pulso, "la demo de Pulso lleva funciones Material en línea");
+    for (const d of demos) check(/export function \w+\(\{ variante = /.test(d.tsx), `la demo ${d.name} exporta su botón con variantes`);
+  } catch (error) {
+    failures.push(error instanceof Error ? error.message : String(error));
+    console.error(`✗ ${failures[failures.length - 1]}`);
+  } finally {
+    if (iconsDir && !keep) removeReactProject(iconsDir);
+    else if (iconsDir) console.log(`proyecto conservado en ${iconsDir}`);
   }
   console.log(failures.length ? `\n${failures.length} fallos` : "\ncheck-react-export: todo bien");
   return failures.length ? 1 : 0;

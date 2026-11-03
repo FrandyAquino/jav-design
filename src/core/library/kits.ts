@@ -6,6 +6,7 @@ import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
+import { OWN_KITS } from "./own/index.ts";
 import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_CHARTS_DEMO, ARC_CHARTS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT, ARC_PAGES_DEMO, ARC_PAGES_KIT, ARC_SITE_DEMO, ARC_SITE_KIT, ARC_SPECIAL_DEMO, ARC_SPECIAL_KIT } from "./arc/extraKits.ts";
 import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
@@ -44,6 +45,8 @@ export const KITS: Record<string, Kit> = {
     kit: SHADCN_KIT,
     demo: SHADCN_DEMO,
   },
+  // Kits propios de la spec 033 (Folio, Pulso, Brote), justo después de shadcn en el panel.
+  ...Object.fromEntries(OWN_KITS.map((k) => [k.id, k])),
   arc: {
     id: "arc",
     name: "Arc",
