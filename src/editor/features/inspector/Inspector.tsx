@@ -34,6 +34,11 @@ import { TransformRow } from "./TransformRow.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
 import { VectorSection } from "./VectorSection.tsx";
 import { isShape } from "./vectorModel.ts";
+import { ComponentPropsSection } from "./ComponentPropsSection.tsx";
+import { InstanceSection } from "./InstanceSection.tsx";
+import { insideInstanceNote } from "./instanceSectionModel.ts";
+import { PropBindingSection } from "./PropBindingSection.tsx";
+import { VariantsSection } from "./VariantsSection.tsx";
 import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
@@ -154,6 +159,8 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const measuredH = el ? el.offsetHeight : 0;
   const absolute = isAbsolute(doc, id);
   const insideInstance = id.includes("/");
+  // Capa interna de instancia: override, o propiedad si el campo está vinculado (spec 031 · D14).
+  const insideNote = useMemo(() => insideInstanceNote(doc, id), [doc, id]);
   // Hijo de un grupo: sin «Llenar» (no hay caja que llenar).
   const inGroup = located?.parent?.type === "group";
   const component = source?.type === "instance" ? locate(doc, source.ref ?? "")?.node : null;
@@ -181,11 +188,14 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
             <Component size={12} /> Instancia de <b className="font-semibold">{component.name ?? component.id}</b>
           </div>
         )}
-        {insideInstance && <p className="text-[11px] leading-snug text-muted">Dentro de una instancia: los cambios se guardan como override.</p>}
+        {insideNote && <p className="text-[11px] leading-snug text-muted">{insideNote}</p>}
       </Section>
 
+      <InstanceSection id={id} />
       {themable && <ThemeSection id={id} theme={source ? source.theme : node.theme} />}
       <SlotSection id={id} />
+      <VariantsSection id={id} />
+      <ComponentPropsSection id={id} />
 
       <Section title="Posición y tamaño">
         {showAbsoluteSwitch(doc, id) && (
@@ -266,6 +276,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {painted && <FillSection id={id} node={node} modes={modes} />}
       {painted && <StrokeSection id={id} node={node} modes={modes} />}
       <AppearanceSection id={id} node={node} />
+      <PropBindingSection id={id} />
       {!isGroup && <EffectsSection id={id} node={node} modes={modes} />}
 
       {isFrame && !insideInstance && (

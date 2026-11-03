@@ -13341,6 +13341,868 @@ function states025(): Record<string, ShotState> {
 }
 Object.assign(STATES, states025());
 
+// ——— Spec 031 · variantes y propiedades de componente (T7): siembran por RPC en y = 44000 con prefijo `shot-var`
+// (el documento `variantsFixture()` de check-react-export con los ids prefijados, o semillas propias), registran las
+// `ops` del socket y limpian al salir ———
+const VR = "shot-var";
+const VR_Y = 44000;
+/** Id sembrado de un id del fixture (`btn-md-normal` → `shot-var-btn-md-normal`). */
+const vid = (id: string) => `${VR}-${id}`;
+const VR_SET = vid("btn-set");
+const VR_SCREEN = vid("screen");
+/** Estados de variantes que se capturan con un menú abierto: el runner no debe quitar el foco. */
+const VAR_KEEP_FOCUS = ["variants-combine", "variants-set-inspector", "component-props-instance"];
+let varSeeded: string[] = [];
+
+type VarNode = Record<string, unknown> & { id: string; children?: VarNode[] };
+
+/**
+ * Raíces de `variantsFixture()` con los ids prefijados (también `ref`, `slotOf`, intercambios, preferidos y claves de
+ * overrides) y desplazadas a y = 44000. `props: false` quita propiedades, vínculos y valores (para crearlos).
+ * El contenido de slots sale aparte (`content`): se inserta después con `parent: "inst/slot"`, como la persona.
+ */
+async function varFixtureRoots(o: { props: boolean }): Promise<{ roots: VarNode[]; content: { parent: string; node: VarNode }[] }> {
+  const { variantsFixture } = await import("./check-react-export.ts");
+  const roots = variantsFixture().pages[0]!.children as unknown as VarNode[];
+  const ids = new Set<string>();
+  const collect = (n: VarNode) => {
+    ids.add(n.id);
+    n.children?.forEach(collect);
+  };
+  roots.forEach(collect);
+  const map = (s: string) => (ids.has(s) ? vid(s) : s);
+  const strip = new Set(o.props ? [] : ["componentProps", "bind", "propValues"]);
+  const walk = (v: unknown, key?: string): unknown => {
+    if (typeof v === "string") return map(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x));
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v)) {
+        if (strip.has(k)) continue;
+        out[key === "overrides" ? k.split("/").map(map).join("/") : k] = walk(x, k);
+      }
+      return out;
+    }
+    return v;
+  };
+  const mapped = roots.map((r) => walk(r) as VarNode);
+  const content: { parent: string; node: VarNode }[] = [];
+  const pull = (n: VarNode) => {
+    if (n.type === "instance" && n.children?.length) {
+      for (const c of n.children) content.push({ parent: `${n.id}/${String(c.slotOf)}`, node: Object.fromEntries(Object.entries(c).filter(([k]) => k !== "slotOf")) as VarNode });
+      delete n.children;
+    }
+    n.children?.forEach(pull);
+  };
+  mapped.forEach(pull);
+  for (const r of mapped) r.y = VR_Y + Number(r.y ?? 0);
+  // En el fixture los iconos, «Tarjeta» y «Etiqueta» caen encima del conjunto (una fila `hug` de ~852 px):
+  // aquí van a su izquierda y la pantalla a su derecha, sin solaparse.
+  const place: Record<string, [number, number]> = { "ico-arrow": [-120, 0], "ico-heart": [-120, 40], card: [-440, 0], tag: [-440, 200], screen: [900, 0] };
+  for (const r of mapped) {
+    const at = Object.entries(place).find(([k]) => vid(k) === r.id)?.[1];
+    if (at) [r.x, r.y] = [at[0], VR_Y + at[1]];
+  }
+  return { roots: mapped, content };
+}
+
+async function dropVar() {
+  if (!varSeeded.length) return;
+  const ids = varSeeded;
+  varSeeded = [];
+  // Primero lo que referencia (pantallas), después los componentes.
+  for (const id of [...ids].reverse()) await rpc("batch", { ops: [{ op: "delete", id }] }).catch(() => undefined);
+}
+
+async function closeVar(p: Page) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropVar();
+  await p.wait(600);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("!", "Digit1", 49, 8);
+  await p.wait(300);
+}
+
+/**
+ * Siembra raíces (y contenido de slots) por RPC sin agente, las encuadra con ⇧2 y arranca el registro de `ops` sin
+ * selección: lo que venga después es de la persona. `agent` firma la siembra (estado de agente).
+ */
+async function seedVarRoots(p: Page, roots: VarNode[], content: { parent: string; node: VarNode }[] = [], frame?: string[]) {
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await dropVar();
+  await rpc("batch", { ops: roots.map((node) => ({ op: "insert", node })) });
+  varSeeded = roots.map((n) => n.id);
+  if (content.length) await rpc("batch", { ops: content.map((c) => ({ op: "insert", parent: c.parent, node: c.node })) });
+  await p.wait(2900); // deja pasar el resaltado de agente
+  for (const [i, id] of (frame ?? varSeeded).entries()) await selectLayer(p, id, [], i > 0);
+  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+  await p.keyMod("@", "Digit2", 50, 8);
+  await p.wait(400);
+  await p.eval(WATCH_OPS);
+  for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+  await p.tab("Diseño");
+}
+
+/** Siembra el fixture de variantes (conjunto «Botón», «Tarjeta», «Etiqueta», iconos y «Pantalla»). */
+async function seedVarFixture(p: Page, o: { props: boolean; frame?: string[] } = { props: true }) {
+  const { roots, content } = await varFixtureRoots(o);
+  await seedVarRoots(p, roots, content, o.frame);
+}
+
+const varNode = async (id: string) => (await rpc<{ nodes: Record<string, unknown>[] }>("getNodes", { ids: [id], depth: 1 })).nodes[0] ?? null;
+/** Fila de Capas de la spec 031: icono del conjunto, color del nombre, chip, marca de vínculo y nombre accesible extra. */
+const varRowInfo = (p: Page, id: string) =>
+  p.eval<{ boxes: boolean; component: boolean; chip: string; chipTip: string; chipShown: boolean; link: string; linkShown: boolean; sr: string } | null>(`(() => {
+    const row = document.querySelector('[data-layer-id="${id}"]');
+    if (!row) return null;
+    const chip = row.querySelector("[data-jav-variant-chip]");
+    const link = row.querySelector("[data-jav-bind-mark]");
+    const name = row.querySelector("span[data-tip].truncate");
+    return {
+      boxes: !!row.querySelector("svg.lucide-boxes"),
+      component: !!name && name.className.includes("text-component"),
+      chip: chip?.textContent.trim() ?? "",
+      chipTip: chip?.getAttribute("data-tip") ?? "",
+      chipShown: !!chip && getComputedStyle(chip).display !== "none",
+      link: link?.getAttribute("data-tip") ?? "",
+      linkShown: !!link && getComputedStyle(link).display !== "none",
+      sr: [...row.querySelectorAll(".sr-only")].map((s) => s.textContent).join(""),
+    };
+  })()`);
+/** Texto pintado de un nodo del canvas (también `inst/hijo`), o null si no se pinta. */
+const varCanvasText = (p: Page, id: string) =>
+  p.eval<string | null>(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]'); const r = el?.getBoundingClientRect(); return el && r.width > 0 ? el.textContent.trim() : null; })()`);
+/** Opciones del menú abierto (también `menuitemradio`), con grupo y motivo. */
+const varMenuItems = (p: Page) =>
+  p.eval<{ text: string; disabled: boolean; tip: string; group: string; role: string }[]>(`[...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map((m) => ({ text: m.textContent.trim(), disabled: m.getAttribute("aria-disabled") === "true", tip: m.getAttribute("data-tip") ?? "", group: m.closest('[role="group"]')?.getAttribute("aria-label") ?? "", role: m.getAttribute("role") }))`);
+const varClickMenuItem = (p: Page, text: string) =>
+  p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].find((m) => m.textContent.trim().startsWith(${JSON.stringify(text)})); if (!el) return false; el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+/** Abre el menú contextual sobre `id` sin cambiar la selección (ya elegida). */
+async function varContextMenu(p: Page, id: string) {
+  const ok = await p.eval<boolean>(`(() => {
+    const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect();
+    if (!r || r.width < 4) return false;
+    const x = r.left + r.width * 0.3, y = r.top + Math.min(24, r.height / 2);
+    document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+    return true;
+  })()`);
+  if (!ok) throw new Error(`«${id}» no está a la vista para abrir el menú contextual`);
+  await p.wait(300);
+  return varMenuItems(p);
+}
+/** Botón de radio de un `Segmented` por su grupo y texto, dentro del Inspector. */
+const varSegment = (p: Page, group: string, value: string) =>
+  p.eval<boolean>(`(() => { const g = document.querySelector('aside [role="radiogroup"][aria-label=${JSON.stringify(group)}]'); const b = [...(g?.querySelectorAll('[role="radio"]') ?? [])].find((x) => x.textContent.trim() === ${JSON.stringify(value)}); if (!b) return false; b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+/** Elige `value` de un eje: `Segmented` si lo hay; si no, el `SelectInput` («Tamaño: md»). */
+async function varPickAxis(p: Page, axis: string, value: string) {
+  if (await varSegment(p, axis, value)) return p.wait(900);
+  const opened = await p.eval<boolean>(`(() => { const b = [...document.querySelectorAll('aside button[aria-haspopup="menu"]')].find((x) => (x.getAttribute("aria-label") ?? "").startsWith(${JSON.stringify(`${axis}: `)})); if (!b) return false; b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+  if (!opened) throw new Error(`no encontré el eje «${axis}» en el Inspector`);
+  await p.wait(300);
+  if (!(await varClickMenuItem(p, value))) throw new Error(`no encontré «${value}» en el menú de «${axis}»`);
+  await p.wait(900);
+}
+/** Escribe en el input de un `Field` del Inspector (por su etiqueta, dentro de la sección `section`) y confirma con Enter. */
+async function varTypeField(p: Page, section: string, label: string, text: string) {
+  const ok = await p.eval<boolean>(`(() => {
+    const el = ${FIELD(SECTION(section), label)};
+    if (!el) return false;
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${JSON.stringify(text)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  if (!ok) throw new Error(`no encontré el campo «${label}» en «${section}»`);
+  await p.wait(80);
+  await p.key("Enter", "Enter", 13);
+  await p.wait(900);
+}
+/** Desborde horizontal del scroll del Inspector (a partir de la sección `title`). */
+const varInspectorOverflow = (p: Page, title: string) =>
+  p.eval<{ sw: number; cw: number; panel: number } | null>(`(() => { const sc = (${SECTION(title)})?.closest(".overflow-y-auto"); if (!sc) return null; return { sw: sc.scrollWidth, cw: sc.clientWidth, panel: Math.round(sc.closest("aside").getBoundingClientRect().width) }; })()`);
+/** ¿Están las piezas de T5/T6 en el Inspector? (si no, los estados que las usan fallan con un motivo claro). */
+function varNeeds(NAME: string, what: string) {
+  const files: Record<string, string> = {
+    instance: "src/editor/features/inspector/InstanceSection.tsx",
+    variants: "src/editor/features/inspector/VariantsSection.tsx",
+    props: "src/editor/features/inspector/ComponentPropsSection.tsx",
+    binding: "src/editor/features/inspector/PropBindingSection.tsx",
+  };
+  const file = files[what]!;
+  const name = file.split("/").pop()!.replace(".tsx", "");
+  const mounted = existsSync(join(ROOT, file)) && readFileSync(join(ROOT, "src/editor/features/inspector/Inspector.tsx"), "utf8").includes(`<${name}`);
+  if (!mounted) throw new Error(`${NAME}: falta ${file} montado en Inspector.tsx (T5/T6)`);
+}
+
+/** Exportación de c0ed5d2 (antes de la 031) extraída a un temporal, para comparar byte a byte. */
+async function legacyExportReact031(): Promise<(doc: unknown, id: string) => { tsx: string; css: string }> {
+  const dir = mkdtempSync(join(tmpdir(), "jav-legacy-"));
+  const tar = join(dir, "core.tar");
+  const a = spawnSync("git", ["-C", ROOT, "archive", "--format=tar", "-o", tar, "c0ed5d2", "src/core"], { encoding: "utf8" });
+  if (a.status !== 0) throw new Error(`git archive c0ed5d2: ${a.stderr}`);
+  const x = spawnSync("tar", ["-xf", tar, "-C", dir], { encoding: "utf8" });
+  if (x.status !== 0) throw new Error(`tar: ${x.stderr}`);
+  // Sus dependencias (zod, lucide…) son las del repo; el temporal se borra al salir.
+  const { symlinkSync } = await import("node:fs");
+  symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "dir");
+  process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+  const { pathToFileURL } = await import("node:url");
+  const mod = (await import(pathToFileURL(join(dir, "src/core/export/exportReact.ts")).href)) as { exportReact: (doc: unknown, id: string) => { tsx: string; css: string } };
+  return mod.exportReact;
+}
+
+type Box031 = { x: number; y: number; w: number; h: number };
+/** Sirve `dist` en 127.0.0.1 (puerto libre) el tiempo que dura `fn`. */
+async function serveDist031<T>(dist: string, fn: (url: string) => Promise<T>): Promise<T> {
+  const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+  const srv = createHttp025((req, res) => {
+    const path = decodeURIComponent((req.url ?? "/").split("?")[0]!);
+    const rel = path === "/" ? "index.html" : path.slice(1);
+    const file = join(dist, rel);
+    if (!file.startsWith(dist) || rel.includes("..") || !existsSync(file)) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { "content-type": types[rel.slice(rel.lastIndexOf("."))] ?? "application/octet-stream" }).end(readFileSync(file));
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const port = (srv.address() as { port: number }).port;
+  try {
+    return await fn(`http://127.0.0.1:${port}/`);
+  } finally {
+    srv.close();
+  }
+}
+/** Cajas de los hijos de `#shot > *` y captura de una pestaña aparte del Chrome de ui-shots (como referenceBoxes025). */
+async function reactBoxes031(url: string, file: string): Promise<{ root: Box031; kids: Box031[]; png: Buffer } | null> {
+  const created = (await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/new?about:blank`, { method: "PUT" })).json()) as { id: string; webSocketDebuggerUrl: string };
+  const tab = new WebSocket(created.webSocketDebuggerUrl);
+  await new Promise((r, j) => ((tab.onopen = r), (tab.onerror = j)));
+  let n = 0;
+  const wait = new Map<number, (v: { result?: Record<string, any> }) => void>();
+  tab.onmessage = (e) => {
+    const m = JSON.parse(String(e.data));
+    if (m.id && wait.has(m.id)) (wait.get(m.id)!(m), wait.delete(m.id));
+  };
+  const cmd = (method: string, params: object = {}) => new Promise<{ result?: Record<string, any> }>((r) => { const id = ++n; wait.set(id, r); tab.send(JSON.stringify({ id, method, params })); });
+  try {
+    await cmd("Emulation.setDeviceMetricsOverride", { width: 800, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await cmd("Emulation.setScrollbarsHidden", { hidden: true });
+    await cmd("Page.navigate", { url });
+    const t0 = Date.now();
+    while (Date.now() - t0 < 10_000) {
+      const ready = await cmd("Runtime.evaluate", { expression: `document.readyState === "complete" && !!document.querySelector("#shot > *") && document.fonts.status === "loaded"`, returnByValue: true });
+      if (ready.result?.result?.value === true) break;
+      await sleep(150);
+    }
+    await sleep(400);
+    const r = await cmd("Runtime.evaluate", {
+      expression: `(() => { const root = document.querySelector("#shot > *"); if (!root) return null; const b = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }; return { root: b(root), kids: [...root.children].map(b) }; })()`,
+      returnByValue: true,
+    });
+    const shot = await cmd("Page.captureScreenshot", { format: "png" });
+    const png = Buffer.from(String(shot.result?.data), "base64");
+    writeFileSync(join(OUT, `${file}.png`), png);
+    const v = r.result?.result?.value as { root: Box031; kids: Box031[] } | null;
+    return v ? { ...v, png } : null;
+  } finally {
+    tab.close();
+    await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/close/${created.id}`).catch(() => undefined);
+  }
+}
+
+/** Semilla del agente: conjunto «Chip» (Tamaño sm/lg) con la propiedad «Etiqueta» y una pantalla con una instancia. */
+const VA_SET = `${VR}-ag-set`;
+const VA_SM = `${VR}-ag-sm`;
+const VA_LG = `${VR}-ag-lg`;
+const VA_SCREEN = `${VR}-ag-screen`;
+const VA_INST = `${VR}-ag-inst`;
+function varAgentRoots(): VarNode[] {
+  const chip = (id: string, size: string, w: number, h: number, fill: string, font: number): VarNode => ({
+    id, type: "frame", name: `Chip ${size}`, reusable: true, variant: { size }, width: w, height: h, layout: "horizontal", align: "center", justify: "center", radius: 8, fill,
+    children: [{ id: `${id}-label`, type: "text", name: "Etiqueta", text: "Hola", fontSize: font, fontWeight: 600, fill: "#ffffff", bind: { text: "label" } }],
+  });
+  return [
+    {
+      id: VA_SET, type: "frame", name: "Chip", x: 0, y: VR_Y, width: "hug", height: "hug", layout: "horizontal", gap: 16, padding: 16,
+      variantSet: { axes: [{ id: "size", name: "Tamaño", values: ["sm", "lg"] }] },
+      componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: "Hola" }],
+      children: [chip(VA_SM, "sm", 96, 32, "#0ea5e9", 12), chip(VA_LG, "lg", 160, 48, "#f97316", 16)],
+    },
+    { id: VA_SCREEN, type: "frame", name: "Pantalla del agente", x: 400, y: VR_Y, width: 360, height: 200, fill: "#f1f5f9", children: [{ id: VA_INST, type: "instance", name: "CTA", ref: VA_SM, x: 24, y: 24 }] },
+  ];
+}
+
+/** Semilla de «Combinar»: «Botón sm/md/lg» sueltos y dos contenedores con un componente cada uno. */
+const VC = (k: string) => `${VR}-cmb-${k}`;
+function varCombineRoots(): VarNode[] {
+  const btn = (k: string, name: string, x: number, w: number, h: number, y = VR_Y): VarNode => ({
+    id: VC(k), type: "frame", name, reusable: true, x, y, width: w, height: h, radius: 8, fill: "#4f46e5", layout: "horizontal", align: "center", justify: "center",
+    children: [{ id: VC(`${k}-t`), type: "text", text: "Comprar", fontSize: 13, fontWeight: 600, fill: "#ffffff" }],
+  });
+  const box = (k: string, x: number, inner: VarNode): VarNode => ({ id: VC(k), type: "frame", name: `Contenedor ${k.toUpperCase()}`, x, y: VR_Y + 120, width: 200, height: 100, fill: "#f1f5f9", children: [{ ...inner, x: 20, y: 30 }] });
+  return [
+    btn("sm", "Botón sm", 0, 96, 32),
+    btn("md", "Botón md", 140, 120, 40),
+    btn("lg", "Botón lg", 300, 160, 48),
+    box("a", 0, btn("ca", "Aviso", 0, 120, 36)),
+    box("b", 240, btn("cb", "Alerta", 0, 120, 36)),
+  ];
+}
+
+function states031(): Record<string, ShotState> {
+  return {
+    "variants-legacy": {
+      about: "Documento inicial: ninguna sección «Variante»/«Propiedades» en una instancia, ninguna op al seleccionar, getState sin `variantSets` y React exportado byte a byte igual que el de c0ed5d2",
+      run: async (p) => {
+        const NAME = "variants-legacy";
+        for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+        const st = await rpc<{ document: { id: string }; page: { id: string }; variantSets?: unknown; components: Record<string, unknown>[] }>("getState", {});
+        expect(NAME, st.variantSets === undefined, `getState trae variantSets: ${JSON.stringify(st.variantSets)}`);
+        const extra = st.components.filter((c) => "variantOf" in c || "variant" in c || "props" in c);
+        expect(NAME, extra.length === 0, `components con campos de la 031: ${JSON.stringify(extra.map((c) => c.id))}`);
+        // Documento tal cual está en disco (el servidor aislado parte de esa copia): exportación de c0ed5d2 vs actual.
+        const file = readdirSync(docs).find((f) => f.endsWith(".jav") && f.replace(/\.jav$/, "") === st.document.id) ?? readdirSync(docs).find((f) => f.endsWith(".jav"));
+        if (!file) throw new Error("no encontré el documento activo en el directorio aislado");
+        const raw = JSON.parse(readFileSync(join(docs, file), "utf8")) as Record<string, unknown>;
+        const { migrateDocument } = await import("../src/core/model/pages.ts");
+        const { repairDocument } = await import("../src/core/model/schema.ts");
+        const { exportReact } = await import("../src/core/export/exportReact.ts");
+        migrateDocument(raw);
+        repairDocument(raw as never);
+        const doc = raw as unknown as { pages: { id: string; children: { id: string; type: string; reusable?: boolean; children?: unknown[] }[] }[] };
+        const old = await legacyExportReact031();
+        const ids: string[] = [];
+        type N = { id: string; type: string; reusable?: boolean; ref?: string; children?: N[] };
+        const all: { node: N; path: string[] }[] = [];
+        const visit = (n: N, path: string[]) => {
+          all.push({ node: n, path });
+          if (n.type !== "instance") n.children?.forEach((c) => visit(c, [...path, n.id]));
+        };
+        for (const pg of doc.pages) for (const r of pg.children as N[]) visit(r, []);
+        for (const { node, path } of all) if ((node.reusable || (path.length === 0 && node.type === "frame")) && ids.length < 40) ids.push(node.id);
+        const diff: string[] = [];
+        for (const id of ids) {
+          let a: { tsx: string; css: string } | string, b: { tsx: string; css: string } | string;
+          try { a = old(raw, id); } catch (e) { a = `error: ${(e as Error).message}`; }
+          try { b = exportReact(raw as never, id); } catch (e) { b = `error: ${(e as Error).message}`; }
+          const same = typeof a === "string" || typeof b === "string" ? a === b : a.tsx === b.tsx && a.css === b.css;
+          if (!same) diff.push(id);
+        }
+        expect(NAME, ids.length > 0 && diff.length === 0, `React distinto de c0ed5d2 en ${diff.length}/${ids.length}: ${diff.slice(0, 6).join(", ")}`);
+        // El servidor exporta lo mismo que el núcleo (primer componente).
+        const firstComp = all.find((x) => x.node.reusable)?.node.id;
+        if (firstComp) {
+          const viaRpc = await rpc<{ tsx: string }>("exportReact", { id: firstComp });
+          expect(NAME, viaRpc.tsx === old(raw, firstComp).tsx, `exportReact por RPC de ${firstComp} distinto del de c0ed5d2`);
+        }
+        // Una instancia del documento: sin secciones nuevas y sin ops al seleccionarla.
+        const activePage = doc.pages.find((pg) => pg.id === st.page.id) ?? doc.pages[0]!;
+        const inst = all.find((x) => x.node.type === "instance" && (activePage.children as N[]).some((r) => r.id === (x.path[0] ?? x.node.id)));
+        if (!inst) throw new Error("el documento inicial no tiene instancias en la página activa");
+        await p.eval(WATCH_OPS);
+        await selectLayer(p, inst.node.id, inst.path);
+        await p.tab("Diseño");
+        await p.wait(300);
+        const titles = await sectionTitles(p);
+        expect(NAME, !titles.includes("Variante") && !titles.includes("Propiedades") && !titles.includes("Variantes"), `secciones de la instancia ${inst.node.id}: ${JSON.stringify(titles)}`);
+        expect(NAME, (await takeOps(p)).length === 0, "seleccionar la instancia escribió ops");
+        notes[NAME] = `${ids.length} exportaciones iguales a c0ed5d2; instancia ${inst.node.id}: ${titles.join(", ")}`;
+        await p.move(4, 4);
+      },
+      after: async (p) => {
+        for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      },
+    },
+    "variants-layers": {
+      about: "Capas: el conjunto «Botón» con `Boxes`, chips de valores en cada variante («md · normal», tip «Tamaño: md · Estado: normal») y `Link2` en las capas vinculadas; `-narrow`: 200 px de panel, sin chips ni desborde",
+      run: async (p) => {
+        const NAME = "variants-layers";
+        await seedVarFixture(p);
+        const md = vid("btn-md-normal");
+        await selectLayer(p, vid("btn-md-normal-label"), [VR_SET, md]);
+        await p.tab("Capas");
+        const set = await varRowInfo(p, VR_SET);
+        expect(NAME, !!set && set.boxes && set.component && !set.chip, `fila del conjunto: ${JSON.stringify(set)}`);
+        const rows: string[] = [];
+        for (const [size, state] of [["md", "normal"], ["sm", "normal"], ["lg", "normal"], ["md", "hover"], ["md", "desactivado"]]) {
+          const r = await varRowInfo(p, vid(`btn-${size}-${state}`));
+          const want = `${size} · ${state}`;
+          expect(NAME, !!r && r.chip === want && r.chipShown && r.chipTip === `Tamaño: ${size} · Estado: ${state}` && r.sr === `, variante ${size}, ${state}` && !r.boxes, `variante ${want}: ${JSON.stringify(r)}`);
+          rows.push(r?.chip ?? "?");
+        }
+        const label = await varRowInfo(p, vid("btn-md-normal-label"));
+        expect(NAME, !!label && label.link === "Vinculada a «Etiqueta»" && label.linkShown && label.sr === ", vinculada a Etiqueta", `etiqueta vinculada: ${JSON.stringify(label)}`);
+        const icon = await varRowInfo(p, vid("btn-md-normal-icon"));
+        expect(NAME, !!icon && icon.link === "Vinculada a «Icono» y «Icono intercambiable»" && icon.sr === ", vinculada a Icono y Icono intercambiable", `icono vinculado: ${JSON.stringify(icon)}`);
+        const slot = await varRowInfo(p, vid("btn-md-normal-actions"));
+        expect(NAME, !!slot && !slot.link && !slot.chip, `slot sin marcas: ${JSON.stringify(slot)}`);
+        // Un componente suelto con propiedades: su capa vinculada usa sus nombres.
+        await selectLayer(p, vid("card-badge"), [vid("card")]);
+        const badge = await varRowInfo(p, vid("card-badge"));
+        expect(NAME, !!badge && badge.link === "Vinculada a «Insignia»", `insignia de «Tarjeta»: ${JSON.stringify(badge)}`);
+        const label2 = await p.eval<string>(`document.querySelector('[data-layer-id="${vid("btn-md-normal-label")}"]')?.textContent.trim() ?? ""`);
+        expect(NAME, label2.includes("vinculada a Etiqueta"), `nombre accesible de la fila: «${label2}»`);
+        expect(NAME, (await takeOps(p)).length === 0, "mirar Capas escribió ops");
+        await selectLayer(p, vid("btn-md-normal-label"), [VR_SET, md]);
+        notes[NAME] = `chips: ${rows.join(" | ")}`;
+        await p.move(4, 4);
+      },
+      after: async (p) => {
+        const NAME = "variants-layers";
+        await p.eval(`localStorage.setItem("jav.panel.layers", "200")`);
+        await p.reload();
+        await selectLayer(p, vid("btn-md-normal-label"), [VR_SET, vid("btn-md-normal")]);
+        const r = await varRowInfo(p, vid("btn-md-hover"));
+        const label = await varRowInfo(p, vid("btn-md-normal-label"));
+        expect(NAME, !!r && !r.chipShown && r.sr === ", variante md, hover", `a 200 px el chip sigue visible: ${JSON.stringify(r)}`);
+        expect(NAME, !!label && label.linkShown, `a 200 px falta la marca de vínculo: ${JSON.stringify(label)}`);
+        const overflow = await p.eval<boolean>(`(() => { const t = document.querySelector('[role="tree"]'); return !!t && t.scrollWidth > t.clientWidth; })()`);
+        expect(NAME, !overflow, "Capas a 200 px desborda en horizontal");
+        await p.move(4, 4);
+        await shotAs(p, `${NAME}-narrow`);
+        await p.eval(`localStorage.removeItem("jav.panel.layers")`);
+        await closeVar(p);
+      },
+    },
+    "variants-agent": {
+      about: "Un agente (batch firmado «Claude») crea el conjunto «Chip», su propiedad y una instancia y hace `setInstance` (lg, «Pagar»); getState con `variantSets`; error de D4 con su texto; `jav_screenshot` coincide con el canvas (`-rpc`)",
+      run: async (p) => {
+        const NAME = "variants-agent";
+        for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+        await dropVar();
+        const roots = varAgentRoots();
+        await rpc("batch", { agent: "Claude", ops: roots.map((node) => ({ op: "insert", node })) });
+        varSeeded = roots.map((n) => n.id);
+        const res = await rpc<{ warnings?: string[] }>("batch", { agent: "Claude", ops: [{ op: "setInstance", id: VA_INST, variant: { Tamaño: "lg" }, props: { Etiqueta: "Pagar" } }] });
+        const bad = await rpc("batch", { agent: "Claude", ops: [{ op: "setInstance", id: VA_INST, variant: { size: "xl" } }] }).then(() => "sin error", (e: Error) => e.message);
+        expect(NAME, bad.includes("setInstance: ninguna variante de «Chip» tiene size=xl"), `error de variante inexistente: «${bad}»`);
+        const st = await rpc<{ variantSets?: { id: string; axes: { id: string }[]; variants: { id: string; values: Record<string, string> }[]; props: { id: string }[] }[]; components: { id: string; variantOf?: string; variant?: Record<string, string> }[] }>("getState", {});
+        const set = st.variantSets?.find((s) => s.id === VA_SET);
+        expect(NAME, !!set && set.variants.length === 2 && set.variants[0]!.id === VA_SM && set.props.length === 1 && set.axes[0]!.id === "size", `variantSets: ${JSON.stringify(st.variantSets)}`);
+        const lgEntry = st.components.find((c) => c.id === VA_LG);
+        expect(NAME, lgEntry?.variantOf === VA_SET && lgEntry.variant?.size === "lg", `components[] de «Chip lg»: ${JSON.stringify(lgEntry)}`);
+        const inst = await varNode(VA_INST);
+        expect(NAME, inst?.ref === VA_LG && (inst.propValues as Record<string, unknown> | undefined)?.label === "Pagar", `instancia tras setInstance: ${JSON.stringify(inst)}`);
+        await p.wait(2900);
+        await selectLayer(p, VA_SET);
+        await selectLayer(p, VA_SCREEN, [], true);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.keyMod("@", "Digit2", 50, 8);
+        await p.wait(400);
+        for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+        await p.move(4, 4);
+        const text = await varCanvasText(p, `${VA_INST}/${VA_LG}-label`);
+        expect(NAME, text === "Pagar", `texto pintado de la instancia: «${text}»`);
+        const z = await zoomOf(p);
+        const box = await screenRect(p, VA_INST);
+        expect(NAME, Math.abs(box.w / z - 160) <= 1 && Math.abs(box.h / z - 48) <= 1, `caja de la instancia en el canvas: ${JSON.stringify({ w: box.w / z, h: box.h / z })}`);
+        // jav_screenshot de la pantalla frente al canvas: fondo, relleno lg (no el sm) y fuera de la instancia.
+        const shot = await shot16(NAME, { id: VA_SCREEN, context: 0 }, `${NAME}-rpc`);
+        const samples = [
+          { label: "fondo", x: 8, y: 8, want: [0xf1, 0xf5, 0xf9] as V20Rgb },
+          { label: "relleno lg", x: 24 + 6, y: 24 + 24, want: [0xf9, 0x73, 0x16] as V20Rgb },
+          { label: "derecha de lg", x: 24 + 154, y: 24 + 40, want: [0xf9, 0x73, 0x16] as V20Rgb },
+          { label: "bajo la instancia", x: 30, y: 24 + 60, want: [0xf1, 0xf5, 0xf9] as V20Rgb },
+        ];
+        const root = await screenRect(p, VA_SCREEN);
+        const canvasPx = await sample23(p, root, 360, 200, samples);
+        const canvasNote = colorCheck23(NAME, canvasPx, samples, "canvas");
+        if (shot) {
+          const img = decodePng20(Buffer.from(shot.data, "base64"));
+          const k = img.width / 360;
+          const rpcPx = samples.map((s) => img.at(Math.round(s.x * k), Math.round(s.y * k)));
+          colorCheck23(NAME, rpcPx, samples, "jav_screenshot");
+          const off = samples.filter((_, i) => !sameColor20(rpcPx[i]!, canvasPx[i]!, 28)).map((s) => s.label);
+          expect(NAME, off.length === 0, `jav_screenshot distinto del canvas en: ${off.join(", ")}`);
+        }
+        notes[NAME] = `avisos del lote: ${JSON.stringify(res.warnings ?? [])}; canvas ${canvasNote}`;
+        await selectLayer(p, VA_INST, [VA_SCREEN]);
+        await p.tab("Diseño");
+        await p.move(4, 4);
+      },
+      after: closeVar,
+    },
+    "variants-export": {
+      about: "`variantsFixture()` sembrado: exportReact de «Pantalla» compilado con buildReactProject (tsc + vite build), servido desde `dist` en una pestaña y comparado con el canvas: caja de cada instancia (±1 px) y color en 2 puntos por instancia (`-canvas` = jav_screenshot, `-react`)",
+      timeout: 240_000,
+      run: async (p) => {
+        const NAME = "variants-export";
+        await seedVarFixture(p, { props: true, frame: [VR_SCREEN] });
+        await p.move(4, 4);
+        const { buildReactProject, reactProjectFiles, removeReactProject } = await import("./check-react-export.ts");
+        const exp = await rpc<{ name: string; tsx: string; css: string; themeFile: string; fonts: { googleHref: string | null } }>("exportReact", { id: VR_SCREEN });
+        expect(NAME, /export function Boton\(\{ size = "md", state = "normal", label = "Comprar", showIcon = true, icon: IconSwap = IconoFlecha, children, className \}/.test(exp.tsx), "el TSX no tiene la firma de «Boton» de la spec");
+        const files = reactProjectFiles(exp as never);
+        // Inter como en el canvas (si no, las alturas «hug» de los textos dependen de la fuente del sistema).
+        files["src/index.css"] = `@import "@fontsource-variable/inter";\n${files["src/index.css"]}body { font-family: "Inter Variable", Inter, sans-serif; }\n`;
+        const t0 = Date.now();
+        const built = await buildReactProject(files);
+        const buildMs = Date.now() - t0;
+        try {
+          const kids = ["b-default", "b-large", "b-text", "b-noicon", "b-swap", "b-override", "b-expanded", "c-card", "c-card2", "c-tag"].map(vid);
+          const z = await zoomOf(p);
+          const canvasBoxes = await p.eval<number[][]>(`(() => {
+            const z = ${z};
+            const q = (id) => document.querySelector('[data-jav-world] [data-jav-id="' + id + '"]');
+            const o = q(${JSON.stringify(VR_SCREEN)}).getBoundingClientRect();
+            return ${JSON.stringify(kids)}.map((id) => { const r = q(id).getBoundingClientRect(); return [r.left - o.left, r.top - o.top, r.width, r.height].map((v) => Math.round((v / z) * 10) / 10); });
+          })()`);
+          const react = await serveDist031(built.dist, (url) => reactBoxes031(url, `${NAME}-react`));
+          if (!react) throw new Error("la exportación compilada no pintó #shot");
+          const rBoxes = react.kids.map((k) => [k.x - react.root.x, k.y - react.root.y, k.w, k.h].map((v) => Math.round(v * 10) / 10));
+          const bad: string[] = [];
+          if (rBoxes.length !== kids.length) bad.push(`React pinta ${rBoxes.length} hijos (canvas ${kids.length})`);
+          kids.forEach((id, i) => {
+            const c = canvasBoxes[i]!, r = rBoxes[i];
+            if (!r || r.some((v, j) => Math.abs(v - c[j]!) > 1)) bad.push(`${id.slice(VR.length + 1)} React ${JSON.stringify(r)} ≠ canvas ${JSON.stringify(c)}`);
+          });
+          expect(NAME, bad.length === 0, `cajas: ${bad.join("; ")}`);
+          // Color en dos puntos por instancia (relleno a la izquierda y a la derecha, a media altura): jav_screenshot vs React.
+          const shot = await shot16(NAME, { id: VR_SCREEN, context: 0 }, `${NAME}-canvas`);
+          if (shot) {
+            const img = decodePng20(Buffer.from(shot.data, "base64"));
+            const k = img.width / 390;
+            const rimg = decodePng20(react.png);
+            const px: string[] = [];
+            const seen: string[] = [];
+            kids.forEach((id, i) => {
+              const [x, y, w, h] = canvasBoxes[i]!;
+              for (const [label, sx, sy] of [["izq", x! + 5, y! + h! / 2], ["der", x! + w! - 5, y! + h! / 2]] as const) {
+                const c = img.at(Math.round(sx * k), Math.round(sy * k));
+                const r = rimg.at(Math.round(react.root.x + sx), Math.round(react.root.y + sy));
+                seen.push(`${id.slice(VR.length + 1)}.${label} ${hex20(c)}`);
+                if (!sameColor20(c, r, 28)) px.push(`${id.slice(VR.length + 1)} ${label} React ${hex20(r)} ≠ canvas ${hex20(c)}`);
+              }
+            });
+            expect(NAME, px.length === 0, `píxeles: ${px.join("; ")}`);
+            notes[NAME] = `tsc + vite build ${buildMs} ms; ${kids.length} cajas (±1 px); ${seen.length} muestras: ${seen.join(", ")}`;
+          }
+        } finally {
+          removeReactProject(built.dir);
+        }
+        await p.move(4, 4);
+      },
+      after: closeVar,
+    },
+    "variants-combine": {
+      about: "«Botón sm/md/lg» seleccionados → menú contextual con «Combinar como variantes»; `-after`: un lote, conjunto seleccionado con el eje «Variante» e Inspector «Variantes»; `-disabled`: componentes de contenedores distintos, con el motivo",
+      run: async (p) => {
+        const NAME = "variants-combine";
+        varNeeds(NAME, "variants");
+        await seedVarRoots(p, varCombineRoots());
+        await selectLayer(p, VC("sm"));
+        await selectLayer(p, VC("md"), [], true);
+        await selectLayer(p, VC("lg"), [], true);
+        const items = await varContextMenu(p, VC("md"));
+        const item = items.find((i) => i.text.startsWith("Combinar como variantes"));
+        expect(NAME, !!item && !item.disabled, `«Combinar como variantes» en el menú: ${JSON.stringify(items.map((i) => `${i.text}${i.disabled ? " (off)" : ""}`))}`);
+        expect(NAME, sameSet(await selection16(), [VC("sm"), VC("md"), VC("lg")]), `selección al abrir el menú: ${JSON.stringify(await selection16())}`);
+      },
+      after: async (p) => {
+        const NAME = "variants-combine";
+        expect(NAME, await varClickMenuItem(p, "Combinar como variantes"), "no pude pulsar «Combinar como variantes»");
+        await p.wait(900);
+        const ops = await takeOps(p);
+        expect(NAME, ops.length === 1 && ops[0]!.intent === "Combinar como variantes", `lotes: ${JSON.stringify(ops.map((o) => ({ intent: o.intent, n: o.ops.length })))}`);
+        const sel = await selection16();
+        const set = sel.length === 1 ? await varNode(sel[0]!) : null;
+        const axes = (set?.variantSet as { axes?: { id: string; name: string; values: string[] }[] } | undefined)?.axes;
+        expect(NAME, !!axes && axes.length === 1 && axes[0]!.id === "variante" && axes[0]!.name === "Variante" && JSON.stringify(axes[0]!.values) === JSON.stringify(["Botón sm", "Botón md", "Botón lg"]), `conjunto seleccionado: ${JSON.stringify(set)}`);
+        if (set) varSeeded.push(String(set.id));
+        await p.tab("Diseño");
+        await p.wait(300);
+        const titles = await sectionTitles(p);
+        expect(NAME, titles.includes("Variantes"), `secciones del conjunto: ${JSON.stringify(titles)}`);
+        await scrollToSection(p, "Variantes");
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.move(4, 4);
+        await shotAs(p, `${NAME}-after`);
+        // Componentes de contenedores distintos.
+        for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+        await selectLayer(p, VC("ca"), [VC("a")]);
+        await selectLayer(p, VC("cb"), [VC("b")], true);
+        const items = await varContextMenu(p, VC("cb"));
+        const item = items.find((i) => i.text.startsWith("Combinar como variantes"));
+        expect(NAME, !!item?.disabled && item.tip === "Elige componentes del mismo contenedor", `«Combinar» con contenedores distintos: ${JSON.stringify(item)}`);
+        await shotAs(p, `${NAME}-disabled`);
+        expect(NAME, (await takeOps(p)).length === 0, "abrir el menú desactivado escribió ops");
+        await closeVar(p);
+      },
+    },
+    "variants-set-inspector": {
+      about: "Conjunto «Botón» (dos ejes, cinco variantes): secciones «Variantes» y «Propiedades» con el menú «Añadir propiedad» abierto; `-narrow` a 320 px sin desborde",
+      run: async (p) => {
+        const NAME = "variants-set-inspector";
+        varNeeds(NAME, "variants");
+        varNeeds(NAME, "props");
+        await seedVarFixture(p);
+        await selectLayer(p, VR_SET);
+        await p.tab("Diseño");
+        await p.wait(300);
+        const titles = await sectionTitles(p);
+        expect(NAME, titles.includes("Variantes") && titles.includes("Propiedades"), `secciones: ${JSON.stringify(titles)}`);
+        const axes = await p.eval<string[]>(`[...((${SECTION("Variantes")})?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))`);
+        expect(NAME, JSON.stringify(axes) === JSON.stringify(["Tamaño", "Estado"]), `ejes en «Variantes»: ${JSON.stringify(axes)}`);
+        // «Variantes» arriba: a 1000 px de alto se ven sus dos ejes y, debajo, «Propiedades» con el menú.
+        await scrollToSection(p, "Variantes");
+        expect(NAME, await p.click('aside button[aria-label="Añadir propiedad"]'), "no encontré «Añadir propiedad»");
+        await p.wait(300);
+        const items = await varMenuItems(p);
+        const texts = items.map((i) => i.text);
+        expect(NAME, ["Booleana (mostrar u ocultar)", "Texto", "Intercambio de instancia"].every((t) => texts.some((x) => x.startsWith(t))) && !items.some((i) => i.disabled), `menú «Añadir propiedad»: ${JSON.stringify(items)}`);
+        expect(NAME, (await takeOps(p)).length === 0, "seleccionar y abrir el menú escribió ops");
+      },
+      after: async (p) => {
+        const NAME = "variants-set-inspector";
+        await p.key("Escape", "Escape", 27);
+        await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+        await p.reload();
+        await selectLayer(p, VR_SET);
+        await p.tab("Diseño");
+        await scrollToSection(p, "Variantes");
+        await p.wait(300);
+        const o = await varInspectorOverflow(p, "Variantes");
+        expect(NAME, !!o && o.panel <= 322 && o.sw <= o.cw, `a 320 px: ${JSON.stringify(o)}`);
+        // Cada bloque (eje o propiedad, `role="group"`) cabe: sin desborde propio y con sus X dentro de la sección.
+        // El scroll del panel no lo ve (las filas son `min-w-0`): por eso el disparador del intercambio pasaba en verde.
+        const groups = await p.eval<{ section: string; label: string | null; sw: number; cw: number; right: number; edge: number }[]>(`(() => {
+          const out = [];
+          for (const [title, sec] of [["Variantes", ${SECTION("Variantes")}], ["Propiedades", ${SECTION("Propiedades")}]]) {
+            if (!sec) continue;
+            // Borde del contenido (sin el padding de la sección): una X sobre el margen también es un desborde.
+            const edge = sec.getBoundingClientRect().right - parseFloat(getComputedStyle(sec).paddingRight);
+            for (const g of sec.querySelectorAll('[role="group"]')) {
+              const xs = [...g.querySelectorAll('button[aria-label^="Quitar «"]')];
+              const right = Math.max(0, ...xs.map((x) => x.getBoundingClientRect().right));
+              out.push({ section: title, label: g.getAttribute("aria-label"), sw: g.scrollWidth, cw: g.clientWidth, right: right, edge: edge });
+            }
+          }
+          return out;
+        })()`);
+        expect(NAME, groups.some((g) => g.section === "Propiedades" && g.label === "Icono intercambiable"), `sin el bloque «Icono intercambiable»: ${JSON.stringify(groups)}`);
+        const spill = groups.filter((g) => g.sw > g.cw || g.right > g.edge + 0.5);
+        expect(NAME, spill.length === 0, `bloques que desbordan a 320 px: ${JSON.stringify(spill)}`);
+        await p.move(4, 4);
+        await shotAs(p, `${NAME}-narrow`);
+        await p.eval(`localStorage.removeItem("jav.panel.right")`);
+        await closeVar(p);
+      },
+    },
+    "variants-instance": {
+      about: "Instancia «Pagar» de «Botón»: «Variante» (Tamaño en `Segmented`) y «Propiedades»; `-after`: «lg» → un lote «Cambiar variante», `ref` a la variante lg y etiqueta «Pagar» conservada; `-undo`: ⌘Z",
+      run: async (p) => {
+        const NAME = "variants-instance";
+        varNeeds(NAME, "instance");
+        await seedVarFixture(p);
+        await selectLayer(p, vid("b-text"), [VR_SCREEN]);
+        await p.tab("Diseño");
+        await p.wait(300);
+        const titles = await sectionTitles(p);
+        expect(NAME, titles.includes("Variante") && titles.includes("Propiedades"), `secciones: ${JSON.stringify(titles)}`);
+        expect(NAME, titles.indexOf("Variante") < titles.indexOf("Propiedades"), `orden de secciones: ${JSON.stringify(titles)}`);
+        const seg = await p.eval<string[]>(`[...(document.querySelector('aside [role="radiogroup"][aria-label="Tamaño"]')?.querySelectorAll('[role="radio"]') ?? [])].map((b) => b.textContent.trim() + (b.getAttribute("aria-checked") === "true" ? "*" : ""))`);
+        expect(NAME, JSON.stringify(seg) === JSON.stringify(["sm", "md*", "lg"]), `Segmented de «Tamaño»: ${JSON.stringify(seg)}`);
+        expect(NAME, (await takeOps(p)).length === 0, "seleccionar la instancia escribió ops");
+        await scrollToSection(p, "Variante");
+        await p.move(4, 4);
+      },
+      after: async (p) => {
+        const NAME = "variants-instance";
+        await varPickAxis(p, "Tamaño", "lg");
+        const ops = await takeOps(p);
+        expect(NAME, ops.length === 1 && ops[0]!.intent === "Cambiar variante" && ops[0]!.ops[0]?.op === "setInstance", `lotes: ${JSON.stringify(ops)}`);
+        const inst = await varNode(vid("b-text"));
+        expect(NAME, inst?.ref === vid("btn-lg-normal") && (inst.propValues as Record<string, unknown> | undefined)?.label === "Pagar", `instancia tras «lg»: ${JSON.stringify(inst)}`);
+        const text = await varCanvasText(p, `${vid("b-text")}/${vid("btn-lg-normal-label")}`);
+        expect(NAME, text === "Pagar", `etiqueta pintada tras «lg»: «${text}»`);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.move(4, 4);
+        await shotAs(p, `${NAME}-after`);
+        await p.keyMod("z", "KeyZ", 90, META);
+        await p.wait(900);
+        const undone = await varNode(vid("b-text"));
+        expect(NAME, undone?.ref === vid("btn-md-normal"), `tras ⌘Z: ${JSON.stringify(undone?.ref)}`);
+        await shotAs(p, `${NAME}-undo`);
+        await closeVar(p);
+      },
+    },
+    "variants-switch-content": {
+      about: "Instancia «Grande» (lg, «Extra» en «Acciones») con un override de relleno en la etiqueta: a md conserva contenido y override traducido; a sm (sin «Acciones») el contenido queda huérfano y avisado (`-orphan`); de vuelta a md, en su sitio",
+      run: async (p) => {
+        const NAME = "variants-switch-content";
+        varNeeds(NAME, "instance");
+        await seedVarFixture(p);
+        const I = vid("b-large");
+        const EXTRA = vid("b-large-extra");
+        // «Botón sm normal» sin slot; override de relleno en la etiqueta de la instancia.
+        await rpc("batch", { ops: [{ op: "delete", id: vid("btn-sm-normal-actions") }, { op: "update", id: `${I}/${vid("btn-lg-normal-label")}`, props: { fill: "#fde047" } }] });
+        await p.wait(600);
+        await p.eval(WATCH_OPS);
+        await selectLayer(p, I, [VR_SCREEN]);
+        await p.tab("Diseño");
+        await varPickAxis(p, "Tamaño", "md");
+        let n = await varNode(I);
+        let kids = (n?.children ?? []) as { id: string; slotOf?: string }[];
+        const ov = (n?.overrides ?? {}) as Record<string, Record<string, unknown>>;
+        expect(NAME, n?.ref === vid("btn-md-normal") && kids.find((k) => k.id === EXTRA)?.slotOf === vid("btn-md-normal-actions"), `a md: ${JSON.stringify({ ref: n?.ref, kids })}`);
+        expect(NAME, ov[vid("btn-md-normal-label")]?.fill === "#fde047", `override traducido a md: ${JSON.stringify(ov)}`);
+        expect(NAME, (await varCanvasText(p, EXTRA)) === "Extra", "«Extra» no se pinta en md");
+        await varPickAxis(p, "Tamaño", "sm");
+        n = await varNode(I);
+        const notices = await noticesText(p);
+        // Huérfano avisado como en la 030: fila «fuera de slot» en «Slots» del Inspector.
+        const orphanRow = await p.eval<string>(`[...((${SECTION("Slots")})?.querySelectorAll(".h-8") ?? [])].map((r) => r.textContent.trim()).find((t) => t.includes("fuera de slot")) ?? ""`);
+        expect(NAME, orphanRow.startsWith("1 capa fuera de slot"), `aviso del huérfano en el Inspector: «${orphanRow}»`);
+        expect(NAME, n?.ref === vid("btn-sm-normal") && !!(await varNode(EXTRA)) && (await varCanvasText(p, EXTRA)) === null, `a sm: ${JSON.stringify({ ref: n?.ref, children: n?.children })}`);
+        await p.move(4, 4);
+        await shotAs(p, `${NAME}-orphan`);
+        await varPickAxis(p, "Tamaño", "md");
+        n = await varNode(I);
+        kids = (n?.children ?? []) as { id: string; slotOf?: string }[];
+        expect(NAME, n?.ref === vid("btn-md-normal") && kids.find((k) => k.id === EXTRA)?.slotOf === vid("btn-md-normal-actions") && (await varCanvasText(p, EXTRA)) === "Extra", `de vuelta a md: ${JSON.stringify({ ref: n?.ref, kids })}`);
+        const ops = await takeOps(p);
+        expect(NAME, ops.length === 3 && ops.every((o) => o.intent === "Cambiar variante"), `lotes: ${JSON.stringify(ops.map((o) => o.intent))}`);
+        notes[NAME] = `a sm: Inspector «${orphanRow}»; toasts «${notices}»`;
+        await p.move(4, 4);
+      },
+      after: closeVar,
+    },
+    "component-props-define": {
+      about: "Texto «Comprar» de «Botón md normal» → «Propiedad del componente» › «Texto» › «Nueva propiedad…»: un lote «Crear propiedad», `bind` en las cinco variantes y `Link2` en Capas",
+      run: async (p) => {
+        const NAME = "component-props-define";
+        varNeeds(NAME, "binding");
+        await seedVarFixture(p, { props: false });
+        const L = vid("btn-md-normal-label");
+        await selectLayer(p, L, [VR_SET, vid("btn-md-normal")]);
+        await p.tab("Diseño");
+        await p.wait(300);
+        await scrollToSection(p, "Propiedad del componente");
+        const opened = await p.eval<boolean>(`(() => { const b = [...((${SECTION("Propiedad del componente")})?.querySelectorAll('button[aria-haspopup="menu"]') ?? [])].find((x) => (x.getAttribute("aria-label") ?? "").startsWith("Texto")); if (!b) return false; b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+        expect(NAME, opened, "no encontré «Texto» en «Propiedad del componente»");
+        await p.wait(300);
+        const items = await varMenuItems(p);
+        expect(NAME, items.some((i) => i.text === "Ninguna") && items.some((i) => i.text.startsWith("Nueva propiedad")), `menú «Texto»: ${JSON.stringify(items.map((i) => i.text))}`);
+        await varClickMenuItem(p, "Nueva propiedad");
+        await p.wait(900);
+        const ops = await takeOps(p);
+        expect(NAME, ops.length === 1 && ops[0]!.intent === "Crear propiedad", `lotes: ${JSON.stringify(ops.map((o) => ({ intent: o.intent, ops: o.ops })))}`);
+        const set = await varNode(VR_SET);
+        const props = (set?.componentProps ?? []) as { id: string; name: string; type: string; default: unknown }[];
+        expect(NAME, props.length === 1 && props[0]!.type === "text" && props[0]!.default === "Comprar" && props[0]!.name === "Etiqueta", `componentProps del conjunto: ${JSON.stringify(props)}`);
+        const pid = props[0]?.id ?? "?";
+        const binds: string[] = [];
+        for (const [size, state] of [["md", "normal"], ["sm", "normal"], ["lg", "normal"], ["md", "hover"], ["md", "desactivado"]]) {
+          const n = await varNode(vid(`btn-${size}-${state}-label`));
+          binds.push(`${size}·${state}=${(n?.bind as { text?: string } | undefined)?.text ?? "—"}`);
+        }
+        expect(NAME, binds.every((b) => b.endsWith(`=${pid}`)), `bind.text en las variantes: ${binds.join(", ")}`);
+        await p.tab("Capas");
+        const row = await varRowInfo(p, L);
+        expect(NAME, !!row && row.link === "Vinculada a «Etiqueta»" && row.linkShown, `fila de Capas: ${JSON.stringify(row)}`);
+        await p.tab("Diseño");
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.move(4, 4);
+        notes[NAME] = binds.join(", ");
+      },
+      after: closeVar,
+    },
+    "component-props-instance": {
+      about: "Instancia predeterminada de «Botón»: `Switch` «Icono», campo «Etiqueta» y el menú del intercambio abierto (Preferidos / Todos); `-after`: cada cambio un `setInstance` y editar la etiqueta en el canvas escribe la propiedad, no un override",
+      run: async (p) => {
+        const NAME = "component-props-instance";
+        varNeeds(NAME, "instance");
+        await seedVarFixture(p);
+        await selectLayer(p, vid("b-default"), [VR_SCREEN]);
+        await p.tab("Diseño");
+        await scrollToSection(p, "Propiedades");
+        const sw = await p.eval<{ label: string; checked: string | null }[]>(`[...((${SECTION("Propiedades")})?.querySelectorAll('[role="switch"]') ?? [])].map((s) => ({ label: s.textContent.trim(), checked: s.getAttribute("aria-checked") }))`);
+        expect(NAME, sw.some((s) => s.label.startsWith("Icono") && s.checked === "true"), `Switch de «Icono»: ${JSON.stringify(sw)}`);
+        const field = await p.eval<{ value: string; placeholder: string } | null>(`(() => { const el = ${FIELD(SECTION("Propiedades"), "Etiqueta")}; return el ? { value: el.value, placeholder: el.placeholder } : null; })()`);
+        expect(NAME, !!field && field.placeholder === "Comprar", `campo «Etiqueta»: ${JSON.stringify(field)}`);
+        const opened = await p.eval<boolean>(`(() => { const b = [...((${SECTION("Propiedades")})?.querySelectorAll('button[aria-haspopup="menu"]') ?? [])].find((x) => x.textContent.includes("Icono flecha")); if (!b) return false; b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+        expect(NAME, opened, "no encontré el disparador del intercambio («Icono flecha»)");
+        await p.wait(300);
+        const items = await varMenuItems(p);
+        const pref = items.filter((i) => i.group === "Preferidos").map((i) => i.text);
+        const all = items.filter((i) => i.group === "Todos los componentes").map((i) => i.text);
+        expect(NAME, pref.length === 2 && pref.some((t) => t.startsWith("Icono flecha")) && pref.some((t) => t.startsWith("Icono corazón")), `Preferidos: ${JSON.stringify(pref)}`);
+        expect(NAME, !all.some((t) => t.startsWith("Botón")), `«Todos» ofrece variantes del propio conjunto (ciclo): ${JSON.stringify(all)}`);
+        expect(NAME, (await takeOps(p)).length === 0, "abrir el menú escribió ops");
+      },
+      after: async (p) => {
+        const NAME = "component-props-instance";
+        const I = vid("b-default");
+        expect(NAME, await varClickMenuItem(p, "Icono corazón"), "no pude elegir «Icono corazón»");
+        await p.wait(900);
+        await p.eval(`(() => { const s = [...((${SECTION("Propiedades")})?.querySelectorAll('[role="switch"]') ?? [])].find((x) => x.textContent.trim().startsWith("Icono")); s?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!s; })()`);
+        await p.wait(900);
+        await varTypeField(p, "Propiedades", "Etiqueta", "Hola");
+        const ops = await takeOps(p);
+        const kinds = ops.map((o) => `${o.intent}:${o.ops.map((x) => x.op).join("+")}`);
+        expect(NAME, ops.length === 3 && ops.every((o) => o.intent === "Cambiar propiedad" && o.ops.length === 1 && o.ops[0]!.op === "setInstance"), `lotes: ${JSON.stringify(kinds)}`);
+        let n = await varNode(I);
+        expect(NAME, JSON.stringify(n?.propValues) === JSON.stringify({ icon: vid("ico-heart"), showIcon: false, label: "Hola" }) || (n?.propValues as Record<string, unknown> | undefined)?.label === "Hola", `propValues: ${JSON.stringify(n?.propValues)}`);
+        // Doble clic en la etiqueta del canvas y escribir: setInstance, no override.
+        const lid = `${I}/${vid("btn-md-normal-label")}`;
+        const pt = await slotCentre(p, lid);
+        if (!pt) throw new Error("no veo la etiqueta de la instancia en el canvas");
+        await click16(p, pt, 2);
+        await click16(p, pt, 2);
+        await p.wait(300);
+        const editing = await p.eval<boolean>(`!!document.activeElement && (document.activeElement.isContentEditable || document.activeElement instanceof HTMLTextAreaElement)`);
+        expect(NAME, editing, "doble clic en la etiqueta no abrió la edición de texto");
+        if (editing) {
+          await p.keyMod("a", "KeyA", 65, META);
+          await p.send("Input.insertText", { text: "Pagar ya" });
+          await p.wait(200);
+          await p.key("Escape", "Escape", 27);
+          await p.wait(900);
+          const canvasOps = await takeOps(p);
+          const set = canvasOps.flatMap((o) => o.ops).filter((o) => o.op === "setInstance");
+          const upd = canvasOps.flatMap((o) => o.ops).filter((o) => o.op === "update");
+          expect(NAME, set.length === 1 && upd.length === 0, `edición en el canvas: ${JSON.stringify(canvasOps)}`);
+          n = await varNode(I);
+          const ov = (n?.overrides ?? {}) as Record<string, Record<string, unknown>>;
+          expect(NAME, (n?.propValues as Record<string, unknown> | undefined)?.label === "Pagar ya" && !ov[vid("btn-md-normal-label")]?.text, `tras editar en el canvas: ${JSON.stringify({ propValues: n?.propValues, overrides: n?.overrides })}`);
+        }
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.move(4, 4);
+        await shotAs(p, `${NAME}-after`);
+        notes[NAME] = kinds.join(", ");
+        await closeVar(p);
+      },
+    },
+    "component-props-precedence": {
+      about: "Instancia «Override» (propValues «Pagar» + override «Pagar ya» en la etiqueta vinculada): se ve el override; escribir «Etiqueta» en el Inspector manda `setInstance`, quita el override y se ve la propiedad",
+      run: async (p) => {
+        const NAME = "component-props-precedence";
+        varNeeds(NAME, "instance");
+        await seedVarFixture(p);
+        const I = vid("b-override");
+        const lid = `${I}/${vid("btn-md-desactivado-label")}`;
+        expect(NAME, (await varCanvasText(p, lid)) === "Pagar ya", `antes: «${await varCanvasText(p, lid)}» (esperaba el override «Pagar ya»)`);
+        await selectLayer(p, I, [VR_SCREEN]);
+        await p.tab("Diseño");
+        await scrollToSection(p, "Propiedades");
+        await varTypeField(p, "Propiedades", "Etiqueta", "Gracias");
+        const ops = await takeOps(p);
+        expect(NAME, ops.length === 1 && ops[0]!.ops.length === 1 && ops[0]!.ops[0]!.op === "setInstance", `lotes: ${JSON.stringify(ops)}`);
+        const n = await varNode(I);
+        const ov = (n?.overrides ?? {}) as Record<string, Record<string, unknown>>;
+        expect(NAME, (n?.propValues as Record<string, unknown> | undefined)?.label === "Gracias" && !ov[vid("btn-md-desactivado-label")]?.text, `tras escribir: ${JSON.stringify({ propValues: n?.propValues, overrides: n?.overrides })}`);
+        const after = await varCanvasText(p, lid);
+        expect(NAME, after === "Gracias", `después: «${after}»`);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.move(4, 4);
+      },
+      after: closeVar,
+    },
+  };
+}
+Object.assign(STATES, states031());
+
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
@@ -13412,6 +14274,8 @@ const KEEP_FOCUS = new Set([
 const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-text-narrow", "inspector-layout-narrow", "inspector-fx-narrow", "rotate-narrow", "scale-narrow", "panels-closed", "narrow", "variables-modes-scroll", "agent-model-effort", "agent-plan", "agent-read-only", "agent-narrow", "agent-full-access", "agent-narrow-320", "agent-long", "agent-long-menu", "agent-wide", "agent-narrow-attachments", "agent-markdown", "agent-markdown-away", "agent-empty-unsent", "agent-empty-critic", "agent-composer-320", "agent-composer-340", "agent-composer-400", "agent-composer-466", "agent-composer-520", "agent-composer-560", "agent-multi-empty", "agent-multi-split", "agent-multi-errors", "agent-multi-compare", "agent-multi-sections", "agent-multi-narrow", "agent-multi-limit", "agent-group-narrow", "agent-launch-e2e", "agent-variants-launch", "agent-variants-style", "agent-variants-nosource", "agent-variants-narrow", "agent-variants-e2e", "agent-usage", "agent-usage-narrow", "agent-bell", "agent-bell-denied", "agent-empty-slash", "agent-plus-capture-off", "agent-slash-sent", "agent-interrupt", "agent-capture-sent", "agent-checkpoint-conflict", "agent-narrow-020", "agent-composer-matrix", "image-crop-narrow", "mask-inspector"]);
 for (const s of SLOT_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of ["slot-inspector-component", "slot-layers"]) DIRTY.add(s);
+for (const s of VAR_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of ["variants-layers", "variants-set-inspector"]) DIRTY.add(s);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
 

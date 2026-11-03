@@ -174,11 +174,14 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] La instancia rellena el slot con su contenido; componentes sugeridos (spec 030).
 - [x] Indicador visual del slot en el canvas (spec 030).
 
-### 5.2 Variantes y props de componente · `core` `editor` `export`
+### 5.2 Variantes y props de componente · `core` `editor` `export` · hecho en 99ad12f, spec 031
 (pen.dev no las tiene: sería ventaja nuestra.)
-- [ ] Conjuntos de variantes (Tamaño, Estado…) con selector en la instancia.
-- [ ] Props booleanas (mostrar/ocultar), de texto y de intercambio de instancia.
-- [ ] Exportación React con esas props.
+- [x] Conjuntos de variantes (Tamaño, Estado…) con selector en la instancia (spec 031).
+- [x] Props booleanas (mostrar/ocultar), de texto y de intercambio de instancia (spec 031).
+- [x] Exportación React con esas props (spec 031).
+- [ ] Pendiente (revisión de seguridad, bajo): `reactProps.propAttrs` llama a `swapCycle` por cada intercambio de cada instancia; cachear el mapa de componentes por exportación para documentos hostiles enormes.
+- [ ] Pendiente (diseño, bajo): `DefaultSwitch` de `ComponentPropsSection` reimplementa la pista de `Switch`; extraer una variante compacta en `ui/fields.tsx`.
+- [ ] Pendiente (fábrica): el trabajo 20261103-133112-c56a quedó BLOCKED tras 2 rondas con el último hallazgo ya corregido en 99ad12f; `grant` en tu terminal si quieres cerrarlo en el registro.
 
 ### 5.3 Librerías compartidas · `core` `server` `editor`
 - [ ] Convertir un documento en librería y usarla desde otros documentos.

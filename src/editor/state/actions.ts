@@ -125,9 +125,10 @@ export function detachInstance() {
   if (inst) attempt(() => sendOps(detachOps(useEditor.getState().doc!, inst.id), "Desvincular instancia"));
 }
 
+/** «Restablecer cambios»: quita overrides y valores de propiedades (spec 031 · D13) en un lote. */
 export function resetInstance() {
   const inst = selectedInstance();
-  if (inst?.overrides) sendOps([{ op: "update", id: inst.id, props: { overrides: null } }], "Restablecer instancia");
+  if (inst && (inst.overrides || inst.propValues)) sendOps([{ op: "update", id: inst.id, props: { overrides: null, propValues: null } }], "Restablecer instancia");
 }
 
 export function goToMainComponent() {

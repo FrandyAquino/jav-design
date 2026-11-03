@@ -1,7 +1,7 @@
 import type { ChatThread } from "../../../core/agents/chat.ts";
 import { MIN_VARIANTS } from "../../../core/agents/variants.ts";
 import { locate } from "../../../core/model/tree.ts";
-import type { JavDocument } from "../../../core/model/types.ts";
+import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import { booleanProblem } from "../../../core/operations/booleanCheck.ts";
 import { isLocked } from "../../lib/doc.ts";
 import { cropProblem } from "../../state/cropActions.ts";
@@ -9,6 +9,7 @@ import { maskKeys, maskState } from "../../state/maskActions.ts";
 import { sourceProblem, variantSource } from "../agent/launchModel.ts";
 import { variantOfNode } from "../agent/variantsModel.ts";
 import { slotItems } from "./slotMenu.ts";
+import { componentVariantItems } from "./variantMenu.ts";
 
 export type MenuAction =
   | "copy"
@@ -42,6 +43,11 @@ export type MenuAction =
   | "makeComponent"
   | "makeSlot"
   | "removeSlot"
+  | "combineVariants"
+  | "addVariant"
+  | "propVisible"
+  | "propText"
+  | "propSwap"
   | "goToComponent"
   | "resetInstance"
   | "detach"
@@ -176,13 +182,15 @@ export function buildMenu(
     const main = node.ref ? locate(doc, node.ref)?.node : null;
     component.push(
       { action: "goToComponent", label: "Ir al componente principal", disabled: main ? undefined : "El componente ya no existe" },
-      { action: "resetInstance", label: "Restablecer cambios", disabled: node.overrides && Object.keys(node.overrides).length ? undefined : "La instancia no tiene cambios" },
+      { action: "resetInstance", label: "Restablecer cambios", disabled: instanceChanged(node) ? undefined : "La instancia no tiene cambios" },
       { action: "detach", label: "Desvincular instancia", keys: "Alt+Meta+B", disabled: main ? undefined : "El componente ya no existe" },
     );
   } else if (nodes.some((n) => n.type === "frame" && !n.reusable)) {
     component.push({ action: "makeComponent", label: "Crear componente", keys: "Alt+Meta+K" });
   }
   component.push(...slotItems(doc, node));
+  // Variantes y propiedades (spec 031 · D13).
+  component.push(...componentVariantItems(doc, node, selection));
   if (component.length) sections.push(component);
 
   sections.push([
@@ -201,6 +209,12 @@ export function buildMenu(
   ]);
   sections.push([{ action: "delete", label: "Borrar", keys: "Backspace", disabled: inside, danger: true }]);
   return sections;
+}
+
+/** ¿La instancia tiene overrides o valores de propiedades? («Restablecer cambios» quita ambos, spec 031 · D13). */
+function instanceChanged(node: JavNode): boolean {
+  const has = (v: unknown) => !!v && typeof v === "object" && Object.keys(v).length > 0;
+  return has(node.overrides) || has(node.propValues);
 }
 
 /**

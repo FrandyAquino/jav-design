@@ -31,7 +31,7 @@ export const VECTOR_COMMON_KEYS = [
   "name", "x", "y", "width", "height", "absolute", "constraintX", "constraintY",
   "minWidth", "maxWidth", "minHeight", "maxHeight", "visible", "locked", "opacity",
   "fill", "stroke", "shadow", "blur", "backdropBlur", "blendMode", "rotation", "flipX", "flipY",
-  "strokeCap", "strokeJoin", "export",
+  "strokeCap", "strokeJoin", "export", "bind",
 ] as const satisfies readonly (keyof NodeProps)[];
 
 export const PATH_KEYS = [...VECTOR_COMMON_KEYS, "paths", "fillRule", "viewBox", "startArrow", "endArrow"] as const satisfies readonly (keyof NodeProps)[];

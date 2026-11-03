@@ -2,6 +2,7 @@ import { isSafeColor } from "../model/safe.ts";
 import { aliasTarget, MAX_ALIAS_DEPTH } from "../model/themes.ts";
 import type { JavDocument, JavNode, NodeProps, ThemeModes, Variable, VariableValue } from "../model/types.ts";
 import { slotContent } from "../model/slots.ts";
+import { bindProps } from "./bindings.ts";
 import { locate, walk } from "../model/tree.ts";
 
 /** Color que delata una variable inexistente en el canvas. */
@@ -120,8 +121,11 @@ function expand(doc: JavDocument, inst: JavNode, depth: number, budget: ExpandBu
   if (budget.chain.has(comp.id) || budget.left <= 0) return null;
 
   const prefix = inst.id;
+  // Spec 031 · D8: ¿alguna capa vinculada? Se mira al clonar (sin caché: applyOps muta el documento en sitio).
+  let bound = false;
   const cloneTree = (node: JavNode): JavNode => {
     budget.left--;
+    if (node.bind !== undefined) bound = true;
     const copy: JavNode = { ...node, id: `${prefix}/${node.id}` };
     if (node.children) {
       // Sin presupuesto, el resto del subárbol no se clona (queda vacío).
@@ -145,6 +149,7 @@ function expand(doc: JavDocument, inst: JavNode, depth: number, budget: ExpandBu
   if (inst.theme && comp.theme) root.theme = { ...comp.theme, ...inst.theme };
 
   // Las instancias anidadas se expanden ya, para que los overrides alcancen cualquier nivel.
+  if (bound) bindProps(doc, inst, comp, root);
   budget.chain.add(comp.id);
   const expandNested = (nodes: JavNode[] | undefined) => {
     if (!nodes) return;

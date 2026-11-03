@@ -216,6 +216,16 @@ export interface NodeProps {
   slot?: SlotDef;
   /** Solo hijos directos de una instancia: id del frame slot (del componente) donde se pinta. */
   slotOf?: string;
+  /** Solo frames que no son componentes ni están dentro de uno (spec 031): agrupa variantes. */
+  variantSet?: VariantSetDef;
+  /** Solo componentes hijos directos de un conjunto: valor por eje (id de eje → valor). */
+  variant?: Record<string, string>;
+  /** Solo componentes sueltos o conjuntos: propiedades que configuran sus instancias. */
+  componentProps?: ComponentPropDef[];
+  /** Solo descendientes estrictos de un componente: campos controlados por una propiedad. */
+  bind?: PropBinding;
+  /** Solo instancias: valor por id de propiedad. Ausente = el `default` de la propiedad. */
+  propValues?: Record<string, PropValue>;
   /** Formato y escala con que se descarga la capa (spec 027). No va en overrides. */
   export?: ExportSetting;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
@@ -263,6 +273,20 @@ export interface SlotDef {
   /** Ids de componentes (reusable) que el editor ofrece para insertar; máx. 8, sin repetir, nunca el propio. */
   suggested?: string[];
 }
+
+/** Spec 031 · eje de un conjunto de variantes («Tamaño»). `id` es identificador (también nombre de la prop React). */
+export interface VariantSetAxis { id: string; name: string; values: string[] }
+export interface VariantSetDef { axes: VariantSetAxis[] }
+export type ComponentPropType = "boolean" | "text" | "swap";
+interface ComponentPropBase { id: string; name: string }
+export interface BooleanPropDef extends ComponentPropBase { type: "boolean"; default: boolean }
+export interface TextPropDef extends ComponentPropBase { type: "text"; default: string }
+/** `default`: id del componente que pinta por defecto; `preferred`: los que el editor ofrece primero (máx. 8). */
+export interface SwapPropDef extends ComponentPropBase { type: "swap"; default: string; preferred?: string[] }
+export type ComponentPropDef = BooleanPropDef | TextPropDef | SwapPropDef;
+/** Qué campo de la capa controla qué propiedad (id) del componente dueño. */
+export interface PropBinding { visible?: string; text?: string; ref?: string }
+export type PropValue = boolean | string;
 
 export interface JavNode extends NodeProps {
   id: string;

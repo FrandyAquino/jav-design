@@ -366,10 +366,14 @@ export function detachOps(doc: JavDocument, id: string): Op[] {
 /**
  * Como `withoutIds`, pero conserva los ids de `keep` (contenido de slots) y quita `slot` de todo el subárbol
  * (la copia ya no es un componente) y `slotOf` salvo en hijos directos de una instancia, que siguen en su slot.
+ * También quita `variantSet`, `variant`, `componentProps`, `bind` y `propValues` (este último salvo en instancias).
  */
 function detachedCopy(node: JavNode, keep: ReadonlySet<string>, parent: JavNode | null): Record<string, unknown> {
-  const { id, children, reusable: _reusable, slot: _slot, slotOf, ...rest } = node;
+  // Spec 031 · D8: tampoco es ya variante, conjunto ni dueño de propiedades, y sus capas no se vinculan.
+  const { id, children, reusable: _reusable, slot: _slot, slotOf, variantSet: _set, variant: _variant, componentProps: _props, bind: _bind, propValues, ...rest } = node;
   const out: Record<string, unknown> = { ...rest };
+  // Lo expandido ya lleva sus valores pintados; solo una instancia real (contenido de un slot) los necesita.
+  if (propValues !== undefined && node.type === "instance") out.propValues = propValues;
   if (keep.has(id)) out.id = id;
   if (slotOf !== undefined && parent?.type === "instance") out.slotOf = slotOf;
   if (children) out.children = children.map((c) => detachedCopy(c, keep, node));

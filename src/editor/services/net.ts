@@ -5,6 +5,7 @@ import { isAttachmentSource, type AgentProvider, type AgentRole, type Attachment
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
+import { boundEditOps } from "../../core/operations/instanceOps.ts";
 import { applyDocumentDelta, type DocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
@@ -87,7 +88,28 @@ export const openPage = (id: string) => {
   pendingPage = { docId: useEditor.getState().docId, page: id, until: Date.now() + PAGE_ECHO_MS };
   send({ type: "page", id });
 };
-export const updateNode = (id: string, props: Record<string, unknown>) => sendOps([{ op: "update", id, props }]);
+/**
+ * Spec 031 · D14: un campo vinculado (`text`/`visible`) de una capa de primer nivel de una instancia escribe la
+ * propiedad (`setInstance`, lote «Cambiar propiedad») y no un override; así cubre el texto del canvas, el
+ * Inspector y el ojo de Capas. Lo demás sigue siendo el `update` de siempre.
+ */
+export const updateNode = (id: string, props: Record<string, unknown>) => {
+  const doc = useEditor.getState().doc;
+  const bound = doc ? boundEditOps(doc, id, boundProps(props)) : null;
+  if (!bound) return sendOps([{ op: "update", id, props }]);
+  // Lo que no estaba vinculado vuelve tal cual (un `visible: null` sigue quitando el override).
+  const ops = bound.map((op): Op => {
+    if (op.op !== "update" || props.visible !== null || !op.props || typeof op.props !== "object" || !("visible" in op.props)) return op;
+    return { ...op, props: { ...op.props, visible: null } };
+  });
+  sendOps(ops, "Cambiar propiedad");
+};
+
+/**
+ * El ojo de Capas «muestra» con `visible: null` (quitar el override); en una booleana vinculada eso volvería al
+ * `default`, que puede ser `false`. Para la propiedad, mostrar es `true`.
+ */
+const boundProps = (props: Record<string, unknown>) => (props.visible === null ? { ...props, visible: true } : props);
 export const undo = () => send({ type: "undo" });
 export const redo = () => send({ type: "redo" });
 export const openDocument = (id: string) => send({ type: "open", id });

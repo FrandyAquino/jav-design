@@ -19,7 +19,7 @@ export interface PageLabel {
 /** Qué hizo cada op del lote; lo rellena `applyOps` y lo formatea `describeBatch`. */
 export interface OpEntry {
   index: number;
-  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat" | "addPage" | "renamePage" | "updatePage" | "movePage" | "duplicatePage" | "deletePage" | "boolean";
+  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat" | "addPage" | "renamePage" | "updatePage" | "movePage" | "duplicatePage" | "deletePage" | "boolean" | "setInstance";
   /**
    * Ops de nodo: página donde ocurrió (la de destino en insert/move/duplicate/repeat), para el feed y `{p}`.
    * Ops de página: la página afectada (renamePage: con el nombre anterior).
@@ -37,7 +37,7 @@ export interface OpEntry {
   parent?: NodeLabel | null;
   /** Ids raíz creados, en orden. */
   created?: string[];
-  /** update: props cambiadas; duplicate/repeat: claves de overrides. */
+  /** update: props cambiadas; duplicate/repeat: claves de overrides; setInstance: `eje=valor` e ids de propiedades. */
   keys?: string[];
   /** update sobre "instancia/hijo": la parte "hijo". */
   child?: string;
@@ -296,6 +296,13 @@ export function describeBatch(
         const name = node ? caption(labelOf(node, doc)) : null;
         const result = name ? `«${name}»${ids ? ` (${node!.id})` : ""}` : roots[0] ? label(roots[0]) : "un trazado";
         return `${what} de ${plural(k, "capa", "capas")} → ${result}`;
+      }
+      case "setInstance": {
+        // Spec 031 · D4: ««Botón» → size=lg, label».
+        const cap = e.target ? caption(e.target) : null;
+        const who = !e.target ? "una instancia" : cap ? `«${cap}»${ids ? ` (${e.target.id})` : ""}` : fmt(e.target);
+        const keys = (e.keys ?? []).map(clip).join(", ");
+        return keys ? `${who} → ${keys}` : who;
       }
       default:
         return `op[${e.index}]`;
