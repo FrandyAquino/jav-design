@@ -4,6 +4,7 @@ import { locate } from "../../core/model/tree.ts";
 import { Canvas } from "../features/canvas/Canvas.tsx";
 import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
 import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
+import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
 import { LayersPanel } from "../features/layers/LayersPanel.tsx";
@@ -390,6 +391,7 @@ export function App() {
       </div>
       <ContextMenu />
       <ShortcutsDialog />
+      <PasteConflictDialog />
       <TooltipLayer />
       {presenting && <Presenter />}
     </div>

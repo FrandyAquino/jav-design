@@ -74,6 +74,7 @@ Componentes: frame con "reusable": true. Instancia: {"type":"instance","ref":"<i
 Un componente sirve en todas las páginas: la instancia puede estar en «Pantallas» y el componente en «Componentes».
 Slots: un frame vacío dentro de un componente con "slot": {} (o {"suggested":["idComponente"]}) es un hueco que rellena cada instancia; insert/move con parent "<idInstancia>/<idSlot>" (index dentro del slot). El contenido son capas normales con sus ids (slotOf lo pone el servidor). Guía: jav_get_guidelines("components").
 Variantes: un frame con "variantSet": {"axes":[{"id":"size","name":"Tamaño","values":["sm","md"]}]} agrupa componentes con "variant": {"size":"sm"}. Propiedades: "componentProps" en el componente o el conjunto y "bind" ({"text"|"visible"|"ref": idProp}) en sus capas. En una instancia: {"op":"setInstance","id":"…","variant":{"size":"md"},"props":{"label":"…"}}. Guía: jav_get_guidelines("components").
+Librerías: las copias de componentes de una librería están en páginas ocultas (pages[].library) y son de solo lectura; úsalas con instancias (ref) y cámbialas con jav_library. Guía: jav_get_guidelines("libraries").
 Adjuntos del chat: {"type":"image","src":"attachment:<id>","width":640,"height":360,"fit":"contain"} con el id del bloque
 [Adjuntos: …] del mensaje y un tamaño proporcional al original. Vale en cualquier src (insert, replace, update.props,
 duplicate/repeat), también en una capa de imagen de fill. Máximo 3 MB por imagen y 12 MB por lote.
@@ -537,6 +538,17 @@ Variantes (el encargo empieza con «[Variantes · …]»):
 - Usa las variables y componentes que ya hay para que todo case; si necesitas una variable, crea una nueva. No deshagas: el historial es de todos.
 - Al terminar, resume en 2-3 líneas tu dirección y lo que cambiaste. Después, un Crítico (solo lectura) puede puntuar las variantes y recomendar una; la persona elige y la elegida ocupa el lugar del original.
 - Agentes externos: jav_spawn_agents con mode "variants" y sourceId (el frame de partida, obligatorio; sin target); axis "layout" (por defecto) o "style"; judge (por defecto true: el Crítico puntúa al terminar); 2 a 6 agentes, cada uno con direction (hasta 80 caracteres) y, solo con axis "style", style (id de jav_list_styles); task es opcional. Sin style ni direction en el eje style se reparten estilos distintos al aplicado. El origen debe ser un frame (no instancia ni componente principal). jav_agents_status devuelve además variants con la nota y la recomendación del Crítico cuando termina; elige con jav_pick_variant { groupId, zoneId, action } ("archive" por defecto, o "delete"), cuando nadie esté trabajando: la elegida sustituye al original y el original y las demás se archivan en la página «Variantes» o se borran, en un solo paso deshacible. jav_pick_variant solo funciona con grupos lanzados por MCP.`,
+
+  libraries: `Librerías compartidas
+- Un documento publicado (jav_library {"action":"publish"}) comparte sus componentes y conjuntos de variantes con los demás de la carpeta.
+- jav_list_libraries → librerías, vínculos y su estado (ok, outdated, missing…); con {"library":"…"} sus componentes.
+- Usar: jav_library {"action":"use","library":"Kit Marca","components":["Botón"]} → added[].id son ids locales: insértalos con
+  {"op":"insert","node":{"type":"instance","ref":"<id>"}}. Las copias viven en una página oculta y son de solo lectura:
+  personaliza con overrides y setInstance en la instancia.
+- Cambios del origen: jav_library {"action":"update","library":"…"} (un commit). Si se movió y hay dudas: "reconnect" con "to".
+- Variables que chocan: "variables": "keep" (por defecto) | "replace" | "rename" (las copiadas pasan a $nombre-2).
+- Copiar capas de otro documento: jav_copy_nodes {"from":"<docId>","ids":["…"],"variables":"rename"}; la respuesta lista los conflictos.
+- En paralelo (grupo) no puedes usar jav_library; sí jav_copy_nodes dentro de tu zona (solo variables nuevas).`,
 };
 
 export const GUIDELINE_TOPICS = Object.keys(GUIDELINES);

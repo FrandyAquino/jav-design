@@ -1,4 +1,5 @@
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "./limits.ts";
+import { libraryLockProblem } from "../library/shared.ts";
 import { BOOLEAN_OPERATIONS, booleanNode, type BooleanOperation } from "./boolean.ts";
 import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
@@ -146,6 +147,9 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     if (result.errors.length) throw new JavOpError(result.errors[0].opIndex, result.errors[0].message);
     ctx.warnings.push(...result.warnings);
   }
+  // Librerías compartidas (spec 032 · D4): las copias de una librería son de solo lectura.
+  const lock = libraryLockProblem(source, doc, ctx.marked, ctx.entries);
+  if (lock) throw new JavOpError(lock.opIndex, lock.message);
   // Vectores (spec 020 · D5): forma canónica antes de los grupos, que miden su caja con width/height.
   try {
     normalizeVectors(doc, ctx.changed, ctx.warnings);

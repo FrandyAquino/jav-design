@@ -13,6 +13,7 @@ import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withou
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
 import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
+import { LibrariesSchema, LibraryInfoSchema, LibraryRefSchema, PageLibrarySchema, repairLibraries } from "../library/shared.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
 /**
@@ -414,6 +415,8 @@ export const propsShape = {
       scale: z.union([z.literal(EXPORT_SCALES[0]), z.literal(EXPORT_SCALES[1]), z.literal(EXPORT_SCALES[2])], { error: "export.scale: usa 1, 2 o 3" }),
     })
     .strict(),
+  // Spec 032 · D2: solo en raíces de una página de librería (lo comprueba repairLibraries).
+  libraryRef: LibraryRefSchema,
 };
 
 type PropKey = keyof typeof propsShape;
@@ -447,6 +450,8 @@ const {
   componentProps: _componentProps,
   bind: _bind,
   propValues: _propValues,
+  // Spec 032: de dónde viene una copia de librería; es de la raíz copiada, no de lo que pinta una instancia.
+  libraryRef: _libraryRef,
   ...overridableShape
 } = optionalShape;
 const OverridePatchSchema = z.object(overridableShape).strict();
@@ -886,6 +891,7 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   dropped.push(...breakComponentCycles(pages));
   for (const page of pages) if (Array.isArray(page.children)) repairSlots(page.children, null, dropped);
   repairComponentModel(pages, dropped);
+  repairLibraries(doc, dropped);
   return dropped;
 }
 
@@ -1111,6 +1117,15 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
     const problem = fontsProblem(fonts.data as Record<string, DocumentFont>);
     if (problem) throw new JavValidationError(`${where}.fonts${problem.id ? `.${problem.id}` : ""}: ${problem.message}`);
   }
+  // Spec 032 · D2: librería publicada y vínculos.
+  if (doc.library !== undefined) {
+    const library = LibraryInfoSchema.safeParse(doc.library);
+    if (!library.success) throw new JavValidationError(formatIssues(library.error, `${where}.library`));
+  }
+  if (doc.libraries !== undefined) {
+    const libraries = LibrariesSchema.safeParse(doc.libraries);
+    if (!libraries.success) throw new JavValidationError(formatIssues(libraries.error, `${where}.libraries`));
+  }
   for (const [name, v] of Object.entries(doc.variables ?? {})) {
     const problem = variableThemeProblem(doc.themes, name, parseVariable(v, name));
     if (problem) throw new JavValidationError(`${where}.variables: ${problem}`);
@@ -1154,6 +1169,9 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
     if (page.background !== undefined && !(typeof page.background === "string" && isSafeColor(page.background))) {
       throw new JavValidationError(`${path}.background: color inválido`);
     }
+    if (page.library !== undefined && !PageLibrarySchema.safeParse(page.library).success) {
+      throw new JavValidationError(`${path}.library: id de librería inválido`);
+    }
     if (!Array.isArray(children)) throw new JavValidationError(`${path}.children: debe ser una lista de nodos`);
     children.forEach((n, j) => check(n, `${path}.children[${j}]`));
   });
@@ -1167,3 +1185,6 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   if (cycle) throw new JavValidationError(`${where}: ${componentCycleMessage(cycle)}`);
   return doc;
 }
+
+/** Spec 032 · esquemas de librería (definidos en core/library/shared.ts para que repairLibraries no importe este módulo). */
+export { LibrariesSchema, LibraryInfoSchema, LibraryLinkSchema, LibraryRefSchema } from "../library/shared.ts";

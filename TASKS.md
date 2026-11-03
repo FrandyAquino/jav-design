@@ -184,9 +184,9 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [ ] Pendiente (fábrica): el trabajo 20261103-133112-c56a quedó BLOCKED tras 2 rondas con el último hallazgo ya corregido en 99ad12f; `grant` en tu terminal si quieres cerrarlo en el registro.
 
 ### 5.3 Librerías compartidas · `core` `server` `editor`
-- [ ] Convertir un documento en librería y usarla desde otros documentos.
-- [ ] Propagar cambios del origen y reconectar si se mueve.
-- [ ] Resolver conflictos de variables al pegar entre documentos.
+- [ ] Convertir un documento en librería y usarla desde otros documentos (spec 032).
+- [ ] Propagar cambios del origen y reconectar si se mueve (spec 032).
+- [ ] Resolver conflictos de variables al pegar entre documentos (spec 032).
 
 ### 5.4 Kits más grandes · `core`
 - [x] Ampliar shadcn a la colección completa con claro/oscuro (63 componentes; 1d27b82).

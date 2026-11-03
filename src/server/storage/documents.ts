@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { lstat, mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { slugify } from "../../core/model/id.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
@@ -50,10 +51,25 @@ export interface DocInfo {
   id: string;
   name: string;
   updatedAt: string;
+  /** Spec 032 · solo si el documento está publicado como librería (ya validado por el esquema). */
+  library?: { id: string; name: string };
 }
+
+/** Spec 032 · `fileInfo`: lo que dice `lstat` del archivo (sin seguir enlaces). */
+export interface DocFileInfo {
+  /** Archivo regular de verdad: un enlace simbólico, una carpeta o un FIFO dan `false`. */
+  regular: boolean;
+  size: number;
+}
+
+/** `library` de un documento ya validado, solo con lo que lista `DocInfo`. */
+const libraryInfoOf = (doc: JavDocument): Pick<DocInfo, "library"> =>
+  doc.library ? { library: { id: doc.library.id, name: doc.library.name } } : {};
 
 const HISTORY_LIMIT = 100;
 const READ_CACHE_LIMIT = 8;
+/** Spec 032 · S2: `list()` no lee un `.jav` mayor que esto (mismo tope que `MAX_LIBRARY_FILE_BYTES`). */
+export const MAX_DOCUMENT_FILE_BYTES = 50 * 1024 * 1024;
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 /** Mismo alfabeto que los ids de nodo (las páginas comparten espacio de ids con ellos). */
 const PAGE_ID_RE = /^[\w-]{1,128}$/;
@@ -79,6 +95,8 @@ export class DocStore extends EventEmitter {
   /** Página activa por documento (docId → pageId). El orden es de uso: la última tocada va al final. */
   private pages = new Map<string, string>();
   private stateWrite: Promise<void> = Promise.resolve();
+  /** Tope de `list()` antes de leer un archivo (configurable en pruebas). */
+  maxFileBytes = MAX_DOCUMENT_FILE_BYTES;
   active = "";
   selection: string[] = [];
   activity: Activity[] = [];
@@ -174,25 +192,79 @@ export class DocStore extends EventEmitter {
     for (const id of ids) {
       const cached = this.docs.get(id);
       if (cached) {
-        out.push({ id, name: cached.name, updatedAt: cached.meta?.updatedAt ?? "" });
+        out.push({ id, name: cached.name, updatedAt: cached.meta?.updatedAt ?? "", ...libraryInfoOf(cached) });
         continue;
       }
       try {
-        const info = await stat(this.path(id));
+        // Sin seguir enlaces y con tope antes de leer: un enlace o un archivo enorme no se lista.
+        const info = await lstat(this.path(id));
+        if (!info.isFile() || info.size > this.maxFileBytes) {
+          this.metadata.delete(id);
+          continue;
+        }
         const signature = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
         const known = this.metadata.get(id);
-        if (known?.signature === signature) { out.push({ ...known.info }); continue; }
+        if (known?.signature === signature) { out.push(copyInfo(known.info)); continue; }
         // Validate external files as before, but do not retain their nodes/images just to list them.
         const doc = await this.readDocument(id);
-        const entry = { id, name: doc.name, updatedAt: doc.meta?.updatedAt ?? "" };
+        const entry: DocInfo = { id, name: doc.name, updatedAt: doc.meta?.updatedAt ?? "", ...libraryInfoOf(doc) };
         this.metadata.set(id, { signature, info: entry });
-        out.push({ ...entry });
+        out.push(copyInfo(entry));
       } catch {
         this.metadata.delete(id);
         // Invalid/deleted documents are omitted, as in the original listing.
       }
     }
     return out;
+  }
+
+  /**
+   * Spec 032 · S2: `lstat` del archivo del documento, sin seguir enlaces simbólicos. `null` si no existe.
+   * El id pasa por `ID_RE` (`path`) antes de construir la ruta: un id con `../` o `/` lanza.
+   */
+  async fileInfo(id: string): Promise<DocFileInfo | null> {
+    const file = this.path(id);
+    try {
+      const info = await lstat(file);
+      return { regular: info.isFile(), size: info.size };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Spec 032 · S2: documento para leerlo como librería u origen de una copia. Solo si su archivo es regular
+   * (`lstat`) y pesa ≤ `maxBytes` **antes** de leerlo; si no, `null`. El que ya está en memoria se devuelve tal
+   * cual (es la versión buena, con cambios sin guardar). Si no, se abre con `O_NOFOLLOW` (un enlace colado
+   * entre el `lstat` y la lectura falla) y se vuelve a comprobar el tamaño con `fstat`; no se queda en la
+   * caché salvo con `retain` (listar muchas librerías no echa a los documentos abiertos).
+   */
+  async readRegular(id: string, maxBytes: number, retain = false): Promise<JavDocument | null> {
+    const info = await this.fileInfo(id);
+    if (!info?.regular || info.size > maxBytes) return null;
+    if (this.docs.has(id) || this.loading.has(id)) return this.get(id);
+    let raw: string;
+    try {
+      const handle = await open(this.path(id), fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+      try {
+        const stats = await handle.stat();
+        if (!stats.isFile() || stats.size > maxBytes) return null;
+        raw = await handle.readFile("utf8");
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      return null;
+    }
+    if (raw.length > maxBytes) return null;
+    // Otro `get` pudo cargarlo mientras tanto: manda el de memoria.
+    if (this.docs.has(id)) return this.get(id);
+    const doc = this.parseDocument(id, raw);
+    if (retain) {
+      this.docs.set(id, doc);
+      this.evictReadCache();
+    }
+    return doc;
   }
 
   async get(id = this.active): Promise<JavDocument> {
@@ -228,6 +300,11 @@ export class DocStore extends EventEmitter {
     } catch {
       throw new Error(`el documento "${id}" no existe; usa jav_list_documents`);
     }
+    return this.parseDocument(id, raw);
+  }
+
+  /** JSON → documento validado (reparando valores inválidos, con aviso en la actividad). Lanza si no se puede abrir. */
+  private parseDocument(id: string, raw: string): JavDocument {
     let doc: JavDocument;
     try {
       // Un .jav puede venir de fuera (descargado, compartido): pasa por las mismas reglas que las ops.
@@ -276,6 +353,9 @@ export class DocStore extends EventEmitter {
     }
     const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim().slice(0, 120) : fallbackName;
     parsed.name = name;
+    // Spec 032 · S5: un .jav importado nunca entra como librería (su id podría suplantar a otra de la carpeta).
+    // Se publica a mano después, con un id nuevo del servidor.
+    delete parsed.library;
     // validateDocument no exige `meta`: un .jav escrito a mano sin él rompería `list()` (lee `meta.updatedAt`).
     const now = new Date().toISOString();
     const meta: Partial<JavDocument["meta"]> = parsed.meta && typeof parsed.meta === "object" ? parsed.meta : {};
@@ -480,6 +560,8 @@ export class DocStore extends EventEmitter {
     await this.stateWrite;
   }
 }
+
+const copyInfo = (info: DocInfo): DocInfo => (info.library ? { ...info, library: { ...info.library } } : { ...info });
 
 /** Vecina de `pageId` (que existía en `before`) en `after`: la siguiente que sobreviva, luego la anterior, luego la primera. */
 function neighborPage(before: JavDocument, after: JavDocument, pageId: string): string | null {

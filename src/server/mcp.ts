@@ -641,6 +641,65 @@ server.registerTool(
   (args) => run(() => call("importSvg", { ...args, agent: AGENT })),
 );
 
+// ── Librerías compartidas (spec 032 · D11) ─────────────────────────────────────────────────────────────
+// Lectura para todos (también Crítico y plan); `jav_library` y `jav_copy_nodes` con permiso de diseño. El RPC
+// repite los controles: solo lectura, documento del grupo, zona (`jav_library` nunca en grupo) y `noRemote`.
+const libraryText = z.string().min(1).max(200);
+const conflictMode = z.enum(["keep", "replace", "rename"]);
+
+server.registerTool(
+  "jav_list_libraries",
+  {
+    description:
+      "Librerías compartidas (solo lectura): librerías de la carpeta (id, name, docId, units, duplicate), si este documento es librería (self) " +
+      "y sus vínculos con estado (links[].state: ok, outdated, moved, ambiguous, missing, unpublished, broken; outdated/removed con los componentes cambiados). " +
+      "Con library (nombre, id lib-… o docId), además sus componentes y conjuntos de variantes (units: id, name, kind, variants; ≤ 200). " +
+      'Sin nodos, variables ni fuentes. Guía: jav_get_guidelines("libraries").',
+    inputSchema: { docId, library: libraryText.optional().describe("Librería cuyas unidades listar: nombre, id lib-… o docId") },
+  },
+  (args) => run(() => call("listLibraries", args)),
+);
+
+server.registerTool(
+  "jav_library",
+  {
+    description:
+      'Gestiona librerías compartidas en un solo cambio (un deshacer). action: "publish" (este documento pasa a ser librería), "unpublish", ' +
+      '"use" (trae components de library a una página oculta de solo lectura; responde added[].id: ids locales para insertar {"type":"instance","ref":"<id>"}), ' +
+      '"update" (trae los cambios del origen), "reconnect" (a otra librería: to = nombre o docId) o "remove". ' +
+      'variables: "keep" (por defecto, usa las de este documento) | "replace" | "rename" (las copiadas pasan a $nombre-2) para las que chocan; conflicts lista sus nombres. ' +
+      "Responde { summary, added, updated, kept, removed, warnings, conflicts }. No disponible para agentes en paralelo.",
+    inputSchema: {
+      docId,
+      action: z.enum(["publish", "unpublish", "use", "update", "reconnect", "remove"]),
+      library: libraryText.optional().describe("Librería: nombre, id lib-… o docId (use, update, reconnect, remove)"),
+      components: z.array(libraryText).min(1).max(20).optional().describe("use: componentes o conjuntos por id o nombre (≤ 20)"),
+      to: libraryText.optional().describe("reconnect: librería nueva (nombre o docId)"),
+      variables: conflictMode.optional(),
+    },
+  },
+  (args) => run(() => call("library", { ...args, agent: AGENT, ...(blockRemote() ? { noRemote: true } : {}) })),
+);
+
+server.registerTool(
+  "jav_copy_nodes",
+  {
+    description:
+      "Copia capas de otro documento de la carpeta a este en un lote (un deshacer), con las variables que usan. " +
+      "Instancias cuyo componente no está aquí se desvinculan (aviso). variables: \"keep\" (por defecto) | \"replace\" | \"rename\"; " +
+      "conflicts lista las que chocan para repetir con otro modo. Responde { summary, created, conflicts, detached, remapped, warnings }.",
+    inputSchema: {
+      docId,
+      from: libraryText.describe("Documento de origen: id o nombre (jav_list_documents)"),
+      ids: z.array(z.string().min(1).max(128)).min(1).max(20).describe("Ids de capas del origen (≤ 20)"),
+      parent: z.string().max(128).optional().describe("Frame o grupo de destino; por defecto la raíz de la página"),
+      page,
+      variables: conflictMode.optional(),
+    },
+  },
+  (args) => run(() => call("copyNodes", { ...args, agent: AGENT, ...(blockRemote() ? { noRemote: true } : {}) })),
+);
+
 server.registerTool(
   "jav_undo",
   { description: "Deshace el último cambio del documento (de cualquier autor).", inputSchema: { docId } },

@@ -11,6 +11,10 @@ import type { AgentRunner, AttachmentInput, SendInput } from "../agents/runner.t
 import type { CheckpointRecorder } from "../agents/checkpoints.ts";
 import { QUEUE_ID } from "../agents/queue.ts";
 import type { SkillStore } from "../agents/skills.ts";
+import { LIBRARY_ID } from "../../core/library/shared.ts";
+import type { VariableConflict } from "../../core/library/variableMerge.ts";
+import type { VariableConflictMode } from "../../core/model/types.ts";
+import { LIBRARY_ACTIONS, LibraryConflictError, type LibraryAction, type LibraryActionResult, type LibraryListResult } from "../api/libraryRpc.ts";
 import type { Rpc } from "../api/rpc.ts";
 import type { WebRpc } from "../api/webRpc.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -54,6 +58,18 @@ export type EditorMessage =
   | { type: "web:import"; ref: string; url: string; device?: string; selector?: string }
   /** Cancela la importación de este socket con ese `ref`; de otro socket u otro `ref` no hace nada. */
   | { type: "web:cancel"; ref: string }
+  /**
+   * Librerías compartidas (spec 032 · D11): estado del documento activo. Responde solo a este socket con
+   * `library:list {ref, ok: true, self, available, links, units?}` | `{ref, ok: false, error}`.
+   */
+  | { type: "library:list"; ref: string; library?: unknown }
+  /**
+   * Publicar, dejar de compartir, usar, actualizar, reconectar o quitar en el documento activo. Responde solo a
+   * este socket con `library:done {ref, ok: true, summary, added, updated, kept, removed, warnings, conflicts}` |
+   * `{ref, ok: false, error, conflicts?}` (con `conflicts`: variables que chocan al «Usar» sin política elegida).
+   * Campo a campo y firmado «Tú».
+   */
+  | { type: "library:action"; ref: string; action: unknown; library?: unknown; components?: unknown; to?: unknown; variables?: unknown }
   | {
       type: "agent:send";
       ref: string;
@@ -123,6 +139,112 @@ function groupIdOf(raw: unknown): string {
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+// ── Librerías compartidas (spec 032) ──────────────────────────────────
+
+const LIBRARY_PARAM_MAX = 200;
+const LIBRARY_COMPONENTS_MAX = 20;
+const LIBRARY_MODES: readonly VariableConflictMode[] = ["keep", "replace", "rename"];
+const LIBRARY_ACTION_MESSAGE = `acción desconocida: usa ${LIBRARY_ACTIONS.join(", ")}`;
+/** Conflictos que viajan al diálogo del editor: solo estos campos (y como mucho 500, el tope de D3). */
+const MAX_WS_CONFLICTS = 500;
+
+/** Texto corto o nada (lo demás lo valida `libraryRpc`). */
+const libraryText = (raw: unknown): string | undefined => (typeof raw === "string" && raw && raw.length <= LIBRARY_PARAM_MAX ? raw : undefined);
+
+/**
+ * Parámetros de `library:action` campo a campo (S10): solo `action`, `library`, `components`, `to` y `variables`,
+ * más `agent: USER`. `agent`, `docId`, `chat`, `group`, `noRemote` o `askConflicts` del cliente nunca llegan.
+ * Devuelve null si la acción no es de la lista (no se llama al RPC).
+ */
+export function libraryActionParams(msg: { action?: unknown; library?: unknown; components?: unknown; to?: unknown; variables?: unknown }): Record<string, unknown> | null {
+  const action = msg.action;
+  if (typeof action !== "string" || !(LIBRARY_ACTIONS as readonly string[]).includes(action)) return null;
+  const params: Record<string, unknown> = { action: action as LibraryAction };
+  const library = libraryText(msg.library);
+  if (library !== undefined) params.library = library;
+  if (Array.isArray(msg.components)) {
+    const components = msg.components.filter((c): c is string => typeof c === "string" && c.length > 0 && c.length <= LIBRARY_PARAM_MAX).slice(0, LIBRARY_COMPONENTS_MAX);
+    if (components.length) params.components = components;
+  }
+  const to = libraryText(msg.to);
+  if (to !== undefined) params.to = to;
+  const variables = typeof msg.variables === "string" && LIBRARY_MODES.includes(msg.variables as VariableConflictMode) ? msg.variables : undefined;
+  if (variables !== undefined) params.variables = variables;
+  // «Usar» sin política: si hay variables que chocan, el editor pregunta con el diálogo de pegar (D9).
+  if (action === "use" && variables === undefined) params.askConflicts = true;
+  params.agent = USER;
+  return params;
+}
+
+const conflictsOf = (list: readonly VariableConflict[]) =>
+  list.slice(0, MAX_WS_CONFLICTS).map((c) => ({ name: c.name, here: c.here, copied: c.copied, renameTo: c.renameTo }));
+
+/** Antirrebote de `library:changed` por librería (D7, S9). */
+export const LIBRARY_CHANGED_DELAY_MS = 1500;
+
+interface LibraryNotifierDeps {
+  broadcast: (message: { type: "library:changed"; id: string; docId: string }) => void;
+  delayMs?: number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (timer: unknown) => void;
+}
+
+/**
+ * Avisa a los editores de que una librería guardó cambios (D7 en vivo, S9): `library:changed {id, docId}` sin
+ * contenido, como mucho uno pendiente por librería. El primer cambio arma el reloj y los siguientes solo actualizan
+ * el `docId` (no lo reinician: un agente que edita sin parar no deja la librería sin aviso). Dejar de compartir
+ * también avisa con el id que tenía. El consumidor nunca se escribe: el editor vuelve a pedir el estado.
+ */
+export function createLibraryChangeNotifier({ broadcast, delayMs = LIBRARY_CHANGED_DELAY_MS, setTimer, clearTimer }: LibraryNotifierDeps) {
+  const arm =
+    setTimer ??
+    ((fn: () => void, ms: number) => {
+      const t = setTimeout(fn, ms);
+      t.unref?.();
+      return t;
+    });
+  const disarm = clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>));
+  const pending = new Map<string, { docId: string; timer: unknown }>();
+  /** Documento → id de librería de su último cambio (para avisar al dejar de compartir). */
+  const libraryOfDoc = new Map<string, string>();
+
+  const schedule = (id: string, docId: string) => {
+    const entry = pending.get(id);
+    if (entry) {
+      entry.docId = docId;
+      return;
+    }
+    const next = { docId, timer: null as unknown };
+    next.timer = arm(() => {
+      pending.delete(id);
+      broadcast({ type: "library:changed", id, docId: next.docId });
+    }, delayMs);
+    pending.set(id, next);
+  };
+
+  return {
+    change(docId: string, doc: { library?: { id?: unknown } } | null | undefined) {
+      const raw = doc?.library?.id;
+      const id = typeof raw === "string" && LIBRARY_ID.test(raw) ? raw : null;
+      const prev = libraryOfDoc.get(docId);
+      if (prev && prev !== id) schedule(prev, docId);
+      if (id) {
+        libraryOfDoc.set(docId, id);
+        schedule(id, docId);
+      } else libraryOfDoc.delete(docId);
+    },
+    /** Avisos pendientes (pruebas). */
+    get pending() {
+      return pending.size;
+    },
+    dispose() {
+      for (const { timer } of pending.values()) disarm(timer);
+      pending.clear();
+      libraryOfDoc.clear();
+    },
+  };
+}
 
 /** Tope de `content` en `doc:import` (defensa en profundidad: el WS corta a 25 MB y `DocStore` a 50 MB). */
 export const MAX_IMPORT_CHARS = 24 * 1024 * 1024;
@@ -316,6 +438,46 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
         } catch (err) {
           // Sin relanzar: el editor ya avisa con el nombre del archivo; `{type:"error"}` daría un segundo aviso rojo.
           return fail(errorText(err));
+        }
+        ws.send(JSON.stringify(reply));
+        return;
+      }
+      case "library:list": {
+        const ref = refOf(msg.ref);
+        let reply: Record<string, unknown>;
+        try {
+          // Campo a campo: solo `library` (documento activo, firmado «Tú»).
+          const library = libraryText(msg.library);
+          const result = (await rpc.listLibraries({ ...(library !== undefined ? { library } : {}), agent: USER })) as LibraryListResult;
+          reply = {
+            type: "library:list",
+            ref,
+            ok: true,
+            self: result.self,
+            available: result.available,
+            links: result.links,
+            ...(result.units ? { units: { items: result.units, total: result.unitsTotal ?? result.units.length } } : {}),
+          };
+        } catch (err) {
+          reply = { type: "library:list", ref, ok: false, error: errorText(err) };
+        }
+        ws.send(JSON.stringify(reply));
+        return;
+      }
+      case "library:action": {
+        const ref = refOf(msg.ref);
+        const params = libraryActionParams(msg);
+        if (!params) {
+          ws.send(JSON.stringify({ type: "library:done", ref, ok: false, error: LIBRARY_ACTION_MESSAGE }));
+          return;
+        }
+        let reply: Record<string, unknown>;
+        try {
+          const r = (await rpc.library(params)) as LibraryActionResult;
+          reply = { type: "library:done", ref, ok: true, summary: r.summary, added: r.added, updated: r.updated, kept: r.kept, removed: r.removed, warnings: r.warnings, conflicts: r.conflicts };
+        } catch (err) {
+          // Sin relanzar: el editor muestra el texto (o el diálogo de conflictos); `{type:"error"}` daría un segundo aviso.
+          reply = { type: "library:done", ref, ok: false, error: errorText(err), ...(err instanceof LibraryConflictError ? { conflicts: conflictsOf(err.conflicts) } : {}) };
         }
         ws.send(JSON.stringify(reply));
         return;

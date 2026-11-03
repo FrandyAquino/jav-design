@@ -5,6 +5,8 @@ import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import { booleanProblem } from "../../../core/operations/booleanCheck.ts";
 import { isLocked } from "../../lib/doc.ts";
 import { cropProblem } from "../../state/cropActions.ts";
+import { clipLabel, knownLinkState, libraryOfNode, OPENABLE } from "../../state/libraries.ts";
+import type { LinkStatus } from "../../../core/library/sync.ts";
 import { maskKeys, maskState } from "../../state/maskActions.ts";
 import { sourceProblem, variantSource } from "../agent/launchModel.ts";
 import { variantOfNode } from "../agent/variantsModel.ts";
@@ -49,6 +51,7 @@ export type MenuAction =
   | "propText"
   | "propSwap"
   | "goToComponent"
+  | "openLibrarySource"
   | "resetInstance"
   | "detach"
   | "toggleVisible"
@@ -88,6 +91,7 @@ export function buildMenu(
   panels: boolean,
   threads: Record<string, ChatThread> = {},
   docId?: string,
+  linkStatus: (libraryId: string) => LinkStatus | null = knownLinkState,
 ): MenuItem[][] {
   if (selection.length === 0) {
     return [
@@ -180,8 +184,12 @@ export function buildMenu(
   const component: MenuItem[] = [];
   if (node?.type === "instance") {
     const main = node.ref ? locate(doc, node.ref)?.node : null;
+    // Spec 032 · D12: el principal de una copia de librería se edita en su documento de origen.
+    const link = libraryOfNode(doc, node.id);
+    const fromLibrary = link ? `Es de la librería «${clipLabel(link.name)}»: edítalo en su documento` : undefined;
     component.push(
-      { action: "goToComponent", label: "Ir al componente principal", disabled: main ? undefined : "El componente ya no existe" },
+      { action: "goToComponent", label: "Ir al componente principal", disabled: main ? fromLibrary : "El componente ya no existe" },
+      ...(link ? [{ action: "openLibrarySource" as const, label: "Abrir librería de origen", disabled: openSourceBlocker(link.name, linkStatus(link.id)) }] : []),
       { action: "resetInstance", label: "Restablecer cambios", disabled: instanceChanged(node) ? undefined : "La instancia no tiene cambios" },
       { action: "detach", label: "Desvincular instancia", keys: "Alt+Meta+B", disabled: main ? undefined : "El componente ya no existe" },
     );
@@ -209,6 +217,16 @@ export function buildMenu(
   ]);
   sections.push([{ action: "delete", label: "Borrar", keys: "Backspace", disabled: inside, danger: true }]);
   return sections;
+}
+
+/** Por qué no se puede abrir el origen (D7); sin estado conocido se intenta con la pista del vínculo. */
+export function openSourceBlocker(name: string, status: LinkStatus | null): string | undefined {
+  if (!status || OPENABLE.includes(status.state)) return undefined;
+  const label = clipLabel(status.name || name);
+  if (status.state === "missing") return `No se encuentra «${label}»`;
+  if (status.state === "unpublished") return `«${label}» dejó de compartirse`;
+  if (status.state === "ambiguous") return "Hay 2 documentos con esta librería: elige cuál";
+  return "Faltan sus componentes";
 }
 
 /** ¿La instancia tiene overrides o valores de propiedades? («Restablecer cambios» quita ambos, spec 031 · D13). */

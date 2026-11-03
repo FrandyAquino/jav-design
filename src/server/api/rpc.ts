@@ -30,6 +30,10 @@ import { historyMessage, pageOpsIn, pageOpsMessage, variablePatchViolations, var
 import { guidelines } from "./guidelines.ts";
 import { createStyleRpc, READ_ONLY_MESSAGE } from "./styles.ts";
 import { createSvgRpc } from "./svgRpc.ts";
+import { createLibraryRpc } from "./libraryRpc.ts";
+import { libraryPageOf, linkOf } from "../../core/library/shared.ts";
+import { libraryStatus } from "../../core/library/sync.ts";
+import { LibraryIndex } from "../storage/libraries.ts";
 import type { DocStore } from "../storage/documents.ts";
 
 /**
@@ -391,6 +395,44 @@ export interface RpcOptions {
   groupDocOf?: GroupDocOf;
   /** Lo da el runner (`AgentRunner.readOnlyOf`, spec 019 · V6). Sin él, ninguna firma es de solo lectura. */
   readOnlyOf?: ReadOnlyOf;
+  /** Spec 032 · índice de librerías (main.ts). Sin él, `createRpc` crea uno propio sobre `store`. */
+  libraries?: LibraryIndex;
+  /** Spec 032 · ids aleatorios (main.ts: `crypto.randomBytes`). Sin él, `Math.random` (pruebas). */
+  randomId?: (alphabet: string, length: number) => string;
+}
+
+/** Ids aleatorios de reserva para pruebas (main.ts pasa uno criptográfico). */
+const mathRandomId = (alphabet: string, length: number) =>
+  Array.from({ length }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+
+/**
+ * Librerías en `getState` (spec 032 · D11), aditivo como `variantsState`: un documento sin librerías ni
+ * páginas de librería responde exactamente igual que antes.
+ */
+async function librariesState(doc: JavDocument, index: LibraryIndex) {
+  const extra: Record<string, unknown> = {};
+  if (doc.library) extra.library = { id: doc.library.id, name: doc.library.name };
+  const links = doc.libraries ?? [];
+  if (links.length) {
+    const out: { id: string; name: string; state: string; outdated: number; docId: string }[] = [];
+    const entries = await index.list().catch(() => undefined);
+    for (const link of links) {
+      const found = await index.find(link, entries).catch(() => ({ kind: "none" as const }));
+      const status = libraryStatus(doc, link.id, found);
+      out.push({ id: status.id, name: status.name, state: status.state, outdated: status.outdated.length + status.removed.length, docId: status.docId });
+    }
+    extra.libraries = out;
+  }
+  const hasPages = doc.pages.some((pg) => typeof pg.library === "string");
+  const component = (compId: string) => {
+    if (!hasPages) return {};
+    const page = libraryPageOf(doc, compId);
+    if (!page?.library) return {};
+    const name = linkOf(doc, page.library)?.name ?? page.name;
+    return { library: { id: page.library, name }, readOnly: true as const };
+  };
+  const page = (pg: JavPage) => (typeof pg.library === "string" ? { library: pg.library } : {});
+  return { extra, component, page };
 }
 
 /** Rechazo de una escritura de un agente de grupo en otro documento (D4): la zona solo existe en el suyo. */
@@ -413,6 +455,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   const zoneFor = (agent: string, id: string): Zone | null => options.zoneOf?.(agent, id) ?? null;
   const groupDocFor = (agent: string): string | null => options.groupDocOf?.(agent) ?? null;
   const readOnlyOf = (agent: string): boolean => options.readOnlyOf?.(agent) === true;
+  const libraryIndex = options.libraries ?? new LibraryIndex(store);
   /**
    * Captura en el editor compartida por `screenshot` y `exportImage` (spec 027 · D6): mismos `id`, `page`,
    * `scale`, `context` y `expand`; `format` solo se reenvía si se pide (la captura de siempre sigue siendo PNG).
@@ -522,6 +565,18 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     ...createStyleRpc({ store, docId, exclusive, zoneOf: zoneFor, assertGroupDoc, readOnlyOf }),
     // Spec 023 · D5: `importSvg` es un `insert` por este mismo `batch` (zonas, solo lectura, firma e historial).
     ...createSvgRpc({ batch: (p) => rpc.batch!(p) }),
+    // Spec 032 · D11: librerías compartidas (lectura del origen fuera de la cola, plan dentro, un commit).
+    ...createLibraryRpc({
+      store,
+      index: libraryIndex,
+      docId,
+      exclusive,
+      batch: (p) => rpc.batch!(p),
+      zoneOf: zoneFor,
+      assertGroupDoc,
+      readOnlyOf,
+      randomId: options.randomId ?? mathRandomId,
+    }),
     async health() {
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
       return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };
@@ -560,6 +615,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const page = pageFor(doc, id, p);
       const active = pageById(doc, store.activePage(id)) ?? doc.pages[0];
       const variants = variantsState(doc);
+      const libs = await librariesState(doc, libraryIndex);
       return {
         document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
         editorConnected: bridge.connected(),
@@ -569,6 +625,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           name: pg.name,
           topLevel: pg.children.length,
           nodes: pg.children.reduce((sum, n) => sum + countNodes(n), 0),
+          ...libs.page(pg),
         })),
         activePage: pageRef(active),
         page: pageRef(page),
@@ -581,8 +638,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           ...sizeOf(n),
           childCount: n.children?.length ?? 0,
         })),
-        components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id), ...slotsEntry(doc, c.id), ...variants.entry(c.id) })),
+        components: components(doc).map((c) => ({ id: c.id, name: c.name, page: pageOf(doc, c.id)?.id ?? null, children: c.children?.map((k) => k.id), ...slotsEntry(doc, c.id), ...variants.entry(c.id), ...libs.component(c.id) })),
         ...variants.extra,
+        ...libs.extra,
         variableCount: Object.keys(doc.variables).length,
         themes: themesOf(doc),
         fonts: ownFonts(doc),

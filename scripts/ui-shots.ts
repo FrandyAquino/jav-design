@@ -14202,6 +14202,7 @@ function states031(): Record<string, ShotState> {
   };
 }
 Object.assign(STATES, states031());
+Object.assign(STATES, states032());
 
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
@@ -14407,6 +14408,8 @@ if (requested.includes("svg-agent")) {
   threads.push(svgZoneThread(docId));
   writeFileSync(file, JSON.stringify(threads));
 }
+// Spec 032 (library-agent): un Crítico de variantes y un agente de grupo con zona en «App» (rechazos del RPC).
+if (requested.includes("library-agent")) seedLibraryThreads032(join(docs, ".agents.json"));
 // Spec 025 (web-import*): TMPDIR propio del servidor aislado (para ver que no queda ningún perfil `jav-web-*`) y,
 // para web-import-agent, el mismo hilo de grupo «Zoe» que svg-agent (rechazo de firmas de grupo).
 const env025: Record<string, string> = {};
@@ -14679,3 +14682,566 @@ if (errors.length) {
 }
 console.log(`\nSin errores de JavaScript · ${report.length} capturas en ${OUT}`);
 process.exit(failures.length ? 1 : 0);
+
+// ——— Spec 032 · Librerías compartidas (T6) ———
+// Documentos «Kit Marca» y «App» sembrados en la carpeta aislada con prefijo `shot-lib-<tag>-` (un juego por
+// estado: el DocStore no relee archivos que ya tiene en caché); cambios por RPC; limpieza en `after`.
+// Solo declaraciones `function` (se elevan): este bloque está detrás del bucle principal.
+
+function states032(): Record<string, ShotState> {
+  return {
+    "library-panel-empty": {
+      about: "Spec 032 · sin librerías en la carpeta: bloque «Este documento» con «Publicar como librería» y la nota vacía de «Disponibles»; `-narrow` con el panel a 240 px",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "library-panel-empty";
+        const s = await lib032Seed("pe");
+        await lib032Open(p, s.app, `${s.tag}-screen`);
+        const self = await lib032Text(p, 'section[aria-label="Este documento"]');
+        expect(NAME, self.includes("Publica sus componentes para usarlos en otros documentos.") && self.includes("Publicar como librería"), `«Este documento»: «${self}»`);
+        const avail = await lib032Text(p, 'section[aria-label="Disponibles"]');
+        expect(NAME, avail.includes("No hay librerías en la carpeta. Publica un documento para usar sus componentes en otros."), `«Disponibles»: «${avail}»`);
+        expect(NAME, !(await p.eval<boolean>(`!!document.querySelector('section[aria-label="En este documento"]')`)), "hay bloque «En este documento» sin vínculos");
+        notes[NAME] = `Este documento: ${self} · Disponibles: ${avail}`;
+      },
+      after: async (p) => {
+        const NAME = "library-panel-empty";
+        await p.eval(`localStorage.setItem("jav.panel.layers", "240")`);
+        await p.reload();
+        await p.tab("Librerías");
+        await lib032ScrollShared(p);
+        const o = await lib032Overflow(p);
+        expect(NAME, !o.overflow, `a 240 px hay desborde horizontal: ${JSON.stringify(o)}`);
+        await shotAs(p, `${NAME}-narrow`);
+        await p.eval(`localStorage.removeItem("jav.panel.layers")`);
+        await lib032Close(p);
+      },
+    },
+    "library-publish": {
+      about: "Spec 032 · «Publicar como librería» en «Kit Marca» → un lote y «Librería publicada · 2 componentes»; `-unshare` con «¿Dejar de compartir?» tras el primer clic",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "library-publish";
+        const s = await lib032Seed("pu");
+        await lib032Open(p, s.kit, `${s.tag}-btn`);
+        await p.eval(lib032Watch());
+        const clicked = await p.eval<boolean>(lib032ClickIn('section[aria-label="Este documento"]', "Publicar como librería"));
+        expect(NAME, clicked, "no encontré «Publicar como librería»");
+        const ok = await lib032Until(p, `${lib032TextExpr('section[aria-label="Este documento"]')}.includes("Librería publicada · 2 componentes")`, 6000);
+        const self = await lib032Text(p, 'section[aria-label="Este documento"]');
+        expect(NAME, ok, `tras publicar: «${self}»`);
+        expect(NAME, self.includes("Este documento es una librería: sus componentes se usan desde otros documentos."), `nota de librería: «${self}»`);
+        const sent = await lib032Take(p);
+        const actions = sent.filter((m) => m.type === "library:action");
+        expect(NAME, actions.length === 1 && actions[0]!.action === "publish", `mensajes: ${JSON.stringify(sent.map((m) => `${m.type}:${m.action ?? m.intent ?? ""}`))}`);
+        expect(NAME, sent.filter((m) => m.type === "ops").length === 0, "publicar envió ops");
+        const list = await rpc<{ self: { id: string; units: number } | null }>("listLibraries", { docId: s.kit });
+        expect(NAME, !!list.self && /^lib-[a-z0-9]{10}$/.test(list.self.id) && list.self.units === 2, `listLibraries.self: ${JSON.stringify(list.self)}`);
+        notes[NAME] = `${self} · id ${list.self?.id}`;
+      },
+      after: async (p) => {
+        const NAME = "library-publish";
+        await p.eval(lib032ClickIn('section[aria-label="Este documento"]', "Dejar de compartir"));
+        await p.wait(250);
+        const self = await lib032Text(p, 'section[aria-label="Este documento"]');
+        expect(NAME, self.includes("¿Dejar de compartir?"), `primer clic de «Dejar de compartir»: «${self}»`);
+        await shotAs(p, `${NAME}-unshare`);
+        await lib032Close(p);
+      },
+    },
+    "library-use": {
+      about: "Spec 032 · en «App», «Kit Marca» desplegado en «Disponibles» con sus unidades; después «Insertar» → lotes «Usar…» + «Insertar componente», instancia seleccionada (`-inserted`) y Páginas sin la página oculta (`-pages`)",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "library-use";
+        const s = await lib032Seed("us", { publish: true });
+        await lib032Open(p, s.app, `${s.tag}-screen`);
+        const open = await p.eval<boolean>(lib032ClickSel('section[aria-label="Disponibles"] button[aria-label="Componentes de «Kit Marca»"]'));
+        expect(NAME, open, "no encontré la fila «Kit Marca» en «Disponibles»");
+        const ready = await lib032Until(p, `!!document.querySelector('button[aria-label="Insertar «Botón»"]')`, 5000);
+        const units = await p.eval<string[]>(`[...document.querySelectorAll('section[aria-label="Disponibles"] li li span[data-tip]')].map((e) => e.textContent.trim())`);
+        expect(NAME, ready && units.join("|") === "Botón|Insignia", `unidades: ${JSON.stringify(units)}`);
+        const meta = await lib032Text(p, 'section[aria-label="Disponibles"]');
+        expect(NAME, meta.includes("2 componentes"), `metadatos de la fila: «${meta}»`);
+        const expanded = await p.eval<string | null>(`document.querySelector('button[aria-label="Componentes de «Kit Marca»"]')?.getAttribute("aria-expanded") ?? null`);
+        expect(NAME, expanded === "true", `aria-expanded: ${expanded}`);
+        notes[NAME] = `unidades: ${units.join(", ")}`;
+      },
+      after: async (p) => {
+        const NAME = "library-use";
+        const app = "shot-lib-us-app";
+        await p.eval(lib032Watch());
+        await p.eval(lib032ClickSel('button[aria-label="Insertar «Botón»"]'));
+        const inserted = await lib032Until(p, `(window.__lib032 ?? []).some((m) => m.type === "ops" && m.intent === "Insertar componente")`, 6000);
+        const sent = await lib032Take(p);
+        const uses = sent.filter((m) => m.type === "library:action");
+        expect(NAME, uses.length === 1 && uses[0]!.action === "use", `library:action: ${JSON.stringify(uses)}`);
+        expect(NAME, inserted, `sin lote «Insertar componente»: ${JSON.stringify(sent.map((m) => m.intent ?? m.type))}`);
+        await p.wait(800);
+        const st = await rpc<{ selection: string[]; pages: { id: string; name: string; library?: string }[] }>("getState", { docId: app });
+        const sel = st.selection[0];
+        const node = sel ? (await rpc<{ nodes: { type: string; ref?: string }[] }>("getNodes", { docId: app, ids: [sel], depth: 0 })).nodes[0] : undefined;
+        expect(NAME, st.selection.length === 1 && node?.type === "instance", `selección tras insertar: ${JSON.stringify(st.selection)} → ${JSON.stringify(node)}`);
+        const hidden = st.pages.find((pg) => pg.library);
+        expect(NAME, !!hidden && hidden.name === "Librería · Kit Marca", `página oculta: ${JSON.stringify(st.pages)}`);
+        const ok = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("Al día")`, 4000);
+        expect(NAME, ok, `«En este documento»: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
+        await shotAs(p, `${NAME}-inserted`);
+        await p.tab("Capas");
+        await p.wait(300);
+        const rows = await p.eval<string[]>(`[...document.querySelectorAll('section[aria-label="Páginas"] [role="option"], section[aria-label="Páginas"] li')].map((e) => e.textContent.trim()).filter(Boolean)`);
+        expect(NAME, rows.length > 0 && !rows.some((r) => r.includes("Librería")), `Páginas: ${JSON.stringify(rows)}`);
+        await shotAs(p, `${NAME}-pages`);
+        notes[NAME] += ` · insertada ${sel} (ref ${node?.ref}); Páginas: ${rows.join(" | ")}`;
+        await lib032Close(p);
+      },
+    },
+    "library-update": {
+      about: "Spec 032 · cambio del origen por RPC → en ≤ 2 s «Hay cambios · 1 componente» y punto en la sección; «Actualizar» → un lote, canvas repintado (`-after`); ⌘Z (`-undo`)",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "library-update";
+        const s = await lib032Seed("up", { publish: true, use: true, instance: true });
+        await lib032Open(p, s.app, `${s.tag}-screen`);
+        const ok = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("Al día")`, 4000);
+        expect(NAME, ok, `antes del cambio: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
+        expect(NAME, (await lib032Bg(p, "lib-inst")) === "rgb(37, 99, 235)", `instancia antes: ${await lib032Bg(p, "lib-inst")}`);
+        const t0 = Date.now();
+        await rpc("batch", { docId: s.kit, ops: [{ op: "update", id: `${s.tag}-btn`, props: { fill: "#16a34a" } }] });
+        const seen = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("Hay cambios · 1 componente")`, 6000, 50);
+        const ms = Date.now() - t0;
+        expect(NAME, seen, `sin «Hay cambios»: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
+        expect(NAME, ms <= 2500, `«Hay cambios» tardó ${ms} ms (objetivo ≤ 2 s)`);
+        const dot = await p.eval<boolean>(`!!document.querySelector('span[aria-hidden][data-tip="Hay cambios"].bg-accent')`);
+        expect(NAME, dot, "falta el punto de cambios en la cabecera de la sección");
+        expect(NAME, (await lib032Bg(p, "lib-inst")) === "rgb(37, 99, 235)", "el consumidor se actualizó solo");
+        notes[NAME] = `«Hay cambios» en ${ms} ms`;
+      },
+      after: async (p) => {
+        const NAME = "library-update";
+        await p.eval(lib032Watch());
+        await p.eval(lib032ClickIn('section[aria-label="En este documento"]', "Actualizar"));
+        const toast = await lib032Until(p, `document.body.textContent.includes("«Kit Marca» actualizada · 1 componente")`, 6000);
+        expect(NAME, toast, "sin aviso «Kit Marca» actualizada · 1 componente");
+        await p.wait(500);
+        const sent = await lib032Take(p);
+        const acts = sent.filter((m) => m.type === "library:action");
+        expect(NAME, acts.length === 1 && acts[0]!.action === "update" && sent.filter((m) => m.type === "ops").length === 0, `mensajes: ${JSON.stringify(sent.map((m) => `${m.type}:${m.action ?? m.intent ?? ""}`))}`);
+        const after = await lib032Bg(p, "lib-inst");
+        expect(NAME, after === "rgb(22, 163, 74)", `instancia tras actualizar: ${after}`);
+        const st = await lib032Text(p, 'section[aria-label="En este documento"]');
+        expect(NAME, st.includes("Al día"), `estado tras actualizar: «${st}»`);
+        await shotAs(p, `${NAME}-after`);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.keyMod("z", "KeyZ", 90, META);
+        const undone = await lib032Until(p, `getComputedStyle(document.querySelector('[data-jav-world] [data-jav-id="lib-inst"]')).backgroundColor === "rgb(37, 99, 235)"`, 4000);
+        expect(NAME, undone, `⌘Z no devolvió el botón azul: ${await lib032Bg(p, "lib-inst")}`);
+        const back = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("Hay cambios · 1 componente")`, 4000);
+        expect(NAME, back, `tras ⌘Z: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
+        await shotAs(p, `${NAME}-undo`);
+        notes[NAME] += ` · tras actualizar ${after}; ⌘Z ${await lib032Bg(p, "lib-inst")}`;
+        await lib032Close(p);
+      },
+    },
+    "library-moved": {
+      about: "Spec 032 · renombrar el archivo del origen → «Al día» sin intervención; borrarlo → «No se encuentra «Kit Marca»» con «Reconectar…» abierto (`-missing`); dos copias → «Hay 2 documentos…» (`-ambiguous`)",
+      timeout: 120_000,
+      run: async (p) => {
+        const NAME = "library-moved";
+        const fs = await import("node:fs");
+        const s = await lib032Seed("mv", { publish: true, use: true, instance: true });
+        const from = join(docs, `${s.kit}.jav`);
+        await lib032UntilFile(from, '"library"');
+        fs.renameSync(from, join(docs, "shot-lib-mv-marca-2026.jav"));
+        await lib032Open(p, s.app, `${s.tag}-screen`);
+        const ok = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("Al día")`, 5000);
+        expect(NAME, ok, `tras renombrar: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
+        const list = await rpc<{ links: { state: string; docId: string }[] }>("listLibraries", { docId: s.app });
+        expect(NAME, list.links.length === 1 && list.links[0]!.docId === "shot-lib-mv-marca-2026" && ["moved", "ok"].includes(list.links[0]!.state), `vínculo: ${JSON.stringify(list.links)}`);
+        notes[NAME] = `renombrado: ${JSON.stringify(list.links[0])}`;
+      },
+      after: async (p) => {
+        const NAME = "library-moved";
+        const fs = await import("node:fs");
+        const renamed = join(docs, "shot-lib-mv-marca-2026.jav");
+        const content = fs.readFileSync(renamed, "utf8");
+        fs.unlinkSync(renamed);
+        await p.reload();
+        await p.tab("Librerías");
+        await lib032ScrollShared(p);
+        const missing = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("No se encuentra «Kit Marca»")`, 5000);
+        expect(NAME, missing, `tras borrar: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
+        const danger = await p.eval<boolean>(`[...document.querySelectorAll('section[aria-label="En este documento"] [role="status"]')].some((s) => s.classList.contains("text-danger"))`);
+        expect(NAME, danger, "«No se encuentra…» sin text-danger");
+        await p.eval(lib032ClickIn('section[aria-label="En este documento"]', "Reconectar…"));
+        await p.wait(300);
+        const menu = await p.eval<{ text: string; disabled: boolean; tip: string | null }[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") }))`);
+        expect(NAME, menu.length === 1 && menu[0]!.disabled && menu[0]!.text === "No hay otras librerías en la carpeta", `menú «Reconectar…»: ${JSON.stringify(menu)}`);
+        const remove = await lib032Text(p, 'section[aria-label="En este documento"]');
+        expect(NAME, remove.includes("Quitar"), `falta «Quitar»: «${remove}»`);
+        await shotAs(p, `${NAME}-missing`);
+        await p.key("Escape", "Escape", 27);
+        fs.writeFileSync(join(docs, "shot-lib-mv-copia-a.jav"), content);
+        fs.writeFileSync(join(docs, "shot-lib-mv-copia-b.jav"), content);
+        await p.reload();
+        await p.tab("Librerías");
+        await lib032ScrollShared(p);
+        const amb = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("Hay 2 documentos con esta librería: elige cuál")`, 5000);
+        expect(NAME, amb, `con dos copias: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
+        const list = await rpc<{ links: { state: string; docId: string }[] }>("listLibraries", { docId: "shot-lib-mv-app" });
+        expect(NAME, list.links[0]?.state === "ambiguous", `vínculo con dos copias: ${JSON.stringify(list.links)}`);
+        await shotAs(p, `${NAME}-ambiguous`);
+        notes[NAME] += ` · borrado: ${menu.map((m) => m.text).join(", ")} · dos copias: ${list.links[0]?.state}`;
+        await lib032Close(p);
+      },
+    },
+    "library-locked": {
+      about: "Spec 032 · mover o borrar una copia por RPC → error con el texto de D4; la copia no está en ninguna página visible; menú de la instancia con «Ir al componente principal» bloqueado y «Abrir librería de origen»",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "library-locked";
+        const s = await lib032Seed("lk", { publish: true, use: true, instance: true });
+        const want = "«Botón» es de la librería «Kit Marca»: edítalo en su documento de origen";
+        const moved = await rpc("batch", { docId: s.app, ops: [{ op: "update", id: s.copy, props: { x: 500 } }] }).then(() => "aceptado", (e: Error) => e.message);
+        expect(NAME, moved.includes(want), `mover la copia: «${moved}»`);
+        const deleted = await rpc("batch", { docId: s.app, ops: [{ op: "delete", id: s.copy }] }).then(() => "aceptado", (e: Error) => e.message);
+        expect(NAME, deleted.includes(want), `borrar la copia: «${deleted}»`);
+        const st = await rpc<{ pages: { id: string; library?: string }[] }>("getState", { docId: s.app });
+        const hidden = st.pages.find((pg) => pg.library);
+        await lib032Open(p, s.app, `${s.tag}-screen`);
+        const onCanvas = await p.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id="${s.copy}"]')`);
+        expect(NAME, !!hidden && !onCanvas, `la copia ${s.copy} se ve en el canvas (página oculta ${hidden?.id})`);
+        const items = await menu23(p, "lib-inst");
+        const main = item23(items, "Ir al componente principal");
+        const open = item23(items, "Abrir librería de origen");
+        expect(NAME, !!main && main.disabled && main.tip === "Es de la librería «Kit Marca»: edítalo en su documento", `«Ir al componente principal»: ${JSON.stringify(main)}`);
+        expect(NAME, !!open && !open.disabled, `«Abrir librería de origen»: ${JSON.stringify(open)}`);
+        notes[NAME] = `mover: «${moved.replace(/^rpc batch: /, "")}» · borrar: igual · menú: ${items.map((i) => (i.disabled ? `(${i.text})` : i.text)).join(", ")}`;
+      },
+      after: async (p) => {
+        await p.key("Escape", "Escape", 27);
+        await lib032Close(p);
+      },
+    },
+    "library-paste-conflict": {
+      about: "Spec 032 · copiar «Tarjeta promo» en «Kit Marca» y pegar en «App» con $color.primary distinto → diálogo «Variables con el mismo nombre»; `-rename` → un lote con $color.primary-2; `-narrow` a 360 px",
+      timeout: 120_000,
+      run: async (p) => {
+        const NAME = "library-paste-conflict";
+        const s = await lib032Seed("pc", { conflict: true });
+        await lib032Open(p, s.kit, `${s.tag}-btn`);
+        await selectLayer(p, `${s.tag}-card`);
+        const clip = await p.eval<{ text: string; json: string }>(`(() => {
+          const dt = new DataTransfer();
+          document.body.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true }));
+          return { text: dt.getData("text/plain"), json: dt.getData("application/x-jav-nodes") };
+        })()`);
+        const payload = JSON.parse(clip.json || "null") as { source?: { docId: string; name: string }; variables?: Record<string, unknown> } | null;
+        expect(NAME, payload?.source?.docId === s.kit && payload.source.name === "Kit Marca" && !!payload.variables?.["color.primary"], `portapapeles: ${clip.json.slice(0, 200)}`);
+        await p.eval(`window.__lib032Clip = ${JSON.stringify(clip)}, true`);
+        await lib032Open(p, s.app, `${s.tag}-screen`, false);
+        await p.eval(`window.__lib032Clip = ${JSON.stringify(clip)}, true`);
+        await p.eval(lib032Watch());
+        await p.eval(lib032Paste());
+        const open = await lib032Until(p, `!!document.querySelector('[role="dialog"][aria-modal="true"]')`, 3000);
+        const dialog = await lib032Text(p, '[role="dialog"]');
+        expect(NAME, open && dialog.includes("Variables con el mismo nombre") && dialog.includes("«Kit Marca»") && dialog.includes("$color.primary"), `diálogo: «${dialog}»`);
+        expect(NAME, dialog.includes("Usar las de este documento") && dialog.includes("Reemplazar por las copiadas") && dialog.includes("Mantener las dos") && dialog.includes("Las copiadas se renombran: $color.primary-2"), `opciones: «${dialog}»`);
+        const checked = await p.eval<string>(`document.querySelector('[role="dialog"] [role="radio"][aria-checked="true"]')?.textContent.trim() ?? ""`);
+        expect(NAME, checked.startsWith("Usar las de este documento"), `opción por defecto: «${checked}»`);
+        expect(NAME, (await lib032Take(p)).filter((m) => m.type === "ops").length === 0, "pegó antes de elegir");
+        notes[NAME] = `diálogo: ${dialog.slice(0, 160)}`;
+      },
+      after: async (p) => {
+        const NAME = "library-paste-conflict";
+        await p.eval(`(() => { const b = [...document.querySelectorAll('[role="dialog"] [role="radio"]')].find((r) => r.textContent.trim().startsWith("Mantener las dos")); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!b; })()`);
+        await p.wait(150);
+        await p.eval(lib032ClickIn('[role="dialog"]', "Pegar"));
+        const pasted = await lib032Until(p, `(window.__lib032 ?? []).some((m) => m.type === "ops" && m.intent === "Pegar")`, 4000);
+        const msgs = (await lib032Take(p)).filter((m) => m.type === "ops");
+        const msg = msgs[0] as { ops?: { op: string; node?: { fill?: unknown } }[]; variables?: Record<string, unknown> } | undefined;
+        expect(NAME, pasted && msgs.length === 1, `lotes «Pegar»: ${msgs.length}`);
+        expect(NAME, !!msg?.variables && Object.hasOwn(msg.variables, "color.primary-2") && !Object.hasOwn(msg.variables, "color.primary"), `variables del lote: ${JSON.stringify(msg?.variables)}`);
+        expect(NAME, msg?.ops?.[0]?.node?.fill === "$color.primary-2", `relleno pegado: ${JSON.stringify(msg?.ops?.[0]?.node?.fill)}`);
+        await p.wait(800);
+        const vars = await rpc<{ variables: Record<string, ShotVariable> }>("getVariables", { docId: "shot-lib-pc-app" });
+        expect(NAME, vars.variables["color.primary"]?.value === "#e5484d" && vars.variables["color.primary-2"]?.value === "#2563eb", `variables de «App»: ${JSON.stringify(vars.variables)}`);
+        await shotAs(p, `${NAME}-rename`);
+        // 360 px: el diálogo cabe sin scroll horizontal.
+        await p.viewport(360, 740);
+        await p.eval(lib032Watch());
+        await p.eval(lib032Paste());
+        await lib032Until(p, `!!document.querySelector('[role="dialog"][aria-modal="true"]')`, 3000);
+        const fit = await p.eval<{ page: number; box: number; boxClient: number; right: number }>(`(() => {
+          const d = document.querySelector('[role="dialog"]');
+          const r = d.getBoundingClientRect();
+          return { page: document.documentElement.scrollWidth, box: d.scrollWidth, boxClient: d.clientWidth, right: r.right };
+        })()`);
+        expect(NAME, fit.page <= 360 && fit.box <= fit.boxClient && fit.right <= 360, `a 360 px: ${JSON.stringify(fit)}`);
+        await shotAs(p, `${NAME}-narrow`);
+        await p.key("Escape", "Escape", 27);
+        await p.wait(300);
+        const closed = await p.eval<boolean>(`!document.querySelector('[role="dialog"][aria-modal="true"]')`);
+        expect(NAME, closed && (await lib032Take(p)).filter((m) => m.type === "ops").length === 0, "Esc no canceló o pegó algo");
+        await p.viewport();
+        notes[NAME] += ` · rename: ${JSON.stringify(msg?.variables)} · 360 px: ${JSON.stringify(fit)}`;
+        await lib032Close(p);
+      },
+    },
+    "library-agent": {
+      about: "Spec 032 · por RPC firmado por un agente: listLibraries, library use, batch con la instancia y copyNodes con rename; firmado por un Crítico → rechazo; agente de grupo con library → rechazo de zona",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "library-agent";
+        const s = await lib032Seed("ag", { conflict: true, publish: true, zone: true });
+        const agent = "Lía · Diseñador";
+        const list = await rpc<{ available: { docId: string; name: string; units: number }[] }>("listLibraries", { docId: s.app, agent });
+        expect(NAME, list.available.some((l) => l.docId === s.kit && l.name === "Kit Marca" && l.units === 2), `listLibraries: ${JSON.stringify(list.available)}`);
+        const use = await rpc<{ summary: string; added: { original: string; id: string; name: string }[]; conflicts: string[] }>("library", { docId: s.app, agent, action: "use", library: "Kit Marca", components: ["Botón"] });
+        const added = use.added.find((a) => a.original === `${s.tag}-btn`);
+        expect(NAME, !!added && use.summary === "Usar «Botón» de «Kit Marca»", `use: ${JSON.stringify(use)}`);
+        await rpc("batch", { docId: s.app, agent, ops: [{ op: "insert", parent: `${s.tag}-screen`, node: { id: "lib-agent-inst", type: "instance", ref: added?.id, x: 48, y: 120 } }] });
+        const copy = await rpc<{ conflicts?: unknown; ids?: string[] }>("copyNodes", { docId: s.app, agent, from: s.kit, ids: [`${s.tag}-card`], variables: "rename" });
+        const vars = await rpc<{ variables: Record<string, ShotVariable> }>("getVariables", { docId: s.app });
+        expect(NAME, !!vars.variables["color.primary-2"], `copyNodes rename no creó $color.primary-2: ${JSON.stringify(Object.keys(vars.variables))}`);
+        const critic = await rpc("library", { docId: s.app, agent: "Vega · Crítico", action: "use", library: "Kit Marca", components: ["Insignia"] }).then(() => "aceptado", (e: Error) => e.message);
+        expect(NAME, critic !== "aceptado" && /solo puede mirar|solo lectura/i.test(critic), `Crítico: «${critic}»`);
+        const criticCopy = await rpc("copyNodes", { docId: s.app, agent: "Vega · Crítico", from: s.kit, ids: [`${s.tag}-card`] }).then(() => "aceptado", (e: Error) => e.message);
+        expect(NAME, criticCopy !== "aceptado", `Crítico con copyNodes: «${criticCopy}»`);
+        const group = await rpc("library", { docId: s.app, agent: "Nilo · Diseñador", action: "update", library: "Kit Marca" }).then(() => "aceptado", (e: Error) => e.message);
+        expect(NAME, group.includes("Mientras trabaja en paralelo, Nilo no puede usar ni cambiar librerías"), `grupo: «${group}»`);
+        await lib032Open(p, s.app, `${s.tag}-screen`);
+        const linked = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("Kit Marca")`, 4000);
+        expect(NAME, linked, `«En este documento»: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
+        notes[NAME] = `use: ${use.summary} → ${added?.id} · copyNodes: ${JSON.stringify(copy).slice(0, 120)} · Crítico: «${critic.replace(/^rpc library: /, "")}» · grupo: «${group.replace(/^rpc library: /, "")}»`;
+      },
+      after: lib032Close,
+    },
+    "library-hostile": {
+      about: "Spec 032 · un `.jav` enlace simbólico fuera de la carpeta y uno > 50 MB no aparecen en «Disponibles»; un origen con nombres de 5000 caracteres y `</script>` se pinta recortado y escapado; cero peticiones fuera del servidor propio",
+      timeout: 150_000,
+      run: async (p) => {
+        const NAME = "library-hostile";
+        const fs = await import("node:fs");
+        const s = await lib032Seed("ho");
+        const now = new Date().toISOString();
+        const meta = { createdWith: "Jav Design", createdAt: now, updatedAt: now };
+        const lib = (id: string, name: string, extraNodes: Record<string, unknown>[] = []) => ({
+          format: "jav", version: 2, name, library: { id, name, publishedAt: now }, variables: {},
+          pages: [{ id: "page-1", name: "Componentes", children: [{ id: `${id}-c`, type: "frame", name: "Pieza", reusable: true, width: 120, height: 40, fill: "#cccccc" }, ...extraNodes] }], meta,
+        });
+        const outside = join(tmp, "fuera-de-la-carpeta.jav");
+        fs.writeFileSync(outside, JSON.stringify(lib("lib-shotlink01", "Enlace secreto")));
+        fs.symlinkSync(outside, join(docs, "shot-lib-ho-link.jav"));
+        fs.writeFileSync(join(docs, "shot-lib-ho-big.jav"), JSON.stringify(lib("lib-shotbig001", "Librería enorme")) + " ".repeat(51 * 1024 * 1024));
+        const evil = `</script><img src=x onerror="window.__lib032Pwned=1">`;
+        const longName = `${evil}${"Nombre larguísimo ".repeat(300)}`.slice(0, 5000);
+        const hostile = lib("lib-shothost01", "Librería con un nombre larguísimo que no cabe en el panel de librerías ni en ninguna fila de la interfaz");
+        hostile.name = longName;
+        (hostile.pages[0]!.children[0] as Record<string, unknown>).name = longName;
+        fs.writeFileSync(join(docs, "shot-lib-ho-name.jav"), JSON.stringify(hostile));
+        const before = requests.length;
+        await lib032Open(p, s.app, `${s.tag}-screen`);
+        const names = await p.eval<string[]>(`[...document.querySelectorAll('section[aria-label="Disponibles"] button[aria-label^="Componentes de «"]')].map((b) => b.getAttribute("aria-label"))`);
+        expect(NAME, !names.some((n) => n.includes("Enlace secreto") || n.includes("Librería enorme")), `«Disponibles» lista lo que no debe: ${JSON.stringify(names)}`);
+        expect(NAME, names.length === 1, `«Disponibles»: ${JSON.stringify(names)}`);
+        await p.eval(lib032ClickSel('section[aria-label="Disponibles"] button[aria-label^="Componentes de «"]'));
+        await lib032Until(p, `!!document.querySelector('section[aria-label="Disponibles"] li li')`, 5000);
+        const unit = await p.eval<{ text: number; hasScript: boolean; clipped: boolean; width: number } | null>(`(() => {
+          const s = document.querySelector('section[aria-label="Disponibles"] li li span[data-tip]');
+          if (!s) return null;
+          return { text: s.textContent.length, hasScript: s.textContent.includes("</script>"), clipped: s.scrollWidth > s.clientWidth, width: s.getBoundingClientRect().width };
+        })()`);
+        expect(NAME, !!unit && unit.hasScript && unit.clipped && unit.width < 300, `unidad hostil: ${JSON.stringify(unit)}`);
+        const injected = await p.eval<boolean>(`!!window.__lib032Pwned || !!document.querySelector('img[src="x"]')`);
+        expect(NAME, !injected, "el nombre hostil se interpretó como HTML");
+        const o = await lib032Overflow(p);
+        expect(NAME, !o.overflow, `desborde con nombres largos: ${JSON.stringify(o)}`);
+        const own = (u: string) => u.startsWith(`http://localhost:${PORT}`) || u.startsWith(`http://127.0.0.1:${PORT}`) || u.startsWith(`ws://localhost:${PORT}`) || u.startsWith("data:") || u.startsWith("blob:");
+        const outsideReq = requests.slice(before).filter((u) => !own(u));
+        expect(NAME, outsideReq.length === 0, `peticiones fuera del servidor propio: ${outsideReq.slice(0, 5).join(", ")}`);
+        notes[NAME] = `Disponibles: ${names.length} (sin enlace ni > 50 MB) · unidad: ${JSON.stringify(unit)} · peticiones: ${requests.length - before}, externas ${outsideReq.length}`;
+      },
+      after: lib032Close,
+    },
+  };
+}
+
+/** Documentos de un estado: «Kit Marca» (Botón, Insignia y una tarjeta suelta) y «App»; publica, usa e inserta por RPC si se pide. */
+async function lib032Seed(tag: string, opts: { conflict?: boolean; publish?: boolean; use?: boolean; instance?: boolean; zone?: boolean } = {}) {
+  const fs = await import("node:fs");
+  const kit = `shot-lib-${tag}-kit`;
+  const app = `shot-lib-${tag}-app`;
+  const now = new Date().toISOString();
+  const meta = { createdWith: "Jav Design", createdAt: now, updatedAt: now };
+  const label = (id: string, text: string) => ({ id, type: "text", name: "Etiqueta", text, fontSize: 14, fontWeight: 600, color: "$color.on-primary" });
+  const kitDoc = {
+    format: "jav", version: 2, name: "Kit Marca",
+    variables: { "color.primary": { type: "color", value: "#2563eb" }, "color.on-primary": { type: "color", value: "#ffffff" } },
+    pages: [{
+      id: "page-1", name: "Componentes", children: [
+        { id: `${tag}-btn`, type: "frame", name: "Botón", reusable: true, x: 0, y: 0, width: 160, height: 44, radius: 10, fill: "$color.primary", layout: "horizontal", align: "center", justify: "center", children: [label(`${tag}-btn-label`, "Comprar")] },
+        { id: `${tag}-badge`, type: "frame", name: "Insignia", reusable: true, x: 200, y: 0, width: 72, height: 24, radius: 12, fill: "#f5b042", layout: "horizontal", align: "center", justify: "center", children: [{ id: `${tag}-badge-label`, type: "text", name: "Texto", text: "Nuevo", fontSize: 11, color: "#14131a" }] },
+        { id: `${tag}-card`, type: "frame", name: "Tarjeta promo", x: 0, y: 100, width: 280, height: 140, radius: 16, fill: "$color.primary", layout: "vertical", gap: 8, padding: 20, children: [label(`${tag}-card-title`, "Oferta de otoño"), { id: `${tag}-card-copy`, type: "text", name: "Texto", text: "Envío gratis toda la semana", fontSize: 12, color: "$color.on-primary" }] },
+      ],
+    }],
+    meta,
+  };
+  const appDoc = {
+    format: "jav", version: 2, name: "App",
+    variables: opts.conflict ? { "color.primary": { type: "color", value: "#e5484d" } } : { "color.ink": { type: "color", value: "#14131a" } },
+    pages: [{
+      id: "page-1", name: "Pantallas", children: [
+        { id: `${tag}-screen`, type: "frame", name: "Inicio", x: 0, y: 0, width: 720, height: 460, fill: "#ffffff", radius: 12, children: [{ id: `${tag}-title`, type: "text", name: "Título", text: "Tienda", x: 48, y: 48, fontSize: 28, fontWeight: 700, color: "#14131a" }] },
+        ...(opts.zone ? [{ id: "lib-ag-zone", type: "frame", name: "Nilo · Pie", x: 800, y: 0, width: 400, height: 300, fill: "#f4f4f5" }] : []),
+      ],
+    }],
+    meta,
+  };
+  fs.writeFileSync(join(docs, `${kit}.jav`), JSON.stringify(kitDoc));
+  fs.writeFileSync(join(docs, `${app}.jav`), JSON.stringify(appDoc));
+  if (opts.publish) await rpc("library", { action: "publish", docId: kit });
+  let copy = "";
+  if (opts.use) {
+    const r = await rpc<{ added: { original: string; id: string }[] }>("library", { action: "use", docId: app, library: kit, components: ["Botón"] });
+    copy = r.added.find((a) => a.original === `${tag}-btn`)?.id ?? "";
+    if (!copy) throw new Error(`use no devolvió la copia de ${tag}-btn: ${JSON.stringify(r)}`);
+  }
+  if (opts.instance && copy) await rpc("batch", { docId: app, ops: [{ op: "insert", parent: `${tag}-screen`, node: { id: "lib-inst", type: "instance", ref: copy, x: 48, y: 120 } }] });
+  return { tag, kit, app, copy };
+}
+
+/** Abre `docId` en el editor (secciones Kits e Iconos plegadas) y espera a ver `marker` en el canvas. */
+async function lib032Open(p: Page, docId: string, marker: string, libraries = true) {
+  await p.eval(`localStorage.setItem("jav.libraries.open", JSON.stringify({ components: true, shared: true, kits: false, icons: false })), true`);
+  await rpc("openDocument", { id: docId });
+  await p.reload();
+  const seen = await lib032Until(p, `!!document.querySelector('[data-jav-world] [data-jav-id="${marker}"]')`, 8000);
+  if (!seen) throw new Error(`el editor no abrió ${docId}`);
+  if (!libraries) return;
+  await p.tab("Librerías");
+  await lib032Until(p, `!!document.querySelector('section[aria-label="Este documento"]')`, 5000);
+  await p.wait(400);
+  await lib032ScrollShared(p);
+}
+
+/** Vuelve al documento de partida, borra los `shot-lib-*` de la carpeta aislada y deja el panel como estaba. */
+async function lib032Close(p: Page) {
+  const fs = await import("node:fs");
+  for (let i = 0; i < 2; i++) await p.key("Escape", "Escape", 27);
+  const { documents } = await rpc<{ documents: { id: string }[] }>("listDocuments", {});
+  const home = documents.find((d) => d.id === "jav-starter") ?? documents.find((d) => !d.id.startsWith("shot-lib-"));
+  if (home) await rpc("openDocument", { id: home.id });
+  await p.wait(1200); // guardados pendientes antes de borrar los archivos
+  for (const f of fs.readdirSync(docs)) if (f.startsWith("shot-lib-")) fs.rmSync(join(docs, f), { force: true });
+  fs.rmSync(join(tmp, "fuera-de-la-carpeta.jav"), { force: true });
+  await p.eval(`(localStorage.removeItem("jav.libraries.open"), localStorage.removeItem("jav.panel.layers"), true)`);
+  await p.viewport();
+  await p.reload();
+  await p.tab("Capas");
+}
+
+/** Lleva «Librerías compartidas» al principio del panel. */
+async function lib032ScrollShared(p: Page) {
+  await p.eval(`(() => { const b = document.querySelector('[aria-controls="lib-section-shared"]'); b?.closest("section")?.scrollIntoView({ block: "start" }); return !!b; })()`);
+  await p.wait(150);
+}
+
+/** Desborde horizontal de la sección y de sus filas. */
+function lib032Overflow(p: Page) {
+  return p.eval<{ overflow: boolean; section: number; client: number; rows: number }>(`(() => {
+    const body = document.getElementById("lib-section-shared");
+    if (!body) return { overflow: true, section: -1, client: -1, rows: 0 };
+    const scroller = body.closest(".overflow-y-auto") ?? body;
+    const rows = [...body.querySelectorAll("li, section")].filter((e) => e.getBoundingClientRect().right > body.getBoundingClientRect().right + 1).length;
+    return { overflow: scroller.scrollWidth > scroller.clientWidth + 1 || rows > 0, section: scroller.scrollWidth, client: scroller.clientWidth, rows };
+  })()`);
+}
+
+function lib032TextExpr(selector: string) {
+  return `(document.querySelector(${JSON.stringify(selector)})?.textContent ?? "")`;
+}
+function lib032Text(p: Page, selector: string) {
+  return p.eval<string>(`${lib032TextExpr(selector)}.replace(/\\s+/g, " ").trim()`);
+}
+
+/** Clic de puntero en el botón de `scope` cuyo texto empieza por `text`. */
+function lib032ClickIn(scope: string, text: string) {
+  return `(() => { const b = [...document.querySelectorAll(${JSON.stringify(`${scope} button`)})].find((x) => x.textContent.trim().startsWith(${JSON.stringify(text)})); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!b; })()`;
+}
+function lib032ClickSel(selector: string) {
+  return `(() => { const b = document.querySelector(${JSON.stringify(selector)}); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!b; })()`;
+}
+
+/** Pega lo guardado en `window.__lib032Clip` (texto y JSON de Jav) con un evento `paste` del sistema. */
+function lib032Paste() {
+  return `(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const c = window.__lib032Clip; const dt = new DataTransfer();
+    dt.setData("text/plain", c.text); dt.setData("application/x-jav-nodes", c.json);
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    return true;
+  })()`;
+}
+
+/** Registra los mensajes `ops` y `library:*` que el editor envía por el WebSocket. */
+function lib032Watch() {
+  return `(() => {
+    if (!WebSocket.prototype.__lib032) {
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (d) {
+        try { const m = JSON.parse(String(d)); if (m.type === "ops" || String(m.type).startsWith("library:")) (window.__lib032 ??= []).push(m); } catch {}
+        return send.call(this, d);
+      };
+      WebSocket.prototype.__lib032 = true;
+    }
+    window.__lib032 = [];
+    return true;
+  })()`;
+}
+function lib032Take(p: Page) {
+  return p.eval<{ type: string; action?: string; intent?: string; [k: string]: unknown }[]>(`(() => { const o = window.__lib032 ?? []; window.__lib032 = []; return o; })()`);
+}
+
+async function lib032Until(p: Page, expr: string, ms: number, step = 150): Promise<boolean> {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (await p.eval<boolean>(`(() => { try { return !!(${expr}); } catch { return false; } })()`)) return true;
+    await p.wait(step);
+  }
+  return false;
+}
+
+async function lib032UntilFile(file: string, needle: string) {
+  const fs = await import("node:fs");
+  const t0 = Date.now();
+  while (Date.now() - t0 < 5000) {
+    if (fs.existsSync(file) && fs.readFileSync(file, "utf8").includes(needle)) return;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`${file} no se guardó con ${needle}`);
+}
+
+function lib032Bg(p: Page, id: string) {
+  return p.eval<string>(`(() => { const e = document.querySelector('[data-jav-world] [data-jav-id="${id}"]'); return e ? getComputedStyle(e).backgroundColor : ""; })()`);
+}
+
+/** library-agent: un Crítico de variantes («Vega», solo lectura) y un agente de grupo («Nilo») con zona en «App». */
+function seedLibraryThreads032(file: string) {
+  const at = "2001-01-01T00:00:00.000Z";
+  const threads = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as unknown[]) : [];
+  threads.push(
+    {
+      id: "shot-lib-critic", provider: "claude", model: "claude-sonnet-5-5", title: "Crítico de variantes", agentName: "Vega", status: "idle", sessions: {},
+      items: [{ id: 1, kind: "user", role: "critic", text: "Puntúa las variantes", at }],
+      judge: { groupId: "gshotlib", origin: "editor" }, createdAt: at, updatedAt: at,
+    },
+    {
+      id: "shot-lib-zone", provider: "claude", model: "claude-sonnet-5-5", title: "Pie de la tienda", agentName: "Nilo", status: "idle", sessions: {},
+      items: [{ id: 1, kind: "user", role: "designer", text: "Diseña el pie dentro de tu contenedor.", at }],
+      group: { id: "gshotlib", mode: "split", index: 0, size: 1, color: 1, zoneId: "lib-ag-zone", docId: "shot-lib-ag-app", part: "Pie", zoneName: "Nilo · Pie", origin: "editor" },
+      createdAt: at, updatedAt: at,
+    },
+  );
+  writeFileSync(file, JSON.stringify(threads));
+}
