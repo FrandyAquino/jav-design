@@ -19,6 +19,9 @@ import { createServer as createHttp025 } from "node:http";
 import { homedir as homedir025 } from "node:os";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+// Los fixtures nunca heredan proveedores privados, ni del entorno ni de assets.env.
+// Vacío es una anulación explícita; los proveedores falsos se añaden después.
+const EMPTY_ASSET_ENV = { JAV_IMAGE_LOCAL_URL: "", JAV_OPENAI_API_KEY: "", UNSPLASH_ACCESS_KEY: "", JAV_OPENAI_IMAGE_MODEL: "", JAV_IMAGE_LOCAL_STEPS: "" };
 const args = process.argv.slice(2);
 const flag = (name: string, fallback: string) => {
   const i = args.indexOf(`--${name}`);
@@ -5036,7 +5039,7 @@ const STATES: Record<string, ShotState> = {
       await p.tab("Librerías");
       await setSearch(p, "star");
       await p.wait(900);
-      const inserted = await clickEl(p, `document.querySelector('[aria-label="Insertar icono star"]')`);
+      const inserted = await clickEl(p, `document.querySelector('[aria-label="Insertar icono star de Lucide"]')`);
       await p.wait(700);
       const icons = (await kids()).filter((n) => !seeded.has(String(n.id)));
       const ic = icons[0];
@@ -5303,7 +5306,7 @@ const STATES: Record<string, ShotState> = {
         };
       })()`);
       expect(NAME, bar.main === "Rectángulo" && bar.keys === "R" && !!bar.more && bar.pen === "P", `barra: ${JSON.stringify(bar)}`);
-      expect(NAME, bar.order.slice(0, 8).join(",") === "Seleccionar,Frame,Rectángulo,Más formas,Pluma,Texto,Escala,Interactuar", `orden de la barra: ${bar.order.join(", ")}`);
+      expect(NAME, bar.order.slice(0, 9).join(",") === "Seleccionar,Frame,Rectángulo,Más formas,Pluma,Texto,Insertar imagen,Escala,Interactuar", `orden de la barra: ${bar.order.join(", ")}`);
     },
     after: closeV20,
   },
@@ -8798,11 +8801,15 @@ function states021(): Record<string, ShotState> {
       await p.click('button[aria-label="Nueva conversación"]');
       await p.click('[aria-label="Cambiar de conversación"]');
       await p.wait(250);
-      const rows = await p.eval<{ dot: string | null; sub: string }[]>(`[...document.querySelectorAll('[role="menuitemradio"]')].map((b) => ({
+      const rows = await p.eval<{ title: string; dot: string | null; sub: string }[]>(`[...document.querySelectorAll('[role="menuitemradio"]')].map((b) => ({
+        title: b.querySelector(':scope > span > span.truncate')?.textContent.trim() ?? "",
         dot: b.querySelector('span[aria-hidden][style]')?.style.background ?? null,
         sub: b.querySelector(':scope > span.block')?.textContent.trim() ?? "",
       }))`);
-      const nova = rows.find((r) => r.sub.startsWith("Repartir · Cabecera · Claude · "));
+      // Otros fixtures también tienen una Cabecera: identificar la conversación antes de comprobar su estado.
+      const matches = rows.filter((r) => r.title === "Landing para Brisa Café" && r.sub.startsWith("Repartir · Cabecera · Claude · "));
+      expect("agent-group-threads", matches.length === 1, `se esperaba una fila de Nova: ${JSON.stringify(matches)}`);
+      const nova = matches[0];
       expect("agent-group-threads", !!nova && nova.dot === "var(--color-agent-1)" && nova.sub.endsWith("· trabajando"), `fila de Nova: ${JSON.stringify(nova)}`);
       expect("agent-group-threads", rows.some((r) => r.sub.startsWith("Lado a lado · Opus 5.5 · ")), `sin subtítulo de Lado a lado: ${JSON.stringify(rows.map((r) => r.sub))}`);
       expect("agent-group-threads", rows.some((r) => r.dot === null && r.sub.startsWith("Claude · ")), "los hilos sueltos deberían seguir sin punto y con «Claude · …»");
@@ -13558,8 +13565,10 @@ function varNeeds(NAME: string, what: string) {
   };
   const file = files[what]!;
   const name = file.split("/").pop()!.replace(".tsx", "");
-  const mounted = existsSync(join(ROOT, file)) && readFileSync(join(ROOT, "src/editor/features/inspector/Inspector.tsx"), "utf8").includes(`<${name}`);
-  if (!mounted) throw new Error(`${NAME}: falta ${file} montado en Inspector.tsx (T5/T6)`);
+  const shell = readFileSync(join(ROOT, "src/editor/features/inspector/Inspector.tsx"), "utf8");
+  const nodeInspector = readFileSync(join(ROOT, "src/editor/features/inspector/NodeInspector.tsx"), "utf8");
+  const mounted = existsSync(join(ROOT, file)) && shell.includes("<NodeInspector") && nodeInspector.includes(`<${name}`);
+  if (!mounted) throw new Error(`${NAME}: falta ${file} montado en NodeInspector y conectado al shell (T5/T6)`);
 }
 
 /** Exportación de c0ed5d2 (antes de la 031) extraída a un temporal, para comparar byte a byte. */
@@ -14881,7 +14890,7 @@ if (requested.includes("assets-agent")) {
 children.push(
   spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025, ...env034 },
+    env: { ...process.env, ...EMPTY_ASSET_ENV, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025, ...env034 },
     stdio: "ignore",
     detached: true, // grupo propio: tsx lanza a node como hijo y hay que matar a los dos
   }),
@@ -14893,7 +14902,7 @@ ctx034.restart = async (extra) => {
   await until(async () => !(await fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false)), 10_000, "que se pare el servidor aislado");
   children[0] = spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025, ...extra },
+    env: { ...process.env, ...EMPTY_ASSET_ENV, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025, ...extra },
     stdio: "ignore",
     detached: true,
   });
@@ -15437,8 +15446,12 @@ function states032(): Record<string, ShotState> {
       timeout: 90_000,
       run: async (p) => {
         const NAME = "library-agent";
+        // Las pruebas de chat pueden podar hilos antiguos al superar su tope de 30.
+        seedLibraryThreads032(join(docs, ".agents.json"));
+        await ctx034.restart!(ctx034.env);
         const s = await lib032Seed("ag", { conflict: true, publish: true, zone: true });
-        const agent = "Lía · Diseñador";
+        await p.reload();
+        const agent = "Externo032 · Diseñador";
         const list = await rpc<{ available: { docId: string; name: string; units: number }[] }>("listLibraries", { docId: s.app, agent });
         expect(NAME, list.available.some((l) => l.docId === s.kit && l.name === "Kit Marca" && l.units === 2), `listLibraries: ${JSON.stringify(list.available)}`);
         const use = await rpc<{ summary: string; added: { original: string; id: string; name: string }[]; conflicts: string[] }>("library", { docId: s.app, agent, action: "use", library: "Kit Marca", components: ["Botón"] });
@@ -15448,12 +15461,12 @@ function states032(): Record<string, ShotState> {
         const copy = await rpc<{ conflicts?: unknown; ids?: string[] }>("copyNodes", { docId: s.app, agent, from: s.kit, ids: [`${s.tag}-card`], variables: "rename" });
         const vars = await rpc<{ variables: Record<string, ShotVariable> }>("getVariables", { docId: s.app });
         expect(NAME, !!vars.variables["color.primary-2"], `copyNodes rename no creó $color.primary-2: ${JSON.stringify(Object.keys(vars.variables))}`);
-        const critic = await rpc("library", { docId: s.app, agent: "Vega · Crítico", action: "use", library: "Kit Marca", components: ["Insignia"] }).then(() => "aceptado", (e: Error) => e.message);
+        const critic = await rpc("library", { docId: s.app, agent: "Vega032 · Crítico", action: "use", library: "Kit Marca", components: ["Insignia"] }).then(() => "aceptado", (e: Error) => e.message);
         expect(NAME, critic !== "aceptado" && /solo puede mirar|solo lectura/i.test(critic), `Crítico: «${critic}»`);
-        const criticCopy = await rpc("copyNodes", { docId: s.app, agent: "Vega · Crítico", from: s.kit, ids: [`${s.tag}-card`] }).then(() => "aceptado", (e: Error) => e.message);
+        const criticCopy = await rpc("copyNodes", { docId: s.app, agent: "Vega032 · Crítico", from: s.kit, ids: [`${s.tag}-card`] }).then(() => "aceptado", (e: Error) => e.message);
         expect(NAME, criticCopy !== "aceptado", `Crítico con copyNodes: «${criticCopy}»`);
-        const group = await rpc("library", { docId: s.app, agent: "Nilo · Diseñador", action: "update", library: "Kit Marca" }).then(() => "aceptado", (e: Error) => e.message);
-        expect(NAME, group.includes("Mientras trabaja en paralelo, Nilo no puede usar ni cambiar librerías"), `grupo: «${group}»`);
+        const group = await rpc("library", { docId: s.app, agent: "Nilo032 · Diseñador", action: "update", library: "Kit Marca" }).then(() => "aceptado", (e: Error) => e.message);
+        expect(NAME, group.includes("Mientras trabaja en paralelo, Nilo032 no puede usar ni cambiar librerías"), `grupo: «${group}»`);
         await lib032Open(p, s.app, `${s.tag}-screen`);
         const linked = await lib032Until(p, `${lib032TextExpr('section[aria-label="En este documento"]')}.includes("Kit Marca")`, 4000);
         expect(NAME, linked, `«En este documento»: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
@@ -15488,11 +15501,14 @@ function states032(): Record<string, ShotState> {
         await lib032Open(p, s.app, `${s.tag}-screen`);
         const names = await p.eval<string[]>(`[...document.querySelectorAll('section[aria-label="Disponibles"] button[aria-label^="Componentes de «"]')].map((b) => b.getAttribute("aria-label"))`);
         expect(NAME, !names.some((n) => n.includes("Enlace secreto") || n.includes("Librería enorme")), `«Disponibles» lista lo que no debe: ${JSON.stringify(names)}`);
-        expect(NAME, names.length === 1, `«Disponibles»: ${JSON.stringify(names)}`);
-        await p.eval(lib032ClickSel('section[aria-label="Disponibles"] button[aria-label^="Componentes de «"]'));
+        const hostileLabel = `Componentes de «${hostile.library.name}»`;
+        expect(NAME, names.filter((n) => n === hostileLabel).length === 1, `«Disponibles»: ${JSON.stringify(names)}`);
+        // Otros estados pueden haber publicado librerías: inspeccionar el fixture hostil por identidad.
+        const hostileButton = `section[aria-label="Disponibles"] button[aria-label=${JSON.stringify(hostileLabel)}]`;
+        await p.eval(lib032ClickSel(hostileButton));
         await lib032Until(p, `!!document.querySelector('section[aria-label="Disponibles"] li li')`, 5000);
         const unit = await p.eval<{ text: number; hasScript: boolean; clipped: boolean; width: number } | null>(`(() => {
-          const s = document.querySelector('section[aria-label="Disponibles"] li li span[data-tip]');
+          const s = document.querySelector(${JSON.stringify(hostileButton)})?.closest('li')?.querySelector(':scope > div > ul > li > span[data-tip]');
           if (!s) return null;
           return { text: s.textContent.length, hasScript: s.textContent.includes("</script>"), clipped: s.scrollWidth > s.clientWidth, width: s.getBoundingClientRect().width };
         })()`);
@@ -15672,18 +15688,18 @@ function lib032Bg(p: Page, id: string) {
 
 /** library-agent: un Crítico de variantes («Vega», solo lectura) y un agente de grupo («Nilo») con zona en «App». */
 function seedLibraryThreads032(file: string) {
-  const at = "2001-01-01T00:00:00.000Z";
-  const threads = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as unknown[]) : [];
+  const at = new Date().toISOString();
+  const threads = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { id?: string }[]).filter((t) => t.id !== "shot-lib-critic" && t.id !== "shot-lib-zone") : [];
   threads.push(
     {
-      id: "shot-lib-critic", provider: "claude", model: "claude-sonnet-5-5", title: "Crítico de variantes", agentName: "Vega", status: "idle", sessions: {},
+      id: "shot-lib-critic", provider: "claude", model: "claude-sonnet-5-5", title: "Crítico de variantes", agentName: "Vega032", status: "idle", sessions: {},
       items: [{ id: 1, kind: "user", role: "critic", text: "Puntúa las variantes", at }],
       judge: { groupId: "gshotlib", origin: "editor" }, createdAt: at, updatedAt: at,
     },
     {
-      id: "shot-lib-zone", provider: "claude", model: "claude-sonnet-5-5", title: "Pie de la tienda", agentName: "Nilo", status: "idle", sessions: {},
+      id: "shot-lib-zone", provider: "claude", model: "claude-sonnet-5-5", title: "Pie de la tienda", agentName: "Nilo032", status: "idle", sessions: {},
       items: [{ id: 1, kind: "user", role: "designer", text: "Diseña el pie dentro de tu contenedor.", at }],
-      group: { id: "gshotlib", mode: "split", index: 0, size: 1, color: 1, zoneId: "lib-ag-zone", docId: "shot-lib-ag-app", part: "Pie", zoneName: "Nilo · Pie", origin: "editor" },
+      group: { id: "gshotlib", mode: "split", index: 0, size: 1, color: 1, zoneId: "lib-ag-zone", docId: "shot-lib-ag-app", part: "Pie", zoneName: "Nilo032 · Pie", origin: "editor" },
       createdAt: at, updatedAt: at,
     },
   );
@@ -15861,17 +15877,18 @@ async function setup034(ctx: Ctx034, base: string): Promise<Record<string, strin
 
 /** Hilos para assets-agent: uno de grupo («Brezo · Diseñador», con zona) y un Crítico de variantes («Iris034»). */
 function threads034(docId: string): Record<string, unknown>[] {
+  const at = new Date().toISOString();
   return [
     {
       id: "shot034-zone", provider: "claude", model: "claude-sonnet-5-5", title: "Cabecera en su contenedor", agentName: "Brezo", status: "idle", sessions: {},
-      items: [{ id: 1, kind: "user", role: "designer", text: "Diseña la cabecera dentro de tu contenedor.", at: OLD_AT }],
+      items: [{ id: 1, kind: "user", role: "designer", text: "Diseña la cabecera dentro de tu contenedor.", at: at }],
       group: { id: "gshot034", mode: "split", index: 0, size: 1, color: 2, zoneId: "shot034-zone-frame", docId, part: "Cabecera", zoneName: "Brezo · Cabecera", origin: "editor" },
-      createdAt: OLD_AT, updatedAt: OLD_AT,
+      createdAt: at, updatedAt: at,
     },
     {
       id: "shot034-judge", provider: "claude", model: "claude-sonnet-5-5", title: "Crítico de variantes", agentName: "Iris034", status: "idle", sessions: {},
-      items: [{ id: 1, kind: "user", role: "critic", text: "Puntúa las variantes", at: OLD_AT }],
-      judge: { groupId: "gshot034", origin: "editor" }, createdAt: OLD_AT, updatedAt: OLD_AT,
+      items: [{ id: 1, kind: "user", role: "critic", text: "Puntúa las variantes", at: at }],
+      judge: { groupId: "gshot034", origin: "editor" }, createdAt: at, updatedAt: at,
     },
   ];
 }
@@ -16278,10 +16295,9 @@ function states034(): Record<string, ShotState> {
       after,
     },
     "assets-background": {
-      about: "Quitar fondo con U²-Netp real (--bg-model): worker WASM, alfa variable, misma capa y un deshacer; sin red externa durante la inferencia",
+      about: "Sin modelo: Quitar fondo deshabilitado con explicación y sin mutación. Con --bg-model: inferencia U²-Netp real, alfa variable y deshacer; sin red externa",
       timeout: 90_000,
       run: async (p) => {
-        if (!flag("bg-model", "")) throw new Error("assets-background requiere --bg-model <u2netp.onnx verificado>");
         const NAME = "assets-background";
         const id = "shot034-background";
         await ensureMode(p, "full");
@@ -16292,6 +16308,18 @@ function states034(): Record<string, ShotState> {
         const before = await node();
         requests.length = 0;
         await openContext(p, id);
+        if (!flag("bg-model", "")) {
+          const item = await p.eval<{ disabled: boolean; reason: string } | null>(`(() => {
+            const el = [...document.querySelectorAll('[role^="menuitem"]')].find((e) => e.textContent.trim() === "Quitar fondo");
+            return el ? { disabled: el.getAttribute("aria-disabled") === "true", reason: el.getAttribute("data-tip") ?? "" } : null;
+          })()`);
+          expect(NAME, !!item?.disabled && item.reason.includes("Instala el modelo"), `estado sin modelo: ${JSON.stringify(item)}`);
+          await choose(p, "Quitar fondo");
+          await p.wait(400);
+          expect(NAME, JSON.stringify(await node()) === JSON.stringify(before), "el botón deshabilitado modificó la imagen");
+          notes[NAME] = "Modelo ausente: acción deshabilitada, explicación visible y ninguna mutación. Inferencia real no ejecutada (requiere --bg-model).";
+          return;
+        }
         await choose(p, "Quitar fondo");
         await waitFor(p, async () => (await node()).src !== before.src, 65_000, "la imagen sin fondo del worker real");
         const result = await node();
@@ -16412,6 +16440,14 @@ function states034(): Record<string, ShotState> {
       run: async (p) => {
         const NAME = "assets-agent";
         await ensureMode(p, "full");
+        // Las pruebas de chat podan hilos antiguos al superar su tope: reponer estas identidades.
+        const state = await rpc<{ document: { id: string } }>("getState", {});
+        const historyFile = join(docs, ".agents.json");
+        const history = JSON.parse(readFileSync(historyFile, "utf8")) as Record<string, unknown>[];
+        writeFileSync(historyFile, JSON.stringify([...history.filter((t) => t.id !== "shot034-zone" && t.id !== "shot034-judge"), ...threads034(state.document.id)]));
+        await ctx034.restart!(ctx034.env);
+        await p.reload();
+        await p.wait(800);
         ctx034.fake!.reset();
         ctx034.fake!.imageBytes = new Uint8Array(generatedPng034());
         ctx034.fake!.txt2imgDelayMs = 300;

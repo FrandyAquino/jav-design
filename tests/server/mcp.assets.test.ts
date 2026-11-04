@@ -32,7 +32,9 @@ test("assets MCP por stdio: lista cerrada por rol y llamadas firmadas sin salir 
   assert.ok(address && typeof address !== "string");
 
   // No se hereda process.env: ni claves ni configuración del servidor real.
-  const env = { JAV_PORT: String(address.port), JAV_AGENT_NAME: "Prueba · Diseñador", JAV_EXPORT_SANDBOX: "1" };
+  // El SDK no hereda TMPDIR: tsx debe usar el temporal privado de la comprobación,
+  // también bajo sandbox, en vez de intentar crear su pipe en /tmp.
+  const env = { JAV_PORT: String(address.port), JAV_AGENT_NAME: "Prueba · Diseñador", JAV_EXPORT_SANDBOX: "1", ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}) };
   async function connect(allowed: string[] | undefined) {
     const client = new Client({ name: "assets-test", version: "1.0.0" });
     const transport = new StdioClientTransport({

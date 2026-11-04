@@ -69,7 +69,7 @@ try {
   assert.equal(code, 0, output);
   const report = JSON.parse(await readFile(join(tmp, "result.json"), "utf8"));
   const doc = JSON.parse(await readFile(join(docs, "smoke.jav"), "utf8"));
-  assert.ok(doc.children.some((n: { id: string }) => n.id === "shutdown-save"), "quit must flush the pending mutation");
+  assert.ok(doc.pages.some((p: { children: { id: string }[] }) => p.children.some((n) => n.id === "shutdown-save")), "quit must flush the pending mutation");
   await assert.rejects(fetch(`http://127.0.0.1:${port}/api/health`), "server must exit with Electron");
   console.log(JSON.stringify({ ...report, shutdownSaved: true, serverStopped: true, cspBlockedInlineScript: true }, null, 2));
 } catch (err) {

@@ -145,7 +145,7 @@ export function Toolbar() {
 
   return (
     <div className="@container pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-      <div data-jav-ignore="" role="group" aria-label="Herramientas" className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
+      <div data-jav-ignore="" role="group" aria-label="Herramientas" className="pointer-events-auto flex max-w-[calc(100%_-_16px)] flex-wrap items-center justify-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
         {BEFORE_SHAPES.map((t) => (
           <ToolButton key={t.id} def={t} />
         ))}
