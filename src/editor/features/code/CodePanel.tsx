@@ -53,6 +53,7 @@ export default function CodePanel() {
   }, [deferredDoc, plan]);
   const iconKey = iconRefs.map((r) => `${r.set}:${r.name}`).join("\n");
   const [icons, setIcons] = useState<{ key: string; resolve: IconResolver | null; error?: string } | null>(null);
+  const [iconAttempt, setIconAttempt] = useState(0);
   const iconsReady = !iconKey || icons?.key === iconKey;
   useEffect(() => {
     if (!iconKey || icons?.key === iconKey) return;
@@ -65,7 +66,7 @@ export default function CodePanel() {
       alive = false;
     };
     // iconRefs cambia de identidad con cada documento; iconKey es lo que importa.
-  }, [iconKey]);
+  }, [iconKey, iconAttempt]);
 
   const outcome = useMemo<Outcome>(() => {
     if (!deferredDoc || !plan) return null;
@@ -120,12 +121,12 @@ export default function CodePanel() {
           </Field>
         </Section>
       </div>
-      <CodeView outcome={outcome} stale={stale} />
+      <CodeView outcome={outcome} stale={stale} retry={icons?.error ? () => { setIcons(null); setIconAttempt((n) => n + 1); } : undefined} />
     </div>
   );
 }
 
-function CodeView({ outcome, stale }: { outcome: Outcome; stale: boolean }) {
+function CodeView({ outcome, stale, retry }: { outcome: Outcome; stale: boolean; retry?: () => void }) {
   const clip = useMemo(() => (outcome && "result" in outcome ? clipCode(outcome.result.code) : null), [outcome]);
 
   if (!outcome) {
@@ -150,6 +151,7 @@ function CodeView({ outcome, stale }: { outcome: Outcome; stale: boolean }) {
         <p role="alert" className="text-[11px] leading-snug text-danger">
           No pude generar el código: {outcome.error}
         </p>
+        {retry && <button type="button" onClick={retry} className="mt-2 h-7 rounded-md bg-field px-2.5 text-[12px] text-fg hover:bg-panel-hi focus-visible:outline-2 focus-visible:outline-accent">Reintentar</button>}
       </div>
     );
   }

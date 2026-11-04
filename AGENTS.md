@@ -12,6 +12,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npm start` | Compila el editor y lo sirve en http://localhost:4573. |
 | `npm test` | Todas las pruebas (`tests/**/*.test.ts`), incluidas las de arquitectura. |
 | `npm run typecheck` | `tsc --noEmit` sobre `src/`, `tests/`, `desktop/` y scripts. |
+| `npm run models:bg` | Descarga y verifica el modelo U²-Netp de «Quitar fondo» en `JAV_MODELS_DIR` o `~/.jav-design/models`; paso explícito, no al arrancar el editor. |
 | `npm run desktop` / `desktop:build` | App de Electron en local / `.app` firmada ad-hoc en `release/`. |
 | `npx tsx scripts/ui-shots.ts --states a,b` | Capturas del editor con servidor y documentos aislados (`.factory/shots/`). |
 | `npx tsx scripts/smoke-mcp.ts` | Prueba de punta a punta del MCP con servidor y Chrome aislados. |
@@ -37,6 +38,7 @@ Tres capas con dependencias en una sola dirección. `tests/architecture.test.ts`
 ```
 src/
   core/        Dominio puro (sin Node, DOM ni React). Lo comparten servidor y editor.
+    assets/      Spec 034: contratos, límites y mensajes (`assets.ts`), vectorización pura (`trace.ts`) y entrada/salida del modelo de fondo (`matte.ts`).
     model/       Tipos .jav, esquema zod, árbol, páginas, ids, clonado, validadores (safe.ts), slots de componentes (slots.ts), variantes y propiedades de componente (`componentVariants.ts`, `componentProps.ts`, spec 031).
     operations/  applyOps (lotes atómicos), edición (pegar, agrupar, alinear), informe de lotes, delta de documento y puntos de control (`revert.ts`: `recordCommit`/`planRevert`, deshacer solo lo de un agente).
     render/      nodeStyle (CSS), resolución de instancias y variables, iconos (spec 033: `iconSets.ts` con Lucide, Material Symbols y Phosphor; datos en `iconsets/`, fragmentos solo por `import()`).
@@ -48,6 +50,7 @@ src/
     library/     Kits (Jav, shadcn, Arc en `arc/` — base en `index.ts`, kits añadidos en `extraKits.ts` con sus piezas en `forms/`, `charts/`, `pages/`, `ai2/`, `special/` —, convertidos en `generated/`), estilos predefinidos en styles/ (datos en data/, un archivo por estilo), documento inicial, catálogo de librerías. Un kit puede depender de otro (`requires`): el RPC importa antes los que falten, cada uno en su lote (máx. 2000 nodos por lote). Spec 032 · librerías compartidas (puro): `shared.ts` (unidades, cierre, prefijos de ids, hash, bloqueo de copias y reparación), `variableMerge.ts` (variables, ejes y conflictos `keep`/`replace`/`rename`, compartido con pegar) y `sync.ts` (publicar, usar, actualizar, reconectar, quitar y estado de un vínculo); pegar entre documentos en `operations/pastePlan.ts`.
     agents/      Modelo del chat (hilos, roles, adjuntos, cola), ajustes de agentes (modelos, esfuerzo, permisos), agentes en paralelo: grupos, `LaunchSpec`, colores y contenedores (`group.ts`), comprobación de zonas (`zones.ts`) y variantes (`variants.ts`: copias, juicio, elegir); y, de la spec 022, uso de la conversación (`usage.ts`: tokens, contexto y coste leídos de los streams) y skills del chat (`skills.ts`: las de Jav, nombres y límites, limpieza y bloque delimitado; sin disco).
   server/      Node. Fuente de verdad de los documentos.
+    assets/      Spec 034: red acotada (`http.ts`), adaptadores local/OpenAI/Unsplash (`providers.ts`) y trabajos efímeros (`jobs.ts`). `api/assetsRpc.ts` aplica permisos y confirma por batch; `http/models.ts` sirve solo el modelo local verificado. `agents/iconTask.ts` construye el encargo SVG por stdin.
     main.ts      Raíz de composición: crea servicios, los conecta y arranca HTTP + WebSocket. Entrypoint.
     mcp.ts       Servidor MCP stdio (jav_*): habla con main.ts por POST /api/rpc. Entrypoint.
     api/         RPC (createRpc: un método por operación), RPC de agentes en paralelo (`agentsRpc.ts`: spawnAgents/agentsStatus/stopAgents/pickVariant, solo por HTTP) y guías para agentes.
@@ -66,6 +69,7 @@ src/
     features/    Áreas de la interfaz: canvas, layers, libraries, inspector, agent. Cada una con sus componentes y lógica propia.
     state/       Store zustand y acciones del editor.
     services/    Red (WebSocket), capturas, adjuntos.
+                 Spec 034: `assetClient.ts` controla un worker y un trabajo a la vez (60 s); `assetWorker.ts` vectoriza o ejecuta ORT local diferido. Estado externo en `state/assets.ts`; diálogos y placeholders en `features/assets/`, montados desde Toolbar/Overlay.
                  Spec 026: worker de Figma (`figWorker.ts`: convierte fuera del hilo de React, sin store, socket ni red), su cliente (`figClient.ts`: un worker por trabajo, `ArrayBuffer` transferido, 60 s y `terminate()`) e imágenes del `.fig` (`figImages.ts`: `data:` ≤ 3 MB o recompresión a WebP con `OffscreenCanvas`).
     ui/          Primitivas reutilizables: Popover, Tooltip, ResizeHandle, fields.
     lib/         Utilidades puras del editor (dom, doc, iconos del canvas). Spec 029: `slides.ts` (inicio, paso, reordenar; `slidesOf` y `Slide` se reexportan de `core/model/slides.ts`: diapositivas = frames raíz visibles de la página, en orden de capas; sin dato en el documento).
@@ -123,6 +127,8 @@ Tercer modo de grupo, `variants` (2…6 Diseñadores): el contenedor de cada age
 
 ## Patrones
 
+- Assets (spec 034): los placeholders son trabajos efímeros difundidos por `assets:jobs`, no nodos del documento. Solo el resultado entra por `batch` (un deshacer), con documento/página de destino fijados. `assets:run` pide al editor procesar una imagen; el RPC revalida lo devuelto antes de confirmar. `jav_generate_image` y `jav_stock_photo` requieren el permiso de chat `assets`, nunca en Crítico, plan ni grupo; `jav_remove_background` y `jav_vectorize` son de diseño y respetan zonas. El icono lo entrega el hilo encargado mediante `jav_import_svg` con `jobId`. Guía MCP `assets`; capturas `assets-*` con proveedores falsos.
+
 - **Raíz de composición** (`server/main.ts`): instancia y conecta; ningún otro módulo crea servicios globales.
 - **Factorías con dependencias explícitas**: `createRpc`, `createHttpHandler`, `createEditorMessageHandler`, `createPresenceReporter` reciben lo que usan. Nada de singletons importados entre módulos del servidor.
 - **Comandos atómicos**: toda mutación del documento es un lote de ops (`applyOps`, valida con zod y es todo o nada). No edites documentos a mano.
@@ -176,3 +182,4 @@ Tercer modo de grupo, `variants` (2…6 Diseñadores): el contenedor de cada age
 - Deshacer por encargo escribe un único commit firmado «Tú» y solo toca lo que el agente dejó como lo dejó; los conflictos se informan, no se pisan. El editor nunca recibe valores del punto de control.
 - Permisos de escritorio: solo `notifications` y `clipboard-sanitized-write`, solo para el origen del editor (`desktop/permissions.ts`); cámara, micro, geolocalización, lectura del portapapeles, etc. denegados.
 - Prueba el chat sin tocar documentos reales: `JAV_PORT=4574 JAV_DOCS_DIR=<copia> tsx src/server/main.ts`.
+- Assets (spec 034): destinos de red fijados en el servidor, DNS fijado, sin redirecciones ni descompresión; respuestas limitadas y errores del catálogo. Claves fuera de respuestas y del entorno de los agentes. WS campo a campo «Tú»; permiso `assets` comprobado por herramientas y RPC antes de trabajar. El modelo solo se sirve en `/api/models/u2netp.onnx`, archivo regular sin symlink y con tamaño/hash fijados; el cliente vuelve a verificarlo. Sin modelos ni claves no hay descarga automática ni generación. Detalle y pruebas en `.claude/skills/jav-security/SKILL.md`.

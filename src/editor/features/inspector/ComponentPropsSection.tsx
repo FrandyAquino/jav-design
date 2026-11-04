@@ -4,7 +4,7 @@ import type { ComponentPropType } from "../../../core/model/types.ts";
 import { useEditor } from "../../state/store.ts";
 import { addProp, editProp, removeProp } from "../../state/variantActions.ts";
 import { Popover } from "../../ui/Popover.tsx";
-import { Section, TextInput } from "../../ui/fields.tsx";
+import { Section, TextInput, Switch } from "../../ui/fields.tsx";
 import { ADD_PROP_ITEMS, componentPropsModel, withPreferred, withoutPreferred, type PropRow, type SwapChoice, type SwapInfo } from "./componentPropsModel.ts";
 import { BTN_FOCUS, IconAction, TextAction } from "./VariantsSection.tsx";
 
@@ -85,7 +85,7 @@ function PropRowView({ ownerId, row }: { ownerId: string; row: PropRow }) {
   const def = row.def;
   let value: ReactNode;
   if (def.type === "boolean") {
-    value = <DefaultSwitch name={row.name} checked={def.default} onChange={(v) => editProp(ownerId, row.id, { default: v })} />;
+    value = <Switch compact label={`Valor por defecto de «${row.name}»`} checked={def.default} onChange={(v) => editProp(ownerId, row.id, { default: v })} />;
   } else if (def.type === "text") {
     value = (
       <div className="w-[96px] shrink-0" data-tip={def.default || undefined}>
@@ -123,35 +123,6 @@ function PropRowView({ ownerId, row }: { ownerId: string; row: PropRow }) {
       <p className="pl-[22px] text-[11px] leading-snug text-muted">{row.bound}</p>
       {row.swap && <PreferredList ownerId={ownerId} propId={row.id} swap={row.swap} />}
     </div>
-  );
-}
-
-/** Interruptor compacto sin etiqueta visible (el valor por defecto de una booleana). */
-function DefaultSwitch({ name, checked, onChange }: { name: string; checked: boolean; onChange: (v: boolean) => void }) {
-  const label = `Valor por defecto de «${name}»`;
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      data-tip={label}
-      onClick={() => onChange(!checked)}
-      className={`group grid h-7 shrink-0 place-items-center rounded-md px-1 ${BTN_FOCUS}`}
-    >
-      <span
-        aria-hidden
-        className={`relative h-4 w-7 rounded-full transition-colors duration-150 motion-reduce:transition-none ${
-          checked ? "bg-accent" : "bg-field ring-1 ring-line ring-inset group-hover:ring-muted/40"
-        }`}
-      >
-        <span
-          className={`absolute top-0.5 left-0.5 size-3 rounded-full transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${
-            checked ? "translate-x-3 bg-white" : "bg-muted-hi"
-          }`}
-        />
-      </span>
-    </button>
   );
 }
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile, symlink, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -270,4 +270,16 @@ test("importar un .jav sin meta lo completa y la lista de documentos sigue funci
   assert.equal(typeof doc.meta.updatedAt, "string");
   const list = await s.list();
   assert.ok(list.some((d) => d.id === id && d.name === "Sin meta"));
+});
+
+test("get rechaza enlaces, directorios y documentos excesivos sin leerlos", async () => {
+  const s = await store();
+  await writeFile(join(dir, "original.jav"), JSON.stringify(V1));
+  await symlink(join(dir, "original.jav"), join(dir, "enlace.jav"));
+  await mkdir(join(dir, "directorio.jav"));
+  await assert.rejects(s.get("enlace"), /archivo regular/);
+  await assert.rejects(s.get("directorio"), /archivo regular/);
+  s.maxFileBytes = 32;
+  await assert.rejects(s.get("original"), /tamaño permitido/);
+  assert.equal(await s.readRegular("original", 32), null);
 });

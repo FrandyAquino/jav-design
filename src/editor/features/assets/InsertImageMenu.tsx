@@ -1,0 +1,94 @@
+import { Image, ImagePlus, Shapes, Sparkles } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openStockPhotos, subscribeAssets } from "../../state/assets.ts";
+import { useEditor } from "../../state/store.ts";
+import { Popover } from "../../ui/Popover.tsx";
+import { insertMenuOptions, type InsertOption } from "./assetsModel.ts";
+import { GenerateImageDialog } from "./GenerateImageDialog.tsx";
+import { IconDialog } from "./IconDialog.tsx";
+import { StockPhotoDialog } from "./StockPhotoDialog.tsx";
+import { VectorizePopover } from "./VectorizePopover.tsx";
+
+const ITEMS: { id: InsertOption; icon: typeof Image; label: string; open: (from?: HTMLElement | null) => void }[] = [
+  { id: "image", icon: Sparkles, label: "Generar imagen…", open: openGenerateImage },
+  { id: "stock", icon: Image, label: "Fotos de Unsplash…", open: openStockPhotos },
+  { id: "icon", icon: Shapes, label: "Generar icono…", open: openIconDialog },
+];
+
+const trigger = () => document.querySelector<HTMLElement>("[data-jav-assets-trigger]");
+
+/**
+ * Botón «Insertar imagen» de la barra (§ Entradas) y montaje de los diálogos de assets: la barra está siempre
+ * montada, así que no hace falta tocar `App.tsx`. También la región viva que anuncia «Imagen generada»…
+ */
+export function InsertImageMenu() {
+  const s = useSyncExternalStore(subscribeAssets, getAssets);
+  const connected = useEditor((st) => st.connected);
+  const agentsInstalled = useEditor((st) => st.providers.some((p) => p.available));
+  const options = insertMenuOptions({ status: s.status, connected, busy: busySlots(s.jobs, s.pending), agentsInstalled });
+  const dialog = s.dialog?.kind;
+
+  return (
+    <>
+      <Popover
+        side="top"
+        align="left"
+        label="Insertar imagen"
+        className="w-[220px] max-w-[calc(100vw-16px)]"
+        trigger={(open) => (
+          <button
+            data-jav-assets-trigger=""
+            data-tip="Insertar imagen"
+            aria-label="Insertar imagen"
+            // El estado se pide al acercarse (antes del clic, que es del Popover) para que los motivos ya estén.
+            onPointerEnter={() => ensureAssetStatus()}
+            onFocus={() => ensureAssetStatus()}
+            className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${
+              open || dialog ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
+            }`}
+          >
+            <ImagePlus size={16} />
+          </button>
+        )}
+      >
+        {(close) =>
+          ITEMS.map((item) => {
+            const o = options[item.id];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                aria-disabled={o.blocked ? "true" : undefined}
+                data-tip={o.blocked ?? o.hint ?? undefined}
+                onClick={() => {
+                  if (o.blocked) return;
+                  close();
+                  item.open(trigger());
+                }}
+                className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg outline-none focus-visible:bg-field focus-visible:outline-offset-[-2px] ${
+                  o.blocked ? "cursor-not-allowed opacity-50" : "transition-colors duration-150 hover:bg-field motion-reduce:transition-none"
+                }`}
+              >
+                <item.icon size={14} aria-hidden className="shrink-0 text-muted-hi" />
+                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              </button>
+            );
+          })
+        }
+      </Popover>
+      {/* Fuera de la barra: su `backdrop-blur` y su `@container` harían de bloque contenedor de lo `fixed`. */}
+      {dialog &&
+        typeof document !== "undefined" &&
+        createPortal(
+          dialog === "image" ? <GenerateImageDialog /> : dialog === "stock" ? <StockPhotoDialog /> : dialog === "icon" ? <IconDialog /> : <VectorizePopover />,
+          document.body,
+        )}
+      {/* Un carácter invisible alterno para que el mismo texto dos veces seguidas se vuelva a anunciar. */}
+      <span role="status" aria-live="polite" className="sr-only">
+        {s.announce ? `${s.announce.text}${s.announce.seq % 2 ? "\u200b" : ""}` : ""}
+      </span>
+    </>
+  );
+}

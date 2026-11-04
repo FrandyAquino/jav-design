@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
 import { isAttachmentSource, type AgentProvider, type AgentRole } from "../../core/agents/chat.ts";
 import type { SkillInfo } from "../../core/agents/skills.ts";
@@ -16,6 +17,8 @@ import type { VariableConflict } from "../../core/library/variableMerge.ts";
 import type { VariableConflictMode } from "../../core/model/types.ts";
 import { LIBRARY_ACTIONS, LibraryConflictError, type LibraryAction, type LibraryActionResult, type LibraryListResult } from "../api/libraryRpc.ts";
 import type { Rpc } from "../api/rpc.ts";
+import { assetDoneOf, type AssetResult, type AssetsRpc } from "../api/assetsRpc.ts";
+import type { AssetJobView } from "../../core/assets/assets.ts";
 import type { WebRpc } from "../api/webRpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
@@ -104,6 +107,18 @@ export type EditorMessage =
   | { type: "agent:plan"; threadId: string; approve: boolean; note?: string }
   | { type: "agent:stop"; threadId: string }
   | { type: "agent:remove"; threadId: string }
+  /**
+   * Assets con IA (spec 034 · D12, S13): todos firmados «Tú» y construidos campo a campo; las respuestas
+   * (`assets:status`, `assets:started`, `assets:done`, `assets:stockResults`) van solo a este socket.
+   */
+  | { type: "assets:status"; ref: string }
+  | { type: "assets:generate"; ref: string; prompt: unknown; provider?: unknown; size?: unknown; parentId?: unknown; replaceId?: unknown }
+  | { type: "assets:stockSearch"; ref: string; query: unknown; orientation?: unknown; page?: unknown }
+  | { type: "assets:stockInsert"; ref: string; photoId: unknown; parentId?: unknown }
+  | { type: "assets:icon"; ref: string; prompt: unknown; style?: unknown; parentId?: unknown; threadId?: unknown; provider?: unknown }
+  | { type: "assets:process"; ref: string; kind: unknown; targetId: unknown; colors?: unknown; detail?: unknown; smooth?: unknown }
+  /** Cualquier editor puede cancelar cualquier trabajo (la persona manda); llega `assets:jobs` a todos. */
+  | { type: "assets:cancel"; jobId: unknown }
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
 
 interface Deps {
@@ -119,7 +134,12 @@ interface Deps {
   checkpoints?: Pick<CheckpointRecorder, "revert">;
   /** Importar una web (spec 025). Sin él, `web:import` responde que está desactivada. */
   web?: Pick<WebRpc, "runWebImport">;
+  /** Assets con IA (spec 034). Sin él, los `assets:*` responden «desactivada». */
+  assets?: AssetsWs;
 }
+
+/** Lo que el WS usa del RPC de assets (nunca su objeto `http`). */
+export type AssetsWs = Pick<AssetsRpc, "status" | "generateImage" | "stockSearch" | "stockInsert" | "icon" | "removeBackground" | "vectorize" | "cancel" | "settled">;
 
 /** Lo que hace el editor pasa por el mismo RPC que los agentes, firmado como "Tú". */
 const USER = "Tú";
@@ -313,17 +333,182 @@ function attachmentsOf(raw: unknown): AttachmentInput[] | undefined {
   }));
 }
 
+// ── Assets con IA (spec 034 · S13) ────────────────────────────────────
+
+/**
+ * Quién espera el id de un trabajo que está a punto de empezar: `main.ts` envuelve `jobs.start` y llama a
+ * `announceAssetJob` con el id; el `assets:*` de este socket lo recibe por el contexto asíncrono y manda
+ * `assets:started` antes de que el trabajo termine (las respuestas de `generateImage` y compañía llegan al final).
+ */
+const assetJobStarts = new AsyncLocalStorage<(jobId: string) => void>();
+export function announceAssetJob(jobId: string): void {
+  assetJobStarts.getStore()?.(jobId);
+}
+
+const ASSET_DISABLED = "La generación de assets está desactivada (JAV_ASSETS=0).";
+const ASSET_TEXT_MAX = 2000;
+const ASSET_ID_MAX = 128;
+const ASSET_WARNINGS_MAX = 8;
+const ASSET_PROCESS_KINDS = new Set(["removeBackground", "vectorize"]);
+
+/** Texto del cliente acotado o nada (la validación de verdad es la del RPC). */
+const assetText = (raw: unknown, max = ASSET_ID_MAX): string | undefined => (typeof raw === "string" && raw.length <= max ? raw : undefined);
+const assetNumber = (raw: unknown): number | undefined => (typeof raw === "number" && Number.isFinite(raw) ? raw : undefined);
+/** Sin claves `undefined`: lo que no viene no llega. */
+function defined(o: Record<string, unknown> & { agent: string }): Record<string, unknown> & { agent: string } {
+  const out: Record<string, unknown> & { agent: string } = { agent: o.agent };
+  for (const [k, v] of Object.entries(o)) if (v !== undefined) out[k] = v;
+  return out;
+}
+
+/** Parámetros de cada `assets:*` campo a campo y firmados «Tú» (`agent`, `chat`, `docId`, `group`, `x`, `y`… nunca llegan). */
+export function assetParams(msg: Record<string, unknown>): (Record<string, unknown> & { agent: string }) | null {
+  switch (msg.type) {
+    case "assets:generate":
+      return defined({ prompt: assetText(msg.prompt, ASSET_TEXT_MAX) ?? "", provider: assetText(msg.provider, 32), size: assetText(msg.size, 32), parentId: assetText(msg.parentId), replaceId: assetText(msg.replaceId), agent: USER });
+    case "assets:stockSearch":
+      return defined({ query: assetText(msg.query, ASSET_TEXT_MAX) ?? "", orientation: assetText(msg.orientation, 32), page: assetNumber(msg.page), thumbs: true, agent: USER });
+    case "assets:stockInsert":
+      return defined({ photoId: assetText(msg.photoId, 64) ?? "", parentId: assetText(msg.parentId), agent: USER });
+    case "assets:icon":
+      return defined({ prompt: assetText(msg.prompt, ASSET_TEXT_MAX) ?? "", style: assetText(msg.style, 32), parentId: assetText(msg.parentId), threadId: assetText(msg.threadId, 64), provider: assetText(msg.provider, 32), agent: USER });
+    case "assets:process":
+      if (typeof msg.kind !== "string" || !ASSET_PROCESS_KINDS.has(msg.kind)) return null;
+      return defined({
+        id: assetText(msg.targetId) ?? "",
+        ...(msg.kind === "vectorize" ? { colors: assetNumber(msg.colors), detail: assetText(msg.detail, 32), smooth: typeof msg.smooth === "boolean" ? msg.smooth : undefined } : {}),
+        agent: USER,
+      });
+    default:
+      return null;
+  }
+}
+
+/** Vistas de trabajos para `assets:jobs` campo a campo: sin dueño, hilo ni prompt. */
+export function assetJobsMessage(views: readonly AssetJobView[]): { type: "assets:jobs"; jobs: AssetJobView[] } {
+  return {
+    type: "assets:jobs",
+    jobs: views.map((v) => ({
+      id: v.id,
+      kind: v.kind,
+      docId: v.docId,
+      pageId: v.pageId,
+      parentId: v.parentId,
+      targetId: v.targetId,
+      box: v.box ? { x: v.box.x, y: v.box.y, width: v.box.width, height: v.box.height } : null,
+      step: v.step,
+      progress: v.progress,
+      by: v.by,
+      startedAt: v.startedAt,
+    })),
+  };
+}
+
+/** `assets:done` de un resultado: solo id y avisos de Jav (nunca el prompt ni textos del proveedor). */
+function assetDoneBody(r: AssetResult): Record<string, unknown> {
+  const warnings = Array.isArray(r.warnings) ? r.warnings.filter((w): w is string => typeof w === "string").slice(0, ASSET_WARNINGS_MAX).map((w) => oneLine(w, 200)) : [];
+  return { ok: true, id: r.id, ...(warnings.length ? { warnings } : {}) };
+}
+
+/** `assets:*` → respuestas solo a `ws`. */
+async function handleAsset(ws: WebSocket, msg: Record<string, unknown>, assets: AssetsWs | undefined): Promise<void> {
+  const ref = refOf(msg.ref);
+  const send = (body: Record<string, unknown>) => ws.send(JSON.stringify(body));
+  if (msg.type === "assets:cancel") {
+    assets?.cancel(msg.jobId);
+    return;
+  }
+  if (msg.type === "assets:status") {
+    if (!assets) return send({ type: "assets:status", ref, status: null, error: ASSET_DISABLED });
+    try {
+      send({ type: "assets:status", ref, status: await assets.status() });
+    } catch (err) {
+      send({ type: "assets:status", ref, status: null, error: errorText(err) });
+    }
+    return;
+  }
+  if (msg.type === "assets:stockSearch") {
+    const reply = (body: Record<string, unknown>) => send({ type: "assets:stockResults", ref, ...body });
+    if (!assets) return reply({ ok: false, error: ASSET_DISABLED, code: "disabled" });
+    try {
+      const r = await assets.stockSearch(assetParams(msg) as unknown as Parameters<AssetsWs["stockSearch"]>[0]);
+      reply({
+        ok: true,
+        results: r.results.map((p) => ({
+          photoId: p.photoId,
+          description: p.description,
+          photographer: p.photographer,
+          username: p.username,
+          profileUrl: p.profileUrl,
+          width: p.width,
+          height: p.height,
+          color: p.color,
+          ...(typeof p.thumb === "string" ? { thumb: p.thumb } : {}),
+        })),
+        total: r.total,
+        page: r.page,
+        pages: r.pages,
+      });
+    } catch (err) {
+      reply(assetDoneOf(err) as unknown as Record<string, unknown>);
+    }
+    return;
+  }
+
+  // Trabajos: `assets:started` en cuanto existe el trabajo y un único `assets:done` al final.
+  let jobId: string | undefined;
+  const done = (body: Record<string, unknown>) => send({ type: "assets:done", ref, ...(jobId ? { jobId } : {}), ...body });
+  if (!assets) return done({ ok: false, error: ASSET_DISABLED, code: "disabled" });
+  const params = assetParams(msg);
+  if (!params) return done({ ok: false, error: "acción desconocida", code: "rejected" });
+  const started = (id: string) => {
+    if (jobId) return;
+    jobId = id;
+    send({ type: "assets:started", ref, jobId: id });
+  };
+  try {
+    if (msg.type === "assets:icon") {
+      // El icono vuelve al encargar (con el hilo); su final llega cuando el agente entrega o termina sin entregar.
+      const r = await assets.icon(params as unknown as Parameters<AssetsWs["icon"]>[0]);
+      jobId = r.jobId;
+      send({ type: "assets:started", ref, jobId: r.jobId, threadId: r.threadId });
+      const outcome = await assets.settled(r.jobId);
+      done(outcome ? (outcome as unknown as Record<string, unknown>) : { ok: false, error: "Generación cancelada.", code: "canceled" });
+      return;
+    }
+    const run = (): Promise<AssetResult> => {
+      if (msg.type === "assets:generate") return assets.generateImage(params as unknown as Parameters<AssetsWs["generateImage"]>[0]);
+      if (msg.type === "assets:stockInsert") return assets.stockInsert(params as unknown as Parameters<AssetsWs["stockInsert"]>[0]);
+      return msg.kind === "vectorize"
+        ? assets.vectorize(params as unknown as Parameters<AssetsWs["vectorize"]>[0])
+        : assets.removeBackground(params as unknown as Parameters<AssetsWs["removeBackground"]>[0]);
+    };
+    const result = await assetJobStarts.run(started, run);
+    done(assetDoneBody(result));
+  } catch (err) {
+    done(assetDoneOf(err) as unknown as Record<string, unknown>);
+  }
+}
+
 /** Mensaje de `web:import` sin `web` (no debería pasar: main.ts siempre lo da). */
 const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPORT=0).";
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets }: Deps) {
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
 
   return async function handle(ws: WebSocket, msg: EditorMessage) {
     switch (msg.type) {
+      case "assets:status":
+      case "assets:generate":
+      case "assets:stockSearch":
+      case "assets:stockInsert":
+      case "assets:icon":
+      case "assets:process":
+      case "assets:cancel":
+        return handleAsset(ws, msg as unknown as Record<string, unknown>, assets);
       case "web:import": {
         const ref = refOf(msg.ref);
         const reply = (body: Record<string, unknown>) => ws.send(JSON.stringify({ type: "web:imported", ref, ...body }));

@@ -1,4 +1,4 @@
-import { pickAgentName, parseAgentNames, type ChatThread } from "../../core/agents/chat.ts";
+import { agentLabel, pickAgentName, parseAgentNames, type AgentRole, type ChatThread } from "../../core/agents/chat.ts";
 import { containerName, MAX_RUNNING_GROUP_AGENTS, modelShortLabel } from "../../core/agents/group.ts";
 import type { AgentSettings } from "../../core/agents/settings.ts";
 import { parseVariantPicked, type VariantPicked } from "../../core/agents/variants.ts";
@@ -20,7 +20,7 @@ export function nameOf(agent: unknown): string {
 }
 
 /**
- * Ajustes del Crítico de variantes: solo lectura, sin plan ni exportar ni remotas. Su rol ya le da `READ_TOOLS`;
+ * Ajustes del Crítico de variantes: solo lectura, sin plan ni exportar ni remotas (ni `assets`, spec 034 · D12). Su rol ya le da `READ_TOOLS`;
  * esto lo mantiene igual aunque un turno siguiente llegue con otros permisos.
  */
 export function judgeSettings(settings: AgentSettings): AgentSettings {
@@ -67,6 +67,45 @@ export function readOnlyOf(threads: Threads, agent: string): boolean {
   if (!name) return false;
   for (const t of threads) if (t.agentName === name && t.judge) return true;
   return false;
+}
+
+/** Turno en curso de un hilo (rol y si es de plan); null si no está en un turno. */
+export type TurnOf = (threadId: string) => { role: AgentRole; planning: boolean } | null;
+
+/**
+ * Spec 034 · D12 (tercera capa, en el RPC): true solo si la firma es exactamente `Nombre · Diseñador` (o `Nombre`) de
+ * un hilo del chat que está **ahora** en un turno no de plan, rol diseñador, sin `group` ni `judge`, con
+ * `permissions.assets` y nivel distinto de `read`. Cualquier hilo con ese nombre que sea de grupo o juez → false
+ * (conservador). Una firma con caracteres de formato no casa con ningún nombre → false aquí; el RPC la compara
+ * también en sus formas limpias (`signatureForms`).
+ */
+export function assetsAllowedOf(threads: Threads, turnOf: TurnOf, agent: string): boolean {
+  const name = nameOf(agent);
+  if (!name || typeof agent !== "string") return false;
+  if (agent !== name && agent !== agentLabel(name, "designer")) return false;
+  let allowed = false;
+  for (const t of threads) {
+    if (t.agentName !== name) continue;
+    if (t.group || t.judge) return false;
+    if (t.status !== "running") continue;
+    const turn = turnOf(t.id);
+    const p = t.settings?.permissions;
+    if (turn && !turn.planning && turn.role === "designer" && p?.assets === true && p.level !== "read") allowed = true;
+  }
+  return allowed;
+}
+
+/** Hilo del chat de una firma (para los encargos de icono, D7): el único con ese nombre exacto; si hay varios o ninguno → null. */
+export function threadIdOf(threads: Threads, agent: string): string | null {
+  const name = nameOf(agent);
+  if (!name) return null;
+  let found: string | null = null;
+  for (const t of threads) {
+    if (t.agentName !== name) continue;
+    if (found !== null) return null;
+    found = t.id;
+  }
+  return found;
 }
 
 /** Hilos de grupo y jueces trabajando ahora (editor + MCP), para el tope de `MAX_RUNNING_GROUP_AGENTS`. */

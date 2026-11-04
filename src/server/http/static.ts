@@ -7,13 +7,16 @@ import { pipeline } from "node:stream/promises";
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
   ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json",
+  // Spec 034 · D9: ORT (quitar fondo) carga su `.mjs` y su `.wasm` de `dist/assets/`, nunca de un CDN.
+  ".mjs": "text/javascript", ".wasm": "application/wasm",
 };
 
 export function securityHeaders(res: ServerResponse, host: string) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Content-Security-Policy", [
-    "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
+    // `'wasm-unsafe-eval'` (spec 034 · D9, R6): solo deja compilar WebAssembly (de 'self'); nunca `eval` de JS.
+    "default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: http: https:",
     // Sin Google aquí a propósito (spec 011 · D4): sus fuentes llegan por /api/fonts/… (proxy local con caché),
     // así funcionan sin red, html-to-image las puede incrustar en capturas y el navegador no habla con terceros.

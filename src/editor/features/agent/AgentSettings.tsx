@@ -1,8 +1,8 @@
-import { Check, ChevronDown, Eye, Hexagon, ListChecks, LockOpen, PencilLine, Sparkles, Users, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Eye, Hexagon, ImagePlus, ListChecks, LockOpen, PencilLine, Sparkles, Users, X, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from "../../../core/agents/settings.ts";
 import { AGENT_NAMES, parseAgentNames, ROLES, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
-import { DEFAULT_MODE, permissionMode, withMode, type PermissionMode } from "./modes.ts";
+import { canUseAssets, DEFAULT_MODE, permissionMode, toggleAssets, withMode, type PermissionMode } from "./modes.ts";
 import { multiPillLabel } from "./launchModel.ts";
 import { fitRung, MODEL_RUNGS, rowSlack, rungLabel, type ModelRung, type RungLabel } from "./modelLabel.ts";
 import type { GroupMode } from "../../../core/agents/group.ts";
@@ -505,9 +505,42 @@ export function PermissionsPicker({ settings, critic, onChange }: { settings: Ag
                 </button>
               );
             })}
+            <AssetsPermissionRow settings={settings} onChange={onChange} />
           </>
         )}
       </Popover>
+    </div>
+  );
+}
+
+const ASSETS_LABEL = "Imágenes con IA y fotos";
+const ASSETS_HINT = "Genera imágenes y busca fotos con tus proveedores; su texto sale hacia ellos.";
+const ASSETS_READ_ONLY = "En Solo lectura el agente no genera imágenes ni busca fotos";
+
+/**
+ * Spec 034 · D12: casilla bajo los tres modos. No cierra el menú (es una opción más, no un modo). En Solo lectura
+ * sigue en su sitio, desactivada con el motivo.
+ */
+function AssetsPermissionRow({ settings, onChange }: { settings: AgentSettings; onChange: (next: AgentSettings) => void }) {
+  const available = canUseAssets(settings);
+  const checked = available && settings.permissions.assets === true;
+  return (
+    <div className="mt-1 border-t border-line pt-1">
+      <button
+        role="menuitemcheckbox"
+        aria-checked={checked}
+        aria-disabled={available ? undefined : "true"}
+        data-tip={available ? undefined : ASSETS_READ_ONLY}
+        className={`${ROW} items-start py-2`}
+        onClick={() => available && onChange(toggleAssets(settings))}
+      >
+        <ImagePlus size={14} aria-hidden className={`mt-px shrink-0 ${checked ? "text-accent-soft" : "text-muted"}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{ASSETS_LABEL}</span>
+          <span className="block text-[11px] leading-snug text-muted">{ASSETS_HINT}</span>
+        </span>
+        <Check size={14} aria-hidden className={`mt-px shrink-0 text-accent-soft ${checked ? "" : "invisible"}`} />
+      </button>
     </div>
   );
 }

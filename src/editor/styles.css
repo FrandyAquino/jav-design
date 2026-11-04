@@ -50,6 +50,8 @@
   --animate-fade-in: jav-fade-in 140ms var(--ease-jav-out);
   /* Igual que pop-in pero entrando desde arriba: tooltips que salen por debajo de su elemento. */
   --animate-pop-in-down: jav-pop-in-down 160ms var(--ease-jav-out);
+  /* Spec 034: brillo que recorre el placeholder de una generación (solo transform; parado con reduced motion). */
+  --animate-asset-shimmer: asset-shimmer 1600ms linear infinite;
 
   @keyframes jav-pop-in {
     from {
@@ -66,6 +68,14 @@
   @keyframes jav-fade-in {
     from {
       opacity: 0;
+    }
+  }
+  @keyframes asset-shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
     }
   }
 }
@@ -147,4 +157,12 @@ select option {
 
 @media (prefers-reduced-motion: reduce) {
   .jav-flash { animation: none; }
+}
+
+/* Spec 034: sin brillo del placeholder con reduced motion (además de motion-reduce:animate-none en la clase). */
+@media (prefers-reduced-motion: reduce) {
+  .jav-asset-shimmer {
+    animation: none;
+    opacity: 0;
+  }
 }

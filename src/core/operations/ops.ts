@@ -463,7 +463,8 @@ function checkNodeIcons(ctx: Ctx, node: JavNode) {
 function warnIcons(doc: JavDocument, ctx: Ctx) {
   const warned = new Set<string>();
   for (const check of ctx.iconChecks) {
-    const node = check.set && check.name !== undefined ? null : findResolved(doc, check.target);
+    const node = findResolved(doc, check.target);
+    if (!node) continue;
     const set = check.set ?? iconSetOf(node ?? {});
     const name = check.name ?? node?.icon;
     // `$variable`: se resuelve al renderizar; no se puede comprobar aquí.

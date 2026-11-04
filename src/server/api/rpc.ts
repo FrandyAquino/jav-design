@@ -1,3 +1,4 @@
+import { BATCH_GUARD } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
 import { exportHtml } from "../../core/export/exportHtml.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
@@ -69,7 +70,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown>;
+type Params = Record<string, unknown> & { [BATCH_GUARD]?: (doc: JavDocument) => void };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -748,6 +749,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       await ensureIconCatalogs();
       return exclusive(id, async () => {
         const before = await store.get(id);
+        p[BATCH_GUARD]?.(before);
         let doc = before;
         // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
         // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).

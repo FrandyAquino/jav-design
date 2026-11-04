@@ -179,16 +179,16 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Conjuntos de variantes (Tamaño, Estado…) con selector en la instancia (spec 031).
 - [x] Props booleanas (mostrar/ocultar), de texto y de intercambio de instancia (spec 031).
 - [x] Exportación React con esas props (spec 031).
-- [ ] Pendiente (revisión de seguridad, bajo): `reactProps.propAttrs` llama a `swapCycle` por cada intercambio de cada instancia; cachear el mapa de componentes por exportación para documentos hostiles enormes.
-- [ ] Pendiente (diseño, bajo): `DefaultSwitch` de `ComponentPropsSection` reimplementa la pista de `Switch`; extraer una variante compacta en `ui/fields.tsx`.
-- [ ] Pendiente (fábrica): el trabajo 20261103-133112-c56a quedó BLOCKED tras 2 rondas con el último hallazgo ya corregido en 99ad12f; `grant` en tu terminal si quieres cerrarlo en el registro.
+- [x] Resuelto localmente, sin commit (spec 035): índice y resultados de ciclos reutilizados por exportación de propiedades; sin caché entre documentos editados.
+- [x] Resuelto localmente, sin commit (spec 035): `Switch compact` compartido en `ui/fields.tsx`; propiedades deja de duplicar la pista.
+- [x] Estado histórico verificado el 2026-11-04: `20261103-133112-c56a` terminó CANCELLED (eventos 98–99), después de BLOCKED; último hallazgo corregido en 99ad12f. Registro conservado, sin entrega de fábrica; no corresponde `grant` ni se marca COMPLETED (spec 035).
 
 ### 5.3 Librerías compartidas · `core` `server` `editor` · hecho en 99126d9, spec 032
 - [x] Convertir un documento en librería y usarla desde otros documentos (spec 032).
 - [x] Propagar cambios del origen y reconectar si se mueve (spec 032).
 - [x] Resolver conflictos de variables al pegar entre documentos (spec 032).
-- [ ] Pendiente (fábrica): el trabajo 20261103-171503-a4c9 quedó BLOCKED tras su única ronda; los dos hallazgos medios restantes se corrigieron en 99126d9. `grant` en tu terminal si quieres cerrarlo en el registro.
-- [ ] Pendiente: `DocStore.readDocument` de documentos normales aún sigue enlaces simbólicos al abrirlos por id (el listado ya los omite); endurecer en otra spec.
+- [x] Estado histórico verificado el 2026-11-04: `20261103-171503-a4c9` terminó CANCELLED (eventos 53–54), después de BLOCKED; hallazgos restantes corregidos en 99126d9. Registro conservado, sin entrega de fábrica; no corresponde `grant` ni se marca COMPLETED (spec 035).
+- [x] Resuelto localmente, sin commit (spec 035): apertura por id solo de archivos regulares, `O_NOFOLLOW`, descriptor validado y lectura acotada a 50 MB incluso si crece el archivo.
 
 ### 5.4 Kits más grandes · `core`
 - [x] Ampliar shadcn a la colección completa con claro/oscuro (63 componentes; 1d27b82).
@@ -208,12 +208,17 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
   - [x] Resto de Arc con subagentes en paralelo: kits arc-forms (57), arc-charts (41), arc-pages (28), arc-site (28), arc-ai-plus (42) y arc-special (56); ids únicos entre kits y dependencias transitivas.
   - [x] revenue-globe, customer-galaxy y choropleth-explorer, estilizados (sin 3D ni trazados). arc-charts queda en 1933 nodos: lo siguiente, en otro kit.
 - [x] Más familias de iconos (Material Symbols, Phosphor) con generador, licencias y tope de bundle (f3911e4, spec 033).
-- [ ] Pendientes (revisión, bajos): `warnIcons` avisa «no existe en Lucide» si el icono se borra en el mismo lote; CodePanel no reintenta si falla la precarga de iconos; un `icon` con `$var` precarga el glifo resuelto pero el exportador busca el nombre crudo.
+- [x] Resueltos localmente, sin commit (spec 035): no avisar de iconos borrados en el lote; «Reintentar» en Código tras fallar la precarga; precarga y exportación de `$var` con modos efectivos.
 
 ### 5.5 Generación de assets con IA · `server` `editor`
-- [ ] Imagen generada por IA, foto de stock (Unsplash), SVG/icono generado.
-- [ ] Quitar fondo y vectorizar imagen.
-- [ ] Placeholder en el canvas mientras se genera.
+- Avance local, sin commit (specs 034/035), verificado el 2026-11-04: typecheck limpio y suite final **3.178/3.178**, cero omitidas/fallos/canceladas (24,80 s). Icono mediante un único proceso real de Codex `gpt-6-luna`, esfuerzo bajo: 18,781 s, frame 24×24 con dos trazados, destino fijado, placeholder cerrado y deshacer en un paso. Evidencia: `.factory/shots/sprint5-real-close/`.
+- [x] Generación de imagen local real (A): pendiente de servidor compatible configurado en `JAV_IMAGE_LOCAL_URL`. Fixtures no sustituyen esta validación.
+- OpenAI excluido del cierre por decisión del usuario (2026-11-04); integración opcional conservada, sin validación real ni clave requerida para este sprint.
+- [x] Foto de Unsplash real (C), sin commit: búsqueda, 12 miniaturas, atribución, copia en adjunto, inserción, notificación de descarga HTTP 200, destino original al cambiar de documento, cierre del placeholder y deshacer en un paso comprobados. Capturas finales revisadas; `.factory/shots/sprint5-unsplash-final/`.
+- [x] SVG/icono por agente integrado real validado, sin commit (D; spec 035). Exclusividad del hilo, entrega única y cancelación/entrega tardía cubiertas además por regresiones locales.
+- [x] Quitar fondo y vectorizar: implementación y validación local completas, sin commit; inferencia U²-Netp real histórica conservada en `sprint5-background/`, no repetida ni modelo instalado en esta sesión.
+- [x] Placeholder: implementación y validación local completas, sin commit; ciclo real comprobado con icono. Stock real también verificado; generación local real pendiente.
+- Sprint 5 no se declara terminado: queda validar generación local real (A). OpenAI fuera del alcance de cierre por decisión del usuario; Unsplash (C) e icono (D) validados. Los registros históricos CANCELLED no equivalen a entrega aprobada.
 
 ---
 

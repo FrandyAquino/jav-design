@@ -17,6 +17,7 @@ import {
   RESERVED_PROP_IDS,
   swapCandidates,
   swapCycle,
+  createSwapCycleCheck,
 } from "../../../src/core/model/componentProps.ts";
 import { repairDocument } from "../../../src/core/model/schema.ts";
 import { locate } from "../../../src/core/model/tree.ts";
@@ -348,4 +349,22 @@ test("repairDocument: quita valores con forma inválida y claves en overrides", 
   assert.ok(dropped.includes("set.variantSet"));
   assert.ok(dropped.includes("i2/b-md-label.propValues"));
   assert.deepEqual(node(doc, "i2").overrides, { "b-md-label": { text: "x" } });
+});
+
+test("índice de ciclos por snapshot conserva transitividad y no sobrevive a otra exportación", () => {
+  const doc = blankDocument("Ciclos");
+  doc.pages[0]!.children = [
+    { id: "a", type: "frame", reusable: true, children: [] },
+    { id: "b", type: "frame", reusable: true, children: [{ id: "ba", type: "instance", ref: "a" }] },
+    { id: "c", type: "frame", reusable: true, children: [{ id: "cb", type: "instance", ref: "b" }] },
+  ];
+  const check = createSwapCycleCheck(doc);
+  for (let i = 0; i < 100; i++) {
+    assert.equal(check("a", "c"), true);
+    assert.equal(check("c", "a"), false);
+  }
+  const next = structuredClone(doc);
+  next.pages[0]!.children[1]!.children = [];
+  assert.equal(createSwapCycleCheck(next)("a", "c"), false);
+  assert.equal(check("a", "c"), true);
 });

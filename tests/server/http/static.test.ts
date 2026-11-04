@@ -24,7 +24,7 @@ test("static files: cache revalidation, HEAD, CSP and traversal protection", asy
   const index = await fetch(url);
   assert.equal(await index.text(), "<html>Jav</html>");
   assert.equal(index.headers.get("cache-control"), "no-cache");
-  assert.match(index.headers.get("content-security-policy")!, /script-src 'self';/);
+  assert.match(index.headers.get("content-security-policy")!, /script-src 'self' 'wasm-unsafe-eval';/);
   assert.match(index.headers.get("content-security-policy")!, /frame-ancestors 'none'/);
   assert.equal(index.headers.get("x-content-type-options"), "nosniff");
   const asset = await fetch(`${url}/assets/index-12345678.js`);

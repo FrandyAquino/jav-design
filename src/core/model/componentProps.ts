@@ -187,27 +187,47 @@ function containedComponents(doc: JavDocument, comp: JavNode): string[] {
 
 /** D3: ¿intercambiar a `compId` en propiedades de `ownerId` crearía un ciclo? */
 export function swapCycle(doc: JavDocument, ownerId: string, compId: string): boolean {
-  if (compId === ownerId) return true;
-  const owner = locate(doc, ownerId)?.node;
-  const targets = new Set<string>([ownerId]);
-  if (owner) for (const c of ownerComponents(owner)) targets.add(c.id);
-  if (targets.has(compId)) return true;
-  const comps = new Map<string, JavNode>();
-  for (const c of components(doc)) if (!comps.has(c.id)) comps.set(c.id, c);
-  const seen = new Set<string>([compId]);
-  const queue = [compId];
-  while (queue.length > 0) {
-    const id = queue.pop()!;
-    const comp = comps.get(id);
-    if (!comp) continue;
-    for (const next of containedComponents(doc, comp)) {
-      if (targets.has(next)) return true;
-      if (seen.has(next) || !comps.has(next)) continue;
-      seen.add(next);
-      queue.push(next);
+  return createSwapCycleCheck(doc)(ownerId, compId);
+}
+
+/** Índice limitado a una exportación/snapshot; nunca reutilizar después de editar el documento. */
+export function createSwapCycleCheck(doc: JavDocument): (ownerId: string, compId: string) => boolean {
+  let comps: Map<string, JavNode> | undefined;
+  const edges = new Map<string, string[]>();
+  const results = new Map<string, Map<string, boolean>>();
+  const cacheEdges = (comp: JavNode) => {
+    const refs = containedComponents(doc, comp);
+    edges.set(comp.id, refs);
+    return refs;
+  };
+  const check = (ownerId: string, compId: string): boolean => {
+    if (compId === ownerId) return true;
+    const owner = locate(doc, ownerId)?.node;
+    const targets = new Set<string>([ownerId]);
+    if (owner) for (const c of ownerComponents(owner)) targets.add(c.id);
+    if (targets.has(compId)) return true;
+    comps ??= new Map(components(doc).map((c) => [c.id, c]));
+    const seen = new Set<string>([compId]);
+    const queue = [compId];
+    while (queue.length > 0) {
+      const id = queue.pop()!;
+      const comp = comps.get(id);
+      if (!comp) continue;
+      for (const next of edges.get(id) ?? cacheEdges(comp)) {
+        if (targets.has(next)) return true;
+        if (seen.has(next) || !comps.has(next)) continue;
+        seen.add(next);
+        queue.push(next);
+      }
     }
-  }
-  return false;
+    return false;
+  };
+  return (ownerId, compId) => {
+    let byTarget = results.get(ownerId);
+    if (!byTarget) results.set(ownerId, byTarget = new Map());
+    if (!byTarget.has(compId)) byTarget.set(compId, check(ownerId, compId));
+    return byTarget.get(compId)!;
+  };
 }
 
 /** Componentes que un intercambio de `ownerId` puede ofrecer: { preferred, others } sin el dueño ni ciclos. */

@@ -3,6 +3,8 @@ import type { LaunchSpec } from "../../core/agents/group.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
 import { isAttachmentSource, type AgentProvider, type AgentRole, type AttachmentSource, type AttachmentType, type ChatAttachment, type ChatThread, type ProviderInfo } from "../../core/agents/chat.ts";
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
+import { ASSET_LIMITS, AssetError, VECTOR_DETAILS, type AssetProviderId, type AssetSize, type IconStyle, type VectorDetail } from "../../core/assets/assets.ts";
+import type { AssetRunRequest, AssetRunResult } from "./assetClient.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { boundEditOps } from "../../core/operations/instanceOps.ts";
@@ -44,7 +46,9 @@ type ServerMessage =
   | ({ type: "web:imported"; ref: string; ok: boolean; error?: unknown } & Record<string, unknown>)
   | ({ type: "library:list"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
   | ({ type: "library:done"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
-  | { type: "library:changed"; id?: unknown; docId?: unknown };
+  | { type: "library:changed"; id?: unknown; docId?: unknown }
+  | ({ type: AssetServerType } & Record<string, unknown>)
+  | ({ type: "assets:run"; reqId: number } & Record<string, unknown>);
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -381,6 +385,150 @@ export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) =
   };
 }
 
+
+// ── Assets con IA (spec 034 · T5) ─────────────────────────────────────────────────────────────────────
+
+/** Respuestas y difusiones `assets:*` que se reenvían tal cual a `state/assets.ts` (allí se validan campo a campo). */
+export type AssetServerType = "assets:status" | "assets:started" | "assets:done" | "assets:stockResults" | "assets:jobs";
+/** Lo que reciben los oyentes: los mensajes del servidor y dos avisos locales (conexión perdida, paso del worker). */
+export type AssetEvent =
+  | ({ type: AssetServerType } & Record<string, unknown>)
+  | { type: "assets:disconnected" }
+  | { type: "assets:localStep"; step: "model" | "running" | null };
+
+/** Orientaciones de Unsplash tal como las pide su API («Todas» = sin campo). */
+export type StockOrientation = "landscape" | "portrait" | "squarish";
+
+/** Mensajes del editor (§ Protocolo WS). El servidor firma «Tú» y no acepta más campos que estos. */
+export type AssetClientMessage =
+  | { type: "assets:status"; ref: string }
+  | { type: "assets:generate"; ref: string; prompt: string; provider: AssetProviderId; size: AssetSize; parentId?: string; replaceId?: string }
+  | { type: "assets:stockSearch"; ref: string; query: string; orientation?: StockOrientation; page: number }
+  | { type: "assets:stockInsert"; ref: string; photoId: string; parentId?: string }
+  | { type: "assets:icon"; ref: string; prompt: string; style: IconStyle; parentId?: string; threadId?: string; provider?: AgentProvider }
+  | { type: "assets:process"; ref: string; kind: "removeBackground" | "vectorize"; targetId: string; colors?: number; detail?: VectorDetail; smooth?: boolean }
+  | { type: "assets:cancel"; jobId: string };
+
+type AssetListener = (event: AssetEvent) => void;
+const assetListeners = new Set<AssetListener>();
+
+/** Suscripción a los `assets:*` (la usa `state/assets.ts`, que se registra al cargarse). */
+export function onAssetsMessage(listener: AssetListener): () => void {
+  assetListeners.add(listener);
+  return () => assetListeners.delete(listener);
+}
+
+function emitAssets(event: AssetEvent) {
+  for (const listener of assetListeners) listener(event);
+}
+
+const opt = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>
+  value === undefined ? {} : ({ [key]: value } as Record<K, V>);
+
+/** Construye el mensaje campo a campo (nada de lo que traiga el objeto de más sale por el socket). */
+export function assetWireMessage(m: AssetClientMessage): Record<string, unknown> {
+  switch (m.type) {
+    case "assets:status":
+      return { type: m.type, ref: m.ref };
+    case "assets:generate":
+      return { type: m.type, ref: m.ref, prompt: m.prompt, provider: m.provider, size: m.size, ...opt("parentId", m.parentId), ...opt("replaceId", m.replaceId) };
+    case "assets:stockSearch":
+      return { type: m.type, ref: m.ref, query: m.query, ...opt("orientation", m.orientation), page: m.page };
+    case "assets:stockInsert":
+      return { type: m.type, ref: m.ref, photoId: m.photoId, ...opt("parentId", m.parentId) };
+    case "assets:icon":
+      return { type: m.type, ref: m.ref, prompt: m.prompt, style: m.style, ...opt("parentId", m.parentId), ...opt("threadId", m.threadId), ...opt("provider", m.provider) };
+    case "assets:process":
+      return { type: m.type, ref: m.ref, kind: m.kind, targetId: m.targetId, ...opt("colors", m.colors), ...opt("detail", m.detail), ...opt("smooth", m.smooth) };
+    case "assets:cancel":
+      return { type: m.type, jobId: m.jobId };
+  }
+}
+
+/** Envía un `assets:*`. false si no hay conexión (el estado lo enseña como «Sin conexión»). */
+export function sendAssets(m: AssetClientMessage): boolean {
+  if (socket?.readyState !== WebSocket.OPEN) return false;
+  socket.send(JSON.stringify(assetWireMessage(m)));
+  return true;
+}
+
+export const newAssetRef = () => `as-${Math.random().toString(36).slice(2, 12)}`;
+
+// ── Puente `assets:run` (D15): el servidor pide quitar el fondo o vectorizar en el worker del editor ──
+
+type AssetRunner = (req: AssetRunRequest, o: { onStep?(s: "model" | "running"): void }) => Promise<AssetRunResult>;
+let assetRunner: AssetRunner | null = null;
+let assetRunBusy = false;
+const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** Base64 de como mucho 5 MB de imagen (el servidor ya lo acota; esto es la segunda capa). */
+const MAX_RUN_B64 = Math.ceil(ASSET_LIMITS.imageBytes / 3) * 4;
+const RUN_NAME_MAX = 60;
+
+/** Solo pruebas: sustituye a `runAsset` (el worker real no existe en Node). null vuelve al real. */
+export function setAssetRunnerForTests(fn: AssetRunner | null): void {
+  assetRunner = fn;
+  assetRunBusy = false;
+}
+
+export function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Petición del puente con forma comprobada, o el motivo del rechazo. */
+export function parseAssetRun(msg: Record<string, unknown>): AssetRunRequest | string {
+  if (typeof msg.image !== "string" || !msg.image || msg.image.length > MAX_RUN_B64 || msg.image.length % 4 !== 0 || !B64.test(msg.image)) {
+    return "la imagen no es válida";
+  }
+  const image = base64ToBytes(msg.image);
+  if (msg.kind === "removeBackground") return { kind: "removeBackground", image };
+  if (msg.kind !== "vectorize") return "tipo de proceso desconocido";
+  const colors = typeof msg.colors === "number" && Number.isInteger(msg.colors) && msg.colors >= 2 && msg.colors <= 16 ? msg.colors : VECTORIZE_DEFAULTS.colors;
+  const detail = VECTOR_DETAILS.find((d) => d === msg.detail) ?? VECTORIZE_DEFAULTS.detail;
+  const smooth = typeof msg.smooth === "boolean" ? msg.smooth : VECTORIZE_DEFAULTS.smooth;
+  const rawName = typeof msg.name === "string" ? msg.name.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim() : "";
+  const name = [...rawName].slice(0, RUN_NAME_MAX).join("") || "Imagen · vector";
+  return { kind: "vectorize", image, colors, detail, smooth, name };
+}
+
+/** `data` del `result`: la imagen vuelve en base64; el vector, como `NodeInput` (el servidor lo revalida). */
+export function assetRunData(r: AssetRunResult): Record<string, unknown> {
+  if (r.kind === "removeBackground") return { image: bytesToBase64(r.image), width: r.width, height: r.height };
+  return { node: r.node, paths: r.paths, points: r.points, trimmed: r.trimmed };
+}
+
+export const VECTORIZE_DEFAULTS: { colors: number; detail: VectorDetail; smooth: boolean } = { colors: 6, detail: "medium", smooth: true };
+
+function handleAssetRun(msg: { reqId: number } & Record<string, unknown>, ws: WebSocket) {
+  if (typeof msg.reqId !== "number") return;
+  const reply = (body: { ok: true; data: unknown } | { ok: false; error: string }) => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ...body }));
+  };
+  // Un proceso a la vez (el worker es uno): otro mientras tanto se rechaza con el código del catálogo.
+  if (assetRunBusy) return reply({ ok: false, error: "busy" });
+  const req = parseAssetRun(msg);
+  if (typeof req === "string") return reply({ ok: false, error: req });
+  assetRunBusy = true;
+  const run: Promise<AssetRunner> = assetRunner ? Promise.resolve(assetRunner) : import("./assetClient.ts").then((m) => m.runAsset);
+  run
+    .then((fn) => fn(req, { onStep: (step) => emitAssets({ type: "assets:localStep", step }) }))
+    .then(
+      (result) => reply({ ok: true, data: assetRunData(result) }),
+      (err: unknown) => reply({ ok: false, error: err instanceof AssetError ? err.code : "badImage" }),
+    )
+    .finally(() => {
+      assetRunBusy = false;
+      emitAssets({ type: "assets:localStep", step: null });
+    });
+}
 
 // ── Librerías compartidas (spec 032 · T4/T5) ─────────────────────────────────────────────────────────
 
@@ -867,6 +1015,8 @@ function rejectPending() {
   for (const ref of [...pendingLibraries.keys()]) {
     settleLibrary(ref, null, { ok: false, error: new LibraryRequestError(LIBRARY_LOST) });
   }
+  // Las generaciones viven en el servidor: al perder el socket no llegará su `assets:done` a este editor.
+  emitAssets({ type: "assets:disconnected" });
 }
 
 function openThread(threadId: string | undefined) {
@@ -1070,6 +1220,16 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       for (const listener of libraryChangedListeners) listener(id);
       return;
     }
+    case "assets:status":
+    case "assets:started":
+    case "assets:done":
+    case "assets:stockResults":
+    case "assets:jobs":
+      emitAssets(msg);
+      return;
+    case "assets:run":
+      handleAssetRun(msg, ws);
+      return;
     case "error":
       // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.
       if (pendingPage && typeof msg.message === "string" && msg.message.includes(`"${pendingPage.page}"`)) pendingPage = null;

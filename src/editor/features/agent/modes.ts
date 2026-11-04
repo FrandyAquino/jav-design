@@ -29,13 +29,27 @@ export function permissionMode(p: AgentPermissions): PermissionMode {
   return p.level === "documents" && p.export ? "full" : "edit";
 }
 
-/** Aplica un modo. Solo lectura apaga el plan: no hay cambios que aprobar. */
+/**
+ * Aplica un modo. Solo lectura apaga el plan (no hay cambios que aprobar) y el permiso «Imágenes con IA y fotos»
+ * (spec 034 · D12); los otros modos lo conservan.
+ */
 export function withMode(settings: AgentSettings, mode: PermissionMode): AgentSettings {
+  const assets = mode !== "read" && settings.permissions.assets === true;
   return {
     ...settings,
     plan: mode === "read" ? false : settings.plan,
-    permissions: { ...MODE_PERMISSIONS[mode] },
+    permissions: { ...MODE_PERMISSIONS[mode], ...(assets ? { assets: true } : {}) },
   };
+}
+
+/** ¿Se puede activar «Imágenes con IA y fotos»? En Solo lectura, no (D12). */
+export const canUseAssets = (settings: AgentSettings) => settings.permissions.level !== "read";
+
+/** Alterna «Imágenes con IA y fotos» (sin efecto en Solo lectura). Apagado = ausente, como lo guarda el núcleo. */
+export function toggleAssets(settings: AgentSettings): AgentSettings {
+  if (!canUseAssets(settings)) return settings;
+  const { assets, ...rest } = settings.permissions;
+  return { ...settings, permissions: assets === true ? rest : { ...rest, assets: true } };
 }
 
 /** ¿Se puede activar el modo plan con estos ajustes? */
@@ -47,7 +61,7 @@ export const planAllowed = (settings: AgentSettings, role: AgentRole) => role !=
 /**
  * Ajustes que salen hacia el servidor en `sendToAgent`. El plan guardado se conserva en las preferencias
  * (para cuando vuelvas a Editar o a un diseñador), pero solo se envía si el rol y el modo lo admiten.
- * Las imágenes remotas nunca salen activadas desde el compositor.
+ * Las imágenes remotas nunca salen activadas desde el compositor; «Imágenes con IA y fotos» (`assets`) sale tal cual.
  */
 export function settingsToSend(settings: AgentSettings, role: AgentRole): AgentSettings {
   return {

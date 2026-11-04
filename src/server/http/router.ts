@@ -7,6 +7,7 @@ import type { AccessPolicy } from "./access.ts";
 import { createAttachmentsHandler, isAttachmentRoute } from "./attachments.ts";
 import { createExportHandler } from "./exports.ts";
 import { createFontsHandler, isFontRoute } from "./fonts.ts";
+import { createModelsHandler, isModelRoute, type ModelStore } from "./models.ts";
 import { errorMessage, json, readBody } from "./respond.ts";
 import { securityHeaders, serveStatic } from "./static.ts";
 
@@ -17,17 +18,20 @@ interface Deps {
   attachments: AttachmentStore;
   /** Proxy y caché de Google Fonts (`/api/fonts/…`). */
   fonts: Pick<GoogleFontCache, "css" | "file">;
+  /** Modelo de «Quitar fondo» (spec 034 · S12). Sin él, `/api/models/…` da 404. */
+  models?: Pick<ModelStore, "read">;
   /** Carpeta del editor compilado (`dist/`). */
   dist: string;
   /** Se llama tras cada RPC que termina bien (presencia de agentes). */
   onRpc?: (method: string, params: Record<string, unknown>, result: unknown) => void;
 }
 
-/** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/fonts, /api/export, /api/health y el editor estático. */
-export function createHttpHandler({ access, rpc, store, attachments, fonts, dist, onRpc }: Deps) {
+/** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/fonts, /api/models, /api/export, /api/health y el editor estático. */
+export function createHttpHandler({ access, rpc, store, attachments, fonts, models, dist, onRpc }: Deps) {
   const handleAttachments = createAttachmentsHandler(attachments, access);
   const handleFonts = createFontsHandler(fonts, access);
   const handleExport = createExportHandler(rpc, store);
+  const handleModels = createModelsHandler(models ?? { read: async () => null });
 
   async function handleRpc(req: IncomingMessage, res: ServerResponse) {
     // Header propio: un sitio de otro origen no puede mandarlo sin preflight CORS.
@@ -60,6 +64,7 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, dist
       if (url.pathname === "/api/rpc" && req.method === "POST") return await handleRpc(req, res);
       if (isAttachmentRoute(req, url)) return await handleAttachments(req, res, url);
       if (isFontRoute(req, url)) return await handleFonts(req, res, url);
+      if (isModelRoute(req, url)) return await handleModels(req, res);
       if (url.pathname === "/api/export" && req.method === "GET") return await handleExport(res, url);
       if (url.pathname === "/api/health") return json(res, 200, await rpc.health({}));
       return await serveStatic(dist, req, res, url.pathname);

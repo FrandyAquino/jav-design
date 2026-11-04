@@ -243,20 +243,8 @@ export class DocStore extends EventEmitter {
     const info = await this.fileInfo(id);
     if (!info?.regular || info.size > maxBytes) return null;
     if (this.docs.has(id) || this.loading.has(id)) return this.get(id);
-    let raw: string;
-    try {
-      const handle = await open(this.path(id), fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
-      try {
-        const stats = await handle.stat();
-        if (!stats.isFile() || stats.size > maxBytes) return null;
-        raw = await handle.readFile("utf8");
-      } finally {
-        await handle.close();
-      }
-    } catch {
-      return null;
-    }
-    if (raw.length > maxBytes) return null;
+    const raw = await this.readRegularText(id, maxBytes);
+    if (raw === null) return null;
     // Otro `get` pudo cargarlo mientras tanto: manda el de memoria.
     if (this.docs.has(id)) return this.get(id);
     const doc = this.parseDocument(id, raw);
@@ -293,13 +281,37 @@ export class DocStore extends EventEmitter {
     while (evictable.length > READ_CACHE_LIMIT) this.docs.delete(evictable.shift()!);
   }
 
-  private async readDocument(id: string): Promise<JavDocument> {
-    let raw: string;
+  /** Lee el mismo descriptor que se valida, con tope incluso si el archivo crece durante la lectura. */
+  private async readRegularText(id: string, maxBytes: number): Promise<string | null> {
     try {
-      raw = await readFile(this.path(id), "utf8");
+      const info = await this.fileInfo(id);
+      if (!info?.regular || info.size > maxBytes) return null;
+      const handle = await open(this.path(id), fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > maxBytes) return null;
+        const chunks: Buffer[] = [];
+        let total = 0;
+        while (true) {
+          const buffer = Buffer.alloc(Math.min(64 * 1024, maxBytes - total + 1));
+          const { bytesRead } = await handle.read(buffer);
+          if (!bytesRead) break;
+          total += bytesRead;
+          if (total > maxBytes) return null;
+          chunks.push(buffer.subarray(0, bytesRead));
+        }
+        return Buffer.concat(chunks, total).toString("utf8");
+      } finally {
+        await handle.close();
+      }
     } catch {
-      throw new Error(`el documento "${id}" no existe; usa jav_list_documents`);
+      return null;
     }
+  }
+
+  private async readDocument(id: string): Promise<JavDocument> {
+    const raw = await this.readRegularText(id, this.maxFileBytes);
+    if (raw === null) throw new Error(`el documento "${id}" no existe o no es un archivo regular de tamaño permitido; usa jav_list_documents`);
     return this.parseDocument(id, raw);
   }
 

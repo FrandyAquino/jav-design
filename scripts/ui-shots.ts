@@ -472,6 +472,34 @@ const STATES: Record<string, ShotState> = {
       await p.eval(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="jav-dashboard"]'); const r = el?.getBoundingClientRect(); if (!r) return; for (const type of ["pointerdown", "pointerup"]) el.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + 20, clientY: r.top + 20, button: 0, pointerId: 1 })); })()`);
     },
   },
+  "code-icons-retry": {
+    about: "Código: fallo temporal de descarga de glifos, Reintentar y exportación recuperada",
+    run: async (p) => {
+      await p.send("Network.enable", {});
+      await p.send("Network.setBlockedURLs", { urls: ["*material.*.js"] });
+      await rpc("batch", { ops: [{ op: "insert", node: { id: "shot-code-retry", type: "frame", name: "Reintento", visible: false, width: 100, height: 100, children: [{ id: "shot-code-glyph", type: "icon", iconSet: "material", icon: "home", width: 24, height: 24 }] } }] });
+      await p.wait(300);
+      await selectLayer(p, "shot-code-retry");
+      await p.tab("Código");
+      for (let i = 0; i < 40; i++) {
+        if (await p.eval<boolean>(`[...document.querySelectorAll('button')].some((b) => b.textContent === 'Reintentar')`)) break;
+        await p.wait(100);
+      }
+      expect("code-icons-retry", await p.eval<boolean>(`[...document.querySelectorAll('button')].some((b) => b.textContent === 'Reintentar')`), "falta Reintentar tras fallar los glifos");
+      await p.send("Network.setBlockedURLs", { urls: [] });
+      await p.clickText("Reintentar");
+      for (let i = 0; i < 40; i++) {
+        if (await p.eval<boolean>(`!!document.querySelector('pre[aria-label^="Código:"]')`)) break;
+        await p.wait(100);
+      }
+      expect("code-icons-retry", await p.eval<boolean>(`!!document.querySelector('pre[aria-label^="Código:"]')`), "no se recuperó la exportación al reintentar");
+    },
+    after: async (p) => {
+      await p.send("Network.setBlockedURLs", { urls: [] });
+      await rpc("batch", { ops: [{ op: "delete", id: "shot-code-retry" }] });
+      await p.tab("Diseño");
+    },
+  },
   "slides-panel": {
     about: "Spec 029: pestaña Diapositivas del panel izquierdo (frames de primer nivel como diapositivas)",
     run: async (p) => void (await p.tab("Diapositivas")),
@@ -14068,6 +14096,27 @@ function states031(): Record<string, ShotState> {
       },
       after: closeVar,
     },
+    "component-props-switch": {
+      about: "Switch compacto de propiedad: clic y Espacio cambian el valor, con nombre accesible y foco",
+      run: async (p) => {
+        await seedVarFixture(p);
+        await selectLayer(p, VR_SET);
+        await p.tab("Diseño");
+        await scrollToSection(p, "Propiedades");
+        const selector = '[role="switch"][aria-label^="Valor por defecto"]';
+        const value = () => p.eval<string | null>(`document.querySelector(${JSON.stringify(selector)})?.getAttribute('aria-checked') ?? null`);
+        const before = await value();
+        expect("component-props-switch", before !== null, "falta switch accesible");
+        await p.click(selector);
+        await p.wait(250);
+        expect("component-props-switch", (await value()) !== before, "clic no alterna");
+        await p.eval(`document.querySelector(${JSON.stringify(selector)})?.focus()`);
+        await p.key(" ", "Space", 32);
+        await p.wait(250);
+        expect("component-props-switch", (await value()) === before, "Espacio no alterna");
+      },
+      after: closeVar,
+    },
     "component-props-define": {
       about: "Texto «Comprar» de «Botón md normal» → «Propiedad del componente» › «Texto» › «Nueva propiedad…»: un lote «Crear propiedad», `bind` en las cinco variantes y `Link2` en Capas",
       run: async (p) => {
@@ -14572,6 +14621,7 @@ function states033(): Record<string, ShotState> {
 }
 
 Object.assign(STATES, states033());
+Object.assign(STATES, states034());
 
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
@@ -14645,6 +14695,8 @@ const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-tex
 for (const s of SLOT_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of ["slot-inspector-component", "slot-layers"]) DIRTY.add(s);
 for (const s of VAR_KEEP_FOCUS) KEEP_FOCUS.add(s);
+// Spec 034: menús abiertos y diálogos con el campo enfocado.
+for (const s of ["assets-menu", "assets-menu-image", "assets-dialog-filled", "assets-icon-dialog"]) KEEP_FOCUS.add(s);
 for (const s of ["variants-layers", "variants-set-inspector"]) DIRTY.add(s);
 /** Estados que cambian la página activa: después se vuelve a la primera. */
 const MOVES_PAGE = new Set(["page-rename-error", "page-empty", "pages-many", "agent-empty-page-empty"]);
@@ -14815,15 +14867,38 @@ const fontsCache = join(tmp, "fonts");
   writeFileSync(join(fontsCache, "css", "roboto.css"), css, { mode: 0o600 });
   writeFileSync(join(fontsCache, "css", "roboto.preview.css"), css, { mode: 0o600 });
 }
+// Spec 034 (assets-*): proveedores falsos en 127.0.0.1 y, para assets-agent, un hilo de grupo y un Crítico juez.
+const ctx034: Ctx034 = { fake: null, origin: "", env: {}, mode: "full", restart: null };
+const env034: Record<string, string> = requested.some((s) => s.startsWith("assets-")) ? await setup034(ctx034, tmp) : {};
+if (requested.includes("assets-agent")) {
+  const file = join(docs, ".agents.json");
+  const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
+  const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;
+  const threads = JSON.parse(readFileSync(file, "utf8")) as unknown[];
+  threads.push(...threads034(docId));
+  writeFileSync(file, JSON.stringify(threads));
+}
 children.push(
   spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025 },
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025, ...env034 },
     stdio: "ignore",
     detached: true, // grupo propio: tsx lanza a node como hijo y hay que matar a los dos
   }),
 );
 await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado");
+// Spec 034: reinicio del servidor aislado con otro entorno de assets (estados sin proveedores o sin clave).
+ctx034.restart = async (extra) => {
+  killServer();
+  await until(async () => !(await fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false)), 10_000, "que se pare el servidor aislado");
+  children[0] = spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
+    cwd: ROOT,
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025, ...extra },
+    stdio: "ignore",
+    detached: true,
+  });
+  await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado reiniciado");
+};
 
 // Subida real del adjunto del hilo sembrado, como lo hace el editor (Origin + x-jav-client: editor).
 {
@@ -15613,4 +15688,783 @@ function seedLibraryThreads032(file: string) {
     },
   );
   writeFileSync(file, JSON.stringify(threads));
+}
+
+// ——— Spec 034 · Assets con IA (T6) ———
+// Proveedores falsos de `tests/server/assets/fakeProviders.ts` en 127.0.0.1 (nunca red real) detrás de un frente
+// propio que sirve PNG de verdad en `/photo-*` (miniaturas y fotos de Unsplash) y pasa todo lo demás tal cual al
+// falso (modos hostiles intactos). El servidor aislado recibe `JAV_IMAGE_LOCAL_URL` y `JAV_ASSETS_TEST_ORIGIN` con
+// ese origen, claves falsas y `JAV_MODELS_DIR` vacío. Los estados sin proveedores o sin clave reinician el servidor
+// aislado con otro entorno (`ensureMode034`). Solo declaraciones `function` (este bloque va tras el bucle principal).
+
+type Ctx034 = {
+  fake: import("../tests/server/assets/fakeProviders.ts").FakeProviders | null;
+  origin: string;
+  env: Record<string, string>;
+  mode: "full" | "none";
+  restart: ((extra: Record<string, string>) => Promise<void>) | null;
+};
+
+/** PNG RGBA real de W×H con el color de cada píxel de `px` (para miniaturas, fotos y la fixture de logo). */
+function png034(W: number, H: number, px: (x: number, y: number) => [number, number, number, number]): Buffer {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const v of b) c = table[(c ^ v) & 0xff]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(W, 0);
+  ihdr.writeUInt32BE(H, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const raw = Buffer.alloc((W * 4 + 1) * H);
+  for (let y = 0; y < H; y++) {
+    raw[y * (W * 4 + 1)] = 0;
+    for (let x = 0; x < W; x++) {
+      const [r, g, b, a] = px(x, y);
+      const o = y * (W * 4 + 1) + 1 + x * 4;
+      raw[o] = r;
+      raw[o + 1] = g;
+      raw[o + 2] = b;
+      raw[o + 3] = a;
+    }
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+function hex034(h: string): [number, number, number] {
+  return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+}
+function photoColors034(): string[] {
+  return ["#C9A27E", "#5B7F95", "#8DA47E", "#D6CFC4", "#3E4A61", "#B5654A", "#E2B84F", "#6E8B74", "#A9B8C9", "#7A5C4F", "#CFD8DC", "#4F6D7A", "#E8D5B7", "#2F3E46"];
+}
+function photographers034(): string[] {
+  return ["Lucía Marín", "Tomás Ibarra", "Aitana Roldán", "Bruno Salas", "Inés Vidal", "Mateo Cuesta", "Carla Ferrer de la Fuente Montalbán y Arriaga", "Diego Ríos", "Noa Expósito", "Hugo Lanza", "Elsa Pardo", "Iker Soto", "Vera Gil", "Pau Castell"];
+}
+function alts034(): string[] {
+  return ["Escritorio de madera con portátil", "Oficina luminosa con plantas", "Sala de reuniones vacía", "Taza de café junto a un cuaderno", "Equipo trabajando en una mesa larga", "Lámpara sobre un escritorio", "Estantería con libros", "Ventana con vistas a la ciudad", "Silla de oficina gris", "Pizarra con notas", "Pasillo de coworking", "Teclado y ratón", "Monitor con gráficos", "Recepción minimalista"];
+}
+
+/** Fotos del falso de Unsplash (14: 12 en la primera página y «Más resultados»). */
+function photos034() {
+  return photoColors034().map((color, i) => ({
+    id: `shot034-${i + 1}`,
+    width: i % 3 === 2 ? 3000 : 4000,
+    height: i % 3 === 1 ? 4000 : 3000,
+    name: photographers034()[i]!,
+    username: `fotografo_${i + 1}`,
+    color,
+    alt: alts034()[i]!,
+  }));
+}
+
+/** Foto del frente: degradado diagonal del color de la foto (determinista por su número). */
+function photoPng034(path: string): Buffer {
+  const n = Number(/^\/photo-shot034-(\d+)/.exec(path)?.[1] ?? 1);
+  const [r, g, b] = hex034(photoColors034()[(n - 1) % photoColors034().length]!);
+  const big = path.includes("-regular");
+  const W = big ? 640 : 200;
+  const H = big ? 480 : 150;
+  return png034(W, H, (x, y) => {
+    const t = (x / W + y / H) / 2;
+    const k = 0.75 + 0.5 * t;
+    return [Math.min(255, Math.round(r * k)), Math.min(255, Math.round(g * k)), Math.min(255, Math.round(b * k)), 255];
+  });
+}
+
+/** Imagen «generada» por los falsos: un paisaje sintético 1024 × 1024 (PNG real, el lienzo la pinta). */
+function generatedPng034(): Buffer {
+  return png034(1024, 1024, (x, y) => {
+    const sky = y < 620;
+    const sun = (x - 720) ** 2 + (y - 300) ** 2 < 110 ** 2;
+    if (sun) return [255, 214, 120, 255];
+    if (sky) return [Math.round(90 + (y / 620) * 120), Math.round(140 + (y / 620) * 70), 230, 255];
+    const hill = y > 620 + 60 * Math.sin(x / 140);
+    return hill ? [52, Math.round(110 + ((y - 620) / 404) * 40), 72, 255] : [120, 170, 110, 255];
+  });
+}
+
+/** Logo de 3 colores (blanco, azul y naranja) para vectorizar. */
+function logoPng034(): Buffer {
+  return png034(96, 96, (x, y) => {
+    if ((x - 48) ** 2 + (y - 48) ** 2 < 20 ** 2) return [255, 122, 69, 255];
+    if (x >= 16 && x < 80 && y >= 16 && y < 80) return [3, 98, 243, 255];
+    return [255, 255, 255, 255];
+  });
+}
+
+/** Arranca los falsos y su frente; devuelve el entorno del servidor aislado. Lo llama el arranque una vez. */
+async function setup034(ctx: Ctx034, base: string): Promise<Record<string, string>> {
+  const { startFakeProviders, FAKE_OPENAI_KEY, FAKE_UNSPLASH_KEY } = await import("../tests/server/assets/fakeProviders.ts");
+  const http = await import("node:http");
+  const fake = await startFakeProviders();
+  fake.photos = photos034();
+  fake.imageBytes = new Uint8Array(generatedPng034());
+  ctx.fake = fake;
+  const front = http.createServer((req, res) => {
+    const path = String(req.url ?? "/").split("?")[0]!;
+    res.on("error", () => {});
+    if (path.startsWith("/photo-shot034-") && (fake.modes.image ?? "ok") === "ok") {
+      fake.hits.push({ method: String(req.method), path: String(req.url), headers: req.headers, body: "" });
+      res.writeHead(200, { "content-type": "image/png" });
+      return void res.end(photoPng034(path));
+    }
+    const up = http.request({ host: "127.0.0.1", port: fake.port, method: req.method, path: req.url, headers: req.headers }, (r) => {
+      res.writeHead(r.statusCode ?? 502, r.headers);
+      r.pipe(res);
+      r.on("error", () => res.destroy());
+    });
+    up.on("error", () => res.destroy());
+    res.on("close", () => up.destroy());
+    req.pipe(up);
+  });
+  front.on("clientError", (_e, s) => s.destroy());
+  await new Promise<void>((r) => front.listen(0, "127.0.0.1", r));
+  front.unref();
+  const port = (front.address() as import("node:net").AddressInfo).port;
+  ctx.origin = `http://127.0.0.1:${port}`;
+  const models = join(base, "models034");
+  mkdirSync(models, { recursive: true, mode: 0o700 });
+  // Inferencia opcional con el modelo real, copiado al entorno aislado; nunca se descarga desde ui-shots.
+  const bgModel = flag("bg-model", "");
+  if (bgModel) {
+    const { U2NETP } = await import("../src/core/assets/matte.ts");
+    const bytes = readFileSync(bgModel);
+    if (bytes.length !== U2NETP.bytes || createHash("sha256").update(bytes).digest("hex") !== U2NETP.sha256) {
+      throw new Error("--bg-model no es el modelo U²-Netp fijado");
+    }
+    writeFileSync(join(models, U2NETP.file), bytes, { mode: 0o600 });
+  }
+  ctx.env = {
+    JAV_IMAGE_LOCAL_URL: ctx.origin,
+    JAV_ASSETS_TEST_ORIGIN: ctx.origin,
+    JAV_OPENAI_API_KEY: FAKE_OPENAI_KEY,
+    UNSPLASH_ACCESS_KEY: FAKE_UNSPLASH_KEY,
+    JAV_MODELS_DIR: models,
+  };
+  ctx.mode = "full";
+  return ctx.env;
+}
+
+/** Hilos para assets-agent: uno de grupo («Brezo · Diseñador», con zona) y un Crítico de variantes («Iris034»). */
+function threads034(docId: string): Record<string, unknown>[] {
+  return [
+    {
+      id: "shot034-zone", provider: "claude", model: "claude-sonnet-5-5", title: "Cabecera en su contenedor", agentName: "Brezo", status: "idle", sessions: {},
+      items: [{ id: 1, kind: "user", role: "designer", text: "Diseña la cabecera dentro de tu contenedor.", at: OLD_AT }],
+      group: { id: "gshot034", mode: "split", index: 0, size: 1, color: 2, zoneId: "shot034-zone-frame", docId, part: "Cabecera", zoneName: "Brezo · Cabecera", origin: "editor" },
+      createdAt: OLD_AT, updatedAt: OLD_AT,
+    },
+    {
+      id: "shot034-judge", provider: "claude", model: "claude-sonnet-5-5", title: "Crítico de variantes", agentName: "Iris034", status: "idle", sessions: {},
+      items: [{ id: 1, kind: "user", role: "critic", text: "Puntúa las variantes", at: OLD_AT }],
+      judge: { groupId: "gshot034", origin: "editor" }, createdAt: OLD_AT, updatedAt: OLD_AT,
+    },
+  ];
+}
+
+function states034(): Record<string, ShotState> {
+  const KEYS = () => [ctx034.env.JAV_OPENAI_API_KEY ?? "sk-fake-034", ctx034.env.UNSPLASH_ACCESS_KEY ?? "fake_unsplash_034"];
+  const CANARY = "CANARIO-034";
+  const RESULT_KEYS = new Set(["id", "name", "width", "height", "jobId", "warnings", "provider", "pixels", "attribution", "paths", "points"]);
+  const created: string[] = [];
+  const bodyText = (p: Page) => p.eval<string>(`document.body.innerText`);
+  const html = (p: Page) => p.eval<string>(`document.documentElement.outerHTML`);
+
+  /** Reinicia el servidor aislado con o sin proveedores (si hace falta) y espera a que el editor vuelva. */
+  async function ensureMode(p: Page, mode: "full" | "none") {
+    if (ctx034.mode === mode) return;
+    if (!ctx034.restart) throw new Error("el arranque no registró el reinicio del servidor");
+    // Sin proveedores: ni URL local ni claves (ausentes, no vacías); el origen de pruebas y la carpeta de modelos siguen.
+    const { JAV_IMAGE_LOCAL_URL: _l, JAV_OPENAI_API_KEY: _o, UNSPLASH_ACCESS_KEY: _u, ...bare } = ctx034.env;
+    await ctx034.restart(mode === "full" ? ctx034.env : bare);
+    ctx034.mode = mode;
+    await p.reload();
+    await p.wait(1500);
+    await p.tab("Diseño");
+  }
+
+  async function closeAll(p: Page) {
+    for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+    await p.move(4, 4);
+  }
+
+  async function openMenu(p: Page) {
+    await p.hover("[data-jav-assets-trigger]");
+    await p.wait(600);
+    if (!(await p.click("[data-jav-assets-trigger]"))) throw new Error("no encontré el botón «Insertar imagen»");
+    await p.wait(400);
+  }
+  const menuItems = (p: Page) =>
+    p.eval<{ text: string; disabled: boolean; tip: string }[]>(
+      `[...document.querySelectorAll('[role="menu"][aria-label="Insertar imagen"] [role="menuitem"]')].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "" }))`,
+    );
+  async function choose(p: Page, label: string) {
+    const ok = await p.eval<boolean>(
+      `(() => { const b = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (!b) return false; b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`,
+    );
+    if (!ok) throw new Error(`no encontré «${label}» en el menú`);
+    await p.wait(600);
+  }
+  async function openDialog(p: Page, label: string) {
+    await closeAll(p);
+    await openMenu(p);
+    await choose(p, label);
+  }
+  const dialog = (id: string) => `document.querySelector('[role="dialog"][aria-labelledby="${id}-title"]')`;
+  const setValue = (p: Page, id: string, value: string) =>
+    p.eval<boolean>(`(() => { const el = document.getElementById(${JSON.stringify(id)}); if (!el) return false; const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, "value").set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  const clickIn = (p: Page, root: string, text: string, role = "button") =>
+    p.eval<boolean>(`(() => { const d = ${root}; const b = d && [...d.querySelectorAll(${JSON.stringify(role === "radio" ? '[role="radio"]' : "button")})].find((x) => x.textContent.trim() === ${JSON.stringify(text)}); if (!b) return false; b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+  const placeholders = (p: Page) =>
+    p.eval<{ id: string; label: string; text: string; minimal: boolean; anim: string; status: string; w: number; h: number; inView: boolean; tag: string }[]>(
+      `[...document.querySelectorAll("[data-jav-asset-job]")].map((el) => { const r = el.getBoundingClientRect(); const sh = el.querySelector(".jav-asset-shimmer"); const vp = document.querySelector("[data-jav-world]")?.parentElement?.getBoundingClientRect(); return { id: el.getAttribute("data-jav-asset-job"), label: el.getAttribute("aria-label") ?? "", text: el.innerText.trim(), minimal: el.hasAttribute("data-minimal"), anim: sh ? getComputedStyle(sh).animationName : "", status: el.querySelector('[role="status"]')?.textContent ?? "", w: r.width, h: r.height, inView: !!vp && r.right > vp.left && r.left < vp.right && r.bottom > vp.top && r.top < vp.bottom, tag: el.previousElementSibling?.textContent ?? "" }; })`,
+    );
+  async function waitFor(p: Page, fn: () => Promise<boolean>, ms: number, what: string) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      if (await fn().catch(() => false)) return true;
+      await p.wait(200);
+    }
+    throw new Error(`tiempo agotado esperando ${what}`);
+  }
+  async function cancelAll(p: Page) {
+    for (let i = 0; i < 4; i++) {
+      const ok = await p.eval<boolean>(`(() => { const b = document.querySelector('[data-jav-asset-job] button[aria-label="Cancelar"]'); if (!b) return false; b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
+      if (!ok) break;
+      await p.wait(500);
+    }
+  }
+  async function startLocal(p: Page, prompt: string, delayMs: number, progress: number | null = 0.4) {
+    ctx034.fake!.reset();
+    ctx034.fake!.photos = photos034();
+    ctx034.fake!.imageBytes = new Uint8Array(generatedPng034());
+    ctx034.fake!.txt2imgDelayMs = delayMs;
+    if (progress === null) ctx034.fake!.modes = { progress: "notFound" };
+    else ctx034.fake!.progressValue = progress;
+    // Frame anfitrión seleccionado y encuadrado (⇧2): el resultado cae dentro, centrado (D14), a un zoom legible.
+    await closeAll(p);
+    await rpcBatch([{ op: "insert", node: { id: "shot034-host", type: "frame", name: "Portada", x: 56000, y: 52000, width: 1000, height: 640, fill: "#F4F1EC", children: [] } }]);
+    created.push("shot034-host");
+    await p.wait(300);
+    await selectLayer(p, "shot034-host");
+    await p.keyMod("@", "Digit2", 50, 8);
+    await p.wait(600);
+    await openMenu(p); // sin Escape: la selección (el frame) es el destino
+    await choose(p, "Generar imagen…");
+    if (!(await setValue(p, "asset-image-prompt", prompt))) throw new Error("no está el campo «Describe la imagen»");
+    await clickIn(p, dialog("asset-image"), "Local", "radio");
+    await p.wait(150);
+    if (!(await clickIn(p, dialog("asset-image"), "Generar"))) throw new Error("no encontré «Generar»");
+  }
+  const images = async () => (await rpc<{ results: { id: string; name?: string }[] }>("searchNodes", { query: "", type: "image", page: "*" })).results;
+  async function dropCreated() {
+    for (const id of created.splice(0)) await rpcBatch([{ op: "delete", id }]).catch(() => {});
+  }
+  async function after(p: Page) {
+    await cancelAll(p);
+    await closeAll(p);
+    await dropCreated();
+    const left = (await images()).filter((n) => n.name === "Imagen generada");
+    if (left.length) console.error(`assets: quedan imágenes generadas ${left.map((n) => n.id).join(", ")}`);
+    ctx034.fake?.reset();
+    if (ctx034.fake) {
+      ctx034.fake.photos = photos034();
+      ctx034.fake.imageBytes = new Uint8Array(generatedPng034());
+    }
+  }
+  /** Imagen sembrada por RPC en la raíz, en una zona libre del centro de la vista, seleccionada desde Capas. */
+  async function seedImage(p: Page, id: string, name: string, src: string, w: number, h: number) {
+    const s = await rpc<{ pages: { id: string; active?: boolean }[]; activePage?: string }>("getState", {});
+    void s;
+    await rpcBatch([{ op: "insert", node: { id, type: "image", name, src, x: 52000, y: 52000, width: w, height: h } }]);
+    created.push(id);
+    await p.wait(400);
+    await selectLayer(p, id);
+    await p.keyMod("@", "Digit2", 50, 8); // ⇧2: zoom a la selección
+    await p.wait(600);
+  }
+  const WATCH_WS = `(() => {
+    if (!WebSocket.prototype.__jav034) {
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (d) {
+        if (!this.__jav034Listen) {
+          this.__jav034Listen = true;
+          this.addEventListener("message", (e) => { const raw = String(e.data); if (raw.includes('"assets:')) (window.__jav034In ??= []).push(raw); });
+        }
+        return send.call(this, d);
+      };
+      WebSocket.prototype.__jav034 = true;
+    }
+    window.__jav034In = [];
+    return true;
+  })()`;
+  const takeWs = (p: Page) => p.eval<string[]>(`(() => { const o = window.__jav034In ?? []; window.__jav034In = []; return o; })()`);
+
+  return {
+    "assets-menu": {
+      about: "Barra › «Insertar imagen» abierto hacia arriba con «Generar imagen…», «Fotos de Unsplash…» y «Generar icono…» disponibles",
+      run: async (p) => {
+        const NAME = "assets-menu";
+        await ensureMode(p, "full");
+        await closeAll(p);
+        await openMenu(p);
+        const items = await menuItems(p);
+        expect(NAME, items.map((i) => i.text).join("|") === "Generar imagen…|Fotos de Unsplash…|Generar icono…", `opciones: ${JSON.stringify(items)}`);
+        expect(NAME, items.every((i) => !i.disabled), `alguna desactivada: ${JSON.stringify(items)}`);
+        notes[NAME] = items.map((i) => `${i.text}${i.tip ? ` (${i.tip})` : ""}`).join(" · ");
+      },
+      after: closeAll,
+    },
+    "assets-dialog-empty": {
+      about: "Sin proveedores (servidor reiniciado sin JAV_IMAGE_LOCAL_URL ni JAV_OPENAI_API_KEY): «Generar imagen» con el estado vacío de configuración",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-dialog-empty";
+        await ensureMode(p, "none");
+        await openDialog(p, "Generar imagen…");
+        await p.wait(600);
+        const text = await p.eval<string>(`${dialog("asset-image")}?.innerText ?? ""`);
+        expect(NAME, text.includes("Para generar imágenes, configura un proveedor en el servidor y reinicia Jav"), `cuerpo: ${text.slice(0, 300)}`);
+        expect(NAME, text.includes("JAV_IMAGE_LOCAL_URL=http://127.0.0.1:1234") && text.includes("JAV_OPENAI_API_KEY"), "faltan las variables");
+        expect(NAME, text.includes("Cerrar"), "sin primario «Cerrar»");
+        notes[NAME] = text.replace(/\s+/g, " ").slice(0, 240);
+      },
+      after: closeAll,
+    },
+    "assets-dialog-filled": {
+      about: "«Generar imagen» con Local y OpenAI configurados (falsos), prompt escrito y formato Horizontal (1216 × 832 px en Local)",
+      run: async (p) => {
+        const NAME = "assets-dialog-filled";
+        await ensureMode(p, "full");
+        await openDialog(p, "Generar imagen…");
+        await setValue(p, "asset-image-prompt", "Un escritorio de madera con una lámpara de latón, luz cálida de mañana entrando por la ventana, fotografía editorial");
+        await clickIn(p, dialog("asset-image"), "Local", "radio");
+        await clickIn(p, dialog("asset-image"), "Horizontal", "radio");
+        await p.wait(300);
+        const r = await p.eval<{ radios: { t: string; on: boolean; dis: boolean; tip: string }[]; note: string; primary: boolean }>(
+          `(() => { const d = ${dialog("asset-image")}; return { radios: [...d.querySelectorAll('[role="radio"]')].map((b) => ({ t: b.textContent.trim(), on: b.getAttribute("aria-checked") === "true", dis: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "" })), note: d.querySelector("#asset-image-note")?.textContent ?? "", primary: [...d.querySelectorAll("button")].some((b) => b.textContent.trim() === "Generar" && b.getAttribute("aria-disabled") !== "true") }; })()`,
+        );
+        const local = r.radios.find((x) => x.t === "Local");
+        const openai = r.radios.find((x) => x.t === "OpenAI");
+        const hz = r.radios.find((x) => x.t === "Horizontal");
+        expect(NAME, !!local && !local.dis && local.on && !!openai && !openai.dis, `proveedores: ${JSON.stringify(r.radios)}`);
+        expect(NAME, !!hz?.on && hz.tip === "1216 × 832 px", `Horizontal: ${JSON.stringify(hz)}`);
+        expect(NAME, r.note.startsWith("Se genera en tu equipo con el servidor de modelos de http://127.0.0.1:"), `nota: ${r.note}`);
+        expect(NAME, r.primary, "«Generar» no disponible");
+        await p.eval(`(document.getElementById("asset-image-prompt")?.focus(), true)`);
+        notes[NAME] = r.note;
+      },
+      after: closeAll,
+    },
+    "assets-placeholder": {
+      about: "Generación local en curso al 40 %: placeholder con borde discontinuo, brillo, icono, «Generando imagen…», barra y «40 %», revelado en la vista",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-placeholder";
+        await ensureMode(p, "full");
+        await startLocal(p, "Un faro al atardecer", 60_000, 0.4);
+        await waitFor(p, async () => (await placeholders(p)).some((x) => x.text.includes("40 %")), 8000, "el placeholder al 40 %");
+        await p.wait(600);
+        const [ph] = await placeholders(p);
+        expect(NAME, !!ph && ph.text.includes("Generando imagen…") && !ph.minimal, `placeholder: ${JSON.stringify(ph)}`);
+        expect(NAME, !!ph?.inView, "el placeholder no se reveló en la vista");
+        expect(NAME, ph?.anim === "asset-shimmer", `brillo: «${ph?.anim}»`);
+        expect(NAME, ph?.status === "Generando imagen, 40 %", `role=status: «${ph?.status}»`);
+        const dialogGone = await p.eval<boolean>(`!${dialog("asset-image")}`);
+        expect(NAME, dialogGone, "el diálogo no se cerró en el acto");
+        notes[NAME] = `${Math.round(ph?.w ?? 0)}×${Math.round(ph?.h ?? 0)} px en pantalla · «${ph?.label}» · status «${ph?.status}»`;
+      },
+      after: async (p) => {
+        await cancelAll(p);
+        await p.wait(600);
+        const left = await placeholders(p);
+        expect("assets-placeholder", left.length === 0, "cancelar no quitó el placeholder");
+        const announced = await p.eval<string>(`[...document.querySelectorAll('[role="status"][aria-live="polite"]')].map((x) => x.textContent).join(" | ")`);
+        expect("assets-placeholder", announced.includes("Generación cancelada"), `anuncio: ${announced}`);
+        await after(p);
+      },
+    },
+    "assets-placeholder-reduced": {
+      about: "El mismo placeholder con prefers-reduced-motion: sin brillo (animation none) ni transición de la barra; el Loader2 de modo mínimo seguiría girando",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-placeholder-reduced";
+        await ensureMode(p, "full");
+        await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+        await startLocal(p, "Un faro al atardecer", 60_000, 0.4);
+        await waitFor(p, async () => (await placeholders(p)).some((x) => x.text.includes("40 %")), 8000, "el placeholder al 40 %");
+        const r = await p.eval<{ anim: string; bar: string; box: string }>(
+          `(() => { const el = document.querySelector("[data-jav-asset-job]"); const sh = el?.querySelector(".jav-asset-shimmer"); const bar = el?.querySelector(".bg-accent"); return { anim: sh ? getComputedStyle(sh).animationName : "?", bar: bar ? getComputedStyle(bar).transitionProperty : "?", box: el ? getComputedStyle(el).animationName : "?" }; })()`,
+        );
+        expect(NAME, r.anim === "none" && r.box === "none", `animaciones con reduced motion: ${JSON.stringify(r)}`);
+        expect(NAME, r.bar === "none", `transición de la barra: ${r.bar}`);
+        notes[NAME] = JSON.stringify(r);
+      },
+      after: async (p) => {
+        await p.send("Emulation.setEmulatedMedia", { features: [] });
+        await after(p);
+      },
+    },
+    "assets-placeholder-agent": {
+      about: "Trabajo de un agente externo firmado «Brisa · Diseñador» (POST /api/rpc): etiqueta de color del agente sobre el placeholder; cancelado desde el botón",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-placeholder-agent";
+        await ensureMode(p, "full");
+        ctx034.fake!.reset();
+        ctx034.fake!.imageBytes = new Uint8Array(generatedPng034());
+        ctx034.fake!.txt2imgDelayMs = 60_000;
+        ctx034.fake!.progressValue = 0.7;
+        await closeAll(p);
+        // Dentro de un frame encuadrado: el trabajo de un agente no se revela solo (no lo pidió este editor).
+        await rpcBatch([{ op: "insert", node: { id: "shot034-host", type: "frame", name: "Portada", x: 56000, y: 52000, width: 1000, height: 640, fill: "#F4F1EC", children: [] } }]);
+        created.push("shot034-host");
+        await p.wait(300);
+        await selectLayer(p, "shot034-host");
+        await p.keyMod("@", "Digit2", 50, 8);
+        await p.wait(500);
+        await p.key("Escape", "Escape", 27);
+        const pending = rpc<Record<string, unknown>>("generateImage", { prompt: "Un faro al atardecer", provider: "local", parentId: "shot034-host", agent: "Brisa · Diseñador" }).then(
+          (r) => ({ ok: true, raw: JSON.stringify(r) }),
+          (e: Error) => ({ ok: false, raw: e.message }),
+        );
+        (ctx034 as Ctx034 & { pending?: Promise<{ ok: boolean; raw: string }> }).pending = pending;
+        await waitFor(p, async () => (await placeholders(p)).length > 0, 8000, "el placeholder del agente");
+        // El trabajo del agente no lo pidió este editor: no se revela solo; se encuadra a mano.
+        await p.eval(`(() => { const el = document.querySelector("[data-jav-asset-job]"); return !!el; })()`);
+        await p.wait(1500);
+        const [ph] = await placeholders(p);
+        expect(NAME, ph?.tag === "Brisa · Diseñador", `etiqueta: «${ph?.tag}»`);
+        expect(NAME, !!ph?.label.endsWith("· Brisa · Diseñador"), `aria-label: ${ph?.label}`);
+        notes[NAME] = `«${ph?.tag}» · ${ph?.text.replace(/\s+/g, " ")} · en vista: ${ph?.inView}`;
+      },
+      after: async (p) => {
+        await cancelAll(p);
+        const out = await (ctx034 as Ctx034 & { pending?: Promise<{ ok: boolean; raw: string }> }).pending;
+        expect("assets-placeholder-agent", !!out && !out.ok && out.raw.includes("cancelada"), `respuesta tras cancelar: ${out?.raw}`);
+        await after(p);
+      },
+    },
+    "assets-done": {
+      about: "Generación local terminada: la imagen queda en su sitio, seleccionada, en un lote «Generar imagen»; ⌘Z la quita entera (un paso)",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-done";
+        await ensureMode(p, "full");
+        const before = new Set((await images()).map((n) => n.id));
+        await startLocal(p, "Un faro al atardecer", 1500, 0.6);
+        await waitFor(p, async () => (await images()).some((n) => !before.has(n.id)), 15_000, "la imagen generada");
+        await p.wait(1200);
+        const added = (await images()).filter((n) => !before.has(n.id));
+        expect(NAME, added.length === 1 && added[0]!.name === "Imagen generada", `nuevas: ${JSON.stringify(added)}`);
+        const id = added[0]?.id ?? "";
+        if (id) created.push(id);
+        const selected = await p.eval<boolean>(`(() => { const b = document.querySelector('[data-jav-world] [data-jav-id="${id}"]'); const sel = [...document.querySelectorAll('[aria-selected="true"][data-layer-id]')].map((x) => x.getAttribute("data-layer-id")); return !!b && (sel.length === 0 || sel.includes("${id}")); })()`);
+        expect(NAME, selected, "la imagen no quedó pintada y seleccionada");
+        expect(NAME, (await placeholders(p)).length === 0, "el placeholder sigue tras terminar");
+        const announced = await p.eval<string>(`[...document.querySelectorAll('[role="status"][aria-live="polite"]')].map((x) => x.textContent).join(" | ")`);
+        expect(NAME, announced.includes("Imagen generada"), `anuncio: ${announced}`);
+        notes[NAME] = `${id} · anuncio «Imagen generada»`;
+      },
+      after: async (p) => {
+        const id = created[0];
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.keyMod("z", "KeyZ", 90, 4);
+        await p.wait(800);
+        const left = id ? (await images()).some((n) => n.id === id) : true;
+        expect("assets-done", !left, "⌘Z no quitó la imagen en un paso");
+        await after(p);
+      },
+    },
+    "assets-stock": {
+      about: "«Fotos de Unsplash» con «oficina» buscada: rejilla de 12 fotos (falsas, PNG locales), fotógrafo enlazado con UTM, pie «Fotos de Unsplash» y «Más resultados»",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-stock";
+        await ensureMode(p, "full");
+        await stockSearch(p);
+        const r = await stockInfo(p);
+        expect(NAME, r.cells === 12, `celdas: ${r.cells}`);
+        expect(NAME, r.links.length >= 12 && r.links.every((h) => h.includes("utm_source=jav_design&utm_medium=referral") && h.startsWith("https://unsplash.com/")), `enlaces: ${r.links.slice(0, 3).join(" ")}`);
+        expect(NAME, r.rel.every((x) => x.includes("noopener") && x.includes("noreferrer")), "enlaces sin rel noopener noreferrer");
+        expect(NAME, r.more, "falta «Más resultados»");
+        expect(NAME, r.thumbs >= 12, `miniaturas cargadas: ${r.thumbs}`);
+        notes[NAME] = `${r.cells} celdas · ${r.thumbs} miniaturas · scroll horizontal: ${r.hscroll}`;
+      },
+      after: closeAll,
+    },
+    "assets-stock-narrow": {
+      about: "La rejilla de Unsplash a 360 px de ancho: 2 columnas, sin scroll horizontal, nombre largo truncado",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-stock-narrow";
+        await ensureMode(p, "full");
+        await p.viewport(360, 760);
+        await stockSearch(p);
+        const r = await stockInfo(p);
+        expect(NAME, r.cols === 2, `columnas: ${r.cols}`);
+        expect(NAME, !r.hscroll, "scroll horizontal en el diálogo");
+        notes[NAME] = `${r.cols} columnas · ${r.cells} celdas`;
+      },
+      after: async (p) => {
+        await closeAll(p);
+        await p.viewport();
+      },
+    },
+    "assets-stock-nokey": {
+      about: "Sin UNSPLASH_ACCESS_KEY (servidor reiniciado sin proveedores): el diálogo explica cómo configurar la clave",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-stock-nokey";
+        await ensureMode(p, "none");
+        await openDialog(p, "Fotos de Unsplash…");
+        await p.wait(600);
+        const text = await p.eval<string>(`${dialog("asset-stock")}?.innerText ?? ""`);
+        expect(NAME, text.includes("Configura UNSPLASH_ACCESS_KEY en el servidor con la Access Key de tu app en unsplash.com/developers y reinicia Jav."), `cuerpo: ${text.slice(0, 300)}`);
+        notes[NAME] = text.replace(/\s+/g, " ").slice(0, 200);
+      },
+      after: closeAll,
+    },
+    "assets-icon-dialog": {
+      about: "«Generar icono» con «Cohete despegando» escrito, estilo Contorno y la nota de quién lo dibuja",
+      run: async (p) => {
+        const NAME = "assets-icon-dialog";
+        await ensureMode(p, "full");
+        await openDialog(p, "Generar icono…");
+        await setValue(p, "asset-icon-prompt", "Cohete despegando");
+        await p.wait(300);
+        const note = await p.eval<string>(`document.getElementById("asset-icon-note")?.textContent ?? ""`);
+        expect(NAME, /^Lo dibuja .+ \(.+\) en esta conversación y llega como vectores editables\.$|^Lo dibujará un agente nuevo \(.+\) y llega como vectores editables\.$/.test(note), `nota: «${note}»`);
+        await p.eval(`(document.getElementById("asset-icon-prompt")?.focus(), true)`);
+        notes[NAME] = note;
+      },
+      after: closeAll,
+    },
+    "assets-menu-image": {
+      about: "Menú contextual sobre una imagen guardada en Jav: tras «Recortar imagen», «Quitar fondo» desactivado con el motivo del modelo y «Vectorizar…» disponible",
+      run: async (p) => {
+        const NAME = "assets-menu-image";
+        await ensureMode(p, "full");
+        await closeAll(p);
+        await seedImage(p, "shot034-photo", "Foto de prueba", `data:image/png;base64,${photoPng034("/photo-shot034-2-regular").toString("base64")}`, 320, 240);
+        await openContext(p, "shot034-photo");
+        const items = await p.eval<{ t: string; dis: boolean; tip: string }[]>(
+          `[...document.querySelectorAll('[role="menu"][aria-label="Acciones de la selección"] [role="menuitem"]')].map((b) => ({ t: b.textContent.trim(), dis: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "" }))`,
+        );
+        const i = items.findIndex((x) => x.t.startsWith("Recortar imagen"));
+        const rb = items[i + 1];
+        const vz = items[i + 2];
+        expect(NAME, rb?.t === "Quitar fondo" && rb.dis && rb.tip === "Instala el modelo con npm run models:bg y recarga", `Quitar fondo: ${JSON.stringify(rb)}`);
+        expect(NAME, vz?.t === "Vectorizar…" && !vz.dis, `Vectorizar: ${JSON.stringify(vz)}`);
+        // Para la captura, el motivo visible como tooltip.
+        await p.hover(`[role="menu"] [data-tip="Instala el modelo con npm run models:bg y recarga"]`);
+        await p.wait(900);
+        notes[NAME] = `${rb?.t} (${rb?.tip}) · ${vz?.t}`;
+      },
+      after,
+    },
+    "assets-background": {
+      about: "Quitar fondo con U²-Netp real (--bg-model): worker WASM, alfa variable, misma capa y un deshacer; sin red externa durante la inferencia",
+      timeout: 90_000,
+      run: async (p) => {
+        if (!flag("bg-model", "")) throw new Error("assets-background requiere --bg-model <u2netp.onnx verificado>");
+        const NAME = "assets-background";
+        const id = "shot034-background";
+        await ensureMode(p, "full");
+        await closeAll(p);
+        const src = `data:image/png;base64,${logoPng034().toString("base64")}`;
+        await seedImage(p, id, "Logo con fondo", src, 192, 192);
+        const node = async () => (await rpc<{ nodes: { src?: string; type: string; width: number; height: number }[] }>("getNodes", { ids: [id], depth: 1 })).nodes[0]!;
+        const before = await node();
+        requests.length = 0;
+        await openContext(p, id);
+        await choose(p, "Quitar fondo");
+        await waitFor(p, async () => (await node()).src !== before.src, 65_000, "la imagen sin fondo del worker real");
+        const result = await node();
+        expect(NAME, result.type === "image" && result.width === before.width && result.height === before.height, "cambió la capa o su tamaño");
+        const alpha = await p.eval<{ min: number; max: number }>(`(async () => {
+          const img = new Image(); img.src = ${JSON.stringify(result.src)}; await img.decode();
+          const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+          const ctx = c.getContext("2d"); ctx.drawImage(img, 0, 0); const data = ctx.getImageData(0, 0, c.width, c.height).data;
+          let min = 255, max = 0; for (let i = 3; i < data.length; i += 4) { min = Math.min(min, data[i]); max = Math.max(max, data[i]); }
+          return { min, max };
+        })()`);
+        expect(NAME, alpha.min < 32 && alpha.max > 223, `alfa sin contraste: ${JSON.stringify(alpha)}`);
+        const outside = requests.filter((u) => !u.startsWith(`http://localhost:${PORT}`) && !u.startsWith(`http://127.0.0.1:${PORT}`) && !u.startsWith("data:") && !u.startsWith("blob:"));
+        expect(NAME, outside.length === 0, `peticiones externas: ${outside.join(" ")}`);
+        await rpc("undo", {});
+        expect(NAME, (await node()).src === before.src, "un deshacer no restauró la imagen original");
+        await rpc("redo", {});
+        expect(NAME, (await node()).src === result.src, "rehacer no recuperó el resultado");
+        await p.wait(600);
+        notes[NAME] = `U²-Netp real · alfa ${alpha.min}–${alpha.max} · deshacer/rehacer · ${outside.length} peticiones externas`;
+      },
+      after,
+    },
+    "assets-vectorize": {
+      about: "Vectorizar una fixture de logo de 3 colores en el worker real (3 colores, detalle Medio): frame «… · vector» con 3 trazados en el mismo sitio, sin peticiones fuera del servidor",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "assets-vectorize";
+        await ensureMode(p, "full");
+        await closeAll(p);
+        await seedImage(p, "shot034-logo", "Logo", `data:image/png;base64,${logoPng034().toString("base64")}`, 192, 192);
+        requests.length = 0;
+        await openContext(p, "shot034-logo");
+        await choose(p, "Vectorizar…");
+        const pop = `document.querySelector('[role="dialog"][aria-label="Vectorizar"]')`;
+        expect(NAME, await p.eval<boolean>(`!!${pop}`), "no se abrió «Vectorizar»");
+        await p.eval(`(() => { const d = ${pop}; const el = d?.querySelector("input"); if (!el) return false; el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "3"); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); d.querySelector('[role="radio"]')?.focus(); return true; })()`);
+        await p.wait(300);
+        const colors = await p.eval<string>(`${pop}?.querySelector("input")?.value ?? ""`);
+        if (!(await clickIn(p, pop, "Vectorizar"))) throw new Error("no encontré el botón «Vectorizar»");
+        await waitFor(p, async () => {
+          const n = (await rpc<{ nodes: { type?: string }[] }>("getNodes", { ids: ["shot034-logo"], depth: 1 })).nodes[0];
+          return n?.type === "frame";
+        }, 30_000, "el frame vectorizado");
+        await p.wait(800);
+        const n = (await rpc<{ nodes: { type?: string; name?: string; x?: number; y?: number; width?: number; children?: { type: string; fill?: unknown }[] }[] }>("getNodes", { ids: ["shot034-logo"], depth: 1 })).nodes[0]!;
+        const paths = (n.children ?? []).filter((c) => c.type === "path");
+        expect(NAME, n.name === "Logo · vector", `nombre: ${n.name}`);
+        expect(NAME, paths.length === 3, `trazados: ${paths.length} (colores pedidos: ${colors})`);
+        expect(NAME, n.x === 52000 && n.y === 52000 && n.width === 192, `sitio: ${n.x},${n.y} ${n.width}`);
+        const outside = requests.filter((u) => !u.startsWith(`http://localhost:${PORT}`) && !u.startsWith(`http://127.0.0.1:${PORT}`) && !u.startsWith("data:") && !u.startsWith("blob:"));
+        expect(NAME, outside.length === 0, `peticiones fuera del servidor: ${outside.slice(0, 5).join(" ")}`);
+        notes[NAME] = `${paths.length} trazados (${paths.map((c) => JSON.stringify(c.fill)).join(", ")}) · colores ${colors}`;
+      },
+      after,
+    },
+    "assets-hostile": {
+      about: "Falsos hostiles (redirección a 169.254.169.254, eco de la clave y CANARIO-034, SVG disfrazado de PNG, JSON enorme, Unsplash con eco): errores del catálogo; ni clave ni canario en el DOM, en los mensajes WS ni en el documento",
+      timeout: 150_000,
+      run: async (p) => {
+        const NAME = "assets-hostile";
+        await ensureMode(p, "full");
+        await closeAll(p);
+        await p.eval(WATCH_WS);
+        const before = new Set((await images()).map((n) => n.id));
+        const cases: { route: "txt2img" | "openai"; mode: string; provider: "Local" | "OpenAI"; want: string }[] = [
+          { route: "txt2img", mode: "redirectMeta", provider: "Local", want: "El proveedor respondió algo que Jav no acepta" },
+          { route: "openai", mode: "echo401", provider: "OpenAI", want: "rechazó la clave" },
+          { route: "txt2img", mode: "svgAsPng", provider: "Local", want: "no es una imagen PNG, JPEG, GIF o WebP válida" },
+          { route: "openai", mode: "hugeJson", provider: "OpenAI", want: "demasiado grande" },
+        ];
+        const seen: string[] = [];
+        for (const c of cases) {
+          ctx034.fake!.reset();
+          ctx034.fake!.modes = { [c.route]: c.mode } as never;
+          await openDialog(p, "Generar imagen…");
+          await setValue(p, "asset-image-prompt", `Prueba hostil ${c.mode}`);
+          await clickIn(p, dialog("asset-image"), c.provider, "radio");
+          await p.wait(150);
+          await clickIn(p, dialog("asset-image"), "Generar");
+          const got = await waitFor(p, async () => (await bodyText(p)).includes("No se pudo generar la imagen"), 30_000, `el error de ${c.mode}`).then(() => true, () => false);
+          const text = await bodyText(p);
+          const line = text.split("\n").find((l) => l.includes("No se pudo generar la imagen")) ?? "";
+          expect(NAME, got && line.toLowerCase().includes(c.want.toLowerCase()), `${c.mode}: «${line}»`);
+          seen.push(`${c.mode} → «${line}»`);
+          await p.eval(`[...document.querySelectorAll('[role="region"] button')].filter((b) => /Cerrar|Descartar/.test(b.getAttribute("aria-label") ?? "")).forEach((b) => b.click())`);
+          await p.wait(400);
+        }
+        // Unsplash con eco de la clave al buscar.
+        ctx034.fake!.reset();
+        ctx034.fake!.photos = photos034();
+        ctx034.fake!.modes = { search: "echo500" };
+        await openDialog(p, "Fotos de Unsplash…");
+        await setValue(p, "asset-stock-query", "oficina");
+        await p.eval(`(document.getElementById("asset-stock-query")?.form?.requestSubmit(), true)`);
+        await p.wait(2500);
+        const alert = await p.eval<string>(`${dialog("asset-stock")}?.querySelector('[role="alert"]')?.textContent ?? ""`);
+        expect(NAME, alert.startsWith("No se pudo buscar en Unsplash:"), `alerta de Unsplash: «${alert}»`);
+        seen.push(`unsplash echo500 → «${alert}»`);
+        const dom = await html(p);
+        const ws = (await takeWs(p)).join("\n");
+        const after1 = (await images()).filter((n) => !before.has(n.id));
+        const docRaw = JSON.stringify(await rpc("getNodes", { depth: 10 }));
+        for (const secret of [...KEYS(), CANARY]) {
+          expect(NAME, !dom.includes(secret), `«${secret.slice(0, 12)}…» en el DOM`);
+          expect(NAME, !ws.includes(secret), `«${secret.slice(0, 12)}…» en los mensajes WS`);
+          expect(NAME, !docRaw.includes(secret), `«${secret.slice(0, 12)}…» en el documento`);
+        }
+        expect(NAME, after1.length === 0, `entraron imágenes: ${JSON.stringify(after1)}`);
+        expect(NAME, ws.length > 0, "no se registró ningún mensaje assets:* del WS");
+        notes[NAME] = seen.join(" · ");
+      },
+      after,
+    },
+    "assets-agent": {
+      about: "POST /api/rpc: «Claude» (externo) genera con claves exactas de AssetResult; chat: true sin permiso, «Brezo · Diseñador» de grupo y el Crítico juez «Iris034» rechazados con sus mensajes",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "assets-agent";
+        await ensureMode(p, "full");
+        ctx034.fake!.reset();
+        ctx034.fake!.imageBytes = new Uint8Array(generatedPng034());
+        ctx034.fake!.txt2imgDelayMs = 300;
+        const call = (params: Record<string, unknown>) =>
+          rpc<Record<string, unknown>>("generateImage", params).then(
+            (r) => ({ ok: true as const, r, raw: JSON.stringify(r) }),
+            (e: Error) => ({ ok: false as const, r: null, raw: e.message }),
+          );
+        const ok = await call({ prompt: "Un faro al atardecer", provider: "local", agent: "Claude" });
+        expect(NAME, ok.ok, `Claude: ${ok.raw}`);
+        if (ok.ok) {
+          created.push(String(ok.r.id));
+          const extra = Object.keys(ok.r).filter((k) => !RESULT_KEYS.has(k));
+          expect(NAME, extra.length === 0, `claves de más: ${extra.join(",")}`);
+          expect(NAME, ["id", "name", "width", "height", "jobId", "warnings"].every((k) => k in ok.r), `faltan claves: ${Object.keys(ok.r).join(",")}`);
+          expect(NAME, !ok.raw.includes("faro"), "el prompt vuelve en la respuesta");
+        }
+        const chat = await call({ prompt: "x", agent: "Claude", chat: true });
+        const group = await call({ prompt: "x", agent: "Brezo · Diseñador" });
+        const judge = await call({ prompt: "x", agent: "Iris034 · Crítico" });
+        const bad = await call({ prompt: "\u0000".repeat(3), agent: "Iris034 · Crítico" });
+        expect(NAME, !chat.ok && chat.raw.includes("Este agente no tiene permiso para generar imágenes ni buscar fotos"), `chat: ${chat.raw}`);
+        expect(NAME, !group.ok && group.raw.includes("Los agentes en paralelo no pueden generar imágenes ni buscar fotos."), `grupo: ${group.raw}`);
+        expect(NAME, !judge.ok && judge.raw.includes("solo puede mirar"), `juez: ${judge.raw}`);
+        expect(NAME, !bad.ok && bad.raw.includes("solo puede mirar"), `la guarda va antes de validar: ${bad.raw}`);
+        notes[NAME] = `ok ${Object.keys(ok.r ?? {}).join(",")} · chat «${chat.raw}» · grupo «${group.raw}» · juez «${judge.raw}»`;
+        await p.wait(800);
+      },
+      after,
+    },
+  };
+
+  async function stockSearch(p: Page) {
+    ctx034.fake!.reset();
+    ctx034.fake!.photos = photos034();
+    await openDialog(p, "Fotos de Unsplash…");
+    await setValue(p, "asset-stock-query", "oficina");
+    await p.eval(`(document.getElementById("asset-stock-query")?.form?.requestSubmit(), true)`);
+    await waitFor(p, async () => (await p.eval<number>(`${dialog("asset-stock")}?.querySelectorAll('ul[aria-label="Fotos encontradas"] img').length ?? 0`)) >= 12, 15_000, "la rejilla de fotos");
+    await p.wait(800);
+  }
+  function stockInfo(p: Page) {
+    return p.eval<{ cells: number; thumbs: number; links: string[]; rel: string[]; more: boolean; cols: number; hscroll: boolean }>(`(() => {
+      const d = ${dialog("asset-stock")};
+      const ul = d?.querySelector('ul[aria-label="Fotos encontradas"]');
+      const imgs = [...(ul?.querySelectorAll("img") ?? [])];
+      const as = [...(ul?.querySelectorAll("a") ?? [])];
+      const cols = ul ? getComputedStyle(ul).gridTemplateColumns.split(" ").length : 0;
+      return { cells: ul?.querySelectorAll("li").length ?? 0, thumbs: imgs.filter((i) => i.complete && i.naturalWidth > 0).length, links: as.map((a) => a.href), rel: as.map((a) => a.rel), more: [...d.querySelectorAll("button")].some((b) => b.textContent.trim() === "Más resultados"), cols, hscroll: !!d && (d.scrollWidth > d.clientWidth + 1 || document.documentElement.scrollWidth > window.innerWidth + 1) };
+    })()`);
+  }
+  async function openContext(p: Page, id: string) {
+    await p.eval(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]'); const r = el?.getBoundingClientRect(); if (!r) return false; const x = r.left + r.width / 2, y = r.top + r.height / 2; document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); return true; })()`);
+    await p.wait(500);
+  }
 }

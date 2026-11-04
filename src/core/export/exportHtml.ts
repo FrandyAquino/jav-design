@@ -1,6 +1,6 @@
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { resolvePage } from "../model/pages.ts";
-import { expandInstance, resolveColor } from "../render/resolve.ts";
+import { expandInstance, resolveColor, resolveValue } from "../render/resolve.ts";
 import { commentSafe, isSafeHref } from "../model/safe.ts";
 import { cssText, DEFAULT_FONT, nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
@@ -141,14 +141,16 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     const inner = clamp ? `<span style="${escapeHtml(cssText(clamp))}">${text}</span>` : text;
     return `${omitted}${indent}${open}${inner}</${tag}>`;
   }
+  const resolvedIcon = concrete.type === "icon" ? resolveValue(doc, concrete.icon, own) : undefined;
+  const iconName = typeof resolvedIcon === "string" ? resolvedIcon : undefined;
   if (concrete.type === "icon" && iconSetOf(concrete) !== "lucide") {
     // Material y Phosphor (spec 033 · D9): `<svg>` en línea desde los datos, sin red.
-    const glyph = iconGlyphOf(icons, iconSetOf(concrete), concrete.icon);
+    const glyph = iconGlyphOf(icons, iconSetOf(concrete), iconName);
     return `${indent}<div style="${escapeHtml(style)}"${name}>${glyph ? inlineIconSvg(glyph) : ""}</div>`;
   }
   if (concrete.type === "icon") {
     // Lucide ignora nombres que no conoce y el icono quedaría vacío: siempre un canónico o el de reserva.
-    const icon = canonicalIcon(concrete.icon) ?? FALLBACK_ICON;
+    const icon = canonicalIcon(iconName) ?? FALLBACK_ICON;
     return `${indent}<div style="${escapeHtml(style)}"${name}><i data-lucide="${escapeHtml(icon)}" style="width:100%;height:100%"></i></div>`;
   }
   if (concrete.type === "path" || concrete.type === "polygon" || concrete.type === "star") {

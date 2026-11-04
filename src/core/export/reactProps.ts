@@ -121,9 +121,9 @@ function validDefault(doc: JavDocument, def: ComponentPropDef): boolean {
 const isComponent = (doc: JavDocument, id: unknown): id is string => typeof id === "string" && !!locate(doc, id)?.node.reusable;
 
 /** Componente por defecto de un intercambio, si se puede exportar (existe y no crea un ciclo con el dueño). */
-export function swapDefault(doc: JavDocument, ownerId: string, def: ComponentPropDef): string | null {
+export function swapDefault(doc: JavDocument, ownerId: string, def: ComponentPropDef, cycle = (owner: string, target: string) => swapCycle(doc, owner, target)): string | null {
   if (def.type !== "swap" || !isComponent(doc, def.default)) return null;
-  return swapCycle(doc, ownerId, def.default) ? null : def.default;
+  return cycle(ownerId, def.default) ? null : def.default;
 }
 
 /**
@@ -223,6 +223,7 @@ export function propAttrs(
   swapReady: ReadonlySet<string>,
   attr: (name: string, value: string) => string,
   fnOf: (compId: string) => string | null,
+  cycle = (owner: string, target: string) => swapCycle(doc, owner, target),
 ): string[] {
   const out: string[] = [];
   if (model.setId) {
@@ -244,7 +245,7 @@ export function propAttrs(
       if (text !== undefined) out.push(attr(def.id, text));
     } else if (def.type === "boolean") {
       if (typeof own === "boolean") out.push(`${def.id}={${own}}`);
-    } else if (swapReady.has(def.id) && isComponent(doc, own) && !swapCycle(doc, model.owner.id, own)) {
+    } else if (swapReady.has(def.id) && isComponent(doc, own) && !cycle(model.owner.id, own)) {
       const fn = fnOf(own);
       if (fn) out.push(`${def.id}={${fn}}`);
     }

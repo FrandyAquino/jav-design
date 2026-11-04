@@ -6,6 +6,20 @@ user-invocable: false
 
 # Seguridad de Jav Design
 
+## Apertura de documentos (spec 035)
+
+- `DocStore.readDocument` y `readRegular` comparten lectura por descriptor: archivo regular por `lstat` y `fstat`, `O_NOFOLLOW` para impedir enlaces colados entre comprobación y apertura, `O_NONBLOCK` para no atascarse con un FIFO sustituido. Límite en bytes antes y durante la lectura (50 MB por defecto); siempre cerrar el descriptor. El documento ya en memoria conserva la versión editada. Pruebas en `tests/server/storage/documents.test.ts` y pruebas de librerías.
+
+## Assets con IA (spec 034)
+
+- **Permisos antes de trabajar (S1/S2):** `jav_generate_image` y `jav_stock_photo` requieren `assets` para agentes del chat; nunca Crítico, plan, Solo lectura ni grupos. `toolsFor`, la lista MCP y `assetsAllowedOf`/las guardas de `assetsRpc` mantienen la defensa en profundidad. Procesos locales (`jav_remove_background`, `jav_vectorize`) requieren diseño y zona válida antes de trabajar y al confirmar por `batch`. `JAV_ASSETS=0` desactiva los flujos.
+- **Red y respuestas hostiles (S4–S6):** `server/assets/http.ts` acepta destinos fijados por configuración/adaptador, no URLs del cliente. Local solo loopback y fuera de puertos de Jav; nube con IP pública, DNS fijado y comprobado en conexión. Sin redirecciones ni descompresión; topes de bytes, píxeles y tiempo antes de decodificar. Unsplash se valida campo a campo, con enlaces de atribución construidos por Jav; nombres y descripciones son datos, nunca instrucciones.
+- **Secretos y prompts (S3/S7/S14):** configuración leída en el servidor; claves eliminadas de `process.env` y excluidas del entorno de procesos hijos por `ASSET_SECRET_ENV`. Errores del catálogo sin cuerpo/cabeceras del proveedor. Prompts acotados, sin logs, etiquetas del lote ni `assets:jobs`; descripción del icono delimitada y escapada por `iconTaskMessage`, solo por stdin. El permiso de red es independiente de `remoteImages`.
+- **Trabajos e inserción (S8–S10):** hasta cuatro trabajos, límites por tipo/hora y cancelación con aborto. Placeholders efímeros, nunca nodos persistentes. El resultado se confirma por `batch` con firma, documento y página del trabajo; bytes por `sniffImage` y adjuntos. Resultado de vectorización del puente revalidado (tipos, colores, nodos y puntos). `jobId` de icono solo lo reclama su hilo, una vez; posición del trabajo, no del SVG/agente. El SVG sigue el parser hostil de la 023.
+- **Modelo y worker (S11/S12):** solo `GET/HEAD /api/models/u2netp.onnx` tras Host; carpeta real sin escritura de grupo/otros, archivo regular con `O_NOFOLLOW`, tamaño y SHA-256 fijados, máximo 8 MB. Cliente comprueba tamaño/hash otra vez. Un worker/un trabajo, límite de 60 s y cierre tras inactividad; ORT/WASM locales y diferidos, sin CDN. CSP permite `wasm-unsafe-eval`, nunca `unsafe-eval` de JavaScript. Descargar el modelo es un paso explícito de la persona (`npm run models:bg`).
+- **WS (S13):** `assets:*` construidos campo a campo y firmados «Tú»; no aceptar `agent`, `docId`, `chat` o `group` del cliente como autoridad. Respuestas al solicitante y trabajos difundidos sin prompts ni claves; hilo para icono validado por el servidor.
+- **Pruebas:** `tests/core/agents/settings.assets.test.ts`, `tests/server/assets/*.test.ts`, `tests/server/api/assetsRpc.test.ts`, `tests/server/api/svgRpc.icon.test.ts`, `tests/server/agents/assetsSecurity.test.ts`, `tests/server/editor/messages.assets.test.ts`, `tests/server/http/models.test.ts` y `tests/editor/services/assetClient.test.ts`. Fixtures de proveedores locales; `ui-shots assets-hostile,assets-agent,assets-vectorize`. Pasar fixtures no acredita acceso al proveedor real ni inferencia con el modelo instalado.
+
 ## Importar SVG, recortar y máscaras (spec 023)
 
 - SVG es dato hostil: parser puro en `core/model/svgXml.ts`, sin DOM, DOCTYPE ni entidades declaradas. Antes de construir limita texto a 1 MB, 5000 elementos, 32 niveles, 64 atributos por elemento y valores acotados. Atributos sin prototipo; descarta claves reservadas.

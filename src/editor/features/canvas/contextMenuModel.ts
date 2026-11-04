@@ -65,7 +65,12 @@ export type MenuAction =
   | "copyHtml"
   | "requestVariants"
   | "pickVariant"
-  | "askAgent";
+  | "askAgent"
+  | "generateImage"
+  | "stockPhotos"
+  | "generateIcon"
+  | "removeBackground"
+  | "vectorize";
 
 /** Tipos con puntos editables (los paramétricos se convierten en trazado al primer cambio). */
 const VECTORIZABLE: ReadonlySet<string> = new Set(["rect", "ellipse", "polygon", "star", "path"]);
@@ -78,6 +83,40 @@ export interface MenuItem {
   /** Por qué no se puede, si no se puede (se ve como tooltip de la opción desactivada). */
   disabled?: string;
   danger?: boolean;
+  /** Pista de una opción que sí se puede usar (p. ej. «Configura un proveedor…»: abre el diálogo que lo explica). */
+  tip?: string;
+}
+
+/**
+ * Assets con IA (spec 034 · T6): motivos ya calculados por `assetsModel` (`insertMenuOptions`, `processReasons`).
+ * Sin esto (pruebas antiguas, Capas sin estado de assets) el menú no ofrece las entradas.
+ */
+export interface AssetMenuInput {
+  insert: Record<"image" | "stock" | "icon", { blocked: string | null; hint: string | null }>;
+  process: (id: string) => { removeBackground: string | null; vectorize: string | null };
+}
+
+const INSERT_ITEMS: { id: "image" | "stock" | "icon"; action: MenuAction; label: string }[] = [
+  { id: "image", action: "generateImage", label: "Generar imagen…" },
+  { id: "stock", action: "stockPhotos", label: "Fotos de Unsplash…" },
+  { id: "icon", action: "generateIcon", label: "Generar icono…" },
+];
+
+/** «Generar imagen…», «Fotos de Unsplash…», «Generar icono…» del lienzo vacío. */
+export function assetInsertItems(a: AssetMenuInput): MenuItem[] {
+  return INSERT_ITEMS.map((i) => {
+    const o = a.insert[i.id];
+    return { action: i.action, label: i.label, ...(o.blocked ? { disabled: o.blocked } : o.hint ? { tip: o.hint } : {}) };
+  });
+}
+
+/** «Quitar fondo» y «Vectorizar…» sobre una sola imagen. */
+export function assetProcessItems(a: AssetMenuInput, id: string): MenuItem[] {
+  const r = a.process(id);
+  return [
+    { action: "removeBackground", label: "Quitar fondo", ...(r.removeBackground ? { disabled: r.removeBackground } : {}) },
+    { action: "vectorize", label: "Vectorizar…", ...(r.vectorize ? { disabled: r.vectorize } : {}) },
+  ];
 }
 
 /**
@@ -92,10 +131,12 @@ export function buildMenu(
   threads: Record<string, ChatThread> = {},
   docId?: string,
   linkStatus: (libraryId: string) => LinkStatus | null = knownLinkState,
+  assets?: AssetMenuInput,
 ): MenuItem[][] {
   if (selection.length === 0) {
     return [
       [{ action: "paste", label: "Pegar", keys: "Meta+V" }, { action: "selectAll", label: "Seleccionar todo", keys: "Meta+A" }],
+      ...(assets ? [assetInsertItems(assets)] : []),
       [
         { action: "fit", label: "Ajustar a pantalla", keys: "Shift+1" },
         { action: "togglePanels", label: panels ? "Ocultar paneles" : "Mostrar paneles", keys: "Meta+\\" },
@@ -163,6 +204,8 @@ export function buildMenu(
   }
   // Recortar (spec 023 · D11): solo con una imagen; sin poder, el motivo en la opción.
   if (node?.type === "image") vector.push({ action: "crop", label: "Recortar imagen", keys: "Enter", disabled: cropProblem(doc, node.id) ?? undefined });
+  // Spec 034: tras «Recortar imagen», con sus motivos (modelo, imagen remota, librería, otra en curso).
+  if (node?.type === "image" && assets) vector.push(...assetProcessItems(assets, node.id));
   if (selection.length >= 2) {
     const problem = booleanProblem(doc, selection) ?? undefined;
     vector.push(

@@ -364,17 +364,18 @@ export function SelectInput<T extends string>({
  * a la derecha. Clic, Espacio o Enter alternan. `tip` explica qué hace (la capa lo enlaza como descripción).
  * La fila sobresale 6 px por cada lado (con el mismo padding) para que el anillo de foco no pegue al texto ni a la pista.
  */
-export function Switch({ label, checked, onChange, tip }: { label: string; checked: boolean; onChange: (v: boolean) => void; tip?: string }) {
+export function Switch({ label, checked, onChange, tip, compact = false }: { label: string; checked: boolean; onChange: (v: boolean) => void; tip?: string; compact?: boolean }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      data-tip={tip}
+      aria-label={compact ? label : undefined}
+      data-tip={tip ?? (compact ? label : undefined)}
       onClick={() => onChange(!checked)}
-      className="group -mx-1.5 flex h-7 items-center justify-between gap-3 self-stretch rounded-md px-1.5 text-left text-[12px] text-muted transition-colors duration-150 hover:text-fg motion-reduce:transition-none"
+      className={compact ? "group grid h-7 shrink-0 place-items-center rounded-md px-1 focus-visible:outline-2 focus-visible:outline-accent" : "group -mx-1.5 flex h-7 items-center justify-between gap-3 self-stretch rounded-md px-1.5 text-left text-[12px] text-muted transition-colors duration-150 hover:text-fg motion-reduce:transition-none"}
     >
-      <span className="min-w-0 truncate">{label}</span>
+      {!compact && <span className="min-w-0 truncate">{label}</span>}
       <span
         aria-hidden
         className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 motion-reduce:transition-none ${

@@ -14,6 +14,11 @@ export interface AgentPermissions {
   export: boolean;
   /** Usar imágenes y variables con URL remota (abre un canal de salida de datos: desactivado por defecto). */
   remoteImages: boolean;
+  /**
+   * Spec 034 · D12: generar imágenes y buscar fotos con los proveedores del servidor (su texto sale hacia ellos).
+   * Ausente = false; `parseSettings` solo lo escribe cuando es true (hilos y ajustes antiguos no cambian).
+   */
+  assets?: boolean;
 }
 
 export interface AgentSettings {
@@ -125,7 +130,7 @@ export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel
     model,
     effort,
     plan: input.plan === true,
-    permissions: { level, export: p.export === true, remoteImages: p.remoteImages === true },
+    permissions: { level, export: p.export === true, remoteImages: p.remoteImages === true, ...(p.assets === true ? { assets: true } : {}) },
     budgetUsd,
   };
 }
@@ -162,6 +167,9 @@ const DESIGN_TOOLS = [
   "jav_undo",
   "jav_library",
   "jav_copy_nodes",
+  // Spec 034 · D12: sin red (el editor procesa en local) y escriben por `batch`; también en grupo, con zona.
+  "jav_remove_background",
+  "jav_vectorize",
 ];
 const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];
 // `jav_export_image` (spec 027 · D6) y `jav_export_presentation` (spec 029) escriben a disco aunque sea dentro del
@@ -184,6 +192,13 @@ export const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_a
 export const WEB_TOOLS = ["jav_import_web"] as const;
 
 /**
+ * Generar imágenes y fotos de stock (spec 034 · D12, S1, S14): salen a la red con destinos fijos (proveedor local,
+ * OpenAI, Unsplash). Solo con `permissions.assets`, nivel distinto de `read`, nunca al Crítico ni en plan ni en
+ * grupo (también en `GROUP_DENIED`). El RPC lo repite con `assetsAllowedOf`.
+ */
+export const ASSET_NET_TOOLS = ["jav_generate_image", "jav_stock_photo"] as const;
+
+/**
  * Lo que un agente en paralelo no recibe (spec 021 · D5), porque afecta a lo que es de todos:
  * - `jav_undo`: el historial es compartido (desharía el trabajo de otro agente o de la persona).
  * - `jav_import_kit`: añade componentes y variables globales de golpe.
@@ -195,7 +210,8 @@ export const WEB_TOOLS = ["jav_import_web"] as const;
  *   entera y variables poseídas, fuera de cualquier zona (el RPC lo rechaza también con zona). Sí recibe
  *   `jav_copy_nodes`, que va por `batch` (zona y «variables solo nuevas»).
  */
-const GROUP_DENIED = new Set(["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style", "jav_library"]);
+// Spec 034 · D12: las de red (`ASSET_NET_TOOLS`) tampoco; segunda capa además de `toolsFor`.
+const GROUP_DENIED = new Set(["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style", "jav_library", ...ASSET_NET_TOOLS]);
 
 /**
  * Herramientas que recibe un turno. El Crítico y los turnos de plan solo leen, sean cuales sean los permisos.
@@ -206,6 +222,7 @@ export function toolsFor(permissions: AgentPermissions, role: AgentRole, plannin
   const tools = [...READ_TOOLS, ...DESIGN_TOOLS];
   if (permissions.level === "documents") tools.push(...DOCUMENT_TOOLS);
   if (permissions.export) tools.push(...EXPORT_TOOLS);
+  if (permissions.assets === true && !grouped) tools.push(...ASSET_NET_TOOLS);
   return grouped ? tools.filter((t) => !GROUP_DENIED.has(t)) : tools;
 }
 
@@ -216,9 +233,11 @@ export function toolsFor(permissions: AgentPermissions, role: AgentRole, plannin
  */
 export function groupSettings(settings: AgentSettings): AgentSettings {
   if (settings.permissions.level === "read") throw new Error("Con Solo lectura los agentes no pueden diseñar; elige Editar.");
+  // Spec 034 · D12: un agente en paralelo nunca sale a la red (sin `assets`, que ausente es false).
+  const { assets: _assets, ...permissions } = settings.permissions;
   return {
     ...settings,
     plan: false,
-    permissions: { ...settings.permissions, level: "design" },
+    permissions: { ...permissions, level: "design" },
   };
 }

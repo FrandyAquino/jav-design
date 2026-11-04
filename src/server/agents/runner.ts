@@ -21,6 +21,7 @@ import {
   type ProviderInfo,
   type QueuedMessage,
 } from "../../core/agents/chat.ts";
+import { ASSET_SECRET_ENV } from "../assets/providers.ts";
 import { ATTACHMENT_MIME } from "../storage/attachments.ts";
 import { buildClaudeArgs, buildCodexArgs, findBinary, type McpLaunch, type TurnArgsInput } from "./cli.ts";
 import * as groups from "./groupThreads.ts";
@@ -85,6 +86,22 @@ interface RunOptions {
   interrupted?: boolean;
 }
 
+/**
+ * Entorno de los procesos de Claude/Codex: el del servidor sin lo que solo necesita el MCP (`ELECTRON_RUN_AS_NODE`,
+ * `JAV_INSTANCE_ID`) ni las claves de assets (spec 034 · D6, S3). Defensa en profundidad: `main.ts` ya las borra de
+ * `process.env` al arrancar, pero la shell de Codex puede leer su entorno y no deben llegar nunca.
+ */
+export function agentProcessEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { ELECTRON_RUN_AS_NODE: _runAsNode, JAV_INSTANCE_ID: _instance, ...env } = source;
+  for (const k of ASSET_SECRET_ENV) delete env[k];
+  return env;
+}
+
+/** Borra las claves de assets del entorno (en el sitio). `main.ts` lo llama justo después de `readAssetConfig`. */
+export function scrubSecretEnv(env: NodeJS.ProcessEnv): void {
+  for (const k of ASSET_SECRET_ENV) delete env[k];
+}
+
 export interface AgentRunnerOptions {
   port: number;
   mcp: McpLaunch;
@@ -106,6 +123,8 @@ export class AgentRunner extends EventEmitter {
   threads = new Map<string, Thread>();
   /** Turnos de plan en curso (solo lectura): al terminar quedan esperando aprobación. */
   private planning = new Set<string>();
+  /** Rol del turno en curso por hilo (spec 034 · D12: `assetsAllowedOf` mira el turno, no el hilo). */
+  private turnRoles = new Map<string, AgentRole>();
   private procs = new Map<string, ChildProcess>();
   private plans = new Map<string, ReviewPlan>();
   /** Parada pedida para el turno en curso; la consume el cierre del proceso o, entre turnos de la cadena, `turn`. */
@@ -372,6 +391,24 @@ export class AgentRunner extends EventEmitter {
     return groups.readOnlyOf(this.threads.values(), agent);
   }
 
+  /**
+   * Spec 034 · D12: true si la firma es de un hilo del chat ahora en un turno de Diseñador (no de plan), sin grupo ni
+   * juez, con «Imágenes con IA y fotos» y nivel distinto de Solo lectura. El RPC de assets lo exige al chat.
+   */
+  assetsAllowedOf(agent: string): boolean {
+    return groups.assetsAllowedOf(this.threads.values(), (id) => this.turnOf(id), agent);
+  }
+
+  /** Hilo del chat de una firma (encargos de icono, spec 034 · D7); null si no hay uno único. */
+  threadIdOf(agent: string): string | null {
+    return groups.threadIdOf(this.threads.values(), agent);
+  }
+
+  private turnOf(threadId: string): { role: AgentRole; planning: boolean } | null {
+    const role = this.turnRoles.get(threadId);
+    return role ? { role, planning: this.planning.has(threadId) } : null;
+  }
+
   /** Hilos de grupo y jueces trabajando ahora (editor + MCP), para el tope de `MAX_RUNNING_GROUP_AGENTS`. */
   runningGrouped(): number {
     return groups.runningGrouped(this.threads.values());
@@ -537,6 +574,7 @@ export class AgentRunner extends EventEmitter {
     this.planSkills.delete(threadId);
     this.opts.checkpoints?.forget(threadId);
     this.threads.delete(threadId);
+    this.turnRoles.delete(threadId);
     this.emit("removed", threadId);
     this.scheduleSave();
     this.scheduleGc();
@@ -577,6 +615,7 @@ export class AgentRunner extends EventEmitter {
         : buildCodexArgs({ ...input, images: images.map((i) => i.path) });
     if (planning) this.planning.add(thread.id);
     else this.planning.delete(thread.id);
+    this.turnRoles.set(thread.id, role);
     thread.status = "running";
     this.launch(thread, role, bin, args, stdin);
     this.touch(thread);
@@ -613,9 +652,8 @@ export class AgentRunner extends EventEmitter {
   protected launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string) {
     // Un estado por proceso (ids de mensaje ya contados para el uso).
     const apply = streamApplier(thread.provider);
-    // Sin ELECTRON_RUN_AS_NODE (lo hereda el servidor dentro de la app de escritorio): solo lo necesita el MCP.
-    const { ELECTRON_RUN_AS_NODE: _runAsNode, JAV_INSTANCE_ID: _instance, ...env } = process.env;
-    const proc = spawn(bin, args, { cwd: this.workdir, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    // Sin ELECTRON_RUN_AS_NODE (lo hereda el servidor dentro de la app de escritorio) ni claves de assets (D6).
+    const proc = spawn(bin, args, { cwd: this.workdir, env: agentProcessEnv(process.env), detached: true, stdio: ["pipe", "pipe", "pipe"] });
     this.procs.set(thread.id, proc);
     proc.stdin.end(stdin);
     let stderr = "";
@@ -698,6 +736,7 @@ export class AgentRunner extends EventEmitter {
     this.procs.delete(thread.id);
     this.stopped.delete(thread.id);
     thread.status = failed ? "error" : "idle";
+    this.turnRoles.delete(thread.id);
     closeCheckpoint(this.opts.checkpoints, thread);
     const redirect = this.interrupting.get(thread.id);
     this.interrupting.delete(thread.id);
@@ -710,6 +749,8 @@ export class AgentRunner extends EventEmitter {
     }
     if (failed || stopped) pauseQueue(thread);
     this.touch(thread);
+    // Spec 034 · D7: fin del encargo (no de un turno intermedio ni de una interrupción) → `jobs.threadSettled`.
+    this.emit("settled", thread.id);
     if (this.threads.get(thread.id) === thread && !failed && !stopped) void this.drain(thread);
   }
 

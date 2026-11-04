@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import {
   addAutoLayout,
   arrange,
@@ -24,7 +24,19 @@ import {
   ungroup,
   zoomToSelection,
 } from "../../state/actions.ts";
-import { buildMenu, type MenuAction } from "./contextMenuModel.ts";
+import { buildMenu, type AssetMenuInput, type MenuAction } from "./contextMenuModel.ts";
+import {
+  busySlots,
+  ensureAssetStatus,
+  getAssets,
+  openGenerateImage,
+  openIconDialog,
+  openStockPhotos,
+  openVectorize,
+  startRemoveBackground,
+  subscribeAssets,
+} from "../../state/assets.ts";
+import { insertMenuOptions, processReasons } from "../assets/assetsModel.ts";
 import { requestVariants } from "../agent/variantsIntent.ts";
 import { pickCurrentVariant } from "./pickVariantAction.ts";
 import { convertToSlot, removeSlot } from "../../state/slotActions.ts";
@@ -40,6 +52,13 @@ import { useEditor } from "../../state/store.ts";
 import { openLibrarySourceOfSelection } from "../../state/libraries.ts";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { hideTooltip } from "../../ui/Tooltip.tsx";
+
+/** Dónde se abrió el menú (coordenadas de ventana): «Vectorizar…» ancla ahí su popover. */
+let menuAt: { x: number; y: number } | null = null;
+const selectedOne = () => {
+  const sel = useEditor.getState().selection;
+  return sel.length === 1 ? sel[0]! : null;
+};
 
 const RUN: Record<MenuAction, () => void> = {
   copy: () => void copySelection(false),
@@ -100,6 +119,18 @@ const RUN: Record<MenuAction, () => void> = {
     requestVariants();
   },
   pickVariant: () => void pickCurrentVariant(),
+  // Spec 034: abren los diálogos de `state/assets.ts` (T5); el foco vuelve a lo que estaba activo.
+  generateImage: () => openGenerateImage(null),
+  stockPhotos: () => openStockPhotos(null),
+  generateIcon: () => openIconDialog(null),
+  removeBackground: () => {
+    const id = selectedOne();
+    if (id) startRemoveBackground(id);
+  },
+  vectorize: () => {
+    const id = selectedOne();
+    if (id) openVectorize(id, menuAt, null);
+  },
 };
 
 const MARGIN = 8;
@@ -115,6 +146,9 @@ export function ContextMenu() {
   const panels = useEditor((s) => s.panels);
   const threads = useEditor((s) => s.threads);
   const docId = useEditor((s) => s.docId);
+  const connected = useEditor((s) => s.connected);
+  const agentsInstalled = useEditor((s) => s.providers.some((p) => p.available));
+  const assetsState = useSyncExternalStore(subscribeAssets, getAssets);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -140,6 +174,7 @@ export function ContextMenu() {
   useEffect(() => {
     if (!menu) return;
     hideTooltip();
+    ensureAssetStatus();
     returnFocus.current = menu.keyboard && document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const items = () => [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
     // Con teclado el foco va a la primera opción; con ratón al menú, así las flechas funcionan sin resaltar nada.
@@ -169,7 +204,12 @@ export function ContextMenu() {
 
   if (!menu || !doc) return null;
   const mac = isMac();
-  const sections = buildMenu(doc, selection, parentIdOf, panels, threads, docId);
+  const busy = busySlots(assetsState.jobs, assetsState.pending);
+  const assets: AssetMenuInput = {
+    insert: insertMenuOptions({ status: assetsState.status, connected, busy, agentsInstalled }),
+    process: (nodeId) => processReasons({ doc, nodeId, status: assetsState.status, busy, connected }),
+  };
+  const sections = buildMenu(doc, selection, parentIdOf, panels, threads, docId, undefined, assets);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // Tab saca el foco del menú: se cierra en vez de dejarlo abierto bloqueando los atajos.
@@ -212,9 +252,10 @@ export function ContextMenu() {
                 role="menuitem"
                 aria-disabled={disabled || undefined}
                 aria-keyshortcuts={item.keys}
-                data-tip={item.disabled}
+                data-tip={item.disabled ?? item.tip}
                 onClick={() => {
                   if (disabled) return;
+                  menuAt = { x: menu.x, y: menu.y };
                   close(!!menu.keyboard);
                   RUN[item.action]();
                 }}

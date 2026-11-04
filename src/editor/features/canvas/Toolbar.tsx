@@ -1,10 +1,11 @@
 import { Bot, Check, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, PenTool, Pentagon, Pointer, Scaling, ScanEye, Slash, Square, Star, Type } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { isShapeTool, useEditor, type ShapeTool, type Tool } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { ROLE_TONE, runningRole } from "../agent/roles.ts";
+import { InsertImageMenu } from "../assets/InsertImageMenu.tsx";
 
 type ToolDef = { id: Tool; icon: typeof Frame; label: string; key: string };
 
@@ -150,7 +151,11 @@ export function Toolbar() {
         ))}
         <ShapesButton />
         {AFTER_SHAPES.map((t) => (
-          <ToolButton key={t.id} def={t} />
+          <Fragment key={t.id}>
+            <ToolButton def={t} />
+            {/* «Insertar imagen» va tras «Texto» (spec 034 · Entradas). */}
+            {t.id === "text" && <InsertImageMenu />}
+          </Fragment>
         ))}
         <div className="mx-1 h-5 w-px bg-line" />
         <button

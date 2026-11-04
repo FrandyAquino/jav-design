@@ -211,3 +211,25 @@ test("icono Material sin nombre (y sin otro Material): la reserva se precarga y 
   assert.match(tsx, /function MaterialHelp\(/);
   assert.match(tsx, /<MaterialHelp className="[^"]*" aria-hidden \/>/);
 });
+
+test("variables de iconos: precarga y exportadores respetan el modo del ancestro", async () => {
+  const d = doc([icon("p", "$glyph", "phosphor"), icon("m", "$material", "material"), icon("l", "$lucide")]);
+  d.themes = [{ id: "mode", name: "Modo", modes: [{ id: "light", name: "Claro" }, { id: "dark", name: "Oscuro" }] }];
+  d.variables = {
+    glyph: { type: "string", value: "house", axis: "mode", values: { dark: "star" } },
+    material: { type: "string", value: "home", axis: "mode", values: { dark: "arrow_forward" } },
+    lucide: { type: "string", value: "home", axis: "mode", values: { dark: "arrow-right" } },
+  };
+  d.pages[0]!.children[0]!.theme = { mode: "dark" };
+  const refs = iconRefsIn(d, d.pages[0]!.children);
+  assert.deepEqual(refs.map((r) => r.name), ["star", "arrow_forward", "arrow-right"]);
+  const resolve = await resolverFor(d);
+  const react = exportReact(d, "screen", undefined, resolve).tsx;
+  assert.match(react, /StarIcon/);
+  assert.match(react, /MaterialArrowForward/);
+  assert.match(react, /ArrowRight/);
+  for (const output of [exportHtml(d, { id: "screen" }, undefined, resolve), exportHtmlTailwind(d, { ids: ["screen"] }, undefined, resolve).html]) {
+    assert.match(output, /data-lucide="arrow-right"/);
+    assert.doesNotMatch(output, /\$glyph|\$material|\$lucide/);
+  }
+});

@@ -11,14 +11,21 @@ import { findResolved } from "../core/render/resolve.ts";
 import { createPresenceReporter } from "./agents/presence.ts";
 import { createCheckpointRecorder } from "./agents/checkpoints.ts";
 import { createLauncher } from "./agents/launcher.ts";
-import { AgentRunner } from "./agents/runner.ts";
+import { createIconCommission } from "./agents/iconTask.ts";
+import { AgentRunner, scrubSecretEnv } from "./agents/runner.ts";
 import { createSkillStore, defaultSkillsDir } from "./agents/skills.ts";
 import { createAgentsRpc } from "./api/agentsRpc.ts";
+import { createAssetsRpc } from "./api/assetsRpc.ts";
+import { createSvgRpc } from "./api/svgRpc.ts";
+import { createAssetHttp } from "./assets/http.ts";
+import { createAssetJobs, type AssetJobs } from "./assets/jobs.ts";
+import { createAssetProviders, readAssetConfig } from "./assets/providers.ts";
 import { createRpc, type Rpc } from "./api/rpc.ts";
 import { createWebRpc } from "./api/webRpc.ts";
 import { EditorHub } from "./editor/hub.ts";
-import { createEditorMessageHandler, createLibraryChangeNotifier, type EditorMessage } from "./editor/messages.ts";
+import { announceAssetJob, assetJobsMessage, createEditorMessageHandler, createLibraryChangeNotifier, type EditorMessage } from "./editor/messages.ts";
 import { createAccessPolicy } from "./http/access.ts";
+import { createModelStore, defaultModelsDir } from "./http/models.ts";
 import { createHttpHandler } from "./http/router.ts";
 import { AttachmentStore } from "./storage/attachments.ts";
 import { DocStore } from "./storage/documents.ts";
@@ -33,6 +40,11 @@ const DEV_PORT = process.env.JAV_DEV === "1" ? Number(process.env.JAV_DEV_PORT ?
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // La app de escritorio corre este servidor empaquetado y le indica dónde están el editor y el MCP.
 const DIST = process.env.JAV_DIST_DIR ?? join(ROOT, "dist");
+
+// ── Claves de assets (spec 034 · D6, S3): leídas una vez y fuera del entorno ANTES de crear ningún servicio ──
+// Viven solo en el cierre de `providers.ts`; ni los agentes (runner, que además las filtra) ni ningún hijo las heredan.
+const assetConfig = readAssetConfig(process.env, new Set([JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0)));
+scrubSecretEnv(process.env);
 
 // ── Servicios ─────────────────────────────────────────────────────────
 const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"));
@@ -121,23 +133,70 @@ const webRpc = createWebRpc({
   setFonts: (p) => baseRpc.setFonts!(p),
   fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
 });
+// Assets con IA (spec 034): proveedores con destinos fijos (D2), trabajos = placeholders difundidos a todos los
+// editores sin dueño ni prompt (D8) y el RPC con las guardas (S2). El WS usa `assets` firmado «Tú»; `assets.http`
+// solo va en `POST /api/rpc`, nunca en `baseRpc`.
+const models = createModelStore(defaultModelsDir());
+const assetHttp = createAssetHttp({ javPorts: webPorts });
+const assetProviders = createAssetProviders(assetConfig, assetHttp, { modelStatus: () => models.status() });
+const rawAssetJobs = createAssetJobs({ onChange: (views) => hub.broadcast(assetJobsMessage(views)) });
+// `assets:started` del WS: quien pidió el trabajo recibe su id en cuanto existe (contexto asíncrono de messages.ts).
+const assetJobs: AssetJobs = {
+  ...rawAssetJobs,
+  start(spec) {
+    const started = rawAssetJobs.start(spec);
+    announceAssetJob(started.view.id);
+    return started;
+  },
+};
+const assets = createAssetsRpc({
+  providers: assetProviders,
+  jobs: assetJobs,
+  enabled: assetConfig.enabled,
+  batch: (p) => baseRpc.batch!(p),
+  findSpace: (p) => baseRpc.findSpace!(p),
+  async getDocument(docId) {
+    const id = docId ?? store.active;
+    return { id, doc: await store.get(id) };
+  },
+  attachments: {
+    async save(bytes) {
+      const saved = await attachments.save(bytes);
+      return { id: saved.id, width: saved.width, height: saved.height };
+    },
+    read: (id) => attachments.read(id),
+  },
+  bridge: hub.bridge,
+  runner: agents,
+  commissionIcon: createIconCommission(agents),
+});
+// `jav_import_svg` con `jobId` (D7): el del RPC HTTP sabe de encargos de icono; el de `baseRpc` (WS) los rechaza.
+const svgWithIcons = createSvgRpc({ batch: (p) => baseRpc.batch!(p), iconJobs: assets.iconJobs });
+
 // Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents/pickVariant (D9 · 2); el WebSocket usa `baseRpc` y lanza,
 // puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.
 const rpc: Rpc = {
   ...baseRpc,
   ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),
   ...webRpc.http,
+  ...assets.http,
+  importSvg: svgWithIcons.importSvg,
 };
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets });
 
 // ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 // Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
 store.on("page", (docId: string, page: string) => hub.broadcast({ type: "page", id: docId, page }));
 agents.on("thread", (thread) => hub.broadcast({ type: "agent:thread", thread }));
-agents.on("removed", (id: string) => hub.broadcast({ type: "agent:removed", id }));
+agents.on("removed", (id: string) => {
+  hub.broadcast({ type: "agent:removed", id });
+  assetJobs.threadSettled(id);
+});
+// Spec 034 · D7: el encargo terminó sin entregar el icono → «El agente terminó sin entregar el icono».
+agents.on("settled", (id: string) => assetJobs.threadSettled(id));
 // Spec 032 · D7/S9: una librería que cambia avisa sin contenido, como mucho una vez cada 1,5 s por librería.
 const libraryChanges = createLibraryChangeNotifier({ broadcast: (msg) => hub.broadcast(msg) });
 store.on("change", (id: string, doc: { library?: { id?: unknown } } | undefined) => libraryChanges.change(id, doc));
@@ -150,6 +209,7 @@ const server = createServer(
     store,
     attachments,
     fonts,
+    models,
     dist: DIST,
     onRpc: (method, params, result) => void reportPresence(method, params, result).catch(() => {}),
   }),
@@ -164,6 +224,7 @@ wss.on("connection", (ws, req) => {
   hub.add(ws);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
   ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() }));
+  ws.send(JSON.stringify(assetJobsMessage(assetJobs.views())));
   void hub.sendDoc(ws).catch(() => ws.close(1011, "no se pudo abrir el documento"));
   ws.on("message", async (raw) => {
     let msg: EditorMessage;
@@ -204,6 +265,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     hub.terminateAll();
     // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
     launcher.dispose();
+    // Aborta las generaciones en curso: nada entra al documento.
+    assetJobs.cancelAll();
     agents.stopAll();
     checkpoints.dispose();
     libraryChanges.dispose();

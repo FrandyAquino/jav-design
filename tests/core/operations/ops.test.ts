@@ -654,3 +654,11 @@ test("theme: eje o modo inexistente y documento sin temas fallan con su mensaje"
     /op\[0\]/,
   );
 });
+
+test("no avisa de iconos que se borraron en el mismo lote", () => {
+  const result = applyOps(starterDocument(), [
+    { op: "insert", as: "gone", node: { type: "icon", icon: "no-existe", iconSet: "material" } },
+    { op: "delete", id: "@gone" },
+  ]);
+  assert.deepEqual(result.warnings, []);
+});

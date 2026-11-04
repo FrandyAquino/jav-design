@@ -1,4 +1,5 @@
-import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable } from "../render/resolve.ts";
+import { createSwapCycleCheck } from "../model/componentProps.ts";
+import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue } from "../render/resolve.ts";
 import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.ts";
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
@@ -949,6 +950,7 @@ const inlineCss = (style: InlineStyle) =>
     .join(";");
 
 class Generator {
+  swapCycle: (owner: string, target: string) => boolean;
   b: Builder;
   specs = new Map<string, ComponentSpec>();
   order: string[] = [];
@@ -969,6 +971,7 @@ class Generator {
     public mode: GenMode = JSX_MODE,
     icons?: IconResolver,
   ) {
+    this.swapCycle = createSwapCycleCheck(doc);
     this.iconUse = iconUse(icons);
     this.b = new Builder(doc);
     this.axes = safeAxes(doc);
@@ -1211,23 +1214,25 @@ class Generator {
       const inner = clamp ? `<span ${this.cls([`line-clamp-${clamp.WebkitLineClamp}`])}>${content}</span>` : content;
       return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
     }
+    const resolvedIcon = node.type === "icon" ? resolveValue(this.doc, node.icon, own) : undefined;
+    const iconName = typeof resolvedIcon === "string" ? resolvedIcon : undefined;
     if (node.type === "icon" && this.mode.html && iconSetOf(node) !== "lucide") {
       // Material y Phosphor (spec 033 · D9): `<svg>` en línea desde los datos, como en exportHtml.
-      const glyph = iconGlyphOf(this.iconUse, iconSetOf(node), node.icon);
+      const glyph = iconGlyphOf(this.iconUse, iconSetOf(node), iconName);
       return `${indent}<div ${this.cls(classes)}${style}${mark.attrs}>${glyph ? inlineIconSvg(glyph) : ""}</div>`;
     }
     if (node.type === "icon" && iconSetOf(node) !== "lucide") {
-      const icon = iconSetOf(node) === "phosphor" ? this.phosphorIcon(node.icon) : this.materialIcon(node.icon);
+      const icon = iconSetOf(node) === "phosphor" ? this.phosphorIcon(iconName) : this.materialIcon(iconName);
       return `${indent}<${icon} ${this.cls(classes)}${style}${mark.attrs} aria-hidden />`;
     }
     if (node.type === "icon" && this.mode.html) {
       // Como en exportHtml: Lucide ignora nombres que no conoce, así que siempre un canónico o el de reserva.
-      const icon = canonicalIcon(node.icon) ?? FALLBACK_ICON;
+      const icon = canonicalIcon(iconName) ?? FALLBACK_ICON;
       return `${indent}<div ${this.cls(classes)}${style}${mark.attrs}><i data-lucide="${escapeHtml(icon)}" style="width:100%;height:100%"></i></div>`;
     }
     if (node.type === "icon") {
       // Solo nombres de la lista de Lucide: un icono inexistente rompería el import.
-      const icon = iconComponent(node.icon);
+      const icon = iconComponent(iconName);
       this.b.icons.add(icon);
       return `${indent}<${icon} ${this.cls(classes)}${style}${mark.attrs} aria-hidden />`;
     }
@@ -1445,7 +1450,7 @@ class Generator {
     // El `default` de cada intercambio registra (y exporta) su función; el alias local no choca con ninguna.
     for (const def of model.props) {
       if (def.type !== "swap") continue;
-      const target = swapDefault(this.doc, model.owner.id, def);
+      const target = swapDefault(this.doc, model.owner.id, def, this.swapCycle);
       const fn = target ? this.spec(target)?.fn : undefined;
       if (!fn) continue;
       spec.swapFns!.set(def.id, fn);
@@ -1457,7 +1462,7 @@ class Generator {
   /** Atributos de variantes y propiedades de una llamada (D9). */
   propCallAttrs(inst: JavNode, spec: ComponentSpec): string[] {
     const ready = new Set(spec.swapFns?.keys() ?? []);
-    return propAttrs(this.doc, inst, spec.model!, ready, jsxAttr, (id) => this.spec(id)?.fn || null);
+    return propAttrs(this.doc, inst, spec.model!, ready, jsxAttr, (id) => this.spec(id)?.fn || null, this.swapCycle);
   }
 
   /**

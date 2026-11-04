@@ -14,6 +14,7 @@ import { SlotOverlay } from "./SlotOverlay.tsx";
 import { PathEditLayer, usePathEditEntry } from "./PathEditLayer.tsx";
 import { CropLayer, useCropEntry } from "./CropLayer.tsx";
 import { useRevealSelection } from "./useRevealSelection.ts";
+import { AssetPlaceholders } from "../assets/AssetPlaceholders.tsx";
 
 interface Measured {
   /** `o`: caja orientada (gira con el nodo); `r`: AABB visual, para colocar la píldora sin girarla. */
@@ -195,6 +196,9 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
           <Handles handles={shown.handles} rotate={false} w={group.w} h={group.h} m={IDENTITY} />
         </div>
       )}
+
+      {/* Spec 034 · D8: generaciones en curso (chrome respaldado por `assets:jobs`, nunca nodos del documento). */}
+      <AssetPlaceholders viewportRef={viewportRef} />
 
       {interact && <InteractBar />}
 
