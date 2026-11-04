@@ -18,6 +18,7 @@ import { createAgentsRpc } from "./api/agentsRpc.ts";
 import { createAssetsRpc } from "./api/assetsRpc.ts";
 import { createSvgRpc } from "./api/svgRpc.ts";
 import { createAssetHttp } from "./assets/http.ts";
+import { assetEnvironment } from "./assets/configFile.ts";
 import { createAssetJobs, type AssetJobs } from "./assets/jobs.ts";
 import { createAssetProviders, readAssetConfig } from "./assets/providers.ts";
 import { createRpc, type Rpc } from "./api/rpc.ts";
@@ -43,7 +44,7 @@ const DIST = process.env.JAV_DIST_DIR ?? join(ROOT, "dist");
 
 // ── Claves de assets (spec 034 · D6, S3): leídas una vez y fuera del entorno ANTES de crear ningún servicio ──
 // Viven solo en el cierre de `providers.ts`; ni los agentes (runner, que además las filtra) ni ningún hijo las heredan.
-const assetConfig = readAssetConfig(process.env, new Set([JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0)));
+const assetConfig = readAssetConfig(await assetEnvironment(process.env), new Set([JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0)));
 scrubSecretEnv(process.env);
 
 // ── Servicios ─────────────────────────────────────────────────────────

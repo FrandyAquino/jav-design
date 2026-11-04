@@ -136,7 +136,7 @@ test("entorno de Claude/Codex sin claves de assets; `scrubSecretEnv` las borra e
 
 test("main.ts: lee la configuración y borra las claves antes de crear ningún servicio", () => {
   const main = src("main.ts");
-  const read = main.indexOf("readAssetConfig(process.env");
+  const read = main.indexOf("readAssetConfig(await assetEnvironment(process.env)");
   const scrub = main.indexOf("scrubSecretEnv(process.env)");
   const firstService = main.indexOf("new DocStore(");
   assert.ok(read > 0 && scrub > read && firstService > scrub, "orden: readAssetConfig → scrubSecretEnv → servicios");

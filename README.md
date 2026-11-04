@@ -18,6 +18,12 @@ npm start          # compila y abre el editor en http://localhost:4573
 npm run dev        # http://localhost:5173 (si Vite usa otro puerto: JAV_DEV_PORT=<puerto> npm run dev)
 ```
 
+### Proveedores de imágenes
+
+El servidor carga `~/.jav-design/private/assets.env` al arrancar, también desde la app de escritorio. Guarda allí las variables como `NOMBRE=valor`, una por línea: `UNSPLASH_ACCESS_KEY` para fotos; `JAV_OPENAI_API_KEY` para generación con OpenAI; `JAV_IMAGE_LOCAL_URL` para un generador local. Opcionales: `JAV_OPENAI_IMAGE_MODEL` y `JAV_IMAGE_LOCAL_STEPS`. Reinicia el servidor después de cambiarlas.
+
+Las variables del entorno tienen prioridad, incluso si están vacías. El archivo no ejecuta instrucciones ni expande variables; las claves no se copian al entorno de los agentes. Mantén el archivo fuera del repositorio y con permisos privados (`chmod 600 ~/.jav-design/private/assets.env`). La clave de Unsplash no habilita la generación de imágenes.
+
 ## App de escritorio (macOS)
 
 ```bash
