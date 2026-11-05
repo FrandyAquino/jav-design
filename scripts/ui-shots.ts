@@ -5475,6 +5475,8 @@ const STATES: Record<string, ShotState> = {
       expect(NAME, (await handlesOf(p)).length > 0, "sin tiradores antes de editar");
       await p.key("Enter", "Enter", 13);
       expect(NAME, await editing20(p), "Enter no entró en «Editar trazado»");
+      await p.eval(`(document.querySelector('[data-jav-commands-trigger]').click(), true)`);
+      expect(NAME, await p.eval<boolean>(`!document.querySelector('[data-jav-commands]') && document.querySelector('[data-jav-commands-trigger]').getAttribute('aria-disabled') === 'true'`), "el botón abrió la paleta durante edición de puntos");
       expect(NAME, (await handlesOf(p)).length === 0, `en edición quedan ${(await handlesOf(p)).length} tiradores`);
       expect(NAME, (await takeOps(p)).length === 0, "entrar en edición envió ops");
       let pts = await editPoints(p);
@@ -6942,6 +6944,8 @@ function states023(): Record<string, ShotState> {
         await dbl20(p, c0);
       }
       expect(NAME, await waitCrop23(p), "el doble clic no entró en recorte");
+      await p.eval(`(document.querySelector('[data-jav-commands-trigger]').click(), true)`);
+      expect(NAME, await p.eval<boolean>(`!document.querySelector('[data-jav-commands]') && document.querySelector('[data-jav-commands-trigger]').getAttribute('aria-disabled') === 'true'`), "el botón abrió la paleta durante recorte");
       const handles = await cropHandles23(p);
       expect(NAME, handles.join(",") === "e,n,ne,nw,s,se,sw,w", `tiradores: ${handles.join(",")}`);
       const bar = await cropBar23(p);
@@ -14622,6 +14626,7 @@ function states033(): Record<string, ShotState> {
 
 Object.assign(STATES, states033());
 Object.assign(STATES, states034());
+Object.assign(STATES, statesCommands());
 
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
@@ -14695,6 +14700,7 @@ const DIRTY = new Set(["scroll-narrow", "multi-inspector-narrow", "inspector-tex
 for (const s of SLOT_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of ["slot-inspector-component", "slot-layers"]) DIRTY.add(s);
 for (const s of VAR_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of ["commands-open", "commands-search", "commands-empty", "commands-disabled", "commands-order"]) KEEP_FOCUS.add(s);
 // Spec 034: menús abiertos y diálogos con el campo enfocado.
 for (const s of ["assets-menu", "assets-menu-image", "assets-dialog-filled", "assets-icon-dialog"]) KEEP_FOCUS.add(s);
 for (const s of ["variants-layers", "variants-set-inspector"]) DIRTY.add(s);
@@ -16570,4 +16576,438 @@ function states034(): Record<string, ShotState> {
     await p.eval(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${id}"]'); const r = el?.getBoundingClientRect(); if (!r) return false; const x = r.left + r.width / 2, y = r.top + r.height / 2; document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); return true; })()`);
     await p.wait(500);
   }
+}
+
+// ——— Paleta de comandos ⌘K (Sprint 14) ———
+function statesCommands(): Record<string, ShotState> {
+  const PALETTE = `document.querySelector('[role="dialog"][data-jav-commands]')`;
+  const isOpen = (p: Page) => p.eval<boolean>(`!!${PALETTE}`);
+  const roots = (p: Page) => p.eval<number>(`document.querySelectorAll('[data-jav-world] > [data-jav-id]').length`);
+  const tool = (p: Page) => p.eval<string>(`document.querySelector('[role="group"][aria-label="Herramientas"] [aria-pressed="true"]')?.getAttribute("aria-label") ?? ""`);
+  const options = (p: Page) =>
+    p.eval<{ label: string; disabled: boolean; selected: boolean; id: string }[]>(
+      `[...(${PALETTE}?.querySelectorAll('[role="option"]') ?? [])].map((o) => ({ label: o.querySelector("span span")?.textContent ?? "", disabled: o.getAttribute("aria-disabled") === "true", selected: o.getAttribute("aria-selected") === "true", id: o.getAttribute("data-command") ?? "" }))`,
+    );
+  const focusIsSearch = (p: Page) => p.eval<boolean>(`document.activeElement?.getAttribute("aria-label") === "Buscar acciones"`);
+  /** ⌘K real por CDP (modificador 4 = Meta). El foco sale de cualquier campo antes: el atajo no abre sobre campos. */
+  const cmdK = async (p: Page) => p.keyMod("k", "KeyK", 75, 4);
+  /** Teclea de verdad (keyDown con `text`): así se comprueba que ninguna tecla escapa a los atajos del canvas. */
+  async function typeKeys(p: Page, text: string) {
+    for (const ch of text) {
+      const code = /[a-z]/i.test(ch) ? `Key${ch.toUpperCase()}` : ch === " " ? "Space" : "";
+      await p.send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, code, text: ch, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0) });
+      await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: ch, code, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0) });
+    }
+    await p.wait(200);
+  }
+  async function reset(p: Page) {
+    if (await isOpen(p)) await p.key("Escape", "Escape", 27);
+    await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+    for (let i = 0; i < 2; i++) await p.key("Escape", "Escape", 27);
+    await p.tab("Diseño");
+  }
+  async function open(p: Page, state: string) {
+    await reset(p);
+    await cmdK(p);
+    await p.wait(250);
+    expect(state, await isOpen(p), "⌘K no abrió la paleta");
+    expect(state, await focusIsSearch(p), "el foco inicial no está en el buscador");
+  }
+  async function selectFirstRoot(p: Page) {
+    const id = await p.eval<string>(`document.querySelector('[role="tree"] [data-layer-id]')?.getAttribute("data-layer-id") ?? ""`);
+    if (!id) throw new Error("no hay capas raíz en Capas");
+    await selectLayer(p, id);
+    await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+    return id;
+  }
+  const close = async (p: Page) => {
+    if (await isOpen(p)) await p.key("Escape", "Escape", 27);
+  };
+
+  return {
+    "commands-open": {
+      about: "Paleta abierta con ⌘K: buscador enfocado, acciones agrupadas con su atajo",
+      run: async (p) => {
+        await open(p, "commands-open");
+        const opts = await options(p);
+        expect("commands-open", await p.eval<boolean>(`[...document.querySelectorAll('[data-jav-commands] [role="group"]')].every(el => { const id = el.getAttribute('aria-labelledby'); return id && !/\\s/.test(id) && !!document.getElementById(id)?.textContent?.trim(); })`), "algún grupo no tiene nombre accesible");
+        expect("commands-open", opts.length > 60, `pocas acciones en la lista: ${opts.length}`);
+        expect("commands-open", opts[0]?.selected === true, "la primera acción no está activa");
+        const keys = await p.eval<boolean>(`[...${PALETTE}.querySelectorAll("kbd")].some((k) => k.textContent === "⌘D" || k.textContent === "Ctrl+D")`);
+        expect("commands-open", keys, "no se ve el atajo de Duplicar con el formato del sistema");
+        // Tab no saca el foco del diálogo.
+        await p.key("Tab", "Tab", 9);
+        expect("commands-open", await focusIsSearch(p), "Tab sacó el foco de la paleta");
+        // Flechas recorren la lista.
+        await p.key("ArrowDown", "ArrowDown", 40);
+        expect("commands-open", (await options(p))[1]?.selected === true, "↓ no movió la acción activa");
+        await p.key("ArrowUp", "ArrowUp", 38);
+      },
+      after: close,
+    },
+    "commands-search": {
+      about: "Búsqueda sin acentos ni mayúsculas: «RECTANGULO» da Rectángulo; teclear no cambia de herramienta",
+      run: async (p) => {
+        await open(p, "commands-search");
+        const before = await tool(p);
+        await typeKeys(p, "RECTANGULO");
+        const opts = await options(p);
+        expect("commands-search", opts[0]?.label === "Rectángulo", `primer resultado: ${opts[0]?.label}`);
+        expect("commands-search", (await tool(p)) === before, `teclear en la paleta cambió la herramienta a ${await tool(p)}`);
+        expect("commands-search", await p.eval<boolean>(`document.querySelector('input[aria-label="Buscar acciones"]').value === "RECTANGULO"`), "el texto no llegó al buscador");
+      },
+      after: close,
+    },
+    "commands-empty": {
+      about: "Sin resultados: mensaje con sugerencias",
+      run: async (p) => {
+        await open(p, "commands-empty");
+        await typeKeys(p, "zzqx");
+        expect("commands-empty", (await options(p)).length === 0, "debería no haber resultados");
+        const text = await p.eval<string>(`${PALETTE}.innerText`);
+        expect("commands-empty", text.includes("Ninguna acción coincide"), "falta el estado vacío");
+      },
+      after: close,
+    },
+    "commands-disabled": {
+      about: "Sin selección, «Borrar» se lista desactivada con su motivo y Enter no cambia el documento",
+      run: async (p) => {
+        await open(p, "commands-disabled");
+        const before = await roots(p);
+        await typeKeys(p, "borrar");
+        const first = (await options(p))[0];
+        expect("commands-disabled", first?.id === "menu:delete" && first.disabled, `esperaba Borrar desactivada: ${JSON.stringify(first)}`);
+        await p.key("Enter", "Enter", 13);
+        await p.wait(400);
+        expect("commands-disabled", await isOpen(p), "Enter sobre una acción desactivada cerró la paleta");
+        const notice = await p.eval<string>(`document.querySelector("[data-jav-commands-notice]")?.textContent ?? ""`);
+        expect("commands-disabled", /Selecciona/.test(notice), `no se explica el motivo: «${notice}»`);
+        expect("commands-disabled", (await roots(p)) === before, "una acción desactivada cambió el documento");
+      },
+      after: close,
+    },
+    "commands-order": {
+      about: "Un solo orden visible: con grupos intercalados (Edición/Selección/Edición…), el hover, la fila resaltada, aria-activedescendant, las flechas y Enter señalan la misma acción",
+      run: async (p) => {
+        await open(p, "commands-order");
+        // Sin selección el catálogo intercala grupos: Edición (deshacer, rehacer), Selección (todo), Edición (pegar, copiar…).
+        const state = () =>
+          p.eval<{ selected: string; described: string; describedMatches: boolean; ids: string[] }>(`(() => {
+            const input = document.querySelector('input[aria-label="Buscar acciones"]');
+            const opts = [...${PALETTE}.querySelectorAll('[role="option"]')];
+            const sel = opts.find((o) => o.getAttribute("aria-selected") === "true");
+            const d = document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
+            return { selected: sel?.getAttribute("data-command") ?? "", described: d?.getAttribute("data-command") ?? "", describedMatches: !!d && d === sel, ids: opts.map((o) => o.getAttribute("data-command")) };
+          })()`);
+        const s0 = await state();
+        expect("commands-order", s0.ids.indexOf("app:selectAll") > 3, `el escenario no intercala grupos: ${s0.ids.slice(0, 6)}`);
+        // Hover sobre cada una de las primeras filas: la resaltada es la que está bajo el puntero.
+        for (const id of s0.ids.slice(0, 8)) {
+          await p.eval(`(document.querySelector('[data-command="${id}"]').dispatchEvent(new MouseEvent("mousemove", { bubbles: true })), true)`);
+          await p.wait(50);
+          const s = await state();
+          expect("commands-order", s.selected === id && s.describedMatches, `hover sobre «${id}»: resaltada «${s.selected}», aria-activedescendant «${s.described}»`);
+        }
+        // Flechas: cada ↓ recorre la lista en el orden en que se ve.
+        await p.eval(`(document.querySelector('input[aria-label="Buscar acciones"]').focus(), true)`);
+        await p.eval(`(document.querySelector('[data-command="${s0.ids[0]}"]').dispatchEvent(new MouseEvent("mousemove", { bubbles: true })), true)`);
+        for (let step = 1; step <= 8; step++) {
+          await p.key("ArrowDown", "ArrowDown", 40);
+          await p.wait(50);
+          const s = await state();
+          expect("commands-order", s.selected === s0.ids[step] && s.describedMatches, `tras ${step}× ↓ la resaltada es «${s.selected}» (esperaba «${s0.ids[step]}»)`);
+        }
+        // Enter ejecuta lo resaltado: «Copiar» sin selección está desactivada y explica el motivo; no puede ejecutarse otra acción.
+        await p.eval(`(document.querySelector('[data-command="menu:copy"]').dispatchEvent(new MouseEvent("mousemove", { bubbles: true })), true)`);
+        await p.wait(50);
+        expect("commands-order", (await state()).selected === "menu:copy", "no se pudo resaltar «Copiar»");
+        await p.key("Enter", "Enter", 13);
+        await p.wait(300);
+        expect("commands-order", await isOpen(p), "Enter sobre «Copiar» (desactivada) cerró la paleta: ejecutó otra acción");
+        const notice = await p.eval<string>(`document.querySelector("[data-jav-commands-notice]")?.textContent ?? ""`);
+        expect("commands-order", /Selecciona/.test(notice), `no se explica el motivo de «Copiar»: «${notice}»`);
+      },
+      after: async (p) => {
+        if (await isOpen(p)) await p.key("Escape", "Escape", 27);
+      },
+    },
+    "commands-pages": {
+      about: "Páginas desde la paleta: nueva (con renombrado enfocado), duplicar, borrar con confirmación si tiene capas, mover y renombrar con el panel oculto y la sección plegada",
+      run: async (p) => {
+        const NAME = "commands-pages";
+        const pages = () =>
+          p.eval<{ id: string; name: string; active: boolean }[]>(`[...document.querySelectorAll('[role="listbox"][aria-label="Páginas"] [data-page-id]')].map((r) => ({ id: r.getAttribute("data-page-id"), name: r.querySelector("span")?.textContent ?? "", active: r.getAttribute("aria-selected") === "true" }))`);
+        const renameFocused = () => p.eval<boolean>(`document.activeElement?.getAttribute("aria-label") === "Nombre de la página"`);
+        const runCommand = async (query: string, id: string) => {
+          await reset(p);
+          await cmdK(p);
+          await p.wait(250);
+          await typeKeys(p, query);
+          const opts = await options(p);
+          expect(NAME, opts[0]?.id === id, `«${query}»: primer resultado ${opts[0]?.id} (esperaba ${id})`);
+          expect(NAME, !opts[0]?.disabled, `«${query}» desactivada: ${opts[0]?.label}`);
+          await p.key("Enter", "Enter", 13);
+          await p.wait(900);
+          expect(NAME, !(await isOpen(p)), `«${query}»: la paleta siguió abierta`);
+        };
+        const dialogText = () => p.eval<string>(`document.querySelector('[role="dialog"][aria-labelledby]:not([data-jav-commands])')?.textContent ?? ""`);
+        const clickInDialog = (label: string) => p.eval<boolean>(`(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`);
+        const n0 = (await pages()).length;
+        const first = (await pages()).find((r) => r.active)!;
+
+        // Duplicar: la copia entra y queda activa (hay capas en la página de partida o no; sirve igual).
+        await runCommand("duplicar pagina", "app:pageDuplicate");
+        let now = await pages();
+        expect(NAME, now.length === n0 + 1, `duplicar: ${n0} → ${now.length} páginas`);
+        const copy = now.find((r) => r.active)!;
+        expect(NAME, copy.id !== first.id && /copia|copy/i.test(copy.name), `la copia no quedó activa: ${JSON.stringify(copy)}`);
+
+        // Mover: «hacia arriba» sube la copia una posición visible; «hacia abajo» la devuelve.
+        const idxOf = async (id: string) => (await pages()).findIndex((r) => r.id === id);
+        const at = await idxOf(copy.id);
+        if (at > 0) {
+          await runCommand("mover pagina hacia arriba", "app:pageMoveUp");
+          expect(NAME, (await idxOf(copy.id)) === at - 1, `mover arriba: ${at} → ${await idxOf(copy.id)}`);
+          await runCommand("mover pagina hacia abajo", "app:pageMoveDown");
+          expect(NAME, (await idxOf(copy.id)) === at, `mover abajo: no volvió a ${at}`);
+        } else {
+          await runCommand("mover pagina hacia abajo", "app:pageMoveDown");
+          expect(NAME, (await idxOf(copy.id)) === at + 1, `mover abajo: ${at} → ${await idxOf(copy.id)}`);
+          await runCommand("mover pagina hacia arriba", "app:pageMoveUp");
+          expect(NAME, (await idxOf(copy.id)) === at, `mover arriba: no volvió a ${at}`);
+        }
+
+        // Borrar con capas: confirmación (Cancelar con foco), Esc no borra, confirmar sí. Si la copia está vacía se borra directo.
+        const hasLayers = await p.eval<boolean>(`!!document.querySelector('[data-jav-world] > [data-jav-id]')`);
+        await runCommand("borrar pagina", "app:pageDelete");
+        if (hasLayers) {
+          expect(NAME, /¿Borrar la página/.test(await dialogText()), `sin diálogo de confirmación: «${await dialogText()}»`);
+          expect(NAME, await p.eval<boolean>(`document.activeElement?.textContent?.trim() === "Cancelar"`), `el foco no está en «Cancelar» (está en ${await p.eval<string>(`(() => { const a = document.activeElement; return a?.tagName + ":" + (a?.textContent ?? "").slice(0, 30) + ":" + (a?.closest('[role=dialog]') ? "dlg" : "-"); })()`)})`);
+          expect(NAME, (await pages()).length === n0 + 1, "borró sin esperar la confirmación");
+          await p.key("Escape", "Escape", 27);
+          await p.wait(300);
+          expect(NAME, (await pages()).length === n0 + 1 && !(await dialogText()), "Esc debía cerrar sin borrar");
+          await runCommand("borrar pagina", "app:pageDelete");
+          expect(NAME, await clickInDialog("Borrar página"), "no hay botón de confirmar");
+          await p.wait(900);
+        }
+        now = await pages();
+        expect(NAME, now.length === n0, `tras borrar la copia: ${now.length} páginas (esperaba ${n0})`);
+
+        // Nueva: la fila entra en renombrado con foco; Esc conserva el nombre propuesto.
+        await runCommand("nueva pagina", "app:pageNew");
+        expect(NAME, (await pages()).length === n0 + 1, "nueva: no entró la página");
+        expect(NAME, await renameFocused(), "nueva: el campo de nombre no tiene el foco");
+        await p.key("Escape", "Escape", 27);
+        await p.wait(200);
+
+        // Renombrar con el panel oculto y la sección plegada: se muestran y el campo recibe el foco.
+        await p.eval(`(() => { const b = document.querySelector('section[aria-label="Páginas"] h2 button[aria-expanded="true"]'); b?.click(); return !!b; })()`);
+        await p.wait(100);
+        await reset(p);
+        await p.keyMod("\\", "Backslash", 220, 4);
+        await p.wait(200);
+        expect(NAME, await p.eval<boolean>(`document.querySelector('aside[aria-label^="Capas"]').hidden === true`), "el panel no quedó oculto");
+        expect(NAME, await p.eval<boolean>(`document.querySelector('section[aria-label="Páginas"] h2 button').getAttribute("aria-expanded") === "false"`), "la sección no quedó plegada");
+        await runCommand("renombrar pagina", "app:pageRename");
+        expect(NAME, await p.eval<boolean>(`document.querySelector('aside[aria-label^="Capas"]').hidden === false`), "renombrar no mostró los paneles");
+        expect(NAME, await p.eval<boolean>(`document.querySelector('section[aria-label="Páginas"] h2 button').getAttribute("aria-expanded") === "true"`), "renombrar no desplegó la sección");
+        expect(NAME, await renameFocused(), "renombrar: el campo no tiene el foco");
+        await p.key("Escape", "Escape", 27);
+        await p.wait(200);
+
+        // Limpieza: la página nueva (vacía) se borra directo por la paleta.
+        await runCommand("borrar pagina", "app:pageDelete");
+        expect(NAME, (await pages()).length === n0 && !(await dialogText()), `limpieza: ${(await pages()).length} páginas, diálogo «${await dialogText()}»`);
+        const back = (await pages()).find((r) => r.id === first.id);
+        if (back && !back.active) await p.eval(`(document.querySelector('[data-page-id="${first.id}"]')?.click(), true)`);
+        await p.wait(300);
+      },
+    },
+    "commands-edit-text": {
+      about: "«Editar texto» desde la paleta: aparece solo con un texto seleccionado y activa la edición en el canvas (como Enter)",
+      run: async (p) => {
+        const NAME = "commands-edit-text";
+        await reset(p);
+        // Un texto real del documento de pruebas, con sus ancestros para desplegarlos en Capas.
+        const found = await p.eval<{ id: string; ancestors: string[] } | null>(`(() => {
+          // Un texto con caja real: el documento de pruebas trae un kit oculto cuyo texto no tiene dónde recibir el foco.
+          const t = [...document.querySelectorAll('[data-jav-world] [data-jav-type="text"]')].find((n) => n.getBoundingClientRect().width > 0 && n.textContent.trim());
+          if (!t) return null;
+          const chain = []; for (let e = t.parentElement; e; e = e.parentElement) if (e.dataset?.javId) chain.unshift(e.dataset.javId);
+          return { id: t.dataset.javId, ancestors: chain };
+        })()`);
+        if (!found) throw new Error("no hay textos en el documento de pruebas");
+        // Sin selección no se ofrece.
+        await cmdK(p);
+        await p.wait(250);
+        await typeKeys(p, "editar texto");
+        expect(NAME, !(await options(p)).some((o) => o.id === "app:editText"), "«Editar texto» aparece sin selección");
+        await close(p);
+        await selectLayer(p, found.id, found.ancestors);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        // ⇧2: encuadra la selección (un texto fuera de pantalla no tiene caja donde recibir el foco).
+        await p.keyMod("@", "Digit2", 50, 8);
+        await p.wait(700);
+        await cmdK(p);
+        await p.wait(250);
+        await typeKeys(p, "editar texto");
+        const opts = await options(p);
+        expect(NAME, opts[0]?.id === "app:editText" && !opts[0].disabled, `primer resultado: ${JSON.stringify(opts[0])}`);
+        await p.key("Enter", "Enter", 13);
+        await p.wait(400);
+        expect(NAME, !(await isOpen(p)), "la paleta siguió abierta");
+        const editing = await p.eval<boolean>(`(() => { const a = document.activeElement; return !!a && a.isContentEditable && !!a.closest('[data-jav-world]'); })()`);
+        expect(NAME, editing, "no se activó la edición del texto con el foco en el canvas");
+        await p.key("Escape", "Escape", 27);
+        await p.wait(200);
+      },
+    },
+    "commands-new-document": {
+      about: "«Nuevo documento…» desde la paleta: se cierra y abre el popover de la barra con el foco dentro",
+      run: async (p) => {
+        const NAME = "commands-new-document";
+        await open(p, NAME);
+        await typeKeys(p, "nuevo documento");
+        const opts = await options(p);
+        expect(NAME, opts[0]?.id === "app:newDocument" && !opts[0].disabled, `primer resultado: ${JSON.stringify(opts[0])}`);
+        await p.key("Enter", "Enter", 13);
+        await p.wait(500);
+        expect(NAME, !(await isOpen(p)), "la paleta siguió abierta");
+        const state = await p.eval<{ open: boolean; inside: boolean; label: string }>(`(() => {
+          const d = document.querySelector('[role="dialog"][aria-label="Nuevo documento"]');
+          const a = document.activeElement;
+          return { open: !!d, inside: !!d && !!a && d.contains(a), label: a?.getAttribute("aria-label") ?? a?.tagName ?? "" };
+        })()`);
+        expect(NAME, state.open, "no se abrió el popover «Nuevo documento»");
+        expect(NAME, state.inside, `el foco no está dentro del popover (en «${state.label}»)`);
+        await p.key("Escape", "Escape", 27);
+        await p.wait(250);
+        expect(NAME, await p.eval<boolean>(`!document.querySelector('[role="dialog"][aria-label="Nuevo documento"]')`), "Esc no cerró el popover");
+      },
+    },
+    "commands-export": {
+      about: "Exportar desde la paleta: HTML de la página activa y React de la selección piden /api/export con el alcance correcto y devuelven el archivo esperado",
+      run: async (p) => {
+        const NAME = "commands-export";
+        await reset(p);
+        // El enlace de descarga se intercepta (sin diálogo de guardado en el navegador de pruebas) y se pide el archivo de verdad.
+        await p.eval(`(() => { window.__dl = []; window.__origClick = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if ((this.getAttribute("href") ?? "").startsWith("/api/export")) window.__dl.push(this.getAttribute("href")); else window.__origClick.call(this); }; return true; })()`);
+        try {
+          const run = async (query: string, id: string) => {
+            await cmdK(p);
+            await p.wait(250);
+            await typeKeys(p, query);
+            const opts = await options(p);
+            expect(NAME, opts[0]?.id === id && !opts[0].disabled, `«${query}»: primer resultado ${JSON.stringify(opts[0])}`);
+            await p.key("Enter", "Enter", 13);
+            await p.wait(500);
+            expect(NAME, !(await isOpen(p)), `«${query}»: la paleta siguió abierta`);
+          };
+          const fetched = (href: string) => p.eval<{ status: number; type: string; body: string }>(`fetch(${JSON.stringify(href)}).then(async (r) => ({ status: r.status, type: r.headers.get("content-type") ?? "", body: (await r.text()).slice(0, 400000) }))`);
+          const pageId = await p.eval<string>(`document.querySelector('[role="listbox"][aria-label="Páginas"] [aria-selected="true"]')?.getAttribute("data-page-id") ?? ""`);
+          const sample = await p.eval<string>(`(document.querySelector('[data-jav-world] [data-jav-type="text"]')?.textContent ?? "").trim().slice(0, 24)`);
+
+          await run("exportar html", "app:exportHtml");
+          let dl = await p.eval<string[]>(`window.__dl`);
+          expect(NAME, dl.length === 1, `descargas tras HTML: ${JSON.stringify(dl)}`);
+          expect(NAME, dl[0] === `/api/export?format=html&page=${encodeURIComponent(pageId)}`, `URL de HTML inesperada: ${dl[0]} (página ${pageId})`);
+          const html = await fetched(dl[0] ?? "");
+          expect(NAME, html.status === 200 && /html/.test(html.type) && /<(html|div|body)/i.test(html.body), `archivo HTML inválido: ${html.status} ${html.type} ${html.body.slice(0, 80)}`);
+          expect(NAME, !sample || html.body.includes(sample), `el HTML no contiene el texto «${sample}» de la página`);
+
+          // React de la selección: primer frame raíz.
+          const root = await selectFirstRoot(p);
+          await run("exportar react", "app:exportReact");
+          dl = await p.eval<string[]>(`window.__dl`);
+          expect(NAME, dl.length === 2 && dl[1] === `/api/export?format=react&node=${encodeURIComponent(root)}`, `URL de React inesperada: ${JSON.stringify(dl)}`);
+          const react = await fetched(dl[1] ?? "");
+          expect(NAME, react.status === 200 && /export (default )?(function|const)/.test(react.body) && /className=/.test(react.body), `archivo React inválido: ${react.status} ${react.type} ${react.body.slice(0, 120)}`);
+        } finally {
+          await p.eval(`(() => { if (window.__origClick) HTMLAnchorElement.prototype.click = window.__origClick; return true; })()`);
+        }
+      },
+    },
+    "commands-run-undo": {
+      about: "«Duplicar» desde la paleta: una copia, la paleta se cierra; «Deshacer» desde la paleta la quita",
+      run: async (p) => {
+        await reset(p);
+        await selectFirstRoot(p);
+        const before = await roots(p);
+        await cmdK(p);
+        await p.wait(250);
+        await typeKeys(p, "duplicar");
+        expect("commands-run-undo", (await options(p))[0]?.id === "menu:duplicate", "Duplicar no es el primer resultado");
+        await p.key("Enter", "Enter", 13);
+        await p.wait(800);
+        expect("commands-run-undo", !(await isOpen(p)), "la paleta siguió abierta tras ejecutar");
+        expect("commands-run-undo", (await roots(p)) === before + 1, `duplicar: ${before} → ${await roots(p)} (esperaba +1, una sola vez)`);
+        await cmdK(p);
+        await p.wait(250);
+        await typeKeys(p, "deshacer");
+        await p.key("Enter", "Enter", 13);
+        await p.wait(800);
+        expect("commands-run-undo", (await roots(p)) === before, `deshacer no devolvió el documento: ${await roots(p)} ≠ ${before}`);
+      },
+    },
+    "commands-focus": {
+      about: "Desde el botón de la barra: Esc y clic fuera cierran y devuelven el foco al botón",
+      run: async (p) => {
+        await reset(p);
+        const trigger = `document.querySelector("[data-jav-commands-trigger]")`;
+        await p.eval(`(${trigger}.focus(), ${trigger}.click(), true)`);
+        await p.wait(300);
+        expect("commands-focus", await isOpen(p), "el botón no abrió la paleta");
+        expect("commands-focus", await focusIsSearch(p), "el foco no fue al buscador");
+        await p.key("Escape", "Escape", 27);
+        await p.wait(200);
+        expect("commands-focus", !(await isOpen(p)), "Esc no cerró");
+        expect("commands-focus", await p.eval<boolean>(`document.activeElement === ${trigger}`), "Esc no devolvió el foco al botón");
+        await p.eval(`(${trigger}.focus(), ${trigger}.click(), true)`);
+        await p.wait(300);
+        await p.eval(`(() => { const b = ${PALETTE}.parentElement; b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); return true; })()`);
+        await p.wait(200);
+        expect("commands-focus", !(await isOpen(p)), "el clic fuera no cerró");
+        expect("commands-focus", await p.eval<boolean>(`document.activeElement === ${trigger}`), "el clic fuera no devolvió el foco");
+        // ⌘K con la paleta abierta la cierra.
+        await cmdK(p);
+        await p.wait(200);
+        await cmdK(p);
+        await p.wait(200);
+        expect("commands-focus", !(await isOpen(p)), "⌘K no cerró la paleta abierta");
+      },
+    },
+    "commands-modal": {
+      about: "«Atajos de teclado» desde la paleta: la paleta se cierra y se abre el diálogo de atajos",
+      run: async (p) => {
+        await open(p, "commands-modal");
+        await typeKeys(p, "atajos");
+        await p.key("Enter", "Enter", 13);
+        await p.wait(400);
+        expect("commands-modal", !(await isOpen(p)), "la paleta siguió abierta");
+        expect("commands-modal", await p.eval<boolean>(`!!document.getElementById("shortcuts-title")`), "no se abrió el diálogo de atajos");
+        // Con otro modal abierto ⌘K no abre la paleta encima.
+        await cmdK(p);
+        await p.wait(200);
+        expect("commands-modal", !(await isOpen(p)), "⌘K abrió la paleta sobre el diálogo de atajos");
+      },
+      after: async (p) => void (await p.key("Escape", "Escape", 27)),
+    },
+    "commands-keys": {
+      about: "Conflictos: ⌘K no abre escribiendo en un campo; K sigue siendo Escala",
+      run: async (p) => {
+        await reset(p);
+        await openVariables(p);
+        await p.eval(`(document.querySelector('input[aria-label="Buscar variables"]')?.focus(), true)`);
+        await cmdK(p);
+        await p.wait(200);
+        expect("commands-keys", !(await isOpen(p)), "⌘K abrió la paleta escribiendo en un campo");
+        await reset(p);
+        await p.key("k", "KeyK", 75);
+        expect("commands-keys", (await tool(p)) === "Escala", `K activó «${await tool(p)}» en vez de Escala`);
+        expect("commands-keys", !(await isOpen(p)), "K sola abrió la paleta");
+        await p.key("v", "KeyV", 86);
+      },
+    },
+  };
 }

@@ -1,0 +1,296 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { blankDocument, starterDocument } from "../../../../src/core/library/starter.ts";
+import type { JavDocument } from "../../../../src/core/model/types.ts";
+import { applyOps } from "../../../../src/core/operations/ops.ts";
+import {
+  buildCommands,
+  groupResults,
+  isPaletteShortcut,
+  normalizeSearch,
+  paletteBlocker,
+  resolveCommand,
+  searchCommands,
+  visibleResults,
+  type Command,
+  type CommandContext,
+} from "../../../../src/editor/features/commands/commandModel.ts";
+
+function ctx(over: Partial<CommandContext> = {}): CommandContext {
+  const doc = "doc" in over ? over.doc! : starterDocument();
+  return {
+    doc,
+    docId: "d1",
+    documents: [
+      { id: "d1", name: "Proyecto Jav" },
+      { id: "d2", name: "Librería" },
+    ],
+    pageId: doc?.pages[0]?.id ?? "",
+    selection: [],
+    parentOf: () => null,
+    panels: true,
+    showGrid: true,
+    snap: true,
+    follow: false,
+    tool: "select",
+    tab: "design",
+    connected: true,
+    threads: {},
+    slideCount: 2,
+    rootCount: 3,
+    importBlocked: null,
+    webBlocked: null,
+    ...over,
+  };
+}
+
+const byId = (list: Command[], id: string) => list.find((c) => c.id === id);
+const labels = (list: Command[]) => list.map((c) => c.label);
+
+test("búsqueda sin acentos ni mayúsculas: «RECTANGULO» encuentra Rectángulo", () => {
+  const found = searchCommands(buildCommands(ctx()), "RECTANGULO");
+  assert.equal(found[0]?.label, "Rectángulo");
+  assert.equal(normalizeSearch("  Máscara   ÚNICA "), "mascara unica");
+});
+
+test("búsqueda por palabras clave en español: «eliminar» encuentra Borrar y «clonar» Duplicar", () => {
+  const all = buildCommands(ctx({ selection: ["cta"] }));
+  assert.ok(labels(searchCommands(all, "eliminar")).includes("Borrar"));
+  assert.ok(labels(searchCommands(all, "clonar")).includes("Duplicar"));
+});
+
+test("varias palabras deben aparecer todas, en cualquier orden", () => {
+  const found = searchCommands(buildCommands(ctx({ selection: ["cta"] })), "vertical voltear");
+  assert.deepEqual(labels(found), ["Voltear en vertical"]);
+});
+
+test("el nombre que empieza por la búsqueda va antes que una coincidencia por palabra clave", () => {
+  const found = searchCommands(buildCommands(ctx({ selection: ["cta"] })), "copiar");
+  assert.equal(found[0]?.label, "Copiar");
+  assert.ok(found.length > 1);
+});
+
+test("sin coincidencias devuelve una lista vacía", () => {
+  assert.deepEqual(searchCommands(buildCommands(ctx()), "zzzz no existe"), []);
+});
+
+test("búsqueda vacía: todo el catálogo; agrupar respeta el orden de los resultados", () => {
+  const all = buildCommands(ctx());
+  assert.equal(searchCommands(all, "   ").length, all.length);
+  const groups = groupResults(searchCommands(all, "pagina"));
+  assert.ok(groups.length >= 1);
+  assert.deepEqual(groups.flatMap((g) => g.items).length, searchCommands(all, "pagina").length);
+  for (const g of groups) assert.ok(g.items.every((c) => c.group === g.group));
+});
+
+test("ids únicos con y sin selección, y con varias selecciones", () => {
+  for (const selection of [[], ["cta"], ["cta", "stat-1"], ["cta/btn-label"]]) {
+    const ids = buildCommands(ctx({ selection })).map((c) => c.id);
+    assert.equal(new Set(ids).size, ids.length, `duplicados con ${JSON.stringify(selection)}`);
+  }
+});
+
+test("sin selección: copiar y borrar se listan desactivados con el motivo", () => {
+  const all = buildCommands(ctx());
+  assert.match(byId(all, "menu:copy")!.disabled!, /Selecciona/);
+  assert.match(byId(all, "menu:delete")!.disabled!, /Selecciona/);
+  assert.equal(byId(all, "menu:paste")!.disabled, undefined);
+});
+
+test("con selección: copiar, duplicar y borrar quedan disponibles con su atajo", () => {
+  const all = buildCommands(ctx({ selection: ["cta"] }));
+  for (const id of ["menu:copy", "menu:duplicate", "menu:delete"]) assert.equal(byId(all, id)!.disabled, undefined, id);
+  assert.equal(byId(all, "menu:duplicate")!.keys, "Meta+D");
+  assert.equal(byId(all, "menu:delete")!.danger, true);
+});
+
+test("hijo de instancia: copiar desactivado con el motivo del menú contextual", () => {
+  const all = buildCommands(ctx({ selection: ["cta/btn-label"] }));
+  assert.match(byId(all, "menu:copy")!.disabled!, /instancia/);
+});
+
+test("capa bloqueada: voltear se desactiva y explica por qué", () => {
+  const doc = applyOps(starterDocument(), [{ op: "update", id: "cta", props: { locked: true } }]).doc;
+  assert.match(byId(buildCommands(ctx({ doc, selection: ["cta"] })), "menu:flipH")!.disabled!, /bloqueadas/);
+});
+
+test("sin documento: herramientas desactivadas, documentos y atajos sí", () => {
+  const all = buildCommands(ctx({ doc: null, pageId: "" }));
+  assert.match(byId(all, "tool:rect")!.disabled!, /documento/);
+  assert.match(byId(all, "menu:copy")!.disabled!, /documento/);
+  assert.equal(byId(all, "doc:d2")!.disabled, undefined);
+  assert.equal(byId(all, "app:shortcuts")!.disabled, undefined);
+});
+
+test("sin conexión: deshacer, duplicar y abrir documentos se desactivan; copiar y herramientas no", () => {
+  const all = buildCommands(ctx({ selection: ["cta"], connected: false }));
+  for (const id of ["app:undo", "menu:duplicate", "doc:d2", "app:newDocument", "app:providerSettings"]) assert.match(byId(all, id)!.disabled!, /conexión/, id);
+  assert.equal(byId(all, "menu:copy")!.disabled, undefined);
+  assert.equal(byId(all, "tool:rect")!.disabled, undefined);
+});
+
+test("páginas: ir a otra página, la actual desactivada y sin vuelta en los extremos", () => {
+  const doc = applyOps(blankDocument("Prueba"), [{ op: "addPage", name: "Móvil" }]).doc;
+  const all = buildCommands(ctx({ doc, pageId: doc.pages[0]!.id }));
+  assert.match(byId(all, `page:${doc.pages[0]!.id}`)!.disabled!, /Ya estás/);
+  assert.equal(byId(all, `page:${doc.pages[1]!.id}`)!.disabled, undefined);
+  assert.match(byId(all, "app:prevPage")!.disabled!, /primera/);
+  assert.equal(byId(all, "app:nextPage")!.disabled, undefined);
+  assert.ok(labels(searchCommands(all, "movil")).some((l) => l.includes("Móvil")));
+});
+
+test("presentar y exportar PDF sin diapositivas se desactivan", () => {
+  const all = buildCommands(ctx({ slideCount: 0 }));
+  assert.match(byId(all, "app:present")!.disabled!, /diapositivas/);
+  assert.ok(byId(all, "app:exportPdf")!.disabled);
+});
+
+test("importar: los bloqueos del menú Documentos llegan tal cual", () => {
+  const all = buildCommands(ctx({ importBlocked: "Ya se está importando un documento", webBlocked: "Ya se está importando una web" }));
+  assert.equal(byId(all, "app:importDocuments")!.disabled, "Ya se está importando un documento");
+  assert.equal(byId(all, "app:importWeb")!.disabled, "Ya se está importando una web");
+});
+
+test("assets: el motivo bloqueante desactiva; la pista deja usarlo", () => {
+  const assets = {
+    insert: { image: { blocked: null, hint: "Configura un proveedor" }, stock: { blocked: "Sin conexión con el servidor Jav", hint: null }, icon: { blocked: null, hint: null } },
+    process: () => ({ removeBackground: null, vectorize: null }),
+  };
+  const all = buildCommands(ctx({ assets }));
+  assert.equal(byId(all, "app:generateImage")!.disabled, undefined);
+  assert.equal(byId(all, "app:generateImage")!.hint, "Configura un proveedor");
+  assert.equal(byId(all, "app:stockPhotos")!.disabled, "Sin conexión con el servidor Jav");
+});
+
+test("resolveCommand revalida contra el catálogo actual: lo desactivado o desaparecido no se ejecuta", () => {
+  const withSel = buildCommands(ctx({ selection: ["cta"] }));
+  assert.equal(resolveCommand(withSel, "menu:duplicate").command?.id, "menu:duplicate");
+  const now = buildCommands(ctx({ selection: [] }));
+  const stale = resolveCommand(now, "menu:duplicate");
+  assert.equal(stale.command, null);
+  assert.match(stale.reason!, /Selecciona/);
+  assert.equal(resolveCommand(now, "menu:pickVariant").command, null);
+});
+
+test("⌘K / Ctrl+K abre; K, ⌥⌘K, ⇧⌘K, repetición y composición no", () => {
+  const e = (over: Partial<Parameters<typeof isPaletteShortcut>[0]>) =>
+    isPaletteShortcut({ key: "k", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, ...over });
+  assert.equal(e({ metaKey: true }), true);
+  assert.equal(e({ ctrlKey: true, key: "K" }), true);
+  assert.equal(e({}), false, "K sola es la herramienta Escala");
+  assert.equal(e({ metaKey: true, altKey: true }), false, "⌥⌘K crea componente");
+  assert.equal(e({ metaKey: true, shiftKey: true }), false);
+  assert.equal(e({ metaKey: true, repeat: true }), false);
+  assert.equal(e({ metaKey: true, isComposing: true }), false);
+  assert.equal(e({ metaKey: true, key: "j" }), false);
+});
+
+test("la paleta no se abre en recorte, edición de trazado, presentación ni editando texto", () => {
+  const base = { crop: null, pathEdit: null, presenting: null, editingText: null, contextMenu: null, shortcutsOpen: false };
+  assert.equal(paletteBlocker(base), null);
+  assert.ok(paletteBlocker({ ...base, crop: {} }));
+  assert.ok(paletteBlocker({ ...base, pathEdit: {} }));
+  assert.ok(paletteBlocker({ ...base, presenting: {} }));
+  assert.ok(paletteBlocker({ ...base, editingText: "t1" }));
+  assert.ok(paletteBlocker({ ...base, contextMenu: {} }));
+  assert.ok(paletteBlocker({ ...base, shortcutsOpen: true }));
+});
+
+test("catálogo: herramientas, edición, vista, documento, exportar, imágenes y ayuda", () => {
+  const ids = new Set(buildCommands(ctx({ selection: ["cta"] })).map((c) => c.id));
+  const expected = [
+    "tool:select", "tool:frame", "tool:rect", "tool:line", "tool:arrow", "tool:ellipse", "tool:polygon", "tool:star", "tool:pen", "tool:text", "tool:scale", "tool:interact", "tool:hand",
+    "menu:copy", "menu:cut", "menu:paste", "menu:duplicate", "menu:delete", "menu:rename", "menu:group", "menu:wrapFrame", "menu:autoLayout",
+    "menu:front", "menu:back", "menu:toggleVisible", "menu:toggleLock", "menu:flipH", "menu:flipV", "menu:mask", "menu:detach", "menu:copyHtml",
+    "app:undo", "app:redo", "app:selectAll", "app:zoomIn", "app:zoomOut", "app:fit", "menu:zoomSelection", "app:togglePanels", "app:present",
+    "tab:code", "tab:variables", "tab:agent", "app:newDocument", "app:importDocuments", "app:importWeb",
+    "app:exportReact", "app:exportHtml", "menu:exportImage", "app:exportPdf", "app:generateImage", "app:providerSettings", "app:shortcuts",
+  ];
+  for (const id of expected) assert.ok(ids.has(id), `falta ${id}`);
+});
+
+test("orden canónico: con grupos intercalados el índice de pantalla es el de la lista de navegación", () => {
+  const all = buildCommands(ctx());
+  // Sin búsqueda el catálogo intercala Edición, Selección y otra vez Edición: `searchCommands` NO es el orden visible.
+  const raw = searchCommands(all, "").map((c) => c.id);
+  const { groups, list } = visibleResults(all, "");
+  assert.notDeepEqual(list.map((c) => c.id), raw, "el escenario debe intercalar grupos");
+  // Lo que se pinta (grupo a grupo) es exactamente lo que recorren flechas, hover, aria y Enter.
+  assert.deepEqual(list.map((c) => c.id), groups.flatMap((g) => g.items.map((c) => c.id)));
+  assert.equal(list.length, raw.length);
+  // Cada grupo aparece una sola vez y contiguo.
+  assert.equal(new Set(groups.map((g) => g.group)).size, groups.length);
+  // Con búsqueda también (relevancia entre grupos): mismo contrato.
+  for (const q of ["pagina", "capa", "copiar", "exportar", "a"]) {
+    const v = visibleResults(buildCommands(ctx({ selection: ["cta"] })), q);
+    assert.deepEqual(v.list.map((c) => c.id), v.groups.flatMap((g) => g.items.map((c) => c.id)), q);
+  }
+});
+
+function withLibraryPage(): JavDocument {
+  const doc = applyOps(blankDocument("Prueba"), [{ op: "addPage", name: "Móvil" }]).doc;
+  return { ...doc, pages: [...doc.pages, { id: "lib-hidden", name: "Interna", children: [], library: "l0001" } as JavDocument["pages"][number]] };
+}
+
+test("páginas de librería: no se listan ni cuentan para ir, anterior/siguiente y mover", () => {
+  const doc = withLibraryPage();
+  const all = buildCommands(ctx({ doc, pageId: doc.pages[1]!.id }));
+  assert.equal(byId(all, "page:lib-hidden"), undefined);
+  assert.ok(byId(all, `page:${doc.pages[0]!.id}`));
+  // La visible última es «Móvil»: aunque exista una oculta detrás, no hay siguiente ni bajar.
+  assert.match(byId(all, "app:nextPage")!.disabled!, /última/);
+  assert.match(byId(all, "app:pageMoveDown")!.disabled!, /última/);
+  assert.equal(byId(all, "app:pageMoveUp")!.disabled, undefined);
+  assert.ok(!labels(searchCommands(all, "interna")).some((l) => l.includes("Interna")));
+});
+
+test("acciones de páginas: nueva, renombrar, duplicar, mover y borrar con sus bloqueos", () => {
+  const one = blankDocument("Solo");
+  const a = buildCommands(ctx({ doc: one, pageId: one.pages[0]!.id }));
+  for (const id of ["app:pageNew", "app:pageRename", "app:pageDuplicate"]) assert.equal(byId(a, id)!.disabled, undefined, id);
+  assert.match(byId(a, "app:pageDelete")!.disabled!, /al menos una página/);
+  assert.match(byId(a, "app:pageMoveUp")!.disabled!, /primera/);
+  assert.match(byId(a, "app:pageMoveDown")!.disabled!, /última/);
+  assert.equal(byId(a, "app:pageDelete")!.danger, true);
+
+  const two = applyOps(one, [{ op: "addPage", name: "Móvil" }]).doc;
+  const b = buildCommands(ctx({ doc: two, pageId: two.pages[0]!.id }));
+  assert.equal(byId(b, "app:pageDelete")!.disabled, undefined);
+  assert.equal(byId(b, "app:pageMoveDown")!.disabled, undefined);
+  assert.match(byId(b, "app:pageRename")!.hint!, /«/);
+
+  // Último visible no borrable aunque haya páginas de librería ocultas.
+  const lib = { ...one, pages: [...one.pages, { id: "lib-hidden", name: "Interna", children: [], library: "l0001" } as JavDocument["pages"][number]] };
+  assert.match(byId(buildCommands(ctx({ doc: lib, pageId: lib.pages[0]!.id })), "app:pageDelete")!.disabled!, /al menos una página/);
+});
+
+test("acciones de páginas: sin conexión, sin documento y en el tope MAX_PAGES", () => {
+  const off = buildCommands(ctx({ connected: false }));
+  for (const id of ["app:pageNew", "app:pageRename", "app:pageDuplicate", "app:pageDelete", "app:pageMoveUp", "app:pageMoveDown"]) assert.match(byId(off, id)!.disabled!, /conexión/, id);
+  const none = buildCommands(ctx({ doc: null, pageId: "" }));
+  for (const id of ["app:pageNew", "app:pageRename", "app:pageDelete"]) assert.match(byId(none, id)!.disabled!, /documento/, id);
+
+  let full = blankDocument("Lleno");
+  for (const [from, to] of [[0, 25], [25, 49]] as const) full = applyOps(full, Array.from({ length: to - from }, (_, i) => ({ op: "addPage" as const, name: `P${from + i}` }))).doc;
+  assert.equal(full.pages.length, 50);
+  const f = buildCommands(ctx({ doc: full, pageId: full.pages[0]!.id }));
+  assert.match(byId(f, "app:pageNew")!.disabled!, /Máximo 50/);
+  assert.match(byId(f, "app:pageDuplicate")!.disabled!, /Máximo 50/);
+  assert.equal(byId(f, "app:pageRename")!.disabled, undefined);
+});
+
+test("Editar texto: solo con un texto seleccionado; bloqueado y sin conexión se desactivan", () => {
+  assert.equal(byId(buildCommands(ctx()), "app:editText"), undefined, "sin selección");
+  assert.equal(byId(buildCommands(ctx({ selection: ["cta"] })), "app:editText"), undefined, "no es texto");
+  assert.equal(byId(buildCommands(ctx({ selection: ["cta/btn-label"] })), "app:editText"), undefined, "hijo de instancia");
+  assert.equal(byId(buildCommands(ctx({ selection: ["kit-title", "badge-label"] })), "app:editText"), undefined, "dos capas");
+  const ok = byId(buildCommands(ctx({ selection: ["kit-title"] })), "app:editText")!;
+  assert.equal(ok.disabled, undefined);
+  assert.equal(ok.keys, "Enter");
+  assert.match(byId(buildCommands(ctx({ selection: ["kit-title"], connected: false })), "app:editText")!.disabled!, /conexión/);
+  const doc = applyOps(starterDocument(), [{ op: "update", id: "kit-title", props: { locked: true } }]).doc;
+  assert.match(byId(buildCommands(ctx({ doc, selection: ["kit-title"] })), "app:editText")!.disabled!, /bloqueada/);
+  // Un texto dentro de un frame bloqueado hereda el bloqueo.
+  const parent = applyOps(starterDocument(), [{ op: "update", id: "jav-button", props: { locked: true } }]).doc;
+  assert.match(byId(buildCommands(ctx({ doc: parent, selection: ["btn-label"] })), "app:editText")!.disabled!, /bloqueada/);
+});

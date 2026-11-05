@@ -1,137 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import {
-  addAutoLayout,
-  arrange,
-  askAgent,
-  copyAsHtml,
-  copyAsPng,
-  copyAsReact,
-  copySelection,
-  deleteSelection,
-  detachInstance,
-  duplicateSelection,
-  goToMainComponent,
-  group,
-  makeComponent,
-  pasteFromMenu,
-  renameSelection,
-  resetInstance,
-  selectChildren,
-  selectParent,
-  selectSimilar,
-  toggleLock,
-  toggleVisibility,
-  ungroup,
-  zoomToSelection,
-} from "../../state/actions.ts";
-import { buildMenu, type AssetMenuInput, type MenuAction } from "./contextMenuModel.ts";
-import {
-  busySlots,
-  ensureAssetStatus,
-  getAssets,
-  openGenerateImage,
-  openIconDialog,
-  openStockPhotos,
-  openVectorize,
-  startRemoveBackground,
-  subscribeAssets,
-} from "../../state/assets.ts";
+import { buildMenu, type AssetMenuInput } from "./contextMenuModel.ts";
+import { busySlots, ensureAssetStatus, getAssets, subscribeAssets } from "../../state/assets.ts";
 import { insertMenuOptions, processReasons } from "../assets/assetsModel.ts";
-import { requestVariants } from "../agent/variantsIntent.ts";
-import { pickCurrentVariant } from "./pickVariantAction.ts";
-import { convertToSlot, removeSlot } from "../../state/slotActions.ts";
-import { addVariant, combineAsVariants, createPropFromLayer } from "../../state/variantActions.ts";
-import { flipSelection } from "../../state/transformActions.ts";
-import { booleanSelection, enterPathEdit, flattenSelection } from "../../state/vectorActions.ts";
-import { enterCrop } from "../../state/cropActions.ts";
-import { toggleMask } from "../../state/maskActions.ts";
-import { downloadSelectionImages } from "../../state/exportImage.ts";
-import { pageRoots } from "../../lib/doc.ts";
+import { runMenuAction } from "./menuActions.ts";
 import { parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
-import { openLibrarySourceOfSelection } from "../../state/libraries.ts";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { hideTooltip } from "../../ui/Tooltip.tsx";
-
-/** Dónde se abrió el menú (coordenadas de ventana): «Vectorizar…» ancla ahí su popover. */
-let menuAt: { x: number; y: number } | null = null;
-const selectedOne = () => {
-  const sel = useEditor.getState().selection;
-  return sel.length === 1 ? sel[0]! : null;
-};
-
-const RUN: Record<MenuAction, () => void> = {
-  copy: () => void copySelection(false),
-  cut: () => void copySelection(true),
-  paste: () => void pasteFromMenu(),
-  duplicate: duplicateSelection,
-  delete: () => deleteSelection(),
-  rename: renameSelection,
-  selectParent,
-  selectChildren,
-  selectAll: () => {
-    const s = useEditor.getState();
-    s.setSelection(pageRoots(s.doc, s.pageId).map((n) => n.id));
-  },
-  selectSimilar,
-  group: () => group("group"),
-  wrapFrame: () => group("frame"),
-  ungroup,
-  autoLayout: addAutoLayout,
-  flipH: () => flipSelection("x"),
-  flipV: () => flipSelection("y"),
-  editPoints: () => void enterPathEdit(),
-  crop: () => void enterCrop(),
-  mask: toggleMask,
-  flatten: flattenSelection,
-  union: () => booleanSelection("union"),
-  subtract: () => booleanSelection("subtract"),
-  intersect: () => booleanSelection("intersect"),
-  exclude: () => booleanSelection("exclude"),
-  front: () => arrange("front"),
-  forward: () => arrange("forward"),
-  backward: () => arrange("backward"),
-  back: () => arrange("back"),
-  makeComponent,
-  makeSlot: () => convertToSlot(),
-  removeSlot: () => removeSlot(),
-  combineVariants: () => combineAsVariants(),
-  addVariant: () => addVariant(),
-  propVisible: () => createPropFromLayer("visible"),
-  propText: () => createPropFromLayer("text"),
-  propSwap: () => createPropFromLayer("ref"),
-  goToComponent: goToMainComponent,
-  openLibrarySource: openLibrarySourceOfSelection,
-  resetInstance,
-  detach: detachInstance,
-  toggleVisible: toggleVisibility,
-  toggleLock,
-  zoomSelection: zoomToSelection,
-  fit: () => useEditor.getState().requestFit(),
-  togglePanels: () => useEditor.getState().togglePanels(),
-  copyPng: () => void copyAsPng(),
-  exportImage: () => void downloadSelectionImages(),
-  copyReact: () => void copyAsReact(),
-  copyHtml: () => void copyAsHtml(),
-  askAgent,
-  requestVariants: () => {
-    useEditor.getState().setTab("agent");
-    requestVariants();
-  },
-  pickVariant: () => void pickCurrentVariant(),
-  // Spec 034: abren los diálogos de `state/assets.ts` (T5); el foco vuelve a lo que estaba activo.
-  generateImage: () => openGenerateImage(null),
-  stockPhotos: () => openStockPhotos(null),
-  generateIcon: () => openIconDialog(null),
-  removeBackground: () => {
-    const id = selectedOne();
-    if (id) startRemoveBackground(id);
-  },
-  vectorize: () => {
-    const id = selectedOne();
-    if (id) openVectorize(id, menuAt, null);
-  },
-};
 
 const MARGIN = 8;
 
@@ -255,9 +130,8 @@ export function ContextMenu() {
                 data-tip={item.disabled ?? item.tip}
                 onClick={() => {
                   if (disabled) return;
-                  menuAt = { x: menu.x, y: menu.y };
                   close(!!menu.keyboard);
-                  RUN[item.action]();
+                  runMenuAction(item.action, { x: menu.x, y: menu.y });
                 }}
                 className={`flex h-7 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[12px] outline-none focus-visible:outline-none ${
                   disabled

@@ -16,12 +16,16 @@ const OPEN_KEY = "jav.pages.open";
 const nameKey = (name: string) => name.trim().normalize("NFC").toLowerCase();
 
 type Anchor = { left: number; top: number; bottom: number; right: number };
-type Floating = { kind: "menu" | "delete"; pageId: string; anchor: Anchor; keyboard: boolean };
+/** `anchor: null` = aún sin medir (la paleta de comandos lo pide antes de que la fila sea visible): el panel lo resuelve al pintarla. */
+type Floating = { kind: "menu" | "delete"; pageId: string; anchor: Anchor | null; keyboard: boolean };
+type PlacedFloating = Floating & { anchor: Anchor };
 /** Página que se acaba de pedir (crear o duplicar): al llegar el documento con ella, se activa. */
 type Pending = { docId: string; name: string; before: Set<string>; rename: boolean; at: number };
 
 // Estado de la sección que no es del documento: renombrado en curso, última fila enfocada, menú abierto…
 const usePagesUi = create<{
+  /** Sección desplegada (se recuerda en localStorage). Vive aquí para que la paleta de comandos pueda abrirla. */
+  open: boolean;
   renaming: string | null;
   focusId: string | null;
   floating: Floating | null;
@@ -29,7 +33,7 @@ const usePagesUi = create<{
   /** Fila a la que devolver el foco cuando llegue el siguiente documento (tras mover o borrar con teclado). */
   refocus: string | null;
   dnd: { dragging: string | null; over: { id: string; pos: "before" | "after" } | null };
-}>(() => ({ renaming: null, focusId: null, floating: null, pending: null, refocus: null, dnd: { dragging: null, over: null } }));
+}>(() => ({ open: loadOpen(), renaming: null, focusId: null, floating: null, pending: null, refocus: null, dnd: { dragging: null, over: null } }));
 
 function loadOpen(): boolean {
   try {
@@ -50,11 +54,26 @@ export function uiNameError(name: string, doc: JavDocument, exceptId: string): s
   return "Nombre no válido";
 }
 
+function setPagesOpen(open: boolean) {
+  usePagesUi.setState({ open });
+  try {
+    localStorage.setItem(OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // Sin almacenamiento: el plegado no se recuerda.
+  }
+}
+
+/** Muestra los paneles y despliega «Páginas» (en este orden: la fila nace ya visible y puede recibir el foco). */
+function revealPages() {
+  useEditor.getState().setPanels(true);
+  if (!usePagesUi.getState().open) setPagesOpen(true);
+}
+
 const rowEl = (id: string) => document.querySelector<HTMLElement>(`[data-page-id="${CSS.escape(id)}"]`);
 
 // ——— Acciones ———
 
-function createPage() {
+export function createPage() {
   const { doc, docId, pageId } = useEditor.getState();
   if (!doc || doc.pages.length >= MAX_PAGES) return;
   const name = nextPageName(doc);
@@ -63,7 +82,7 @@ function createPage() {
   sendOps([{ op: "addPage", name, index: at < 0 ? doc.pages.length : at + 1 }], "Nueva página");
 }
 
-function duplicatePage(page: JavPage) {
+export function duplicatePage(page: JavPage) {
   const { doc, docId } = useEditor.getState();
   if (!doc || doc.pages.length >= MAX_PAGES) return;
   const name = copyPageName(doc, page.name);
@@ -75,7 +94,7 @@ function duplicatePage(page: JavPage) {
  * Mueve la página a la posición final `index` entre las visibles (0 = la primera); las páginas ocultas de
  * librería (spec 032) no cuentan y el índice real de `movePage` sale de `pageMoveIndex`.
  */
-function movePage(pageId: string, index: number, keepFocus: boolean) {
+export function movePage(pageId: string, index: number, keepFocus: boolean) {
   const doc = useEditor.getState().doc;
   if (!doc) return;
   const real = pageMoveIndex(doc, pageId, index);
@@ -100,7 +119,7 @@ function deletePage(pageId: string, keepFocus: boolean) {
 }
 
 /** Borrar desde el menú o el teclado: vacía, directo; con capas, diálogo de confirmación. */
-function requestDelete(page: JavPage, anchor: Anchor, keyboard: boolean) {
+function requestDelete(page: JavPage, anchor: Anchor | null, keyboard: boolean) {
   const doc = useEditor.getState().doc;
   if (!doc || visiblePages(doc).length <= 1) return;
   if (page.children.length === 0) {
@@ -109,6 +128,39 @@ function requestDelete(page: JavPage, anchor: Anchor, keyboard: boolean) {
   } else {
     usePagesUi.setState({ floating: { kind: "delete", pageId: page.id, anchor, keyboard } });
   }
+}
+
+/** Paleta de comandos: nueva página (muestra la lista; la fila nueva entra en renombrado con foco al llegar el documento). */
+export function newPageFromCommand() {
+  revealPages();
+  createPage();
+}
+
+/** Paleta de comandos: duplicar (la copia recibe el foco al llegar). */
+export function duplicatePageFromCommand(pageId: string) {
+  const page = useEditor.getState().doc?.pages.find((p) => p.id === pageId);
+  if (!page) return;
+  revealPages();
+  duplicatePage(page);
+}
+
+/** Paleta de comandos: renombrar con el campo de la fila (valida y confirma igual que el panel). */
+export function renamePageFromCommand(pageId: string) {
+  const doc = useEditor.getState().doc;
+  if (!doc || !visiblePages(doc).some((p) => p.id === pageId)) return;
+  revealPages();
+  usePagesUi.setState({ floating: null, renaming: pageId });
+}
+
+/** Paleta de comandos: borrar con la misma confirmación del menú de la fila (vacía = directo; con capas, diálogo). */
+export function deletePageFromCommand(pageId: string) {
+  const doc = useEditor.getState().doc;
+  if (!doc) return;
+  const page = visiblePages(doc).find((p) => p.id === pageId);
+  if (!page) return;
+  if (page.children.length > 0) revealPages();
+  // Sin ancla: el panel la mide cuando la fila ya se ve.
+  requestDelete(page, null, true);
 }
 
 const rectOf = (el: Element): Anchor => {
@@ -171,13 +223,6 @@ function FloatingLayer({
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("keydown", onEsc, true);
     window.addEventListener("resize", onResize);
-    // Diálogo: el foco entra siempre (a «Cancelar»). Menú: solo si se abrió con teclado, como Popover.
-    if (role === "dialog" || keyboard) {
-      const first =
-        ref.current?.querySelector<HTMLElement>("[data-autofocus]") ??
-        [...(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"], button') ?? [])].find((n) => n.getAttribute("aria-disabled") !== "true");
-      first?.focus();
-    }
     return () => {
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onEsc, true);
@@ -185,6 +230,20 @@ function FloatingLayer({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Diálogo: el foco entra siempre (a «Cancelar»). Menú: solo si se abrió con teclado, como Popover. Se hace cuando la
+  // capa ya está colocada: mientras `pos` es null va con `visibility: hidden` y el navegador no deja enfocarla.
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!pos || focused.current) return;
+    focused.current = true;
+    if (role === "dialog" || keyboard) {
+      const first =
+        ref.current?.querySelector<HTMLElement>("[data-autofocus]") ??
+        [...(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"], button') ?? [])].find((n) => n.getAttribute("aria-disabled") !== "true");
+      first?.focus();
+    }
+  }, [pos]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // Nada de lo que pasa dentro llega a los atajos globales (Supr, flechas del canvas…), salvo Tab.
@@ -239,7 +298,7 @@ function MenuItem({ icon, label, hint, disabledTitle, danger, onSelect }: { icon
   );
 }
 
-function PageMenu({ page, floating }: { page: JavPage; floating: Floating }) {
+function PageMenu({ page, floating }: { page: JavPage; floating: PlacedFloating }) {
   const doc = useEditor((s) => s.doc);
   if (!doc) return null;
   const shown = visiblePages(doc);
@@ -300,7 +359,7 @@ function PageMenu({ page, floating }: { page: JavPage; floating: Floating }) {
   );
 }
 
-function DeleteDialog({ page, floating }: { page: JavPage; floating: Floating }) {
+function DeleteDialog({ page, floating }: { page: JavPage; floating: PlacedFloating }) {
   const titleId = useId();
   const bodyId = useId();
   // Mismo criterio que la cabecera de «Capas»: capas raíz de la página.
@@ -569,7 +628,9 @@ export function PagesPanel() {
   const presence = useEditor((s) => s.presence);
   const focusId = usePagesUi((u) => u.focusId);
   const floating = usePagesUi((u) => u.floating);
-  const [open, setOpenState] = useState(loadOpen);
+  const open = usePagesUi((u) => u.open);
+  const panelsShown = useEditor((s) => s.panels);
+  const section = useRef<HTMLElement>(null);
   const [tick, setTick] = useState(0);
   const listId = useId();
 
@@ -577,14 +638,7 @@ export function PagesPanel() {
   const pages = useMemo(() => (doc ? visiblePages(doc) : []), [doc]);
   const active = useEditor((s) => activePage(s)?.id ?? "");
 
-  const setOpen = (v: boolean) => {
-    setOpenState(v);
-    try {
-      localStorage.setItem(OPEN_KEY, v ? "1" : "0");
-    } catch {
-      // Sin almacenamiento: el plegado no se recuerda.
-    }
-  };
+  const setOpen = setPagesOpen;
 
   // Al cambiar de documento se olvida todo lo que era de las filas del anterior.
   useEffect(() => {
@@ -648,9 +702,17 @@ export function PagesPanel() {
   const activeName = pages.find((p) => p.id === active)?.name ?? "";
   const full = (doc?.pages.length ?? 0) >= MAX_PAGES;
   const floatingPage = floating ? pages.find((p) => p.id === floating.pageId) : undefined;
+  const placed = floating?.anchor ? (floating as PlacedFloating) : null;
+
+  // Diálogo pedido sin ancla (paleta de comandos): se mide en cuanto la fila existe y el panel es visible.
+  useLayoutEffect(() => {
+    if (!floating || floating.anchor || !panelsShown) return;
+    const el = rowEl(floating.pageId) ?? section.current;
+    if (el) usePagesUi.setState({ floating: { ...floating, anchor: rectOf(el) } });
+  }, [floating, open, panelsShown, pages]);
 
   return (
-    <section aria-label="Páginas" className="flex max-h-[calc(30%+2.5rem)] min-h-0 shrink-0 flex-col border-b border-line">
+    <section ref={section} aria-label="Páginas" className="flex max-h-[calc(30%+2.5rem)] min-h-0 shrink-0 flex-col border-b border-line">
       <div className="flex h-10 shrink-0 items-center gap-1 pr-2 pl-1">
         <h2 className="min-w-0 flex-1">
           <button
@@ -690,8 +752,8 @@ export function PagesPanel() {
           ))}
         </div>
       )}
-      {floating && floatingPage && floating.kind === "menu" && <PageMenu key={`m-${floating.pageId}`} page={floatingPage} floating={floating} />}
-      {floating && floatingPage && floating.kind === "delete" && <DeleteDialog key={`d-${floating.pageId}`} page={floatingPage} floating={floating} />}
+      {placed && floatingPage && placed.kind === "menu" && <PageMenu key={`m-${placed.pageId}`} page={floatingPage} floating={placed} />}
+      {placed && floatingPage && placed.kind === "delete" && <DeleteDialog key={`d-${placed.pageId}`} page={floatingPage} floating={placed} />}
     </section>
   );
 }

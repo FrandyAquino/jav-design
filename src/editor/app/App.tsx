@@ -4,6 +4,8 @@ import { locate } from "../../core/model/tree.ts";
 import { Canvas } from "../features/canvas/Canvas.tsx";
 import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
 import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
+import { CommandPalette } from "../features/commands/CommandPalette.tsx";
+import { isPaletteShortcut, paletteBlocker } from "../features/commands/commandModel.ts";
 import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
@@ -29,14 +31,16 @@ import {
   openContextMenuAtSelection,
   paste,
   renameSelection,
+  selectAll,
   selectParent,
   selectSimilar,
+  stepPage,
   toggleLock,
   toggleVisibility,
   ungroup,
+  zoomStep,
   zoomToSelection,
 } from "../state/actions.ts";
-import { activePage, pageRoots } from "../lib/doc.ts";
 import { publishSelection, redo, showError, undo } from "../services/net.ts";
 import { useEditor, type Tool } from "../state/store.ts";
 import { allowedInInteract } from "../features/canvas/interactKeys.ts";
@@ -72,9 +76,16 @@ function useShortcuts() {
       if (CONTROL_KEYS.has(e.key) && !e.metaKey && !e.ctrlKey && t.closest?.(CONTROLS)) return;
       const s = useEditor.getState();
       // Con el menú contextual abierto, las teclas son suyas (Enter activa la opción, no entra en el grupo).
-      if (s.contextMenu || s.shortcutsOpen) return;
+      if (s.contextMenu || s.shortcutsOpen || s.commandsOpen) return;
       // Con un diálogo modal abierto (galería de imágenes…) el canvas de detrás no recibe atajos.
       if (document.querySelector('[aria-modal="true"]')) return;
+      // ⌘K / Ctrl+K: paleta de comandos, también en Interactuar. No sobre campos, chat, menús o diálogos (salieron arriba
+      // o se comprueban aquí) ni en recorte, trazado o texto en edición: esos modos tienen su Esc/Enter.
+      if (isPaletteShortcut(e)) {
+        e.preventDefault();
+        if (!t.closest?.("[role=menu], [role=dialog], [role=listbox]") && !paletteBlocker(s)) useEditor.setState({ commandsOpen: true });
+        return;
+      }
       // ⌘↵ / Ctrl+↵: presentar la página (spec 029 · D3). Los campos editables ya salieron arriba, así que el ⌘↵
       // del compositor del chat (interrumpir) nunca llega aquí. Antes del filtro de Interactuar: también vale ahí.
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === "Enter") {
@@ -169,21 +180,13 @@ function useShortcuts() {
         selectSimilar();
       } else if (mod && key === "a") {
         e.preventDefault();
-        s.setSelection(pageRoots(s.doc, s.pageId).map((n) => n.id));
+        selectAll();
       } else if (!mod && !e.altKey && (e.key === "PageUp" || e.key === "PageDown") && s.doc) {
-        // RePág/AvPág: página anterior/siguiente (sin dar la vuelta).
         e.preventDefault();
-        const pages = s.doc.pages;
-        const i = pages.findIndex((p) => p.id === activePage(s)?.id);
-        const next = pages[i + (e.key === "PageUp" ? -1 : 1)];
-        if (next) s.setPage(next.id);
+        stepPage(e.key === "PageUp" ? -1 : 1);
       } else if (mod && (key === "=" || key === "+" || key === "-")) {
         e.preventDefault();
-        const c = s.camera;
-        const zoom = Math.min(8, Math.max(0.05, c.zoom * (key === "-" ? 1 / 1.25 : 1.25)));
-        const cx = window.innerWidth / 2 - 240;
-        const cy = window.innerHeight / 2;
-        s.setCamera({ zoom, x: cx - (cx - c.x) * (zoom / c.zoom), y: cy - (cy - c.y) * (zoom / c.zoom) });
+        zoomStep(key === "-");
       } else if ((mod && key === "0") || (e.shiftKey && e.code === "Digit1")) {
         e.preventDefault();
         s.requestFit();
@@ -391,6 +394,7 @@ export function App() {
       </div>
       <ContextMenu />
       <ShortcutsDialog />
+      <CommandPalette />
       <PasteConflictDialog />
       <TooltipLayer />
       {presenting && <Presenter />}

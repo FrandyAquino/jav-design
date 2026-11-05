@@ -8,7 +8,7 @@ import { sniffImage, type ImageInfo } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { collectIds, locate } from "../../core/model/tree.ts";
 import { slotHostId } from "../../core/model/slots.ts";
-import { activePage, isAbsolute, isLocked } from "../lib/doc.ts";
+import { activePage, isAbsolute, isLocked, pageRoots } from "../lib/doc.ts";
 import { chunkOps, confirmHint, confirmMessage, deletedMessage, deleteOps, needsConfirm, planDeletion, trimName, type DeletionPlan } from "../lib/deletion.ts";
 import { dismissToast, pushToast } from "./toasts.ts";
 import { boundsOf, nodeEl, parentIdOf } from "../lib/dom.ts";
@@ -169,6 +169,31 @@ export function selectChildren() {
 export function zoomToSelection() {
   const { selection, requestFit } = useEditor.getState();
   if (selection.length) requestFit(selection);
+}
+
+/** ⌘+ / ⌘−: zoom ×1,25 alrededor del centro del lienzo visible (la barra de la derecha mide 240 px de media). */
+export function zoomStep(out: boolean) {
+  const s = useEditor.getState();
+  const c = s.camera;
+  const zoom = Math.min(8, Math.max(0.05, c.zoom * (out ? 1 / 1.25 : 1.25)));
+  const cx = window.innerWidth / 2 - 240;
+  const cy = window.innerHeight / 2;
+  s.setCamera({ zoom, x: cx - (cx - c.x) * (zoom / c.zoom), y: cy - (cy - c.y) * (zoom / c.zoom) });
+}
+
+/** RePág/AvPág: página anterior o siguiente, sin dar la vuelta. */
+export function stepPage(dir: -1 | 1) {
+  const s = useEditor.getState();
+  if (!s.doc) return;
+  const pages = s.doc.pages;
+  const next = pages[pages.findIndex((p) => p.id === activePage(s)?.id) + dir];
+  if (next) s.setPage(next.id);
+}
+
+/** ⌘A: todas las capas raíz de la página activa. */
+export function selectAll() {
+  const s = useEditor.getState();
+  s.setSelection(pageRoots(s.doc, s.pageId).map((n) => n.id));
 }
 
 /** Abre el renombrado en Capas (muestra los paneles si estaban ocultos). */

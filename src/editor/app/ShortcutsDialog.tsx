@@ -111,6 +111,7 @@ const GROUPS: { title: string; items: [string, Keys[]][] }[] = [
       ["Página anterior · siguiente", [{ text: "RePág" }, { text: "AvPág" }]],
       ["Mostrar u ocultar paneles", [{ aria: "Meta+\\" }]],
       ["Presentar", [{ aria: "Meta+Enter" }]],
+      ["Buscar acciones (paleta de comandos)", [{ aria: "Meta+K" }]],
       ["Atajos de teclado", [{ text: "?" }]],
     ],
   },

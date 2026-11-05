@@ -14,11 +14,11 @@ import { useEditor } from "../state/store.ts";
 import { openProviderSettings } from "../state/assets.ts";
 import { SETTINGS_MENU_LABEL } from "../features/assets/providerSettingsModel.ts";
 import { Popover } from "../ui/Popover.tsx";
+import { CommandsButton } from "../features/commands/CommandsButton.tsx";
 
 export function JavLogo({ size = 32 }: { size?: number }) {
   return <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={size} height={size} draggable={false} />;
 }
-
 
 function MenuItem({ icon, title, detail, href, onClick, disabled, disabledTip = "Selecciona un frame para exportar" }: { icon: ReactNode; title: string; detail: string; href?: string; onClick?: () => void; disabled?: boolean; disabledTip?: string }) {
   const cls = `flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left focus-visible:outline-offset-[-2px] ${disabled ? "cursor-not-allowed opacity-50" : "hover:bg-field"}`;
@@ -268,7 +268,7 @@ export function TopBar() {
         role="dialog"
         label="Nuevo documento"
         trigger={() => (
-          <button data-tip="Nuevo documento" aria-label="Nuevo documento" className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
+          <button data-tip="Nuevo documento" aria-label="Nuevo documento" data-jav-new-document="" className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
             <FilePlus2 size={14} />
           </button>
         )}
@@ -278,6 +278,7 @@ export function TopBar() {
 
       <div className="flex-1" />
 
+      <CommandsButton />
       <button data-tip="Deshacer" aria-label="Deshacer" aria-keyshortcuts="Meta+Z" onClick={undo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
         <Undo2 size={14} />
       </button>

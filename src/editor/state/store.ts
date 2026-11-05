@@ -231,6 +231,8 @@ interface EditorState {
   setSnap: (snap: boolean) => void;
   /** Diálogo de atajos («?»). */
   shortcutsOpen: boolean;
+  /** Paleta de comandos (⌘K / Ctrl+K, `features/commands`). */
+  commandsOpen: boolean;
   error: string | null;
   tab: InspectorTab;
   /** Paneles laterales visibles (capas a la izquierda; diseño, variables y agente a la derecha). Se ocultan juntos. */
@@ -296,6 +298,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   showGrid: loadFlag("jav.canvas.grid"),
   snap: loadFlag("jav.canvas.snap"),
   shortcutsOpen: false,
+  commandsOpen: false,
   error: null,
   tab: "design",
   panels: loadPanels(),
