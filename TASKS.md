@@ -208,17 +208,18 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
   - [x] Resto de Arc con subagentes en paralelo: kits arc-forms (57), arc-charts (41), arc-pages (28), arc-site (28), arc-ai-plus (42) y arc-special (56); ids únicos entre kits y dependencias transitivas.
   - [x] revenue-globe, customer-galaxy y choropleth-explorer, estilizados (sin 3D ni trazados). arc-charts queda en 1933 nodos: lo siguiente, en otro kit.
 - [x] Más familias de iconos (Material Symbols, Phosphor) con generador, licencias y tope de bundle (f3911e4, spec 033).
-- [x] Resueltos localmente, sin commit (spec 035): no avisar de iconos borrados en el lote; «Reintentar» en Código tras fallar la precarga; precarga y exportación de `$var` con modos efectivos.
+- [x] Resueltos (spec 035, 0121c5f): no avisar de iconos borrados en el lote; «Reintentar» en Código tras fallar la precarga; precarga y exportación de `$var` con modos efectivos.
 
-### 5.5 Generación de assets con IA · `server` `editor`
-- Avance local, sin commit (specs 034/035), verificado el 2026-11-04: typecheck limpio y suite final **3.178/3.178**, cero omitidas/fallos/canceladas (24,80 s). Icono mediante un único proceso real de Codex `gpt-6-luna`, esfuerzo bajo: 18,781 s, frame 24×24 con dos trazados, destino fijado, placeholder cerrado y deshacer en un paso. Evidencia: `.factory/shots/sprint5-real-close/`.
-- [x] Generación de imagen local real (A): pendiente de servidor compatible configurado en `JAV_IMAGE_LOCAL_URL`. Fixtures no sustituyen esta validación.
-- OpenAI excluido del cierre por decisión del usuario (2026-11-04); integración opcional conservada, sin validación real ni clave requerida para este sprint.
-- [x] Foto de Unsplash real (C), sin commit: búsqueda, 12 miniaturas, atribución, copia en adjunto, inserción, notificación de descarga HTTP 200, destino original al cambiar de documento, cierre del placeholder y deshacer en un paso comprobados. Capturas finales revisadas; `.factory/shots/sprint5-unsplash-final/`.
-- [x] SVG/icono por agente integrado real validado, sin commit (D; spec 035). Exclusividad del hilo, entrega única y cancelación/entrega tardía cubiertas además por regresiones locales.
-- [x] Quitar fondo y vectorizar: implementación y validación local completas, sin commit; inferencia U²-Netp real histórica conservada en `sprint5-background/`, no repetida ni modelo instalado en esta sesión.
-- [x] Placeholder: implementación y validación local completas, sin commit; ciclo real comprobado con icono. Stock real también verificado; generación local real pendiente.
-- Sprint 5 no se declara terminado: queda validar generación local real (A). OpenAI fuera del alcance de cierre por decisión del usuario; Unsplash (C) e icono (D) validados. Los registros históricos CANCELLED no equivalen a entrega aprobada.
+### 5.5 Generación de assets con IA · `server` `editor` · cerrada localmente en c490419
+- Trabajo de las specs 034/035 integrado en 0121c5f (verificado el 2026-11-04: typecheck limpio y suite **3.178/3.178**). Icono mediante un único proceso real de Codex `gpt-6-luna`, esfuerzo bajo: 18,781 s, frame 24×24 con dos trazados, destino fijado, placeholder cerrado y deshacer en un paso. Evidencia: `.factory/shots/sprint5-real-close/`.
+- [x] Foto de Unsplash real (C) (0121c5f): búsqueda, 12 miniaturas, atribución, copia en adjunto, inserción, notificación de descarga HTTP 200, destino original al cambiar de documento, cierre del placeholder y deshacer en un paso comprobados. `.factory/shots/sprint5-unsplash-final/`.
+- [x] SVG/icono por agente integrado real validado (D; spec 035) (0121c5f). Exclusividad del hilo, entrega única y cancelación/entrega tardía cubiertas además por regresiones locales.
+- [x] Quitar fondo y vectorizar (0121c5f); inferencia U²-Netp real histórica conservada en `sprint5-background/`, no repetida ni modelo instalado después.
+- [x] Placeholder (0121c5f); ciclo real comprobado con icono y con stock.
+- **Cambio de alcance autorizado (2026-11-05):** los proveedores (OpenAI, Unsplash, generador local) son credenciales opcionales que pone cada persona; la validación real externa sin claves deja de ser requisito de cierre. OpenAI ya estaba fuera del cierre por decisión del usuario (2026-11-04).
+- Comprobación opcional fuera del cierre: generación de imagen local real (A), **no validada** con un servidor real (solo fixtures). Ya no bloquea el sprint; queda como comprobación opcional cuando haya un generador compatible.
+- [x] Ajustes › Proveedores de imágenes (spec 035 · C17), hecho en c490419: claves de OpenAI y Unsplash (contraseña) y URL local desde el editor, guardadas en un archivo privado del servidor (0700/0600, atómico), aplicadas sin reiniciar, sin devolver secretos; vacío no borra, «Borrar» explícito; las variables del entorno siguen ganando para desarrollo y pruebas. Sustituye el `assets.env` que no llegó a integrarse.
+- Sprint 5 cerrado localmente con el alcance opcional autorizado (c490419): no se afirma ningún proveedor real probado más allá de Unsplash (C) e icono (D). Los registros históricos CANCELLED no equivalen a entrega aprobada.
 
 ---
 
