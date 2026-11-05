@@ -13,7 +13,7 @@ import {
 } from "../../state/assets.ts";
 import { Segmented } from "../../ui/fields.tsx";
 import { STOCK_HELP, STOCK_INITIAL, STOCK_NO_KEY, STOCK_RATE, STOCK_SEARCHING, hasMoreStock, stockEmptyText, stockPhotoLabel, stockView } from "./assetsModel.ts";
-import { CODE, DialogShell, FIELD, LABEL, NOTE } from "./GenerateImageDialog.tsx";
+import { DialogShell, FIELD, LABEL, NOTE, OpenSettingsButton } from "./GenerateImageDialog.tsx";
 
 const ORIENTATIONS: { value: StockOrientationChoice; label: string }[] = [
   { value: "all", label: "Todas" },
@@ -58,10 +58,12 @@ export function StockPhotoDialog() {
   return (
     <DialogShell id="asset-stock" title="Fotos de Unsplash" width="w-[min(560px,100%)]" describedBy="asset-stock-help" initialFocus={input} openSeq={s.openSeq}>
       {view === "nokey" ? (
-        <p id="asset-stock-help" className="p-4 text-[12px] leading-relaxed text-muted-hi">
-          Configura <code className={CODE}>UNSPLASH_ACCESS_KEY</code>
-          {STOCK_NO_KEY.replace(/^Configura UNSPLASH_ACCESS_KEY/, "")}
-        </p>
+        <div className="flex flex-col items-start gap-3 p-4">
+          <p id="asset-stock-help" className="text-[12px] leading-relaxed text-muted-hi">
+            {STOCK_NO_KEY}
+          </p>
+          <OpenSettingsButton />
+        </div>
       ) : (
         <div className="flex shrink-0 flex-col gap-3 p-4">
           <form

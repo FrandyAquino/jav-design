@@ -61,7 +61,7 @@ test("menú «Insertar imagen»: bloqueado sin conexión o con JAV_ASSETS=0; pis
   const empty = insertMenuOptions({ status: status({ local: ps(false), openai: ps(false), unsplash: ps(false) }), connected: true, busy: new Set(["icon"]), agentsInstalled: false });
   assert.equal(empty.image.blocked, null, "sin proveedor se abre el estado vacío que explica cómo configurarlo");
   assert.equal(empty.image.hint, NO_PROVIDER_REASON);
-  assert.equal(empty.stock.hint, "Configura UNSPLASH_ACCESS_KEY en el servidor");
+  assert.equal(empty.stock.hint, "Añade tu Access Key de Unsplash en Ajustes › Proveedores de imágenes");
   assert.equal(empty.icon.hint, "Ya se está dibujando un icono");
   assert.equal(insertMenuOptions({ status: status(), connected: true, busy: none, agentsInstalled: false }).icon.hint, NO_AGENT_REASON);
 });
@@ -69,11 +69,11 @@ test("menú «Insertar imagen»: bloqueado sin conexión o con JAV_ASSETS=0; pis
 test("proveedores: motivo exacto de cada uno no disponible", () => {
   assert.equal(providerReason(status(), "local"), null);
   assert.equal(providerReason(status({ local: ps(false) }), "local"), LOCAL_CONFIG_REASON);
-  assert.equal(LOCAL_CONFIG_REASON, "Configura JAV_IMAGE_LOCAL_URL en el servidor (p. ej. http://127.0.0.1:1234)");
+  assert.equal(LOCAL_CONFIG_REASON, "Añade la URL de tu generador local en Ajustes › Proveedores de imágenes (p. ej. http://127.0.0.1:1234)");
   assert.equal(providerReason(status({ local: ps(false, { origin: "http://127.0.0.1:1234" }) }), "local"), "El servidor local no responde en http://127.0.0.1:1234");
   assert.equal(providerReason(status({ local: ps(false, { reason: "JAV_IMAGE_LOCAL_URL debe ser una dirección de este equipo" }) }), "local"), "JAV_IMAGE_LOCAL_URL debe ser una dirección de este equipo");
   assert.equal(providerReason(status({ openai: ps(false) }), "openai"), OPENAI_CONFIG_REASON);
-  assert.equal(OPENAI_CONFIG_REASON, "Configura JAV_OPENAI_API_KEY en el servidor");
+  assert.equal(OPENAI_CONFIG_REASON, "Añade tu clave de OpenAI en Ajustes › Proveedores de imágenes");
   assert.equal(providerReason(status({ enabled: false }), "local"), ASSETS_DISABLED_REASON);
   assert.equal(providerReason(null, "openai"), null);
 });
@@ -138,7 +138,7 @@ test("Unsplash: estados del diálogo, «Más resultados» y nombres accesibles",
   assert.equal(stockEmptyText("gato azul"), "No hay fotos para «gato azul». Prueba con otras palabras.");
   assert.equal(stockPhotoLabel("Ana", "Taza de café"), "Insertar foto de Ana: Taza de café");
   assert.equal(stockPhotoLabel("Ana", ""), "Insertar foto de Ana");
-  assert.ok(STOCK_NO_KEY.startsWith("Configura UNSPLASH_ACCESS_KEY en el servidor con la Access Key de tu app en unsplash.com/developers"));
+  assert.equal(STOCK_NO_KEY, "Para buscar fotos, añade la Access Key de tu app de unsplash.com/developers en Ajustes › Proveedores de imágenes. Se aplica sin reiniciar Jav.");
 });
 
 const PROVIDERS: ProviderInfo[] = [

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Code2, Download, FileCode2, FileDown, FilePlus2, FileUp, Globe, ImageDown, Keyboard, Palette, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Code2, Download, FileCode2, FileDown, FilePlus2, FileUp, Globe, ImageDown, Keyboard, Palette, ImagePlus, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Settings, Undo2 } from "lucide-react";
 import { activePage } from "../lib/doc.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { KITS } from "../../core/library/kits.ts";
@@ -11,6 +11,8 @@ import { slidesOf } from "../lib/slides.ts";
 import { downloadPresentationPdf, downloadSelectionImages } from "../state/exportImage.ts";
 import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
 import { useEditor } from "../state/store.ts";
+import { openProviderSettings } from "../state/assets.ts";
+import { SETTINGS_MENU_LABEL } from "../features/assets/providerSettingsModel.ts";
 import { Popover } from "../ui/Popover.tsx";
 
 export function JavLogo({ size = 32 }: { size?: number }) {
@@ -339,6 +341,42 @@ export function TopBar() {
               disabledTip={slidesBlocked ?? undefined}
             />
           </div>
+        )}
+      </Popover>
+      <Popover
+        align="right"
+        role="menu"
+        label="Ajustes"
+        className="w-[240px] max-w-[calc(100vw-16px)]"
+        trigger={(open) => (
+          <button
+            data-tip="Ajustes"
+            aria-label="Ajustes"
+            data-jav-settings-trigger=""
+            className={`grid size-8 place-items-center rounded-md transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none ${open ? "bg-field text-fg" : "text-muted"}`}
+          >
+            <Settings size={14} />
+          </button>
+        )}
+      >
+        {(close) => (
+          <button
+            role="menuitem"
+            aria-disabled={!connected ? "true" : undefined}
+            data-tip={connected ? "Claves de OpenAI y Unsplash y URL del generador local" : OFFLINE_REASON}
+            onClick={(e) => {
+              if (!connected) {
+                e.preventDefault();
+                return;
+              }
+              close();
+              openProviderSettings(document.querySelector<HTMLElement>("[data-jav-settings-trigger]"));
+            }}
+            className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg focus-visible:outline-offset-[-2px] ${!connected ? "cursor-not-allowed opacity-50" : "transition-colors duration-150 hover:bg-field motion-reduce:transition-none"}`}
+          >
+            <ImagePlus size={14} className="shrink-0 text-muted-hi" />
+            <span className="min-w-0 flex-1 truncate">{SETTINGS_MENU_LABEL}</span>
+          </button>
         )}
       </Popover>
       <button

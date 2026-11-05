@@ -3,6 +3,7 @@ import type { LaunchSpec } from "../../core/agents/group.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
 import { isAttachmentSource, type AgentProvider, type AgentRole, type AttachmentSource, type AttachmentType, type ChatAttachment, type ChatThread, type ProviderInfo } from "../../core/agents/chat.ts";
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
+import type { AssetSettingsField } from "../../core/assets/settings.ts";
 import { ASSET_LIMITS, AssetError, VECTOR_DETAILS, type AssetProviderId, type AssetSize, type IconStyle, type VectorDetail } from "../../core/assets/assets.ts";
 import type { AssetRunRequest, AssetRunResult } from "./assetClient.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
@@ -389,7 +390,7 @@ export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) =
 // ── Assets con IA (spec 034 · T5) ─────────────────────────────────────────────────────────────────────
 
 /** Respuestas y difusiones `assets:*` que se reenvían tal cual a `state/assets.ts` (allí se validan campo a campo). */
-export type AssetServerType = "assets:status" | "assets:started" | "assets:done" | "assets:stockResults" | "assets:jobs";
+export type AssetServerType = "assets:status" | "assets:started" | "assets:done" | "assets:stockResults" | "assets:jobs" | "assets:settings";
 /** Lo que reciben los oyentes: los mensajes del servidor y dos avisos locales (conexión perdida, paso del worker). */
 export type AssetEvent =
   | ({ type: AssetServerType } & Record<string, unknown>)
@@ -407,7 +408,10 @@ export type AssetClientMessage =
   | { type: "assets:stockInsert"; ref: string; photoId: string; parentId?: string }
   | { type: "assets:icon"; ref: string; prompt: string; style: IconStyle; parentId?: string; threadId?: string; provider?: AgentProvider }
   | { type: "assets:process"; ref: string; kind: "removeBackground" | "vectorize"; targetId: string; colors?: number; detail?: VectorDetail; smooth?: boolean }
-  | { type: "assets:cancel"; jobId: string };
+  | { type: "assets:cancel"; jobId: string }
+  /** Ajustes › Proveedores de imágenes: pedir el estado (sin secretos) y guardar o borrar (`null`) un campo. */
+  | { type: "assets:settings"; ref: string }
+  | { type: "assets:saveSettings"; ref: string; field: AssetSettingsField; value: string | null };
 
 type AssetListener = (event: AssetEvent) => void;
 const assetListeners = new Set<AssetListener>();
@@ -442,6 +446,10 @@ export function assetWireMessage(m: AssetClientMessage): Record<string, unknown>
       return { type: m.type, ref: m.ref, kind: m.kind, targetId: m.targetId, ...opt("colors", m.colors), ...opt("detail", m.detail), ...opt("smooth", m.smooth) };
     case "assets:cancel":
       return { type: m.type, jobId: m.jobId };
+    case "assets:settings":
+      return { type: m.type, ref: m.ref };
+    case "assets:saveSettings":
+      return { type: m.type, ref: m.ref, [m.field]: m.value };
   }
 }
 
@@ -1225,6 +1233,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "assets:done":
     case "assets:stockResults":
     case "assets:jobs":
+    case "assets:settings":
       emitAssets(msg);
       return;
     case "assets:run":

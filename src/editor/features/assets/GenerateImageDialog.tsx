@@ -7,6 +7,7 @@ import {
   closeAssetDialog,
   effectiveProvider,
   getAssets,
+  openProviderSettings,
   selectedImageId,
   setImageField,
   submitGenerateImage,
@@ -231,17 +232,31 @@ const SIZE_LABEL: Record<AssetSize, string> = { square: "Cuadrado", landscape: "
 function EmptyProviders() {
   return (
     <div id="asset-image-help" className="flex flex-col gap-3 p-4 text-[12px] leading-relaxed text-muted-hi">
-      <p>Para generar imágenes, configura un proveedor en el servidor y reinicia Jav:</p>
+      <p>Para generar imágenes, añade un proveedor en Ajustes › Proveedores de imágenes. Se aplica sin reiniciar Jav:</p>
       <ul className="flex flex-col gap-2">
         <li>
-          <strong className="font-semibold text-fg">Local</strong> (recomendado, gratis y privado): <code className={CODE}>JAV_IMAGE_LOCAL_URL=http://127.0.0.1:1234</code>{" "}
+          <strong className="font-semibold text-fg">Local</strong> (recomendado, gratis y privado): la URL de tu generador, como <code className={CODE}>http://127.0.0.1:1234</code>{" "}
           con sd-server de stable-diffusion.cpp u otra WebUI compatible.
         </li>
         <li>
-          <strong className="font-semibold text-fg">OpenAI</strong>: <code className={CODE}>JAV_OPENAI_API_KEY=…</code>
+          <strong className="font-semibold text-fg">OpenAI</strong>: tu propia clave de API.
         </li>
       </ul>
     </div>
+  );
+}
+
+/** Botón «Abrir ajustes» de los estados vacíos (Generar imagen, Fotos de Unsplash). */
+export function OpenSettingsButton({ buttonRef }: { buttonRef?: RefObject<HTMLButtonElement | null> }) {
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      onClick={() => openProviderSettings(assetsOpener())}
+      className="h-8 shrink-0 rounded-md bg-accent px-3 text-[12px] font-medium text-white transition-[background-color,transform] duration-100 hover:bg-accent-hi active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+    >
+      Abrir ajustes
+    </button>
   );
 }
 
@@ -274,14 +289,8 @@ export function GenerateImageDialog() {
         <>
           <EmptyProviders />
           <footer className="flex items-center justify-end gap-2 border-t border-line p-3">
-            <button
-              ref={close}
-              type="button"
-              onClick={closeAssetDialog}
-              className="h-8 shrink-0 rounded-md bg-accent px-3 text-[12px] font-medium text-white transition-[background-color,transform] duration-100 hover:bg-accent-hi active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
-            >
-              Cerrar
-            </button>
+            <SecondaryButton onClick={closeAssetDialog}>Cerrar</SecondaryButton>
+            <OpenSettingsButton buttonRef={close} />
           </footer>
         </>
       ) : (

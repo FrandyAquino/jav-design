@@ -118,7 +118,7 @@ const DOCS = join(tmp, "documents");
 mkdirSync(DOCS);
 // Sin JAV_DEV ni sandbox: el servidor aislado sirve dist/ y el MCP exporta a rutas absolutas.
 const { JAV_DEV: _dev, JAV_EXPORT_SANDBOX: _sb, JAV_ALLOWED_TOOLS: _tools, JAV_ALLOW_REMOTE: _remote, ...baseEnv } = process.env;
-const ENV = { ...baseEnv, JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS } as Record<string, string>;
+const ENV = { ...baseEnv, JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS, JAV_PRIVATE_DIR: join(tmp, "private") } as Record<string, string>;
 children.push(spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], { cwd: ROOT, env: ENV, stdio: "ignore", detached: true }));
 await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado");
 

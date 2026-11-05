@@ -9,7 +9,7 @@
  * Sale con código 1 si la página lanzó errores de JavaScript.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { deflateSync } from "node:zlib";
@@ -14881,7 +14881,7 @@ if (requested.includes("assets-agent")) {
 children.push(
   spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025, ...env034 },
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, JAV_PRIVATE_DIR: join(tmp, "private"), ...env025, ...env034 },
     stdio: "ignore",
     detached: true, // grupo propio: tsx lanza a node como hijo y hay que matar a los dos
   }),
@@ -14893,7 +14893,7 @@ ctx034.restart = async (extra) => {
   await until(async () => !(await fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false)), 10_000, "que se pare el servidor aislado");
   children[0] = spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, ...env025, ...extra },
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, JAV_PRIVATE_DIR: join(tmp, "private"), ...env025, ...extra },
     stdio: "ignore",
     detached: true,
   });
@@ -15925,6 +15925,23 @@ function states034(): Record<string, ShotState> {
     await choose(p, label);
   }
   const dialog = (id: string) => `document.querySelector('[role="dialog"][aria-labelledby="${id}-title"]')`;
+  /** Barra superior › Ajustes › «Proveedores de imágenes…». */
+  async function openSettings(p: Page) {
+    await closeAll(p);
+    if (!(await p.click("[data-jav-settings-trigger]"))) throw new Error("no encontré el botón «Ajustes»");
+    await p.wait(400);
+    await choose(p, "Proveedores de imágenes…");
+    await waitFor(p, async () => (await settingsRows(p)).every((x) => x.status), 5000, "el estado de los ajustes");
+  }
+  const settingsRows = (p: Page) =>
+    p.eval<{ field: string; status: string; type: string; value: string; disabled: boolean; clear: boolean }[]>(
+      `[...(${dialog("asset-settings")}?.querySelectorAll("form") ?? [])].map((f) => { const i = f.querySelector("input"); return { field: (i?.id ?? "").replace("asset-settings-", ""), status: f.querySelector('[id$="-status"]')?.textContent?.trim() ?? "", type: i?.type ?? "", value: i?.value ?? "", disabled: !!i?.disabled, clear: [...f.querySelectorAll("button")].some((b) => b.textContent.trim() === "Borrar") }; })`,
+    );
+  const submitRow = (p: Page, field: string) =>
+    p.eval<boolean>(`(() => { const f = document.getElementById("asset-settings-${field}")?.closest("form"); if (!f) return false; f.requestSubmit(); return true; })()`).then(() => p.wait(300));
+  const clearRow = (p: Page, field: string) =>
+    p.eval<boolean>(`(() => { const f = document.getElementById("asset-settings-${field}")?.closest("form"); const b = f && [...f.querySelectorAll("button")].find((x) => x.textContent.trim() === "Borrar"); if (!b) return false; b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`).then(() => p.wait(300));
+
   const setValue = (p: Page, id: string, value: string) =>
     p.eval<boolean>(`(() => { const el = document.getElementById(${JSON.stringify(id)}); if (!el) return false; const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, "value").set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
   const clickIn = (p: Page, root: string, text: string, role = "button") =>
@@ -16023,14 +16040,14 @@ function states034(): Record<string, ShotState> {
         await closeAll(p);
         await openMenu(p);
         const items = await menuItems(p);
-        expect(NAME, items.map((i) => i.text).join("|") === "Generar imagen…|Fotos de Unsplash…|Generar icono…", `opciones: ${JSON.stringify(items)}`);
+        expect(NAME, items.map((i) => i.text).join("|") === "Generar imagen…|Fotos de Unsplash…|Generar icono…|Proveedores de imágenes…", `opciones: ${JSON.stringify(items)}`);
         expect(NAME, items.every((i) => !i.disabled), `alguna desactivada: ${JSON.stringify(items)}`);
         notes[NAME] = items.map((i) => `${i.text}${i.tip ? ` (${i.tip})` : ""}`).join(" · ");
       },
       after: closeAll,
     },
     "assets-dialog-empty": {
-      about: "Sin proveedores (servidor reiniciado sin JAV_IMAGE_LOCAL_URL ni JAV_OPENAI_API_KEY): «Generar imagen» con el estado vacío de configuración",
+      about: "Sin proveedores (servidor reiniciado sin variables ni ajustes): «Generar imagen» con el estado vacío que lleva a Ajustes › Proveedores de imágenes",
       timeout: 60_000,
       run: async (p) => {
         const NAME = "assets-dialog-empty";
@@ -16038,9 +16055,9 @@ function states034(): Record<string, ShotState> {
         await openDialog(p, "Generar imagen…");
         await p.wait(600);
         const text = await p.eval<string>(`${dialog("asset-image")}?.innerText ?? ""`);
-        expect(NAME, text.includes("Para generar imágenes, configura un proveedor en el servidor y reinicia Jav"), `cuerpo: ${text.slice(0, 300)}`);
-        expect(NAME, text.includes("JAV_IMAGE_LOCAL_URL=http://127.0.0.1:1234") && text.includes("JAV_OPENAI_API_KEY"), "faltan las variables");
-        expect(NAME, text.includes("Cerrar"), "sin primario «Cerrar»");
+        expect(NAME, text.includes("Para generar imágenes, añade un proveedor en Ajustes › Proveedores de imágenes. Se aplica sin reiniciar Jav"), `cuerpo: ${text.slice(0, 300)}`);
+        expect(NAME, !/JAV_IMAGE_LOCAL_URL|JAV_OPENAI_API_KEY/.test(text), "ya no pide variables de entorno");
+        expect(NAME, text.includes("Abrir ajustes") && text.includes("Cerrar"), "sin «Abrir ajustes» y «Cerrar»");
         notes[NAME] = text.replace(/\s+/g, " ").slice(0, 240);
       },
       after: closeAll,
@@ -16226,7 +16243,7 @@ function states034(): Record<string, ShotState> {
       },
     },
     "assets-stock-nokey": {
-      about: "Sin UNSPLASH_ACCESS_KEY (servidor reiniciado sin proveedores): el diálogo explica cómo configurar la clave",
+      about: "Sin Access Key de Unsplash (servidor reiniciado sin proveedores): el diálogo lleva a Ajustes › Proveedores de imágenes",
       timeout: 60_000,
       run: async (p) => {
         const NAME = "assets-stock-nokey";
@@ -16234,8 +16251,94 @@ function states034(): Record<string, ShotState> {
         await openDialog(p, "Fotos de Unsplash…");
         await p.wait(600);
         const text = await p.eval<string>(`${dialog("asset-stock")}?.innerText ?? ""`);
-        expect(NAME, text.includes("Configura UNSPLASH_ACCESS_KEY en el servidor con la Access Key de tu app en unsplash.com/developers y reinicia Jav."), `cuerpo: ${text.slice(0, 300)}`);
+        expect(NAME, text.includes("Para buscar fotos, añade la Access Key de tu app de unsplash.com/developers en Ajustes › Proveedores de imágenes. Se aplica sin reiniciar Jav."), `cuerpo: ${text.slice(0, 300)}`);
+        expect(NAME, text.includes("Abrir ajustes"), "sin «Abrir ajustes»");
         notes[NAME] = text.replace(/\s+/g, " ").slice(0, 200);
+      },
+      after: closeAll,
+    },
+    "assets-settings-empty": {
+      about: "Barra superior › Ajustes › «Proveedores de imágenes…» desde cero (sin variables ni ajustes): OpenAI, Unsplash y generador local «Sin configurar», claves como contraseña y sin «Borrar»",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-settings-empty";
+        await ensureMode(p, "none");
+        await openSettings(p);
+        const r = await settingsRows(p);
+        expect(NAME, r.length === 3, `filas: ${JSON.stringify(r)}`);
+        expect(NAME, r.every((x) => x.status === "Sin configurar" && !x.clear && !x.disabled), `estados: ${JSON.stringify(r)}`);
+        expect(NAME, r.map((x) => x.type).join(",") === "password,password,text", `tipos: ${JSON.stringify(r)}`);
+        const text = await p.eval<string>(`${dialog("asset-settings")}?.innerText ?? ""`);
+        expect(NAME, text.includes("Tus claves se guardan solo en este equipo"), `cuerpo: ${text.slice(0, 200)}`);
+        notes[NAME] = r.map((x) => `${x.field}: ${x.status} (${x.type})`).join(" · ");
+      },
+      after: closeAll,
+    },
+    "assets-settings-saved": {
+      about: "Guardar la Access Key de Unsplash (falsa) desde Ajustes: «Configurada» con «Borrar», el campo se vacía, la clave no vuelve al editor y queda en un archivo 0600 de la carpeta privada aislada; «Fotos de Unsplash» funciona sin reiniciar; «Borrar» la quita",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-settings-saved";
+        await ensureMode(p, "none");
+        const key = KEYS()[1]!;
+        await p.eval(WATCH_WS);
+        await openSettings(p);
+        if (!(await setValue(p, "asset-settings-unsplashKey", key))) throw new Error("no está el campo de Unsplash");
+        await submitRow(p, "unsplashKey");
+        await waitFor(p, async () => (await settingsRows(p)).find((x) => x.field === "unsplashKey")?.status === "Configurada", 5000, "«Configurada»");
+        const r = (await settingsRows(p)).find((x) => x.field === "unsplashKey")!;
+        expect(NAME, r.value === "" && r.clear, `fila: ${JSON.stringify(r)}`);
+        const inbound = (await takeWs(p)).join("\n");
+        expect(NAME, inbound.includes('"assets:settings"') && !inbound.includes(key), "la respuesta trae la clave");
+        expect(NAME, !(await html(p)).includes(key), "la clave sigue en el DOM");
+        expect(NAME, !(await p.eval<string>(`JSON.stringify(Object.entries(localStorage))`)).includes(key), "la clave está en localStorage");
+        const file = join(tmp, "private", "assets.json");
+        expect(NAME, existsSync(file) && (statSync(file).mode & 0o777) === 0o600, "falta el archivo privado 0600");
+        expect(NAME, (statSync(join(tmp, "private")).mode & 0o777) === 0o700, "la carpeta privada no es 0700");
+        // Sin reiniciar: Unsplash ya busca.
+        await openDialog(p, "Fotos de Unsplash…");
+        await p.wait(800);
+        const hasSearch = await p.eval<boolean>(`!!document.getElementById("asset-stock-query")`);
+        expect(NAME, hasSearch, "«Fotos de Unsplash» sigue pidiendo la clave");
+        await openSettings(p);
+        notes[NAME] = `unsplash: ${r.status} · archivo ${existsSync(file) ? "0600" : "ausente"}`;
+      },
+      after: async (p) => {
+        await clearRow(p, "unsplashKey");
+        await waitFor(p, async () => (await settingsRows(p)).find((x) => x.field === "unsplashKey")?.status === "Sin configurar", 5000, "«Sin configurar» tras «Borrar»").catch((e) => console.error(String(e)));
+        const file = join(tmp, "private", "assets.json");
+        if (existsSync(file) && readFileSync(file, "utf8").includes(KEYS()[1]!)) console.error("assets-settings-saved: «Borrar» no quitó la clave del archivo");
+        await closeAll(p);
+      },
+    },
+    "assets-settings-invalid": {
+      about: "URL del generador local que no es de este equipo (https://example.com): error fijo en el diálogo, nada guardado",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-settings-invalid";
+        await ensureMode(p, "none");
+        await openSettings(p);
+        await setValue(p, "asset-settings-localUrl", "https://example.com");
+        await submitRow(p, "localUrl");
+        await waitFor(p, async () => !!(await p.eval<string>(`${dialog("asset-settings")}?.querySelector('[role="alert"]')?.textContent ?? ""`)), 5000, "el error");
+        const alert = await p.eval<string>(`${dialog("asset-settings")}?.querySelector('[role="alert"]')?.textContent ?? ""`);
+        expect(NAME, alert === "La URL del generador local debe ser una dirección de este equipo, como http://127.0.0.1:1234.", `error: ${alert}`);
+        const r = (await settingsRows(p)).find((x) => x.field === "localUrl")!;
+        expect(NAME, r.status === "Sin configurar", `fila: ${JSON.stringify(r)}`);
+        notes[NAME] = alert;
+      },
+      after: closeAll,
+    },
+    "assets-settings-env": {
+      about: "Con las variables del entorno del servidor (desarrollo y pruebas): cada fila «Definida en el entorno del servidor», sin editar ni borrar",
+      timeout: 60_000,
+      run: async (p) => {
+        const NAME = "assets-settings-env";
+        await ensureMode(p, "full");
+        await openSettings(p);
+        const r = await settingsRows(p);
+        expect(NAME, r.every((x) => x.status === "Definida en el entorno del servidor" && x.disabled && !x.clear), `filas: ${JSON.stringify(r)}`);
+        notes[NAME] = r.map((x) => `${x.field}: ${x.status}`).join(" · ");
       },
       after: closeAll,
     },

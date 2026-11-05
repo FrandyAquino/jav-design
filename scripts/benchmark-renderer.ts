@@ -43,7 +43,7 @@ try {
   await writeFile(join(docs, "benchmark.jav"), JSON.stringify(doc));
   const start = performance.now();
   children.push(spawn(process.execPath, ["--import", "tsx", "src/server/main.ts"], {
-    cwd: root, env: { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: docs }, stdio: "ignore",
+    cwd: root, env: { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: docs, JAV_PRIVATE_DIR: join(docs, ".private") }, stdio: "ignore",
   }));
   await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok);
   const serverReadyMs = performance.now() - start;

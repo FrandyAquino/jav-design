@@ -17,13 +17,14 @@ import { OFFLINE_REASON, type AssetSlot, type StockState } from "../../state/ass
 export const ASSETS_DISABLED_REASON = "La generación de assets está desactivada (JAV_ASSETS=0)";
 export const EMPTY_PROMPT_REASON = "Escribe una descripción";
 export const NO_PROVIDER_REASON = "Configura un proveedor para generar imágenes";
+export const SETTINGS_PATH = "Ajustes › Proveedores de imágenes";
 export const IMAGE_BUSY_REASON = "Ya se está generando una imagen";
 export const STOCK_BUSY_REASON = "Ya se está descargando una foto";
 export const ICON_BUSY_REASON = "Ya se está dibujando un icono";
 export const PROCESS_BUSY_REASON = "Ya se está procesando una imagen";
-export const LOCAL_CONFIG_REASON = "Configura JAV_IMAGE_LOCAL_URL en el servidor (p. ej. http://127.0.0.1:1234)";
-export const OPENAI_CONFIG_REASON = "Configura JAV_OPENAI_API_KEY en el servidor";
-export const UNSPLASH_CONFIG_REASON = "Configura UNSPLASH_ACCESS_KEY en el servidor";
+export const LOCAL_CONFIG_REASON = `Añade la URL de tu generador local en ${SETTINGS_PATH} (p. ej. http://127.0.0.1:1234)`;
+export const OPENAI_CONFIG_REASON = `Añade tu clave de OpenAI en ${SETTINGS_PATH}`;
+export const UNSPLASH_CONFIG_REASON = `Añade tu Access Key de Unsplash en ${SETTINGS_PATH}`;
 export const localDownReason = (origin: string) => `El servidor local no responde en ${origin}`;
 
 export const OPENAI_NOTE = "Tu descripción se envía a OpenAI y puede tener coste.";
@@ -34,8 +35,7 @@ export const STOCK_INITIAL = "Busca una foto para insertarla en el lienzo.";
 export const STOCK_SEARCHING = "Buscando…";
 export const stockEmptyText = (query: string) => `No hay fotos para «${query}». Prueba con otras palabras.`;
 export const STOCK_RATE = "Has llegado al límite de búsquedas de Unsplash por esta hora. Vuelve a intentarlo más tarde.";
-export const STOCK_NO_KEY =
-  "Configura UNSPLASH_ACCESS_KEY en el servidor con la Access Key de tu app en unsplash.com/developers y reinicia Jav.";
+export const STOCK_NO_KEY = `Para buscar fotos, añade la Access Key de tu app de unsplash.com/developers en ${SETTINGS_PATH}. Se aplica sin reiniciar Jav.`;
 export const STOCK_HELP = "Jav guarda una copia de la foto en el documento y avisa a Unsplash de la descarga. Usa tu propia Access Key.";
 
 export const ICON_PLACEHOLDER = "Cohete despegando";

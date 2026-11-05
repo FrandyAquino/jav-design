@@ -136,11 +136,16 @@ test("entorno de Claude/Codex sin claves de assets; `scrubSecretEnv` las borra e
 
 test("main.ts: lee la configuración y borra las claves antes de crear ningún servicio", () => {
   const main = src("main.ts");
-  const read = main.indexOf("readAssetConfig(process.env");
+  const read = main.indexOf("env: assetEnvSnapshot(process.env)");
   const scrub = main.indexOf("scrubSecretEnv(process.env)");
   const firstService = main.indexOf("new DocStore(");
-  assert.ok(read > 0 && scrub > read && firstService > scrub, "orden: readAssetConfig → scrubSecretEnv → servicios");
-  assert.equal(main.split("readAssetConfig(").length, 2, "una sola lectura");
+  assert.ok(read > 0 && scrub > read && firstService > scrub, "orden: instantáneo del entorno → scrubSecretEnv → servicios");
+  assert.equal(main.split("createLiveAssetSettings(").length, 2, "una sola lectura");
+  assert.equal(main.split("readAssetConfig(").length, 1, "la configuración sale de los ajustes, no del entorno suelto");
+  // Los ajustes solo por el WS del editor: ni `baseRpc`, ni el RPC HTTP, ni el MCP.
+  assert.match(main, /createEditorMessageHandler\(\{[^}]*assetSettings \}\)/);
+  const rest = main.replace("const assetSettings =", "").replaceAll("assetSettings.config()", "").replace(/assets, assetSettings \}\)/, "");
+  assert.doesNotMatch(rest, /assetSettings/, "fuera del WS solo se lee la configuración");
   // Las de red solo en el RPC HTTP: nunca en `baseRpc` ni en el WS.
   assert.match(main, /\.\.\.assets\.http,/);
   assert.doesNotMatch(main, /createEditorMessageHandler\([^)]*rpc: rpc[,\s]/);
@@ -231,4 +236,15 @@ test("encargo de icono: threadId de grupo, juez, Solo lectura o trabajando → r
   });
   await assert.rejects(raced.commission({ jobId: JOB, prompt: "x", style: "outline", threadId: "q" }), new RegExp(ICON_BUSY_MESSAGE));
   assert.deepEqual(removed, [["q", "remove", "q1"]]);
+});
+
+test("ajustes de proveedores: ni el MCP, ni el RPC, ni los agentes los ven ni los cambian", async () => {
+  const { readdirSync } = await import("node:fs");
+  for (const file of ["mcp.ts", ...readdirSync(new URL("../../../src/server/api/", import.meta.url)).map((f) => `api/${f}`)]) {
+    const code = src(file);
+    assert.doesNotMatch(code, /assets\/settings\.ts|saveSettings|assetSettings|JAV_PRIVATE_DIR/, file);
+  }
+  for (const file of readdirSync(new URL("../../../src/server/agents/", import.meta.url)).filter((f) => f.endsWith(".ts"))) {
+    assert.doesNotMatch(src(`agents/${file}`), /assets\/settings\.ts|assetSettings/, `agents/${file}`);
+  }
 });

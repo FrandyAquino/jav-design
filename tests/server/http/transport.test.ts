@@ -24,7 +24,7 @@ test("transport rejects foreign origins, binds capture replies to their editor a
   await new Promise<void>((r) => probe.close(() => r()));
   const url = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ["--import", "tsx", "src/server/main.ts"], {
-    cwd: resolve(import.meta.dirname, "../../.."), env: { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: dir }, stdio: "ignore",
+    cwd: resolve(import.meta.dirname, "../../.."), env: { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: dir, JAV_PRIVATE_DIR: join(dir, ".private") }, stdio: "ignore",
   });
   const sockets: WebSocket[] = [];
   t.after(async () => {
@@ -41,7 +41,7 @@ test("transport rejects foreign origins, binds capture replies to their editor a
     await sleep(50);
   }
   const conflict = spawn(process.execPath, ["--import", "tsx", "src/server/main.ts"], {
-    cwd: resolve(import.meta.dirname, "../../.."), env: { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: dir }, stdio: ["ignore", "ignore", "pipe"],
+    cwd: resolve(import.meta.dirname, "../../.."), env: { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: dir, JAV_PRIVATE_DIR: join(dir, ".private") }, stdio: ["ignore", "ignore", "pipe"],
   });
   let conflictError = "";
   conflict.stderr.on("data", (data) => conflictError += String(data));

@@ -1,12 +1,14 @@
-import { Image, ImagePlus, Shapes, Sparkles } from "lucide-react";
+import { Image, ImagePlus, Settings, Shapes, Sparkles } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openStockPhotos, subscribeAssets } from "../../state/assets.ts";
+import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos, subscribeAssets } from "../../state/assets.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
 import { insertMenuOptions, type InsertOption } from "./assetsModel.ts";
 import { GenerateImageDialog } from "./GenerateImageDialog.tsx";
 import { IconDialog } from "./IconDialog.tsx";
+import { ProviderSettingsDialog } from "./ProviderSettingsDialog.tsx";
+import { SETTINGS_MENU_LABEL } from "./providerSettingsModel.ts";
 import { StockPhotoDialog } from "./StockPhotoDialog.tsx";
 import { VectorizePopover } from "./VectorizePopover.tsx";
 
@@ -52,8 +54,8 @@ export function InsertImageMenu() {
           </button>
         )}
       >
-        {(close) =>
-          ITEMS.map((item) => {
+        {(close) => [
+          ...ITEMS.map((item) => {
             const o = options[item.id];
             return (
               <button
@@ -75,14 +77,43 @@ export function InsertImageMenu() {
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
               </button>
             );
-          })
-        }
+          }),
+          <div key="sep" role="separator" className="my-1 h-px bg-line" />,
+          <button
+            key="settings"
+            type="button"
+            role="menuitem"
+            aria-disabled={!connected ? "true" : undefined}
+            data-tip={!connected ? options.image.blocked ?? undefined : "Claves de OpenAI y Unsplash y URL del generador local"}
+            onClick={() => {
+              if (!connected) return;
+              close();
+              openProviderSettings(trigger());
+            }}
+            className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg outline-none focus-visible:bg-field focus-visible:outline-offset-[-2px] ${
+              !connected ? "cursor-not-allowed opacity-50" : "transition-colors duration-150 hover:bg-field motion-reduce:transition-none"
+            }`}
+          >
+            <Settings size={14} aria-hidden className="shrink-0 text-muted-hi" />
+            <span className="min-w-0 flex-1 truncate">{SETTINGS_MENU_LABEL}</span>
+          </button>,
+        ]}
       </Popover>
       {/* Fuera de la barra: su `backdrop-blur` y su `@container` harían de bloque contenedor de lo `fixed`. */}
       {dialog &&
         typeof document !== "undefined" &&
         createPortal(
-          dialog === "image" ? <GenerateImageDialog /> : dialog === "stock" ? <StockPhotoDialog /> : dialog === "icon" ? <IconDialog /> : <VectorizePopover />,
+          dialog === "image" ? (
+            <GenerateImageDialog />
+          ) : dialog === "stock" ? (
+            <StockPhotoDialog />
+          ) : dialog === "icon" ? (
+            <IconDialog />
+          ) : dialog === "settings" ? (
+            <ProviderSettingsDialog />
+          ) : (
+            <VectorizePopover />
+          ),
           document.body,
         )}
       {/* Un carácter invisible alterno para que el mismo texto dos veces seguidas se vuelva a anunciar. */}

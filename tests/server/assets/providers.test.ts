@@ -387,9 +387,9 @@ test("S3: status() sin claves; origen solo del local; motivos", async () => {
   const none = await createAssetProviders(
     { enabled: true, local: null, openai: null, unsplash: null, testOrigin: null }, http, { modelStatus },
   ).status();
-  assert.equal(none.local.reason, "Configura JAV_IMAGE_LOCAL_URL en el servidor (p. ej. http://127.0.0.1:1234)");
-  assert.equal(none.openai.reason, "Configura JAV_OPENAI_API_KEY en el servidor");
-  assert.match(none.unsplash.reason ?? "", /UNSPLASH_ACCESS_KEY/);
+  assert.equal(none.local.reason, "Añade la URL de tu generador local en Ajustes › Proveedores de imágenes (p. ej. http://127.0.0.1:1234)");
+  assert.equal(none.openai.reason, "Añade tu clave de OpenAI en Ajustes › Proveedores de imágenes");
+  assert.equal(none.unsplash.reason, "Añade tu Access Key de Unsplash en Ajustes › Proveedores de imágenes");
   assert.equal(none.backgroundModel.reason, "sin modelo");
 
   fake.modes = { progress: "notFound" };

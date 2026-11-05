@@ -62,7 +62,7 @@ const json = (r: Reply): Record<string, unknown> => JSON.parse(r.body.toString("
 before(async () => {
   port = await freePort();
   docs = mkdtempSync(join(tmpdir(), "jav-attachments-http-"));
-  const env: NodeJS.ProcessEnv = { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: docs };
+  const env: NodeJS.ProcessEnv = { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: docs, JAV_PRIVATE_DIR: join(docs, ".private") };
   delete env.JAV_DEV;
   // Un solo proceso (sin el envoltorio de tsx) para poder matarlo sin dejar huérfanos.
   child = spawn(process.execPath, ["--import", "tsx", join(ROOT, "src/server/main.ts")], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });

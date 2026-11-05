@@ -18,6 +18,18 @@ npm start          # compila y abre el editor en http://localhost:4573
 npm run dev        # http://localhost:5173 (si Vite usa otro puerto: JAV_DEV_PORT=<puerto> npm run dev)
 ```
 
+### Proveedores de imágenes
+
+Son opcionales: sin ninguno, el editor funciona entero (iconos por agente, quitar fondo y vectorizar no los necesitan). Para usar tus propias claves, abre el engranaje de la barra superior › **Proveedores de imágenes…** (también desde «Insertar imagen» o el aviso de «Generar imagen» y «Fotos de Unsplash»):
+
+- **OpenAI**: tu clave de API, para «Generar imagen» con OpenAI (cada imagen se cobra en tu cuenta).
+- **Unsplash**: la Access Key de tu app de unsplash.com/developers, para «Fotos de Unsplash».
+- **Generador local**: la URL de un servidor de este equipo con API compatible con WebUI (p. ej. `http://127.0.0.1:1234` con sd-server). No es una clave.
+
+Los cambios se aplican sin reiniciar. Las claves se guardan solo en este equipo, en `~/.jav-design/private/assets.json` (carpeta 0700, archivo 0600; otra carpeta con `JAV_PRIVATE_DIR`), y nunca vuelven al editor, a los documentos ni a los agentes. Un campo vacío no borra nada: usa «Borrar».
+
+Para desarrollo y pruebas siguen valiendo las variables del entorno del servidor `JAV_OPENAI_API_KEY`, `UNSPLASH_ACCESS_KEY` y `JAV_IMAGE_LOCAL_URL` (más `JAV_OPENAI_IMAGE_MODEL` y `JAV_IMAGE_LOCAL_STEPS`); si traen valor, ganan a lo guardado y el diálogo lo indica.
+
 ## App de escritorio (macOS)
 
 ```bash

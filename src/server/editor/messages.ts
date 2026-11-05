@@ -19,6 +19,8 @@ import { LIBRARY_ACTIONS, LibraryConflictError, type LibraryAction, type Library
 import type { Rpc } from "../api/rpc.ts";
 import { assetDoneOf, type AssetResult, type AssetsRpc } from "../api/assetsRpc.ts";
 import type { AssetJobView } from "../../core/assets/assets.ts";
+import { ASSET_SETTINGS_FIELDS, type AssetSettingsView } from "../../core/assets/settings.ts";
+import { AssetSettingsError, SETTINGS_SAVE_FAILED, type LiveAssetSettings } from "../assets/settings.ts";
 import type { WebRpc } from "../api/webRpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
@@ -119,6 +121,13 @@ export type EditorMessage =
   | { type: "assets:process"; ref: string; kind: unknown; targetId: unknown; colors?: unknown; detail?: unknown; smooth?: unknown }
   /** Cualquier editor puede cancelar cualquier trabajo (la persona manda); llega `assets:jobs` a todos. */
   | { type: "assets:cancel"; jobId: unknown }
+  /**
+   * Ajustes › Proveedores de imágenes: estado sin secretos (`assets:settings {ref, ok, settings}`) y guardar
+   * (`openaiKey`/`unsplashKey`/`localUrl`: ausente o vacío = sin cambios, `null` = borrar). Solo este canal
+   * (Host/Origin del editor); nunca el RPC ni el MCP. La respuesta jamás lleva una clave.
+   */
+  | { type: "assets:settings"; ref: string }
+  | { type: "assets:saveSettings"; ref: string; openaiKey?: unknown; unsplashKey?: unknown; localUrl?: unknown }
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
 
 interface Deps {
@@ -136,6 +145,8 @@ interface Deps {
   web?: Pick<WebRpc, "runWebImport">;
   /** Assets con IA (spec 034). Sin él, los `assets:*` responden «desactivada». */
   assets?: AssetsWs;
+  /** Ajustes de proveedores de imágenes. Sin él, `assets:settings`/`assets:saveSettings` responden «no disponibles». */
+  assetSettings?: Pick<LiveAssetSettings, "view" | "update">;
 }
 
 /** Lo que el WS usa del RPC de assets (nunca su objeto `http`). */
@@ -490,12 +501,41 @@ async function handleAsset(ws: WebSocket, msg: Record<string, unknown>, assets: 
   }
 }
 
+const SETTINGS_UNAVAILABLE = "Los ajustes de proveedores no están disponibles en este servidor.";
+
+/** Vista de ajustes campo a campo: estados y la URL local, nunca una clave. */
+export function settingsViewMessage(v: AssetSettingsView): AssetSettingsView {
+  const key = (k: AssetSettingsView["openai"]) => ({ configured: k.configured === true, source: k.source === "env" || k.source === "settings" ? k.source : null });
+  const source = v.local.source === "env" || v.local.source === "settings" ? v.local.source : null;
+  return {
+    openai: key(v.openai),
+    unsplash: key(v.unsplash),
+    local: { url: typeof v.local.url === "string" ? v.local.url : null, source, ...(typeof v.local.problem === "string" ? { problem: v.local.problem } : {}) },
+  };
+}
+
+/** `assets:settings` y `assets:saveSettings` → `assets:settings` solo a `ws`. */
+async function handleAssetSettings(ws: WebSocket, msg: Record<string, unknown>, settings: Deps["assetSettings"]): Promise<void> {
+  const ref = refOf(msg.ref);
+  const send = (body: Record<string, unknown>) => ws.send(JSON.stringify({ type: "assets:settings", ref, ...body }));
+  if (!settings) return send({ ok: false, error: SETTINGS_UNAVAILABLE });
+  if (msg.type === "assets:settings") return send({ ok: true, settings: settingsViewMessage(settings.view()) });
+  // Campo a campo: solo los tres conocidos y solo si vienen (ausente ≠ borrar).
+  const patch: Record<string, unknown> = {};
+  for (const f of ASSET_SETTINGS_FIELDS) if (Object.hasOwn(msg, f) && msg[f] !== undefined) patch[f] = msg[f];
+  try {
+    send({ ok: true, saved: true, settings: settingsViewMessage(await settings.update(patch)) });
+  } catch (err) {
+    send({ ok: false, error: err instanceof AssetSettingsError ? err.message : SETTINGS_SAVE_FAILED });
+  }
+}
+
 /** Mensaje de `web:import` sin `web` (no debería pasar: main.ts siempre lo da). */
 const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPORT=0).";
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings }: Deps) {
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
 
@@ -509,6 +549,9 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
       case "assets:process":
       case "assets:cancel":
         return handleAsset(ws, msg as unknown as Record<string, unknown>, assets);
+      case "assets:settings":
+      case "assets:saveSettings":
+        return handleAssetSettings(ws, msg as unknown as Record<string, unknown>, assetSettings);
       case "web:import": {
         const ref = refOf(msg.ref);
         const reply = (body: Record<string, unknown>) => ws.send(JSON.stringify({ type: "web:imported", ref, ...body }));

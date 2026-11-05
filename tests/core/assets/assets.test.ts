@@ -83,7 +83,7 @@ test("catálogo completo y textos fijos", () => {
   ];
   assert.deepEqual(Object.keys(ASSET_MESSAGES).sort(), [...codes].sort());
   for (const c of codes) assert.ok(ASSET_MESSAGES[c].length > 5);
-  assert.equal(ASSET_MESSAGES.auth, "El proveedor rechazó la clave; revisa la variable de entorno del servidor.");
+  assert.equal(ASSET_MESSAGES.auth, "El proveedor rechazó la clave; revísala en Ajustes › Proveedores de imágenes.");
   assert.equal(ASSET_MESSAGES.agentQuit, "El agente terminó sin entregar el icono.");
   for (const k of ASSET_JOB_KINDS) {
     assert.ok(ASSET_JOB_TEXT[k].endsWith("…"));

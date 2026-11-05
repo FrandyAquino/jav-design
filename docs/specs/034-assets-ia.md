@@ -483,3 +483,12 @@ Todas las de servidor levantan **servidores falsos** en `127.0.0.1` (`tests/serv
 ## Preguntas abiertas
 
 Ninguna bloquea. Decididas en la spec: ComfyUI y Vercel AI Gateway fuera de esta entrega (D3, D4); copia local de Unsplash con hotlink por el servidor (D5); placeholder como capa de la UI respaldada por el servidor (D8); U²-Netp + onnxruntime-web con el modelo descargado aparte (D9).
+
+## Enmienda · Claves en Ajustes › Proveedores de imágenes (2026-11-05)
+
+Sustituye la parte de D6 y del copy que pedía configurar variables y reiniciar. Detalle y verificación en la spec 035 · C17.
+
+- **Dónde se ponen:** engranaje de la barra superior › «Proveedores de imágenes…» (también desde «Insertar imagen» y el botón «Abrir ajustes» de los estados vacíos de «Generar imagen» y «Fotos de Unsplash»). Clave de OpenAI y Access Key de Unsplash como contraseña; URL del generador local como texto (no es una clave). Estados por fila: «Sin configurar», «Configurada», «Definida en el entorno del servidor» o el motivo de una URL inválida.
+- **Contrato (`core/assets/settings.ts`):** WS `assets:settings {ref}` → `assets:settings {ref, ok, settings}` y `assets:saveSettings {ref, openaiKey?|unsplashKey?|localUrl?}`: ausente o vacío = sin cambios; `null` = borrar; texto = sustituir. La respuesta solo lleva estados (`configured`, `source`) y la URL local; nunca una clave. Solo el editor (Host/Origin); ningún método RPC ni herramienta MCP.
+- **D6 revisado:** `server/assets/settings.ts` guarda en `JAV_PRIVATE_DIR` o `~/.jav-design/private/assets.json` (carpeta 0700, archivo 0600, temporal + `rename`, lectura sin seguir enlaces y ≤ 16 KiB; campos con formato malo se ignoran). Errores con texto fijo y en el registro solo el código del sistema. `main.ts` copia las variables de assets (`assetEnvSnapshot`) y después borra `ASSET_SECRET_ENV` de `process.env`; las variables con valor ganan a lo guardado (desarrollo y pruebas). `createLiveAssetProviders` reconstruye los adaptadores al cambiar la configuración, con los mismos topes por hora; un trabajo en curso termina con la clave con la que empezó.
+- **Copy:** «Añade tu clave de OpenAI en Ajustes › Proveedores de imágenes», «Añade tu Access Key de Unsplash en Ajustes › Proveedores de imágenes», «Añade la URL de tu generador local en Ajustes › Proveedores de imágenes (p. ej. http://127.0.0.1:1234)»; `auth`/`notConfigured` del catálogo remiten a Ajustes. Sin proveedor, los diálogos ofrecen «Abrir ajustes».

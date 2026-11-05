@@ -56,10 +56,10 @@ export type AssetErrorCode =
 /** Catálogo fijo (§ Copy de errores). Nunca se añade el cuerpo de una respuesta del proveedor. */
 export const ASSET_MESSAGES: Record<AssetErrorCode, string> = {
   disabled: "La generación de assets está desactivada (JAV_ASSETS=0).",
-  notConfigured: "Ese proveedor no está configurado en el servidor.",
+  notConfigured: "Ese proveedor no está configurado; añádelo en Ajustes › Proveedores de imágenes.",
   busy: "Ya hay una generación de este tipo en curso; espera o cancélala.",
   rate: "Has llegado al límite de usos por esta hora; prueba más tarde.",
-  auth: "El proveedor rechazó la clave; revisa la variable de entorno del servidor.",
+  auth: "El proveedor rechazó la clave; revísala en Ajustes › Proveedores de imágenes.",
   rejected: "El proveedor rechazó la petición; revisa la descripción o el tamaño.",
   provider: "El proveedor respondió algo que Jav no acepta.",
   timeout: "El proveedor tardó demasiado.",

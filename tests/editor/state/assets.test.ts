@@ -15,6 +15,7 @@ import {
   getAssets,
   insertStockPhoto,
   openGenerateImage,
+  openProviderSettings,
   openStockPhotos,
   openVectorize,
   parseAssetJobs,
@@ -36,6 +37,7 @@ import {
   submitVectorize,
   targetParentId,
 } from "../../../src/editor/state/assets.ts";
+import { clearProviderSetting, getAssetSettings, saveProviderSetting, setSettingsDraft } from "../../../src/editor/state/assetSettings.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 import { useToasts } from "../../../src/editor/state/toasts.ts";
 
@@ -407,4 +409,75 @@ test("puente envía código de modelo ausente sin filtrar mensajes internos", as
   await tick();
   const result = ws.sent.map((s) => JSON.parse(s)).find((m) => m.reqId === 101);
   assert.equal(result.error, "model");
+});
+
+test("ajustes de proveedores: pedir estado, guardar un campo, borrar explícito y nunca guardar en el navegador", (t) => {
+  const { ws, out } = setup(t);
+  const SECRET = "sk-prueba-editor-0123456789abcdef";
+  const stored: string[] = [];
+  const g = globalThis as unknown as { localStorage?: unknown };
+  const savedLs = g.localStorage;
+  g.localStorage = { setItem: (k: string, v: string) => stored.push(`${k}=${v}`), getItem: () => null, removeItem: () => {} };
+  t.after(() => void (g.localStorage = savedLs));
+
+  openProviderSettings();
+  assert.deepEqual(getAssets().dialog, { kind: "settings" });
+  const ask = out().find((m) => m.type === "assets:settings")!;
+  assert.deepEqual(Object.keys(ask).sort(), ["ref", "type"]);
+  assert.equal(getAssetSettings().loading, true);
+  const view = { openai: { configured: false, source: null }, unsplash: { configured: false, source: null }, local: { url: null, source: null } };
+  ws.reply({ type: "assets:settings", ref: ask.ref, ok: true, settings: view });
+  assert.deepEqual(getAssetSettings().view, view);
+  assert.equal(getAssetSettings().loading, false);
+
+  // Vacío no envía nada (no borra).
+  setSettingsDraft("openaiKey", "   ");
+  assert.equal(saveProviderSetting("openaiKey"), false);
+  assert.equal(out().filter((m) => m.type === "assets:saveSettings").length, 0);
+
+  setSettingsDraft("openaiKey", ` ${SECRET} `);
+  assert.equal(saveProviderSetting("openaiKey"), true);
+  const save = out().find((m) => m.type === "assets:saveSettings")!;
+  assert.deepEqual({ ...save, ref: undefined }, { type: "assets:saveSettings", ref: undefined, openaiKey: SECRET });
+  assert.equal(getAssetSettings().saving, "openaiKey");
+  setSettingsDraft("openaiKey", "sk-segunda-clave-0123456789abcdef");
+  assert.equal(getAssetSettings().drafts.openaiKey, ` ${SECRET} `, "el campo en guardado no acepta un borrador que la confirmación borraría");
+  const statusBefore = out().filter((m) => m.type === "assets:status").length;
+  ws.reply({ type: "assets:settings", ref: save.ref, ok: true, saved: true, settings: { ...view, openai: { configured: true, source: "settings" } } });
+  assert.equal(getAssetSettings().saving, null);
+  assert.equal(getAssetSettings().drafts.openaiKey, "", "el campo se vacía al guardar: la clave no se queda en el editor");
+  assert.equal(getAssetSettings().view?.openai.configured, true);
+  assert.equal(getAssetSettings().notice, "Clave de OpenAI guardada");
+  assert.ok(out().filter((m) => m.type === "assets:status").length > statusBefore, "refresca el estado de proveedores al momento");
+
+  // Error del servidor: se enseña tal cual (texto fijo de Jav) y el borrador sigue para corregirlo.
+  setSettingsDraft("unsplashKey", "mala");
+  saveProviderSetting("unsplashKey");
+  ws.reply({ type: "assets:settings", ref: out().at(-1)!.ref, ok: false, error: "La Access Key de Unsplash no tiene un formato válido." });
+  assert.equal(getAssetSettings().error, "La Access Key de Unsplash no tiene un formato válido.");
+  assert.equal(getAssetSettings().errorField, "unsplashKey");
+  assert.equal(getAssetSettings().drafts.unsplashKey, "mala");
+
+  assert.equal(clearProviderSetting("openaiKey"), true);
+  assert.deepEqual({ ...out().filter((m) => m.type === "assets:saveSettings").at(-1)!, ref: undefined }, { type: "assets:saveSettings", ref: undefined, openaiKey: null });
+  ws.reply({ type: "assets:settings", ref: out().at(-1)!.ref, ok: true, saved: true, settings: view });
+  assert.equal(getAssetSettings().notice, "Clave de OpenAI borrada");
+
+  // Cerrar olvida los borradores.
+  setSettingsDraft("openaiKey", SECRET);
+  assert.equal(saveProviderSetting("openaiKey"), true);
+  const closingSave = out().at(-1)!;
+  const beforeClose = out().filter((m) => m.type === "assets:status").length;
+  closeAssetDialog();
+  assert.equal(getAssetSettings().drafts.openaiKey, "");
+  assert.equal(getAssetSettings().notice, null, "el aviso no sobrevive al cierre");
+  assert.deepEqual(stored, []);
+  assert.ok(!JSON.stringify(getAssets()).includes(SECRET) && !JSON.stringify(getAssetSettings()).includes(SECRET));
+  ws.reply({ type: "assets:settings", ref: closingSave.ref, ok: true, saved: true, settings: view });
+  assert.ok(out().filter((m) => m.type === "assets:status").length > beforeClose, "cerrar no pierde la actualización del proveedor guardado");
+
+  // Sin conexión: no se envía.
+  useEditor.setState({ connected: false });
+  setSettingsDraft("localUrl", "http://127.0.0.1:1234");
+  assert.equal(saveProviderSetting("localUrl"), false);
 });

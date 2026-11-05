@@ -20,6 +20,7 @@ import {
 import { locate } from "../../core/model/tree.ts";
 import type { JavDocument } from "../../core/model/types.ts";
 import { VECTORIZE_DEFAULTS, newAssetRef, onAssetsMessage, sendAssets, type AssetEvent, type StockOrientation } from "../services/net.ts";
+import { forgetSettingsDrafts, handleSettingsReply, requestAssetSettings, resetAssetSettingsForTests, settingsDisconnected } from "./assetSettings.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
 
@@ -228,6 +229,8 @@ export type AssetDialog =
   | { kind: "image" }
   | { kind: "stock" }
   | { kind: "icon" }
+  /** Ajustes › Proveedores de imágenes (`state/assetSettings.ts`). */
+  | { kind: "settings" }
   | { kind: "vectorize"; targetId: string; anchor: { x: number; y: number } | null };
 
 export type StockOrientationChoice = "all" | StockOrientation;
@@ -370,12 +373,18 @@ function open(dialog: AssetDialog, from?: HTMLElement | null) {
 export const openGenerateImage = (from?: HTMLElement | null) => open({ kind: "image" }, from);
 export const openStockPhotos = (from?: HTMLElement | null) => open({ kind: "stock" }, from);
 export const openIconDialog = (from?: HTMLElement | null) => open({ kind: "icon" }, from);
+/** Ajustes › Proveedores de imágenes: desde la barra superior, «Insertar imagen» o el aviso de un diálogo. */
+export function openProviderSettings(from?: HTMLElement | null): void {
+  open({ kind: "settings" }, from);
+  requestAssetSettings();
+}
 /** «Vectorizar…» (menú contextual, T6): `anchor` en coordenadas de ventana (donde se abrió el menú). */
 export const openVectorize = (targetId: string, anchor: { x: number; y: number } | null = null, from?: HTMLElement | null) =>
   open({ kind: "vectorize", targetId, anchor }, from);
 
 export function closeAssetDialog(): void {
   if (!state.dialog) return;
+  if (state.dialog.kind === "settings") forgetSettingsDrafts();
   set({ dialog: null });
 }
 
@@ -623,12 +632,17 @@ export function handleAssetEvent(event: AssetEvent): void {
     case "assets:jobs":
       set({ jobs: parseAssetJobs(event.jobs) });
       return;
+    case "assets:settings":
+      // Guardar o borrar cambia qué proveedores hay: el estado se vuelve a pedir en el acto (sin esperar a la caché).
+      if (handleSettingsReply(event)) ensureAssetStatus(true);
+      return;
     case "assets:localStep":
       set({ localStep: event.step });
       return;
     case "assets:disconnected": {
       // Lo pedido sigue (o no) en el servidor, pero su `assets:done` ya no llegará a este socket.
       statusRef = null;
+      settingsDisconnected();
       const lostStock = stockRef !== null;
       stockRef = null;
       set({
@@ -650,6 +664,7 @@ if (import.meta.hot) import.meta.hot.dispose(stopListening);
 
 /** Solo para pruebas: vuelve al estado inicial. */
 export function resetAssetsForTests(): void {
+  resetAssetSettingsForTests();
   opener = null;
   statusRef = null;
   stockRef = null;

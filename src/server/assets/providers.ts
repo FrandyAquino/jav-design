@@ -1,5 +1,5 @@
 // Proveedores de assets (spec 034 · D3–D6, D11, D13): servidor local con la API de WebUI (`/sdapi/v1/*`), OpenAI
-// images y Unsplash. Configuración leída una vez del entorno del servidor; las claves viven solo en este cierre y
+// images y Unsplash. Configuración de Ajustes › Proveedores de imágenes o del entorno (`settings.ts`); las claves viven solo en este cierre y
 // nunca salen en respuestas, errores ni registros. Toda respuesta es hostil: topes antes de leer, campos validados
 // uno a uno, base64 estricto, `sniffImage` y medidas acotadas. Los errores van al catálogo por código HTTP.
 import { networkInterfaces } from "node:os";
@@ -17,6 +17,7 @@ import {
   UNSPLASH_USERNAME_RE,
   unsplashProfileUrl,
 } from "../../core/assets/assets.ts";
+import { ASSET_SETTINGS_MESSAGES, OPENAI_KEY_RE, UNSPLASH_KEY_RE } from "../../core/assets/settings.ts";
 import { oneLine } from "../../core/agents/variants.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
 import {
@@ -42,13 +43,14 @@ export interface AssetConfig {
 }
 
 export const OPENAI_DEFAULT_MODEL = "gpt-image-1";
-export const LOCAL_URL_PROBLEM = "JAV_IMAGE_LOCAL_URL debe ser una dirección de este equipo, como http://127.0.0.1:1234";
-export const LOCAL_JAV_PORT_PROBLEM =
-  "JAV_IMAGE_LOCAL_URL apunta a un puerto de Jav Design; usa el de tu servidor de modelos, como http://127.0.0.1:1234";
+export const LOCAL_URL_PROBLEM = ASSET_SETTINGS_MESSAGES.localUrl;
+export const LOCAL_JAV_PORT_PROBLEM = ASSET_SETTINGS_MESSAGES.localJavPort;
+export const SETTINGS_PATH = "Ajustes › Proveedores de imágenes";
+export const LOCAL_CONFIG_REASON = `Añade la URL de tu generador local en ${SETTINGS_PATH} (p. ej. http://127.0.0.1:1234)`;
+export const OPENAI_CONFIG_REASON = `Añade tu clave de OpenAI en ${SETTINGS_PATH}`;
+export const UNSPLASH_CONFIG_REASON = `Añade tu Access Key de Unsplash en ${SETTINGS_PATH}`;
 
-const OPENAI_KEY_RE = /^[\x21-\x7e]{20,300}$/;
 const OPENAI_MODEL_RE = /^[\w.-]{1,64}$/;
-const UNSPLASH_KEY_RE = /^[\w-]{20,128}$/;
 
 function selfAddressSet(self?: () => Iterable<string>): Set<string> {
   const out = new Set<string>();
@@ -80,6 +82,13 @@ function loopbackOrigin(raw: string, javPorts: ReadonlySet<number>, self: Set<st
   // Una IP propia no pasa por `portProblem` como loopback en parseWebUrl: se vuelve a mirar el puerto aquí.
   if (isSelf && (javPorts.has(target.port) || JAV_FIXED_PORTS.includes(target.port))) return { problem: "javPort" };
   return { origin: new URL(target.origin) };
+}
+
+/** Origen normalizado de la URL del generador local, o el motivo (texto fijo) por el que no vale. */
+export function localOriginOf(raw: string, javPorts: ReadonlySet<number>, selfAddresses?: () => Iterable<string>): { origin: URL } | { problem: string } {
+  const parsed = loopbackOrigin(raw, javPorts, selfAddressSet(selfAddresses));
+  if ("origin" in parsed) return parsed;
+  return { problem: parsed.problem === "javPort" ? LOCAL_JAV_PORT_PROBLEM : LOCAL_URL_PROBLEM };
 }
 
 /**
@@ -157,8 +166,15 @@ export interface AssetProviders {
   stock: StockProvider | null;
 }
 
+/** Límites por hora compartidos entre configuraciones (cambiar una clave no los reinicia). */
+export interface AssetRateWindows {
+  cloud: { take(): boolean };
+  unsplash: { take(): boolean };
+}
+
 export interface AssetProvidersDeps {
   modelStatus(): Promise<ProviderStatus>;
+  windows?: AssetRateWindows;
   now?: () => number;
   /** Solo pruebas: intervalo del sondeo de progreso del local (por defecto 1000 ms). */
   progressMs?: number;
@@ -189,6 +205,10 @@ function hourlyWindow(limit: number, now: () => number) {
       return true;
     },
   };
+}
+
+export function createAssetRateWindows(now: () => number = Date.now): AssetRateWindows {
+  return { cloud: hourlyWindow(ASSET_LIMITS.cloudPerHour, now), unsplash: hourlyWindow(ASSET_LIMITS.unsplashPerHour, now) };
 }
 
 /** Código del catálogo para un estado HTTP que no es 2xx. El cuerpo nunca se lee. */
@@ -309,8 +329,9 @@ const disabledStatus = (label: string, reason: string): ProviderStatus => ({ ava
 export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps: AssetProvidersDeps): AssetProviders {
   const now = deps.now ?? Date.now;
   const progressMs = deps.progressMs ?? 1000;
-  const cloudWindow = hourlyWindow(ASSET_LIMITS.cloudPerHour, now);
-  const unsplashWindow = hourlyWindow(ASSET_LIMITS.unsplashPerHour, now);
+  const windows = deps.windows ?? createAssetRateWindows(now);
+  const cloudWindow = windows.cloud;
+  const unsplashWindow = windows.unsplash;
   const test = config.testOrigin;
   const cloudDestination: AssetRequest["destination"] = test ? "loopback" : "public";
   /** Destino de transporte: con `testOrigin`, la misma ruta y query contra el origen de pruebas. */
@@ -489,7 +510,7 @@ export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps:
 
   async function localStatus(): Promise<ProviderStatus> {
     const label = "Local";
-    if (!config.local) return disabledStatus(label, "Configura JAV_IMAGE_LOCAL_URL en el servidor (p. ej. http://127.0.0.1:1234)");
+    if (!config.local) return disabledStatus(label, LOCAL_CONFIG_REASON);
     if ("problem" in config.local) return disabledStatus(label, config.local.problem);
     const origin = config.local.origin.origin;
     try {
@@ -518,10 +539,8 @@ export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps:
       return {
         enabled: true,
         local: await localStatus(),
-        openai: openaiCfg ? { available: true, label: "OpenAI" } : disabledStatus("OpenAI", "Configura JAV_OPENAI_API_KEY en el servidor"),
-        unsplash: unsplashCfg
-          ? { available: true, label: "Unsplash" }
-          : disabledStatus("Unsplash", "Configura UNSPLASH_ACCESS_KEY en el servidor con la Access Key de tu app en unsplash.com/developers y reinicia Jav."),
+        openai: openaiCfg ? { available: true, label: "OpenAI" } : disabledStatus("OpenAI", OPENAI_CONFIG_REASON),
+        unsplash: unsplashCfg ? { available: true, label: "Unsplash" } : disabledStatus("Unsplash", UNSPLASH_CONFIG_REASON),
         backgroundModel: model,
       };
     },
@@ -530,5 +549,31 @@ export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps:
       return id === "local" ? local : id === "openai" ? openai : null;
     },
     stock: config.enabled ? stock : null,
+  };
+}
+
+/**
+ * Proveedores que siguen a la configuración actual (Ajustes › Proveedores de imágenes): al cambiar, se construyen
+ * de nuevo con los mismos límites por hora. Quien ya tiene un adaptador (un trabajo en curso) lo conserva con la
+ * clave con la que empezó; lo siguiente usa la nueva.
+ */
+export function createLiveAssetProviders(current: () => AssetConfig, http: AssetHttp, deps: AssetProvidersDeps): AssetProviders {
+  const windows = deps.windows ?? createAssetRateWindows(deps.now);
+  let config: AssetConfig | null = null;
+  let built: AssetProviders | null = null;
+  const get = (): AssetProviders => {
+    const next = current();
+    if (next !== config || !built) {
+      config = next;
+      built = createAssetProviders(next, http, { ...deps, windows });
+    }
+    return built;
+  };
+  return {
+    status: () => get().status(),
+    image: (id) => get().image(id),
+    get stock() {
+      return get().stock;
+    },
   };
 }

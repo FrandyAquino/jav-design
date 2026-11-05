@@ -18,8 +18,9 @@ import { createAgentsRpc } from "./api/agentsRpc.ts";
 import { createAssetsRpc } from "./api/assetsRpc.ts";
 import { createSvgRpc } from "./api/svgRpc.ts";
 import { createAssetHttp } from "./assets/http.ts";
+import { assetEnvSnapshot, createAssetSettingsFile, createLiveAssetSettings, privateDirOf } from "./assets/settings.ts";
 import { createAssetJobs, type AssetJobs } from "./assets/jobs.ts";
-import { createAssetProviders, readAssetConfig } from "./assets/providers.ts";
+import { createLiveAssetProviders } from "./assets/providers.ts";
 import { createRpc, type Rpc } from "./api/rpc.ts";
 import { createWebRpc } from "./api/webRpc.ts";
 import { EditorHub } from "./editor/hub.ts";
@@ -42,8 +43,14 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DIST = process.env.JAV_DIST_DIR ?? join(ROOT, "dist");
 
 // ── Claves de assets (spec 034 · D6, S3): leídas una vez y fuera del entorno ANTES de crear ningún servicio ──
-// Viven solo en el cierre de `providers.ts`; ni los agentes (runner, que además las filtra) ni ningún hijo las heredan.
-const assetConfig = readAssetConfig(process.env, new Set([JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0)));
+// Las pone la persona en Ajustes › Proveedores de imágenes (archivo privado fuera del repositorio); las variables
+// del entorno, si traen valor, ganan (desarrollo y pruebas). Viven solo en los cierres de `settings.ts` y
+// `providers.ts`; ni los agentes (runner, que además las filtra) ni ningún hijo las heredan.
+const assetSettings = await createLiveAssetSettings({
+  file: createAssetSettingsFile(privateDirOf(process.env)),
+  env: assetEnvSnapshot(process.env),
+  javPorts: new Set([JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0)),
+});
 scrubSecretEnv(process.env);
 
 // ── Servicios ─────────────────────────────────────────────────────────
@@ -138,7 +145,8 @@ const webRpc = createWebRpc({
 // solo va en `POST /api/rpc`, nunca en `baseRpc`.
 const models = createModelStore(defaultModelsDir());
 const assetHttp = createAssetHttp({ javPorts: webPorts });
-const assetProviders = createAssetProviders(assetConfig, assetHttp, { modelStatus: () => models.status() });
+// Siguen a los ajustes: guardar una clave aplica sin reiniciar; lo que ya está en curso termina con la suya.
+const assetProviders = createLiveAssetProviders(() => assetSettings.config(), assetHttp, { modelStatus: () => models.status() });
 const rawAssetJobs = createAssetJobs({ onChange: (views) => hub.broadcast(assetJobsMessage(views)) });
 // `assets:started` del WS: quien pidió el trabajo recibe su id en cuanto existe (contexto asíncrono de messages.ts).
 const assetJobs: AssetJobs = {
@@ -152,7 +160,7 @@ const assetJobs: AssetJobs = {
 const assets = createAssetsRpc({
   providers: assetProviders,
   jobs: assetJobs,
-  enabled: assetConfig.enabled,
+  enabled: assetSettings.config().enabled,
   batch: (p) => baseRpc.batch!(p),
   findSpace: (p) => baseRpc.findSpace!(p),
   async getDocument(docId) {
@@ -184,7 +192,7 @@ const rpc: Rpc = {
 };
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings });
 
 // ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));

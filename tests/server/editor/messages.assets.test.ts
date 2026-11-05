@@ -188,3 +188,77 @@ test("main.ts manda assets:jobs al conectar", async () => {
   const at = main.indexOf("ws.send(JSON.stringify(assetJobsMessage(assetJobs.views())))");
   assert.ok(conn > 0 && at > conn);
 });
+
+// ── Ajustes › Proveedores de imágenes (solo por el WS del editor) ─────────────────────────────────────────────
+
+const SECRET = "sk-CANARIO-ajustes-0123456789abcdef";
+
+function makeSettings(fail = false) {
+  const calls: unknown[] = [];
+  const view = { openai: { configured: true, source: "settings" as const }, unsplash: { configured: false, source: null }, local: { url: null, source: null } };
+  const assetSettings = {
+    view: () => ({ ...view, secretoQueNoDebeSalir: SECRET }) as unknown as typeof view,
+    async update(raw: unknown) {
+      calls.push(raw);
+      if (fail) {
+        const { AssetSettingsError } = await import("../../../src/server/assets/settings.ts");
+        throw new AssetSettingsError("La clave de OpenAI no tiene un formato válido.");
+      }
+      if (calls.length > 5) throw new Error(`EACCES /Users/alguien/.jav-design/private ${SECRET}`);
+      return { ...view, extra: SECRET } as unknown as typeof view;
+    },
+  };
+  const handle = createEditorMessageHandler({
+    hub: {} as EditorHub,
+    rpc: {} as Rpc,
+    store: {} as DocStore,
+    agents: {} as AgentRunner,
+    launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
+    assetSettings,
+  });
+  return { handle, calls };
+}
+
+test("assets:settings: estado sin secretos, campo a campo y solo a este socket", async () => {
+  const { handle } = makeSettings();
+  const s = socket();
+  await handle(s.ws, m({ type: "assets:settings", ref: "q1" }));
+  assert.deepEqual(s.sent, [
+    { type: "assets:settings", ref: "q1", ok: true, settings: { openai: { configured: true, source: "settings" }, unsplash: { configured: false, source: null }, local: { url: null, source: null } } },
+  ]);
+  assert.ok(!JSON.stringify(s.sent).includes(SECRET));
+});
+
+test("assets:saveSettings: solo los tres campos; respuesta sin secretos; errores saneados", async () => {
+  const { handle, calls } = makeSettings();
+  const s = socket();
+  await handle(s.ws, m({ type: "assets:saveSettings", ref: "g1", openaiKey: SECRET, unsplashKey: null, localUrl: "", otro: "x", __proto__: { openaiKey: "p" } }));
+  assert.deepEqual(calls, [{ openaiKey: SECRET, unsplashKey: null, localUrl: "" }]);
+  assert.equal(s.sent.length, 1);
+  assert.equal(s.sent[0]!.type, "assets:settings");
+  assert.equal(s.sent[0]!.ok, true);
+  assert.equal(s.sent[0]!.saved, true);
+  assert.ok(!JSON.stringify(s.sent).includes(SECRET), "nunca se devuelve la clave");
+
+  // Ausentes no viajan (no son «borrar»).
+  await handle(socket().ws, m({ type: "assets:saveSettings", ref: "g2", unsplashKey: "u" }));
+  assert.deepEqual(calls[1], { unsplashKey: "u" });
+
+  const bad = makeSettings(true);
+  const b = socket();
+  await bad.handle(b.ws, m({ type: "assets:saveSettings", ref: "g3", openaiKey: SECRET }));
+  assert.deepEqual(b.sent, [{ type: "assets:settings", ref: "g3", ok: false, error: "La clave de OpenAI no tiene un formato válido." }]);
+
+  // Un error que no es de Jav no sale tal cual (ni ruta ni clave).
+  const { handle: h3, calls: c3 } = makeSettings();
+  for (let i = 0; i < 5; i++) c3.push(null);
+  const e = socket();
+  await h3(e.ws, m({ type: "assets:saveSettings", ref: "g4", openaiKey: SECRET }));
+  assert.equal(e.sent[0]!.ok, false);
+  assert.ok(!JSON.stringify(e.sent).includes(SECRET) && !JSON.stringify(e.sent).includes("/Users/"), JSON.stringify(e.sent));
+
+  // Sin ajustes conectados: responde que no están disponibles.
+  const none = socket();
+  await createEditorMessageHandler({ hub: {} as EditorHub, rpc: {} as Rpc, store: {} as DocStore, agents: {} as AgentRunner, launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"] })(none.ws, m({ type: "assets:saveSettings", ref: "g5", openaiKey: SECRET }));
+  assert.equal(none.sent[0]!.ok, false);
+});
