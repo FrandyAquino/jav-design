@@ -359,6 +359,65 @@ Amplía 4.3 (hacer 4.3 primero).
 
 ---
 
+## Sprint 15 · Registries de shadcn como kits sincronizados (P2)
+
+**Objetivo:** pegar la dirección de un registry de shadcn de terceros, explorar sus componentes e importarlos automáticamente como un kit reutilizable de Jav; mantener el vínculo con el origen y sincronizar sus actualizaciones sin perder personalizaciones. No requiere copiar archivos ni configurar un proyecto React a mano. Sprint nuevo, pendiente de implementación; no forma parte del cierre del Sprint 6.
+
+**Referencias:** [índice oficial](https://ui.shadcn.com/llms.txt), [registries](https://ui.shadcn.com/docs/registry), [registry.json](https://ui.shadcn.com/docs/registry/registry-json), [registry-item.json](https://ui.shadcn.com/docs/registry/registry-item-json), [namespaces](https://ui.shadcn.com/docs/registry/namespace) y [autenticación](https://ui.shadcn.com/docs/registry/authentication). Contratos consultados el 2026-11-05; fijar una versión de compatibilidad y fixtures de los esquemas oficiales al implementar.
+
+**Dependencias:** kits e iconos (5.4), componentes/slots/variantes (5.1–5.2), librerías compartidas y actualización de vínculos (5.3). Un registry distribuye código, estilos y dependencias: descargar su JSON no equivale a convertirlo en capas editables. El sprint incluye esa conversión y su validación visual. La sincronización es del registry hacia Jav; no publica cambios locales al registry.
+
+### 15.1 Conectar y explorar registries · `server` `editor` · M
+- [ ] Añadir «Librerías › Importar registry de shadcn…»: pegar URL de catálogo o de un elemento, comprobarla, mostrar nombre, autor/origen, categorías, componentes y estado de compatibilidad.
+- [ ] Registrar varios orígenes y sus namespaces; admitir plantillas de URL con `{name}` y elementos `@namespace/nombre`. Resolver nombres simples conforme al registry oficial, sin confundirlos con elementos del proveedor actual.
+- [ ] Leer el catálogo publicado cuando exista (incluidas referencias/paginación admitidas por el contrato); si el proveedor solo publica elementos individuales, importar por URL sin afirmar que se descubrió toda su biblioteca.
+- [ ] Añadir búsqueda, selección de componentes o kit completo, miniaturas, detalles de dependencias y estimación del trabajo antes de importar. Estados de URL inválida, vacío, carga, error, reintento y cancelación.
+- [ ] Configurar tokens de registries privados desde Ajustes, opcionales, guardados fuera del documento y sin devolverse a agentes, exportaciones ni registros. Explicar qué origen los recibe y permitir reemplazar/borrar; no exigir variables internas al usuario.
+
+### 15.2 Resolver el contenido y sus dependencias · `core` `server` · L
+- [ ] Validar `registry.json` y `registry-item.json` como entrada no confiable: tipos, archivos, tamaños y campos soportados. Diferenciar UI/bloques/páginas/temas de hooks, utilidades, archivos y código de servidor que no producen un componente visual por sí solos.
+- [ ] Resolver `registryDependencies` transitivas entre nombres, namespaces y URLs; detectar ciclos, referencias ausentes, duplicados y colisiones. Tratar `dependencies` y `devDependencies` de paquetes como dependencias de compilación, no como componentes de Jav.
+- [ ] Resolver fuentes y assets, aliases y `files.path`/`target`, `cssVars` claro/oscuro/tema, CSS y configuración Tailwind según compatibilidad. Los destinos de archivos del registry nunca son rutas de escritura autorizadas en el proyecto o equipo del usuario.
+- [ ] Guardar un manifiesto de origen por elemento: URL canónica, namespace/nombre, hash del contenido y de sus dependencias, revisión cuando el proveedor la ofrezca, fecha y versión del conversor. No depender de que el registry publique versiones semánticas.
+- [ ] Aplicar permisos de red, límites y protección SSRF a todas las descargas y redirecciones. Credenciales limitadas al origen autorizado; no reenviarlas a dependencias de terceros. No cargar rutas locales ni ejecutar instrucciones de `docs`, scripts de instalación o `envVars` del registry.
+
+### 15.3 Convertir a componentes editables de Jav · `core` `server` · L
+- [ ] Definir y probar la matriz de compatibilidad React/TSX, Tailwind, primitivas y dependencias habituales; clasificar cada elemento como compatible, parcial o no compatible, con motivo concreto.
+- [ ] Implementar conversión de estructura, layout, tipografía, rellenos, iconos y assets a nodos nativos; mapear tokens a variables con prefijo del kit, temas claro/oscuro, componentes reutilizables, variantes, propiedades y slots cuando puedan inferirse de forma fiable.
+- [ ] Compilar y renderizar las muestras necesarias en un entorno desechable aislado del servidor, editor, documentos y secretos del usuario, con límites de CPU/memoria/tiempo y red controlada. No ejecutar código importado dentro del proceso de Jav ni instalar dependencias en el repositorio principal.
+- [ ] Resolver props y datos de demostración mínimos de forma reproducible. Mostrar qué estados interactivos, animaciones, hooks o integraciones de servidor no se trasladan al canvas; no presentar una captura raster como componente editable ni inventar soporte.
+- [ ] Presentar original y resultado lado a lado, advertencias y elementos omitidos. Permitir importar los compatibles, revisar los parciales y cancelar sin modificar documentos; conservar el resultado previo si una nueva conversión falla.
+
+### 15.4 Instalar y utilizar como kit · `core` `server` `editor` · M–L
+- [ ] Guardar el kit convertido en el catálogo de librerías del usuario, reutilizando las unidades, dependencias, hashes y vínculos existentes de 5.3. Evitar un segundo sistema incompatible de librerías.
+- [ ] Insertar componentes desde Librerías por clic o arrastre, con IDs únicos, referencias resueltas y un lote atómico deshacible por inserción. Reimportar el mismo origen/revisión no duplica kits, variables ni componentes.
+- [ ] Conservar procedencia, atribución y licencia cuando esté disponible; indicar cuando no esté declarada. Mantener el código original como fuente de conversión separada del documento de diseño.
+- [ ] Verificar que los componentes importados se editan, duplican, guardan, reabren y exportan como el resto de Jav, sin necesitar el registry en línea para utilizar lo ya importado.
+
+### 15.5 Sincronización automática y conflictos · `core` `server` `editor` · L
+- [ ] Mantener vínculo registry → kit → documentos consumidores. Configuración por registry: buscar actualizaciones automáticamente, aplicar actualizaciones compatibles automáticamente o solo avisar; botón «Sincronizar ahora» y opción de pausar/fijar una revisión.
+- [ ] Consultar cambios al abrir la biblioteca y periódicamente mientras Jav esté abierto, con caché/ETag cuando exista, intervalos y reintentos acotados. Sin demonio adicional ni descargas infinitas cuando el proveedor falla.
+- [ ] Comparar por contenido y dependencias; reconvertir solo lo afectado. Una revisión idéntica no cambia el documento ni crea historial. Validar el kit nuevo antes de sustituir la versión utilizable.
+- [ ] Hacer fusión de tres versiones (origen importado, origen nuevo y cambios locales): aplicar automáticamente cambios sin conflicto y conservar overrides de instancias. Si hay conflicto, ofrecer conservar local, aceptar origen o mantener ambas copias, con vista previa.
+- [ ] Detectar eliminaciones, cambios incompatibles, dependencias nuevas y renombres sin asumir identidades por similitud. No borrar componentes usados ni sobrescribir diseños silenciosamente; bloquear la aplicación automática de esos cambios hasta resolverlos.
+- [ ] Aplicar cada actualización de documento de forma atómica y deshacible, coordinada con agentes y otras ediciones. Informar progreso por documento; un fallo no deja referencias rotas ni obliga a revertir documentos ya actualizados correctamente.
+- [ ] Permitir volver a una revisión anterior, desconectar el origen conservando el kit local y eliminar una suscripción sin borrar componentes usados. Mostrar última sincronización, revisión instalada, cambios disponibles, conflictos y errores.
+
+### 15.6 Integración con agentes · `server` `editor` · M
+- [ ] Exponer por MCP catálogo conectado, compatibilidad, procedencia, estado de sincronización y vista previa de cambios; importar/actualizar con permisos explícitos y las mismas guardas que la interfaz.
+- [ ] Reutilizar `jav_library` y las operaciones de kits cuando corresponda; añadir herramientas nuevas solo para capacidades que no cubran los contratos actuales. Respetar zonas, modo plan, solo lectura y límites de los grupos.
+- [ ] Documentar cómo un agente encuentra e inserta un componente importado y cómo interpreta advertencias; las claves y el código remoto no se convierten en instrucciones privilegiadas del agente.
+
+### 15.7 Validación y cierre · `tests` `scripts` · L
+- [ ] Fixtures reproducibles: registry oficial y al menos dos de terceros con arquitecturas distintas; catálogo completo y URL individual, dependencias cruzadas, autenticación simulada, temas y bloques compuestos. Comprobar licencias y disponibilidad antes de elegir los ejemplos reales.
+- [ ] Pruebas de esquema hostil, SSRF, rutas, scripts, límites, ciclos, cancelación, desconexión, reinicio y secretos; compilación aislada sin acceso al proyecto ni a credenciales del usuario.
+- [ ] Pruebas de fidelidad visual y editabilidad, variables/variantes/slots, persistencia, exportación y deshacer. Componentes parciales o no compatibles quedan identificados, nunca contabilizados como conversiones completas.
+- [ ] Pruebas de sincronización: sin cambios, actualización transitiva, edición local, conflicto, eliminación usada, actualización concurrente, rollback y caída del proveedor; comprobar ausencia de duplicados y pérdida de datos.
+- [ ] E2E en editor: pegar URL → previsualizar → importar kit → insertar y editar → detectar revisión nueva → sincronizar → resolver conflicto → deshacer. Validar el mismo flujo permitido por MCP.
+- [ ] Cerrar solo con `npm run typecheck`, suite completa y capturas/E2E aprobados, matriz de compatibilidad publicada, límites explicados y commits enlazados. No cerrar con solo descargar JSON o renderizar una demo externa.
+
+---
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)
