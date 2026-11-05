@@ -1,12 +1,12 @@
-import { Check, ChevronDown, Code2, Download, FileCode2, FileDown, FilePlus2, FileUp, Globe, ImageDown, Keyboard, Palette, ImagePlus, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Settings, Undo2 } from "lucide-react";
+import { openGeneralSettings } from "../state/editorPreferences.ts";
+import { GENERAL_SETTINGS_MENU_LABEL, GENERAL_SETTINGS_TIP } from "../features/settings/generalSettingsModel.ts";
+import { ChevronDown, Code2, Download, FileCode2, FileDown, ImageDown, Keyboard, Palette, ImagePlus, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Settings, SlidersHorizontal, Undo2 } from "lucide-react";
 import { activePage } from "../lib/doc.ts";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { KITS } from "../../core/library/kits.ts";
+import { useMemo, type ReactNode } from "react";
 import { locate } from "../../core/model/tree.ts";
-import { createDocument, openDocument, redo, undo } from "../services/net.ts";
-import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport, subscribeWebImport } from "../state/webImport.ts";
+import { redo, undo } from "../services/net.ts";
+import { OFFLINE_REASON } from "../state/webImport.ts";
 import { WebImportDialog } from "../features/import/WebImportDialog.tsx";
-import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../state/importDocuments.ts";
 import { slidesOf } from "../lib/slides.ts";
 import { downloadPresentationPdf, downloadSelectionImages } from "../state/exportImage.ts";
 import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
@@ -15,6 +15,8 @@ import { openProviderSettings } from "../state/assets.ts";
 import { SETTINGS_MENU_LABEL } from "../features/assets/providerSettingsModel.ts";
 import { Popover } from "../ui/Popover.tsx";
 import { CommandsButton } from "../features/commands/CommandsButton.tsx";
+import { DocumentsMenu } from "../features/documents/DocumentsMenu.tsx";
+import { NewDocumentButton } from "../features/documents/NewDocument.tsx";
 
 export function JavLogo({ size = 32 }: { size?: number }) {
   return <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={size} height={size} draggable={false} />;
@@ -71,79 +73,13 @@ function PanelsToggle() {
   );
 }
 
-const TEMPLATES = [
-  { id: "starter", name: "Jav Kit", detail: "Estilo Jav + dashboard de ejemplo" },
-  { id: "shadcn", name: "shadcn/ui", detail: "Kit neutral de shadcn + login de ejemplo" },
-  { id: "arc", name: "Arc", detail: "uiarc.dev: elige cuál de sus kits" },
-  { id: "blank", name: "En blanco", detail: "Solo las variables Jav" },
-];
-
-/** Los kits de Arc caben en una sola opción con un selector: nueve radios harían crecer el diálogo hasta el scroll. */
-const ARC_KITS = Object.values(KITS).filter((k) => k.id === "arc" || k.id.startsWith("arc-"));
-
-function NewDocument({ close }: { close: () => void }) {
-  const [name, setName] = useState("Proyecto Jav");
-  const [template, setTemplate] = useState("starter");
-  const [arcKit, setArcKit] = useState("arc");
-  const submit = () => {
-    if (!name.trim()) return;
-    createDocument(name.trim(), template === "arc" ? arcKit : template);
-    close();
-  };
-  return (
-    <form
-      className="flex w-[280px] flex-col gap-2.5 p-1.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-    >
-      <p className="text-[12px] font-semibold text-fg">Nuevo documento</p>
-      <input
-        autoFocus
-        aria-label="Nombre del documento"
-        className="h-8 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none focus:border-accent"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-      />
-      <div className="flex flex-col gap-1">
-        {TEMPLATES.map((t) => (
-          <label key={t.id} className={`flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 ${template === t.id ? "bg-accent/15" : "hover:bg-field"}`}>
-            <input type="radio" name="template" className="mt-0.5 accent-[var(--color-accent)]" checked={template === t.id} onChange={() => setTemplate(t.id)} />
-            <span className="min-w-0 flex-1">
-              <span className="block text-[12px] text-fg">{t.name}</span>
-              <span className="block text-[11px] text-muted">{t.detail}</span>
-              {t.id === "arc" && template === "arc" && (
-                <select
-                  aria-label="Kit de Arc"
-                  className="mt-1.5 h-7 w-full rounded-md border border-line bg-field px-1.5 text-[12px] text-fg outline-none focus:border-accent"
-                  value={arcKit}
-                  onChange={(e) => setArcKit(e.target.value)}
-                >
-                  {ARC_KITS.map((k) => (
-                    <option key={k.id} value={k.id}>{k.name}</option>
-                  ))}
-                </select>
-              )}
-            </span>
-          </label>
-        ))}
-      </div>
-      <button className="h-8 rounded-md bg-accent text-[12px] font-medium text-white hover:bg-accent-hi">Crear</button>
-    </form>
-  );
-}
-
 export function TopBar() {
-  const docId = useEditor((s) => s.docId);
-  const documents = useEditor((s) => s.documents);
   const connected = useEditor((s) => s.connected);
   const zoom = useEditor((s) => s.camera.zoom);
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
   const selected = selection.length === 1 && !selection[0].includes("/") ? selection[0] : null;
   const selectedName = selected && doc ? (locate(doc, selected)?.node.name ?? selected) : null;
-  const currentName = documents.find((d) => d.id === docId)?.name ?? "Sin documento";
   const pageId = useEditor((s) => s.pageId);
   const slidePage = useEditor((s) => activePage(s));
   const pageName = doc?.pages.find((p) => p.id === pageId)?.name;
@@ -154,11 +90,6 @@ export function TopBar() {
   const scope = selected ? `&node=${encodeURIComponent(selected)}` : pageId ? `&page=${encodeURIComponent(pageId)}` : "";
   const q = (format: string) => `/api/export?format=${format}${scope}`;
   const emptyHint = pageName ? `Exporta la página «${pageName}» como HTML` : "Exporta la página activa como HTML";
-  const importing = useSyncExternalStore(onImportingDocuments, isImportingDocuments);
-  const importInput = useRef<HTMLInputElement>(null);
-  const importBlocked = !connected ? "Sin conexión con el servidor Jav" : importing ? "Ya se está importando un documento" : null;
-  const webRunning = useSyncExternalStore(subscribeWebImport, getWebImport).phase === "running";
-  const webBlocked = !connected ? OFFLINE_REASON : webRunning ? BUSY_REASON : null;
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-panel px-3">
@@ -168,113 +99,9 @@ export function TopBar() {
       </div>
       <PanelsToggle />
       <div className="mx-1 h-5 w-px bg-line" />
-      <Popover
-        align="left"
-        role="menu"
-        label="Documentos"
-        className="w-[260px] max-w-[calc(100vw-16px)]"
-        trigger={() => (
-          <button
-            data-tip={currentName}
-            aria-label={`Documento: ${currentName}`}
-            className="flex h-8 max-w-[200px] items-center gap-2 rounded-md bg-field pr-2 pl-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi transition-colors duration-150 motion-reduce:transition-none"
-          >
-            <span className="min-w-0 truncate">{currentName}</span>
-            <ChevronDown size={12} className="shrink-0 text-muted" />
-          </button>
-        )}
-      >
-        {(close) => (
-          <div className="flex flex-col">
-            <div className="flex max-h-[min(360px,60vh)] flex-col overflow-y-auto">
-              {documents.map((d) => (
-                <button
-                  key={d.id}
-                  role="menuitemradio"
-                  aria-checked={d.id === docId}
-                  data-tip={d.name}
-                  onClick={() => {
-                    if (d.id !== docId) openDocument(d.id);
-                    close();
-                  }}
-                  className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] focus-visible:outline-offset-[-2px] ${d.id === docId ? "bg-panel-hi text-fg" : "text-fg hover:bg-field"}`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{d.name}</span>
-                  {d.id === docId && <Check size={14} className="shrink-0 text-accent-soft" />}
-                </button>
-              ))}
-            </div>
-            <div role="separator" className="my-1 h-px bg-line" />
-            <button
-              role="menuitem"
-              aria-disabled={importBlocked ? "true" : undefined}
-              data-tip={importBlocked ?? "Abre archivos .jav o .fig como documentos nuevos"}
-              onClick={(e) => {
-                if (importBlocked) {
-                  e.preventDefault();
-                  return;
-                }
-                close();
-                // En el mismo manejador: el selector necesita la activación de usuario del clic.
-                importInput.current?.click();
-              }}
-              className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg focus-visible:outline-offset-[-2px] ${importBlocked ? "cursor-not-allowed opacity-50" : "transition-colors duration-150 hover:bg-field motion-reduce:transition-none"}`}
-            >
-              <FileUp size={14} className="shrink-0 text-muted-hi" />
-              <span className="min-w-0 flex-1 truncate">Importar…</span>
-            </button>
-            <button
-              role="menuitem"
-              aria-disabled={webBlocked ? "true" : undefined}
-              data-tip={webBlocked ?? "Convierte una página web en capas de este documento"}
-              onClick={(e) => {
-                if (webBlocked) {
-                  e.preventDefault();
-                  return;
-                }
-                // El ítem se desmonta al cerrar: el foco volverá al disparador «Documento: …» del menú.
-                const trigger = e.currentTarget.closest('[role="menu"]')?.previousElementSibling;
-                close();
-                openWebImport(trigger instanceof HTMLElement ? trigger : null);
-              }}
-              className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg focus-visible:outline-offset-[-2px] ${webBlocked ? "cursor-not-allowed opacity-50" : "transition-colors duration-150 hover:bg-field motion-reduce:transition-none"}`}
-            >
-              <Globe size={14} className="shrink-0 text-muted-hi" />
-              <span className="min-w-0 flex-1 truncate">Importar web…</span>
-            </button>
-          </div>
-        )}
-      </Popover>
-      {/* Fuera del Popover: su contenido se desmonta al cerrar y el selector seguiría abierto sin destino. */}
-      <input
-        ref={importInput}
-        type="file"
-        accept=".jav,.fig,application/json"
-        multiple
-        hidden
-        tabIndex={-1}
-        aria-hidden="true"
-        data-jav-import="jav"
-        onChange={(e) => {
-          const files = Array.from(e.currentTarget.files ?? []);
-          // Vaciar permite volver a elegir el mismo archivo.
-          e.currentTarget.value = "";
-          if (files.length) void importDocumentFiles(files, "menu");
-        }}
-      />
+      <DocumentsMenu />
       <WebImportDialog />
-      <Popover
-        align="left"
-        role="dialog"
-        label="Nuevo documento"
-        trigger={() => (
-          <button data-tip="Nuevo documento" aria-label="Nuevo documento" data-jav-new-document="" className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
-            <FilePlus2 size={14} />
-          </button>
-        )}
-      >
-        {(close) => <NewDocument close={close} />}
-      </Popover>
+      <NewDocumentButton />
 
       <div className="flex-1" />
 
@@ -361,6 +188,13 @@ export function TopBar() {
         )}
       >
         {(close) => (
+          <>
+          <button role="menuitem" data-tip={GENERAL_SETTINGS_TIP}
+            onClick={() => { close(); openGeneralSettings(document.querySelector<HTMLElement>("[data-jav-settings-trigger]")); }}
+            className="flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-field">
+            <SlidersHorizontal size={14} className="shrink-0 text-muted-hi" />
+            <span>{GENERAL_SETTINGS_MENU_LABEL}</span>
+          </button>
           <button
             role="menuitem"
             aria-disabled={!connected ? "true" : undefined}
@@ -378,6 +212,7 @@ export function TopBar() {
             <ImagePlus size={14} className="shrink-0 text-muted-hi" />
             <span className="min-w-0 flex-1 truncate">{SETTINGS_MENU_LABEL}</span>
           </button>
+          </>
         )}
       </Popover>
       <button

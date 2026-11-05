@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { WebSocket } from "ws";
+import type { AgentRunner } from "../../../src/server/agents/runner.ts";
+import { DocumentActionError, type DocumentRpc } from "../../../src/server/api/documentRpc.ts";
+import type { Rpc } from "../../../src/server/api/rpc.ts";
+import type { EditorHub } from "../../../src/server/editor/hub.ts";
+import { createEditorMessageHandler, type EditorMessage } from "../../../src/server/editor/messages.ts";
+import type { DocStore } from "../../../src/server/storage/documents.ts";
+
+// Sprint 6 · `doc:rename` / `doc:duplicate` / `doc:delete` → `doc:managed` solo a este socket, campo a campo.
+
+type Sent = Record<string, unknown>;
+
+function socket() {
+  const sent: Sent[] = [];
+  const ws = { send: (s: string) => sent.push(JSON.parse(s) as Sent) } as unknown as WebSocket;
+  return { ws, sent };
+}
+
+function make(documents?: Partial<DocumentRpc>) {
+  const calls: { method: string; params: unknown }[] = [];
+  const wrap = <K extends keyof DocumentRpc>(method: K) =>
+    (async (params: unknown) => {
+      calls.push({ method, params });
+      return (documents![method] as (p: unknown) => Promise<unknown>)(params);
+    }) as unknown as DocumentRpc[K];
+  const handle = createEditorMessageHandler({
+    hub: {} as EditorHub,
+    rpc: {} as Rpc,
+    store: {} as DocStore,
+    agents: {} as AgentRunner,
+    launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
+    ...(documents ? { documents: { rename: wrap("rename"), duplicate: wrap("duplicate"), remove: wrap("remove") } } : {}),
+  });
+  return { handle, calls };
+}
+
+const msg = (m: Record<string, unknown>) => m as unknown as EditorMessage;
+
+test("doc:rename pasa solo {id, name} y responde doc:managed con el mismo ref", async () => {
+  const { handle, calls } = make({ rename: async () => ({ id: "a", name: "Nuevo", active: "a" }) });
+  const { ws, sent } = socket();
+  await handle(ws, msg({ type: "doc:rename", ref: "r1", id: "a", name: "Nuevo", agent: "Nova", docId: "otro", chat: true }));
+  assert.deepEqual(calls, [{ method: "rename", params: { id: "a", name: "Nuevo" } }]);
+  assert.deepEqual(sent, [{ type: "doc:managed", ref: "r1", action: "rename", ok: true, id: "a", name: "Nuevo", active: "a" }]);
+});
+
+test("doc:duplicate y doc:delete: campo a campo", async () => {
+  const { handle, calls } = make({
+    duplicate: async () => ({ id: "b", name: "A (copia)", active: "b" }),
+    remove: async () => ({ id: "a", active: "b", created: false }),
+  });
+  const { ws, sent } = socket();
+  await handle(ws, msg({ type: "doc:duplicate", ref: "r2", id: "a", name: "x", agent: "Nova" }));
+  await handle(ws, msg({ type: "doc:delete", ref: "r3", id: "a", name: "A", force: true }));
+  assert.deepEqual(calls, [
+    { method: "duplicate", params: { id: "a" } },
+    { method: "remove", params: { id: "a", name: "A" } },
+  ]);
+  assert.deepEqual(sent, [
+    { type: "doc:managed", ref: "r2", action: "duplicate", ok: true, id: "b", name: "A (copia)", active: "b" },
+    { type: "doc:managed", ref: "r3", action: "delete", ok: true, id: "a", active: "b", created: false },
+  ]);
+});
+
+test("errores: el texto de DocumentActionError tal cual; cualquier otro, genérico (sin rutas)", async () => {
+  const { handle } = make({
+    rename: async () => {
+      throw new DocumentActionError("Escribe un nombre.");
+    },
+    remove: async () => {
+      throw new Error("EACCES: permission denied, unlink '/Users/x/documents/a.jav'");
+    },
+  });
+  const { ws, sent } = socket();
+  await handle(ws, msg({ type: "doc:rename", ref: "r1", id: "a", name: "" }));
+  await handle(ws, msg({ type: "doc:delete", ref: "r2", id: "a", name: "A" }));
+  assert.deepEqual(sent, [
+    { type: "doc:managed", ref: "r1", action: "rename", ok: false, error: "Escribe un nombre." },
+    { type: "doc:managed", ref: "r2", action: "delete", ok: false, error: "No se pudo borrar el documento." },
+  ]);
+});
+
+test("sin gestión de documentos: responde no disponible sin lanzar", async () => {
+  const { handle } = make();
+  const { ws, sent } = socket();
+  await handle(ws, msg({ type: "doc:delete", ref: "r1", id: "a", name: "A" }));
+  assert.equal(sent[0]!.ok, false);
+  assert.equal(sent[0]!.action, "delete");
+});
+
+test("ref largo o no texto se acota", async () => {
+  const { handle } = make({ duplicate: async () => ({ id: "b", name: "x", active: "b" }) });
+  const { ws, sent } = socket();
+  await handle(ws, msg({ type: "doc:duplicate", ref: "r".repeat(200), id: "a" }));
+  await handle(ws, msg({ type: "doc:duplicate", ref: { x: 1 }, id: "a" }));
+  assert.equal((sent[0]!.ref as string).length, 64);
+  assert.equal(sent[1]!.ref, null);
+});
+
+test("undo/redo del WS pasan por el RPC (mismo candado) con el documento activo fijado y firmados «Tú»", async () => {
+  const calls: { method: string; params: unknown }[] = [];
+  const rpc = {
+    undo: async (params: unknown) => (calls.push({ method: "undo", params }), { undone: true }),
+    redo: async (params: unknown) => (calls.push({ method: "redo", params }), { redone: false }),
+  } as unknown as Rpc;
+  const store = { active: "a", undo: () => assert.fail("no llama al almacén directamente"), redo: () => assert.fail("no llama al almacén directamente") } as unknown as DocStore;
+  const handle = createEditorMessageHandler({
+    hub: {} as EditorHub,
+    rpc,
+    store,
+    agents: {} as AgentRunner,
+    launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
+  });
+  const { ws } = socket();
+  await handle(ws, msg({ type: "undo", docId: "otro", agent: "Nova" }));
+  await handle(ws, msg({ type: "redo" }));
+  assert.deepEqual(calls, [
+    { method: "undo", params: { docId: "a", agent: "Tú" } },
+    { method: "redo", params: { docId: "a", agent: "Tú" } },
+  ]);
+});

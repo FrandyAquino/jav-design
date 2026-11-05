@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from "../../state/editorPreferences.ts";
 import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AgentRole, ChatItem, ChatThread } from "../../../core/agents/chat.ts";
@@ -6,7 +7,7 @@ import { CheckpointBar } from "./CheckpointBar.tsx";
 import { checkpointAnchors } from "./checkpointModel.ts";
 import { Message, RoleHeader, ToolGroup, Working, groupTools } from "./Messages.tsx";
 
-const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 
 export function Conversation({ thread }: { thread: ChatThread }) {
   const scroller = useRef<HTMLDivElement>(null);

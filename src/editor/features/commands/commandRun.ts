@@ -1,9 +1,13 @@
+import { isNoteNode, noteTextOf } from "../../../core/model/note.ts";
+import { locate } from "../../../core/model/tree.ts";
 import { activePage, pageRoots } from "../../lib/doc.ts";
 import { parentIdOf } from "../../lib/dom.ts";
 import { slidesOf } from "../../lib/slides.ts";
 import { openDocument, redo, undo } from "../../services/net.ts";
 import { selectAll, zoomStep } from "../../state/actions.ts";
+import { clearPageGuides, togglePixelSnap, toggleRulers } from "../../state/canvasAidsActions.ts";
 import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos } from "../../state/assets.ts";
+import { openGeneralSettings } from "../../state/editorPreferences.ts";
 import { downloadPresentationPdf } from "../../state/exportImage.ts";
 import { isImportingDocuments } from "../../state/importDocuments.ts";
 import { startPresentation } from "../../state/presentation.ts";
@@ -13,6 +17,7 @@ import { insertMenuOptions, processReasons } from "../assets/assetsModel.ts";
 import { runMenuAction } from "../canvas/menuActions.ts";
 import { visiblePages } from "../libraries/sharedLibrariesModel.ts";
 import { deletePageFromCommand, duplicatePageFromCommand, movePage, newPageFromCommand, renamePageFromCommand } from "../layers/PagesPanel.tsx";
+import { isWhiteboard, toggleWhiteboard } from "../whiteboard/whiteboard.ts";
 import { buildCommands, resolveCommand, type AppAction, type Command, type CommandContext } from "./commandModel.ts";
 
 /** Contexto de la paleta leído del estado de ahora mismo (también al ejecutar: nunca de una lista vieja). */
@@ -34,6 +39,10 @@ export function currentContext(): CommandContext {
     showGrid: s.showGrid,
     snap: s.snap,
     follow: s.follow,
+    showRulers: s.showRulers,
+    pixelSnap: s.pixelSnap,
+    guideCount: page?.guides?.length ?? 0,
+    whiteboard: isWhiteboard(),
     tool: s.tool,
     tab: s.tab,
     connected: s.connected,
@@ -88,8 +97,12 @@ const activePageId = () => activePage(useEditor.getState())?.id ?? "";
 
 /** Mismo mecanismo que Enter con un texto seleccionado: `setEditingText` (el catálogo ya comprobó bloqueo y conexión). */
 function editSelectedText() {
-  const { selection, setEditingText } = useEditor.getState();
-  if (selection.length === 1) setEditingText(selection[0]!);
+  const { doc, selection, setEditingText } = useEditor.getState();
+  if (selection.length !== 1) return;
+  const node = doc ? locate(doc, selection[0]!)?.node : undefined;
+  // Nota adhesiva: se escribe en su texto y la nota sigue elegida.
+  const noteText = node && isNoteNode(node) ? noteTextOf(node) : undefined;
+  setEditingText(noteText?.id ?? selection[0]!);
 }
 
 const APP: Record<AppAction, () => void> = {
@@ -103,6 +116,9 @@ const APP: Record<AppAction, () => void> = {
   toggleGrid: () => useEditor.getState().setShowGrid(!useEditor.getState().showGrid),
   toggleSnap: () => useEditor.getState().setSnap(!useEditor.getState().snap),
   toggleFollow: () => useEditor.getState().setFollow(!useEditor.getState().follow),
+  toggleRulers,
+  togglePixelSnap,
+  clearGuides: () => void clearPageGuides(),
   prevPage: () => stepVisiblePage(-1),
   nextPage: () => stepVisiblePage(1),
   pageNew: newPageFromCommand,
@@ -113,6 +129,7 @@ const APP: Record<AppAction, () => void> = {
   pageMoveDown: () => moveActivePage(1),
   editText: editSelectedText,
   present: () => startPresentation(),
+  toggleWhiteboard,
   newDocument: () => clickTopBar("[data-jav-new-document]"),
   // Sigue dentro del gesto (Enter o clic) de la paleta: el selector de archivos necesita esa activación.
   importDocuments: () => clickTopBar('input[data-jav-import="jav"]'),
@@ -125,6 +142,7 @@ const APP: Record<AppAction, () => void> = {
   stockPhotos: () => openStockPhotos(),
   generateIcon: () => openIconDialog(),
   providerSettings: () => openProviderSettings(),
+  generalSettings: () => openGeneralSettings(),
   shortcuts: () => useEditor.setState({ shortcutsOpen: true }),
 };
 

@@ -39,6 +39,7 @@ import { codeRoots } from "../../core/export/exportHtml.ts";
 import { iconRefsIn } from "../../core/render/iconRefs.ts";
 import { ensureIconCatalogs, ICON_SET_INFO, ICON_SETS, isIconSet, loadIconCatalog, preloadIconGlyphs, type IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
+import { createDocLocks, type Exclusive } from "./docLocks.ts";
 
 /**
  * Canal con el editor abierto. `request("screenshot", payload)` recibe `ScreenshotRequest`:
@@ -403,6 +404,8 @@ export interface RpcOptions {
   libraries?: LibraryIndex;
   /** Spec 032 · ids aleatorios (main.ts: `crypto.randomBytes`). Sin él, `Math.random` (pruebas). */
   randomId?: (alphabet: string, length: number) => string;
+  /** Candado por documento compartido con la gestión de documentos (main.ts). Sin él, uno propio. */
+  exclusive?: Exclusive;
 }
 
 /** Ids aleatorios de reserva para pruebas (main.ts pasa uno criptográfico). */
@@ -582,14 +585,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   // Las mutaciones de un documento (leer → aplicar → commit) van en cola: dos lotes concurrentes
   // (editor por WS, otro agente) no pueden partir del mismo documento y pisarse. La E/S previa
   // (adjuntos) se hace fuera de la cola, para no bloquear al resto mientras tanto.
-  const queues = new Map<string, Promise<unknown>>();
-  const exclusive = <T>(id: string, fn: () => Promise<T> | T): Promise<T> => {
-    const run = (queues.get(id) ?? Promise.resolve()).then(fn, fn);
-    const tail = run.then(() => undefined, () => undefined);
-    queues.set(id, tail);
-    void tail.then(() => { if (queues.get(id) === tail) queues.delete(id); });
-    return run;
-  };
+  const exclusive = options.exclusive ?? createDocLocks();
 
   /** Un kit en un commit: ejes, variables y nodos juntos, para que deshacer lo revierta entero. Llamar dentro de `exclusive`. */
   const importOneKit = async (id: string, kitId: string, includeDemo: boolean, agent: string, p: Params) => {

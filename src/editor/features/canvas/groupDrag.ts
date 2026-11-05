@@ -98,7 +98,7 @@ export function startGroupResize(doc: JavDocument, ids: string[], handle: Handle
 }
 
 /** Caja común nueva (enteros, como `resizeBox`) con modificadores e imán; los ejes que no toca el tirador se conservan. */
-export function groupBoxAt(d: Pick<GroupResizeDrag, "box" | "handle" | "start">, world: Point, mods: Mods, snap?: SnapFn): { box: WorldRect; guides: WorldGuide[] } {
+export function groupBoxAt(d: Pick<GroupResizeDrag, "box" | "handle" | "start">, world: Point, mods: Mods, snap?: SnapFn, round?: (v: number) => number): { box: WorldRect; guides: WorldGuide[] } {
   let delta = { x: world.x - d.start.x, y: world.y - d.start.y };
   let guides: WorldGuide[] = [];
   if (snap && !mods.noSnap) {
@@ -106,7 +106,7 @@ export function groupBoxAt(d: Pick<GroupResizeDrag, "box" | "handle" | "start">,
     delta = s.delta;
     guides = s.guides;
   }
-  const r = resizeBox(d.box, {}, d.handle, delta, { absolute: true, keepRatio: mods.shift, fromCenter: mods.alt });
+  const r = resizeBox(d.box, {}, d.handle, delta, { absolute: true, keepRatio: mods.shift, fromCenter: mods.alt, round });
   const box = { x: r.x ?? d.box.x, y: r.y ?? d.box.y, w: r.width ?? d.box.w, h: r.height ?? d.box.h };
   // `resizeBox` redondea a enteros: un eje que no se movió conserva la caja común sin redondear, o cada
   // capa recibiría un factor ≠ 1 en ese eje (y un texto hug o un hijo fill pasarían a tamaño fijo).
@@ -126,10 +126,10 @@ const clampTo = (l: SizeLimits, axis: "width" | "height", v: number): number =>
  * recorta a mín./máx. manteniendo el centro (spec 015 · D7, aproximado) y cada frame con hijos libres añade los
  * patches de constraints de sus descendientes; un grupo, los de escala de su contenido y nada de width/height.
  */
-export function groupPatchesFor(items: GroupResizeDrag["items"], from: WorldRect, to: WorldRect): Record<string, Partial<NodeProps>> {
+export function groupPatchesFor(items: GroupResizeDrag["items"], from: WorldRect, to: WorldRect, round: (v: number) => number = Math.round): Record<string, Partial<NodeProps>> {
   const patches: Record<string, Partial<NodeProps>> = {};
   for (const { id, item, limits, constraints } of items) {
-    const p = groupResizeRect(item, from, to);
+    const p = groupResizeRect(item, from, to, round);
     if (limits) {
       for (const [axis, pos] of [["width", "x"], ["height", "y"]] as const) {
         const v = p[axis];
@@ -137,7 +137,7 @@ export function groupPatchesFor(items: GroupResizeDrag["items"], from: WorldRect
         const c = clampTo(limits, axis, v);
         if (c === v) continue;
         p[axis] = c;
-        if (p[pos] !== undefined) p[pos] = Math.round(p[pos]! + (v - c) / 2);
+        if (p[pos] !== undefined) p[pos] = round(p[pos]! + (v - c) / 2);
       }
     }
     if (p.width !== undefined || p.height !== undefined) {
@@ -155,9 +155,10 @@ export function groupResizePatches(
   world: Point,
   mods: Mods,
   snap?: SnapFn,
+  round?: (v: number) => number,
 ): { patches: Record<string, Partial<NodeProps>>; box: WorldRect; guides: WorldGuide[] } {
-  const { box, guides } = groupBoxAt(d, world, mods, snap);
-  return { patches: groupPatchesFor(d.items, d.box, box), box, guides };
+  const { box, guides } = groupBoxAt(d, world, mods, snap, round);
+  return { patches: groupPatchesFor(d.items, d.box, box, round), box, guides };
 }
 
 // ---------- Escala (D7) ----------
@@ -326,11 +327,13 @@ export function transformPreview(
   world: Point,
   mods: Mods,
   snap?: SnapFn,
+  round?: (v: number) => number,
 ): { patches: Record<string, Partial<NodeProps>>; guides: WorldGuide[]; factor: number | null } {
+  // El redondeo elegido se comparte entre el redimensionado individual y múltiple.
   if (d.kind === "resize") {
-    const r = resizePatch(d, world, mods, snap);
+    const r = resizePatch(d, world, mods, snap, round);
     return { patches: { ...r.children, [d.id]: r.patch }, guides: r.guides, factor: null };
   }
-  if (d.kind === "group-resize") return { ...groupResizePatches(d, world, mods, snap), factor: null };
+  if (d.kind === "group-resize") return { ...groupResizePatches(d, world, mods, snap, round), factor: null };
   return scalePreview(d, world, mods, snap);
 }

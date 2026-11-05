@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Diamond } from "lucide-react";
 import { nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
+import { isNoteNode } from "../../../core/model/note.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { isAbsolute, isLocked, layerName, pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
@@ -15,6 +16,7 @@ import { PathEditLayer, usePathEditEntry } from "./PathEditLayer.tsx";
 import { CropLayer, useCropEntry } from "./CropLayer.tsx";
 import { useRevealSelection } from "./useRevealSelection.ts";
 import { AssetPlaceholders } from "../assets/AssetPlaceholders.tsx";
+import { RULER_SIZE } from "./rulerModel.ts";
 
 interface Measured {
   /** `o`: caja orientada (gira con el nodo); `r`: AABB visual, para colocar la píldora sin girarla. */
@@ -34,7 +36,7 @@ export type Guide = ScreenRect;
 
 interface OverlayProps {
   viewportRef: RefObject<HTMLDivElement | null>;
-  box: { r: ScreenRect; kind: "create" | "marquee" } | null;
+  box: { r: ScreenRect; kind: "create" | "marquee" | "zoom" } | null;
   guides: Guide[];
   dropLine: ScreenRect | null;
   /** Ángulo mientras se arrastra el tirador de rotación: la píldora lo muestra en vez de las medidas. */
@@ -62,6 +64,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   const editingPath = useEditor((s) => s.pathEdit?.id ?? null);
   // Recorte de imagen (spec 023 · D7): la ventana y sus tiradores sustituyen a la caja de selección.
   const cropping = useEditor((s) => s.crop?.id ?? null);
+  // Con reglas, la etiqueta de un frame recortada arriba baja por debajo de la regla.
+  const topInset = useEditor((s) => (s.showRulers ? RULER_SIZE + 4 : 4));
   useRevealSelection();
   usePathEditEntry(viewportRef);
   useCropEntry(viewportRef);
@@ -103,7 +107,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       }
       for (const n of pageRoots(s.doc, s.pageId)) {
         const el = nodeEl(n.id);
-        if (el && n.type !== "text") next.labels.push({ id: n.id, r: rectIn(el, box), name: layerName(n), component: !!n.reusable });
+        // Las notas adhesivas no llevan etiqueta de frame: en una pizarra con muchas serían ruido.
+        if (el && n.type !== "text" && !isNoteNode(n)) next.labels.push({ id: n.id, r: rectIn(el, box), name: layerName(n), component: !!n.reusable });
       }
       const key = JSON.stringify(next);
       if (key !== last) {
@@ -137,7 +142,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       <AgentCursors viewportRef={viewportRef} />
       {m.labels.map((l) => {
         // Recortada arriba del todo, la etiqueta queda sobre el propio frame: fondo de lienzo para mantener el contraste. Solo mientras el frame siga asomando en el viewport.
-        const clamped = l.r.y - 20 < 4 && l.r.y + l.r.h > 24;
+        const clamped = l.r.y - 20 < topInset && l.r.y + l.r.h > topInset + 20;
         return (
         <div
           key={l.id}
@@ -151,7 +156,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
                   : // Sobre el lienzo: el Canvas oscurece estas variables si la página tiene un fondo claro.
                     "text-[var(--stage-label,var(--color-muted-hi))] hover:text-[var(--stage-label-hover,var(--color-fg))]"
           }`}
-          style={{ left: l.r.x, top: clamped ? 4 : l.r.y - 20, maxWidth: Math.min(Math.max(l.r.w, 60), 320) }}
+          style={{ left: l.r.x, top: clamped ? topInset : l.r.y - 20, maxWidth: Math.min(Math.max(l.r.w, 60), 320) }}
         >
           {l.component && <Diamond size={11} aria-hidden className="shrink-0" />}
           <span className="min-w-0 truncate">{l.name}</span>
@@ -205,7 +210,12 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       <PathEditLayer viewportRef={viewportRef} />
       <CropLayer viewportRef={viewportRef} />
 
-      {box && <Box r={box.r} className={box.kind === "marquee" ? "border border-accent/80 bg-accent/8" : "border border-accent bg-accent/10"} />}
+      {box && (
+        <Box
+          r={box.r}
+          className={box.kind === "marquee" ? "border border-accent/80 bg-accent/8" : box.kind === "zoom" ? "border border-dashed border-accent bg-accent/5" : "border border-accent bg-accent/10"}
+        />
+      )}
 
       {guides.map((g, i) => (
         <div

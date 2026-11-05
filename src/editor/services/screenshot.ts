@@ -223,6 +223,7 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
   // layout del padre (fill), así que se fija el tamaño medido.
   const host = offscreenHost();
   const clone = el.cloneNode(true) as HTMLElement;
+  host.style.color = getComputedStyle(el).color;
   stripMotion(clone);
   Object.assign(clone.style, { position: "relative", left: "0", top: "0", margin: "0", width: `${own.w}px`, height: `${own.h}px`, flex: "none" });
   let target = clone;
@@ -272,6 +273,8 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
   const host = offscreenHost();
   const box = document.createElement("div");
   box.style.cssText = `position:relative;overflow:hidden;width:${region.w}px;height:${region.h}px;background:${background}`;
+  // Los clones conservan el color heredado del diseño, no el tema del chrome que rodea al host.
+  box.style.color = getComputedStyle(world).color;
   const layer = document.createElement("div");
   layer.style.cssText = `position:absolute;left:0;top:0;transform:translate(${-region.x}px, ${-region.y}px);transform-origin:0 0`;
   for (const child of world.children) {
@@ -430,6 +433,7 @@ export async function captureViewport(): Promise<CaptureBlob> {
       backgroundImage: vs.backgroundImage,
       backgroundSize: vs.backgroundSize,
       backgroundPosition: vs.backgroundPosition,
+      color: getComputedStyle(world).color,
     });
     const layer = document.createElement("div");
     // Misma transformación que el mundo (cámara), relativa al viewport.

@@ -1,4 +1,4 @@
-import { Bot, Check, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, PenTool, Pentagon, Pointer, Scaling, ScanEye, Slash, Square, Star, Type } from "lucide-react";
+import { Bot, Check, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, PenTool, Pentagon, Pointer, Scaling, ScanEye, Slash, Square, Star, StickyNote, Type, ZoomIn } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { isShapeTool, useEditor, type ShapeTool, type Tool } from "../../state/store.ts";
@@ -6,6 +6,9 @@ import { Popover } from "../../ui/Popover.tsx";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { ROLE_TONE, runningRole } from "../agent/roles.ts";
 import { InsertImageMenu } from "../assets/InsertImageMenu.tsx";
+import { useWhiteboard } from "../whiteboard/whiteboard.ts";
+import { isBoardTool } from "../whiteboard/whiteboardModel.ts";
+import { WhiteboardToggle } from "../whiteboard/WhiteboardToggle.tsx";
 
 type ToolDef = { id: Tool; icon: typeof Frame; label: string; key: string };
 
@@ -16,9 +19,11 @@ const BEFORE_SHAPES: ToolDef[] = [
 const AFTER_SHAPES: ToolDef[] = [
   { id: "pen", icon: PenTool, label: "Pluma", key: "P" },
   { id: "text", icon: Type, label: "Texto", key: "T" },
+  { id: "note", icon: StickyNote, label: "Nota", key: "N" },
   { id: "scale", icon: Scaling, label: "Escala", key: "K" },
   { id: "interact", icon: Pointer, label: "Interactuar", key: "I" },
   { id: "hand", icon: Hand, label: "Mano", key: "H" },
+  { id: "zoom", icon: ZoomIn, label: "Zoom", key: "Z" },
 ];
 
 /** Formas del menú «Formas» (spec 020 · D8). Polígono y estrella no tienen atajo. */
@@ -142,15 +147,18 @@ export function Toolbar() {
   const busyAgent = role ? ROLES.find((r) => r.id === role)!.label : external;
   const working = !!busyAgent;
   const tone = role ? ROLE_TONE[role] : "bg-agent/15 text-agent";
+  // Pizarra: solo las herramientas pertinentes (sin Pluma, Escala ni Interactuar).
+  const board = useWhiteboard();
+  const after = board ? AFTER_SHAPES.filter((t) => isBoardTool(t.id)) : AFTER_SHAPES;
 
   return (
     <div className="@container pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-      <div data-jav-ignore="" role="group" aria-label="Herramientas" className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
+      <div data-jav-ignore="" data-jav-board={board ? "" : undefined} role="group" aria-label={board ? "Herramientas de pizarra" : "Herramientas"} className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
         {BEFORE_SHAPES.map((t) => (
           <ToolButton key={t.id} def={t} />
         ))}
         <ShapesButton />
-        {AFTER_SHAPES.map((t) => (
+        {after.map((t) => (
           <Fragment key={t.id}>
             <ToolButton def={t} />
             {/* «Insertar imagen» va tras «Texto» (spec 034 · Entradas). */}
@@ -183,6 +191,8 @@ export function Toolbar() {
         >
           <ScanEye size={16} />
         </button>
+        <div className="mx-1 h-5 w-px bg-line" />
+        <WhiteboardToggle />
       </div>
     </div>
   );

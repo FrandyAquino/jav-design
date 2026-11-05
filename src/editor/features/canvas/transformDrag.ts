@@ -207,6 +207,7 @@ export function resizePatch(
   world: Point,
   mods: Mods,
   snap?: SnapFn,
+  round?: (v: number) => number,
 ): { patch: Partial<NodeProps>; guides: WorldGuide[]; children: Record<string, Partial<NodeProps>> } {
   const start = { x: d.x, y: d.y, w: d.w, h: d.h };
   let worldDelta = { x: world.x - d.start.x, y: world.y - d.start.y };
@@ -222,6 +223,7 @@ export function resizePatch(
     keepRatio: m.shift,
     fromCenter: m.alt,
     limits: d.limits,
+    round,
   });
   // Constraints (spec 015 · D6): el eje no tocado conserva el tamaño del inicio.
   const children = childPatches(d.constraints, d.id, { w: patch.width ?? d.w, h: patch.height ?? d.h });

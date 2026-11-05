@@ -113,3 +113,7 @@ Componente en «Componentes» e instancias en «Pantallas», en un solo lote:
 ```
 
 Después: `jav_screenshot({ "page": "Pantallas" })` (página entera, sin cambiar la vista del usuario).
+
+## Guías y notas
+
+Las guías se guardan por página: `updatePage` con `props.guides:[{axis:"x",at:120},{axis:"y",at:80}]` (x vertical, y horizontal; máximo 100). `null` las quita. Un frame acepta `layoutGrid:{count:12,gutter:20,margin:24}`. Ambas son ayudas de edición, no contenido exportado. Para una nota adhesiva crea un frame con `note:true`, relleno y padding, y un texto hijo; usa las operaciones normales para editarlo.

@@ -1,3 +1,4 @@
+import { prefersReducedMotion as reduceMotion } from "../../state/editorPreferences.ts";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { agentLabel, type ChatThread } from "../../../core/agents/chat.ts";
 import { nodeEl, rectIn, type ScreenRect } from "../../lib/dom.ts";
@@ -66,7 +67,7 @@ interface Cursor {
   instant: boolean;
 }
 
-const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 
 /**
  * Agentes trabajando en vivo: un cursor con su nombre y lo que hace, sobre los nodos que toca,

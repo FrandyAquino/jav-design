@@ -1,4 +1,5 @@
-import type { JavDocument, JavNode, JavPage, NodeType } from "../model/types.ts";
+import { sameGuides } from "../model/canvasGuides.ts";
+import type { JavDocument, JavNode, JavPage, NodeType, PageGuide } from "../model/types.ts";
 
 /** Transport patches describe authoritative document data, not commands to replay.
  * Child order is an ID list, so moving/inserting nodes never retransmits sibling images.
@@ -123,7 +124,7 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
     if (!object(record) || typeof record.id !== "string" || typeof record.name !== "string") throw new Error("página inválida");
     const children = childrenOf(record.children);
     const old = source.pages.find((p) => p.id === record.id);
-    if (old && old.name === record.name && old.background === record.background && old.children.length === children.length && children.every((n, i) => n === old.children[i])) return old;
+    if (old && old.name === record.name && old.background === record.background && sameGuides(old.guides, record.guides as PageGuide[] | undefined) && old.children.length === children.length && children.every((n, i) => n === old.children[i])) return old;
     return { ...record, children } as unknown as JavPage;
   });
   if (visited.size !== nodes.size || root.format !== "jav" || root.version !== 2 || typeof root.name !== "string" ||

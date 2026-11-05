@@ -143,8 +143,10 @@ test("main.ts: lee la configuración y borra las claves antes de crear ningún s
   assert.equal(main.split("createLiveAssetSettings(").length, 2, "una sola lectura");
   assert.equal(main.split("readAssetConfig(").length, 1, "la configuración sale de los ajustes, no del entorno suelto");
   // Los ajustes solo por el WS del editor: ni `baseRpc`, ni el RPC HTTP, ni el MCP.
-  assert.match(main, /createEditorMessageHandler\(\{[^}]*assetSettings \}\)/);
-  const rest = main.replace("const assetSettings =", "").replaceAll("assetSettings.config()", "").replace(/assets, assetSettings \}\)/, "");
+  const editorWiring = main.match(/createEditorMessageHandler\(\{[^}]*\}\)/)?.[0];
+  assert.ok(editorWiring, "el servidor conecta el canal del editor");
+  assert.match(editorWiring, /[,\s]assetSettings\s*[,}]/);
+  const rest = main.replace("const assetSettings =", "").replaceAll("assetSettings.config()", "").replace(editorWiring, "");
   assert.doesNotMatch(rest, /assetSettings/, "fuera del WS solo se lee la configuración");
   // Las de red solo en el RPC HTTP: nunca en `baseRpc` ni en el WS.
   assert.match(main, /\.\.\.assets\.http,/);

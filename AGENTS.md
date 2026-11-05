@@ -72,7 +72,7 @@ src/
                  Spec 034: `assetClient.ts` controla un worker y un trabajo a la vez (60 s); `assetWorker.ts` vectoriza o ejecuta ORT local diferido. Estado externo en `state/assets.ts` (y `state/assetSettings.ts` para Ajustes › Proveedores de imágenes); diálogos y placeholders en `features/assets/`, montados desde Toolbar/Overlay; la barra superior abre los ajustes (engranaje).
                  Spec 026: worker de Figma (`figWorker.ts`: convierte fuera del hilo de React, sin store, socket ni red), su cliente (`figClient.ts`: un worker por trabajo, `ArrayBuffer` transferido, 60 s y `terminate()`) e imágenes del `.fig` (`figImages.ts`: `data:` ≤ 3 MB o recompresión a WebP con `OffscreenCanvas`).
     ui/          Primitivas reutilizables: Popover, Tooltip, ResizeHandle, fields.
-    lib/         Utilidades puras del editor (dom, doc, iconos del canvas). Spec 029: `slides.ts` (inicio, paso, reordenar; `slidesOf` y `Slide` se reexportan de `core/model/slides.ts`: diapositivas = frames raíz visibles de la página, en orden de capas; sin dato en el documento).
+    lib/         Utilidades puras del editor (dom, doc, iconos del canvas). Spec 029: `slides.ts` (inicio, paso, reordenar; `slidesOf` y `Slide` se reexportan de `core/model/slides.ts`: diapositivas = frames raíz visibles de la página excepto notas, en orden de capas; sin dato en el documento).
 tests/         Réplica de src/ (tests/core/model/pages.test.ts prueba src/core/model/pages.ts) y de scripts/factory/.
 desktop/       Proceso principal de Electron.
 scripts/       Herramientas de desarrollo (capturas, smoke, benchmarks, build de escritorio).
@@ -124,6 +124,14 @@ Tercer modo de grupo, `variants` (2…6 Diseñadores): el contenedor de cada age
 ### Escritorio
 
 `desktop/main.ts` arranca el servidor empaquetado como proceso hijo (`ELECTRON_RUN_AS_NODE`) o reutiliza uno sano en 4573 (`JAV_INSTANCE_ID`), con `contextIsolation` + `sandbox` y sin preload. `desktop/permissions.ts` (decisión pura) concede permisos del navegador solo `notifications` y `clipboard-sanitized-write`, y solo al origen exacto del editor; todo lo demás se deniega. `scripts/build-desktop.ts` empaqueta main, servidor y MCP con esbuild; el servidor recibe `JAV_DIST_DIR` y `JAV_MCP_BUNDLE`.
+
+## Editor pulido (Sprint 6)
+
+- Capas: `features/layers/layerFilter.ts` y `layerTreeModel.ts` son puros; `LayersTree`, `LayerRow` y `LayerSearch` separan búsqueda, filas y foco. Filtrar conserva ancestros y plegado manual; reordenar se desactiva mientras hay filtro. Páginas se reparte en `pagesUi`, `pageActions`, `PageRow` y `PageFloating`; `PagesPanel` mantiene la fachada de acciones.
+- Documentos: `api/documentRpc.ts` gestiona renombrar, duplicar y borrar solo por WS del editor (`doc:rename`, `doc:duplicate`, `doc:delete` → `doc:managed`), nunca MCP. `docLocks.ts` comparte exclusión con lotes y undo/redo. Borrar coordina lecturas, escrituras y flush; una lectura tardía no debe recrear documentos. Hilos normales ocupados bloquean conservadoramente cualquier borrado; los grupos bloquean su documento.
+- Preferencias locales: `lib/editorPreferences.ts` valida tema, movimiento, zoom invertido y pasos de flechas; `state/editorPreferences.ts` aplica atributos de `body`. Ajustes en `features/settings`; atajos y portapapeles en `app/useShortcuts.ts` y `useClipboard.ts`. El tema del editor no cambia nodos ni exportaciones; las capturas conservan el color heredado del lienzo. Animaciones JS consultan `prefersReducedMotion()`.
+- Canvas es composición; control y gestos en `canvasController`, `canvasPointerDown/Move/Up`, `canvasDrag`, `canvasNodes`, `useCanvasKeys/View`. Reglas y ayudas en `Rulers`/`CanvasAids`, geometría pura en `rulerModel`, `measureModel`, `spacingModel`, `cameraModel`. Guías opcionales `page.guides` se cambian con `updatePage`; `layoutGrid` solo en frames, no en overrides. Son ayudas y no se exportan.
+- Notas: `core/library/stickyNote.ts` crea un frame `note:true` y un texto hijo mediante un insert atómico. `core/model/note.ts` valida la marca (solo frame, no overrides); afecta selección y etiquetas; las notas no son diapositivas. No cambia colores ni la exportación individual. Modo pizarra en `features/whiteboard`, local y sin mutar el documento. Las notas se editan también por MCP con operaciones normales.
 
 ## Patrones
 

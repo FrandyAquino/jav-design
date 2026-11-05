@@ -52,7 +52,7 @@ function hGuide(v: number, box: WorldRect, r: WorldRect): WorldGuide {
 
 /**
  * Imán al mover (comportamiento histórico de `Canvas`): bordes y centro de la caja movida contra los
- * objetivos; devuelve el desplazamiento corregido (redondeado a enteros) y las guías.
+ * objetivos; devuelve el desplazamiento corregido (redondeado con `round`, enteros por defecto) y las guías.
  */
 export function snapMove(
   box: WorldRect,
@@ -60,6 +60,7 @@ export function snapMove(
   dy: number,
   targets: SnapTargets,
   limit: number,
+  round: (v: number) => number = Math.round,
 ): { dx: number; dy: number; guides: WorldGuide[] } {
   const moved = { x: box.x + dx, y: box.y + dy, w: box.w, h: box.h };
   const hx = best([moved.x, moved.x + moved.w / 2, moved.x + moved.w], targets.xs, limit);
@@ -70,7 +71,7 @@ export function snapMove(
   const guides: WorldGuide[] = [];
   if (hx) guides.push(vGuide(hx.v, final, hx.r));
   if (hy) guides.push(hGuide(hy.v, final, hy.r));
-  return { dx: Math.round(ndx), dy: Math.round(ndy), guides };
+  return { dx: round(ndx), dy: round(ndy), guides };
 }
 
 /** Bordes que mueve un tirador: `min` = izquierdo/superior, `max` = derecho/inferior. */
@@ -126,3 +127,24 @@ export function snapResize(
   if (sy) guides.push(hGuide(sy.hit.v, out, sy.hit.r));
   return { box: out, guides };
 }
+
+/**
+ * Objetivos de las guías manuales de la página (Sprint 6 · A): una guía vertical imanta en x y una horizontal en y.
+ * Su rectángulo abarca todo el mundo: la guía de imán se dibuja a lo largo, encima de la propia guía.
+ */
+export function guideSnapTargets(guides: readonly { axis: "x" | "y"; at: number }[], extent = 100_000): SnapTargets {
+  const xs: SnapTargets["xs"] = [];
+  const ys: SnapTargets["ys"] = [];
+  for (const g of guides) {
+    if (g.axis === "x") xs.push({ v: g.at, r: { x: g.at, y: -extent, w: 0, h: 2 * extent } });
+    else ys.push({ v: g.at, r: { x: -extent, y: g.at, w: 2 * extent, h: 0 } });
+  }
+  return { xs, ys };
+}
+
+/** Une objetivos (hermanos, contenedor, columnas, guías). */
+export const mergeTargets = (...all: (SnapTargets | null | undefined)[]): SnapTargets | null => {
+  const list = all.filter((t): t is SnapTargets => !!t);
+  if (!list.length) return null;
+  return { xs: list.flatMap((t) => t.xs), ys: list.flatMap((t) => t.ys) };
+};

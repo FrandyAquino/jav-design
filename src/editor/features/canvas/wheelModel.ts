@@ -98,3 +98,35 @@ export function wheelPlan(i: WheelInput): { plan: WheelPlan; latch: Latch | null
   }
   return { plan: pan, latch: { id: CANVAS_LATCH, at: i.now } };
 }
+
+export interface Camera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** Sensibilidad del zoom con la rueda: `exp(-deltaY × 0,01)` (sin invertir, rueda abajo = alejar). */
+const ZOOM_PER_PX = 0.01;
+
+/** Factor del zoom con la rueda; `invert` (Ajustes generales) solo cambia el signo, no la magnitud. */
+export function wheelZoomFactor(deltaY: number, invert: boolean): number {
+  return Math.exp((invert ? 1 : -1) * deltaY * ZOOM_PER_PX);
+}
+
+/**
+ * Cámara tras aplicar el plan de la rueda, o `null` si la cámara no se mueve (scroll de un frame o nada). El zoom
+ * deja quieto el punto del mundo bajo el cursor (`px`, `py` relativos al viewport) también después de `clampZoom`.
+ * `invertZoom` nunca toca el pan: esa dirección es la del sistema.
+ */
+export function wheelCamera(
+  c: Camera,
+  plan: WheelPlan,
+  e: { px: number; py: number; deltaY: number; invertZoom: boolean },
+  clampZoom: (zoom: number) => number,
+): Camera | null {
+  if (plan.kind === "pan") return { ...c, x: c.x - plan.dx, y: c.y - plan.dy };
+  if (plan.kind !== "zoom") return null;
+  const zoom = clampZoom(c.zoom * wheelZoomFactor(e.deltaY, e.invertZoom));
+  const k = zoom / c.zoom;
+  return { zoom, x: e.px - (e.px - c.x) * k, y: e.py - (e.py - c.y) * k };
+}

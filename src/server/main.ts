@@ -15,6 +15,8 @@ import { createIconCommission } from "./agents/iconTask.ts";
 import { AgentRunner, scrubSecretEnv } from "./agents/runner.ts";
 import { createSkillStore, defaultSkillsDir } from "./agents/skills.ts";
 import { createAgentsRpc } from "./api/agentsRpc.ts";
+import { createDocLocks } from "./api/docLocks.ts";
+import { createDocumentRpc, documentBusyReason } from "./api/documentRpc.ts";
 import { createAssetsRpc } from "./api/assetsRpc.ts";
 import { createSvgRpc } from "./api/svgRpc.ts";
 import { createAssetHttp } from "./assets/http.ts";
@@ -99,6 +101,8 @@ const hub = new EditorHub(store);
 // librería y prefijos con el generador criptográfico (`randomInt` no tiene sesgo de módulo).
 const libraries = new LibraryIndex(store);
 const randomId = (alphabet: string, length: number) => Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join("");
+// Un candado por documento para todo el servidor: lotes del RPC y gestionar documentos (Sprint 6) comparten cola.
+const docLocks = createDocLocks();
 // Zonas de los agentes en paralelo (spec 021 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
 // El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
 const baseRpc = createRpc(store, hub.bridge, attachments, {
@@ -107,6 +111,7 @@ const baseRpc = createRpc(store, hub.bridge, attachments, {
   readOnlyOf: (agent) => agents.readOnlyOf(agent),
   libraries,
   randomId,
+  exclusive: docLocks,
 });
 const launcher = createLauncher({
   runner: agents,
@@ -192,7 +197,22 @@ const rpc: Rpc = {
 };
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings });
+// Sprint 6 · renombrar, duplicar y borrar: solo el WS del editor (nunca `rpc`/MCP). Borrar se rechaza con un agente,
+// una generación o una importación de web escribiendo en ese documento (estado que ya existe, preguntado en el candado).
+const documents = createDocumentRpc({
+  store,
+  exclusive: docLocks,
+  inUse: (id) =>
+    documentBusyReason({
+      id,
+      active: store.active,
+      threads: agents.list(),
+      isBusy: (threadId) => agents.isBusy(threadId),
+      assetDocs: assetJobs.views().map((v) => v.docId),
+      webBusy: webImporter.busy(),
+    }),
+});
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents });
 
 // ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
@@ -208,6 +228,8 @@ agents.on("settled", (id: string) => assetJobs.threadSettled(id));
 // Spec 032 · D7/S9: una librería que cambia avisa sin contenido, como mucho una vez cada 1,5 s por librería.
 const libraryChanges = createLibraryChangeNotifier({ broadcast: (msg) => hub.broadcast(msg) });
 store.on("change", (id: string, doc: { library?: { id?: unknown } } | undefined) => libraryChanges.change(id, doc));
+// Borrar una librería publicada también avisa: sus consumidores vuelven a pedir el estado (quedará «no encontrada»).
+store.on("removed", (id: string, doc: { library?: { id?: unknown } } | undefined) => libraryChanges.change(id, doc));
 
 // ── HTTP + WebSocket ──────────────────────────────────────────────────
 const server = createServer(

@@ -10,6 +10,8 @@ import { walk } from "./tree.ts";
 import { breakComponentCycles, componentCycleMessage, componentCycles } from "./componentCycles.ts";
 import { isValidCrop } from "./crop.ts";
 import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withoutMask } from "./mask.ts";
+import { disallowedLayoutGridKeys, LayoutGridSchema, layoutGridProblem, PageGuidesSchema, parsePageGuides } from "./canvasGuides.ts";
+import { disallowedNoteKeys, notePropProblem } from "./note.ts";
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
 import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
@@ -418,6 +420,10 @@ export const propsShape = {
     .strict(),
   // Spec 032 · D2: solo en raíces de una página de librería (lo comprueba repairLibraries).
   libraryRef: LibraryRefSchema,
+  // Sprint 6: rejilla de columnas de ayuda; solo en frames (layoutGridProblem). No se pinta ni se exporta.
+  layoutGrid: LayoutGridSchema,
+  // Sprint 6 · pizarra: nota adhesiva; solo en frames (notePropProblem). Para quitarla, `note: null`.
+  note: z.literal(true, { error: "note: solo admite true (para quitarlo usa null)" }),
 };
 
 type PropKey = keyof typeof propsShape;
@@ -453,6 +459,10 @@ const {
   propValues: _propValues,
   // Spec 032: de dónde viene una copia de librería; es de la raíz copiada, no de lo que pinta una instancia.
   libraryRef: _libraryRef,
+  // Ayuda de maquetación del frame del componente, no de lo que pinta una instancia.
+  layoutGrid: _layoutGrid,
+  // Qué es la capa (una nota), no lo que pinta una instancia.
+  note: _note,
   ...overridableShape
 } = optionalShape;
 const OverridePatchSchema = z.object(overridableShape).strict();
@@ -522,7 +532,7 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (children && type !== "frame" && type !== "group" && type !== "instance") {
     throw new JavValidationError(`${where}: solo los frames, los grupos y las instancias pueden tener children (tipo "${type}")`);
   }
-  const cropMask = cropMaskPropProblem(type, rest);
+  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest);
   if (cropMask) throw new JavValidationError(`${where}: ${cropMask}`);
   if (type === "group") {
     const problem = groupPropProblem(rest);
@@ -846,6 +856,10 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
       delete page.background;
       dropped.push(`página ${page.id}.background`);
     }
+    if (page.guides !== undefined && !PageGuidesSchema.safeParse(page.guides).success) {
+      delete page.guides;
+      dropped.push(`página ${page.id}.guides`);
+    }
   }
   const shape = propsShape as Record<string, z.ZodType>;
   const clean = (target: Record<string, unknown>, where: string) => {
@@ -873,6 +887,8 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     if (node.type === "group") dropKeys(target, disallowedGroupKeys(node), node.id);
     else dropKeys(target, disallowedVectorKeys(node.type, withoutMask(node)), node.id);
     dropKeys(target, disallowedCropMaskKeys(node.type, node), node.id);
+    dropKeys(target, disallowedLayoutGridKeys(node.type, node), node.id);
+    dropKeys(target, disallowedNoteKeys(node.type, node), node.id);
     repairNodeTheme(doc.themes, node, node.id, dropped);
     for (const [child, patch] of Object.entries(node.overrides ?? {})) {
       clean(patch, `${node.id}/${child}`);
@@ -1172,6 +1188,13 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
     }
     if (page.library !== undefined && !PageLibrarySchema.safeParse(page.library).success) {
       throw new JavValidationError(`${path}.library: id de librería inválido`);
+    }
+    if (page.guides !== undefined) {
+      try {
+        parsePageGuides(page.guides, `${path}.guides`);
+      } catch (e) {
+        throw new JavValidationError((e as Error).message);
+      }
     }
     if (!Array.isArray(children)) throw new JavValidationError(`${path}.children: debe ser una lista de nodos`);
     children.forEach((n, j) => check(n, `${path}.children[${j}]`));

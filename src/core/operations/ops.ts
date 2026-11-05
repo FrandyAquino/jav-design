@@ -14,6 +14,8 @@ import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
 import type { IconSetId, JavDocument, JavNode, JavPage, PropValue } from "../model/types.ts";
 import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPropProblem } from "../model/vector.ts";
 import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.ts";
+import { layoutGridProblem, parsePageGuides } from "../model/canvasGuides.ts";
+import { notePropProblem } from "../model/note.ts";
 import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
 import { componentCycleMessage, componentCycles } from "../model/componentCycles.ts";
 import { checkVariantSets, setOfVariant } from "../model/componentVariants.ts";
@@ -669,7 +671,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = cropMaskPropProblem(node.type, props);
+  const cropMask = cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);
@@ -904,12 +906,18 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const props = op.props;
       if (!props || typeof props !== "object" || Array.isArray(props)) throw new Error('updatePage necesita "props", p. ej. {"background":"#F4F3EF"}');
       const keys = Object.keys(props);
-      const unknown = keys.filter((k) => k !== "background");
-      if (unknown.length) throw new Error(`updatePage: prop desconocida "${unknown[0]}"; solo admite background (para el nombre usa renamePage)`);
-      const raw = (props as { background?: unknown }).background;
-      if (raw === undefined) throw new Error('updatePage necesita props.background (un color, $variable o null para quitarlo)');
-      if (raw === null) delete page.background;
-      else page.background = parsePageBackground(raw, "props.background");
+      const unknown = keys.filter((k) => k !== "background" && k !== "guides");
+      if (unknown.length) throw new Error(`updatePage: prop desconocida "${unknown[0]}"; solo admite background y guides (para el nombre usa renamePage)`);
+      const { background: raw, guides } = props as { background?: unknown; guides?: unknown };
+      if (raw === undefined && guides === undefined) throw new Error('updatePage necesita props.background (un color, $variable o null para quitarlo) o props.guides (lista o null)');
+      // Se valida todo antes de escribir: una prop inválida no deja la otra a medias.
+      const background = raw === undefined || raw === null ? raw : parsePageBackground(raw, "props.background");
+      const nextGuides = guides === undefined || guides === null ? guides : parsePageGuides(guides, "props.guides");
+      if (background === null) delete page.background;
+      else if (background !== undefined) page.background = background;
+      // Lista vacía = sin guías (forma canónica: la clave no se guarda).
+      if (nextGuides === null || (nextGuides && nextGuides.length === 0)) delete page.guides;
+      else if (nextGuides) page.guides = nextGuides;
       touchPage(ctx, page.id);
       ctx.entries.push({ index, op: "updatePage", page: pageLabel(page), keys });
       return;
@@ -943,7 +951,13 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       if (demoted > 0) {
         ctx.warnings.push(`op[${index}] · los componentes de «${page.name}» se copiaron como frames normales; las instancias siguen apuntando a los originales`);
       }
-      const copy: JavPage = { id, name, ...(page.background !== undefined ? { background: page.background } : {}), children };
+      const copy: JavPage = {
+        id,
+        name,
+        ...(page.background !== undefined ? { background: page.background } : {}),
+        ...(page.guides?.length ? { guides: page.guides.map((g) => ({ ...g })) } : {}),
+        children,
+      };
       if (op.as) bind(ctx, op.as, id);
       doc.pages.splice(doc.pages.indexOf(page) + 1, 0, copy);
       touchPage(ctx, id);

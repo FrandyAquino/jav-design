@@ -23,6 +23,7 @@ import { ConstraintsSection } from "./ConstraintsSection.tsx";
 import { EffectsSection } from "./EffectsSection.tsx";
 import { ExportSection } from "./ExportSection.tsx";
 import { FillSection } from "./FillSection.tsx";
+import { LayoutGridSection } from "./LayoutGridSection.tsx";
 import { MaskSection } from "./MaskSection.tsx";
 import { MultiInspector } from "./MultiInspector.tsx";
 import { PagePanel } from "./PagePanel.tsx";
@@ -298,6 +299,9 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {source && showConstraints(doc, id) && <ConstraintsSection id={id} node={source} />}
 
       {isFrame && <AutoLayoutSection id={id} node={node} />}
+
+      {/* Sprint 6 · B: no va en overrides, así que solo en frames propios (no dentro de una instancia). */}
+      {isFrame && !insideInstance && <LayoutGridSection id={id} grid={node.layoutGrid} readOnly={false} />}
 
       {node.type === "text" && (
         <Suspense fallback={<Section title="Texto" />}>

@@ -442,3 +442,12 @@ test("resizeBox con limits: máximo, mínimo sin mover el borde opuesto y Alt co
     assert.deepEqual(resizeBox(s, {}, h, d, { absolute: true, limits: {} }), resizeBox(s, {}, h, d, { absolute: true }));
   }
 });
+
+test("resizeBox: round opcional (Sprint 6 · ajuste a píxeles desactivado) conserva centésimas", async () => {
+  const { resizeBox } = await import("../../../src/core/model/transform.ts");
+  const start = { x: 0, y: 0, w: 100, h: 50 };
+  const fine = (v: number) => Math.round(v * 100) / 100;
+  assert.deepEqual(resizeBox(start, {}, "se", { x: 10.256, y: 0.5 }, { absolute: true, round: fine }), { width: 110.26, height: 50.5 });
+  assert.deepEqual(resizeBox(start, {}, "se", { x: 10.256, y: 0.5 }, { absolute: true }), { width: 110, height: 51 });
+  assert.deepEqual(resizeBox(start, {}, "w", { x: 0.25, y: 0 }, { absolute: true, round: fine }), { width: 99.75, x: 0.25 });
+});

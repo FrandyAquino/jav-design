@@ -233,6 +233,13 @@ export interface NodeProps {
   propValues?: Record<string, PropValue>;
   /** Formato y escala con que se descarga la capa (spec 027). No va en overrides. */
   export?: ExportSetting;
+  /** Solo frame (Sprint 6): rejilla de columnas de ayuda. No se pinta ni se exporta; no va en overrides. */
+  layoutGrid?: LayoutGrid;
+  /**
+   * Solo frame (Sprint 6 · pizarra): nota adhesiva. El lienzo la trata como una pieza (clic la elige entera, doble
+   * clic o Enter escriben en su texto) y no le pinta etiqueta. No cambia el render ni la exportación; no va en overrides.
+   */
+  note?: boolean;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
   theme?: Record<string, string>;
   /** Solo path. Geometría en coordenadas de `viewBox`. */
@@ -330,6 +337,21 @@ export interface Variable {
   values?: Record<string, VariableValue>;
 }
 
+/** Guía manual de una página (Sprint 6): `axis: "x"` es una línea vertical en x = `at` (mundo); `"y"`, horizontal. */
+export interface PageGuide {
+  axis: "x" | "y";
+  at: number;
+}
+
+/** Rejilla de columnas de un frame (Sprint 6): `count` columnas con `gutter` entre ellas y `margin` a cada lado. */
+export interface LayoutGrid {
+  count: number;
+  gutter: number;
+  margin: number;
+  /** `false` la oculta sin perder la configuración; ausente = visible. */
+  visible?: boolean;
+}
+
 /** Página del documento: canvas propio (hijos raíz). Su id comparte espacio con los ids de nodo. */
 export interface JavPage {
   id: string;
@@ -338,6 +360,8 @@ export interface JavPage {
   background?: string;
   /** Spec 032 · id de la librería cuyas copias guarda esta página (oculta en el panel Páginas). */
   library?: string;
+  /** Guías manuales (≤ 100). Solo para editar: ni capturas ni exportaciones las pintan. Ausente = ninguna. */
+  guides?: PageGuide[];
   children: JavNode[];
 }
 

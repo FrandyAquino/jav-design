@@ -275,7 +275,8 @@ export function describeBatch(
         return e.page ? `renombró la página «${e.page.name}» a «${e.name ?? pageName(e.page)}»` : `op[${e.index}]`;
       case "updatePage": {
         if (!e.page) return `op[${e.index}]`;
-        return `cambió el fondo de la página «${e.page.name}»`;
+        const what = e.keys?.includes("guides") ? (e.keys.includes("background") ? "el fondo y las guías" : "las guías") : "el fondo";
+        return `cambió ${what} de la página «${e.page.name}»`;
       }
       case "movePage":
         return e.page ? `movió la página «${e.page.name}» a la posición ${(e.position ?? 0) + 1}` : `op[${e.index}]`;

@@ -16,6 +16,8 @@ Ops de página (página = id, nombre sin distinguir mayúsculas o @alias del lot
 - {"op":"addPage","name":"Componentes","index":0,"as":"comp"}   → index opcional (0 = la primera; sin él, al final)
 - {"op":"renamePage","page":"@comp","name":"Sistema"}
 - {"op":"updatePage","page":"Pantallas","props":{"background":"$jav.paper"}}   → color del lienzo de la página (null lo quita); sale en capturas y HTML
+- {"op":"updatePage","page":"Pantallas","props":{"guides":[{"axis":"x","at":120},{"axis":"y","at":80}]}} → guías de diseño (x vertical, y horizontal; máximo 100; null las quita), no aparecen en exportaciones.
+- Un frame puede llevar layoutGrid:{count:12,gutter:20,margin:24,visible:true} como ayuda de columnas (no se exporta). Una nota adhesiva es un frame con note:true y un texto hijo: se crea y edita con las mismas operaciones que cualquier frame; no requiere otra herramienta.
 - {"op":"movePage","page":"Pantallas","index":0}
 - {"op":"duplicatePage","page":"Pantallas","name":"Pantallas v2","as":"v2"}  → ids nuevos; los componentes copiados pasan a frames normales
 - {"op":"deletePage","page":"Borrador"}   → borra la página y sus nodos; no se puede borrar la última

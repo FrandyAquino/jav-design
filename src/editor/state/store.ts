@@ -13,7 +13,8 @@ export type ShapeTool = "rect" | "line" | "arrow" | "ellipse" | "polygon" | "sta
 export const SHAPE_TOOLS: readonly ShapeTool[] = ["rect", "line", "arrow", "ellipse", "polygon", "star"];
 export const isShapeTool = (tool: string): tool is ShapeTool => (SHAPE_TOOLS as readonly string[]).includes(tool);
 
-export type Tool = "select" | "frame" | "text" | "scale" | "interact" | "hand" | "pen" | ShapeTool;
+/** `note`: nota adhesiva (frame + texto, `features/whiteboard`). */
+export type Tool = "select" | "frame" | "text" | "note" | "scale" | "interact" | "hand" | "zoom" | "pen" | ShapeTool;
 
 /** Edición de puntos de un vector: capa, puntos seleccionados y sub-modo (Mover / Pluma). */
 export interface PathEditState {
@@ -84,12 +85,13 @@ export interface AgentPresence {
   at: number;
 }
 
-/** Preferencia booleana del lienzo guardada en localStorage (por defecto activada). */
-function loadFlag(key: string): boolean {
+/** Preferencia booleana del lienzo guardada en localStorage (`fallback` si nunca se guardó). */
+function loadFlag(key: string, fallback = true): boolean {
   try {
-    return localStorage.getItem(key) !== "0";
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : v !== "0";
   } catch {
-    return true;
+    return fallback;
   }
 }
 
@@ -229,6 +231,12 @@ interface EditorState {
   /** Imanes al mover (⌘ los desactiva mientras se arrastra). */
   snap: boolean;
   setSnap: (snap: boolean) => void;
+  /** Reglas y guías manuales de la página (⇧R). Ocultas por defecto; sin reglas las guías ni se ven ni imantan. */
+  showRulers: boolean;
+  setShowRulers: (show: boolean) => void;
+  /** Ajuste a píxeles (⌘' / Ctrl+'): mover, redimensionar y crear en enteros; sin él, centésimas. */
+  pixelSnap: boolean;
+  setPixelSnap: (on: boolean) => void;
   /** Diálogo de atajos («?»). */
   shortcutsOpen: boolean;
   /** Paleta de comandos (⌘K / Ctrl+K, `features/commands`). */
@@ -297,6 +305,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   follow: loadFollow(),
   showGrid: loadFlag("jav.canvas.grid"),
   snap: loadFlag("jav.canvas.snap"),
+  showRulers: loadFlag("jav.canvas.rulers", false),
+  pixelSnap: loadFlag("jav.canvas.pixel"),
   shortcutsOpen: false,
   commandsOpen: false,
   error: null,
@@ -372,6 +382,14 @@ export const useEditor = create<EditorState>((set, get) => ({
   setSnap: (snap) => {
     saveFlag("jav.canvas.snap", snap);
     set({ snap });
+  },
+  setShowRulers: (showRulers) => {
+    saveFlag("jav.canvas.rulers", showRulers);
+    set({ showRulers });
+  },
+  setPixelSnap: (pixelSnap) => {
+    saveFlag("jav.canvas.pixel", pixelSnap);
+    set({ pixelSnap });
   },
   setFollow: (follow) => {
     try {

@@ -1,11 +1,14 @@
 import type { ChatThread } from "../../../core/agents/chat.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { MAX_PAGES } from "../../../core/model/pages.ts";
+import { isNoteNode, noteTextOf } from "../../../core/model/note.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { isLocked } from "../../lib/doc.ts";
 import type { InspectorTab, Tool } from "../../state/store.ts";
 import { buildMenu, type AssetMenuInput, type MenuAction, type MenuItem } from "../canvas/contextMenuModel.ts";
 import { visiblePages } from "../libraries/sharedLibrariesModel.ts";
+import { GENERAL_SETTINGS_MENU_LABEL } from "../settings/generalSettingsModel.ts";
+import { BOARD_TOOL_REASON, isBoardTool } from "../whiteboard/whiteboardModel.ts";
 import { MENU_META, NO_DOC, OFFLINE, type CommandGroup } from "./commandCatalog.ts";
 
 export type { CommandGroup } from "./commandCatalog.ts";
@@ -27,6 +30,9 @@ export type AppAction =
   | "toggleGrid"
   | "toggleSnap"
   | "toggleFollow"
+  | "toggleRulers"
+  | "togglePixelSnap"
+  | "clearGuides"
   | "prevPage"
   | "nextPage"
   | "pageNew"
@@ -37,6 +43,7 @@ export type AppAction =
   | "pageMoveDown"
   | "editText"
   | "present"
+  | "toggleWhiteboard"
   | "newDocument"
   | "importDocuments"
   | "importWeb"
@@ -48,6 +55,7 @@ export type AppAction =
   | "stockPhotos"
   | "generateIcon"
   | "providerSettings"
+  | "generalSettings"
   | "shortcuts";
 
 export type CommandRun =
@@ -87,6 +95,12 @@ export interface CommandContext {
   showGrid: boolean;
   snap: boolean;
   follow: boolean;
+  /** Sprint 6 · reglas y guías, ajuste a píxeles y guías de la página activa (opcionales: ausente = apagado / 0). */
+  showRulers?: boolean;
+  pixelSnap?: boolean;
+  guideCount?: number;
+  /** Modo pizarra activo (estado local del editor; ausente = no). */
+  whiteboard?: boolean;
   tool: Tool;
   tab: InspectorTab;
   connected: boolean;
@@ -110,9 +124,11 @@ const TOOLS: { tool: Tool; label: string; keys?: string; keywords: string }[] = 
   { tool: "star", label: "Estrella", keywords: "herramienta forma" },
   { tool: "pen", label: "Pluma", keys: "P", keywords: "herramienta trazado vector bezier dibujar" },
   { tool: "text", label: "Texto", keys: "T", keywords: "herramienta escribir tipografía" },
+  { tool: "note", label: "Nota adhesiva", keys: "N", keywords: "herramienta post-it sticky pizarra idea planificar comentario" },
   { tool: "scale", label: "Escala", keys: "K", keywords: "herramienta escalar proporcional redimensionar" },
   { tool: "interact", label: "Interactuar", keys: "I", keywords: "herramienta probar scroll enlaces prototipo" },
   { tool: "hand", label: "Mano", keys: "H", keywords: "herramienta mover lienzo desplazar pan" },
+  { tool: "zoom", label: "Zoom", keys: "Z", keywords: "herramienta lupa acercar alejar ampliar encuadrar recuadro" },
 ];
 
 const TABS: { tab: InspectorTab; label: string; keywords: string }[] = [
@@ -173,8 +189,10 @@ function selectionCommands(ctx: CommandContext): Command[] {
 /** «Editar texto»: la misma acción que Enter con un texto seleccionado (solo una capa real, no un hijo de instancia). */
 function editTextCommands(ctx: CommandContext): Command[] {
   if (!ctx.doc || ctx.selection.length !== 1) return [];
-  const id = ctx.selection[0]!;
-  if (locate(ctx.doc, id)?.node.type !== "text") return [];
+  const node = locate(ctx.doc, ctx.selection[0]!)?.node;
+  // Una nota adhesiva elegida escribe en su texto (como Enter y doble clic).
+  const id = node && isNoteNode(node) ? noteTextOf(node)?.id : node?.type === "text" ? node.id : undefined;
+  if (!id) return [];
   const disabled = isLocked(ctx.doc, id) ? "La capa está bloqueada: desbloquéala para editar el texto" : !ctx.connected ? OFFLINE : undefined;
   return [{ id: "app:editText", label: "Editar texto", group: "Edición", keys: "Enter", keywords: "escribir contenido modificar", ...(disabled ? { disabled } : {}), run: { kind: "app", action: "editText" } }];
 }
@@ -235,6 +253,18 @@ function viewCommands(ctx: CommandContext): Command[] {
     { id: "app:toggleGrid", label: ctx.showGrid ? "Ocultar cuadrícula de puntos" : "Mostrar cuadrícula de puntos", group: "Vista", keywords: "rejilla grid", run: { kind: "app", action: "toggleGrid" } },
     { id: "app:toggleSnap", label: ctx.snap ? "Desactivar imanes" : "Activar imanes", group: "Vista", keywords: "snap alinear ajustar guías", run: { kind: "app", action: "toggleSnap" } },
     { id: "app:toggleFollow", label: ctx.follow ? "Dejar de seguir al agente" : "Seguir al agente", group: "Vista", keywords: "cámara cursor agente", run: { kind: "app", action: "toggleFollow" } },
+    { id: "app:toggleRulers", label: ctx.showRulers ? "Ocultar reglas y guías" : "Mostrar reglas y guías", group: "Vista", keys: "Shift+R", keywords: "regla guía medir", run: { kind: "app", action: "toggleRulers" } },
+    { id: "app:togglePixelSnap", label: ctx.pixelSnap === false ? "Activar ajuste a píxeles" : "Desactivar ajuste a píxeles", group: "Vista", keys: "Meta+'", keywords: "píxel pixel enteros decimales redondear snap", run: { kind: "app", action: "togglePixelSnap" } },
+    { id: "app:clearGuides", label: "Borrar guías de la página", group: "Vista", keywords: "regla guía quitar eliminar", danger: true, disabled: edit ?? (ctx.guideCount ? undefined : "Esta página no tiene guías"), ...(ctx.guideCount && !edit ? { hint: `${ctx.guideCount}` } : {}), run: { kind: "app", action: "clearGuides" } },
+    {
+      id: "app:toggleWhiteboard",
+      label: ctx.whiteboard ? "Salir del modo pizarra" : "Modo pizarra",
+      group: "Vista",
+      keywords: "pizarra planificar notas adhesivas post-it ideas lluvia board tablero agente",
+      // Salir siempre vale (nunca se queda uno dentro); entrar necesita documento.
+      ...(ctx.whiteboard ? { hint: "Activo" } : noDoc ? { disabled: noDoc } : {}),
+      run: { kind: "app", action: "toggleWhiteboard" },
+    },
     { id: "app:present", label: "Presentar", group: "Vista", keys: "Meta+Enter", keywords: "diapositivas slides pantalla completa", disabled: noDoc ?? (ctx.slideCount > 0 ? undefined : "No hay diapositivas: cada frame de primer nivel de la página es una"), run: { kind: "app", action: "present" } },
     { id: "app:prevPage", label: "Página anterior", group: "Páginas", keys: "PageUp", keywords: "repág", disabled: noDoc ?? (i <= 0 ? "Ya estás en la primera página" : undefined), run: { kind: "app", action: "prevPage" } },
     { id: "app:nextPage", label: "Página siguiente", group: "Páginas", keys: "PageDown", keywords: "avpág", disabled: noDoc ?? (i < 0 || i >= pages.length - 1 ? "Ya estás en la última página" : undefined), run: { kind: "app", action: "nextPage" } },
@@ -289,7 +319,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     group: "Herramientas",
     keywords: t.keywords,
     ...(t.keys ? { keys: t.keys } : {}),
-    ...(noDoc ? { disabled: noDoc } : ctx.tool === t.tool ? { hint: "En uso" } : {}),
+    ...(noDoc ? { disabled: noDoc } : ctx.whiteboard && !isBoardTool(t.tool) ? { disabled: BOARD_TOOL_REASON } : ctx.tool === t.tool ? { hint: "En uso" } : {}),
     run: { kind: "tool", tool: t.tool },
   }));
   const tabs: Command[] = TABS.map((t) => ({
@@ -300,8 +330,10 @@ export function buildCommands(ctx: CommandContext): Command[] {
     ...(noDoc ? { disabled: noDoc } : ctx.tab === t.tab && ctx.panels ? { hint: "Abierta" } : {}),
     run: { kind: "tab", tab: t.tab },
   }));
+  // Preferencias locales del navegador: no dependen del documento ni del servidor.
+  const settings: Command[] = [{ id: "app:generalSettings", label: GENERAL_SETTINGS_MENU_LABEL, group: "Ajustes", keywords: "preferencias configuración tema claro oscuro apariencia animaciones movimiento reducir zoom invertir rueda flechas paso mover", run: { kind: "app", action: "generalSettings" } }];
   const help: Command[] = [{ id: "app:shortcuts", label: "Atajos de teclado", group: "Ayuda", keys: "?", keywords: "teclas ayuda combinaciones", run: { kind: "app", action: "shortcuts" } }];
-  return [...history, ...selectionCommands(ctx), ...editTextCommands(ctx), ...tools, ...viewCommands(ctx), ...tabs, ...documentCommands(ctx), ...exportCommands(ctx), ...assetCommands(ctx), ...help];
+  return [...history, ...selectionCommands(ctx), ...editTextCommands(ctx), ...tools, ...viewCommands(ctx), ...tabs, ...documentCommands(ctx), ...exportCommands(ctx), ...assetCommands(ctx), ...settings, ...help];
 }
 
 /**

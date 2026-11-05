@@ -1,9 +1,10 @@
 import { EventEmitter } from "node:events";
 import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { slugify } from "../../core/model/id.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
+import { copyName, documentNameProblem } from "../../core/model/documentName.ts";
 import { pageById } from "../../core/model/pages.ts";
 import { repairDocument, validateDocument } from "../../core/model/schema.ts";
 import { applyVariablesPatch, type ThemeAxisInput } from "../../core/model/themes.ts";
@@ -95,6 +96,18 @@ export class DocStore extends EventEmitter {
   /** Página activa por documento (docId → pageId). El orden es de uso: la última tocada va al final. */
   private pages = new Map<string, string>();
   private stateWrite: Promise<void> = Promise.resolve();
+  /**
+   * Documentos que se están borrando: `get`, deshacer y guardar los rechazan para que nada los vuelva a cargar
+   * ni a escribir (un reloj de guardado pendiente no lo resucita).
+   */
+  private removing = new Set<string>();
+  /** Borrados en curso: `flush` espera a que cada uno decida antes de guardar (si falla, lo pendiente se guarda). */
+  private removals = new Map<string, Promise<void>>();
+  /**
+   * Generación por id: sube al borrar con éxito. Una lectura (`readRegular`, `list`) que empezó antes y termina
+   * después lo nota y no devuelve ni vuelve a guardar en caché el documento borrado (`removing` se limpia tras `unlink`).
+   */
+  private generations = new Map<string, number>();
   /** Tope de `list()` antes de leer un archivo (configurable en pruebas). */
   maxFileBytes = MAX_DOCUMENT_FILE_BYTES;
   active = "";
@@ -206,7 +219,9 @@ export class DocStore extends EventEmitter {
         const known = this.metadata.get(id);
         if (known?.signature === signature) { out.push(copyInfo(known.info)); continue; }
         // Validate external files as before, but do not retain their nodes/images just to list them.
+        const generation = this.generationOf(id);
         const doc = await this.readDocument(id);
+        if (this.isStale(id, generation)) continue;
         const entry: DocInfo = { id, name: doc.name, updatedAt: doc.meta?.updatedAt ?? "", ...libraryInfoOf(doc) };
         this.metadata.set(id, { signature, info: entry });
         out.push(copyInfo(entry));
@@ -240,11 +255,13 @@ export class DocStore extends EventEmitter {
    * caché salvo con `retain` (listar muchas librerías no echa a los documentos abiertos).
    */
   async readRegular(id: string, maxBytes: number, retain = false): Promise<JavDocument | null> {
+    const generation = this.generationOf(id);
     const info = await this.fileInfo(id);
     if (!info?.regular || info.size > maxBytes) return null;
     if (this.docs.has(id) || this.loading.has(id)) return this.get(id);
     const raw = await this.readRegularText(id, maxBytes);
-    if (raw === null) return null;
+    // Borrado (o borrándose) mientras se leía: ni se devuelve ni se retiene (no lo resucita una mutación posterior).
+    if (raw === null || this.isStale(id, generation)) return null;
     // Otro `get` pudo cargarlo mientras tanto: manda el de memoria.
     if (this.docs.has(id)) return this.get(id);
     const doc = this.parseDocument(id, raw);
@@ -255,7 +272,17 @@ export class DocStore extends EventEmitter {
     return doc;
   }
 
+  private generationOf(id: string): number {
+    return this.generations.get(id) ?? 0;
+  }
+
+  /** ¿Se está borrando `id`, o se borró desde que se leyó `generation`? */
+  private isStale(id: string, generation: number): boolean {
+    return this.removing.has(id) || this.generationOf(id) !== generation;
+  }
+
   async get(id = this.active): Promise<JavDocument> {
+    if (this.removing.has(id)) throw new Error(`el documento "${id}" se está borrando`);
     const cached = this.docs.get(id);
     if (cached) {
       this.docs.delete(id);
@@ -393,6 +420,126 @@ export class DocStore extends EventEmitter {
     return { id, dropped };
   }
 
+  /** Id libre a partir del nombre: ni en disco, ni en memoria, ni reservado (ni borrado en esta sesión). Lo reserva. */
+  private async allocateId(name: string): Promise<string> {
+    const existing = new Set(await this.fileIds());
+    const base = slugify(name) || "documento";
+    let id = base;
+    for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
+    this.allocatedIds.add(id);
+    return id;
+  }
+
+  /**
+   * Renombra un documento: un commit (un paso de deshacer, firmado por `agent`) que solo cambia `name` y
+   * `meta.updatedAt`. El id (nombre del archivo) y las referencias no cambian. El mismo nombre no hace nada.
+   */
+  async rename(id: string, rawName: string, agent: string): Promise<{ id: string; name: string; changed: boolean }> {
+    this.path(id);
+    const problem = documentNameProblem(rawName);
+    if (problem) throw new Error(problem);
+    const name = rawName.trim();
+    // `commitIf`: comprobar y sustituir en el mismo tick (un deshacer intercalado no se pierde).
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const current = await this.get(id);
+      if (current.name === name) return { id, name, changed: false };
+      const next: JavDocument = { ...current, name, meta: { ...current.meta, updatedAt: new Date().toISOString() } };
+      if (await this.commitIf(id, current, next, { agent, summary: `Renombrar documento a «${name}»`, nodeIds: [] })) {
+        this.emit("documents");
+        return { id, name, changed: true };
+      }
+    }
+    throw new Error("el documento cambió mientras se renombraba; vuelve a intentarlo");
+  }
+
+  /**
+   * Duplica un documento como uno nuevo e independiente: copia profunda de la versión en memoria (con cambios sin
+   * guardar), «Nombre (copia)», fechas nuevas y sin historial. Fuentes, imágenes `attachment:` y vínculos a
+   * librerías se conservan (son datos o referencias compartibles); `library` no (spec 032 · S5: la copia no
+   * puede suplantar a la librería publicada; se publica a mano con un id nuevo). No escribe en el origen.
+   */
+  async duplicate(sourceId: string): Promise<{ id: string; name: string }> {
+    this.path(sourceId);
+    const source = await this.get(sourceId);
+    const copy = cloneDocumentData(source);
+    copy.name = copyName(source.name);
+    delete copy.library;
+    const now = new Date().toISOString();
+    copy.meta = { ...copy.meta, createdAt: now, updatedAt: now };
+    if (Buffer.byteLength(JSON.stringify(copy, null, 2)) + 1 > this.maxFileBytes) {
+      throw new Error("el documento es demasiado grande para duplicarlo");
+    }
+    const id = await this.allocateId(copy.name);
+    this.docs.set(id, copy);
+    try {
+      await this.write(id, copy);
+    } catch (err) {
+      this.docs.delete(id);
+      this.allocatedIds.delete(id);
+      throw err;
+    }
+    this.emit("documents");
+    return { id, name: copy.name };
+  }
+
+  /**
+   * Borra el archivo de un documento que no es el activo (quien llama activa otro antes). Solo un archivo regular
+   * (`lstat`, sin seguir enlaces) dentro de la carpeta. Espera a cargas y escrituras en curso, cancela el guardado
+   * pendiente y limpia cachés, historial y página activa. El id queda reservado en esta sesión: nada nuevo lo
+   * reutiliza (puntos de control o clientes que lleguen tarde no acaban en otro documento). No toca adjuntos.
+   */
+  async remove(id: string, beforeUnlink?: () => void): Promise<void> {
+    const file = this.path(id);
+    if (id === this.active) throw new Error("no se puede borrar el documento activo; abre otro antes");
+    if (this.removing.has(id)) throw new Error(`el documento "${id}" ya se está borrando`);
+    // Reservado antes de la primera espera: dos borrados a la vez no pasan los dos, y `write` ya no acepta guardados
+    // nuevos de este id (un flush de cierre en mitad del borrado no lo vuelve a escribir tras `unlink`).
+    this.removing.add(id);
+    clearTimeout(this.saveTimers.get(id));
+    this.saveTimers.delete(id);
+    const removal = this.removeFile(id, file, beforeUnlink);
+    this.removals.set(id, removal);
+    try {
+      await removal;
+    } finally {
+      if (this.removals.get(id) === removal) this.removals.delete(id);
+    }
+  }
+
+  private async removeFile(id: string, file: string, beforeUnlink?: () => void): Promise<void> {
+    try {
+      const info = await this.fileInfo(id);
+      if (!info?.regular) throw new Error(`el documento "${id}" no existe`);
+      await this.loading.get(id)?.catch(() => {});
+      while (this.writes.has(id)) await this.writes.get(id)!.catch(() => {});
+      // Otra vez justo antes: un enlace colado entre medias no se sigue (unlink quitaría el enlace, no el destino).
+      const again = await lstat(file).catch(() => null);
+      if (!again?.isFile()) throw new Error(`el documento "${id}" no existe`);
+      if (id === this.active) throw new Error("no se puede borrar el documento activo; abre otro antes");
+      beforeUnlink?.();
+      await unlink(file);
+    } catch (err) {
+      this.removing.delete(id);
+      // Sin borrar: lo que quedó sin guardar vuelve a su reloj.
+      if (this.dirty.has(id) && this.docs.has(id)) this.scheduleSave(id);
+      throw err;
+    }
+    const last = this.docs.get(id);
+    this.docs.delete(id);
+    this.loading.delete(id);
+    this.metadata.delete(id);
+    this.undoStack.delete(id);
+    this.redoStack.delete(id);
+    this.dirty.delete(id);
+    this.allocatedIds.add(id);
+    this.generations.set(id, this.generationOf(id) + 1);
+    if (this.pages.delete(id)) this.saveState();
+    this.removing.delete(id);
+    // Con la última versión en memoria (si estaba cargado): quien escucha sabe, p. ej., si era una librería.
+    this.emit("removed", id, last);
+    this.emit("documents");
+  }
+
   /** template: "blank", "starter" (Jav) o el id de un kit ("shadcn"…). */
   async create(name: string, template = "blank"): Promise<string> {
     if (template !== "blank" && template !== "starter" && !kitById(template)) {
@@ -475,6 +622,7 @@ export class DocStore extends EventEmitter {
     agent: string,
     label: string,
   ): boolean {
+    if (this.removing.has(id)) return false;
     const stack = from.get(id);
     const current = this.docs.get(id);
     if (!stack?.length || !current) return false;
@@ -532,6 +680,7 @@ export class DocStore extends EventEmitter {
 
   private scheduleSave(id: string) {
     this.dirty.add(id);
+    if (this.removing.has(id)) return;
     clearTimeout(this.saveTimers.get(id));
     this.saveTimers.set(
       id,
@@ -544,6 +693,8 @@ export class DocStore extends EventEmitter {
   }
 
   private write(id: string, doc: JavDocument): Promise<void> {
+    // Un id que se está borrando no admite guardados nuevos: los ya encolados se drenan antes de `unlink`.
+    if (this.removing.has(id)) return Promise.reject(new Error(`el documento "${id}" se está borrando`));
     // Serialize writes to the same temporary file, including shutdown flushes.
     const write = (this.writes.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
       const file = this.path(id);
@@ -562,11 +713,13 @@ export class DocStore extends EventEmitter {
   }
 
   async flush() {
+    // Cada borrado en curso decide antes: si termina no queda nada que guardar; si falla, lo pendiente se guarda aquí.
+    await Promise.all([...this.removals.values()].map((r) => r.catch(() => {})));
     for (const timer of this.saveTimers.values()) clearTimeout(timer);
     this.saveTimers.clear();
     for (const id of this.dirty) {
       const doc = this.docs.get(id);
-      if (doc) await this.write(id, doc);
+      if (doc && !this.removing.has(id)) await this.write(id, doc);
     }
     await Promise.all(this.writes.values());
     await this.stateWrite;

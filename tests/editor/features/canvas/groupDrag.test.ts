@@ -25,6 +25,16 @@ const I: Mat2 = [1, 0, 0, 1];
 const R90: Mat2 = [0, 1, -1, 0];
 const none: Mods = { shift: false, alt: false, noSnap: false };
 
+test("redimensionado múltiple conserva fracciones cuando el ajuste a píxeles está desactivado", () => {
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const start = { x: 0, y: 0, w: 100, h: 100 };
+  const drag = { box: start, handle: "e" as const, start: { x: 100, y: 50 } };
+  const end = groupBoxAt(drag, { x: 100.5, y: 50 }, none, undefined, round).box;
+  assert.equal(end.w, 100.5);
+  const patches = groupPatchesFor([{ id: "a", item: { box: start, center: { x: 50, y: 50 }, A: I, toParent: I, absolute: true } }], start, end, round);
+  assert.equal(patches.a?.width, 100.5);
+});
+
 function docWith(...nodes: unknown[]): JavDocument {
   return applyOps(
     starterDocument(),

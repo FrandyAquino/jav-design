@@ -48,6 +48,11 @@ export class EditorHub {
       this.published = null;
       this.scheduleDoc();
     });
+    // Renombrar, duplicar o borrar otro documento: la lista viaja con el documento activo (delta vacío si no cambió).
+    store.on("documents", () => {
+      this.revision++;
+      this.scheduleDoc();
+    });
   }
 
   get size() {

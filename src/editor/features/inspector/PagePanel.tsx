@@ -7,6 +7,7 @@ import { activePage } from "../../lib/doc.ts";
 import { colorVariableName, mergeSwatches, pageColors, pageFonts, replaceColorOps, type PageSwatch } from "../../lib/pageStyles.ts";
 import { sendOps, showError } from "../../services/net.ts";
 import { screenshot } from "../../services/screenshot.ts";
+import { clearPageGuides } from "../../state/canvasAidsActions.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Field, Section, Switch, TextInput } from "../../ui/fields.tsx";
 import { uiNameError } from "../layers/PagesPanel.tsx";
@@ -74,6 +75,8 @@ function PageSection({ page }: { page: JavPage }) {
 function CanvasSection({ page }: { page: JavPage }) {
   const showGrid = useEditor((s) => s.showGrid);
   const snap = useEditor((s) => s.snap);
+  const rulers = useEditor((s) => s.showRulers);
+  const pixel = useEditor((s) => s.pixelSnap);
   return (
     <Section title="Lienzo">
       <Field label="Fondo" title="Color del lienzo de esta página; sale en las capturas y en el HTML exportado">
@@ -81,6 +84,16 @@ function CanvasSection({ page }: { page: JavPage }) {
       </Field>
       <Switch label="Cuadrícula de puntos" checked={showGrid} onChange={(v) => useEditor.getState().setShowGrid(v)} />
       <Switch label="Imanes" tip="Al mover, se alinea con los hermanos y el contenedor (⌘ los desactiva mientras arrastras)" checked={snap} onChange={(v) => useEditor.getState().setSnap(v)} />
+      <Switch label="Reglas y guías" tip="⇧R · Arrastra desde una regla para crear una guía; suéltala en su regla para borrarla" checked={rulers} onChange={(v) => useEditor.getState().setShowRulers(v)} />
+      <Switch label="Ajuste a píxeles" tip="⌘' · Mover, redimensionar y crear en píxeles enteros" checked={pixel} onChange={(v) => useEditor.getState().setPixelSnap(v)} />
+      {!!page.guides?.length && (
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+          <span>{plural(page.guides.length, "guía", "guías")} en esta página</span>
+          <button type="button" onClick={() => clearPageGuides()} className="rounded px-1 text-accent-soft outline-none hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+            Borrar guías
+          </button>
+        </div>
+      )}
     </Section>
   );
 }

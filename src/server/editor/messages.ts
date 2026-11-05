@@ -22,6 +22,7 @@ import type { AssetJobView } from "../../core/assets/assets.ts";
 import { ASSET_SETTINGS_FIELDS, type AssetSettingsView } from "../../core/assets/settings.ts";
 import { AssetSettingsError, SETTINGS_SAVE_FAILED, type LiveAssetSettings } from "../assets/settings.ts";
 import type { WebRpc } from "../api/webRpc.ts";
+import { DOCUMENT_ERRORS, DocumentActionError, type DocumentRpc } from "../api/documentRpc.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
 
@@ -56,6 +57,14 @@ export type EditorMessage =
    * socket con `doc:imported` y el mismo `ref`; un fallo va en `ok:false`, nunca como `{type:"error"}`.
    */
   | { type: "doc:import"; ref: string; name: string; content: string }
+  /**
+   * Gestionar documentos (Sprint 6): solo este canal, nunca el RPC ni el MCP. Responden solo a este socket con
+   * `doc:managed {ref, action, ok: true, id, active, name?, created?}` | `{ref, action, ok: false, error}`.
+   * `doc:delete` lleva el nombre que confirmó la persona: si ya no coincide, no se borra.
+   */
+  | { type: "doc:rename"; ref: string; id: unknown; name: unknown }
+  | { type: "doc:duplicate"; ref: string; id: unknown }
+  | { type: "doc:delete"; ref: string; id: unknown; name: unknown }
   /**
    * Importar una web (spec 025 · D9): responde solo a este socket con `web:progress {ref, step}`* y un único
    * `web:imported {ref, ok: true, ...ImportWebResult}` | `{ref, ok: false, error, code?}`. Campo a campo y firmado «Tú».
@@ -147,6 +156,8 @@ interface Deps {
   assets?: AssetsWs;
   /** Ajustes de proveedores de imágenes. Sin él, `assets:settings`/`assets:saveSettings` responden «no disponibles». */
   assetSettings?: Pick<LiveAssetSettings, "view" | "update">;
+  /** Renombrar, duplicar y borrar documentos (Sprint 6). Sin él, `doc:rename|duplicate|delete` responden «no disponible». */
+  documents?: Pick<DocumentRpc, "rename" | "duplicate" | "remove">;
 }
 
 /** Lo que el WS usa del RPC de assets (nunca su objeto `http`). */
@@ -530,12 +541,43 @@ async function handleAssetSettings(ws: WebSocket, msg: Record<string, unknown>, 
   }
 }
 
+const DOCUMENTS_UNAVAILABLE = "Gestionar documentos no está disponible en este servidor.";
+const DOCUMENT_ACTIONS = { "doc:rename": "rename", "doc:duplicate": "duplicate", "doc:delete": "delete" } as const;
+const DOCUMENT_FALLBACK = { rename: DOCUMENT_ERRORS.rename, duplicate: DOCUMENT_ERRORS.duplicate, delete: DOCUMENT_ERRORS.remove } as const;
+
+/**
+ * `doc:rename|duplicate|delete` → `doc:managed` solo a `ws`. Campo a campo (`id`, `name`): firma, `docId`, `chat` o
+ * `group` del cliente nunca llegan. Solo el texto de `DocumentActionError` vuelve al editor; lo demás es genérico.
+ */
+async function handleDocument(ws: WebSocket, msg: Record<string, unknown>, documents: Deps["documents"]): Promise<void> {
+  const ref = refOf(msg.ref);
+  const action = DOCUMENT_ACTIONS[msg.type as keyof typeof DOCUMENT_ACTIONS];
+  const send = (body: Record<string, unknown>) => ws.send(JSON.stringify({ type: "doc:managed", ref, action, ...body }));
+  if (!documents) return send({ ok: false, error: DOCUMENTS_UNAVAILABLE });
+  try {
+    if (action === "rename") {
+      const r = await documents.rename({ id: msg.id, name: msg.name });
+      return send({ ok: true, id: r.id, name: r.name, active: r.active });
+    }
+    if (action === "duplicate") {
+      const r = await documents.duplicate({ id: msg.id });
+      return send({ ok: true, id: r.id, name: r.name, active: r.active });
+    }
+    const r = await documents.remove({ id: msg.id, name: msg.name });
+    return send({ ok: true, id: r.id, active: r.active, created: r.created });
+  } catch (err) {
+    if (!(err instanceof DocumentActionError)) console.error("[jav] gestionar documentos:", err);
+    // Sin relanzar: el diálogo muestra el motivo; `{type:"error"}` daría un segundo aviso.
+    send({ ok: false, error: err instanceof DocumentActionError ? err.message : DOCUMENT_FALLBACK[action] });
+  }
+}
+
 /** Mensaje de `web:import` sin `web` (no debería pasar: main.ts siempre lo da). */
 const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPORT=0).";
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents }: Deps) {
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
 
@@ -552,6 +594,10 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
       case "assets:settings":
       case "assets:saveSettings":
         return handleAssetSettings(ws, msg as unknown as Record<string, unknown>, assetSettings);
+      case "doc:rename":
+      case "doc:duplicate":
+      case "doc:delete":
+        return handleDocument(ws, msg as unknown as Record<string, unknown>, documents);
       case "web:import": {
         const ref = refOf(msg.ref);
         const reply = (body: Record<string, unknown>) => ws.send(JSON.stringify({ type: "web:imported", ref, ...body }));
@@ -626,10 +672,12 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
         });
       case "kit":
         return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: USER });
+      // Por el RPC (mismo candado que lotes y gestionar documentos), con el activo de ahora fijado: un deshacer no se
+      // cuela en mitad de un borrado ni cambia el nombre que la persona confirmó.
       case "undo":
-        return store.undo(store.active, USER);
+        return rpc.undo({ docId: store.active, agent: USER });
       case "redo":
-        return store.redo(store.active, USER);
+        return rpc.redo({ docId: store.active, agent: USER });
       case "selection":
         store.selection = Array.isArray(msg.ids) ? msg.ids.slice(0, 200) : [];
         return;

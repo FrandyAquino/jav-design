@@ -43,6 +43,7 @@ type ServerMessage =
   | { type: "presence"; entry: Omit<AgentPresence, "at"> }
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string }
   | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string }
+  | ({ type: "doc:managed"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
   | { type: "web:progress"; ref: string; step?: unknown }
   | ({ type: "web:imported"; ref: string; ok: boolean; error?: unknown } & Record<string, unknown>)
   | ({ type: "library:list"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
@@ -274,6 +275,66 @@ export function importDocumentText(content: string, name: string): Promise<Impor
     });
     ws.send(json);
   });
+}
+
+// ── Gestionar documentos (Sprint 6): renombrar, duplicar y borrar ──────────────────────────────────
+
+export type DocumentAction = "rename" | "duplicate" | "delete";
+/** Lo que confirma el servidor: id afectado (o la copia), documento activo después y, si aplica, nombre o «creado». */
+export interface ManagedDocument {
+  id: string;
+  active: string;
+  name?: string;
+  /** Al borrar el último: se creó uno en blanco. */
+  created?: boolean;
+}
+export const DOCUMENT_OFFLINE = "Sin conexión con el servidor Jav";
+const DOCUMENT_LOST = "Se perdió la conexión antes de confirmarlo; revisa la lista de documentos.";
+const DOCUMENT_LATE = "El servidor no respondió a tiempo; revisa la lista de documentos.";
+const DOCUMENT_TIMEOUT_MS = 30_000;
+
+interface PendingDocument {
+  action: DocumentAction;
+  resolve: (r: ManagedDocument) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+const pendingDocuments = new Map<string, PendingDocument>();
+
+function settleDocument(ref: string, result: { ok: true; value: ManagedDocument } | { ok: false; error: Error }) {
+  const p = pendingDocuments.get(ref);
+  if (!p) return;
+  pendingDocuments.delete(ref);
+  clearTimeout(p.timer);
+  if (result.ok) p.resolve(result.value);
+  else p.reject(result.error);
+}
+
+/**
+ * `doc:rename {id, name}`, `doc:duplicate {id}` o `doc:delete {id, name}` → `doc:managed`. Campo a campo; el
+ * `name` de borrar es el que vio la persona al confirmar. Rechaza con el motivo listo para pintar.
+ */
+export function manageDocument(action: DocumentAction, input: { id: string; name?: string }): Promise<ManagedDocument> {
+  const ws = socket;
+  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error(DOCUMENT_OFFLINE));
+  const ref = Math.random().toString(36).slice(2);
+  const body: Record<string, unknown> = { type: `doc:${action}`, ref, id: input.id };
+  if (action !== "duplicate") body.name = input.name ?? "";
+  return new Promise<ManagedDocument>((resolve, reject) => {
+    pendingDocuments.set(ref, { action, resolve, reject, timer: setTimeout(() => settleDocument(ref, { ok: false, error: new Error(DOCUMENT_LATE) }), DOCUMENT_TIMEOUT_MS) });
+    ws.send(JSON.stringify(body));
+  });
+}
+
+/** `doc:managed` con forma comprobada (el servidor ya acota); `null` si no la tiene. */
+export function managedOf(msg: Record<string, unknown>): ManagedDocument | null {
+  if (typeof msg.id !== "string" || !msg.id || typeof msg.active !== "string" || !msg.active) return null;
+  return {
+    id: msg.id.slice(0, 128),
+    active: msg.active.slice(0, 128),
+    ...(typeof msg.name === "string" && msg.name ? { name: msg.name.slice(0, 200) } : {}),
+    ...(msg.created === true ? { created: true } : {}),
+  };
 }
 
 /** `doc:imported` con forma comprobada (el servidor ya acota; aquí solo se descarta lo que no tenga forma). */
@@ -1017,6 +1078,7 @@ function rejectPending() {
   for (const ref of [...pendingImports.keys()]) {
     settleImport(ref, { ok: false, error: new Error("se perdió la conexión antes de confirmarlo; revisa la lista de documentos") });
   }
+  for (const ref of [...pendingDocuments.keys()]) settleDocument(ref, { ok: false, error: new Error(DOCUMENT_LOST) });
   for (const ref of [...pendingWeb.keys()]) {
     settleWeb(ref, { ok: false, error: new Error("se perdió la conexión con el servidor; la importación se canceló") });
   }
@@ -1197,6 +1259,12 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       const value = msg.ok ? importedOf(msg) : null;
       if (value) settleImport(msg.ref, { ok: true, value });
       else settleImport(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar el documento") });
+      return;
+    }
+    case "doc:managed": {
+      const value = msg.ok === true ? managedOf(msg) : null;
+      if (value) settleDocument(msg.ref, { ok: true, value });
+      else settleDocument(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error.slice(0, 400) : "El servidor rechazó la acción.") });
       return;
     }
     case "web:progress": {

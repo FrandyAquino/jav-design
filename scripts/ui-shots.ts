@@ -1,3 +1,4 @@
+import { WB_KEEP_FOCUS, statesSprint6Whiteboard } from "./shots/sprint6Whiteboard.ts";
 /**
  * Capturas de la interfaz de Jav Design para revisión de diseño (lo usan los agentes de .claude/agents).
  *
@@ -17,6 +18,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createHttp025 } from "node:http";
 import { homedir as homedir025 } from "node:os";
+import { S6_DIRTY, S6_KEEP_FOCUS, statesSprint6 } from "./shots/sprint6.ts";
+import { SET_KEEP_FOCUS, statesSprint6Settings } from "./shots/sprint6Settings.ts";
+import { S6C_DIRTY, S6C_KEEP_FOCUS, statesSprint6Canvas } from "./shots/sprint6Canvas.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -14627,6 +14631,55 @@ function states033(): Record<string, ShotState> {
 Object.assign(STATES, states033());
 Object.assign(STATES, states034());
 Object.assign(STATES, statesCommands());
+// Sprint 6 · Capas y Documentos (scripts/shots/sprint6.ts). Los valores del servidor se leen al ejecutar cada estado.
+Object.assign(
+  STATES,
+  statesSprint6({
+    rpc,
+    expect,
+    shotAs,
+    notes,
+    watchOps: WATCH_OPS,
+    takeOps,
+    port: PORT,
+    root: ROOT,
+    serverEnv: () => ({ ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir }),
+  }),
+);
+// Sprint 6 · Ajustes generales (scripts/shots/sprint6Settings.ts).
+Object.assign(
+  STATES,
+  statesSprint6Settings({
+    rpc,
+    expect,
+    shotAs,
+    notes,
+    watchOps: WATCH_OPS,
+    takeOps,
+    port: PORT,
+    root: ROOT,
+    serverEnv: () => ({ ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir }),
+  }),
+);
+
+// Sprint 6 · Herramientas del lienzo (scripts/shots/sprint6Canvas.ts).
+Object.assign(
+  STATES,
+  statesSprint6Canvas({
+    rpc,
+    expect,
+    shotAs,
+    notes,
+    watchOps: WATCH_OPS,
+    takeOps,
+    port: PORT,
+    root: ROOT,
+    out: OUT,
+    serverEnv: () => ({ ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir }),
+  }),
+);
+
+Object.assign(STATES, statesSprint6Whiteboard({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, root: ROOT, serverEnv: () => ({ ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir }) }));
 
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
@@ -14701,6 +14754,12 @@ for (const s of SLOT_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of ["slot-inspector-component", "slot-layers"]) DIRTY.add(s);
 for (const s of VAR_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of ["commands-open", "commands-search", "commands-empty", "commands-disabled", "commands-order"]) KEEP_FOCUS.add(s);
+for (const s of WB_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of S6_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of S6_DIRTY) DIRTY.add(s);
+for (const s of SET_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of S6C_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of S6C_DIRTY) DIRTY.add(s);
 // Spec 034: menús abiertos y diálogos con el campo enfocado.
 for (const s of ["assets-menu", "assets-menu-image", "assets-dialog-filled", "assets-icon-dialog"]) KEEP_FOCUS.add(s);
 for (const s of ["variants-layers", "variants-set-inspector"]) DIRTY.add(s);

@@ -140,6 +140,8 @@ export interface ResizeOptions {
   fromCenter?: boolean;
   /** Límites de tamaño del nodo (spec 015 · D7): se recortan antes de colocar el ancla, así el borde opuesto no se mueve. */
   limits?: { minW?: number; maxW?: number; minH?: number; maxH?: number };
+  /** Redondeo de tamaño y posición (Sprint 6 · B): entero por defecto; sin ajuste a píxeles, centésimas. */
+  round?: (v: number) => number;
 }
 
 /** Recorta a [min, max] (gana el mínimo si min > max, como CSS). */
@@ -186,6 +188,7 @@ export function resizeBox(
   opts: ResizeOptions,
 ): { x?: number; y?: number; width?: number; height?: number } {
   const sign = handleSign(handle);
+  const snapPx = opts.round ?? Math.round;
   const fromCenter = !!opts.fromCenter;
   const keepRatio = !!opts.keepRatio && start.w >= 1 && start.h >= 1;
   const m = nodeMatrix(t);
@@ -199,13 +202,13 @@ export function resizeBox(
   if (keepRatio) {
     const ratio = start.w / start.h;
     const widthLeads = sign.y === 0 || (sign.x !== 0 && Math.abs(rw - start.w) / start.w >= Math.abs(rh - start.h) / start.h);
-    if (widthLeads) rh = Math.max(1, Math.round(Math.max(1, rw))) / ratio;
-    else rw = Math.max(1, Math.round(Math.max(1, rh))) * ratio;
+    if (widthLeads) rh = Math.max(1, snapPx(Math.max(1, rw))) / ratio;
+    else rw = Math.max(1, snapPx(Math.max(1, rh))) * ratio;
     writeW = writeH = true;
   }
   const lim = opts.limits;
-  let width = writeW ? Math.max(1, Math.round(rw)) : start.w;
-  let height = writeH ? Math.max(1, Math.round(rh)) : start.h;
+  let width = writeW ? Math.max(1, snapPx(rw)) : start.w;
+  let height = writeH ? Math.max(1, snapPx(rh)) : start.h;
   if (lim) {
     // Con Mayús el recorte puede romper la proporción (como Figma).
     if (writeW) width = Math.max(1, clampTo(width, lim.minW, lim.maxW));
@@ -220,8 +223,8 @@ export function resizeBox(
   if (isIdentity(m)) {
     // Sin transformación, x/y solo se mueven si el ancla no es el borde de inicio. Con ancla en el borde
     // final es la fórmula histórica del Canvas (x + w − w'), para no mover nada por redondeo.
-    if (writeW && anchor.x !== -1) out.x = Math.round(start.x + ((start.w - width) * (1 + anchor.x)) / 2);
-    if (writeH && anchor.y !== -1) out.y = Math.round(start.y + ((start.h - height) * (1 + anchor.y)) / 2);
+    if (writeW && anchor.x !== -1) out.x = snapPx(start.x + ((start.w - width) * (1 + anchor.x)) / 2);
+    if (writeH && anchor.y !== -1) out.y = snapPx(start.y + ((start.h - height) * (1 + anchor.y)) / 2);
     return out;
   }
   // C' = P_ancla − M·(ancla' − mitad'): el ancla queda fija en el padre.
@@ -229,8 +232,8 @@ export function resizeBox(
   const q = apply(m, { x: (anchor.x * width) / 2, y: (anchor.y * height) / 2 });
   const cx = start.x + start.w / 2 + p.x - q.x;
   const cy = start.y + start.h / 2 + p.y - q.y;
-  out.x = Math.round(cx - width / 2);
-  out.y = Math.round(cy - height / 2);
+  out.x = snapPx(cx - width / 2);
+  out.y = snapPx(cy - height / 2);
   return out;
 }
 
@@ -277,21 +280,21 @@ export interface GroupItem {
  * el tamaño sale del eje local estirado y el centro se mapea con el afín de la caja común.
  * Un eje cuyo factor local es exactamente 1 no se escribe (así no pasa a fijo un hug/fill que no se tocó).
  */
-export function groupResizeRect(item: GroupItem, groupStart: Box, groupEnd: Box): { x?: number; y?: number; width?: number; height?: number } {
+export function groupResizeRect(item: GroupItem, groupStart: Box, groupEnd: Box, round: (value: number) => number = Math.round): { x?: number; y?: number; width?: number; height?: number } {
   const sx = groupStart.w > 0 ? groupEnd.w / groupStart.w : 1;
   const sy = groupStart.h > 0 ? groupEnd.h / groupStart.h : 1;
   const f = localAxisScale(item.A, sx, sy);
   const { box } = item;
   const out: { x?: number; y?: number; width?: number; height?: number } = {};
-  const width = f.x === 1 ? box.w : Math.max(1, Math.round(box.w * f.x));
-  const height = f.y === 1 ? box.h : Math.max(1, Math.round(box.h * f.y));
+  const width = f.x === 1 ? box.w : Math.max(1, round(box.w * f.x));
+  const height = f.y === 1 ? box.h : Math.max(1, round(box.h * f.y));
   if (f.x !== 1) out.width = width;
   if (f.y !== 1) out.height = height;
   if (!item.absolute) return out;
   const cx = groupEnd.x + (item.center.x - groupStart.x) * sx;
   const cy = groupEnd.y + (item.center.y - groupStart.y) * sy;
   const d = apply(item.toParent, { x: cx - item.center.x, y: cy - item.center.y });
-  if (d.x !== 0 || width !== box.w) out.x = Math.round(box.x + d.x + (box.w - width) / 2);
-  if (d.y !== 0 || height !== box.h) out.y = Math.round(box.y + d.y + (box.h - height) / 2);
+  if (d.x !== 0 || width !== box.w) out.x = round(box.x + d.x + (box.w - width) / 2);
+  if (d.y !== 0 || height !== box.h) out.y = round(box.y + d.y + (box.h - height) / 2);
   return out;
 }

@@ -294,3 +294,51 @@ test("Editar texto: solo con un texto seleccionado; bloqueado y sin conexión se
   const parent = applyOps(starterDocument(), [{ op: "update", id: "jav-button", props: { locked: true } }]).doc;
   assert.match(byId(buildCommands(ctx({ doc: parent, selection: ["btn-label"] })), "app:editText")!.disabled!, /bloqueada/);
 });
+
+test("Ajustes generales: siempre disponible (sin documento ni conexión) y se encuentra por sus palabras", () => {
+  for (const c of [ctx(), ctx({ doc: null, connected: false })]) {
+    const cmd = buildCommands(c).find((x) => x.id === "app:generalSettings");
+    assert.ok(cmd, "falta app:generalSettings");
+    assert.equal(cmd.disabled, undefined);
+    assert.equal(cmd.group, "Ajustes");
+    assert.deepEqual(cmd.run, { kind: "app", action: "generalSettings" });
+  }
+  for (const q of ["tema claro", "animaciones", "invertir zoom", "flechas", "preferencias"]) {
+    assert.ok(searchCommands(buildCommands(ctx()), q).some((x) => x.id === "app:generalSettings"), q);
+  }
+});
+
+test("pizarra: «Nota adhesiva» (N) en Herramientas y «Modo pizarra» en Vista", () => {
+  const all = buildCommands(ctx());
+  const note = byId(all, "tool:note");
+  assert.equal(note?.label, "Nota adhesiva");
+  assert.equal(note?.keys, "N");
+  assert.equal(note?.disabled, undefined);
+  assert.equal(searchCommands(all, "post-it")[0]?.id, "tool:note");
+  const board = byId(all, "app:toggleWhiteboard");
+  assert.equal(board?.label, "Modo pizarra");
+  assert.equal(board?.group, "Vista");
+  assert.ok(labels(searchCommands(all, "planificar")).includes("Modo pizarra"));
+  assert.ok(byId(buildCommands(ctx({ doc: null })), "app:toggleWhiteboard")?.disabled, "sin documento no se entra");
+});
+
+test("pizarra activa: salir siempre disponible y herramientas fuera de la barra desactivadas", () => {
+  const all = buildCommands(ctx({ whiteboard: true, connected: false }));
+  const board = byId(all, "app:toggleWhiteboard");
+  assert.equal(board?.label, "Salir del modo pizarra");
+  assert.equal(board?.disabled, undefined, "sin conexión también se sale");
+  for (const t of ["pen", "scale", "interact"]) assert.ok(byId(all, `tool:${t}`)?.disabled, t);
+  for (const t of ["note", "rect", "text", "hand"]) assert.equal(byId(all, `tool:${t}`)?.disabled, undefined, t);
+});
+
+test("«Editar texto» con una nota adhesiva elegida apunta a su texto", async () => {
+  const { stickyNoteOp } = await import("../../../../src/core/library/stickyNote.ts");
+  const { collectIds } = await import("../../../../src/core/model/tree.ts");
+  const base = blankDocument("Pizarra");
+  const { op, ids } = stickyNoteOp(collectIds(base), { x: 0, y: 0, width: 200, height: 200 });
+  const doc = applyOps(base, [op]).doc;
+  const edit = byId(buildCommands(ctx({ doc, selection: [ids.frame] })), "app:editText");
+  assert.equal(edit?.disabled, undefined);
+  const locked = applyOps(doc, [{ op: "update", id: ids.text, props: { locked: true } }]).doc;
+  assert.ok(byId(buildCommands(ctx({ doc: locked, selection: [ids.frame] })), "app:editText")?.disabled);
+});

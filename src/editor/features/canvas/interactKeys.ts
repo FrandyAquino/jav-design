@@ -8,8 +8,8 @@ export interface KeyLike {
   shiftKey: boolean;
 }
 
-/** Teclas de herramienta (sin modificadores). Debe coincidir con `TOOL_KEYS` de app/App.tsx. */
-const TOOL_LETTERS = new Set(["v", "f", "r", "o", "t", "k", "i", "h"]);
+/** Teclas de herramienta (sin modificadores). Debe coincidir con `TOOL_KEYS` de app/useShortcuts.ts (más N, Nota). */
+const TOOL_LETTERS = new Set(["v", "f", "r", "o", "t", "n", "k", "i", "h", "z"]);
 
 /**
  * ¿Vale esta tecla con la herramienta Interactuar? La selección sigue ahí pero no se ve, así que todo lo que la

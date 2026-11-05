@@ -15,6 +15,7 @@ export type CommandGroup =
   | "Exportar"
   | "Imágenes"
   | "Agente"
+  | "Ajustes"
   | "Ayuda";
 
 export const NO_DOC = "Abre o crea un documento";

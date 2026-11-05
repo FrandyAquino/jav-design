@@ -3,7 +3,7 @@ import { pageById } from "./pages.ts";
 import type { JavDocument, JavNode } from "./types.ts";
 
 /**
- * Diapositivas (spec 029 · D1): raíces `frame` visibles de una página, en el orden de capas. Vive en `core`
+ * Diapositivas (spec 029 · D1): raíces `frame` visibles que no son notas, en el orden de capas. Vive en `core`
  * porque la usan el editor (panel, presentador, PDF) y el servidor (`exportPresentation` para agentes).
  */
 export interface Slide {
@@ -28,7 +28,7 @@ export function slidesOf(doc: JavDocument, pageId: string): Slide[] {
   if (!page) return [];
   const slides: Slide[] = [];
   for (const node of page.children) {
-    if (node.type !== "frame" || node.visible === false) continue;
+    if (node.type !== "frame" || node.visible === false || node.note === true) continue;
     slides.push({
       id: node.id,
       name: node.name?.trim() || node.id,
