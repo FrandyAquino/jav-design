@@ -223,17 +223,21 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ---
 
-## Sprint 6 · Editor pulido (P3)
+## Sprint 6 · Editor pulido (P3) · cerrado en c8ce940
 
-- [ ] Reglas, guías manuales arrastrables y medidas de distancia al pulsar Alt.
-- [ ] Ajuste a la rejilla de píxeles (⌘') y rejillas de layout (columnas).
-- [ ] Guías de espaciado inteligente (distribución igual entre hermanos).
-- [ ] Zoom con Z (clic acerca, Alt+clic aleja, arrastrar zona).
-- [ ] Notas adhesivas (N) y modo pizarra para planificar con el agente.
-- [ ] Buscar y filtrar en el panel de Capas.
-- [ ] Ajustes de la app: tema claro/oscuro del editor, desactivar animaciones, invertir zoom, paso de desplazamiento con flechas.
-- [ ] Renombrar, duplicar y borrar documentos desde la UI.
-- [ ] Partir archivos grandes del editor (Canvas, Inspector, PagesPanel, LayersPanel, store; 600–700 líneas cada uno).
+- [x] Reglas, guías manuales arrastrables y medidas de distancia al pulsar Alt. · c8ce940
+- [x] Ajuste a la rejilla de píxeles (⌘') y rejillas de layout (columnas). · c8ce940
+- [x] Guías de espaciado inteligente (distribución igual entre hermanos). · c8ce940
+- [x] Zoom con Z (clic acerca, Alt+clic aleja, arrastrar zona). · c8ce940
+- [x] Notas adhesivas (N) y modo pizarra para planificar con el agente. · c8ce940
+- [x] Buscar y filtrar en el panel de Capas. · c8ce940
+- [x] Ajustes de la app: tema claro/oscuro del editor, desactivar animaciones, invertir zoom, paso de desplazamiento con flechas. · c8ce940
+- [x] Renombrar, duplicar y borrar documentos desde la UI. · c8ce940
+- [x] Partir archivos grandes del editor (Canvas, Inspector, PagesPanel, LayersPanel, store; 600–700 líneas cada uno). · c8ce940
+
+**Cierre local (2026-11-05):** integrado en `master`. Typecheck limpio y **3.392/3.392** pruebas, sin fallos, omitidas ni canceladas. QA: 17 estados de capas/documentos, ajustes en claro/oscuro y exportación corregida, 16 estados nuevos de lienzo más 21 regresiones, y 9 de notas/pizarra. Repetición final de 8 escenarios tras corregir hallazgos en `.factory/shots/s6-acceptance/` (`errors: []`, `failures: []`). Revisión de documentos y revisión integrada completadas; corregidas las carreras de borrado, el contexto de arrastre de guías y el filtro entre documentos.
+
+**Decisiones de comportamiento:** las notas se editan como frame + texto y no cuentan como diapositivas; sus colores se cambian en el Inspector. Escala conserva la precisión de centésimas de la spec 014; mover, crear y redimensionar (individual o múltiple) respetan el ajuste a píxeles. Pizarra es local y temporal; salir no cambia por sí solo la preferencia de paneles. Borrar documentos se bloquea conservadoramente mientras un agente normal está ocupado. No se publicaron cambios ni se configuró remoto.
 
 ---
 
