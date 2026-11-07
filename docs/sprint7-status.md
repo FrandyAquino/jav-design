@@ -4,8 +4,9 @@ Corte del integrador: 7 de noviembre de 2026.
 
 Base `1dd0174da57ad3583c343aabf3a9c10eaeb1e2a3`; implementación confirmada en `708877c`.
 **Cerrado localmente con autorización expresa del usuario el 7 de noviembre de 2026.** El usuario autorizó
-los commits y la integración local a `master`, dejando como pendientes documentados las pruebas reales de API
-y las nativas Windows/Linux/Intel. No se presentan como ejecutadas ni aprobadas. Sin remoto, publicación ni despliegue.
+los commits y la integración local a `master`. Inicialmente quedaron pendientes las pruebas reales de API
+y las nativas Windows/Linux/Intel; posteriormente pidió cerrar esos cuatro ítems por dispensa. Ya no son pendientes
+del sprint y no se presentan como ejecutados ni aprobados. Sin remoto, publicación ni despliegue.
 El plan previo de Sprint16 y `documents/.attachments/` se conservaron.
 
 ## Requisitos
@@ -14,10 +15,10 @@ El plan previo de Sprint16 y `documents/.attachments/` se conservaron.
 | --- | --- | --- |
 | Historial persistente y versiones | Implementado y verificado localmente | Reinicios, redo, corrupción, límites, carreras, restauración con respaldo/revisión; también persiste al cerrar el IDE. `sprint7-history.md`, `sprint7-data-fixes.md`, `sprint7-ide-history.md`, `sprint7-ide-redo-fix.md`. |
 | Snapshots | Implementado y verificado localmente | Revisión fija, recursos embebidos, HTTP/CSP, descarga y revocación; enlaces locales. `sprint7-share.md`, `sprint7-ui-qa.md`. |
-| Proveedores API | Implementado; validación real bloqueada | Gemini, OpenRouter, OpenAI Responses, compatibles OpenAI/Anthropic; claves privadas/opcionales, streaming, herramientas, cancelación y uso. Fixtures no sustituyen llamadas reales. `sprint7-providers.md`. |
+| Proveedores API | Implementado; validación real dispensada, no ejecutada | Gemini, OpenRouter, OpenAI Responses, compatibles OpenAI/Anthropic; claves privadas/opcionales, streaming, herramientas, cancelación y uso. Fixtures no sustituyen llamadas reales. `sprint7-providers.md`. |
 | CLI headless | Implementado y verificado | Bundle autónomo, nueve casos con archivos temporales, imágenes y encargo real Claude. `/tmp/jav-s7-cli-delivery/smoke-cli.json`, `sprint7-cli.md`. |
 | Extensión IDE | Implementada y verificada en Mac | Cursor 3.28.7, Insiders 1.141, estable 1.145.2; dev y VSIX. Matriz repetida 30/30 más última 6/6, imágenes, dos documentos/vistas, save/reopen, versiones/redo y limpieza. `sprint7-ui-qa.md`, `sprint7-ide-capture-fix.md`, `sprint7-ide-redo-fix.md`. |
-| Escritorio multiplataforma | Implementado; verificación nativa parcial | ARM empaquetado con firma ad hoc, startup/persistencia/exportación/Claude real. Windows/Linux/Intel no disponibles. `sprint7-desktop.md`, `sprint7-native-final.md`. |
+| Escritorio multiplataforma | Implementado; ARM verificado, resto dispensado | ARM empaquetado con firma ad hoc, startup/persistencia/exportación/Claude real. Pruebas nativas Windows/Linux/Intel dispensadas y no ejecutadas. `sprint7-desktop.md`, `sprint7-native-final.md`. |
 | MCP | Implementado y verificado | `jav_redo`, `jav_import_document`, schemas y guardas de permisos/solo lectura/grupos; pruebas reales stdio→HTTP→disco. `sprint7-mcp.md`. |
 | Virtualización | Implementada y medida | Capas por ventana y raíces del canvas; scroll/selección/medidas, exportación de 50.000 nodos en cuatro formatos. `sprint7-performance.md`, `sprint7-large-export.md`. |
 
@@ -74,4 +75,5 @@ Las series anteriores y sus hashes siguen en `sprint7-large-export.md` y `.facto
 
 Las revisiones originales se conservan como recibos históricos. Sus hallazgos y correcciones se concilian en
 `sprint7-integration.md`; las cifras no certifican proveedores/plataformas que no se probaron. El cierre local
-es el alcance aceptado por el usuario; las validaciones externas siguen abiertas en `TASKS.md`.
+es el alcance aceptado por el usuario; las cuatro validaciones externas están cerradas por dispensa en `TASKS.md`,
+sin ampliar la evidencia técnica ni la cobertura de pruebas.

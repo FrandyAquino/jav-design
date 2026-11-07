@@ -6,6 +6,10 @@ las notas de «pendiente» de cortes anteriores no sustituyen ese estado consoli
 El 7 de noviembre el usuario autorizó el cierre local, los commits y la integración a master, conservando las
 validaciones externas como pendientes. Implementación confirmada en `708877c`.
 
+Decisión posterior del usuario (2026-11-07): cerrar los cuatro ítems de validación externa por dispensa.
+Se registran como no ejecutados y dejan de estar pendientes del sprint. Las notas inferiores conservan la
+historia de la validación; el estado vigente está en `sprint7-status.md`.
+
 Registro previo al cierre: base `1dd0174`, rama `sprint7-plataforma`. Los cambios previos de Sprint16 y adjuntos se conservan.
 
 ## Evidencia integrada

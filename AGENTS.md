@@ -31,8 +31,8 @@ Sprint 7 añade `npm run cli -- -i in.jav -o out.jav -p "…"`, `npm run cli:bui
   sin rutas de disco, con permiso Documentos y guardas de chat/solo lectura/grupo también en RPC.
 
 Evidencia y limitaciones en `docs/sprint7-status.md` y documentos por área. El usuario autorizó el cierre local del
-Sprint 7 el 2026-11-07, dejando pruebas API reales y Windows/Linux/Intel como pendientes. Compilación cruzada,
-tests simulados y pases parciales nunca equivalen a aprobar esas validaciones externas.
+Sprint 7 el 2026-11-07 y posteriormente cerró por dispensa las pruebas API reales y Windows/Linux/Intel.
+No se ejecutaron. Compilación cruzada, tests simulados y pases parciales nunca equivalen a aprobarlas.
 
 | Comando | Qué hace |
 |---|---|

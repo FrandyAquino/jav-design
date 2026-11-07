@@ -33,6 +33,7 @@ Suite integrada final: 3713/3713, sin omitidas; typecheck limpio. Smoke MCP, exp
 CLI autónomo con Claude real, artefacto ARM y tres hosts IDE aportan evidencia de integración. Los informes por
 área detallan qué se ejecutó por WS, CDP, proceso real, fixture o con llavero simulado.
 
-**Implementación local verificada; cierre local autorizado por el usuario el 7 de noviembre de 2026.** Faltan
-validaciones reales de los nuevos proveedores API y de Windows/Linux/macOS Intel. El usuario las dejó como pendientes
-documentados y autorizó los commits y la integración local; no se afirma que esas pruebas externas hayan pasado.
+**Implementación local verificada; cierre local autorizado por el usuario el 7 de noviembre de 2026.** No se ejecutaron
+las validaciones reales de los nuevos proveedores API y de Windows/Linux/macOS Intel. El usuario las dejó como pendientes
+documentados y autorizó los commits y la integración local. Posteriormente pidió cerrar los cuatro ítems por
+dispensa; ya no quedan pendientes del sprint, pero no se afirma que esas pruebas externas hayan pasado.

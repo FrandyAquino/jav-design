@@ -4,7 +4,8 @@ Base comprobada: `master` en `1dd0174`; trabajo en `sprint7-plataforma`.
 El plan previo de Sprint 16 en `TASKS.md` y `documents/.attachments/` se conservan.
 No se configura remoto, publica, despliega ni hace push. El criterio inicial exigía todos los gates antes del commit.
 El 7 de noviembre de 2026 el usuario autorizó cerrar, confirmar e integrar localmente con las pruebas API reales
-y Windows/Linux/Intel nativas como pendientes documentados. Implementación: `708877c`.
+y Windows/Linux/Intel nativas como pendientes documentados. Después pidió cerrar esos cuatro ítems por dispensa:
+no se ejecutaron y ya no condicionan el cierre del sprint. Implementación: `708877c`.
 
 ## Responsabilidades y dependencias
 
