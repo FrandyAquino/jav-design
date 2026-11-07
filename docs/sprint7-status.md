@@ -2,9 +2,10 @@
 
 Corte del integrador: 7 de noviembre de 2026.
 
-Rama `sprint7-plataforma`; base y HEAD `1dd0174da57ad3583c343aabf3a9c10eaeb1e2a3`.
-**Sin commits, sin integración a master, sin remoto, publicación ni despliegue.** El cierre solicitado exige
-que pasen todos los requisitos; quedan bloqueadas las pruebas reales de API y las nativas Windows/Linux/Intel.
+Base `1dd0174da57ad3583c343aabf3a9c10eaeb1e2a3`; implementación confirmada en `708877c`.
+**Cerrado localmente con autorización expresa del usuario el 7 de noviembre de 2026.** El usuario autorizó
+los commits y la integración local a `master`, dejando como pendientes documentados las pruebas reales de API
+y las nativas Windows/Linux/Intel. No se presentan como ejecutadas ni aprobadas. Sin remoto, publicación ni despliegue.
 El plan previo de Sprint16 y `documents/.attachments/` se conservaron.
 
 ## Requisitos
@@ -72,4 +73,5 @@ Las series anteriores y sus hashes siguen en `sprint7-large-export.md` y `.facto
 - Artefacto ARM ad hoc: el arranque normal puede mostrar el aviso del llavero. No hay Developer ID ni notarización.
 
 Las revisiones originales se conservan como recibos históricos. Sus hallazgos y correcciones se concilian en
-`sprint7-integration.md`; las cifras no certifican proveedores/plataformas que no se probaron.
+`sprint7-integration.md`; las cifras no certifican proveedores/plataformas que no se probaron. El cierre local
+es el alcance aceptado por el usuario; las validaciones externas siguen abiertas en `TASKS.md`.

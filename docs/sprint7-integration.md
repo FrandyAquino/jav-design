@@ -3,7 +3,10 @@
 Estado consolidado de entrega: `sprint7-status.md`. Los párrafos siguientes conservan la secuencia de evidencia;
 las notas de «pendiente» de cortes anteriores no sustituyen ese estado consolidado.
 
-Sin commits; base `1dd0174`, rama `sprint7-plataforma`. Los cambios previos de Sprint16 y adjuntos se conservan.
+El 7 de noviembre el usuario autorizó el cierre local, los commits y la integración a master, conservando las
+validaciones externas como pendientes. Implementación confirmada en `708877c`.
+
+Registro previo al cierre: base `1dd0174`, rama `sprint7-plataforma`. Los cambios previos de Sprint16 y adjuntos se conservan.
 
 ## Evidencia integrada
 

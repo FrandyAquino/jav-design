@@ -30,8 +30,9 @@ Sprint 7 añade `npm run cli -- -i in.jav -o out.jav -p "…"`, `npm run cli:bui
 - MCP: `jav_redo` comparte permisos de deshacer; `jav_import_document` importa contenido acotado y validado,
   sin rutas de disco, con permiso Documentos y guardas de chat/solo lectura/grupo también en RPC.
 
-Evidencia y limitaciones actuales en `docs/sprint7-execution.md` y documentos por área. No marcar Sprint 7 cerrado
-por compilación cruzada, tests simulados o pases parciales de unidades.
+Evidencia y limitaciones en `docs/sprint7-status.md` y documentos por área. El usuario autorizó el cierre local del
+Sprint 7 el 2026-11-07, dejando pruebas API reales y Windows/Linux/Intel como pendientes. Compilación cruzada,
+tests simulados y pases parciales nunca equivalen a aprobar esas validaciones externas.
 
 | Comando | Qué hace |
 |---|---|

@@ -241,16 +241,33 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ---
 
-## Sprint 7 · Plataforma y colaboración (P3)
+## Sprint 7 · Plataforma y colaboración (P3) · cerrado localmente en 708877c
 
-- [ ] Historial que sobrevive a reinicios (persistir los pasos) y versiones con nombre.
-- [ ] Compartir por enlace: snapshot de solo lectura con descarga.
-- [ ] Más proveedores de modelos: Gemini, OpenRouter, endpoint compatible OpenAI/Anthropic, claves de API.
-- [ ] CLI headless: `jav -i in.jav -o out.jav -p "…"` con exportación de imagen, para CI.
-- [ ] Extensión para VS Code / Cursor (canvas dentro del IDE).
-- [ ] App de escritorio para Windows y Linux; macOS Intel.
-- [ ] MCP: `jav_redo` y `jav_import_document`.
-- [ ] Rendimiento con documentos grandes: virtualizar capas y lienzo (medir con `scripts/benchmark-renderer.ts`).
+**Cierre local autorizado por el usuario el 2026-11-07.** Implementación: `708877c`, desde la base `1dd0174`.
+Los ocho frentes tienen código; el usuario autorizó confirmar e integrar localmente dejando las pruebas externas
+como pendientes documentados. Las casillas de implementación no afirman validación en plataformas no disponibles.
+Suite final: **3713/3713**, sin omitidas; typecheck y límites de bundle aprobados. Revisión y regresiones corregidas.
+IDE: 30/30 ejecuciones repetidas y 6/6 finales en Cursor, Insiders y VS Code estable (dev/VSIX).
+CLI autónomo: 9/9 casos con un encargo real de Claude. Artefacto ARM: smoke nativo con llavero simulado y Claude real.
+Evidencia y límites: `docs/sprint7-status.md`, `docs/sprint7-integration.md` y documentos por área.
+Solo se pudo probar nativamente en esta Mac ARM. Compilar para otro destino o usar Rosetta no cierra las
+comprobaciones pendientes. No se configuró remoto ni se publicó o desplegó.
+
+- [x] Historial que sobrevive a reinicios y versiones con nombre. · 708877c
+- [x] Compartir por enlace local: snapshot de solo lectura con descarga autocontenida. · 708877c
+- [x] Implementar Gemini, OpenRouter y endpoints compatibles OpenAI/Anthropic con claves privadas. · 708877c; contratos locales, validación real pendiente
+- [x] CLI headless: `jav -i in.jav -o out.jav -p "…"` y exportación de imagen para CI. · 708877c
+- [x] Extensión para VS Code / Cursor: tres hosts Mac, dev/VSIX. · 708877c
+- [x] Implementar empaquetado Windows/Linux/macOS Intel, conservando ARM. · 708877c; solo ARM verificado nativamente
+- [x] MCP: `jav_redo` y `jav_import_document`, schemas y guardas de permisos. · 708877c
+- [x] Virtualizar capas/lienzo y medir documentos grandes; exportaciones 50k y regresiones documentadas. · 708877c
+
+### Validaciones externas pendientes (fuera del cierre local autorizado)
+
+- [ ] Validar Gemini, OpenRouter y los adaptadores OpenAI/Anthropic con proveedores reales y credenciales disponibles.
+- [ ] Verificar artefactos Windows nativamente: arranque, persistencia, exportación y lanzamiento de agente.
+- [ ] Verificar artefactos Linux nativamente con el mismo flujo.
+- [ ] Verificar macOS Intel nativamente; Rosetta no sustituye esta prueba.
 
 ---
 

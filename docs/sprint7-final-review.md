@@ -1,6 +1,6 @@
 # Sprint 7: revisión final del integrador
 
-Revisión de Astra sobre el árbol local `sprint7-plataforma`, sin commits. Se integra la revisión independiente
+Revisión de Astra sobre el árbol local `sprint7-plataforma`, luego confirmado en `708877c`. Se integra la revisión independiente
 `sprint7-review.md`, su relectura `sprint7-review-recheck.md`, las correcciones posteriores y evidencia observada.
 No es un recibo CE multipersona ni una certificación de plataformas/proveedores no disponibles.
 
@@ -33,5 +33,6 @@ Suite integrada final: 3713/3713, sin omitidas; typecheck limpio. Smoke MCP, exp
 CLI autónomo con Claude real, artefacto ARM y tres hosts IDE aportan evidencia de integración. Los informes por
 área detallan qué se ejecutó por WS, CDP, proceso real, fixture o con llavero simulado.
 
-**Implementación local verificada; cierre global no aprobado.** Faltan validaciones reales de los nuevos proveedores
-API y de Windows/Linux/macOS Intel. Son requisitos del usuario, por lo que no se hizo commit ni se integró a master.
+**Implementación local verificada; cierre local autorizado por el usuario el 7 de noviembre de 2026.** Faltan
+validaciones reales de los nuevos proveedores API y de Windows/Linux/macOS Intel. El usuario las dejó como pendientes
+documentados y autorizó los commits y la integración local; no se afirma que esas pruebas externas hayan pasado.
