@@ -6,7 +6,6 @@ import { toHex } from "../../lib/color.ts";
 import { activePage } from "../../lib/doc.ts";
 import { colorVariableName, mergeSwatches, pageColors, pageFonts, replaceColorOps, type PageSwatch } from "../../lib/pageStyles.ts";
 import { sendOps, showError } from "../../services/net.ts";
-import { screenshot } from "../../services/screenshot.ts";
 import { clearPageGuides } from "../../state/canvasAidsActions.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Field, Section, Switch, TextInput } from "../../ui/fields.tsx";
@@ -210,7 +209,10 @@ function ExportSection({ page, docName }: { page: JavPage; docName: string }) {
   const empty = page.children.length === 0;
   const png = async () => {
     setBusy(true);
+    const docId = useEditor.getState().docId;
     try {
+      const { screenshot } = await import("../../services/screenshot.ts");
+      if (useEditor.getState().docId !== docId) throw new Error("El documento cambió antes de la captura.");
       const shot = await screenshot({ page: page.id, scale: 2 });
       const a = document.createElement("a");
       a.href = `data:image/png;base64,${shot.data}`;

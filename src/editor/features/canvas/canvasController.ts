@@ -5,6 +5,7 @@ import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { activePage, isLocked, pageRoots } from "../../lib/doc.ts";
 import { nodeEl, type ScreenRect } from "../../lib/dom.ts";
+import { modelBox } from "./cullModel.ts";
 import { useEditor } from "../../state/store.ts";
 import { pixelRound } from "./cameraModel.ts";
 import type { Drag, Point, TransformDrag } from "./canvasDrag.ts";
@@ -70,8 +71,13 @@ export function snapContext(ctl: CanvasCtl, doc: JavDocument, ids: string[]): Sn
   if (parents.size !== 1) return { targets: guides, peers: [] };
   const parentId = [...parents][0];
   const siblings = (parentId ? containerChildren(doc, parentId) : pageRoots(doc, state.pageId)).filter((s) => !ids.includes(s.id) && s.visible !== false);
-  const measured = siblings.map((s) => ({ s, el: nodeEl(s.id) })).filter((x): x is { s: (typeof siblings)[number]; el: HTMLElement } => !!x.el);
-  const rects = measured.map((x) => ctl.worldRectOf(x.el));
+  // Raíces desmontadas por el culling (fuera de la vista): su caja exacta del modelo, si la hay; si no, no imantan.
+  const measured = siblings.flatMap((s) => {
+    const el = nodeEl(s.id);
+    const r = el ? ctl.worldRectOf(el) : parentId ? null : modelBox(s);
+    return r ? [{ s, r }] : [];
+  });
+  const rects = measured.map((x) => x.r);
   const parentEl = parentId ? nodeEl(parentId) : null;
   const own = snapTargetsFrom(parentEl ? [...rects, ctl.worldRectOf(parentEl)] : rects);
   // Espaciado: solo hermanos que cuentan (ni ocultos ni bloqueados).

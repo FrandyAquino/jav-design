@@ -301,3 +301,55 @@ export function parseUsage(raw: unknown): ThreadUsage | undefined {
   const empty = !out.bySession && !out.costBySession && !out.context && !out.inputTokens && !out.cachedTokens && !out.outputTokens;
   return empty ? undefined : out;
 }
+
+/**
+ * Uso de **una** llamada a un proveedor por API (Sprint 7 · R3), ya normalizado por su adaptador a partir de lo que
+ * el proveedor informó: `input` sin caché, `cached` leída/escrita y `output` (con razonamiento si lo cuenta aparte).
+ * Cada campo ausente en la respuesta llega como null y no se inventa; si no hay ninguno, el adaptador no emite uso.
+ */
+export interface ApiCallUsage {
+  input: number | null;
+  cached: number | null;
+  output: number | null;
+  /** Coste que informó el proveedor (OpenRouter `usage.cost`), nunca calculado aquí. */
+  costUsd?: number;
+}
+
+/**
+ * Suma una llamada de un proveedor por API a su sesión (`session`: id de la conversación de ese rol). A diferencia de
+ * los CLI, cada llamada informa solo lo suyo, así que se **suma**. El contexto = entrada + caché + salida de la última
+ * llamada (lo que el proveedor procesó y devolvió), con la ventana que indicó la persona en el perfil (`window`), si la
+ * hay. Sin ningún número válido, devuelve `usage` intacto (el uso queda desconocido).
+ */
+export function applyApiUsage(
+  usage: ThreadUsage | undefined,
+  call: ApiCallUsage,
+  role: AgentRole,
+  opts: { session?: string; model?: string; window?: number } = {},
+): ThreadUsage | undefined {
+  const input = num(call.input);
+  const cached = num(call.cached);
+  const output = num(call.output);
+  const cost = num(call.costUsd);
+  if (input === null && cached === null && output === null && cost === null) return usage;
+  const next = copy(usage);
+  const key = sessionKey(opts.session);
+  if (input !== null || cached !== null || output !== null) {
+    const s = slot(next, key);
+    if (s) {
+      s.input += input ?? 0;
+      s.cached += cached ?? 0;
+      s.output += output ?? 0;
+    }
+    next.context = { tokens: (input ?? 0) + (cached ?? 0) + (output ?? 0), role };
+    if (opts.model) next.context.model = opts.model.slice(0, 80);
+    const window = num(opts.window);
+    if (window) next.context.window = window;
+  }
+  if (cost !== null) {
+    next.costBySession ??= {};
+    const had = Object.hasOwn(next.costBySession, key);
+    if (had || Object.keys(next.costBySession).length < MAX_USAGE_SESSIONS) next.costBySession[key] = Math.round(((had ? next.costBySession[key]! : 0) + cost) * 1e9) / 1e9;
+  }
+  return sumSessions(next);
+}

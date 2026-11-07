@@ -23,11 +23,21 @@ import { ASSET_SETTINGS_FIELDS, type AssetSettingsView } from "../../core/assets
 import { AssetSettingsError, SETTINGS_SAVE_FAILED, type LiveAssetSettings } from "../assets/settings.ts";
 import type { WebRpc } from "../api/webRpc.ts";
 import { DOCUMENT_ERRORS, DocumentActionError, type DocumentRpc } from "../api/documentRpc.ts";
+import { handleVersionRequest, type VersionsRpc } from "../api/versionsRpc.ts";
+import { handleShareRequest, type ShareRpc } from "../api/shareRpc.ts";
+import { SHARE_ERRORS } from "../../core/export/share.ts";
+import { handleApiProviderMessage } from "../agents/api/editorMessages.ts";
+import type { ProfileStore } from "../agents/api/profileStore.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
 
 /** Mensajes que el editor manda por WebSocket. */
 export type EditorMessage =
+  | { type: "share:request"; ref: string; action: unknown; id: unknown; shareId?: unknown }
+  | { type: "agent:apiProviders"; ref: string }
+  | { type: "agent:apiProviderSave"; ref: string; profile: unknown }
+  | { type: "agent:apiProviderRemove"; ref: string; id: string }
+  | { type: "history:request"; ref: string; action: unknown; id: unknown; versionId?: unknown; name?: unknown; revision?: unknown; warningId?: unknown }
   | { type: "doc:subscribe"; protocol: number }
   | { type: "doc:resync" }
   | { type: "open"; id: string }
@@ -158,6 +168,9 @@ interface Deps {
   assetSettings?: Pick<LiveAssetSettings, "view" | "update">;
   /** Renombrar, duplicar y borrar documentos (Sprint 6). Sin él, `doc:rename|duplicate|delete` responden «no disponible». */
   documents?: Pick<DocumentRpc, "rename" | "duplicate" | "remove">;
+  versions?: VersionsRpc;
+  share?: ShareRpc;
+  apiProfiles?: Pick<ProfileStore, "list" | "save" | "remove">;
 }
 
 /** Lo que el WS usa del RPC de assets (nunca su objeto `http`). */
@@ -577,12 +590,31 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share }: Deps) {
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
 
   return async function handle(ws: WebSocket, msg: EditorMessage) {
     switch (msg.type) {
+      case "share:request": {
+        const body = share
+          ? await handleShareRequest(share, { action: msg.action, id: msg.id, shareId: msg.shareId })
+          : { ok: false, error: SHARE_ERRORS.unavailable };
+        ws.send(JSON.stringify({ type: "share:result", ref: refOf(msg.ref), ...body }));
+        return;
+      }
+      case "agent:apiProviders":
+      case "agent:apiProviderSave":
+      case "agent:apiProviderRemove":
+        ws.send(JSON.stringify(await handleApiProviderMessage(msg as unknown as Record<string, unknown>, apiProfiles)));
+        return;
+      case "history:request": {
+        const body = versions
+          ? await handleVersionRequest(versions, { action: msg.action, id: msg.id, versionId: msg.versionId, name: msg.name, revision: msg.revision, warningId: msg.warningId })
+          : { ok: false, error: "El historial no está disponible en este servidor." };
+        ws.send(JSON.stringify({ type: "history:result", ref: refOf(msg.ref), ...body }));
+        return;
+      }
       case "assets:status":
       case "assets:generate":
       case "assets:stockSearch":

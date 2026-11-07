@@ -3,7 +3,7 @@ import { activePage } from "../lib/doc.ts";
 import { pageOf } from "../../core/model/pages.ts";
 import { EXPORT_MIME } from "../../core/model/types.ts";
 import { showError } from "../services/net.ts";
-import { screenshot } from "../services/screenshot.ts";
+import type { screenshot } from "../services/screenshot.ts";
 import { slidesOf } from "../lib/slides.ts";
 import {
   captureFormat,
@@ -72,11 +72,16 @@ function warn(messages: string[]) {
 const CAPTURE_TIMEOUT_MS = 60_000;
 
 function capture(req: Parameters<typeof screenshot>[0]): ReturnType<typeof screenshot> {
+  const docId = useEditor.getState().docId;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("la captura tardó más de 60 s; prueba con menos escala o una capa más pequeña")), CAPTURE_TIMEOUT_MS);
   });
-  return Promise.race([screenshot(req), timeout]).finally(() => clearTimeout(timer));
+  const rendering = import("../services/screenshot.ts").then(({ screenshot }) => {
+    if (useEditor.getState().docId !== docId) throw new Error("El documento cambió antes de la captura.");
+    return screenshot(req);
+  });
+  return Promise.race([rendering, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Una exportación a la vez (las capturas grandes no van en paralelo), para el Inspector y para el menú. */

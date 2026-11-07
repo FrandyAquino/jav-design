@@ -11,6 +11,7 @@ import type { Zone } from "../../core/agents/zones.ts";
 import {
   MAX_QUEUE,
   MAX_REVIEW_ROUNDS,
+  API_PROVIDER,
   PROVIDERS,
   PICKABLE_ROLES,
   parseAgentNames,
@@ -23,7 +24,11 @@ import {
 } from "../../core/agents/chat.ts";
 import { ASSET_SECRET_ENV } from "../assets/providers.ts";
 import { ATTACHMENT_MIME } from "../storage/attachments.ts";
-import { buildClaudeArgs, buildCodexArgs, findBinary, type McpLaunch, type TurnArgsInput } from "./cli.ts";
+import { destinationLabel, profileUsable } from "../../core/agents/apiProfiles.ts";
+import { applyApiEvent, newApiApplyState } from "./api/apply.ts";
+import { API_TEXT, ApiTurnError, type ApiRuntime, type ApiTurnInput } from "./api/runtime.ts";
+import { buildApiTurn, buildClaudeArgs, buildCodexArgs, findBinary, type McpLaunch, type TurnArgsInput } from "./cli.ts";
+import { killProcessTree, processGroupOptions, resolveLaunch, systemLaunchEnv, type Launch } from "./process.ts";
 import * as groups from "./groupThreads.ts";
 import { assertGroupRoom, createNameReservations, judgeSettings } from "./groupThreads.ts";
 import { createGroupTurns, type GroupTurns } from "./groupTurns.ts";
@@ -49,6 +54,7 @@ import {
 } from "./queue.ts";
 import { approvedPlanPrompt, criticTurnPrompt, fixTurnPrompt, markPlanReady, reviewPlan, reviewStep, type ReviewPlan } from "./reviewChain.ts";
 import { push, streamApplier, type Json } from "./transcript.ts";
+import { documentsAllowedOf as documentsAllowedFor } from "./documentAccess.ts";
 import {
   assertInstalled,
   assertPromptSize,
@@ -94,8 +100,17 @@ interface RunOptions {
 export function agentProcessEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { ELECTRON_RUN_AS_NODE: _runAsNode, JAV_INSTANCE_ID: _instance, ...env } = source;
   for (const k of ASSET_SECRET_ENV) delete env[k];
+  for (const k of FOREIGN_SECRET_ENV) delete env[k];
   return env;
 }
+
+/**
+ * Claves de proveedores que ni Claude Code ni Codex usan para autenticarse (Sprint 7 · R3): fuera del entorno de sus
+ * procesos, porque la shell de solo lectura de Codex puede leerlo. `ANTHROPIC_API_KEY` y `OPENAI_API_KEY` se
+ * conservan a propósito: son la forma de iniciar sesión de esos CLI con clave. Las claves de los perfiles por API
+ * nunca están en el entorno (viven en el archivo privado).
+ */
+export const FOREIGN_SECRET_ENV = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "OPENROUTER_API_KEY"] as const;
 
 /** Borra las claves de assets del entorno (en el sitio). `main.ts` lo llama justo después de `readAssetConfig`. */
 export function scrubSecretEnv(env: NodeJS.ProcessEnv): void {
@@ -117,7 +132,12 @@ export interface AgentRunnerOptions {
   skills?: SkillReader;
   /** Punto de control por encargo (`CheckpointRecorder`, D7). Sin él, los hilos no llevan `checkpoints`. */
   checkpoints?: CheckpointHooks;
+  /** Proveedores por API (Sprint 7 · R3, `createApiRuntime`). Sin él, el proveedor `api` no está disponible. */
+  api?: ApiRuntime;
 }
+
+/** Agrupa los trozos de texto de un turno por API antes de difundir el hilo. */
+const API_TEXT_THROTTLE_MS = 120;
 
 export class AgentRunner extends EventEmitter {
   threads = new Map<string, Thread>();
@@ -126,6 +146,8 @@ export class AgentRunner extends EventEmitter {
   /** Rol del turno en curso por hilo (spec 034 · D12: `assetsAllowedOf` mira el turno, no el hilo). */
   private turnRoles = new Map<string, AgentRole>();
   private procs = new Map<string, ChildProcess>();
+  /** Turnos por API en curso (Sprint 7 · R3): cancelar = abortar (corta la red y cierra el MCP del turno). */
+  private apiTurns = new Map<string, AbortController>();
   private plans = new Map<string, ReviewPlan>();
   /** Parada pedida para el turno en curso; la consume el cierre del proceso o, entre turnos de la cadena, `turn`. */
   private stopped = new Set<string>();
@@ -150,7 +172,12 @@ export class AgentRunner extends EventEmitter {
   constructor(dataDir: string, private opts: AgentRunnerOptions) {
     super();
     this.file = join(dataDir, ".agents.json");
-    this.bins = { claude: findBinary("claude"), codex: findBinary("codex"), ...opts.bins };
+    this.bins = {
+      claude: opts.bins?.claude !== undefined ? opts.bins.claude : findBinary("claude"),
+      codex: opts.bins?.codex !== undefined ? opts.bins.codex : findBinary("codex"),
+      // No es un binario: marca que hay runtime de API (los perfiles se resuelven en cada envío).
+      api: opts.api ? "api" : null,
+    };
     this.inputs = createTurnAttachments(opts.attachments);
     this.groupTurns = createGroupTurns({
       threads: this.threads,
@@ -160,7 +187,7 @@ export class AgentRunner extends EventEmitter {
       names: this.names,
       newThreadId: () => this.newThreadId(),
       setPlan: (id, plan) => this.setPlan(id, plan),
-      hasProcess: (id) => this.procs.has(id),
+      hasProcess: (id) => this.alive(id),
       startNewThread: (thread, name, role, message, images) => this.startNewThread(thread, name, role, message, images),
       turn: (thread, role, message) => this.turn(thread, role, message),
     });
@@ -182,7 +209,12 @@ export class AgentRunner extends EventEmitter {
   }
 
   providers(): ProviderInfo[] {
-    return PROVIDERS.map((p) => ({ ...p, available: !!this.bins[p.id] }));
+    const cli = PROVIDERS.map((p) => ({ ...p, available: !!this.bins[p.id] }));
+    if (!this.opts.api) return cli;
+    // Los modelos del proveedor por API son los perfiles (nombre y destino; nunca la clave).
+    const profiles = this.opts.api.profiles();
+    const models = profiles.map((p) => ({ id: p.id, label: p.label, hint: `${p.model} · ${destinationLabel(p.destination)}`, ...(profileUsable(p) ? {} : { needsKey: true as const }) }));
+    return [...cli, { ...API_PROVIDER, models, available: profiles.some(profileUsable) }];
   }
 
   list(): ChatThread[] {
@@ -206,7 +238,7 @@ export class AgentRunner extends EventEmitter {
     if (!prompt && !requested.length && skillName === undefined) throw new Error("escribe un mensaje");
     assertPromptSize(prompt);
     const provider = installedProvider(this.bins, input.provider);
-    const parsed = parseSettings(provider.id, input.settings, input.model);
+    const parsed = this.resolveApiModel(provider.id, parseSettings(provider.id, input.settings, input.model));
     // Los roles antiguos (UI/UX) los envía un editor sin actualizar: hoy los cubre el Diseñador.
     let thread = input.threadId ? this.threads.get(input.threadId) : undefined;
     if (input.threadId && !thread) throw new Error("la conversación ya no existe");
@@ -322,6 +354,24 @@ export class AgentRunner extends EventEmitter {
     }
   }
 
+  /** Proveedor por API: "" = el primer perfil utilizable; un perfil que ya no existe es un error claro. */
+  private resolveApiModel(provider: AgentProvider, settings: AgentSettings): AgentSettings {
+    if (provider !== "api") return settings;
+    const id = this.opts.api?.resolveProfileId(settings.model);
+    if (!id) throw new Error(settings.model ? API_TEXT.missingProfile : API_TEXT.noProfiles);
+    return { ...settings, model: id };
+  }
+
+  /** Borra las conversaciones por API de un hilo que se quita (a mano o podado). */
+  private forgetApi(thread: ChatThread) {
+    if (thread.provider === "api") this.opts.api?.forget(Object.values(thread.sessions).filter((s): s is string => typeof s === "string"));
+  }
+
+  /** Hay un proceso de CLI o un turno por API en curso. */
+  private alive(threadId: string): boolean {
+    return this.procs.has(threadId) || this.apiTurns.has(threadId);
+  }
+
   /** Primer turno de un agente en paralelo (spec 021 · D6): ver `groupTurns.ts`. */
   async sendGrouped(input: SendInput, group: ThreadGroup, agentName: string, brief: string): Promise<ChatThread> {
     return this.groupTurns.sendGrouped(input, group, agentName, brief);
@@ -340,7 +390,7 @@ export class AgentRunner extends EventEmitter {
     try {
       await this.turn(thread, role, message, false, images);
     } catch (err) {
-      if (!this.procs.has(thread.id) && this.threads.get(thread.id) === thread) {
+      if (!this.alive(thread.id) && this.threads.get(thread.id) === thread) {
         this.threads.delete(thread.id);
         this.plans.delete(thread.id);
         this.planning.delete(thread.id);
@@ -384,6 +434,10 @@ export class AgentRunner extends EventEmitter {
   /** true si la firma es de un agente del chat: no puede lanzar agentes. */
   isChatAgent(agent: string): boolean {
     return groups.isChatAgent(this.threads.values(), agent);
+  }
+
+  documentsAllowedOf(agent: string): boolean {
+    return documentsAllowedFor(this.threads.values(), (id) => this.turnOf(id), agent);
   }
 
   /** true si la firma es de un Crítico de variantes: el RPC le rechaza toda mutación (spec 019 · V6). */
@@ -508,14 +562,15 @@ export class AgentRunner extends EventEmitter {
 
   /** Mata el grupo de procesos del turno; false si no hay proceso (protegido para las pruebas). */
   protected kill(threadId: string): boolean {
+    const api = this.apiTurns.get(threadId);
+    if (api) {
+      api.abort();
+      return true;
+    }
     const proc = this.procs.get(threadId);
     if (!proc?.pid) return false;
-    try {
-      process.kill(-proc.pid, "SIGTERM");
-    } catch {
-      proc.kill("SIGTERM");
-    }
-    return true;
+    // POSIX: SIGTERM al grupo (agente + MCP). Windows: `taskkill /T /F` del árbol.
+    return killProcessTree(proc.pid, "SIGTERM");
   }
 
   /** Interrumpir con cambio de rumbo (D5): `send` con `delivery: "interrupt"` en ese hilo. */
@@ -573,6 +628,8 @@ export class AgentRunner extends EventEmitter {
     this.interrupting.delete(threadId);
     this.planSkills.delete(threadId);
     this.opts.checkpoints?.forget(threadId);
+    const removed = this.threads.get(threadId);
+    if (removed) this.forgetApi(removed);
     this.threads.delete(threadId);
     this.turnRoles.delete(threadId);
     this.emit("removed", threadId);
@@ -586,7 +643,7 @@ export class AgentRunner extends EventEmitter {
   }
 
   stopAll() {
-    for (const id of this.procs.keys()) this.stop(id);
+    for (const id of [...this.procs.keys(), ...this.apiTurns.keys()]) this.stop(id);
   }
 
   /**
@@ -597,7 +654,6 @@ export class AgentRunner extends EventEmitter {
     if (chain && this.stopped.delete(thread.id)) return this.haltBetweenTurns(thread, role);
     // Un encargo nuevo arranca con el hilo parado: una parada que no llegó a consumirse no es para él.
     if (!chain) this.stopped.delete(thread.id);
-    const bin = this.bins[thread.provider]!;
     const input: TurnArgsInput = {
       settings: this.settingsOf(thread),
       role,
@@ -609,6 +665,28 @@ export class AgentRunner extends EventEmitter {
       mcp: this.opts.mcp,
       port: this.opts.port,
     };
+    if (thread.provider === "api") {
+      const api = buildApiTurn(input);
+      const turn: Omit<ApiTurnInput, "signal"> = {
+        threadId: thread.id,
+        role,
+        profileId: input.settings.model,
+        ...(api.session ? { session: api.session } : {}),
+        system: api.system,
+        prompt,
+        images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })),
+        tools: api.tools,
+        mcpEnv: api.mcpEnv,
+      };
+      if (planning) this.planning.add(thread.id);
+      else this.planning.delete(thread.id);
+      this.turnRoles.set(thread.id, role);
+      thread.status = "running";
+      this.launchApi(thread, role, turn);
+      this.touch(thread);
+      return;
+    }
+    const bin = this.bins[thread.provider]!;
     const { args, stdin } =
       thread.provider === "claude"
         ? buildClaudeArgs({ ...input, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
@@ -652,8 +730,27 @@ export class AgentRunner extends EventEmitter {
   protected launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string) {
     // Un estado por proceso (ids de mensaje ya contados para el uso).
     const apply = streamApplier(thread.provider);
+    // Windows: un `.cmd` de npm se lanza como `node script` (nunca por cmd.exe); si no se puede, error del turno.
+    let command: Launch;
+    try {
+      command = resolveLaunch(bin, args, systemLaunchEnv());
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Asíncrono, como el `error` de un spawn fallido: quien llama termina de preparar el turno antes.
+      setImmediate(() => {
+        push(thread, { kind: "error", text: `no se pudo iniciar ${bin}: ${message}`, role });
+        this.plans.delete(thread.id);
+        this.endTask(thread, true, false);
+      });
+      return;
+    }
     // Sin ELECTRON_RUN_AS_NODE (lo hereda el servidor dentro de la app de escritorio) ni claves de assets (D6).
-    const proc = spawn(bin, args, { cwd: this.workdir, env: agentProcessEnv(process.env), detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    const proc = spawn(command.command, command.args, {
+      cwd: this.workdir,
+      env: agentProcessEnv(process.env),
+      ...processGroupOptions(process.platform),
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     this.procs.set(thread.id, proc);
     proc.stdin.end(stdin);
     let stderr = "";
@@ -682,6 +779,50 @@ export class AgentRunner extends EventEmitter {
       this.procs.delete(thread.id);
       void this.closed(thread, role, code, stderr);
     });
+  }
+
+  /**
+   * Turno por API (protegido: las pruebas pueden sustituirlo). Mismo final que un proceso: `closed` con código 0
+   * (bien) o 1 (error ya escrito en el hilo), así cola, interrupción, crítica y punto de control no cambian.
+   */
+  protected launchApi(thread: ChatThread, role: AgentRole, turn: Omit<ApiTurnInput, "signal">) {
+    const runtime = this.opts.api;
+    const ctl = new AbortController();
+    this.apiTurns.set(thread.id, ctl);
+    const state = newApiApplyState();
+    let pending: NodeJS.Timeout | undefined;
+    const flush = () => {
+      clearTimeout(pending);
+      pending = undefined;
+      this.touch(thread);
+    };
+    const current = () => this.apiTurns.get(thread.id) === ctl;
+    const run = runtime
+      ? runtime.run({ ...turn, signal: ctl.signal }, (ev) => {
+          if (!current()) return;
+          if (applyApiEvent(thread, ev, role, state)) pending ??= setTimeout(flush, API_TEXT_THROTTLE_MS);
+          else flush();
+        })
+      : Promise.reject(new Error(API_TEXT.noProfiles));
+    void run
+      .then(
+        () => 0,
+        (err: unknown) => {
+          // Parar no es un error: `closed` escribe «Detenido» (o el separador de la interrupción).
+          if (current() && !ctl.signal.aborted) push(thread, { kind: "error", text: err instanceof Error ? err.message : String(err), role });
+          if (current() && ctl.signal.aborted && err instanceof ApiTurnError && err.persistence) {
+            push(thread, { kind: "status", text: `Aviso: ${err.persistence}`, role });
+          }
+          return 1;
+        },
+      )
+      .then((code) => {
+        if (!current()) return;
+        clearTimeout(pending);
+        if (state.item) applyApiEvent(thread, { type: "message_end" }, role, state);
+        this.apiTurns.delete(thread.id);
+        return this.closed(thread, role, code);
+      });
   }
 
   /**
@@ -734,6 +875,7 @@ export class AgentRunner extends EventEmitter {
    */
   private endTask(thread: ChatThread, failed: boolean, stopped: boolean) {
     this.procs.delete(thread.id);
+    this.apiTurns.delete(thread.id);
     this.stopped.delete(thread.id);
     thread.status = failed ? "error" : "idle";
     this.turnRoles.delete(thread.id);
@@ -816,6 +958,7 @@ export class AgentRunner extends EventEmitter {
       if (t.status === "running" || this.starting.has(t.id)) continue;
       this.threads.delete(t.id);
       this.opts.checkpoints?.forget(t.id);
+      this.forgetApi(t);
     }
     if (old.length) this.scheduleGc();
   }

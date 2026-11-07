@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavNode } from "../../../core/model/types.ts";
 import type { Op } from "../../../core/operations/ops.ts";
+import { withMaterialized } from "../../lib/canvasMount.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { positionWithin } from "../../lib/doc.ts";
 import { sendOps } from "../../services/net.ts";
@@ -45,7 +46,7 @@ export function dropPosition(e: DragEvent<HTMLElement>, node: JavNode): DropPos 
   return t < 0.5 ? "before" : "after";
 }
 
-export function dropLayer(movingId: string, targetId: string, pos: DropPos) {
+export async function dropLayer(movingId: string, targetId: string, pos: DropPos, attempt = 0): Promise<void> {
   const doc = useEditor.getState().doc;
   if (!doc) return;
   // El destino (también `inst/slot` con índice del slot) sale de slotLayers.ts; aquí solo lo que mide el DOM.
@@ -53,10 +54,16 @@ export function dropLayer(movingId: string, targetId: string, pos: DropPos) {
   if (!move) return;
   const ops: Op[] = [move];
   if (pos === "inside" && locate(doc, targetId)?.node.type === "group") {
-    // Un hijo de grupo lleva x/y relativos al grupo: se mide antes de mover para que no salte.
-    const from = nodeEl(movingId);
-    const to = nodeEl(targetId);
-    if (from && to) ops.push({ op: "update", id: movingId, props: positionWithin(from.getBoundingClientRect(), to.getBoundingClientRect(), useEditor.getState().camera.zoom) });
+    // Un hijo de grupo lleva x/y relativos al grupo: se mide antes de mover para que no salte. Origen y grupo
+    // pueden estar fuera de la vista y desmontados en el lienzo: se montan solo para medir.
+    const props = await withMaterialized({ ids: [movingId, targetId] }, () => {
+      const from = nodeEl(movingId);
+      const to = nodeEl(targetId);
+      return from && to ? positionWithin(from.getBoundingClientRect(), to.getBoundingClientRect(), useEditor.getState().camera.zoom) : null;
+    });
+    // Mientras se medía pudo cambiar el documento: el movimiento se recalcula sobre el actual.
+    if (useEditor.getState().doc !== doc) return attempt < 3 ? dropLayer(movingId, targetId, pos, attempt + 1) : undefined;
+    if (props) ops.push({ op: "update", id: movingId, props });
   }
   sendOps(ops, "Mover capa");
 }

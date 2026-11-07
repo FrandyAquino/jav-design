@@ -5,6 +5,9 @@ documents/*.jav
 !documents/.gitkeep
 documents/.agents.json*
 documents/.jav-state.json
+documents/.jav-history/
+documents/.agents-api/
+documents/.jav-shares/
 .factory/
 build/
 release/

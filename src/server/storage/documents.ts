@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { slugify } from "../../core/model/id.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
@@ -11,6 +12,23 @@ import { applyVariablesPatch, type ThemeAxisInput } from "../../core/model/theme
 import { KITS, kitById, kitDocument } from "../../core/library/kits.ts";
 import { blankDocument, starterDocument } from "../../core/library/starter.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
+import {
+  DEFAULT_VERSION_LIMITS,
+  HISTORY_MAX_BYTES,
+  HISTORY_STEP_LIMIT,
+  HistoryError,
+  MAX_HISTORY_WARNINGS,
+  VERSION_ERRORS,
+  autoVersionName,
+  planVersionAdd,
+  versionNameProblem,
+  type HistoryView,
+  type HistoryWarningKind,
+  type VersionInfo,
+  type VersionLimits,
+} from "../../core/model/history.ts";
+import { HistoryFiles, sha256, statSig, writeFileDurable, type FileIdentity, type Observed } from "./historyFiles.ts";
+import type { HistoryEntryRecord, HistoryIndex, VersionRecord, WarningRecord } from "./historyIndex.ts";
 
 export interface Activity {
   id: number;
@@ -67,7 +85,7 @@ export interface DocFileInfo {
 const libraryInfoOf = (doc: JavDocument): Pick<DocInfo, "library"> =>
   doc.library ? { library: { id: doc.library.id, name: doc.library.name } } : {};
 
-const HISTORY_LIMIT = 100;
+const HISTORY_LIMIT = HISTORY_STEP_LIMIT;
 const READ_CACHE_LIMIT = 8;
 /** Spec 032 · S2: `list()` no lee un `.jav` mayor que esto (mismo tope que `MAX_LIBRARY_FILE_BYTES`). */
 export const MAX_DOCUMENT_FILE_BYTES = 50 * 1024 * 1024;
@@ -82,13 +100,99 @@ interface SavedState {
   pages: Map<string, string>;
 }
 
+/** Opciones de composición (solo `main.ts` y pruebas); por defecto, el comportamiento de siempre. */
+export interface DocStoreOptions {
+  /**
+   * Carpeta que contiene `.jav-history/` (por defecto, la de documentos). La sesión del IDE la saca de su carpeta
+   * temporal a una privada y duradera por documento del usuario, así versiones y deshacer sobreviven al cerrar.
+   */
+  historyParent?: string;
+  /**
+   * El `.jav` de la carpeta es una copia que el host escribe en cada arranque y su contenido manda (sesión IDE):
+   * abrir nunca lo sustituye por `head`. Un índice pendiente con el archivo = `prevHead` es un cambio externo (no un
+   * corte) y un archivo dañado no se abre (no se recupera en silencio la última versión buena).
+   */
+  hostCopy?: boolean;
+  /** Traza de guardados (diagnóstico de la sesión IDE): huellas cortas y tamaños de pila, nunca contenido ni rutas. */
+  trace?: (line: string) => void;
+}
+
+/**
+ * Sprint 7 · un paso de deshacer/rehacer. En memoria lleva el documento (instantánea inmutable, con estructura
+ * compartida); tras un reinicio solo la huella de su instantánea en disco, y el documento se carga al necesitarlo
+ * (precarga asíncrona del próximo paso; lectura síncrona si aún no llegó, para que deshacer siga siendo síncrono).
+ * `summary`/`agent`/`at` son los del commit que salió de este estado.
+ */
+interface HistoryEntry {
+  doc?: JavDocument;
+  hash?: string;
+  bytes?: number;
+  agent: string;
+  summary: string;
+  at: string;
+  loading?: Promise<void>;
+  /** No cupo en el tope de bytes: solo vive en esta sesión. */
+  memoryOnly?: boolean;
+}
+
+/** Lo que hay en disco del historial de un documento (lo último escrito o leído). */
+interface PersistedHistory {
+  /** Huella del texto que hay ahora en `<id>.jav` (`null` si no se sabe). */
+  head: HistoryIndex["head"] | null;
+  versions: VersionRecord[];
+  warnings: WarningRecord[];
+  /** Instantáneas presentes: huella → bytes comprimidos. */
+  snaps: Map<string, number>;
+  /** Huella y firma (`lstat`) de lo que hay en `<id>.jav` según lo último que leímos o escribimos. */
+  file: FileIdentity | null;
+}
+
+/** Historial ya preparado (instantáneas + índice) a falta de publicar el `.jav` y cerrar la transacción. */
+interface PreparedHistory {
+  p: PersistedHistory;
+  index: HistoryIndex;
+  snaps: Map<string, number>;
+  /** Identidad del `.jav` que se espera sustituir (`null`: documento nuevo o archivo desconocido). */
+  expected: FileIdentity | null;
+  /** El `.jav` tiene que cambiar (si no, el índice ya se escribió cerrado). */
+  publishing: boolean;
+}
+
+interface HistoryDraft {
+  versions: VersionRecord[];
+  warnings: WarningRecord[];
+}
+
+/** Cambio de versiones/avisos que se aplica en la misma escritura que el estado actual (`head` = su instantánea). */
+type HistoryMutation = (draft: HistoryDraft, head: { hash: string; bytes: number }) => void;
+
+/** Texto canónico de un documento en disco (el mismo que siempre). */
+const docText = (doc: JavDocument) => JSON.stringify(doc, null, 2) + "\n";
+const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+const randomId = (prefix: string) => prefix + [...randomBytes(12)].map((b) => ALPHABET[b % 36]).join("");
+const SYSTEM = "Jav Design";
+const EXTERNAL_SUMMARY = "Cambio externo al archivo";
+
 export class DocStore extends EventEmitter {
   private docs = new Map<string, JavDocument>();
   private loading = new Map<string, Promise<JavDocument>>();
   private metadata = new Map<string, { signature: string; info: DocInfo }>();
   private allocatedIds = new Set<string>();
-  private undoStack = new Map<string, JavDocument[]>();
-  private redoStack = new Map<string, JavDocument[]>();
+  private undoStack = new Map<string, HistoryEntry[]>();
+  private redoStack = new Map<string, HistoryEntry[]>();
+  /** Sprint 7 · archivos del historial (`.jav-history/`). */
+  private history: HistoryFiles;
+  private persisted = new Map<string, PersistedHistory>();
+  /** Documentos nuevos (crear, importar, duplicar): su primera escritura empieza un historial vacío. */
+  private freshHistory = new Set<string>();
+  /** Huella de la instantánea en disco de un documento ya visto (evita volver a serializarlo). */
+  private knownHash = new WeakMap<JavDocument, string>();
+  /** Contador por documento que sube con cada cambio del estado actual: marca de `headRevision`. */
+  private revisions = new Map<string, number>();
+  private readonly epoch = randomBytes(4).toString("hex");
+  /** Topes del historial y de las versiones (configurables en pruebas). */
+  historyMaxBytes = HISTORY_MAX_BYTES;
+  versionLimits: VersionLimits = { ...DEFAULT_VERSION_LIMITS };
   private saveTimers = new Map<string, NodeJS.Timeout>();
   private writes = new Map<string, Promise<void>>();
   private dirty = new Set<string>();
@@ -114,14 +218,26 @@ export class DocStore extends EventEmitter {
   selection: string[] = [];
   activity: Activity[] = [];
 
-  constructor(public dir: string) {
+  private readonly hostCopy: boolean;
+  private readonly trace: ((line: string) => void) | null;
+
+  constructor(
+    public dir: string,
+    options: DocStoreOptions = {},
+  ) {
     super();
+    this.history = new HistoryFiles(options.historyParent ?? dir, () => this.maxFileBytes);
+    this.hostCopy = options.hostCopy === true;
+    this.trace = options.trace ?? null;
   }
 
   async init() {
     await mkdir(this.dir, { recursive: true });
     let ids = await this.fileIds();
+    // Historial de documentos que ya no existen (un borrado cortado): fuera, para que un id reutilizado no lo herede.
+    await this.history.sweep(new Set(ids)).catch((err) => console.error("[jav] no se pudo limpiar el historial:", err));
     if (ids.length === 0) {
+      this.freshHistory.add("jav-starter");
       await this.write("jav-starter", starterDocument());
       ids = ["jav-starter"];
     }
@@ -227,7 +343,10 @@ export class DocStore extends EventEmitter {
         out.push(copyInfo(entry));
       } catch {
         this.metadata.delete(id);
-        // Invalid/deleted documents are omitted, as in the original listing.
+        // Invalid/deleted documents are omitted, as in the original listing, salvo que el historial tenga la última
+        // versión buena (al abrirlo se recupera, con aviso).
+        const recoverable = await this.recoverableInfo(id).catch(() => null);
+        if (recoverable && !this.removing.has(id)) out.push(recoverable);
       }
     }
     return out;
@@ -262,14 +381,14 @@ export class DocStore extends EventEmitter {
     const raw = await this.readRegularText(id, maxBytes);
     // Borrado (o borrándose) mientras se leía: ni se devuelve ni se retiene (no lo resucita una mutación posterior).
     if (raw === null || this.isStale(id, generation)) return null;
-    // Otro `get` pudo cargarlo mientras tanto: manda el de memoria.
-    if (this.docs.has(id)) return this.get(id);
-    const doc = this.parseDocument(id, raw);
-    if (retain) {
-      this.docs.set(id, doc);
-      this.evictReadCache();
+    // Otro `get` pudo cargarlo mientras tanto: manda el de memoria. Retener = abrirlo de verdad con su historial
+    // (nunca un documento en memoria sin sus pasos guardados); la lectura de arriba no cuenta como carga, así que un
+    // borrado no la espera.
+    if (this.docs.has(id) || retain) {
+      const doc = await this.get(id).catch(() => null);
+      return doc && !this.isStale(id, generation) ? doc : null;
     }
-    return doc;
+    return this.parseDocument(id, raw);
   }
 
   private generationOf(id: string): number {
@@ -291,8 +410,14 @@ export class DocStore extends EventEmitter {
     }
     const pending = this.loading.get(id);
     if (pending) return pending;
-    const load = this.readDocument(id).then((doc) => {
+    const generation = this.generationOf(id);
+    const load = this.loadDocument(id).then(({ doc, dirty }) => {
+      if (this.isStale(id, generation)) throw new Error(`el documento "${id}" se está borrando`);
       this.docs.set(id, doc);
+      this.bumpRevision(id);
+      this.trace?.(`[jav] abrir ${id} ${this.headRevision(id)} deshacer ${this.undoStack.get(id)?.length ?? 0} rehacer ${this.redoStack.get(id)?.length ?? 0}${dirty ? " (por guardar)" : ""}`);
+      if (dirty) this.scheduleSave(id);
+      this.prefetch(id);
       this.evictReadCache();
       return doc;
     });
@@ -343,7 +468,7 @@ export class DocStore extends EventEmitter {
   }
 
   /** JSON → documento validado (reparando valores inválidos, con aviso en la actividad). Lanza si no se puede abrir. */
-  private parseDocument(id: string, raw: string): JavDocument {
+  private parseDocument(id: string, raw: string, quiet = false): JavDocument {
     let doc: JavDocument;
     try {
       // Un .jav puede venir de fuera (descargado, compartido): pasa por las mismas reglas que las ops.
@@ -356,7 +481,7 @@ export class DocStore extends EventEmitter {
         dropped = repairDocument(parsed);
         doc = validateDocument(parsed, `${id}.jav`);
       }
-      if (dropped.length) {
+      if (dropped.length && !quiet) {
         this.log({
           agent: "Jav Design",
           summary: `Se descartaron ${dropped.length} valores no válidos al abrir: ${dropped.slice(0, 5).join(", ")}${dropped.length > 5 ? "…" : ""}`,
@@ -409,6 +534,7 @@ export class DocStore extends EventEmitter {
     for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
     // Se reserva el id antes de escribir: dos importaciones a la vez no pueden elegir el mismo.
     this.allocatedIds.add(id);
+    this.freshHistory.add(id);
     this.docs.set(id, parsed);
     try {
       await this.write(id, parsed);
@@ -470,6 +596,7 @@ export class DocStore extends EventEmitter {
       throw new Error("el documento es demasiado grande para duplicarlo");
     }
     const id = await this.allocateId(copy.name);
+    this.freshHistory.add(id);
     this.docs.set(id, copy);
     try {
       await this.write(id, copy);
@@ -518,6 +645,8 @@ export class DocStore extends EventEmitter {
       if (id === this.active) throw new Error("no se puede borrar el documento activo; abre otro antes");
       beforeUnlink?.();
       await unlink(file);
+      // Después del documento (y con las escrituras ya drenadas): si esto falla, `init` lo limpia al arrancar.
+      await this.history.removeAll(id).catch((err) => console.error(`[jav] no se pudo borrar el historial de ${id}:`, err));
     } catch (err) {
       this.removing.delete(id);
       // Sin borrar: lo que quedó sin guardar vuelve a su reloj.
@@ -530,6 +659,9 @@ export class DocStore extends EventEmitter {
     this.metadata.delete(id);
     this.undoStack.delete(id);
     this.redoStack.delete(id);
+    this.persisted.delete(id);
+    this.freshHistory.delete(id);
+    this.revisions.delete(id);
     this.dirty.delete(id);
     this.allocatedIds.add(id);
     this.generations.set(id, this.generationOf(id) + 1);
@@ -551,6 +683,7 @@ export class DocStore extends EventEmitter {
     for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
     const doc = template === "blank" ? blankDocument(name) : template === "starter" ? starterDocument(name) : kitDocument(template, name);
     this.allocatedIds.add(id);
+    this.freshHistory.add(id);
     this.docs.set(id, doc);
     try { await this.write(id, doc); }
     catch (err) { this.docs.delete(id); this.allocatedIds.delete(id); throw err; }
@@ -587,7 +720,7 @@ export class DocStore extends EventEmitter {
   /** Síncrono a propósito: `commitIf` depende de que nada se intercale entre leer y sustituir. */
   private apply(id: string, prev: JavDocument, next: JavDocument, info: CommitInfo) {
     const undo = this.undoStack.get(id) ?? [];
-    undo.push(prev);
+    undo.push({ doc: prev, hash: this.knownHash.get(prev), agent: info.agent, summary: info.summary, at: new Date().toISOString() });
     if (undo.length > HISTORY_LIMIT) undo.shift();
     this.undoStack.set(id, undo);
     this.redoStack.set(id, []);
@@ -615,25 +748,45 @@ export class DocStore extends EventEmitter {
     return this.travel(id, this.redoStack, this.undoStack, agent, "Rehacer");
   }
 
+  /**
+   * Síncrono (como siempre): el paso de destino ya está en memoria o precargado; si no, se lee del disco en el acto.
+   * Un paso guardado que no se puede leer se salta con aviso (`step-lost`).
+   */
   private travel(
     id: string,
-    from: Map<string, JavDocument[]>,
-    to: Map<string, JavDocument[]>,
+    from: Map<string, HistoryEntry[]>,
+    to: Map<string, HistoryEntry[]>,
     agent: string,
     label: string,
   ): boolean {
     if (this.removing.has(id)) return false;
     const stack = from.get(id);
     const current = this.docs.get(id);
-    if (!stack?.length || !current) return false;
-    const target = stack.pop()!;
-    const other = to.get(id) ?? [];
-    other.push(current);
-    to.set(id, other);
-    this.replace(id, target);
-    this.log({ agent, summary: label, nodeIds: [], docId: id });
-    this.emitCommitted({ docId: id, prev: current, next: target, agent, summary: label, via: label === "Deshacer" ? "undo" : "redo" });
-    return true;
+    if (!current) return false;
+    let lost = false;
+    while (stack?.length) {
+      const entry = stack.pop()!;
+      const target = this.entryDoc(id, entry);
+      if (!target) {
+        lost = true;
+        continue;
+      }
+      if (lost) this.addWarning(id, "step-lost");
+      const other = to.get(id) ?? [];
+      other.push({ doc: current, hash: this.knownHash.get(current), agent: entry.agent, summary: entry.summary, at: entry.at });
+      to.set(id, other);
+      this.replace(id, target);
+      this.trace?.(`[jav] ${label.toLowerCase()} ${id} ${this.headRevision(id)} deshacer ${this.undoStack.get(id)?.length ?? 0} rehacer ${this.redoStack.get(id)?.length ?? 0}`);
+      this.log({ agent, summary: label, nodeIds: [], docId: id });
+      this.emitCommitted({ docId: id, prev: current, next: target, agent, summary: label, via: label === "Deshacer" ? "undo" : "redo" });
+      this.prefetch(id);
+      return true;
+    }
+    if (lost) {
+      this.addWarning(id, "step-lost");
+      this.scheduleSave(id);
+    }
+    return false;
   }
 
   /**
@@ -661,6 +814,7 @@ export class DocStore extends EventEmitter {
     const prev = this.docs.get(id);
     const prevPage = prev ? this.activePage(id) : "";
     this.docs.set(id, doc);
+    this.bumpRevision(id);
     let moved: string | null = null;
     if (prev && prevPage && !pageById(doc, prevPage)) {
       moved = neighborPage(prev, doc, prevPage);
@@ -692,17 +846,40 @@ export class DocStore extends EventEmitter {
     );
   }
 
-  private write(id: string, doc: JavDocument): Promise<void> {
+  /**
+   * Guarda el documento y su historial, en serie por documento (también los guardados de cierre y las acciones de
+   * versiones). Orden (lo que hace consistente un corte en cualquier punto): instantáneas que falten → índice
+   * (`head` = huella del texto que se va a escribir, `prevHead` = la que hay) → archivo del documento. Si el
+   * historial no se puede escribir, el documento se guarda igual (los datos primero) y al abrirlo se verá como un
+   * cambio externo (con aviso). Con `mutate` (versiones), un fallo del historial sí rechaza y no escribe nada más.
+   */
+  private write(id: string, doc: JavDocument, mutate?: HistoryMutation): Promise<void> {
     // Un id que se está borrando no admite guardados nuevos: los ya encolados se drenan antes de `unlink`.
     if (this.removing.has(id)) return Promise.reject(new Error(`el documento "${id}" se está borrando`));
-    // Serialize writes to the same temporary file, including shutdown flushes.
     const write = (this.writes.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
-      const file = this.path(id);
-      const tmp = `${file}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify(doc, null, 2) + "\n");
-      await rename(tmp, file);
+      if (this.removing.has(id)) throw new Error(`el documento "${id}" se está borrando`);
+      // Lo más reciente (síncrono: estado actual y pilas son coherentes entre sí en este instante).
+      const head = this.docs.get(id) ?? doc;
+      const revision = this.headRevision(id);
+      const undo = [...(this.undoStack.get(id) ?? [])];
+      const redo = [...(this.redoStack.get(id) ?? [])];
+      const text = docText(head);
+      const hash = sha256(text);
+      this.knownHash.set(head, hash);
+      this.trace?.(`[jav] guardar ${id} ${revision} ${hash.slice(0, 8)} deshacer ${undo.length} rehacer ${redo.length}`);
+      let tx: PreparedHistory | null = null;
+      try {
+        tx = await this.persistHistory(id, head, text, hash, undo, redo, mutate);
+      } catch (err) {
+        if (mutate) throw err;
+        console.error(`[jav] no se pudo guardar el historial de ${id}:`, err);
+      }
+      await this.publishDoc(id, text, hash, tx);
       this.metadata.delete(id);
-      if (this.docs.get(id) === doc) this.dirty.delete(id);
+      // Deshacer puede volver a la misma instancia mientras se escribe, pero con otras pilas/cursor.
+      const same = this.docs.get(id) === head && this.headRevision(id) === revision;
+      if (same) this.dirty.delete(id);
+      this.trace?.(`[jav] guardado ${id} ${revision} ${tx ? (tx.index.pending ? "pendiente" : "cerrado") : "sin historial"}${same ? "" : ` (ya hay ${this.headRevision(id)})`}`);
     });
     this.writes.set(id, write);
     void write.finally(() => {
@@ -712,11 +889,610 @@ export class DocStore extends EventEmitter {
     return write;
   }
 
+  /**
+   * Publica `<id>.jav` (fase 2 de la transacción) y cierra el índice. La identidad del archivo que se va a sustituir
+   * se comprueba **después** de preparar instantáneas e índice (`HistoryFiles.publish`), no solo al empezar:
+   * - Cambio externo que llegó mientras se preparaba: se conserva como versión automática (con aviso) y se reintenta
+   *   una vez; si vuelve a cambiar, no se sobrescribe (el archivo externo se queda y el guardado falla con error).
+   * - Cambio que cae en el hueco final sobre el mismo inodo: el inodo apartado se conserva como versión.
+   * - Sin historial (`tx` nulo) no se puede conservar nada: ante cualquier cambio externo, no se sobrescribe.
+   */
+  private async publishDoc(id: string, text: string, hash: string, tx: PreparedHistory | null): Promise<void> {
+    const p = this.persisted.get(id);
+    let expected: FileIdentity | null;
+    if (tx) {
+      if (!tx.publishing) return;
+      expected = tx.expected;
+    } else {
+      const external = p ? await this.externalChange(id, p) : null;
+      if (external?.valid) throw new Error(`"${id}.jav" cambió fuera de Jav y el historial no se pudo guardar; no se sobrescribe`);
+      expected = external ? { hash: external.hash, sig: external.sig } : p?.file ?? null;
+      if (expected?.hash === hash) return;
+    }
+    for (let attempt = 0; ; attempt++) {
+      const out = await this.history.publish(id, this.path(id), text, expected, this.maxFileBytes);
+      if (out.kind === "published") {
+        if (p) p.file = out.sig ? { hash, sig: out.sig } : null;
+        let keptDisplaced = !out.displaced;
+        if (out.displaced) keptDisplaced = await this.keepDisplaced(id, tx, out.displaced);
+        const closed = tx ? await this.closeTransaction(id, tx) : true;
+        if (out.displaced && keptDisplaced && closed) await this.history.dropHold(out.displaced.hold);
+        return;
+      }
+      const current = out.current;
+      if (!tx || attempt > 0 || !current.raw || !current.hash || !current.sig) {
+        if (tx) this.emit("history", id);
+        throw new Error(`"${id}.jav" cambió fuera de Jav mientras se guardaba; no se sobrescribe`);
+      }
+      await this.preserveExternal(id, tx, current.raw.toString("utf8"), current.hash);
+      expected = { hash: current.hash, sig: current.sig };
+      tx.index = { ...tx.index, ...(current.hash !== hash ? { prevHead: current.hash, pending: true as const } : {}), versions: tx.p.versions, warnings: tx.p.warnings };
+      await this.history.writeIndex(id, tx.index);
+      tx.p.file = expected;
+      this.emit("history", id);
+      if (current.hash === hash) {
+        await this.closeTransaction(id, tx);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Conserva un `.jav` ajeno antes de que deje de estar en disco: válido → instantánea + versión automática + aviso
+   * `external` (si no cabe en el tope de versiones, copia en `damaged/`); dañado → copia en `damaged/`. Actualiza el
+   * borrador en memoria (`p.versions`/`p.warnings`); el índice lo escribe quien llama.
+   */
+  private async preserveExternal(id: string, tx: PreparedHistory, raw: string, hash: string): Promise<void> {
+    let valid = true;
+    try {
+      this.parseDocument(id, raw, true);
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      await this.history.keepDamaged(id, raw);
+      return;
+    }
+    const versions = [...tx.p.versions];
+    const warnings = [...tx.p.warnings];
+    if (!versions.some((v) => v.hash === hash)) {
+      const bytes = await this.history.putSnapshot(id, hash, raw, tx.snaps);
+      const plan = planVersionAdd(versions, { kind: "auto", bytes }, this.versionLimits);
+      if (plan.ok) {
+        const kept = versions.filter((v) => !plan.evict.includes(v.id));
+        kept.push({ id: randomId("v-"), name: "Cambio externo sin guardar en Jav", kind: "auto", createdAt: new Date().toISOString(), agent: SYSTEM, hash, bytes });
+        versions.splice(0, versions.length, ...kept);
+      } else {
+        await this.history.keepDamaged(id, raw);
+      }
+    }
+    pushWarning(warnings, "external");
+    tx.p.versions = versions;
+    tx.p.warnings = warnings;
+  }
+
+  /** Inodo desplazado en el hueco final: se conserva. `false` si no se pudo (la copia `.hold` se queda en disco). */
+  private async keepDisplaced(id: string, tx: PreparedHistory | null, displaced: Observed): Promise<boolean> {
+    try {
+      if (!displaced.raw || !displaced.hash) return false;
+      if (tx) await this.preserveExternal(id, tx, displaced.raw.toString("utf8"), displaced.hash);
+      else await this.history.keepDamaged(id, displaced.raw);
+      return true;
+    } catch (err) {
+      console.error(`[jav] no se pudo conservar un cambio externo de ${id}; queda apartado en el historial:`, err);
+      return false;
+    }
+  }
+
+  /**
+   * Fase final: índice sin `pending` ni `prevHead` (con las versiones que se hayan añadido al publicar). Desde aquí,
+   * un archivo igual al anterior es un cambio externo, no un corte. Si falla, el `.jav` ya está bien escrito y el
+   * índice sigue pendiente (se cierra en el siguiente guardado).
+   */
+  private async closeTransaction(id: string, tx: PreparedHistory): Promise<boolean> {
+    const { pending: _pending, prevHead: _prevHead, ...rest } = tx.index;
+    const closed: HistoryIndex = { ...rest, versions: tx.p.versions, warnings: tx.p.warnings };
+    try {
+      await this.history.writeIndex(id, closed);
+      tx.index = closed;
+      this.emit("history", id);
+      return true;
+    } catch (err) {
+      console.error(`[jav] no se pudo cerrar el historial de ${id}:`, err);
+      return false;
+    }
+  }
+
+  /** Firma barata del archivo (`lstat`): si no cambia, el contenido tampoco (no hace falta leerlo). */
+  private async fileSig(id: string): Promise<string | null> {
+    const info = await lstat(this.path(id)).catch(() => null);
+    return info?.isFile() ? statSig(info) : null;
+  }
+
+  private async persistHistory(
+    id: string,
+    head: JavDocument,
+    text: string,
+    hash: string,
+    undo: HistoryEntry[],
+    redo: HistoryEntry[],
+    mutate?: HistoryMutation,
+  ): Promise<PreparedHistory> {
+    const fresh = this.freshHistory.has(id);
+    if (fresh) await this.history.removeAll(id);
+    let p = this.persisted.get(id);
+    if (fresh || !p) {
+      const read = fresh ? { kind: "none" as const } : await this.history.readIndex(id);
+      p = { head: read.kind === "ok" ? read.index.head : null, versions: read.kind === "ok" ? read.index.versions : [], warnings: read.kind === "ok" ? read.index.warnings : [], snaps: new Map(), file: null };
+      this.persisted.set(id, p);
+    }
+    await this.history.ensure(id);
+    if (!p.snaps.size) p.snaps = await this.history.snapshots(id);
+    const snaps = p.snaps;
+
+    // Cambio externo desde lo último que escribimos o leímos: se conserva como versión automática antes de pisarlo
+    // (dañado: una copia en `damaged/`). Es lo que se espera encontrar al publicar; se vuelve a comprobar entonces.
+    const external = await this.externalChange(id, p);
+    const draft: HistoryDraft = { versions: [...p.versions], warnings: [...p.warnings] };
+    if (external?.valid) {
+      const bytes = await this.history.putSnapshot(id, external.hash, external.text, snaps);
+      const plan = planVersionAdd(draft.versions, { kind: "auto", bytes }, this.versionLimits);
+      if (plan.ok) {
+        draft.versions = draft.versions.filter((v) => !plan.evict.includes(v.id));
+        draft.versions.push({ id: randomId("v-"), name: "Cambio externo sin guardar en Jav", kind: "auto", createdAt: new Date().toISOString(), agent: SYSTEM, hash: external.hash, bytes });
+      } else {
+        await this.history.keepDamaged(id, external.text);
+      }
+      pushWarning(draft.warnings, "external");
+    } else if (external) {
+      await this.history.keepDamaged(id, external.text);
+    }
+    const expected: FileIdentity | null = external ? { hash: external.hash, sig: external.sig } : p.file;
+    const publishing = expected?.hash !== hash;
+
+    const headBytes = await this.history.putSnapshot(id, hash, text, snaps);
+    const kept = await this.persistSteps(id, undo, redo, snaps);
+    mutate?.(draft, { hash, bytes: headBytes });
+
+    // Fase 1: índice pendiente con lo que hay ahora en el archivo (tras conservar un cambio externo, ese cambio).
+    // Si el archivo ya es `head`, no hay nada que publicar y el índice se escribe cerrado.
+    const prevHead = expected?.hash;
+    const index: HistoryIndex = {
+      format: "jav-history",
+      version: 1,
+      docId: id,
+      head: { hash, bytes: headBytes, name: head.name.slice(0, 200), updatedAt: (head.meta?.updatedAt ?? "").slice(0, 40) },
+      ...(publishing ? { pending: true as const, ...(prevHead ? { prevHead } : {}) } : {}),
+      undo: kept.undo,
+      redo: kept.redo,
+      versions: draft.versions,
+      warnings: draft.warnings,
+    };
+    await this.history.writeIndex(id, index);
+    this.freshHistory.delete(id);
+    p.versions = draft.versions;
+    p.warnings = draft.warnings;
+    p.head = index.head;
+    // Instantáneas que ya nadie usa (ni el índice escrito ni lo que hay ahora en memoria).
+    const used = new Set<string>([hash, ...index.undo.map((e) => e.hash), ...index.redo.map((e) => e.hash), ...index.versions.map((v) => v.hash)]);
+    for (const e of [...(this.undoStack.get(id) ?? []), ...(this.redoStack.get(id) ?? [])]) if (e.hash && !e.memoryOnly) used.add(e.hash);
+    const live = this.docs.get(id);
+    const liveHash = live && this.knownHash.get(live);
+    if (liveHash) used.add(liveHash);
+    for (const old of [...snaps.keys()]) {
+      if (used.has(old)) continue;
+      snaps.delete(old);
+      await this.history.removeSnapshot(id, old);
+    }
+    this.emit("history", id);
+    return { p, index, snaps, expected, publishing };
+  }
+
+  /**
+   * Instantáneas de los pasos, de los más cercanos al estado actual a los más lejanos (alternando deshacer y
+   * rehacer), hasta el tope de bytes. Un paso que ya no cabe y los que quedan más lejos en su pila pasan a ser
+   * solo de memoria: siguen deshaciéndose en esta sesión, pero no sobreviven a un reinicio (y no se vuelven a
+   * serializar en cada guardado).
+   */
+  private async persistSteps(id: string, undo: HistoryEntry[], redo: HistoryEntry[], snaps: Map<string, number>) {
+    const counted = new Map<string, number>();
+    let total = 0;
+    const out = { undo: [] as HistoryEntryRecord[], redo: [] as HistoryEntryRecord[] };
+    const open = { undo: true, redo: true };
+    /** Pasos que solo existían en disco y ya no caben: no pueden quedarse en memoria sin su instantánea. */
+    const dropped = new Set<HistoryEntry>();
+    const demote = (side: "undo" | "redo", entry: HistoryEntry) => {
+      open[side] = false;
+      entry.memoryOnly = true;
+      if (entry.doc) entry.hash = undefined;
+      else dropped.add(entry);
+    };
+    for (let i = 0; i < Math.max(undo.length, redo.length); i++) {
+      for (const side of ["undo", "redo"] as const) {
+        const stack = side === "undo" ? undo : redo;
+        const entry = stack[stack.length - 1 - i];
+        if (!entry) continue;
+        if (!open[side] || entry.memoryOnly) {
+          demote(side, entry);
+          continue;
+        }
+        let entryHash = entry.hash && snaps.has(entry.hash) ? entry.hash : undefined;
+        let text: string | undefined;
+        if (!entryHash) {
+          const known = entry.doc && this.knownHash.get(entry.doc);
+          if (known && snaps.has(known)) entryHash = known;
+          else if (entry.doc) {
+            text = docText(entry.doc);
+            entryHash = sha256(text);
+          }
+        }
+        if (!entryHash) {
+          // Solo huella y su instantánea ya no está: paso perdido.
+          demote(side, entry);
+          continue;
+        }
+        // Comprimir es lo que da el tamaño real; si no cabe, su instantánea se recoge al final (nadie la usa).
+        const bytes = text !== undefined ? await this.history.putSnapshot(id, entryHash, text, snaps) : snaps.get(entryHash)!;
+        const size = counted.has(entryHash) ? 0 : bytes;
+        if (total + size > this.historyMaxBytes) {
+          demote(side, entry);
+          continue;
+        }
+        if (!counted.has(entryHash)) {
+          counted.set(entryHash, bytes);
+          total += bytes;
+        }
+        entry.hash = entryHash;
+        entry.bytes = bytes;
+        if (entry.doc) this.knownHash.set(entry.doc, entryHash);
+        out[side].unshift({ hash: entryHash, bytes, agent: entry.agent.slice(0, 200), summary: entry.summary.slice(0, 500), at: entry.at.slice(0, 40) });
+      }
+    }
+    if (dropped.size) {
+      for (const map of [this.undoStack, this.redoStack]) {
+        const stack = map.get(id);
+        if (stack) map.set(id, stack.filter((e) => !dropped.has(e)));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Texto, huella y firma del archivo si cambió fuera de Jav desde lo último que leímos o escribimos (`valid`: es un
+   * documento que se puede abrir); si no, `null`. Sin referencia (documento nuevo) no hay nada que comparar.
+   */
+  private async externalChange(id: string, p: PersistedHistory): Promise<{ text: string; hash: string; sig: string; valid: boolean } | null> {
+    if (!p.file) return null;
+    const sig = await this.fileSig(id);
+    if (sig === null || sig === p.file.sig) return null;
+    const raw = await this.readRegularText(id, this.maxFileBytes);
+    if (raw === null) return null;
+    const hash = sha256(raw);
+    if (hash === p.file.hash) {
+      p.file = { hash, sig };
+      return null;
+    }
+    let valid = true;
+    try {
+      this.parseDocument(id, raw, true);
+    } catch {
+      // Dañado: no es una edición que conservar como versión; se aparta una copia y se sustituye.
+      valid = false;
+    }
+    return { text: raw, hash, sig, valid };
+  }
+
+  /** Documento y revisión del mismo instante, incluso frente a commits que no toman el candado del RPC. */
+  async getVersioned(id: string): Promise<{ doc: JavDocument; revision: string }> {
+    await this.get(id);
+    const doc = this.docs.get(id);
+    if (!doc || this.removing.has(id)) throw new Error("el documento ya no está disponible");
+    return { doc, revision: this.headRevision(id) };
+  }
+
+  /**
+   * Abre un documento con su historial. Casos (índice = `.jav-history/<id>/index.json`):
+   * - Sin índice: el archivo tal cual, sin pasos (lanza si está dañado, como siempre).
+   * - Índice dañado: se aparta, aviso `history-reset`, y se sigue como sin índice.
+   * - Archivo = `head`: pasos y cursor de rehacer como se dejaron.
+   * - Índice pendiente y archivo = `prevHead`: el proceso cayó entre el índice y el documento; manda `head`.
+   *   Con el índice cerrado (o de formato anterior), ese archivo es un cambio externo (restaurado desde fuera).
+   * - Copias `.hold` que dejó una publicación cortada: si traen un estado desconocido, se conservan como versión.
+   * - Archivo distinto y válido: cambio externo. Se conserva, deshacer vuelve a `head` y se avisa.
+   * - Archivo dañado: se aparta una copia y se abre `head` (la última versión buena), con aviso `recovered`.
+   */
+  private async loadDocument(id: string): Promise<{ doc: JavDocument; dirty: boolean }> {
+    const sig = await this.fileSig(id);
+    const raw = await this.readRegularText(id, this.maxFileBytes);
+    if (raw === null) throw new Error(`el documento "${id}" no existe o no es un archivo regular de tamaño permitido; usa jav_list_documents`);
+    let read = await this.history.readIndex(id).catch(() => ({ kind: "corrupt" as const }));
+    const warnings: HistoryWarningKind[] = [];
+    if (read.kind === "corrupt") {
+      await this.history.setAside(id).catch((err) => console.error(`[jav] no se pudo apartar el historial de ${id}:`, err));
+      warnings.push("history-reset");
+      read = { kind: "none" };
+    }
+    const fileHash = sha256(raw);
+    const file = sig ? { hash: fileHash, sig } : null;
+    const fromIndex = (e: HistoryEntryRecord): HistoryEntry => ({ hash: e.hash, bytes: e.bytes, agent: e.agent, summary: e.summary, at: e.at });
+    if (read.kind === "none") {
+      const doc = this.parseDocument(id, raw);
+      const p: PersistedHistory = { head: { hash: fileHash, bytes: Buffer.byteLength(raw), name: doc.name, updatedAt: doc.meta?.updatedAt ?? "" }, versions: [], warnings: [], snaps: new Map(), file };
+      for (const w of warnings) pushWarning(p.warnings, w);
+      this.persisted.set(id, p);
+      this.undoStack.set(id, []);
+      this.redoStack.set(id, []);
+      // Con aviso, el índice nuevo se escribe ya (el aviso sobrevive a otro reinicio).
+      return { doc, dirty: warnings.length > 0 };
+    }
+    const index = read.index;
+    await this.history.cleanTemps(id).catch(() => {});
+    const p: PersistedHistory = { head: index.head, versions: index.versions, warnings: [...index.warnings], snaps: new Map(), file };
+    let undo = index.undo.map(fromIndex);
+    let redo = index.redo.map(fromIndex);
+    let doc: JavDocument;
+    let dirty = false;
+    const fromHead = async (): Promise<JavDocument | null> => {
+      try {
+        const doc = this.parseDocument(id, await this.history.readSnapshot(id, index.head.hash), true);
+        this.knownHash.set(doc, index.head.hash);
+        return doc;
+      } catch {
+        return null;
+      }
+    };
+    // Solo una transacción pendiente (fase 1 escrita, fase 2 sin cerrar) explica un archivo igual a `prevHead`.
+    // Con copia del host, el archivo es lo que tiene el usuario: nunca se interpreta como corte.
+    const interrupted = !this.hostCopy && fileHash !== index.head.hash && index.pending === true && index.prevHead === fileHash ? await fromHead() : null;
+    if (fileHash === index.head.hash) {
+      doc = this.parseDocument(id, raw);
+    } else if (interrupted) {
+      doc = interrupted;
+      dirty = true;
+    } else {
+      let parsed: JavDocument | null = null;
+      try {
+        parsed = this.parseDocument(id, raw);
+      } catch (err) {
+        // Copia del host dañada: falla como sin historial; el IDE no debe abrir otro contenido como si fuera el suyo.
+        if (this.hostCopy) throw err;
+        parsed = null;
+      }
+      if (parsed && this.hostCopy && sha256(docText(parsed)) === index.head.hash) {
+        // Copia del host con otros bytes (formato, finales de línea) pero el mismo documento: no es un cambio.
+        doc = parsed;
+      } else if (parsed) {
+        doc = parsed;
+        undo = [...undo, { hash: index.head.hash, bytes: index.head.bytes, agent: SYSTEM, summary: EXTERNAL_SUMMARY, at: new Date().toISOString() }].slice(-HISTORY_LIMIT);
+        redo = [];
+        pushWarning(p.warnings, "external");
+        p.head = { hash: fileHash, bytes: Buffer.byteLength(raw), name: doc.name, updatedAt: doc.meta?.updatedAt ?? "" };
+        dirty = true;
+      } else {
+        const good = await fromHead();
+        if (!good) throw new Error(`"${id}.jav" no se puede abrir y el historial no tiene una versión buena`);
+        await this.history.keepDamaged(id, raw);
+        doc = good;
+        pushWarning(p.warnings, "recovered");
+        this.log({ agent: SYSTEM, summary: `«${good.name}» estaba dañado; se abrió la última versión buena del historial`, nodeIds: [], docId: id });
+        // El archivo dañado (ya apartado) se reescribe con la versión buena.
+        dirty = true;
+      }
+    }
+    for (const w of warnings) pushWarning(p.warnings, w);
+    if (warnings.length) dirty = true;
+    this.persisted.set(id, p);
+    this.undoStack.set(id, undo);
+    this.redoStack.set(id, redo);
+    if (await this.adoptHolds(id, index, p, fileHash)) dirty = true;
+    return { doc, dirty };
+  }
+
+  /**
+   * Copias `.hold` de una publicación cortada: lo conocido (archivo, `head`, `prevHead`, versiones) se borra; un
+   * estado válido desconocido (un cambio externo desplazado) pasa a versión automática con aviso, y el índice se
+   * reescribe antes de borrar la copia. Un fallo deja la copia en disco (se reintenta al volver a abrir).
+   */
+  private async adoptHolds(id: string, index: HistoryIndex, p: PersistedHistory, fileHash: string): Promise<boolean> {
+    const holds = await this.history.holds(id).catch(() => [] as string[]);
+    if (!holds.length) return false;
+    let changed = false;
+    try {
+      p.snaps = await this.history.snapshots(id);
+      const tx: PreparedHistory = { p, index, snaps: p.snaps, expected: p.file, publishing: false };
+      const done: string[] = [];
+      for (const hold of holds) {
+        const seen = await this.history.readHold(hold, this.maxFileBytes);
+        if (!seen.raw || !seen.hash) continue;
+        const known = seen.hash === fileHash || seen.hash === index.head.hash || seen.hash === index.prevHead || p.versions.some((v) => v.hash === seen.hash);
+        if (!known) {
+          await this.preserveExternal(id, tx, seen.raw.toString("utf8"), seen.hash);
+          changed = true;
+        }
+        done.push(hold);
+      }
+      if (changed) await this.history.writeIndex(id, { ...index, versions: p.versions, warnings: p.warnings });
+      for (const hold of done) await this.history.dropHold(hold);
+    } catch (err) {
+      console.error(`[jav] no se pudieron revisar las copias apartadas de ${id}:`, err);
+    }
+    return changed;
+  }
+
+  /** Spec: un documento cuyo archivo está dañado pero tiene historial con una versión buena se sigue listando. */
+  private async recoverableInfo(id: string): Promise<DocInfo | null> {
+    const info = await this.fileInfo(id);
+    if (!info?.regular || info.size > this.maxFileBytes) return null;
+    const read = await this.history.readIndex(id);
+    if (read.kind !== "ok") return null;
+    return { id, name: read.index.head.name || id, updatedAt: read.index.head.updatedAt };
+  }
+
+  /** Documento de un paso: en memoria, o leído (síncrono) de su instantánea. `null` si no se puede. */
+  private entryDoc(id: string, entry: HistoryEntry): JavDocument | null {
+    if (entry.doc) return entry.doc;
+    if (!entry.hash) return null;
+    try {
+      const doc = this.parseDocument(id, this.history.readSnapshotSync(id, entry.hash), true);
+      entry.doc = doc;
+      this.knownHash.set(doc, entry.hash);
+      return doc;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Precarga (asíncrona) el próximo paso de deshacer y de rehacer, para que deshacer no lea del disco en el acto. */
+  private prefetch(id: string) {
+    for (const stack of [this.undoStack.get(id), this.redoStack.get(id)]) {
+      const entry = stack?.[stack.length - 1];
+      if (!entry || entry.doc || !entry.hash || entry.loading) continue;
+      const hash = entry.hash;
+      entry.loading = this.history.readSnapshot(id, hash).then(
+        (text) => {
+          if (entry.doc || entry.hash !== hash) return;
+          const doc = this.parseDocument(id, text, true);
+          entry.doc = doc;
+          this.knownHash.set(doc, hash);
+        },
+      ).catch(() => {}).finally(() => { entry.loading = undefined; });
+    }
+  }
+
+  private addWarning(id: string, kind: HistoryWarningKind) {
+    const p = this.persisted.get(id);
+    if (!p) return;
+    pushWarning(p.warnings, kind);
+    this.emit("history", id);
+  }
+
+  private bumpRevision(id: string) {
+    this.revisions.set(id, (this.revisions.get(id) ?? 0) + 1);
+  }
+
+  /**
+   * Marca opaca del estado actual del documento (cambia con cada commit, deshacer, rehacer o recarga, y entre
+   * procesos). Restaurar la exige igual: una edición intermedia hace que la petición se rechace por antigua.
+   */
+  headRevision(id: string): string {
+    return `${this.epoch}-${this.revisions.get(id) ?? 0}`;
+  }
+
+  /** Lista de pasos, versiones y avisos para el editor (sin contenido de documentos). */
+  async historyView(id: string): Promise<HistoryView> {
+    await this.get(id);
+    const p = this.persisted.get(id);
+    const step = (e: HistoryEntry) => ({ summary: e.summary, agent: e.agent, at: e.at });
+    return {
+      docId: id,
+      revision: this.headRevision(id),
+      undo: [...(this.undoStack.get(id) ?? [])].reverse().map(step),
+      redo: [...(this.redoStack.get(id) ?? [])].reverse().map(step),
+      versions: (p?.versions ?? []).map(versionInfo).sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)),
+      warnings: (p?.warnings ?? []).map((w) => ({ ...w })),
+      limits: { steps: HISTORY_LIMIT, manual: this.versionLimits.manual, auto: this.versionLimits.auto, versionBytes: this.versionLimits.bytes },
+    };
+  }
+
+  /** Ejecuta una acción de versiones en la cola de escrituras del documento (con el estado actual como `head`). */
+  private async versionWrite(id: string, mutate: HistoryMutation): Promise<void> {
+    const doc = await this.get(id);
+    clearTimeout(this.saveTimers.get(id));
+    this.saveTimers.delete(id);
+    await this.write(id, doc, mutate);
+  }
+
+  /** Guarda el estado actual como versión con nombre (manual). Nunca desaloja otra: al tope, error. */
+  async createVersion(id: string, rawName: string, agent: string): Promise<VersionInfo> {
+    const problem = versionNameProblem(rawName);
+    if (problem) throw new HistoryError(problem);
+    const name = rawName.trim();
+    let created: VersionRecord | null = null;
+    await this.versionWrite(id, (draft, head) => {
+      const plan = planVersionAdd(draft.versions, { kind: "manual", bytes: head.bytes }, this.versionLimits);
+      if (!plan.ok) throw new HistoryError(plan.error);
+      created = { id: randomId("v-"), name, kind: "manual", createdAt: new Date().toISOString(), agent: agent.slice(0, 200), hash: head.hash, bytes: head.bytes };
+      draft.versions.push(created);
+    });
+    return versionInfo(created!);
+  }
+
+  async renameVersion(id: string, versionId: string, rawName: string): Promise<VersionInfo> {
+    const problem = versionNameProblem(rawName);
+    if (problem) throw new HistoryError(problem);
+    const name = rawName.trim();
+    let renamed: VersionRecord | null = null;
+    await this.versionWrite(id, (draft) => {
+      const i = draft.versions.findIndex((v) => v.id === versionId);
+      if (i < 0) throw new HistoryError(VERSION_ERRORS.missing);
+      renamed = { ...draft.versions[i]!, name };
+      draft.versions[i] = renamed;
+    });
+    return versionInfo(renamed!);
+  }
+
+  async deleteVersion(id: string, versionId: string): Promise<void> {
+    await this.versionWrite(id, (draft) => {
+      const before = draft.versions.length;
+      draft.versions = draft.versions.filter((v) => v.id !== versionId);
+      if (draft.versions.length === before) throw new HistoryError(VERSION_ERRORS.missing);
+    });
+  }
+
+  /** Quita un aviso de recuperación (la persona lo leyó). */
+  async dismissWarning(id: string, warningId: string): Promise<void> {
+    await this.versionWrite(id, (draft) => {
+      draft.warnings = draft.warnings.filter((w) => w.id !== warningId);
+    });
+  }
+
+  /**
+   * Restaura una versión entera como **un** commit deshacible. Quien llama debe tener el candado del documento.
+   * 1. `expectedRevision` debe ser la actual (si no, `stale`: hubo ediciones desde que la persona lo vio).
+   * 2. Lee y valida la versión antes de tocar nada.
+   * 3. Guarda **en disco** el estado actual como versión automática («Antes de restaurar…»); si falla, no restaura.
+   *    La versión que se restaura no se desaloja para hacer sitio.
+   * 4. Vuelve a comprobar la revisión y aplica en el mismo tick (como `commitIf`).
+   */
+  async restoreVersion(id: string, versionId: string, expectedRevision: string, agent: string): Promise<{ revision: string; backup: VersionInfo }> {
+    await this.get(id);
+    if (this.headRevision(id) !== expectedRevision) throw new HistoryError(VERSION_ERRORS.stale);
+    const record = this.persisted.get(id)?.versions.find((v) => v.id === versionId);
+    if (!record) throw new HistoryError(VERSION_ERRORS.missing);
+    let restored: JavDocument;
+    try {
+      restored = this.parseDocument(id, await this.history.readSnapshot(id, record.hash), true);
+    } catch {
+      throw new HistoryError(VERSION_ERRORS.unreadable);
+    }
+    this.knownHash.set(restored, record.hash);
+    const current = this.docs.get(id);
+    let backup: VersionRecord | null = null;
+    try {
+      await this.versionWrite(id, (draft, head) => {
+        const plan = planVersionAdd(draft.versions, { kind: "auto", bytes: head.bytes }, this.versionLimits, versionId);
+        if (!plan.ok) throw new HistoryError(VERSION_ERRORS.backupFailed);
+        draft.versions = draft.versions.filter((v) => !plan.evict.includes(v.id));
+        backup = { id: randomId("v-"), name: autoVersionName(record.name), kind: "auto", createdAt: new Date().toISOString(), agent: SYSTEM, hash: head.hash, bytes: head.bytes };
+        draft.versions.push(backup);
+      });
+    } catch (err) {
+      if (err instanceof HistoryError && err.message !== VERSION_ERRORS.backupFailed) throw err;
+      if (!(err instanceof HistoryError)) console.error(`[jav] copia previa a restaurar en ${id}:`, err);
+      throw new HistoryError(VERSION_ERRORS.backupFailed);
+    }
+    const now = this.docs.get(id);
+    if (!now || now !== current || this.headRevision(id) !== expectedRevision) throw new HistoryError(VERSION_ERRORS.stale);
+    this.apply(id, now, restored, { agent, summary: `Restaurar versión «${record.name}»`, nodeIds: [] });
+    return { revision: this.headRevision(id), backup: versionInfo(backup!) };
+  }
+
   async flush() {
     // Cada borrado en curso decide antes: si termina no queda nada que guardar; si falla, lo pendiente se guarda aquí.
     await Promise.all([...this.removals.values()].map((r) => r.catch(() => {})));
     for (const timer of this.saveTimers.values()) clearTimeout(timer);
     this.saveTimers.clear();
+    this.trace?.(`[jav] flush: pendientes [${[...this.dirty].join(", ")}], en curso [${[...this.writes.keys()].join(", ")}]`);
     for (const id of this.dirty) {
       const doc = this.docs.get(id);
       if (doc && !this.removing.has(id)) await this.write(id, doc);
@@ -724,6 +1500,14 @@ export class DocStore extends EventEmitter {
     await Promise.all(this.writes.values());
     await this.stateWrite;
   }
+}
+
+const versionInfo = (v: VersionRecord): VersionInfo => ({ id: v.id, name: v.name, kind: v.kind, createdAt: v.createdAt, agent: v.agent, bytes: v.bytes });
+
+/** Añade un aviso (el más reciente al final), sin repetir el mismo tipo seguido y con tope. */
+function pushWarning(list: WarningRecord[], kind: HistoryWarningKind) {
+  list.push({ id: randomId("w-"), kind, at: new Date().toISOString() });
+  while (list.length > MAX_HISTORY_WARNINGS) list.shift();
 }
 
 const copyInfo = (info: DocInfo): DocInfo => (info.library ? { ...info, library: { ...info.library } } : { ...info });

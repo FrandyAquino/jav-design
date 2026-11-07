@@ -58,7 +58,8 @@ app.on('browser-window-created', (_event, win) => {
 require(${JSON.stringify(join(root, "build/desktop/main.cjs"))});
 `);
 const child = spawn(join(root, "node_modules/.bin/electron"), [tmp], {
-  cwd: root, env: { ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: docs, JAV_REUSE: "0" }, stdio: "pipe",
+  // Sin ELECTRON_RUN_AS_NODE heredado (p. ej. una terminal dentro de otra app de Electron): arrancaría como Node.
+  cwd: root, env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "ELECTRON_RUN_AS_NODE")), JAV_PORT: String(port), JAV_DOCS_DIR: docs, JAV_REUSE: "0" }, stdio: "pipe",
 });
 let output = "";
 child.stdout?.on("data", (data) => output += String(data));
@@ -69,7 +70,9 @@ try {
   assert.equal(code, 0, output);
   const report = JSON.parse(await readFile(join(tmp, "result.json"), "utf8"));
   const doc = JSON.parse(await readFile(join(docs, "smoke.jav"), "utf8"));
-  assert.ok(doc.children.some((n: { id: string }) => n.id === "shutdown-save"), "quit must flush the pending mutation");
+  // Documentos v2: los nodos raíz viven en `pages[].children`.
+  const roots: { id: string }[] = doc.pages ? doc.pages.flatMap((p: { children: { id: string }[] }) => p.children) : doc.children;
+  assert.ok(roots.some((n) => n.id === "shutdown-save"), "quit must flush the pending mutation");
   await assert.rejects(fetch(`http://127.0.0.1:${port}/api/health`), "server must exit with Electron");
   console.log(JSON.stringify({ ...report, shutdownSaved: true, serverStopped: true, cspBlockedInlineScript: true }, null, 2));
 } catch (err) {

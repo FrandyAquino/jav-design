@@ -1,4 +1,5 @@
 import type { DragEvent } from "react";
+import { withMaterialized } from "../../lib/canvasMount.ts";
 import { newId } from "../../../core/model/id.ts";
 import { clickTarget, dropTarget, type Rect } from "../../../core/library/catalog.ts";
 import { collectIds } from "../../../core/model/tree.ts";
@@ -59,7 +60,20 @@ export function readLibraryDrag(e: DragEvent): LibraryItem | null {
 }
 
 /** Inserta el elemento con un solo lote de ops y lo selecciona. Con `at` (soltar) usa el punto; sin él, la selección o el centro visible. */
-export function insertLibraryItem(item: LibraryItem, at?: { clientX: number; clientY: number }): void {
+export async function insertLibraryItem(item: LibraryItem, at?: { clientX: number; clientY: number }): Promise<void> {
+  const before = useEditor.getState();
+  try {
+    await withMaterialized({ ids: [...before.selection, ...(item.kind === "component" ? [item.ref] : [])] }, () => {
+      const current = useEditor.getState();
+      if (current.docId !== before.docId || current.pageId !== before.pageId) return;
+      insertMountedLibraryItem(item, at);
+    });
+  } catch (err) {
+    showError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+function insertMountedLibraryItem(item: LibraryItem, at?: { clientX: number; clientY: number }): void {
   try {
     const state = useEditor.getState();
     const doc = state.doc;

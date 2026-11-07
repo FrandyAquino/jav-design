@@ -3,7 +3,15 @@ import type { ThreadGroup } from "./group.ts";
 import type { JudgeLink } from "./variants.ts";
 import type { AgentSettings } from "./settings.ts";
 
-export type AgentProvider = "claude" | "codex";
+/**
+ * `claude`/`codex`: CLIs instalados. `api` (Sprint 7 · R3): un perfil de proveedor por API que configura la persona
+ * (Gemini, OpenRouter, endpoints compatibles con OpenAI o Anthropic); su `settings.model` es el id del perfil.
+ */
+export type AgentProvider = "claude" | "codex" | "api";
+
+/** Proveedores que son un CLI instalado (los únicos que lanzan grupos, el MCP y los que tienen catálogo fijo). */
+export type CliProvider = Exclude<AgentProvider, "api">;
+export const isCliProvider = (p: AgentProvider): p is CliProvider => p !== "api";
 
 /**
  * Rol con que trabaja el agente. El Diseñador construye de punta a punta (UI + UX); el Crítico solo lee
@@ -245,8 +253,12 @@ export interface ProviderInfo {
   /** Nombre con que el agente aparece en el canvas y en la actividad. */
   agentName: string;
   available: boolean;
-  models: { id: string; label: string; hint: string }[];
+  /** `needsKey` (solo `api`): perfil remoto sin clave; se ve pero no se elige. */
+  models: { id: string; label: string; hint: string; needsKey?: true }[];
 }
+
+/** Proveedor por API: sus modelos son los perfiles guardados (los manda el servidor en `providers`). */
+export const API_PROVIDER: Omit<ProviderInfo, "available"> = { id: "api", label: "Proveedores por API", agentName: "API", models: [] };
 
 export const PROVIDERS: Omit<ProviderInfo, "available">[] = [
   {
@@ -289,9 +301,11 @@ export const TOOL_LABELS: Record<string, string> = {
   jav_list_kits: "Kits",
   jav_import_kit: "Importando kit",
   jav_undo: "Deshaciendo",
+  jav_redo: "Rehaciendo",
   jav_list_documents: "Documentos",
   jav_open_document: "Abriendo documento",
   jav_create_document: "Creando documento",
+  jav_import_document: "Importando documento",
 };
 
 /** Etiqueta en español; nunca devuelve un nombre jav_* crudo. */

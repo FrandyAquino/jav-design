@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { MAX_ATTACHMENTS, parseAgentNames, type ChatThread } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { captureForSend, detachTray, releaseTray, restoreTray, setDraft, SELECTION_CAPTURE_MS, useTray, type TrayItem } from "../../services/attachments.ts";
-import { launchAgents, onAgentError, onAgentLaunched, onAgentQueued, queueAction, requestSkills, sendToAgent, type Delivery } from "../../services/net.ts";
+import { launchAgents, onAgentError, onAgentLaunched, onAgentQueued, queueAction, requestSkills, sendToAgent, showError, type Delivery } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { settingsToSend } from "./modes.ts";
@@ -152,12 +152,24 @@ export function useComposerSend(o: {
     pending.current = p;
   };
 
-  const launch = () => {
+  const preparingLaunch = useRef(false);
+  const launch = async () => {
     if (!multi) return;
     group.setShowErrors(true);
-    if (group.blocker) return;
+    if (group.blocker || group.launching || preparingLaunch.current) return;
     const attachments = tray.flatMap((i) => (i.attachment ? [{ id: i.attachment.id, name: i.attachment.name, source: i.attachment.source }] : []));
-    const ref = launchAgents(group.spec(multi, attachments));
+    setLaunching(true);
+    preparingLaunch.current = true;
+    let ref: string;
+    try {
+      ref = launchAgents(await group.spec(multi, attachments));
+    } catch (err) {
+      setLaunching(false);
+      showError(err instanceof Error ? err.message : "No se pudo preparar el grupo.");
+      return;
+    } finally {
+      preparingLaunch.current = false;
+    }
     const sent = detachTray();
     hold({ ref, tray: sent.tray, text, items: sent.items, at: Date.now(), launch: true });
     setLaunching(true);

@@ -12,7 +12,6 @@ import { activePage, isAbsolute, isLocked, pageRoots } from "../lib/doc.ts";
 import { chunkOps, confirmHint, confirmMessage, deletedMessage, deleteOps, needsConfirm, planDeletion, trimName, type DeletionPlan } from "../lib/deletion.ts";
 import { dismissToast, pushToast } from "./toasts.ts";
 import { boundsOf, nodeEl, parentIdOf } from "../lib/dom.ts";
-import { screenshot } from "../services/screenshot.ts";
 import { sendOps, sendOpsPatch, showError } from "../services/net.ts";
 import { clipboardExtras, planPaste, type PastePlan } from "../../core/operations/pastePlan.ts";
 import type { VariableConflictMode } from "../../core/model/types.ts";
@@ -205,9 +204,11 @@ export function renameSelection() {
 }
 
 export async function copyAsPng() {
-  const { selection } = useEditor.getState();
+  const { selection, docId } = useEditor.getState();
   if (selection.length !== 1) return;
   try {
+    const { screenshot } = await import("../services/screenshot.ts");
+    if (useEditor.getState().docId !== docId) throw new Error("El documento cambió antes de la captura.");
     const shot = await screenshot({ id: selection[0]!, scale: 2 });
     const blob = await (await fetch(`data:image/png;base64,${shot.data}`)).blob();
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);

@@ -92,7 +92,7 @@ const list = (threads: Threads): ChatThread[] => (Array.isArray(threads) ? [...t
 /** Token de color de un agente de grupo (D3): el mismo que usa la presencia del canvas. */
 export { groupColorVar };
 
-const providerLabel = (p: AgentProvider) => (p === "claude" ? "Claude" : "Codex");
+const providerLabel = (p: AgentProvider) => (p === "claude" ? "Claude" : p === "codex" ? "Codex" : "API");
 
 /** Modelo con que trabaja el hilo: el de sus últimos ajustes o, en hilos antiguos, el del hilo. */
 const modelOf = (t: ChatThread) => t.settings?.model ?? t.model;

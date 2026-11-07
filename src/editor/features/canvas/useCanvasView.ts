@@ -1,5 +1,6 @@
 import { useCallback, useEffect, type RefObject } from "react";
 import { pageRoots } from "../../lib/doc.ts";
+import { materialize } from "../../lib/canvasMount.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
 import { clampZoom } from "./cameraModel.ts";
@@ -35,18 +36,28 @@ export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
     return { x: p.x * c.zoom + c.x, y: p.y * c.zoom + c.y };
   }, []);
 
-  const fit = useCallback(() => {
+  const fit = useCallback(async () => {
     const vp = viewportRef.current;
     const s = useEditor.getState();
+    const request = s.fitRequest;
     const kids = pageRoots(s.doc, s.pageId);
     const fitTarget = s.fitTarget;
     if (!vp) return;
     // Página vacía: vista por defecto (no se hereda la cámara de la página anterior).
     if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 0.6 });
-    const r = vp.getBoundingClientRect();
     const ids = fitTarget ?? kids.map((n) => n.id);
-    const box = unionRect(ids.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
+    // Las raíces lejanas pueden estar desmontadas (culling): se montan para medirlas y se sueltan después.
+    const release = await materialize(fitTarget ? { ids } : { full: true });
+    let box: WorldRect | null;
+    try {
+      // Mientras se montaba pudo llegar otra petición de encuadre o cambiar de página: gana la última.
+      if (useEditor.getState().fitRequest !== request || useEditor.getState().pageId !== s.pageId) return;
+      box = unionRect(ids.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
+    } finally {
+      release();
+    }
     if (!box) return;
+    const r = vp.getBoundingClientRect();
     const pad = 80;
     // Todo el documento no pasa del 100 %; una selección pequeña puede acercarse más.
     const zoom = clampZoom(Math.min((r.width - pad * 2) / Math.max(box.w, 1), (r.height - pad * 2) / Math.max(box.h, 1), fitTarget ? 4 : 1));
@@ -55,7 +66,7 @@ export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
 
   useEffect(() => {
     if (!fitRequest) return;
-    let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(fit); });
+    let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => void fit()); });
     return () => cancelAnimationFrame(raf);
   }, [fitRequest, fit]);
 

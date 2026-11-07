@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 import {
   ATTACHMENT_ID,
   MAX_ATTACHMENTS,
+  API_PROVIDER,
   PROVIDERS,
   cleanAttachmentName,
   isAttachmentSource,
@@ -32,6 +33,11 @@ export function assertPromptSize(text: string) {
 
 /** Proveedor pedido por el cliente: uno de `PROVIDERS` y con su binario encontrado. */
 export function installedProvider(bins: Record<AgentProvider, string | null>, id: unknown): Omit<ProviderInfo, "available"> {
+  // Sprint 7 · R3: «instalado» = hay runtime de API (los perfiles se comprueban al resolver el modelo).
+  if (id === "api") {
+    if (!bins.api) throw new Error("los proveedores por API no están disponibles en este servidor");
+    return API_PROVIDER;
+  }
   const provider = PROVIDERS.find((p) => p.id === id);
   if (!provider) throw new Error(`proveedor desconocido "${id}"`);
   if (!bins[provider.id]) throw new Error(`${provider.label} no está instalado (no se encontró "${provider.id}" en el PATH)`);
@@ -40,7 +46,7 @@ export function installedProvider(bins: Record<AgentProvider, string | null>, id
 
 /** El binario del proveedor de un hilo que ya existe sigue instalado. */
 export function assertInstalled(bins: Record<AgentProvider, string | null>, provider: AgentProvider) {
-  if (!bins[provider]) throw new Error(`${PROVIDERS.find((p) => p.id === provider)?.label ?? provider} no está instalado`);
+  if (!bins[provider]) throw new Error(provider === "api" ? "los proveedores por API no están disponibles en este servidor" : `${PROVIDERS.find((p) => p.id === provider)?.label ?? provider} no está instalado`);
 }
 
 /** Tope del base64 de imágenes que se manda a Claude por turno. */
@@ -66,7 +72,7 @@ export interface TurnImage {
 export interface TurnAttachments {
   /** Valida los adjuntos pedidos contra el store: máx. 6, ids existentes, tipo y medidas del disco, nombre limpio. */
   resolve(requested: readonly AttachmentInput[]): Promise<ChatAttachment[]>;
-  /** Prepara las imágenes de un turno: rutas absolutas del store y, para Claude, el base64 (tope por turno). */
+  /** Prepara las imágenes de un turno: rutas absolutas del store y, para Claude y API, el base64 (tope por turno). */
   load(provider: AgentProvider, attachments: readonly ChatAttachment[] | undefined): Promise<TurnImage[]>;
   /** `resolve` + `load` sin tocar nada (el lanzador, antes del lote de contenedores). */
   check(provider: AgentProvider, requested: readonly AttachmentInput[] | undefined): Promise<void>;
@@ -111,7 +117,8 @@ export function createTurnAttachments(store: AttachmentAccess | undefined): Turn
       const info = await store.info(attachment.id);
       if (!info) throw new Error(gone(attachment.id));
       if (!isAbsolute(info.path)) throw new Error("ruta de adjunto inválida");
-      if (provider !== "claude") {
+      // Codex recibe la ruta; Claude y los proveedores por API, el base64.
+      if (provider === "codex") {
         out.push({ attachment, path: info.path });
         continue;
       }

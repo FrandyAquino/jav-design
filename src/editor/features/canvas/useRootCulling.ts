@@ -1,0 +1,198 @@
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import type { JavNode } from "../../../core/model/types.ts";
+import { attachCanvas, mountRequest, reportMounted, subscribeMount, virtualizationEnabled } from "../../lib/canvasMount.ts";
+import { getAssets, subscribeAssets } from "../../state/assets.ts";
+import { useEditor } from "../../state/store.ts";
+import { groupZones } from "./agentColors.ts";
+import { LIVE_MS } from "./AgentPresence.tsx";
+import { measureRoot } from "./cullMeasure.ts";
+import {
+  depsFor,
+  depsValid,
+  INNER_MARGIN,
+  modelBox,
+  modelPaintBounds,
+  mountedRoots,
+  nodesById,
+  OUTER_MARGIN,
+  rootIdOf,
+  rootIndex,
+  viewBox,
+  type CacheEntry,
+  type PaintBounds,
+} from "./cullModel.ts";
+
+/** Caja exacta del modelo por objeto nodo: el mismo nodo da siempre la misma caja. */
+const modelCache = new WeakMap<JavNode, PaintBounds | null>();
+const modelBoundsOf = (n: JavNode) => {
+  if (!modelCache.has(n)) modelCache.set(n, modelPaintBounds(n));
+  return modelCache.get(n)!;
+};
+
+/** ¿Han cargado ya las fuentes pedidas? Mientras cargan, lo medido puede cambiar: no se desmonta nada medido. */
+const fontsSettled = () => typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
+
+/**
+ * Raíces de la página que se montan (Sprint 7 · requisito 8). `null` = todas (culling apagado). Las montadas sin
+ * caja válida se miden tras pintar; las fijadas por una interacción, la presencia o una captura no se desmontan.
+ */
+export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, roots: readonly JavNode[]): ReadonlySet<string> | null {
+  const enabled = useMemo(virtualizationEnabled, []);
+  const doc = useEditor((s) => s.doc);
+  const docId = useEditor((s) => s.docId);
+  const pageId = useEditor((s) => s.pageId);
+  const camera = useEditor((s) => s.camera);
+  const selection = useEditor((s) => s.selection);
+  const hover = useEditor((s) => s.hover);
+  const editingText = useEditor((s) => s.editingText);
+  const cropId = useEditor((s) => s.crop?.id ?? null);
+  const pathEditId = useEditor((s) => s.pathEdit?.id ?? null);
+  const patches = useEditor((s) => s.patches);
+  const presence = useEditor((s) => s.presence);
+  const threads = useEditor((s) => s.threads);
+  const request = useSyncExternalStore(subscribeMount, mountRequest);
+  const assets = useSyncExternalStore(subscribeAssets, getAssets);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [settled, setSettled] = useState(fontsSettled);
+  // Cambia cuando se mide algo o caduca una caja: vuelve a decidir.
+  const [tick, setTick] = useState(0);
+  // La presencia de un agente fija su raíz mientras se pinta (LIVE_MS desde su última llamada); luego caduca.
+  const [presenceClock, setPresenceClock] = useState(() => Date.now());
+  const cache = useRef(new Map<string, CacheEntry>());
+  const previous = useRef<ReadonlySet<string>>(new Set());
+
+  useLayoutEffect(() => attachCanvas(), []);
+
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const read = () => setSize((s) => (s.w === vp.clientWidth && s.h === vp.clientHeight ? s : { w: vp.clientWidth, h: vp.clientHeight }));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, [viewportRef]);
+
+  // Una fuente que carga cambia el ancho de los textos que la usan: sus cajas caducan (y se vuelven a medir).
+  useLayoutEffect(() => {
+    if (typeof document === "undefined" || !document.fonts) return;
+    const onDone = (e: Event) => {
+      const loaded = new Set(((e as FontFaceSetLoadEvent).fontfaces ?? []).map((f) => f.family.replace(/^["']|["']$/g, "").toLowerCase()));
+      let changed = false;
+      for (const [id, entry] of cache.current) {
+        if ([...entry.families].some((f) => loaded.has(f))) {
+          cache.current.delete(id);
+          changed = true;
+        }
+      }
+      if (changed) setTick((t) => t + 1);
+      setSettled(fontsSettled());
+    };
+    const onState = () => setSettled(fontsSettled());
+    document.fonts.addEventListener("loadingdone", onDone);
+    document.fonts.addEventListener("loadingerror", onState);
+    document.fonts.addEventListener("loading", onState);
+    void document.fonts.ready.then(onState);
+    return () => {
+      document.fonts.removeEventListener("loadingdone", onDone);
+      document.fonts.removeEventListener("loadingerror", onState);
+      document.fonts.removeEventListener("loading", onState);
+    };
+  }, []);
+
+  const byId = useMemo(() => (doc ? nodesById(doc) : new Map<string, JavNode>()), [doc]);
+  const rootOf = useMemo(() => rootIndex(roots), [roots]);
+
+  // Raíces que una interacción, la presencia, un trabajo de assets o una medida puntual necesitan en el DOM.
+  const pinned = useMemo(() => {
+    const out = new Set<string>();
+    const add = (id: string | null | undefined) => {
+      const r = id ? rootIdOf(rootOf, id) : undefined;
+      if (r) out.add(r);
+    };
+    selection.forEach(add);
+    add(hover);
+    add(editingText);
+    add(cropId);
+    add(pathEditId);
+    Object.keys(patches).forEach(add);
+    for (const p of Object.values(presence)) if (p.docId === docId && presenceClock - p.at < LIVE_MS) p.nodeIds.forEach(add);
+    for (const z of groupZones(threads, docId)) add(z.zoneId);
+    for (const j of assets.jobs) {
+      if (j.docId !== docId) continue;
+      add(j.targetId);
+      add(j.parentId);
+    }
+    request.ids.forEach(add);
+    return out;
+  }, [rootOf, selection, hover, editingText, cropId, pathEditId, patches, presence, presenceClock, threads, docId, assets, request]);
+
+  // Reloj de la presencia: avanza cuando caduca la próxima viva (una nueva llega con `at` posterior: ya está viva).
+  useLayoutEffect(() => {
+    const due = Object.values(presence).map((p) => p.at + LIVE_MS).filter((t) => t > presenceClock);
+    if (!due.length) return;
+    const timer = setTimeout(() => setPresenceClock(Date.now()), Math.max(0, Math.min(...due) - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [presence, presenceClock]);
+
+  const mounted = useMemo((): ReadonlySet<string> | null => {
+    if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
+    const bounds = new Map<string, PaintBounds>();
+    const keep = new Set<string>();
+    for (const r of roots) {
+      // Texto, hug, grupos e instancias necesitan su DOM para conservar los imanes y medidas existentes.
+      if (modelBox(r) === null) keep.add(r.id);
+      const entry = cache.current.get(r.id);
+      // La invalidez geométrica no debe desmontar el scroll antes de volver a medirlo.
+      if (entry?.keep) keep.add(r.id);
+      if (entry && depsValid(entry.deps, doc, r, byId)) {
+        // Medidas con fuentes aún cargando: se conocen, pero no se desmontan todavía.
+        if (settled) bounds.set(r.id, entry.bounds);
+        continue;
+      }
+      const model = modelBoundsOf(r);
+      if (model !== null) bounds.set(r.id, model);
+    }
+    return mountedRoots({
+      roots, bounds, pinned, keep,
+      inner: viewBox(camera, size.w, size.h, INNER_MARGIN),
+      outer: viewBox(camera, size.w, size.h, OUTER_MARGIN),
+      regions: request.regions,
+      previous: previous.current,
+    });
+    // `tick` invalida el resultado cuando cambia la caché (es un ref).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, doc, roots, byId, pinned, camera, size, request, settled, tick]);
+
+  // Tras pintar: se miden las montadas sin caja válida y se confirma la petición de montaje en curso.
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
+    previous.current = mounted ?? new Set(roots.map((r) => r.id));
+    if (enabled && doc && world) {
+      const zoom = useEditor.getState().camera.zoom || 1;
+      let worldRect: DOMRect | null = null;
+      let measured = false;
+      const byRoot = new Map(roots.map((r) => [r.id, r]));
+      for (const el of world.children) {
+        const id = (el as HTMLElement).getAttribute?.("data-jav-id");
+        const root = id ? byRoot.get(id) : undefined;
+        if (!root || !(el instanceof HTMLElement)) continue;
+        const entry = cache.current.get(root.id);
+        if (entry && depsValid(entry.deps, doc, root, byId)) continue;
+        // Con patches (arrastre en curso) la caja no es la del documento: se mide al soltar.
+        if (useEditor.getState().patches !== patches || Object.keys(patches).some((p) => rootIdOf(rootOf, p) === root.id)) continue;
+        worldRect ??= world.getBoundingClientRect();
+        const m = measureRoot(el, worldRect, zoom);
+        cache.current.set(root.id, { deps: depsFor(doc, root, byId), bounds: m.bounds, families: m.families, keep: m.keep });
+        measured = true;
+      }
+      // Raíces que ya no están en la página: fuera de la caché.
+      if (cache.current.size > roots.length * 2) for (const id of cache.current.keys()) if (!byRoot.has(id)) cache.current.delete(id);
+      if (measured) setTick((t) => t + 1);
+    }
+    reportMounted(request.version);
+  });
+
+  return mounted;
+}

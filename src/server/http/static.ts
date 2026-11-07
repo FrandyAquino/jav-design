@@ -3,6 +3,7 @@ import { realpath, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { frameAncestorsDirective } from "../ide/framePolicy.ts";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
@@ -11,7 +12,11 @@ const MIME: Record<string, string> = {
   ".mjs": "text/javascript", ".wasm": "application/wasm",
 };
 
-export function securityHeaders(res: ServerResponse, host: string) {
+/**
+ * `frameAncestors`: solo lo pasa el servidor de una sesión de la extensión IDE (orígenes exactos de sus webviews,
+ * validados otra vez aquí). Sin ella, como siempre, `frame-ancestors 'none'`.
+ */
+export function securityHeaders(res: ServerResponse, host: string, frameAncestors?: readonly string[]) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("Content-Security-Policy", [
@@ -24,7 +29,7 @@ export function securityHeaders(res: ServerResponse, host: string) {
     "font-src 'self' data:",
     // Remote images are supported in documents and fetched by html-to-image for captures.
     `connect-src 'self' http: https: ws://${host}`, "object-src 'none'", "base-uri 'none'",
-    "frame-ancestors 'none'", "form-action 'none'",
+    `frame-ancestors ${frameAncestorsDirective(frameAncestors)}`, "form-action 'none'",
   ].join("; "));
 }
 

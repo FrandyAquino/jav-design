@@ -2,7 +2,7 @@
 import { randomInt } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { CAPABILITIES } from "../core/agents/settings.ts";
@@ -13,10 +13,18 @@ import { createCheckpointRecorder } from "./agents/checkpoints.ts";
 import { createLauncher } from "./agents/launcher.ts";
 import { createIconCommission } from "./agents/iconTask.ts";
 import { AgentRunner, scrubSecretEnv } from "./agents/runner.ts";
+import { createApiHttp } from "./agents/api/http.ts";
+import { createMcpToolSession } from "./agents/api/mcpTools.ts";
+import { createFileConversations } from "./agents/api/conversations.ts";
+import { createProfileFile, createProfileStore } from "./agents/api/profileStore.ts";
+import { createApiRuntime } from "./agents/api/runtime.ts";
 import { createSkillStore, defaultSkillsDir } from "./agents/skills.ts";
 import { createAgentsRpc } from "./api/agentsRpc.ts";
 import { createDocLocks } from "./api/docLocks.ts";
 import { createDocumentRpc, documentBusyReason } from "./api/documentRpc.ts";
+import { createVersionsRpc } from "./api/versionsRpc.ts";
+import { createShareRpc } from "./api/shareRpc.ts";
+import { defaultSharesDir, ShareStore } from "./share/store.ts";
 import { createAssetsRpc } from "./api/assetsRpc.ts";
 import { createSvgRpc } from "./api/svgRpc.ts";
 import { createAssetHttp } from "./assets/http.ts";
@@ -30,6 +38,7 @@ import { announceAssetJob, assetJobsMessage, createEditorMessageHandler, createL
 import { createAccessPolicy } from "./http/access.ts";
 import { createModelStore, defaultModelsDir } from "./http/models.ts";
 import { createHttpHandler } from "./http/router.ts";
+import { attachIdeBridge } from "./ide/bridge.ts";
 import { AttachmentStore } from "./storage/attachments.ts";
 import { DocStore } from "./storage/documents.ts";
 import { LibraryIndex } from "./storage/libraries.ts";
@@ -56,7 +65,10 @@ const assetSettings = await createLiveAssetSettings({
 scrubSecretEnv(process.env);
 
 // ── Servicios ─────────────────────────────────────────────────────────
-const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"));
+// Sprint 7 · sesión IDE: la extensión fija una carpeta privada y duradera por documento para el historial (fuera de
+// su carpeta temporal) y el `.jav` de la sesión es una copia del archivo del usuario. Sin `JAV_IDE_DOC`, nada cambia.
+const IDE_HISTORY = process.env.JAV_IDE_DOC && isAbsolute(process.env.JAV_IDE_HISTORY_DIR ?? "") ? process.env.JAV_IDE_HISTORY_DIR : undefined;
+const store = new DocStore(process.env.JAV_DOCS_DIR ?? join(ROOT, "documents"), IDE_HISTORY ? { historyParent: IDE_HISTORY, hostCopy: true, trace: (line) => console.log(line) } : {});
 await store.init();
 // Imágenes del chat en `documents/.attachments` (0700). Las usan el RPC (`attachment:` → canvas) y los agentes.
 const attachments = new AttachmentStore(store.dir);
@@ -78,12 +90,24 @@ const checkpoints = createCheckpointRecorder({
   onChange: (threadId) => void agents.refreshCheckpoints(threadId),
 });
 
-const agents = new AgentRunner(store.dir, {
-  port: JAV_PORT,
-  mcp: process.env.JAV_MCP_BUNDLE
+const agentMcp = process.env.JAV_MCP_BUNDLE
     ? // Dentro de Electron: el propio ejecutable hace de Node.
       { command: process.execPath, args: [process.env.JAV_MCP_BUNDLE], env: { ELECTRON_RUN_AS_NODE: "1" } }
-    : { command: join(ROOT, "node_modules/.bin/tsx"), args: [fileURLToPath(new URL("./mcp.ts", import.meta.url))] },
+    : { command: process.execPath, args: ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./mcp.ts", import.meta.url))] };
+const apiPorts = () => [JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0);
+const apiProfiles = await createProfileStore({ file: createProfileFile(privateDirOf(process.env), new Set(apiPorts())), javPorts: new Set(apiPorts()) });
+const apiRuntime = createApiRuntime({
+  profiles: apiProfiles,
+  conversations: createFileConversations(join(store.dir, ".agents-api")),
+  http: createApiHttp({ javPorts: apiPorts }),
+  tools: createMcpToolSession,
+  mcp: agentMcp,
+  cwd: join(homedir(), ".jav-design", "agent"),
+});
+const agents = new AgentRunner(store.dir, {
+  port: JAV_PORT,
+  mcp: agentMcp,
+  api: apiRuntime,
   attachments,
   skills: skillStore,
   checkpoints,
@@ -103,11 +127,17 @@ const libraries = new LibraryIndex(store);
 const randomId = (alphabet: string, length: number) => Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join("");
 // Un candado por documento para todo el servidor: lotes del RPC y gestionar documentos (Sprint 6) comparten cola.
 const docLocks = createDocLocks();
+const ide = attachIdeBridge({ store, exclusive: docLocks, editors: () => hub.size });
+const shares = new ShareStore({ dir: defaultSharesDir(process.env, store.dir) });
+await shares.init();
+const shareRpc = createShareRpc({ store, exclusive: docLocks, shares, fonts, origin: `http://127.0.0.1:${JAV_PORT}` });
 // Zonas de los agentes en paralelo (spec 021 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
 // El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
 const baseRpc = createRpc(store, hub.bridge, attachments, {
   zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
   groupDocOf: (agent) => agents.groupDocOf(agent),
+  isChatAgent: (agent) => agents.isChatAgent(agent),
+  documentsAllowedOf: (agent) => agents.documentsAllowedOf(agent),
   readOnlyOf: (agent) => agents.readOnlyOf(agent),
   libraries,
   randomId,
@@ -199,10 +229,7 @@ const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
 // Sprint 6 · renombrar, duplicar y borrar: solo el WS del editor (nunca `rpc`/MCP). Borrar se rechaza con un agente,
 // una generación o una importación de web escribiendo en ese documento (estado que ya existe, preguntado en el candado).
-const documents = createDocumentRpc({
-  store,
-  exclusive: docLocks,
-  inUse: (id) =>
+const busyOf = (id: string) =>
     documentBusyReason({
       id,
       active: store.active,
@@ -210,15 +237,18 @@ const documents = createDocumentRpc({
       isBusy: (threadId) => agents.isBusy(threadId),
       assetDocs: assetJobs.views().map((v) => v.docId),
       webBusy: webImporter.busy(),
-    }),
-});
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents });
+    });
+const documents = createDocumentRpc({ store, exclusive: docLocks, inUse: busyOf });
+const versions = createVersionsRpc({ store, exclusive: docLocks, inUse: busyOf });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc });
 
 // ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
+store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
 // Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
 store.on("page", (docId: string, page: string) => hub.broadcast({ type: "page", id: docId, page }));
 agents.on("thread", (thread) => hub.broadcast({ type: "agent:thread", thread }));
+apiProfiles.onChange(() => hub.broadcast({ type: "agent:providers", providers: agents.providers() }));
 agents.on("removed", (id: string) => {
   hub.broadcast({ type: "agent:removed", id });
   assetJobs.threadSettled(id);
@@ -240,7 +270,9 @@ const server = createServer(
     attachments,
     fonts,
     models,
+    shares,
     dist: DIST,
+    frameAncestors: ide ? () => ide.frameAncestors() : undefined,
     onRpc: (method, params, result) => void reportPresence(method, params, result).catch(() => {}),
   }),
 );
@@ -287,10 +319,12 @@ server.listen(JAV_PORT, "127.0.0.1", () => {
 
 // ── Apagado: guarda documentos e historial del chat antes de salir ───
 let stopping = false;
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, async () => {
+async function shutdown(reason: string) {
     if (stopping) return;
     stopping = true;
+    // Sesión IDE: traza de apagado (la extensión la conserva en su registro; sin rutas ni contenido).
+    if (ide) console.log(`[jav] apagado (${reason})`);
+    ide?.dispose();
     server.close();
     hub.terminateAll();
     // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
@@ -304,10 +338,17 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     await webImporter.dispose().catch(() => {});
     try {
       await Promise.all([store.flush(), agents.save()]);
+      if (ide) console.log("[jav] apagado: guardado");
       process.exit(0);
     } catch (err) {
       console.error("[jav] no se pudo guardar antes de salir:", err);
       process.exit(1);
     }
+}
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown(signal));
+if (process.send) {
+  process.on("message", (message: unknown) => {
+    if (message && typeof message === "object" && "type" in message && message.type === "jav:shutdown") void shutdown("jav:shutdown");
   });
+  process.on("disconnect", () => void shutdown("disconnect"));
 }

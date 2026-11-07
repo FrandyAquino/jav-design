@@ -21,6 +21,7 @@ import { homedir as homedir025 } from "node:os";
 import { S6_DIRTY, S6_KEEP_FOCUS, statesSprint6 } from "./shots/sprint6.ts";
 import { SET_KEEP_FOCUS, statesSprint6Settings } from "./shots/sprint6Settings.ts";
 import { S6C_DIRTY, S6C_KEEP_FOCUS, statesSprint6Canvas } from "./shots/sprint6Canvas.ts";
+import { S7_DIRTY, S7_KEEP_FOCUS, statesSprint7 } from "./shots/sprint7.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -14681,6 +14682,21 @@ Object.assign(
 
 Object.assign(STATES, statesSprint6Whiteboard({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, root: ROOT, serverEnv: () => ({ ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir }) }));
 
+// Sprint 7 · historial, snapshots, proveedores por API y modo IDE (scripts/shots/sprint7.ts).
+Object.assign(
+  STATES,
+  statesSprint7({
+    rpc,
+    expect,
+    shotAs,
+    notes,
+    port: PORT,
+    root: ROOT,
+    privateDir: () => join(tmp, "private"),
+    serverEnv: () => ({ ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir }),
+  }),
+);
+
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
@@ -14759,6 +14775,8 @@ for (const s of S6_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of S6_DIRTY) DIRTY.add(s);
 for (const s of SET_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of S6C_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of S7_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of S7_DIRTY) DIRTY.add(s);
 for (const s of S6C_DIRTY) DIRTY.add(s);
 // Spec 034: menús abiertos y diálogos con el campo enfocado.
 for (const s of ["assets-menu", "assets-menu-image", "assets-dialog-filled", "assets-icon-dialog"]) KEEP_FOCUS.add(s);

@@ -1,0 +1,337 @@
+import { overflowOf } from "../../../core/model/overflow.ts";
+import { shadowsOf, strokesOf } from "../../../core/model/paints.ts";
+import { rotatedAabb } from "../../../core/model/transform.ts";
+import type { JavDocument, JavNode } from "../../../core/model/types.ts";
+import type { WorldBox } from "../../lib/canvasMount.ts";
+
+/**
+ * Culling del lienzo (Sprint 7 · requisito 8). Puro: qué raíces de la página se montan. Una raíz solo se desmonta
+ * si se sabe dónde pinta (caja de pintura conservadora: medida en el DOM con sus descendientes y efectos, o del
+ * modelo cuando la geometría es exacta) y esa caja queda fuera de la vista ampliada. Lo desconocido se monta.
+ */
+
+export type { WorldBox };
+
+/** Caja de pintura de una raíz; `empty` = no pinta (oculta o sin tamaño ni efectos). */
+export type PaintBounds = WorldBox | "empty";
+
+/** Margen de la vista, en fracción del viewport: se monta dentro de INNER y se desmonta fuera de OUTER. */
+export const INNER_MARGIN = 0.5;
+export const OUTER_MARGIN = 1;
+/** Holgura fija (px de canvas) sobre toda caja: antialias, subpíxeles y tinta de glifos. */
+export const SAFETY = 4;
+
+export interface Camera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** Vista en unidades del mundo, ampliada `margin` veces el viewport por cada lado. */
+export function viewBox(camera: Camera, width: number, height: number, margin: number): WorldBox {
+  const z = camera.zoom > 0 && Number.isFinite(camera.zoom) ? camera.zoom : 1;
+  const w = width / z;
+  const h = height / z;
+  // `+ 0` normaliza -0 (cámara en el origen).
+  return { x: -camera.x / z - w * margin + 0, y: -camera.y / z - h * margin + 0, w: w * (1 + 2 * margin), h: h * (1 + 2 * margin) };
+}
+
+export const intersects = (a: WorldBox, b: WorldBox): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+export function union(a: WorldBox | null, b: WorldBox): WorldBox {
+  if (!a) return { ...b };
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+export const grow = (b: WorldBox, m: number): WorldBox => ({ x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m });
+
+// ── Efectos leídos del estilo en línea (lo que pinta fuera de la caja) ─────────────────────────────────────────
+
+const PX = /(-?\d*\.?\d+(?:e-?\d+)?)px/g;
+
+/** Separa una lista CSS por comas de primer nivel (las de `rgba(…)` no cuentan). */
+function splitTop(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of list) {
+    if (ch === "(") depth++;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    if (ch === "," && depth === 0) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+
+const lengths = (s: string): number[] => [...s.replace(/\([^)]*\)/g, " ").matchAll(PX)].map((m) => Math.abs(Number(m[1])));
+
+/**
+ * Cuánto puede pintar `box-shadow` fuera de la caja, igual por todos los lados: |x| + |y| + blur + spread de la
+ * mayor sombra exterior (girar la caja gira la sombra; la suma de desplazamientos lo cubre). Sin px legibles en una
+ * sombra no inset, `Infinity`: no se sabe.
+ */
+export function shadowExtent(boxShadow: string): number {
+  if (!boxShadow || boxShadow === "none") return 0;
+  let max = 0;
+  for (const part of splitTop(boxShadow)) {
+    if (/\binset\b/.test(part)) continue;
+    const v = lengths(part);
+    if (!v.length && /\S/.test(part)) return Infinity;
+    max = Math.max(max, (v[0] ?? 0) + (v[1] ?? 0) + (v[2] ?? 0) + (v[3] ?? 0));
+  }
+  return max;
+}
+
+/** Desenfoque de capa (3σ cubre lo visible) y `drop-shadow(...)` de `filter`. Algo que no se entiende: `Infinity`. */
+export function filterExtent(filter: string): number {
+  if (!filter || filter === "none") return 0;
+  let total = 0;
+  for (const m of filter.matchAll(/([a-z-]+)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g)) {
+    const fn = m[1];
+    const v = lengths(m[2] ?? "");
+    if (fn === "blur") total += 3 * (v[0] ?? 0);
+    else if (fn === "drop-shadow") total += (v[0] ?? 0) + (v[1] ?? 0) + 3 * (v[2] ?? 0);
+    else if (fn === "url") return Infinity;
+  }
+  return total;
+}
+
+/** `outline` de bordes discontinuos: ancho + desplazamiento positivo. */
+export function outlineExtent(outlineWidth: string, outlineOffset: string, outlineStyle: string): number {
+  if (!outlineStyle || outlineStyle === "none") return 0;
+  const w = Number.parseFloat(outlineWidth);
+  const o = Number.parseFloat(outlineOffset);
+  if (outlineWidth && !Number.isFinite(w)) return Infinity;
+  return Math.max(0, Number.isFinite(w) ? w : 3) + Math.max(0, Number.isFinite(o) ? o : 0);
+}
+
+/** ¿El estilo recorta a sus descendientes? Cualquier eje no visible recorta los dos (CSS lo pasa a `auto`). */
+export const clipsChildren = (overflow: string, overflowX: string, overflowY: string): boolean =>
+  [overflow, overflowX, overflowY].some((v) => !!v && v !== "visible");
+
+// ── Caja exacta del modelo ────────────────────────────────────────────────────────────────────────────────────
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/**
+ * Caja de pintura de una raíz SOLO cuando el modelo la da exacta: posición y tamaño numéricos, sin límites de
+ * tamaño, de un tipo de caja simple, y sin hijos o recortándolos; con sombras, bordes y desenfoque numéricos.
+ * Cualquier otra cosa (auto layout, hug/fill, texto, vectores, instancias, grupos, variables): `null`, se mide.
+ */
+export function modelPaintBounds(node: JavNode): PaintBounds | null {
+  if (node.visible === false) return "empty";
+  if (!["frame", "rect", "ellipse", "image"].includes(node.type)) return null;
+  const x = node.x === undefined ? 0 : num(node.x);
+  const y = node.y === undefined ? 0 : num(node.y);
+  const w = num(node.width);
+  const h = num(node.height);
+  if (x === null || y === null || w === null || h === null) return null;
+  if (node.minWidth !== undefined || node.maxWidth !== undefined || node.minHeight !== undefined || node.maxHeight !== undefined) return null;
+  const overflow = overflowOf(node);
+  if (node.children?.length && overflow === "visible") return null;
+  // Con scroll, el desplazamiento vive en el DOM: se mide y se conserva montada.
+  if (overflow !== "visible" && overflow !== "hidden") return null;
+  if (node.mask) return null;
+  let extent = 0;
+  for (const s of shadowsOf(node.shadow)) {
+    if (s.visible === false || s.inset) continue;
+    const parts = [num(s.x), num(s.y), num(s.blur), s.spread === undefined ? 0 : num(s.spread)];
+    if (parts.some((p) => p === null)) return null;
+    extent = Math.max(extent, parts.reduce<number>((a, p) => a + Math.abs(p!), 0));
+  }
+  for (const s of strokesOf(node.stroke)) {
+    if (s.visible === false) continue;
+    const sw = num(s.width);
+    if (sw === null) return null;
+    if (s.align !== "inside" || s.style === "dashed" || s.style === "dotted") extent = Math.max(extent, sw);
+  }
+  if (node.blur !== undefined) {
+    const b = num(node.blur);
+    if (b === null) return null;
+    extent += 3 * b;
+  }
+  const rotation = node.rotation === undefined ? 0 : num(node.rotation);
+  if (rotation === null) return null;
+  const aabb = rotation ? rotatedAabb(w, h, rotation) : { w, h };
+  const box = { x: x + w / 2 - aabb.w / 2, y: y + h / 2 - aabb.h / 2, w: aabb.w, h: aabb.h };
+  return grow(box, extent + SAFETY);
+}
+
+/**
+ * Caja de layout (AABB visual, sin efectos) de una raíz cuando el modelo la da exacta: x/y/ancho/alto numéricos,
+ * sin límites de tamaño. Lo que mide `getBoundingClientRect` del elemento raíz; para imanes de raíces desmontadas.
+ */
+export function modelBox(node: JavNode): WorldBox | null {
+  const x = node.x === undefined ? 0 : num(node.x);
+  const y = node.y === undefined ? 0 : num(node.y);
+  const w = num(node.width);
+  const h = num(node.height);
+  const rotation = node.rotation === undefined ? 0 : num(node.rotation);
+  if (x === null || y === null || w === null || h === null || rotation === null) return null;
+  if (node.minWidth !== undefined || node.maxWidth !== undefined || node.minHeight !== undefined || node.maxHeight !== undefined) return null;
+  if (node.type === "group" || node.type === "text" || node.type === "instance") return null;
+  const aabb = rotation ? rotatedAabb(w, h, rotation) : { w, h };
+  return { x: x + w / 2 - aabb.w / 2, y: y + h / 2 - aabb.h / 2, w: aabb.w, h: aabb.h };
+}
+
+// ── Dependencias de una caja medida ──────────────────────────────────────────────────────────────────────────
+
+/** Claves cuyo valor no cambia la geometría: un `$var` en ellas no invalida la caja medida. */
+const PAINT_ONLY = new Set(["fill", "color", "background", "name", "text", "href", "src", "export", "variant", "componentProps", "propValues"]);
+
+/** ¿Algún valor geométrico del subárbol (o de sus componentes) es una variable? Entonces depende de variables y temas. */
+export function usesGeometryVariables(value: unknown, key = ""): boolean {
+  if (PAINT_ONLY.has(key)) return false;
+  if (typeof value === "string") return value.startsWith("$");
+  if (Array.isArray(value)) return value.some((v) => usesGeometryVariables(v, key === "children" ? "" : key));
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      // En pinturas (sombra, borde) el color no mueve nada; el ancho o el blur sí.
+      if (k === "color" && key !== "") continue;
+      if (usesGeometryVariables(v, k)) return true;
+    }
+  }
+  return false;
+}
+
+/** Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página). */
+export function nodesById(doc: JavDocument): Map<string, JavNode> {
+  const out = new Map<string, JavNode>();
+  const walk = (nodes: readonly JavNode[]) => {
+    for (const n of nodes) {
+      out.set(n.id, n);
+      if (n.children) walk(n.children);
+    }
+  };
+  for (const p of doc.pages) walk(p.children);
+  return out;
+}
+
+/** Componentes de los que depende el subárbol (también anidados): id → nodo actual. */
+export function componentDeps(root: JavNode, byId: ReadonlyMap<string, JavNode>): Map<string, JavNode | undefined> {
+  const out = new Map<string, JavNode | undefined>();
+  const stack: JavNode[] = [root];
+  while (stack.length) {
+    const n = stack.pop()!;
+    for (const ref of [n.ref, ...swapRefs(n)]) {
+      if (typeof ref !== "string" || out.has(ref)) continue;
+      const target = byId.get(ref);
+      out.set(ref, target);
+      if (target) stack.push(target);
+    }
+    if (n.children) stack.push(...n.children);
+  }
+  return out;
+}
+
+/** Intercambios de instancia (`propValues` y `overrides` pueden traer otros `ref`): cualquier cadena cuenta. */
+function swapRefs(n: JavNode): string[] {
+  const out: string[] = [];
+  const scan = (v: unknown) => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(scan);
+    else if (v && typeof v === "object") Object.values(v).forEach(scan);
+  };
+  if (n.type === "instance") {
+    scan((n as { propValues?: unknown }).propValues);
+    scan((n as { overrides?: unknown }).overrides);
+  }
+  return out;
+}
+
+/** Lo que fija la validez de una caja medida. */
+export interface MeasureDeps {
+  node: JavNode;
+  components: Map<string, JavNode | undefined>;
+  /** Solo si el subárbol usa variables en la geometría. */
+  variables: unknown;
+  themes: unknown;
+  fonts: unknown;
+}
+
+export interface CacheEntry {
+  deps: MeasureDeps;
+  bounds: PaintBounds;
+  /** Familias de letra del subárbol (minúsculas): si carga una, la caja caduca. */
+  families: ReadonlySet<string>;
+  /** Tiene frames con scroll: su desplazamiento vive en el DOM, no se desmonta. */
+  keep: boolean;
+}
+
+export function depsFor(doc: JavDocument, root: JavNode, byId: ReadonlyMap<string, JavNode>): MeasureDeps {
+  const components = componentDeps(root, byId);
+  const geometryVars = usesGeometryVariables(root) || [...components.values()].some((c) => c && usesGeometryVariables(c));
+  return { node: root, components, variables: geometryVars ? doc.variables : null, themes: geometryVars ? doc.themes : null, fonts: doc.fonts ?? null };
+}
+
+/** ¿Sigue valiendo la caja medida con el documento actual? */
+export function depsValid(prev: MeasureDeps, doc: JavDocument, root: JavNode, byId: ReadonlyMap<string, JavNode>): boolean {
+  if (prev.node !== root || prev.fonts !== (doc.fonts ?? null)) return false;
+  for (const [id, n] of prev.components) if (byId.get(id) !== n) return false;
+  if (prev.variables !== null && (prev.variables !== doc.variables || prev.themes !== doc.themes)) return false;
+  return true;
+}
+
+/** Normaliza una pila `font-family` de estilo en línea a familias en minúsculas sin comillas. */
+export function fontFamilies(stack: string): string[] {
+  return splitTop(stack)
+    .map((f) => f.trim().replace(/^["']|["']$/g, "").toLowerCase())
+    .filter(Boolean);
+}
+
+// ── Decisión ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export interface CullInput {
+  roots: readonly JavNode[];
+  /** Caja conocida por id (medida válida o del modelo); ausente = desconocida → se monta. */
+  bounds: ReadonlyMap<string, PaintBounds>;
+  /** Raíces que no se pueden desmontar (selección, edición, presencia, peticiones de captura…). */
+  pinned: ReadonlySet<string>;
+  /** No desmontar nunca (scroll en el DOM). */
+  keep: ReadonlySet<string>;
+  inner: WorldBox;
+  outer: WorldBox;
+  /** Regiones del mundo pedidas por capturas: se monta lo que las corta. */
+  regions: readonly WorldBox[];
+  /** Montadas en el render anterior (histéresis entre INNER y OUTER). */
+  previous: ReadonlySet<string>;
+}
+
+/** Ids de las raíces a montar, en el orden de la página. */
+export function mountedRoots(input: CullInput): Set<string> {
+  const out = new Set<string>();
+  for (const r of input.roots) {
+    const b = input.bounds.get(r.id);
+    if (input.pinned.has(r.id) || input.keep.has(r.id) || b === undefined) {
+      out.add(r.id);
+      continue;
+    }
+    if (b === "empty") continue;
+    if (intersects(b, input.inner) || (input.previous.has(r.id) && intersects(b, input.outer)) || input.regions.some((g) => intersects(b, g))) out.add(r.id);
+  }
+  return out;
+}
+
+/** Raíz de un id de nodo («inst/hijo» y «inst/slot» incluidos) en la página, por el índice `rootOf`. */
+export function rootIdOf(rootOf: ReadonlyMap<string, string>, id: string): string | undefined {
+  return rootOf.get(id) ?? rootOf.get(id.split("/")[0]!);
+}
+
+/** Índice id → raíz de la página. */
+export function rootIndex(roots: readonly JavNode[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of roots) {
+    const stack: JavNode[] = [r];
+    while (stack.length) {
+      const n = stack.pop()!;
+      out.set(n.id, r.id);
+      if (n.children) stack.push(...n.children);
+    }
+  }
+  return out;
+}

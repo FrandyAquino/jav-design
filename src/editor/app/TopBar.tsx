@@ -1,8 +1,12 @@
 import { openGeneralSettings } from "../state/editorPreferences.ts";
+import { isIdeCanvas } from "../lib/ide.ts";
+import { getHistoryUi, openHistory, subscribeHistoryUi } from "../state/history.ts";
+import { History, Share2 } from "lucide-react";
+import { getShareUi, openShare, subscribeShareUi } from "../state/share.ts";
 import { GENERAL_SETTINGS_MENU_LABEL, GENERAL_SETTINGS_TIP } from "../features/settings/generalSettingsModel.ts";
 import { ChevronDown, Code2, Download, FileCode2, FileDown, ImageDown, Keyboard, Palette, ImagePlus, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Settings, SlidersHorizontal, Undo2 } from "lucide-react";
 import { activePage } from "../lib/doc.ts";
-import { useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { locate } from "../../core/model/tree.ts";
 import { redo, undo } from "../services/net.ts";
 import { OFFLINE_REASON } from "../state/webImport.ts";
@@ -17,6 +21,9 @@ import { Popover } from "../ui/Popover.tsx";
 import { CommandsButton } from "../features/commands/CommandsButton.tsx";
 import { DocumentsMenu } from "../features/documents/DocumentsMenu.tsx";
 import { NewDocumentButton } from "../features/documents/NewDocument.tsx";
+
+const HistoryDialog = lazy(() => import("../features/history/HistoryDialog.tsx").then((m) => ({ default: m.HistoryDialog })));
+const ShareDialog = lazy(() => import("../features/share/ShareDialog.tsx").then((m) => ({ default: m.ShareDialog })));
 
 export function JavLogo({ size = 32 }: { size?: number }) {
   return <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={size} height={size} draggable={false} />;
@@ -74,6 +81,8 @@ function PanelsToggle() {
 }
 
 export function TopBar() {
+  const historyOpen = useSyncExternalStore(subscribeHistoryUi, () => getHistoryUi().open);
+  const shareOpen = useSyncExternalStore(subscribeShareUi, () => getShareUi().open);
   const connected = useEditor((s) => s.connected);
   const zoom = useEditor((s) => s.camera.zoom);
   const selection = useEditor((s) => s.selection);
@@ -99,13 +108,21 @@ export function TopBar() {
       </div>
       <PanelsToggle />
       <div className="mx-1 h-5 w-px bg-line" />
-      <DocumentsMenu />
+      {isIdeCanvas() ? <span className="max-w-56 truncate text-xs text-fg">{doc?.name}</span> : <DocumentsMenu />}
       <WebImportDialog />
-      <NewDocumentButton />
+      {!isIdeCanvas() && <NewDocumentButton />}
 
       <div className="flex-1" />
 
       <CommandsButton />
+      <button type="button" aria-label="Historial y versiones" data-tip="Historial y versiones" onClick={(e) => openHistory(e.currentTarget)} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
+        <History size={14} />
+      </button>
+      {historyOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo historial…</span>}><HistoryDialog /></Suspense>}
+      <button type="button" aria-label="Compartir snapshot" data-tip="Compartir snapshot" onClick={(e) => openShare(e.currentTarget)} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
+        <Share2 size={14} />
+      </button>
+      {shareOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo snapshots…</span>}><ShareDialog /></Suspense>}
       <button data-tip="Deshacer" aria-label="Deshacer" aria-keyshortcuts="Meta+Z" onClick={undo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
         <Undo2 size={14} />
       </button>

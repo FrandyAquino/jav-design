@@ -33,13 +33,13 @@ const DEFAULT_PREFS: Prefs = {
   multi: { ...DEFAULT_MULTI },
   notify: true,
   captureSelection: true,
-  settings: { claude: defaultSettings("claude"), codex: defaultSettings("codex") },
+  settings: { claude: defaultSettings("claude"), codex: defaultSettings("codex"), api: defaultSettings("api") },
 };
 
 export function loadPrefs(): Prefs {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs> & { model?: string };
-    const provider = saved.provider === "codex" ? "codex" : "claude";
+    const provider: AgentProvider = saved.provider === "codex" || saved.provider === "api" ? saved.provider : "claude";
     // Preferencias anteriores solo guardaban `model` del proveedor elegido.
     const legacy = (p: AgentProvider) => (p === provider ? saved.model : undefined);
     return {
@@ -55,6 +55,7 @@ export function loadPrefs(): Prefs {
       settings: {
         claude: normalizeSettings("claude", saved.settings?.claude, legacy("claude")),
         codex: normalizeSettings("codex", saved.settings?.codex, legacy("codex")),
+        api: normalizeSettings("api", saved.settings?.api),
       },
     };
   } catch {

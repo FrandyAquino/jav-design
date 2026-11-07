@@ -70,6 +70,7 @@ export class EditorHub {
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           this.pending.delete(reqId);
+          if (type === "screenshot" && target.readyState === target.OPEN) target.send(JSON.stringify({ type: "screenshot:cancel", reqId }));
           reject(new Error(`el editor no respondió a "${type}" a tiempo`));
         }, timeoutMs);
         this.pending.set(reqId, { target, resolve, reject, timer });

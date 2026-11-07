@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ShareStore } from "../share/store.ts";
+import { createShareHandler, isShareRoute } from "./share.ts";
 import type { Rpc } from "../api/rpc.ts";
 import type { AttachmentStore } from "../storage/attachments.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -20,14 +22,17 @@ interface Deps {
   fonts: Pick<GoogleFontCache, "css" | "file">;
   /** Modelo de «Quitar fondo» (spec 034 · S12). Sin él, `/api/models/…` da 404. */
   models?: Pick<ModelStore, "read">;
+  shares?: Pick<ShareStore, "read">;
   /** Carpeta del editor compilado (`dist/`). */
   dist: string;
+  frameAncestors?: () => readonly string[];
   /** Se llama tras cada RPC que termina bien (presencia de agentes). */
   onRpc?: (method: string, params: Record<string, unknown>, result: unknown) => void;
 }
 
 /** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/fonts, /api/models, /api/export, /api/health y el editor estático. */
-export function createHttpHandler({ access, rpc, store, attachments, fonts, models, dist, onRpc }: Deps) {
+export function createHttpHandler({ access, rpc, store, attachments, fonts, models, shares, dist, frameAncestors, onRpc }: Deps) {
+  const handleShare = createShareHandler(shares ?? { read: async () => null });
   const handleAttachments = createAttachmentsHandler(attachments, access);
   const handleFonts = createFontsHandler(fonts, access);
   const handleExport = createExportHandler(rpc, store);
@@ -60,7 +65,8 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
     }
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      securityHeaders(res, req.headers.host!);
+      securityHeaders(res, req.headers.host!, frameAncestors?.());
+      if (isShareRoute(req, url)) return await handleShare(req, res);
       if (url.pathname === "/api/rpc" && req.method === "POST") return await handleRpc(req, res);
       if (isAttachmentRoute(req, url)) return await handleAttachments(req, res, url);
       if (isFontRoute(req, url)) return await handleFonts(req, res, url);

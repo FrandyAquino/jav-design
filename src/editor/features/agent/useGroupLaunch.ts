@@ -5,6 +5,7 @@ import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { appliedStyleId } from "../../../core/library/styles/variables.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { nodeEl } from "../../lib/dom.ts";
+import { withMaterialized } from "../../lib/canvasMount.ts";
 import { useEditor } from "../../state/store.ts";
 import { runningGroupCount } from "./groupModel.ts";
 import {
@@ -118,8 +119,12 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
    * `LaunchSpec` del borrador actual (el grupo siempre lanza Diseñadores; la crítica es la del compositor). En
    * Variantes el origen es la selección al pedir, con su tamaño medido en el canvas.
    */
-  const spec = (draft: LaunchDraft, attachments: LaunchAttachment[]): LaunchSpec => {
+  const spec = async (draft: LaunchDraft, attachments: LaunchAttachment[]): Promise<LaunchSpec> => {
     const origin = source && "id" in source ? source : null;
+    const before = useEditor.getState();
+    const sourceSize = origin ? await withMaterialized({ ids: [origin.id] }, () => measureSource(origin.id)) : null;
+    const current = useEditor.getState();
+    if (current.doc !== before.doc || current.pageId !== before.pageId) throw new Error("El documento cambió mientras se preparaba el grupo. Vuelve a intentarlo.");
     return toLaunchSpec(draft, {
       task: text,
       permissions: settings.permissions,
@@ -130,7 +135,7 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
       attachments,
       agentNames: prefs.agentNames,
       source: origin,
-      sourceSize: origin ? measureSource(origin.id) : null,
+      sourceSize,
     });
   };
 

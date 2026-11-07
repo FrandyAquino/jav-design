@@ -1,0 +1,53 @@
+{
+  "name": "jav-design-ide",
+  "displayName": "Jav Design (canvas)",
+  "description": "Abre y edita documentos .jav con el canvas completo de Jav Design dentro del editor.",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "publisher": "jav-local",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.cjs",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Jav Design lanza un servidor local por documento (y, desde el chat, agentes con tus cuentas). Solo en espacios de trabajo de confianza."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "El servidor de cada documento corre en esta máquina."
+    }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "javDesign.canvas",
+        "displayName": "Jav Design",
+        "selector": [
+          {
+            "filenamePattern": "*.jav"
+          }
+        ],
+        "priority": "default"
+      }
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "package": "vsce package --no-dependencies --skip-license --allow-missing-repository --out ../build/extension/"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.100.0",
+    "@vscode/vsce": "4.1.0"
+  }
+}

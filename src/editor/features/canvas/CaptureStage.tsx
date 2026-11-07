@@ -1,5 +1,5 @@
 import { pageById } from "../../../core/model/pages.ts";
-import { STAGE_ATTR, STAGE_MISSING_ATTR, STAGE_WORLD_ATTR } from "../../services/screenshot.ts";
+import { STAGE_ATTR, STAGE_MISSING_ATTR, STAGE_WORLD_ATTR } from "../../lib/captureStage.ts";
 import { useEditor } from "../../state/store.ts";
 import { NodeView } from "./NodeView.tsx";
 

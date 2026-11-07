@@ -1,0 +1,78 @@
+import { toSvg } from "html-to-image";
+import { checkCanvasDimensions } from "html-to-image/es/util.js";
+
+/**
+ * `toCanvas`/`toPng` de html-to-image sin depender de `requestAnimationFrame`.
+ *
+ * html-to-image (1.11) resuelve la imagen intermedia dentro de un `requestAnimationFrame` tras `decode()`. En un
+ * documento oculto (pestaña en segundo plano, ventana del IDE tapada por otra app: `visibilityState: "hidden"`) el
+ * navegador no da frames, así que la captura no termina nunca y el servidor responde «el editor no respondió a
+ * tiempo». Visto en hosts reales (Cursor/VS Code con la ventana sin foco y ocluida, `.factory/extension/*`): el
+ * iframe y el nodo tienen caja, pero ningún `requestAnimationFrame` llega.
+ *
+ * Aquí el SVG lo genera `toSvg` (mismo clonado, fuentes e imágenes embebidas) y la imagen se espera con `onload` +
+ * `decode()`, que no necesitan frames; el lienzo se monta igual que en `toCanvas` (tamaños, `pixelRatio`, fondo,
+ * tope de 16 384 px), así que con la página visible el resultado es el mismo.
+ */
+export interface RasterOptions {
+  pixelRatio: number;
+  width: number;
+  height: number;
+  canvasWidth?: number;
+  canvasHeight?: number;
+  backgroundColor?: string;
+  cacheBust?: boolean;
+}
+
+/** Tope de espera de `decode()` una vez cargada la imagen: un navegador que no lo resuelva no bloquea la captura. */
+const DECODE_WAIT_MS = 1000;
+
+/** Carga la imagen del SVG sin frames: `onload` y después `decode()` (o el tope, si no llega). */
+export function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(img);
+      };
+      // Tras `onload` la imagen ya se puede pintar; `decode()` solo asegura que esté decodificada antes de dibujar.
+      const timer = setTimeout(finish, DECODE_WAIT_MS);
+      img.decode().then(finish, finish);
+    };
+    img.onerror = reject;
+    img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    img.src = url;
+  });
+}
+
+export async function rasterCanvas(node: HTMLElement, options: RasterOptions): Promise<HTMLCanvasElement> {
+  const { width, height } = options;
+  const svg = await toSvg(node, options);
+  const img = await loadImage(svg);
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("el navegador no pudo crear el lienzo de la captura");
+  const ratio = options.pixelRatio;
+  const canvasWidth = options.canvasWidth || width;
+  const canvasHeight = options.canvasHeight || height;
+  canvas.width = canvasWidth * ratio;
+  canvas.height = canvasHeight * ratio;
+  checkCanvasDimensions(canvas);
+  canvas.style.width = `${canvasWidth}`;
+  canvas.style.height = `${canvasHeight}`;
+  if (options.backgroundColor) {
+    context.fillStyle = options.backgroundColor;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  context.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+export async function rasterPng(node: HTMLElement, options: RasterOptions): Promise<string> {
+  return (await rasterCanvas(node, options)).toDataURL();
+}

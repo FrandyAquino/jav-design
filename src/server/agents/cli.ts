@@ -1,9 +1,8 @@
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { delimiter, isAbsolute, join, sep } from "node:path";
+import { isAbsolute } from "node:path";
 import { toolsFor, type AgentSettings } from "../../core/agents/settings.ts";
 import { agentLabel, type AgentRole } from "../../core/agents/chat.ts";
 import { PLAN_PROMPT, systemPrompt } from "./prompts.ts";
+import { findExecutable, systemLookup } from "./process.ts";
 
 // Cómo se lanza cada CLI de agente (Claude Code, Codex): binario, argumentos y stdin. Funciones puras salvo findBinary.
 
@@ -20,16 +19,9 @@ export interface McpLaunch {
   env?: Record<string, string>;
 }
 
+/** Binario de un CLI de agente en el PATH (en Windows, con `PATHEXT`: `claude.exe`, `codex.cmd`…). */
 export function findBinary(name: string): string | null {
-  const dirs = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"];
-  for (const dir of dirs) {
-    // `npm run` antepone node_modules/.bin de cada carpeta ancestro: ahí suele haber CLIs viejos
-    // (o ajenos al proyecto) que taparían el instalado globalmente.
-    if (dir.split(sep).includes("node_modules")) continue;
-    const file = join(dir, name);
-    if (dir && existsSync(file)) return file;
-  }
-  return null;
+  return findExecutable(name, systemLookup());
 }
 
 // ── Argumentos (puros) ────────────────────────────────────────────────
@@ -57,7 +49,7 @@ export interface ClaudeImage {
   data: string;
 }
 
-function mcpEnv(input: TurnArgsInput, tools: string[], remote: boolean): Record<string, string> {
+export function mcpEnv(input: TurnArgsInput, tools: string[], remote: boolean): Record<string, string> {
   // JAV_EXPORT_SANDBOX: exportaciones solo en ~/.jav-design/exports. JAV_ALLOWED_TOOLS: el MCP solo ofrece estas.
   return {
     ...input.mcp.env,
@@ -157,6 +149,23 @@ export function buildCodexArgs(input: TurnArgsInput & { images?: readonly string
     ? ["exec", "resume", ...options, "-c", 'sandbox_mode="read-only"', session, "-"]
     : ["exec", ...options, "-s", "read-only", "-"];
   return { args, stdin: text };
+}
+
+/**
+ * Turno por API (Sprint 7 · R3): mismas herramientas (`toolsFor`), mismo prompt de sistema (con el de plan si toca) y
+ * el mismo entorno del MCP que un CLI. No hay argumentos ni stdin: el runtime habla con el MCP por el SDK.
+ */
+export function buildApiTurn(input: TurnArgsInput): { system: string; tools: string[]; mcpEnv: Record<string, string>; session?: string } {
+  const { settings, role, planning = false, grouped = false } = input;
+  const tools = toolsFor(settings.permissions, role, planning, grouped);
+  const remote = settings.permissions.remoteImages && !planning;
+  const session = safeSession(input.session);
+  return {
+    system: planning ? `${systemPrompt(role)}\n\n${PLAN_PROMPT}` : systemPrompt(role),
+    tools,
+    mcpEnv: mcpEnv(input, tools, remote),
+    ...(session ? { session } : {}),
+  };
 }
 
 /** Id de sesión válido para pasar como argumento (viene del stream del agente o de .agents.json). */

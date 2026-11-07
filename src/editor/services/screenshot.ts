@@ -1,12 +1,15 @@
-import { toCanvas, toPng } from "html-to-image";
 import { pageById, pageOf } from "../../core/model/pages.ts";
 import { rotatedAabb, type Mat2 } from "../../core/model/transform.ts";
 import { EXPORT_MIME, type RasterFormat } from "../../core/model/types.ts";
 import { resolveColor } from "../../core/render/resolve.ts";
 import { waitForIcons } from "../lib/canvasIcons.ts";
+import { materialize, withMaterialized } from "../lib/canvasMount.ts";
+import { STAGE_ATTR, STAGE_WORLD_ATTR, STAGE_MISSING_ATTR } from "../lib/captureStage.ts";
 import { linearMatrixOf, linearOfTransform, worldEl } from "../lib/dom.ts";
+import { bisectLayer, budgetOverride, LAYER_ELEMENT_BUDGET, planLayers, SINGLE_PASS_MAX, splitWindow, type LayerItem } from "./captureLayers.ts";
 import { combinedCaptureWarnings, EXPAND_CAPPED, isolatedCaptureWarnings, scrollHiddenWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
 import { waitForFonts } from "./fonts.ts";
+import { rasterCanvas as toCanvas, rasterPng as toPng } from "./rasterize.ts";
 import { EXPAND_CAP, expandClone, hiddenScrolls } from "./scrollExpand.ts";
 import { useEditor } from "../state/store.ts";
 
@@ -70,24 +73,40 @@ export interface CaptureBlob {
 // `useEditor().stage` ({ pageId, nonce }) lo pinta `CaptureStage`; aquí solo se activa y se limpia.
 
 /** Atributos del host y del mundo que pinta `CaptureStage`. */
-export const STAGE_ATTR = "data-jav-stage";
-export const STAGE_WORLD_ATTR = "data-jav-stage-world";
-export const STAGE_MISSING_ATTR = "data-jav-stage-missing";
 
 /** Un solo montaje a la vez: las capturas de otras páginas se encolan. */
 let stageQueue: Promise<unknown> = Promise.resolve();
 
-const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+/**
+ * Un frame, o 50 ms si no llega: en un documento oculto (ventana tapada, pestaña de fondo) no hay frames y el montaje
+ * del escenario no debe quedarse esperando. Medir fuerza el layout igualmente.
+ */
+const frame = () => new Promise<void>((r) => {
+  const done = () => {
+    clearTimeout(timer);
+    cancelAnimationFrame(raf);
+    r();
+  };
+  const timer = setTimeout(done, 50);
+  const raf = requestAnimationFrame(done);
+});
 
 /** Monta `pageId` fuera de pantalla, espera a que pinte y ejecuta `fn` con su mundo; luego lo desmonta. */
-function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement) => Promise<T>): Promise<T> {
+function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement) => Promise<T>, signal?: AbortSignal): Promise<T> {
   const run = async () => {
+    signal?.throwIfAborted();
     useEditor.getState().setStage(pageId);
     const n = useEditor.getState().stage?.nonce ?? 0;
+    const release = () => {
+      const current = useEditor.getState().stage;
+      if (current?.pageId === pageId && current.nonce === n) useEditor.getState().setStage(null);
+    };
+    signal?.addEventListener("abort", release, { once: true });
     try {
       const deadline = performance.now() + 3000;
       let host: HTMLElement | null = null;
       while (!(host = document.querySelector<HTMLElement>(`[${STAGE_ATTR}][data-page="${CSS.escape(pageId)}"][data-nonce="${n}"]`))) {
+        signal?.throwIfAborted();
         if (performance.now() > deadline) throw new Error(`no se pudo montar la página «${pageName}» para capturarla`);
         await frame();
       }
@@ -97,10 +116,11 @@ function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement)
       await frame();
       const world = host.querySelector<HTMLElement>(`[${STAGE_WORLD_ATTR}]`);
       if (!world) throw new Error(`no se pudo montar la página «${pageName}» para capturarla`);
+      signal?.throwIfAborted();
       return await fn(world);
     } finally {
-      const current = useEditor.getState().stage;
-      if (current?.pageId === pageId && current.nonce === n) useEditor.getState().setStage(null);
+      signal?.removeEventListener("abort", release);
+      release();
     }
   };
   const p = stageQueue.then(run, run);
@@ -184,7 +204,12 @@ type EncodeOptions = { pixelRatio: number; width: number; height: number; backgr
  */
 async function encode(target: HTMLElement, opts: EncodeOptions, format: RasterFormat): Promise<string> {
   if (format === "png") return toPng(target, opts);
-  const canvas = await toCanvas(target, format === "jpeg" ? { ...opts, backgroundColor: opts.backgroundColor ?? "#ffffff" } : opts);
+  return encodeCanvas(await toCanvas(target, format === "jpeg" ? { ...opts, backgroundColor: opts.backgroundColor ?? "#ffffff" } : opts), format);
+}
+
+/** Lienzo ya pintado → data URL en `format` (PNG como `toPng`; JPEG y WebP a 0,92). */
+function encodeCanvas(canvas: HTMLCanvasElement, format: RasterFormat): string {
+  if (format === "png") return canvas.toDataURL();
   const url = canvas.toDataURL(EXPORT_MIME[format], 0.92);
   // Un navegador sin codificador WebP devuelve PNG: mejor fallar que mentir con el tipo.
   if (!url.startsWith(`data:${EXPORT_MIME[format]}`)) throw new Error(`este navegador no sabe codificar ${format.toUpperCase()}`);
@@ -266,50 +291,174 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
 /**
  * Región del mundo (px de canvas) con el fondo del lienzo: se clonan los nodos de primer nivel
  * que la cortan y se desplazan en un host fuera de pantalla. No depende del zoom ni de la UI.
+ *
+ * Una región con muchos elementos (una página de 50k nodos) no cabe en un solo SVG de html-to-image: cada elemento
+ * lleva todo su estilo computado (~14 KB) y el navegador no decodifica la imagen (rechaza con un `Event`). Entonces se
+ * pinta por tramos de raíces consecutivas (`captureLayers.ts`), cada uno con la misma geometría y opciones que la
+ * pasada única y, debajo, la imagen ya pintada de los anteriores: lo nuevo se rasteriza sobre los mismos píxeles
+ * opacos que en una pasada (mismo orden z, sin recortar por cajas), no sobre transparente.
  */
-async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: RasterFormat = "png") {
+async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: RasterFormat = "png", signal?: AbortSignal) {
   const toWorld = worldMapper(world, zoom);
   const s = fitScale(region.w, region.h, scale);
-  const host = offscreenHost();
-  const box = document.createElement("div");
-  box.style.cssText = `position:relative;overflow:hidden;width:${region.w}px;height:${region.h}px;background:${background}`;
   // Los clones conservan el color heredado del diseño, no el tema del chrome que rodea al host.
-  box.style.color = getComputedStyle(world).color;
-  const layer = document.createElement("div");
-  layer.style.cssText = `position:absolute;left:0;top:0;transform:translate(${-region.x}px, ${-region.y}px);transform-origin:0 0`;
+  const color = getComputedStyle(world).color;
+  const clones: HTMLElement[] = [];
   for (const child of world.children) {
     if (!visible(child)) continue;
     const b = toWorld(child.getBoundingClientRect());
     if (b.x >= region.x + region.w || b.x + b.w <= region.x || b.y >= region.y + region.h || b.y + b.h <= region.y) continue;
     const clone = child.cloneNode(true) as HTMLElement;
     stripMotion(clone);
-    layer.appendChild(clone);
+    clones.push(clone);
   }
-  box.appendChild(layer);
-  host.appendChild(box);
+  const host = offscreenHost();
+  /** `region` con `roots` (en su orden) y, debajo de todo, `under`: lo ya pintado, que cubre la región entera. */
+  const stage = (region: WorldRect, roots: readonly HTMLElement[], under: string | null) => {
+    const box = document.createElement("div");
+    box.style.cssText = `position:relative;overflow:hidden;width:${region.w}px;height:${region.h}px;background:${under ? "transparent" : background}`;
+    box.style.color = color;
+    if (under) {
+      const img = document.createElement("img");
+      img.src = under;
+      img.alt = "";
+      img.style.cssText = `position:absolute;left:0;top:0;width:${region.w}px;height:${region.h}px;display:block;max-width:none`;
+      box.appendChild(img);
+    }
+    const layer = document.createElement("div");
+    layer.style.cssText = `position:absolute;left:0;top:0;transform:translate(${-region.x}px, ${-region.y}px);transform-origin:0 0`;
+    for (const r of roots) layer.appendChild(r);
+    box.appendChild(layer);
+    host.replaceChildren(box);
+    return box;
+  };
   try {
-    const url = await encode(box, { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true }, format);
-    return { data: base64(url), mimeType: EXPORT_MIME[format], width: Math.round(region.w * s), height: Math.round(region.h * s), scale: s };
+    const items = clones.map(layerItemOf);
+    const budget = layerBudget();
+    const plan = planLayers(items, budget, budget < LAYER_ELEMENT_BUDGET ? budget : SINGLE_PASS_MAX);
+    let canvas: HTMLCanvasElement | null = null;
+    if (plan.length <= 1) {
+      // Lo de siempre: un solo SVG. Si el navegador no lo puede decodificar, se reintenta por tramos.
+      try {
+        canvas = await toCanvas(stage(region, clones, null), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true });
+      } catch (err) {
+        const halves = isRasterFailure(err) ? bisectLayer([0, clones.length], splitWindow(items)) : null;
+        if (!halves) throw rasterError(err, region, s, items);
+        plan.splice(0, plan.length, ...halves);
+      }
+    }
+    canvas ??= await paintLayers(clones, items, plan, stage, region, s, background, signal);
+    // Tamaño real del lienzo (html-to-image trunca `región × escala`), no el redondeado.
+    return { data: base64(encodeCanvas(canvas, format)), mimeType: EXPORT_MIME[format], width: canvas.width, height: canvas.height, scale: s };
   } finally {
     host.remove();
   }
 }
 
+const PAINT_ORDER_STYLES = '[style*="mix-blend-mode"], [style*="backdrop-filter"], [style*="z-index"]';
+
+/**
+ * Peso y dependencias de pintura de una raíz clonada (el estilo de nodo va en línea). `isolation: isolate` en un
+ * ancestro dentro de la raíz (o en la raíz, para sus descendientes) encierra la fusión y el `z-index`.
+ */
+function layerItemOf(root: HTMLElement): LayerItem {
+  let readsBackdrop = false;
+  let paintsAbove = false;
+  const contained = (el: HTMLElement) => {
+    for (let p = el === root ? null : el.parentElement; p; p = p.parentElement) {
+      if (p.style.isolation === "isolate") return true;
+      if (p === root) break;
+    }
+    return false;
+  };
+  for (const el of [root, ...root.querySelectorAll<HTMLElement>(PAINT_ORDER_STYLES)]) {
+    const st = el.style;
+    const blend = !!st.mixBlendMode && st.mixBlendMode !== "normal";
+    const backdrop = [st.backdropFilter, st.getPropertyValue("-webkit-backdrop-filter")].some((v) => !!v && v !== "none");
+    const z = Number.parseFloat(st.zIndex);
+    if (!blend && !backdrop && !(z < 0) && !(z > 0)) continue;
+    if (contained(el)) continue;
+    if (blend || backdrop || z < 0) readsBackdrop = true;
+    if (z > 0) paintsAbove = true;
+  }
+  return { weight: 1 + root.getElementsByTagName("*").length, readsBackdrop, paintsAbove };
+}
+
+/** Tope de elementos por tramo; QA puede bajarlo para comparar tramos con una sola pasada. */
+function layerBudget(): number {
+  try {
+    return budgetOverride(localStorage.getItem("jav.captureLayerBudget"));
+  } catch {
+    return LAYER_ELEMENT_BUDGET;
+  }
+}
+
+/** html-to-image rechaza con el `Event` de error de la imagen intermedia cuando el navegador no la decodifica. */
+const isRasterFailure = (err: unknown) => typeof Event !== "undefined" && err instanceof Event;
+
+function rasterError(err: unknown, region: WorldRect, s: number, items: readonly LayerItem[]): unknown {
+  if (!isRasterFailure(err)) return err;
+  const elements = items.reduce((n, it) => n + it.weight, 0);
+  const size = `${Math.trunc(region.w * s)}×${Math.trunc(region.h * s)} px`;
+  return new Error(`el navegador no pudo rasterizar la captura (${size}, ${elements} elementos que no se pueden separar en tramos); captura un área o un nodo más pequeño`);
+}
+
+/**
+ * Tramos en orden: cada uno se rasteriza con lo anterior (PNG sin pérdida del lienzo acumulado) debajo. Un tramo
+ * que el navegador no decodifica se parte en dos, si las fronteras lo permiten; si no, falla con el motivo.
+ *
+ * La región se ajusta a píxeles enteros de salida (`ancho = trunc(región × escala)`, lo que ya daba el lienzo de una
+ * pasada; se pierde menos de un píxel de salida a la derecha y abajo en vez de comprimir la región en él): así la
+ * imagen de lo anterior cae 1:1 sobre los píxeles del lienzo y no se vuelve a muestrear en cada tramo.
+ */
+async function paintLayers(
+  clones: readonly HTMLElement[],
+  items: readonly LayerItem[],
+  plan: readonly [number, number][],
+  stage: (region: WorldRect, roots: readonly HTMLElement[], under: string | null) => HTMLElement,
+  region: WorldRect,
+  s: number,
+  background: string,
+  signal?: AbortSignal,
+): Promise<HTMLCanvasElement> {
+  const cw = Math.max(1, Math.trunc(region.w * s));
+  const ch = Math.max(1, Math.trunc(region.h * s));
+  const aligned = { ...region, w: cw / s, h: ch / s };
+  const opts = { pixelRatio: 1, width: aligned.w, height: aligned.h, canvasWidth: cw, canvasHeight: ch, backgroundColor: background, cacheBust: true };
+  const bounds = splitWindow(items);
+  const queue = [...plan];
+  let canvas: HTMLCanvasElement | null = null;
+  while (queue.length) {
+    signal?.throwIfAborted();
+    const range = queue.shift()!;
+    try {
+      const under: string | null = canvas ? canvas.toDataURL() : null;
+      canvas = await toCanvas(stage(aligned, clones.slice(range[0], range[1]), under), { ...opts, backgroundColor: under ? "transparent" : background });
+    } catch (err) {
+      const halves = isRasterFailure(err) ? bisectLayer(range, bounds) : null;
+      if (!halves) throw rasterError(err, region, s, items.slice(range[0], range[1]));
+      queue.unshift(...halves);
+    }
+  }
+  if (!canvas) throw new Error("no hay nada que capturar en la región");
+  return canvas;
+}
+
 /** Nodo con `context` px de canvas alrededor, tal como se ve en el lienzo. */
-async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number, background: string, format: RasterFormat): Promise<ScreenshotResult> {
+async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number, background: string, format: RasterFormat, signal?: AbortSignal): Promise<ScreenshotResult> {
   const zoom = zoomOf(world);
   const node = worldMapper(world, zoom)(el.getBoundingClientRect());
   // Girado: la región y `nodeRect` son su AABB (la esquina ya la da `getBoundingClientRect`).
   const visual = visualSize(linearMatrixOf(el), el.offsetWidth, el.offsetHeight);
   const w = visual?.w ?? el.offsetWidth;
   const h = visual?.h ?? el.offsetHeight;
-  const shot = await captureRegion(world, zoom, { x: node.x - context, y: node.y - context, w: w + 2 * context, h: h + 2 * context }, scale, background, format);
+  const shot = await captureRegion(world, zoom, { x: node.x - context, y: node.y - context, w: w + 2 * context, h: h + 2 * context }, scale, background, format, signal);
   const c = Math.round(context * shot.scale);
   return { ...shot, context, nodeRect: { x: c, y: c, width: Math.round(w * shot.scale), height: Math.round(h * shot.scale) } };
 }
 
 /** Página entera: unión de sus raíces visibles, sin contexto. */
-async function capturePage(world: HTMLElement, pageName: string, scale: number, background: string, format: RasterFormat): Promise<ScreenshotResult> {
+async function capturePage(world: HTMLElement, pageName: string, scale: number, background: string, format: RasterFormat, signal?: AbortSignal): Promise<ScreenshotResult> {
   const roots = [...world.children].filter(visible);
   if (!roots.length) throw new Error(`la página «${pageName}» no tiene nada visible que capturar`);
   const zoom = zoomOf(world);
@@ -318,13 +467,21 @@ async function capturePage(world: HTMLElement, pageName: string, scale: number, 
   const x = Math.min(...rects.map((r) => r.x));
   const y = Math.min(...rects.map((r) => r.y));
   const region = { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
-  const shot = await captureRegion(world, zoom, region, scale, background, format);
+  const shot = await captureRegion(world, zoom, region, scale, background, format, signal);
   return { ...shot, context: 0 };
 }
 
 function nodeIn(world: HTMLElement, id: string) {
   const el = world.querySelector<HTMLElement>(`[data-jav-id="${CSS.escape(id)}"]`);
-  if (el && !visible(el)) throw new Error(`el nodo "${id}" está oculto o no tiene tamaño; muéstralo antes de capturarlo`);
+  const box = el ? `caja ${el.offsetWidth}×${el.offsetHeight}, ${el.getClientRects().length} rectángulos` : "";
+  if (el && !visible(el)) {
+    // Sin caja en todo el documento (el marco del editor no se pinta: pestaña o panel del IDE sin mostrar) no es que
+    // el nodo esté oculto: se dice tal cual para no mandar a nadie a «mostrar» una capa que ya está visible.
+    if (!document.documentElement.getClientRects().length || !innerWidth || !innerHeight) {
+      throw new Error(`el editor no se está pintando ahora (vista ${innerWidth}×${innerHeight}${document.visibilityState === "hidden" ? ", oculta" : ""}); no se puede capturar "${id}" hasta que se muestre`);
+    }
+    throw new Error(`el nodo "${id}" está oculto o no tiene tamaño; muéstralo antes de capturarlo (${box})`);
+  }
   return el;
 }
 
@@ -338,7 +495,8 @@ function isVisiblePage(world: HTMLElement | null, rootIds: string[]) {
  * sin `id`, la página `page` entera. Si el nodo o la página no es la visible, se monta en
  * `CaptureStage` fuera de pantalla, sin mover la vista de la persona. Sin overlays ni cursores.
  */
-export async function screenshot(req: ScreenshotRequest): Promise<ScreenshotResult> {
+export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): Promise<ScreenshotResult> {
+  signal?.throwIfAborted();
   const scale = clampScale(req.scale);
   const context = clampContext(req.context);
   const format = shotFormat(req.format);
@@ -358,7 +516,7 @@ export async function screenshot(req: ScreenshotRequest): Promise<ScreenshotResu
       if (!el) throw new Error(`el nodo "${id}" no está renderizado en el editor`);
       // Con contexto entran también los vecinos: se espera a todo el mundo.
       const warning = await settle(context > 0 ? w : el, `"${id}"`);
-      const { capped, ...shot }: ScreenshotResult & { capped?: boolean } = await (context > 0 ? captureWithContext(el, w, context, scale, background, format) : captureNode(el, scale, expand, format));
+      const { capped, ...shot }: ScreenshotResult & { capped?: boolean } = await (context > 0 ? captureWithContext(el, w, context, scale, background, format, signal) : captureNode(el, scale, expand, format));
       // Solo el nodo suelto pierde lo que hay detrás (sondeo T2 de la spec 012).
       const cs = context > 0 ? null : getComputedStyle(el);
       const fx = cs ? isolatedCaptureWarnings({ backdropFilter: cs.backdropFilter, webkitBackdropFilter: cs.getPropertyValue("-webkit-backdrop-filter"), mixBlendMode: cs.mixBlendMode }) : combinedCaptureWarnings(blendedStyles(w));
@@ -369,22 +527,52 @@ export async function screenshot(req: ScreenshotRequest): Promise<ScreenshotResu
       return shot;
     }
     const warning = await settle(w, `la página «${pageName}»`);
-    const shot = await capturePage(w, pageName, scale, background, format);
+    const shot = await capturePage(w, pageName, scale, background, format, signal);
     const warnings = [...(warning ? [warning] : []), ...combinedCaptureWarnings(blendedStyles(w)), ...scrollHiddenWarnings(hiddenScrolls(w))];
     if (warnings.length) shot.warnings = warnings;
     return shot;
   };
 
+  // El lienzo desmonta las raíces lejanas (culling): antes de leer el DOM se monta lo que la captura necesita y se
+  // suelta al terminar, también si falla. Las otras páginas siguen por `CaptureStage`, que las pinta enteras.
+  const activePage = useEditor.getState().pageId;
   if (id) {
-    const el = world ? nodeIn(world, id) : null;
-    if (el && world) return run(world);
-  } else if (!req.page || req.page === useEditor.getState().pageId || isVisiblePage(world, page?.children.map((n) => n.id) ?? [])) {
+    const owner = doc ? (pageOf(doc, id) ?? pageOf(doc, id.split("/")[0]!))?.id : undefined;
+    if (world && (owner === activePage || nodeIn(world, id))) {
+      const shot = await captureOnCanvas(id, context, run, signal);
+      if (shot) return shot;
+    }
+  } else if (!req.page || req.page === activePage || isVisiblePage(world, page?.children.map((n) => n.id) ?? [])) {
     if (!world) throw new Error("no hay ninguna página abierta en el editor");
-    return run(world);
+    return withMaterialized({ full: true }, () => {
+      const w = worldEl();
+      if (!w) throw new Error("no hay ninguna página abierta en el editor");
+      return run(w);
+    }, signal);
   }
   if (!page) throw new Error(id ? `el nodo "${id}" no está renderizado en el editor` : `la página «${pageName}» no existe en el documento`);
   if (!page.children.length) throw new Error(`la página «${page.name}» está vacía; no hay nada que capturar`);
-  return withStage(page.id, page.name, run);
+  return withStage(page.id, page.name, run, signal);
+}
+
+/**
+ * Captura de un nodo de la página visible: monta su raíz y, con contexto, lo que corta la región alrededor.
+ * `null` si el nodo no llega a estar en el lienzo (otra página: lo pinta `CaptureStage`).
+ */
+async function captureOnCanvas(id: string, context: number, run: (w: HTMLElement) => Promise<ScreenshotResult>, signal?: AbortSignal): Promise<ScreenshotResult | null> {
+  const release = await materialize({ ids: [id] }, signal);
+  try {
+    const w = worldEl();
+    const el = w ? nodeIn(w, id) : null;
+    if (!w || !el) return null;
+    if (context <= 0) return await run(w);
+    const zoom = zoomOf(w);
+    const node = worldMapper(w, zoom)(el.getBoundingClientRect());
+    const region = { x: node.x - context, y: node.y - context, w: node.w + 2 * context, h: node.h + 2 * context };
+    return await withMaterialized({ region }, () => run(worldEl() ?? w), signal);
+  } finally {
+    release();
+  }
 }
 
 // ── Capturas para el chat (B2) ──────────────────────────────────────────────
@@ -417,6 +605,19 @@ export async function captureViewport(): Promise<CaptureBlob> {
   const width = Math.round(vr.width);
   const height = Math.round(vr.height);
   if (!width || !height) throw new Error("el lienzo no tiene tamaño; no hay nada que capturar");
+  // Lo que corta el viewport ya está montado (el culling solo quita lo que pinta fuera); se pide igual para que una
+  // raíz no se desmonte a mitad de la captura si la cámara se mueve.
+  const { camera } = useEditor.getState();
+  const z = camera.zoom || 1;
+  const release = await materialize({ region: { x: -camera.x / z, y: -camera.y / z, w: width / z, h: height / z } });
+  try {
+    return await viewportShot(world, viewport, vr, width, height);
+  } finally {
+    release();
+  }
+}
+
+async function viewportShot(world: HTMLElement, viewport: HTMLElement, vr: DOMRect, width: number, height: number): Promise<CaptureBlob> {
   await settle(world, "el lienzo");
 
   const render = async (scale: number) => {
@@ -516,8 +717,11 @@ export async function captureSelectionContext(): Promise<CaptureBlob> {
   // `getBoundingClientRect` ya da la caja visual de un nodo girado.
   const region = selectionRegion(els.map((el) => toWorld(el.getBoundingClientRect())));
   if (!region) throw new Error("la selección no tiene tamaño; no hay nada que capturar");
-  // Entran también los vecinos que cortan la caja: se espera a todo el mundo.
-  await settle(world, "la selección");
-  const background = canvasBackground(pageId);
-  return fitBytes((s) => captureRegion(world, zoom, region, s, background), selectionScale(region, chatScale()));
+  // Entran también los vecinos que cortan la caja: se montan y se espera a todo el mundo.
+  return withMaterialized({ region }, async () => {
+    const w = worldEl() ?? world;
+    await settle(w, "la selección");
+    const background = canvasBackground(pageId);
+    return fitBytes((s) => captureRegion(w, zoom, region, s, background), selectionScale(region, chatScale()));
+  });
 }

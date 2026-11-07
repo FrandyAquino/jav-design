@@ -1,0 +1,84 @@
+/**
+ * Menú de la app por plataforma (sin Electron en tiempo de ejecución: solo tipos; probado en tests/desktop).
+ *
+ * macOS: menú de la app (Acerca de, Ocultar…, Salir) y «Ventana» del sistema. Windows y Linux no tienen menú de
+ * app ni los roles `hide`/`hideOthers`/`unhide`: «Salir» va en Archivo y «Acerca de» en Ayuda.
+ */
+import type { MenuItemConstructorOptions } from "electron";
+import { revealFolderLabel } from "./platform.ts";
+
+export interface MenuActions {
+  newDocument: () => void;
+  open: () => void;
+  importWeb: () => void;
+  revealDocuments: () => void;
+  exportReact: () => void;
+  exportHtml: () => void;
+  undo: () => void;
+  redo: () => void;
+}
+
+export function menuTemplate(platform: NodeJS.Platform, dev: boolean, actions: MenuActions): MenuItemConstructorOptions[] {
+  const mac = platform === "darwin";
+  const appMenu: MenuItemConstructorOptions[] = mac
+    ? [
+        {
+          label: "Jav Design",
+          submenu: [
+            { role: "about", label: "Acerca de Jav Design" },
+            { type: "separator" },
+            { role: "hide", label: "Ocultar Jav Design" },
+            { role: "hideOthers", label: "Ocultar otros" },
+            { role: "unhide", label: "Mostrar todo" },
+            { type: "separator" },
+            { role: "quit", label: "Salir de Jav Design" },
+          ],
+        },
+      ]
+    : [];
+  const fileEnd: MenuItemConstructorOptions[] = mac
+    ? [{ role: "close", label: "Cerrar ventana" }]
+    : [{ role: "close", label: "Cerrar ventana" }, { role: "quit", label: "Salir", accelerator: "Ctrl+Q" }];
+  return [
+    ...appMenu,
+    {
+      label: "Archivo",
+      submenu: [
+        { label: "Nuevo documento", accelerator: "CmdOrCtrl+N", click: actions.newDocument },
+        { label: "Abrir…", accelerator: "CmdOrCtrl+O", click: actions.open },
+        { label: "Importar web…", click: actions.importWeb },
+        { label: revealFolderLabel(platform), click: actions.revealDocuments },
+        { type: "separator" },
+        { label: "Exportar selección a React…", accelerator: "Shift+CmdOrCtrl+E", click: actions.exportReact },
+        { label: "Exportar como HTML…", click: actions.exportHtml },
+        { type: "separator" },
+        ...fileEnd,
+      ],
+    },
+    {
+      label: "Edición",
+      submenu: [
+        { label: "Deshacer", accelerator: "CmdOrCtrl+Z", click: actions.undo },
+        // Windows y Linux usan también Ctrl+Y para rehacer; el editor ya lo trata en el canvas.
+        { label: "Rehacer", accelerator: mac ? "Shift+CmdOrCtrl+Z" : "Ctrl+Shift+Z", click: actions.redo },
+        { type: "separator" },
+        // Roles nativos: disparan los eventos copy/cut/paste que maneja el editor.
+        { role: "cut", label: "Cortar" },
+        { role: "copy", label: "Copiar" },
+        { role: "paste", label: "Pegar" },
+        // Sin este rol, en macOS ⌘A no hace nada en campos de texto. Fuera de ellos el editor se queda la tecla
+        // (seleccionar capas) y el menú no llega a dispararse.
+        { role: "selectAll", label: "Seleccionar todo" },
+      ],
+    },
+    {
+      label: "Visualización",
+      submenu: [
+        ...(dev ? ([{ role: "reload", label: "Recargar" }, { role: "toggleDevTools", label: "Herramientas de desarrollo" }, { type: "separator" }] as MenuItemConstructorOptions[]) : []),
+        { role: "togglefullscreen", label: "Pantalla completa" },
+      ],
+    },
+    mac ? { role: "windowMenu", label: "Ventana" } : { label: "Ventana", submenu: [{ role: "minimize", label: "Minimizar" }] },
+    ...(mac ? [] : [{ label: "Ayuda", submenu: [{ role: "about", label: "Acerca de Jav Design" }] } as MenuItemConstructorOptions]),
+  ];
+}

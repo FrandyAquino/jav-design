@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
@@ -11,7 +15,36 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
-    "types": ["node", "vite/client"]
+    "types": [
+      "node",
+      "vite/client"
+    ]
   },
-  "include": ["src", "tests", "desktop", "scripts/build-desktop.ts", "scripts/benchmark-renderer.ts", "scripts/benchmark-documents.ts", "scripts/benchmark-document-sync.ts", "scripts/smoke-desktop.ts", "scripts/factory.ts", "scripts/factory-eval.ts", "scripts/doc-to-kit.ts", "scripts/check-react-export.ts", "scripts/gen-icon-sets.ts", "scripts/check-bundle.ts", "scripts/fetch-bg-model.ts", "scripts/factory", "vite.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "desktop",
+    "scripts/build-cli.ts",
+    "scripts/smoke-cli.ts",
+    "scripts/build-desktop.ts",
+    "scripts/benchmark-renderer.ts",
+    "scripts/benchmark-documents.ts",
+    "scripts/benchmark-document-sync.ts",
+    "scripts/smoke-desktop.ts",
+    "scripts/factory.ts",
+    "scripts/factory-eval.ts",
+    "scripts/doc-to-kit.ts",
+    "scripts/check-react-export.ts",
+    "scripts/gen-icon-sets.ts",
+    "scripts/check-bundle.ts",
+    "scripts/fetch-bg-model.ts",
+    "scripts/factory",
+    "vite.config.ts",
+    "scripts/build-extension.ts",
+    "scripts/smoke-extension.ts",
+    "scripts/desktop-config.ts",
+    "scripts/package-desktop.ts",
+    "scripts/desktop-matrix.ts",
+    "scripts/smoke-desktop-packaged.ts"
+  ]
 }

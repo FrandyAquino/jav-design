@@ -1,5 +1,5 @@
 import { AlertTriangle, ChevronRight, Eye, EyeOff, Link2, Lock, Unlock } from "lucide-react";
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useEffect, useRef, type KeyboardEvent } from "react";
 import type { JavNode } from "../../../core/model/types.ts";
 import { layerLabel } from "../../lib/doc.ts";
 import { updateNode } from "../../services/net.ts";
@@ -7,10 +7,10 @@ import { openContextMenuAtSelection } from "../../state/actions.ts";
 import { useEditor } from "../../state/store.ts";
 import type { LayerFilterResult } from "./layerFilter.ts";
 import { dropLayer, dropPosition, useDnd, useTreeFocus } from "./layerTreeState.ts";
-import { isOpen, shownChildren } from "./layerTreeModel.ts";
+import { NAV_KEYS, type LayerRowModel, type NavKey } from "./layerWindow.ts";
 import { LayerTypeIcon } from "./LayerTypeIcon.tsx";
-import { slotRowMeta, slotRowSuffix, type SlotRowMeta } from "./slotLayers.ts";
-import { bindMark, childPropNames, isSetRow, variantChips, type VariantChip } from "./variantLayers.ts";
+import { slotRowSuffix } from "./slotLayers.ts";
+import { bindMark, isSetRow } from "./variantLayers.ts";
 
 /** Motivo visible de que no se pueda arrastrar ni plegar mientras se filtra: el árbol filtrado no es el real. */
 export const FILTERED_DND_TIP = "Limpia la búsqueda para reordenar o plegar capas";
@@ -52,48 +52,41 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
   );
 }
 
-export function LayerRow({
-  node,
-  depth,
-  pos,
-  size,
-  tabbableId,
+/** Teclas de navegación que resuelve el árbol sobre el modelo de filas (también hacia filas sin montar). */
+export type RowNav = (index: number, key: NavKey) => void;
+
+/**
+ * Una fila del árbol (Sprint 7 · requisito 8): ya no pinta a sus hijos. `LayersTree` aplana el árbol con
+ * `flattenLayers` y monta solo las filas de la ventana, colocadas en `top` (px dentro del árbol).
+ */
+export const LayerRow = memo(function LayerRow({
+  row,
+  index,
+  top,
+  tabbable,
   filter,
-  slot,
-  variant,
-  propNames = null,
-  inSet = false,
+  onNav,
 }: {
-  node: JavNode;
-  depth: number;
-  pos: number;
-  size: number;
-  tabbableId: string | null;
+  row: LayerRowModel;
+  index: number;
+  top: number;
+  tabbable: boolean;
   /** Búsqueda o filtros activos: solo se pintan coincidencias y sus ancestros, desplegados. */
   filter: LayerFilterResult | null;
-  slot?: SlotRowMeta;
-  /** Spec 031: chip de valores si la fila es una variante de un conjunto. */
-  variant?: VariantChip;
-  /** Spec 031: nombres de las propiedades que puede vincular esta capa (del componente o conjunto que la contiene). */
-  propNames?: ReadonlyMap<string, string> | null;
-  /** La fila es hija directa de un conjunto. */
-  inSet?: boolean;
+  onNav: RowNav;
 }) {
+  const { node, depth, pos, size, slot, variant, propNames, hasChildren } = row;
   const selected = useEditor((s) => s.selection.includes(node.id));
   const hovered = useEditor((s) => s.hover === node.id);
   const flashing = useEditor((s) => (s.flash[node.id]?.until ?? 0) > Date.now());
-  const manualOpen = useTreeFocus((t) => isOpen(t.open, node.id, depth));
-  const kids = shownChildren(node, filter);
-  const hasChildren = kids.length > 0;
   // Con filtro, una rama con coincidencias se ve desplegada sin tocar el plegado manual (vuelve al limpiar).
-  const open = filter ? hasChildren : manualOpen;
+  const open = row.expanded;
   const setOpen = (v: boolean) => {
     if (!filter) useTreeFocus.setState((t) => ({ open: { ...t.open, [node.id]: v } }));
   };
   const context = !!filter && !filter.matches.has(node.id);
   const name = layerLabel(node);
   const hidden = node.visible === false;
-  const tabbable = tabbableId === node.id;
   const over = useDnd((d) => (d.over?.id === node.id ? d.over.pos : null));
 
   // El renombrado vive en el store para que el menú contextual (y F2 en el canvas) lo abra.
@@ -109,17 +102,6 @@ export function LayerRow({
     if (byKeyboard) queueMicrotask(() => rowRef.current?.focus());
   };
 
-  let children: ReactNode = null;
-  if (open && hasChildren) {
-    // Contenido de slots (spec 030): el árbol se repinta con cada cambio del documento, así que basta leerlo aquí.
-    const metas = node.type === "instance" ? slotRowMeta(useEditor.getState().doc, node) : null;
-    // Variantes y propiedades (spec 031): lo calcula el padre sobre todos sus hijos reales, también al filtrar.
-    const chips = variantChips(node);
-    const names = childPropNames(node, inSet, propNames);
-    children = kids.map((c, i, all) => (
-      <LayerRow key={c.id} node={c} depth={depth + 1} pos={i + 1} size={all.length} tabbableId={tabbableId} filter={filter} slot={metas?.get(c.id)} variant={chips?.get(c.id)} propNames={names} inSet={!!chips} />
-    ));
-  }
   const orphan = slot?.orphan === true;
   const bound = bindMark(node, propNames);
   const isSet = isSetRow(node);
@@ -138,38 +120,13 @@ export function LayerRow({
       openContextMenuAtSelection("layers", e.currentTarget);
       return;
     }
-    // Solo filas pintadas: con filtro, coincidencias y su contexto.
-    const rows = Array.from(e.currentTarget.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
-    const i = rows.indexOf(e.currentTarget);
-    let target: HTMLElement | undefined;
+    if (NAV_KEYS.has(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      onNav(index, e.key as NavKey);
+      return;
+    }
     switch (e.key) {
-      case "ArrowDown":
-        target = rows[i + 1] ?? rows[i];
-        break;
-      case "ArrowUp":
-        target = rows[i - 1] ?? rows[i];
-        break;
-      case "Home":
-        target = rows[0];
-        break;
-      case "End":
-        target = rows[rows.length - 1];
-        break;
-      case "ArrowRight":
-        if (hasChildren && !open) setOpen(true);
-        else if (hasChildren) target = rows[i + 1];
-        break;
-      case "ArrowLeft":
-        // Con filtro no se pliega: ← va al padre.
-        if (hasChildren && open && !filter) setOpen(false);
-        else
-          for (let j = i - 1; j >= 0; j--) {
-            if (Number(rows[j]!.getAttribute("aria-level")) === depth) {
-              target = rows[j];
-              break;
-            }
-          }
-        break;
       case "Enter":
       case " ":
         select(e.shiftKey);
@@ -183,11 +140,9 @@ export function LayerRow({
     }
     e.preventDefault();
     e.stopPropagation();
-    target?.focus();
   };
 
   return (
-    <>
       <div
         ref={rowRef}
         role="treeitem"
@@ -225,14 +180,14 @@ export function LayerRow({
           const { dragging, over } = useDnd.getState();
           useDnd.setState({ dragging: null, over: null });
           if (filter) return;
-          if (dragging && over) dropLayer(dragging, over.id, over.pos);
+          if (dragging && over) void dropLayer(dragging, over.id, over.pos);
           if (over?.pos === "inside") setOpen(true);
         }}
         onDragEnd={() => useDnd.setState({ dragging: null, over: null })}
-        className={`group relative flex h-7 cursor-default items-center gap-1.5 pr-2 text-[12px] focus-visible:outline-offset-[-2px] ${
+        className={`group absolute inset-x-0 flex h-7 cursor-default items-center gap-1.5 pr-2 text-[12px] focus-visible:outline-offset-[-2px] ${
           selected ? "bg-accent/15 text-fg" : hovered ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
         } ${hidden ? "opacity-50" : orphan ? "opacity-60" : ""}`}
-        style={{ paddingLeft: 8 + depth * 14 }}
+        style={{ top, paddingLeft: 8 + depth * 14 }}
         onPointerEnter={() => useEditor.getState().setHover(node.id)}
         onPointerLeave={() => useEditor.getState().setHover(null)}
         onClick={(e) => select(e.shiftKey)}
@@ -337,7 +292,5 @@ export function LayerRow({
           {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
         </button>
       </div>
-      {children}
-    </>
   );
-}
+});

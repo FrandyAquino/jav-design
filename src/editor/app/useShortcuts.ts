@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { saveInIde } from "../lib/ide.ts";
 import { isNoteNode, noteTextOf } from "../../core/model/note.ts";
 import { locate } from "../../core/model/tree.ts";
 import type { BooleanOperation } from "../../core/operations/booleanCheck.ts";
@@ -53,6 +54,10 @@ const BOOLEAN_KEYS: Record<string, BooleanOperation> = { KeyU: "union", KeyS: "s
 export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s" && saveInIde()) {
+        e.preventDefault();
+        return;
+      }
       const t = e.target as HTMLElement;
       if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
       // Zonas de texto que se leen y copian (el chat): sus teclas son suyas, no del canvas.

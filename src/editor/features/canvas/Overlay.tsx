@@ -105,10 +105,18 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         const el = nodeEl(id);
         if (el) next.flash.push({ id, o: orientedRect(el, box, zoom), agent: f.agent });
       }
-      for (const n of pageRoots(s.doc, s.pageId)) {
-        const el = nodeEl(n.id);
+      // Etiquetas: una lectura por raíz montada, sin buscar cada id en todo el mundo (con miles de raíces eso era
+      // O(raíces × nodos) por frame). Las desmontadas por el culling están fuera de la vista: no llevan etiqueta.
+      const world = vp.querySelector("[data-jav-world]");
+      const byId = new Map(pageRoots(s.doc, s.pageId).map((n) => [n.id, n]));
+      for (const el of world?.children ?? []) {
+        const n = byId.get(el.getAttribute("data-jav-id") ?? "");
         // Las notas adhesivas no llevan etiqueta de frame: en una pizarra con muchas serían ruido.
-        if (el && n.type !== "text" && !isNoteNode(n)) next.labels.push({ id: n.id, r: rectIn(el, box), name: layerName(n), component: !!n.reusable });
+        if (!n || n.type === "text" || isNoteNode(n)) continue;
+        const r = rectIn(el, box);
+        // Fuera del viewport no se pinta: no entra en el estado (ni en la comparación de cada frame).
+        if (r.x > box.width || r.x + Math.max(r.w, 320) < 0 || r.y - 20 > box.height || r.y + r.h < 0) continue;
+        next.labels.push({ id: n.id, r, name: layerName(n), component: !!n.reusable });
       }
       const key = JSON.stringify(next);
       if (key !== last) {

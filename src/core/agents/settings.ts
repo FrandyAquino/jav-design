@@ -4,6 +4,7 @@
  * concedido es una herramienta que el agente no recibe (no una instrucción en el prompt).
  */
 import type { AgentProvider, AgentRole } from "./chat.ts";
+import { API_PROFILE_ID } from "./apiProfiles.ts";
 
 export type PermissionLevel = "read" | "design" | "documents";
 
@@ -85,6 +86,14 @@ export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
     ],
     supportsBudget: false,
   },
+  // Sprint 7 · R3: los modelos son perfiles del servidor (`p-…`; "" = el primero utilizable). Sin esfuerzo ni
+  // presupuesto: cada API los expresa distinto y no se inventa una equivalencia.
+  api: {
+    models: [{ id: "", label: "Proveedor por API", hint: "El primero configurado" }],
+    defaultModel: "",
+    efforts: [],
+    supportsBudget: false,
+  },
 };
 
 /** Alias antiguos (conversaciones guardadas antes del catálogo). */
@@ -110,7 +119,8 @@ export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel
 
   const wanted = typeof input.model === "string" ? input.model : (legacyModel ?? base.model);
   const model = Object.hasOwn(LEGACY_MODELS, wanted) ? LEGACY_MODELS[wanted]! : wanted;
-  if (!caps.models.some((m) => m.id === model)) throw new Error(`modelo desconocido "${String(model).slice(0, 40)}"`);
+  const known = provider === "api" ? model === "" || API_PROFILE_ID.test(String(model)) : caps.models.some((m) => m.id === model);
+  if (!known) throw new Error(`modelo desconocido "${String(model).slice(0, 40)}"`);
 
   const effort = input.effort ?? null;
   if (effort !== null && !caps.efforts.some((e) => e.id === effort)) throw new Error(`esfuerzo no válido para ${provider}: "${String(effort).slice(0, 20)}"`);
@@ -165,13 +175,16 @@ const DESIGN_TOOLS = [
   "jav_apply_style",
   "jav_import_svg",
   "jav_undo",
+  // Sprint 7 · R7: mismo permiso que deshacer (y fuera de grupos, como él).
+  "jav_redo",
   "jav_library",
   "jav_copy_nodes",
   // Spec 034 · D12: sin red (el editor procesa en local) y escriben por `batch`; también en grupo, con zona.
   "jav_remove_background",
   "jav_vectorize",
 ];
-const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document"];
+// Sprint 7 · R7: `jav_import_document` crea un documento nuevo (y lo abre): mismo nivel que crear y abrir.
+const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document", "jav_import_document"];
 // `jav_export_image` (spec 027 · D6) y `jav_export_presentation` (spec 029) escriben a disco aunque sea dentro del
 // sandbox: van aquí, nunca en READ_TOOLS.
 const EXPORT_TOOLS = ["jav_export_html", "jav_export_react", "jav_export_image", "jav_export_presentation"];
@@ -200,9 +213,9 @@ export const ASSET_NET_TOOLS = ["jav_generate_image", "jav_stock_photo"] as cons
 
 /**
  * Lo que un agente en paralelo no recibe (spec 021 · D5), porque afecta a lo que es de todos:
- * - `jav_undo`: el historial es compartido (desharía el trabajo de otro agente o de la persona).
+ * - `jav_undo` / `jav_redo`: el historial es compartido (desharía o reharía el trabajo de otro agente o de la persona).
  * - `jav_import_kit`: añade componentes y variables globales de golpe.
- * - `jav_create_document` / `jav_open_document`: cambian el documento activo de todos.
+ * - `jav_create_document` / `jav_open_document` / `jav_import_document`: cambian el documento activo de todos.
  * - `jav_apply_style` (spec 018): escribe un juego entero de variables `style.*` compartidas y, con
  *   `overwrite`, pisa las existentes; en paralelo solo se pueden añadir variables nuevas (D4). Las nuevas
  *   que necesite las crea con `jav_set_variables`. Leer estilos (`jav_list_styles`/`jav_get_style`) sí puede.
@@ -211,7 +224,17 @@ export const ASSET_NET_TOOLS = ["jav_generate_image", "jav_stock_photo"] as cons
  *   `jav_copy_nodes`, que va por `batch` (zona y «variables solo nuevas»).
  */
 // Spec 034 · D12: las de red (`ASSET_NET_TOOLS`) tampoco; segunda capa además de `toolsFor`.
-const GROUP_DENIED = new Set(["jav_undo", "jav_import_kit", "jav_create_document", "jav_open_document", "jav_apply_style", "jav_library", ...ASSET_NET_TOOLS]);
+const GROUP_DENIED = new Set([
+  "jav_undo",
+  "jav_redo",
+  "jav_import_kit",
+  "jav_create_document",
+  "jav_open_document",
+  "jav_import_document",
+  "jav_apply_style",
+  "jav_library",
+  ...ASSET_NET_TOOLS,
+]);
 
 /**
  * Herramientas que recibe un turno. El Crítico y los turnos de plan solo leen, sean cuales sean los permisos.

@@ -1,5 +1,5 @@
-import { Check, ChevronDown, Eye, Hexagon, ImagePlus, ListChecks, LockOpen, PencilLine, Sparkles, Users, X, type LucideIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Check, ChevronDown, Eye, Hexagon, ImagePlus, ListChecks, LockOpen, PencilLine, Plug, Settings2, Sparkles, Users, X, type LucideIcon } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from "../../../core/agents/settings.ts";
 import { AGENT_NAMES, parseAgentNames, ROLES, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
 import { canUseAssets, DEFAULT_MODE, permissionMode, toggleAssets, withMode, type PermissionMode } from "./modes.ts";
@@ -7,12 +7,18 @@ import { multiPillLabel } from "./launchModel.ts";
 import { fitRung, MODEL_RUNGS, rowSlack, rungLabel, type ModelRung, type RungLabel } from "./modelLabel.ts";
 import type { GroupMode } from "../../../core/agents/group.ts";
 import { decidePlan } from "../../services/net.ts";
+import { apiCapabilities, providerName } from "./apiProvidersModel.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
 
+const ApiProvidersDialog = lazy(() => import("./ApiProvidersDialog.tsx").then((m) => ({ default: m.ApiProvidersDialog })));
+
 /** Capacidades del proveedor: las del servidor si ya llegaron; si no, el catálogo compartido. */
 function useCapabilities(provider: AgentProvider): ProviderCapabilities {
-  return useEditor((s) => s.capabilities?.[provider]) ?? CAPABILITIES[provider];
+  const fromServer = useEditor((s) => s.capabilities?.[provider]);
+  // Proveedores por API (Sprint 7 · R3): sus «modelos» son los perfiles que manda el servidor con `providers`.
+  const api = useEditor((s) => s.providers.find((p) => p.id === "api"));
+  return provider === "api" ? apiCapabilities(api) : (fromServer ?? CAPABILITIES[provider]);
 }
 
 /** Etiquetas cortas del esfuerzo en la píldora (el menú y el title usan la completa). */
@@ -111,7 +117,15 @@ export function ModelPicker({
   const ProviderIcon = PROVIDER_ICON[provider];
   // Sin lista del servidor todavía, se da por instalado (como el resto del compositor).
   const missing = providers.find((p) => p.id === provider)?.available === false;
-  const missingTip = missing ? `${provider === "claude" ? "Claude Code" : "Codex"} no está instalado` : null;
+  const missingTip = missing ? (provider === "api" ? "Sin proveedores por API utilizables" : `${providerName(provider)} no está instalado`) : null;
+  const [apiDialog, setApiDialog] = useState(false);
+  const closeApiDialog = useCallback(() => {
+    setApiDialog(false);
+    // La entrada del menú ya no existe al cerrar: volver a la píldora estable que abrió ese menú.
+    queueMicrotask(() => wrap.current?.querySelector<HTMLButtonElement>("button[data-rung]")?.focus());
+  }, []);
+  // Las filas del lanzador (compact) no ofrecen API: los grupos solo se lanzan con los CLI.
+  const shownProviders = compact ? providers.filter((p) => p.id !== "api") : providers;
   const pill = compact ? PILL_COMPACT : `${PILL} max-w-[min(220px,100%)]`;
 
   return (
@@ -150,11 +164,12 @@ export function ModelPicker({
       >
         {(close) => (
           <>
-            {providers.map((p, i) => {
+            {shownProviders.map((p, i) => {
               const locked = lockedTo !== null && lockedTo !== p.id;
-              const unavailable = !p.available || locked;
-              const reason = !p.available
-                ? `No instalado. Instala ${p.id === "claude" ? "Claude Code" : "Codex"} y reinicia Jav Design.`
+              const isApi = p.id === "api";
+              const unavailable = (!p.available && !isApi) || locked;
+              const reason = !p.available && !isApi
+                ? `No instalado. Instala ${providerName(p.id)} y reinicia Jav Design.`
                 : locked
                   ? "Cada conversación sigue con su agente; abre una nueva para cambiarlo"
                   : undefined;
@@ -164,20 +179,23 @@ export function ModelPicker({
                   {i > 0 && <div role="separator" className={`col-span-3 ${DIVIDER}`} />}
                   <p className={`col-span-3 flex items-center justify-between gap-2 ${TITLE}`}>
                     <span>{p.label}</span>
-                    {!p.available && <span className="font-normal">No instalado</span>}
+                    {!p.available && !isApi && <span className="font-normal">No instalado</span>}
                     {p.available && locked && <span className="truncate font-normal">Fijo en esta conversación</span>}
                   </p>
-                  {(capabilities?.[p.id] ?? CAPABILITIES[p.id]).models.map((m) => {
+                  {(isApi ? p.models : (capabilities?.[p.id] ?? CAPABILITIES[p.id]).models).map((m) => {
                     const checked = provider === p.id && settings.model === m.id;
+                    // Un perfil remoto sin clave se ve pero no se elige (el servidor lo rechazaría).
+                    const noKey = isApi && "needsKey" in m && m.needsKey === true;
+                    const off = unavailable || noKey;
                     return (
                       <button
                         key={m.id || "default"}
                         role="menuitemradio"
                         aria-checked={checked}
-                        aria-disabled={unavailable || undefined}
-                        data-tip={reason ?? `${m.label}: ${m.hint}`}
+                        aria-disabled={off || undefined}
+                        data-tip={reason ?? (noKey ? `${m.label}: añade su clave en Proveedores por API` : `${m.label}: ${m.hint}`)}
                         className={`col-span-3 grid h-7 grid-cols-subgrid items-center gap-x-2 ${ROW_STATES}`}
-                        onClick={() => !unavailable && onPickModel(p.id, m.id)}
+                        onClick={() => !off && onPickModel(p.id, m.id)}
                       >
                         <span className="whitespace-nowrap">{m.label}</span>
                         <span className="min-w-0 truncate text-[11px] text-muted">{m.hint}</span>
@@ -185,18 +203,32 @@ export function ModelPicker({
                       </button>
                     );
                   })}
+                  {isApi && (
+                    <button
+                      role="menuitem"
+                      data-tip="Añadir o editar Gemini, OpenRouter y servidores compatibles"
+                      className={`col-span-3 ${ROW} h-7 text-muted-hi`}
+                      onClick={() => {
+                        close();
+                        setApiDialog(true);
+                      }}
+                    >
+                      <Settings2 size={13} aria-hidden className="shrink-0" />
+                      {p.models.length ? "Configurar proveedores…" : "Añadir un proveedor por API…"}
+                    </button>
+                  )}
                 </div>
               );
             })}
-            <div role="separator" className={DIVIDER} />
-            <EffortControl
+            {caps.efforts.length > 0 && <div role="separator" className={DIVIDER} />}
+            {caps.efforts.length > 0 && <EffortControl
               caps={caps}
               value={settings.effort}
               onChange={(e) => {
                 onChange({ ...settings, effort: e });
                 close();
               }}
-            />
+            />}
             {!compact && caps.supportsBudget && (
               <>
                 <div role="separator" className={DIVIDER} />
@@ -212,6 +244,16 @@ export function ModelPicker({
           </>
         )}
       </Popover>
+      {apiDialog && (
+        <Suspense fallback={<span role="status" className="sr-only">Abriendo proveedores…</span>}>
+        <ApiProvidersDialog
+          onClose={closeApiDialog}
+          onSaved={(id) => {
+            if (lockedTo === null || lockedTo === "api") onPickModel("api", id);
+          }}
+        />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -220,7 +262,7 @@ export function ModelPicker({
 const MODEL_PILL_MAX = 220;
 /** Peldaño de icono en el compositor: 32 × 32, como el resto de píldoras reducidas a icono. */
 const ICON_RUNG = "w-8 justify-center gap-0 px-0!";
-const PROVIDER_ICON: Record<AgentProvider, LucideIcon> = { claude: Sparkles, codex: Hexagon };
+const PROVIDER_ICON: Record<AgentProvider, LucideIcon> = { claude: Sparkles, codex: Hexagon, api: Plug };
 
 /**
  * Interior de la píldora en un peldaño. `live` es la de verdad: lleva `span[data-model]` siempre (en el

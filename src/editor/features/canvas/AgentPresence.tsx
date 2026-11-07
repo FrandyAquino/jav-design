@@ -9,7 +9,7 @@ import type { JavDocument } from "../../../core/model/types.ts";
 import { agentColor as colorOf, groupZones, type GroupZone } from "./agentColors.ts";
 
 /** Cuánto tiempo sigue visible un agente tras su última acción. */
-const LIVE_MS = 9000;
+export const LIVE_MS = 9000;
 /** Si tocaste el canvas hace menos de esto, la cámara no te quita el control. */
 const USER_GRACE_MS = 3000;
 const LOOK_ACTIONS = new Set(["Mirando", "Capturando", "Buscando", "Revisando variables"]);

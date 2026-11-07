@@ -40,6 +40,7 @@ import { iconRefsIn } from "../../core/render/iconRefs.ts";
 import { ensureIconCatalogs, ICON_SET_INFO, ICON_SETS, isIconSet, loadIconCatalog, preloadIconGlyphs, type IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { createDocLocks, type Exclusive } from "./docLocks.ts";
+import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
 
 /**
  * Canal con el editor abierto. `request("screenshot", payload)` recibe `ScreenshotRequest`:
@@ -406,6 +407,10 @@ export interface RpcOptions {
   randomId?: (alphabet: string, length: number) => string;
   /** Candado por documento compartido con la gestión de documentos (main.ts). Sin él, uno propio. */
   exclusive?: Exclusive;
+  /** Sprint 7 · R7: `runner.isChatAgent` para `importDocument` (camino estricto). Sin él, solo cuenta `chat: true`. */
+  isChatAgent?: (agent: string) => boolean;
+  /** Sprint 7 · R7: `runner.documentsAllowedOf` (permiso «Documentos» del chat en el RPC). Sin él, no se comprueba. */
+  documentsAllowedOf?: (agent: string) => boolean;
 }
 
 /** Ids aleatorios de reserva para pruebas (main.ts pasa uno criptográfico). */
@@ -540,7 +545,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     const payload: ScreenshotRequest = id ? { docId: source, id, page: page.id, scale, context } : { docId: source, page: page.id, scale, context: 0 };
     if (expand) payload.expand = true;
     if (format) payload.format = format;
-    const shot = await bridge.request("screenshot", payload, 20_000);
+    // Las páginas grandes requieren clonar y rasterizar el árbol completo, aunque el lienzo esté virtualizado.
+    let nodes = 0;
+    walk(page.children, () => { nodes++; });
+    const shot = await bridge.request("screenshot", payload, nodes > 10_000 ? 120_000 : 20_000);
     if (!shot || typeof shot !== "object" || Array.isArray(shot)) throw new Error("el editor no devolvió una captura");
     if (store.active !== source) throw new Error("se cambió de documento durante la captura");
     // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
@@ -651,6 +659,13 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async importDocument(p) {
       refuseReadOnly(p);
       refuseDocuments(agentOf(p));
+      // Sprint 7 · R7: agentes (MCP, chat) por el contrato estricto; la persona (WS «Tú», CLI) como siempre.
+      if (isAgentImport(p, options.isChatAgent)) {
+        return importDocumentForAgent(
+          { store, readOnlyOf, groupDocOf: groupDocFor, isChatAgent: options.isChatAgent, documentsAllowedOf: options.documentsAllowedOf },
+          p,
+        );
+      }
       const { id, dropped } = await store.importDocument(str(p.content, "content"), str(p.name, "name"));
       await store.activate(id);
       return { id, active: id, dropped };
@@ -1040,7 +1055,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const id = docId(p);
       const agent = agentOf(p);
       await assertGroupDoc(agent, id);
-      return { undone: await exclusive(id, () => { refuseHistory(agent, id); return store.undo(id, agent); }) };
+      return { undone: await exclusive(id, async () => {
+        refuseHistory(agent, id);
+        if (!(await store.fileInfo(id))?.regular) return false;
+        await store.get(id);
+        return store.undo(id, agent);
+      }) };
     },
 
     async redo(p) {
@@ -1048,7 +1068,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const id = docId(p);
       const agent = agentOf(p);
       await assertGroupDoc(agent, id);
-      return { redone: await exclusive(id, () => { refuseHistory(agent, id); return store.redo(id, agent); }) };
+      return { redone: await exclusive(id, async () => {
+        refuseHistory(agent, id);
+        if (!(await store.fileInfo(id))?.regular) return false;
+        await store.get(id);
+        return store.redo(id, agent);
+      }) };
     },
 
     async guidelines(p) {

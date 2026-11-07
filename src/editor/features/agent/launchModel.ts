@@ -481,7 +481,7 @@ export interface ToLaunchSpecInput {
   /** Permisos de la píldora Permisos (las imágenes remotas nunca salen activadas). */
   permissions: AgentPermissions;
   /** Ajustes recordados por proveedor: de aquí sale el presupuesto de cada fila. */
-  settings: Record<AgentProvider, Pick<AgentSettings, "budgetUsd">>;
+  settings: Partial<Record<AgentProvider, Pick<AgentSettings, "budgetUsd">>>;
   options: readonly TargetOption[];
   review?: number;
   withSelection?: boolean;

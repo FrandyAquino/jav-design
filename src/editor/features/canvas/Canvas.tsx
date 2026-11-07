@@ -26,6 +26,7 @@ import type { WorldGap } from "./spacingModel.ts";
 import { useCanvasKeys } from "./useCanvasKeys.ts";
 import { useCanvasView } from "./useCanvasView.ts";
 import { useCanvasWheel } from "./useCanvasWheel.ts";
+import { useRootCulling } from "./useRootCulling.ts";
 
 /**
  * Lienzo: compone el mundo (nodos), las capas de ayuda y los gestos. La lógica de cada gesto vive en
@@ -63,6 +64,8 @@ export function Canvas() {
   /** Línea o flecha en curso (spec 020 · D9): la vista previa es la línea, no la caja. */
   const [line, setLine] = useState<{ a: Point; b: Point } | null>(null);
   const view = useCanvasView(viewportRef);
+  // Culling (Sprint 7 · requisito 8): solo las raíces que pueden verse, más las que una interacción necesita.
+  const mounted = useRootCulling(viewportRef, roots);
   const { space, alt } = useCanvasKeys(ctlRef);
 
   const ctl: CanvasCtl = {
@@ -113,7 +116,7 @@ export function Canvas() {
         // `--jav-zoom`: el trazo invisible del hit-test de los vectores mide 8 px de pantalla a cualquier zoom (D12).
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0", ["--jav-zoom" as string]: camera.zoom }}
       >
-        {roots.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
+        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={n} parentLayout="root" /> : null))}
       </div>
       {/* Ayudas encima del contenido y debajo de la selección: columnas y rejilla de píxeles. */}
       <div className="pointer-events-none absolute inset-0">

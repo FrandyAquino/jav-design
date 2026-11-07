@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+const mount = await import("../../../src/editor/lib/canvasMount.ts");
+
+test("cancelar una captura libera el montaje aunque el render no haya terminado", async () => {
+  const controller = new AbortController();
+  let finish!: () => void;
+  const rendering = new Promise<void>((resolve) => { finish = resolve; });
+  const pending = mount.withMaterialized({ full: true }, () => rendering, controller.signal);
+  await Promise.resolve();
+  assert.equal(mount.mountRequest().full, true);
+  controller.abort();
+  assert.equal(mount.mountRequest().full, false);
+  finish();
+  await pending;
+});
+
+test("materializar sin confirmación falla y libera la petición, nunca captura contenido incompleto", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const detach = mount.attachCanvas();
+  try {
+    const pending = mount.materialize({ full: true });
+    const rejected = assert.rejects(pending, /no pudo preparar/);
+    t.mock.timers.tick(10_000);
+    await rejected;
+    assert.equal(mount.mountRequest().full, false);
+  } finally {
+    detach();
+    t.mock.timers.reset();
+  }
+});
+
+test("materialize: sin Canvas resuelve sin esperar y soltar limpia la petición", async () => {
+  const release = await mount.materialize({ ids: ["a"] });
+  assert.deepEqual([...mount.mountRequest().ids], ["a"]);
+  release();
+  release();
+  assert.equal(mount.mountRequest().ids.size, 0);
+});
+
+test("materialize: con Canvas espera a que confirme la versión pedida; peticiones se combinan", async () => {
+  const detach = mount.attachCanvas();
+  let seen = 0;
+  const unsub = mount.subscribeMount(() => seen++);
+  let done = false;
+  const p = mount.materialize({ full: true }).then((r) => {
+    done = true;
+    return r;
+  });
+  const regionRelease = mount.materialize({ region: { x: 0, y: 0, w: 10, h: 10 } });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(done, false, "no resuelve antes de que el Canvas pinte");
+  const req = mount.mountRequest();
+  assert.equal(req.full, true);
+  assert.equal(req.regions.length, 1);
+  mount.reportMounted(req.version);
+  const release = await p;
+  assert.equal(done, true);
+  release();
+  (await regionRelease)();
+  assert.equal(mount.mountRequest().full, false);
+  assert.equal(mount.mountRequest().regions.length, 0);
+  assert.ok(seen >= 4);
+  unsub();
+  detach();
+});
+
+test("withMaterialized suelta también si la función falla", async () => {
+  await assert.rejects(mount.withMaterialized({ ids: ["x"] }, () => {
+    throw new Error("falla");
+  }), /falla/);
+  assert.equal(mount.mountRequest().ids.size, 0);
+});
+
+test("desmontar el Canvas libera a quien esperaba", async () => {
+  const detach = mount.attachCanvas();
+  const p = mount.materialize({ ids: ["y"] });
+  detach();
+  (await p)();
+  assert.equal(mount.mountRequest().ids.size, 0);
+});

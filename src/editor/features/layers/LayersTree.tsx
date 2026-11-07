@@ -1,12 +1,13 @@
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { locate } from "../../../core/model/tree.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
 import { filterLayers } from "./layerFilter.ts";
-import { LayerRow } from "./LayerRow.tsx";
+import { LayerRow, type RowNav } from "./LayerRow.tsx";
 import { LayerSearch } from "./LayerSearch.tsx";
-import { isOpen, neighborFocus, pathTo, tabbableRowId, visibleRows } from "./layerTreeModel.ts";
-import { resetLayerQuery, syncLayerDocument, useLayerQuery, useTreeFocus } from "./layerTreeState.ts";
+import { isOpen, neighborFocus, pathTo, tabbableRowId } from "./layerTreeModel.ts";
+import { resetLayerQuery, syncLayerDocument, useDnd, useLayerQuery, useTreeFocus } from "./layerTreeState.ts";
+import { flattenLayers, navAction, revealScrollTop, ROW_HEIGHT, TREE_PAD, treeHeight, windowRange } from "./layerWindow.ts";
 
 const rowIn = (tree: HTMLElement | null, id: string) => tree?.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(id)}"]`) ?? null;
 
@@ -28,6 +29,12 @@ export function LayersTree() {
   const lastPageId = useRef(pageId);
   // Se deriva del documento en cada cambio: renombrar, ocultar o bloquear actualiza los resultados sin más.
   const filter = useMemo(() => filterLayers(roots, query), [roots, query]);
+  // Vista del árbol (scroll y alto) en px: solo se pintan las filas que caen dentro, más un margen.
+  const [view, setView] = useState({ top: 0, height: 0 });
+  // Fila a enfocar en cuanto esté montada (teclado hacia una fila fuera de la ventana, o volver del buscador).
+  const pendingFocus = useRef<string | null>(null);
+  const renaming = useEditor((s) => s.renaming);
+  const dragging = useDnd((d) => d.dragging);
 
   // Plegado, última fila enfocada y búsqueda son de cada documento: al cambiar de documento se reinician.
   useEffect(() => {
@@ -46,10 +53,11 @@ export function LayersTree() {
     if (!filter && ancestors.some((id, d) => !isOpen(open, id, d))) {
       useTreeFocus.setState({ open: { ...open, ...Object.fromEntries(ancestors.map((id) => [id, true])) } });
     }
-    requestAnimationFrame(() => rowIn(treeRef.current, target)?.scrollIntoView({ block: "nearest" }));
-    // `filter` cambia con cada tecla: revelar solo responde a la selección y al documento.
+    requestAnimationFrame(() => revealRow(target));
+    // `filter` cambia con cada tecla: revelar solo responde a la selección, al documento y a limpiar el filtro
+    // (con miles de filas, la elegida al filtrar queda lejos del scroll del árbol completo).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection, doc, roots]);
+  }, [selection, doc, roots, !filter]);
 
   // Al cambiar de página, la última fila enfocada era de la otra página: no se intenta recolocar el foco.
   useEffect(() => {
@@ -59,9 +67,76 @@ export function LayersTree() {
     useTreeFocus.setState({ focusId: null });
   }, [pageId]);
 
-  const rows = visibleRows(roots, open, filter);
-  const visible = rows.map((r) => r.node.id);
+  const rows = useMemo(() => flattenLayers(doc, roots, open, filter), [doc, roots, open, filter]);
+  const visible = useMemo(() => rows.map((r) => r.node.id), [rows]);
+  const indexOf = useMemo(() => new Map(visible.map((id, i) => [id, i])), [visible]);
   const tabbableId = tabbableRowId(visible, focusId, selection);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const indexRef = useRef(indexOf);
+  indexRef.current = indexOf;
+
+  /** Lleva la fila `id` a la vista con el modelo (también si no está montada) y la monta en este render. */
+  const revealRow = useCallback((id: string) => {
+    const tree = treeRef.current;
+    const i = indexRef.current.get(id);
+    if (!tree || i === undefined) return false;
+    const next = revealScrollTop(i, tree.scrollTop, tree.clientHeight);
+    if (next !== tree.scrollTop) tree.scrollTop = next;
+    setView((v) => (v.top === tree.scrollTop && v.height === tree.clientHeight ? v : { top: tree.scrollTop, height: tree.clientHeight }));
+    return true;
+  }, []);
+
+  /** Enfoca la fila `id`: si no está montada, la revela y la enfoca tras pintarla. */
+  const focusRow = useCallback((id: string | null) => {
+    const tree = treeRef.current;
+    if (!id || !tree) return;
+    if (!revealRow(id)) return;
+    const el = rowIn(tree, id);
+    if (el) el.focus({ preventScroll: true });
+    else pendingFocus.current = id;
+  }, [revealRow]);
+
+  const onNav: RowNav = useCallback((index, key) => {
+    const action = navAction(rowsRef.current, index, key, !!filter);
+    if (!action) return;
+    if ("toggle" in action) {
+      useTreeFocus.setState((t) => ({ open: { ...t.open, [action.toggle]: action.open } }));
+      return;
+    }
+    const target = rowsRef.current[action.focus];
+    if (target) focusRow(target.node.id);
+  }, [filter, focusRow]);
+
+  // Scroll y alto del árbol: se redondea a filas para no repintar en cada píxel.
+  useLayoutEffect(() => {
+    const tree = treeRef.current;
+    if (!tree) return;
+    const read = () => {
+      const top = Math.floor(tree.scrollTop / ROW_HEIGHT) * ROW_HEIGHT;
+      const height = tree.clientHeight;
+      setView((v) => (v.top === top && v.height === height ? v : { top, height }));
+    };
+    read();
+    tree.addEventListener("scroll", read, { passive: true });
+    const resize = new ResizeObserver(read);
+    resize.observe(tree);
+    return () => {
+      tree.removeEventListener("scroll", read);
+      resize.disconnect();
+    };
+  }, []);
+
+  // Foco pendiente: la fila ya está montada tras este render.
+  useLayoutEffect(() => {
+    const id = pendingFocus.current;
+    if (!id) return;
+    const el = rowIn(treeRef.current, id);
+    if (el) {
+      pendingFocus.current = null;
+      el.focus({ preventScroll: true });
+    } else if (!indexOf.has(id)) pendingFocus.current = null;
+  });
 
   // Si la fila enfocada desaparece (borrada, o fuera del filtro tras renombrar u ocultar), el foco pasa a la vecina.
   useEffect(() => {
@@ -73,17 +148,29 @@ export function LayersTree() {
         const next = neighborFocus(prevVisible.current, visible, focusId);
         hadFocus.current = false;
         useTreeFocus.setState({ focusId: next });
-        (rowIn(tree, next ?? "") ?? tree).focus();
+        if (next) focusRow(next);
+        else tree.focus();
       }
     }
     prevVisible.current = visible;
   });
 
+  // Ventana + filas que no pueden desmontarse: la tabbable (Tab entra al árbol), la enfocada, la que se renombra
+  // y la que se arrastra (si se desmonta, `dragend` no llega). En orden del árbol para el lector de pantalla.
+  const { start, end } = windowRange(rows.length, view.top, view.height || 600);
+  const mounted: number[] = [];
+  for (let i = start; i < end; i++) mounted.push(i);
+  for (const id of [tabbableId, focusId, renaming, dragging, pendingFocus.current]) {
+    const i = id ? indexOf.get(id) : undefined;
+    if (i !== undefined && (i < start || i >= end) && !mounted.includes(i)) mounted.push(i);
+  }
+  mounted.sort((a, b) => a - b);
+
   const empty = !!doc && roots.length === 0;
   const noMatches = !empty && filter?.matchCount === 0;
   return (
     <>
-      {!empty && <LayerSearch treeId={treeId} result={filter} onLeaveDown={() => tabbableId && rowIn(treeRef.current, tabbableId)?.focus()} />}
+      {!empty && <LayerSearch treeId={treeId} result={filter} onLeaveDown={() => focusRow(tabbableId)} />}
       <div
         ref={treeRef}
         id={treeId}
@@ -102,13 +189,14 @@ export function LayersTree() {
           });
         }}
         hidden={empty || noMatches}
-        className="@container min-h-0 flex-1 overflow-y-auto py-1.5 outline-none"
+        className="@container min-h-0 flex-1 overflow-y-auto outline-none"
       >
-        {rows
-          .filter((r) => r.depth === 0)
-          .map((r) => (
-            <LayerRow key={r.node.id} node={r.node} depth={0} pos={r.pos} size={r.size} tabbableId={tabbableId} filter={filter} />
-          ))}
+        <div role="none" className="relative" style={{ height: treeHeight(rows.length) }}>
+          {mounted.map((i) => {
+            const r = rows[i]!;
+            return <LayerRow key={r.node.id} row={r} index={i} top={TREE_PAD + i * ROW_HEIGHT} tabbable={r.node.id === tabbableId} filter={filter} onNav={onNav} />;
+          })}
+        </div>
       </div>
       {empty && (
         <p className="px-4 py-6 text-[12px] leading-relaxed text-muted">

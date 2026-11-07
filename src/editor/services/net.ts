@@ -1,4 +1,7 @@
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
+import { historyChanged, setHistoryTransport, type HistoryRequest } from "../state/history.ts";
+import { setShareTransport, type ShareRequest } from "../state/share.ts";
+import { handleApiProvidersReply, setApiProvidersTransport } from "../state/apiProviders.ts";
 import type { LaunchSpec } from "../../core/agents/group.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
 import { isAttachmentSource, type AgentProvider, type AgentRole, type AttachmentSource, type AttachmentType, type ChatAttachment, type ChatThread, type ProviderInfo } from "../../core/agents/chat.ts";
@@ -21,6 +24,12 @@ import type { ConflictItem } from "../state/pasteConflicts.ts";
 import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
 
 type ServerMessage =
+  | { type: "screenshot:cancel"; reqId: number }
+  | ({ type: "share:result"; ref: string } & Record<string, unknown>)
+  | { type: "agent:providers"; providers: ProviderInfo[] }
+  | ({ type: "agent:apiProviders" } & Record<string, unknown>)
+  | ({ type: "history:result"; ref: string } & Record<string, unknown>)
+  | { type: "history:changed"; docId: string }
   | { type: "doc"; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[] }
   | { type: "doc:delta"; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[] }
   | { type: "page"; id: string; page: string }
@@ -57,6 +66,50 @@ let errorTimer: ReturnType<typeof setTimeout> | undefined;
 let disconnect: (() => void) | undefined;
 let captures: Promise<void> = Promise.resolve();
 let pendingCaptures = 0;
+const captureControllers = new Map<number, AbortController>();
+
+const pendingHistory = new Map<string, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+const pendingShare = new Map<string, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+function settleShare(ref: string, value: Record<string, unknown> | Error) {
+  const pending = pendingShare.get(ref);
+  if (!pending) return;
+  pendingShare.delete(ref);
+  clearTimeout(pending.timer);
+  if (value instanceof Error) pending.reject(value);
+  else pending.resolve(value);
+}
+export function requestShare(request: ShareRequest): Promise<Record<string, unknown>> {
+  const ws = socket;
+  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor Jav"));
+  const ref = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    pendingShare.set(ref, { resolve, reject, timer: setTimeout(() => settleShare(ref, new Error("El servidor no respondió a tiempo.")), 120_000) });
+    try { ws.send(JSON.stringify({ type: "share:request", ref, ...request })); }
+    catch { settleShare(ref, new Error("Sin conexión con el servidor Jav")); }
+  });
+}
+function settleHistory(ref: string, value: Record<string, unknown> | Error) {
+  const pending = pendingHistory.get(ref);
+  if (!pending) return;
+  pendingHistory.delete(ref);
+  clearTimeout(pending.timer);
+  if (value instanceof Error) pending.reject(value);
+  else pending.resolve(value);
+}
+
+export function requestHistory(request: HistoryRequest): Promise<Record<string, unknown>> {
+  const ws = socket;
+  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor Jav"));
+  const ref = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    pendingHistory.set(ref, { resolve, reject, timer: setTimeout(() => settleHistory(ref, new Error("El servidor no respondió a tiempo.")), 30_000) });
+    try {
+      ws.send(JSON.stringify({ type: "history:request", ref, ...request }));
+    } catch {
+      settleHistory(ref, new Error("Sin conexión con el servidor Jav"));
+    }
+  });
+}
 let documentRevision: number | null = null;
 let awaitingSnapshot = false;
 let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1079,6 +1132,9 @@ function rejectPending() {
     settleImport(ref, { ok: false, error: new Error("se perdió la conexión antes de confirmarlo; revisa la lista de documentos") });
   }
   for (const ref of [...pendingDocuments.keys()]) settleDocument(ref, { ok: false, error: new Error(DOCUMENT_LOST) });
+  for (const ref of [...pendingHistory.keys()]) settleHistory(ref, new Error("Sin conexión con el servidor Jav"));
+  for (const controller of captureControllers.values()) controller.abort();
+  for (const ref of [...pendingShare.keys()]) settleShare(ref, new Error("Sin conexión con el servidor Jav"));
   for (const ref of [...pendingWeb.keys()]) {
     settleWeb(ref, { ok: false, error: new Error("se perdió la conexión con el servidor; la importación se canceló") });
   }
@@ -1267,6 +1323,21 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       else settleDocument(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error.slice(0, 400) : "El servidor rechazó la acción.") });
       return;
     }
+    case "history:result":
+      settleHistory(msg.ref, msg);
+      return;
+    case "share:result":
+      settleShare(msg.ref, msg);
+      return;
+    case "agent:providers":
+      useEditor.setState({ providers: msg.providers });
+      return;
+    case "agent:apiProviders":
+      handleApiProvidersReply(msg);
+      return;
+    case "history:changed":
+      if (typeof msg.docId === "string") historyChanged(msg.docId);
+      return;
     case "web:progress": {
       const step = WEB_IMPORT_STEPS.find((s) => s === msg.step);
       if (step) pendingWeb.get(msg.ref)?.onStep(step);
@@ -1313,6 +1384,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       // El prefijo «op[n]: » es para agentes que envían lotes; a la persona solo le sirve el motivo.
       showError(msg.message.replace(/\bop\[\d+\]:\s*/g, ""));
       return;
+    case "screenshot:cancel":
+      captureControllers.get(msg.reqId)?.abort();
+      return;
     case "screenshot": {
       if (pendingCaptures >= 16) {
         ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: "hay demasiadas capturas pendientes" }));
@@ -1324,26 +1398,36 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         return;
       }
       const docId = state.docId;
+      const controller = new AbortController();
+      captureControllers.set(msg.reqId, controller);
       pendingCaptures++;
       // Large canvas captures allocate image buffers; never run several in parallel.
       captures = captures.then(async () => {
-        if (ws.readyState !== WebSocket.OPEN) return;
+        if (ws.readyState !== WebSocket.OPEN || controller.signal.aborted) return;
         try {
           if (useEditor.getState().docId !== docId) throw new Error("el documento cambió antes de la captura");
           // El código de captura es grande y solo hace falta cuando un agente pide una captura.
           const { screenshot } = await import("./screenshot.ts");
-          const data = await screenshot({ id: msg.id, page: msg.page, scale: msg.scale, context: msg.context, expand: msg.expand, format: msg.format });
-          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
+          // Cancelar (el servidor agotó su tiempo) suelta la cola aunque un paso del navegador no termine nunca: si no,
+          // una captura colgada dejaría esperando a todas las siguientes de este editor.
+          const cancelled = new Promise<never>((_, reject) => {
+            if (controller.signal.aborted) reject(controller.signal.reason);
+            controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
+          });
+          const data = await Promise.race([screenshot({ id: msg.id, page: msg.page, scale: msg.scale, context: msg.context, expand: msg.expand, format: msg.format }, controller.signal), cancelled]);
+          if (!controller.signal.aborted && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
         } catch (err) {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) }));
         }
-      }).finally(() => { pendingCaptures--; });
+      }).finally(() => { pendingCaptures--; captureControllers.delete(msg.reqId); });
       return;
     }
   }
 }
 
 export function connect() {
+  setHistoryTransport(requestHistory);
+  setShareTransport(requestShare);
   disconnect?.();
   pendingPage = null;
   const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
@@ -1356,6 +1440,11 @@ export function connect() {
     current = socket = ws;
     ws.onopen = () => {
       if (stopped || socket !== ws) return;
+      setApiProvidersTransport((message) => {
+        if (ws.readyState !== WebSocket.OPEN) return false;
+        ws.send(JSON.stringify(message));
+        return true;
+      });
       documentRevision = null;
       awaitingSnapshot = false;
       clearTimeout(snapshotTimer);
@@ -1370,6 +1459,7 @@ export function connect() {
     };
     ws.onclose = () => {
       if (stopped || socket !== ws) return;
+      setApiProvidersTransport(null);
       clearTimeout(snapshotTimer);
       useEditor.setState({ connected: false });
       rejectPending();
@@ -1386,6 +1476,7 @@ export function connect() {
     // Sin `onclose` (se acaba de quitar), nadie más las rechazaría: esperarían a su temporizador.
     rejectPending();
     if (socket === current) {
+      setApiProvidersTransport(null);
       socket = null;
       useEditor.setState({ connected: false });
     }
