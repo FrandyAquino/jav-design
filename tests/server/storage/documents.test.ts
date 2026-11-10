@@ -283,3 +283,13 @@ test("get rechaza enlaces, directorios y documentos excesivos sin leerlos", asyn
   await assert.rejects(s.get("original"), /tamaño permitido/);
   assert.equal(await s.readRegular("original", 32), null);
 });
+
+test("create, importar y duplicar comparten la elección de id: un nombre sin letras ni números da «sin-titulo»", async () => {
+  const s = await store();
+  const created = await s.create("¡¡!!", "blank");
+  assert.equal(created, "sin-titulo");
+  const imported = await s.importDocument(JSON.stringify({ format: "jav", version: 2, name: "¡¡!!", variables: {}, pages: [{ id: "p1", name: "Página 1", children: [] }] }), "¡¡!!");
+  assert.equal(imported.id, "sin-titulo-2");
+  const copy = await s.duplicate(created);
+  assert.equal(copy.id, "copia");
+});

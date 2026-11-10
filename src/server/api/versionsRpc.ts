@@ -1,3 +1,4 @@
+import { regularDocumentId } from "../storage/documents.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { isDocumentId } from "../../core/model/documentName.ts";
 import { HistoryError, VERSION_ERRORS, VERSION_ID_RE, WARNING_ID_RE, type HistoryView, type VersionInfo } from "../../core/model/history.ts";
@@ -51,10 +52,9 @@ function versionErrorText(action: VersionAction, err: unknown): string {
 }
 
 async function existing(store: VersionStore, raw: unknown): Promise<string> {
-  if (!isDocumentId(raw)) throw new HistoryError(VERSION_ERRORS.docMissing);
-  const info = await store.fileInfo(raw).catch(() => null);
-  if (!info?.regular) throw new HistoryError(VERSION_ERRORS.docMissing);
-  return raw;
+  const id = await regularDocumentId(store, raw);
+  if (id === null) throw new HistoryError(VERSION_ERRORS.docMissing);
+  return id;
 }
 
 const versionId = (raw: unknown): string => {

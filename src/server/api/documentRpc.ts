@@ -1,3 +1,4 @@
+import { regularDocumentId } from "../storage/documents.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import type { ChatThread } from "../../core/agents/chat.ts";
 import { documentNameProblem, isDocumentId } from "../../core/model/documentName.ts";
@@ -46,10 +47,9 @@ export interface DocumentActionResult {
 
 /** Comprueba forma y existencia (archivo regular) del id; nunca devuelve rutas ni el id crudo en el mensaje. */
 async function existing(store: DocumentRpcDeps["store"], raw: unknown): Promise<string> {
-  if (!isDocumentId(raw)) throw new DocumentActionError(DOCUMENT_ERRORS.missing);
-  const info = await store.fileInfo(raw).catch(() => null);
-  if (!info?.regular) throw new DocumentActionError(DOCUMENT_ERRORS.missing);
-  return raw;
+  const id = await regularDocumentId(store, raw);
+  if (id === null) throw new DocumentActionError(DOCUMENT_ERRORS.missing);
+  return id;
 }
 
 /** Errores inesperados del almacén → texto genérico (el detalle, a la consola del servidor). */

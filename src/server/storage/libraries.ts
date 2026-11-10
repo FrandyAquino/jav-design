@@ -1,16 +1,17 @@
+import { DOCUMENT_FILE_ID_RE } from "../../core/model/documentName.ts";
 import { LIBRARY_ID, libraryUnits } from "../../core/library/shared.ts";
 import type { LibrarySource } from "../../core/library/sync.ts";
-import type { DocStore } from "./documents.ts";
+import { MAX_DOCUMENT_FILE_BYTES, type DocStore } from "./documents.ts";
 
 /**
  * Índice de librerías compartidas de la carpeta (spec 032 · D7, S1–S6, S9). Solo mira documentos que ya
- * lista `DocStore` (ids de la carpeta con `ID_RE`): nunca construye una ruta desde un nombre, un vínculo o
+ * lista `DocStore` (ids de la carpeta con `DOCUMENT_FILE_ID_RE`): nunca construye una ruta desde un nombre, un vínculo o
  * un parámetro. Un archivo que no es regular (enlace simbólico, carpeta, FIFO) o pasa del tope no se lista
  * ni se lee como librería (`fileInfo` con `lstat` antes de leer; lectura con `O_NOFOLLOW`).
  */
 
 /** Tope por archivo de librería: el mismo que `importDocument`. Se mira antes de leer. */
-export const MAX_LIBRARY_FILE_BYTES = 50 * 1024 * 1024;
+export const MAX_LIBRARY_FILE_BYTES = MAX_DOCUMENT_FILE_BYTES;
 
 export interface LibraryEntry {
   /** `LibraryInfo.id`. */
@@ -26,7 +27,6 @@ export interface LibraryEntry {
 
 export type LibraryFound = { kind: "one"; source: LibrarySource } | { kind: "many" | "none" | "unpublished" };
 
-const DOC_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export class LibraryIndex {
   /** Recuento de unidades por documento (clave: `updatedAt` + tamaño en disco), para no releer en cada `list`. */
@@ -69,7 +69,7 @@ export class LibraryIndex {
    * archivo dejó de ser regular, pasa del tope o ya no es esa librería.
    */
   async source(entry: Pick<LibraryEntry, "id" | "docId">): Promise<LibrarySource | null> {
-    if (!DOC_ID.test(entry.docId) || !LIBRARY_ID.test(entry.id)) return null;
+    if (!DOCUMENT_FILE_ID_RE.test(entry.docId) || !LIBRARY_ID.test(entry.id)) return null;
     const doc = await this.store.readRegular(entry.docId, MAX_LIBRARY_FILE_BYTES, true).catch(() => null);
     if (!doc?.library || doc.library.id !== entry.id) return null;
     return { docId: entry.docId, doc };
@@ -90,7 +90,7 @@ export class LibraryIndex {
       const source = await this.source(matches[0]);
       return source ? { kind: "one", source } : { kind: "none" };
     }
-    const hint = typeof link.docId === "string" && DOC_ID.test(link.docId) ? link.docId : null;
+    const hint = typeof link.docId === "string" && DOCUMENT_FILE_ID_RE.test(link.docId) ? link.docId : null;
     if (hint && (await this.store.list()).some((d) => d.id === hint)) return { kind: "unpublished" };
     return { kind: "none" };
   }

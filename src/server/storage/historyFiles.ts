@@ -1,11 +1,13 @@
+import { DOCUMENT_FILE_ID_RE } from "../../core/model/documentName.ts";
 import { createHash, randomBytes } from "node:crypto";
-import { constants as fsConstants, closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { constants as fsConstants } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readdir, rename, rm, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gunzipSync, gzip } from "node:zlib";
 import { SNAPSHOT_HASH_RE } from "../../core/model/history.ts";
 import { parseHistoryIndex, type HistoryIndex } from "./historyIndex.ts";
+import { readCapped, readCappedSync } from "./regularFile.ts";
 
 /**
  * Sprint 7 · archivos del historial persistente (`<documentos>/.jav-history/<id>/`), privados (carpetas 0700,
@@ -27,7 +29,6 @@ const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
 
 export const HISTORY_DIR = ".jav-history";
-const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 const SNAP_FILE_RE = /^([0-9a-f]{64})\.json\.gz$/;
 /** Enlace del `.jav` desplazado durante una publicación (`publish`). */
 const HOLD_RE = /^[0-9a-f]{12}\.hold$/;
@@ -119,56 +120,6 @@ async function syncDir(dir: string): Promise<void> {
   }
 }
 
-/** Lee un archivo regular sin seguir enlaces y con tope; `null` si no existe, no es regular o pasa del tope. */
-async function readCapped(file: string, max: number): Promise<Buffer | null> {
-  let handle;
-  try {
-    handle = await open(file, fsConstants.O_RDONLY | NOFOLLOW | fsConstants.O_NONBLOCK);
-  } catch {
-    return null;
-  }
-  try {
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > max) return null;
-    const chunks: Buffer[] = [];
-    let total = 0;
-    while (true) {
-      const buffer = Buffer.alloc(Math.min(64 * 1024, max - total + 1));
-      const { bytesRead } = await handle.read(buffer);
-      if (!bytesRead) break;
-      total += bytesRead;
-      if (total > max) return null;
-      chunks.push(buffer.subarray(0, bytesRead));
-    }
-    return Buffer.concat(chunks, total);
-  } finally {
-    await handle.close();
-  }
-}
-
-function readCappedSync(file: string, max: number): Buffer | null {
-  let fd: number;
-  try {
-    fd = openSync(file, fsConstants.O_RDONLY | NOFOLLOW | fsConstants.O_NONBLOCK);
-  } catch {
-    return null;
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > max) return null;
-    const out = Buffer.alloc(stat.size);
-    let total = 0;
-    while (total < out.length) {
-      const n = readSync(fd, out, total, out.length - total, null);
-      if (!n) break;
-      total += n;
-    }
-    return out.subarray(0, total);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 /** Lee (con tope y sin seguir enlaces) y resume un archivo; nunca lanza. */
 async function observe(file: string, max: number): Promise<Observed> {
   const info = await lstat(file).catch(() => null);
@@ -187,7 +138,7 @@ export class HistoryFiles {
   }
 
   private dirOf(id: string): string {
-    if (!ID_RE.test(id)) throw new Error(`id de documento inválido: "${id}"`);
+    if (!DOCUMENT_FILE_ID_RE.test(id)) throw new Error(`id de documento inválido: "${id}"`);
     return join(this.root, id);
   }
 
@@ -328,7 +279,7 @@ export class HistoryFiles {
         await unlink(join(this.root, name)).catch(() => {});
         continue;
       }
-      if (!ID_RE.test(id) || live.has(id)) continue;
+      if (!DOCUMENT_FILE_ID_RE.test(id) || live.has(id)) continue;
       await rm(join(this.root, name), { recursive: true, force: true }).catch(() => {});
     }
   }

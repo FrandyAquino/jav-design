@@ -1,10 +1,11 @@
+import { docText } from "../../../src/server/storage/documents.ts";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
 import { createDocLocks } from "../../../src/server/api/docLocks.ts";
-import { createIdeBridge, ideDocText, parseIdeDocument, parseIdeRequest, type IdeChannel, type IdeStore } from "../../../src/server/ide/bridge.ts";
+import { createIdeBridge, parseIdeDocument, parseIdeRequest, type IdeChannel, type IdeStore } from "../../../src/server/ide/bridge.ts";
 import { COMMITTED_EVENT, type CommitInfo } from "../../../src/server/storage/documents.ts";
 
 const WEBVIEW = "vscode-webview://abc123";
@@ -69,7 +70,7 @@ test("anuncia ready y da una instantánea canónica de la memoria", async () => 
   const r = await ask({ t: "snapshot", rid: 1 });
   assert.equal(r.ok, true);
   const result = r.result as { text: string; revision: string };
-  assert.equal(result.text, ideDocText(store.docs.get("documento")!));
+  assert.equal(result.text, docText(store.docs.get("documento")!));
   assert.equal(result.revision, "e-1");
 });
 
@@ -82,7 +83,7 @@ test("replace valida, confirma un commit propio (own) y no repite si es igual", 
   const changed = channel.sent.filter((m) => m.t === "changed");
   assert.equal(changed.length, 1);
   assert.equal(changed[0]!.own, true);
-  const again = await ask({ t: "replace", rid: 3, text: ideDocText(store.docs.get("documento")!), reason: "external" });
+  const again = await ask({ t: "replace", rid: 3, text: docText(store.docs.get("documento")!), reason: "external" });
   assert.deepEqual((again.result as { changed: boolean }).changed, false);
   // Un commit ajeno (canvas, agente) sale con own: false.
   await store.commit("documento", blankDocument("Canvas"), { agent: "Tú", summary: "x", nodeIds: [] });

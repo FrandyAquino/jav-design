@@ -5,7 +5,12 @@
  */
 
 export const DOCUMENT_NAME_MAX = 120;
-/** Mismo alfabeto que `DocStore` (`ID_RE`) y los grupos de agentes, con tope de longitud. */
+/**
+ * Id de documento = nombre de su archivo sin `.jav`: minúsculas ASCII, números y guiones, empezando por letra o
+ * número. Es lo único que se convierte en ruta (nunca `../` ni `/`); lo comparten el almacén, el historial y las librerías.
+ */
+export const DOCUMENT_FILE_ID_RE = /^[a-z0-9][a-z0-9-]*$/;
+/** Lo mismo con tope de longitud, para ids que llegan de un cliente. */
 const DOCUMENT_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 // Controles, DEL y separadores de línea/párrafo Unicode: el nombre se pinta en una línea (menús, títulos, avisos).
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;

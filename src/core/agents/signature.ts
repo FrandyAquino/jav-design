@@ -50,3 +50,6 @@ export function isChatCaller(params: object, isChatAgent?: (agent: string) => bo
 
 /** Firma de lo que hace la persona desde el editor (también deshacer un encargo). Es un nombre reservado. */
 export const EDITOR_SIGNATURE = "Tú";
+
+/** Firma de lo que hace Jav por su cuenta (versiones automáticas, reparaciones, la sesión de un IDE). */
+export const SYSTEM_SIGNATURE = "Jav Design";

@@ -8,6 +8,7 @@
  * - Carpeta 0700, archivos 0600, escritura atómica (tmp + rename) y sin seguir enlaces simbólicos (`O_NOFOLLOW` + `lstat`).
  * - Cuota total de 500 MB; al canvas ≤ 3 MB por imagen y ≤ 12 MB por lote.
  */
+import { readCapped } from "./regularFile.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, rename, unlink, utimes } from "node:fs/promises";
@@ -81,30 +82,6 @@ export interface StoredAttachment {
 export interface AttachmentStoreOptions {
   /** Cuota total en bytes (por defecto 500 MB). Solo para pruebas. */
   quotaBytes?: number;
-}
-
-/** Lee un archivo regular sin seguir enlaces simbólicos, con tope de bytes. `null` si no existe, no es regular o pasa el tope. */
-async function readRegular(path: string, maxBytes: number): Promise<Buffer | null> {
-  let fh;
-  try {
-    fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  } catch {
-    return null;
-  }
-  try {
-    const st = await fh.stat();
-    if (!st.isFile() || st.size > maxBytes) return null;
-    const buf = Buffer.alloc(st.size);
-    let off = 0;
-    while (off < st.size) {
-      const { bytesRead } = await fh.read(buf, off, st.size - off, off);
-      if (bytesRead === 0) break;
-      off += bytesRead;
-    }
-    return off === st.size ? buf : null;
-  } finally {
-    await fh.close();
-  }
 }
 
 export class AttachmentStore {
@@ -251,8 +228,10 @@ export class AttachmentStore {
     await this.init();
     for (const type of TYPES) {
       const path = this.pathFor(id, type);
-      const bytes = await readRegular(path, MAX_ATTACHMENT_BYTES);
+      const bytes = await readCapped(path, MAX_ATTACHMENT_BYTES);
       if (!bytes) continue;
+      // El id es el contenido: un archivo truncado o cambiado fuera de Jav no se sirve como si fuera el adjunto.
+      if (createHash("sha256").update(bytes).digest("hex").slice(0, 32) !== id) return null;
       const img = sniffImage(bytes);
       if (!img || img.type !== type) return null;
       return { id, type, width: img.width, height: img.height, bytes, path };

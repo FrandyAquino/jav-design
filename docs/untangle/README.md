@@ -16,7 +16,7 @@ Una pasada termina con `npm run typecheck && npm test`, la prueba de arquitectur
 |---|---|---|---|
 | 1 | Capacidades de agentes: `mcp.ts`, RPC, `toolsFor`, guías | Rondas A y B hechas | [pass-01-agent-capabilities.md](pass-01-agent-capabilities.md) |
 | 2 | Protocolo WebSocket editor ↔ servidor (`net.ts`, `messages.ts`) | Hecha (C1–C3) | [pass-02-ws-protocol.md](pass-02-ws-protocol.md) |
-| 3 | Almacenamiento (`DocStore`, `documents.ts`) | Pendiente | |
+| 3 | Almacenamiento (`DocStore`, `documents.ts`) | Hecha (D1–D4; partir la clase, anotado) | [pass-03-storage.md](pass-03-storage.md) |
 | 4 | Modelo y operaciones (`schema.ts`, `ops.ts`, `types.ts`) | Pendiente | |
 | 5 | Exportación (`exportReact.ts`) | Pendiente | |
 | 6 | Editor (Inspector, App, agente, capas) | Pendiente | |

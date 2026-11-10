@@ -17,6 +17,8 @@
  *
  * Si la extensión desaparece (`disconnect`), el servidor se apaga solo: nunca queda huérfano.
  */
+import { SYSTEM_SIGNATURE } from "../../core/agents/signature.ts";
+import { docText } from "../storage/documents.ts";
 import type { EventEmitter } from "node:events";
 import type { JavDocument } from "../../core/model/types.ts";
 import { repairDocument, validateDocument } from "../../core/model/schema.ts";
@@ -30,7 +32,6 @@ const MAX_RID = 2 ** 31;
 /** `headRevision` = `<epoch hex>-<contador>`; se acepta cualquier marca corta de ese alfabeto. */
 const REVISION_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const REPLACE_KEYS = new Set(["t", "rid", "text", "reason", "expectedRevision"]);
-const IDE_AGENT = "Jav Design";
 
 export interface IdeStore extends Pick<EventEmitter, "on" | "off"> {
   active: string;
@@ -72,7 +73,6 @@ export interface IdeBridge {
 }
 
 /** Texto canónico de un documento en disco: el mismo que escribe `DocStore`. */
-export const ideDocText = (doc: JavDocument) => JSON.stringify(doc, null, 2) + "\n";
 
 /** Documento validado desde el texto de un `.jav` (reparando valores inválidos como al abrirlo). Lanza si no vale. */
 export function parseIdeDocument(text: string, where = "documento.jav"): JavDocument {
@@ -179,7 +179,7 @@ export function createIdeBridge({ store, exclusive, editors, docId, channel, shu
       case "snapshot":
         return exclusive(docId, async () => {
           const { doc, revision } = await store.getVersioned(docId);
-          return { text: ideDocText(doc), revision };
+          return { text: docText(doc), revision };
         });
       case "status":
         return { editors: editors(), docId, active: store.active, revision: store.headRevision(docId), frameAncestors: [...ancestors] };
@@ -190,7 +190,7 @@ export function createIdeBridge({ store, exclusive, editors, docId, channel, shu
         const next = parseIdeDocument(req.text, `${docId}.jav`);
         return exclusive(docId, async () => {
           const { doc: current, revision } = await store.getVersioned(docId);
-          if (ideDocText(current) === ideDocText(next)) return { changed: false, revision };
+          if (docText(current) === docText(next)) return { changed: false, revision };
           // Una recarga automática sin revisión no puede saber si pisa algo: nunca sustituye.
           if (req.reason === "external" && req.expectedRevision === undefined) throw new Error("una recarga externa necesita la revisión esperada");
           // Bajo el candado: una edición (de cualquier vista o agente) posterior a lo que la extensión vio no se pisa.
@@ -200,7 +200,7 @@ export function createIdeBridge({ store, exclusive, editors, docId, channel, shu
           applying = next;
           appliedRevision = null;
           const info: CommitInfo = {
-            agent: IDE_AGENT,
+            agent: SYSTEM_SIGNATURE,
             summary: req.reason === "revert" ? "Revertir al archivo guardado" : "Recargar el archivo cambiado fuera",
             nodeIds: [],
           };

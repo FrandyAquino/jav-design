@@ -1,7 +1,9 @@
+import { DOCUMENT_FILE_ID_RE, isDocumentId } from "../../core/model/documentName.ts";
+import { SYSTEM_SIGNATURE } from "../../core/agents/signature.ts";
+import { readCapped } from "./regularFile.ts";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { slugify } from "../../core/model/id.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
@@ -27,7 +29,7 @@ import {
   type VersionInfo,
   type VersionLimits,
 } from "../../core/model/history.ts";
-import { HistoryFiles, sha256, statSig, writeFileDurable, type FileIdentity, type Observed } from "./historyFiles.ts";
+import { HistoryFiles, sha256, statSig, type FileIdentity, type Observed } from "./historyFiles.ts";
 import type { HistoryEntryRecord, HistoryIndex, VersionRecord, WarningRecord } from "./historyIndex.ts";
 
 export interface Activity {
@@ -89,7 +91,6 @@ const HISTORY_LIMIT = HISTORY_STEP_LIMIT;
 const READ_CACHE_LIMIT = 8;
 /** Spec 032 · S2: `list()` no lee un `.jav` mayor que esto (mismo tope que `MAX_LIBRARY_FILE_BYTES`). */
 export const MAX_DOCUMENT_FILE_BYTES = 50 * 1024 * 1024;
-const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 /** Mismo alfabeto que los ids de nodo (las páginas comparten espacio de ids con ellos). */
 const PAGE_ID_RE = /^[\w-]{1,128}$/;
 /** Entradas de página activa que se recuerdan en `.jav-state.json`. */
@@ -167,10 +168,10 @@ interface HistoryDraft {
 type HistoryMutation = (draft: HistoryDraft, head: { hash: string; bytes: number }) => void;
 
 /** Texto canónico de un documento en disco (el mismo que siempre). */
-const docText = (doc: JavDocument) => JSON.stringify(doc, null, 2) + "\n";
+export const docText = (doc: JavDocument) => JSON.stringify(doc, null, 2) + "\n";
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const randomId = (prefix: string) => prefix + [...randomBytes(12)].map((b) => ALPHABET[b % 36]).join("");
-const SYSTEM = "Jav Design";
+const EXTERNAL_VERSION_NAME = "Cambio externo sin guardar en Jav";
 const EXTERNAL_SUMMARY = "Cambio externo al archivo";
 
 export class DocStore extends EventEmitter {
@@ -260,10 +261,10 @@ export class DocStore extends EventEmitter {
     const pages = new Map<string, string>();
     try {
       const raw = JSON.parse(await readFile(this.stateFile, "utf8")) as { active?: unknown; pages?: unknown };
-      const active = typeof raw.active === "string" && ID_RE.test(raw.active) ? raw.active : null;
+      const active = typeof raw.active === "string" && DOCUMENT_FILE_ID_RE.test(raw.active) ? raw.active : null;
       if (raw.pages && typeof raw.pages === "object" && !Array.isArray(raw.pages)) {
         for (const [docId, pageId] of Object.entries(raw.pages as Record<string, unknown>)) {
-          if (ID_RE.test(docId) && typeof pageId === "string" && PAGE_ID_RE.test(pageId)) pages.set(docId, pageId);
+          if (DOCUMENT_FILE_ID_RE.test(docId) && typeof pageId === "string" && PAGE_ID_RE.test(pageId)) pages.set(docId, pageId);
         }
         while (pages.size > MAX_STATE_PAGES) pages.delete(pages.keys().next().value!);
       }
@@ -309,7 +310,7 @@ export class DocStore extends EventEmitter {
   }
 
   private path(id: string) {
-    if (!ID_RE.test(id)) throw new Error(`id de documento inválido: "${id}"`);
+    if (!DOCUMENT_FILE_ID_RE.test(id)) throw new Error(`id de documento inválido: "${id}"`);
     return join(this.dir, `${id}.jav`);
   }
 
@@ -354,7 +355,7 @@ export class DocStore extends EventEmitter {
 
   /**
    * Spec 032 · S2: `lstat` del archivo del documento, sin seguir enlaces simbólicos. `null` si no existe.
-   * El id pasa por `ID_RE` (`path`) antes de construir la ruta: un id con `../` o `/` lanza.
+   * El id pasa por `DOCUMENT_FILE_ID_RE` (`path`) antes de construir la ruta: un id con `../` o `/` lanza.
    */
   async fileInfo(id: string): Promise<DocFileInfo | null> {
     const file = this.path(id);
@@ -438,24 +439,7 @@ export class DocStore extends EventEmitter {
     try {
       const info = await this.fileInfo(id);
       if (!info?.regular || info.size > maxBytes) return null;
-      const handle = await open(this.path(id), fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
-      try {
-        const stat = await handle.stat();
-        if (!stat.isFile() || stat.size > maxBytes) return null;
-        const chunks: Buffer[] = [];
-        let total = 0;
-        while (true) {
-          const buffer = Buffer.alloc(Math.min(64 * 1024, maxBytes - total + 1));
-          const { bytesRead } = await handle.read(buffer);
-          if (!bytesRead) break;
-          total += bytesRead;
-          if (total > maxBytes) return null;
-          chunks.push(buffer.subarray(0, bytesRead));
-        }
-        return Buffer.concat(chunks, total).toString("utf8");
-      } finally {
-        await handle.close();
-      }
+      return (await readCapped(this.path(id), maxBytes))?.toString("utf8") ?? null;
     } catch {
       return null;
     }
@@ -483,7 +467,7 @@ export class DocStore extends EventEmitter {
       }
       if (dropped.length && !quiet) {
         this.log({
-          agent: "Jav Design",
+          agent: SYSTEM_SIGNATURE,
           summary: `Se descartaron ${dropped.length} valores no válidos al abrir: ${dropped.slice(0, 5).join(", ")}${dropped.length > 5 ? "…" : ""}`,
           nodeIds: [],
           docId: id,
@@ -501,7 +485,7 @@ export class DocStore extends EventEmitter {
    * y lo guarda como documento nuevo, sin pisar ninguno existente. Devuelve el id.
    */
   async importDocument(raw: string, fallbackName: string): Promise<{ id: string; dropped: string[] }> {
-    if (raw.length > 50 * 1024 * 1024) throw new Error("el archivo es demasiado grande (máx. 50 MB)");
+    if (raw.length > MAX_DOCUMENT_FILE_BYTES) throw new Error(`el archivo es demasiado grande (máx. ${MAX_DOCUMENT_FILE_BYTES / (1024 * 1024)} MB)`);
     let parsed: JavDocument;
     try {
       parsed = JSON.parse(raw) as JavDocument;
@@ -528,31 +512,35 @@ export class DocStore extends EventEmitter {
       createdAt: typeof meta.createdAt === "string" ? meta.createdAt : now,
       updatedAt: typeof meta.updatedAt === "string" ? meta.updatedAt : now,
     };
-    const existing = new Set(await this.fileIds());
-    const base = slugify(name) || "documento";
-    let id = base;
-    for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
-    // Se reserva el id antes de escribir: dos importaciones a la vez no pueden elegir el mismo.
-    this.allocatedIds.add(id);
-    this.freshHistory.add(id);
-    this.docs.set(id, parsed);
-    try {
-      await this.write(id, parsed);
-    } catch (err) {
-      this.docs.delete(id);
-      this.allocatedIds.delete(id);
-      throw err;
-    }
-    return { id, dropped };
+    return { id: await this.addNew(name, parsed), dropped };
   }
 
   /** Id libre a partir del nombre: ni en disco, ni en memoria, ni reservado (ni borrado en esta sesión). Lo reserva. */
   private async allocateId(name: string): Promise<string> {
     const existing = new Set(await this.fileIds());
-    const base = slugify(name) || "documento";
+    const base = slugify(name);
     let id = base;
     for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
     this.allocatedIds.add(id);
+    return id;
+  }
+
+  /**
+   * Documento nuevo con un id libre para `name`, sin historial anterior. El id se reserva antes de escribir (dos
+   * altas a la vez no eligen el mismo); si la escritura falla, la reserva se deshace entera.
+   */
+  private async addNew(name: string, doc: JavDocument): Promise<string> {
+    const id = await this.allocateId(name);
+    this.freshHistory.add(id);
+    this.docs.set(id, doc);
+    try {
+      await this.write(id, doc);
+    } catch (err) {
+      this.docs.delete(id);
+      this.allocatedIds.delete(id);
+      this.freshHistory.delete(id);
+      throw err;
+    }
     return id;
   }
 
@@ -592,19 +580,10 @@ export class DocStore extends EventEmitter {
     delete copy.library;
     const now = new Date().toISOString();
     copy.meta = { ...copy.meta, createdAt: now, updatedAt: now };
-    if (Buffer.byteLength(JSON.stringify(copy, null, 2)) + 1 > this.maxFileBytes) {
+    if (Buffer.byteLength(docText(copy)) > this.maxFileBytes) {
       throw new Error("el documento es demasiado grande para duplicarlo");
     }
-    const id = await this.allocateId(copy.name);
-    this.freshHistory.add(id);
-    this.docs.set(id, copy);
-    try {
-      await this.write(id, copy);
-    } catch (err) {
-      this.docs.delete(id);
-      this.allocatedIds.delete(id);
-      throw err;
-    }
+    const id = await this.addNew(copy.name, copy);
     this.emit("documents");
     return { id, name: copy.name };
   }
@@ -677,17 +656,8 @@ export class DocStore extends EventEmitter {
     if (template !== "blank" && template !== "starter" && !kitById(template)) {
       throw new Error(`plantilla desconocida "${template}"; usa blank, starter o ${Object.keys(KITS).join(", ")}`);
     }
-    const existing = new Set(await this.fileIds());
-    const base = slugify(name);
-    let id = base;
-    for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
     const doc = template === "blank" ? blankDocument(name) : template === "starter" ? starterDocument(name) : kitDocument(template, name);
-    this.allocatedIds.add(id);
-    this.freshHistory.add(id);
-    this.docs.set(id, doc);
-    try { await this.write(id, doc); }
-    catch (err) { this.docs.delete(id); this.allocatedIds.delete(id); throw err; }
-    return id;
+    return this.addNew(name, doc);
   }
 
   async activate(id: string) {
@@ -953,22 +923,30 @@ export class DocStore extends EventEmitter {
       await this.history.keepDamaged(id, raw);
       return;
     }
-    const versions = [...tx.p.versions];
-    const warnings = [...tx.p.warnings];
-    if (!versions.some((v) => v.hash === hash)) {
-      const bytes = await this.history.putSnapshot(id, hash, raw, tx.snaps);
-      const plan = planVersionAdd(versions, { kind: "auto", bytes }, this.versionLimits);
+    const draft: HistoryDraft = { versions: [...tx.p.versions], warnings: [...tx.p.warnings] };
+    await this.keepExternalVersion(id, draft, raw, hash, tx.snaps, true);
+    tx.p.versions = draft.versions;
+    tx.p.warnings = draft.warnings;
+  }
+
+  /**
+   * Cambio externo válido: versión automática con su instantánea (si no cabe en el tope de versiones, copia en
+   * `damaged/`) y aviso `external`. Actualiza `draft`. `reuseKept`: si ya hay una versión con ese contenido, no se
+   * repite. Solo al publicar (`preserveExternal`, sin más cambios de versiones en esa escritura); al guardar no, porque
+   * la versión nueva queda la más reciente y un respaldo de la misma escritura (`mutate`) expulsa antes las antiguas.
+   */
+  private async keepExternalVersion(id: string, draft: HistoryDraft, text: string, hash: string, snaps: Map<string, number>, reuseKept: boolean): Promise<void> {
+    if (!reuseKept || !draft.versions.some((v) => v.hash === hash)) {
+      const bytes = await this.history.putSnapshot(id, hash, text, snaps);
+      const plan = planVersionAdd(draft.versions, { kind: "auto", bytes }, this.versionLimits);
       if (plan.ok) {
-        const kept = versions.filter((v) => !plan.evict.includes(v.id));
-        kept.push({ id: randomId("v-"), name: "Cambio externo sin guardar en Jav", kind: "auto", createdAt: new Date().toISOString(), agent: SYSTEM, hash, bytes });
-        versions.splice(0, versions.length, ...kept);
+        draft.versions = draft.versions.filter((v) => !plan.evict.includes(v.id));
+        draft.versions.push({ id: randomId("v-"), name: EXTERNAL_VERSION_NAME, kind: "auto", createdAt: new Date().toISOString(), agent: SYSTEM_SIGNATURE, hash, bytes });
       } else {
-        await this.history.keepDamaged(id, raw);
+        await this.history.keepDamaged(id, text);
       }
     }
-    pushWarning(warnings, "external");
-    tx.p.versions = versions;
-    tx.p.warnings = warnings;
+    pushWarning(draft.warnings, "external");
   }
 
   /** Inodo desplazado en el hueco final: se conserva. `false` si no se pudo (la copia `.hold` se queda en disco). */
@@ -1035,15 +1013,7 @@ export class DocStore extends EventEmitter {
     const external = await this.externalChange(id, p);
     const draft: HistoryDraft = { versions: [...p.versions], warnings: [...p.warnings] };
     if (external?.valid) {
-      const bytes = await this.history.putSnapshot(id, external.hash, external.text, snaps);
-      const plan = planVersionAdd(draft.versions, { kind: "auto", bytes }, this.versionLimits);
-      if (plan.ok) {
-        draft.versions = draft.versions.filter((v) => !plan.evict.includes(v.id));
-        draft.versions.push({ id: randomId("v-"), name: "Cambio externo sin guardar en Jav", kind: "auto", createdAt: new Date().toISOString(), agent: SYSTEM, hash: external.hash, bytes });
-      } else {
-        await this.history.keepDamaged(id, external.text);
-      }
-      pushWarning(draft.warnings, "external");
+      await this.keepExternalVersion(id, draft, external.text, external.hash, snaps, false);
     } else if (external) {
       await this.history.keepDamaged(id, external.text);
     }
@@ -1263,7 +1233,7 @@ export class DocStore extends EventEmitter {
         doc = parsed;
       } else if (parsed) {
         doc = parsed;
-        undo = [...undo, { hash: index.head.hash, bytes: index.head.bytes, agent: SYSTEM, summary: EXTERNAL_SUMMARY, at: new Date().toISOString() }].slice(-HISTORY_LIMIT);
+        undo = [...undo, { hash: index.head.hash, bytes: index.head.bytes, agent: SYSTEM_SIGNATURE, summary: EXTERNAL_SUMMARY, at: new Date().toISOString() }].slice(-HISTORY_LIMIT);
         redo = [];
         pushWarning(p.warnings, "external");
         p.head = { hash: fileHash, bytes: Buffer.byteLength(raw), name: doc.name, updatedAt: doc.meta?.updatedAt ?? "" };
@@ -1274,7 +1244,7 @@ export class DocStore extends EventEmitter {
         await this.history.keepDamaged(id, raw);
         doc = good;
         pushWarning(p.warnings, "recovered");
-        this.log({ agent: SYSTEM, summary: `«${good.name}» estaba dañado; se abrió la última versión buena del historial`, nodeIds: [], docId: id });
+        this.log({ agent: SYSTEM_SIGNATURE, summary: `«${good.name}» estaba dañado; se abrió la última versión buena del historial`, nodeIds: [], docId: id });
         // El archivo dañado (ya apartado) se reescribe con la versión buena.
         dirty = true;
       }
@@ -1473,7 +1443,7 @@ export class DocStore extends EventEmitter {
         const plan = planVersionAdd(draft.versions, { kind: "auto", bytes: head.bytes }, this.versionLimits, versionId);
         if (!plan.ok) throw new HistoryError(VERSION_ERRORS.backupFailed);
         draft.versions = draft.versions.filter((v) => !plan.evict.includes(v.id));
-        backup = { id: randomId("v-"), name: autoVersionName(record.name), kind: "auto", createdAt: new Date().toISOString(), agent: SYSTEM, hash: head.hash, bytes: head.bytes };
+        backup = { id: randomId("v-"), name: autoVersionName(record.name), kind: "auto", createdAt: new Date().toISOString(), agent: SYSTEM_SIGNATURE, hash: head.hash, bytes: head.bytes };
         draft.versions.push(backup);
       });
     } catch (err) {
@@ -1504,7 +1474,7 @@ export class DocStore extends EventEmitter {
 
 const versionInfo = (v: VersionRecord): VersionInfo => ({ id: v.id, name: v.name, kind: v.kind, createdAt: v.createdAt, agent: v.agent, bytes: v.bytes });
 
-/** Añade un aviso (el más reciente al final), sin repetir el mismo tipo seguido y con tope. */
+/** Añade un aviso (el más reciente al final) con tope: los más antiguos salen primero. */
 function pushWarning(list: WarningRecord[], kind: HistoryWarningKind) {
   list.push({ id: randomId("w-"), kind, at: new Date().toISOString() });
   while (list.length > MAX_HISTORY_WARNINGS) list.shift();
@@ -1521,4 +1491,11 @@ function neighborPage(before: JavDocument, after: JavDocument, pageId: string): 
     for (let j = i - 1; j >= 0; j--) if (alive.has(before.pages[j].id)) return before.pages[j].id;
   }
   return after.pages[0]?.id ?? null;
+}
+
+/** El id si es un id de documento y su archivo es regular y de tamaño permitido; si no, `null` (nunca dice por qué). */
+export async function regularDocumentId(store: Pick<DocStore, "fileInfo">, raw: unknown): Promise<string | null> {
+  if (!isDocumentId(raw)) return null;
+  const info = await store.fileInfo(raw).catch(() => null);
+  return info?.regular ? raw : null;
 }

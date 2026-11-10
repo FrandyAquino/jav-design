@@ -1,3 +1,4 @@
+import { docText } from "../../src/server/storage/documents.ts";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import { blankDocument } from "../../src/core/library/starter.ts";
 import { createDocLocks, type Exclusive } from "../../src/server/api/docLocks.ts";
-import { createIdeBridge, ideDocText, type IdeChannel } from "../../src/server/ide/bridge.ts";
+import { createIdeBridge, type IdeChannel } from "../../src/server/ide/bridge.ts";
 import { DocStore } from "../../src/server/storage/documents.ts";
 import { Session } from "../../extension/src/session.ts";
 
@@ -229,7 +230,7 @@ test("S7-R3: guardar con una edición concurrente deja sucio; el eco del propio 
     host.writeGate = async () => {
       // Mientras se escribe: llega otra edición y el vigilante avisa (y lee) antes de que termine el propio guardado.
       await w.humanEdit("Durante el guardado");
-      setDisk(ideDocText({ ...(await w.store.get(w.id)), name: "Editado" }));
+      setDisk(docText({ ...(await w.store.get(w.id)), name: "Editado" }));
       await w.doc.externalChange();
     };
     await w.provider.saveCustomDocument(w.doc);
