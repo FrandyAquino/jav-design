@@ -69,7 +69,7 @@ export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0, mo
   return Number.isFinite(n) ? n : fallback;
 }
 
-const INSTANCE_PROPS: (keyof NodeProps)[] = [
+export const INSTANCE_PROPS: (keyof NodeProps)[] = [
   "name", "x", "y", "width", "height", "visible", "locked", "opacity", "fill", "stroke", "radius",
   "shadow", "clip", "overflow", "layout", "gap", "padding", "align", "justify", "wrap", "theme", "blendMode", "blur", "backdropBlur",
   "rotation", "flipX", "flipY",

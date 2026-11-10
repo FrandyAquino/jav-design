@@ -1,15 +1,15 @@
+import { blendOf, isInset, legacyEdges, px, simpleFill } from "../render/cssPrimitives.ts";
 import { createSwapCycleCheck } from "../model/componentProps.ts";
-import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue } from "../render/resolve.ts";
+import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue, INSTANCE_PROPS } from "../render/resolve.ts";
 import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.ts";
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
-import { DEFAULT_FONT, defaultSize, parentLayoutOf, safeFont, safeSrc, SIDE_OFFSET, strokeShadows, textClampStyle } from "../render/style.ts";
+import { cssText, DEFAULT_FONT, defaultSize, parentLayoutOf, safeFont, safeSrc, SIDE_OFFSET, strokeShadows, textClampStyle } from "../render/style.ts";
 import { blurPx, boxShadows, fillCss, gradientCss, outlineCss, type ColorFormat } from "../render/paint.ts";
 import { isCssGradient, paintsOf, strokesOf } from "../model/paints.ts";
-import { BLEND_MODES } from "../model/types.ts";
 import { fontSlug } from "../render/googleFonts.ts";
-import { codeRoots, escapeHtml, externalizeImages, fontHead, htmlComment, htmlDocument, layerAttr, linkOf, usesBlend } from "./exportHtml.ts";
+import { codeRoots, DEFAULT_PAGE_BACKGROUND, escapeHtml, EXTERNAL_LINK_ATTRS, externalizeImages, fontHead, htmlComment, htmlDocument, isExternalHref, layerAttr, linkOf, OMITTED_LINK_NOTE, usesBlend } from "./exportHtml.ts";
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { assertIconGlyphs, iconAttribution, iconGlyphOf, iconUse, inlineIconSvg, type IconUse } from "./exportHtml.ts";
 import { ICON_PATH_PATTERN, ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, type IconGlyph, type IconResolver } from "../render/iconSets.ts";
@@ -351,7 +351,6 @@ export function themeCss(doc: JavDocument): string {
 
 /** Valor arbitrario de Tailwind (`bg-[…]`): sin caracteres que escapen del className ni del template literal. */
 const arb = (v: string) => cssSafe(v).trim().replace(/,\s+/g, ",").replace(/\s+/g, "_");
-const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 
 /** Forma ancha de las props de pintura (`NodeProps` aún las declara con su tipo heredado). */
 const paintProps = (node: JavNode) => node as unknown as PaintProps;
@@ -376,30 +375,10 @@ function transformClasses(node: Pick<NodeProps, "rotation" | "flipX" | "flipY">)
   return c;
 }
 
-const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
-/** Modo de fusión válido y distinto de "normal" (va a un nombre de clase). */
-const blendOf = (v: unknown): string | null => (typeof v === "string" && v !== "normal" && BLENDS.has(v) ? v : null);
 
-/**
- * Borde y sombra en su forma de siempre (un objeto cada uno, sin claves nuevas): se exportan con las clases
- * de antes para que el TSX de los documentos existentes no cambie ni un byte (mismo criterio que `nodeStyle`).
- */
-function legacyEdges(node: JavNode): boolean {
-  const { stroke, shadow } = node as { stroke?: unknown; shadow?: unknown };
-  const plain = (v: unknown, keys: string[]) =>
-    v === undefined || (!!v && typeof v === "object" && !Array.isArray(v) && !keys.some((k) => Object.hasOwn(v, k)));
-  return plain(stroke, ["align", "style", "visible"]) && plain(shadow, ["inset", "visible"]);
-}
-
-/** `fill` en su forma simple (un color, un degradado CSS o `$variable`), o undefined si es una capa o una lista. */
-const simpleFill = (node: JavNode): string | undefined => {
-  const fill = (node as { fill?: unknown }).fill;
-  return typeof fill === "string" ? fill : undefined;
-};
 
 /** Estilo en línea del TSX: `style={{…}}` con `JSON.stringify` (los valores son datos; nunca van a una clase). */
 export type InlineStyle = Record<string, string | number>;
-const isInset = (shadow: string) => shadow.startsWith("inset ");
 const styleAttr = (style: InlineStyle | null) => (style && Object.keys(style).length ? ` style={${JSON.stringify(style)}}` : "");
 
 /** Rellenos de un nodo en el TSX: clases, estilo en línea y capas `div` (modo capas, de abajo arriba). */
@@ -915,10 +894,14 @@ interface ComponentSpec {
   swapFns?: Map<string, string>;
 }
 
-const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = [
-  "visible", "opacity", "fill", "stroke", "radius", "shadow", "clip", "overflow", "layout", "gap", "padding", "align", "justify", "wrap", "theme",
-  "blendMode", "blur", "backdropBlur", "rotation", "flipX", "flipY",
-];
+/**
+ * Lo que una instancia sobrescribe de la raíz de su componente (`INSTANCE_PROPS`, el mismo criterio que el lienzo),
+ * menos su sitio en el padre y su tamaño: eso lo coloca `sized`, y nombre y bloqueo no pintan.
+ */
+const PLACED_BY_INSTANCE: ReadonlySet<keyof NodeProps> = new Set([
+  "name", "x", "y", "width", "height", "locked", "absolute", "constraintX", "constraintY", "minWidth", "maxWidth", "minHeight", "maxHeight",
+]);
+const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = INSTANCE_PROPS.filter((key) => !PLACED_BY_INSTANCE.has(key));
 
 interface ThemeMarks {
   /** Atributos JSX `data-theme-<eje>="<modo>"` ya formados (con espacio delante). */
@@ -943,11 +926,6 @@ const JSX_MODE: GenMode = { html: false, layers: "none" };
 /** Elementos HTML vacíos: sin etiqueta de cierre. */
 const VOID_TAGS: ReadonlySet<string> = new Set(["img"]);
 
-/** CSS en línea de un `InlineStyle` (camelCase → kebab, `WebkitX` → `-webkit-x`), como `cssText` del HTML. */
-const inlineCss = (style: InlineStyle) =>
-  Object.entries(style)
-    .map(([k, v]) => `${k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())}:${v}`)
-    .join(";");
 
 class Generator {
   swapCycle: (owner: string, target: string) => boolean;
@@ -994,7 +972,7 @@ class Generator {
   /** Estilo en línea: `style={{…}}` en JSX, `style="…"` escapado en HTML. */
   st(style: InlineStyle | null): string {
     if (!this.mode.html) return styleAttr(style);
-    return style && Object.keys(style).length ? ` style="${escapeHtml(inlineCss(style))}"` : "";
+    return style && Object.keys(style).length ? ` style="${escapeHtml(cssText(style))}"` : "";
   }
 
   /** Cierre de un elemento sin hijos: ` />` en JSX; en HTML, `>` (vacíos) o `></tag>`. */
@@ -1201,10 +1179,10 @@ class Generator {
     // Enlace: `<a>` en lugar de `<p>`/`<div>`; dentro de otro enlace se omite (`<a>` anidado no es HTML válido).
     const href = linkOf(node);
     const link = href && !inLink ? href : null;
-    const omitted = href && inLink ? `${indent}${this.mode.html ? "<!-- enlace omitido: dentro de otro enlace -->" : "{/* enlace omitido: dentro de otro enlace */}"}\n` : "";
+    const omitted = href && inLink ? `${indent}${this.mode.html ? `<!-- ${OMITTED_LINK_NOTE} -->` : `{/* ${OMITTED_LINK_NOTE} */}`}\n` : "";
     // `<a>` es inline: sin `flex`/`hidden`, `block` (como el `<p>`/`<div>` al que sustituye).
     if (link && !classes.includes("flex") && !classes.includes("hidden")) classes.push("block");
-    const linkAttr = link ? ` ${this.at("href", link)}${/^https?:/i.test(link) ? ' target="_blank" rel="noopener noreferrer"' : ""}` : "";
+    const linkAttr = link ? ` ${this.at("href", link)}${isExternalHref(link) ? EXTERNAL_LINK_ATTRS : ""}` : "";
     if (isVector(node)) return this.vector(node, classes, indent, modes, mark.attrs);
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
@@ -1736,7 +1714,7 @@ export function exportHtmlTailwind(doc: JavDocument, target: CodeTarget, options
     `  <style type="text/tailwindcss">\n${styleSafe(css)}  </style>`,
   ].filter(Boolean).join("\n");
   const title = page ? `${doc.name} · ${page.name}` : doc.name;
-  const background = roots[0].background ?? "#f4f3ef";
+  const background = roots[0].background ?? DEFAULT_PAGE_BACKGROUND;
   return { html: htmlDocument(title, head, background, 'class="relative min-h-screen"', markup), css };
 }
 

@@ -1,3 +1,5 @@
+import { isVector } from "../model/vector.ts";
+import { blendOf } from "../render/cssPrimitives.ts";
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { resolvePage } from "../model/pages.ts";
 import { expandInstance, resolveColor, resolveValue } from "../render/resolve.ts";
@@ -5,7 +7,7 @@ import { commentSafe, isSafeHref } from "../model/safe.ts";
 import { cssText, DEFAULT_FONT, nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
-import { BLEND_MODES, type JavDocument, type JavNode, type JavPage, type ParentLayout, type ThemeModes } from "../model/types.ts";
+import { type JavDocument, type JavNode, type JavPage, type ParentLayout, type ThemeModes } from "../model/types.ts";
 import { googleFont } from "../render/googleFonts.ts";
 import { fmt as num } from "../model/path.ts";
 import { VECTOR_SVG_BASE, vectorRender, type VectorRender } from "../render/vector.ts";
@@ -31,11 +33,16 @@ export function linkOf(node: JavNode): string | null {
   return (node.type === "text" || node.type === "frame") && isSafeHref(node.href) ? node.href : null;
 }
 
-/** Atributos de `<a>`: los externos abren en otra pestaña sin dar acceso a `window.opener`. */
-const linkAttrs = (href: string) =>
-  ` href="${escapeHtml(href)}"${/^https?:/i.test(href) ? ' target="_blank" rel="noopener noreferrer"' : ""}`;
+/** Fondo de página por defecto en las exportaciones (el «papel» del lienzo de Jav). */
+export const DEFAULT_PAGE_BACKGROUND = "#f4f3ef";
 
-const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
+/** Tras el `href` de un enlace externo: otra pestaña, sin acceso a `window.opener`. */
+export const EXTERNAL_LINK_ATTRS = ' target="_blank" rel="noopener noreferrer"';
+export const isExternalHref = (href: string) => /^https?:/i.test(href);
+
+/** Atributos de `<a>`: los externos abren en otra pestaña sin dar acceso a `window.opener`. */
+const linkAttrs = (href: string) => ` href="${escapeHtml(href)}"${isExternalHref(href) ? EXTERNAL_LINK_ATTRS : ""}`;
+
 
 /**
  * Algún nodo del subárbol (instancias expandidas) tiene un `blendMode` distinto de "normal": lo exportado se
@@ -44,7 +51,7 @@ const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
 export function usesBlend(doc: JavDocument, node: JavNode, depth = 0): boolean {
   if (depth > 64) return false;
   const concrete = node.type === "instance" ? (expandInstance(doc, node) ?? node) : node;
-  if (typeof concrete.blendMode === "string" && concrete.blendMode !== "normal" && BLENDS.has(concrete.blendMode)) return true;
+  if (blendOf(concrete.blendMode)) return true;
   return (concrete.children ?? []).some((c) => usesBlend(doc, c, depth + 1));
 }
 
@@ -60,7 +67,9 @@ export function layerAttr(node: JavNode, mode: LayerAttrs): string {
   return "";
 }
 
-const OMITTED_LINK = "<!-- enlace omitido: dentro de otro enlace -->";
+/** Un enlace dentro de otro no vale en HTML: se omite el de dentro y se deja este aviso. */
+export const OMITTED_LINK_NOTE = "enlace omitido: dentro de otro enlace";
+const OMITTED_LINK = `<!-- ${OMITTED_LINK_NOTE} -->`;
 
 // ── Iconos Material y Phosphor en línea (spec 033 · D9) ─────────────────
 
@@ -153,7 +162,7 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
     const icon = canonicalIcon(iconName) ?? FALLBACK_ICON;
     return `${indent}<div style="${escapeHtml(style)}"${name}><i data-lucide="${escapeHtml(icon)}" style="width:100%;height:100%"></i></div>`;
   }
-  if (concrete.type === "path" || concrete.type === "polygon" || concrete.type === "star") {
+  if (isVector(concrete)) {
     const v = vectorRender(doc, concrete, modes);
     const inner = v ? vectorHtml(v, indent + "  ") : "";
     return inner ? `${indent}${open}\n${inner}\n${indent}</${tag}>` : `${indent}${open}</${tag}>`;
@@ -245,7 +254,7 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerA
   let roots: { node: JavNode; modes: ThemeModes }[];
   let title = doc.name;
   // Fondo del body: el de la página exportada (o la del nodo), si tiene; si no, el papel Jav de siempre.
-  let background = "#f4f3ef";
+  let background = DEFAULT_PAGE_BACKGROUND;
   if (nodeId) {
     const found = locate(doc, nodeId);
     if (!found) throw new Error(`nodo "${nodeId}" no existe`);
@@ -354,7 +363,7 @@ export function exportHtmlCode(doc: JavDocument, target: CodeTarget, fullDocumen
     assertIconGlyphs(use);
     const isolate = roots.some((r) => usesBlend(doc, r.node));
     const wrapped = `    <div style="${STACK_STYLE}">\n${body}\n    </div>`;
-    const background = roots[0].background ?? "#f4f3ef";
+    const background = roots[0].background ?? DEFAULT_PAGE_BACKGROUND;
     return htmlDocument(doc.name, withIconHead(fontHead(doc, roots), use), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, wrapped);
   }
   let out: string;

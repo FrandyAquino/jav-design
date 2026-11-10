@@ -3,8 +3,8 @@
  * HTML y el TSX exportados: el color se formatea con `fmt` (el canvas y el HTML resuelven `$variable` con los
  * modos del nodo; React escribe `var(--color-…)`). Todo número sale redondeado y todo color validado.
  */
+import { blendOf, px } from "./cssPrimitives.ts";
 import { isCssGradient, MAX_BLUR, paintsOf, shadowsOf, stopsOf, strokesOf } from "../model/paints.ts";
-import { BLEND_MODES } from "../model/types.ts";
 import type { GradientPaint, ImageCrop, JavDocument, JavNode, Paint, PaintProps, Shadow, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
 import { isSafeSrc } from "../model/safe.ts";
 import { cropBackground, isValidCrop } from "../model/crop.ts";
@@ -23,14 +23,10 @@ export interface FillCss {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
-const px = (n: number) => `${round(n)}px`;
 const pct = (n: number) => `${round(n * 100)}%`;
 const finite = (n: unknown, fallback: number) => (typeof n === "number" && Number.isFinite(n) ? n : fallback);
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
-/** Modo de fusión válido y distinto de "normal" (un documento manipulado no puede colar otra cosa en el CSS). */
-const blendOf = (v: unknown): string | null => (typeof v === "string" && v !== "normal" && BLENDS.has(v) ? v : null);
 const visible = (p: { visible?: boolean }) => p.visible !== false;
 const opacityOf = (p: { opacity?: number }) => clamp(finite(p.opacity, 1), 0, 1);
 

@@ -8,6 +8,7 @@ Una pasada termina con `npm run typecheck && npm test`, la prueba de arquitectur
 
 - `npm run typecheck`: sin errores.
 - `npm test`: 3713 pruebas, 3713 pasan, 0 fallan, 0 omitidas.
+- Foto de exportaciones: `npx tsx scripts/untangle-export-golden.ts <salida.json>` (todos los kits en todos los formatos; comparar con `cmp`).
 - Grafo: `npx tsx scripts/untangle-deps.ts [--dir src/server] [--top 20] [--json]` (carpetas, fan-in/out, ciclos). 0 ciclos en `src/server/api`.
 
 ## Pasadas
@@ -18,7 +19,7 @@ Una pasada termina con `npm run typecheck && npm test`, la prueba de arquitectur
 | 2 | Protocolo WebSocket editor ↔ servidor (`net.ts`, `messages.ts`) | Hecha (C1–C3) | [pass-02-ws-protocol.md](pass-02-ws-protocol.md) |
 | 3 | Almacenamiento (`DocStore`, `documents.ts`) | Hecha (D1–D4; partir la clase, anotado) | [pass-03-storage.md](pass-03-storage.md) |
 | 4 | Modelo y operaciones (`schema.ts`, `ops.ts`, `types.ts`) | Hecha (E1–E4) | [pass-04-model-ops.md](pass-04-model-ops.md) |
-| 5 | Exportación (`exportReact.ts`) | Pendiente | |
+| 5 | Exportación (`exportReact.ts`) | Hecha (F1–F3; salida idéntica byte a byte) | [pass-05-export.md](pass-05-export.md) |
 | 6 | Editor (Inspector, App, agente, capas) | Pendiente | |
 | 7 | `scripts/` y la fábrica | Pendiente | |
 | 8 | Comentarios y pruebas (opciones de la skill, si se eligen) | Pendiente | |

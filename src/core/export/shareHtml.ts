@@ -9,7 +9,7 @@ import type { JavDocument, JavNode, JavPage, ThemeModes } from "../model/types.t
 import { ICON_PATH_PATTERN, type IconGlyph, type IconResolver } from "../render/iconSets.ts";
 import { resolveColor } from "../render/resolve.ts";
 import { defaultModes } from "../render/theme.ts";
-import { escapeHtml, exportHtmlCode, usesBlend } from "./exportHtml.ts";
+import { DEFAULT_PAGE_BACKGROUND, escapeHtml, EXTERNAL_LINK_ATTRS, exportHtmlCode, usesBlend } from "./exportHtml.ts";
 
 /** Marcador del `<header>` donde la vista del servidor pone el botón de descarga (en el archivo descargado no hay nada). */
 export const SHARE_ACTIONS_MARK = "<!--jav-share-actions-->";
@@ -18,7 +18,6 @@ export const SHARE_ACTIONS_MARK = "<!--jav-share-actions-->";
 export const SHARE_META_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 
 /** Fondo de una página sin color propio: el papel Jav de siempre (como `exportHtml`). */
-const PAPER = "#f4f3ef";
 /** Margen alrededor del contenido de cada página. */
 const PAD = 40;
 
@@ -137,7 +136,7 @@ function pageMarkup(doc: JavDocument, page: JavPage, icons: IconResolver): strin
   const isolate = page.children.some((n) => usesBlend(doc, n));
   const style = `position:absolute;left:${PAD - minX}px;top:${PAD - minY}px${isolate ? ";isolation:isolate" : ""}`;
   // Sin `target="_blank"`: la respuesta va en un sandbox sin ventanas emergentes; el enlace se abre en la misma pestaña.
-  const body = raw.slice(OPEN.length).replace(/ target="_blank" rel="noopener noreferrer"/g, ' rel="noopener noreferrer"');
+  const body = raw.slice(OPEN.length).replaceAll(EXTERNAL_LINK_ATTRS, ' rel="noopener noreferrer"');
   return inlineLucide(`<div class="jav-canvas" style="${style}">\n${body}`, icons);
 }
 
@@ -166,7 +165,7 @@ const pageAnchor = (i: number) => `jav-p-${i + 1}`;
 export function renderShareBody(doc: JavDocument, icons: IconResolver, createdAt: string): ShareBody {
   const pages = snapshotPages(doc);
   const sections = pages.map((page, i) => {
-    const bg = resolveColor(doc, page.background) ?? PAPER;
+    const bg = resolveColor(doc, page.background) ?? DEFAULT_PAGE_BACKGROUND;
     const cls = i === 0 ? "jav-p jav-first" : "jav-p";
     return `<section id="${pageAnchor(i)}" class="${cls}" aria-label="Página ${escapeHtml(page.name)}" style="background:${escapeHtml(bg)}">\n${pageMarkup(doc, page, icons)}\n</section>`;
   });

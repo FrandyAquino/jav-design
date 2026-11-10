@@ -1,3 +1,4 @@
+import { blendOf, isInset, legacyEdges, px, simpleFill } from "./cssPrimitives.ts";
 import { boxShadows, effectCss, fillCss, outlineCss, SIDE_OFFSET, type ColorFormat } from "./paint.ts";
 import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
 import { applyTheme, defaultModes } from "./theme.ts";
@@ -9,7 +10,7 @@ import { isVector } from "../model/vector.ts";
 import { vectorShadowFilter } from "./vector.ts";
 import { cropBackground, isValidCrop } from "../model/crop.ts";
 import { isMaskChild, maskGroupCss } from "./mask.ts";
-import { BLEND_MODES, type JavDocument, type JavNode, type ParentLayout, type Size, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
+import { type JavDocument, type JavNode, type ParentLayout, type Size, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
 
 export { SIDE_OFFSET };
 
@@ -17,7 +18,6 @@ export type Css = Record<string, string | number>;
 
 export const DEFAULT_FONT = "Inter";
 
-const px = (n: number) => `${Math.round(n * 100) / 100}px`;
 
 const ALIGN: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", stretch: "stretch", baseline: "baseline" };
 const JUSTIFY: Record<string, string> = { start: "flex-start", center: "center", end: "flex-end", between: "space-between", around: "space-around" };
@@ -246,7 +246,7 @@ function vectorBoxStyle(doc: JavDocument, node: JavNode, s: Css, m: ThemeModes |
   const blur = effectCss(doc, { ...node, backdropBlur: undefined, blendMode: undefined }, m).filter;
   const filter = [vectorShadowFilter(doc, node, m, fmt), blur].filter(Boolean).join(" ");
   if (filter) s.filter = filter;
-  const blend = typeof node.blendMode === "string" && node.blendMode !== "normal" && BLENDS.has(node.blendMode) ? node.blendMode : null;
+  const blend = blendOf(node.blendMode);
   if (blend) s.mixBlendMode = blend;
   // Modo capas: las capas del relleno van con z-index -1 y necesitan su contexto de apilado.
   if (typeof (node as { fill?: unknown }).fill === "object" && fillCss(doc, node, m, fmt).layers) s.isolation = "isolate";
@@ -267,7 +267,7 @@ function groupStyle(doc: JavDocument, node: JavNode, s: Css, m: ThemeModes | und
   s.width = "max-content";
   s.height = "max-content";
   if (node.opacity !== undefined && node.opacity < 1) s.opacity = node.opacity;
-  const blend = typeof node.blendMode === "string" && node.blendMode !== "normal" && BLENDS.has(node.blendMode) ? node.blendMode : null;
+  const blend = blendOf(node.blendMode);
   if (blend) s.mixBlendMode = blend;
   const transform = transformCss(node);
   if (transform) s.transform = transform;
@@ -279,21 +279,6 @@ function groupStyle(doc: JavDocument, node: JavNode, s: Css, m: ThemeModes | und
   return s;
 }
 
-const BLENDS: ReadonlySet<string> = new Set(BLEND_MODES);
-
-/** `fill` como color de reserva del texto y del icono: solo la forma simple (string). */
-const simpleFill = (node: JavNode): string | undefined => (typeof (node as { fill?: unknown }).fill === "string" ? node.fill : undefined);
-
-/**
- * Borde y sombra en su forma de siempre (un objeto cada uno, sin claves nuevas): se pintan con el código
- * anterior para que el CSS de los documentos existentes no cambie ni un byte.
- */
-function legacyEdges(node: JavNode): boolean {
-  const { stroke, shadow } = node as { stroke?: unknown; shadow?: unknown };
-  const plain = (v: unknown, keys: string[]) =>
-    v === undefined || (!!v && typeof v === "object" && !Array.isArray(v) && !keys.some((k) => Object.hasOwn(v, k)));
-  return plain(stroke, ["align", "style", "visible"]) && plain(shadow, ["inset", "visible"]);
-}
 
 /**
  * Capas de relleno del nodo como `div` (modo capas de D3: alguna imagen con opacidad < 1), de abajo arriba,
@@ -313,7 +298,6 @@ export function nodeLayers(doc: JavDocument, node: JavNode, _parentLayout: Paren
   return [...layers, { position: "absolute", inset: 0, borderRadius: "inherit", pointerEvents: "none", zIndex: -1, boxShadow: inset.join(", ") }];
 }
 
-const isInset = (shadow: string) => shadow.startsWith("inset ");
 
 /** Bordes sólidos y sombras como `box-shadow`, en su orden; las formas antiguas con el CSS de siempre. */
 function edgeShadows(doc: JavDocument, node: JavNode, m: ThemeModes | undefined, fmt: ColorFormat): string[] {
