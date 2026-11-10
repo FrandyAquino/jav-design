@@ -1,3 +1,4 @@
+import { MAX_SLIDES } from "../../../src/core/model/slides.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { starterDocument } from "../../../src/core/library/starter.ts";
@@ -9,7 +10,6 @@ import {
   exportPatch,
   exportPlan,
   exportSettingOf,
-  MAX_SLIDES,
   pdfPageSize,
   presentationBlocked,
   presentationDetail,

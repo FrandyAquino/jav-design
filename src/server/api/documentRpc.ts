@@ -13,7 +13,7 @@ import type { Exclusive } from "./docLocks.ts";
 /** Firma de los cambios que hace la persona desde el editor. */
 const USER = "Tú";
 /** Nombre del documento en blanco que se crea al borrar el último. */
-export const BLANK_AFTER_LAST = "Sin título";
+const BLANK_AFTER_LAST = "Sin título";
 
 export const DOCUMENT_ERRORS = {
   missing: "Ese documento ya no existe.",

@@ -1,5 +1,7 @@
+import { coordParam } from "./params.ts";
+import { isNodeIdParam } from "../../core/model/safe.ts";
 import { BATCH_GUARD } from "./batchGuard.ts";
-import { oneLine } from "../../core/agents/variants.ts";
+import { oneLine } from "../../core/model/text.ts";
 import type { NodeInput } from "../../core/model/schema.ts";
 import { SVG_LIMITS } from "../../core/model/svgXml.ts";
 import { ASSET_BATCH_LABEL, ASSET_JOB_ID_RE, type AssetErrorCode, type AssetJobView } from "../../core/assets/assets.ts";
@@ -47,33 +49,23 @@ export interface ImportSvgResult {
 
 /** Etiqueta del lote en el feed y en el historial. */
 export const IMPORT_SVG_LABEL = "Importar SVG";
-export const MAX_SVG_TEXT = SVG_LIMITS.maxBytes;
-export const MAX_SVG_NAME = 60;
-/** Mismo formato que los ids de nodo de `parseLaunchSpec` (sin «/»: no se inserta dentro de una instancia). */
-const NODE_ID = /^[\w-]{1,128}$/;
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_SVG_NAME = 60;
 /** Alias interno del lote para leer el id del frame en `bindings`. */
 const ALIAS = "svg";
 
 export const ICON_JOB_MISSING = "Ese encargo de icono no existe o ya terminó.";
 
-export const importSvgErrorMessage = (cause: string) => `No se pudo importar el SVG: ${cause}`;
+const importSvgErrorMessage = (cause: string) => `No se pudo importar el SVG: ${cause}`;
 
 function svgParam(v: unknown): string {
   if (typeof v !== "string" || !v.trim()) throw new Error('falta el parámetro "svg"');
-  if (v.length > MAX_SVG_TEXT) throw new Error(importSvgErrorMessage("pesa más de 1 MB"));
+  if (v.length > SVG_LIMITS.maxBytes) throw new Error(importSvgErrorMessage(`pesa más de ${SVG_LIMITS.maxBytes / 1_000_000} MB`));
   return v;
 }
 
 function parentParam(v: unknown): string | null {
   if (v === undefined || v === null || v === "") return null;
-  if (typeof v !== "string" || !NODE_ID.test(v) || RESERVED.has(v)) throw new Error('"parentId" no es un id de nodo válido');
-  return v;
-}
-
-function coordParam(v: unknown, name: "x" | "y"): number | undefined {
-  if (v === undefined || v === null) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`"${name}" debe ser un número finito`);
+  if (!isNodeIdParam(v)) throw new Error('"parentId" no es un id de nodo válido');
   return v;
 }
 
@@ -88,6 +80,18 @@ function jobIdParam(v: unknown): string | null {
   if (v === undefined || v === null || v === "") return null;
   if (typeof v !== "string" || !ASSET_JOB_ID_RE.test(v)) throw new Error(ICON_JOB_MISSING);
   return v;
+}
+
+/** Respuesta de `importSvg`: el frame creado, su tamaño y cuántas capas trae (nada del texto del SVG). */
+function importedSummary(id: string, node: NodeInput, warnings: string[]): ImportSvgResult {
+  return {
+    id,
+    name: typeof node.name === "string" ? node.name : "SVG",
+    width: typeof node.width === "number" ? node.width : 0,
+    height: typeof node.height === "number" ? node.height : 0,
+    nodes: countInput(node),
+    warnings,
+  };
 }
 
 function countInput(node: NodeInput): number {
@@ -124,14 +128,7 @@ export function createSvgRpc({ batch, iconJobs }: SvgRpcDeps) {
       throw new Error("el lote no devolvió el id del frame importado");
     }
     iconJobs!.done(jobId, id);
-    return {
-      id,
-      name: typeof node.name === "string" ? node.name : "SVG",
-      width: typeof node.width === "number" ? node.width : 0,
-      height: typeof node.height === "number" ? node.height : 0,
-      nodes: countInput(node),
-      warnings: [...warnings, ...extra, ...(result.warnings ?? [])],
-    };
+    return importedSummary(id, node, [...warnings, ...extra, ...(result.warnings ?? [])]);
   }
 
   return {
@@ -172,14 +169,7 @@ export function createSvgRpc({ batch, iconJobs }: SvgRpcDeps) {
 
       const id = result.bindings?.[ALIAS];
       if (typeof id !== "string") throw new Error("el lote no devolvió el id del frame importado");
-      return {
-        id,
-        name: typeof node.name === "string" ? node.name : "SVG",
-        width: typeof node.width === "number" ? node.width : 0,
-        height: typeof node.height === "number" ? node.height : 0,
-        nodes: countInput(node),
-        warnings: [...warnings, ...(result.warnings ?? [])],
-      };
+      return importedSummary(id, node, [...warnings, ...(result.warnings ?? [])]);
     },
   };
 }

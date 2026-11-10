@@ -8,7 +8,7 @@ import type { Zone } from "../../../src/core/agents/zones.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import type { JavNode } from "../../../src/core/model/types.ts";
 import { documentsAllowedOf } from "../../../src/server/agents/documentAccess.ts";
-import { DOCUMENTS_PERMISSION_MESSAGE, IMPORT_GROUP_MESSAGE, isAgentImport } from "../../../src/server/api/documentImport.ts";
+import { DOCUMENTS_PERMISSION_MESSAGE, IMPORT_GROUP_MESSAGE, importDocumentForAgent, isAgentImport } from "../../../src/server/api/documentImport.ts";
 import { createRpc, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
 import { READ_ONLY_MESSAGE } from "../../../src/server/api/guards.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
@@ -94,9 +94,12 @@ test("estricto: solo lectura, grupo y permiso «Documentos» del chat en el RPC"
   const before = await files();
   await assert.rejects(rpc.importDocument!({ content: content(), strict: true, agent: "Juez · Crítico" }), (e: Error) => e.message === READ_ONLY_MESSAGE);
   await assert.rejects(rpc.importDocument!({ content: content(), strict: true, agent: "Gala · Diseñador" }), /no puede abrir, crear ni importar/);
-  // Una forma con caracteres de formato de la firma de grupo tampoco cuela.
+  // Una forma con caracteres de formato de la firma de grupo tampoco cuela: la para ya la guarda común del RPC.
   const sneaky = createRpc(store, bridge, new AttachmentStore(dir), { groupDocOf: (a) => (a === "Gala · Diseñador" ? docId : null) });
-  await assert.rejects(sneaky.importDocument!({ content: content(), strict: true, agent: "Ga​la · Diseñador" }), (e: Error) => e.message === IMPORT_GROUP_MESSAGE);
+  await assert.rejects(sneaky.importDocument!({ content: content(), strict: true, agent: "Ga​la · Diseñador" }), /no puede abrir, crear ni importar/);
+  // Segunda capa (la propia de importar): también compara cada forma de la firma.
+  const groupDocOf = (a: string) => (a === "Gala · Diseñador" ? docId : null);
+  await assert.rejects(importDocumentForAgent({ store, readOnlyOf: () => false, groupDocOf }, { content: content(), strict: true, agent: "Ga\u200Bla · Diseñador" }), (e: Error) => e.message === IMPORT_GROUP_MESSAGE);
   // Chat sin permiso: tanto con `chat: true` como solo por la firma.
   await assert.rejects(rpc.importDocument!({ content: content(), chat: true, agent: "Lía · Diseñador" }), (e: Error) => e.message === DOCUMENTS_PERMISSION_MESSAGE);
   await assert.rejects(rpc.importDocument!({ content: content(), name: "x", agent: "Lía · Diseñador" }), (e: Error) => e.message === DOCUMENTS_PERMISSION_MESSAGE);

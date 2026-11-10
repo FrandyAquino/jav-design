@@ -43,7 +43,7 @@ const FALLBACK: Record<VersionAction, string> = {
 };
 
 /** Texto que puede volver al editor: el de `HistoryError`; cualquier otro error, el genérico de la acción. */
-export function versionErrorText(action: VersionAction, err: unknown): string {
+function versionErrorText(action: VersionAction, err: unknown): string {
   if (err instanceof HistoryError) return err.message;
   console.error(`[jav] historial (${action}):`, err);
   return FALLBACK[action];

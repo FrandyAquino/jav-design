@@ -195,8 +195,8 @@ function parseAttachments(raw: unknown): LaunchAttachment[] | undefined {
   });
 }
 
-/** = `MIN_VARIANTS` de `variants.ts`; aquí como valor propio porque de ese módulo solo se importan tipos (sin ciclo). */
-const MIN_VARIANTS_SPEC = 2;
+/** Variantes mínimas de un lanzamiento en modo `variants` (spec 019). */
+export const MIN_VARIANTS = 2;
 
 function parseSourceSize(raw: unknown): { width: number; height: number } | undefined {
   if (!isRecord(raw)) return undefined;
@@ -242,7 +242,7 @@ export function parseLaunchSpec(raw: unknown): LaunchSpec {
   else task = variants && !raw.task.trim() ? "" : raw.task;
   if (task.length > TASK_MAX) throw new Error(`el encargo es demasiado largo (máx. ${TASK_MAX} caracteres)`);
 
-  if (variants && (!Array.isArray(raw.agents) || raw.agents.length < MIN_VARIANTS_SPEC)) throw new Error("Pide al menos 2 variantes");
+  if (variants && (!Array.isArray(raw.agents) || raw.agents.length < MIN_VARIANTS)) throw new Error(`Pide al menos ${MIN_VARIANTS} variantes`);
   if (!Array.isArray(raw.agents) || raw.agents.length < 1) throw new Error("Lanza al menos 1 agente");
   if (raw.agents.length > MAX_GROUP_AGENTS) throw new Error(`Como mucho ${MAX_GROUP_AGENTS} agentes por lanzamiento`);
   const variant = variants ? parseLaunchVariant(raw.variant) : undefined;

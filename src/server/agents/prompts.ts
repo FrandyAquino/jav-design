@@ -1,7 +1,8 @@
 import { ROLES, type AgentRole, type ChatAttachment } from "../../core/agents/chat.ts";
 import type { GroupMode } from "../../core/agents/group.ts";
 import { cleanSkillText, criticSkillLine, skillBlock, skillOnlyPrompt } from "../../core/agents/skills.ts";
-import { oneLine as dataLine, type VariantAxis } from "../../core/agents/variants.ts";
+import type { VariantAxis } from "../../core/agents/variants.ts";
+import { oneLine as dataLine } from "../../core/model/text.ts";
 import type { Zone } from "../../core/agents/zones.ts";
 
 // Textos que reciben los agentes del chat: prompt de sistema por rol, modo plan y bloque de contexto del turno.

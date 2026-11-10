@@ -18,7 +18,7 @@ import {
   unsplashProfileUrl,
 } from "../../core/assets/assets.ts";
 import { ASSET_SETTINGS_MESSAGES, OPENAI_KEY_RE, UNSPLASH_KEY_RE } from "../../core/assets/settings.ts";
-import { oneLine } from "../../core/agents/variants.ts";
+import { oneLine } from "../../core/model/text.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
 import {
   JAV_FIXED_PORTS,

@@ -1,10 +1,11 @@
-import { oneLine } from "../../core/agents/variants.ts";
-import { signatureForms, signatureOf } from "../../core/agents/signature.ts";
+import { coordParam, docIdParam } from "./params.ts";
+import { oneLine } from "../../core/model/text.ts";
+import { anyForm, isChatCaller, signatureOf } from "../../core/agents/signature.ts";
 import { encodeBase64, sniffFont } from "../../core/model/fontInfo.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
-import { isSafeFont, isSafeFontFile } from "../../core/model/safe.ts";
-import { MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
+import { isNodeIdParam, isSafeFont, isSafeFontFile } from "../../core/model/safe.ts";
+import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { isWebDevice, MAX_WEB_WIDTH, MIN_WEB_WIDTH, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { JAV_FIXED_PORTS, MAX_URL_CHARS, normalizeUrlInput, parseWebUrl, WebUrlError, type WebTarget } from "../../core/web/urlPolicy.ts";
 import { webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
@@ -86,23 +87,20 @@ export interface WebImportHooks {
 
 /** Etiqueta del lote en el feed y en el historial (un ⌘Z). */
 export const IMPORT_WEB_LABEL = "Importar web";
-export const WEB_ERROR_PREFIX = "No se pudo importar la web: ";
+const WEB_ERROR_PREFIX = "No se pudo importar la web: ";
 export const WEB_CHAT_MESSAGE = "Los agentes del chat de Jav no pueden importar webs; pídeselo a la persona o usa un agente externo.";
 export const WEB_GROUP_MESSAGE = "Los agentes en paralelo no pueden importar webs.";
 export const WEB_DISABLED_MESSAGE = "La importación de webs está desactivada (JAV_WEB_IMPORT=0).";
 export const WEB_BUSY_MESSAGE = "Ya hay una importación de web en curso; espera a que termine.";
 /** El `READ_ONLY_MESSAGE` de siempre (Crítico de variantes). */
-export const WEB_READ_ONLY_MESSAGE = READ_ONLY_MESSAGE;
 const TOO_COMPLEX = "la página es demasiado compleja para importarla";
 const EMPTY = "la página no tiene nada que importar";
 const BATCH_FAILED = "no se pudieron crear las capas en el documento";
 
 /** Topes de imágenes (S7, S9): ≤ 40, ≤ 3 MB cada una, ≤ 12 MB en total (como un lote del canvas). */
-export const WEB_IMAGE_LIMITS = { count: WEB_LIMITS.maxImages, each: MAX_CANVAS_IMAGE_BYTES, total: 12 * 1024 * 1024, svgChars: WEB_LIMITS.maxSvgChars } as const;
+export const WEB_IMAGE_LIMITS = { count: WEB_LIMITS.maxImages, each: MAX_CANVAS_IMAGE_BYTES, total: MAX_CANVAS_BATCH_BYTES, svgChars: WEB_LIMITS.maxSvgChars } as const;
 export const MAX_SELECTOR_CHARS = 200;
 const SELECTOR_IN_NAME = 40;
-const NODE_ID = /^[\w-]{1,128}$/;
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
 const CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 const ALIAS = "web";
 const RESULT_KEYS = ["id", "name", "origin", "device", "width", "height", "nodes", "texts", "images", "svgs", "placeholders", "blocked", "warnings"] as const;
@@ -149,19 +147,7 @@ function selectorParam(v: unknown): string | undefined {
 
 function parentParam(v: unknown): string | null {
   if (v === undefined || v === null || v === "") return null;
-  if (typeof v !== "string" || !NODE_ID.test(v) || RESERVED.has(v)) throw new Error('"parentId" no es un id de nodo válido');
-  return v;
-}
-
-function coordParam(v: unknown, name: "x" | "y"): number | undefined {
-  if (v === undefined || v === null) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`"${name}" debe ser un número finito`);
-  return v;
-}
-
-function docIdParam(v: unknown): string | undefined {
-  if (v === undefined || v === null || v === "") return undefined;
-  if (typeof v !== "string" || v.length > 128) throw new Error('"docId" no es válido');
+  if (!isNodeIdParam(v)) throw new Error('"parentId" no es un id de nodo válido');
   return v;
 }
 
@@ -285,10 +271,9 @@ export function createWebRpc(deps: WebRpcDeps) {
 
   /** D9: va primero (chat → solo lectura → grupo → apagada); ni siquiera dice si está activada. */
   const guard = (input: { agent: string; chat?: unknown }) => {
-    const forms = signatureForms(input.agent);
-    if (input.chat === true || forms.some((a) => runner.isChatAgent(a))) throw new Error(WEB_CHAT_MESSAGE);
-    if (forms.some((a) => runner.readOnlyOf(a))) throw new Error(WEB_READ_ONLY_MESSAGE);
-    if (forms.some((a) => runner.groupDocOf(a) !== null)) throw new Error(WEB_GROUP_MESSAGE);
+    if (isChatCaller(input, (a) => runner.isChatAgent(a))) throw new Error(WEB_CHAT_MESSAGE);
+    if (anyForm(input.agent, (a) => runner.readOnlyOf(a))) throw new Error(READ_ONLY_MESSAGE);
+    if (anyForm(input.agent, (a) => runner.groupDocOf(a) !== null)) throw new Error(WEB_GROUP_MESSAGE);
     if (!enabled) throw new Error(WEB_DISABLED_MESSAGE);
   };
 

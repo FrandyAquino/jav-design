@@ -1,4 +1,5 @@
 // Lógica pura del selector de fuentes y de la subida (spec 011 · B y C). El catálogo llega como parámetro.
+import { foldText } from "../../../core/model/text.ts";
 import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, familyFromFileName, type FontInfo, type FontSniffError } from "../../../core/model/fontInfo.ts";
 import { isSafeFont } from "../../../core/model/safe.ts";
 import type { DocumentFont, FontFormat } from "../../../core/model/types.ts";
@@ -55,16 +56,12 @@ export const CATEGORY_SHORT: Record<FontCategory, string> = {
   monospace: "Mono",
 };
 
-/** Sin acentos ni mayúsculas. */
-export function fold(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-}
 
 /** 0 prefijo de la familia · 1 prefijo de una palabra · 2 subcadena · -1 no coincide. Consulta vacía = 0. */
 export function rankMatch(family: string, query: string): number {
-  const q = fold(query);
+  const q = foldText(query);
   if (!q) return 0;
-  const name = fold(family);
+  const name = foldText(family);
   if (name.startsWith(q)) return 0;
   if (name.split(/[\s._-]+/).some((w) => w.startsWith(q))) return 1;
   return name.includes(q) ? 2 : -1;

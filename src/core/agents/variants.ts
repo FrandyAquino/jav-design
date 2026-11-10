@@ -5,7 +5,9 @@
  * repite `containerName` y la separación entre contenedores con los mismos valores.
  */
 import { STYLE_IDS, styleById } from "../library/styles/index.ts";
+import { MAX_GROUP_AGENTS, MIN_VARIANTS, PART_MAX } from "./group.ts";
 import { MAX_PAGES } from "../model/pages.ts";
+import { oneLine } from "../model/text.ts";
 import { rotatedAabb } from "../model/transform.ts";
 import { locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, JavPage, Size } from "../model/types.ts";
@@ -18,12 +20,9 @@ export type PickAction = "archive" | "delete";
 export const VARIANT_AXES: readonly VariantAxis[] = ["layout", "style"];
 export const PICK_ACTIONS: readonly PickAction[] = ["archive", "delete"];
 
-export const MIN_VARIANTS = 2;
-/** = `MAX_GROUP_AGENTS` de group.ts. */
-export const MAX_VARIANTS = 6;
+export const MAX_VARIANTS = MAX_GROUP_AGENTS;
 export const ARCHIVE_PAGE = "Variantes";
-/** = `PART_MAX` de group.ts. */
-export const DIRECTION_MAX = 80;
+export const DIRECTION_MAX = PART_MAX;
 /** = `CONTAINER_GAP` de group.ts (y el `gap` por defecto de `findSpace`). */
 export const VARIANT_GAP = 120;
 /** = `CONTAINER_NAME_MAX` de group.ts y `PAGE_NAME_MAX`. */
@@ -118,21 +117,6 @@ export function parseVariantInfo(raw: unknown): VariantInfo | undefined {
 }
 
 // ── Textos ───────────────────────────────────────────────────────────
-
-/**
- * Texto de una línea para la UI y los prompts: sin control, sin marcas de dirección ni de ancho cero, sin «»
- * (van alrededor como delimitadores) y recortado.
- */
-export function oneLine(raw: string, max: number): string {
-  return raw
-    .normalize("NFC")
-    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ")
-    .replace(/[«»]/g, "'")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max)
-    .trim();
-}
 
 /** Nombre visible de un nodo para `VariantInfo.sourceName` y los mensajes: su nombre o, sin él, su id. */
 export function sourceNameOf(node: Pick<JavNode, "id" | "name">): string {

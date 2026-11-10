@@ -1,3 +1,4 @@
+import { foldText } from "../../../core/model/text.ts";
 import type { JavNode } from "../../../core/model/types.ts";
 import { layerLabel } from "../../lib/doc.ts";
 import { isSetRow } from "./variantLayers.ts";
@@ -37,12 +38,8 @@ export const LAYER_STATE_OPTIONS: readonly { value: LayerStateFilter; label: str
   { value: "unlocked", label: "Sin bloquear" },
 ];
 
-/** Minúsculas, sin acentos ni diacríticos y sin espacios en los bordes: «Título» = «titulo». */
-export function normalizeLayerText(s: string): string {
-  return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-}
 
-export const isLayerQueryActive = (q: LayerQuery): boolean => normalizeLayerText(q.text) !== "" || q.kind !== "any" || q.state !== "any";
+export const isLayerQueryActive = (q: LayerQuery): boolean => foldText(q.text) !== "" || q.kind !== "any" || q.state !== "any";
 
 export function layerKindOf(node: JavNode): LayerKind {
   if (node.reusable || node.type === "instance" || isSetRow(node)) return "component";
@@ -90,7 +87,7 @@ export interface LayerFilterResult {
 /** null = sin filtro activo (el árbol se ve con su plegado normal). */
 export function filterLayers(roots: readonly JavNode[], query: LayerQuery): LayerFilterResult | null {
   if (!isLayerQueryActive(query)) return null;
-  const needle = normalizeLayerText(query.text);
+  const needle = foldText(query.text);
   const matches = new Set<string>();
   const keep = new Set<string>();
   let total = 0;
@@ -101,7 +98,7 @@ export function filterLayers(roots: readonly JavNode[], query: LayerQuery): Laye
     const hit =
       (query.kind === "any" || layerKindOf(node) === query.kind) &&
       stateMatches(node, query.state) &&
-      (!needle || normalizeLayerText(layerLabel(node)).includes(needle));
+      (!needle || foldText(layerLabel(node)).includes(needle));
     if (hit) matches.add(node.id);
     if (hit || kept) keep.add(node.id);
     return hit || kept;

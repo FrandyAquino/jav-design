@@ -1,3 +1,4 @@
+import { foldText } from "../model/text.ts";
 import { clipName, isLibraryPage, LibraryError, libraryPages, libraryUnits, LINK_PREFIX, linkOf, MAX_LINK_VARIABLES, MAX_LINKS, MAX_USE_UNITS, findUnit, prefixIds, unitClosure, unitHasher, type UnitClosure } from "./shared.ts";
 import { mergeVariables, renameVariableRefs, type VariableConflict } from "./variableMerge.ts";
 import { cloneDocumentData } from "../model/clone.ts";
@@ -424,7 +425,6 @@ function retarget(doc: JavDocument, skip: JavPage, map: ReadonlyMap<string, stri
   }
 }
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").trim().toLowerCase();
 
 /** Reconectar a mano: empareja copias por id original y, si no, por nombre + tipo; después actualiza. */
 export function planRelink(consumer: JavDocument, libraryId: string, source: LibrarySource, opts: { now: string }): SyncPlan {
@@ -444,8 +444,8 @@ export function planRelink(consumer: JavDocument, libraryId: string, source: Lib
     const ref = copy.libraryRef!;
     let original: string | null = roots.has(ref.id) && kindOf(roots.get(ref.id)!) === kindOf(copy) ? ref.id : null;
     if (!original) {
-      const name = fold(typeof copy.name === "string" ? copy.name : "");
-      const hits = name ? units.filter((u) => u.kind === kindOf(copy) && fold(u.name) === name) : [];
+      const name = foldText(typeof copy.name === "string" ? copy.name : "");
+      const hits = name ? units.filter((u) => u.kind === kindOf(copy) && foldText(u.name) === name) : [];
       if (hits.length === 1) original = hits[0].id;
     }
     if (!original) {
@@ -460,7 +460,7 @@ export function planRelink(consumer: JavDocument, libraryId: string, source: Lib
       if (isVariantSet(copy) && isVariantSet(target)) {
         const fresh = (target.children ?? []).filter((c) => c.reusable);
         for (const v of (copy.children ?? []).filter((c) => c.reusable)) {
-          const match = fresh.find((c) => fold(c.name ?? "") === fold(v.name ?? "")) ?? fresh[0];
+          const match = fresh.find((c) => foldText(c.name ?? "") === foldText(v.name ?? "")) ?? fresh[0];
           if (match) ids.set(v.id, link.prefix + match.id);
         }
       }

@@ -106,7 +106,7 @@ export function modelContextTokens(provider: AgentProvider, model: string | unde
   return CAPABILITIES[provider]?.models.find((m) => m.id === id)?.contextTokens;
 }
 
-export const DEFAULT_PERMISSIONS: AgentPermissions = { level: "design", export: false, remoteImages: false };
+const DEFAULT_PERMISSIONS: AgentPermissions = { level: "design", export: false, remoteImages: false };
 
 export function defaultSettings(provider: AgentProvider): AgentSettings {
   return { model: CAPABILITIES[provider].defaultModel, effort: null, plan: false, permissions: { ...DEFAULT_PERMISSIONS }, budgetUsd: null };

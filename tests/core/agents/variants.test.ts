@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { oneLine } from "../../../src/core/model/text.ts";
 import {
   ARCHIVE_PAGE,
   defaultStyles,
@@ -7,7 +8,6 @@ import {
   JUDGE_REASON_MAX,
   LAYOUT_DIRECTIONS,
   layoutDirection,
-  oneLine,
   parseJudgement,
   parseVariantInfo,
   parseVariantPicked,

@@ -3,6 +3,7 @@
  * pinta la vista y `Composer` conecta el teclado. El servidor vuelve a leer la skill al enviar; aquí solo se
  * decide qué se ve, qué está activo y cómo queda el texto al elegir.
  */
+import { foldText } from "../../../core/model/text.ts";
 import { isSkillName, type SkillError, type SkillInfo, type SkillSource } from "../../../core/agents/skills.ts";
 
 /** Lista de skills tal como la recibe el editor (`agent:skills`). */
@@ -70,10 +71,6 @@ export const SLASH_TEXT = {
 /** «Cargando skills…» solo si la respuesta tarda más que esto (evita un parpadeo). */
 export const SLASH_LOADING_DELAY = 300;
 
-/** Sin acentos ni mayúsculas: «Móvil» y «movil» filtran igual. */
-export function foldText(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-}
 
 /**
  * Token `/algo` si la `/` es el primer carácter no blanco y el cursor sigue dentro del token (sin espacios

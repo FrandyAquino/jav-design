@@ -1,3 +1,4 @@
+import type { Exclusive } from "./docLocks.ts";
 import {
   listStyles,
   MAX_STYLE_QUERY,
@@ -28,7 +29,7 @@ type Params = Record<string, unknown>;
 export interface StyleRpcDeps {
   store: DocStore;
   docId: (p: Params) => string;
-  exclusive: <T>(id: string, fn: () => Promise<T> | T) => Promise<T>;
+  exclusive: Exclusive;
   /** Las de `createRpc`. Sin ellas, ninguna firma tiene zona, documento de grupo ni solo lectura. */
   guards?: Guards;
 }
@@ -37,7 +38,7 @@ export interface StyleRpcDeps {
  * Rechazo de `applyStyle` con zona (spec 021 · D4, defensa en profundidad): el estilo escribe variables
  * `style.*` y ejes de tema que comparten todos los agentes del documento.
  */
-export function styleZoneMessage(agent: string): string {
+function styleZoneMessage(agent: string): string {
   const name = clip(shortName(agent)) || "El agente";
   return `Mientras trabaja en paralelo, ${name} no puede aplicar estilos: las variables style.* y los temas los comparten los demás agentes.`;
 }

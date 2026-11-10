@@ -1,3 +1,4 @@
+import { foldText } from "../model/text.ts";
 import { labelOf, layerPath, matchLayer, ownRecord, pickVariant, setOfVariant, variantSetInfo, type VariantSetInfo } from "../model/componentVariants.ts";
 import { bindingOwnerOf, propDefsOf, propOwnerOf } from "../model/componentProps.ts";
 import { reservedKeyMessage, reservedSegment } from "../model/schema.ts";
@@ -14,7 +15,6 @@ import type { Op } from "./ops.ts";
 type SetInstanceArgs = { variant?: Record<string, string>; props?: Record<string, PropValue | null> };
 
 /** Para comparar nombres de ejes y propiedades: sin tildes ni mayúsculas. */
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().trim();
 
 const listAnd = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} y ${items[items.length - 1]}` : (items[0] ?? ""));
 
@@ -31,15 +31,15 @@ function plainRecord(value: unknown, what: string): Record<string, unknown> {
 function axisIdOf(info: VariantSetInfo, key: string): string {
   const axes = info.def.axes;
   if (axes.some((a) => a.id === key)) return key;
-  const k = fold(key);
-  return axes.find((a) => fold(a.id) === k || fold(a.name) === k)?.id ?? key;
+  const k = foldText(key);
+  return axes.find((a) => foldText(a.id) === k || foldText(a.name) === k)?.id ?? key;
 }
 
 /** D4: clave de `props` → id de la propiedad; sin equivalente, tal cual (lo rechaza `checkComponentProps`). */
 function propIdOf(defs: readonly ComponentPropDef[], key: string): string {
   if (defs.some((d) => d.id === key)) return key;
-  const k = fold(key);
-  return defs.find((d) => fold(d.id) === k || fold(d.name) === k)?.id ?? key;
+  const k = foldText(key);
+  return defs.find((d) => foldText(d.id) === k || foldText(d.name) === k)?.id ?? key;
 }
 
 const combo = (info: VariantSetInfo, values: Readonly<Record<string, string>>) =>

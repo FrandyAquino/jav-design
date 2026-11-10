@@ -8,7 +8,7 @@
  * «No se pudo importar «X»: ». Avisos: ya agrupados y en español, máx. 8.
  */
 import { MAX_CANVAS_IMAGE_BYTES } from "../agents/chat.ts";
-import { oneLine } from "../agents/variants.ts";
+import { oneLine } from "../model/text.ts";
 import { sniffImage } from "../model/imageInfo.ts";
 import { isPathDataError, parsePathData, pathBounds, roundTo2 } from "../model/path.ts";
 import { isSafeColor, isSafeSrc } from "../model/safe.ts";

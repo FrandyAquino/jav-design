@@ -3,6 +3,7 @@
  * (clic o soltar) y búsqueda. Sin DOM: el editor aporta las cajas medidas (`rectOf`).
  * Coordenadas "mundo" = unidades del canvas sin zoom.
  */
+import { foldText } from "../model/text.ts";
 import { kitById } from "./kits.ts";
 import { isFreeChild } from "../model/layout.ts";
 import { isSlotFrame, parseSlotRef, slotHostId } from "../model/slots.ts";
@@ -188,13 +189,12 @@ export function clickTarget(doc: JavDocument, selection: string[], center: Point
   return placeIn(candidate, point, size, rectOf);
 }
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Búsqueda sin mayúsculas ni tildes; todas las palabras deben aparecer. Query vacía = true. */
 export function matchesQuery(text: string, query: string): boolean {
-  const words = fold(query).split(/[\s\-_/]+/).filter(Boolean);
+  const words = foldText(query).split(/[\s\-_/]+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = fold(text);
+  const hay = foldText(text);
   return words.every((w) => hay.includes(w));
 }
 

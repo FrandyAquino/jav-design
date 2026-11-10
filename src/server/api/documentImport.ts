@@ -1,7 +1,7 @@
 import { checkAgentImport } from "../../core/model/docImport.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { READ_ONLY_MESSAGE } from "./guards.ts";
-import { signatureForms, signatureOf } from "../../core/agents/signature.ts";
+import { anyForm, isChatCaller, signatureOf } from "../../core/agents/signature.ts";
 
 // Sprint 7 · R7: `importDocument` para agentes (MCP `jav_import_document`). El camino de la persona (editor por WS
 // `doc:import`, CLI) sigue igual en `rpc.ts`; este es el estricto: contrato en `core/model/docImport.ts`.
@@ -29,8 +29,7 @@ export interface AgentImportDeps {
  * ni `strict`, y el CLI firma el suyo: los dos siguen por el camino de siempre.
  */
 export function isAgentImport(p: Params, isChatAgent?: (agent: string) => boolean): boolean {
-  if (p.strict === true || p.chat === true) return true;
-  return !!isChatAgent && signatureForms(signatureOf(p)).some((a) => isChatAgent(a));
+  return p.strict === true || isChatCaller(p, isChatAgent);
 }
 
 export interface AgentImportResult {
@@ -50,11 +49,11 @@ export interface AgentImportResult {
  * y, solo entonces, un único `DocStore.importDocument` (documento nuevo, nunca pisa) y, salvo `open: false`, activarlo.
  */
 export async function importDocumentForAgent(d: AgentImportDeps, p: Params): Promise<AgentImportResult> {
-  const forms = signatureForms(signatureOf(p));
-  if (forms.some((a) => d.readOnlyOf(a))) throw new Error(READ_ONLY_MESSAGE);
-  if (forms.some((a) => d.groupDocOf(a) !== null)) throw new Error(IMPORT_GROUP_MESSAGE);
-  const chat = p.chat === true || (!!d.isChatAgent && forms.some((a) => d.isChatAgent!(a)));
-  if (chat && d.documentsAllowedOf && !forms.some((a) => d.documentsAllowedOf!(a))) throw new Error(DOCUMENTS_PERMISSION_MESSAGE);
+  const agent = signatureOf(p);
+  if (anyForm(agent, d.readOnlyOf)) throw new Error(READ_ONLY_MESSAGE);
+  if (anyForm(agent, (a) => d.groupDocOf(a) !== null)) throw new Error(IMPORT_GROUP_MESSAGE);
+  const allowed = d.documentsAllowedOf;
+  if (allowed && isChatCaller(p, d.isChatAgent) && !anyForm(agent, allowed)) throw new Error(DOCUMENTS_PERMISSION_MESSAGE);
   if (p.open !== undefined && typeof p.open !== "boolean") throw new Error("open debe ser true o false");
   if (p.name === null) throw new Error("name debe ser un texto no vacío");
   const plan = checkAgentImport(p.content, { noRemote: p.noRemote === true, name: p.name as string | undefined });

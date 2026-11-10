@@ -17,6 +17,7 @@ import {
   ATTACHMENT_ID,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENT_SIDE,
+  MAX_CANVAS_BATCH_BYTES,
   MAX_CANVAS_IMAGE_BYTES,
   type AttachmentType,
 } from "../../core/agents/chat.ts";
@@ -24,7 +25,6 @@ import { sniffImage } from "../../core/model/imageInfo.ts";
 
 export const ATTACHMENTS_DIR = ".attachments";
 export const ATTACHMENT_QUOTA_BYTES = 500 * 1024 * 1024;
-export const MAX_CANVAS_BATCH_BYTES = 12 * 1024 * 1024;
 export const ATTACHMENT_GC_AGE_MS = 24 * 60 * 60 * 1000;
 /** Profundidad máxima que recorre `resolveAttachmentSources` (protege la pila). */
 export const RESOLVE_MAX_DEPTH = 64;

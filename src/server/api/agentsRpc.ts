@@ -1,5 +1,6 @@
+import { isNodeIdParam } from "../../core/model/safe.ts";
 import type { AgentProvider } from "../../core/agents/chat.ts";
-import { signatureForms, signatureOf } from "../../core/agents/signature.ts";
+import { isChatCaller, signatureOf } from "../../core/agents/signature.ts";
 import { MAX_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, providerOfModel } from "../../core/agents/group.ts";
 import { parseSettings } from "../../core/agents/settings.ts";
 import { isPickAction, type PickAction } from "../../core/agents/variants.ts";
@@ -31,8 +32,6 @@ export const NO_EDITOR_MESSAGE = "Abre Jav Design para lanzar agentes: la person
 const NOT_FOUND = "Ese grupo no existe";
 const GROUP_ID = /^g[a-z0-9]{1,31}$/;
 const THREAD_ID = /^t[a-z0-9]{1,40}$/;
-const NODE_ID = /^[\w-]{1,128}$/;
-const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 function groupIdOf(p: Params): string {
@@ -56,7 +55,7 @@ export function createAgentsRpc({ launcher, runner, bridge, enabled }: AgentsRpc
    * firma de cualquier conversación del chat tampoco vale. Va primero: ni siquiera se dice si está activado.
    */
   const guard = (p: Params) => {
-    if (p.chat === true || signatureForms(signatureOf(p)).some((a) => runner.isChatAgent(a))) throw new Error(RECURSION_MESSAGE);
+    if (isChatCaller(p, (a) => runner.isChatAgent(a))) throw new Error(RECURSION_MESSAGE);
     if (!enabled) throw new Error(DISABLED_MESSAGE);
   };
 
@@ -158,7 +157,7 @@ export function createAgentsRpc({ launcher, runner, bridge, enabled }: AgentsRpc
       guard(p);
       if (!bridge.connected()) throw new Error(NO_EDITOR_MESSAGE);
       const groupId = groupIdOf(p);
-      if (typeof p.zoneId !== "string" || !NODE_ID.test(p.zoneId) || RESERVED_IDS.has(p.zoneId)) throw new Error("Esa variante no es de este grupo");
+      if (!isNodeIdParam(p.zoneId)) throw new Error("Esa variante no es de este grupo");
       const action: PickAction | null = p.action === undefined || p.action === null ? "archive" : isPickAction(p.action) ? p.action : null;
       if (!action) throw new Error('acción desconocida: usa "archive" (archivar) o "delete" (borrar)');
       return launcher.pick(groupId, p.zoneId, action, "mcp", { by: signatureOf(p) });

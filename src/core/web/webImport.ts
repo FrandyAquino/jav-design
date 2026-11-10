@@ -7,7 +7,7 @@
  * SVG solo por `svgToNode` (vectores, sin HTML), ningún `href` y ningún nombre de capa sacado de la página:
  * los nombres salen del catálogo por etiqueta. Los avisos son un catálogo cerrado con cifras.
  */
-import { oneLine } from "../agents/variants.ts";
+import { oneLine } from "../model/text.ts";
 import { isSafeColor, isSafeFont } from "../model/safe.ts";
 import type { NodeInput } from "../model/schema.ts";
 import type { Shadow, Stroke, StrokeSide } from "../model/types.ts";

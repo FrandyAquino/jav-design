@@ -1,3 +1,4 @@
+import { foldText } from "./text.ts";
 import { cloneDocumentData } from "./clone.ts";
 import {
   JavValidationError,
@@ -155,11 +156,10 @@ function brokenAliases(variables: Record<string, Variable>): Map<string, "missin
 }
 
 const DARK = new Set(["dark", "oscuro", "noche", "night"]);
-const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
 
 /** Modo oscuro por id o nombre (`dark`, `oscuro`, `noche`, `night`). */
 export function isDarkMode(mode: ThemeMode): boolean {
-  return DARK.has(fold(mode.id)) || DARK.has(fold(mode.name));
+  return DARK.has(foldText(mode.id)) || DARK.has(foldText(mode.name));
 }
 
 /**
@@ -168,7 +168,7 @@ export function isDarkMode(mode: ThemeMode): boolean {
  */
 export function themeId(name: string, taken: Iterable<string>): string {
   const used = new Set(taken);
-  let base = fold(name)
+  let base = foldText(name)
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   if (!base) base = "modo";

@@ -2,6 +2,9 @@ import { defaultSize } from "../render/style.ts";
 import { pageById } from "./pages.ts";
 import type { JavDocument, JavNode } from "./types.ts";
 
+/** Diapositivas por PDF de presentación (spec 029 · D4): cada una es una captura en serie del editor. */
+export const MAX_SLIDES = 200;
+
 /**
  * Diapositivas (spec 029 · D1): raíces `frame` visibles que no son notas, en el orden de capas. Vive en `core`
  * porque la usan el editor (panel, presentador, PDF) y el servidor (`exportPresentation` para agentes).

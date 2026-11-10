@@ -9,7 +9,7 @@
  */
 import { DecompressError, inflate } from "../compress/inflate.ts";
 import { isZstd, zstdDecompress } from "../compress/zstd.ts";
-import { oneLine } from "../agents/variants.ts";
+import { oneLine } from "../model/text.ts";
 import { toFigMessage, type FigMessage } from "./figTypes.ts";
 import { decodeKiwiMessage, decodeKiwiSchema, decodeUtf8, KiwiError } from "./kiwi.ts";
 import { readZipDirectory, readZipEntry, ZipError, type ZipEntry } from "./zip.ts";

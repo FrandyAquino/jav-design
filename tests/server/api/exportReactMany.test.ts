@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
-import { createRpc, MAX_REACT_IDS, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { MAX_EXPORT_IDS } from "../../../src/core/agents/toolLimits.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 
 // RPC `exportReact` con `ids` o `page` (spec 028 · D4).
@@ -85,7 +86,7 @@ test("ids: lista vacía, no lista, ids vacíos o demasiados se rechazan", async 
   await assert.rejects(rpc.exportReact({ ids: "hero" }), /no vacía/);
   await assert.rejects(rpc.exportReact({ ids: ["hero", ""] }), /no vacíos/);
   await assert.rejects(rpc.exportReact({ ids: ["hero", 3] }), /no vacíos/);
-  const many = Array.from({ length: MAX_REACT_IDS + 1 }, () => "hero");
+  const many = Array.from({ length: MAX_EXPORT_IDS + 1 }, () => "hero");
   await assert.rejects(rpc.exportReact({ ids: many }), /como máximo 50/);
 });
 

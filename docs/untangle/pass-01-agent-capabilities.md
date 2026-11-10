@@ -55,28 +55,36 @@ aparece en 12 archivos.
 - Grafo: `styles.ts` y `webRpc.ts` dejan de ser dependencia de otros módulos de `api/`; 0 ciclos.
 - Cambio de comportamiento aceptado: `agent: ""` cae en la firma por defecto «Jav Agent» en todos los módulos.
 
-## Segunda ronda (pendiente): hallazgos del auditor, agrupados por arreglo
+## Segunda ronda (B1–B5): hecha
 
-- **B1 · Límites y enumeraciones del MCP desde su constante** (como A5, el resto de `mcp.ts`).
-  - Descripción de `jav_spawn_agents` (`mcp.ts:906-913`): «1 a 6», «máx. 5», «20 min» frente a `MAX_GROUP_AGENTS`, `MCP_BUDGET_*`, `MCP_AGENT_MINUTES`.
-  - `jav_list_icons` (`mcp.ts:346-348`): 64/100/30 y familias frente a `MAX_ICON_QUERY`, `MAX_ICON_LIMIT`, `ICON_SETS` (exportadas en `rpc.ts` y sin usar).
-  - Rangos de captura y lectura (`mcp.ts` escala 0,25–3, contexto 0–800, depth 0–10, fuentes 64/1–50/20, diapositivas 1–3) repetidos en `rpc.ts`.
-  - Topes de SVG y vectorizar escritos en texto (`SVG_LIMITS`, `TRACE_LIMITS`); prompt 1000, query 100, página 100 (`ASSET_LIMITS`, `MAX_STOCK_PAGE`).
-  - `jav_search_nodes.type` copia `NODE_TYPES`; `jav_create_document.template` copia los ids de `KITS` (un kit nuevo no llega a los agentes).
-  - «3 MB / 12 MB» (`webRpc.ts:101`, `mcp.ts:267`, `guidelines.ts:85`) frente a `MAX_CANVAS_*`; «50 MB» en `libraryRpc.ts:245,415`.
-- **B2 · Quién llama, una sola regla**: `isChatCaller(p, runner)` y el mismo criterio de formas de firma en `guards.ts`
-  y en `assetsRpc`/`webRpc`/`documentImport`/`agentsRpc` (hoy unos comparan la firma tal cual y otros `signatureForms`).
-  Mensajes duplicados (`ASSET_READ_ONLY_MESSAGE`, `WEB_READ_ONLY_MESSAGE`, `ASSET_GROUP_DOC_MESSAGE`, `IMPORT_GROUP_MESSAGE`).
-  `RpcOptions` extiende `GuardSources` en vez de redeclararlo (`ZoneOf`, `GroupDocOf`, `ReadOnlyOf` sin usar).
-- **B3 · Validación de parámetros compartida**: `NODE_ID`, `RESERVED`, `coordParam`, `docIdParam` copiados en cinco
-  módulos RPC; `oneLine` importado de `variants.ts` por cuatro módulos que no tienen que ver con variantes; `fold` doble.
-- **B4 · Sobrantes**: exportaciones muertas (`CODE_FORMATS`, `MAX_SVG_TEXT`, `MAX_SVG_NAME`, `importSvgErrorMessage`,
-  `ICON_BOX`, `VECTOR_LIMITS`, `cleanVectorNode`, `WEB_ERROR_PREFIX`, `styleZoneMessage`…), `ICON_JOB_MISSING` doble,
-  `listIcons` envuelto, `insertOp(kind)` sin usar, tipo del candado copiado en vez de `Exclusive`.
-- **B5 · Composición en `main.ts`**: `importSvg` construido dos veces y elegido por el orden del spread; lista de
-  puertos de Jav construida tres veces; contrato de variables de entorno del MCP (`JAV_ALLOWED_TOOLS` también significa «es el chat»).
-- **Para pasadas posteriores**: guardas aplicadas a mano método a método (convención de orden; `setFonts` sin
-  `assertGroupDoc`); método RPC de cada herramienta solo como texto en `call("…")`; `undo`/`redo` copiados.
+- **B1 · Límites y enumeraciones desde su constante.** `core/agents/toolLimits.ts` (capturas, diapositivas, `depth`,
+  búsqueda, fuentes, iconos, ids por exportación, páginas de stock) lo leen el esquema del MCP y el RPC. `MAX_SLIDES`
+  pasa a `core/model/slides.ts` (estaba copiado en el editor), `MIN_VARIANTS` a `core/agents/group.ts` (estaba
+  copiado allí y en `variants.ts`, que ya enlaza `MAX_VARIANTS`/`DIRECTION_MAX` con `MAX_GROUP_AGENTS`/`PART_MAX`),
+  `MAX_CANVAS_BATCH_BYTES` a `core/agents/chat.ts` junto a `MAX_CANVAS_IMAGE_BYTES`; `MAX_SIDE`/`MAX_CONTEXT` del
+  editor salen de `CAPTURE_LIMITS`. Las descripciones y esquemas de `mcp.ts` interpolan las constantes (SVG, trazado,
+  assets, grupos, webs). Comprobado con `tools/list` antes y después: idéntico salvo `jav_create_document`, cuyo
+  `template` deja de copiar 12 ids de kit y acepta cualquier id de `jav_list_kits` (el servidor lo valida; antes los
+  kits generados y propios no llegaban a los agentes).
+- **B2 · Una sola regla de quién llama.** `signature.ts` añade `anyForm`, `firstForm` e `isChatCaller`; `createGuards`
+  pregunta por cada forma de la firma como ya hacían assets, webs e importar documentos (más estricto: una variante
+  Unicode de una firma de Crítico o de grupo ya no pasa la guarda común). `RpcOptions extends GuardSources`; fuera
+  `ZoneOf`/`GroupDocOf`/`ReadOnlyOf` y los alias `ASSET_READ_ONLY_MESSAGE`/`WEB_READ_ONLY_MESSAGE`.
+- **B3 · Validación y texto compartidos.** `isNodeIdParam` en `core/model/safe.ts` (5 copias), `coordParam`/`docIdParam`
+  en `server/api/params.ts` (3 copias), `oneLine` y `foldText` en `core/model/text.ts`. `oneLine` vivía en
+  `core/agents/variants.ts`: `core/figma`, `core/operations`, `core/web` y 7 módulos del servidor dependían de las
+  variantes de agentes solo por él. `foldText` sustituye 12 copias (núcleo y editor; algunas sin `trim` o con otro
+  rango de marcas), entre ellas las dos que resuelven nombres de librería y la de nombres reservados de agentes.
+- **B4 · Sobrantes.** Sin `export` lo que nadie importaba; fuera `MAX_SVG_TEXT` (alias), el `ICON_JOB_MISSING`
+  copiado, el envoltorio de `listIcons`, el parámetro `kind` sin usar de `insertOp` y las copias del tipo `Exclusive`;
+  `importedSummary` en `svgRpc.ts` sustituye dos respuestas iguales.
+- **B5 · Puertos de Jav una vez.** `CONFIGURED_PORTS` en `main.ts` en vez de tres listas (assets, proveedores por API,
+  webs; esta última añade el puerto real del servidor).
+
+Se quedan, a propósito: la doble guarda de `stockPhoto` (rechaza antes de validar `action`); los dos `importSvg`
+(el del WS rechaza `jobId`, el de HTTP entrega encargos de icono); el texto «http://localhost:4573» del error de
+captura y el 4573 por defecto en `mcp.ts`/`main.ts` (contrato de entorno). Pendiente para una pasada posterior: que
+el runtime de proveedores por API bloquee también el puerto real del servidor (hoy solo los configurados).
 
 ## Casos especiales encontrados
 
@@ -89,5 +97,10 @@ aparece en 12 archivos.
 
 ## Fuera de esta pasada
 
+- Guardas aplicadas a mano método a método en el RPC (convención de orden; `setFonts` sin `assertGroupDoc`; las
+  exportaciones solo con `refuseReadOnly`), el método RPC de cada herramienta solo como texto en `call("…")` y
+  `undo`/`redo` copiados: van con la pasada que parta `createRpc`.
+- Contrato de entorno MCP ↔ runner (`JAV_ALLOWED_TOOLS` también significa «es el chat», `JAV_ALLOW_REMOTE`,
+  `JAV_AGENT_NAME` como textos sueltos en `mcp.ts` y `agents/cli.ts`).
 - Guardas propias de `webRpc.ts` y `assetsRpc.ts` (orden de rechazo fijado por sus specs): solo pasan a usar A3.
 - `createRpc` sigue siendo grande (1084 líneas): partirlo por dominio (fuentes, exportación, kits) va en la pasada 3/5.

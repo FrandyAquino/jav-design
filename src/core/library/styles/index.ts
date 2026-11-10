@@ -1,3 +1,4 @@
+import { foldText } from "../../model/text.ts";
 import type { Variable } from "../../model/types.ts";
 import { BENTO } from "./data/bento.ts";
 import { BRUTALISTA } from "./data/brutalista.ts";
@@ -37,7 +38,6 @@ export const isStyleTag = (tag: string): tag is StyleTag => (STYLE_TAGS as reado
 /** Tope de la búsqueda por texto (igual que el `max(64)` del MCP). */
 export const MAX_STYLE_QUERY = 64;
 
-const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 /**
  * Estilos que cumplen el filtro, en el orden del catálogo. `tag` debe ser de STYLE_TAGS (si no, lanza con el
@@ -46,11 +46,11 @@ const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCa
  */
 export function listStyles(tag?: string, query?: string): JavStyle[] {
   if (tag !== undefined && !isStyleTag(tag)) throw new Error(unknownTagMessage(tag));
-  const q = query === undefined ? "" : fold(query.slice(0, MAX_STYLE_QUERY));
+  const q = query === undefined ? "" : foldText(query.slice(0, MAX_STYLE_QUERY));
   return STYLES.filter((s) => {
     if (tag !== undefined && !s.tags.includes(tag)) return false;
     if (!q) return true;
-    return [s.name, s.description, s.whenToUse, ...s.tags].some((t) => fold(t).includes(q));
+    return [s.name, s.description, s.whenToUse, ...s.tags].some((t) => foldText(t).includes(q));
   });
 }
 

@@ -1,4 +1,4 @@
-import { signatureOf } from "../../core/agents/signature.ts";
+import { anyForm, firstForm, signatureOf } from "../../core/agents/signature.ts";
 import { historyMessage, type Zone } from "../../core/agents/zones.ts";
 import { clip } from "../../core/operations/batchReport.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -6,7 +6,8 @@ import type { DocStore } from "../storage/documents.ts";
 /**
  * Guardas por firma que comparten los métodos del RPC que mutan (spec 021 · D4, spec 019 · V6). Son defensa en
  * profundidad tras los permisos de herramientas (`toolsFor`): las respuestas salen del runner (`zoneOf`,
- * `groupDocOf`, `readOnlyOf`); sin una fuente, ninguna firma tiene esa restricción (como antes de cada spec).
+ * `groupDocOf`, `readOnlyOf`), preguntadas por cada forma de la firma (`signatureForms`), como en assets, webs e
+ * importar documentos; sin una fuente, ninguna firma tiene esa restricción (como antes de cada spec).
  * Cada método las llama al principio, antes de cualquier E/S, en el orden que fijan sus pruebas.
  */
 
@@ -17,12 +18,12 @@ export const READ_ONLY_MESSAGE = "El Crítico de variantes solo puede mirar: no 
 export const shortName = (agent: string): string => agent.split(" · ")[0] ?? "";
 
 /** Rechazo de una escritura de un agente de grupo en otro documento (D4): la zona solo existe en el suyo. */
-export function otherDocumentMessage(agent: string, docName: string): string {
+function otherDocumentMessage(agent: string, docName: string): string {
   return `${clip(shortName(agent)) || "El agente"} solo puede trabajar en «${clip(docName)}»: es el documento de su trabajo en paralelo.`;
 }
 
 /** Rechazo de abrir, crear o importar documentos (o subir fuentes) a un agente de grupo: el documento activo es de todos. */
-export function documentsMessage(agent: string): string {
+function documentsMessage(agent: string): string {
   return `Mientras trabaja en paralelo, ${clip(shortName(agent)) || "el agente"} no puede abrir, crear ni importar documentos ni subir fuentes: el documento activo es de todos.`;
 }
 
@@ -52,9 +53,9 @@ export interface Guards {
 
 export function createGuards(store: Pick<DocStore, "get">, sources: GuardSources = {}): Guards {
   const guards: Guards = {
-    zoneFor: (agent, docId) => sources.zoneOf?.(agent, docId) ?? null,
-    groupDocFor: (agent) => sources.groupDocOf?.(agent) ?? null,
-    isReadOnly: (agent) => sources.readOnlyOf?.(agent) === true,
+    zoneFor: (agent, docId) => firstForm(agent, (form) => sources.zoneOf?.(form, docId)),
+    groupDocFor: (agent) => firstForm(agent, (form) => sources.groupDocOf?.(form)),
+    isReadOnly: (agent) => anyForm(agent, (form) => sources.readOnlyOf?.(form) === true),
     refuseReadOnly(params) {
       if (guards.isReadOnly(signatureOf(params))) throw new Error(READ_ONLY_MESSAGE);
     },

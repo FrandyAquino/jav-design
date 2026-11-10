@@ -4,7 +4,8 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { createRpc, MAX_REACT_IDS, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { MAX_EXPORT_IDS } from "../../../src/core/agents/toolLimits.ts";
 import { createExportHandler } from "../../../src/server/http/exports.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
@@ -54,10 +55,10 @@ test("export: más de uno de node/nodes/page → 400", async () => {
   }
 });
 
-test(`export: nodes con más de ${MAX_REACT_IDS} ids → 400`, async () => {
-  const res = await get(`format=react&nodes=${Array.from({ length: MAX_REACT_IDS + 1 }, () => "hero").join(",")}`);
+test(`export: nodes con más de ${MAX_EXPORT_IDS} ids → 400`, async () => {
+  const res = await get(`format=react&nodes=${Array.from({ length: MAX_EXPORT_IDS + 1 }, () => "hero").join(",")}`);
   assert.equal(res.status, 400);
-  assert.match(((await res.json()) as { error: string }).error, new RegExp(`como máximo ${MAX_REACT_IDS}`));
+  assert.match(((await res.json()) as { error: string }).error, new RegExp(`como máximo ${MAX_EXPORT_IDS}`));
 });
 
 test("export: un solo destino sigue descargando", async () => {

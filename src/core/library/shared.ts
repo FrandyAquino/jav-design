@@ -1,3 +1,4 @@
+import { foldText } from "../model/text.ts";
 import { z } from "zod";
 import { isVariantSet, labelOf, ownRecord } from "../model/componentVariants.ts";
 import { isSafeText } from "../model/safe.ts";
@@ -208,12 +209,6 @@ export function libraryUnits(doc: JavDocument): LibraryUnit[] {
   return out;
 }
 
-const foldName = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/\p{M}+/gu, "")
-    .trim()
-    .toLowerCase();
 
 /** Unidad por id o por nombre (sin distinguir mayúsculas ni tildes); null si no hay o es ambiguo. */
 export function findUnit(doc: JavDocument, idOrName: string): LibraryUnit | null {
@@ -221,9 +216,9 @@ export function findUnit(doc: JavDocument, idOrName: string): LibraryUnit | null
   const units = libraryUnits(doc);
   const byId = units.find((u) => u.id === idOrName);
   if (byId) return byId;
-  const wanted = foldName(idOrName);
+  const wanted = foldText(idOrName);
   if (!wanted) return null;
-  const hits = units.filter((u) => foldName(u.name) === wanted);
+  const hits = units.filter((u) => foldText(u.name) === wanted);
   return hits.length === 1 ? hits[0] : null;
 }
 

@@ -1,6 +1,7 @@
 // Spec 033 · D6: familias de iconos (Lucide, Material Symbols Outlined, Phosphor Regular). Pura: sin DOM, Node ni React.
 // Catálogos de nombres (Lucide estático; Material y Phosphor por import()), glifos por fragmento con caché y un
 // resolutor síncrono para los exportadores tras precargar. Solo importa estáticamente `iconsets/index.gen.ts`.
+import { foldText } from "../model/text.ts";
 import type { IconSetId } from "../model/types.ts";
 import { ICON_NAMES, ICON_SHARDS } from "./iconsets/index.gen.ts";
 import { LUCIDE_ALIASES, LUCIDE_ICONS, LUCIDE_VERSION } from "./lucideIcons.gen.ts";
@@ -164,8 +165,7 @@ function suggestFrom(query: string, candidates: Iterable<readonly [string, strin
     .map((s) => s.name);
 }
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const words = (s: string) => fold(s).split(/[\s\-_/]+/).filter(Boolean);
+const words = (s: string) => foldText(s).split(/[\s\-_/]+/).filter(Boolean);
 
 function searchNames(names: readonly string[], query: string, limit: number): { names: string[]; total: number } {
   const q = words(query);

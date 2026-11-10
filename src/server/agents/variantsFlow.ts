@@ -1,24 +1,8 @@
 import type { AgentProvider, ChatThread } from "../../core/agents/chat.ts";
 import { MCP_AGENT_MINUTES, type LaunchSpec, type ThreadGroup } from "../../core/agents/group.ts";
 import type { AgentSettings } from "../../core/agents/settings.ts";
-import {
-  MIN_VARIANTS,
-  defaultStyles,
-  isPickAction,
-  parseJudgement,
-  planPickDetailed,
-  planVariantContainers,
-  sourceNameOf,
-  variantLabel,
-  variantPlacement,
-  variantSourceProblem,
-  variantTask,
-  type JudgeLink,
-  type JudgeScore,
-  type PickAction,
-  type VariantInfo,
-  type VariantPicked,
-} from "../../core/agents/variants.ts";
+import { defaultStyles, isPickAction, parseJudgement, planPickDetailed, planVariantContainers, sourceNameOf, variantLabel, variantPlacement, variantSourceProblem, variantTask, type JudgeLink, type JudgeScore, type PickAction, type VariantInfo, type VariantPicked } from "../../core/agents/variants.ts";
+import { MIN_VARIANTS } from "../../core/agents/group.ts";
 import { STYLE_IDS, styleById } from "../../core/library/styles/index.ts";
 import { appliedStyleId } from "../../core/library/styles/variables.ts";
 import type { Op } from "../../core/operations/ops.ts";

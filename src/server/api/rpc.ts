@@ -1,3 +1,4 @@
+import { foldText } from "../../core/model/text.ts";
 import { BATCH_GUARD } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
 import { exportHtml } from "../../core/export/exportHtml.ts";
@@ -21,7 +22,8 @@ import { components, locate, truncate, walk } from "../../core/model/tree.ts";
 import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_MIME, type ExportFormat, type JavDocument, type JavNode, type JavPage, type RasterFormat, type Variable } from "../../core/model/types.ts";
 import { imagesToPdf, type PdfPage } from "../../core/export/pdf.ts";
 import { exportCode, type CodeFormat, type CodeOptions, type CodeTarget, type LayerAttrs } from "../../core/export/code.ts";
-import { slidesOf } from "../../core/model/slides.ts";
+import { MAX_SLIDES, slidesOf } from "../../core/model/slides.ts";
+import { CAPTURE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_SEARCH_RESULTS, NODE_DEPTH, SLIDE_LIMITS } from "../../core/agents/toolLimits.ts";
 import { compactPathsView } from "../../core/model/vector.ts";
 import { slotsOf } from "../../core/model/slots.ts";
 import { setOfVariant, variantSets } from "../../core/model/componentVariants.ts";
@@ -30,7 +32,7 @@ import { resolveAttachmentSources, type AttachmentSource } from "../storage/atta
 import { pageOpsIn, pageOpsMessage, variablePatchViolations, variablesMessage, zoneMessage, zoneViolations, type Zone } from "../../core/agents/zones.ts";
 import { guidelines } from "./guidelines.ts";
 import { createStyleRpc } from "./styles.ts";
-import { createGuards, shortName } from "./guards.ts";
+import { createGuards, shortName, type GuardSources } from "./guards.ts";
 import { signatureOf } from "../../core/agents/signature.ts";
 import { createSvgRpc } from "./svgRpc.ts";
 import { createLibraryRpc } from "./libraryRpc.ts";
@@ -82,13 +84,10 @@ const str = (v: unknown, name: string): string => {
   return v;
 };
 
-/** Máximo de frames en un solo `.tsx` de `exportReact` con `ids` (spec 028 · D4). */
-export const MAX_REACT_IDS = 50;
-
-/** `ids` de `exportReact`: array de 1 a `MAX_REACT_IDS` strings no vacíos. */
+/** `ids` de `exportReact` y `exportCode`: array de 1 a `MAX_EXPORT_IDS` strings no vacíos. */
 export function reactIds(v: unknown): string[] {
   if (!Array.isArray(v) || v.length === 0) throw new Error('"ids" debe ser una lista no vacía de ids');
-  if (v.length > MAX_REACT_IDS) throw new Error(`"ids" admite como máximo ${MAX_REACT_IDS} frames`);
+  if (v.length > MAX_EXPORT_IDS) throw new Error(`"ids" admite como máximo ${MAX_EXPORT_IDS} frames`);
   return v.map((x) => {
     if (typeof x !== "string" || !x) throw new Error('"ids" solo admite ids no vacíos');
     return x;
@@ -96,7 +95,7 @@ export function reactIds(v: unknown): string[] {
 }
 
 /** Formatos de `exportCode` (spec 028): los mismos del panel Código del editor. */
-export const CODE_FORMATS: readonly CodeFormat[] = ["react-tailwind", "html-tailwind", "html-css"];
+const CODE_FORMATS: readonly CodeFormat[] = ["react-tailwind", "html-tailwind", "html-css"];
 const LAYER_ATTRS: readonly LayerAttrs[] = ["none", "names", "ids"];
 
 /** Opciones de `exportCode` validadas una a una: lo que no se pasa queda con el valor por defecto del panel. */
@@ -116,8 +115,6 @@ function codeOptions(p: Params): Partial<CodeOptions> {
   return out;
 }
 
-/** Máximo de diapositivas en un PDF de presentación (spec 029): cada una es una captura en serie del editor. */
-export const MAX_SLIDES = 200;
 
 /** Mensaje cuando el editor no respeta el `format` pedido: es una pestaña con código de antes de spec 027. */
 const RELOAD_EDITOR = "recarga el editor y vuelve a intentarlo";
@@ -380,27 +377,12 @@ function fontWarnings(doc: JavDocument, ops: unknown): string[] {
 
 const SOURCE_LABEL = { document: "propia", google: "google", default: "google", system: "sistema" } as const;
 
-const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 /** Métodos RPC por nombre: los comparten el MCP (`POST /api/rpc`), el editor (WebSocket) y la exportación HTTP. */
 export type Rpc = Record<string, Handler>;
 
-/** Contenedor reservado de un agente de grupo en un documento (spec 021 · D4); `null` = sin zona. */
-export type ZoneOf = (agent: string, docId: string) => Zone | null;
-
-/** Documento del grupo de una firma (spec 021 · D4); `null` = la firma no es de un agente de grupo. */
-export type GroupDocOf = (agent: string) => string | null;
-
-/** `true` si la firma es de un Crítico de variantes (spec 019 · V6): no puede mutar nada. */
-export type ReadOnlyOf = (agent: string) => boolean;
-
-export interface RpcOptions {
-  /** Lo da el runner (`AgentRunner.zoneOf`). Sin él, ninguna firma tiene zona (como antes de 021). */
-  zoneOf?: ZoneOf;
-  /** Lo da el runner (`AgentRunner.groupDocOf`). Sin él, ninguna firma está atada a un documento. */
-  groupDocOf?: GroupDocOf;
-  /** Lo da el runner (`AgentRunner.readOnlyOf`, spec 019 · V6). Sin él, ninguna firma es de solo lectura. */
-  readOnlyOf?: ReadOnlyOf;
+/** Guardas por firma (`GuardSources`: `zoneOf`, `groupDocOf`, `readOnlyOf`, del runner) y dependencias de main.ts. */
+export interface RpcOptions extends GuardSources {
   /** Spec 032 · índice de librerías (main.ts). Sin él, `createRpc` crea uno propio sobre `store`. */
   libraries?: LibraryIndex;
   /** Spec 032 · ids aleatorios (main.ts: `crypto.randomBytes`). Sin él, `Math.random` (pruebas). */
@@ -456,11 +438,6 @@ async function iconResolverFor(doc: JavDocument, roots: readonly JavNode[]): Pro
   return refs.some((r) => r.set !== "lucide") ? preloadIconGlyphs(refs) : undefined;
 }
 
-/** Topes de `listIcons` (spec 033 · D12). */
-export const MAX_ICON_QUERY = 64;
-export const MAX_ICON_LIMIT = 100;
-const DEFAULT_ICON_LIMIT = 30;
-
 /**
  * Iconos para agentes (solo lectura): busca por nombre en una familia o en las tres (hasta `limit` por familia;
  * exacto > prefijo > contiene). `matches` cuenta todas las coincidencias de cada familia.
@@ -469,7 +446,7 @@ export async function listIcons(p: Params) {
   let query = "";
   if (p.query !== undefined && p.query !== null) {
     if (typeof p.query !== "string") throw new Error("query debe ser texto");
-    if (p.query.length > MAX_ICON_QUERY) throw new Error(`query demasiado larga (máx. ${MAX_ICON_QUERY} caracteres)`);
+    if (p.query.length > ICON_LIST_LIMITS.maxQuery) throw new Error(`query demasiado larga (máx. ${ICON_LIST_LIMITS.maxQuery} caracteres)`);
     query = p.query;
   }
   let only: (typeof ICON_SETS)[number] | null = null;
@@ -477,7 +454,7 @@ export async function listIcons(p: Params) {
     if (!isIconSet(p.set)) throw new Error(`familia inválida; usa una de: ${ICON_SETS.join(", ")}`);
     only = p.set;
   }
-  const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.min(Math.max(Math.round(p.limit), 1), MAX_ICON_LIMIT) : DEFAULT_ICON_LIMIT;
+  const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.min(Math.max(Math.round(p.limit), 1), ICON_LIST_LIMITS.maxLimit) : ICON_LIST_LIMITS.defaultLimit;
   await ensureIconCatalogs();
   const catalogs = await Promise.all(ICON_SETS.map((s) => loadIconCatalog(s)));
   const sets: Record<string, unknown>[] = [];
@@ -520,9 +497,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     if (!bridge.connected()) {
       throw new Error("el editor no está abierto; abre http://localhost:4573 (o npm run dev) para poder hacer capturas");
     }
-    const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 0.25), 3) : 1;
+    const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, CAPTURE_LIMITS.minScale), CAPTURE_LIMITS.maxScale) : CAPTURE_LIMITS.defaultScale;
     // Px de canvas alrededor del nodo; el MCP ya no lo rechaza: se acota aquí y en el editor.
-    const context = typeof p.context === "number" && Number.isFinite(p.context) ? Math.min(Math.max(Math.round(p.context), 0), 800) : 0;
+    const context = typeof p.context === "number" && Number.isFinite(p.context) ? Math.min(Math.max(Math.round(p.context), 0), CAPTURE_LIMITS.maxContext) : 0;
     // Solo un booleano `true` cuenta ("yes", 1… se tratan como no pedido); fuera de id + context 0 se ignora con aviso.
     const wantsExpand = p.expand === true;
     const expand = wantsExpand && !!id && context === 0;
@@ -665,7 +642,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const id = docId(p);
       const doc = await store.get(id);
       // El MCP ya no rechaza depth fuera de rango (los agentes piden 12 o 20): aquí se recorta.
-      const depth = typeof p.depth === "number" && Number.isFinite(p.depth) ? Math.min(Math.max(Math.trunc(p.depth), 0), 10) : 2;
+      const depth = typeof p.depth === "number" && Number.isFinite(p.depth) ? Math.min(Math.max(Math.trunc(p.depth), 0), NODE_DEPTH.max) : NODE_DEPTH.default;
       const ids = Array.isArray(p.ids) ? (p.ids as string[]) : null;
       // Sin ids: raíces de la página. Con ids (globales), `page` no filtra pero se valida igual.
       const page = pageFor(doc, id, p);
@@ -696,7 +673,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           if (hay.includes(q)) hits.push({ id: n.id, type: n.type, name: n.name, text: n.text, parent: parent?.id ?? null, page: page.id });
         });
       }
-      return { results: hits.slice(0, 50), total: hits.length };
+      return { results: hits.slice(0, MAX_SEARCH_RESULTS), total: hits.length };
     },
 
     async batch(p) {
@@ -800,7 +777,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
      */
     async listFonts(p) {
       const doc = await store.get(docId(p));
-      const query = typeof p.query === "string" ? p.query.slice(0, 64) : "";
+      const query = typeof p.query === "string" ? p.query.slice(0, FONT_LIST_LIMITS.maxQuery) : "";
       let category: FontCategory | undefined;
       if (p.category !== undefined && p.category !== null && p.category !== "") {
         if (typeof p.category !== "string" || !(CATEGORY_CODES as readonly string[]).includes(p.category)) {
@@ -808,13 +785,13 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         }
         category = p.category as FontCategory;
       }
-      const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.min(Math.max(Math.round(p.limit), 1), 50) : 20;
+      const limit = typeof p.limit === "number" && Number.isFinite(p.limit) ? Math.min(Math.max(Math.round(p.limit), 1), FONT_LIST_LIMITS.maxLimit) : FONT_LIST_LIMITS.defaultLimit;
       const families = new Map<string, string>();
       for (const family of usedFonts(doc).keys()) families.set(family.toLowerCase(), family);
       for (const f of ownFonts(doc)) if (!families.has(f.family.toLowerCase())) families.set(f.family.toLowerCase(), f.family);
-      const q = fold(query);
+      const q = foldText(query);
       const document = [...families.values()]
-        .filter((family) => !q || fold(family).includes(q))
+        .filter((family) => !q || foldText(family).includes(q))
         .filter((family) => !category || fontSource(doc, family) === "document" || googleFont(family)?.category === category)
         .map((family) => ({
           family,
@@ -887,7 +864,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         throw new Error(`la página «${page.name}» no tiene diapositivas: son los frames de primer nivel visibles de la página`);
       }
       if (slides.length > MAX_SLIDES) throw new Error(`la página «${page.name}» tiene ${slides.length} diapositivas; como mucho ${MAX_SLIDES} por PDF`);
-      const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, 1), 3) : 2;
+      const scale = typeof p.scale === "number" && Number.isFinite(p.scale) ? Math.min(Math.max(p.scale, SLIDE_LIMITS.minScale), SLIDE_LIMITS.maxScale) : SLIDE_LIMITS.defaultScale;
       const pages: PdfPage[] = [];
       const warnings = new Set<string>();
       for (const slide of slides) {
@@ -979,9 +956,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     /** Spec 033 · D12: `jav_list_icons` (solo lectura, sin documento). */
-    async listIcons(p) {
-      return listIcons(p);
-    },
+    listIcons,
 
     async listKits() {
       return { kits: Object.values(KITS).map((k) => ({ id: k.id, name: k.name, description: k.description, ...(k.requires ? { requires: k.requires } : {}) })) };

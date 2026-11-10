@@ -1,3 +1,4 @@
+import { CAPTURE_LIMITS } from "../../core/agents/toolLimits.ts";
 import { pageById, pageOf } from "../../core/model/pages.ts";
 import { rotatedAabb, type Mat2 } from "../../core/model/transform.ts";
 import { EXPORT_MIME, type RasterFormat } from "../../core/model/types.ts";
@@ -22,8 +23,8 @@ function blendedStyles(root: HTMLElement): CaptureRootStyle[] {
 }
 
 /** Margen máximo de contexto (px de canvas), lado máximo de la imagen (px) y peso máximo de un adjunto. */
-export const MAX_CONTEXT = 800;
-export const MAX_SIDE = 4000;
+export const MAX_CONTEXT = CAPTURE_LIMITS.maxContext;
+export const MAX_SIDE = CAPTURE_LIMITS.maxSide;
 export const MAX_BYTES = 5 * 1024 * 1024;
 
 /** Petición del servidor (`{ type: "screenshot", reqId, id?, page, scale, context }` sin `type`/`reqId`). */

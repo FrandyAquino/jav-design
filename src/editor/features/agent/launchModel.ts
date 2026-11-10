@@ -21,14 +21,8 @@ import {
   type ScreenPreset,
 } from "../../../core/agents/group.ts";
 import { CAPABILITIES, type AgentPermissions, type AgentSettings } from "../../../core/agents/settings.ts";
-import {
-  DIRECTION_MAX,
-  MIN_VARIANTS,
-  layoutDirection,
-  variantSourceProblem,
-  type PickAction,
-  type VariantAxis,
-} from "../../../core/agents/variants.ts";
+import { DIRECTION_MAX, layoutDirection, variantSourceProblem, type PickAction, type VariantAxis } from "../../../core/agents/variants.ts";
+import { MIN_VARIANTS } from "../../../core/agents/group.ts";
 import { STYLES, STYLE_IDS, styleById } from "../../../core/library/styles/index.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { foldText } from "../../../../src/core/model/text.ts";
 import { BUILTIN_SKILLS } from "../../../../src/core/agents/skills.ts";
 import {
   applyPick,
   displayDir,
   firstActive,
-  foldText,
   hasSendableContent,
   moveActive,
   pickable,

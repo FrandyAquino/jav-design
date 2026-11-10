@@ -1,5 +1,6 @@
 import { exportFileName } from "../../core/model/safe.ts";
 import { locate } from "../../core/model/tree.ts";
+import { MAX_SLIDES } from "../../core/model/slides.ts";
 import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_SCALES, type ExportFormat, type ExportScale, type ExportSetting, type JavDocument, type JavNode, type RasterFormat } from "../../core/model/types.ts";
 
 /**
@@ -67,8 +68,6 @@ export function selectionExportDetail(doc: JavDocument | null, selection: readon
 
 /* ── Presentación en PDF (spec 029 · D4) ── */
 
-/** Tope de diapositivas por PDF de presentación. */
-export const MAX_SLIDES = 200;
 
 /** Escala de captura de cada diapositiva. */
 export const SLIDE_SCALE = 2;

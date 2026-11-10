@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { oneLine } from "../../core/agents/variants.ts";
+import { oneLine } from "../../core/model/text.ts";
 import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import { ASSET_LIMITS, AssetError, type AssetErrorCode, type AssetJobKind, type AssetJobView } from "../../core/assets/assets.ts";
 import type { FetchTimers } from "../web/fetcher.ts";

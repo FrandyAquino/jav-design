@@ -6,7 +6,8 @@ import { afterEach, beforeEach, test } from "node:test";
 import type { CodeResult } from "../../../src/core/export/code.ts";
 import { exportHtml } from "../../../src/core/export/exportHtml.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
-import { createRpc, MAX_REACT_IDS, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { MAX_EXPORT_IDS } from "../../../src/core/agents/toolLimits.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 
 // RPC `exportCode` (spec 028 para agentes): los formatos y opciones del panel Código.
@@ -92,9 +93,9 @@ test("exportCode: ids (varios en un archivo), id o page; solo uno a la vez", asy
   await assert.rejects(rpc.exportCode({ id: "nada", format: "html-css" }), /no existe/);
 });
 
-test(`exportCode: más de ${MAX_REACT_IDS} ids o lista vacía se rechaza`, async () => {
-  const ids = Array.from({ length: MAX_REACT_IDS + 1 }, () => "hero");
-  await assert.rejects(rpc.exportCode({ ids, format: "html-css" }), new RegExp(`como máximo ${MAX_REACT_IDS}`));
+test(`exportCode: más de ${MAX_EXPORT_IDS} ids o lista vacía se rechaza`, async () => {
+  const ids = Array.from({ length: MAX_EXPORT_IDS + 1 }, () => "hero");
+  await assert.rejects(rpc.exportCode({ ids, format: "html-css" }), new RegExp(`como máximo ${MAX_EXPORT_IDS}`));
   await assert.rejects(rpc.exportCode({ ids: [], format: "html-css" }), /lista no vacía/);
   await assert.rejects(rpc.exportCode({ ids: ["hero", ""], format: "html-css" }), /ids no vacíos/);
 });

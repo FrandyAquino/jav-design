@@ -1,5 +1,6 @@
 // Catálogo de Google Fonts embebido (googleFonts.gen.ts): búsqueda sin red, slugs y URL de css2.
 // Solo lo importan el servidor y el chunk diferido del selector; style.ts no (pesa ~70 KB).
+import { foldText } from "../model/text.ts";
 import { GOOGLE_FONT_ROWS } from "./googleFonts.gen.ts";
 
 export type FontCategory = "sans-serif" | "serif" | "display" | "handwriting" | "monospace";
@@ -66,14 +67,11 @@ export function googleFontBySlug(slug: string): GoogleFont | undefined {
   return bySlug.get(slug);
 }
 
-function fold(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-}
-const folded = GOOGLE_FONTS.map((f) => fold(f.family));
+const folded = GOOGLE_FONTS.map((f) => foldText(f.family));
 
 /** Prefijo de la familia → prefijo de una palabra → subcadena; empate por popularidad. Consulta vacía = todas por popularidad. */
 export function searchGoogleFonts(query: string, category?: FontCategory, limit = Infinity): GoogleFont[] {
-  const q = fold(query);
+  const q = foldText(query);
   const tiers: GoogleFont[][] = [[], [], []];
   GOOGLE_FONTS.forEach((f, i) => {
     if (category && f.category !== category) return;

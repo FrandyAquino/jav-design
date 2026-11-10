@@ -1,4 +1,7 @@
-import { oneLine } from "../../core/agents/variants.ts";
+import type { Exclusive } from "./docLocks.ts";
+import { isNodeIdParam } from "../../core/model/safe.ts";
+import { foldText } from "../../core/model/text.ts";
+import { oneLine } from "../../core/model/text.ts";
 import { signatureOf } from "../../core/agents/signature.ts";
 import { LibraryError, libraryUnits, LINK_PREFIX, MAX_UNITS_LISTED, MAX_USE_UNITS } from "../../core/library/shared.ts";
 import {
@@ -43,7 +46,7 @@ export interface LibraryRpcDeps {
   store: DocStore;
   index: LibraryIndex;
   docId: (p: Params) => string;
-  exclusive: <T>(id: string, fn: () => Promise<T> | T) => Promise<T>;
+  exclusive: Exclusive;
   batch: (p: Params) => Promise<unknown>;
   guards: Guards;
   /** main.ts: `crypto.randomBytes`; pruebas: `Math.random`. */
@@ -67,9 +70,6 @@ export class LibraryConflictError extends Error {
 export const LIBRARY_ACTIONS = ["publish", "unpublish", "use", "update", "reconnect", "remove"] as const;
 export type LibraryAction = (typeof LIBRARY_ACTIONS)[number];
 const MODES: readonly VariableConflictMode[] = ["keep", "replace", "rename"];
-/** Ids de nodo como en `svgRpc` (sin «/»: no se copian capas de dentro de una instancia). */
-const NODE_ID = /^[\w-]{1,128}$/;
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_COPY_IDS = 20;
 const MAX_PARAM = 200;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -104,7 +104,6 @@ export interface LibraryActionResult {
 /** Nombres de origen son datos: una línea, ≤ 60, entre «» en mensajes (S3, S11). */
 const label = (s: string) => oneLine(String(s), 60) || "sin nombre";
 /** Comparación de nombres sin mayúsculas ni tildes. */
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().trim();
 
 function textParam(v: unknown, name: string, required: boolean): string | undefined {
   if (v === undefined || v === null || v === "") {
@@ -145,7 +144,7 @@ function idsParam(v: unknown): string[] {
   if (v.length > MAX_COPY_IDS) throw new LibraryError(`como mucho ${MAX_COPY_IDS} capas por vez`);
   const out: string[] = [];
   for (const item of v) {
-    if (typeof item !== "string" || !NODE_ID.test(item) || RESERVED.has(item)) throw new LibraryError('"ids" debe ser una lista de ids de capa');
+    if (!isNodeIdParam(item)) throw new LibraryError('"ids" debe ser una lista de ids de capa');
     if (!out.includes(item)) out.push(item);
   }
   return out;
@@ -159,7 +158,7 @@ function pickEntry(entries: LibraryEntry[], query: string): LibraryEntry {
   const exactDoc = entries.find((e) => e.docId === query);
   if (exactDoc) return exactDoc;
   const byId = entries.filter((e) => e.id === query);
-  const byName = byId.length ? byId : entries.filter((e) => fold(e.name) === fold(query));
+  const byName = byId.length ? byId : entries.filter((e) => foldText(e.name) === foldText(query));
   if (byName.length === 1) return byName[0];
   if (byName.length > 1) {
     throw new LibraryError(`Hay ${byName.length} documentos con la librería «${label(query)}»: indica cuál por su documento (${byName.map((e) => e.docId).join(", ")})`);
@@ -172,7 +171,7 @@ function pickLink(doc: JavDocument, query: string): LibraryLink {
   const links = doc.libraries ?? [];
   const hit = links.find((l) => l.id === query) ?? links.find((l) => l.docId === query);
   if (hit) return hit;
-  const byName = links.filter((l) => fold(l.name) === fold(query));
+  const byName = links.filter((l) => foldText(l.name) === foldText(query));
   if (byName.length === 1) return byName[0];
   throw new LibraryError(`Este documento no usa ninguna librería «${label(query)}»; usa jav_list_libraries`);
 }
@@ -403,11 +402,11 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
       const ids = idsParam(p.ids);
       const mode = modeParam(p.variables) ?? "keep";
       const parent = p.parent === undefined || p.parent === null || p.parent === "" ? null : p.parent;
-      if (parent !== null && (typeof parent !== "string" || !NODE_ID.test(parent) || RESERVED.has(parent))) throw new LibraryError('"parent" no es un id de capa válido');
+      if (parent !== null && !isNodeIdParam(parent)) throw new LibraryError('"parent" no es un id de capa válido');
       await assertGroupDoc(agent, id);
       // S1: el origen por id o nombre del listado de la carpeta, nunca como ruta.
       const docs = await store.list();
-      const byName = docs.filter((d) => fold(d.name) === fold(from));
+      const byName = docs.filter((d) => foldText(d.name) === foldText(from));
       const info = docs.find((d) => d.id === from) ?? (byName.length === 1 ? byName[0] : null);
       if (!info) throw new LibraryError(byName.length > 1 ? `Hay ${byName.length} documentos llamados «${label(from)}»: usa su id` : `No hay ningún documento «${label(from)}» en la carpeta; usa jav_list_documents`);
       // S2: solo un archivo regular ≤ tope (lstat antes de leer, sin seguir enlaces).

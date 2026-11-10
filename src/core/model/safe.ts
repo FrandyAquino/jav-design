@@ -84,6 +84,14 @@ export function isSafePageName(value: string): boolean {
 const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
 
 /**
+ * Id de nodo que llega como parámetro (RPC, WS): letras, números, `_` y `-`, ≤ 128, y nunca una clave de
+ * `Object.prototype`. Sin «/»: no apunta dentro de una instancia (ahí no se inserta ni se copia).
+ */
+export function isNodeIdParam(value: unknown): value is string {
+  return typeof value === "string" && /^[\w-]{1,128}$/.test(value) && !RESERVED_IDS.has(value);
+}
+
+/**
  * Id de eje o de modo de tema: minúsculas ASCII, números y guiones, empezando por letra (máx. 32).
  * Va tal cual a selectores CSS (`[data-theme-modo="oscuro"]`) y atributos JSX.
  */

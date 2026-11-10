@@ -37,7 +37,7 @@ export type ShareAction = "list" | "create" | "revoke";
 const FALLBACK: Record<ShareAction, string> = { list: SHARE_ERRORS.list, create: SHARE_ERRORS.create, revoke: SHARE_ERRORS.revoke };
 
 /** Texto que puede volver al editor: el de `ShareError`; cualquier otro, el genérico de la acción. */
-export function shareErrorText(action: ShareAction, err: unknown): string {
+function shareErrorText(action: ShareAction, err: unknown): string {
   if (err instanceof ShareError) return err.message;
   console.error(`[jav] snapshots (${action}):`, err);
   return FALLBACK[action];

@@ -2,7 +2,7 @@
 // servidor; reloj total de 45 s; cada petición del navegador se pausa (`Fetch.requestPaused`), la decide la
 // política, la carga el servidor (`fetcher`) y se entrega con `Fetch.fulfillRequest`. Pase lo que pase (éxito,
 // error, cancelación, tiempo agotado o apagado), el `finally` mata el grupo de procesos y borra el perfil.
-import { oneLine } from "../../core/agents/variants.ts";
+import { oneLine } from "../../core/model/text.ts";
 import { CUSTOM_WEB_HEIGHT, MAX_WEB_WIDTH, MIN_WEB_WIDTH, WEB_DEVICES, webUserAgent } from "../../core/web/devices.ts";
 import { type WebUrlProblem, WebUrlError, webUrlMessage } from "../../core/web/urlPolicy.ts";
 import { WEB_LIMITS } from "../../core/web/webTree.ts";

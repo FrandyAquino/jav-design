@@ -49,6 +49,8 @@ import { createNetPolicy } from "./web/netPolicy.ts";
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
 /** Puerto de Vite: solo se admite con `npm run dev` (JAV_DEV=1). */
 const DEV_PORT = process.env.JAV_DEV === "1" ? Number(process.env.JAV_DEV_PORT ?? 5173) : null;
+/** Puertos de Jav que ninguna salida de red (webs, assets, proveedores por API) puede usar: el servidor y Vite, aunque no sea modo dev. */
+const CONFIGURED_PORTS = [JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0);
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // La app de escritorio corre este servidor empaquetado y le indica dónde están el editor y el MCP.
 const DIST = process.env.JAV_DIST_DIR ?? join(ROOT, "dist");
@@ -60,7 +62,7 @@ const DIST = process.env.JAV_DIST_DIR ?? join(ROOT, "dist");
 const assetSettings = await createLiveAssetSettings({
   file: createAssetSettingsFile(privateDirOf(process.env)),
   env: assetEnvSnapshot(process.env),
-  javPorts: new Set([JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0)),
+  javPorts: new Set(CONFIGURED_PORTS),
 });
 scrubSecretEnv(process.env);
 
@@ -94,12 +96,11 @@ const agentMcp = process.env.JAV_MCP_BUNDLE
     ? // Dentro de Electron: el propio ejecutable hace de Node.
       { command: process.execPath, args: [process.env.JAV_MCP_BUNDLE], env: { ELECTRON_RUN_AS_NODE: "1" } }
     : { command: process.execPath, args: ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./mcp.ts", import.meta.url))] };
-const apiPorts = () => [JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0);
-const apiProfiles = await createProfileStore({ file: createProfileFile(privateDirOf(process.env), new Set(apiPorts())), javPorts: new Set(apiPorts()) });
+const apiProfiles = await createProfileStore({ file: createProfileFile(privateDirOf(process.env), new Set(CONFIGURED_PORTS)), javPorts: new Set(CONFIGURED_PORTS) });
 const apiRuntime = createApiRuntime({
   profiles: apiProfiles,
   conversations: createFileConversations(join(store.dir, ".agents-api")),
-  http: createApiHttp({ javPorts: apiPorts }),
+  http: createApiHttp({ javPorts: () => CONFIGURED_PORTS }),
   tools: createMcpToolSession,
   mcp: agentMcp,
   cwd: join(homedir(), ".jav-design", "agent"),
@@ -156,10 +157,8 @@ const launcher = createLauncher({
 // leen aquí, del entorno del servidor. Puertos de Jav prohibidos: los fijos, JAV_PORT, JAV_DEV_PORT (aunque no
 // sea modo dev) y el real en el que escucha el servidor (la app de escritorio usa uno libre).
 const webPorts = (): number[] => {
-  const ports = [JAV_PORT, DEV_PORT ?? Number(process.env.JAV_DEV_PORT ?? 5173)];
   const address = server.address();
-  if (address && typeof address === "object") ports.push(address.port);
-  return ports.filter((n) => Number.isInteger(n) && n > 0);
+  return address && typeof address === "object" ? [...CONFIGURED_PORTS, address.port] : [...CONFIGURED_PORTS];
 };
 const webPolicy = createNetPolicy({ javPorts: webPorts, allowPrivate: process.env.JAV_WEB_IMPORT_PRIVATE === "1" });
 const webImporter = createWebImporter({ policy: webPolicy, chromePath: process.env.CHROME_PATH });

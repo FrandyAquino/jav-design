@@ -1,4 +1,6 @@
-import { oneLine } from "../../core/agents/variants.ts";
+import { coordParam, docIdParam } from "./params.ts";
+import { MAX_STOCK_PAGE } from "../../core/agents/toolLimits.ts";
+import { oneLine } from "../../core/model/text.ts";
 import type { Zone } from "../../core/agents/zones.ts";
 import {
   ASSET_BATCH_LABEL,
@@ -26,15 +28,16 @@ import {
 import { TRACE_LIMITS } from "../../core/assets/trace.ts";
 import { libraryPageOf } from "../../core/library/shared.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
-import { isSafeColor } from "../../core/model/safe.ts";
+import { isNodeIdParam, isSafeColor } from "../../core/model/safe.ts";
 import { isDescendant, locate } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import type { AssetJobs } from "../assets/jobs.ts";
 import type { AssetProviders } from "../assets/providers.ts";
 import type { EditorBridge } from "./rpc.ts";
 import { BATCH_GUARD } from "./batchGuard.ts";
+import { ICON_JOB_MISSING } from "./svgRpc.ts";
 import { READ_ONLY_MESSAGE } from "./guards.ts";
-import { EXTERNAL_SIGNATURE, signatureForms, signatureOf } from "../../core/agents/signature.ts";
+import { EXTERNAL_SIGNATURE, firstForm, isChatCaller, signatureForms, signatureOf } from "../../core/agents/signature.ts";
 
 /**
  * Generación de assets (spec 034 · D7, D12–D15): la única puerta entre el editor/MCP y `server/assets`.
@@ -110,26 +113,22 @@ export interface AssetDone {
   code?: AssetErrorCode;
 }
 
-export const ASSET_READ_ONLY_MESSAGE = READ_ONLY_MESSAGE;
 export const ASSET_ZONE_MESSAGE = "Esa imagen está fuera de tu zona.";
-export const ASSET_GROUP_DOC_MESSAGE = "Un agente en paralelo solo puede cambiar el documento de su grupo.";
+const ASSET_GROUP_DOC_MESSAGE = "Un agente en paralelo solo puede cambiar el documento de su grupo.";
 export const ASSET_LIBRARY_MESSAGE = "Esta imagen es de una librería: cámbiala en su documento.";
 export const ASSET_ICON_CHAT_MESSAGE = "Los agentes del chat no pueden encargar iconos a otro agente; dibuja el SVG y usa jav_import_svg.";
 export const ASSET_PARENT_GONE_WARNING = "El frame de destino ya no existe; la imagen quedó en la página.";
 export const ASSET_TRIMMED_WARNING = "Se simplificó el vector para no pasar de 40 000 puntos.";
-export const ICON_JOB_MISSING = "Ese encargo de icono no existe o ya terminó.";
 const BATCH_FAILED = "No se pudieron crear las capas en el documento.";
 
 /** Claves exactas de `AssetResult` (prueba de lista blanca). */
 export const ASSET_RESULT_KEYS = ["id", "name", "width", "height", "jobId", "warnings", "provider", "pixels", "attribution", "paths", "points"] as const;
 
-export const ICON_BOX = 24;
+const ICON_BOX = 24;
 /** Tope de subtrayectos y de puntos por trazado del vector (D10). */
-export const VECTOR_LIMITS = { maxSubpaths: 100, maxPathPoints: 5000, maxPoints: TRACE_LIMITS.maxPoints, maxNodes: TRACE_LIMITS.maxNodes, minColors: TRACE_LIMITS.minColors, maxColors: TRACE_LIMITS.maxColors } as const;
+const VECTOR_LIMITS = { maxSubpaths: 100, maxPathPoints: 5000, maxPoints: TRACE_LIMITS.maxPoints, maxNodes: TRACE_LIMITS.maxNodes, minColors: TRACE_LIMITS.minColors, maxColors: TRACE_LIMITS.maxColors } as const;
 
 const NET_KINDS: ReadonlySet<AssetJobKind> = new Set(["image", "stock"]);
-const NODE_ID = /^[\w-]{1,128}$/;
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
 const PHOTO_ID = /^[\w-]{1,32}$/;
 const THREAD_ID = /^[\w-]{1,64}$/;
 const PROVIDER_NAME = /^[\w-]{1,32}$/;
@@ -137,7 +136,6 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const DATA_RASTER = /^data:image\/(?:png|jpeg|gif|webp);base64,/;
 const ATTACHMENT_SRC = /^attachment:([\w-]{1,128})$/;
 const ORIENTATIONS = new Set(["landscape", "portrait", "squarish"]);
-const MAX_STOCK_PAGE = 100;
 const MAX_NAME = 60;
 const HOUR_MS = 60 * 60_000;
 const ALIAS = "asset";
@@ -163,19 +161,7 @@ export function assetDoneOf(e: unknown): AssetDone {
 
 function nodeIdParam(v: unknown, name: string): string | null {
   if (v === undefined || v === null || v === "") return null;
-  if (typeof v !== "string" || !NODE_ID.test(v) || RESERVED.has(v)) throw new Error(`"${name}" no es un id de nodo válido`);
-  return v;
-}
-
-function coordParam(v: unknown, name: "x" | "y"): number | undefined {
-  if (v === undefined || v === null) return undefined;
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`"${name}" debe ser un número finito`);
-  return v;
-}
-
-function docIdParam(v: unknown): string | undefined {
-  if (v === undefined || v === null || v === "") return undefined;
-  if (typeof v !== "string" || v.length > 128) throw new Error('"docId" no es válido');
+  if (!isNodeIdParam(v)) throw new Error(`"${name}" no es un id de nodo válido`);
   return v;
 }
 
@@ -261,7 +247,7 @@ const pair = (v: unknown): [number, number] | undefined => (Array.isArray(v) && 
  * El `node` que devuelve el editor solo se acepta si es un frame con hijos `path` dentro de los topes y colores
  * sólidos seguros; se reconstruye campo a campo (nada más del objeto llega al lote).
  */
-export function cleanVectorNode(raw: unknown, place: { name: string; width: number; height: number }): { node: Record<string, unknown>; paths: number; points: number } {
+function cleanVectorNode(raw: unknown, place: { name: string; width: number; height: number }): { node: Record<string, unknown>; paths: number; points: number } {
   const bad = () => new AssetError("provider");
   if (!isPlain(raw) || raw.type !== "frame" || !Array.isArray(raw.children)) throw bad();
   const kids = raw.children;
@@ -324,19 +310,11 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
   /** D13: generaciones en la nube por agente del chat en la última hora. */
   const chatCloud = new Map<string, number[]>();
 
-  const firstOf = <T>(forms: string[], f: (a: string) => T | null): T | null => {
-    for (const a of forms) {
-      const v = f(a);
-      if (v !== null && v !== undefined) return v;
-    }
-    return null;
-  };
-
   /** S2: va primero, antes de validar nada. */
   function guard(kind: AssetJobKind, caller: AssetCaller): void {
     const forms = signatureForms(signatureOf(caller));
-    if (forms.some((a) => runner.readOnlyOf(a))) throw forbidden(ASSET_READ_ONLY_MESSAGE);
-    const chat = caller.chat === true || forms.some((a) => runner.isChatAgent(a));
+    if (forms.some((a) => runner.readOnlyOf(a))) throw forbidden(READ_ONLY_MESSAGE);
+    const chat = isChatCaller(caller, (a) => runner.isChatAgent(a));
     if (NET_KINDS.has(kind)) {
       if (forms.some((a) => runner.groupDocOf(a) !== null)) throw forbidden(ASSET_GROUP_MESSAGE);
       if (chat) {
@@ -354,8 +332,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
   /** Documento + comprobaciones de grupo antes de trabajar. */
   async function docFor(agent: string, docId: string | undefined) {
     const got = await d.getDocument(docId);
-    const forms = signatureForms(agent);
-    const groupDoc = firstOf(forms, (a) => runner.groupDocOf(a));
+    const groupDoc = firstForm(agent, (a) => runner.groupDocOf(a));
     if (groupDoc !== null && groupDoc !== got.id) throw forbidden(ASSET_GROUP_DOC_MESSAGE);
     return got;
   }
@@ -469,13 +446,12 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
     chatCloud.set(key, recent);
   }
 
-  function insertOp(kind: AssetJobKind, p: Placement, node: Record<string, unknown>): Params {
+  function insertOp(p: Placement, node: Record<string, unknown>): Params {
     const n: Record<string, unknown> = { ...node };
     if (p.x !== undefined) n.x = p.x;
     if (p.y !== undefined) n.y = p.y;
     const op: Params = { op: "insert", page: p.pageId, node: n, as: ALIAS };
     if (p.parentId) op.parent = p.parentId;
-    void kind;
     return op;
   }
 
@@ -486,7 +462,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
     if (!found) throw new AssetError("notFound");
     if (found.node.type !== "image") throw new AssetError("target");
     if (libraryPageOf(doc, id)) throw forbidden(ASSET_LIBRARY_MESSAGE);
-    const zone = firstOf(signatureForms(agent), (a) => runner.zoneOf(a, realDoc));
+    const zone = firstForm(agent, (a) => runner.zoneOf(a, realDoc));
     if (zone) {
       const container = locate(doc, zone.zoneId)?.node;
       if (!container || !isDescendant(container, id)) throw forbidden(ASSET_ZONE_MESSAGE);
@@ -574,7 +550,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
       const p = await settlePlacement(got.id, placement!, warnings);
       signal.throwIfAborted();
       const node = { type: "image", name: GENERATED_IMAGE_NAME, src: `attachment:${saved.id}`, width: box.width, height: box.height };
-      const res = await commit({ ops: [insertOp("image", p, node)], intent: label, agent, docId: got.id }, [], (doc) => {
+      const res = await commit({ ops: [insertOp(p, node)], intent: label, agent, docId: got.id }, [], (doc) => {
           signal.throwIfAborted();
           if (replaceId && locate(doc, replaceId)?.node.src !== target?.src) throw new AssetError("notFound");
         });
@@ -671,7 +647,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
       signal.throwIfAborted();
       const name = stockNodeName(got2.photo.photographer);
       const node = { type: "image", name, src: `attachment:${saved.id}`, width: box.width, height: box.height };
-      const res = await commit({ ops: [insertOp("stock", placement, node)], intent: ASSET_BATCH_LABEL.stock, agent, docId: got.id }, [name, got2.photo.photographer, got2.photo.description], () => signal.throwIfAborted());
+      const res = await commit({ ops: [insertOp(placement, node)], intent: ASSET_BATCH_LABEL.stock, agent, docId: got.id }, [name, got2.photo.photographer, got2.photo.description], () => signal.throwIfAborted());
       const id = res.bindings?.[ALIAS];
       if (typeof id !== "string") throw new Error("el lote no devolvió el id de la foto");
       warnings.push(...batchWarnings(res));
@@ -848,14 +824,14 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
       peek(jobId: string, agent: string): AssetJobView | null {
         if (typeof jobId !== "string" || !ASSET_JOB_ID_RE.test(jobId)) return null;
         const job = jobs.get(jobId);
-        const thread = firstOf(signatureForms(agent), (a) => runner.threadIdOf(a));
+        const thread = firstForm(agent, (a) => runner.threadIdOf(a));
         if (!job || job.kind !== "icon" || !thread || job.threadId !== thread) return null;
         const { owner: _o, threadId: _t, ...view } = job;
         return view;
       },
       claim(jobId: string, agent: string): (AssetJobView & { signal: AbortSignal }) | null {
         if (typeof jobId !== "string" || !ASSET_JOB_ID_RE.test(jobId)) return null;
-        const thread = firstOf(signatureForms(agent), (a) => runner.threadIdOf(a));
+        const thread = firstForm(agent, (a) => runner.threadIdOf(a));
         return jobs.claimIcon(jobId, thread);
       },
       /** Padre del trabajo si sigue existiendo; si no, la raíz de su página con aviso (D14). */

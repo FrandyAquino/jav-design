@@ -1,5 +1,5 @@
 import type { ChatThread } from "../../../core/agents/chat.ts";
-import { MIN_VARIANTS } from "../../../core/agents/variants.ts";
+import { MIN_VARIANTS } from "../../../core/agents/group.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import { booleanProblem } from "../../../core/operations/booleanCheck.ts";

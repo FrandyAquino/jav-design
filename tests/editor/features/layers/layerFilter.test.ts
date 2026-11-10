@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { JavNode } from "../../../../src/core/model/types.ts";
+import { foldText } from "../../../../src/core/model/text.ts";
 import {
   EMPTY_LAYER_QUERY,
   filterLayers,
   isLayerQueryActive,
   layerFilterStatus,
   layerKindOf,
-  normalizeLayerText,
   type LayerQuery,
 } from "../../../../src/editor/features/layers/layerFilter.ts";
 import { isOpen, neighborFocus, pathTo, tabbableRowId, visibleRows } from "../../../../src/editor/features/layers/layerTreeModel.ts";
@@ -44,9 +44,9 @@ function roots(): JavNode[] {
 const q = (p: Partial<LayerQuery>): LayerQuery => ({ ...EMPTY_LAYER_QUERY, ...p });
 
 test("normaliza sin mayúsculas, acentos ni espacios de los bordes", () => {
-  assert.equal(normalizeLayerText("  TÍTULO Única "), "titulo unica");
-  assert.equal(normalizeLayerText("Botón"), normalizeLayerText("boton"));
-  assert.equal(normalizeLayerText("ñandú"), "nandu");
+  assert.equal(foldText("  TÍTULO Única "), "titulo unica");
+  assert.equal(foldText("Botón"), foldText("boton"));
+  assert.equal(foldText("ñandú"), "nandu");
 });
 
 test("sin consulta activa no filtra", () => {

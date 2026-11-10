@@ -1,4 +1,5 @@
 /** Conversaciones con agentes lanzados desde el editor (compartido por servidor y editor). */
+import { foldText } from "../model/text.ts";
 import type { ThreadGroup } from "./group.ts";
 import { EXTERNAL_SIGNATURE } from "./signature.ts";
 import type { JudgeLink } from "./variants.ts";
@@ -65,7 +66,6 @@ export const AGENT_NAME_MAX = 24;
 const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u;
 
 /** Sin acentos ni mayúsculas, para comparar nombres («Tú», «TU», «Tu» + acento combinado → «tu»). */
-const foldName = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /**
  * Firmas que ya tienen dueño y no pueden ser nombre de agente: «Tú» (el editor, sin zona) y «Jav Agent»
@@ -73,11 +73,11 @@ const foldName = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").
  * presencia, la actividad y las zonas.
  */
 export const RESERVED_AGENT_NAMES = ["Tú", EXTERNAL_SIGNATURE] as const;
-const RESERVED = new Set(RESERVED_AGENT_NAMES.map(foldName));
+const RESERVED = new Set(RESERVED_AGENT_NAMES.map(foldText));
 
 /** true si `name` es una firma reservada (sin distinguir mayúsculas ni acentos). */
 export function isReservedAgentName(name: string): boolean {
-  return RESERVED.has(foldName(name.replace(/\s+/g, " ").trim()));
+  return RESERVED.has(foldText(name.replace(/\s+/g, " ").trim()));
 }
 
 /**
@@ -368,6 +368,8 @@ export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_ATTACHMENT_SIDE = 8000;
 /** Máximo por imagen colocada en el canvas (`attachment:` → `data:`). */
 export const MAX_CANVAS_IMAGE_BYTES = 3 * 1024 * 1024;
+/** Adjuntos que coloca un solo lote del canvas, sumados. */
+export const MAX_CANVAS_BATCH_BYTES = 12 * 1024 * 1024;
 /** Largo máximo del nombre de un adjunto. */
 export const ATTACHMENT_NAME_MAX = 80;
 

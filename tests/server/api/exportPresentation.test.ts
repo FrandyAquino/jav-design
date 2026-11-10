@@ -3,7 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { createRpc, MAX_SLIDES, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { MAX_SLIDES } from "../../../src/core/model/slides.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 

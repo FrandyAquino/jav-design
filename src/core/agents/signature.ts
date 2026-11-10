@@ -24,3 +24,26 @@ export function signatureForms(agent: string): string[] {
   const spaced = nfc.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim();
   return [...new Set([agent, nfc, removed, spaced])];
 }
+
+/** ¿Alguna forma de la firma cumple `pred`? Las guardas preguntan así para que una variante Unicode no esquive nada. */
+export function anyForm(agent: string, pred: (form: string) => boolean): boolean {
+  return signatureForms(agent).some((form) => pred(form));
+}
+
+/** Primera respuesta no nula de `f` para alguna forma de la firma (zona, documento de grupo, hilo…). */
+export function firstForm<T>(agent: string, f: (form: string) => T | null | undefined): T | null {
+  for (const form of signatureForms(agent)) {
+    const value = f(form);
+    if (value !== null && value !== undefined) return value;
+  }
+  return null;
+}
+
+/**
+ * ¿Llama un agente del chat de Jav? `chat: true` (lo pone su MCP desde el entorno, nunca un argumento) o una firma
+ * de un hilo del chat en cualquiera de sus formas. Sin `isChatAgent`, solo cuenta `chat: true`.
+ */
+export function isChatCaller(params: object, isChatAgent?: (agent: string) => boolean): boolean {
+  if ((params as { chat?: unknown }).chat === true) return true;
+  return !!isChatAgent && anyForm(signatureOf(params), isChatAgent);
+}
