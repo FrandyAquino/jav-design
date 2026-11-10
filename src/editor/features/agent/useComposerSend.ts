@@ -2,12 +2,13 @@
  * Lógica de envío del compositor (spec 022 · D4–D6, y lo de 2.1/2.2): enviar, poner en cola, interrumpir (⌘↵),
  * captura automática de la selección, chip de skill y menú `/`. `Composer` solo pinta y conecta el teclado.
  */
+import { type Delivery } from "../../../core/editorProtocol.ts";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { create } from "zustand";
 import { MAX_ATTACHMENTS, parseAgentNames, type ChatThread } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { captureForSend, detachTray, releaseTray, restoreTray, setDraft, SELECTION_CAPTURE_MS, useTray, type TrayItem } from "../../services/attachments.ts";
-import { launchAgents, onAgentError, onAgentLaunched, onAgentQueued, queueAction, requestSkills, sendToAgent, showError, type Delivery } from "../../services/net.ts";
+import { launchAgents, onAgentError, onAgentLaunched, onAgentQueued, queueAction, requestSkills, sendToAgent, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { settingsToSend } from "./modes.ts";

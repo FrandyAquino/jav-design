@@ -1,7 +1,7 @@
 /** Conversaciones con agentes lanzados desde el editor (compartido por servidor y editor). */
 import { foldText } from "../model/text.ts";
 import type { ThreadGroup } from "./group.ts";
-import { EXTERNAL_SIGNATURE } from "./signature.ts";
+import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "./signature.ts";
 import type { JudgeLink } from "./variants.ts";
 import type { AgentSettings } from "./settings.ts";
 
@@ -72,7 +72,7 @@ const AGENT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._'-]*$/u;
  * (la de un agente externo sin `JAV_AGENT_NAME`). Un agente con ese nombre se confundiría con ellos en la
  * presencia, la actividad y las zonas.
  */
-export const RESERVED_AGENT_NAMES = ["Tú", EXTERNAL_SIGNATURE] as const;
+export const RESERVED_AGENT_NAMES = [EDITOR_SIGNATURE, EXTERNAL_SIGNATURE] as const;
 const RESERVED = new Set(RESERVED_AGENT_NAMES.map(foldText));
 
 /** true si `name` es una firma reservada (sin distinguir mayúsculas ni acentos). */

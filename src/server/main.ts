@@ -1,4 +1,5 @@
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
+import { MAX_WS_MESSAGE_BYTES } from "../core/editorProtocol.ts";
 import { randomInt } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
@@ -276,7 +277,7 @@ const server = createServer(
   }),
 );
 
-const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 25 * 1024 * 1024 });
+const wss = new WebSocketServer({ server, path: "/ws", maxPayload: MAX_WS_MESSAGE_BYTES });
 wss.on("error", (err) => console.error("[jav] WebSocket:", err.message));
 wss.on("connection", (ws, req) => {
   ws.on("error", (err) => console.error("[jav] editor desconectado:", err.message));

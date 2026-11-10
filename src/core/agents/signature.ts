@@ -47,3 +47,6 @@ export function isChatCaller(params: object, isChatAgent?: (agent: string) => bo
   if ((params as { chat?: unknown }).chat === true) return true;
   return !!isChatAgent && anyForm(signatureOf(params), isChatAgent);
 }
+
+/** Firma de lo que hace la persona desde el editor (también deshacer un encargo). Es un nombre reservado. */
+export const EDITOR_SIGNATURE = "Tú";

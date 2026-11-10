@@ -1,3 +1,4 @@
+import { MAX_PENDING_CAPTURES } from "../../core/editorProtocol.ts";
 import type { WebSocket } from "ws";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { JavDocument } from "../../core/model/types.ts";
@@ -6,8 +7,6 @@ import type { DocStore } from "../storage/documents.ts";
 
 /** Lo máximo que se encola para un editor suspendido antes de cortarlo (no acumula documentos sin fin). */
 const MAX_BUFFERED = 32 * 1024 * 1024;
-/** Capturas (u otras peticiones) pendientes a la vez contra el editor. */
-const MAX_PENDING = 16;
 
 interface DocumentClient {
   /** Pidió `doc:subscribe` protocol 1: recibe `doc:delta` en vez de snapshots. */
@@ -65,7 +64,7 @@ export class EditorHub {
     request: (type, payload, timeoutMs = 15_000) => {
       const target = [...this.editors].at(-1);
       if (!target || target.readyState !== target.OPEN) return Promise.reject(new Error("no hay editor conectado"));
-      if (this.pending.size >= MAX_PENDING) return Promise.reject(new Error("hay demasiadas capturas pendientes; espera a que terminen"));
+      if (this.pending.size >= MAX_PENDING_CAPTURES) return Promise.reject(new Error("hay demasiadas capturas pendientes; espera a que terminen"));
       const reqId = ++this.reqSeq;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {

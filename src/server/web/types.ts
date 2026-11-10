@@ -1,8 +1,8 @@
 // Contrato del importador de webs (spec 025 · Técnico › Servidor). T3 lo implementa (`importer.ts`) y T4 lo
 // consume (`api/webRpc.ts`, con un importador falso en pruebas): cambiarlo rompe a los dos.
+import { type WebImportStep } from "../../core/editorProtocol.ts";
 import type { WebDevice } from "../../core/web/devices.ts";
 
-export type WebImportStep = "launch" | "load" | "settle" | "extract" | "images" | "insert";
 
 export interface WebCaptureRequest {
   url: string;

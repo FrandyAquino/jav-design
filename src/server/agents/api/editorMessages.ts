@@ -2,6 +2,7 @@
 // editor): nunca el RPC ni el MCP, así que un agente no puede leer ni cambiar perfiles ni claves. Campo a campo, con
 // textos de error fijos y respuestas sin clave (solo `keyConfigured`). `messages.ts` lo llama para los tipos de
 // `API_PROVIDER_MESSAGES` y `main.ts` difunde `agent:providers` tras cada cambio.
+import { refOf } from "../../../core/editorProtocol.ts";
 import { ApiProfileError, type ApiProfileView } from "../../../core/agents/apiProfiles.ts";
 import type { ProfileStore } from "./profileStore.ts";
 
@@ -15,7 +16,6 @@ const UNEXPECTED = "No se pudo completar la acción con el proveedor.";
 /** Respuesta: siempre `agent:apiProviders {ref, ok, profiles?, saved?, error?}`. */
 export type ApiProvidersReply = { type: "agent:apiProviders"; ref: string | null; ok: boolean; profiles?: ApiProfileView[]; savedId?: string; removed?: boolean; error?: string };
 
-const refOf = (raw: unknown): string | null => (typeof raw === "string" ? raw.slice(0, 64) : null);
 const FIELDS = ["id", "label", "kind", "baseUrl", "model", "contextTokens", "maxOutputTokens", "key"] as const;
 
 /** Vista campo a campo (nada que no sea del contrato sale por el socket). */

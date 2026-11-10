@@ -1,5 +1,6 @@
+import { type DocumentAction } from "../../core/editorProtocol.ts";
 import { documentNameProblem } from "../../core/model/documentName.ts";
-import { DOCUMENT_OFFLINE, manageDocument, type DocumentAction, type ManagedDocument } from "../services/net.ts";
+import { DOCUMENT_OFFLINE, manageDocument, type ManagedDocument } from "../services/net.ts";
 import { pushToast } from "./toasts.ts";
 import { useEditor, type DocInfo } from "./store.ts";
 

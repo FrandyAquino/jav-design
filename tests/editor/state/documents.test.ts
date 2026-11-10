@@ -1,6 +1,7 @@
+import { type DocumentAction } from "../../../src/core/editorProtocol.ts";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import type { DocumentAction, ManagedDocument } from "../../../src/editor/services/net.ts";
+import type { ManagedDocument } from "../../../src/editor/services/net.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 import { useToasts } from "../../../src/editor/state/toasts.ts";
 import {

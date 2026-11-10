@@ -1,3 +1,4 @@
+import { type WebImportStep } from "../../../src/core/editorProtocol.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -23,7 +24,7 @@ import {
 } from "../../../src/server/api/webRpc.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
-import { WebImportError, type CapturedImage, type WebCapture, type WebCaptureRequest, type WebImportStep } from "../../../src/server/web/types.ts";
+import { WebImportError, type CapturedImage, type WebCapture, type WebCaptureRequest } from "../../../src/server/web/types.ts";
 
 // Importar una web (spec 025 · D9, D10, S9–S12): RPC con un importador FALSO (sin Chrome ni red) y `createRpc` real.
 

@@ -1,3 +1,4 @@
+import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { pageOf, resolvePage } from "../../core/model/pages.ts";
 import type { DocStore } from "../storage/documents.ts";
 
@@ -61,7 +62,7 @@ export function createPresenceReporter(store: DocStore, emit: (entry: PresenceEn
     const agent = typeof params.agent === "string" ? params.agent.slice(0, 60) : null;
     const action = ACTIONS[method];
     // "Tú" es el propio editor: no se pinta un cursor para el usuario.
-    if (!agent || agent === "Tú" || !action) return;
+    if (!agent || agent === EDITOR_SIGNATURE || !action) return;
     const changed = result && typeof result === "object" && "changed" in result ? strings((result as { changed: unknown }).changed) : [];
     const nodeIds = [...new Set([...strings(params.ids), ...strings(params.id), ...changed])].slice(0, 40);
     const detail = typeof params.intent === "string" ? params.intent : typeof params.query === "string" ? params.query : undefined;

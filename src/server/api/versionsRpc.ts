@@ -1,3 +1,4 @@
+import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { isDocumentId } from "../../core/model/documentName.ts";
 import { HistoryError, VERSION_ERRORS, VERSION_ID_RE, WARNING_ID_RE, type HistoryView, type VersionInfo } from "../../core/model/history.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -11,7 +12,7 @@ import type { Exclusive } from "./docLocks.ts";
  * que vio la persona: una petición antigua nunca pisa ediciones posteriores.
  */
 
-const USER = "Tú";
+const USER = EDITOR_SIGNATURE;
 
 export type VersionStore = Pick<
   DocStore,

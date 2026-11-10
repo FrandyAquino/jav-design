@@ -1,6 +1,6 @@
 import type { AgentProvider, ChatThread } from "../../core/agents/chat.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
-import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
+import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import {
   BY_MAX,
   CONTAINER_GAP,
@@ -145,8 +145,6 @@ export interface Launcher {
   dispose(): void;
 }
 
-/** Firma del editor en el lote de contenedores (= `USER` de messages.ts). */
-export const EDITOR_SIGNATURE = "Tú";
 export const SUMMARY_MAX = 1000;
 export const TIMEOUT_STATUS = `Tiempo agotado (${MCP_AGENT_MINUTES} min)`;
 /** Error de `status`/`stopGroup` con un grupo sin hilos (messages.ts lo ignora al detener desde el editor). */

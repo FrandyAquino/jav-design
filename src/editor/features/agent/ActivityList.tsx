@@ -1,3 +1,4 @@
+import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
 import { pageById } from "../../../core/model/pages.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { useEditor } from "../../state/store.ts";
@@ -31,7 +32,7 @@ export function ActivityList() {
             className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-field focus-visible:outline-offset-[-2px]"
             onClick={() => open(a)}
           >
-            <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${a.agent === "Tú" ? "bg-muted" : "bg-agent"}`} />
+            <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${a.agent === EDITOR_SIGNATURE ? "bg-muted" : "bg-agent"}`} />
             <span className="min-w-0 flex-1">
               <span className="block text-[12px] text-fg">
                 <b className="font-semibold">{a.agent}</b> · {a.summary}

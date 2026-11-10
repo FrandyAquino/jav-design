@@ -1,9 +1,10 @@
+import { MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, type Delivery, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import { historyChanged, setHistoryTransport, type HistoryRequest } from "../state/history.ts";
 import { setShareTransport, type ShareRequest } from "../state/share.ts";
 import { handleApiProvidersReply, setApiProvidersTransport } from "../state/apiProviders.ts";
 import type { LaunchSpec } from "../../core/agents/group.ts";
-import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
+import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
 import { isAttachmentSource, type AgentProvider, type AgentRole, type AttachmentSource, type AttachmentType, type ChatAttachment, type ChatThread, type ProviderInfo } from "../../core/agents/chat.ts";
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
@@ -16,13 +17,15 @@ import { boundEditOps } from "../../core/operations/instanceOps.ts";
 import { applyDocumentDelta, type DocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
-import type { LibraryUnit } from "../../core/library/shared.ts";
+import { MAX_USE_UNITS, type LibraryUnit } from "../../core/library/shared.ts";
+import { MAX_FONTS } from "../../core/model/fontInfo.ts";
 import type { LinkState, LinkStatus } from "../../core/library/sync.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo, type SkillsState } from "../state/store.ts";
 import { pushToast } from "../state/toasts.ts";
 import type { ConflictItem } from "../state/pasteConflicts.ts";
 import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
+import { createPendingRequests } from "./pendingRequests.ts";
 
 type ServerMessage =
   | { type: "screenshot:cancel"; reqId: number }
@@ -69,47 +72,24 @@ let captures: Promise<void> = Promise.resolve();
 let pendingCaptures = 0;
 const captureControllers = new Map<number, AbortController>();
 
-const pendingHistory = new Map<string, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
-const pendingShare = new Map<string, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
-function settleShare(ref: string, value: Record<string, unknown> | Error) {
-  const pending = pendingShare.get(ref);
-  if (!pending) return;
-  pendingShare.delete(ref);
-  clearTimeout(pending.timer);
-  if (value instanceof Error) pending.reject(value);
-  else pending.resolve(value);
-}
-export function requestShare(request: ShareRequest): Promise<Record<string, unknown>> {
+/** Peticiones con `ref` que esperan respuesta: una entrada por petición, rechazadas juntas al perder el socket. */
+const requests = createPendingRequests();
+const OFFLINE = "Sin conexión con el servidor Jav";
+const LATE = "El servidor no respondió a tiempo.";
+
+/** Manda `{type, ref, ...body}` por el socket abierto o rechaza con `offline` sin registrar nada. */
+function request<T>(type: string, body: Record<string, unknown>, options: Omit<Parameters<typeof requests.start>[0], "kind"> & { kind?: string; offline: () => Error }): Promise<T> {
   const ws = socket;
-  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor Jav"));
-  const ref = crypto.randomUUID();
-  return new Promise((resolve, reject) => {
-    pendingShare.set(ref, { resolve, reject, timer: setTimeout(() => settleShare(ref, new Error("El servidor no respondió a tiempo.")), 120_000) });
-    try { ws.send(JSON.stringify({ type: "share:request", ref, ...request })); }
-    catch { settleShare(ref, new Error("Sin conexión con el servidor Jav")); }
-  });
-}
-function settleHistory(ref: string, value: Record<string, unknown> | Error) {
-  const pending = pendingHistory.get(ref);
-  if (!pending) return;
-  pendingHistory.delete(ref);
-  clearTimeout(pending.timer);
-  if (value instanceof Error) pending.reject(value);
-  else pending.resolve(value);
+  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(options.offline());
+  return requests.start<T>({ ...options, kind: options.kind ?? type }, (ref) => ws.send(JSON.stringify({ type, ref, ...body }))).promise;
 }
 
-export function requestHistory(request: HistoryRequest): Promise<Record<string, unknown>> {
-  const ws = socket;
-  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor Jav"));
-  const ref = crypto.randomUUID();
-  return new Promise((resolve, reject) => {
-    pendingHistory.set(ref, { resolve, reject, timer: setTimeout(() => settleHistory(ref, new Error("El servidor no respondió a tiempo.")), 30_000) });
-    try {
-      ws.send(JSON.stringify({ type: "history:request", ref, ...request }));
-    } catch {
-      settleHistory(ref, new Error("Sin conexión con el servidor Jav"));
-    }
-  });
+export function requestShare(request_: ShareRequest): Promise<Record<string, unknown>> {
+  return request("share:request", { ...request_ }, { kind: "share", timeoutMs: 120_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
+}
+
+export function requestHistory(request_: HistoryRequest): Promise<Record<string, unknown>> {
+  return request("history:request", { ...request_ }, { kind: "history", timeoutMs: 30_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
 }
 let documentRevision: number | null = null;
 let awaitingSnapshot = false;
@@ -205,40 +185,19 @@ export interface FontsResult {
   warnings: string[];
 }
 
-interface PendingFonts {
-  resolve: (r: FontsResult) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-/** Peticiones `fonts` sin respuesta, por `ref` (el servidor contesta `fonts:result` con el mismo `ref`). */
-const pendingFonts = new Map<string, PendingFonts>();
-
-function settleFonts(ref: string, result: { ok: true; value: FontsResult } | { ok: false; error: Error }) {
-  const p = pendingFonts.get(ref);
-  if (!p) return;
-  pendingFonts.delete(ref);
-  clearTimeout(p.timer);
-  if (result.ok) p.resolve(result.value);
-  else p.reject(result.error);
-}
-
 function sendFonts(body: { add?: FontInput[]; remove?: string[] }): Promise<FontsResult> {
-  if (socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor: no se pudieron guardar las fuentes."));
-  const ref = Math.random().toString(36).slice(2);
-  return new Promise<FontsResult>((resolve, reject) => {
-    pendingFonts.set(ref, {
-      resolve,
-      reject,
-      timer: setTimeout(() => settleFonts(ref, { ok: false, error: new Error("El servidor no confirmó las fuentes a tiempo.") }), 60_000),
-    });
-    send({ type: "fonts", ref, ...body });
+  return request<FontsResult>("fonts", body, {
+    timeoutMs: 60_000,
+    late: () => new Error("El servidor no confirmó las fuentes a tiempo."),
+    lost: () => new Error("Se perdió la conexión con el servidor antes de confirmar las fuentes."),
+    offline: () => new Error("Sin conexión con el servidor: no se pudieron guardar las fuentes."),
   });
 }
 
 /** Base64 por mensaje: el WebSocket admite 25 MB por mensaje (16 archivos de 4 MB son ~85 MB en base64). */
 const FONTS_CHUNK_CHARS = 18 * 1024 * 1024;
 /** Elementos por lista que acepta el servidor en un mensaje `fonts`. */
-const FONTS_CHUNK_ITEMS = 16;
+const FONTS_CHUNK_ITEMS = MAX_FONTS;
 
 /** Trocea `add` en lotes de ≤ 18 MB de base64 y ≤ 16 archivos (puro, exportado para pruebas). */
 export function chunkFontInputs<T extends { data: string }>(inputs: readonly T[], maxChars = FONTS_CHUNK_CHARS, maxItems = FONTS_CHUNK_ITEMS): T[][] {
@@ -277,11 +236,6 @@ export function removeFonts(ids: string[]): Promise<FontsResult> {
   return sendFonts({ remove: ids.slice(0, FONTS_CHUNK_ITEMS) });
 }
 
-/**
- * Tope del mensaje `doc:import` ya serializado (spec 024 · D2): el WS corta a 25 MB **cerrando el socket**, así
- * que lo que se pase no se envía. 1 MB de margen cubre `type`, `ref` y `name`.
- */
-export const MAX_IMPORT_MESSAGE_BYTES = 24 * 1024 * 1024;
 /** Lo que confirma el servidor de un `.jav` importado (spec 024 · D1). `dropped` llega acotado a 50. */
 export interface ImportedDocument {
   id: string;
@@ -290,23 +244,12 @@ export interface ImportedDocument {
   droppedCount: number;
 }
 
-interface PendingImport {
-  resolve: (r: ImportedDocument) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-/** Peticiones `doc:import` sin respuesta, por `ref` (el servidor contesta `doc:imported` con el mismo `ref`). */
-const pendingImports = new Map<string, PendingImport>();
 const IMPORT_TIMEOUT_MS = 60_000;
-
-function settleImport(ref: string, result: { ok: true; value: ImportedDocument } | { ok: false; error: Error }) {
-  const p = pendingImports.get(ref);
-  if (!p) return;
-  pendingImports.delete(ref);
-  clearTimeout(p.timer);
-  if (result.ok) p.resolve(result.value);
-  else p.reject(result.error);
-}
+/**
+ * Hueco del `ref` en el JSON de `doc:import`: mismo largo que un `crypto.randomUUID()`, así el tamaño se mide sobre un
+ * único `JSON.stringify` (el contenido llega a 24 MB) y el `ref` real lo sustituye; `ref` va antes que `content`.
+ */
+const REF_SLOT = "00000000-0000-0000-0000-000000000000";
 
 /**
  * Un `.jav` ya leído → `doc:import`. Rechaza con un Error cuyo `message` es el motivo en minúscula
@@ -315,25 +258,25 @@ function settleImport(ref: string, result: { ok: true; value: ImportedDocument }
 export function importDocumentText(content: string, name: string): Promise<ImportedDocument> {
   const ws = socket;
   if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("no hay conexión con el servidor"));
-  const ref = Math.random().toString(36).slice(2);
-  const json = JSON.stringify({ type: "doc:import", ref, name, content });
+  // El tamaño se mide antes de registrar la petición; el `ref` (36 caracteres) ocupa el hueco reservado.
+  const json = JSON.stringify({ type: "doc:import", ref: REF_SLOT, name, content });
   // Cada unidad UTF-16 da al menos un byte: si ya se pasa en caracteres, no hace falta codificarlo.
   if (json.length > MAX_IMPORT_MESSAGE_BYTES || new TextEncoder().encode(json).byteLength > MAX_IMPORT_MESSAGE_BYTES) {
     return Promise.reject(new Error("es demasiado grande para enviarlo al servidor (máx. 24 MB)"));
   }
-  return new Promise<ImportedDocument>((resolve, reject) => {
-    pendingImports.set(ref, {
-      resolve,
-      reject,
-      timer: setTimeout(() => settleImport(ref, { ok: false, error: new Error("el servidor no confirmó la importación a tiempo") }), IMPORT_TIMEOUT_MS),
-    });
-    ws.send(json);
-  });
+  return requests.start<ImportedDocument>(
+    {
+      kind: "doc:import",
+      timeoutMs: IMPORT_TIMEOUT_MS,
+      late: () => new Error("el servidor no confirmó la importación a tiempo"),
+      lost: () => new Error("se perdió la conexión antes de confirmarlo; revisa la lista de documentos"),
+    },
+    (ref) => ws.send(json.replace(REF_SLOT, ref)),
+  ).promise;
 }
 
 // ── Gestionar documentos (Sprint 6): renombrar, duplicar y borrar ──────────────────────────────────
 
-export type DocumentAction = "rename" | "duplicate" | "delete";
 /** Lo que confirma el servidor: id afectado (o la copia), documento activo después y, si aplica, nombre o «creado». */
 export interface ManagedDocument {
   id: string;
@@ -347,36 +290,19 @@ const DOCUMENT_LOST = "Se perdió la conexión antes de confirmarlo; revisa la l
 const DOCUMENT_LATE = "El servidor no respondió a tiempo; revisa la lista de documentos.";
 const DOCUMENT_TIMEOUT_MS = 30_000;
 
-interface PendingDocument {
-  action: DocumentAction;
-  resolve: (r: ManagedDocument) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-const pendingDocuments = new Map<string, PendingDocument>();
-
-function settleDocument(ref: string, result: { ok: true; value: ManagedDocument } | { ok: false; error: Error }) {
-  const p = pendingDocuments.get(ref);
-  if (!p) return;
-  pendingDocuments.delete(ref);
-  clearTimeout(p.timer);
-  if (result.ok) p.resolve(result.value);
-  else p.reject(result.error);
-}
-
 /**
  * `doc:rename {id, name}`, `doc:duplicate {id}` o `doc:delete {id, name}` → `doc:managed`. Campo a campo; el
  * `name` de borrar es el que vio la persona al confirmar. Rechaza con el motivo listo para pintar.
  */
 export function manageDocument(action: DocumentAction, input: { id: string; name?: string }): Promise<ManagedDocument> {
-  const ws = socket;
-  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error(DOCUMENT_OFFLINE));
-  const ref = Math.random().toString(36).slice(2);
-  const body: Record<string, unknown> = { type: `doc:${action}`, ref, id: input.id };
+  const body: Record<string, unknown> = { id: input.id };
   if (action !== "duplicate") body.name = input.name ?? "";
-  return new Promise<ManagedDocument>((resolve, reject) => {
-    pendingDocuments.set(ref, { action, resolve, reject, timer: setTimeout(() => settleDocument(ref, { ok: false, error: new Error(DOCUMENT_LATE) }), DOCUMENT_TIMEOUT_MS) });
-    ws.send(JSON.stringify(body));
+  return request<ManagedDocument>(`doc:${action}`, body, {
+    kind: "doc:managed",
+    timeoutMs: DOCUMENT_TIMEOUT_MS,
+    late: () => new Error(DOCUMENT_LATE),
+    lost: () => new Error(DOCUMENT_LOST),
+    offline: () => new Error(DOCUMENT_OFFLINE),
   });
 }
 
@@ -394,15 +320,13 @@ export function managedOf(msg: Record<string, unknown>): ManagedDocument | null 
 /** `doc:imported` con forma comprobada (el servidor ya acota; aquí solo se descarta lo que no tenga forma). */
 function importedOf(msg: { id?: unknown; name?: unknown; dropped?: unknown; droppedCount?: unknown }): ImportedDocument | null {
   if (typeof msg.id !== "string" || !msg.id) return null;
-  const dropped = Array.isArray(msg.dropped) ? msg.dropped.filter((d): d is string => typeof d === "string").slice(0, 50) : [];
+  const dropped = Array.isArray(msg.dropped) ? msg.dropped.filter((d): d is string => typeof d === "string").slice(0, MAX_IMPORT_DROPPED) : [];
   const count = typeof msg.droppedCount === "number" && Number.isSafeInteger(msg.droppedCount) && msg.droppedCount >= dropped.length ? msg.droppedCount : dropped.length;
   return { id: msg.id, name: typeof msg.name === "string" && msg.name ? msg.name : msg.id, dropped, droppedCount: count };
 }
 
 // ── Importar una web (spec 025 · Técnico › Editor) ───────────────────────────────────────────────────
 
-export type WebImportStep = "launch" | "load" | "settle" | "extract" | "images" | "insert";
-export const WEB_IMPORT_STEPS: readonly WebImportStep[] = ["launch", "load", "settle", "extract", "images", "insert"];
 
 /** Resumen de `web:imported` (D10): solo cifras y nombres construidos por Jav, nunca texto de la página. */
 export interface ImportWebResult {
@@ -429,25 +353,9 @@ export class WebImportCanceled extends Error {
   }
 }
 
-interface PendingWeb {
-  resolve: (r: ImportWebResult) => void;
-  reject: (err: Error) => void;
-  onStep: (step: WebImportStep) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-/** Importaciones de web sin respuesta, por `ref`. El servidor corta a 45 s; el cliente, por si acaso, a 60 s. */
-const pendingWeb = new Map<string, PendingWeb>();
+/** El servidor corta a 45 s; el cliente, por si acaso, a 60 s. */
 const WEB_IMPORT_CLIENT_TIMEOUT_MS = 60_000;
 const MAX_WEB_WARNINGS = 8;
-
-function settleWeb(ref: string, result: { ok: true; value: ImportWebResult } | { ok: false; error: Error }) {
-  const p = pendingWeb.get(ref);
-  if (!p) return;
-  pendingWeb.delete(ref);
-  clearTimeout(p.timer);
-  if (result.ok) p.resolve(result.value);
-  else p.reject(result.error);
-}
 
 const webCount = (x: unknown): number => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0);
 
@@ -474,29 +382,29 @@ export function webResultOf(msg: Record<string, unknown>): ImportWebResult | nul
 export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) => void): { promise: Promise<ImportWebResult>; cancel(): void } {
   const ws = socket;
   if (ws?.readyState !== WebSocket.OPEN) return { promise: Promise.reject(new Error("no hay conexión con el servidor")), cancel: () => {} };
-  const ref = Math.random().toString(36).slice(2);
+  let ref = "";
   const cancelOnServer = () => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "web:cancel", ref }));
   };
-  const promise = new Promise<ImportWebResult>((resolve, reject) => {
-    pendingWeb.set(ref, {
-      resolve,
-      reject,
-      onStep,
-      timer: setTimeout(() => {
-        cancelOnServer();
-        settleWeb(ref, { ok: false, error: new Error("el servidor no respondió a tiempo; la importación se canceló") });
-      }, WEB_IMPORT_CLIENT_TIMEOUT_MS),
-    });
+  const started = requests.start<ImportWebResult>(
+    {
+      kind: "web",
+      timeoutMs: WEB_IMPORT_CLIENT_TIMEOUT_MS,
+      onTimeout: cancelOnServer,
+      late: () => new Error("el servidor no respondió a tiempo; la importación se canceló"),
+      lost: () => new Error("se perdió la conexión con el servidor; la importación se canceló"),
+      data: onStep,
+    },
     // Campo a campo: el servidor no acepta nada más (firma «Tú», página y documento son suyos).
-    ws.send(JSON.stringify({ type: "web:import", ref, url: input.url, device: input.device, ...(input.selector ? { selector: input.selector } : {}) }));
-  });
+    (r) => ws.send(JSON.stringify({ type: "web:import", ref: r, url: input.url, device: input.device, ...(input.selector ? { selector: input.selector } : {}) })),
+  );
+  ref = started.ref;
   return {
-    promise,
+    promise: started.promise,
     cancel: () => {
-      if (!pendingWeb.has(ref)) return;
+      if (!requests.has(ref)) return;
       cancelOnServer();
-      settleWeb(ref, { ok: false, error: new WebImportCanceled() });
+      requests.settle(ref, { ok: false, error: new WebImportCanceled() });
     },
   };
 }
@@ -676,39 +584,14 @@ const LINK_STATES: readonly LinkState[] = ["ok", "outdated", "moved", "ambiguous
 const MAX_REPLY_ITEMS = 200;
 const MAX_REPLY_TEXT = 400;
 
-interface PendingLibrary {
-  kind: "list" | "action";
-  /** `library:list` con `library`: a qué librería pertenecen las `units` de la respuesta. */
-  library?: string;
-  resolve: (value: unknown) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-/** `library:list` / `library:action` sin respuesta, por `ref` (como `pendingImports`). */
-const pendingLibraries = new Map<string, PendingLibrary>();
-
-function settleLibrary(ref: string, kind: PendingLibrary["kind"] | null, result: { ok: true; value: unknown } | { ok: false; error: Error }) {
-  const p = pendingLibraries.get(ref);
-  if (!p || (kind && p.kind !== kind)) return;
-  pendingLibraries.delete(ref);
-  clearTimeout(p.timer);
-  if (result.ok) p.resolve(result.value);
-  else p.reject(result.error);
-}
-
-function requestLibrary<T>(kind: PendingLibrary["kind"], body: Record<string, unknown>, timeout: number, late: string, library?: string): Promise<T> {
-  const ws = socket;
-  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new LibraryRequestError(LIBRARY_OFFLINE));
-  const ref = Math.random().toString(36).slice(2);
-  return new Promise<T>((resolve, reject) => {
-    pendingLibraries.set(ref, {
-      kind,
-      library,
-      resolve: resolve as (value: unknown) => void,
-      reject,
-      timer: setTimeout(() => settleLibrary(ref, null, { ok: false, error: new LibraryRequestError(late) }), timeout),
-    });
-    ws.send(JSON.stringify({ type: kind === "list" ? "library:list" : "library:action", ref, ...body }));
+function requestLibrary<T>(kind: "list" | "action", body: Record<string, unknown>, timeout: number, late: string, library?: string): Promise<T> {
+  return request<T>(kind === "list" ? "library:list" : "library:action", body, {
+    kind: `library:${kind}`,
+    timeoutMs: timeout,
+    late: () => new LibraryRequestError(late),
+    lost: () => new LibraryRequestError(LIBRARY_LOST),
+    offline: () => new LibraryRequestError(LIBRARY_OFFLINE),
+    data: library,
   });
 }
 
@@ -722,7 +605,7 @@ export function libraryAction(input: LibraryActionInput): Promise<LibraryDone> {
   // Campo a campo: el servidor no acepta nada más (firma, documento y grupo son suyos).
   const body: Record<string, unknown> = { action: input.action };
   if (input.library !== undefined) body.library = input.library;
-  if (input.components?.length) body.components = input.components.slice(0, 20);
+  if (input.components?.length) body.components = input.components.slice(0, MAX_USE_UNITS);
   if (input.to !== undefined) body.to = input.to;
   if (input.variables !== undefined) body.variables = input.variables;
   return requestLibrary<LibraryDone>("action", body, LIBRARY_ACTION_TIMEOUT_MS, "El servidor no confirmó la acción a tiempo.");
@@ -859,9 +742,6 @@ export function onAgentError(listener: AgentErrorListener): () => void {
   return () => agentErrorListeners.delete(listener);
 }
 
-/** Con el hilo trabajando: `queue` lo deja en cola (por defecto en el servidor) e `interrupt` corta el turno y lo envía ya. */
-export type Delivery = "queue" | "interrupt";
-
 /**
  * Envía un mensaje al agente. Devuelve el `ref` con el que el servidor confirma (`agent:started`, o `agent:queued`
  * si quedó en cola) o falla (`agent:error`). Con el hilo parado, `delivery` se ignora (envío normal).
@@ -944,7 +824,6 @@ export function onAgentQueued(listener: AgentQueuedListener): () => void {
   return () => agentQueuedListeners.delete(listener);
 }
 
-export type QueueAction = "remove" | "now" | "resume";
 /**
  * Cola de un hilo (D5): `remove` quita `queueId`, `now` interrumpe y envía `queueId` ya, `resume` reanuda una cola
  * en pausa (envía el primero). La respuesta es el hilo actualizado (`agent:thread`); un rechazo llega como `error`.
@@ -1019,44 +898,22 @@ export interface PickedVariant {
   deleted: number;
 }
 
-interface PendingVariant {
-  /** `agent:judging` / `agent:picked` / `agent:reverted`: solo la respuesta del tipo pedido cierra la promesa. */
-  kind: "judge" | "pick" | "revert";
-  resolve: (value: unknown) => void;
-  reject: (err: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-/**
- * `agent:judge` / `agent:pickVariant` / `agent:revert` sin respuesta, por `ref`. Su `agent:error` (mismo `ref`) las
- * rechaza; también perder la conexión (`onclose`) o cerrarla (`dispose`): la respuesta ya no puede llegar.
- */
-const pendingVariants = new Map<string, PendingVariant>();
+type VariantKind = "judge" | "pick" | "revert";
 /** El lote de elegir es un paso del documento; lanzar al Crítico, reservar un nombre: ninguno tarda tanto. */
 const VARIANT_TIMEOUT_MS = 30_000;
+const REQUEST_TYPE: Record<VariantKind, string> = { judge: "agent:judge", pick: "agent:pickVariant", revert: "agent:revert" };
 
-function settleVariant(ref: string, kind: PendingVariant["kind"] | null, result: { ok: true; value: unknown } | { ok: false; error: Error }): boolean {
-  const p = pendingVariants.get(ref);
-  if (!p || (kind && p.kind !== kind)) return false;
-  pendingVariants.delete(ref);
-  clearTimeout(p.timer);
-  if (result.ok) p.resolve(result.value);
-  else p.reject(result.error);
-  return true;
-}
-
-const REQUEST_TYPE: Record<PendingVariant["kind"], string> = { judge: "agent:judge", pick: "agent:pickVariant", revert: "agent:revert" };
-
-function requestVariant<T>(kind: PendingVariant["kind"], body: Record<string, unknown>, late: string): Promise<T> {
-  if (socket?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Sin conexión con el servidor"));
-  const ref = Math.random().toString(36).slice(2);
-  return new Promise<T>((resolve, reject) => {
-    pendingVariants.set(ref, {
-      kind,
-      resolve: resolve as (value: unknown) => void,
-      reject,
-      timer: setTimeout(() => settleVariant(ref, null, { ok: false, error: new Error(late) }), VARIANT_TIMEOUT_MS),
-    });
-    send({ type: REQUEST_TYPE[kind], ref, ...body });
+/**
+ * `agent:judge` / `agent:pickVariant` / `agent:revert`: solo la respuesta del tipo pedido (`agent:judging`,
+ * `agent:picked`, `agent:reverted`) cierra la promesa; su `agent:error` (mismo `ref`) la rechaza.
+ */
+function requestVariant<T>(kind: VariantKind, body: Record<string, unknown>, late: string): Promise<T> {
+  return request<T>(REQUEST_TYPE[kind], body, {
+    kind: `variant:${kind}`,
+    timeoutMs: VARIANT_TIMEOUT_MS,
+    late: () => new Error(late),
+    lost: () => new Error("Se perdió la conexión con el servidor antes de confirmar."),
+    offline: () => new Error("Sin conexión con el servidor"),
   });
 }
 
@@ -1121,25 +978,8 @@ function parseConflicts(raw: unknown): RevertConflict[] {
 
 /** Rechaza todo lo que espera respuesta del servidor: la conexión se perdió o se cerró y no llegará. */
 function rejectPending() {
-  for (const ref of [...pendingFonts.keys()]) {
-    settleFonts(ref, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar las fuentes.") });
-  }
-  for (const ref of [...pendingVariants.keys()]) {
-    settleVariant(ref, null, { ok: false, error: new Error("Se perdió la conexión con el servidor antes de confirmar.") });
-  }
-  for (const ref of [...pendingImports.keys()]) {
-    settleImport(ref, { ok: false, error: new Error("se perdió la conexión antes de confirmarlo; revisa la lista de documentos") });
-  }
-  for (const ref of [...pendingDocuments.keys()]) settleDocument(ref, { ok: false, error: new Error(DOCUMENT_LOST) });
-  for (const ref of [...pendingHistory.keys()]) settleHistory(ref, new Error("Sin conexión con el servidor Jav"));
+  requests.rejectAll();
   for (const controller of captureControllers.values()) controller.abort();
-  for (const ref of [...pendingShare.keys()]) settleShare(ref, new Error("Sin conexión con el servidor Jav"));
-  for (const ref of [...pendingWeb.keys()]) {
-    settleWeb(ref, { ok: false, error: new Error("se perdió la conexión con el servidor; la importación se canceló") });
-  }
-  for (const ref of [...pendingLibraries.keys()]) {
-    settleLibrary(ref, null, { ok: false, error: new LibraryRequestError(LIBRARY_LOST) });
-  }
   // Las generaciones viven en el servidor: al perder el socket no llegará su `assets:done` a este editor.
   emitAssets({ type: "assets:disconnected" });
 }
@@ -1214,7 +1054,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "activity": {
       const flash = Object.fromEntries(Object.entries(state.flash).filter(([, f]) => f.until > Date.now()));
-      if (msg.entry.agent !== "Tú") {
+      if (msg.entry.agent !== EDITOR_SIGNATURE) {
         const until = Date.now() + 2600;
         for (const id of msg.entry.nodeIds) flash[id] = { agent: msg.entry.agent, until };
       }
@@ -1248,11 +1088,13 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       } });
       return;
     case "agent:error":
-      settleVariant(msg.ref, null, { ok: false, error: new Error(typeof msg.message === "string" && msg.message ? msg.message : "El servidor rechazó la petición.") });
+      for (const kind of ["judge", "pick", "revert"] as const) {
+        requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.message === "string" && msg.message ? msg.message : "El servidor rechazó la petición.") }, `variant:${kind}`);
+      }
       for (const listener of agentErrorListeners) listener(msg.ref, msg.message);
       return;
     case "agent:judging":
-      if (typeof msg.threadId === "string") settleVariant(msg.ref, "judge", { ok: true, value: { threadId: msg.threadId } });
+      if (typeof msg.threadId === "string") requests.settle(msg.ref, { ok: true, value: { threadId: msg.threadId } }, "variant:judge");
       return;
     case "agent:picked": {
       if (typeof msg.threadId !== "string" || typeof msg.zoneId !== "string") return;
@@ -1264,7 +1106,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         archived: count(msg.archived),
         deleted: count(msg.deleted),
       };
-      settleVariant(msg.ref, "pick", { ok: true, value });
+      requests.settle(msg.ref, { ok: true, value }, "variant:pick");
       return;
     }
     case "agent:queued":
@@ -1277,7 +1119,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "agent:reverted": {
       if (!isText(msg.threadId) || !isText(msg.checkpointId)) return;
       const value: RevertedCheckpoint = { threadId: msg.threadId, checkpointId: msg.checkpointId, reverted: count(msg.reverted), conflicts: parseConflicts(msg.conflicts) };
-      settleVariant(msg.ref, "revert", { ok: true, value });
+      requests.settle(msg.ref, { ok: true, value }, "variant:revert");
       for (const listener of agentRevertedListeners) listener(msg.ref, value);
       return;
     }
@@ -1307,26 +1149,26 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     }
     case "fonts:result":
-      if (msg.ok) settleFonts(msg.ref, { ok: true, value: { ids: msg.ids ?? [], warnings: msg.warnings ?? [] } });
-      else settleFonts(msg.ref, { ok: false, error: new Error(msg.error ?? "No se pudieron guardar las fuentes.") });
+      if (msg.ok) requests.settle(msg.ref, { ok: true, value: { ids: msg.ids ?? [], warnings: msg.warnings ?? [] } }, "fonts");
+      else requests.settle(msg.ref, { ok: false, error: new Error(msg.error ?? "No se pudieron guardar las fuentes.") }, "fonts");
       return;
     case "doc:imported": {
       const value = msg.ok ? importedOf(msg) : null;
-      if (value) settleImport(msg.ref, { ok: true, value });
-      else settleImport(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar el documento") });
+      if (value) requests.settle(msg.ref, { ok: true, value }, "doc:import");
+      else requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar el documento") }, "doc:import");
       return;
     }
     case "doc:managed": {
       const value = msg.ok === true ? managedOf(msg) : null;
-      if (value) settleDocument(msg.ref, { ok: true, value });
-      else settleDocument(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error.slice(0, 400) : "El servidor rechazó la acción.") });
+      if (value) requests.settle(msg.ref, { ok: true, value }, "doc:managed");
+      else requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error.slice(0, 400) : "El servidor rechazó la acción.") }, "doc:managed");
       return;
     }
     case "history:result":
-      settleHistory(msg.ref, msg);
+      requests.settle(msg.ref, { ok: true, value: msg }, "history");
       return;
     case "share:result":
-      settleShare(msg.ref, msg);
+      requests.settle(msg.ref, { ok: true, value: msg }, "share");
       return;
     case "agent:providers":
       useEditor.setState({ providers: msg.providers });
@@ -1339,26 +1181,26 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "web:progress": {
       const step = WEB_IMPORT_STEPS.find((s) => s === msg.step);
-      if (step) pendingWeb.get(msg.ref)?.onStep(step);
+      if (step) requests.data<(step: WebImportStep) => void>(msg.ref, "web")?.(step);
       return;
     }
     case "web:imported": {
       const value = msg.ok ? webResultOf(msg) : null;
-      if (value) settleWeb(msg.ref, { ok: true, value });
-      else settleWeb(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar la web") });
+      if (value) requests.settle(msg.ref, { ok: true, value }, "web");
+      else requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar la web") }, "web");
       return;
     }
     case "library:list": {
-      const p = pendingLibraries.get(msg.ref);
-      if (!p || p.kind !== "list") return;
-      if (msg.ok === false) settleLibrary(msg.ref, "list", { ok: false, error: new LibraryRequestError(replyText(msg.error) ?? "No se pudo leer la carpeta de documentos.") });
-      else settleLibrary(msg.ref, "list", { ok: true, value: parseLibrariesReply(msg, p.library) });
+      if (!requests.has(msg.ref, "library:list")) return;
+      const library = requests.data<string>(msg.ref, "library:list");
+      if (msg.ok === false) requests.settle(msg.ref, { ok: false, error: new LibraryRequestError(replyText(msg.error) ?? "No se pudo leer la carpeta de documentos.") }, "library:list");
+      else requests.settle(msg.ref, { ok: true, value: parseLibrariesReply(msg, library) }, "library:list");
       return;
     }
     case "library:done":
       if (msg.ok === false) {
-        settleLibrary(msg.ref, "action", { ok: false, error: new LibraryRequestError(replyText(msg.error) ?? "El servidor rechazó la acción.", parseVariableConflicts(msg.conflicts)) });
-      } else settleLibrary(msg.ref, "action", { ok: true, value: parseLibraryDone(msg) });
+        requests.settle(msg.ref, { ok: false, error: new LibraryRequestError(replyText(msg.error) ?? "El servidor rechazó la acción.", parseVariableConflicts(msg.conflicts)) }, "library:action");
+      } else requests.settle(msg.ref, { ok: true, value: parseLibraryDone(msg) }, "library:action");
       return;
     case "library:changed": {
       const id = replyText(msg.id, 64);
@@ -1387,7 +1229,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       captureControllers.get(msg.reqId)?.abort();
       return;
     case "screenshot": {
-      if (pendingCaptures >= 16) {
+      if (pendingCaptures >= MAX_PENDING_CAPTURES) {
         ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: "hay demasiadas capturas pendientes" }));
         return;
       }

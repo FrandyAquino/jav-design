@@ -1,3 +1,4 @@
+import { type WebImportStep } from "../../core/editorProtocol.ts";
 import { coordParam, docIdParam } from "./params.ts";
 import { oneLine } from "../../core/model/text.ts";
 import { anyForm, isChatCaller, signatureOf } from "../../core/agents/signature.ts";
@@ -12,7 +13,7 @@ import { webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
 import { parseWebTree, WEB_LIMITS, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
 import { READ_ONLY_MESSAGE } from "./guards.ts";
 import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
-import { WebImportError, type WebCapture, type WebCaptureRequest, type WebImporter, type WebImportStep } from "../web/types.ts";
+import { WebImportError, type WebCapture, type WebCaptureRequest, type WebImporter } from "../web/types.ts";
 
 /**
  * Importar una web (spec 025 · D9, D10, `jav_import_web` y WS `web:import`). Es SSRF por diseño y la página es

@@ -1,6 +1,7 @@
+import { MAX_IMPORT_MESSAGE_BYTES } from "../../../src/core/editorProtocol.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_IMPORT_MESSAGE_BYTES, connect, importDocumentText, type ImportedDocument } from "../../../src/editor/services/net.ts";
+import { connect, importDocumentText, type ImportedDocument } from "../../../src/editor/services/net.ts";
 import type { FileLike } from "../../../src/editor/state/importFiles.ts";
 import {
   IMPORT_TOAST_GROUP,
@@ -270,6 +271,16 @@ test("flujo con servidor: uno detrás de otro, error de uno no para al resto, to
   // Multibyte: menos caracteres que el tope pero más bytes.
   await assert.rejects(importDocumentText("ñ".repeat(MAX_IMPORT_MESSAGE_BYTES / 2), "g"), { message: "es demasiado grande para enviarlo al servidor (máx. 24 MB)" });
   assert.equal(ws.sent.length, before);
+
+  // El `ref` real ocupa su hueco aunque el contenido traiga el mismo texto que el hueco; la respuesta lo empareja.
+  const slot = "00000000-0000-0000-0000-000000000000";
+  const tricky = importDocumentText(`{"x":"${slot}"}`, "hueco");
+  const last = imports().at(-1)!;
+  assert.match(last.ref, /^[0-9a-f-]{36}$/);
+  assert.notEqual(last.ref, slot);
+  assert.equal(last.content, `{"x":"${slot}"}`);
+  ws.reply({ type: "doc:imported", ref: last.ref, ok: true, id: "hueco", name: "hueco" });
+  assert.equal((await tricky).id, "hueco");
 
   // Se cae el socket con una importación pendiente.
   const pending = importDocumentText(JAV, "p");

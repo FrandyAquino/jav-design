@@ -1,3 +1,4 @@
+import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import type { ChatThread } from "../../core/agents/chat.ts";
 import { documentNameProblem, isDocumentId } from "../../core/model/documentName.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -11,7 +12,7 @@ import type { Exclusive } from "./docLocks.ts";
  */
 
 /** Firma de los cambios que hace la persona desde el editor. */
-const USER = "Tú";
+const USER = EDITOR_SIGNATURE;
 /** Nombre del documento en blanco que se crea al borrar el último. */
 const BLANK_AFTER_LAST = "Sin título";
 

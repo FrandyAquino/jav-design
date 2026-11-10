@@ -3,6 +3,7 @@
  * Aquí viven los tipos compartidos por servidor y editor, su validación y la geometría de los contenedores
  * reservados. Todo es puro: el runner, el lanzador y el editor programan contra estos tipos.
  */
+import { isNodeIdParam } from "../model/safe.ts";
 import type { JavNode } from "../model/types.ts";
 import type { Op } from "../operations/ops.ts";
 import { ATTACHMENT_ID, MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, type AgentProvider, type ChatAttachment } from "./chat.ts";
@@ -132,14 +133,14 @@ const AXES: readonly VariantAxis[] = ["layout", "style"];
 const PICK_ACTIONS: readonly PickAction[] = ["archive", "delete"];
 
 const PROVIDERS: readonly AgentProvider[] = ["claude", "codex"];
-const NODE_ID = /^[\w-]{1,128}$/;
 const DOC_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 const GROUP_ID = /^g[a-z0-9]{1,31}$/;
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Id de grupo que da el servidor (`g…`): lo que no encaja no es un grupo de nadie. */
+export const isGroupId = (v: unknown): v is string => typeof v === "string" && GROUP_ID.test(v);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-const isNodeId = (v: unknown): v is string => typeof v === "string" && NODE_ID.test(v) && !RESERVED.has(v);
 
 /**
  * Parte de un agente: llega del editor o de un agente externo y acaba en el prompt de otro agente y en el
@@ -176,7 +177,7 @@ function parseTarget(raw: unknown, mode: GroupMode): LaunchTarget {
   if (raw.kind === "sections") {
     // Repartir por secciones solo tiene sentido con una parte por agente.
     if (mode !== "split") throw new Error("Las secciones solo sirven para repartir; para comparar usa pantallas nuevas");
-    if (!isNodeId(raw.parentId)) throw new Error("Para repartir por secciones elige un frame con auto layout vertical");
+    if (!isNodeIdParam(raw.parentId)) throw new Error("Para repartir por secciones elige un frame con auto layout vertical");
     return { kind: "sections", parentId: raw.parentId };
   }
   throw new Error(`destino desconocido "${String(raw.kind).slice(0, 20)}": usa "screens" o "sections"`);
@@ -205,7 +206,7 @@ function parseSourceSize(raw: unknown): { width: number; height: number } | unde
 }
 
 function parseLaunchVariant(raw: unknown): NonNullable<LaunchSpec["variant"]> {
-  if (!isRecord(raw) || !isNodeId(raw.sourceId)) throw new Error("Selecciona un frame para pedir variantes");
+  if (!isRecord(raw) || !isNodeIdParam(raw.sourceId)) throw new Error("Selecciona un frame para pedir variantes");
   const axis = raw.axis ?? "layout";
   if (typeof axis !== "string" || !AXES.includes(axis as VariantAxis)) {
     throw new Error(`eje desconocido "${String(axis).slice(0, 20)}": usa "layout" o "style"`);
@@ -293,11 +294,11 @@ export function parseLaunchSpec(raw: unknown): LaunchSpec {
 export function parseThreadGroup(raw: unknown): ThreadGroup | undefined {
   if (!isRecord(raw)) return undefined;
   const { id, mode, index, size, color, zoneId, docId, origin } = raw;
-  if (typeof id !== "string" || !GROUP_ID.test(id)) return undefined;
+  if (!isGroupId(id)) return undefined;
   if (typeof mode !== "string" || !GROUP_MODES.includes(mode as GroupMode)) return undefined;
   if (!isInt(size, 1, MAX_GROUP_AGENTS) || !isInt(index, 0, size - 1)) return undefined;
   if (!isInt(color, 0, GROUP_COLORS - 1)) return undefined;
-  if (!isNodeId(zoneId) || typeof docId !== "string" || !DOC_ID.test(docId)) return undefined;
+  if (!isNodeIdParam(zoneId) || typeof docId !== "string" || !DOC_ID.test(docId)) return undefined;
   if (origin !== "editor" && origin !== "mcp") return undefined;
 
   const group: ThreadGroup = { id, mode: mode as GroupMode, index, size, color, zoneId, docId, origin };
@@ -331,7 +332,7 @@ const isoOf = (v: unknown): string | undefined =>
 function parseVariantInfo(raw: unknown): VariantInfo | undefined {
   if (!isRecord(raw)) return undefined;
   const { sourceId, pageId, axis, judge } = raw;
-  if (!isNodeId(sourceId) || !isNodeId(pageId)) return undefined;
+  if (!isNodeIdParam(sourceId) || !isNodeIdParam(pageId)) return undefined;
   if (typeof axis !== "string" || !AXES.includes(axis as VariantAxis) || typeof judge !== "boolean") return undefined;
   if (typeof raw.sourceName !== "string") return undefined;
   // Un frame puede no tener nombre visible: se muestra su id, que siempre es una línea segura.
@@ -346,7 +347,7 @@ function parseVariantInfo(raw: unknown): VariantInfo | undefined {
 function parsePicked(raw: unknown): VariantPicked | undefined {
   if (!isRecord(raw)) return undefined;
   const at = isoOf(raw.at);
-  if (!isNodeId(raw.zoneId) || typeof raw.action !== "string" || !PICK_ACTIONS.includes(raw.action as PickAction) || !at) return undefined;
+  if (!isNodeIdParam(raw.zoneId) || typeof raw.action !== "string" || !PICK_ACTIONS.includes(raw.action as PickAction) || !at) return undefined;
   return { zoneId: raw.zoneId, action: raw.action as PickAction, at };
 }
 
@@ -447,7 +448,7 @@ export function planContainers(input: PlanContainersInput): { ops: Op[]; ids: st
   const n = names.length;
   if (n < 1 || n > MAX_GROUP_AGENTS) throw new Error(`Como mucho ${MAX_GROUP_AGENTS} agentes por lanzamiento`);
   if (labels.length !== n || ids.length !== n) throw new Error("planContainers: hacen falta un nombre, una etiqueta y un id por agente");
-  if (new Set(ids).size !== n || !ids.every(isNodeId)) throw new Error("planContainers: ids de contenedor no válidos");
+  if (new Set(ids).size !== n || !ids.every(isNodeIdParam)) throw new Error("planContainers: ids de contenedor no válidos");
 
   const ops: Op[] = [];
   if (target.kind === "screens") {

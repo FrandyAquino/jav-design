@@ -1,7 +1,7 @@
 import { isNodeIdParam } from "../../core/model/safe.ts";
 import type { AgentProvider } from "../../core/agents/chat.ts";
 import { isChatCaller, signatureOf } from "../../core/agents/signature.ts";
-import { MAX_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, providerOfModel } from "../../core/agents/group.ts";
+import { isGroupId, MAX_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, providerOfModel } from "../../core/agents/group.ts";
 import { parseSettings } from "../../core/agents/settings.ts";
 import { isPickAction, type PickAction } from "../../core/agents/variants.ts";
 import type { AgentRunner } from "../agents/runner.ts";
@@ -30,12 +30,11 @@ export const RECURSION_MESSAGE = "Un agente lanzado por Jav no puede lanzar más
 export const DISABLED_MESSAGE = "El lanzamiento de agentes por MCP está desactivado (JAV_SPAWN=0).";
 export const NO_EDITOR_MESSAGE = "Abre Jav Design para lanzar agentes: la persona tiene que verlos trabajar.";
 const NOT_FOUND = "Ese grupo no existe";
-const GROUP_ID = /^g[a-z0-9]{1,31}$/;
 const THREAD_ID = /^t[a-z0-9]{1,40}$/;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 function groupIdOf(p: Params): string {
-  if (typeof p.groupId !== "string" || !GROUP_ID.test(p.groupId)) throw new Error(NOT_FOUND);
+  if (!isGroupId(p.groupId)) throw new Error(NOT_FOUND);
   return p.groupId;
 }
 

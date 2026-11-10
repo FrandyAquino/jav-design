@@ -1,3 +1,4 @@
+import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
 import { Bot, Check, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, PenTool, Pentagon, Pointer, Scaling, ScanEye, Slash, Square, Star, StickyNote, Type, ZoomIn } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
@@ -127,7 +128,7 @@ function ShapesButton() {
 export function Toolbar() {
   const follow = useEditor((s) => s.follow);
   const setFollow = useEditor((s) => s.setFollow);
-  const last = useEditor((s) => [...s.activity].reverse().find((a) => a.agent !== "Tú"));
+  const last = useEditor((s) => [...s.activity].reverse().find((a) => a.agent !== EDITOR_SIGNATURE));
   const role = useEditor((s) => runningRole(s.threads));
   const lastAt = last?.at;
   const [fresh, setFresh] = useState(false);

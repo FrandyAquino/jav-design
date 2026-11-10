@@ -1,3 +1,4 @@
+import { type WebImportStep } from "../../../src/core/editorProtocol.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { type Server, createServer } from "node:http";
@@ -8,7 +9,7 @@ import { after, before, test } from "node:test";
 import { type ImporterLimits, createWebImporter } from "../../../src/server/web/importer.ts";
 import { createNetPolicy } from "../../../src/server/web/netPolicy.ts";
 import { type ChromeProcess, type LaunchOptions, launchChrome } from "../../../src/server/web/chrome.ts";
-import { WebImportError, type WebImportStep } from "../../../src/server/web/types.ts";
+import { WebImportError } from "../../../src/server/web/types.ts";
 import { type FakeScenario, alive, readFakeLog, writeFakeChrome } from "./fakeChrome.ts";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");

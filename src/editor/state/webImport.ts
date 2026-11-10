@@ -1,7 +1,8 @@
+import { type WebImportStep } from "../../core/editorProtocol.ts";
 import { locate } from "../../core/model/tree.ts";
 import { WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { JAV_FIXED_PORTS, WebUrlError, normalizeUrlInput, parseWebUrl } from "../../core/web/urlPolicy.ts";
-import { WebImportCanceled, importWeb, type ImportWebResult, type WebImportStep } from "../services/net.ts";
+import { WebImportCanceled, importWeb, type ImportWebResult } from "../services/net.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
 

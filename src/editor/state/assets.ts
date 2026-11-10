@@ -1,3 +1,4 @@
+import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import type { AgentProvider } from "../../core/agents/chat.ts";
 import {
   ASSET_JOB_ID_RE,
@@ -129,7 +130,7 @@ function jobOf(raw: unknown): AssetJobView | null {
     box,
     step,
     progress,
-    by: (text(r.by, 60) ?? "").replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim() || "Tú",
+    by: (text(r.by, 60) ?? "").replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim() || EDITOR_SIGNATURE,
     startedAt: finite(r.startedAt) ? r.startedAt : Date.now(),
   };
 }

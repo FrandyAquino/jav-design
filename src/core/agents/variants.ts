@@ -8,6 +8,7 @@ import { STYLE_IDS, styleById } from "../library/styles/index.ts";
 import { MAX_GROUP_AGENTS, MIN_VARIANTS, PART_MAX } from "./group.ts";
 import { MAX_PAGES } from "../model/pages.ts";
 import { oneLine } from "../model/text.ts";
+import { isNodeIdParam } from "../model/safe.ts";
 import { rotatedAabb } from "../model/transform.ts";
 import { locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode, JavPage, Size } from "../model/types.ts";
@@ -49,7 +50,7 @@ export interface VariantPicked {
 }
 
 export interface VariantInfo {
-  /** Nodo de partida (NODE_ID, sin "/"). */
+  /** Nodo de partida (`isNodeIdParam`, sin "/"). */
   sourceId: string;
   /** Nombre visible del origen al lanzar, una línea, ≤ 60. */
   sourceName: string;
@@ -86,9 +87,6 @@ export interface Judgement {
 
 // ── Validación de datos guardados ────────────────────────────────────
 
-const NODE_ID = /^[\w-]{1,128}$/;
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
-const isNodeId = (v: unknown): v is string => typeof v === "string" && NODE_ID.test(v) && !RESERVED.has(v);
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 export const isVariantAxis = (v: unknown): v is VariantAxis => v === "layout" || v === "style";
@@ -98,7 +96,7 @@ export const isPickAction = (v: unknown): v is PickAction => v === "archive" || 
 export function parseVariantPicked(raw: unknown): VariantPicked | undefined {
   if (!isRecord(raw)) return undefined;
   const { zoneId, action, at } = raw;
-  if (!isNodeId(zoneId) || !isPickAction(action) || typeof at !== "string" || at.length > 40 || Number.isNaN(Date.parse(at))) return undefined;
+  if (!isNodeIdParam(zoneId) || !isPickAction(action) || typeof at !== "string" || at.length > 40 || Number.isNaN(Date.parse(at))) return undefined;
   return { zoneId, action, at };
 }
 
@@ -109,7 +107,7 @@ export function parseVariantPicked(raw: unknown): VariantPicked | undefined {
 export function parseVariantInfo(raw: unknown): VariantInfo | undefined {
   if (!isRecord(raw)) return undefined;
   const { sourceId, sourceName, pageId, axis, judge } = raw;
-  if (!isNodeId(sourceId) || !isNodeId(pageId) || !isVariantAxis(axis) || typeof judge !== "boolean" || typeof sourceName !== "string") return undefined;
+  if (!isNodeIdParam(sourceId) || !isNodeIdParam(pageId) || !isVariantAxis(axis) || typeof judge !== "boolean" || typeof sourceName !== "string") return undefined;
   const name = oneLine(sourceName, SOURCE_NAME_MAX);
   if (!name) return undefined;
   const picked = parseVariantPicked(raw.picked);
@@ -256,7 +254,7 @@ export function planVariantContainers(input: PlanVariantContainersInput): { ops:
   if (n < MIN_VARIANTS) throw new Error(`Pide al menos ${MIN_VARIANTS} variantes`);
   if (n > MAX_VARIANTS) throw new Error(`Como mucho ${MAX_VARIANTS} agentes por lanzamiento`);
   if (labels.length !== n) throw new Error("planVariantContainers: hace falta una etiqueta por agente");
-  if (!isNodeId(source.id) || !isNodeId(pageId)) throw new Error("planVariantContainers: ids no válidos");
+  if (!isNodeIdParam(source.id) || !isNodeIdParam(pageId)) throw new Error("planVariantContainers: ids no válidos");
   if (source.type !== "frame") throw new Error("Las variantes salen de un frame: selecciona uno (o envuelve la selección en un frame con ⌘⌥G)");
   if (source.reusable) throw new Error("No se pueden pedir variantes de un componente principal: duplícalo primero");
   if (subtreeSize(source) * n > VARIANT_MAX_NODES) {
@@ -336,7 +334,7 @@ const PLACEMENT_KEYS = ["x", "y", "absolute", "constraintX", "constraintY", "rot
 export function planPickDetailed(input: PlanPickInput): PickPlan {
   const { doc, info, chosenId, action } = input;
   if (!isPickAction(action)) throw new Error("Acción desconocida: usa archivar o borrar");
-  const chosen = isNodeId(chosenId) ? locate(doc, chosenId) : null;
+  const chosen = isNodeIdParam(chosenId) ? locate(doc, chosenId) : null;
   if (!chosen) throw new Error(PICK_MISSING);
   if (chosenId === info.sourceId) throw new Error("Elige una de las variantes, no el original");
 
@@ -352,7 +350,7 @@ export function planPickDetailed(input: PlanPickInput): PickPlan {
   const seen = new Set<string>([chosenId, info.sourceId]);
   const others: string[] = [];
   for (const id of input.otherIds) {
-    if (!isNodeId(id) || seen.has(id)) continue;
+    if (!isNodeIdParam(id) || seen.has(id)) continue;
     seen.add(id);
     // Dentro de la elegida no puede haber otra variante (zonas); si la hubiera, moverla rompería el lote.
     if (locate(doc, id) && !isInside(chosen.node, id)) others.push(id);

@@ -1,3 +1,5 @@
+import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
 import { isAttachmentSource, type AgentProvider, type AgentRole } from "../../core/agents/chat.ts";
@@ -12,7 +14,9 @@ import type { AgentRunner, AttachmentInput, SendInput } from "../agents/runner.t
 import type { CheckpointRecorder } from "../agents/checkpoints.ts";
 import { QUEUE_ID } from "../agents/queue.ts";
 import type { SkillStore } from "../agents/skills.ts";
-import { LIBRARY_ID } from "../../core/library/shared.ts";
+import { LIBRARY_ID, MAX_USE_UNITS } from "../../core/library/shared.ts";
+import { isGroupId } from "../../core/agents/group.ts";
+import { isNodeIdParam } from "../../core/model/safe.ts";
 import type { VariableConflict } from "../../core/library/variableMerge.ts";
 import type { VariableConflictMode } from "../../core/model/types.ts";
 import { LIBRARY_ACTIONS, LibraryConflictError, type LibraryAction, type LibraryActionResult, type LibraryListResult } from "../api/libraryRpc.ts";
@@ -176,20 +180,14 @@ interface Deps {
 /** Lo que el WS usa del RPC de assets (nunca su objeto `http`). */
 export type AssetsWs = Pick<AssetsRpc, "status" | "generateImage" | "stockSearch" | "stockInsert" | "icon" | "removeBackground" | "vectorize" | "cancel" | "settled">;
 
-/** Lo que hace el editor pasa por el mismo RPC que los agentes, firmado como "Tú". */
-const USER = "Tú";
+/** Lo que hace el editor pasa por el mismo RPC que los agentes, firmado como la persona. */
+const USER = EDITOR_SIGNATURE;
 
-/** `ref` solo sirve para emparejar la respuesta: corto y sin estructura. */
-const refOf = (raw: unknown): string | null => (typeof raw === "string" ? raw.slice(0, 64) : null);
 
-// Mismos formatos que `core/agents/group.ts` (ids de grupo y de nodo): lo que no encaja no llega al lanzador.
-const GROUP_ID = /^g[a-z0-9]{1,31}$/;
-const NODE_ID = /^[\w-]{1,128}$/;
-const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
 const PICK_ACTION_MESSAGE = 'acción desconocida: usa "archive" (archivar) o "delete" (borrar)';
 
 function groupIdOf(raw: unknown): string {
-  if (typeof raw !== "string" || !GROUP_ID.test(raw)) throw new Error(GROUP_NOT_FOUND);
+  if (!isGroupId(raw)) throw new Error(GROUP_NOT_FOUND);
   return raw;
 }
 
@@ -198,7 +196,6 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 // ── Librerías compartidas (spec 032) ──────────────────────────────────
 
 const LIBRARY_PARAM_MAX = 200;
-const LIBRARY_COMPONENTS_MAX = 20;
 const LIBRARY_MODES: readonly VariableConflictMode[] = ["keep", "replace", "rename"];
 const LIBRARY_ACTION_MESSAGE = `acción desconocida: usa ${LIBRARY_ACTIONS.join(", ")}`;
 /** Conflictos que viajan al diálogo del editor: solo estos campos (y como mucho 500, el tope de D3). */
@@ -219,7 +216,7 @@ export function libraryActionParams(msg: { action?: unknown; library?: unknown; 
   const library = libraryText(msg.library);
   if (library !== undefined) params.library = library;
   if (Array.isArray(msg.components)) {
-    const components = msg.components.filter((c): c is string => typeof c === "string" && c.length > 0 && c.length <= LIBRARY_PARAM_MAX).slice(0, LIBRARY_COMPONENTS_MAX);
+    const components = msg.components.filter((c): c is string => typeof c === "string" && c.length > 0 && c.length <= LIBRARY_PARAM_MAX).slice(0, MAX_USE_UNITS);
     if (components.length) params.components = components;
   }
   const to = libraryText(msg.to);
@@ -302,13 +299,12 @@ export function createLibraryChangeNotifier({ broadcast, delayMs = LIBRARY_CHANG
 }
 
 /** Tope de `content` en `doc:import` (defensa en profundidad: el WS corta a 25 MB y `DocStore` a 50 MB). */
-export const MAX_IMPORT_CHARS = 24 * 1024 * 1024;
+export const MAX_IMPORT_CHARS = MAX_IMPORT_MESSAGE_BYTES;
 const IMPORT_NAME_MAX = 120;
 const IMPORT_FALLBACK_NAME = "Importado";
-const IMPORT_DROPPED_MAX = 50;
 const IMPORT_DROPPED_CHARS = 120;
 const IMPORT_EMPTY = "el archivo está vacío";
-const IMPORT_TOO_BIG = "el archivo es demasiado grande (máx. 24 MB)";
+const IMPORT_TOO_BIG = `el archivo es demasiado grande (máx. ${MAX_IMPORT_MESSAGE_BYTES / (1024 * 1024)} MB)`;
 // Controles, DEL y separadores de línea/párrafo Unicode: el texto vuelve al editor y debe caber en una línea.
 const LINE_BREAKS = /[\u0000-\u001f\u007f\u2028\u2029]/g;
 const oneLine = (s: string, max: number) => s.replace(LINE_BREAKS, " ").trim().slice(0, max);
@@ -322,14 +318,12 @@ export function importNameOf(raw: unknown): string {
 /** Valores descartados acotados: un `.jav` con miles de valores rotos no debe dar una respuesta enorme. */
 export function droppedOf(list: string[]): { dropped: string[]; droppedCount: number } {
   const all = Array.isArray(list) ? list : [];
-  return { dropped: all.slice(0, IMPORT_DROPPED_MAX).map((d) => oneLine(String(d), IMPORT_DROPPED_CHARS)), droppedCount: all.length };
+  return { dropped: all.slice(0, MAX_IMPORT_DROPPED).map((d) => oneLine(String(d), IMPORT_DROPPED_CHARS)), droppedCount: all.length };
 }
 
 // Ids que genera el servidor (hilos y `c…` puntos de control; la cola usa `QUEUE_ID`): cortos y sin estructura.
 const THREAD_ID = /^[\w-]{1,64}$/;
 const SHORT_ID = /^[a-z0-9]{1,40}$/;
-const DELIVERIES = new Set(["queue", "interrupt"]);
-const QUEUE_ACTIONS = new Set(["remove", "now", "resume"]);
 const CHECKPOINT_MISSING = "Ese punto de control ya no existe";
 
 /** Lista del menú `/` campo a campo: nombre, descripción y origen (nunca el cuerpo ni rutas de archivos). */
@@ -354,7 +348,7 @@ function sendInputOf(msg: Extract<EditorMessage, { type: "agent:send" }>, attach
     ...(attachments ? { attachments } : {}),
     ...(msg.agentNames !== undefined ? { agentNames: msg.agentNames } : {}),
     ...(typeof msg.skill === "string" && msg.skill ? { skill: msg.skill.slice(0, 64) } : {}),
-    ...(typeof msg.delivery === "string" && DELIVERIES.has(msg.delivery) ? { delivery: msg.delivery } : {}),
+    ...(typeof msg.delivery === "string" && (DELIVERIES as readonly string[]).includes(msg.delivery) ? { delivery: msg.delivery } : {}),
   };
 }
 
@@ -384,7 +378,6 @@ const ASSET_DISABLED = "La generación de assets está desactivada (JAV_ASSETS=0
 const ASSET_TEXT_MAX = 2000;
 const ASSET_ID_MAX = 128;
 const ASSET_WARNINGS_MAX = 8;
-const ASSET_PROCESS_KINDS = new Set(["removeBackground", "vectorize"]);
 
 /** Texto del cliente acotado o nada (la validación de verdad es la del RPC). */
 const assetText = (raw: unknown, max = ASSET_ID_MAX): string | undefined => (typeof raw === "string" && raw.length <= max ? raw : undefined);
@@ -408,7 +401,7 @@ export function assetParams(msg: Record<string, unknown>): (Record<string, unkno
     case "assets:icon":
       return defined({ prompt: assetText(msg.prompt, ASSET_TEXT_MAX) ?? "", style: assetText(msg.style, 32), parentId: assetText(msg.parentId), threadId: assetText(msg.threadId, 64), provider: assetText(msg.provider, 32), agent: USER });
     case "assets:process":
-      if (typeof msg.kind !== "string" || !ASSET_PROCESS_KINDS.has(msg.kind)) return null;
+      if (typeof msg.kind !== "string" || !(ASSET_PROCESS_KINDS as readonly string[]).includes(msg.kind)) return null;
       return defined({
         id: assetText(msg.targetId) ?? "",
         ...(msg.kind === "vectorize" ? { colors: assetNumber(msg.colors), detail: assetText(msg.detail, 32), smooth: typeof msg.smooth === "boolean" ? msg.smooth : undefined } : {}),
@@ -555,7 +548,6 @@ async function handleAssetSettings(ws: WebSocket, msg: Record<string, unknown>, 
 }
 
 const DOCUMENTS_UNAVAILABLE = "Gestionar documentos no está disponible en este servidor.";
-const DOCUMENT_ACTIONS = { "doc:rename": "rename", "doc:duplicate": "duplicate", "doc:delete": "delete" } as const;
 const DOCUMENT_FALLBACK = { rename: DOCUMENT_ERRORS.rename, duplicate: DOCUMENT_ERRORS.duplicate, delete: DOCUMENT_ERRORS.remove } as const;
 
 /**
@@ -818,7 +810,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
         const threadId = msg.threadId;
         if (typeof threadId !== "string" || !THREAD_ID.test(threadId)) throw new Error("la conversación ya no existe");
         const action: unknown = msg.action;
-        if (typeof action !== "string" || !QUEUE_ACTIONS.has(action)) throw new Error("acción de cola desconocida");
+        if (typeof action !== "string" || !(QUEUE_ACTIONS as readonly string[]).includes(action)) throw new Error("acción de cola desconocida");
         const queueId: unknown = msg.queueId;
         if (action !== "resume" && (typeof queueId !== "string" || !QUEUE_ID.test(queueId))) throw new Error("ese mensaje ya no está en la cola");
         // La respuesta es el hilo, que el runner difunde (`agent:thread`).
@@ -909,7 +901,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
           // Campo a campo: el cliente solo da grupo, elegida y acción; qué se mueve o borra sale de los hilos del grupo.
           groupId = groupIdOf(msg.groupId);
           const zoneId = msg.zoneId;
-          if (typeof zoneId !== "string" || !NODE_ID.test(zoneId) || RESERVED_IDS.has(zoneId)) throw new Error("Esa variante no es de este grupo");
+          if (!isNodeIdParam(zoneId)) throw new Error("Esa variante no es de este grupo");
           const action: unknown = msg.action;
           if (!isPickAction(action)) throw new Error(PICK_ACTION_MESSAGE);
           result = await launcher.pick(groupId, zoneId, action, "editor");
