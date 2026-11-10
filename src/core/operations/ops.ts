@@ -1,4 +1,4 @@
-import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "./limits.ts";
+import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "./limits.ts";
 import { libraryLockProblem } from "../library/shared.ts";
 import { BOOLEAN_OPERATIONS, booleanNode, type BooleanOperation } from "./boolean.ts";
 import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
@@ -70,9 +70,7 @@ export interface BatchResult {
   pages: string[];
 }
 
-export { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH };
-/** Copias máximas por op `repeat`. */
-export const MAX_REPEAT = 20;
+export { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT };
 
 const OVERRIDE_KEY = /^[\p{L}\p{N}_ ./@-]+$/u;
 

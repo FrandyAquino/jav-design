@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRole } from "../../../src/core/agents/chat.ts";
-import { ASSET_NET_TOOLS, groupSettings, parseSettings, READ_TOOLS, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
+import { groupSettings, parseSettings, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
+import { ASSET_NET_TOOLS, READ_TOOLS } from "../../../src/core/agents/tools.ts";
 import { judgeSettings } from "../../../src/server/agents/groupThreads.ts";
 
 // Spec 034 · D12, S1, S14: las herramientas de red solo con `assets`, nivel ≠ read, no Crítico, no plan, no grupo.

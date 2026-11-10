@@ -8,7 +8,7 @@ import { AGENT_NAMES, threadTitle, type AgentRole, type ChatAttachment, type Cha
 import type { CheckpointHooks, SkillReader } from "../../../src/server/agents/queue.ts";
 import { buildClaudeArgs, buildCodexArgs, safeSession, type TurnArgsInput } from "../../../src/server/agents/cli.ts";
 import { attachmentsBlock, contextBlock, groupBrief, VERDICT_OK } from "../../../src/server/agents/prompts.ts";
-import { READ_TOOLS, SPAWN_TOOLS } from "../../../src/core/agents/settings.ts";
+import { READ_TOOLS, SPAWN_TOOLS } from "../../../src/core/agents/tools.ts";
 import type { ThreadGroup } from "../../../src/core/agents/group.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { AgentRunner, type AgentRunnerOptions, type AttachmentAccess } from "../../../src/server/agents/runner.ts";

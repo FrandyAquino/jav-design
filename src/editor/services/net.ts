@@ -3,6 +3,7 @@ import { historyChanged, setHistoryTransport, type HistoryRequest } from "../sta
 import { setShareTransport, type ShareRequest } from "../state/share.ts";
 import { handleApiProvidersReply, setApiProvidersTransport } from "../state/apiProviders.ts";
 import type { LaunchSpec } from "../../core/agents/group.ts";
+import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
 import { isAttachmentSource, type AgentProvider, type AgentRole, type AttachmentSource, type AttachmentType, type ChatAttachment, type ChatThread, type ProviderInfo } from "../../core/agents/chat.ts";
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
@@ -1085,13 +1086,11 @@ export const revertCheckpoint = (threadId: string, checkpointId: string): Promis
 export const stopGroup = (groupId: string) => send({ type: "agent:stopGroup", groupId });
 
 const agentsWord = (n: number) => `${n} ${n === 1 ? "agente" : "agentes"}`;
-/** Firma genérica del MCP cuando el agente externo no se identifica (`JAV_AGENT_NAME` sin definir). */
-const UNNAMED_SIGNER = "Jav Agent";
 
 /** Texto del aviso de un grupo lanzado por MCP: «Claude Code lanzó 3 agentes» o «Un agente externo lanzó 3 agentes». */
 export function externalGroupMessage(by: string, count: number): string {
   const who = by.trim();
-  return `${who && who !== UNNAMED_SIGNER ? who : "Un agente externo"} lanzó ${agentsWord(count)}`;
+  return `${who && who !== EXTERNAL_SIGNATURE ? who : "Un agente externo"} lanzó ${agentsWord(count)}`;
 }
 
 const isText = (x: unknown): x is string => typeof x === "string";

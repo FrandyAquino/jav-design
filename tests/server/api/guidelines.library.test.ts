@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { isExternalOnly } from "../../../src/core/agents/tools.ts";
 import { GUIDELINE_TOPICS, guidelines, OPS_REFERENCE } from "../../../src/server/api/guidelines.ts";
 
 // Spec 032 · D11: guía `libraries`, línea de OPS_REFERENCE y las tres herramientas del MCP.
@@ -41,11 +42,11 @@ test("mcp.ts registra las tres herramientas con noRemote en las que escriben", a
     assert.ok(at > 0, tool);
     const block = src.slice(at, src.indexOf("server.registerTool(", at));
     assert.ok(block.includes(`call("${method}"`), method);
-    assert.equal(block.includes("noRemote: true"), tool !== "jav_list_libraries", tool);
+    assert.equal(block.includes("...noRemote()"), tool !== "jav_list_libraries", tool);
     assert.ok(block.includes("description:"));
   }
-  // Fuera del bloque `if (!CHAT)`: también los agentes del chat (con JAV_ALLOWED_TOOLS) las tienen.
-  assert.ok(src.indexOf('"jav_list_libraries"') < src.indexOf("if (!CHAT)"));
+  // También los agentes del chat (con JAV_ALLOWED_TOOLS) las tienen.
+  for (const tool of ["jav_list_libraries", "jav_library", "jav_copy_nodes"] as const) assert.ok(!isExternalOnly(tool), tool);
   // Sin red ni procesos nuevos en el MCP: solo `call` al servidor local.
   const block = src.slice(src.indexOf('"jav_list_libraries"'), src.indexOf('"jav_undo"'));
   assert.ok(!/fetch\(|spawn\(/.test(block));

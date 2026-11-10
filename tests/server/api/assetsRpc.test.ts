@@ -26,7 +26,8 @@ import {
   createAssetsRpc,
   type AssetsRpcDeps,
 } from "../../../src/server/api/assetsRpc.ts";
-import { createRpc, READ_ONLY_MESSAGE, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
+import { createRpc, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
+import { READ_ONLY_MESSAGE } from "../../../src/server/api/guards.ts";
 import { createAssetJobs, type AssetJobs } from "../../../src/server/assets/jobs.ts";
 import type { AssetProviders, GenerateInput, ImageProvider, StockProvider } from "../../../src/server/assets/providers.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";

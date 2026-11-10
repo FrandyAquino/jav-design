@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { profileView, type ApiProfile } from "../../../src/core/agents/apiProfiles.ts";
 import type { ThreadGroup } from "../../../src/core/agents/group.ts";
-import { READ_TOOLS } from "../../../src/core/agents/settings.ts";
+import { READ_TOOLS } from "../../../src/core/agents/tools.ts";
 import { threadCost } from "../../../src/core/agents/usage.ts";
 import { API_TEXT, ApiTurnError, type ApiRuntime, type ApiTurnEvent, type ApiTurnInput } from "../../../src/server/agents/api/runtime.ts";
 import { PLAN_PROMPT, INTERRUPT_PREFIX, INTERRUPT_STATUS } from "../../../src/server/agents/prompts.ts";

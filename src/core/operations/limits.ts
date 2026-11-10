@@ -5,3 +5,5 @@
 export const MAX_OPS_PER_BATCH = 40;
 /** Nodos máximos que puede crear un lote (insert, replace, duplicate y repeat, descendientes incluidos). */
 export const MAX_CREATED_PER_BATCH = 2000;
+/** Copias máximas por op `repeat`. */
+export const MAX_REPEAT = 20;

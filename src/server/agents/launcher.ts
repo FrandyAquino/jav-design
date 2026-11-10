@@ -1,10 +1,15 @@
 import type { AgentProvider, ChatThread } from "../../core/agents/chat.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
+import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import {
   BY_MAX,
   CONTAINER_GAP,
   MAX_RUNNING_GROUP_AGENTS,
+  MAX_WAIT_SECONDS,
   MCP_AGENT_MINUTES,
+  MCP_BUDGET_DEFAULT,
+  MCP_BUDGET_MAX,
+  MCP_BUDGET_MIN,
   containerName,
   modelShortLabel,
   newGroupId,
@@ -142,13 +147,6 @@ export interface Launcher {
 
 /** Firma del editor en el lote de contenedores (= `USER` de messages.ts). */
 export const EDITOR_SIGNATURE = "Tú";
-/** Firma por defecto de un agente externo (= `AGENT` de mcp.ts sin `JAV_AGENT_NAME`). */
-export const EXTERNAL_SIGNATURE = "Jav Agent";
-/** Presupuesto por agente y turno de los lanzados por MCP (solo Claude). */
-export const MCP_BUDGET_DEFAULT = 1;
-export const MCP_BUDGET_MAX = 5;
-export const MCP_BUDGET_MIN = 0.05;
-export const MAX_WAIT_SECONDS = 50;
 export const SUMMARY_MAX = 1000;
 export const TIMEOUT_STATUS = `Tiempo agotado (${MCP_AGENT_MINUTES} min)`;
 /** Error de `status`/`stopGroup` con un grupo sin hilos (messages.ts lo ignora al detener desde el editor). */

@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { READ_TOOLS } from "../src/core/agents/settings.ts";
+import { READ_TOOLS, SPAWN_TOOLS } from "../src/core/agents/tools.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const argv = process.argv.slice(2);
@@ -745,8 +745,7 @@ await readClient.close();
 // No lanza agentes reales (costaría dinero y depende de tener claude/codex): comprueba registro, rechazos y
 // que ningún rechazo deja contenedores. El lanzamiento real lo cubren las pruebas del lanzador y del runner.
 console.log("\n· Agentes en paralelo");
-const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents"];
-check(SPAWN_TOOLS.every((n) => tools.some((t) => t.name === n)), "listTools (agente externo) ofrece jav_spawn_agents, jav_agents_status y jav_stop_agents");
+check(SPAWN_TOOLS.every((n) => tools.some((t) => t.name === n)), `listTools (agente externo) ofrece ${SPAWN_TOOLS.join(", ")}`);
 check(!SPAWN_TOOLS.some((n) => readNames.includes(n)), "un MCP del chat (READ_TOOLS) no ve las herramientas de agentes", readNames);
 
 // MCP del chat con una sola herramienta: ni aparecen y sus llamadas van con chat: true sin romper nada.

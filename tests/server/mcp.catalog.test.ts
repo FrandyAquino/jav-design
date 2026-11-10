@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { isExternalOnly, isGroupDenied, TOOL_NAMES } from "../../src/core/agents/tools.ts";
+
+const MCP_SOURCE = readFileSync(new URL("../../src/server/mcp.ts", import.meta.url), "utf8");
+const registered = [...MCP_SOURCE.matchAll(/registerTool\(\s*"(jav_[a-z_]+)"/g)].map((m) => m[1]!);
+
+test("el MCP registra exactamente las herramientas del catálogo, una vez cada una", () => {
+  assert.deepEqual([...registered].sort(), [...TOOL_NAMES].sort());
+});
+
+test("solo lanzar agentes, elegir variantes e importar webs son exclusivas de agentes externos", () => {
+  assert.deepEqual(
+    TOOL_NAMES.filter(isExternalOnly).sort(),
+    ["jav_agents_status", "jav_import_web", "jav_pick_variant", "jav_spawn_agents", "jav_stop_agents"],
+  );
+});
+
+test("un agente en paralelo no recibe historial, kits, estilos, documentos, librerías ni red", () => {
+  assert.deepEqual(TOOL_NAMES.filter(isGroupDenied).sort(), [
+    "jav_apply_style",
+    "jav_create_document",
+    "jav_generate_image",
+    "jav_import_document",
+    "jav_import_kit",
+    "jav_library",
+    "jav_open_document",
+    "jav_redo",
+    "jav_stock_photo",
+    "jav_undo",
+  ]);
+  assert.equal(isGroupDenied("__proto__"), false);
+});

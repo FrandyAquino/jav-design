@@ -1,0 +1,31 @@
+# Desenredar el codebase (`/untangle-codebase`)
+
+Refactor por pasadas en la rama `refactor/untangle`. Cada pasada sigue la skill: lista de problemas sin tocar
+nada, rediseño (cada arreglo encima de los problemas que resuelve), implementación y revisión con subagentes.
+Una pasada termina con `npm run typecheck && npm test`, la prueba de arquitectura y la comparación con la línea base.
+
+## Línea base (2026-11-10, `b473505`)
+
+- `npm run typecheck`: sin errores.
+- `npm test`: 3713 pruebas, 3713 pasan, 0 fallan, 0 omitidas.
+- Grafo: `npx tsx scripts/untangle-deps.ts [--dir src/server] [--top 20] [--json]` (carpetas, fan-in/out, ciclos). 0 ciclos en `src/server/api`.
+
+## Pasadas
+
+| # | Área | Estado | Bitácora |
+|---|---|---|---|
+| 1 | Capacidades de agentes: `mcp.ts`, RPC, `toolsFor`, guías | Ronda A hecha; ronda B pendiente | [pass-01-agent-capabilities.md](pass-01-agent-capabilities.md) |
+| 2 | Protocolo WebSocket editor ↔ servidor (`net.ts`, `messages.ts`) | Pendiente | |
+| 3 | Almacenamiento (`DocStore`, `documents.ts`) | Pendiente | |
+| 4 | Modelo y operaciones (`schema.ts`, `ops.ts`, `types.ts`) | Pendiente | |
+| 5 | Exportación (`exportReact.ts`) | Pendiente | |
+| 6 | Editor (Inspector, App, agente, capas) | Pendiente | |
+| 7 | `scripts/` y la fábrica | Pendiente | |
+| 8 | Comentarios y pruebas (opciones de la skill, si se eligen) | Pendiente | |
+
+## Reglas del proyecto que manda sobre la skill
+
+- Seguridad no es «caso especial»: topes, `READ_TOOLS`/`GROUP_DENIED`, `readOnlyOf`, `zoneOf`, Host/Origin y los
+  tiempos máximos existen a propósito. Se pueden mover y unificar, nunca quitar ni relajar.
+- Mover archivos o capas obliga a actualizar `AGENTS.md`, `tests/architecture.test.ts` y las rutas de `.claude/skills/`.
+- Comentarios en español; se conservan los que explican una razón externa (seguridad, proveedores, Electron).

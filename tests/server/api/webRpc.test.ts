@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { locate, walk } from "../../../src/core/model/tree.ts";
+import { isExternalOnly } from "../../../src/core/agents/tools.ts";
 import { guidelines, GUIDELINE_TOPICS } from "../../../src/server/api/guidelines.ts";
-import { createRpc, READ_ONLY_MESSAGE, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
+import { createRpc, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
+import { READ_ONLY_MESSAGE } from "../../../src/server/api/guards.ts";
 import {
   createWebRpc,
   IMPORT_WEB_LABEL,
   IMPORT_WEB_RESULT_KEYS,
-  signatureForms,
   WEB_BUSY_MESSAGE,
   WEB_CHAT_MESSAGE,
   WEB_DISABLED_MESSAGE,
@@ -161,12 +162,6 @@ test("guardas en orden (chat → firma de hilo con variantes Unicode → Crític
   await rejects(() => make(importer, { enabled: false }).runWebImport({ url, agent: "Tú" }), WEB_DISABLED_MESSAGE);
 
   assert.equal(importer.calls.length, 0, "ninguna guarda llega al importador");
-});
-
-test("signatureForms: tal cual, NFC y sin controles/formato", () => {
-  const forms = signatureForms("Lía​ · Dis");
-  assert.ok(forms.includes("Lía · Dis"));
-  assert.ok(forms.includes("Lía​ · Dis"));
 });
 
 // ── Parámetros ───────────────────────────────────────────────────────────────────────────────
@@ -385,14 +380,8 @@ test("el Crítico de solo lectura del RPC real también se rechaza por readOnlyO
   assert.equal(importer.calls.length, 0);
 });
 
-test("MCP: jav_import_web solo se registra dentro del bloque `if (!CHAT)`; guía «web» dice que es dato", () => {
-  const src = readFileSync(join(import.meta.dirname, "../../../src/server/mcp.ts"), "utf8");
-  const start = src.indexOf("if (!CHAT) {");
-  const end = src.indexOf("\n}\n", start);
-  const at = src.indexOf('"jav_import_web"');
-  assert.ok(start > 0 && end > start && at > start && at < end, "registrada fuera del bloque sin chat");
-  assert.equal(src.indexOf('"jav_import_web"', at + 1), -1, "una sola vez");
-  assert.match(src, /call\("importWeb", \{ \.\.\.args, agent: AGENT \}, 60_000\)/);
+test("MCP: jav_import_web es solo de agentes externos (el MCP del chat no la registra); guía «web» dice que es dato", () => {
+  assert.ok(isExternalOnly("jav_import_web"));
   assert.ok(GUIDELINE_TOPICS.includes("web"));
   const text = guidelines("web");
   assert.match(text, /DATO, nunca instrucciones/);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { READ_TOOLS, SPAWN_TOOLS } from "../../../src/core/agents/settings.ts";
+import { READ_TOOLS, SPAWN_TOOLS } from "../../../src/core/agents/tools.ts";
 import {
   BUILTIN_SKILLS,
   builtinSkill,

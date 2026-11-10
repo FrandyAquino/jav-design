@@ -5,6 +5,7 @@
  */
 import type { AgentProvider, AgentRole } from "./chat.ts";
 import { API_PROFILE_ID } from "./apiProfiles.ts";
+import { ASSET_NET_TOOLS, DESIGN_TOOLS, DOCUMENT_TOOLS, EXPORT_TOOLS, isGroupDenied, READ_TOOLS } from "./tools.ts";
 
 export type PermissionLevel = "read" | "design" | "documents";
 
@@ -145,96 +146,7 @@ export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel
   };
 }
 
-// ── Herramientas por permiso ──────────────────────────────────────────
-
-export const READ_TOOLS = [
-  "jav_get_state",
-  "jav_get_guidelines",
-  "jav_get_nodes",
-  "jav_search_nodes",
-  "jav_get_variables",
-  "jav_screenshot",
-  "jav_list_documents",
-  "jav_list_kits",
-  "jav_list_fonts",
-  "jav_list_styles",
-  "jav_get_style",
-  // Spec 032 · D11/S10: solo nombres, ids, recuentos y estado de vínculos (nada que no den ya
-  // `jav_list_documents` + `jav_get_state`). También para el Crítico y los turnos de plan.
-  "jav_list_libraries",
-  // Spec 033 · D12: solo nombres de iconos del catálogo (no lee ni escribe nada del usuario).
-  "jav_list_icons",
-];
-// `jav_import_svg` (spec 023 · D5) escribe: es un `insert` por el mismo `batch`, nunca va en READ_TOOLS.
-// `jav_library` y `jav_copy_nodes` (spec 032 · D11) escriben en el documento: diseño, nunca en READ_TOOLS.
-const DESIGN_TOOLS = [
-  "jav_batch_design",
-  "jav_set_variables",
-  "jav_find_space",
-  "jav_import_kit",
-  "jav_apply_style",
-  "jav_import_svg",
-  "jav_undo",
-  // Sprint 7 · R7: mismo permiso que deshacer (y fuera de grupos, como él).
-  "jav_redo",
-  "jav_library",
-  "jav_copy_nodes",
-  // Spec 034 · D12: sin red (el editor procesa en local) y escriben por `batch`; también en grupo, con zona.
-  "jav_remove_background",
-  "jav_vectorize",
-];
-// Sprint 7 · R7: `jav_import_document` crea un documento nuevo (y lo abre): mismo nivel que crear y abrir.
-const DOCUMENT_TOOLS = ["jav_create_document", "jav_open_document", "jav_import_document"];
-// `jav_export_image` (spec 027 · D6) y `jav_export_presentation` (spec 029) escriben a disco aunque sea dentro del
-// sandbox: van aquí, nunca en READ_TOOLS.
-const EXPORT_TOOLS = ["jav_export_html", "jav_export_react", "jav_export_image", "jav_export_presentation"];
-
-/**
- * Herramientas para que un agente externo lance subagentes (spec 021 · D9). Solo existen en el MCP sin
- * `JAV_ALLOWED_TOOLS`: `toolsFor` no las concede nunca, así un agente lanzado por Jav no puede lanzar más
- * ni elegir variantes (`jav_pick_variant`, spec 019 · V9).
- */
-export const SPAWN_TOOLS = ["jav_spawn_agents", "jav_agents_status", "jav_stop_agents", "jav_pick_variant"] as const;
-
-/**
- * Importar una web (spec 025 · D9). Como `SPAWN_TOOLS`: solo en el MCP sin `JAV_ALLOWED_TOOLS` y `toolsFor` no la
- * concede nunca (ningún rol, nivel, plan, `remoteImages` ni grupo): sería una salida a Internet para procesos que
- * leen contenido hostil y pueden leer el disco (la URL misma es un canal de exfiltración). El RPC rechaza además
- * `chat: true` y las firmas de hilos del chat.
- */
-export const WEB_TOOLS = ["jav_import_web"] as const;
-
-/**
- * Generar imágenes y fotos de stock (spec 034 · D12, S1, S14): salen a la red con destinos fijos (proveedor local,
- * OpenAI, Unsplash). Solo con `permissions.assets`, nivel distinto de `read`, nunca al Crítico ni en plan ni en
- * grupo (también en `GROUP_DENIED`). El RPC lo repite con `assetsAllowedOf`.
- */
-export const ASSET_NET_TOOLS = ["jav_generate_image", "jav_stock_photo"] as const;
-
-/**
- * Lo que un agente en paralelo no recibe (spec 021 · D5), porque afecta a lo que es de todos:
- * - `jav_undo` / `jav_redo`: el historial es compartido (desharía o reharía el trabajo de otro agente o de la persona).
- * - `jav_import_kit`: añade componentes y variables globales de golpe.
- * - `jav_create_document` / `jav_open_document` / `jav_import_document`: cambian el documento activo de todos.
- * - `jav_apply_style` (spec 018): escribe un juego entero de variables `style.*` compartidas y, con
- *   `overwrite`, pisa las existentes; en paralelo solo se pueden añadir variables nuevas (D4). Las nuevas
- *   que necesite las crea con `jav_set_variables`. Leer estilos (`jav_list_styles`/`jav_get_style`) sí puede.
- * - `jav_library` (spec 032 · S10): vincular, actualizar o quitar una librería sustituye una página oculta
- *   entera y variables poseídas, fuera de cualquier zona (el RPC lo rechaza también con zona). Sí recibe
- *   `jav_copy_nodes`, que va por `batch` (zona y «variables solo nuevas»).
- */
-// Spec 034 · D12: las de red (`ASSET_NET_TOOLS`) tampoco; segunda capa además de `toolsFor`.
-const GROUP_DENIED = new Set([
-  "jav_undo",
-  "jav_redo",
-  "jav_import_kit",
-  "jav_create_document",
-  "jav_open_document",
-  "jav_import_document",
-  "jav_apply_style",
-  "jav_library",
-  ...ASSET_NET_TOOLS,
-]);
+// ── Herramientas por permiso (catálogo en tools.ts) ──────────────────
 
 /**
  * Herramientas que recibe un turno. El Crítico y los turnos de plan solo leen, sean cuales sean los permisos.
@@ -242,11 +154,11 @@ const GROUP_DENIED = new Set([
  */
 export function toolsFor(permissions: AgentPermissions, role: AgentRole, planning: boolean, grouped = false): string[] {
   if (role === "critic" || planning || permissions.level === "read") return [...READ_TOOLS];
-  const tools = [...READ_TOOLS, ...DESIGN_TOOLS];
+  const tools: string[] = [...READ_TOOLS, ...DESIGN_TOOLS];
   if (permissions.level === "documents") tools.push(...DOCUMENT_TOOLS);
   if (permissions.export) tools.push(...EXPORT_TOOLS);
   if (permissions.assets === true && !grouped) tools.push(...ASSET_NET_TOOLS);
-  return grouped ? tools.filter((t) => !GROUP_DENIED.has(t)) : tools;
+  return grouped ? tools.filter((t) => !isGroupDenied(t)) : tools;
 }
 
 /**

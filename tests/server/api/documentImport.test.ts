@@ -9,7 +9,8 @@ import { blankDocument } from "../../../src/core/library/starter.ts";
 import type { JavNode } from "../../../src/core/model/types.ts";
 import { documentsAllowedOf } from "../../../src/server/agents/documentAccess.ts";
 import { DOCUMENTS_PERMISSION_MESSAGE, IMPORT_GROUP_MESSAGE, isAgentImport } from "../../../src/server/api/documentImport.ts";
-import { createRpc, READ_ONLY_MESSAGE, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
+import { createRpc, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
+import { READ_ONLY_MESSAGE } from "../../../src/server/api/guards.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 

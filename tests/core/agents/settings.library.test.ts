@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { READ_TOOLS, toolsFor, type AgentPermissions } from "../../../src/core/agents/settings.ts";
+import { toolsFor, type AgentPermissions } from "../../../src/core/agents/settings.ts";
+import { READ_TOOLS } from "../../../src/core/agents/tools.ts";
 
 // Spec 032 · D11, S10: herramientas de librerías por rol, nivel, plan y grupo.
 

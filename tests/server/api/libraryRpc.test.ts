@@ -6,7 +6,8 @@ import { afterEach, beforeEach, test } from "node:test";
 import { locate } from "../../../src/core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { LIBRARY_REMOTE_MESSAGE, LIBRARY_ZONE_MESSAGE } from "../../../src/server/api/libraryRpc.ts";
-import { createRpc, READ_ONLY_MESSAGE, type EditorBridge, type RpcOptions } from "../../../src/server/api/rpc.ts";
+import { createRpc, type EditorBridge, type RpcOptions } from "../../../src/server/api/rpc.ts";
+import { READ_ONLY_MESSAGE } from "../../../src/server/api/guards.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 

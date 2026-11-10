@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { oneLine } from "../../core/agents/variants.ts";
+import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import { ASSET_LIMITS, AssetError, type AssetErrorCode, type AssetJobKind, type AssetJobView } from "../../core/assets/assets.ts";
 import type { FetchTimers } from "../web/fetcher.ts";
 
@@ -176,7 +177,7 @@ export function createAssetJobs(o: { onChange(views: AssetJobView[]): void; now?
         box: spec.targetId ? null : cleanBox(spec.box),
         step: "queued",
         progress: null,
-        by: oneLine(typeof spec.by === "string" ? spec.by : "", MAX_BY) || "Jav Agent",
+        by: oneLine(typeof spec.by === "string" ? spec.by : "", MAX_BY) || EXTERNAL_SIGNATURE,
         startedAt: now(),
       };
       let resolve!: (o: AssetJobOutcome) => void;

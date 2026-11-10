@@ -1,9 +1,10 @@
 import type { AgentProvider } from "../../core/agents/chat.ts";
-import { MAX_GROUP_AGENTS, providerOfModel } from "../../core/agents/group.ts";
+import { signatureForms, signatureOf } from "../../core/agents/signature.ts";
+import { MAX_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, providerOfModel } from "../../core/agents/group.ts";
 import { parseSettings } from "../../core/agents/settings.ts";
 import { isPickAction, type PickAction } from "../../core/agents/variants.ts";
 import type { AgentRunner } from "../agents/runner.ts";
-import { MAX_WAIT_SECONDS, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, type Launcher } from "../agents/launcher.ts";
+import type { Launcher } from "../agents/launcher.ts";
 import type { EditorBridge } from "./rpc.ts";
 
 // Métodos RPC con los que un agente externo (Claude Code / Codex conectado al MCP de Jav) lanza, sigue y
@@ -34,20 +35,6 @@ const NODE_ID = /^[\w-]{1,128}$/;
 const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const agentOf = (p: Params) => (typeof p.agent === "string" ? p.agent : "Jav Agent");
-
-/**
- * Formas de una firma que acaban siendo la misma para el lanzador: tal cual, en NFC y sin caracteres de control
- * o formato (quitados o como espacio, que es como `cleanSignature` del lanzador la guarda en `group.by` y firma
- * los lotes). Así «Lía\u0000 · Diseñador», «Li\u0301a» o «No\u200Bva» no esquivan `isChatAgent`.
- */
-function signatureForms(agent: string): string[] {
-  const nfc = agent.normalize("NFC");
-  const removed = nfc.replace(/[\p{Cc}\p{Cf}]+/gu, "");
-  const spaced = nfc.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim();
-  return [...new Set([agent, nfc, removed, spaced])];
-}
-
 function groupIdOf(p: Params): string {
   if (typeof p.groupId !== "string" || !GROUP_ID.test(p.groupId)) throw new Error(NOT_FOUND);
   return p.groupId;
@@ -69,7 +56,7 @@ export function createAgentsRpc({ launcher, runner, bridge, enabled }: AgentsRpc
    * firma de cualquier conversación del chat tampoco vale. Va primero: ni siquiera se dice si está activado.
    */
   const guard = (p: Params) => {
-    if (p.chat === true || signatureForms(agentOf(p)).some((a) => runner.isChatAgent(a))) throw new Error(RECURSION_MESSAGE);
+    if (p.chat === true || signatureForms(signatureOf(p)).some((a) => runner.isChatAgent(a))) throw new Error(RECURSION_MESSAGE);
     if (!enabled) throw new Error(DISABLED_MESSAGE);
   };
 
@@ -123,7 +110,7 @@ export function createAgentsRpc({ launcher, runner, bridge, enabled }: AgentsRpc
       guard(p);
       if (!bridge.connected()) throw new Error(NO_EDITOR_MESSAGE);
       const docId = typeof p.docId === "string" && p.docId ? p.docId : undefined;
-      const result = await launcher.launch(specOf(p), "mcp", { by: agentOf(p), ...(docId ? { docId } : {}) });
+      const result = await launcher.launch(specOf(p), "mcp", { by: signatureOf(p), ...(docId ? { docId } : {}) });
       // Sin esperar a que terminen: el agente externo sigue con `agentsStatus`.
       return {
         groupId: result.groupId,
@@ -174,7 +161,7 @@ export function createAgentsRpc({ launcher, runner, bridge, enabled }: AgentsRpc
       if (typeof p.zoneId !== "string" || !NODE_ID.test(p.zoneId) || RESERVED_IDS.has(p.zoneId)) throw new Error("Esa variante no es de este grupo");
       const action: PickAction | null = p.action === undefined || p.action === null ? "archive" : isPickAction(p.action) ? p.action : null;
       if (!action) throw new Error('acción desconocida: usa "archive" (archivar) o "delete" (borrar)');
-      return launcher.pick(groupId, p.zoneId, action, "mcp", { by: agentOf(p) });
+      return launcher.pick(groupId, p.zoneId, action, "mcp", { by: signatureOf(p) });
     },
   };
 }

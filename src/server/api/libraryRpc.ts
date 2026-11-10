@@ -1,5 +1,5 @@
-import type { Zone } from "../../core/agents/zones.ts";
 import { oneLine } from "../../core/agents/variants.ts";
+import { signatureOf } from "../../core/agents/signature.ts";
 import { LibraryError, libraryUnits, LINK_PREFIX, MAX_UNITS_LISTED, MAX_USE_UNITS } from "../../core/library/shared.ts";
 import {
   libraryStatus,
@@ -21,7 +21,7 @@ import { locate, walk } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, LibraryLink, VariableConflictMode } from "../../core/model/types.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { MAX_LIBRARY_FILE_BYTES, type LibraryEntry, type LibraryIndex } from "../storage/libraries.ts";
-import { READ_ONLY_MESSAGE } from "./styles.ts";
+import { shortName, type Guards } from "./guards.ts";
 
 /**
  * RPC de librerías compartidas (spec 032 · D5, D7, D11; Seguridad S1–S10). Módulo propio con dependencias
@@ -45,16 +45,14 @@ export interface LibraryRpcDeps {
   docId: (p: Params) => string;
   exclusive: <T>(id: string, fn: () => Promise<T> | T) => Promise<T>;
   batch: (p: Params) => Promise<unknown>;
-  zoneOf: (agent: string, docId: string) => Zone | null;
-  assertGroupDoc: (agent: string, docId: string) => Promise<void>;
-  readOnlyOf: (agent: string) => boolean;
+  guards: Guards;
   /** main.ts: `crypto.randomBytes`; pruebas: `Math.random`. */
   randomId: (alphabet: string, length: number) => string;
 }
 
 /** Rechazo de `library` a un agente con zona (D11, S10): la página oculta y las variables son de todos. */
 export const LIBRARY_ZONE_MESSAGE = (agent: string): string =>
-  `Mientras trabaja en paralelo, ${clip(agent.split(" · ")[0] ?? "") || "el agente"} no puede usar ni cambiar librerías: sus componentes y variables los comparten los demás agentes.`;
+  `Mientras trabaja en paralelo, ${clip(shortName(agent)) || "el agente"} no puede usar ni cambiar librerías: sus componentes y variables los comparten los demás agentes.`;
 
 /** S8: rechazo con `noRemote` (agente en sandbox sin `JAV_ALLOW_REMOTE`). */
 export const LIBRARY_REMOTE_MESSAGE = "La librería trae imágenes o valores remotos y este agente no puede añadir URLs remotas";
@@ -107,8 +105,6 @@ export interface LibraryActionResult {
 const label = (s: string) => oneLine(String(s), 60) || "sin nombre";
 /** Comparación de nombres sin mayúsculas ni tildes. */
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().trim();
-
-const agentOf = (p: Params) => (typeof p.agent === "string" ? p.agent : "Jav Agent");
 
 function textParam(v: unknown, name: string, required: boolean): string | undefined {
   if (v === undefined || v === null || v === "") {
@@ -211,11 +207,8 @@ function usedIds(doc: JavDocument): Set<string> {
 }
 
 export function createLibraryRpc(deps: LibraryRpcDeps) {
-  const { store, index, docId, exclusive, batch, zoneOf, assertGroupDoc, readOnlyOf, randomId } = deps;
-
-  const refuseReadOnly = (p: Params) => {
-    if (readOnlyOf(agentOf(p))) throw new Error(READ_ONLY_MESSAGE);
-  };
+  const { store, index, docId, exclusive, batch, guards, randomId } = deps;
+  const { refuseReadOnly, assertGroupDoc, zoneFor: zoneOf } = guards;
 
   /** S6: prefijo que ningún id del consumidor usa (se reutiliza el del vínculo si ya existe). */
   const freshPrefix = (doc: JavDocument, ids: Set<string>): string => {
@@ -310,7 +303,7 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
       refuseReadOnly(p);
       const action = actionParam(p.action);
       const id = docId(p);
-      const agent = agentOf(p);
+      const agent = signatureOf(p);
       await assertGroupDoc(agent, id);
       if (zoneOf(agent, id)) throw new Error(LIBRARY_ZONE_MESSAGE(agent));
       const noRemote = p.noRemote === true;
@@ -405,7 +398,7 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
     async copyNodes(p: Params): Promise<unknown> {
       refuseReadOnly(p);
       const id = docId(p);
-      const agent = agentOf(p);
+      const agent = signatureOf(p);
       const from = textParam(p.from, "from", true)!;
       const ids = idsParam(p.ids);
       const mode = modeParam(p.variables) ?? "keep";

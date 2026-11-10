@@ -1,4 +1,6 @@
-export const OPS_REFERENCE = `Formato de jav_batch_design: un arreglo "ops" (máx. 40) que se aplica de forma atómica. Un lote crea como mucho 2000 nodos.
+import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../../core/operations/limits.ts";
+
+export const OPS_REFERENCE = `Formato de jav_batch_design: un arreglo "ops" (máx. ${MAX_OPS_PER_BATCH}) que se aplica de forma atómica. Un lote crea como mucho ${MAX_CREATED_PER_BATCH} nodos.
 Parámetro "page" del lote (id, nombre o @alias; opcional): página donde caen los insert sin parent. Por defecto, la activa.
 - {"op":"insert","parent":"<id>|null","page":"<página>","index":0,"node":{...},"as":"alias"}  → crea un nodo (con children anidados si es frame)
 - {"op":"update","id":"<id>","props":{...}}   → cambia props; valor null borra la prop. "instancia/hijo" crea un override.
@@ -7,7 +9,7 @@ Parámetro "page" del lote (id, nombre o @alias; opcional): página donde caen l
 - {"op":"move","id":"<id>","parent":"<id>|null","page":"<página>","index":0}  → sin parent ni page se queda en la raíz de su página
 - {"op":"duplicate","id":"<id>","parent":"<id>","props":{...},"overrides":{"<clave>":{...}},"as":"alias"}  → una copia
 - {"op":"repeat","id":"<id>","parent":"<id>","index":0,"items":[{"as":"t2","props":{...},"overrides":{"<clave>":{...}}}]}
-  → de 1 a 20 copias seguidas, en el orden de items. Sin parent van justo después del original.
+  → de 1 a ${MAX_REPEAT} copias seguidas, en el orden de items. Sin parent van justo después del original.
 - {"op":"boolean","operation":"union|subtract|intersect|exclude","ids":["a","b"],"name":"Logo","as":"alias"}
   → combina 2–32 formas (rect, ellipse, polygon, star, path) del mismo contenedor en un path nuevo y borra las originales. Guía: jav_get_guidelines("vectors").
 insert/move/duplicate/repeat aceptan "page" (id, nombre o @alias): sin parent van a la raíz de esa página. Si das parent y page,

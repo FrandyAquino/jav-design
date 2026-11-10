@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRole } from "../../../src/core/agents/chat.ts";
-import { CAPABILITIES, groupSettings, modelContextTokens, parseSettings, READ_TOOLS, SPAWN_TOOLS, toolsFor, WEB_TOOLS, type PermissionLevel } from "../../../src/core/agents/settings.ts";
+import { CAPABILITIES, groupSettings, modelContextTokens, parseSettings, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
+import { READ_TOOLS, SPAWN_TOOLS, WEB_TOOLS } from "../../../src/core/agents/tools.ts";
 
 test("ajustes: valores por defecto, alias antiguos y validación", () => {
   assert.deepEqual(parseSettings("claude", undefined), {

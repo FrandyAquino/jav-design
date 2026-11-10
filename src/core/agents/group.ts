@@ -66,6 +66,12 @@ export const CONTAINER_NAME_MAX = 60;
 export const TASK_MAX = 20_000;
 /** Límite de reloj por agente lanzado por MCP. */
 export const MCP_AGENT_MINUTES = 20;
+/** Presupuesto por agente y turno de los lanzados por MCP (solo Claude), en USD. */
+export const MCP_BUDGET_DEFAULT = 1;
+export const MCP_BUDGET_MAX = 5;
+export const MCP_BUDGET_MIN = 0.05;
+/** Espera máxima de `jav_agents_status` a que no quede ningún agente trabajando. */
+export const MAX_WAIT_SECONDS = 50;
 /** Separación entre contenedores de pantalla y respecto a lo que ya hay en la página (= `findSpace`). */
 export const CONTAINER_GAP = 120;
 /** Alto mínimo de una sección reservada: que se vea y se pueda seleccionar aunque esté vacía. */

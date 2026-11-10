@@ -27,9 +27,11 @@ import { slotsOf } from "../../core/model/slots.ts";
 import { setOfVariant, variantSets } from "../../core/model/componentVariants.ts";
 import { propDefsOf } from "../../core/model/componentProps.ts";
 import { resolveAttachmentSources, type AttachmentSource } from "../storage/attachments.ts";
-import { historyMessage, pageOpsIn, pageOpsMessage, variablePatchViolations, variablesMessage, zoneMessage, zoneViolations, type Zone } from "../../core/agents/zones.ts";
+import { pageOpsIn, pageOpsMessage, variablePatchViolations, variablesMessage, zoneMessage, zoneViolations, type Zone } from "../../core/agents/zones.ts";
 import { guidelines } from "./guidelines.ts";
-import { createStyleRpc, READ_ONLY_MESSAGE } from "./styles.ts";
+import { createStyleRpc } from "./styles.ts";
+import { createGuards, shortName } from "./guards.ts";
+import { signatureOf } from "../../core/agents/signature.ts";
 import { createSvgRpc } from "./svgRpc.ts";
 import { createLibraryRpc } from "./libraryRpc.ts";
 import { libraryPageOf, linkOf } from "../../core/library/shared.ts";
@@ -392,8 +394,6 @@ export type GroupDocOf = (agent: string) => string | null;
 /** `true` si la firma es de un Crítico de variantes (spec 019 · V6): no puede mutar nada. */
 export type ReadOnlyOf = (agent: string) => boolean;
 
-export { READ_ONLY_MESSAGE };
-
 export interface RpcOptions {
   /** Lo da el runner (`AgentRunner.zoneOf`). Sin él, ninguna firma tiene zona (como antes de 021). */
   zoneOf?: ZoneOf;
@@ -494,26 +494,10 @@ export async function listIcons(p: Params) {
   return { sets, icons, matches };
 }
 
-/** Rechazo de una escritura de un agente de grupo en otro documento (D4): la zona solo existe en el suyo. */
-export function otherDocumentMessage(agent: string, docName: string): string {
-  return `${clip(shortName(agent)) || "El agente"} solo puede trabajar en «${clip(docName)}»: es el documento de su trabajo en paralelo.`;
-}
-
-/** Rechazo de abrir, crear o importar documentos (o subir fuentes) a un agente de grupo: el documento activo es de todos. */
-export function documentsMessage(agent: string): string {
-  return `Mientras trabaja en paralelo, ${clip(shortName(agent)) || "el agente"} no puede abrir, crear ni importar documentos ni subir fuentes: el documento activo es de todos.`;
-}
-
-const agentOf = (p: Params) => (typeof p.agent === "string" ? p.agent : "Jav Agent");
-/** Nombre del agente para los mensajes de D4: «Nova · Diseñador» → «Nova». */
-const shortName = (agent: string) => agent.split(" · ")[0];
-
 export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource, options: RpcOptions = {}): Rpc {
   const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : store.active);
-  /** Zona de la firma del lote en ese documento. Preguntar dentro de `exclusive`, justo antes de leer el documento. */
-  const zoneFor = (agent: string, id: string): Zone | null => options.zoneOf?.(agent, id) ?? null;
-  const groupDocFor = (agent: string): string | null => options.groupDocOf?.(agent) ?? null;
-  const readOnlyOf = (agent: string): boolean => options.readOnlyOf?.(agent) === true;
+  const guards = createGuards(store, options);
+  const { zoneFor, refuseReadOnly, assertGroupDoc, refuseDocuments, refuseHistory } = guards;
   const libraryIndex = options.libraries ?? new LibraryIndex(store);
   /**
    * Captura en el editor compartida por `screenshot` y `exportImage` (spec 027 · D6): mismos `id`, `page`,
@@ -559,36 +543,6 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     }
     return { result };
   };
-  /**
-   * Un Crítico de variantes solo mira (V6, defensa en profundidad tras `READ_TOOLS`): primera línea de cada
-   * método que muta o escribe fuera del RPC, antes de validar parámetros y de cualquier E/S.
-   */
-  const refuseReadOnly = (p: Params) => {
-    if (readOnlyOf(agentOf(p))) throw new Error(READ_ONLY_MESSAGE);
-  };
-  /**
-   * Un agente de grupo solo escribe en el documento de su grupo (D4): en otro no tiene zona y sus lotes
-   * irían sin restricción. Llamar al principio de cada método que muta, antes de cualquier E/S.
-   */
-  const assertGroupDoc = async (agent: string, id: string) => {
-    const groupDoc = groupDocFor(agent);
-    if (groupDoc === null || groupDoc === id) return;
-    let name = groupDoc;
-    try {
-      name = (await store.get(groupDoc)).name || groupDoc;
-    } catch {
-      // El documento del grupo ya no existe: se nombra por su id y el rechazo sigue en pie.
-    }
-    throw new Error(otherDocumentMessage(agent, name));
-  };
-  /** Abrir, crear o importar documentos cambia el activo de todos: ninguna firma de grupo puede (defensa en profundidad). */
-  const refuseDocuments = (agent: string) => {
-    if (groupDocFor(agent) !== null) throw new Error(documentsMessage(agent));
-  };
-  /** `importKit`, `undo` y `redo` tocan el historial de todos: con zona, rechazo (D4). */
-  const refuseHistory = (agent: string, id: string) => {
-    if (zoneFor(agent, id)) throw new Error(historyMessage(shortName(agent)));
-  };
   const pageFor = (doc: JavDocument, id: string, p: Params) => pageParam(doc, p, store.activePage(id));
   // Las mutaciones de un documento (leer → aplicar → commit) van en cola: dos lotes concurrentes
   // (editor por WS, otro agente) no pueden partir del mismo documento y pisarse. La E/S previa
@@ -617,7 +571,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   const rpc: Rpc = {
-    ...createStyleRpc({ store, docId, exclusive, zoneOf: zoneFor, assertGroupDoc, readOnlyOf }),
+    ...createStyleRpc({ store, docId, exclusive, guards }),
     // Spec 023 · D5: `importSvg` es un `insert` por este mismo `batch` (zonas, solo lectura, firma e historial).
     ...createSvgRpc({ batch: (p) => rpc.batch!(p) }),
     // Spec 032 · D11: librerías compartidas (lectura del origen fuera de la cola, plan dentro, un commit).
@@ -627,9 +581,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       docId,
       exclusive,
       batch: (p) => rpc.batch!(p),
-      zoneOf: zoneFor,
-      assertGroupDoc,
-      readOnlyOf,
+      guards,
       randomId: options.randomId ?? mathRandomId,
     }),
     async health() {
@@ -643,14 +595,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     async openDocument(p) {
       refuseReadOnly(p);
-      refuseDocuments(agentOf(p));
+      refuseDocuments(signatureOf(p));
       await store.activate(str(p.id, "id"));
       return { active: store.active };
     },
 
     async createDocument(p) {
       refuseReadOnly(p);
-      refuseDocuments(agentOf(p));
+      refuseDocuments(signatureOf(p));
       const id = await store.create(str(p.name, "name"), typeof p.template === "string" ? p.template : "blank");
       await store.activate(id);
       return { id, active: id };
@@ -658,11 +610,11 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     async importDocument(p) {
       refuseReadOnly(p);
-      refuseDocuments(agentOf(p));
+      refuseDocuments(signatureOf(p));
       // Sprint 7 · R7: agentes (MCP, chat) por el contrato estricto; la persona (WS «Tú», CLI) como siempre.
       if (isAgentImport(p, options.isChatAgent)) {
         return importDocumentForAgent(
-          { store, readOnlyOf, groupDocOf: groupDocFor, isChatAgent: options.isChatAgent, documentsAllowedOf: options.documentsAllowedOf },
+          { store, readOnlyOf: guards.isReadOnly, groupDocOf: guards.groupDocFor, isChatAgent: options.isChatAgent, documentsAllowedOf: options.documentsAllowedOf },
           p,
         );
       }
@@ -750,7 +702,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async batch(p) {
       refuseReadOnly(p);
       const id = docId(p);
-      const agent = agentOf(p);
+      const agent = signatureOf(p);
       await assertGroupDoc(agent, id);
       // Adjuntos antes de leer el documento: un error descarta el lote entero y la E/S
       // no queda entre la lectura y el commit.
@@ -808,7 +760,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const patch = variablesPatchOf(p);
       if (!patch) throw new Error('falta "variables" o "themes"');
       const id = docId(p);
-      const agent = agentOf(p);
+      const agent = signatureOf(p);
       await assertGroupDoc(agent, id);
       const { warnings } = await exclusive(id, async () => {
         if (zoneFor(agent, id)) {
@@ -826,11 +778,11 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
      */
     async setFonts(p) {
       refuseReadOnly(p);
-      refuseDocuments(agentOf(p));
+      refuseDocuments(signatureOf(p));
       const add = fontInputs(p.add);
       const remove = fontIds(p.remove);
       const id = docId(p);
-      const agent = agentOf(p);
+      const agent = signatureOf(p);
       return exclusive(id, async () => {
         const doc = await store.get(id);
         const result = applyFontsPatch(doc, { add, remove }, fontId);
@@ -1039,7 +991,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       refuseReadOnly(p);
       const id = docId(p);
       const kitId = str(p.kit, "kit");
-      const agent = agentOf(p);
+      const agent = signatureOf(p);
       await assertGroupDoc(agent, id);
       return exclusive(id, async () => {
         refuseHistory(agent, id);
@@ -1053,7 +1005,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async undo(p) {
       refuseReadOnly(p);
       const id = docId(p);
-      const agent = agentOf(p);
+      const agent = signatureOf(p);
       await assertGroupDoc(agent, id);
       return { undone: await exclusive(id, async () => {
         refuseHistory(agent, id);
@@ -1066,7 +1018,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async redo(p) {
       refuseReadOnly(p);
       const id = docId(p);
-      const agent = agentOf(p);
+      const agent = signatureOf(p);
       await assertGroupDoc(agent, id);
       return { redone: await exclusive(id, async () => {
         refuseHistory(agent, id);

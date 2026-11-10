@@ -10,6 +10,7 @@ import { EDITORIAL } from "../../../src/core/library/styles/data/editorial.ts";
 import type { Variable } from "../../../src/core/model/types.ts";
 import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
 import { createStyleRpc } from "../../../src/server/api/styles.ts";
+import { createGuards } from "../../../src/server/api/guards.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 
@@ -248,48 +249,41 @@ test("createStyleRpc sin zoneOf: applyStyle de cualquier firma funciona", async 
   assert.equal((await srpc.applyStyle({ agent: "Nova · Diseñador", style: "editorial" })).ok, true);
 });
 
-test("createStyleRpc con assertGroupDoc: se consulta con la firma y el documento antes de la cola y su error manda", async () => {
-  const asked: [string, string][] = [];
-  let queued = 0;
-  const exclusive = <T>(_id: string, fn: () => Promise<T> | T) => {
-    queued++;
-    return Promise.resolve(fn());
-  };
-  const srpc = createStyleRpc({
-    store,
-    docId: () => store.active,
-    exclusive,
-    assertGroupDoc: async (agent, id) => {
-      asked.push([agent, id]);
-      if (agent.startsWith("Nova")) throw new Error("Nova solo puede trabajar en «Otro»: es el documento de su trabajo en paralelo.");
-    },
-  });
-  const before = await store.get();
-  await assert.rejects(srpc.applyStyle({ agent: "Nova · Diseñador", style: "editorial" }), /Nova solo puede trabajar en «Otro»/);
-  assert.equal(queued, 0);
-  assert.equal(await store.get(), before);
-  assert.equal((await srpc.applyStyle({ agent: "Tú", style: "editorial" })).ok, true);
-  assert.deepEqual(asked, [["Nova · Diseñador", store.active], ["Tú", store.active]]);
-});
-
-// ── Crítico de variantes (spec 019 · V6): applyStyle con firma de solo lectura ──
-
-test("createStyleRpc con readOnlyOf: el juez no aplica estilos (antes de validar y de la cola); el resto, igual", async () => {
+test("createStyleRpc con documento de grupo: otra firma de grupo se rechaza antes de la cola y su error manda", async () => {
+  const other = await store.create("Otro", "blank");
   const asked: string[] = [];
   let queued = 0;
   const exclusive = <T>(_id: string, fn: () => Promise<T> | T) => {
     queued++;
     return Promise.resolve(fn());
   };
-  const srpc = createStyleRpc({
-    store,
-    docId: () => store.active,
-    exclusive,
-    readOnlyOf: (agent) => {
-      asked.push(agent);
-      return agent === "Iris · Crítico";
-    },
-  });
+  const groupDocOf = (agent: string) => {
+    asked.push(agent);
+    return agent.startsWith("Nova") ? other : null;
+  };
+  const srpc = createStyleRpc({ store, docId: () => store.active, exclusive, guards: createGuards(store, { groupDocOf }) });
+  const before = await store.get();
+  await assert.rejects(srpc.applyStyle({ agent: "Nova · Diseñador", style: "editorial" }), /Nova solo puede trabajar en «Otro»/);
+  assert.equal(queued, 0);
+  assert.equal(await store.get(), before);
+  assert.equal((await srpc.applyStyle({ agent: "Tú", style: "editorial" })).ok, true);
+  assert.deepEqual(asked, ["Nova · Diseñador", "Tú"]);
+});
+
+// ── Crítico de variantes (spec 019 · V6): applyStyle con firma de solo lectura ──
+
+test("createStyleRpc con solo lectura: el juez no aplica estilos (antes de validar y de la cola); el resto, igual", async () => {
+  const asked: string[] = [];
+  let queued = 0;
+  const exclusive = <T>(_id: string, fn: () => Promise<T> | T) => {
+    queued++;
+    return Promise.resolve(fn());
+  };
+  const readOnlyOf = (agent: string) => {
+    asked.push(agent);
+    return agent === "Iris · Crítico";
+  };
+  const srpc = createStyleRpc({ store, docId: () => store.active, exclusive, guards: createGuards(store, { readOnlyOf }) });
   const before = await store.get();
   const message = "El Crítico de variantes solo puede mirar: no cambia el documento.";
   await assert.rejects(srpc.applyStyle({ agent: "Iris · Crítico", style: "editorial" }), { message });

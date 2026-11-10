@@ -33,8 +33,8 @@ import type { AssetJobs } from "../assets/jobs.ts";
 import type { AssetProviders } from "../assets/providers.ts";
 import type { EditorBridge } from "./rpc.ts";
 import { BATCH_GUARD } from "./batchGuard.ts";
-import { READ_ONLY_MESSAGE } from "./styles.ts";
-import { signatureForms } from "./webRpc.ts";
+import { READ_ONLY_MESSAGE } from "./guards.ts";
+import { EXTERNAL_SIGNATURE, signatureForms, signatureOf } from "../../core/agents/signature.ts";
 
 /**
  * Generación de assets (spec 034 · D7, D12–D15): la única puerta entre el editor/MCP y `server/assets`.
@@ -324,7 +324,6 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
   /** D13: generaciones en la nube por agente del chat en la última hora. */
   const chatCloud = new Map<string, number[]>();
 
-  const agentOf = (c: AssetCaller) => (typeof c.agent === "string" && c.agent ? c.agent : "Jav Agent");
   const firstOf = <T>(forms: string[], f: (a: string) => T | null): T | null => {
     for (const a of forms) {
       const v = f(a);
@@ -335,7 +334,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
 
   /** S2: va primero, antes de validar nada. */
   function guard(kind: AssetJobKind, caller: AssetCaller): void {
-    const forms = signatureForms(agentOf(caller));
+    const forms = signatureForms(signatureOf(caller));
     if (forms.some((a) => runner.readOnlyOf(a))) throw forbidden(ASSET_READ_ONLY_MESSAGE);
     const chat = caller.chat === true || forms.some((a) => runner.isChatAgent(a));
     if (NET_KINDS.has(kind)) {
@@ -454,7 +453,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
     });
   }
 
-  const byOf = (agent: string) => oneLine(agent, MAX_NAME) || "Jav Agent";
+  const byOf = (agent: string) => oneLine(agent, MAX_NAME) || EXTERNAL_SIGNATURE;
 
   function chatCloudCheck(agent: string): void {
     const forms = signatureForms(agent);
@@ -514,7 +513,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
 
   async function generateImage(i: AssetCaller & { prompt: unknown; provider?: unknown; size?: unknown; parentId?: unknown; replaceId?: unknown; x?: unknown; y?: unknown; docId?: unknown }): Promise<AssetResult> {
     guard("image", i);
-    const agent = agentOf(i);
+    const agent = signatureOf(i);
     const prompt = cleanPrompt(i.prompt, ASSET_LIMITS.promptChars);
     const wanted = i.provider === undefined || i.provider === null || i.provider === "" ? null : enumParam<AssetProviderId>(i.provider, ["local", "openai"], "local", "provider");
     const size = enumParam<AssetSize>(i.size, ["square", "landscape", "portrait"], "square", "size");
@@ -630,7 +629,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
 
   async function stockInsert(i: AssetCaller & { photoId: unknown; parentId?: unknown; x?: unknown; y?: unknown; docId?: unknown }): Promise<AssetResult> {
     guard("stock", i);
-    const agent = agentOf(i);
+    const agent = signatureOf(i);
     if (typeof i.photoId !== "string" || !PHOTO_ID.test(i.photoId)) throw new Error('"photoId" no es válido');
     const photoId = i.photoId;
     const parentId = nodeIdParam(i.parentId, "parentId");
@@ -694,7 +693,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
 
   async function icon(i: AssetCaller & { prompt: unknown; style?: unknown; parentId?: unknown; threadId?: unknown; provider?: unknown; docId?: unknown }): Promise<{ jobId: string; threadId: string }> {
     guard("icon", i);
-    const agent = agentOf(i);
+    const agent = signatureOf(i);
     const prompt = cleanPrompt(i.prompt, ASSET_LIMITS.iconPromptChars);
     const style = enumParam<IconStyle>(i.style, ["outline", "filled"], "outline", "style");
     const parentId = nodeIdParam(i.parentId, "parentId");
@@ -736,7 +735,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
 
   async function processImage(kind: "removeBackground" | "vectorize", i: AssetCaller & { id: unknown; docId?: unknown; colors?: unknown; detail?: unknown; smooth?: unknown }): Promise<AssetResult> {
     guard(kind, i);
-    const agent = agentOf(i);
+    const agent = signatureOf(i);
     const id = nodeIdParam(i.id, "id");
     if (!id) throw new Error('falta el parámetro "id"');
     const docId = docIdParam(i.docId);
@@ -816,7 +815,7 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
   const removeBackground = (i: AssetCaller & { id: unknown; docId?: unknown }) => processImage("removeBackground", i);
   const vectorize = (i: AssetCaller & { id: unknown; colors?: unknown; detail?: unknown; smooth?: unknown; docId?: unknown }) => processImage("vectorize", i);
 
-  const callerOf = (p: Params): AssetCaller => ({ agent: typeof p.agent === "string" && p.agent ? p.agent : "Jav Agent", chat: p.chat });
+  const callerOf = (p: Params): AssetCaller => ({ agent: signatureOf(p), chat: p.chat });
 
   return {
     async status(): Promise<AssetProvidersStatus> {

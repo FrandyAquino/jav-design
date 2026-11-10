@@ -1,4 +1,5 @@
 import { oneLine } from "../../core/agents/variants.ts";
+import { signatureForms, signatureOf } from "../../core/agents/signature.ts";
 import { encodeBase64, sniffFont } from "../../core/model/fontInfo.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
@@ -8,7 +9,7 @@ import { isWebDevice, MAX_WEB_WIDTH, MIN_WEB_WIDTH, WEB_DEVICES, type WebDevice 
 import { JAV_FIXED_PORTS, MAX_URL_CHARS, normalizeUrlInput, parseWebUrl, WebUrlError, type WebTarget } from "../../core/web/urlPolicy.ts";
 import { webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
 import { parseWebTree, WEB_LIMITS, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
-import { READ_ONLY_MESSAGE } from "./styles.ts";
+import { READ_ONLY_MESSAGE } from "./guards.ts";
 import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
 import { WebImportError, type WebCapture, type WebCaptureRequest, type WebImporter, type WebImportStep } from "../web/types.ts";
 
@@ -105,17 +106,6 @@ const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
 const CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 const ALIAS = "web";
 const RESULT_KEYS = ["id", "name", "origin", "device", "width", "height", "nodes", "texts", "images", "svgs", "placeholders", "blocked", "warnings"] as const;
-
-/**
- * Formas de una firma que acaban siendo la misma (copia de `agentsRpc.ts · signatureForms`): tal cual, en NFC y
- * sin caracteres de control o formato (quitados o como espacio). Así «No​va» no esquiva `isChatAgent`.
- */
-export function signatureForms(agent: string): string[] {
-  const nfc = agent.normalize("NFC");
-  const removed = nfc.replace(/[\p{Cc}\p{Cf}]+/gu, "");
-  const spaced = nfc.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim();
-  return [...new Set([agent, nfc, removed, spaced])];
-}
 
 const prefixed = (cause: string) => `${WEB_ERROR_PREFIX}${cause}`;
 
@@ -305,7 +295,7 @@ export function createWebRpc(deps: WebRpcDeps) {
   const javPorts = (): ReadonlySet<number> => new Set([...JAV_FIXED_PORTS, ...(deps.javPorts?.() ?? [])]);
 
   async function runWebImport(input: WebImportInput, hooks: WebImportHooks = {}): Promise<ImportWebResult> {
-    const agent = typeof input.agent === "string" && input.agent ? input.agent : "Jav Agent";
+    const agent = signatureOf(input);
     guard({ agent, chat: input.chat });
 
     const target = urlParam(input.url, javPorts());
@@ -455,7 +445,7 @@ export function createWebRpc(deps: WebRpcDeps) {
           x: p.x,
           y: p.y,
           docId: p.docId,
-          agent: typeof p.agent === "string" ? p.agent : "Jav Agent",
+          agent: signatureOf(p),
           chat: p.chat,
         });
       },

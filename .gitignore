@@ -11,3 +11,4 @@ documents/.jav-shares/
 .factory/
 build/
 release/
+.untangle/
