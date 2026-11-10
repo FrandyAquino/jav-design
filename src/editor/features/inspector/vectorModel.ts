@@ -1,4 +1,5 @@
 // Lógica pura de la sección «Polígono / Estrella / Trazado» del Inspector (spec 020 · D13): opciones, copy y lotes.
+import { isVectorType } from "../../../core/model/vector.ts";
 import { strokesOf } from "../../../core/model/paints.ts";
 import {
   DEFAULT_INNER_RADIUS,
@@ -54,7 +55,7 @@ export const VECTOR_COPY = {
   sidesLocked: "Los vectores no tienen lados",
 } as const;
 
-export const isShape = (type: string): type is ShapeKind => type === "path" || type === "polygon" || type === "star";
+export const isShape = (type: string): type is ShapeKind => isVectorType(type);
 
 /** ¿Tiene «Radio» en Apariencia? Solo polígono y estrella (un trazado libre no tiene esquinas). */
 export const hasRadius = (type: string) => type === "polygon" || type === "star";

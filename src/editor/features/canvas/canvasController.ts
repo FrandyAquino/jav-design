@@ -7,7 +7,7 @@ import { activePage, isLocked, pageRoots } from "../../lib/doc.ts";
 import { nodeEl, type ScreenRect } from "../../lib/dom.ts";
 import { modelBox } from "./cullModel.ts";
 import { useEditor } from "../../state/store.ts";
-import { pixelRound } from "./cameraModel.ts";
+import { pixelRound } from "../../lib/camera.ts";
 import type { Drag, Point, TransformDrag } from "./canvasDrag.ts";
 import { snapMirrors, transformPreview } from "./groupDrag.ts";
 import type { MeasureSegment } from "./measureModel.ts";

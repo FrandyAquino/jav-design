@@ -1,3 +1,4 @@
+import { zoomAt } from "../lib/camera.ts";
 import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload, type GroupKind } from "../../core/operations/edit.ts";
 import { codeSelection } from "../lib/codeTarget.ts";
 import { similarIds } from "../../core/operations/similar.ts";
@@ -174,10 +175,7 @@ export function zoomToSelection() {
 export function zoomStep(out: boolean) {
   const s = useEditor.getState();
   const c = s.camera;
-  const zoom = Math.min(8, Math.max(0.05, c.zoom * (out ? 1 / 1.25 : 1.25)));
-  const cx = window.innerWidth / 2 - 240;
-  const cy = window.innerHeight / 2;
-  s.setCamera({ zoom, x: cx - (cx - c.x) * (zoom / c.zoom), y: cy - (cy - c.y) * (zoom / c.zoom) });
+  s.setCamera(zoomAt(c, { x: window.innerWidth / 2 - 240, y: window.innerHeight / 2 }, out ? 1 / 1.25 : 1.25));
 }
 
 /** RePág/AvPág: página anterior o siguiente, sin dar la vuelta. */
@@ -605,7 +603,7 @@ export async function insertImages(files: File[], at: { x: number; y: number }) 
       continue;
     }
     if (file.size > MAX_CANVAS_IMAGE_BYTES) {
-      showError(`"${file.name}" pesa más de 3 MB; usa una imagen más ligera o una URL`);
+      showError(`"${file.name}" pesa más de ${MAX_CANVAS_IMAGE_BYTES / (1024 * 1024)} MB; usa una imagen más ligera o una URL`);
       continue;
     }
     const src = await readAsDataUrl(new Blob([file], { type: MIME[info.type] }));

@@ -3,7 +3,7 @@ import { pageRoots } from "../../lib/doc.ts";
 import { materialize } from "../../lib/canvasMount.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
-import { clampZoom } from "./cameraModel.ts";
+import { clampZoom } from "../../lib/camera.ts";
 import type { Point } from "./canvasDrag.ts";
 import { unionRect } from "./groupDrag.ts";
 import type { WorldRect } from "./snap.ts";

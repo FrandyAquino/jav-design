@@ -12,7 +12,7 @@ import { openCanvasLink } from "../../state/interactActions.ts";
 import { commitScale } from "../../state/scaleActions.ts";
 import { useEditor } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
-import { isZoomDrag, zoomToRect, zoomToolClick } from "./cameraModel.ts";
+import { isZoomDrag, zoomToRect, zoomToolClick } from "../../lib/camera.ts";
 import { activeRound, clearFeedback, type CanvasCtl } from "./canvasController.ts";
 import type { Drag } from "./canvasDrag.ts";
 import { newNode, pick } from "./canvasNodes.ts";

@@ -13,7 +13,7 @@ import { canvasPointerMove } from "./canvasPointerMove.ts";
 import { canvasContextMenu, canvasDoubleClick, canvasPointerUp } from "./canvasPointerUp.ts";
 import { ColumnGrids, GapLayer, MeasureLayer, PixelGrid } from "./CanvasAids.tsx";
 import { CanvasEmpty } from "./CanvasEmpty.tsx";
-import { clampZoom } from "./cameraModel.ts";
+import { clampZoom } from "../../lib/camera.ts";
 import { DocumentFonts } from "./DocumentFonts.tsx";
 import { libraryDropHandlers } from "./libraryDrop.ts";
 import type { MeasureSegment } from "./measureModel.ts";

@@ -89,11 +89,6 @@ export function componentChoices(doc: JavDocument): ComponentChoice[] {
   return out;
 }
 
-/** Por qué «Convertir en slot» no aplica a `id` (motivo de `slotProblem`), o null. */
-export function convertBlocker(doc: JavDocument, id: string): string | null {
-  return slotProblem(doc, id);
-}
-
 function rowOf(inst: JavNode, slot: { id: string; name: string; suggested: string[] }, count: number, components: ComponentChoice[]): SlotRow {
   const byId = new Map(components.map((c) => [c.id, c]));
   const suggested: ComponentChoice[] = [];

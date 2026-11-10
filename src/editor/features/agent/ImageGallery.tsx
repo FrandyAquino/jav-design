@@ -1,4 +1,5 @@
 /** Galería de imágenes del chat (spec 009, D.3): lightbox modal con flechas, contador, ficha, Quitar y Colocar. */
+import { MAX_CANVAS_IMAGE_BYTES } from "../../../core/agents/chat.ts";
 import { ChevronLeft, ChevronRight, ImageOff, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -125,7 +126,7 @@ export function ImageGallery({
     : missing
       ? "La imagen no está disponible: no se puede colocar en el canvas"
       : heavy
-      ? "Pesa más de 3 MB: no se puede colocar en el canvas"
+      ? `Pesa más de ${MAX_CANVAS_IMAGE_BYTES / (1024 * 1024)} MB: no se puede colocar en el canvas`
       : !connected
         ? "Sin conexión con el servidor Jav: no se puede colocar en el canvas"
         : !hasDoc

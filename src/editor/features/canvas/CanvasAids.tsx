@@ -5,7 +5,7 @@ import type { LayoutGrid } from "../../../core/model/types.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { nodeEl, orientedRect, type OrientedRect } from "../../lib/dom.ts";
 import { useEditor, type Camera } from "../../state/store.ts";
-import { pixelGridVisible } from "./cameraModel.ts";
+import { pixelGridVisible } from "../../lib/camera.ts";
 import { formatMeasure, type MeasureSegment } from "./measureModel.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import type { WorldGap } from "./spacingModel.ts";

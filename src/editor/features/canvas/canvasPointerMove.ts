@@ -3,7 +3,7 @@ import type { NodeProps } from "../../../core/model/types.ts";
 import { unlockedPath } from "../../lib/doc.ts";
 import { idPath, nodeEl, parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
-import { isZoomDrag } from "./cameraModel.ts";
+import { isZoomDrag } from "../../lib/camera.ts";
 import { activeRound, previewTransform, reorderTarget, screenGuides, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf, type MoveDrag } from "./canvasDrag.ts";
 import { pick } from "./canvasNodes.ts";

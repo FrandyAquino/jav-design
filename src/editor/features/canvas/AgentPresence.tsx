@@ -1,3 +1,4 @@
+import { MIN_ZOOM } from "../../lib/camera.ts";
 import { prefersReducedMotion as reduceMotion } from "../../state/editorPreferences.ts";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { agentLabel, type ChatThread } from "../../../core/agents/chat.ts";
@@ -303,7 +304,7 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
         const cam = useEditor.getState().camera;
         // Si no cabe, se aleja lo justo (nunca acerca: eso lo decides tú).
         const fit = Math.min(1, ((box.width - margin * 2) / r.w) * 0.9, ((box.height - margin * 2) / r.h) * 0.9);
-        const zoom = fit < 1 ? Math.max(0.05, cam.zoom * fit) : cam.zoom;
+        const zoom = fit < 1 ? Math.max(MIN_ZOOM, cam.zoom * fit) : cam.zoom;
         // Centro del objetivo en coordenadas del mundo → misma posición centrada con el zoom nuevo.
         const wx = (r.x + r.w / 2 - cam.x) / cam.zoom;
         const wy = (r.y + r.h / 2 - cam.y) / cam.zoom;

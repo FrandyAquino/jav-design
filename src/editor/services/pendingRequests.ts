@@ -87,5 +87,3 @@ export function createPendingRequests(newRef: () => string = () => crypto.random
     },
   };
 }
-
-export type PendingRequests = ReturnType<typeof createPendingRequests>;

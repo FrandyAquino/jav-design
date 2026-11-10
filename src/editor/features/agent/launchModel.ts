@@ -12,7 +12,6 @@ import {
   PART_MAX,
   SCREEN_PRESETS,
   cleanPart,
-  modelShortLabel,
   pickColorSlots,
   type GroupMode,
   type LaunchAttachment,
@@ -23,7 +22,7 @@ import {
 import { CAPABILITIES, type AgentPermissions, type AgentSettings } from "../../../core/agents/settings.ts";
 import { DIRECTION_MAX, layoutDirection, variantSourceProblem, type PickAction, type VariantAxis } from "../../../core/agents/variants.ts";
 import { MIN_VARIANTS } from "../../../core/agents/group.ts";
-import { STYLES, STYLE_IDS, styleById } from "../../../core/library/styles/index.ts";
+import { STYLES, STYLE_IDS } from "../../../core/library/styles/index.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { layerName } from "../../lib/doc.ts";
@@ -301,8 +300,6 @@ export const directionPlaceholder = (index: number) => layoutDirection(index);
 export const directionAriaLabel = (index: number) => `Dirección de la variante ${index + 1}`;
 /** `label` del `SelectInput` de estilo. */
 export const styleAriaLabel = (index: number) => `Estilo de la variante ${index + 1}`;
-/** Nombre visible de un estilo («Editorial»). */
-export const styleName = (id: string) => styleById(id)?.name ?? id;
 
 export const JUDGE_LABEL = "Que el Crítico puntúe al terminar";
 export const JUDGE_TIP = "Al terminar todas, el Crítico las compara y recomienda una";
@@ -405,9 +402,6 @@ export const launchLabel = (n: number, mode?: GroupMode) => (mode === "variants"
 
 /** Nota bajo el lanzador si el rol guardado es Crítico. */
 export const roleNote = (role: string): string | null => (role === "critic" ? "Los agentes en paralelo trabajan como Diseñador." : null);
-
-/** Etiqueta del modelo de una fila (píldora compacta). */
-export const rowModelLabel = (row: Pick<LaunchRow, "provider" | "model">) => modelShortLabel(row.provider, row.model);
 
 /** Colores que recibirá cada fila (los primeros libres respecto a los grupos que trabajan, como el servidor). */
 export function rowColors(threads: Record<string, ChatThread> | readonly ChatThread[], n: number): number[] {

@@ -20,7 +20,7 @@ Una pasada termina con `npm run typecheck && npm test`, la prueba de arquitectur
 | 3 | Almacenamiento (`DocStore`, `documents.ts`) | Hecha (D1–D4; partir la clase, anotado) | [pass-03-storage.md](pass-03-storage.md) |
 | 4 | Modelo y operaciones (`schema.ts`, `ops.ts`, `types.ts`) | Hecha (E1–E4) | [pass-04-model-ops.md](pass-04-model-ops.md) |
 | 5 | Exportación (`exportReact.ts`) | Hecha (F1–F3; salida idéntica byte a byte) | [pass-05-export.md](pass-05-export.md) |
-| 6 | Editor (Inspector, App, agente, capas) | Pendiente | |
+| 6 | Editor (Inspector, App, agente, capas) | Hecha (H1–H4; lo grande, anotado) | [pass-06-editor.md](pass-06-editor.md) |
 | 7 | `scripts/` y la fábrica | Pendiente | |
 | 8 | Comentarios y pruebas (opciones de la skill, si se eligen) | Pendiente | |
 

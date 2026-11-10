@@ -1,5 +1,6 @@
 // Lógica pura de la sección «Relleno» y del editor de pintura (spec 012 · A, B, F). Lee con paints.ts y
 // devuelve siempre el `fill` compacto (D9) listo para un `update`.
+import { MAX_CANVAS_IMAGE_BYTES } from "../../../core/agents/chat.ts";
 import { compactFill, isCssGradient, MAX_FILLS, MAX_IMAGE_FILLS, paintsOf, stopsOf } from "../../../core/model/paints.ts";
 import { sniffImage } from "../../../core/model/imageInfo.ts";
 import { isSafeSrc } from "../../../core/model/safe.ts";
@@ -232,7 +233,7 @@ export function convertPaint(paint: Paint, type: PaintType): Paint | null {
 
 export const IMAGE_ERRORS = {
   notImage: "El archivo no es una imagen (PNG, JPEG, GIF, WebP o AVIF).",
-  tooBig: "La imagen pesa más de 3 MB.",
+  tooBig: `La imagen pesa más de ${MAX_CANVAS_IMAGE_BYTES / (1024 * 1024)} MB.`,
   badUrl: "Dirección no válida: usa https://… o elige un archivo.",
   full: `Esta capa ya tiene ${MAX_IMAGE_FILLS} imágenes.`,
 } as const;

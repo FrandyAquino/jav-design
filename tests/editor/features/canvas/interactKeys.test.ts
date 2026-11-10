@@ -8,7 +8,7 @@ const cmd = (key: string, o: Partial<KeyLike> = {}) => k(key, { metaKey: true, .
 test("permitidas: salir, ayuda, herramientas, historial, zoom, páginas, paneles y copiar", () => {
   for (const e of [
     k("Escape"), k("?", { shiftKey: true }),
-    ...["v", "f", "r", "o", "t", "k", "i", "h", "I"].map((x) => k(x)),
+    ...["v", "f", "r", "o", "t", "p", "n", "l", "k", "i", "h", "I"].map((x) => k(x)),
     cmd("z"), cmd("z", { shiftKey: true }), cmd("y"), k("z", { ctrlKey: true }),
     cmd("="), cmd("+", { shiftKey: true }), cmd("-"), cmd("0"),
     k("!", { shiftKey: true, code: "Digit1" }), k("@", { shiftKey: true, code: "Digit2" }),

@@ -4,6 +4,7 @@ import { isNoteNode, noteTextOf } from "../../core/model/note.ts";
 import { locate } from "../../core/model/tree.ts";
 import type { BooleanOperation } from "../../core/operations/booleanCheck.ts";
 import { allowedInInteract } from "../features/canvas/interactKeys.ts";
+import { TOOL_KEYS } from "../features/canvas/toolKeys.ts";
 import { arrowScroll } from "../features/canvas/interactModel.ts";
 import { isPaletteShortcut, paletteBlocker } from "../features/commands/commandModel.ts";
 import { nudgeDelta } from "../lib/editorPreferences.ts";
@@ -37,7 +38,7 @@ import { currentPreferences } from "../state/editorPreferences.ts";
 import { scrollActiveBy } from "../state/interactActions.ts";
 import { isMaskShortcut, toggleMask } from "../state/maskActions.ts";
 import { startPresentation } from "../state/presentation.ts";
-import { useEditor, type Tool } from "../state/store.ts";
+import { useEditor } from "../state/store.ts";
 import { flipSelection } from "../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../state/vectorActions.ts";
 import { isWhiteboard } from "../features/whiteboard/whiteboard.ts";
@@ -47,7 +48,6 @@ import { isBoardTool, isNoteShortcut, noteToolBlocker } from "../features/whiteb
 
 const CONTROLS = "button, a[href], summary, [role=button], [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch], [role=checkbox], [role=slider], [role=combobox]";
 const CONTROL_KEYS = new Set(["Backspace", "Delete", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
-const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", p: "pen", k: "scale", i: "interact", h: "hand", z: "zoom" };
 /** ⌥⇧ + letra (por código: ⌥ cambia e.key en Mac) = booleana de la selección (spec 020 · D14). */
 const BOOLEAN_KEYS: Record<string, BooleanOperation> = { KeyU: "union", KeyS: "subtract", KeyI: "intersect", KeyX: "exclude" };
 

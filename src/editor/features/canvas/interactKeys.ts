@@ -1,3 +1,5 @@
+import { EXTRA_TOOL_LETTERS, TOOL_KEYS } from "./toolKeys.ts";
+
 /** Forma mínima de un KeyboardEvent: así el filtro es puro y se prueba sin DOM. */
 export interface KeyLike {
   key: string;
@@ -8,8 +10,8 @@ export interface KeyLike {
   shiftKey: boolean;
 }
 
-/** Teclas de herramienta (sin modificadores). Debe coincidir con `TOOL_KEYS` de app/useShortcuts.ts (más N, Nota). */
-const TOOL_LETTERS = new Set(["v", "f", "r", "o", "t", "n", "k", "i", "h", "z"]);
+/** Teclas de herramienta (sin modificadores): las mismas que cambian de herramienta fuera de Interactuar. */
+const TOOL_LETTERS: ReadonlySet<string> = new Set([...Object.keys(TOOL_KEYS), ...EXTRA_TOOL_LETTERS]);
 
 /**
  * ¿Vale esta tecla con la herramienta Interactuar? La selección sigue ahí pero no se ve, así que todo lo que la

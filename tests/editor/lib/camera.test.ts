@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   MAX_ZOOM, MIN_ZOOM, ZOOM_TOOL_FACTOR, clampZoom, isZoomDrag, pixelGridVisible, pixelRound, zoomAt, zoomToRect, zoomToolClick,
-} from "../../../../src/editor/features/canvas/cameraModel.ts";
+} from "../../../src/editor/lib/camera.ts";
 
 const worldAt = (c: { x: number; y: number; zoom: number }, p: { x: number; y: number }) => ({ x: (p.x - c.x) / c.zoom, y: (p.y - c.y) / c.zoom });
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
