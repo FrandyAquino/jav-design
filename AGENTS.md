@@ -39,7 +39,7 @@ No se ejecutaron. Compilación cruzada, tests simulados y pases parciales nunca 
 | `npm run dev` | Servidor (4573, se recarga solo) + Vite (http://localhost:5173, proxy a 4573). |
 | `npm start` | Compila el editor y lo sirve en http://localhost:4573. |
 | `npm test` | Todas las pruebas (`tests/**/*.test.ts`), incluidas las de arquitectura. |
-| `npm run typecheck` | `tsc --noEmit` sobre `src/`, `tests/`, `desktop/` y scripts. |
+| `npm run typecheck` | `tsc --noEmit` sobre `src/`, `tests/`, `desktop/` y todo `scripts/` (un script nuevo entra solo). Los scripts que abren puertos los comprueban con `scripts/safePorts.ts`; los estados de capturas comparten el tipo `Page` de `scripts/shots/page.ts`. |
 | `npm run models:bg` | Descarga y verifica el modelo U²-Netp de «Quitar fondo» en `JAV_MODELS_DIR` o `~/.jav-design/models`; paso explícito, no al arrancar el editor. |
 | `npm run desktop` / `desktop:build` | App de Electron en local / `.app` firmada ad-hoc en `release/`. |
 | `npx tsx scripts/ui-shots.ts --states a,b` | Capturas del editor con servidor y documentos aislados (`.factory/shots/`). |

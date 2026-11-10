@@ -9,6 +9,7 @@
  * lecturas de verificación. Ninguna llamada a un proveedor real: los perfiles apuntan a 127.0.0.1 y no se lanza turno.
  * Las claves de prueba son centinelas (`S7_SENTINEL`) para comprobar que jamás vuelven al editor.
  */
+import type { Page } from "./page.ts";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
@@ -20,15 +21,7 @@ import { blankDocument } from "../../src/core/library/starter.ts";
 
 void spawn;
 
-export interface S7Page {
-  eval: <T>(expr: string) => Promise<T>;
-  tab: (name: string) => Promise<boolean>;
-  key: (key: string, code?: string, vk?: number) => Promise<void>;
-  keyMod: (key: string, code: string, vk: number, modifiers: number) => Promise<void>;
-  wait: (ms: number) => Promise<void>;
-  reload: () => Promise<void>;
-  send: (method: string, params: Record<string, unknown>) => Promise<unknown>;
-}
+export type S7Page = Page;
 
 export interface S7Ctx {
   rpc: <T = unknown>(method: string, params: Record<string, unknown>) => Promise<T>;
@@ -404,7 +397,7 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
       expect(N, !!idx?.versions?.some((v) => v.name === "Primera entrega" && v.kind !== "auto"), `el índice en disco no tiene la versión: ${fmt(idx?.versions)}`);
       const cleared = await p.eval<string>(`${q(`${HIST} input[aria-label="Nombre de la versión nueva"]`)}?.value ?? "?"`);
       expect(N, cleared === "", `el campo no se vació tras guardar («${cleared}»)`);
-      expect((await nodeText()) === "Version inicial", "el documento cambió al crear la versión");
+      expect(N, (await nodeText()) === "Version inicial", "el documento cambió al crear la versión");
       // Segunda con el mismo nombre.
       await typeInto(p, q(`${HIST} input[aria-label="Nombre de la versión nueva"]`), "Primera entrega", "campo");
       await rclick(p, `${q(HIST)}?.querySelector('form button[type="submit"]')`, "«Guardar» duplicado");

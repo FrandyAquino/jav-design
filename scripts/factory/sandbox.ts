@@ -5,6 +5,7 @@
  * y no hay red salvo localhost. En otros sistemas, o para `ui-shots` (Chrome no arranca dentro), no hay
  * sandbox y el recibo lo dice: nunca se finge un aislamiento.
  */
+import { JAV_FIXED_PORTS } from "../../src/core/web/urlPolicy.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -21,7 +22,7 @@ export type SandboxMode = "macos-seatbelt" | "none";
 const SECRET_DIRS = [".ssh", ".aws", ".gnupg", ".config", ".kube", ".docker", ".claude", ".codex", ".azure", ".gem", "Library/Keychains", "Library/Cookies", "Library/Application Support"];
 const SECRET_FILES = [".netrc", ".npmrc", ".pypirc", ".git-credentials", ".zsh_history", ".bash_history", ".cargo/credentials", ".cargo/credentials.toml"];
 /** Puertos locales de Jav Design (servidor, Vite, pruebas del chat): el código probado no habla con la app viva. */
-const JAV_PORTS = [4573, 4574, 5173];
+const JAV_PORTS = JAV_FIXED_PORTS;
 
 /** Los fijos más los que la persona haya configurado (JAV_PORT, JAV_DEV_PORT). */
 export function javPorts(env: NodeJS.ProcessEnv = process.env): number[] {

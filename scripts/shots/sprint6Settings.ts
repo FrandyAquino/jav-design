@@ -6,20 +6,12 @@
  * «S6 Ajustes …» por RPC y lo borra al terminar por el mismo camino que el editor (WS `doc:delete`). Las preferencias
  * viven solo en `localStorage` del Chrome aislado (`jav.editorPrefs`): cada estado las borra antes y después.
  */
+import type { Page } from "./page.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export interface SetPage {
-  eval: <T>(expr: string) => Promise<T>;
-  click: (selector: string) => Promise<boolean>;
-  tab: (name: string) => Promise<boolean>;
-  key: (key: string, code?: string, vk?: number) => Promise<void>;
-  keyMod: (key: string, code: string, vk: number, modifiers: number) => Promise<void>;
-  wait: (ms: number) => Promise<void>;
-  reload: () => Promise<void>;
-  send: (method: string, params: Record<string, unknown>) => Promise<unknown>;
-}
+export type SetPage = Page;
 
 export interface SetCtx {
   rpc: <T = unknown>(method: string, params: Record<string, unknown>) => Promise<T>;
@@ -132,7 +124,10 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
   const docsDir = () => ctx.serverEnv().JAV_DOCS_DIR ?? "";
   const list = () => rpc<{ active: string; documents: { id: string; name: string }[] }>("listDocuments", {});
   let session: { start: string; created: string[] } | null = null;
-  const press = (p: SetPage, k: keyof typeof KEY) => p.key(...KEY[k]);
+  const press = (p: SetPage, k: keyof typeof KEY) => {
+    const [key, code, vk] = KEY[k];
+    return p.key(key, code, vk);
+  };
 
   async function createFixture(p: SetPage, name: string): Promise<string> {
     for (let i = 0; i < 3; i++) await press(p, "Esc");

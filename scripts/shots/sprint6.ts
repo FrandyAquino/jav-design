@@ -9,22 +9,14 @@
  * - «Último documento» y «sin conexión» levantan un segundo servidor vacío en `--port + 2000` (carpeta y claves
  *   propias), navegan hacia él y vuelven; así no se borra nada del servidor compartido.
  */
+import type { Page } from "./page.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** Lo que estos estados usan de la página de ui-shots. */
-export interface S6Page {
-  eval: <T>(expr: string) => Promise<T>;
-  click: (selector: string) => Promise<boolean>;
-  tab: (name: string) => Promise<boolean>;
-  key: (key: string, code?: string, vk?: number) => Promise<void>;
-  keyMod: (key: string, code: string, vk: number, modifiers: number) => Promise<void>;
-  wait: (ms: number) => Promise<void>;
-  reload: () => Promise<void>;
-  send: (method: string, params: Record<string, unknown>) => Promise<unknown>;
-}
+export type S6Page = Page;
 
 export interface S6Ctx {
   rpc: <T = unknown>(method: string, params: Record<string, unknown>) => Promise<T>;
@@ -67,7 +59,10 @@ const KEYS = {
   F2: ["F2", "F2", 113],
 } as const;
 type KeyName = keyof typeof KEYS;
-const press = (p: S6Page, k: KeyName) => p.key(...KEYS[k]);
+const press = (p: S6Page, k: KeyName) => {
+  const [key, code, vk] = KEYS[k];
+  return p.key(key, code, vk);
+};
 
 // ——— Fixture de Capas ———
 

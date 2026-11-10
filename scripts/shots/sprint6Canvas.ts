@@ -53,6 +53,8 @@ const KEYS = {
 } as const;
 
 type Json = Record<string, unknown>;
+/** Lo que leen los estados de un nodo devuelto por `getNodes`. */
+type NodeView = Json & { x?: number; y?: number; width?: number; height?: number; rotation?: number; layoutGrid?: Json; children?: { id: string }[] };
 type N = Json & { id: string };
 type Pt = { x: number; y: number };
 type OpsMsg = { intent?: string; ops: Json[] };
@@ -161,7 +163,10 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
   }
   const altKey = (p: S6Page, down: boolean) =>
     p.send("Input.dispatchKeyEvent", { type: down ? "rawKeyDown" : "keyUp", key: "Alt", code: "AltLeft", windowsVirtualKeyCode: 18, modifiers: down ? ALT : 0 });
-  const press = (p: S6Page, k: keyof typeof KEYS, mod = 0) => (mod ? p.keyMod(...KEYS[k], mod) : p.key(...KEYS[k]));
+  const press = (p: S6Page, k: keyof typeof KEYS, mod = 0) => {
+    const [key, code, vk] = KEYS[k];
+    return mod ? p.keyMod(key, code, vk, mod) : p.key(key, code, vk);
+  };
   const undo = (p: S6Page) => p.keyMod("z", "KeyZ", 90, META);
   const redo = (p: S6Page) => p.keyMod("z", "KeyZ", 90, META | SHIFT);
   const zoomKey = (p: S6Page, out: boolean) => (out ? p.keyMod("-", "Minus", 189, META) : p.keyMod("=", "Equal", 187, META));
@@ -223,7 +228,7 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
   const diskGuides = (id: string): Guide[] => readDoc(id).pages[0]?.guides ?? [];
   const waitGuides = (id: string, pred: (g: Guide[]) => boolean, what: string) => untilValue(() => (pred(diskGuides(id)) ? diskGuides(id) : false), 6000, what);
   const getNode = async (id: string) => ((await rpc<{ nodes: Json[] }>("getNodes", { ids: [id], depth: 1 })).nodes[0] ?? null) as (Json & { x?: number; y?: number; width?: number; height?: number; rotation?: number; layoutGrid?: Json; children?: { id: string }[] }) | null;
-  const waitNode = <T extends Json>(id: string, pred: (n: Json & { x?: number; y?: number; width?: number; height?: number; rotation?: number; layoutGrid?: Json; children?: { id: string }[] }) => boolean, what: string) =>
+  const waitNode = <T extends Json = NodeView>(id: string, pred: (n: NodeView) => boolean, what: string) =>
     untilValue(async () => {
       const n = await getNode(id);
       return n && pred(n) ? (n as unknown as T) : false;

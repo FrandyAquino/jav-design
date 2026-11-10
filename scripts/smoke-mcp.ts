@@ -14,6 +14,7 @@
  * Además compila de verdad el React exportado (Vite + Tailwind v4, proyecto temporal) y lo captura
  * para compararlo con la captura del canvas. Sale con 1 si falla alguna comprobación.
  */
+import { assertSafePorts, unsafePort } from "./safePorts.ts";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -36,12 +37,9 @@ const positional = argv.filter((a, i) => !a.startsWith("--") && !(i > 0 && argv[
 // Por defecto fuera del repo: jav_export_html rechaza carpetas ocultas como `.factory/`.
 const OUT = resolve(positional[0] ?? join(tmpdir(), "jav-smoke-out"));
 const PORT = Number(flag("port", "4592"));
-if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 64535 || PORT === 4573 || PORT === 5173) {
-  console.error(`Puerto no válido: ${PORT}. Usa uno libre entre 1024 y 64535 (nunca 4573 ni 5173, los reales de Jav/Vite).`);
-  process.exit(2);
-}
 const DEBUG_PORT = PORT + 1000;
 const STATIC_PORT = PORT + 2000;
+assertSafePorts({ "--port": PORT, "el puerto de depuración de Chrome": DEBUG_PORT, "el servidor estático": STATIC_PORT });
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 mkdirSync(OUT, { recursive: true });
 
@@ -865,7 +863,7 @@ check(!variantsRecursion.ok && variantsRecursion.error === "Un agente lanzado po
 check(JSON.stringify(await rootsOf()) === beforeVariants, "ningún rechazo de variantes ni de pickVariant cambia el documento");
 
 // Servidor con JAV_SPAWN=0: los métodos existen pero se niegan (otro puerto y otros documentos).
-const OFF_PORT = [PORT + 3, PORT + 4].find((p) => p !== 4573 && p !== 5173)!;
+const OFF_PORT = [PORT + 3, PORT + 4].find((p) => unsafePort({ p }) === null)!;
 const OFF_DOCS = join(tmp, "documents-spawn-off");
 mkdirSync(OFF_DOCS);
 children.push(

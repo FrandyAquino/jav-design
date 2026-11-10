@@ -53,7 +53,8 @@ export function richExportDocument(): JavDocument {
   const base = doc.pages[0]!.children;
   const overlap: JavNode[] = [
     { id: "rx-shadow", type: "rect", name: "Sombra encima", x: 150, y: 150, width: 300, height: 120, fill: "#0EA5E9", radius: 16,
-      shadow: [{ x: 40, y: 60, blur: 30, spread: 6, color: "#22C55EAA" }, { x: -30, y: -20, blur: 0, spread: 2, color: "#F43F5E" }] } as JavNode,
+      // Lista de sombras: forma de `PaintProps`, que `NodeProps` aún no declara (ver types.ts).
+      shadow: [{ x: 40, y: 60, blur: 30, spread: 6, color: "#22C55EAA" }, { x: -30, y: -20, blur: 0, spread: 2, color: "#F43F5E" }] } as unknown as JavNode,
     { id: "rx-rot", type: "frame", name: "Girado", x: 300, y: 80, width: 420, height: 160, rotation: 33, flipX: true, fill: "#A855F7CC",
       stroke: { color: "#FDE68A", width: 6, align: "outside" }, children: [
         { id: "rx-rot-text", type: "text", name: "Texto girado", x: 16, y: 16, text: "Giro y volteo · Ñandú", fontSize: 28, fontWeight: 700, color: "#FFFFFF" },

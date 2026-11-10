@@ -12,18 +12,10 @@
  * (`jav.editorPrefs`) y `jav.panels.open` se limpian antes y después.
  */
 import { createHash } from "node:crypto";
+import type { Page } from "./page.ts";
 import { stickyNoteNode } from "../../src/core/library/stickyNote.ts";
 
-export interface WbPage {
-  eval: <T>(expr: string) => Promise<T>;
-  click: (selector: string) => Promise<boolean>;
-  tab: (name: string) => Promise<boolean>;
-  key: (key: string, code?: string, vk?: number) => Promise<void>;
-  keyMod: (key: string, code: string, vk: number, modifiers: number) => Promise<void>;
-  wait: (ms: number) => Promise<void>;
-  reload: () => Promise<void>;
-  send: (method: string, params: Record<string, unknown>) => Promise<unknown>;
-}
+export type WbPage = Page;
 
 export interface WbCtx {
   rpc: <T = unknown>(method: string, params: Record<string, unknown>) => Promise<T>;
@@ -111,7 +103,10 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
   const { rpc, expect, shotAs, notes } = ctx;
   const list = () => rpc<{ active: string; documents: { id: string; name: string }[] }>("listDocuments", {});
   let session: { start: string; created: string[] } | null = null;
-  const press = (p: WbPage, k: keyof typeof KEY) => p.key(...KEY[k]);
+  const press = (p: WbPage, k: keyof typeof KEY) => {
+    const [key, code, vk] = KEY[k];
+    return p.key(key, code, vk);
+  };
 
   // ——— documento ———
   async function createFixture(p: WbPage, name: string, extra: Record<string, unknown>[] = [], prefs?: Record<string, unknown>): Promise<string> {

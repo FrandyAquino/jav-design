@@ -1,3 +1,5 @@
+import type { Page } from "./shots/page.ts";
+import { assertSafePorts } from "./safePorts.ts";
 import { WB_KEEP_FOCUS, statesSprint6Whiteboard } from "./shots/sprint6Whiteboard.ts";
 /**
  * Capturas de la interfaz de Jav Design para revisión de diseño (lo usan los agentes de .claude/agents).
@@ -31,15 +33,9 @@ const flag = (name: string, fallback: string) => {
 };
 
 const PORT = Number(flag("port", "4590"));
-if (!Number.isInteger(PORT) || PORT < 1024 || PORT > 64535) {
-  console.error(`Puerto no válido: ${flag("port", "4590")}. Usa un número entre 1024 y 64535.`);
-  process.exit(2);
-}
-if (PORT === 4573 || PORT === 5173) {
-  console.error(`El puerto ${PORT} es el real de Jav/Vite: las capturas usarían tus documentos reales. Elige otro con --port (por defecto 4590).`);
-  process.exit(2);
-}
 const DEBUG_PORT = PORT + 1000;
+// El servidor, Chrome y el segundo servidor de los estados de Sprint 6 (`shots/sprint6.ts`).
+assertSafePorts({ "--port": PORT, "el puerto de depuración de Chrome": DEBUG_PORT, "el segundo servidor (Sprint 6)": PORT + 2000 });
 const WIDTH = Number(flag("width", "1600"));
 const HEIGHT = Number(flag("height", "1000"));
 const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
@@ -57,26 +53,6 @@ const CLIP = (() => {
 })();
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-type Page = {
-  eval: <T>(expr: string) => Promise<T>;
-  click: (selector: string) => Promise<boolean>;
-  clickText: (text: string) => Promise<boolean>;
-  tab: (name: string) => Promise<boolean>;
-  killServer: () => void;
-  key: (key: string, code?: string, vk?: number) => Promise<void>;
-  /** Tecla con modificadores CDP (1 Alt, 2 Ctrl, 4 Meta, 8 Mayús): `keyMod("a", "KeyA", 65, 4)` es ⌘A. */
-  keyMod: (key: string, code: string, vk: number, modifiers: number) => Promise<void>;
-  /** Cambia el tamaño del viewport emulado (sin argumentos vuelve a --width × --height). */
-  viewport: (width?: number, height?: number) => Promise<void>;
-  /** Mueve el puntero real (CDP) al centro del elemento; devuelve false si no existe. */
-  hover: (selector: string) => Promise<boolean>;
-  /** Mueve el puntero real a unas coordenadas del viewport. */
-  move: (x: number, y: number) => Promise<void>;
-  wait: (ms: number) => Promise<void>;
-  reload: () => Promise<void>;
-  /** Comando CDP crudo (p. ej. Input.dispatchKeyEvent con `commands`). */
-  send: (method: string, params: Record<string, unknown>) => Promise<unknown>;
-};
 
 // ——— Semillas (spec 007) ———
 
@@ -5077,7 +5053,7 @@ const STATES: Record<string, ShotState> = {
       };
       const lines: string[] = [];
       for (const id of [Y, X, B]) {
-        const w = WANT[id]!;
+        const w = WANT[id as keyof typeof WANT]!;
         const html = (await rpc<{ html: string }>("exportHtml", { id })).html;
         const r = await rpc<{ tsx: string; css: string }>("exportReact", { id });
         expect(NAME, html.includes(w.css), `${id}: exportHtml sin «${w.css}»`);
@@ -13314,8 +13290,10 @@ function states025(): Record<string, ShotState> {
         expect(NAME, flat.every((n) => !(n.name ?? "").includes("CANARIO")), "un nombre de capa sale de la página");
       }
       expect(NAME, profiles025().length === 0, `quedan perfiles: ${profiles025().join(", ")}`);
-      expect(NAME, listing() === before, "apareció algo en ~/Downloads");
-      notes[NAME] = `blocked ${res?.blocked}; B: ${b.map((h) => h.path).join(", ") || "nada"}`;
+      // Sin acceso a ~/Downloads la comprobación no prueba nada: se dice en vez de darla por buena.
+      const downloadsChecked = before !== "(sin acceso)";
+      if (downloadsChecked) expect(NAME, listing() === before, "apareció algo en ~/Downloads");
+      notes[NAME] = `blocked ${res?.blocked}; B: ${b.map((h) => h.path).join(", ") || "nada"}${downloadsChecked ? "" : "; ~/Downloads sin acceso: comprobación de descargas omitida"}`;
       await p.move(4, 4);
       await shotAs(p, `${NAME}-done`);
     },
@@ -13723,8 +13701,9 @@ function states031(): Record<string, ShotState> {
           let a: { tsx: string; css: string } | string, b: { tsx: string; css: string } | string;
           try { a = old(raw, id); } catch (e) { a = `error: ${(e as Error).message}`; }
           try { b = exportReact(raw as never, id); } catch (e) { b = `error: ${(e as Error).message}`; }
-          const same = typeof a === "string" || typeof b === "string" ? a === b : a.tsx === b.tsx && a.css === b.css;
-          if (!same) diff.push(id);
+          // Un error en cualquiera de las dos no es «igual»: dos errores iguales no prueban que la salida coincida.
+          if (typeof a === "string" || typeof b === "string") diff.push(`${id} (${typeof b === "string" ? b : a})`);
+          else if (a.tsx !== b.tsx || a.css !== b.css) diff.push(id);
         }
         expect(NAME, ids.length > 0 && diff.length === 0, `React distinto de c0ed5d2 en ${diff.length}/${ids.length}: ${diff.slice(0, 6).join(", ")}`);
         // El servidor exporta lo mismo que el núcleo (primer componente).
@@ -14811,7 +14790,7 @@ process.on("SIGINT", () => process.exit(130));
 process.on("SIGTERM", () => process.exit(143));
 process.on("SIGHUP", () => process.exit(129));
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function until(fn: () => Promise<boolean>, ms: number, what: string) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {

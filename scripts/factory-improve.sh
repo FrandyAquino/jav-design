@@ -80,7 +80,8 @@ rc=0
 # Sin esto, `claude -p` corta a los 10 min a los subagentes que el director deja en segundo plano al cerrar su turno.
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 # JAV_FACTORY_UNATTENDED: el orquestador no abre trabajos desde fuera (issues, Sentry) en esta sesión. El
-# agente no puede quitarla: su Bash solo admite comandos que empiezan por `npx tsx scripts/factory.ts`.
+# agente no puede quitarla: ninguno de sus comandos permitidos (npm, git, ls, ui-shots, factory.ts) cambia el entorno
+# de esta sesión.
 JAV_FACTORY_UNATTENDED=1 claude -p "$PROMPT" "${CONTINUE_ARGS[@]}" \
   --permission-mode acceptEdits \
   "${BUDGET_ARGS[@]}" \
@@ -98,6 +99,8 @@ JAV_FACTORY_UNATTENDED=1 claude -p "$PROMPT" "${CONTINUE_ARGS[@]}" \
     "Bash(npx tsx scripts/factory.ts trust:*)" "Bash(npx tsx scripts/factory.ts grant:*)" \
     "Bash(npx tsx scripts/factory.ts new --from-:*)" \
     "Edit(/$WT/scripts/factory.ts)" "Write(/$WT/scripts/factory.ts)" "Edit(/$WT/scripts/factory/**)" "Write(/$WT/scripts/factory/**)" \
+    "Edit(/$WT/scripts/factory-improve.sh)" "Write(/$WT/scripts/factory-improve.sh)" "Edit(/$WT/scripts/factory-eval.ts)" "Write(/$WT/scripts/factory-eval.ts)" \
+    "Edit(/$WT/scripts/safePorts.ts)" "Write(/$WT/scripts/safePorts.ts)" \
     "Bash(npx tsx scripts/factory.ts approve:*)" \
     "Bash(git push:*)" "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git merge:*)" \
     "Bash(git commit --no-verify:*)" "Bash(git commit -n:*)" "Bash(git add -A:*)" "Bash(git add .:*)" \

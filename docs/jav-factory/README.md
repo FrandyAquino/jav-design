@@ -177,7 +177,8 @@ quien controla tu `PATH` o tu entorno podría poner un `claude` falso en otro si
 falsos de las pruebas solo funciona sobre un repositorio que no es este).
 
 Nada de eso resiste a un atacante que recalcule los hashes. La defensa real son los permisos.
-`scripts/factory-improve.sh` deniega escribir en `.factory/jobs/**` y `scripts/factory*` y ejecutar
+`scripts/factory-improve.sh` deniega escribir en `.factory/jobs/**`, `scripts/factory.ts`, `scripts/factory/**`,
+`scripts/factory-improve.sh`, `scripts/factory-eval.ts` y `scripts/safePorts.ts` (los puertos que las capturas nunca usan), y ejecutar
 `approve`, pero el código que el agente escribe corre con `npm test`/`build` con tu usuario y podría
 saltarse eso. Firmar aprobaciones con un secreto fuera del alcance de los agentes (Keychain con presencia
 de usuario) y quitar `Bash` a los revisores quedan pendientes.
