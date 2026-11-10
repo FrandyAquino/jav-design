@@ -67,7 +67,6 @@ const assetSettings = await createLiveAssetSettings({
 });
 scrubSecretEnv(process.env);
 
-// ── Servicios ─────────────────────────────────────────────────────────
 // Sprint 7 · sesión IDE: la extensión fija una carpeta privada y duradera por documento para el historial (fuera de
 // su carpeta temporal) y el `.jav` de la sesión es una copia del archivo del usuario. Sin `JAV_IDE_DOC`, nada cambia.
 const IDE_HISTORY = process.env.JAV_IDE_DOC && isAbsolute(process.env.JAV_IDE_HISTORY_DIR ?? "") ? process.env.JAV_IDE_HISTORY_DIR : undefined;
@@ -242,7 +241,6 @@ const documents = createDocumentRpc({ store, exclusive: docLocks, inUse: busyOf 
 const versions = createVersionsRpc({ store, exclusive: docLocks, inUse: busyOf });
 const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc });
 
-// ── Eventos que se difunden a los editores ───────────────────────────
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
 // Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
@@ -261,7 +259,6 @@ store.on("change", (id: string, doc: { library?: { id?: unknown } } | undefined)
 // Borrar una librería publicada también avisa: sus consumidores vuelven a pedir el estado (quedará «no encontrada»).
 store.on("removed", (id: string, doc: { library?: { id?: unknown } } | undefined) => libraryChanges.change(id, doc));
 
-// ── HTTP + WebSocket ──────────────────────────────────────────────────
 const server = createServer(
   createHttpHandler({
     access,

@@ -118,7 +118,6 @@ export function disallowedVectorKeys(type: NodeType | string, props: object): st
   return Object.entries(props).filter(([key, value]) => keyProblem(type, key, value) !== null).map(([key]) => key);
 }
 
-/** Puntos de todos los subtrayectos. */
 export const pathPointTotal = (paths: readonly SubPath[]): number =>
   paths.reduce((sum, sub) => sum + (Array.isArray(sub?.points) ? sub.points.length : 0), 0);
 

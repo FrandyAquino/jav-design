@@ -63,7 +63,6 @@ export interface ScreenshotRequest {
   /** Documento en el que el servidor resolvió `id`/`page`; el editor rechaza la captura si tiene otro abierto. */
   docId: string;
   id?: string;
-  /** Id de página (siempre presente). */
   page: string;
   scale: number;
   context: number;
@@ -250,8 +249,6 @@ function variablesPatchOf(p: Params): VariablesPatch | null {
 /** Ejes de tema tal como los ven los agentes. */
 const themesOf = (doc: JavDocument) =>
   (doc.themes ?? []).map((a) => ({ id: a.id, name: a.name, modes: a.modes.map((m) => ({ id: m.id, name: m.name })) }));
-
-// ── Fuentes ────────────────────────────────────────────────────────────
 
 /** Fuentes propias agrupadas por familia, como las ven los agentes: nunca con `data`. */
 function ownFonts(doc: JavDocument): { family: string; weights: number[]; italic: boolean }[] {

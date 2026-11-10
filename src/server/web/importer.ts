@@ -268,7 +268,6 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       const userAgent = webUserAgent(device.ua, chromeVersion);
       await send("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: "es-ES,es;q=0.9,en;q=0.8" }, sessionId);
 
-      // ── Red ────────────────────────────────────────────────────────────────────────────────────
       const page: PageState = { origin: null, redirects: 0 };
       const fetcher = createFetcher({ policy: session, budget: createFetchBudget(), userAgent, signal: ctrl.signal });
       const imageCache = new Map<string, CapturedImage>();
@@ -359,7 +358,6 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       });
       await send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] }, sessionId);
 
-      // ── Navegación ─────────────────────────────────────────────────────────────────────────────
       step("load");
       let loaded!: () => void;
       const loadFired = new Promise<void>((r) => (loaded = r));
@@ -373,7 +371,6 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       if (str(nav.errorText) || page.origin === null) throw docError ?? err("refused", "no responde nada en esa dirección (¿está arrancado tu servidor?)");
       await within(loadFired, Math.max(1, limits.navMs - (Date.now() - navStart)), navTimeout);
 
-      // ── Espera ─────────────────────────────────────────────────────────────────────────────────
       step("settle");
       const world = await send("Page.createIsolatedWorld", { frameId: mainFrameId, worldName: "jav-import", grantUniveralAccess: false }, sessionId);
       const contextId = typeof world.executionContextId === "number" ? world.executionContextId : 0;
@@ -411,7 +408,6 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
         if (probe === "empty") throw err("selectorEmpty", `el elemento «${shownSelector}» no se ve (mide 0 × 0)`);
       }
 
-      // ── Extracción ─────────────────────────────────────────────────────────────────────────────
       step("extract");
       frozen = true;
       const value = await evaluate(extractExpression(selector), limits.extractMs);

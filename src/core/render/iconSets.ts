@@ -105,8 +105,6 @@ export interface IconCatalog {
   search(query: string, limit: number): { names: string[]; total: number };
 }
 
-// ---------- Normalización de nombres ----------
-
 /** "arrow-right", "arrowRight", "Arrow_Right" → "ArrowRight" (la regla histórica de Lucide). */
 export function toPascal(name: string): string {
   return name
@@ -184,8 +182,6 @@ function searchNames(names: readonly string[], query: string, limit: number): { 
   const all = [...exact, ...prefix, ...contains];
   return { names: all.slice(0, max), total: all.length };
 }
-
-// ---------- Catálogos ----------
 
 function lucideCatalog(): IconCatalog {
   const set = new Set(LUCIDE_ICONS);
@@ -285,8 +281,6 @@ export function iconCatalogIfLoaded(set: IconSetId): IconCatalog | null {
 export async function ensureIconCatalogs(): Promise<void> {
   await Promise.all(ICON_SETS.map((s) => loadIconCatalog(s)));
 }
-
-// ---------- Glifos ----------
 
 /** Índice del fragmento que contiene `name` (último `first` ≤ name, con `<` de JS); -1 si va antes del primero. */
 export function shardIndexOf(first: readonly string[], name: string): number {

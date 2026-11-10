@@ -43,7 +43,6 @@ assertSafePorts({ "--port": PORT, "el puerto de depuración de Chrome": DEBUG_PO
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 mkdirSync(OUT, { recursive: true });
 
-// ---------- Comprobaciones ----------
 const failures: string[] = [];
 function check(ok: unknown, what: string, detail?: unknown) {
   if (ok) console.log(`  ✓ ${what}`);
@@ -53,7 +52,6 @@ function check(ok: unknown, what: string, detail?: unknown) {
   }
 }
 
-// ---------- Procesos y limpieza ----------
 const children: ChildProcess[] = [];
 let staticServer: Server | undefined;
 const tmp = mkdtempSync(join(process.env.JAV_SMOKE_TMP ?? tmpdir(), "jav-smoke-"));

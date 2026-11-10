@@ -23,7 +23,6 @@ export interface EmptyContext {
   frame?: boolean;
   /** `many`: nº de capas; `unsent`: nº de capas sin enviar; `page`: nº de elementos de la página. */
   count?: number;
-  /** Nombre de la página activa. */
   page?: string;
   /** Elementos raíz de la página activa. */
   elements?: number;

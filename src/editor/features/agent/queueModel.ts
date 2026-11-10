@@ -18,12 +18,10 @@ export const QUEUE_TEXT = {
   pausedRunning: "Cola en pausa: ya hay 6 agentes trabajando",
 } as const;
 
-/** Atajo de interrumpir según la plataforma. */
 export const interruptKeys = (mac: boolean) => (mac ? "⌘↵" : "Ctrl+↵");
 
 export interface QueueRow {
   id: string;
-  /** 1, 2… */
   index: number;
   /** Una línea (saltos y espacios colapsados); la fila la trunca. */
   text: string;
@@ -83,13 +81,10 @@ export function takeBack(item: Pick<QueuedMessage, "text" | "skill">): { text: s
   return { text: item.text, skill: isSkillName(item.skill) ? item.skill : null };
 }
 
-/* ───────────── Botón Enviar ───────────── */
-
 export interface SendInput {
   connected: boolean;
   /** El proveedor del hilo está instalado. */
   available: boolean;
-  /** Alguna imagen de la bandeja sigue subiendo. */
   uploading: boolean;
   /** Captura de la selección en curso (D6). */
   capturing: boolean;
@@ -97,9 +92,7 @@ export interface SendInput {
   running: boolean;
   text: string;
   skill?: string | null;
-  /** Imágenes en la bandeja. */
   images: number;
-  /** Mensajes ya en cola del hilo. */
   queued: number;
   /** El servidor está deteniendo al agente (interrumpir en curso). */
   stopping?: boolean;
@@ -130,8 +123,6 @@ export function sendState(s: SendInput): SendState {
   if (s.running && s.queued >= MAX_QUEUE) return off(QUEUE_TEXT.full);
   return { enabled: true, mode, tip: s.running ? QUEUE_TEXT.queue : "Enviar", key: "↵", busy: false };
 }
-
-/* ───────────── Teclado ───────────── */
 
 export type ComposerKeyAction = "send" | "queue" | "interrupt" | null;
 

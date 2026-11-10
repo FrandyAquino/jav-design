@@ -256,7 +256,6 @@ export function setRowStyle(draft: LaunchDraft, index: number, style: string): L
   return { ...draft, rows };
 }
 
-/** Switch «Que el Crítico puntúe al terminar». */
 export const setJudge = (draft: LaunchDraft, judge: boolean): LaunchDraft => (draft.judge === judge ? draft : { ...draft, judge });
 
 /** Estilo aplicado al documento (cambia si la persona aplica otro con el lanzador abierto). No toca las filas. */
@@ -291,14 +290,11 @@ export const AXIS_OPTIONS: { value: VariantAxis; label: string }[] = [
   { value: "style", label: "Estilo" },
 ];
 
-/** Opciones del `SelectInput` de estilo: los 11 estilos por nombre. */
 export const STYLE_OPTIONS: { value: string; label: string }[] = STYLES.map((s) => ({ value: s.id, label: s.name }));
 
-/** Placeholder del campo «Dirección»: la dirección por defecto de esa fila. */
 export const directionPlaceholder = (index: number) => layoutDirection(index);
 /** `aria-label` del campo «Dirección». */
 export const directionAriaLabel = (index: number) => `Dirección de la variante ${index + 1}`;
-/** `label` del `SelectInput` de estilo. */
 export const styleAriaLabel = (index: number) => `Estilo de la variante ${index + 1}`;
 
 export const JUDGE_LABEL = "Que el Crítico puntúe al terminar";
@@ -313,12 +309,9 @@ export function setRowModel(draft: LaunchDraft, index: number, provider: AgentPr
   return { ...draft, rows };
 }
 
-// ── Destino («Dónde») ────────────────────────────────────────────────
-
 export type TargetValue = "sections" | ScreenPreset;
 
 export interface TargetOption {
-  /** Valor del `SelectInput`. */
   value: TargetValue;
   label: string;
   target: LaunchTarget;
@@ -326,7 +319,6 @@ export interface TargetOption {
 
 const PRESET_ORDER: ScreenPreset[] = ["desktop", "tablet", "mobile"];
 
-/** «Pantallas nuevas · Escritorio 1440». */
 export const screenLabel = (preset: ScreenPreset) => `Pantallas nuevas · ${SCREEN_PRESETS[preset].label} ${SCREEN_PRESETS[preset].width}`;
 
 /**
@@ -353,8 +345,6 @@ export function setTarget(draft: LaunchDraft, value: TargetValue): LaunchDraft {
   if (value === "sections") return { ...draft, where: "sections" };
   return { ...draft, preset: value, where: "screens" };
 }
-
-// ── Textos ───────────────────────────────────────────────────────────
 
 export const MODE_OPTIONS: { value: GroupMode; label: string }[] = [
   { value: "split", label: MODE_LABEL.split },
@@ -384,11 +374,9 @@ export const taskPlaceholder = (mode: GroupMode) =>
 // Cortos: el campo es estrecho a 320 px de panel y «Parte 3: p. ej. Preguntas frecuentes» se cortaba.
 const PART_EXAMPLES = ["Cabecera", "Precios", "FAQ", "Reseñas", "Contacto", "Pie"];
 
-/** Placeholder del campo «Parte»: «Parte 1: p. ej. Cabecera». */
 export const partPlaceholder = (index: number) => `Parte ${index + 1}: p. ej. ${PART_EXAMPLES[index] ?? PART_EXAMPLES[0]}`;
 /** `aria-label` del campo «Parte». */
 export const partAriaLabel = (index: number) => `Parte del agente ${index + 1}`;
-/** Etiqueta de la fila en Lado a lado. */
 export const agentRowLabel = (index: number) => `Agente ${index + 1}`;
 
 const agents = (n: number) => `${n} ${n === 1 ? "agente" : "agentes"}`;
@@ -408,17 +396,13 @@ export function rowColors(threads: Record<string, ChatThread> | readonly ChatThr
   return pickColorSlots(runningGroupColors(threads), n);
 }
 
-// ── ¿Se puede lanzar? ────────────────────────────────────────────────
-
 export interface LaunchContext {
   connected: boolean;
-  /** Hay imágenes subiendo. */
   uploading: boolean;
   /** Entre `agent:launch` y `agent:launched` / `agent:error`. */
   launching?: boolean;
   /** Texto del área (el encargo común). */
   task: string;
-  /** Permisos de la píldora Permisos. */
   permissions: Pick<AgentPermissions, "level">;
   available: Partial<Record<AgentProvider, boolean>>;
   /** Hilos de grupo trabajando ahora (`runningGroupCount`). */
@@ -461,8 +445,6 @@ export function launchBlocker(draft: LaunchDraft, ctx: LaunchContext): string | 
   }
   return null;
 }
-
-// ── Lo que se envía ──────────────────────────────────────────────────
 
 export interface ToLaunchSpecInput {
   task: string;

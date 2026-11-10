@@ -15,15 +15,12 @@ export interface ComponentChoice {
   page: string;
 }
 
-/** Fila de un slot de una instancia («Cuerpo · Vacío · Insertar»). */
 export interface SlotRow {
-  /** Id del slot en el componente. */
   slotId: string;
   /** Destino de los lotes: «instancia/slot». */
   ref: string;
   name: string;
   count: number;
-  /** «Vacío», «1 capa», «3 capas». */
   status: string;
   suggested: ComponentChoice[];
   all: ComponentChoice[];
@@ -33,14 +30,12 @@ export interface SlotRow {
 
 export interface OrphanRow {
   ids: string[];
-  /** «3 capas fuera de slot». */
   label: string;
 }
 
 export interface SuggestedRow {
   id: string;
   name: string;
-  /** El componente ya no existe en el documento. */
   missing: boolean;
 }
 
@@ -49,7 +44,6 @@ export type SlotSectionModel =
   | {
       kind: "slot";
       title: "Slot";
-      /** Id del frame slot. */
       id: string;
       note: string;
       suggested: SuggestedRow[];
@@ -68,12 +62,10 @@ export const NO_COMPONENTS = "No hay componentes en el documento";
 export const NO_MORE_COMPONENTS = "No hay más componentes en el documento";
 export const MAX_SUGGESTED_TIP = `Máximo ${MAX_SLOT_SUGGESTED} sugeridos`;
 
-/** «1 capa» / «3 capas». */
 export function layersLabel(n: number): string {
   return n === 1 ? "1 capa" : `${n} capas`;
 }
 
-/** Estado de una fila: «Vacío», «1 capa», «3 capas». */
 export function slotStatus(n: number): string {
   return n === 0 ? "Vacío" : layersLabel(n);
 }
@@ -172,7 +164,6 @@ export function slotSectionModel(doc: JavDocument, id: string): SlotSectionModel
   };
 }
 
-/** Sugeridos tras quitar `compId`. */
 export function withoutSuggested(current: readonly string[], compId: string): string[] {
   return current.filter((id) => id !== compId);
 }

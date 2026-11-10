@@ -55,7 +55,6 @@ export function javName(fileName: string): string {
   return name || FALLBACK_NAME;
 }
 
-/** Nombre del archivo tal como se muestra en los avisos. */
 const shownFile = (fileName: string): string => oneLine(fileName) || "sin nombre";
 
 /** Separa por cabecera (como `splitSvgFiles`); usa `FileLike` de importFiles.ts. */
@@ -148,7 +147,6 @@ export function ignoredMessage(count: number): string {
     : `Se ignoraron ${count} archivos que no son .jav. Suéltalos por separado.`;
 }
 
-/** Texto del aviso de progreso. */
 export function progressMessage(index: number, total: number, fileName: string): string {
   const name = `«${shownFile(fileName)}»`;
   return total > 1 ? `Importando ${index + 1} de ${total}: ${name}…` : `Importando ${name}…`;
@@ -224,7 +222,6 @@ export async function importJavFiles(files: readonly File[], source: "menu" | "d
   if (failed) showError(failed);
 }
 
-/** Aviso de «Se ignoró N archivos…» al soltar `.jav` junto con otros archivos. */
 export function showIgnored(count: number): void {
   if (count > 0) pushToast({ message: ignoredMessage(count), tone: "info", actions: [], duration: 6000, group: IGNORED_TOAST_GROUP });
 }

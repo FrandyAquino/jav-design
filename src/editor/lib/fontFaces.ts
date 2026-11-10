@@ -4,7 +4,6 @@ import { isSafeFont } from "../../core/model/safe.ts";
 import type { DocumentFont, FontFormat, JavDocument, JavNode } from "../../core/model/types.ts";
 import { DEFAULT_FONT } from "../../core/render/style.ts";
 
-/** Palabra clave de `format()` en `src` de `@font-face`. */
 const CSS_FORMAT: Record<FontFormat, string> = { ttf: "truetype", otf: "opentype", woff: "woff", woff2: "woff2" };
 const MIME: Record<FontFormat, string> = { ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2" };
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -37,7 +36,6 @@ export function documentFontFaceCss(fonts: Readonly<Record<string, DocumentFont>
   return rules.join("\n");
 }
 
-/** Familias con algún archivo propio en el documento. */
 export function documentFamilies(doc: Pick<JavDocument, "fonts">): string[] {
   const out: string[] = [];
   for (const f of Object.values(doc.fonts ?? {})) if (plainFamily(f.family) && !out.some((x) => sameFamily(x, f.family))) out.push(f.family);

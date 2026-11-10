@@ -151,7 +151,6 @@ export function enterCrop(id?: string): boolean {
   return true;
 }
 
-/** Quita la vista previa local y sale del modo. */
 function leave(message: string): void {
   const s = useEditor.getState();
   if (!s.crop) return;
@@ -200,7 +199,6 @@ export function applyCrop(): boolean {
 const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
 const boxesEqual = (a: Box, b: Box) => near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
 
-/** Descarta el recorte y sale del modo; no envía nada. */
 export function cancelCrop(): void {
   leave(CROP_NOTICE.cancelled);
 }

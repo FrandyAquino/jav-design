@@ -48,9 +48,7 @@ export interface AgentNotice {
   toastGroup: string;
 }
 
-/** Duración del aviso en la app. */
 export const NOTICE_DURATION = 6000;
-/** Largo máximo del título de la conversación en el aviso. */
 export const NOTICE_TITLE_MAX = 40;
 
 /** Estados de cierre que no merecen aviso: lo paró la persona o se cortó para seguir con otro mensaje. */
@@ -180,8 +178,6 @@ export function deliveryFor(notice: Pick<AgentNotice, "threadIds">, screen: Scre
     system: (screen.hidden || !screen.focused) && opts.permission === "granted",
   };
 }
-
-/* ───────────── Campana de la cabecera ───────────── */
 
 export interface BellView {
   pressed: boolean;

@@ -7,7 +7,6 @@ export function rotationOf(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? normalizeRotation(value) : 0;
 }
 
-/** «0°», «45°», «-12.5°». */
 export function formatRotation(deg: number | undefined): string {
   return `${rotationOf(deg)}°`;
 }

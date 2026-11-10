@@ -54,7 +54,6 @@ export function placeAt(draft: PenDraft, world: Vec, shift: boolean): Vec {
   return shift && last ? snap45(last, world) : { x: world.x, y: world.y };
 }
 
-/** Clic con la Pluma: añade un punto esquina al final. */
 export function addPoint(draft: PenDraft, world: Vec, shift: boolean): PenDraft {
   const p = placeAt(draft, world, shift);
   return { points: [...draft.points, { x: p.x, y: p.y }] };

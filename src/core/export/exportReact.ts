@@ -64,8 +64,6 @@ export interface ReactExport {
 
 type Context = ParentLayout | "standalone";
 
-// ── Tokens ─────────────────────────────────────────────────────────────
-
 const slug = (name: string) => name.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
 
 type TokenKind = "color" | "radius" | "spacing" | "fontSize" | "fontWeight" | "lineHeight" | "letterSpacing" | "raw";
@@ -250,8 +248,6 @@ function crossAxisRules(doc: JavDocument, axes: ThemeAxis[], axis: ThemeAxis, mo
 }
 
 const attrSelector = (axis: string, mode: string) => `[data-theme-${axis}="${mode}"]`;
-
-// ── Fuentes ────────────────────────────────────────────────────────────
 
 /** Slugs que ya son utilidades `font-*` de Tailwind (familias y pesos por defecto). */
 const RESERVED_FONT_SLUGS = new Set(["sans", "serif", "mono", "thin", "extralight", "light", "normal", "medium", "semibold", "bold", "extrabold", "black"]);

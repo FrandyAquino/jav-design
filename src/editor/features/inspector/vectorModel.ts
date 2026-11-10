@@ -62,7 +62,6 @@ export const hasRadius = (type: string) => type === "polygon" || type === "star"
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** «2 subtrayectos · 14 puntos»; sin puntos, «Sin puntos». */
 export function pathSummary(paths: readonly SubPath[] | undefined): string {
   const subs = (paths ?? []).filter((p) => Array.isArray(p?.points) && p.points.length > 0);
   if (subs.length === 0) return VECTOR_COPY.empty;
@@ -74,7 +73,6 @@ export function pathSummary(paths: readonly SubPath[] | undefined): string {
 export const hasOpenSubpath = (paths: readonly SubPath[] | undefined): boolean =>
   (paths ?? []).some((p) => Array.isArray(p?.points) && p.points.length > 0 && p.closed !== true);
 
-/** Lados (polígono) o puntas (estrella) efectivos. */
 export const pointCountOf = (node: Pick<JavNode, "type" | "pointCount">): number =>
   node.pointCount ?? (node.type === "star" ? DEFAULT_STAR_POINTS : DEFAULT_POLYGON_POINTS);
 

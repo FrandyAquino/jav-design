@@ -140,8 +140,6 @@ const MAX_NAME = 60;
 const HOUR_MS = 60 * 60_000;
 const ALIAS = "asset";
 
-// ── Errores ──────────────────────────────────────────────────────────────────────────────────
-
 const forbidden = (message: string) => new AssetError("forbidden", message);
 
 /** Lo que no es del catálogo se convierte en `provider`: nunca sale un texto de un tercero. */
@@ -156,8 +154,6 @@ export function assetDoneOf(e: unknown): AssetDone {
   if (e instanceof AssetError) return { ok: false, error: e.message, code: e.code };
   return { ok: false, error: e instanceof Error ? e.message : String(e) };
 }
-
-// ── Parámetros ───────────────────────────────────────────────────────────────────────────────
 
 function nodeIdParam(v: unknown, name: string): string | null {
   if (v === undefined || v === null || v === "") return null;
@@ -193,8 +189,6 @@ function pageParam(v: unknown): number {
 
 const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 
-// ── Bytes ────────────────────────────────────────────────────────────────────────────────────
-
 function decodeBase64(text: unknown, maxBytes: number): Uint8Array {
   if (typeof text !== "string" || !text || text.length > Math.ceil((maxBytes * 4) / 3) + 4 || !BASE64.test(text)) throw new AssetError("badImage");
   return new Uint8Array(Buffer.from(text, "base64"));
@@ -212,8 +206,6 @@ function checkRaster(bytes: Uint8Array, maxBytes: number): { width: number; heig
   }
   return info;
 }
-
-// ── Documento ────────────────────────────────────────────────────────────────────────────────
 
 interface Placement {
   pageId: string;
@@ -301,8 +293,6 @@ function cleanVectorNode(raw: unknown, place: { name: string; width: number; hei
 
 /** Campos de colocación del original que conserva el vector (mismo sitio, D10). */
 const PLACEMENT_KEYS = ["x", "y", "rotation", "flipX", "flipY", "absolute", "constraintX", "constraintY", "opacity", "visible", "width", "height", "minWidth", "maxWidth", "minHeight", "maxHeight", "locked", "slotOf", "bind", "theme"] as const;
-
-// ── RPC ──────────────────────────────────────────────────────────────────────────────────────
 
 export function createAssetsRpc(d: AssetsRpcDeps) {
   const { providers, jobs, runner } = d;
@@ -484,8 +474,6 @@ export function createAssetsRpc(d: AssetsRpcDeps) {
     checkRaster(bytes, ASSET_LIMITS.imageBytes);
     return bytes;
   }
-
-  // ── Métodos ────────────────────────────────────────────────────────────────────────────────
 
   async function generateImage(i: AssetCaller & { prompt: unknown; provider?: unknown; size?: unknown; parentId?: unknown; replaceId?: unknown; x?: unknown; y?: unknown; docId?: unknown }): Promise<AssetResult> {
     guard("image", i);

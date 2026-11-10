@@ -18,9 +18,6 @@
  * Nombres de campo «(a verificar)» contra un `.fig` real: ver la tabla «Hechos» de la spec.
  */
 
-// ---------------------------------------------------------------------------
-// Valores de Kiwi
-
 export type KiwiValue = null | boolean | number | string | Uint8Array | KiwiValue[] | { [key: string]: KiwiValue };
 export type KiwiRecord = { [key: string]: KiwiValue };
 
@@ -80,7 +77,6 @@ export function arr(v: unknown, max: number = FIG_READ_LIMITS.maxList): KiwiValu
   return Array.isArray(v) ? (v.length > max ? v.slice(0, max) : v) : undefined;
 }
 
-/** Bytes (`Uint8Array`) o `undefined`. */
 export function bytes(v: unknown): Uint8Array | undefined {
   return v instanceof Uint8Array ? v : undefined;
 }
@@ -96,9 +92,6 @@ export function hashHex(v: unknown): string | null {
   }
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Tipos del mensaje
 
 export interface FigGuid {
   sessionID: number;
@@ -270,9 +263,6 @@ export interface FigMessage {
   /** `NodeChange` descartados por ilegibles (sin guid o sin type). Aviso «N capas ilegibles se omitieron». */
   unreadable: number;
 }
-
-// ---------------------------------------------------------------------------
-// Lectores de estructuras
 
 export const figKey = (g: FigGuid) => `${g.sessionID}:${g.localID}`;
 
@@ -516,9 +506,6 @@ export function toFigMessage(value: KiwiValue, opts: { maxNodeChanges?: number }
   if (Array.isArray(blobs)) for (const b of blobs) out.blobs.push(bytes(field(b, "bytes")) ?? new Uint8Array(0));
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Avisos
 
 export type WarningKey =
   | "multiStyleText" | "fontSubstituted" | "imageMissing" | "imageBudget" | "instanceDetached" | "instanceEmpty"

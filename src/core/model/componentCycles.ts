@@ -81,7 +81,6 @@ export function componentCycles(pages: readonly JavPage[]): ComponentCycle[] {
   return cycles;
 }
 
-/** Mensaje de error de un ciclo. */
 export function componentCycleMessage(c: ComponentCycle): string {
   const chain = [...c.path, c.ref].map((id) => `"${id}"`).join(" → ");
   return `la instancia "${c.instanceId}" (de "${c.ref}", dentro de "${c.component}") forma un ciclo de componentes ${chain}: un componente no puede contener instancias de sí mismo, ni directamente ni a través de otros`;

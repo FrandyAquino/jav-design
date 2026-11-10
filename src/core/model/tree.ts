@@ -5,7 +5,6 @@ export interface Located {
   parent: JavNode | null;
   siblings: JavNode[];
   index: number;
-  /** Página donde está el nodo. */
   page: JavPage;
 }
 

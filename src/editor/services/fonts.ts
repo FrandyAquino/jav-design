@@ -54,8 +54,6 @@ function loadCatalog(): Promise<Catalog> {
   return catalogLoading;
 }
 
-// ── Reintentos sin conexión ─────────────────────────────────────────────────
-
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let onlineBound = false;
 
@@ -72,8 +70,6 @@ function scheduleRetry() {
   }
   if (retryTimer === null) retryTimer = setTimeout(retryOffline, RETRY_MS);
 }
-
-// ── Hojas de Google ─────────────────────────────────────────────────────────
 
 function styleFor(attr: string, slug: string): HTMLStyleElement | null {
   return document.head.querySelector<HTMLStyleElement>(`style[${attr}="${slug}"]`);
@@ -178,8 +174,6 @@ export function ensurePreview(slug: string): Promise<boolean> {
   return p;
 }
 
-// ── Documento ───────────────────────────────────────────────────────────────
-
 let lastFonts: JavDocument["fonts"] | null = null;
 let lastDoc: JavDocument | null = null;
 
@@ -232,8 +226,6 @@ export function syncDocumentFonts(doc: JavDocument): void {
   );
 }
 
-// ── Estado para el Inspector ────────────────────────────────────────────────
-
 const sameFamily = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function statusOf(doc: JavDocument | null, family: string | undefined): FontStatus {
@@ -280,8 +272,6 @@ export function useFontStatus(family: string | undefined): FontStatus {
     (): FontStatus => "default",
   );
 }
-
-// ── Capturas ────────────────────────────────────────────────────────────────
 
 const delay = (ms: number) => new Promise<"timeout">((r) => setTimeout(() => r("timeout"), Math.max(0, ms)));
 

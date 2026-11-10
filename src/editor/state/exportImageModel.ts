@@ -28,7 +28,6 @@ export function exportPatch(current: ExportSetting, change: Partial<ExportSettin
 /** Formato que se pide a la captura: PDF es un JPEG envuelto. */
 export const captureFormat = (format: ExportFormat): RasterFormat => (format === "pdf" ? "jpeg" : format);
 
-/** «PNG 2×». */
 export const exportLabel = (s: ExportSetting) => `${FORMAT_LABEL[s.format]} ${s.scale}×`;
 
 /** Tamaño de la página PDF en px CSS a partir de la captura (la imagen va a `scale`× de resolución). */
@@ -40,7 +39,6 @@ export function pdfPageSize(shot: { width: number; height: number; scale: number
 /** ¿La captura salió a menos escala que la pedida (tope de 4000 px por lado)? */
 export const scaleReduced = (requested: number, actual: number) => actual < requested - 1e-6;
 
-/** Aviso cuando se redujo la escala. */
 export function reducedMessage(fileName: string, actual: number): string {
   const s = (Math.round(actual * 100) / 100).toLocaleString("es-ES");
   return `«${fileName}» salió a ${s}×: ninguna imagen pasa de 4000 px por lado`;
@@ -69,7 +67,6 @@ export function selectionExportDetail(doc: JavDocument | null, selection: readon
 /* ── Presentación en PDF (spec 029 · D4) ── */
 
 
-/** Escala de captura de cada diapositiva. */
 export const SLIDE_SCALE = 2;
 
 /** Error si hay demasiadas diapositivas para un PDF; `null` si cabe. */

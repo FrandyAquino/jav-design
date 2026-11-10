@@ -21,8 +21,6 @@ import { SlashMenu } from "./SlashMenu.tsx";
 import { hasSendableContent, removeSkillLabel, skillChipLabel } from "./slashModel.ts";
 import { useComposerSend, useSlashMenu } from "./useComposerSend.ts";
 
-// ── Compositor ────────────────────────────────────────────────────────
-
 export { MENU_ITEM } from "./ComposerPlusMenu.tsx";
 
 export function Composer({

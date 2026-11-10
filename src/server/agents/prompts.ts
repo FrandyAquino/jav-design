@@ -244,7 +244,6 @@ function variantBrief({ zone, peers, size, variant }: Required<Pick<GroupBriefIn
 }
 
 export interface JudgeBriefInput {
-  /** Origen de las variantes. */
   sourceId: string;
   sourceName: string;
   /** Variantes terminadas que entran en la comparación, en orden de `index`. */

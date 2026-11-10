@@ -88,8 +88,6 @@ export function systemLookup(): LookupEnv {
   return { platform: process.platform, env: process.env, home: homedir(), isFile: isRegularFile };
 }
 
-// ── Atajos de npm (`.cmd`) ───────────────────────────────────────────
-
 /**
  * Script al que llama un atajo `.cmd` de npm/cmd-shim (`"%dp0%\node_modules\…\cli.js" %*` o, en los antiguos,
  * `"%~dp0\…" %*`), relativo a la carpeta del atajo. `null` si el texto no tiene esa forma o la ruta trae variables,
@@ -175,8 +173,6 @@ export function systemLaunchEnv(lookup: LookupEnv = systemLookup()): LaunchEnv {
     findNode: () => findExecutable("node", lookup),
   };
 }
-
-// ── Lanzar y parar ───────────────────────────────────────────────────
 
 /**
  * Opciones de `spawn` por plataforma: en POSIX, grupo propio (`detached`) para poder matar al agente y a sus hijos

@@ -247,7 +247,6 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
   const activeInfo = (p: S7Page) => p.eval<{ label: string; tag: string; inside: string }>(`(() => { const a = document.activeElement; return { label: (a?.getAttribute?.("aria-label") || a?.textContent?.trim() || a?.tagName || "").slice(0, 60), tag: a?.tagName ?? "", inside: a?.closest?.("[data-jav-history-dialog]") ? "history" : a?.closest?.("[data-jav-share-dialog]") ? "share" : a?.closest?.('[role="dialog"]') ? "dialog" : "" }; })()`);
   const noErrors = (p: S7Page, scope: string) => p.eval<string>(`${q(scope)}?.querySelector("[role='status']")?.textContent?.trim() ?? ""`);
 
-  // ——— ciclo de vida del documento de prueba ———
   async function createFixture(p: S7Page, name: string, title = "Version inicial", font = "Roboto"): Promise<string> {
     for (let i = 0; i < 3; i++) await press(p, Esc);
     await p.eval(`(localStorage.removeItem(${fmt(PREFS_KEY)}), true)`);
@@ -320,7 +319,6 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
   };
   const st = (about: string, body: (p: S7Page) => Promise<void>, timeout = 120_000): S7State => ({ about, timeout, run: guard(body), after: cleanup });
 
-  // ——— Historial y versiones ———
   const openHistory = async (p: S7Page) => {
     await rclick(p, q('header button[aria-label="Historial y versiones"]'), "el botón «Historial y versiones»");
     await until(p, q(HIST), 4000, "el diálogo de historial");
@@ -542,7 +540,6 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
   states["s7-history-light"] = themed("History", q(HIST), openHistory, "light");
   states["s7-history-reduced"] = themed("History", q(HIST), openHistory, "reduced");
 
-  // ——— Snapshots compartidos ———
   const openShare = async (p: S7Page) => {
     await rclick(p, q('header button[aria-label="Compartir snapshot"]'), "el botón «Compartir snapshot»");
     await until(p, q(SHARE), 4000, "el diálogo de snapshots");
@@ -817,7 +814,6 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
   states["s7-share-light"] = themed("Share", q(SHARE), openShare, "light");
   states["s7-share-reduced"] = themed("Share", q(SHARE), openShare, "reduced");
 
-  // ——— Proveedores por API ———
   const privateFile = () => join(ctx.privateDir(), "agent-providers.json");
   const API = `[role="dialog"][aria-labelledby]`;
   const apiDialog = `[...document.querySelectorAll('[role="dialog"]')].find((d) => /proveedores/i.test(d.textContent) && d.querySelector('button[aria-label="Cerrar"]') && !d.hasAttribute("data-jav-history-dialog") && !d.hasAttribute("data-jav-share-dialog"))`;

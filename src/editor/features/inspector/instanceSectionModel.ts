@@ -53,7 +53,6 @@ export type PropRow =
     })
   | (PropRowBase & {
       kind: "swap";
-      /** Id del componente que pinta. */
       value: string;
       default: string;
       /** Nombre del componente que pinta (o «Componente eliminado»). */

@@ -40,7 +40,6 @@ export function criticTurnPrompt(ctx: AgentContext, plan: ReviewPlan, summary: s
     .join("\n");
 }
 
-/** Turno de corrección del diseñador con la crítica recibida. */
 export function fixTurnPrompt(critique: string): string {
   return [
     "El Crítico revisó tu trabajo y encontró esto:",
@@ -50,7 +49,6 @@ export function fixTurnPrompt(critique: string): string {
   ].join("\n\n");
 }
 
-/** Turno que ejecuta un plan aprobado. */
 export function approvedPlanPrompt(note: string): string {
   return [
     "El usuario aprobó tu plan" + (note ? ` con este comentario: «${note}»` : "") + ".",

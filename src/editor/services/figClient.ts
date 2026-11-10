@@ -96,7 +96,6 @@ export interface ConvertedFigPaste {
   nodes: number;
 }
 
-/** `text/html` de Figma → un `NodeInput` sin ids, con su esquina en `at`. */
 export async function convertFigPaste(html: string, at: { x: number; y: number }, timeoutMs = FIG_WORKER_TIMEOUT_MS): Promise<ConvertedFigPaste> {
   const res = await run({ kind: "paste", html, at }, timeoutMs);
   if (res.kind !== "paste") throw new Error(FIG_PASTE_ERRORS.unreadable);

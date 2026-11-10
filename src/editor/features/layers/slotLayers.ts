@@ -11,7 +11,6 @@ import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 
 export type LayerDropPos = "before" | "after" | "inside";
 
-/** Lo que una fila de contenido de instancia añade a su nombre. */
 export interface SlotRowMeta {
   /** Nombre del slot para el chip (solo si el componente tiene ≥ 2 slots). */
   chip: string | null;
@@ -34,7 +33,6 @@ export function slotRowMeta(doc: JavDocument | null, inst: JavNode): Map<string,
   return out;
 }
 
-/** Texto extra del nombre accesible de la fila («, en el slot Cuerpo» / «, fuera de slot»). */
 export function slotRowSuffix(meta: SlotRowMeta | null | undefined): string {
   if (!meta) return "";
   if (meta.orphan) return ", fuera de slot";

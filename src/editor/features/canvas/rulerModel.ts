@@ -25,7 +25,6 @@ const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 500
 export interface RulerTick {
   /** Posición en px de pantalla desde el borde del viewport. */
   pos: number;
-  /** Valor en el mundo. */
   value: number;
   /** Marca mayor: lleva número. */
   major: boolean;

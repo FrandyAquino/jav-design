@@ -163,7 +163,6 @@ export function VariableTable({
   );
 }
 
-/** Nombre mono + acciones de la fila (copiar, cambiar tema, borrar) y descripción debajo. */
 function NameCell({ name, variable: v }: { name: string; variable: Variable }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);

@@ -44,7 +44,6 @@ export interface ToolOutcome {
 
 export type FinishReason = "stop" | "tool" | "length" | "filter" | "other";
 
-/** Lo que deja una llamada al modelo. */
 export interface CallResult {
   text: string;
   calls: ToolCall[];
@@ -100,7 +99,6 @@ export interface ProtocolAdapter {
   protocol: ApiProtocol;
   request(input: RequestInput): BuiltRequest;
   parser(): StreamParser;
-  /** Mensaje de la persona (texto + imágenes). */
   user(text: string, images: readonly ImageInput[]): Native[];
   /** Resultados de herramientas de una llamada (en el orden de las llamadas). */
   toolResults(results: readonly ToolOutcome[]): Native[];

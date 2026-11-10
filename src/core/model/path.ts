@@ -51,9 +51,6 @@ const MAX_FLATTEN_DEPTH = 16;
 /** Tope de `fmt`: por debajo de 1e21 `toFixed` nunca usa exponente. */
 const MAX_FMT = 1e15;
 
-// ---------------------------------------------------------------------------
-// Segmentos y béziers
-
 const add = (a: Vec, h: [number, number] | undefined): Vec => (h ? { x: a.x + h[0], y: a.y + h[1] } : { x: a.x, y: a.y });
 const lerp = (a: Vec, b: Vec, t: number): Vec => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 const hasHandle = (h: [number, number] | undefined): h is [number, number] => !!h && (h[0] !== 0 || h[1] !== 0);
@@ -202,9 +199,6 @@ export function pathBounds(paths: readonly SubPath[]): Bounds | null {
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
 
-// ---------------------------------------------------------------------------
-// Punto más cercano y aplanado
-
 const dist2 = (a: Vec, b: Vec): number => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 
 /** Caja del polígono de control: contiene la curva y es barata para descartar segmentos lejanos. */
@@ -284,9 +278,6 @@ export function flattenCubic(s: Segment, tolerance: number): { p: Vec; t: number
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// viewBox → caja
-
 type ViewBoxNode = Pick<NodeProps, "viewBox" | "width" | "height">;
 
 function viewBoxScale(node: ViewBoxNode): { minX: number; minY: number; sx: number; sy: number } {
@@ -310,9 +301,6 @@ export function viewBoxUnmap(node: ViewBoxNode): (p: Vec) => Vec {
   const { minX, minY, sx, sy } = viewBoxScale(node);
   return (p) => ({ x: p.x / (sx || 1) + minX, y: p.y / (sy || 1) + minY });
 }
-
-// ---------------------------------------------------------------------------
-// Salida: `d` de SVG
 
 /** Número con ≤ 2 decimales, sin exponente ni `-0`; lo no finito → 0. */
 export function fmt(v: number): string {
@@ -372,9 +360,6 @@ export function roundTo2(paths: readonly SubPath[]): SubPath[] {
     return sub.closed ? { points, closed: true } : { points };
   });
 }
-
-// ---------------------------------------------------------------------------
-// Entrada: `d` de SVG → subtrayectos
 
 class PathDataError extends Error {}
 

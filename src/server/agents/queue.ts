@@ -6,7 +6,6 @@ import { builtinSkill, isSkillName, SKILL_ERRORS } from "../../core/agents/skill
 // Lo que no necesita el estado del runner vive aquí para que runner.ts no siga creciendo; la máquina de
 // estados (cuándo se desencola, se pausa o se interrumpe) sigue en el runner, que es dueño de los procesos.
 
-/** Id de un mensaje en cola: "q" + base36. */
 export const QUEUE_ID = /^q[0-9a-z]{1,24}$/;
 
 export type QueueAction = "remove" | "now" | "resume";
@@ -66,7 +65,6 @@ export function persistable(thread: ChatThread): ChatThread {
   return rest;
 }
 
-/** Saca de la cola el mensaje `id` (o undefined si no está). */
 export function takeQueued(thread: ChatThread, id: string): QueuedMessage | undefined {
   const i = thread.queue?.findIndex((m) => m.id === id) ?? -1;
   if (i < 0) return undefined;

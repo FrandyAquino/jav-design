@@ -171,7 +171,6 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
   };
   const st = (about: string, body: (p: SetPage) => Promise<void>, timeout = 90_000): SetState => ({ about, timeout, run: guard(body), after: cleanup });
 
-  // ——— utilidades de página ———
   const bodyAttrs = (p: SetPage) => p.eval<{ theme: string | null; motion: string | null; meta: string | null }>(`({ theme: document.body.getAttribute("data-jav-theme"), motion: document.body.getAttribute("data-jav-motion"), meta: document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? null })`);
   const stored = (p: SetPage) => p.eval<Record<string, unknown> | null>(`(() => { const r = localStorage.getItem(${fmt(PREFS_KEY)}); try { return r ? JSON.parse(r) : null; } catch { return { raw: r }; } })()`);
   const dialogOpen = (p: SetPage) => p.eval<boolean>(`!!${DIALOG}`);
@@ -321,7 +320,6 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         expect(N, a.theme === "light" && a.meta === "#f3f3f6", `atributos en claro: ${fmt(a)}`);
         expect(N, (await stored(p))?.theme === "light", `localStorage: ${fmt(await stored(p))}`);
         expect(N, (await p.eval<string>(`getComputedStyle(document.documentElement).backgroundColor`)) !== (await p.eval<string>(`getComputedStyle(document.body).backgroundColor`)), "<html> sigue el tema del chrome (debería conservar el oscuro)");
-        // Tokens.
         const tokens = await p.eval<Record<string, string>>(`(() => { const cs = getComputedStyle(document.body); const o = {}; for (const k of ["canvas","stage","panel","panel-hi","field","line","fg","muted","muted-hi","accent","accent-soft","danger","ok"]) o[k] = cs.getPropertyValue("--color-" + k).trim(); return o; })()`);
         const pairs = await p.eval<Record<string, number>>(`(() => {
           const cs = getComputedStyle(document.body); const v = (k) => cs.getPropertyValue("--color-" + k).trim();
@@ -336,7 +334,6 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         const lightDoc = await docStyles(p);
         const changed = Object.keys(darkDoc).filter((k) => darkDoc[k] !== lightDoc[k]);
         expect(N, changed.length === 0 && Object.keys(lightDoc).length === Object.keys(darkDoc).length, `el diseño cambió con el tema en: ${changed.map((k) => `${k} [${darkDoc[k]}] → [${lightDoc[k]}]`).join(" ; ")}`);
-        // Diálogo.
         const lightDialog = await lightAudit(p, DIALOG);
         await shotAs(p, `${N}-dialog`);
         const newLow = (l: Audit, d: Audit) => l.low.filter((x) => !lowKey(d).has(`${x.tag}:${x.text}`));
@@ -350,7 +347,6 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         const lightMain = await lightAudit(p, "document.body");
         expect(N, lightMain.checked >= 15, `textos auditados en el chrome: ${lightMain.checked}`);
         expect(N, newLow(lightMain, darkMain).length === 0, `chrome claro: contraste < 4,5 (nuevo frente al oscuro): ${fmt(newLow(lightMain, darkMain))}`);
-        // Menú del engranaje.
         await p.click(TRIGGER);
         await p.wait(300);
         const menu = await lightAudit(p, `document.querySelector('[role="menu"][aria-label="Ajustes"]') ?? document.querySelector('[role="menu"]')`);
@@ -358,7 +354,6 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         await shotAs(p, `${N}-menu`);
         await press(p, "Esc");
         await p.wait(250);
-        // Paleta.
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
         await p.keyMod("k", "KeyK", 75, META);
         await p.wait(350);
@@ -367,7 +362,6 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         await shotAs(p, `${N}-palette`);
         await press(p, "Esc");
         await p.wait(250);
-        // Contadores para el informe.
         notes[N] += ` · auditoría texto chrome: oscuro ${darkMain.checked} (${darkMain.low.length} <4,5), claro ${lightMain.checked} (${lightMain.low.length} <4,5); diálogo ${lightDialog.checked}/${lightDialog.low.length}; menú ${menu.checked}/${menu.low.length}; paleta ${pal.checked}/${pal.low.length}; ya bajos en oscuro: ${fmt(darkMain.low.slice(0, 5))}; bajos en claro: ${fmt(lightMain.low.slice(0, 8))}`;
         // Reabrir el diálogo para dejar la captura final del estado en claro.
         await openFromGear(p);
@@ -400,7 +394,6 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         const ui = await p.eval<{ theme: string; motion: string; inv: string | null; nudge: string[] }>(`(() => { const on = (s) => document.querySelector('[data-jav-setting="' + s + '"] [role="radio"][aria-checked="true"]')?.textContent.trim() ?? ""; return { theme: on("theme"), motion: on("motion"), inv: document.querySelector('[data-jav-setting="invertZoom"] [role="switch"]')?.getAttribute("aria-checked") ?? null, nudge: ["general-settings-nudge", "general-settings-nudge-shift"].map((i) => document.getElementById(i)?.value ?? "") }; })()`);
         expect(N, ui.theme === "Claro" && ui.motion === "Siempre" && ui.inv === "true" && fmt(ui.nudge) === fmt(["2,5", "25"]), `controles tras recargar: ${fmt(ui)}`);
         await shotAs(p, `${N}-restored`);
-        // Restablecer.
         await p.eval(`(document.querySelector('[data-jav-general-settings] footer button')?.dispatchEvent(${CLICK}), true)`);
         await p.wait(300);
         const a2 = await bodyAttrs(p);
@@ -624,7 +617,6 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         expect(N, (await nodeX("a6-rect")) === x0 + 11, `Mayús+→ por defecto: x ${await nodeX("a6-rect")} (esperaba ${x0 + 11})`);
         const ops0 = await ctx.takeOps(p);
         expect(N, ops0.length === 2 && ops0.every((m) => m.ops.length === 1 && m.ops[0]!.op === "update"), `lotes de las dos pulsaciones: ${fmt(ops0)}`);
-        // Configurar.
         await openFromGear(p);
         await setNudge(p, "general-settings-nudge", "2,5");
         await setNudge(p, "general-settings-nudge-shift", "25");

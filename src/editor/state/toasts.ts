@@ -73,7 +73,6 @@ export function dismissToast(id: string): void {
   close(gone);
 }
 
-/** El aviso de un grupo, si hay uno abierto. */
 export function toastInGroup(group: string): Toast | undefined {
   return useToasts.getState().toasts.find((t) => t.group === group);
 }

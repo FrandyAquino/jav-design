@@ -64,9 +64,6 @@ export interface FigDocumentResult {
   stats: { pages: number; nodes: number; images: number; placeholders: number };
 }
 
-// ---------------------------------------------------------------------------
-// Imágenes usadas
-
 function countImagePaints(paints: unknown, uses: Map<string, number>) {
   for (const p of arr(paints) ?? []) {
     if (str(field(p, "type"), 64) !== "IMAGE") continue;
@@ -86,9 +83,6 @@ export function figImageUses(message: FigMessage): Map<string, number> {
   }
   return uses;
 }
-
-// ---------------------------------------------------------------------------
-// Conversión
 
 type Mode = "doc" | "paste";
 type Out = NodeInput & { id?: string };
@@ -782,9 +776,6 @@ function makeGroup(children: Out[], props: Props): Out {
   return { type: "group", ...props, x: round2(dx), y: round2(dy), children } as Out;
 }
 
-// ---------------------------------------------------------------------------
-// Documento
-
 const PAGE_FORBIDDEN = /[<>{}`\\]/g;
 const pageKey = (name: string) => name.trim().normalize("NFC").toLowerCase();
 
@@ -864,9 +855,6 @@ export function figToDocument(message: FigMessage, opts: { name: string; images:
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Pegar
 
 /**
  * Capas copiadas en Figma → **un** `NodeInput` sin ids, con su esquina en `(x, y)`. Una raíz → esa capa;

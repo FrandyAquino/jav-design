@@ -108,7 +108,6 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
     return p.key(key, code, vk);
   };
 
-  // ——— documento ———
   async function createFixture(p: WbPage, name: string, extra: Record<string, unknown>[] = [], prefs?: Record<string, unknown>): Promise<string> {
     for (let i = 0; i < 3; i++) await press(p, "Esc");
     await p.eval(`(localStorage.removeItem(${fmt(PREFS_KEY)}), localStorage.removeItem("jav.panels.open"), true)`);
@@ -149,7 +148,6 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
   };
   const st = (about: string, body: (p: WbPage) => Promise<void>, timeout = 90_000): WbState => ({ about, timeout, run: guard(body), after: cleanup });
 
-  // ——— lectura de página ———
   const camera = (p: WbPage) => p.eval<Cam>(`(() => { const m = /translate\\(([-\\d.e]+)px, ([-\\d.e]+)px\\) scale\\(([-\\d.e]+)\\)/.exec(${WORLD}.style.transform) ?? []; return { x: Number(m[1]), y: Number(m[2]), z: Number(m[3]) }; })()`);
   const viewport = (p: WbPage) => p.eval<Rect>(`(() => { const r = document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
   const toScreen = (vp: Rect, c: Cam, wx: number, wy: number) => ({ x: vp.left + c.x + wx * c.z, y: vp.top + c.y + wy * c.z });
@@ -424,7 +422,6 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
         expect(N, fmt(f).toUpperCase().includes("CFE6FF"), `fill tras el Inspector: ${fmt(f)}`);
         let ops = await ctx.takeOps(p);
         expect(N, ops.length === 1 && ops[0]!.ops.length === 1 && ops[0]!.ops[0]!.op === "update", `lotes del color: ${fmt(ofKind(ops))}`);
-        // Tamaño W/H.
         const setSize = async (label: "W" | "H", v: string) => {
           const ok = await p.eval<boolean>(`(() => { const l = [...document.querySelectorAll("aside label")].find((x) => x.querySelector("span")?.textContent.trim() === "${label}" && x.querySelector("input")); const el = l?.querySelector("input"); if (!el) return false; el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${fmt(v)}); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
           expect(N, ok, `no hay campo ${label} en el Inspector`);
@@ -551,7 +548,6 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
         expect(N, toolsBefore.includes("Pluma") && toolsBefore.includes("Escala") && toolsBefore.includes("Interactuar") && !(await boardOn(p)), `barra normal: ${fmt(toolsBefore)}`);
         await ctx.takeOps(p);
         await shotAs(p, `${N}-before`);
-        // Entrar.
         expect(N, await toggleBtn(p), "no hay botón data-jav-whiteboard-toggle");
         await p.wait(400);
         expect(N, await boardOn(p), "no entró en pizarra (data-jav-board + aria-pressed)");
@@ -847,7 +843,6 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
         // La presencia del «agente» ui-shots (cursor y etiqueta) dura 8 s tras el batch: se espera para que no tape el texto de la nota.
         await p.wait(8500);
         await shotAs(p, `${N}-dark`);
-        // Claro.
         await p.eval(`(localStorage.setItem(${fmt(PREFS_KEY)}, ${fmt(JSON.stringify({ v: 1, theme: "light", motion: "system", invertZoom: false, nudge: 1, nudgeShift: 10 }))}), true)`);
         await p.reload();
         await until(p, `document.querySelector('[data-jav-world] [data-jav-id="note-cc"]')`, 10_000, "las notas en claro");

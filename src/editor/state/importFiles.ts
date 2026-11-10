@@ -32,7 +32,6 @@ export interface SvgItem {
   name?: string;
 }
 
-/** Nombre de archivo sin la extensión final («logo.svg» → «logo»). */
 export const baseName = (fileName: string): string => fileName.replace(/\.[^./\\]+$/, "");
 
 /** Prefijo de los errores (D4): con nombre ««logo.svg»», pegado sin nombre «el SVG». */

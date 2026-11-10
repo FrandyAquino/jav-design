@@ -65,7 +65,6 @@ export function figPlacement(m: FigMatrix, bw: number, bh: number, bx = 0, by = 
   return out;
 }
 
-/** Aplica la matriz a un punto local. */
 export function applyFig(m: FigMatrix, x: number, y: number): { x: number; y: number } {
   return { x: m.m00 * x + m.m01 * y + m.m02, y: m.m10 * x + m.m11 * y + m.m12 };
 }

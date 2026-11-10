@@ -18,7 +18,6 @@ export interface SlashMenuProps {
   active: number;
   /** Al pasar el puntero por una fila (también deshabilitadas: se leen). */
   onActiveChange: (index: number) => void;
-  /** Clic en una fila que se puede elegir. */
   onPick: (option: SlashOption) => void;
 }
 

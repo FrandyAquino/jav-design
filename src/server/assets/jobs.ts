@@ -73,7 +73,6 @@ export const ASSET_JOB_SLOT: Record<AssetJobKind, "image" | "stock" | "icon" | "
   vectorize: "local",
 };
 
-/** Intervalo mínimo entre difusiones de progreso. */
 export const PROGRESS_THROTTLE_MS = 250;
 const MAX_BY = 60;
 /** Tope de seguridad del reloj (el más largo de D13 es el icono, 5 min). */

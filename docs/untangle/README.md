@@ -22,7 +22,7 @@ Una pasada termina con `npm run typecheck && npm test`, la prueba de arquitectur
 | 5 | Exportación (`exportReact.ts`) | Hecha (F1–F3; salida idéntica byte a byte) | [pass-05-export.md](pass-05-export.md) |
 | 6 | Editor (Inspector, App, agente, capas) | Hecha (H1–H4; lo grande, anotado) | [pass-06-editor.md](pass-06-editor.md) |
 | 7 | `scripts/` y la fábrica | Hecha (I1–I4; arnés común, anotado) | [pass-07-scripts.md](pass-07-scripts.md) |
-| 8 | Comentarios y pruebas (opciones de la skill, si se eligen) | Pendiente | |
+| 8 | Comentarios (opción elegida; pruebas no) | Hecha (~735 líneas, solo comentarios) | [pass-08-comments.md](pass-08-comments.md) |
 
 ## Reglas del proyecto que manda sobre la skill
 

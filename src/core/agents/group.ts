@@ -52,8 +52,6 @@ export interface ThreadGroup {
   deadline?: string;
 }
 
-// ── Constantes ────────────────────────────────────────────────────────
-
 /** Agentes por lanzamiento. */
 export const MAX_GROUP_AGENTS = 6;
 /** Hilos de grupo trabajando a la vez sumando editor y MCP (= colores distintos disponibles). */
@@ -380,8 +378,6 @@ export function newGroupId(now: number, taken: Iterable<string>): string {
     if (!used.has(id)) return id;
   }
 }
-
-// ── Colores, nombres y modelos ────────────────────────────────────────
 
 /**
  * Colores para `n` agentes nuevos: los primeros huecos libres en orden 0…5 respecto a `taken` (colores de

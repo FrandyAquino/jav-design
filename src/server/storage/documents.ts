@@ -39,7 +39,6 @@ export interface Activity {
   summary: string;
   nodeIds: string[];
   docId: string;
-  /** Página donde ocurrió el cambio (si se conoce). */
   pageId?: string;
 }
 
@@ -83,7 +82,6 @@ export interface DocFileInfo {
   size: number;
 }
 
-/** `library` de un documento ya validado, solo con lo que lista `DocInfo`. */
 const libraryInfoOf = (doc: JavDocument): Pick<DocInfo, "library"> =>
   doc.library ? { library: { id: doc.library.id, name: doc.library.name } } : {};
 

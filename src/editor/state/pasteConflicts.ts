@@ -16,7 +16,6 @@ import { isSafeColor } from "../../core/model/safe.ts";
 export type ConflictItem = Pick<VariableConflict, "name"> & Partial<Omit<VariableConflict, "name">>;
 
 export interface PasteConflictRequest {
-  /** Nombre del documento de origen («Kit Marca»). */
   source: string;
   conflicts: readonly ConflictItem[];
 }
@@ -45,8 +44,6 @@ export const CONFLICT_OPTIONS: readonly { value: VariableConflictMode; label: st
   { value: "rename", label: "Mantener las dos" },
 ];
 
-// ── Puras ─────────────────────────────────────────────────────────────────────────────────────────────
-
 const oneLine = (raw: string, max: number) => {
   const clean = String(raw).replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").replace(/[«»]/g, "'").trim() || "otro documento";
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
@@ -73,7 +70,6 @@ export function renameNote(conflicts: readonly ConflictItem[]): string | null {
 export interface ConflictValue {
   /** Color para la muestra (solo colores literales seguros); null si no es un color. */
   swatch: string | null;
-  /** Texto del valor («#2563eb», «16», «$blue.600»). */
   text: string;
 }
 
@@ -90,8 +86,6 @@ export function stepMode(mode: VariableConflictMode, step: 1 | -1): VariableConf
   const i = Math.max(0, CONFLICT_OPTIONS.findIndex((o) => o.value === mode));
   return CONFLICT_OPTIONS[(i + step + CONFLICT_OPTIONS.length) % CONFLICT_OPTIONS.length]!.value;
 }
-
-// ── Store ─────────────────────────────────────────────────────────────────────────────────────────────
 
 const CLOSED: PasteConflictState = { open: false, source: "", conflicts: [], mode: "keep", seq: 0 };
 let state: PasteConflictState = CLOSED;
@@ -147,7 +141,6 @@ export function cancelPasteConflict(): void {
   settle(null);
 }
 
-/** Solo pruebas. */
 export function resetPasteConflictForTests(): void {
   settle(null);
   set(CLOSED);

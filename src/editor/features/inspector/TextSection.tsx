@@ -196,7 +196,6 @@ interface SegmentOption<T extends string> {
   Icon: LucideIcon;
   /** Nombre accesible y texto visible (si cabe). */
   name: string;
-  /** Explicación del tooltip, tras el nombre. */
   tip?: string;
 }
 

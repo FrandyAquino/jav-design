@@ -35,7 +35,6 @@ export const resetPreferences = (): void => store.reset();
 /** Preferencias de ahora (para quien lee al vuelo: atajos, rueda). */
 export const currentPreferences = (): EditorPreferences => store.get().prefs;
 
-/** ¿El sistema pide menos movimiento? */
 export const systemReducesMotion = (): boolean => motionQuery?.matches ?? false;
 
 /** ¿El chrome debe reducir el movimiento ahora? Para animaciones en JS (scroll suave, seguir al agente…). */
@@ -73,8 +72,6 @@ export function installPreferences(): () => void {
 
 // Antes del primer render: sin parpadeo del tema oscuro al recargar con el claro.
 installPreferences();
-
-/* Diálogo de Ajustes generales. */
 
 let open = false;
 let opener: HTMLElement | null = null;

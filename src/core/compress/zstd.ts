@@ -24,8 +24,6 @@ const fail = (msg: string): never => {
 const MAX_BLOCK = 128 * 1024;
 const MAX_WINDOW = 128 * 1024 * 1024;
 
-// ── Bits ────────────────────────────────────────────────────────────────────────────────────────────
-
 /**
  * Flujo inverso (§ 4.1, § 4.2.2): se lee desde el final hacia el principio; el último byte lleva un 1 de
  * marca encima de los datos. `pos` = bits que quedan; leer más allá del principio da ceros y deja `pos` < 0.
@@ -348,8 +346,6 @@ function decodeHuffStream(t: HufTable, d: Uint8Array, start: number, end: number
   }
   if (r.pos !== 0) fail(r.pos < 0 ? TRUNCATED : BAD_HUF);
 }
-
-// ── Marcos y bloques ────────────────────────────────────────────────────────────────────────────────
 
 interface FrameState {
   start: number;

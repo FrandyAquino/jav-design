@@ -566,7 +566,6 @@ async function runCanvasSave(host: Host, mode: "dev" | "vsix"): Promise<{ host: 
     notes.push(`target CDP del iframe: tipo ${target.type}`);
     const ev = <T>(expression: string) => cdp<{ result: { value: T }; exceptionDetails?: { text: string } }>("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId).then((r) => r.result.value);
     await cdp("Runtime.enable", {}, sessionId);
-    // Esperar a que el editor haya montado el canvas.
     for (let i = 0; i < 60 && !(await ev<boolean>(`!!document.querySelector('[aria-label="Canvas de diseño"]')`)); i++) await sleep(300);
     await ev(`(() => { window.__kd = []; addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "s") window.__kd.push({ meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, prevented: e.defaultPrevented }); }); return true; })()`);
     const press = async (round: string, modifiers: number, key: string) => {

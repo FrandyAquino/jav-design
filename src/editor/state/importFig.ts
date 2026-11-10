@@ -41,7 +41,6 @@ const shownFile = (fileName: string): string => oneLine(fileName) || "sin nombre
 export interface FigHeadLike {
   slice(start?: number, end?: number): { arrayBuffer(): Promise<ArrayBuffer> };
 }
-/** Lo mínimo para importarlo. */
 export interface FigFileLike extends FigHeadLike {
   name: string;
   size: number;
@@ -64,8 +63,6 @@ export async function splitFigFiles<F extends FigHeadLike>(files: readonly F[]):
   return out;
 }
 
-// --- Estado «importando» ------------------------------------------------------------------------------
-
 let importing = false;
 const importingListeners = new Set<() => void>();
 
@@ -84,8 +81,6 @@ export function onImportingFig(fn: () => void): () => void {
   importingListeners.add(fn);
   return () => void importingListeners.delete(fn);
 }
-
-// --- Abrir un .fig ------------------------------------------------------------------------------------
 
 /** «Convirtiendo «diseño.fig»…» / «Convirtiendo 2 de 3: «diseño.fig»…». */
 export function convertingMessage(index: number, total: number, fileName: string): string {
@@ -196,8 +191,6 @@ export function ignoredDocumentsMessage(count: number): string {
 export function showIgnoredDocuments(count: number): void {
   if (count > 0) pushToast({ message: ignoredDocumentsMessage(count), tone: "info", actions: [], duration: 6000, group: "jav-import-ignored" });
 }
-
-// --- Pegar desde Figma --------------------------------------------------------------------------------
 
 /** `text/html` del portapapeles si trae los marcadores de Figma (no decodifica nada), o null. */
 export function pastedFigmaHtml(data: { getData(type: string): string }): string | null {

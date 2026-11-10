@@ -75,12 +75,10 @@ function stateMatches(node: JavNode, state: LayerStateFilter): boolean {
 }
 
 export interface LayerFilterResult {
-  /** Capas que cumplen todos los criterios. */
   matches: Set<string>;
   /** Coincidencias y sus ancestros (contexto): las filas que se ven. */
   keep: Set<string>;
   matchCount: number;
-  /** Capas de la página (todas las filas posibles). */
   total: number;
 }
 
@@ -107,7 +105,6 @@ export function filterLayers(roots: readonly JavNode[], query: LayerQuery): Laye
   return { matches, keep, matchCount: matches.size, total };
 }
 
-/** Contador del filtro: «1 de 9 capas», «Sin coincidencias en 9 capas». */
 export function layerFilterStatus(r: LayerFilterResult): string {
   const of = `${r.total} ${r.total === 1 ? "capa" : "capas"}`;
   return r.matchCount === 0 ? `Sin coincidencias en ${of}` : `${r.matchCount} de ${of}`;

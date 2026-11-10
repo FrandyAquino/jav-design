@@ -186,8 +186,6 @@ function dropMode(name: string, v: Variable, modeId: string): CellEdit {
   return { patch: { variables: { [name]: next } } };
 }
 
-// ── Temas: parches ──────────────────────────────────────────────────────────
-
 const nameKey = (name: string) => name.trim().normalize("NFC").toLowerCase();
 const axisInput = (axis: ThemeAxis, modes = axis.modes): ThemeAxisInput => ({ name: axis.name, modes: modes.map((m) => ({ ...m })) });
 

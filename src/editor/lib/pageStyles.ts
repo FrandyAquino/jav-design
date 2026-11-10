@@ -12,7 +12,6 @@ export interface PageColor {
   value: string;
   /** Nombre de la variable si el valor es `$nombre`. */
   variable: string | null;
-  /** Lo que se pinta (resuelto). */
   resolved: string;
   /** Un uso por capa y prop; `value` es el literal tal cual en esa prop (al unir muestras puede ser otro). */
   uses: { id: string; prop: ColorProp; value: string }[];

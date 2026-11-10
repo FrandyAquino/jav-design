@@ -47,8 +47,6 @@ export function union(a: WorldBox | null, b: WorldBox): WorldBox {
 
 export const grow = (b: WorldBox, m: number): WorldBox => ({ x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m });
 
-// ── Efectos leídos del estilo en línea (lo que pinta fuera de la caja) ─────────────────────────────────────────
-
 const PX = /(-?\d*\.?\d+(?:e-?\d+)?)px/g;
 
 /** Separa una lista CSS por comas de primer nivel (las de `rgba(…)` no cuentan). */
@@ -114,8 +112,6 @@ export function outlineExtent(outlineWidth: string, outlineOffset: string, outli
 export const clipsChildren = (overflow: string, overflowX: string, overflowY: string): boolean =>
   [overflow, overflowX, overflowY].some((v) => !!v && v !== "visible");
 
-// ── Caja exacta del modelo ────────────────────────────────────────────────────────────────────────────────────
-
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /**
@@ -178,8 +174,6 @@ export function modelBox(node: JavNode): WorldBox | null {
   const aabb = rotation ? rotatedAabb(w, h, rotation) : { w, h };
   return { x: x + w / 2 - aabb.w / 2, y: y + h / 2 - aabb.h / 2, w: aabb.w, h: aabb.h };
 }
-
-// ── Dependencias de una caja medida ──────────────────────────────────────────────────────────────────────────
 
 /** Claves cuyo valor no cambia la geometría: un `$var` en ellas no invalida la caja medida. */
 const PAINT_ONLY = new Set(["fill", "color", "background", "name", "text", "href", "src", "export", "variant", "componentProps", "propValues"]);
@@ -269,7 +263,6 @@ export function depsFor(doc: JavDocument, root: JavNode, byId: ReadonlyMap<strin
   return { node: root, components, variables: geometryVars ? doc.variables : null, themes: geometryVars ? doc.themes : null, fonts: doc.fonts ?? null };
 }
 
-/** ¿Sigue valiendo la caja medida con el documento actual? */
 export function depsValid(prev: MeasureDeps, doc: JavDocument, root: JavNode, byId: ReadonlyMap<string, JavNode>): boolean {
   if (prev.node !== root || prev.fonts !== (doc.fonts ?? null)) return false;
   for (const [id, n] of prev.components) if (byId.get(id) !== n) return false;
@@ -283,8 +276,6 @@ export function fontFamilies(stack: string): string[] {
     .map((f) => f.trim().replace(/^["']|["']$/g, "").toLowerCase())
     .filter(Boolean);
 }
-
-// ── Decisión ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface CullInput {
   roots: readonly JavNode[];
@@ -322,7 +313,6 @@ export function rootIdOf(rootOf: ReadonlyMap<string, string>, id: string): strin
   return rootOf.get(id) ?? rootOf.get(id.split("/")[0]!);
 }
 
-/** Índice id → raíz de la página. */
 export function rootIndex(roots: readonly JavNode[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const r of roots) {

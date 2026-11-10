@@ -24,7 +24,6 @@ function useHiddenId(id: string): boolean {
   return useEditor((s) => GENERATED_ID.test(id) && !(s.doc && findResolved(s.doc, id)));
 }
 
-/** Chip clicable con el nombre de una capa; selecciona la capa en el lienzo. */
 export function LayerChip({ id, name }: { id: string; name: string }) {
   const label = `Seleccionar «${name}» en el lienzo`;
   return (

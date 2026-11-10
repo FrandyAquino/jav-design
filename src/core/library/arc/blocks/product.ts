@@ -15,8 +15,6 @@ const row = (id: string, left: string, right: string, strong = false): JavNode =
   line(id, "$arc.space.3", [t(`${id}-label`, left, { color: strong ? "$arc.foreground" : "$arc.text-secondary", width: "fill", ...(strong ? { fontWeight: "$arc.text.weight.medium" } : {}) }), t(`${id}-value`, right, strong ? { fontWeight: "$arc.text.weight.medium" } : {})], { name: left, width: "fill" });
 const rule = (id: string): JavNode => ({ id, type: "frame", name: "Divisor", width: "fill", height: 1, fill: "$arc.border-subtle" });
 
-// Kanban ---------------------------------------------------------------------------------------------
-
 type Tone = "info" | "success" | "warning" | "danger" | "neutral";
 const badgeRef = (tone: Tone) => (tone === "neutral" ? "arc-badge" : `arc-badge-${tone}`);
 
@@ -48,8 +46,6 @@ const kanban = col(
   ],
   { name: "Arc/Block/KanbanBoard", reusable: true, width: 1200, padding: "$arc.space.8", fill: "$arc.background" },
 );
-
-// Inbox ----------------------------------------------------------------------------------------------
 
 function mail(id: string, from: string, time: string, subject: string, preview: string, unread = false, active = false): JavNode {
   return col(id, 4, [
@@ -88,8 +84,6 @@ const inbox = line(
   ],
   { name: "Arc/Block/Inbox", reusable: true, width: 1200, height: 640, align: "start", fill: "$arc.background" },
 );
-
-// Week Calendar -------------------------------------------------------------------------------------
 
 const DAY_W = 122;
 const HOUR_H = 56;
@@ -171,8 +165,6 @@ const weekCalendar = col(
   { name: "Arc/Block/WeekCalendar", reusable: true, width: 960, padding: "$arc.space.6", fill: "$arc.background" },
 );
 
-// Checkout y carrito --------------------------------------------------------------------------------
-
 const product = (id: string, glyph: string, name: string, detail: string, price: string, stepper = false): JavNode =>
   line(id, "$arc.space.3", [
     iconBox(`${id}-image`, glyph, 56),
@@ -231,8 +223,6 @@ const cartDrawer = col(
   ],
   { name: "Arc/Block/CartDrawer", reusable: true, width: 400, height: 640, ...floating(), radius: ["$arc.radius.panel", 0, 0, "$arc.radius.panel"] },
 );
-
-// Notificaciones y paleta ---------------------------------------------------------------------------
 
 function notification(id: string, who: string, name: string, action: string, time: string, unread = false): JavNode {
   return line(id, "$arc.space.3", [

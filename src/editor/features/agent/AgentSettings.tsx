@@ -31,8 +31,6 @@ function settingsSummary(caps: ProviderCapabilities, settings: AgentSettings): {
   return { model, effort, effortShort: settings.effort && effort ? (EFFORT_SHORT[settings.effort] ?? effort) : null };
 }
 
-// ── Clases compartidas por los controles del compositor ──────────────
-
 /**
  * Píldora de la fila del compositor (h-8). El anillo de foco va pegado al borde (offset 0), como el resto de
  * controles redondeados del compositor: con el desfase global de 2 px se leía como un anillo doble.
@@ -56,8 +54,6 @@ const ROW_STATES =
 const ROW = `flex items-center gap-2 ${ROW_STATES}`;
 const TITLE = "px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-muted";
 const DIVIDER = "mx-2 my-1 h-px bg-line";
-
-// ── Modelo + esfuerzo ────────────────────────────────────────────────
 
 /** Píldora compacta (filas del lanzador de varios agentes): h-7, 11 px, sin esfuerzo; ocupa lo que le dé su fila. */
 const PILL_COMPACT =
@@ -102,7 +98,6 @@ export function ModelPicker({
   compact?: boolean;
   /** Prefijo del nombre accesible: «Modelo del agente 2: Opus 5.5». */
   name?: string;
-  /** Clases del envoltorio (ancho dentro de su fila). */
   className?: string;
 }) {
   const providers = useEditor((s) => s.providers);
@@ -467,8 +462,6 @@ function AgentNamesField({ value, onChange }: { value: string; onChange: (raw: s
   );
 }
 
-// ── Permisos ─────────────────────────────────────────────────────────
-
 const EXPORTS_DIR = "~/.jav-design/exports";
 
 const MODES: { id: PermissionMode; label: string; short: string; hint: string; title?: string; icon: LucideIcon }[] = [
@@ -587,8 +580,6 @@ function AssetsPermissionRow({ settings, onChange }: { settings: AgentSettings; 
   );
 }
 
-// ── Plan ─────────────────────────────────────────────────────────────
-
 /** El atajo (⇧Tab, chip del tooltip vía aria-keyshortcuts) solo alterna el plan con el mensaje vacío. */
 const PLAN_HINT = "Atajo con el mensaje vacío";
 
@@ -627,8 +618,6 @@ export function PlanToggle({ on, available, onToggle }: { on: boolean; available
     </button>
   );
 }
-
-// ── Varios agentes ───────────────────────────────────────────────────
 
 /**
  * Píldora «3 agentes» de la fila del compositor en modo grupo (spec 021): sustituye a Rol, Modelo y Plan.

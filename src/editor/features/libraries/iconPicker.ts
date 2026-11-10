@@ -28,7 +28,6 @@ export function saveIconSet(set: IconSetId, storage: StorageLike | null = browse
 
 const STYLE_LABEL: Record<IconSetId, string> = { lucide: "", material: " Outlined", phosphor: " Regular" };
 
-/** Tooltip de cada opción del segmentado: «Material Symbols Outlined 0.48.0 · Apache-2.0». */
 export function iconSetTip(set: IconSetId): string {
   const info = ICON_SET_INFO[set];
   return `${info.name}${STYLE_LABEL[set]} ${info.version} · ${info.license}`;
@@ -66,7 +65,6 @@ export const otherMatchesText = (others: { set: IconSetId; count: number }[]) =>
   others.map((o) => `En ${ICON_SET_INFO[o.set].short}: ${o.count}`).join(" · ");
 export const seeInText = (set: IconSetId) => `Ver en ${ICON_SET_INFO[set].short}`;
 
-/** Marcador del campo de nombre del inspector: el ejemplo de la familia. */
 export const iconPlaceholder = (set: IconSetId) => ICON_SET_INFO[set].example;
 
 /** Pista del inspector cuando el nombre no está en la familia; null si existe o si el catálogo no se ha cargado. */

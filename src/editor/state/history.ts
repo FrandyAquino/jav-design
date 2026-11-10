@@ -43,7 +43,6 @@ export interface HistoryUi {
   /** Acción en curso (una a la vez). */
   pending: HistoryAction | null;
   error: string | null;
-  /** Nombre de la versión nueva. */
   draft: string;
   /** Versión que se está renombrando (con su texto). */
   renaming: { versionId: string; draft: string } | null;
@@ -88,8 +87,6 @@ export function resetHistoryUiForTests(): void {
   listeners.forEach((fn) => fn());
 }
 
-// ── Funciones puras ───────────────────────────────────────────────────────────────────────────────────
-
 /** Texto que explica restaurar (el diálogo lo enseña antes de confirmar). */
 export function restoreExplanation(name: string): string {
   return `Todo el documento vuelve a «${name}» en un solo paso que puedes deshacer (⌘Z). Antes se guarda el estado actual como versión automática; si no se puede guardar, no se restaura nada.`;
@@ -121,7 +118,6 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** «12 de 50 versiones con nombre». */
 export function quotaText(view: HistoryView): string {
   const manual = view.versions.filter((v) => v.kind === "manual").length;
   return `${manual} de ${view.limits.manual} versiones con nombre`;
@@ -134,8 +130,6 @@ export function createBlocker(state: Pick<HistoryUi, "view" | "pending" | "draft
   if (state.view.versions.filter((v) => v.kind === "manual").length >= state.view.limits.manual) return VERSION_ERRORS.manualFull;
   return null;
 }
-
-// ── Acciones ──────────────────────────────────────────────────────────────────────────────────────────
 
 const errorText = (err: unknown) => (err instanceof Error && err.message ? err.message.slice(0, 400) : VERSION_ERRORS.list);
 

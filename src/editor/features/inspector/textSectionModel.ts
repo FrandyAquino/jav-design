@@ -82,7 +82,6 @@ export type FontStatusKind = "ready" | "loading" | "offline" | "missing" | "unkn
 
 export interface StatusLine {
   tone: "muted" | "muted-hi" | "danger";
-  /** Icono `WifiOff` delante del texto. */
   offline?: boolean;
   text: string;
 }

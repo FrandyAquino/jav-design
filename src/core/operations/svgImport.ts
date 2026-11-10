@@ -57,8 +57,6 @@ export interface SvgImportResult {
   stats: { nodes: number; points: number; skipped: number };
 }
 
-// ── Avisos ───────────────────────────────────────────────────────────────────────────────────
-
 interface Counters {
   texts: number;
   externalImages: number;
@@ -135,8 +133,6 @@ function warningsOf(c: Counters): string[] {
   if (c.nestedClip) out.push("Un svg anidado recortaría su contenido; se importó sin recorte");
   return out.slice(0, MAX_SVG_WARNINGS);
 }
-
-// ── Conversión ───────────────────────────────────────────────────────────────────────────────
 
 /** Elementos que no pintan por sí mismos y se saltan sin aviso. */
 const SILENT = new Set([

@@ -27,9 +27,6 @@ export const SIZE_TOLERANCE = 0.5;
 
 const NAME_MAX = 60;
 
-// ---------------------------------------------------------------------------
-// Ámbito de una instancia separada
-
 interface OverrideLayer {
   /** Ruta completa (claves `s:l` unidas por `/`) → parches de `symbolOverrides`. */
   overrides: Map<string, FigOverride[]>;
@@ -123,9 +120,6 @@ export function detachedFrameSource(sym: FigNode, inst: FigNode): FigNode {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Instancia fiel
-
 /** Lo que `faithfulInstance` necesita saber de la conversión (solo documento; al pegar no hay instancias). */
 export interface FaithfulHost {
   tree: FigTree;
@@ -158,9 +152,6 @@ function isInside(tree: FigTree, key: string, ancestor: string): boolean {
   }
   return false;
 }
-
-// ---------------------------------------------------------------------------
-// Ciclos de componentes
 
 /**
  * Componente fuertemente conexo de cada `SYMBOL` en el grafo «el componente A contiene una instancia de B»

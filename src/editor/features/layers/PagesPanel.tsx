@@ -17,8 +17,6 @@ export { uiNameError } from "./pagesUi.ts";
 /** Igual que en AgentPresence: una presencia deja de contar a los 9 s sin noticias del agente. */
 const PRESENCE_MS = 9000;
 
-// ——— Sección ———
-
 /** Sección «Páginas» del panel izquierdo (A1). Va encima de «Capas» y ocupa como máximo un 30 % del alto. */
 export function PagesPanel() {
   const doc = useEditor((s) => s.doc);
@@ -68,7 +66,6 @@ export function PagesPanel() {
     if (f && !doc?.pages.some((p) => p.id === f.pageId)) usePagesUi.setState({ floating: null });
   }, [doc, docId]);
 
-  // La fila activa siempre a la vista.
   useEffect(() => {
     if (open && active) rowEl(active)?.scrollIntoView({ block: "nearest" });
   }, [active, open, pages.length]);

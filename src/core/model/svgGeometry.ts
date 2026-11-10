@@ -75,8 +75,6 @@ export function decomposeNoSkew(m: Affine): { sx: number; sy: number; rotation: 
   return { sx, sy, rotation: (Math.atan2(b, a) * 180) / Math.PI, flipY: affineDet(m) < 0 };
 }
 
-// ── Números ──────────────────────────────────────────────────────────────────────────────────
-
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
 const isSep = (c: string | undefined) => c === " " || c === "\n" || c === "\t" || c === "\r" || c === "\f";
 
@@ -163,8 +161,6 @@ export function parseViewBox(v: string | undefined): [number, number, number, nu
   return w > 0 && h > 0 ? [x, y, w, h] : null;
 }
 
-// ── transform ────────────────────────────────────────────────────────────────────────────────
-
 const TRANSFORM_ARGS: Readonly<Record<string, readonly number[]>> = {
   matrix: [6],
   translate: [1, 2],
@@ -230,8 +226,6 @@ export function parseTransform(s: string | undefined): Affine | null {
   return m.every(Number.isFinite) ? m : null;
 }
 
-// ── viewBox ──────────────────────────────────────────────────────────────────────────────────
-
 /**
  * Matriz del `viewBox` a un viewport de `w × h` según `preserveAspectRatio` (por defecto `xMidYMid meet`;
  * `none` y los nueve `x…Y…` con `meet`/`slice`). Un valor desconocido se trata como el predeterminado.
@@ -253,8 +247,6 @@ export function viewBoxMatrix(viewBox: readonly [number, number, number, number]
   const ey = !valid || ay === "YMid" ? (h - vh * s) / 2 : ay === "YMax" ? h - vh * s : 0;
   return [s, 0, 0, s, ex - vx * s, ey - vy * s];
 }
-
-// ── Formas básicas ───────────────────────────────────────────────────────────────────────────
 
 const num = (el: SvgElement, key: string, fallback: number | null = 0): number | null => {
   const v = el.attrs[key];

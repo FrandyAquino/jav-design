@@ -18,7 +18,6 @@ export type LinkAction =
   /** Ancla, ruta, `mailto:`, `tel:` (y `http:`): solo funcionan en la exportación; se ofrece copiarlos. */
   | { kind: "copy"; href: string; label: string };
 
-/** Recorta a `max` caracteres con «…» al final. */
 export function truncateLabel(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }

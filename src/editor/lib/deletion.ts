@@ -15,7 +15,6 @@ export interface DeletionPlan {
   ids: string[];
   /** Nodos totales que desaparecen, descendientes incluidos. */
   nodes: number;
-  /** Cuántas de `ids` son frames raíz de su página. */
   screens: number;
   /** Etiqueta corta para el copy: «Login», «Login» y «Home», 3 capas o 3 pantallas (con comillas angulares). */
   label: string;
@@ -83,7 +82,6 @@ export function planDeletion(doc: JavDocument, ids: readonly string[], pageId: s
   return { ids: top.map(({ node }) => node.id), nodes, screens, label, names, restore };
 }
 
-/** Lote «Borrar» del plan. */
 export function deleteOps(plan: DeletionPlan): Op[] {
   return plan.ids.map((id) => ({ op: "delete", id }));
 }
@@ -93,7 +91,6 @@ export function needsConfirm(plan: DeletionPlan): boolean {
   return plan.screens >= CONFIRM_SCREENS || plan.nodes >= CONFIRM_NODES;
 }
 
-/** «Borraste «Login»», «Borraste 3 pantallas», «Cortaste 3 capas»… */
 export function deletedMessage(plan: DeletionPlan, cut = false): string {
   return `${cut ? "Cortaste" : "Borraste"} ${plan.label}`;
 }

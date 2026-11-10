@@ -73,9 +73,6 @@ export interface KiwiSchema {
   readonly definitions: readonly KiwiDefinition[];
 }
 
-// ---------------------------------------------------------------------------
-// Tablas compiladas (internas)
-
 const KINDS: readonly KiwiKind[] = ["ENUM", "STRUCT", "MESSAGE"];
 const ENUM = 0, STRUCT = 1, MESSAGE = 2;
 // Tipos primitivos en el binario: negativos, `~tipo` indexa KIWI_PRIMITIVES.
@@ -109,9 +106,6 @@ const isSafeName = (s: string) => NAME_RE.test(s) && !RESERVED_KEYS.has(s);
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 const TWO_28 = 2 ** 28;
 const TRUNCATED = "datos truncados";
-
-// ---------------------------------------------------------------------------
-// UTF-8
 
 /** UTF-8 (WHATWG: sin sobrelargas ni sustitutos; cada secuencia mal formada → un U+FFFD). */
 export function decodeUtf8(b: Uint8Array, start = 0, end = b.length): string {
@@ -162,9 +156,6 @@ export function decodeUtf8(b: Uint8Array, start = 0, end = b.length): string {
   }
   return units.length ? out + String.fromCharCode(...units) : out;
 }
-
-// ---------------------------------------------------------------------------
-// Lector de bajo nivel
 
 const F32 = new DataView(new ArrayBuffer(4));
 
@@ -284,9 +275,6 @@ class Reader {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Esquema
-
 /** Esquema binario de Kiwi → `KiwiSchema`. Lanza `KiwiError`. */
 export function decodeKiwiSchema(bytes: Uint8Array, limits: KiwiLimits = KIWI_LIMITS): KiwiSchema {
   const r = new Reader(bytes, limits);
@@ -361,9 +349,6 @@ export function decodeKiwiSchema(bytes: Uint8Array, limits: KiwiLimits = KIWI_LI
   COMPILED.set(schema, { defs, byName });
   return schema;
 }
-
-// ---------------------------------------------------------------------------
-// Mensajes
 
 class MessageDecoder {
   values = 0;

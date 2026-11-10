@@ -26,7 +26,6 @@ export function modelsDir(env: Record<string, string | undefined> = process.env)
 
 export const sha256Hex = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
-/** ¿Son estos bytes el modelo fijado? */
 export function isPinnedModel(b: Uint8Array): boolean {
   return b.byteLength === U2NETP.bytes && sha256Hex(b) === U2NETP.sha256;
 }

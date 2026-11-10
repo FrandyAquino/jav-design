@@ -19,8 +19,6 @@ export type ShapeSource = Pick<JavNode, "type" | "paths" | "viewBox" | "pointCou
 export const KAPPA = 0.5523;
 const EPS = 1e-9;
 
-// ── utilidades privadas ───────────────────────────────────────────────────────────────
-
 const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y });
 const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y });
 const mul = (a: Vec, k: number): Vec => ({ x: a.x * k, y: a.y * k });
@@ -139,8 +137,6 @@ function merge(a: PathPoint, b: PathPoint): PathPoint {
   return m;
 }
 
-// ── formas ────────────────────────────────────────────────────────────────────────────
-
 /** Vértices de un polígono regular en el círculo unidad: el primero arriba, en sentido horario. */
 function regularVertices(count: number): Vec[] {
   const out: Vec[] = [];
@@ -218,8 +214,6 @@ export function ellipsePaths(w: number, h: number): SubPath[] {
     ],
   }];
 }
-
-// ── remates ───────────────────────────────────────────────────────────────────────────
 
 export interface ArrowShape {
   paths: SubPath[];
@@ -402,8 +396,6 @@ export function applyArrows(paths: readonly SubPath[], startArrow: ArrowHead | u
   }
   return { paths: out, heads };
 }
-
-// ── nodos ─────────────────────────────────────────────────────────────────────────────
 
 function firstRadius(radius: ShapeRadius | undefined): number {
   if (radius === undefined) return 0;

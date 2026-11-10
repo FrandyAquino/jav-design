@@ -72,8 +72,6 @@ export interface IdeBridge {
   dispose(): void;
 }
 
-/** Texto canónico de un documento en disco: el mismo que escribe `DocStore`. */
-
 /** Documento validado desde el texto de un `.jav` (reparando valores inválidos como al abrirlo). Lanza si no vale. */
 export function parseIdeDocument(text: string, where = "documento.jav"): JavDocument {
   if (Buffer.byteLength(text) > MAX_IDE_TEXT_BYTES) throw new Error("el archivo es demasiado grande (máx. 50 MB)");

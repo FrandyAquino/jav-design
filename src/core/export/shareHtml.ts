@@ -21,8 +21,6 @@ export const SHARE_META_CSP = "default-src 'none'; style-src 'unsafe-inline'; im
 /** Margen alrededor del contenido de cada página. */
 const PAD = 40;
 
-// ── Documento a capturar ────────────────────────────────────────────────
-
 /** Páginas que se enseñan: todas menos las ocultas de copias de librería (spec 032). */
 export function snapshotPages(doc: JavDocument): JavPage[] {
   return doc.pages.filter((p) => !p.library);
@@ -97,8 +95,6 @@ export function remoteImageLayers(doc: JavDocument, max = 3): { names: string[];
   }
   return { names, count };
 }
-
-// ── Marcado ────────────────────────────────────────────────────────────
 
 const LUCIDE_I = /<i data-lucide="([a-z0-9-]{1,64})" style="width:100%;height:100%"><\/i>/g;
 
@@ -252,8 +248,6 @@ ${body.html}
 </html>
 `;
 }
-
-// ── Validación del resultado ───────────────────────────────────────────
 
 const TAGS = new Set(["html", "head", "meta", "title", "style", "body", "header", "nav", "main", "section", "div", "span", "a", "p", "strong", "small", "svg", "path"]);
 const VOID = new Set(["meta"]);

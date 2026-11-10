@@ -24,7 +24,6 @@ import { ApiHttpError, type ApiHttp } from "./http.ts";
 import type { ToolSession, ToolSessionFactory } from "./mcpTools.ts";
 import type { ProfileSource } from "./profileStore.ts";
 
-/** Topes de un turno. */
 export const API_LIMITS = {
   /** Llamadas al modelo por turno (cada ronda de herramientas es una). */
   steps: 40,

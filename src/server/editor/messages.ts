@@ -35,7 +35,6 @@ import type { ProfileStore } from "../agents/api/profileStore.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
 
-/** Mensajes que el editor manda por WebSocket. */
 export type EditorMessage =
   | { type: "share:request"; ref: string; action: unknown; id: unknown; shareId?: unknown }
   | { type: "agent:apiProviders"; ref: string }

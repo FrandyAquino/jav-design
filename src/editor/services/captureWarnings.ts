@@ -17,7 +17,6 @@ export const BLEND_WARNING = "el modo de fusión del nodo no se ve al capturarlo
 
 const active = (v: string | undefined, none: string) => !!v && v.trim() !== "" && v.trim() !== none;
 
-/** Avisos para la captura de un nodo suelto según el estilo computado de su raíz. */
 export function isolatedCaptureWarnings(style: CaptureRootStyle): string[] {
   const out: string[] = [];
   if (active(style.backdropFilter, "none") || active(style.webkitBackdropFilter, "none")) out.push(BACKDROP_WARNING);

@@ -64,8 +64,6 @@ const press = (p: S6Page, k: KeyName) => {
   return p.key(key, code, vk);
 };
 
-// ——— Fixture de Capas ———
-
 type N = Record<string, unknown> & { id: string; children?: N[] };
 const text = (id: string, name: string, extra: Record<string, unknown> = {}): N => ({ id, type: "text", name, text: name, fontSize: 14, color: "#111111", ...extra });
 const rect = (id: string, name: string, extra: Record<string, unknown> = {}): N => ({ id, type: "rect", name, x: 0, y: 0, width: 24, height: 24, fill: "#CCCCCC", ...extra });
@@ -106,8 +104,6 @@ const SLOT_CONTENT: N = { id: "s6-slot-content", type: "frame", name: "Contenido
 /** Capas del fixture (también las de dentro de la instancia, que son hijos reales). */
 const countNodes = (nodes: readonly N[]): number => nodes.reduce((n, x) => n + 1 + countNodes(x.children ?? []), 0);
 export const FIXTURE_TOTAL = countNodes(FIXTURE) + 1;
-
-// ——— Utilidades de página ———
 
 const SEARCH = `document.querySelector('input[aria-label="Buscar capas"]')`;
 const TREE = `document.querySelector('[role="tree"][aria-label="Capas"]')`;
@@ -168,8 +164,6 @@ const noticesText = (p: S6Page) =>
   p.eval<string>(`[...document.querySelectorAll('[role="region"][aria-label="Avisos"] *')].filter((e) => e.childElementCount === 0 && !e.closest(".sr-only")).map((e) => e.textContent.trim()).filter(Boolean).join(" · ")`);
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
 const fmt = (xs: readonly unknown[]) => JSON.stringify(xs);
-
-// ——— Documentos temporales ———
 
 interface Session {
   start: string;
@@ -303,7 +297,6 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
     await p.wait(600);
   }
 
-  // ——— Menú y diálogo de documentos ———
   const menuOpen = `document.querySelector('[role="menu"][aria-label="Documentos"]')`;
   async function openMenu(p: S6Page) {
     if (!(await p.eval<boolean>(`!!${menuOpen}`))) {
@@ -626,7 +619,6 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
       await p.wait(400);
       expect(N, !!(await dialogInfo(p)) && (await list()).documents.find((x) => x.id === id)?.name === "S6 Original", "un nombre en blanco se envió o cerró el diálogo");
       await shotAs(p, `${N}-blank`);
-      // Demasiado largo.
       await p.eval(setNative(`document.querySelector('[data-jav-document-dialog] input')`, "x".repeat(121)));
       await p.wait(150);
       d = await dialogInfo(p);
@@ -873,7 +865,6 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
       await shotAs(p, `${N}-menu`);
       await press(p, "Escape");
       await p.wait(200);
-      // Capas y Páginas.
       expect(N, await p.tab("Capas"), "no hay pestaña «Capas»");
       const tabs = await p.eval<string[]>(`[...document.querySelectorAll('[role="tablist"][aria-label="Panel izquierdo"] [role="tab"]')].map((t) => t.textContent.trim())`);
       expect(N, fmt(tabs) === fmt(["Capas", "Librerías", "Diapositivas"]), `pestañas del panel izquierdo: ${fmt(tabs)}`);
@@ -923,7 +914,6 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
       await press(p, "Escape");
       await p.wait(300);
       expect(N, !(await info()), "Esc no cerró el selector");
-      // Paleta.
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
       await p.keyMod("k", "KeyK", 75, 4);
       await p.wait(300);

@@ -275,8 +275,6 @@ export function importDocumentText(content: string, name: string): Promise<Impor
   ).promise;
 }
 
-// ── Gestionar documentos (Sprint 6): renombrar, duplicar y borrar ──────────────────────────────────
-
 /** Lo que confirma el servidor: id afectado (o la copia), documento activo después y, si aplica, nombre o «creado». */
 export interface ManagedDocument {
   id: string;
@@ -968,7 +966,6 @@ export function parseSkillsMessage(msg: { skills?: unknown; dir?: unknown; error
   return { list, dir: isText(msg.dir) ? msg.dir : "", errors };
 }
 
-/** Conflictos de `agent:reverted` con forma comprobada. */
 function parseConflicts(raw: unknown): RevertConflict[] {
   return (Array.isArray(raw) ? raw : []).flatMap((c: unknown): RevertConflict[] => {
     const r = c as Partial<RevertConflict> | null;

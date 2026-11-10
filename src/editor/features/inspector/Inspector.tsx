@@ -101,8 +101,6 @@ export function Inspector() {
   );
 }
 
-// ── Diseño ────────────────────────────────────────────────────────────
-
 function DesignTab() {
   const doc = useEditor((s) => s.doc);
   const rawSelection = useEditor((s) => s.selection);

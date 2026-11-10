@@ -36,7 +36,6 @@ export const ROLES: RoleInfo[] = [
   { id: "ux", label: "Diseñador UX", description: "Flujos, estructura, estados, copy y accesibilidad", legacy: true },
 ];
 
-/** Modos que se ofrecen en el chat. */
 export const PICKABLE_ROLES = ROLES.filter((r) => !r.legacy);
 
 /** Título corto de una conversación a partir del primer mensaje. */
@@ -333,8 +332,6 @@ export function humanizeToolNames(text: string): string {
     .join("");
 }
 
-/* ───────────── Adjuntos (imágenes del chat) ───────────── */
-
 /** Tipos de imagen admitidos, detectados por magic bytes (`imageInfo.ts`), nunca por extensión. */
 export type AttachmentType = "png" | "jpeg" | "webp" | "gif";
 
@@ -355,7 +352,6 @@ export interface ChatAttachment {
 export const ATTACHMENT_SOURCES = ["upload", "capture", "selection"] as const;
 export type AttachmentSource = (typeof ATTACHMENT_SOURCES)[number];
 
-/** true si `x` es un origen de adjunto admitido. */
 export function isAttachmentSource(x: unknown): x is AttachmentSource {
   return typeof x === "string" && (ATTACHMENT_SOURCES as readonly string[]).includes(x);
 }

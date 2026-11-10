@@ -154,7 +154,6 @@ function findIn(root: JavNode, id: string): JavNode | null {
   return hit;
 }
 
-/** Padre de un nodo dentro de un árbol (por id), o null. */
 function parentIn(root: JavNode, id: string): JavNode | null {
   let hit: JavNode | null = null;
   walk([root], (n) => {

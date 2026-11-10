@@ -53,8 +53,6 @@ export const DETAIL_TIPS: Record<VectorDetail, string | undefined> = {
   high: "Más fiel a la imagen, más puntos",
 };
 
-// ── Menú «Insertar imagen» ────────────────────────────────────────────────────────────────────────────
-
 export type InsertOption = "image" | "stock" | "icon";
 
 /**
@@ -87,8 +85,6 @@ export function insertMenuOptions(i: InsertInput): Record<InsertOption, OptionSt
     icon: { blocked, hint: blocked ? null : hint.icon },
   };
 }
-
-// ── Generar imagen ────────────────────────────────────────────────────────────────────────────────────
 
 export function hasImageProvider(status: AssetProvidersStatus | null): boolean {
   return !!status?.enabled && (status.local.available || status.openai.available);
@@ -148,8 +144,6 @@ export function imageDialogView(status: AssetProvidersStatus | null, loading: bo
   return hasImageProvider(status) ? "form" : "empty";
 }
 
-// ── Unsplash ──────────────────────────────────────────────────────────────────────────────────────────
-
 export type StockView = "nokey" | "initial" | "loading" | "empty" | "results" | "error" | "rate";
 
 export function stockView(stock: StockState, status: AssetProvidersStatus | null): StockView {
@@ -174,8 +168,6 @@ export const hasMoreStock = (stock: StockState) => stock.phase === "done" && sto
 export function stockPhotoLabel(photographer: string, description: string): string {
   return description ? `Insertar foto de ${photographer}: ${description}` : `Insertar foto de ${photographer}`;
 }
-
-// ── Generar icono ─────────────────────────────────────────────────────────────────────────────────────
 
 export type IconAgent =
   | { mode: "thread"; threadId: string; provider: AgentProvider; name: string; model: string; blocked: string | null }

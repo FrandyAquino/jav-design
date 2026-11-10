@@ -132,8 +132,6 @@ export const webLayerName = (tag: string): string | undefined => (Object.hasOwn(
 
 const PLACEHOLDER_NAMES = { iframe: "Iframe", video: "Vídeo", canvas: "Lienzo", embed: "Contenido incrustado", object: "Contenido incrustado" } as const;
 
-// ── Utilidades ───────────────────────────────────────────────────────────────────────────────
-
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -179,8 +177,6 @@ function pickFamily(families: string[], own?: ReadonlyMap<string, string>): { fa
   }
   return { family: null, unknown, own: false };
 }
-
-// ── Conversión ───────────────────────────────────────────────────────────────────────────────
 
 interface Origin {
   x: number;

@@ -94,7 +94,6 @@ export function useCanvasIcon(set: IconSetId, name: string | undefined): IconGly
     // Un fallo anterior se reintenta en este montaje (hasta MAX_RETRIES): mientras, vuelve a "cargando".
     if (failed.delete(key)) notify();
     void loadCanvasIcon(set, name);
-    // `key` ya incluye familia y nombre.
   }, [key]);
   return glyph;
 }

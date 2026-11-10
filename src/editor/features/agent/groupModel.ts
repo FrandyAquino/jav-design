@@ -25,7 +25,6 @@ export const STATE_LABEL: Record<MemberState, string> = {
 
 export interface GroupMember {
   threadId: string;
-  /** Nombre propio del agente («Nova»). */
   name: string;
   /** Parte (Repartir) o etiqueta corta del modelo (Lado a lado). */
   label: string;
@@ -67,7 +66,6 @@ export interface VariantView {
   /** Juez automático al terminar todas. */
   judgeAuto: boolean;
   picked?: VariantPicked;
-  /** Hilo juez, si existe. */
   judge?: JudgeState;
 }
 
@@ -250,7 +248,6 @@ export function memberAccessibleName(m: Pick<GroupMember, "name" | "label" | "st
   return parts.join(" · ");
 }
 
-/** Botón junto al chip de un agente que trabaja. */
 export const stopMemberLabel = (name: string) => `Detener a ${name}`;
 
 /** Colores ocupados: los de los hilos de grupo que trabajan (para `pickColorSlots`). */

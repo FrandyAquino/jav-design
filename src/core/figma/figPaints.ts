@@ -55,9 +55,6 @@ const round = (v: number, d = 2) => {
 };
 const hex2 = (v: number) => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, "0");
 
-// ---------------------------------------------------------------------------
-// Color y fusión
-
 /** `{r,g,b,a}` (0–1, se acotan) × `opacity` → `#rrggbb` o `#rrggbbaa`. Sin r/g/b finitos → `null`. */
 export function figColor(c: unknown, opacity = 1): string | null {
   const color = readColor(c);
@@ -78,9 +75,6 @@ export function figBlend(mode: unknown, warn: PaintContext["warn"]): BlendMode |
   warn("blend");
   return undefined;
 }
-
-// ---------------------------------------------------------------------------
-// Degradados
 
 type Pt = { x: number; y: number };
 
@@ -173,9 +167,6 @@ function angularPaint(paint: unknown, stops: GradientStop[], ctx: PaintContext):
   const center: [number, number] = [round(clamp(c.x, 0, 1), 4), round(clamp(c.y, 0, 1), 4)];
   return { type: "angular", stops, center, angle: Math.hypot(dx, dy) < 1e-9 ? 0 : cssAngle(dx, dy) };
 }
-
-// ---------------------------------------------------------------------------
-// Rellenos
 
 const FIT: Record<string, ImageFit> = { FILL: "cover", FIT: "contain", STRETCH: "stretch", TILE: "cover" };
 const UNSUPPORTED = new Set(["EMOJI", "VIDEO", "NOISE", "TEXTURE", "PATTERN"]);
@@ -277,9 +268,6 @@ export function figFills(paints: unknown, ctx: PaintContext): Paint[] {
   if (capped) ctx.warn("fillsCapped");
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Bordes
 
 /** Primer color visible de una pintura (sólido o primera parada); la imagen no tiene color. */
 function paintColor(paint: unknown, warn: PaintContext["warn"]): string | null {
@@ -390,9 +378,6 @@ export function figStrokeShape(node: FigNodeProps): Pick<NodeProps, "strokeCap" 
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Efectos
-
 /**
  * Sombras (exterior e interior), desenfoque de capa y de fondo. El desenfoque de Figma se pasa como
  * `radius / 2` (Figma exporta `blur(r/2)`, **a verificar**; aislado aquí). Lista invertida como las
@@ -433,9 +418,6 @@ export function figEffects(effects: unknown, warn: PaintContext["warn"]): { shad
   if (capped) warn("fillsCapped");
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Todo junto
 
 export type FigPaintProps = { fill?: Fill; stroke?: Stroke | Stroke[]; shadow?: Shadow | Shadow[] } & Pick<NodeProps, "blur" | "backdropBlur" | "blendMode">;
 

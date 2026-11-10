@@ -85,8 +85,6 @@ export interface Judgement {
   inferred: boolean;
 }
 
-// ── Validación de datos guardados ────────────────────────────────────
-
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 export const isVariantAxis = (v: unknown): v is VariantAxis => v === "layout" || v === "style";
@@ -113,8 +111,6 @@ export function parseVariantInfo(raw: unknown): VariantInfo | undefined {
   const picked = parseVariantPicked(raw.picked);
   return { sourceId, sourceName: name, pageId, axis, judge, ...(picked ? { picked } : {}) };
 }
-
-// ── Textos ───────────────────────────────────────────────────────────
 
 /** Nombre visible de un nodo para `VariantInfo.sourceName` y los mensajes: su nombre o, sin él, su id. */
 export function sourceNameOf(node: Pick<JavNode, "id" | "name">): string {

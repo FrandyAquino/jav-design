@@ -311,8 +311,6 @@ export function scaleCommit(d: ScaleDrag, doc: JavDocument = d.doc): ScaleResult
   return { ops: opsFromPlan(doc, plan), detached: plan.detached };
 }
 
-// ---------- Integración en Canvas ----------
-
 export type TransformDrag = ResizeDrag | GroupResizeDrag | ScaleDrag;
 
 /** Capas que transforma un arrastre de tirador (para los objetivos del imán). */

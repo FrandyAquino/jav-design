@@ -6,8 +6,6 @@ import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
 import { groupColorVar, threadSubtitle } from "./groupModel.ts";
 
-// ── Conversaciones ────────────────────────────────────────────────────
-
 export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
   const threads = useEditor((s) => s.threads);
   const setActive = useEditor((s) => s.setActiveThread);

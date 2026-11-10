@@ -11,7 +11,6 @@ export const LAYOUT_GRID_FIELDS: { field: LayoutGridField; label: string; tip: s
   { field: "margin", label: "Margen", tip: `Margen a izquierda y derecha en px (0–${LAYOUT_GRID_SPACE_MAX})` },
 ];
 
-/** La rejilla que se añade: la de por defecto, visible. */
 export const newLayoutGrid = (): LayoutGrid => ({ ...DEFAULT_LAYOUT_GRID, visible: true });
 
 /**
@@ -30,5 +29,4 @@ export function editLayoutGrid(grid: LayoutGrid, field: LayoutGridField, value: 
   return { grid: { ...grid, [field]: v } };
 }
 
-/** Alterna la visibilidad sin perder la configuración. */
 export const toggleLayoutGrid = (grid: LayoutGrid): LayoutGrid => ({ ...grid, visible: grid.visible === false });

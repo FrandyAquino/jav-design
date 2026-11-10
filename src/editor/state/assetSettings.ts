@@ -145,7 +145,6 @@ export function settingsDisconnected(): void {
   set({ loading: false, saving: null });
 }
 
-/** Solo para pruebas. */
 export function resetAssetSettingsForTests(): void {
   viewRef = null;
   pending = null;

@@ -26,7 +26,6 @@ export const STROKE_REASONS = {
 
 const isDashed = (s: Stroke) => (s.style ?? "solid") !== "solid";
 
-/** Motivo por el que no se puede añadir otro borde. */
 export const addStrokeBlocker = (stroke: StrokeValue) => (strokesOf(stroke).length >= MAX_STROKES ? STROKE_REASONS.full : null);
 
 /**

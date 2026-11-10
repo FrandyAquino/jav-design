@@ -44,7 +44,6 @@ export function PenLayer({ viewportRef, space }: { viewportRef: RefObject<HTMLDi
   const draftRef = useRef<PenDraft>(EMPTY_DRAFT);
   const target = useRef<Target | null>(null);
   const gesture = useRef<Gesture | null>(null);
-  /** Puntero en mundo (tramo elástico) y si está sobre el primer punto. */
   const [hover, setHover] = useState<{ world: Vec; closing: boolean } | null>(null);
 
   const setDraft = (d: PenDraft) => {

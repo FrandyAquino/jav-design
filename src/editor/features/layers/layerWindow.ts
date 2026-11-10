@@ -83,7 +83,6 @@ export function windowRange(count: number, scrollTop: number, viewport: number, 
   return { start: Math.max(0, Math.min(count, first - overscan)), end: Math.max(0, Math.min(count, last + overscan)) };
 }
 
-/** Altura total del contenido del árbol. */
 export const treeHeight = (count: number) => (count > 0 ? TREE_PAD * 2 + count * ROW_HEIGHT : 0);
 
 /** scrollTop mínimo que deja la fila `index` entera a la vista (o el actual si ya lo está). */

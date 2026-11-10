@@ -79,15 +79,12 @@ export function resetShareUiForTests(): void {
   listeners.forEach((fn) => fn());
 }
 
-// ── Funciones puras ───────────────────────────────────────────────────────────────────────────────────
-
 export function formatShareBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** «12 nov., 14:05». */
 export function formatShareWhen(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return "";
@@ -95,7 +92,6 @@ export function formatShareWhen(iso: string): string {
   return `${d.toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric" })}, ${d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-/** «3 de 20 snapshots de este documento». */
 export function shareQuotaText(view: ShareListView): string {
   return `${view.items.length} de ${view.limits.perDocument} snapshots de este documento`;
 }
@@ -108,8 +104,6 @@ export function shareCreateBlocker(state: Pick<ShareUi, "view" | "pending">, con
   if (state.view.total >= state.view.limits.total) return SHARE_ERRORS.total;
   return null;
 }
-
-// ── Acciones ──────────────────────────────────────────────────────────────────────────────────────────
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message.slice(0, 600) : fallback);
 

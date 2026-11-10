@@ -7,7 +7,6 @@ import { GENERATED_ID, ID_LEAD, LayerChip, inline, renderMarkdown, useLayerName 
 import { ROLE_STYLE, roleInfo } from "./roles.ts";
 import { formatElapsed } from "./elapsed.ts";
 
-/** Agrupa herramientas consecutivas del mismo rol en un solo bloque. */
 export function groupTools(items: ChatItem[]): (ChatItem | ChatItem[])[] {
   const out: (ChatItem | ChatItem[])[] = [];
   for (const item of items) {
@@ -95,7 +94,6 @@ const SEVERITY: Record<string, string> = {
   baja: "bg-fg/8 text-fg/75",
 };
 
-/** Mensaje del Crítico: hallazgos con severidad y veredicto destacado. */
 const Critique = memo(function Critique({ text }: { text: string }) {
   const { verdict, structured, segments } = parseCritique(text);
   const total = segments.reduce((n, s) => n + (s.kind === "findings" ? s.items.length : 0), 0);
@@ -185,7 +183,6 @@ function ToolRow({ item }: { item: ChatItem }) {
   );
 }
 
-/** Posible id al inicio del resumen (sin espacios), opcionalmente seguido de " · detalle". */
 export function Working({ thread }: { thread: ChatThread }) {
   // Contador de tiempo transcurrido: solo este componente se re-renderiza; un setTimeout por tick, alineado al siguiente segundo.
   const [now, setNow] = useState(Date.now());

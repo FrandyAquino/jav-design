@@ -242,8 +242,6 @@ export function useComposerSend(o: {
   };
 }
 
-/* ───────────── Menú `/` ───────────── */
-
 const SLASH_LIST_ID = "composer-slash";
 
 /**

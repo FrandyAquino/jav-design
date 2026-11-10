@@ -406,7 +406,6 @@ export const TOAST: JavNode = row(
   },
 );
 
-// ── Encabezado de sección ──────────────────────────────────────────────
 export const SECTION_HEADING: JavNode = col(
   "pu-section-heading",
   [

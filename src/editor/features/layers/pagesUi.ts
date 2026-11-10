@@ -16,7 +16,6 @@ export type PlacedFloating = Floating & { anchor: Anchor };
 /** Página que se acaba de pedir (crear o duplicar): al llegar el documento con ella, se activa. */
 export type Pending = { docId: string; name: string; before: Set<string>; rename: boolean; at: number };
 
-// Estado de la sección que no es del documento: renombrado en curso, última fila enfocada, menú abierto…
 export const usePagesUi = create<{
   /** Sección desplegada (se recuerda en localStorage). Vive aquí para que la paleta de comandos pueda abrirla. */
   open: boolean;

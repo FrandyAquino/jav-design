@@ -49,8 +49,6 @@ export const SKILL_ERRORS = {
   gone: (name: string) => `La skill «${name}» ya no existe`,
 } as const;
 
-// ── Skills de Jav ────────────────────────────────────────────────────
-
 /**
  * Solo mencionan herramientas `jav_*` que tiene cualquier Diseñador, también en grupo (sin `jav_undo`,
  * `jav_import_kit` ni `jav_apply_style`): una skill no debe pedir lo que el agente no recibe.
@@ -167,8 +165,6 @@ export function userSkillNameProblem(name: string): string | null {
   return null;
 }
 
-// ── Limpieza ─────────────────────────────────────────────────────────
-
 /** Saltos de línea que no son `\n`: con ellos se podría fingir una línea `SKILL>>>`. */
 const LINE_BREAKS = /\r\n?|[\v\f\u0085\u2028\u2029]/g;
 /** Controles (salvo `\t` y `\n`) y marcas bidi/invisibles que pueden esconder texto. El ZWJ se queda (emojis). */
@@ -193,8 +189,6 @@ function cleanLine(raw: string, max: number): string {
 function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
-
-// ── SKILL.md ─────────────────────────────────────────────────────────
 
 export interface ParsedSkill {
   ok: true;
@@ -279,8 +273,6 @@ function firstLine(body: string): string {
   }
   return "";
 }
-
-// ── Bloque para el prompt ────────────────────────────────────────────
 
 /** Una línea que empieza por un delimitador (sin distinguir mayúsculas) fingiría abrir o cerrar el bloque. */
 const FAKE_DELIMITER = /^(?:<<<\s*SKILL|SKILL\s*>>>)/i;

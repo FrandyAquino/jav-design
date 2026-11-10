@@ -118,7 +118,6 @@ export function makeComponent() {
   if (frames.length) sendOps(frames.map((id) => ({ op: "update", id, props: { reusable: true } })), "Crear componente");
 }
 
-/** Instancia seleccionada (una sola), o null. */
 function selectedInstance() {
   const { doc, selection } = useEditor.getState();
   const node = doc && selection.length === 1 ? locate(doc, selection[0]!)?.node : null;

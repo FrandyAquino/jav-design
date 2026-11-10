@@ -5,8 +5,6 @@ import { MAX_ATTACHMENTS, attachmentUrl, type ChatAttachment } from "../../../co
 import { ACCEPT, MAX_MESSAGE, addFiles, describeAttachment, filesOf, focusAfterClose, removeFromTray, trayItemInfo, trayThumbSrc, useTray } from "../../services/attachments.ts";
 import { ImageGallery, type GalleryItem } from "./ImageGallery.tsx";
 
-// ── Clip ─────────────────────────────────────────────────────────────────
-
 export function AttachButton() {
   const count = useTray((s) => s.items.length);
   const full = count >= MAX_ATTACHMENTS;
@@ -39,8 +37,6 @@ export function AttachButton() {
     </>
   );
 }
-
-// ── Miniatura ────────────────────────────────────────────────────────────
 
 /**
  * Miniatura ampliable (bandeja 56 px, mensajes 72 px): imagen entera con `object-contain` sobre `bg-canvas`
@@ -118,8 +114,6 @@ function refocus(list: HTMLElement | null, key: string | null, fallback: () => H
   });
 }
 
-// ── Bandeja ──────────────────────────────────────────────────────────────
-
 export function AttachmentTray() {
   const items = useTray((s) => s.items);
   const [open, setOpen] = useState<Opened | null>(null);
@@ -175,8 +169,6 @@ export function AttachmentTray() {
     </>
   );
 }
-
-// ── Soltar ───────────────────────────────────────────────────────────────
 
 const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes("Files");
 
@@ -238,8 +230,6 @@ export function DropZone({ className, children }: { className: string; children:
     </div>
   );
 }
-
-// ── Historial ────────────────────────────────────────────────────────────
 
 /** Insignia de la captura automática de la selección (spec 022 · D6): la imagen es el estado antes del turno. */
 export const SELECTION_BADGE = "Selección";

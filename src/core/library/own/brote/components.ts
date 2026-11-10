@@ -374,7 +374,6 @@ export const TAB_BAR: JavNode = row(
   },
 );
 
-// ── Encabezado de sección ──────────────────────────────────────────────
 export const SECTION_HEADING: JavNode = col(
   "br-section-heading",
   [

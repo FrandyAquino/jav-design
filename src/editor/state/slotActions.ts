@@ -33,7 +33,6 @@ export function hugPatch(node: JavNode, measured: { w: number; h: number }): { w
   return patch;
 }
 
-/** Id del único seleccionado, o null. */
 function onlySelected(): string | null {
   const sel = useEditor.getState().selection;
   return sel.length === 1 ? sel[0]! : null;

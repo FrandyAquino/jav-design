@@ -46,7 +46,6 @@ export type ConstraintY = "top" | "bottom" | "center" | "stretch" | "scale";
 export type Overflow = "visible" | "hidden" | "scroll-x" | "scroll-y" | "scroll";
 export type Padding = NumValue | [NumValue, NumValue] | [NumValue, NumValue, NumValue, NumValue];
 
-/** Lado de un borde. */
 export type StrokeSide = "top" | "right" | "bottom" | "left";
 
 export const BLEND_MODES = [

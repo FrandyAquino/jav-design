@@ -8,8 +8,6 @@ import { SHADOW_MD, SHADOW_XS, t } from "./shadcnParts.ts";
 
 const icon = (id: string, name: string, size = 16, color = "$muted-foreground", extra: Partial<JavNode> = {}): JavNode => ({ id, type: "icon", icon: name, width: size, height: size, color, ...extra });
 
-// ── Breadcrumb ───────────────────────────────────────────────────────────────
-
 const crumbSep = (id: string): JavNode => icon(id, "chevron-right", 14);
 
 const breadcrumb: JavNode = {
@@ -40,8 +38,6 @@ const breadcrumb: JavNode = {
     t("sh-breadcrumb-page", "Breadcrumb", { color: "$foreground" }),
   ],
 };
-
-// ── Pagination ───────────────────────────────────────────────────────────────
 
 const pageLink = (id: string, label: string, active = false): JavNode => ({
   id,
@@ -101,8 +97,6 @@ const pagination: JavNode = {
     pageStep("sh-pagination-next", "Siguiente", "chevron-right", false),
   ],
 };
-
-// ── Navigation Menu ──────────────────────────────────────────────────────────
 
 const navTrigger = (id: string, label: string, open: boolean, chevron = true): JavNode => ({
   id,
@@ -205,8 +199,6 @@ const navigationMenu: JavNode = {
   ],
 };
 
-// ── Menubar ──────────────────────────────────────────────────────────────────
-
 const barTrigger = (id: string, label: string, open = false): JavNode => ({
   id,
   type: "frame",
@@ -292,8 +284,6 @@ const menubar: JavNode = {
     },
   ],
 };
-
-// ── Sidebar ──────────────────────────────────────────────────────────────────
 
 const sideItem = (id: string, label: string, glyph: string, active = false): JavNode => ({
   id,

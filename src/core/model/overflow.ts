@@ -30,7 +30,6 @@ export function overflowOf(node: OverflowSource): Overflow {
   return isScroll(mode) && !canScroll(node.type) ? "hidden" : mode;
 }
 
-/** Eje de scroll, o `null` si el nodo no hace scroll. */
 export function scrollAxisOf(node: OverflowSource): ScrollAxis | null {
   switch (overflowOf(node)) {
     case "scroll-x":

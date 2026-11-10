@@ -1,6 +1,5 @@
 /** Parámetros comunes de los métodos RPC que insertan capas (SVG, assets, webs), validados igual en todos. */
 
-/** `x`/`y` opcional: número finito o nada. */
 export function coordParam(v: unknown, name: "x" | "y"): number | undefined {
   if (v === undefined || v === null) return undefined;
   if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`"${name}" debe ser un número finito`);

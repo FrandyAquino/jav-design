@@ -62,7 +62,6 @@ export function unlockedPath(doc: JavDocument, path: string[]): string[] {
   return i < 0 ? path : path.slice(0, i);
 }
 
-/** ¿Está bloqueado el nodo o alguno de sus ancestros? */
 export function isLocked(doc: JavDocument, id: string): boolean {
   const visit = (nodes: JavNode[], inherited: boolean): boolean | null => {
     for (const n of nodes) {

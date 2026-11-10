@@ -225,7 +225,6 @@ interface EditorState {
   /** La cámara sigue al agente mientras trabaja. */
   follow: boolean;
   setFollow: (follow: boolean) => void;
-  /** Cuadrícula de puntos del lienzo. */
   showGrid: boolean;
   setShowGrid: (show: boolean) => void;
   /** Imanes al mover (⌘ los desactiva mientras se arrastra). */

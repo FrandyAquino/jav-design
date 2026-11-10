@@ -14,7 +14,6 @@ import {
 } from "../../state/documents.ts";
 import { useEditor } from "../../state/store.ts";
 
-/** Enfocables del diálogo en orden de Tab. */
 function focusables(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>("button, input")).filter(
     (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement | HTMLInputElement).disabled && el.offsetParent !== null,

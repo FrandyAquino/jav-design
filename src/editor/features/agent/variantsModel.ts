@@ -87,7 +87,6 @@ export interface PickOption {
   name: string;
   /** Dirección o estilo (la etiqueta del chip). */
   label: string;
-  /** «Nova · Dos columnas». */
   zoneName: string;
   colorVar: string;
   state: GroupMember["state"];
@@ -154,7 +153,6 @@ export function pickHelp(action: PickAction, sourceName: string, sourceExists: b
     : `Ocupa el lugar de «${sourceName}». El original y las demás pasan a la página «${ARCHIVE_PAGE}». Se deshace con ⌘Z.`;
 }
 
-/** ¿Sigue el original en el documento? */
 export const sourceExists = (view: Pick<GroupView, "variant">, doc: JavDocument | null): boolean =>
   !!view.variant && !!doc && !!locate(doc, view.variant.sourceId);
 
@@ -163,10 +161,7 @@ export const PICK_ACTION_OPTIONS: { value: PickAction; label: string }[] = [
   { value: "delete", label: "Borrar" },
 ];
 
-/** Botón primario: «Usar «Nova · Dos columnas»». */
 export const pickButtonLabel = (zoneName: string) => `Usar «${zoneName}»`;
-
-// ── Menú contextual ──────────────────────────────────────────────────
 
 export interface NodeVariant {
   groupId: string;
@@ -191,8 +186,6 @@ export function variantOfNode(threads: Threads, nodeId: string, docId?: string):
   if (!view || !member) return null;
   return { groupId: view.id, threadId: t.id, zoneId: member.zoneId, zoneName: member.zoneName, blocker: pickBlocker(view) };
 }
-
-// ── Resultado ────────────────────────────────────────────────────────
 
 /** Lo que devuelve `agent:picked` (V8). */
 export interface PickResult {

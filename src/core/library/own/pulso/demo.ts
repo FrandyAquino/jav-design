@@ -7,7 +7,6 @@ import { caps, mt, ut } from "./tokens.ts";
 
 const inst = (id: string, ref: string, extra: Partial<JavNode> = {}): JavNode => ({ id, type: "instance", ref, ...extra });
 
-// ── Barra lateral ───────────────────────────────────────────────────────
 const NAV: [key: string, label: string, icon: string][] = [
   ["overview", "Resumen", "pu-icon-chart"],
   ["deploys", "Despliegues", "pu-icon-rocket"],
@@ -65,7 +64,6 @@ const SIDEBAR: JavNode = col(
   { name: "Barra lateral", width: 232, height: "fill", padding: 12, fill: "$pu.surface", stroke: { color: "$pu.line", width: 1, sides: ["right"] } },
 );
 
-// ── Cabecera, pestañas y métricas ───────────────────────────────────────
 const HEADER: JavNode = row(
   "pu-demo-header",
   [
@@ -117,7 +115,6 @@ const METRICS: JavNode = row(
   { name: "Métricas", width: "fill", align: "start" },
 );
 
-// ── Tabla de servicios ──────────────────────────────────────────────────
 const SERVICES: ServiceRowData[] = [
   { servicio: "api-gateway", estado: "ok", estadoTexto: "Operativo", region: "eu-west-1", latencia: "182 ms" },
   { servicio: "auth-service", estado: "ok", estadoTexto: "Operativo", region: "eu-west-1", latencia: "64 ms" },
@@ -141,7 +138,6 @@ const TABLE: JavNode = col(
   { name: "Servicios", width: "fill", radius: "$pu.radius.md", stroke: { color: "$pu.line", width: 1 }, clip: true },
 );
 
-// ── Registro y avisos ───────────────────────────────────────────────────
 const LOGS: [time: string, level: string, color: string, message: string][] = [
   ["12:04:31", "INFO", "$pu.info", "deploy api-gateway v2.14.0 iniciado por ana"],
   ["12:04:39", "INFO", "$pu.info", "imagen verificada sha256:9f2c…e41a"],

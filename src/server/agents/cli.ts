@@ -24,8 +24,6 @@ export function findBinary(name: string): string | null {
   return findExecutable(name, systemLookup());
 }
 
-// ── Argumentos (puros) ────────────────────────────────────────────────
-
 export interface TurnArgsInput {
   settings: AgentSettings;
   role: AgentRole;

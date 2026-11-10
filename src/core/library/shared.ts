@@ -130,8 +130,6 @@ export const LibraryRefSchema = z
   })
   .strict();
 
-// ── Páginas y vínculos ──────────────────────────────────────────────────────────────────────────────
-
 export function isLibraryPage(page: JavPage | undefined): boolean {
   return !!page && typeof page.library === "string";
 }
@@ -151,8 +149,6 @@ export function linkOf(doc: JavDocument, libraryId: string): LibraryLink | null 
   if (!Array.isArray(doc.libraries)) return null;
   return doc.libraries.find((l) => l.id === libraryId) ?? null;
 }
-
-// ── Unidades ────────────────────────────────────────────────────────────────────────────────────────
 
 interface UnitEntry { node: JavNode; page: JavPage; kind: "component" | "set"; order: number; listed: boolean }
 interface UnitIndex {
@@ -219,8 +215,6 @@ export function findUnit(doc: JavDocument, idOrName: string): LibraryUnit | null
   const hits = units.filter((u) => foldText(u.name) === wanted);
   return hits.length === 1 ? hits[0] : null;
 }
-
-// ── Cierre ──────────────────────────────────────────────────────────────────────────────────────────
 
 /** Cadena entre «» para mensajes: una línea, sin «», ≤ 60. */
 export function clipName(raw: string): string {
@@ -356,8 +350,6 @@ export function unitClosure(doc: JavDocument, unitIds: readonly string[]): UnitC
   return closureOf(doc, unitIds, true);
 }
 
-// ── Hash ────────────────────────────────────────────────────────────────────────────────────────────
-
 /**
  * FNV-1a de 64 bits (16 hex) sobre las unidades de código UTF-16 (para ASCII coincide con el estándar por
  * bytes). Aritmética en cuatro limbs de 16 bits: sin BigInt ni `crypto`, lineal en la longitud.
@@ -425,8 +417,6 @@ export function unitHasher(doc: JavDocument): (unitId: string) => string {
     return contentHash(parts.join("\n"));
   };
 }
-
-// ── Prefijo de ids ──────────────────────────────────────────────────────────────────────────────────
 
 /** Copia profunda con `prefix` en todos los ID_FIELDS cuyo id está en `ids`. */
 export function prefixIds(node: JavNode, prefix: string, ids: ReadonlySet<string>): JavNode {

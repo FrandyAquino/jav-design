@@ -25,7 +25,6 @@ export function pick(doc: JavDocument, path: string[], selection: string[], deep
   return container ? path[1] : path[0];
 }
 
-/** Nodo nuevo de las herramientas de caja de siempre (frame, rectángulo, elipse, texto). */
 export function newNode(tool: Tool, doc: JavDocument, size: { w: number; h: number } | null): Omit<JavNode, "id"> {
   const v = (name: string, fallback: string) => (doc.variables[name] ? `$${name}` : fallback);
   switch (tool) {

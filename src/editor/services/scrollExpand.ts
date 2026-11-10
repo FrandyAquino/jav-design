@@ -110,8 +110,6 @@ export function hiddenScrollPx(axis: ScrollAxis, m: { clientWidth: number; clien
   return Math.max(0, Math.round(Math.max(x, y)));
 }
 
-// ── DOM ─────────────────────────────────────────────────────────────────────
-
 const SCROLL_SEL = "[data-jav-scroll]";
 const AXES: ReadonlySet<string> = new Set(["x", "y", "both"]);
 /** Ids de nodo o de hijo de instancia (los mismos caracteres que valida el esquema). */

@@ -25,7 +25,6 @@ export interface SettingRow {
   editable: boolean;
   canClear: boolean;
   placeholder: string;
-  /** Explicación bajo el campo. */
   note: string | null;
 }
 

@@ -224,8 +224,6 @@ export function ChoiceSegmented<T extends string>({
   );
 }
 
-// ── Generar imagen ────────────────────────────────────────────────────────────────────────────────────
-
 const PROVIDER_LABEL: Record<AssetProviderId, string> = { local: "Local", openai: "OpenAI" };
 const SIZE_LABEL: Record<AssetSize, string> = { square: "Cuadrado", landscape: "Horizontal", portrait: "Vertical" };
 

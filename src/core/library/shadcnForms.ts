@@ -10,8 +10,6 @@ const icon = (id: string, name: string, size = 16, color = "$foreground", extra:
 
 const label = (id: string, text: string, extra: Partial<JavNode> = {}): JavNode => t(id, text, { fontWeight: "$text.weight.medium", lineHeight: "$text.leading.none", ...extra });
 
-// ── Label ────────────────────────────────────────────────────────────────────
-
 const labelControl: JavNode = {
   id: "sh-label",
   type: "frame",
@@ -22,8 +20,6 @@ const labelControl: JavNode = {
   gap: 8,
   children: [{ id: "sh-label-checkbox", type: "instance", ref: "sh-checkbox-off" }, label("sh-label-text", "Acepto los términos y condiciones")],
 };
-
-// ── Radio Group ──────────────────────────────────────────────────────────────
 
 const radio = (id: string, text: string, on: boolean): JavNode => ({
   id,
@@ -62,8 +58,6 @@ const radioGroup: JavNode = {
   children: [radio("sh-radio-group-default", "Predeterminado", false), radio("sh-radio-group-comfortable", "Cómodo", true), radio("sh-radio-group-compact", "Compacto", false)],
 };
 
-// ── Slider ───────────────────────────────────────────────────────────────────
-
 const slider: JavNode = {
   id: "sh-slider",
   type: "frame",
@@ -78,8 +72,6 @@ const slider: JavNode = {
     { id: "sh-slider-thumb", type: "ellipse", name: "Thumb", x: 132, y: 0, width: 16, height: 16, fill: "#FFFFFF", stroke: { color: "$primary", width: 1 }, shadow: SHADOW_SM },
   ],
 };
-
-// ── Toggle y Toggle Group ────────────────────────────────────────────────────
 
 const toggle = (id: string, name: string, glyph: string, style: Partial<JavNode>, text?: string): JavNode => ({
   id,
@@ -129,8 +121,6 @@ const toggleGroup: JavNode = {
   children: [groupCell("sh-toggle-group-bold", "bold", true, false), groupCell("sh-toggle-group-italic", "italic", false, false), groupCell("sh-toggle-group-underline", "underline", false, true)],
 };
 
-// ── Input OTP ────────────────────────────────────────────────────────────────
-
 const slot = (id: string, value: string, opts: { last?: boolean; active?: boolean } = {}): JavNode => ({
   id,
   type: "frame",
@@ -176,8 +166,6 @@ const inputOtp: JavNode = {
     otpGroup("sh-input-otp-b", [slot("sh-input-otp-4", "", { active: true }), slot("sh-input-otp-5", ""), slot("sh-input-otp-6", "", { last: true })]),
   ],
 };
-
-// ── Calendar ─────────────────────────────────────────────────────────────────
 
 const CELL = 32;
 const WEEKDAYS = ["lu", "ma", "mi", "ju", "vi", "sá", "do"];
@@ -270,8 +258,6 @@ const calendar: JavNode = {
   ],
 };
 
-// ── Date Picker ──────────────────────────────────────────────────────────────
-
 const datePicker: JavNode = {
   id: "sh-date-picker",
   type: "frame",
@@ -299,8 +285,6 @@ const datePicker: JavNode = {
     { id: "sh-date-picker-calendar", type: "instance", ref: "sh-calendar", fill: "$popover", shadow: SHADOW_MD },
   ],
 };
-
-// ── Combobox ─────────────────────────────────────────────────────────────────
 
 const FRAMEWORKS = ["Next.js", "SvelteKit", "Nuxt.js", "Remix", "Astro"];
 
@@ -384,8 +368,6 @@ const combobox: JavNode = {
   ],
 };
 
-// ── Button Group ─────────────────────────────────────────────────────────────
-
 const groupButton = (id: string, content: string, last: boolean, isIcon = false): JavNode => ({
   id,
   type: "frame",
@@ -427,8 +409,6 @@ const buttonGroup: JavNode = {
     joined("sh-button-group-more", [groupButton("sh-button-group-snooze", "Posponer", false), groupButton("sh-button-group-menu", "ellipsis", true, true)]),
   ],
 };
-
-// ── Input Group ──────────────────────────────────────────────────────────────
 
 const inputGroup = (id: string, name: string, children: JavNode[]): JavNode => ({
   id,
@@ -482,8 +462,6 @@ const inputGroupButton: JavNode = {
   padding: [0, 6, 0, 12],
 };
 
-// ── Form ─────────────────────────────────────────────────────────────────────
-
 const form: JavNode = {
   id: "sh-form",
   type: "frame",
@@ -530,8 +508,6 @@ const form: JavNode = {
     { id: "sh-form-submit", type: "instance", ref: "sh-button", overrides: { "sh-button-label": { text: "Enviar" } } },
   ],
 };
-
-// ── Resizable ────────────────────────────────────────────────────────────────
 
 const panel = (id: string, text: string, extra: Partial<JavNode> = {}): JavNode => ({
   id,

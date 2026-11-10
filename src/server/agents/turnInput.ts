@@ -26,7 +26,6 @@ import { queuedAttachmentIds } from "./queue.ts";
  */
 export const MAX_PROMPT = 500_000;
 
-/** Lanza si el texto de un turno pasa de `MAX_PROMPT`. */
 export function assertPromptSize(text: string) {
   if (text.length > MAX_PROMPT) throw new Error(`el mensaje es demasiado largo (${text.length.toLocaleString("es")} caracteres; máx. ${MAX_PROMPT.toLocaleString("es")})`);
 }

@@ -70,7 +70,6 @@ interface TrayState {
   current: string;
   /** Adjuntos pendientes por hilo: no viajan a otra conversación al cambiar de hilo. */
   trays: Record<string, TrayItem[]>;
-  /** Texto sin enviar por hilo. */
   drafts: Record<string, string>;
 }
 
@@ -80,7 +79,6 @@ export const useTray = create<TrayState>(() => ({ items: EMPTY, draft: "", curre
 
 const trayOf = (key: string) => useTray.getState().trays[key] ?? EMPTY;
 
-/** Escribe bandejas y borradores y recalcula los espejos del hilo activo. */
 function commit(trays: Record<string, TrayItem[]>, drafts = useTray.getState().drafts) {
   const { current } = useTray.getState();
   useTray.setState({ trays, drafts, items: trays[current] ?? EMPTY, draft: drafts[current] ?? "" });
@@ -121,7 +119,6 @@ export function switchTray(key: string) {
   useTray.setState({ current: key, items: s.trays[key] ?? EMPTY, draft: s.drafts[key] ?? "" });
 }
 
-/** Borrador del hilo activo (o de `key`). */
 export function setDraft(text: string | ((prev: string) => string), key = useTray.getState().current) {
   const drafts = { ...useTray.getState().drafts };
   const next = typeof text === "function" ? text(drafts[key] ?? "") : text;
@@ -151,7 +148,6 @@ export function removeFromTray(key: string) {
   mapAll((prev) => prev.filter((i) => i.key !== key));
 }
 
-/** ¿Alguna miniatura sigue subiendo? */
 export const isUploading = (list: TrayItem[]) => list.some((i) => !i.attachment);
 
 /** Vacía la bandeja del hilo activo al enviar sin revocar las miniaturas: si el envío falla se devuelven con `restoreTray`. */
@@ -169,10 +165,7 @@ export function restoreTray(sent: TrayItem[], tray: string) {
   setTray(tray, () => merged.slice(0, MAX_ATTACHMENTS));
 }
 
-/** El envío se confirmó: libera las miniaturas locales. */
 export const releaseTray = (sent: TrayItem[]) => revoke(sent);
-
-// ── Validación ───────────────────────────────────────────────────────────
 
 const HEAD_BYTES = 64 * 1024;
 
@@ -191,8 +184,6 @@ export async function checkImage(file: Blob, name: string): Promise<ImageInfo | 
   if (info.width > MAX_ATTACHMENT_SIDE || info.height > MAX_ATTACHMENT_SIDE) return `«${name}» mide más de ${MAX_ATTACHMENT_SIDE} px de lado`;
   return info;
 }
-
-// ── Subida ───────────────────────────────────────────────────────────────
 
 async function upload(key: string, blob: Blob, name: string, source: AttachmentSource, type?: AttachmentType) {
   try {
@@ -238,8 +229,6 @@ export async function addFiles(files: File[]) {
 export function filesOf(data: DataTransfer | null): File[] {
   return data ? [...data.files] : [];
 }
-
-// ── Capturas ─────────────────────────────────────────────────────────────
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const captureError = (err: unknown) => showError(capitalize(err instanceof Error ? err.message : String(err)));
@@ -365,17 +354,13 @@ export async function captureForSend(tray = useTray.getState().current, timeoutM
   return null;
 }
 
-// ── Historial y vista previa ─────────────────────────────────────────────
-
 const TYPE_LABEL: Record<AttachmentType, string> = { png: "PNG", jpeg: "JPG", webp: "WebP", gif: "GIF" };
 
-/** «1,2 MB» / «340 KB». */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toLocaleString("es", { maximumFractionDigits: 1 })} MB`;
 }
 
-/** «captura-login.png · 1280 × 720 · PNG · 1,2 MB». */
 export function describeAttachment(a: ChatAttachment): string {
   return `${a.name} · ${a.width} × ${a.height} · ${TYPE_LABEL[a.type] ?? ATTACHMENT_EXT[a.type]?.toUpperCase() ?? ""} · ${formatBytes(a.bytes)}`;
 }
@@ -410,8 +395,6 @@ export function placeAttachment(a: ChatAttachment): boolean {
   setSelection([id]);
   return true;
 }
-
-// ── Galería ──────────────────────────────────────────────────────────────
 
 /** Índice tras pulsar ←, →, Inicio o Fin en la galería (sin dar la vuelta). `null` si la tecla no navega. */
 export function galleryMove(index: number, length: number, key: string): number | null {

@@ -32,8 +32,6 @@ import { pushToast } from "./toasts.ts";
  * seleccionar el resultado y enseñar errores. Los motivos de desactivado viven en `features/assets/assetsModel.ts`.
  */
 
-// ── Copy ──────────────────────────────────────────────────────────────────────────────────────────────
-
 export const ASSETS_TOAST_GROUP = "assets";
 export const OFFLINE_REASON = "Sin conexión con el servidor Jav";
 export const STATUS_TTL_MS = 30_000;
@@ -180,8 +178,6 @@ export function parseStockResults(msg: Record<string, unknown>): { results: Stoc
 
 const codeOf = (x: unknown): AssetErrorCode | null => (typeof x === "string" && ERROR_CODES.has(x) ? (x as AssetErrorCode) : null);
 
-// ── Funciones puras de estado ─────────────────────────────────────────────────────────────────────────
-
 /** Primer proveedor de imagen disponible (orden de § Generar imagen · 3), o null. */
 export function firstAvailableProvider(status: AssetProvidersStatus | null): AssetProviderId | null {
   if (!status?.enabled) return null;
@@ -223,8 +219,6 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 export function shouldSelectResult(before: readonly string[], now: readonly string[]): boolean {
   return sameIds(before, now);
 }
-
-// ── Estado ────────────────────────────────────────────────────────────────────────────────────────────
 
 export type AssetDialog =
   | { kind: "image" }
@@ -348,8 +342,6 @@ export function announce(text: string) {
   set({ announce: { text, seq: ++seq } });
 }
 
-// ── Estado de proveedores ─────────────────────────────────────────────────────────────────────────────
-
 /** Pide `assets:status` si no hay uno de menos de 30 s (o siempre con `force`). Lo llaman menús y diálogos. */
 export function ensureAssetStatus(force = false): void {
   if (state.statusLoading && !force) return;
@@ -359,8 +351,6 @@ export function ensureAssetStatus(force = false): void {
   statusRef = ref;
   set({ statusLoading: true });
 }
-
-// ── Diálogos ──────────────────────────────────────────────────────────────────────────────────────────
 
 function open(dialog: AssetDialog, from?: HTMLElement | null) {
   if (!state.dialog) {
@@ -406,8 +396,6 @@ export function setVectorizeField(patch: Partial<AssetsState["vectorize"]>): voi
   next.colors = Math.min(16, Math.max(2, Math.round(Number.isFinite(next.colors) ? next.colors : VECTORIZE_DEFAULTS.colors)));
   set({ vectorize: next });
 }
-
-// ── Pedir y seguir un trabajo ─────────────────────────────────────────────────────────────────────────
 
 function track(ref: string, kind: AssetJobKind): void {
   const { selection, docId, pageId } = useEditor.getState();
@@ -532,8 +520,6 @@ export function cancelAssetJob(jobId: string): boolean {
   if (!ASSET_JOB_ID_RE.test(jobId)) return false;
   return sendAssets({ type: "assets:cancel", jobId });
 }
-
-// ── Respuestas del servidor ───────────────────────────────────────────────────────────────────────────
 
 /** El resultado llega por `doc:delta` antes que `assets:done`; aun así se espera a verlo (≤ 5 s). */
 function selectWhenPresent(id: string, pending: PendingAsset): void {
@@ -663,7 +649,6 @@ export function handleAssetEvent(event: AssetEvent): void {
 const stopListening = onAssetsMessage(handleAssetEvent);
 if (import.meta.hot) import.meta.hot.dispose(stopListening);
 
-/** Solo para pruebas: vuelve al estado inicial. */
 export function resetAssetsForTests(): void {
   resetAssetSettingsForTests();
   opener = null;

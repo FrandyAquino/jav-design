@@ -20,7 +20,6 @@ export interface EffectsPatch {
 
 export interface EffectRow {
   type: EffectType;
-  /** Índice de la sombra en la lista (solo sombras). */
   shadowIndex?: number;
   /** Para el `key` de React: estable mientras no se reordene. */
   key: string;
@@ -38,7 +37,6 @@ export const EFFECT_TYPE_OPTIONS: readonly { value: EffectType; label: string }[
   { value: "backdrop", label: "Desenfoque de fondo" },
 ];
 
-/** Campos de una sombra con su tooltip. */
 export const SHADOW_FIELDS: readonly { key: "x" | "y" | "blur" | "spread"; label: string; title: string }[] = [
   { key: "x", label: "X", title: "Desplazamiento horizontal" },
   { key: "y", label: "Y", title: "Desplazamiento vertical" },
@@ -126,7 +124,6 @@ export function changeEffectType(node: EffectsTarget, row: EffectRow, type: Effe
   return { [fromKey]: null, shadow: compactShadows([...shadows, withInset({ ...DEFAULT_SHADOW }, type === "inner")]) };
 }
 
-/** «Quitar efecto». */
 export function removeEffect(node: EffectsTarget, row: EffectRow): EffectsPatch {
   if (row.type === "blur") return { blur: null };
   if (row.type === "backdrop") return { backdropBlur: null };

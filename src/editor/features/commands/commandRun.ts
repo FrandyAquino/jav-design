@@ -146,7 +146,6 @@ const APP: Record<AppAction, () => void> = {
   shortcuts: () => useEditor.setState({ shortcutsOpen: true }),
 };
 
-/** Ejecuta un comando ya validado. */
 function run(c: Command) {
   const r = c.run;
   const s = useEditor.getState();

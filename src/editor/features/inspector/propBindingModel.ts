@@ -13,7 +13,6 @@ export const NEW = "__new";
 export interface BindRow {
   field: keyof PropBinding;
   label: "Mostrar" | "Texto" | "Componente";
-  /** Propiedad vinculada (o NONE). */
   value: string;
   options: { value: string; label: string }[];
   /** Fila entera no disponible (anidada con cambios propios), o null. */

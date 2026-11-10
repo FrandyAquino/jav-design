@@ -16,7 +16,6 @@ export interface SnapTargets {
 /** Umbral de los imanes en px de pantalla (en el mundo: `SNAP_PX / zoom`). */
 export const SNAP_PX = 6;
 
-/** Bordes y centros de cada rectángulo, por eje. */
 export function snapTargetsFrom(rects: WorldRect[]): SnapTargets {
   return {
     xs: rects.flatMap((r) => [r.x, r.x + r.w / 2, r.x + r.w].map((v) => ({ v, r }))),
@@ -142,7 +141,6 @@ export function guideSnapTargets(guides: readonly { axis: "x" | "y"; at: number 
   return { xs, ys };
 }
 
-/** Une objetivos (hermanos, contenedor, columnas, guías). */
 export const mergeTargets = (...all: (SnapTargets | null | undefined)[]): SnapTargets | null => {
   const list = all.filter((t): t is SnapTargets => !!t);
   if (!list.length) return null;

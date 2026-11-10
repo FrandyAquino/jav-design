@@ -80,7 +80,7 @@ export const sameText = (a: string, b: string) => {
 
 /** Lo que la capa necesita saber de un elemento para decidir (sin DOM: así se prueba). */
 export interface TipAttrs {
-  tip?: string | null; // data-tip
+  tip?: string | null;
   title?: string | null; // title (nativo, no migrado)
   ariaLabel?: string | null;
   /** Botón, enlace, pestaña, opción de menú… */
@@ -109,7 +109,6 @@ export function tipSource(a: TipAttrs): "tip" | "label" | "stop" | null {
   return null;
 }
 
-/** Texto del tooltip según su fuente. */
 export const tipText = (a: TipAttrs) => {
   const source = tipSource(a);
   return (source === "tip" ? a.tip : source === "label" ? a.ariaLabel : "")?.trim() ?? "";

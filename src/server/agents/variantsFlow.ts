@@ -131,8 +131,6 @@ export function variantBriefOf(plan: VariantLaunchPlan, i: number): NonNullable<
   return { sourceId, sourceName, axis, direction: plan.labels[i]!, ...(s ? { style: { id: s.id, name: s.name } } : {}) };
 }
 
-// ── Juez y elección ───────────────────────────────────────────────────
-
 export interface VariantsStatus {
   sourceId: string;
   judge?: { threadId: string; status: AgentRunState; recommended: string | null; scores: JudgeScore[] };
@@ -173,7 +171,6 @@ export interface VariantsFlow {
   watch(groupId: string): void;
   judge(groupId: string, origin: Origin): Promise<{ threadId: string }>;
   pick(groupId: string, zoneId: string, action: PickAction, origin: Origin, signer: string): Promise<PickResult>;
-  /** Hilo juez del grupo, si existe. */
   judgeOf(groupId: string): ChatThread | undefined;
   /** true con el juez trabajando o a punto de lanzarse (automático en cola). */
   busy(groupId: string): boolean;

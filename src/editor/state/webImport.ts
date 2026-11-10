@@ -55,8 +55,6 @@ const STEP_LABELS: Record<WebImportStep, string> = {
 const capitalize = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
 
-// ── Funciones puras ───────────────────────────────────────────────────────────────────────────────────
-
 /** Texto del paso (el que anuncia `role="status"`). */
 export function stepLabel(step: WebImportStep): string {
   return STEP_LABELS[step];
@@ -126,8 +124,6 @@ export function submitBlocker(state: Pick<WebImportState, "phase" | "url" | "mod
   if (!connected) return OFFLINE_REASON;
   return webImportProblem(state, javPorts)?.message ?? null;
 }
-
-// ── Estado ────────────────────────────────────────────────────────────────────────────────────────────
 
 let state: WebImportState = {
   open: false,
@@ -275,12 +271,10 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   if (import.meta.hot) import.meta.hot.dispose(stop);
 }
 
-/** Etiqueta de dispositivo con su ancho: «Escritorio · 1440». */
 export function deviceLabel(device: WebDevice): string {
   return `${WEB_DEVICES[device].label} · ${WEB_DEVICES[device].width}`;
 }
 
-/** Solo para pruebas: vuelve al estado inicial. */
 export function resetWebImportForTests(): void {
   job = null;
   opener = null;

@@ -20,7 +20,6 @@ export interface GroupBarProps {
   threads: Record<string, ChatThread>;
   /** Hilo abierto: si no tiene `group`, la barra no se pinta. */
   activeThreadId: string | null;
-  /** Clic en un chip: abrir la conversación de ese agente. */
   onOpen: (threadId: string) => void;
   /** «Detener a Nova» (solo agentes que trabajan). */
   onStop: (threadId: string) => void;

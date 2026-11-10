@@ -84,7 +84,6 @@ export function screenAabb(frame: CropFrame, b: Box): { x: number; y: number; w:
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
-/** ¿El punto local cae dentro del rectángulo? */
 export const inBox = (b: Box, p: Pt): boolean => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 
 const sign = (handle: Handle, axis: "x" | "y"): -1 | 0 | 1 =>

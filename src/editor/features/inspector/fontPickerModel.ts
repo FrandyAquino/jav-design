@@ -72,11 +72,9 @@ const sameFamily = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export interface FontListInput {
   /** Familias que pintan los textos del documento (resueltas). */
   used: readonly string[];
-  /** Archivos propios del documento por id. */
   documentFonts: Readonly<Record<string, DocumentFont>>;
   /** Catálogo de Google en orden de popularidad. */
   catalog: readonly GoogleFont[];
-  /** Busca una familia en el catálogo (sin distinguir mayúsculas). */
   lookup: (family: string) => GoogleFont | undefined;
   query: string;
   origin: FontOrigin;
@@ -180,8 +178,6 @@ export function windowRows(scrollTop: number, rowH: number, viewH: number, total
   return { start: Math.max(0, Math.min(total, first - overscan)), end: Math.min(total, Math.max(0, last + overscan)) };
 }
 
-// ── Subida ──────────────────────────────────────────────────────────
-
 export interface UploadProposal {
   family: string;
   weight: number;
@@ -266,7 +262,6 @@ export function uploadLimitError(existing: readonly DocumentFont[], validBytes: 
   return current + added > MAX_FONTS_TOTAL_BYTES ? "Las fuentes del documento superarían 24 MB." : null;
 }
 
-/** «Añadir fuente» · «Añadir 3 fuentes». */
 export function addButtonLabel(valid: number): string {
   return valid > 1 ? `Añadir ${valid} fuentes` : "Añadir fuente";
 }

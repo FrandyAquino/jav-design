@@ -42,9 +42,7 @@ export const NO_OTHER_LIBRARIES = "No hay otras librerías en la carpeta";
 
 export { clipLabel, componentsText, updatedToast, usingToast };
 
-/** «Librería publicada · 12 componentes». */
 export const publishedText = (n: number): string => `Librería publicada · ${componentsText(n)}`;
-/** «Hay cambios · 1 componente». */
 export const changesText = (n: number): string => `Hay cambios · ${componentsText(n)}`;
 /** «Se muestran 200 de 340» (solo si hay más de las listadas). */
 export const unitsNote = (shown: number, total: number): string | null => (total > shown ? `Se muestran ${shown} de ${total}` : null);
@@ -73,8 +71,6 @@ export function statusText(status: Pick<LinkStatus, "state" | "name" | "outdated
 /** Componentes con cambios: los de hash distinto más los que ya no están en el origen. */
 export const changeCount = (status: Pick<LinkStatus, "outdated" | "removed">): number => status.outdated.length + status.removed.length;
 
-// ── Filas «En este documento» ────────────────────────────────────────────────────────────────────────
-
 export type RowTone = "ok" | "changes" | "danger" | "muted";
 export type RowAction = "update" | "reconnect" | "remove";
 /** Estado de la fila: el de D7, con `moved` resuelto en `ok`/`outdated`. `pending`: aún sin respuesta del servidor. */
@@ -91,7 +87,6 @@ export interface LinkRow {
   text: string;
   /** Acción principal en la fila (botón `h-7`): solo «Actualizar». */
   primary: "update" | null;
-  /** Acciones de texto bajo la fila. */
   secondary: RowAction[];
   changes: number;
   /** Copias en su página oculta y cuántas instancias las usan (para «Quitar»). */
@@ -169,8 +164,6 @@ export function removeConfirmText(library: string, usage: { components: number; 
   return `${REMOVE_CONFIRM} Sus ${componentsText(usage.components)} quedan en «Componentes de «${clipLabel(library)}»»`;
 }
 
-// ── «Este documento» y «Disponibles» ─────────────────────────────────────────────────────────────────
-
 export interface SelfBlock {
   published: boolean;
   /** Unidades publicables del documento (D1). */
@@ -190,7 +183,6 @@ export interface AvailableRow {
   id: string;
   docId: string;
   name: string;
-  /** «12 componentes». */
   meta: string;
   units: number;
   /** Con otra fila del mismo id (un `.jav` copiado): se enseña también su documento. */
@@ -246,10 +238,7 @@ export function reconnectOptions(doc: JavDocument, docId: string, linkId: string
     }));
 }
 
-/** Motivo común a todas las acciones de la sección. */
 export const actionBlocker = (connected: boolean): string | null => (connected ? null : OFFLINE_REASON);
-
-// ── Copias e inserción ───────────────────────────────────────────────────────────────────────────────
 
 /** Lo que se inserta para una unidad: un componente, o la primera variante de un conjunto (D1, spec 031). */
 export function insertTarget(node: JavNode): { ref: string; name: string } | null {

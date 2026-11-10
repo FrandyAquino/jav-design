@@ -169,7 +169,6 @@ function SwapMenu({ swap, onPick, currentId }: { swap: Pick<SwapInfo, "preferred
   );
 }
 
-/** Disparador compacto con el componente por defecto de un intercambio y su menú. */
 function SwapTrigger({ name, swap, onPick }: { name: string; swap: SwapInfo; onPick: (id: string) => void }) {
   const label = `Valor por defecto de «${name}»: ${swap.current.name}`;
   // El contenedor fija el ancho: el `div` del Popover es `min-w-0` y, sin él, encogería y el botón se saldría de la fila.

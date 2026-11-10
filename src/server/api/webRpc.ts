@@ -93,7 +93,6 @@ export const WEB_CHAT_MESSAGE = "Los agentes del chat de Jav no pueden importar 
 export const WEB_GROUP_MESSAGE = "Los agentes en paralelo no pueden importar webs.";
 export const WEB_DISABLED_MESSAGE = "La importación de webs está desactivada (JAV_WEB_IMPORT=0).";
 export const WEB_BUSY_MESSAGE = "Ya hay una importación de web en curso; espera a que termine.";
-/** El `READ_ONLY_MESSAGE` de siempre (Crítico de variantes). */
 const TOO_COMPLEX = "la página es demasiado compleja para importarla";
 const EMPTY = "la página no tiene nada que importar";
 const BATCH_FAILED = "no se pudieron crear las capas en el documento";
@@ -107,8 +106,6 @@ const ALIAS = "web";
 const RESULT_KEYS = ["id", "name", "origin", "device", "width", "height", "nodes", "texts", "images", "svgs", "placeholders", "blocked", "warnings"] as const;
 
 const prefixed = (cause: string) => `${WEB_ERROR_PREFIX}${cause}`;
-
-// ── Parámetros ────────────────────────────────────────────────────────────────────────────────
 
 function urlParam(v: unknown, javPorts: ReadonlySet<number>): WebTarget {
   if (typeof v !== "string") throw new Error(prefixed(new WebUrlError("empty").message));
@@ -151,8 +148,6 @@ function parentParam(v: unknown): string | null {
   if (!isNodeIdParam(v)) throw new Error('"parentId" no es un id de nodo válido');
   return v;
 }
-
-// ── Resultado ─────────────────────────────────────────────────────────────────────────────────
 
 /** Origen sin ruta ni query (una redirección puede meter texto ahí): esquema://host[:puerto] en ASCII. */
 function originOf(raw: unknown, fallback: string): string {
@@ -264,8 +259,6 @@ function ownFontsOf(capture: WebCapture): { families: Map<string, string>; faces
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
-
-// ── RPC ───────────────────────────────────────────────────────────────────────────────────────
 
 export function createWebRpc(deps: WebRpcDeps) {
   const { importer, batch, findSpace, attachments, runner, enabled } = deps;

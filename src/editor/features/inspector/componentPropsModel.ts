@@ -9,7 +9,6 @@ import { MISSING_COMPONENT, NO_MORE_COMPONENTS } from "./slotSectionModel.ts";
 
 export const NO_PROPS_NOTE = "Sin propiedades: añade una o créala desde una capa.";
 
-/** Entradas del menú «Añadir propiedad», en orden. */
 export const ADD_PROP_ITEMS: readonly { type: ComponentPropType; label: string }[] = [
   { type: "boolean", label: "Booleana (mostrar u ocultar)" },
   { type: "text", label: "Texto" },
@@ -22,19 +21,15 @@ export interface SwapChoice {
 }
 
 export interface PreferredRow extends SwapChoice {
-  /** El componente ya no existe. */
   missing: boolean;
 }
 
 export interface SwapInfo {
-  /** Componente que pinta por defecto. */
   current: PreferredRow;
   /** Candidatos para el default: preferidos y el resto (sin el dueño ni ciclos). */
   preferred: SwapChoice[];
   others: SwapChoice[];
-  /** Preferidos guardados, en orden. */
   preferredRows: PreferredRow[];
-  /** Componentes que aún se pueden añadir a preferidos. */
   addChoices: SwapChoice[];
   addBlocker: string | null;
 }
@@ -61,7 +56,6 @@ export interface ComponentPropsModel {
   addBlocker: string | null;
 }
 
-/** «2 capas vinculadas» / «1 capa vinculada» / «Sin capas vinculadas». */
 export function boundLabel(n: number): string {
   return n === 0 ? "Sin capas vinculadas" : n === 1 ? "1 capa vinculada" : `${n} capas vinculadas`;
 }
@@ -107,7 +101,6 @@ export function componentPropsModel(doc: JavDocument, id: string): ComponentProp
   return { title: "Propiedades", ownerId: owner.id, rows, emptyNote: rows.length ? null : NO_PROPS_NOTE, addBlockers, addBlocker: common };
 }
 
-/** Preferidos tras quitar `compId`. */
 export function withoutPreferred(current: readonly string[], compId: string): string[] {
   return current.filter((id) => id !== compId);
 }

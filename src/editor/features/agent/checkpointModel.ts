@@ -37,10 +37,8 @@ const nameOf = (thread: Pick<ChatThread, "agentName">) => thread.agentName || "e
 /** Con mayúscula para empezar frase: «Nova», «El agente». */
 const NameOf = (thread: Pick<ChatThread, "agentName">) => thread.agentName || "El agente";
 
-/** «Deshacer lo que hizo Nova». */
 export const revertLabel = (thread: Pick<ChatThread, "agentName">) => `Deshacer lo que hizo ${nameOf(thread)}`;
 
-/** «Nova cambió 12 capas en este encargo». */
 export const changedLine = (thread: Pick<ChatThread, "agentName">, cp: Counted) => `${NameOf(thread)} cambió ${changedText(cp)} en este encargo`;
 
 /**
@@ -75,7 +73,6 @@ export function checkpointAnchors(items: ChatItem[], checkpoints: CheckpointInfo
 export interface BlockContext {
   /** El hilo está trabajando (o su encargo sigue abierto). */
   running: boolean;
-  /** Documento abierto en el editor. */
   activeDocId: string;
   connected: boolean;
   /** Ya hay un `agent:revert` en vuelo para este punto. */

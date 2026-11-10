@@ -103,7 +103,6 @@ export interface LibraryActionResult {
 
 /** Nombres de origen son datos: una línea, ≤ 60, entre «» en mensajes (S3, S11). */
 const label = (s: string) => oneLine(String(s), 60) || "sin nombre";
-/** Comparación de nombres sin mayúsculas ni tildes. */
 
 function textParam(v: unknown, name: string, required: boolean): string | undefined {
   if (v === undefined || v === null || v === "") {

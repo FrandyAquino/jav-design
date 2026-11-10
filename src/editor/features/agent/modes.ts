@@ -52,7 +52,6 @@ export function toggleAssets(settings: AgentSettings): AgentSettings {
   return { ...settings, permissions: assets === true ? rest : { ...rest, assets: true } };
 }
 
-/** ¿Se puede activar el modo plan con estos ajustes? */
 export const canPlan = (settings: AgentSettings) => settings.permissions.level !== "read";
 
 /** ¿Admite el plan este rol con estos ajustes? Ni el Crítico ni Solo lectura cambian nada que aprobar. */

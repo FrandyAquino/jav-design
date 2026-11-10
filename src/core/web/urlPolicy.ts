@@ -50,8 +50,6 @@ export class WebUrlError extends Error {
   }
 }
 
-// ── Direcciones IP ────────────────────────────────────────────────────────────────────────────────────
-
 /** IPv4 de 4 partes decimales canónicas. Ceros a la izquierda se rechazan: «0177» sería octal para otros parsers. */
 function parseIpv4(s: string): [number, number, number, number] | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
@@ -197,7 +195,6 @@ export function classAllowed(cls: AddressClass, target: AddressClass, allowPriva
   return false;
 }
 
-/** Problema de una clase prohibida como destino. */
 export function classProblem(cls: AddressClass): WebUrlProblem | null {
   if (cls === "unspecified") return "unspecified";
   if (cls === "private") return "private";
@@ -212,8 +209,6 @@ export function portProblem(port: number, cls: AddressClass, javPorts: ReadonlyS
   if (cls !== "public" && (javPorts.has(port) || JAV_FIXED_PORTS.includes(port))) return "javPort";
   return null;
 }
-
-// ── URL ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /** «localhost:3000» → «http://localhost:3000/»; «ejemplo.com» → «https://ejemplo.com/»; recorta espacios. No valida. */
 export function normalizeUrlInput(raw: string): string {

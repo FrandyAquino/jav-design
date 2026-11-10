@@ -77,7 +77,6 @@ export function ColumnGrids({ viewportRef }: { viewportRef: RefObject<HTMLDivEle
   );
 }
 
-/** Píldora de una medida centrada en (x, y) de pantalla. */
 function Pill({ x, y, text, className }: { x: number; y: number; text: string; className: string }) {
   return (
     <div
@@ -114,7 +113,6 @@ export function MeasureLayer({ segments, camera }: { segments: MeasureSegment[];
   );
 }
 
-/** Separaciones iguales del espaciado inteligente mientras se mueve. */
 export function GapLayer({ gaps, camera }: { gaps: WorldGap[]; camera: Camera }) {
   if (!gaps.length) return null;
   return (

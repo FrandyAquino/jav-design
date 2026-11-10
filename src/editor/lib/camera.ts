@@ -42,7 +42,6 @@ export function zoomToRect(c: CameraLike, r: Rect, view: { w: number; h: number 
   const w = Math.max(1, Math.abs(r.w));
   const h = Math.max(1, Math.abs(r.h));
   const zoom = clampZoom(c.zoom * Math.min(view.w / w, view.h / h));
-  // Centro del recuadro en el mundo.
   const cx = (r.x + r.w / 2 - c.x) / c.zoom;
   const cy = (r.y + r.h / 2 - c.y) / c.zoom;
   return { zoom, x: view.w / 2 - cx * zoom, y: view.h / 2 - cy * zoom };

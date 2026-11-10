@@ -40,8 +40,6 @@ export interface SourceInfo {
 
 export type IconEntry = readonly [name: string, paths: readonly string[]];
 
-// ---------- Compactación de trazados ----------
-
 const ARC_PARAMS = 7;
 const PARAMS: Record<string, number> = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: ARC_PARAMS, z: 0 };
 
@@ -121,8 +119,6 @@ function lastNumberStart(out: string): number {
   return i;
 }
 
-// ---------- Lectura de SVG (Material y Phosphor) ----------
-
 interface SvgElement {
   name: string;
   attrs: Record<string, string>;
@@ -199,8 +195,6 @@ export function parsePhosphorSvg(source: string): string[] {
   if (paths.length === 0) throw new Error("SVG sin <path>");
   return paths;
 }
-
-// ---------- Lucide ----------
 
 export type LucideNode = readonly [tag: string, attrs: Readonly<Record<string, string | number>>];
 
@@ -295,8 +289,6 @@ export function lucideNodeToPaths(nodes: readonly LucideNode[]): string[] {
   return out;
 }
 
-// ---------- Fragmentos y módulos ----------
-
 /** Coste en bytes de una línea dentro del literal (JSON escapa `\t` y `\n` a dos caracteres). */
 function lineCost(entry: IconEntry): number {
   return JSON.stringify([entry[0], ...entry[1]].join("\t")).length - 2 + 2;
@@ -363,8 +355,6 @@ export function renderIndex(sets: readonly { info: SourceInfo; shards: readonly 
   lines.push("};", "");
   return lines.join("\n");
 }
-
-// ---------- Lectura de los paquetes instalados ----------
 
 interface PackageJson {
   version: string;
@@ -437,8 +427,6 @@ function readPhosphor(): Map<string, string[]> {
   if (bad.length) throw new Error(`nombres de Phosphor no admitidos: ${bad.join(", ")}`);
   return collect(names, (n) => parsePhosphorSvg(readFileSync(join(dir, `${n}.svg`), "utf8")));
 }
-
-// ---------- Escritura ----------
 
 export interface GeneratedFile {
   file: string;

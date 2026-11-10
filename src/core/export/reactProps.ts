@@ -166,7 +166,6 @@ export function unionSlots(doc: JavDocument, comps: readonly JavNode[]): { reps:
   return { reps, repOf };
 }
 
-/** Tipo TS de una propiedad. */
 export function propType(def: ComponentPropDef): string {
   if (def.type === "boolean") return "boolean";
   if (def.type === "text") return "string";

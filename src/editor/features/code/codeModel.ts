@@ -88,7 +88,6 @@ export function formatBytes(bytes: number): string {
   return `${mb.toFixed(1).replace(".", ",")} MB`;
 }
 
-/** Aviso bajo la vista cuando se recorta. */
 export function clippedNotice(clip: ClippedCode): string {
   return `Se muestran los primeros ${formatBytes(MAX_SHOWN)} de ${formatBytes(clip.bytes)}. «Copiar» copia el código completo.`;
 }

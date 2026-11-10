@@ -222,7 +222,6 @@ const HOLD_UPLOADS = `(() => {
   return true;
 })()`;
 const RELEASE_UPLOADS = `(window.__javRelease?.(), true)`;
-/** Vacía la bandeja del compositor. */
 const CLEAR_TRAY = `(() => { for (const el of document.querySelectorAll('ul[aria-label="Imágenes adjuntas"] button[aria-label^="Quitar"]')) el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`;
 /** Escribe en el compositor como lo haría el usuario (onChange de React). */
 const TYPE_MESSAGE = (text: string) => `(() => {
@@ -7609,7 +7608,6 @@ async function after024(p: Page) {
   }
   await clearNotices024(p);
 }
-/** Info del menú «Documentos» abierto. */
 type Menu024 = {
   items: { role: string; text: string; tip: string | null; disabled: boolean }[];
   sepBeforeImport: boolean; listOverflow: string; listMaxH: string; right: number; vw: number;
@@ -7672,7 +7670,6 @@ function states024(): Record<string, ShotState> {
       const closed = !(await p.eval<boolean>(`!!document.querySelector('[role="menu"][aria-label="Documentos"]')`));
       await p.eval(`(delete document.querySelector('input[data-jav-import="jav"]').click, true)`);
       expect(NAME, picked === 1 && closed, `«Importar…»: selector pedido ${picked} veces, menú cerrado ${closed}`);
-      // El archivo elegido.
       expect(NAME, await pick024(p, [{ name: "importado.jav", fixture: "importado", type: "application/octet-stream" }]), "no encontré el input oculto");
       const toast = await waitNotice024(p, (t) => t.includes("Documento importado"));
       await p.wait(400);
@@ -7814,7 +7811,6 @@ function states024(): Record<string, ShotState> {
 type FigFx026 = typeof import("../tests/helpers/figFixtures.ts");
 type Node026 = Record<string, unknown> & { id: string; type: string; name?: string; children?: Node026[] };
 type Fixtures026 = {
-  /** Archivos (bytes). */
   files: Record<string, Uint8Array>;
   /** `text/html` de portapapeles. */
   html: Record<string, string>;
@@ -8229,7 +8225,6 @@ function states026(): Record<string, ShotState> {
       const wcode = wfile ? readFileSync(join(assets, wfile), "utf8") : "";
       const netApis = ["fetch(", "XMLHttpRequest", "WebSocket", "importScripts", "EventSource", "sendBeacon"].filter((s) => wcode.includes(s));
       expect(NAME, !!wfile && netApis.length === 0, `worker ${wfile ?? "no encontrado en dist/assets"}: usa ${netApis.join(", ")}`);
-      // Contenido del documento.
       const tree = await docTree026();
       expect(NAME, tree.pages.map((pg) => pg.name).join("|") === "Portada|Componentes", `páginas: ${tree.pages.map((pg) => pg.name).join("|")}`);
       const p1 = flat026(tree.pages[0]?.nodes ?? []);
@@ -10351,7 +10346,6 @@ const handlesOf = async (p: Page, resizeOnly = false) =>
 /** Centro en pantalla de un tirador (o null). */
 const handleAt = (p: Page, h: string) =>
   p.eval<RotPoint | null>(`(() => { const e = document.querySelector('[data-jav-handle="${h}"]'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-/** Rectángulo en pantalla de un nodo del canvas. */
 const screenRect = (p: Page, id: string) =>
   p.eval<Rect14>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 /** Mensajes `ops` enviados desde el último `WATCH_OPS`/`takeOps` (y vacía el registro). */
@@ -12926,7 +12920,6 @@ function states025(): Record<string, ShotState> {
       expect(NAME, !(await dialogOpen025(p)) && back.startsWith("Documento: "), `tras Esc: abierto ${await dialogOpen025(p)}, foco en «${back}»`);
       const w = await takeWeb025(p);
       expect(NAME, w.out.filter((o) => o.type === "web:import").length === 0, `el diálogo envió web:import: ${JSON.stringify(w.out)}`);
-      // 1024 px.
       await p.viewport(1024, 768);
       await openDialog025(p);
       await p.wait(200);

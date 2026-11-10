@@ -80,7 +80,6 @@ export function handleApiProvidersReply(msg: Record<string, unknown>): boolean {
   return ok && !!mine && mine.kind !== "list";
 }
 
-/** Solo pruebas. */
 export function resetApiProvidersForTests(): void {
   state = { profiles: [], loaded: false, loading: false, saving: false, error: null, notice: null, noticeSeq: 0, savedId: null };
   pending = null;

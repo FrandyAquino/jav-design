@@ -59,7 +59,6 @@ export function agentColor(label: string, threads: Record<string, ChatThread>): 
 }
 
 export interface GroupZone {
-  /** Id del frame reservado. */
   zoneId: string;
   threadId: string;
   /** Nombre del agente (para el nombre accesible del contorno). */

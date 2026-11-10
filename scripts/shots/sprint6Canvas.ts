@@ -92,8 +92,6 @@ const sameGuides = (a: readonly Guide[], b: readonly Guide[]) => a.length === b.
 export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasState> {
   const { rpc, expect, shotAs, notes } = ctx;
 
-  // ——— Página: esperas, ratón, cámara ———
-
   async function until(p: S6Page, expr: string, ms: number, what: string): Promise<void> {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
@@ -221,8 +219,6 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
     writeFileSync(join(ctx.out, `${name}.png`), Buffer.from(String(r.result?.data), "base64"));
   }
 
-  // ——— Documento: lectura por RPC y por disco, sesión de documentos temporales ———
-
   const docsDir = () => String(ctx.serverEnv().JAV_DOCS_DIR);
   const readDoc = (id: string) => JSON.parse(readFileSync(join(docsDir(), `${id}.jav`), "utf8")) as { pages: { id: string; guides?: Guide[]; children: N[] }[] };
   const diskGuides = (id: string): Guide[] => readDoc(id).pages[0]?.guides ?? [];
@@ -329,8 +325,6 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
     },
     after: cleanup,
   });
-
-  // ——— Reglas: lectura de marcas y guías ———
 
   const rulerLabels = (p: S6Page, side: "top" | "left") =>
     p.eval<{ t: string; pos: number }[]>(`(() => {
@@ -664,7 +658,6 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
           p.eval<boolean>(`(() => { const l = [...document.querySelectorAll("aside label")].find((x) => x.querySelector("span")?.textContent.trim() === ${JSON.stringify(label)}); const i = l?.querySelector("input"); if (!i) return false; i.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(value)}); i.dispatchEvent(new Event("input", { bubbles: true })); i.blur(); return true; })()`);
         const fieldValue = (label: string) => p.eval<string>(`[...document.querySelectorAll("aside label")].find((x) => x.querySelector("span")?.textContent.trim() === ${JSON.stringify(label)})?.querySelector("input")?.value ?? ""`);
         expect(N, (await fieldValue("Columnas")) === "12" && (await fieldValue("Medianil")) === "20" && (await fieldValue("Margen")) === "24", `campos ${await fieldValue("Columnas")}/${await fieldValue("Medianil")}/${await fieldValue("Margen")}`);
-        // Editar columnas.
         await flush(p);
         expect(N, await setField("Columnas", "6"), "no encontré el campo Columnas");
         const g6 = await waitNode("g-frame", (n) => (n.layoutGrid as { count?: number } | undefined)?.count === 6, "layoutGrid.count = 6");
@@ -699,7 +692,6 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
         expect(N, await clickLabel(p, "Mostrar rejilla"), "no hay botón «Mostrar rejilla»");
         await waitNode("g-frame", (n) => (n.layoutGrid as { visible?: boolean } | undefined)?.visible === true, "visible:true");
         await untilValue(async () => (await cols()).length === 6, 4000, "overlay con la rejilla visible otra vez");
-        // Quitar.
         expect(N, await clickLabel(p, "Quitar rejilla de columnas"), "no hay botón «Quitar rejilla»");
         await waitNode("g-frame", (n) => n.layoutGrid == null, "layoutGrid quitada");
         await untilValue(async () => (await cols()).length === 0, 4000, "sin overlay tras quitar");
@@ -746,7 +738,6 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
         await verify("tras ⌘+ ×3");
         await zoomKey(p, true);
         await verify("tras ⌘−");
-        // Pan con la rueda.
         const v = await view(p);
         await p.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: v.l + v.w / 2, y: v.t + v.h / 2, deltaX: 90, deltaY: 70 });
         await p.wait(150);
@@ -1279,7 +1270,6 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
         ], { rulers: true, guides: [{ axis: "x", at: 580 }, { axis: "y", at: 350 }] });
         await flush(p);
         let v = await view(p);
-        // Seleccionar.
         await click(p, await centerOf(p, "r-a"));
         expect(N, fmt(await selection()) === fmt(["r-a"]), `seleccionar r-a: ${fmt(await selection())}`);
         // Mover (alejado de guías y columnas: un lote «Mover» con el valor final).

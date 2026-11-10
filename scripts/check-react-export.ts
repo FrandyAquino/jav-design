@@ -18,8 +18,6 @@ import type { IconSetId, JavDocument, JavNode } from "../src/core/model/types.ts
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-// ── Documento de prueba ───────────────────────────────────────────────
-
 const SIZES = { sm: { w: 120, h: 32, font: 12 }, md: { w: 140, h: 40, font: 14 }, lg: { w: 168, h: 48, font: 16 } } as const;
 const FILLS = { normal: "#4f46e5", hover: "#4338ca", desactivado: "#a5b4fc" } as const;
 /** Variantes del conjunto «Botón», en orden de capas: la primera es la predeterminada. */
@@ -299,8 +297,6 @@ export function multiProjectFiles(exps: ReactExport[]): Record<string, string> {
   return files;
 }
 
-// ── Proyecto temporal ─────────────────────────────────────────────────
-
 const TSCONFIG = {
   compilerOptions: {
     target: "ES2023",
@@ -386,8 +382,6 @@ export async function buildReactProject(files: Record<string, string>, options: 
 
 /** Selector CSS escapado de una clase de Tailwind (`w-[120px]` → `.w-\[120px\]`). */
 export const classSelector = (cls: string) => `.${cls.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`)}`;
-
-// ── Ejecución ─────────────────────────────────────────────────────────
 
 async function main(): Promise<number> {
   const keep = process.argv.includes("--keep");

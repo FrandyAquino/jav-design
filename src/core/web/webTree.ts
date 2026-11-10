@@ -126,8 +126,6 @@ export class WebTreeError extends Error {
   }
 }
 
-// ── Colores ──────────────────────────────────────────────────────────────────────────────────
-
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Números de una función de color moderna (`oklch(0.7 0.1 250 / 50%)`): 3 canales + alfa opcional. */
@@ -221,8 +219,6 @@ function visibleColor(raw: unknown): string | undefined {
   const hex = cssColorToHex(raw);
   return hex && !(hex.length === 9 && hex.endsWith("00")) ? hex : undefined;
 }
-
-// ── Lectura defensiva ────────────────────────────────────────────────────────────────────────
 
 type Rec = Record<string, unknown>;
 
@@ -461,8 +457,6 @@ function runsOf(v: unknown, ctx: Ctx): WebRun[] | undefined {
   }
   return out.length > 0 ? out : undefined;
 }
-
-// ── Nodos ────────────────────────────────────────────────────────────────────────────────────
 
 type ParsedNode = WebNode | "skip";
 

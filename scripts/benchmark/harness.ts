@@ -170,7 +170,6 @@ export function median(values: number[]): number {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
 
-/** Mediana, mínimo y máximo (dispersión) de una serie. */
 export function stats(values: number[]): { median: number; min: number; max: number; n: number } {
   const ok = values.filter(Number.isFinite);
   return { median: median(ok), min: Math.min(...ok), max: Math.max(...ok), n: ok.length };

@@ -44,7 +44,6 @@ export function variantChips(set: JavNode): Map<string, VariantChip> | null {
   return out;
 }
 
-/** Nombres de las propiedades declaradas en `owner` (id → nombre). */
 function propNames(owner: JavNode): Map<string, string> {
   const out = new Map<string, string>();
   const list = owner.componentProps;
@@ -65,11 +64,9 @@ export function childPropNames(node: JavNode, parentIsSet: boolean, inherited: R
   return inherited;
 }
 
-/** Marca de una capa vinculada. */
 export interface BindMark {
   /** Tooltip: «Vinculada a «Etiqueta»» (varias: «Vinculada a «Icono» y «Etiqueta»»). */
   tip: string;
-  /** Texto extra del nombre accesible: «, vinculada a Etiqueta». */
   suffix: string;
 }
 

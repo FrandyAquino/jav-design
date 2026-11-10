@@ -278,7 +278,6 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
       if (page !== s.pageId && LOOK_ACTIONS.has(latest.action)) return;
       lastIds.current.set(latest.agent, key);
       if (Date.now() - lastUser.current < USER_GRACE_MS) return;
-      // Un objetivo nuevo sustituye al anterior.
       cancelAnimationFrame(anim);
       cancelAnimationFrame(retry);
       // Trabaja en otra página: se cambia a ella y después se centra cuando sus nodos estén en el DOM.

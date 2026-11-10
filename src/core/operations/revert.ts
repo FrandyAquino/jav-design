@@ -101,8 +101,6 @@ export function changedUnits(rec: RevertRecord): number {
   return n;
 }
 
-// ── Comparación ────────────────────────────────────────────────────────────
-
 type Rec = Record<string, unknown>;
 const isObject = (v: unknown): v is Rec => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -137,8 +135,6 @@ function relocated<T extends { index: number; page?: string; parent?: string | n
   if (!base || !last) return false;
   return base.parent !== last.parent || base.page !== last.page || (u.moved === true && base.index !== last.index);
 }
-
-// ── Registro ───────────────────────────────────────────────────────────────
 
 interface Placed {
   node: JavNode;
@@ -303,8 +299,6 @@ export function recordCommit(rec: RevertRecord, prev: JavDocument, next: JavDocu
   }
   return rec;
 }
-
-// ── Deshacer ───────────────────────────────────────────────────────────────
 
 interface Slot {
   props: NodeProps;

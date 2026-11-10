@@ -34,7 +34,6 @@ export const PAINT_TYPE_LABELS: Readonly<Record<PaintType, string>> = {
   image: "Imagen",
 };
 
-/** Ajustes de imagen con su tip (B). */
 export const FIT_OPTIONS: readonly { value: ImageFit; label: string; tip: string }[] = [
   { value: "cover", label: "Rellenar", tip: "Cubre toda la capa; recorta lo que sobra" },
   { value: "contain", label: "Ajustar", tip: "Se ve entera; puede dejar huecos" },
@@ -60,7 +59,6 @@ export const BLEND_LABELS: Readonly<Record<BlendMode, string>> = {
   color: "Color",
   luminosity: "Luminosidad",
 };
-/** Opciones de `SelectInput` «Modo de fusión» (capa y nodo). */
 export const BLEND_OPTIONS: readonly { value: BlendMode; label: string }[] = BLEND_MODES.map((m) => ({ value: m, label: BLEND_LABELS[m] }));
 
 const GRADIENT_NAMES: Readonly<Record<GradientPaint["type"], string>> = { linear: "lineal", radial: "radial", angular: "angular" };
@@ -71,7 +69,6 @@ export interface FillRow {
   kind: FillRowKind;
   /** Texto de la columna de valor: `#FFFFFF`, `$jav.surface`, «Lineal», «Imagen · Rellenar», «Degradado CSS». */
   label: string;
-  /** Nombre de la muestra: «Editar relleno 1: #FFFFFF». */
   ariaLabel: string;
   /** Tip del valor (el CSS de un degradado escrito a mano). */
   tip?: string;
@@ -121,8 +118,6 @@ export function fillRows(node: { fill?: Fill }, doc: JavDocument, modes?: ThemeM
   });
 }
 
-// ── Operaciones de la lista (devuelven el `fill` compacto) ─────────────
-
 /** Motivo por el que no se puede añadir otro relleno (tip del botón deshabilitado). */
 export function addPaintBlocker(fill: Fill | undefined): string | null {
   return paintsOf(fill).length >= MAX_FILLS ? `Máximo ${MAX_FILLS} rellenos` : null;
@@ -160,7 +155,6 @@ export function movePaint(fill: Fill | undefined, index: number, delta: number):
 /** Texto de la región `aria-live` tras mover: «Relleno movido a la posición 2 de 3». */
 export const moveAnnouncement = (to: number, count: number) => `Relleno movido a la posición ${to + 1} de ${count}`;
 
-/** Sustituye una capa (cambios del editor de pintura). */
 export function replacePaint(fill: Fill | undefined, index: number, paint: Paint): Fill | null {
   const paints = paintsOf(fill);
   if (index < 0 || index >= paints.length) return compactFill(paints);
@@ -228,8 +222,6 @@ export function convertPaint(paint: Paint, type: PaintType): Paint | null {
   if (paint.size && type === "radial") out.size = paint.size;
   return out;
 }
-
-// ── Imágenes ───────────────────────────────────────────────────────────
 
 export const IMAGE_ERRORS = {
   notImage: "El archivo no es una imagen (PNG, JPEG, GIF, WebP o AVIF).",

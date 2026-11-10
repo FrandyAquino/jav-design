@@ -10,8 +10,6 @@ import type { StrokeCap, StrokeJoin } from "../model/types.ts";
 const MAX_CSS = 64 * 1024;
 const MAX_RULES = 500;
 
-// ── Colores ──────────────────────────────────────────────────────────────────────────────────
-
 export type Rgba = [r: number, g: number, b: number, a: number];
 
 /** Colores con nombre de CSS (148). */

@@ -39,9 +39,6 @@ export interface BooleanResult {
   node: NodeInput;
 }
 
-// ---------------------------------------------------------------------------
-// Contornos en el espacio del padre
-
 /** Tamaño numérico de un eje (un `$var` se resuelve; «fill»/«hug» no tienen tamaño propio aquí). */
 function sizeOf(doc: JavDocument, v: unknown, modes: ReturnType<typeof modesAt>): number {
   if (typeof v === "number") return Math.max(0, v);
@@ -193,9 +190,6 @@ function distToSegment(p: Vec, A: Vec, B: Vec): number {
   return Math.hypot(p.x - (A.x + dx * f), p.y - (A.y + dy * f));
 }
 
-// ---------------------------------------------------------------------------
-// Reconstrucción de curvas
-
 interface EdgeOn {
   seg: number;
   a: FlatRef;
@@ -336,9 +330,6 @@ function removeCollinear(input: PathPoint[]): PathPoint[] {
   }
   return pts;
 }
-
-// ---------------------------------------------------------------------------
-// Operación
 
 const EMPTY: Readonly<Record<BooleanOperation, string>> = {
   union: "El resultado está vacío",

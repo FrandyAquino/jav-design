@@ -16,8 +16,6 @@ export type EditableGradient = Omit<GradientPaint, "stops"> & { stops: GradientS
 /** Paradas en objetos y ordenadas; el Inspector nunca escribe paradas string (D9). */
 export const normalizeStops = (p: GradientPaint): GradientStop[] => stopsOf(p);
 
-// ── Colores ────────────────────────────────────────────────────────────
-
 type Rgba = [number, number, number, number];
 
 function parseColor(c: string): Rgba | null {
@@ -62,11 +60,8 @@ export function interpolateColor(a: string, b: string, t: number): string | null
   return formatColor([ch(0), ch(1), ch(2), alpha]);
 }
 
-// ── Paradas ────────────────────────────────────────────────────────────
-
 /** Motivo por el que no se pueden añadir paradas (tip de la barra). */
 export const addStopBlocker = (stops: readonly GradientStop[]) => (stops.length >= MAX_STOPS ? `Máximo ${MAX_STOPS} paradas` : null);
-/** Motivo por el que no se puede quitar una parada. */
 export const removeStopBlocker = (stops: readonly GradientStop[]) => (stops.length <= 2 ? "Un degradado necesita al menos 2 paradas" : null);
 
 const sorted = (stops: GradientStop[], moved: GradientStop) => {
@@ -156,8 +151,6 @@ export function reverseStops(stops: readonly GradientStop[]): GradientStop[] {
 
 /** Texto del asa para lectores de pantalla: «35 %, #FF7A45». */
 export const stopValueText = (s: GradientStop) => `${Math.round(s.position * 100)} %, ${/^#[0-9a-f]{3,8}$/i.test(s.color) ? s.color.toUpperCase() : s.color}`;
-
-// ── Degradados CSS escritos a mano (B · «Convertir en editable») ───────
 
 /** Corta por comas de primer nivel (las de `rgb(…)` no cuentan). */
 function splitTop(s: string): string[] {

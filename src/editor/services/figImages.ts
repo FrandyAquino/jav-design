@@ -40,10 +40,8 @@ export interface PreparedImage {
 /** Recomprime una imagen a lado ≤ `side`; `null` si no se puede (sin `OffscreenCanvas`, imagen rota…). */
 export type Recompress = (bytes: Uint8Array, info: ImageInfo, side: number, quality: number) => Promise<Uint8Array | null>;
 
-/** `data:` de unos bytes ya detectados. */
 export const dataUrl = (bytes: Uint8Array, info: ImageInfo): string => `data:${MIME[info.type]};base64,${encodeBase64(bytes)}`;
 
-/** ¿Cabe tal cual? */
 export function fitsAsIs(bytes: Uint8Array, info: ImageInfo): boolean {
   return bytes.length <= FIG_IMAGE_LIMITS.maxBytes && info.width <= FIG_IMAGE_LIMITS.maxSide && info.height <= FIG_IMAGE_LIMITS.maxSide;
 }

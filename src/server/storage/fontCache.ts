@@ -59,7 +59,6 @@ export const fontFileId = (url: string) => createHash("sha256").update(url).dige
 class Offline extends Error {}
 class TooBig extends Error {}
 
-// ── Reconstrucción de la hoja ──────────────────────────────────────────
 const DECL_RULES: Record<string, RegExp> = {
   "font-family": /^(?:'([A-Za-z0-9 ._-]{1,64})'|"([A-Za-z0-9 ._-]{1,64})"|([A-Za-z0-9 ._-]{1,64}))$/,
   "font-style": /^(normal|italic)$/,
@@ -133,7 +132,6 @@ export function sourceCssUrl(font: GoogleFont, preview: boolean): string {
   return css2Url([{ font, italic: font.italic }]);
 }
 
-// ── Disco ──────────────────────────────────────────────────────────────
 interface Cached {
   bytes: Buffer;
   mtimeMs: number;

@@ -57,7 +57,6 @@ export function sharedRadius(nodes: readonly JavNode[]): Shared<NodeProps["radiu
   return flat.length > 0 && flat.every((r) => JSON.stringify(r) === json) ? flat[0] : MIXED;
 }
 
-/** Lo que muestra un campo: el valor común como texto/número o vacío si es «Mixto». */
 export const shown = <T>(v: Shared<T>): T | undefined => (v === MIXED ? undefined : v);
 export const placeholderOf = (v: Shared<unknown>, fallback?: string): string | undefined => (v === MIXED ? MIXED_LABEL : fallback);
 
@@ -137,8 +136,6 @@ export function multiState(doc: JavDocument, ids: readonly string[]) {
   const free = live.map((id) => isAbsolute(doc, id));
   return { ids: live, nodes, types, summary: typeSummary(types), sections: multiSections(types, free) };
 }
-
-// ── Lote ──────────────────────────────────────────────────────────────
 
 /** Un `update` por id con las mismas props (los internos de instancia quedan como override). Sin props → sin ops. */
 export function updateManyOps(ids: readonly string[], props: MultiProps): Op[] {

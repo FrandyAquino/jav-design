@@ -79,7 +79,6 @@ export function draftPatch(d: ApiDraft): Record<string, unknown> {
   };
 }
 
-/** Estado corto de un perfil para su fila. */
 export function profileStatus(v: ApiProfileView): { text: string; tone: "ok" | "warn" } {
   if (!profileUsable(v)) return { text: "Falta la clave", tone: "warn" };
   return { text: v.keyConfigured ? "Clave guardada" : v.destination.kind === "loopback" ? "Sin clave (este equipo)" : "Sin clave (opcional)", tone: "ok" };
@@ -92,7 +91,6 @@ export function apiCapabilities(info: Pick<ProviderInfo, "models"> | undefined):
   return { models: info?.models.length ? info.models : [{ id: "", label: "Proveedor por API", hint: "Sin configurar" }], defaultModel: "", efforts: [], supportsBudget: false };
 }
 
-/** Nombre del proveedor de un hilo o de una fila. */
 export function providerName(id: string): string {
   return id === "claude" ? "Claude Code" : id === "codex" ? "Codex" : "Proveedores por API";
 }

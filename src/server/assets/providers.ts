@@ -136,8 +136,6 @@ export function readAssetConfig(
   return { enabled, local, openai, unsplash, testOrigin };
 }
 
-// ── Contrato de los adaptadores ─────────────────────────────────────────────────────────────────────
-
 export interface GenerateInput {
   prompt: string;
   size: AssetSize;
@@ -322,8 +320,6 @@ export function parseUnsplashPhoto(raw: unknown): ParsedPhoto | null {
   };
 }
 
-// ── Proveedores ─────────────────────────────────────────────────────────────────────────────────────
-
 const disabledStatus = (label: string, reason: string): ProviderStatus => ({ available: false, label, reason });
 
 export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps: AssetProvidersDeps): AssetProviders {
@@ -405,7 +401,6 @@ export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps:
       }
     : null;
 
-  // ── OpenAI images ──
   const openaiCfg = config.openai;
   const openai: ImageProvider | null = openaiCfg
     ? {
@@ -434,7 +429,6 @@ export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps:
       }
     : null;
 
-  // ── Unsplash ──
   const unsplashCfg = config.unsplash;
   const apiHeaders = () => ({ authorization: `Client-ID ${unsplashCfg!.key}`, "accept-version": "v1" });
 

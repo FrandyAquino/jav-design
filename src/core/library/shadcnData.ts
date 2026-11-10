@@ -8,8 +8,6 @@ import { SHADOW_SM, SHADOW_XS, t } from "./shadcnParts.ts";
 
 const icon = (id: string, name: string, size = 16, color = "$muted-foreground", extra: Partial<JavNode> = {}): JavNode => ({ id, type: "icon", icon: name, width: size, height: size, color, ...extra });
 
-// ── Table ────────────────────────────────────────────────────────────────────
-
 const COLS: { width: number | "fill"; right?: boolean }[] = [{ width: 100 }, { width: "fill" }, { width: "fill" }, { width: 100, right: true }];
 
 const tableRow = (id: string, cells: string[], kind: "head" | "body" | "foot"): JavNode => ({
@@ -61,8 +59,6 @@ const table: JavNode = {
   ],
 };
 
-// ── Accordion ────────────────────────────────────────────────────────────────
-
 const accordionItem = (id: string, title: string, body: string | null, last = false): JavNode => ({
   id,
   type: "frame",
@@ -100,8 +96,6 @@ const accordion: JavNode = {
     accordionItem("sh-accordion-3", "¿Está animado?", null, true),
   ],
 };
-
-// ── Collapsible ──────────────────────────────────────────────────────────────
 
 const repo = (id: string, name: string): JavNode => ({
   id,
@@ -157,8 +151,6 @@ const collapsible: JavNode = {
   ],
 };
 
-// ── Skeleton ─────────────────────────────────────────────────────────────────
-
 const bone = (id: string, width: number, height: number, radius: string | number = "$radius.md"): JavNode => ({ id, type: "frame", name: "Skeleton", width, height, radius, fill: "$accent" });
 
 const skeleton: JavNode = {
@@ -185,8 +177,6 @@ const skeleton: JavNode = {
   ],
 };
 
-// ── Aspect Ratio ─────────────────────────────────────────────────────────────
-
 const aspectRatio: JavNode = {
   id: "sh-aspect-ratio",
   type: "frame",
@@ -203,8 +193,6 @@ const aspectRatio: JavNode = {
   clip: true,
   children: [icon("sh-aspect-ratio-icon", "image", 32), t("sh-aspect-ratio-label", "16 : 9", { fontSize: "$text.size.xs", color: "$muted-foreground" })],
 };
-
-// ── Scroll Area ──────────────────────────────────────────────────────────────
 
 const TAGS = ["v1.2.0-beta.50", "v1.2.0-beta.49", "v1.2.0-beta.48", "v1.2.0-beta.47", "v1.2.0-beta.46", "v1.2.0-beta.45", "v1.2.0-beta.44"];
 
@@ -252,8 +240,6 @@ const scrollArea: JavNode = {
   ],
 };
 
-// ── Carousel ─────────────────────────────────────────────────────────────────
-
 const carouselNav = (id: string, glyph: string, disabled: boolean): JavNode => ({
   id,
   type: "frame",
@@ -299,8 +285,6 @@ const carousel: JavNode = {
     carouselNav("sh-carousel-next", "arrow-right", false),
   ],
 };
-
-// ── Chart ────────────────────────────────────────────────────────────────────
 
 const MONTHS: [string, number][] = [["Ene", 186], ["Feb", 305], ["Mar", 237], ["Abr", 73], ["May", 209], ["Jun", 214]];
 const PLOT_W = 310;
@@ -402,8 +386,6 @@ const chart: JavNode = {
   ],
 };
 
-// ── Empty ────────────────────────────────────────────────────────────────────
-
 const empty: JavNode = {
   id: "sh-empty",
   type: "frame",
@@ -467,8 +449,6 @@ const empty: JavNode = {
   ],
 };
 
-// ── Item ─────────────────────────────────────────────────────────────────────
-
 const item: JavNode = {
   id: "sh-item",
   type: "frame",
@@ -517,8 +497,6 @@ const itemLink: JavNode = {
   ],
 };
 
-// ── Kbd ──────────────────────────────────────────────────────────────────────
-
 const kbd: JavNode = {
   id: "sh-kbd",
   type: "frame",
@@ -547,8 +525,6 @@ const kbdGroup: JavNode = {
   gap: 4,
   children: [key("sh-kbd-group-cmd", "⌘"), key("sh-kbd-group-shift", "⇧"), key("sh-kbd-group-alt", "⌥"), key("sh-kbd-group-ctrl", "⌃")],
 };
-
-// ── Spinner ──────────────────────────────────────────────────────────────────
 
 const spinner: JavNode = {
   id: "sh-spinner",

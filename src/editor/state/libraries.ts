@@ -49,27 +49,19 @@ export interface LibraryDone {
   conflicts: ConflictItem[];
 }
 
-// ── Textos que también usan los avisos (el modelo de la sección los reexporta) ──────────────────────
-
 /** Nombres de origen o de unidad en mensajes: una línea, sin «», recortados con «…» (S3: son datos). */
 export function clipLabel(raw: string, max = 60): string {
   const clean = String(raw).replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").replace(/[«»]/g, "'").trim();
   if (!clean) return "sin nombre";
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
 }
-/** «1 componente» / «12 componentes». */
 export const componentsText = (n: number): string => `${n} ${n === 1 ? "componente" : "componentes"}`;
-/** ««Kit Marca» actualizada · 1 componente». */
 export const updatedToast = (library: string, n: number): string => `«${clipLabel(library)}» actualizada · ${componentsText(n)}`;
-/** «Usando «Botón» de «Kit Marca»». */
 export const usingToast = (unit: string, library: string): string => `Usando «${clipLabel(unit)}» de «${clipLabel(library)}»`;
-
-// ── Estado ────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface UnitsState { phase: "loading" | "ready" | "error"; items: LibraryUnit[]; total: number; error: string | null }
 
 export interface SharedLibrariesState {
-  /** Documento al que pertenece `reply`. */
   docId: string;
   /** `loading` solo en la primera petición de un documento; después se refresca sin esqueletos. */
   phase: "idle" | "loading" | "ready" | "error";
@@ -77,7 +69,6 @@ export interface SharedLibrariesState {
   error: string | null;
   /** Acción en curso por librería (`SELF_KEY` para publicar/dejar de compartir): una a la vez por librería. */
   busy: Record<string, LibraryActionKind>;
-  /** Unidades por documento de librería desplegado. */
   units: Record<string, UnitsState>;
 }
 
@@ -138,8 +129,6 @@ export function setLibrariesDepsForTests(partial: Partial<Deps>): void {
 }
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
-
-// ── Refresco ──────────────────────────────────────────────────────────────────────────────────────────
 
 let seq = 0;
 let timer: unknown = null;
@@ -205,7 +194,6 @@ export function startLibrariesWatch(): () => void {
   };
 }
 
-/** Solo pruebas: ¿hay vigilancia activa? */
 export const librariesWatchActive = (): boolean => stopWatch !== null;
 
 function beginWatch() {

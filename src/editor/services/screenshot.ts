@@ -59,11 +59,9 @@ export interface ScreenshotResult {
   nodeRect?: { x: number; y: number; width: number; height: number };
   /** Escala usada de verdad: menor que la pedida si la imagen pasaba de MAX_SIDE. */
   scale: number;
-  /** Avisos de la captura (p. ej. iconos que no terminaron de cargar a tiempo). */
   warnings?: string[];
 }
 
-/** Captura lista para adjuntar al chat. */
 export interface CaptureBlob {
   blob: Blob;
   width: number;
@@ -72,8 +70,6 @@ export interface CaptureBlob {
 
 // ── Escenario fuera de pantalla ─────────────────────────────────────────────
 // `useEditor().stage` ({ pageId, nonce }) lo pinta `CaptureStage`; aquí solo se activa y se limpia.
-
-/** Atributos del host y del mundo que pinta `CaptureStage`. */
 
 /** Un solo montaje a la vez: las capturas de otras páginas se encolan. */
 let stageQueue: Promise<unknown> = Promise.resolve();
@@ -128,8 +124,6 @@ function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement)
   stageQueue = p.catch(() => undefined);
   return p;
 }
-
-// ── Utilidades ──────────────────────────────────────────────────────────────
 
 const clampContext = (c: unknown) => (typeof c === "number" && Number.isFinite(c) ? Math.min(Math.max(Math.round(c), 0), MAX_CONTEXT) : 0);
 const clampScale = (s: unknown) => (typeof s === "number" && Number.isFinite(s) ? Math.min(Math.max(s, 0.25), 3) : 1);
@@ -235,8 +229,6 @@ async function settle(root: HTMLElement, label: string): Promise<string | null> 
   console.warn(`[jav] captura de ${label}: ${warning}`);
   return warning;
 }
-
-// ── Capturas ────────────────────────────────────────────────────────────────
 
 /**
  * Nodo aislado en el origen (context = 0). Con `expand`, los frames con scroll del clon se despliegan y el
@@ -575,8 +567,6 @@ async function captureOnCanvas(id: string, context: number, run: (w: HTMLElement
     release();
   }
 }
-
-// ── Capturas para el chat (B2) ──────────────────────────────────────────────
 
 /** Escala por defecto de las capturas del chat: nítida en pantallas retina, sin pasar de 2. */
 const chatScale = () => Math.min(2, Math.max(1, window.devicePixelRatio || 1));

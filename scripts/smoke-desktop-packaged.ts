@@ -70,8 +70,6 @@ async function until<T>(what: string, fn: () => Promise<T | undefined | null | f
   throw new Error(`tiempo agotado: ${what}${last ? ` (${String(last)})` : ""}`);
 }
 
-// ── CDP mínimo ───────────────────────────────────────────────────────
-
 interface Target { id: string; type: string; url: string; webSocketDebuggerUrl: string }
 class Cdp {
   readonly errors: string[] = [];

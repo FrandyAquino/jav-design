@@ -11,7 +11,6 @@ import { flattenLayers, navAction, revealScrollTop, ROW_HEIGHT, TREE_PAD, treeHe
 
 const rowIn = (tree: HTMLElement | null, id: string) => tree?.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(id)}"]`) ?? null;
 
-/** Pestaña «Capas»: buscador y árbol de la página activa. */
 export function LayersTree() {
   const doc = useEditor((s) => s.doc);
   const treeRef = useRef<HTMLDivElement>(null);
