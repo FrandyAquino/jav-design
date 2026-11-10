@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
 import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
 import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES } from "./paints.ts";
-import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeStopColor, isSafeText, isSafeThemeId, isSafeThemeName } from "./safe.ts";
+import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeStopColor, isSafeText, isSafeThemeId, isSafeThemeName, RESERVED_KEYS } from "./safe.ts";
 import { disallowedGroupKeys, groupPropProblem } from "./group.ts";
 import { isPathDataError, parsePathData } from "./path.ts";
 import { disallowedVectorKeys, MAX_COORD, MAX_PATH_DATA, MAX_PATH_POINTS, MAX_POINT_COUNT, MAX_SUBPATHS, MIN_INNER_RADIUS, MIN_POINT_COUNT, pathPointTotal, vectorPropProblem } from "./vector.ts";
@@ -16,13 +16,8 @@ import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./component
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
 import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
 import { LibrariesSchema, LibraryInfoSchema, LibraryRefSchema, PageLibrarySchema, repairLibraries } from "../library/shared.ts";
-import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
+import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeProps, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
-/**
- * Claves que nunca pueden venir del documento ni de un agente: escritas con `obj[clave]` en un objeto
- * normal tocan `Object.prototype` (contaminación del prototipo en el servidor).
- */
-export const RESERVED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Primer segmento reservado de un id o clave (`instancia/hijo`, `a.b`), o `undefined`. */
 export function reservedSegment(key: string): string | undefined {
@@ -217,6 +212,9 @@ export const ROTATION_MESSAGE = "rotation inválido: grados entre -360 y 360 (po
 const rotation = z.number({ error: ROTATION_MESSAGE }).min(-360, ROTATION_MESSAGE).max(360, ROTATION_MESSAGE);
 
 export const NODE_TYPES = ["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance", "path", "polygon", "star"] as const satisfies readonly NodeType[];
+/** Cada tipo de `NodeType` está en `NODE_TYPES` (el `satisfies` de arriba solo comprueba lo contrario). */
+const allNodeTypes: [NodeType] extends [(typeof NODE_TYPES)[number]] ? true : false = true;
+void allNodeTypes;
 
 // Geometría de vectores (spec 020 · D1): números puros, sin $variables (no hay ruta a CSS).
 const COORD_MESSAGE = `coordenada inválida: un número entre -${MAX_COORD} y ${MAX_COORD}`;
@@ -429,6 +427,21 @@ export const propsShape = {
 type PropKey = keyof typeof propsShape;
 export const PROP_KEYS = Object.keys(propsShape) as PropKey[];
 
+/*
+ * `NodeProps` (types.ts) y `propsShape` describen lo mismo: una propiedad o un valor de enumeración nuevo en un lado
+ * y no en el otro no compila. Excepciones conocidas, donde el esquema es más estricto o más amplio a propósito:
+ * `fill`/`stroke`/`shadow` (el tipo conserva la forma heredada, ver `PaintProps`), `blur`/`backdropBlur` (radio con
+ * su propio validador) y `note` (el tipo admite `boolean`; el esquema, solo `true`).
+ */
+type SameType<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type KnownPropDifferences = "fill" | "stroke" | "shadow" | "blur" | "backdropBlur" | "note";
+type PropDrift = {
+  [K in PropKey & keyof NodeProps]-?: K extends KnownPropDifferences ? never : SameType<z.infer<(typeof propsShape)[K]>, NonNullable<NodeProps[K]>> extends true ? never : K;
+}[PropKey & keyof NodeProps];
+type KeyDrift = Exclude<keyof NodeProps, PropKey> | Exclude<PropKey, keyof NodeProps>;
+const propsMatchTypes: [PropDrift | KeyDrift] extends [never] ? true : false = true;
+void propsMatchTypes;
+
 const optionalShape = Object.fromEntries(PROP_KEYS.map((k) => [k, propsShape[k].optional()])) as {
   [K in PropKey]: z.ZodOptional<(typeof propsShape)[K]>;
 };
@@ -465,6 +478,28 @@ const {
   note: _note,
   ...overridableShape
 } = optionalShape;
+/**
+ * Lo que nunca va en un override (`instancia/hijo`): las claves quitadas arriba. La comprobación de tipos de debajo
+ * ata la lista a esa forma en los dos sentidos; `applyOps` la usa al escribir un override con `update`, `duplicate`
+ * o `repeat`, así lo que se escribe es lo mismo que acepta `validateDocument`.
+ */
+export const NOT_OVERRIDABLE = [
+  "overrides",
+  "slot",
+  "slotOf",
+  "export",
+  "variantSet",
+  "variant",
+  "componentProps",
+  "bind",
+  "propValues",
+  "libraryRef",
+  "layoutGrid",
+  "note",
+] as const;
+type Removed = Exclude<keyof typeof optionalShape, keyof typeof overridableShape>;
+const notOverridableMatches: [Removed] extends [(typeof NOT_OVERRIDABLE)[number]] ? ([(typeof NOT_OVERRIDABLE)[number]] extends [Removed] ? true : false) : false = true;
+void notOverridableMatches;
 const OverridePatchSchema = z.object(overridableShape).strict();
 const OverridesSchema = z.record(overrideKey, OverridePatchSchema);
 

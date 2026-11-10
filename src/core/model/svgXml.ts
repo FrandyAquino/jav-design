@@ -1,3 +1,4 @@
+import { RESERVED_KEYS } from "./safe.ts";
 /**
  * Tokenizador XML propio para SVG (spec 023 · D1): puro, lineal y acotado. Lo comparten el editor (pegar y
  * soltar) y el servidor (`jav_import_svg`), así que no usa DOM.
@@ -55,7 +56,6 @@ export function formatCount(n: number): string {
 }
 
 const DOCTYPE_MESSAGE = "usa DOCTYPE o entidades, que no se admiten";
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
 /** Elementos cuyo texto se guarda (`<style>` para D3, `<title>` para el nombre del frame). */
 const KEEP_TEXT = new Set(["style", "title"]);
 
@@ -294,7 +294,7 @@ export function parseSvgXml(text: string): SvgElement {
       k = end + 1;
       if (++attrCount > SVG_LIMITS.maxAttrs) invalid(tagPos, `<${qname}> tiene más de ${SVG_LIMITS.maxAttrs} atributos`);
       // Repetidos: gana el primero. Claves reservadas: fuera (aunque el objeto no tenga prototipo).
-      if (RESERVED.has(key) || Object.hasOwn(attrs, key)) {
+      if (RESERVED_KEYS.has(key) || Object.hasOwn(attrs, key)) {
         decode(raw, k);
         continue;
       }

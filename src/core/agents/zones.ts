@@ -1,5 +1,6 @@
 import { clip } from "../operations/batchReport.ts";
 import type { Op } from "../operations/ops.ts";
+import { PAGE_OP_NAMES, type PageOpName } from "../operations/opNames.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { normalizeGroups } from "../model/group.ts";
 import type { VariablesPatch } from "../model/themes.ts";
@@ -27,8 +28,6 @@ export interface ZoneViolator {
   name: string;
 }
 
-export const PAGE_OPS = ["addPage", "deletePage", "duplicatePage", "movePage", "renamePage", "updatePage"] as const;
-export type PageOpName = (typeof PAGE_OPS)[number];
 
 /** Máximo de nombres en el mensaje de `zoneMessage` (el resto, «y N más»). */
 export const MAX_VIOLATORS_SHOWN = 5;
@@ -220,7 +219,7 @@ export function pageOpsIn(ops: readonly (Op | unknown)[]): PageOpName[] {
   if (!Array.isArray(ops)) return found;
   for (const op of ops) {
     const name = op && typeof op === "object" ? (op as { op?: unknown }).op : undefined;
-    if (typeof name === "string" && (PAGE_OPS as readonly string[]).includes(name) && !found.includes(name as PageOpName)) {
+    if (typeof name === "string" && (PAGE_OP_NAMES as readonly string[]).includes(name) && !found.includes(name as PageOpName)) {
       found.push(name as PageOpName);
     }
   }

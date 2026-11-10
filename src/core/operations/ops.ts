@@ -1,3 +1,4 @@
+import { OP_NAMES } from "./opNames.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "./limits.ts";
 import { libraryLockProblem } from "../library/shared.ts";
 import { BOOLEAN_OPERATIONS, booleanNode, type BooleanOperation } from "./boolean.ts";
@@ -9,7 +10,7 @@ import { expandInstance, findResolved } from "../render/resolve.ts";
 import { groupPropProblem, isGroup, normalizeGroups } from "../model/group.ts";
 import { newId } from "../model/id.ts";
 import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "../model/pages.ts";
-import { JavValidationError, nodeTypesById, overrideTarget, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, themeProblem, type NodeInput } from "../model/schema.ts";
+import { JavValidationError, NOT_OVERRIDABLE, nodeTypesById, overrideTarget, parseNodeInput, parsePageBackground, parseUpdateProps, reservedKeyMessage, reservedSegment, themeProblem, type NodeInput } from "../model/schema.ts";
 import { collectIds, isDescendant, locate, walk } from "../model/tree.ts";
 import type { IconSetId, JavDocument, JavNode, JavPage, PropValue } from "../model/types.ts";
 import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPropProblem } from "../model/vector.ts";
@@ -404,10 +405,10 @@ function dropOrphanCopies(doc: JavDocument, copy: JavNode) {
   });
 }
 
-/** `slot` y `slotOf` son de la estructura: nunca van en un override (`instancia/hijo`). */
-function assertNoSlotOverride(props: Record<string, unknown>, where: string) {
-  for (const key of ["slot", "slotOf"]) {
-    if (Object.hasOwn(props, key)) throw new Error(`${where}: "${key}" no se cambia dentro de una instancia; hazlo en el componente principal`);
+/** Estructura del componente o de la capa (`NOT_OVERRIDABLE`): nunca se escribe en un override (`instancia/hijo`); `null` (quitarla) sí. */
+function assertOverridable(props: Record<string, unknown>, where: string) {
+  for (const key of NOT_OVERRIDABLE) {
+    if (Object.hasOwn(props, key) && props[key] !== null) throw new Error(`${where}: "${key}" no se cambia dentro de una instancia; hazlo en el componente principal`);
   }
 }
 
@@ -626,7 +627,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
     if (target.kind === "instance" && "overrides" in patch) {
       throw new Error(`${where}overrides.${key}: un hijo de instancia no admite overrides anidados`);
     }
-    if (target.kind === "instance") assertNoSlotOverride(patch, `${where}overrides.${key}`);
+    if (target.kind === "instance") assertOverridable(patch, `${where}overrides.${key}`);
     return { key, target, patch };
   });
 
@@ -755,7 +756,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         const inst = located?.node;
         if (located && inst?.type === "instance") {
           const key = id.slice(slash + 1);
-          assertNoSlotOverride(props, "props");
+          assertOverridable(props, "props");
           assertOverrideGroupProps(doc, inst, key, props, "props");
           patchOverride(inst, key, props);
           mark(ctx, inst.id);
@@ -1008,7 +1009,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
     }
     default:
       throw new Error(
-        `operación desconocida "${(op as { op: string }).op}"; usa insert, update, replace, delete, move, duplicate o repeat, boolean para combinar formas, setInstance para configurar una instancia o una op de página (addPage, renamePage, updatePage, movePage, duplicatePage, deletePage)`,
+        `operación desconocida "${(op as { op: string }).op}"; usa una de: ${OP_NAMES.join(", ")}`,
       );
   }
 }

@@ -1,4 +1,5 @@
 import { pageById } from "../model/pages.ts";
+import type { OpName } from "./opNames.ts";
 import { locate } from "../model/tree.ts";
 import type { JavDocument, JavNode, JavPage, NodeProps, NodeType } from "../model/types.ts";
 
@@ -19,7 +20,7 @@ export interface PageLabel {
 /** Qué hizo cada op del lote; lo rellena `applyOps` y lo formatea `describeBatch`. */
 export interface OpEntry {
   index: number;
-  op: "insert" | "update" | "replace" | "delete" | "move" | "duplicate" | "repeat" | "addPage" | "renamePage" | "updatePage" | "movePage" | "duplicatePage" | "deletePage" | "boolean" | "setInstance";
+  op: OpName;
   /**
    * Ops de nodo: página donde ocurrió (la de destino en insert/move/duplicate/repeat), para el feed y `{p}`.
    * Ops de página: la página afectada (renamePage: con el nombre anterior).

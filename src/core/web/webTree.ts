@@ -9,7 +9,7 @@
  * Un nodo con forma inválida se descarta con su subárbol (cuenta en `counts.invalid`); solo una forma
  * global inválida (o una cadena > 4 MB) lanza `WebTreeError`.
  */
-import { isSafeColor } from "../model/safe.ts";
+import { isSafeColor, RESERVED_KEYS } from "../model/safe.ts";
 import { parseSvgColor, toHex, type Rgba } from "../operations/svgStyle.ts";
 
 export const WEB_LIMITS = {
@@ -225,7 +225,6 @@ function visibleColor(raw: unknown): string | undefined {
 // ── Lectura defensiva ────────────────────────────────────────────────────────────────────────
 
 type Rec = Record<string, unknown>;
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Objeto plano (no array) o `null`. */
 function rec(v: unknown): Rec | null {
@@ -234,7 +233,7 @@ function rec(v: unknown): Rec | null {
 }
 /** Propiedad propia (nunca del prototipo ni una clave reservada). */
 function own(o: Rec, key: string): unknown {
-  if (RESERVED.has(key) || !Object.hasOwn(o, key)) return undefined;
+  if (RESERVED_KEYS.has(key) || !Object.hasOwn(o, key)) return undefined;
   return o[key];
 }
 function blank<T>(): T {

@@ -1,3 +1,4 @@
+import { OP_NAMES } from "../../../src/core/operations/opNames.ts";
 import assert from "node:assert/strict";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -233,7 +234,8 @@ test("getGuidelines: «components» explica variantes y propiedades y «ops» me
 test("mcp.ts: jav_batch_design admite setInstance en el enum y lo describe", async () => {
   const src = await readFile(new URL("../../../src/server/mcp.ts", import.meta.url), "utf8");
   const tool = src.slice(src.indexOf('"jav_batch_design"'), src.indexOf("server.registerTool(", src.indexOf('"jav_batch_design"')));
-  assert.match(tool, /"boolean",\s*"setInstance",\s*\]\)/);
+  assert.match(tool, /op: z\.enum\(OP_NAMES\)/);
+  assert.ok((OP_NAMES as readonly string[]).includes("setInstance"));
   assert.match(tool, /Variantes y propiedades: un frame con variantSet agrupa componentes-variante/);
   assert.match(tool, /\\"op\\":\\"setInstance\\"/);
 });

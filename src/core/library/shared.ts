@@ -1,7 +1,7 @@
+import { isSafeText, RESERVED_KEYS } from "../model/safe.ts";
 import { foldText } from "../model/text.ts";
 import { z } from "zod";
 import { isVariantSet, labelOf, ownRecord } from "../model/componentVariants.ts";
-import { isSafeText } from "../model/safe.ts";
 import { locate, walk } from "../model/tree.ts";
 import type { DocumentFont, JavDocument, JavNode, JavPage, LibraryLink, Variable } from "../model/types.ts";
 import type { OpEntry } from "../operations/batchReport.ts";
@@ -52,9 +52,7 @@ export const ID_FIELDS: readonly string[] = [
 
 // ── Esquemas (los usa schema.ts; aquí para que repairLibraries no dependa de schema.ts) ────────────────
 
-/** Mismas claves que `RESERVED_KEYS` de schema.ts (no se importa: ver cabecera). */
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
-const notReserved = (s: string) => !s.split(/[/.]/).some((part) => RESERVED.has(part));
+const notReserved = (s: string) => !s.split(/[/.]/).some((part) => RESERVED_KEYS.has(part));
 /** Igual que `VARIABLE_NAME` de schema.ts. */
 const VAR_NAME = /^[\w.-]+$/;
 /** Igual que `ID_RE` de `server/storage/documents.ts` (S1: el `docId` de un vínculo nunca es una ruta). */
@@ -65,7 +63,7 @@ const ONE_LINE = /^[^\p{Cc}\u2028\u2029]+$/u;
 
 const noReserved = <T extends z.ZodType>(schema: T) =>
   z
-    .custom<unknown>((v) => !v || typeof v !== "object" || !Object.keys(v).some((k) => RESERVED.has(k)), {
+    .custom<unknown>((v) => !v || typeof v !== "object" || !Object.keys(v).some((k) => RESERVED_KEYS.has(k)), {
       error: "clave reservada (__proto__, constructor, prototype)",
     })
     .pipe(schema);

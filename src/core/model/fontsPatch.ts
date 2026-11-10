@@ -5,8 +5,8 @@ import { safeFont } from "../render/style.ts";
 import { applyTheme, defaultModes } from "../render/theme.ts";
 import { cloneDocumentData } from "./clone.ts";
 import { decodeBase64, MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFont } from "./fontInfo.ts";
-import { isSafeFont, isSafeFontFile } from "./safe.ts";
-import { base64Bytes, FONT_ID, JavValidationError, RESERVED_KEYS } from "./schema.ts";
+import { isSafeFont, isSafeFontFile, RESERVED_KEYS } from "./safe.ts";
+import { base64Bytes, FONT_ID, JavValidationError } from "./schema.ts";
 import type { DocumentFont, FontFormat, JavDocument, JavNode, ThemeModes } from "./types.ts";
 
 export interface FontInput {

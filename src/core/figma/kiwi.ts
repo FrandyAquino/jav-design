@@ -12,6 +12,7 @@
  *   número si el esquema no lo conoce); `byte[]` → vista `Uint8Array` sobre `bytes` (sin copia).
  * - `decodeUtf8`: UTF-8 a mano (secuencias inválidas → U+FFFD); lo reutiliza el lector ZIP.
  */
+import { RESERVED_KEYS } from "../model/safe.ts";
 import type { KiwiRecord, KiwiValue } from "./figTypes.ts";
 
 export const KIWI_LIMITS = {
@@ -103,8 +104,7 @@ interface Compiled {
 const COMPILED = new WeakMap<KiwiSchema, Compiled>();
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
-const isSafeName = (s: string) => NAME_RE.test(s) && !RESERVED.has(s);
+const isSafeName = (s: string) => NAME_RE.test(s) && !RESERVED_KEYS.has(s);
 
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 const TWO_28 = 2 ** 28;

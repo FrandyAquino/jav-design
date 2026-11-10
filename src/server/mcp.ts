@@ -9,6 +9,7 @@ import { imageTarget, inlineImage, presentationTarget, writeImage } from "./stor
 import { codeExportParams, HTML_CODE_FORMATS, inlineCode, wantsCodeExport, writeCode } from "./storage/codeExport.ts";
 import type { CodeResult } from "../core/export/code.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/operations/ops.ts";
+import { OP_NAMES } from "../core/operations/opNames.ts";
 import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./api/guidelines.ts";
 import { omitFontData } from "../core/export/omitFontData.ts";
 import { CATEGORY_CODES } from "../core/render/googleFonts.ts";
@@ -300,23 +301,7 @@ server.registerTool(
       ops: z
         .array(
           z.looseObject({
-            op: z.enum([
-              "insert",
-              "update",
-              "replace",
-              "delete",
-              "move",
-              "duplicate",
-              "repeat",
-              "addPage",
-              "renamePage",
-              "updatePage",
-              "movePage",
-              "duplicatePage",
-              "deletePage",
-              "boolean",
-              "setInstance",
-            ]),
+            op: z.enum(OP_NAMES),
           }),
         )
         .min(1)

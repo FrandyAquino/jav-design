@@ -4,6 +4,7 @@ import { describeBatch } from "../../../src/core/operations/batchReport.ts";
 import { applyOps, MAX_CREATED_PER_BATCH, MAX_REPEAT, type Op } from "../../../src/core/operations/ops.ts";
 import { starterDocument } from "../../../src/core/library/starter.ts";
 import { locate, walk } from "../../../src/core/model/tree.ts";
+import { validateDocument } from "../../../src/core/model/schema.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
 const PAGE1 = { id: "page-1", name: "Página 1" };
@@ -259,7 +260,7 @@ test("entries describen cada op", () => {
 });
 
 test("op desconocida menciona repeat", () => {
-  assert.throws(() => applyOps(starterDocument(), [{ op: "clone", id: "x" } as unknown as Op]), /duplicate o repeat/);
+  assert.throws(() => applyOps(starterDocument(), [{ op: "clone", id: "x" } as unknown as Op]), /operación desconocida "clone".*\brepeat\b.*\bsetInstance\b/);
 });
 
 test("el resumen cuenta los nodos insertados, no los que añaden ops posteriores", () => {
@@ -661,4 +662,19 @@ test("no avisa de iconos que se borraron en el mismo lote", () => {
     { op: "delete", id: "@gone" },
   ]);
   assert.deepEqual(result.warnings, []);
+});
+
+test("update sobre instancia/hijo: lo que no va en un override se rechaza y el documento sigue siendo válido", () => {
+  const base = applyOps(starterDocument(), [
+    { op: "insert", node: { type: "frame", id: "cmp", reusable: true, children: [{ type: "text", id: "lbl", text: "Hola" }] } },
+    { op: "insert", node: { type: "instance", id: "ins", ref: "cmp" } },
+  ]).doc;
+  for (const [key, value] of [["export", { format: "png", scale: 1 }], ["variant", { talla: "s" }], ["note", true], ["layoutGrid", { count: 12, gutter: 20, margin: 24 }], ["bind", { text: "x" }], ["slotOf", "s"]] as const) {
+    assert.throws(() => applyOps(base, [{ op: "update", id: "ins/lbl", props: { [key]: value } }]), new RegExp(`"${key}" no se cambia dentro de una instancia`), key);
+  }
+  const wrapped = applyOps(base, [{ op: "insert", node: { type: "frame", id: "wrap", children: [{ type: "instance", id: "ins2", ref: "cmp" }] } }]).doc;
+  assert.throws(() => applyOps(wrapped, [{ op: "duplicate", id: "wrap", overrides: { "ins2/lbl": { bind: { text: "x" } } } }]), /"bind" no se cambia dentro de una instancia/);
+  assert.doesNotThrow(() => applyOps(base, [{ op: "update", id: "ins/lbl", props: { export: null } }]), "quitar sigue valiendo");
+  const ok = applyOps(base, [{ op: "update", id: "ins/lbl", props: { text: "Adiós" } }]).doc;
+  assert.doesNotThrow(() => validateDocument(structuredClone(ok)));
 });

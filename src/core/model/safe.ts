@@ -80,15 +80,18 @@ export function isSafePageName(value: string): boolean {
   return v.length > 0 && v.length <= 60 && !v.startsWith("@") && v !== "*" && !/[\u0000-\u001f\u007f\u2028\u2029<>{}`\\]/.test(v);
 }
 
-/** Claves que tocarían `Object.prototype` si se usaran como clave de un objeto normal. */
-const RESERVED_IDS = new Set(["__proto__", "constructor", "prototype"]);
+/**
+ * Claves que nunca pueden venir del documento, de un agente ni de un archivo importado: escritas con `obj[clave]` en
+ * un objeto normal tocan `Object.prototype` (contaminación del prototipo).
+ */
+export const RESERVED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /**
  * Id de nodo que llega como parámetro (RPC, WS): letras, números, `_` y `-`, ≤ 128, y nunca una clave de
  * `Object.prototype`. Sin «/»: no apunta dentro de una instancia (ahí no se inserta ni se copia).
  */
 export function isNodeIdParam(value: unknown): value is string {
-  return typeof value === "string" && /^[\w-]{1,128}$/.test(value) && !RESERVED_IDS.has(value);
+  return typeof value === "string" && /^[\w-]{1,128}$/.test(value) && !RESERVED_KEYS.has(value);
 }
 
 /**
@@ -96,7 +99,7 @@ export function isNodeIdParam(value: unknown): value is string {
  * Va tal cual a selectores CSS (`[data-theme-modo="oscuro"]`) y atributos JSX.
  */
 export function isSafeThemeId(value: unknown): value is string {
-  return typeof value === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(value) && !RESERVED_IDS.has(value);
+  return typeof value === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(value) && !RESERVED_KEYS.has(value);
 }
 
 /** Nombre visible de eje o modo: 1–32 caracteres tras recortar, sin control ni `< > { } \` \\`. */

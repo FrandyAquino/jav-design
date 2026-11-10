@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PAGE_OP_NAMES } from "../../../src/core/operations/opNames.ts";
 import {
   historyMessage,
-  PAGE_OPS,
   pageOpsIn,
   pageOpsMessage,
   variablePatchViolations,
@@ -260,7 +260,7 @@ test("zonas: lo que el lote tocó a propósito va primero; ids instancia/hijo po
 // ---------- pageOpsIn ----------
 
 test("pageOpsIn: detecta cada op de página, sin repetir y tolerando ops sin validar", () => {
-  for (const name of PAGE_OPS) assert.deepEqual(pageOpsIn([{ op: "insert" }, { op: name }]), [name]);
+  for (const name of PAGE_OP_NAMES) assert.deepEqual(pageOpsIn([{ op: "insert" }, { op: name }]), [name]);
   assert.deepEqual(pageOpsIn([{ op: "addPage" }, { op: "deletePage" }, { op: "addPage" }]), ["addPage", "deletePage"]);
   assert.deepEqual(pageOpsIn([{ op: "insert" }, { op: "update" }, { op: "move" }, { op: "duplicate" }, { op: "repeat" }, { op: "replace" }, { op: "delete" }]), []);
   assert.deepEqual(pageOpsIn([null, 3, "addPage", { op: 1 }, {}, { op: "__proto__" }]), []);
