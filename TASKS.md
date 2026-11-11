@@ -277,21 +277,36 @@ sin ejecutarlos ni registrarlos como pruebas aprobadas.
 
 Los sprints 8–14 salen de comparar Jav con Figma (Config 2026: Slides, Dev Mode, Sites, Motion, Code Layers), Framer 3.0, Penpot, Paper, Pitch, Magic Patterns, tldraw y Canva (noviembre 2026). Entre paréntesis, quién lo tiene como referencia. Esfuerzo: S días · M 1–2 semanas · L un sprint o más.
 
-## Sprint 8 · Presentaciones completas (P2)
+## Sprint 8 · Presentaciones completas (P2) · cerrado localmente en c36caac
 
-Amplía 4.3 (hacer 4.3 primero).
+Cierre de implementación y aceptación local del 2026-11-11. Estado, evidencia y límites:
+[docs/sprint8-status.md](docs/sprint8-status.md). No acredita PowerPoint real ni todas las plataformas.
 
-### 8.1 Presentar como PowerPoint · `editor` · M
-- [ ] Vista de presentador: notas por diapositiva, siguiente diapositiva y temporizador (Figma Slides, Pitch).
-- [ ] Zoom y paneo durante la presentación; modo «tour» que viaja por el canvas de frame en frame (Prezi, tldraw).
-- [ ] Puntero láser, dibujar encima y spotlight (Figma Slides, Keynote). S
+### 8.1 Presentar como PowerPoint · spec 036
+- [x] Vista de presentador, notas, siguiente diapositiva y temporizador (c36caac).
+- [x] Zoom, paneo y tour entre frames (c36caac).
+- [x] Láser, dibujo y foco efímeros (c36caac).
 
-### 8.2 Transiciones · `editor` `core` · M
-- [ ] Transiciones entre diapositivas (fundido, deslizar) y Smart Animate: anima las capas con el mismo nombre o id entre frames (Figma, Keynote Magic Move).
+### 8.2 Transiciones · spec 037
+- [x] Fundido, deslizar y Smart Animate, con movimiento reducido y navegación interrumpible (c36caac).
 
-### 8.3 Decks con agentes y salida · `server` `core` `export` · M–L
-- [ ] Plantillas de diapositivas (portada, sección, contenido, cierre) y agente que arma el deck desde un brief con los estilos de 2.4 (Pitch Agent, Gamma).
-- [ ] Exportar a `.pptx` editable (Pitch, Canva). L
+### 8.3 Decks con agentes y salida · specs 038–039
+- [x] Plantillas de portada, sección, contenido y cierre; deck desde brief con estilos existentes (c36caac).
+- [x] Exportación PPTX editable con notas opt-in, fallback con avisos y cancelación por revisión (c36caac).
+
+Validación: **3.897/3.897** pruebas, typecheck, bundle **675.812/675.840 bytes gzip**, navegador real y
+Codex gpt-6.1-sol/medium real (cuatro slides, un lote, un undo). Electron empaquetado macOS arm64 pasó
+smoke general, público único/sincronizado, fullscreen de audiencia y editor en modo de una ventana y PPTX real.
+Se corrigieron raster transparente y cola de captura bloqueada. Informes: `docs/sprint8-acceptance.md`,
+`docs/sprint8-live-acceptance.md`, `docs/sprint8-desktop-acceptance.md`.
+
+Seguimiento externo (no ejecutado o no acreditado; no equivale a aprobación ni dispensa):
+- [ ] Abrir, editar y comparar fidelidad en PowerPoint real, no instalado en este host.
+- [ ] Segunda pantalla física/proyector y traslado entre pantallas.
+- [ ] Safari/Firefox.
+- [ ] F del editor con audiencia abierta y foco físico nativo: Accesibilidad denegada impidió acreditarlo.
+
+Sin push ni publicación. El paquete tiene firma ad hoc local, no notarización de distribución.
 
 ---
 
