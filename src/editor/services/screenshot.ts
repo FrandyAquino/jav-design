@@ -89,7 +89,7 @@ const frame = () => new Promise<void>((r) => {
 });
 
 /** Monta `pageId` fuera de pantalla, espera a que pinte y ejecuta `fn` con su mundo; luego lo desmonta. */
-function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement) => Promise<T>, signal?: AbortSignal): Promise<T> {
+export function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement) => Promise<T>, signal?: AbortSignal): Promise<T> {
   const run = async () => {
     signal?.throwIfAborted();
     useEditor.getState().setStage(pageId);
@@ -99,6 +99,7 @@ function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement)
       if (current?.pageId === pageId && current.nonce === n) useEditor.getState().setStage(null);
     };
     signal?.addEventListener("abort", release, { once: true });
+    let cancelWork: (() => void) | undefined;
     try {
       const deadline = performance.now() + 3000;
       let host: HTMLElement | null = null;
@@ -114,8 +115,15 @@ function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement)
       const world = host.querySelector<HTMLElement>(`[${STAGE_WORLD_ATTR}]`);
       if (!world) throw new Error(`no se pudo montar la página «${pageName}» para capturarla`);
       signal?.throwIfAborted();
-      return await fn(world);
+      if (!signal) return await fn(world);
+      // Un raster o una fuente pueden no resolver: abortar debe liberar también la cola, no solo el DOM.
+      const cancelled = new Promise<never>((_, reject) => {
+        cancelWork = () => reject(signal.reason);
+        signal.addEventListener("abort", cancelWork, { once: true });
+      });
+      return await Promise.race([fn(world), cancelled]);
     } finally {
+      if (cancelWork) signal?.removeEventListener("abort", cancelWork);
       signal?.removeEventListener("abort", release);
       release();
     }

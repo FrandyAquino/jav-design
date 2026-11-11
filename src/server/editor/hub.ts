@@ -61,22 +61,32 @@ export class EditorHub {
   /** Puente para el RPC: pide algo al último editor conectado y espera su `result`. */
   readonly bridge: EditorBridge = {
     connected: () => this.editors.size > 0,
-    request: (type, payload, timeoutMs = 15_000) => {
+    request: (type, payload, timeoutMs = 15_000, signal) => {
+      if (signal?.aborted) return Promise.reject(signal.reason);
       const target = [...this.editors].at(-1);
       if (!target || target.readyState !== target.OPEN) return Promise.reject(new Error("no hay editor conectado"));
       if (this.pending.size >= MAX_PENDING_CAPTURES) return Promise.reject(new Error("hay demasiadas capturas pendientes; espera a que terminen"));
       const reqId = ++this.reqSeq;
       return new Promise((resolve, reject) => {
+        const cancel = () => {
+          if (!this.pending.delete(reqId)) return;
+          clearTimeout(timer);
+          if (target.readyState === target.OPEN) target.send(JSON.stringify({ type: "screenshot:cancel", reqId }));
+          fail(new Error("Exportación cancelada"));
+        };
+        const fail = (error: Error) => { signal?.removeEventListener("abort", cancel); reject(error); };
+        const done = (value: unknown) => { signal?.removeEventListener("abort", cancel); resolve(value); };
         const timer = setTimeout(() => {
           this.pending.delete(reqId);
-          if (type === "screenshot" && target.readyState === target.OPEN) target.send(JSON.stringify({ type: "screenshot:cancel", reqId }));
-          reject(new Error(`el editor no respondió a "${type}" a tiempo`));
+          if ((type === "screenshot" || type === "pptx:scene") && target.readyState === target.OPEN) target.send(JSON.stringify({ type: "screenshot:cancel", reqId }));
+          fail(new Error(`el editor no respondió a "${type}" a tiempo`));
         }, timeoutMs);
-        this.pending.set(reqId, { target, resolve, reject, timer });
+        this.pending.set(reqId, { target, resolve: done, reject: fail, timer });
+        signal?.addEventListener("abort", cancel, { once: true });
         target.send(JSON.stringify({ type, reqId, ...payload }), (err) => {
           if (!err || !this.pending.delete(reqId)) return;
           clearTimeout(timer);
-          reject(err);
+          fail(err);
         });
       });
     },

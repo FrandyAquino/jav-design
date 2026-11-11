@@ -15,6 +15,7 @@ import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import { app, BrowserWindow, dialog, Menu, session, shell, type WebContents } from "electron";
 import { killProcessTree } from "../src/server/agents/process.ts";
 import { exportTarget, writeGenerated } from "../src/server/storage/exports.ts";
+import { allowAudienceWindow, audienceWindowOptions, createAudienceRegistry } from "./audience.ts";
 import { readJavFile } from "./files.ts";
 import { menuTemplate } from "./menu.ts";
 import { classifyUrl, safeDownloadName, snapshotUrl } from "./navigation.ts";
@@ -56,6 +57,8 @@ let creatingWindow = false;
 const pendingFiles: string[] = [];
 /** Ventanas de snapshots abiertas, por token (una por snapshot). */
 const snapshotWindows = new Map<string, BrowserWindow>();
+/** Ventana del público de «Presentar» (spec 036 · D2): una a la vez, reconocida por su `webContents.id`. */
+const audience = createAudienceRegistry();
 
 app.setName("Jav Design");
 // Windows agrupa la barra de tareas y atribuye las notificaciones por este id: el mismo que `appId` del instalador.
@@ -220,13 +223,34 @@ function guardNavigation(contents: WebContents, token?: string) {
   contents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame && (token || !sameOrigin(event.url))) event.preventDefault();
   });
-  contents.setWindowOpenHandler(({ url }) => {
+  contents.setWindowOpenHandler(({ url, frameName, postBody }) => {
+    // Solo la ventana principal del editor puede abrir la del público (`token` = snapshot, nunca).
+    const fromEditorWindow = !token && win !== null && !win.isDestroyed() && win.webContents.id === contents.id;
+    if (allowAudienceWindow({ url, frameName, fromEditorWindow, openerUrl: contents.getURL(), audienceOpen: audience.open, hasPostBody: !!postBody }, origin())) {
+      return { action: "allow", outlivesOpener: false, overrideBrowserWindowOptions: audienceWindowOptions() };
+    }
     const nav = classifyUrl(url, origin());
     if (nav.kind === "snapshot") openSnapshot(nav.token!);
     else if (nav.kind === "snapshot-download" && (!token || nav.token === token)) contents.downloadURL(url);
     else if (nav.kind === "external") void shell.openExternal(url).catch(console.error);
     return { action: "deny" };
   });
+}
+
+/**
+ * Ventana del público recién creada: se registra mientras viva, no navega a nada (ni redirecciones ni marcos), no
+ * abre ventanas y conserva el título fijado aunque la página cambie `document.title`.
+ */
+function lockAudienceWindow(window: BrowserWindow) {
+  const contents = window.webContents;
+  const id = contents.id;
+  audience.register(id);
+  window.on("closed", () => audience.unregister(id));
+  contents.on("will-navigate", (event) => event.preventDefault());
+  contents.on("will-redirect", (event) => event.preventDefault());
+  contents.on("will-frame-navigate", (event) => event.preventDefault());
+  contents.on("page-title-updated", (event) => event.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
 }
 
 /** Snapshot en una ventana propia: sin JavaScript, Node ni preload, en sandbox y sin abrir ni navegar a nada más. */
@@ -315,6 +339,14 @@ async function createWindow() {
 
   // Solo se navega dentro del editor (mismo origen exacto); snapshots en su ventana; https en el navegador.
   guardNavigation(window.webContents);
+  window.webContents.on("did-create-window", (child, details) => {
+    // Solo `setWindowOpenHandler` deja pasar la del público; si se colara otra, se cierra.
+    if (audience.open || details.url !== "about:blank") {
+      child.destroy();
+      return;
+    }
+    lockAudienceWindow(child);
+  });
   await window.loadURL(origin());
 }
 
@@ -490,10 +522,13 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
     app.setAboutPanelOptions({ applicationName: "Jav Design", applicationVersion: app.getVersion() });
     // Ningún permiso del navegador salvo escribir en el portapapeles (copiar variables, ids) y las
     // notificaciones del chat (spec 022 · D3), y solo para el origen exacto del editor (desktop/permissions.ts).
+    // `fullscreen` además para presentar: editor y ventana del público registrada (spec 036 · S2).
     session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) =>
-      callback(allowPermissionRequest(permission, origin(), wc.getURL(), details.requestingUrl)),
+      callback(allowPermissionRequest(permission, origin(), wc.getURL(), details.requestingUrl, audience.has(wc.id))),
     );
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => allowPermissionCheck(permission, origin(), requestingOrigin));
+    session.defaultSession.setPermissionCheckHandler((wc, permission, requestingOrigin) =>
+      allowPermissionCheck(permission, origin(), requestingOrigin, { pageUrl: wc?.getURL(), audience: audience.has(wc?.id) }),
+    );
     app.on("web-contents-created", (_e, contents) => contents.on("will-attach-webview", (event) => event.preventDefault()));
     guardDownloads();
     try {

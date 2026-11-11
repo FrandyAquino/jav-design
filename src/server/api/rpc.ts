@@ -1,3 +1,4 @@
+import { createDeckRpc } from "./decksRpc.ts";
 import { foldText } from "../../core/model/text.ts";
 import { BATCH_GUARD } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
@@ -43,6 +44,7 @@ import { codeRoots } from "../../core/export/exportHtml.ts";
 import { iconRefsIn } from "../../core/render/iconRefs.ts";
 import { ensureIconCatalogs, ICON_SET_INFO, ICON_SETS, isIconSet, loadIconCatalog, preloadIconGlyphs, type IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
+import { createPptxExporter, PPTX_ABORT } from "./pptxRpc.ts";
 import { createDocLocks, type Exclusive } from "./docLocks.ts";
 import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
 
@@ -54,7 +56,7 @@ import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
  */
 export interface EditorBridge {
   connected(): boolean;
-  request(type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+  request(type: string, payload: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>;
 }
 
 /** Carga de `bridge.request("screenshot", …)`. */
@@ -75,7 +77,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown> & { [BATCH_GUARD]?: (doc: JavDocument) => void };
+type Params = Record<string, unknown> & { [BATCH_GUARD]?: (doc: JavDocument) => void; [PPTX_ABORT]?: AbortSignal };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -545,6 +547,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   const rpc: Rpc = {
+    ...createDeckRpc((p) => rpc.batch!(p)),
     ...createStyleRpc({ store, docId, exclusive, guards }),
     // Spec 023 · D5: `importSvg` es un `insert` por este mismo `batch` (zonas, solo lectura, firma e historial).
     ...createSvgRpc({ batch: (p) => rpc.batch!(p) }),
@@ -852,10 +855,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
      */
     async exportPresentation(p) {
       refuseReadOnly(p);
+      if (p.format !== undefined && p.format !== "pdf" && p.format !== "pptx") throw new Error("Formato de presentación inválido");
+      if (p.includeNotes !== undefined && typeof p.includeNotes !== "boolean") throw new Error("includeNotes debe ser booleano");
       // Documento fijado al empezar: entre capturas no puede cambiar, o el PDF mezclaría dos documentos.
       const source = store.active;
+      if (p.docId !== undefined && p.docId !== source) throw new Error("El documento de la exportación ya no está activo");
       const doc = await store.get(source);
       const page = pageFor(doc, source, p);
+      if (p.format === "pptx") return createPptxExporter(store, bridge)(source, page, p.includeNotes === true, p[PPTX_ABORT]);
       const slides = slidesOf(doc, page.id);
       if (!slides.length) {
         throw new Error(`la página «${page.name}» no tiene diapositivas: son los frames de primer nivel visibles de la página`);

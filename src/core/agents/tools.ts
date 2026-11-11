@@ -42,6 +42,7 @@ export const TOOLS = {
   jav_list_icons: { tier: "read" },
 
   jav_batch_design: { tier: "design" },
+  jav_create_deck: { tier: "design" },
   jav_set_variables: { tier: "design" },
   jav_find_space: { tier: "design" },
   // Añade componentes y variables globales de golpe.

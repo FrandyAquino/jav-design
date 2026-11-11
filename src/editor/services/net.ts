@@ -41,6 +41,7 @@ type ServerMessage =
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
   | { type: "screenshot"; reqId: number; docId?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown }
+  | { type: "pptx:scene"; reqId: number; docId: string; pageId: string; revision: string; documentHash: string }
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
   | { type: "agent:thread"; thread: ChatThread }
   | { type: "agent:removed"; id: string }
@@ -114,9 +115,9 @@ function send(message: unknown) {
  * Ops sobre la página activa del editor (el servidor la usa para insertar en la raíz y validar).
  * `variables` se aplica antes de las ops en el mismo commit: crear una variable y usarla se deshace de una vez.
  */
-export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, Variable | null>) => {
-  const page = useEditor.getState().pageId;
-  send({ type: "ops", ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
+export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, Variable | null>, target?: { docId: string; page: string }) => {
+  const page = target?.page ?? useEditor.getState().pageId;
+  send({ type: "ops", ops, intent, ...(target ? { docId: target.docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
 };
 /**
  * Spec 032 · D10: ops + parche de variables **y ejes** en un solo lote (un commit, un ⌘Z). Lo usa pegar entre
@@ -1225,14 +1226,10 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "screenshot:cancel":
       captureControllers.get(msg.reqId)?.abort();
       return;
+    case "pptx:scene":
     case "screenshot": {
       if (pendingCaptures >= MAX_PENDING_CAPTURES) {
         ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: "hay demasiadas capturas pendientes" }));
-        return;
-      }
-      // El servidor dice en qué documento resolvió la capa; si es otro el abierto, el id podría ser otra capa.
-      if (typeof msg.docId === "string" && msg.docId !== state.docId) {
-        ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: "el editor tiene abierto otro documento" }));
         return;
       }
       const docId = state.docId;
@@ -1243,16 +1240,11 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       captures = captures.then(async () => {
         if (ws.readyState !== WebSocket.OPEN || controller.signal.aborted) return;
         try {
-          if (useEditor.getState().docId !== docId) throw new Error("el documento cambió antes de la captura");
           // El código de captura es grande y solo hace falta cuando un agente pide una captura.
-          const { screenshot } = await import("./screenshot.ts");
+          const { captureRequest } = await import("./captureRequest.ts");
           // Cancelar (el servidor agotó su tiempo) suelta la cola aunque un paso del navegador no termine nunca: si no,
           // una captura colgada dejaría esperando a todas las siguientes de este editor.
-          const cancelled = new Promise<never>((_, reject) => {
-            if (controller.signal.aborted) reject(controller.signal.reason);
-            controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
-          });
-          const data = await Promise.race([screenshot({ id: msg.id, page: msg.page, scale: msg.scale, context: msg.context, expand: msg.expand, format: msg.format }, controller.signal), cancelled]);
+          const data = await captureRequest(msg, controller.signal, docId);
           if (!controller.signal.aborted && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
         } catch (err) {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) }));

@@ -239,6 +239,9 @@ export interface NodeProps {
    * clic o Enter escriben en su texto) y no le pinta etiqueta. No cambia el render ni la exportación; no va en overrides.
    */
   note?: boolean;
+  /** Solo frame (spec 036): notas del presentador, texto plano ≤ 5000. No se pinta ni se exporta; no va en overrides. */
+  speakerNotes?: string;
+  slideTransition?: import("./slideTransition.ts").SlideTransition;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
   theme?: Record<string, string>;
   /** Solo path. Geometría en coordenadas de `viewBox`. */

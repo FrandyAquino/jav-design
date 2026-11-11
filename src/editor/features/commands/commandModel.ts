@@ -43,6 +43,8 @@ export type AppAction =
   | "pageMoveDown"
   | "editText"
   | "present"
+  | "presentPresenter"
+  | "presentTour"
   | "toggleWhiteboard"
   | "newDocument"
   | "importDocuments"
@@ -222,6 +224,7 @@ function exportCommands(ctx: CommandContext): Command[] {
 
 function viewCommands(ctx: CommandContext): Command[] {
   const noDoc = ctx.doc ? undefined : NO_DOC;
+  const noSlides = noDoc ?? (ctx.slideCount > 0 ? undefined : "No hay diapositivas: cada frame de primer nivel de la página es una");
   // Solo las páginas que muestra el panel «Páginas»: las de librería (spec 032) son internas.
   const pages = ctx.doc ? visiblePages(ctx.doc) : [];
   const i = pages.findIndex((p) => p.id === ctx.pageId);
@@ -265,7 +268,9 @@ function viewCommands(ctx: CommandContext): Command[] {
       ...(ctx.whiteboard ? { hint: "Activo" } : noDoc ? { disabled: noDoc } : {}),
       run: { kind: "app", action: "toggleWhiteboard" },
     },
-    { id: "app:present", label: "Presentar", group: "Vista", keys: "Meta+Enter", keywords: "diapositivas slides pantalla completa", disabled: noDoc ?? (ctx.slideCount > 0 ? undefined : "No hay diapositivas: cada frame de primer nivel de la página es una"), run: { kind: "app", action: "present" } },
+    { id: "app:present", label: "Presentar", group: "Vista", keys: "Meta+Enter", keywords: "diapositivas slides pantalla completa", disabled: noSlides, run: { kind: "app", action: "present" } },
+    { id: "app:presentPresenter", label: "Presentar con vista del presentador", group: "Vista", keys: "Meta+Alt+Enter", keywords: "notas orador speaker presentador segunda pantalla", disabled: noSlides, run: { kind: "app", action: "presentPresenter" } },
+    { id: "app:presentTour", label: "Presentar como tour", group: "Vista", keywords: "recorrido lienzo prezi viaje", disabled: noSlides, run: { kind: "app", action: "presentTour" } },
     { id: "app:prevPage", label: "Página anterior", group: "Páginas", keys: "PageUp", keywords: "repág", disabled: noDoc ?? (i <= 0 ? "Ya estás en la primera página" : undefined), run: { kind: "app", action: "prevPage" } },
     { id: "app:nextPage", label: "Página siguiente", group: "Páginas", keys: "PageDown", keywords: "avpág", disabled: noDoc ?? (i < 0 || i >= pages.length - 1 ? "Ya estás en la última página" : undefined), run: { kind: "app", action: "nextPage" } },
     ...pageOps,

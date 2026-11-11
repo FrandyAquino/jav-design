@@ -1,48 +1,13 @@
 import { stepSlide } from "../../lib/slides.ts";
+import type { PresenterAction } from "../../lib/presentKeys.ts";
 
-/** Lógica pura del modo presentar (spec 029 · D3): teclas, escala y textos. `Presenter.tsx` solo pinta y conecta. */
+// La lógica de teclas vive en `lib/presentKeys.ts` para que también la use `state/presentationSession.ts`.
+export * from "../../lib/presentKeys.ts";
 
-export type PresenterAction = "next" | "prev" | "first" | "last" | "exit";
-
-/** Forma mínima de un KeyboardEvent: así el mapeo es puro y se prueba sin DOM. */
-export interface PresenterKey {
-  key: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}
+/** Lógica pura del modo presentar (spec 029 · D3): navegación, escala y contador. `Presenter.tsx` solo pinta y conecta. */
 
 /** Milisegundos sin mover el ratón hasta ocultar el contador. */
 export const COUNTER_IDLE_MS = 2000;
-
-/**
- * Acción de una tecla, o null si no es del presentador. Con ⌘/Ctrl/⌥ no hay acción (salvo Esc), así los atajos del
- * navegador y del sistema siguen siendo suyos. ⇧ + espacio retrocede, como en los visores de diapositivas.
- */
-export function presenterAction(e: PresenterKey): PresenterAction | null {
-  if (e.key === "Escape") return "exit";
-  if (e.metaKey || e.ctrlKey || e.altKey) return null;
-  switch (e.key) {
-    case "ArrowRight":
-    case "ArrowDown":
-    case "PageDown":
-      return "next";
-    case " ":
-    case "Spacebar":
-      return e.shiftKey ? "prev" : "next";
-    case "ArrowLeft":
-    case "ArrowUp":
-    case "PageUp":
-      return "prev";
-    case "Home":
-      return "first";
-    case "End":
-      return "last";
-    default:
-      return null;
-  }
-}
 
 /** Índice tras una acción de navegación (acotado, sin dar la vuelta). `exit` no mueve. */
 export function applyAction(action: PresenterAction, index: number, count: number): number {
@@ -69,10 +34,4 @@ export function fitScale(slideW: number, slideH: number, viewW: number, viewH: n
 /** «3 / 12» (índice desde 0). */
 export function counterText(index: number, count: number): string {
   return `${index + 1} / ${count}`;
-}
-
-/** Lo que anuncia la región aria-live al cambiar de diapositiva. */
-export function slideAnnouncement(index: number, count: number, name: string): string {
-  const label = name.trim();
-  return `Diapositiva ${index + 1} de ${count}${label ? `: ${label}` : ""}`;
 }

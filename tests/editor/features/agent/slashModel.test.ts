@@ -39,7 +39,7 @@ test("slashToken: `/` como primer carácter no blanco abre; en mitad no; modo gr
 
 test("slashView: grupos De Jav y Tuyas, filtro sin acentos por nombre y descripción", () => {
   const all = slashView(catalog, "");
-  assert.deepEqual(all.groups.map((g) => [g.title, g.options.length]), [["De Jav", 6], ["Tuyas", 3]]);
+  assert.deepEqual(all.groups.map((g) => [g.title, g.options.length]), [["De Jav", 7], ["Tuyas", 3]]);
   assert.equal(all.options.at(-1)?.disabled, "demasiado grande (máx. 32 KB)");
   assert.equal(all.footer.text, "Tus skills: ~/.jav-design/skills/<nombre>/SKILL.md");
   assert.equal(all.footer.copyPath, "/Users/ana/.jav-design/skills");

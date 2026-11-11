@@ -53,6 +53,10 @@
   --color-agent-4: #fbbf24;
   --color-agent-5: #a3e635;
   --color-agent-6: #7dd3fc;
+  /* Presentar (spec 036): pintan sobre el contenido de la persona, no sobre el chrome, así que no cambian con el
+     tema y tienen que verse en diapositivas claras y oscuras. La tinta no reutiliza `danger` (error del chrome). */
+  --color-present-ink: #ff3b30;
+  --color-present-dim: rgb(0 0 0 / 0.72);
 
   /* Movimiento (ver .claude/skills/jav-motion). Clases: ease-jav-out, ease-jav-in-out, animate-pop-in, animate-pop-in-down, animate-fade-in. */
   --ease-jav-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -63,6 +67,8 @@
   --animate-pop-in-down: jav-pop-in-down 160ms var(--ease-jav-out);
   /* Spec 034: brillo que recorre el placeholder de una generación (solo transform; parado con reduced motion). */
   --animate-asset-shimmer: asset-shimmer 1600ms linear infinite;
+  /* Spec 036: la estela del láser se apaga por opacidad en 250 ms (LASER_TRAIL_MS); sin estela con reduced motion. */
+  --animate-present-trail: present-trail 250ms linear forwards;
 
   @keyframes jav-pop-in {
     from {
@@ -78,6 +84,11 @@
   }
   @keyframes jav-fade-in {
     from {
+      opacity: 0;
+    }
+  }
+  @keyframes present-trail {
+    to {
       opacity: 0;
     }
   }
@@ -152,7 +163,8 @@ body[data-jav-theme="light"] {
 /* El diseño no hereda el tema del editor: un icono sin `color` pinta `currentColor` y un borde sin color también, y
    `color` llega desde <body>, que cambia con el tema. Se fija aquí al valor de siempre (el --color-fg oscuro) para que
    lienzo, capturas y exportaciones sean idénticos en Oscuro y en Claro. */
-[data-jav-world] {
+[data-jav-world],
+[data-jav-present-world] {
   color: #ecebf3;
 }
 

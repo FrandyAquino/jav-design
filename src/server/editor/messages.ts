@@ -49,6 +49,7 @@ export type EditorMessage =
   | { type: "page"; id: string }
   | {
       type: "ops";
+      docId?: string;
       ops: Op[];
       intent?: string;
       page?: string;
@@ -684,8 +685,10 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
         if (typeof msg.id !== "string" || !msg.id) throw new Error("falta el id de la página");
         return store.setActivePage(store.active, msg.id);
       case "ops":
+        if (msg.docId !== undefined && msg.docId !== store.active) throw new Error("Cambió el documento. Vuelve a preparar la inserción.");
         // Sin `page`, la activa (la que resuelve rpc.batch).
         return rpc.batch({
+          docId: store.active,
           ops: msg.ops,
           intent: msg.intent,
           agent: USER,

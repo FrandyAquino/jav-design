@@ -4,7 +4,7 @@ import { WB_KEEP_FOCUS, statesSprint6Whiteboard } from "./shots/sprint6Whiteboar
 /**
  * Capturas de la interfaz de Jav Design para revisión de diseño (lo usan los agentes de .claude/agents).
  *
- *   npx tsx scripts/ui-shots.ts [--states design,variables,…] [--out dir] [--width 1600] [--height 1000] [--clip x,y,w,h] [--port 4590] [--no-build]
+ *   npx tsx scripts/ui-shots.ts [--states design,variables,…] [--out dir] [--width 1600] [--height 1000] [--clip x,y,w,h] [--port 4590] [--no-build] [--blank-docs]
  *
  * Levanta un servidor aislado (copia de documents/ en un directorio temporal, puerto propio) y Chrome
  * headless, recorre los estados pedidos y guarda un PNG por estado en .factory/shots/<fecha>/.
@@ -24,6 +24,7 @@ import { S6_DIRTY, S6_KEEP_FOCUS, statesSprint6 } from "./shots/sprint6.ts";
 import { SET_KEEP_FOCUS, statesSprint6Settings } from "./shots/sprint6Settings.ts";
 import { S6C_DIRTY, S6C_KEEP_FOCUS, statesSprint6Canvas } from "./shots/sprint6Canvas.ts";
 import { S7_DIRTY, S7_KEEP_FOCUS, statesSprint7 } from "./shots/sprint7.ts";
+import { S8_DIRTY, S8_KEEP_FOCUS, statesSprint8Present } from "./shots/sprint8Present.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -14669,6 +14670,9 @@ Object.assign(
   }),
 );
 
+// Sprint 8 · Presentar: menú, notas, vista del presentador, ventana del público, teclas, cámara y tinta (scripts/shots/sprint8Present.ts).
+Object.assign(STATES, statesSprint8Present({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
@@ -14749,6 +14753,8 @@ for (const s of SET_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of S6C_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of S7_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of S7_DIRTY) DIRTY.add(s);
+for (const s of S8_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of S8_DIRTY) DIRTY.add(s);
 for (const s of S6C_DIRTY) DIRTY.add(s);
 // Spec 034: menús abiertos y diálogos con el campo enfocado.
 for (const s of ["assets-menu", "assets-menu-image", "assets-dialog-filled", "assets-icon-dialog"]) KEEP_FOCUS.add(s);
@@ -14809,7 +14815,7 @@ if (!args.includes("--no-build")) {
 }
 const docs = join(tmp, "documents");
 mkdirSync(docs);
-for (const f of readdirSync(join(ROOT, "documents"))) if (f.endsWith(".jav") || f === ".agents.json") cpSync(join(ROOT, "documents", f), join(docs, f));
+if (!args.includes("--blank-docs")) for (const f of readdirSync(join(ROOT, "documents"))) if (f.endsWith(".jav") || f === ".agents.json") cpSync(join(ROOT, "documents", f), join(docs, f));
 if (requested.some((s) => s.startsWith("agent-markdown") || s === "keys-text-fields")) seedMarkdownThread(join(docs, ".agents.json"));
 // Hilo con imágenes (spec 007): una real, que se sube por POST al arrancar, y otra que no existe en disco.
 {
@@ -14876,7 +14882,7 @@ if (requested.some((s) => S022_STATE.test(s))) {
   writeFileSync(file, JSON.stringify(threads));
 }
 // Spec 023 (svg-agent): un hilo de grupo «Zoe» con su contenedor, para el rechazo de zona de importSvg.
-if (requested.includes("svg-agent")) {
+if (requested.includes("svg-agent") || requested.includes("present-hostile")) {
   const file = join(docs, ".agents.json");
   const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
   const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;
@@ -14893,7 +14899,7 @@ if (requested.some((s) => WEB_STATE025.test(s))) {
   S025_TMP = join(tmp, "srv-tmp");
   mkdirSync(S025_TMP, { mode: 0o700 });
   env025.TMPDIR = S025_TMP;
-  if (requested.includes("web-import-agent") && !requested.includes("svg-agent")) {
+  if (requested.includes("web-import-agent") && !requested.includes("svg-agent") && !requested.includes("present-hostile")) {
     const file = join(docs, ".agents.json");
     const ids = readdirSync(docs).filter((f) => f.endsWith(".jav")).map((f) => f.slice(0, -4));
     const docId = ids.length === 0 || ids.includes("jav-starter") ? "jav-starter" : ids[0]!;

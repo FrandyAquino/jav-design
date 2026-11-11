@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ShareStore } from "../share/store.ts";
 import { createShareHandler, isShareRoute } from "./share.ts";
 import type { Rpc } from "../api/rpc.ts";
+import { PPTX_ABORT } from "../api/pptxRpc.ts";
 import type { AttachmentStore } from "../storage/attachments.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { GoogleFontCache } from "../storage/fontCache.ts";
@@ -48,12 +49,17 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
     const params = body.params ?? {};
     const handler = Object.hasOwn(rpc, method) ? rpc[method] : undefined;
     if (!handler) return json(res, 404, { ok: false, error: `método desconocido "${method}"` });
+    const controller = new AbortController();
+    const cancel = () => { if (!res.writableEnded) controller.abort(); };
+    res.once("close", cancel);
     try {
-      const result = await handler(params);
+      const result = await handler(method === "exportPresentation" ? { ...params, [PPTX_ABORT]: controller.signal } : params);
       onRpc?.(method, params, result);
       return json(res, 200, { ok: true, result });
     } catch (err) {
       return json(res, 200, { ok: false, error: errorMessage(err) });
+    } finally {
+      res.removeListener("close", cancel);
     }
   }
 

@@ -31,6 +31,7 @@
     "lucide-react": "^1.62.0",
     "onnxruntime-web": "1.30.0",
     "polygon-clipping": "0.15.7",
+    "pptxgenjs": "4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "ws": "^8.22.0",

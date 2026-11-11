@@ -1,3 +1,4 @@
+import { deckSendProblem, useDeckIntent, type DeckRequest } from "./deckIntent.ts";
 /**
  * Lógica de envío del compositor (spec 022 · D4–D6, y lo de 2.1/2.2): enviar, poner en cola, interrumpir (⌘↵),
  * captura automática de la selección, chip de skill y menú `/`. `Composer` solo pinta y conecta el teclado.
@@ -30,6 +31,7 @@ interface PendingSend {
   at: number;
   /** `agent:launch` (modo grupo): se confirma con `agent:launched`, no con la llegada del mensaje. */
   launch?: boolean;
+  deck?: DeckRequest;
 }
 
 /**
@@ -101,6 +103,7 @@ export function useComposerSend(o: {
       const p = pending.current;
       if (!p) return;
       pending.current = null;
+      if (p.deck === useDeckIntent.getState().request) useDeckIntent.setState({ request: null });
       releaseTray(p.items);
     };
     const unsub = useEditor.subscribe((s, prev) => {
@@ -155,6 +158,7 @@ export function useComposerSend(o: {
 
   const preparingLaunch = useRef(false);
   const launch = async () => {
+    if (!thread && useDeckIntent.getState().request) { showError("El deck requiere una conversación normal."); return; }
     if (!multi) return;
     group.setShowErrors(true);
     if (group.blocker || group.launching || preparingLaunch.current) return;
@@ -183,6 +187,12 @@ export function useComposerSend(o: {
    * servidor lo rechaza, texto, skill e imágenes vuelven a su conversación.
    */
   const submit = async (delivery?: Delivery) => {
+    const deck = !thread && useDeckIntent.getState().request;
+    if (deck) {
+      const s = useEditor.getState();
+      const problem = deckSendProblem(deck, { docId: s.docId, page: s.pageId, provider, grouped: !!multi });
+      if (problem) { showError(problem); return; }
+    }
     if (multi) return launch();
     if (!state.enabled) return;
     const threadId = thread?.id ?? null;
@@ -193,7 +203,7 @@ export function useComposerSend(o: {
     setDraft("", sent.tray);
     setChip(sent.tray, null);
     let shot = null;
-    if (capture.capture) {
+    if (capture.capture && !deck) {
       setCapturingTray(sent.tray);
       try {
         shot = await captureForSend(sent.tray, SELECTION_CAPTURE_MS);
@@ -204,17 +214,17 @@ export function useComposerSend(o: {
     const ref = sendToAgent({
       threadId,
       provider,
-      settings: settingsToSend(o.settings, prefs.role),
+      settings: settingsToSend(o.settings, deck ? "designer" : prefs.role),
       prompt,
-      role: prefs.role,
-      review: o.review,
-      withSelection: prefs.withSelection,
+      role: deck ? "designer" : prefs.role,
+      review: deck ? 0 : o.review,
+      withSelection: deck ? false : prefs.withSelection,
       attachments: shot ? [...base, shot] : base,
       agentNames: parseAgentNames(prefs.agentNames),
-      ...(chip ? { skill: chip } : {}),
+      ...(deck ? { skill: "deck" } : chip ? { skill: chip } : {}),
       ...(running ? { delivery: delivery ?? "queue" } : {}),
     });
-    hold({ ref, tray: sent.tray, text: prompt, ...(chip ? { skill: chip } : {}), items: sent.items, at: Date.now() });
+    hold({ ref, tray: sent.tray, text: prompt, ...(deck ? { skill: "deck", deck } : chip ? { skill: chip } : {}), items: sent.items, at: Date.now() });
   };
 
   /**

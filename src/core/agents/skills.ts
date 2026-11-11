@@ -1,3 +1,4 @@
+import { DECK_GUIDE } from "./deckGuide.ts";
 /**
  * Skills del chat (spec 022 · D4): textos de instrucciones que la persona añade a un encargo con `/`.
  * Son **datos de la persona**, no la skill del CLI: van por stdin dentro de un bloque delimitado y nunca
@@ -143,6 +144,7 @@ const BUILTINS: readonly BuiltinSkill[] = [
       "5. Termina con un resumen de dos o tres líneas: qué hiciste y qué queda pendiente, si algo.",
     ].join("\n"),
   },
+  { name: "deck", source: "jav", description: "Arma diapositivas editables desde un brief", body: DECK_GUIDE },
 ];
 
 export const BUILTIN_SKILLS: readonly BuiltinSkill[] = Object.freeze(BUILTINS.map((s) => Object.freeze({ ...s })));

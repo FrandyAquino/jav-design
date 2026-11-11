@@ -1,3 +1,4 @@
+import { slideTransitionProblem } from "../model/slideTransition.ts";
 import { OP_NAMES } from "./opNames.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "./limits.ts";
 import { libraryLockProblem } from "../library/shared.ts";
@@ -17,6 +18,7 @@ import { MAX_BOOLEAN_OPERANDS, normalizeVectors, VectorNormalizeError, vectorPro
 import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.ts";
 import { layoutGridProblem, parsePageGuides } from "../model/canvasGuides.ts";
 import { notePropProblem } from "../model/note.ts";
+import { speakerNotesPropProblem } from "../model/speakerNotes.ts";
 import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
 import { componentCycleMessage, componentCycles } from "../model/componentCycles.ts";
 import { checkVariantSets, setOfVariant } from "../model/componentVariants.ts";
@@ -670,7 +672,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props);
+  const cropMask = cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);

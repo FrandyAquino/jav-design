@@ -10,6 +10,8 @@ import {
   type PresenterKey,
 } from "../../../../src/editor/features/slides/presenterModel.ts";
 
+// La lógica nueva de teclas se prueba en tests/editor/lib/presentKeys.test.ts.
+
 const key = (k: string, over: Partial<PresenterKey> = {}): PresenterKey => ({
   key: k, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over,
 });

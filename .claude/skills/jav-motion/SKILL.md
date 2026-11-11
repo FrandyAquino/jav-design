@@ -22,6 +22,12 @@ El movimiento explica causa y efecto: de dónde viene algo, qué cambió, qué e
 - Entrada: fondo `animate-fade-in` + caja `animate-pop-in`, ambos con `motion-reduce:animate-none`; salida inmediata. «Selector CSS» aparece con `animate-fade-in motion-reduce:animate-none`, sin animar la altura.
 - El spinner `Loader2 animate-spin` del progreso **se mantiene** con reduced motion (es estado, no adorno); los segundos cambian sin animación y no se anuncian. Primario con `active:scale-[0.97]` solo sin reduced motion. Nada en el canvas: el encuadre del resultado usa `requestFit`. Verificado en `web-import-dialog-reduced` y `web-import-progress`.
 
+## Presentar (spec 036)
+
+- Duraciones en `lib/presentCamera.ts` (única fuente): viaje del tour `TOUR_MS` 450 ms `ease-jav-in-out` (interpola el `WorldRect` con `requestAnimationFrame` y solo toca `transform`; se cancela si la persona hace zoom, panea o navega y parte del punto actual), zoom por teclado `ZOOM_KEY_MS` 160 ms `ease-jav-out`, encajar `FIT_MS` 200 ms `ease-jav-in-out`. Rueda, pellizco y arrastre van 1:1, sin animar. `prefersReducedMotion()` salta directo.
+- Fundido de 140 ms entre diapositivas solo en modo diapositivas; en el tour no hay (el viaje ya explica el cambio). Barras, contador, chip «Ir a N» y pista de pantalla completa: `animate-fade-in` y opacidad en 150 ms, siempre con `motion-reduce:animate-none motion-reduce:transition-none`.
+- Láser: el punto sigue al puntero 1:1; la estela dura `LASER_TRAIL_MS` 250 ms con `animate-present-trail` (token nuevo, solo opacidad) y con movimiento reducido no hay estela. La tinta no se anima nunca. Nada pulsa.
+
 ## Tokens (src/editor/styles.css)
 | Token | Clase Tailwind | Uso |
 |---|---|---|

@@ -586,3 +586,20 @@ test("validateDocument rechaza claves de otro tipo en un vector guardado", () =>
   assert.throws(() => validateDocument(doc([{ id: "s", type: "star", gap: 4 } as JavNode])), /pages\[0\]\.children\[0\]: un star no admite "gap"/);
   assert.throws(() => validateDocument(doc([{ id: "r", type: "rect", fillRule: "evenodd" } as JavNode])), /"fillRule" solo vale en nodos path/);
 });
+
+test("speakerNotes (spec 036): solo en frames, ≤ 5000, sin control, fuera de overrides; repairDocument la suelta", () => {
+  assert.equal(parseNodeInput({ type: "frame", speakerNotes: "Uno\n\tdos" }).speakerNotes, "Uno\n\tdos");
+  assert.throws(() => parseNodeInput({ type: "rect", speakerNotes: "x" }), /speakerNotes/);
+  assert.throws(() => parseNodeInput({ type: "frame", speakerNotes: "a".repeat(5001) }), /speakerNotes/);
+  assert.throws(() => parseNodeInput({ type: "frame", speakerNotes: "a\rb" }), /speakerNotes/);
+  assert.throws(() => parseNodeInput({ type: "instance", ref: "c", overrides: { a: { speakerNotes: "x" } } }), /speakerNotes/);
+  assert.deepEqual(parseUpdateProps({ speakerNotes: null }), { speakerNotes: null });
+  const d = doc([
+    { id: "f", type: "frame", width: 10, height: 10, speakerNotes: "bien" },
+    { id: "e", type: "ellipse", width: 10, height: 10, speakerNotes: "mal" } as JavNode,
+    { id: "g", type: "frame", width: 10, height: 10, speakerNotes: "\u0000" },
+  ]);
+  const dropped = repairDocument(d);
+  assert.ok(dropped.includes("e.speakerNotes") && dropped.includes("g.speakerNotes") && !dropped.includes("f.speakerNotes"));
+  assert.equal(validateDocument(d).pages[0]!.children[0]!.speakerNotes, "bien");
+});

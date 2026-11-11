@@ -1,3 +1,4 @@
+import { slideTransitionProblem } from "./slideTransition.ts";
 import { z } from "zod";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
 import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
@@ -12,6 +13,7 @@ import { isValidCrop } from "./crop.ts";
 import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withoutMask } from "./mask.ts";
 import { disallowedLayoutGridKeys, LayoutGridSchema, layoutGridProblem, PageGuidesSchema, parsePageGuides } from "./canvasGuides.ts";
 import { disallowedNoteKeys, notePropProblem } from "./note.ts";
+import { disallowedSpeakerNotesKeys, MAX_SPEAKER_NOTES, SPEAKER_NOTES_CONTROL_MESSAGE, SPEAKER_NOTES_LENGTH_MESSAGE, speakerNotesProblem, speakerNotesPropProblem } from "./speakerNotes.ts";
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
 import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
@@ -422,6 +424,16 @@ export const propsShape = {
   layoutGrid: LayoutGridSchema,
   // Sprint 6 · pizarra: nota adhesiva; solo en frames (notePropProblem). Para quitarla, `note: null`.
   note: z.literal(true, { error: "note: solo admite true (para quitarlo usa null)" }),
+  // Spec 037: configuración de entrada en diapositivas; nunca un estilo de instancia.
+  slideTransition: z.object({
+    kind: z.enum(["none", "fade", "slide", "smart"], { error: "slideTransition: tipo de transición desconocido" }),
+    durationMs: z.number({ error: "slideTransition: la duración debe ser numérica" }).finite().min(80, { error: "slideTransition: mínimo 80 ms" }).max(2000, { error: "slideTransition: máximo 2000 ms" }),
+  }).strict(),
+  // Spec 036 · D3: notas del presentador; solo en frames (speakerNotesPropProblem). Dato hostil: tope y sin control.
+  speakerNotes: z
+    .string({ error: "speakerNotes: debe ser texto" })
+    .max(MAX_SPEAKER_NOTES, { error: SPEAKER_NOTES_LENGTH_MESSAGE })
+    .refine((v) => speakerNotesProblem(v) === null, { error: SPEAKER_NOTES_CONTROL_MESSAGE }),
 };
 
 type PropKey = keyof typeof propsShape;
@@ -476,6 +488,9 @@ const {
   layoutGrid: _layoutGrid,
   // Qué es la capa (una nota), no lo que pinta una instancia.
   note: _note,
+  // Las instancias no son diapositivas y una nota no es un estilo.
+  speakerNotes: _speakerNotes,
+  slideTransition: _slideTransition,
   ...overridableShape
 } = optionalShape;
 /**
@@ -496,6 +511,8 @@ export const NOT_OVERRIDABLE = [
   "libraryRef",
   "layoutGrid",
   "note",
+  "speakerNotes",
+  "slideTransition",
 ] as const;
 type Removed = Exclude<keyof typeof optionalShape, keyof typeof overridableShape>;
 const notOverridableMatches: [Removed] extends [(typeof NOT_OVERRIDABLE)[number]] ? ([(typeof NOT_OVERRIDABLE)[number]] extends [Removed] ? true : false) : false = true;
@@ -567,7 +584,7 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (children && type !== "frame" && type !== "group" && type !== "instance") {
     throw new JavValidationError(`${where}: solo los frames, los grupos y las instancias pueden tener children (tipo "${type}")`);
   }
-  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest);
+  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest) ?? speakerNotesPropProblem(type, rest) ?? slideTransitionProblem(type, rest);
   if (cropMask) throw new JavValidationError(`${where}: ${cropMask}`);
   if (type === "group") {
     const problem = groupPropProblem(rest);
@@ -924,6 +941,8 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     dropKeys(target, disallowedCropMaskKeys(node.type, node), node.id);
     dropKeys(target, disallowedLayoutGridKeys(node.type, node), node.id);
     dropKeys(target, disallowedNoteKeys(node.type, node), node.id);
+    dropKeys(target, disallowedSpeakerNotesKeys(node.type, node), node.id);
+    if (slideTransitionProblem(node.type, node)) dropKeys(target, ["slideTransition"], node.id);
     repairNodeTheme(doc.themes, node, node.id, dropped);
     for (const [child, patch] of Object.entries(node.overrides ?? {})) {
       clean(patch, `${node.id}/${child}`);

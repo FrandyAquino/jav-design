@@ -1,3 +1,4 @@
+import { DeckSchema } from "../core/library/decks.ts";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./storage/exports.ts";
 import { imageTarget, inlineImage, presentationTarget, writeImage } from "./storage/imageExport.ts";
+import { writePptx } from "./storage/pptxExport.ts";
 import { codeExportParams, HTML_CODE_FORMATS, inlineCode, wantsCodeExport, writeCode } from "./storage/codeExport.ts";
 import type { CodeResult } from "../core/export/code.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/operations/ops.ts";
@@ -494,30 +496,40 @@ server.registerTool(
   "jav_export_presentation",
   {
     description:
-      "Exporta una presentación como PDF: una página por diapositiva. Las diapositivas son los frames de primer nivel visibles de la página, " +
+      "Exporta una presentación como PDF (por defecto) o PPTX editable (format: pptx). Las diapositivas son los frames de primer nivel visibles de la página, " +
       "en el orden de capas. Cada una se captura en el editor (requiere el editor abierto) " + `como JPEG a scale (${SLIDE_LIMITS.minScale}–${SLIDE_LIMITS.maxScale}, por defecto ${SLIDE_LIMITS.defaultScale}). ` +
-      `Siempre escribe en disco dentro de ${EXPORT_ROOT} (path .pdf relativo a esa carpeta, obligatorio); reemplazar un archivo que ya existe exige overwrite: true.`,
+      `Siempre escribe en disco dentro de ${EXPORT_ROOT} (path .pdf o .pptx según format, obligatorio); reemplazar un archivo que ya existe exige overwrite: true. Las notas son opt-in y las transiciones no se exportan.`,
     inputSchema: {
       page,
+      format: z.enum(["pdf", "pptx"]).optional(),
+      includeNotes: z.boolean().optional().describe("Solo PPTX: incluir notas del orador; desactivado por defecto"),
       scale: z.number().optional().describe(`Resolución de cada diapositiva (${SLIDE_LIMITS.minScale}–${SLIDE_LIMITS.maxScale}, se recorta); por defecto ${SLIDE_LIMITS.defaultScale}`),
-      path: z.string().describe(`Archivo .pdf de destino, relativo a ${EXPORT_ROOT}`),
+      path: z.string().describe(`Archivo .pdf o .pptx de destino, relativo a ${EXPORT_ROOT}`),
       overwrite: z.boolean().optional(),
     },
   },
   (args) =>
     run(async () => {
-      const target = presentationTarget(args.path);
+      const format = args.format ?? "pdf";
+      const target = presentationTarget(args.path, EXPORT_ROOT, format);
       // Sin tiempo global: el servidor captura en serie y cada captura tiene el suyo con el editor.
-      const out = (await call("exportPresentation", { page: args.page, scale: args.scale })) as {
+      const out = (await call("exportPresentation", { page: args.page, scale: args.scale, format, includeNotes: args.includeNotes })) as {
         pdf: string;
+        pptx?: string;
         pages: number;
         scale: number;
         page?: { name: string };
         warnings?: unknown[];
       };
-      const written = await writeImage(target, { format: "pdf", pdf: out.pdf }, args.overwrite);
+      let written: number;
+      if (format === "pptx") {
+        if (typeof out.pptx !== "string") throw new Error("El servidor no devolvió PPTX");
+        const bytes = Buffer.from(out.pptx, "base64");
+        await writePptx(target, bytes, args.overwrite);
+        written = bytes.length;
+      } else written = await writeImage(target, { format: "pdf", pdf: out.pdf }, args.overwrite);
       const label = out.page?.name ? `«${out.page.name}»` : "la página";
-      let text = `Presentación de ${label} escrita en ${target}: ${out.pages} ${out.pages === 1 ? "diapositiva" : "diapositivas"} a ${out.scale}× (${written} bytes).`;
+      let text = `Presentación de ${label} escrita en ${target}: ${out.pages} ${out.pages === 1 ? "diapositiva" : "diapositivas"}${format === "pdf" ? ` a ${out.scale}×` : " editables"} (${written} bytes).`;
       for (const w of out.warnings ?? []) if (typeof w === "string") text += `\nAviso: ${w}`;
       return text;
     }),
@@ -1014,6 +1026,19 @@ server.registerTool(
   },
   (args) => run(async () => ((await call("guidelines", args)) as { text: string }).text),
 );
+
+server.registerTool(
+  "jav_create_deck",
+  {
+    description: "Crea un deck editable de 1–30 diapositivas 1280×720 en un lote y un deshacer. Plantillas portada/seccion/contenido/cierre; estilo del catálogo en props, sin cambiar variables ni diseños existentes. Título ≤80, contexto ≤240 (≤120 en contenido), hasta 4 viñetas de ≤120 solo en contenido. Usa jav_find_space antes y docId/page explícitos. No inventes cifras como hechos.",
+    inputSchema: {
+      docId: z.string().min(1).max(128), page: z.string().min(1).max(128),
+      x: z.number().finite(), y: z.number().finite(), deck: DeckSchema,
+    },
+  },
+  (args) => run(() => call("createDeck", args)),
+);
+
 
 await server.connect(new StdioServerTransport());
 log(`listo (agente: ${AGENT}, servidor: ${BASE})`);

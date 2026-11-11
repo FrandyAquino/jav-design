@@ -85,10 +85,10 @@ test("builtinSkill: búsqueda sin prototipo", () => {
 
 // ── Skills de Jav ────────────────────────────────────────────────────
 
-test("BUILTIN_SKILLS: las 6 de la spec, válidas, ≤ 2 000 caracteres", () => {
+test("BUILTIN_SKILLS: las 7 de las specs, válidas, ≤ 2 000 caracteres", () => {
   assert.deepEqual(
     BUILTIN_SKILLS.map((s) => s.name),
-    ["estados", "movil", "accesible", "copy", "variables", "revisar-rapido"],
+    ["estados", "movil", "accesible", "copy", "variables", "revisar-rapido", "deck"],
   );
   for (const skill of BUILTIN_SKILLS) {
     assert.ok(isSkillName(skill.name), skill.name);
@@ -103,7 +103,7 @@ test("BUILTIN_SKILLS: las 6 de la spec, válidas, ≤ 2 000 caracteres", () => {
 });
 
 test("BUILTIN_SKILLS solo mencionan herramientas jav_* que tiene cualquier Diseñador (también en grupo)", () => {
-  const allowed = new Set<string>([...READ_TOOLS, "jav_batch_design", "jav_set_variables", "jav_find_space"]);
+  const allowed = new Set<string>([...READ_TOOLS, "jav_batch_design", "jav_set_variables", "jav_find_space", "jav_create_deck"]);
   for (const skill of BUILTIN_SKILLS) {
     for (const tool of skill.body.match(/\bjav_[a-z_]+/g) ?? []) {
       assert.ok(allowed.has(tool), `${skill.name} menciona ${tool}`);

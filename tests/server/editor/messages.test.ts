@@ -341,3 +341,19 @@ test("agent:revert con error o ids inválidos → agent:error con su ref y manti
     { type: "agent:error", ref: "w".repeat(64), message: "la conversación ya no existe" },
   ]);
 });
+
+test("ops con destino explícito rechaza cambio de documento y fija el activo para batch", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const handle = createEditorMessageHandler({
+    hub: {} as EditorHub, agents: {} as AgentRunner,
+    launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
+    rpc: { batch: async (p) => { calls.push(p); } } as Rpc,
+    store: { active: "destino" } as DocStore,
+  });
+  const ws = {} as WebSocket;
+  await assert.rejects(handle(ws, { type: "ops", docId: "anterior", page: "p", ops: [] }), /Cambió el documento/);
+  assert.equal(calls.length, 0);
+  await handle(ws, { type: "ops", docId: "destino", page: "p", ops: [] });
+  assert.equal(calls[0]!.docId, "destino");
+  assert.equal(calls[0]!.agent, "Tú");
+});

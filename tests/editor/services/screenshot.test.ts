@@ -1,6 +1,41 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SELECTION_MARGIN, selectionRegion, selectionScale } from "../../../src/editor/services/screenshot.ts";
+import { SELECTION_MARGIN, selectionRegion, selectionScale, withStage } from "../../../src/editor/services/screenshot.ts";
+import { useEditor } from "../../../src/editor/state/store.ts";
+
+test("cancelar una captura colgada libera el escenario y permite la siguiente", async () => {
+  const keys = ["document", "CSS", "requestAnimationFrame", "cancelAnimationFrame"] as const;
+  const descriptors = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
+  const original = useEditor.getState();
+  const world = {} as HTMLElement;
+  Object.defineProperties(globalThis, {
+    document: { configurable: true, value: { querySelector: () => ({ hasAttribute: () => false, querySelector: () => world }) } },
+    CSS: { configurable: true, value: { escape: (value: string) => value } },
+    requestAnimationFrame: { configurable: true, value: (fn: () => void) => { queueMicrotask(fn); return 1; } },
+    cancelAnimationFrame: { configurable: true, value: () => {} },
+  });
+  try {
+    const controller = new AbortController();
+    let entered!: () => void;
+    const ready = new Promise<void>((resolve) => { entered = resolve; });
+    const pending = withStage("p", "Prueba", () => { entered(); return new Promise<never>(() => {}); }, controller.signal);
+    await ready;
+    controller.abort(new Error("Cancelada"));
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const result = await Promise.race([
+      pending.then(() => "completed", () => "aborted"),
+      new Promise<string>((resolve) => { timeout = setTimeout(() => resolve("blocked"), 100); }),
+    ]);
+    clearTimeout(timeout);
+    assert.equal(result, "aborted");
+    assert.equal(useEditor.getState().stage, null);
+    assert.equal(await withStage("p", "Siguiente", async () => "lista"), "lista");
+    assert.equal(useEditor.getState().stage, null);
+  } finally {
+    useEditor.setState(original);
+    keys.forEach((key, i) => { const descriptor = descriptors[i]; if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); });
+  }
+});
 
 test("selectionRegion: caja común de la selección con 16 px de margen", () => {
   assert.equal(SELECTION_MARGIN, 16);

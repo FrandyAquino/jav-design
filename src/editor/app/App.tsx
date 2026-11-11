@@ -1,5 +1,5 @@
 import { WifiOff, X } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from "react";
 import { Canvas } from "../features/canvas/Canvas.tsx";
 import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
 import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
@@ -19,9 +19,12 @@ import { useShortcuts } from "./useShortcuts.ts";
 import { publishSelection, showError } from "../services/net.ts";
 import { getPreferences, subscribePreferences } from "../state/editorPreferences.ts";
 import { useEditor } from "../state/store.ts";
-import { Presenter } from "../features/slides/Presenter.tsx";
 import { onImportNotice } from "../state/importFiles.ts";
 import { onFigmaPasteNotice } from "../state/importFig.ts";
+
+// Presentar se carga al usarlo: no entra en el bundle inicial (topes de spec 033 · D5).
+const Presenter = lazy(() => import("../features/slides/Presenter.tsx").then((m) => ({ default: m.Presenter })));
+const AudienceWindow = lazy(() => import("../features/slides/AudienceWindow.tsx"));
 
 /** Permite forzar el aviso de error desde fuera (capturas de ui-shots): window.dispatchEvent(new CustomEvent("jav:error", { detail })). */
 function useErrorEvent() {
@@ -122,7 +125,12 @@ export function App() {
       <PasteConflictDialog />
       <GeneralSettingsDialog />
       <TooltipLayer />
-      {presenting && <Presenter />}
+      {presenting && (
+        <Suspense fallback={null}>
+          <Presenter />
+          <AudienceWindow />
+        </Suspense>
+      )}
     </div>
   );
 }

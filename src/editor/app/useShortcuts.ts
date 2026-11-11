@@ -86,6 +86,12 @@ export function useShortcuts() {
         if (!e.repeat) startPresentation();
         return;
       }
+      // ⌥⌘↵ / Ctrl+Alt+↵: presentar con vista del presentador (spec 036). Síncrono: abre la ventana del público.
+      if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.key === "Enter") {
+        e.preventDefault();
+        if (!e.repeat) startPresentation(undefined, { presenterView: true });
+        return;
+      }
       // Interactuar: las flechas desplazan el frame activo (40 px, Mayús 400); nunca mueven capas (spec 017 · D4).
       const arrow = s.tool === "interact" && !e.metaKey && !e.ctrlKey && !e.altKey ? arrowScroll(e.key, e.shiftKey) : null;
       if (arrow) {

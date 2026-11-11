@@ -1,3 +1,5 @@
+import { useDeckIntent } from "./deckIntent.ts";
+import { setDraft } from "../../services/attachments.ts";
 import { Bell, BellOff, History, MessageSquarePlus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { PickAction } from "../../../core/agents/variants.ts";
@@ -62,6 +64,17 @@ export function AgentChat() {
     [],
   );
 
+  const deckRequest = useDeckIntent((s) => s.request);
+  useEffect(() => {
+    if (!deckRequest || deckRequest.prepared) return;
+    useEditor.getState().setActiveThread(null);
+    setMulti(null);
+    setView("chat");
+    setDraft(deckRequest.prompt, "new");
+    useDeckIntent.setState({ request: { ...deckRequest, prepared: true } });
+    setFocusKey((k) => k + 1);
+  }, [deckRequest]);
+
   // Bandeja y borrador son por hilo (viven en el store de adjuntos, fuera del compositor, para sobrevivir a la vista de
   // actividad): al cambiar de conversación se muestra la de ese hilo y las imágenes no viajan a otro agente.
   // Layout effect: el cambio se aplica antes de pintar, sin un fotograma con la bandeja del hilo anterior.
@@ -87,6 +100,8 @@ export function AgentChat() {
     if (next.requestPermission) void Notification.requestPermission().then(() => rerender((n) => n + 1));
   };
   const newConversation = () => {
+    if (useDeckIntent.getState().request) setDraft("", "new");
+    useDeckIntent.setState({ request: null });
     useEditor.getState().setActiveThread(null);
     setView("chat");
   };

@@ -129,6 +129,9 @@ const APP: Record<AppAction, () => void> = {
   pageMoveDown: () => moveActivePage(1),
   editText: editSelectedText,
   present: () => startPresentation(),
+  // Abre la ventana del público: va dentro del gesto de la paleta, sin await antes.
+  presentPresenter: () => startPresentation(undefined, { presenterView: true }),
+  presentTour: () => startPresentation(undefined, { mode: "tour" }),
   toggleWhiteboard,
   newDocument: () => clickTopBar("[data-jav-new-document]"),
   // Sigue dentro del gesto (Enter o clic) de la paleta: el selector de archivos necesita esa activación.

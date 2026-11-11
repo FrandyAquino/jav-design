@@ -55,9 +55,9 @@ export async function writeImage(target: string, shot: ImageShot, overwrite: boo
  * Destino de `jav_export_presentation` (spec 029): obligatorio, siempre en el sandbox y `.pdf`. Se comprueba antes de
  * capturar porque un PDF de muchas diapositivas cuesta muchos renders.
  */
-export function presentationTarget(path: string | undefined, root = EXPORT_ROOT): string {
-  if (!path) throw new ExportPathError(`falta path: indica un archivo .pdf dentro de ${root}`);
+export function presentationTarget(path: string | undefined, root = EXPORT_ROOT, format: "pdf" | "pptx" = "pdf"): string {
+  if (!path) throw new ExportPathError(`falta path: indica un archivo .${format} dentro de ${root}`);
   const target = exportTarget(path, { sandbox: true, root });
-  if (extname(target).toLowerCase() !== ".pdf") throw new ExportPathError("la presentación se exporta como .pdf");
+  if (extname(target).toLowerCase() !== `.${format}`) throw new ExportPathError(`la presentación se exporta como .${format}`);
   return target;
 }

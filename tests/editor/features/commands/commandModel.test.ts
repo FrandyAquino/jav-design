@@ -139,6 +139,20 @@ test("páginas: ir a otra página, la actual desactivada y sin vuelta en los ext
   assert.ok(labels(searchCommands(all, "movil")).some((l) => l.includes("Móvil")));
 });
 
+test("presentar con vista del presentador y como tour: mismo bloqueo y atajo", () => {
+  const all = buildCommands(ctx());
+  const pp = byId(all, "app:presentPresenter")!;
+  const tour = byId(all, "app:presentTour")!;
+  assert.equal(pp.label, "Presentar con vista del presentador");
+  assert.equal(pp.keys, "Meta+Alt+Enter");
+  assert.equal(tour.label, "Presentar como tour");
+  assert.equal(pp.disabled, byId(all, "app:present")!.disabled);
+  assert.equal(tour.disabled, byId(all, "app:present")!.disabled);
+  assert.deepEqual(pp.run, { kind: "app", action: "presentPresenter" });
+  assert.deepEqual(tour.run, { kind: "app", action: "presentTour" });
+  assert.ok(searchCommands(all, "notas orador").some((c) => c.id === "app:presentPresenter"));
+});
+
 test("presentar y exportar PDF sin diapositivas se desactivan", () => {
   const all = buildCommands(ctx({ slideCount: 0 }));
   assert.match(byId(all, "app:present")!.disabled!, /diapositivas/);

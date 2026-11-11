@@ -165,3 +165,11 @@ test("uploadAttachment manda el MIME detectado aunque el Blob no traiga tipo", a
   await uploadAttachment(new Blob(["x"]), "b.webp", "upload", "webp");
   assert.deepEqual(sent, ["image/png", "image/webp"]);
 });
+
+test("inserción de deck lleva documento y página capturados aunque cambie la vista", () => {
+  const target = { docId: "destino", page: "pagina-destino" };
+  sendOps([{ op: "insert", node: { type: "frame", width: 1280, height: 720 } }], "Insertar plantilla", undefined, target);
+  const sent = socket().sent.at(-1) as Record<string, unknown>;
+  assert.equal(sent.docId, "destino");
+  assert.equal(sent.page, "pagina-destino");
+});
