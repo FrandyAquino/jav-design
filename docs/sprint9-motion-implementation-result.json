@@ -1,0 +1,405 @@
+{
+  "status": "complete",
+  "scope": "Sprint 9.2 implementation and local isolated QA; independent Preview and Astra review remain with parent",
+  "plan_path": "docs/specs/041-motion.md",
+  "branch": "sprint9/motion",
+  "head": "3940549f6deeb4965419b66ca3c0c2fd96630b73",
+  "changed_files": [
+    "package-lock.json",
+    "package.json",
+    "scripts/shots/sprint9Motion.ts",
+    "scripts/ui-shots.ts",
+    "skills/jav-design/SKILL.md",
+    "src/core/agents/tools.ts",
+    "src/core/export/motion.ts",
+    "src/core/export/motionLottie.ts",
+    "src/core/library/shared.ts",
+    "src/core/model/motion.ts",
+    "src/core/model/schema.ts",
+    "src/core/model/types.ts",
+    "src/core/operations/edit.ts",
+    "src/core/operations/ops.ts",
+    "src/core/operations/variantEdit.ts",
+    "src/core/render/resolve.ts",
+    "src/editor/app/App.tsx",
+    "src/editor/app/TopBar.tsx",
+    "src/editor/features/motion/MotionPanel.tsx",
+    "src/editor/features/motion/MotionStage.tsx",
+    "src/editor/features/motion/captureRenderer.tsx",
+    "src/editor/features/motion/launcher.tsx",
+    "src/editor/services/captureRequest.ts",
+    "src/editor/services/gifenc.d.ts",
+    "src/editor/services/motionBridge.ts",
+    "src/editor/services/motionExport.tsx",
+    "src/editor/services/motionRenderer.ts",
+    "src/editor/services/net.ts",
+    "src/server/api/guidelines.ts",
+    "src/server/api/motionRpc.ts",
+    "src/server/api/rpc.ts",
+    "src/server/editor/hub.ts",
+    "src/server/http/router.ts",
+    "src/server/http/static.ts",
+    "src/server/mcp.ts",
+    "tests/core/export/motionLottie.test.ts",
+    "tests/core/model/motion.test.ts",
+    "tests/editor/services/motionExport.test.ts",
+    "tests/server/api/motionRpc.test.ts",
+    "docs/sprint9-motion-implementation.md",
+    "docs/sprint9-motion-implementation-result.json"
+  ],
+  "u_ids_attempted": [],
+  "u_ids_completed": [],
+  "verification_results": [
+    {
+      "command": "npm run typecheck",
+      "result": "passed",
+      "log": ".factory/shots/sprint9-motion/implementation/typecheck-final.log"
+    },
+    {
+      "command": "npm test",
+      "result": "3919 passed, 0 failed, 0 skipped",
+      "log": ".factory/shots/sprint9-motion/implementation/full-suite-final.log"
+    },
+    {
+      "command": "npx tsx --test tests/core/model/motion.test.ts tests/core/export/motionLottie.test.ts tests/server/api/motionRpc.test.ts tests/editor/services/motionExport.test.ts tests/server/mcp.catalog.test.ts tests/architecture.test.ts",
+      "result": "19 passed",
+      "log": ".factory/shots/sprint9-motion/implementation/focused-final.log"
+    },
+    {
+      "command": "npx tsx scripts/check-bundle.ts --json",
+      "result": {
+        "passed": true,
+        "initial_gzip_bytes": 635026,
+        "cap_bytes": 675840,
+        "baseline_bytes": 633057
+      },
+      "log": ".factory/shots/sprint9-motion/implementation/bundle-final.log"
+    },
+    {
+      "command": "npx tsx scripts/ui-shots.ts --blank-docs --states motion-editor,motion-formats,motion-cancellation --port 4682 --out .factory/shots/sprint9-motion/implementation/final-qa",
+      "result": "3 scenarios passed, no JS errors",
+      "log": ".factory/shots/sprint9-motion/implementation/final-qa.log",
+      "report": ".factory/shots/sprint9-motion/implementation/final-qa/report.json"
+    },
+    {
+      "command": "npx tsx scripts/ui-shots.ts --no-build --blank-docs --states prototype-draft-conflict,prototype-editor-player,prototype-invalidation,prototype-html-offline --port 4682 --out .factory/shots/sprint9-motion/implementation/regression-9.1",
+      "result": "4 scenarios passed, no JS errors",
+      "log": ".factory/shots/sprint9-motion/implementation/regression-9.1.log",
+      "report": ".factory/shots/sprint9-motion/implementation/regression-9.1/report.json"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed",
+      "log": ".factory/shots/sprint9-motion/implementation/diff-check.log"
+    }
+  ],
+  "verification_evidence": [
+    {
+      "unit": "Pure model/evaluator and final-batch references",
+      "behavior_changed": true,
+      "existing_tests_inspected": [
+        "tests/core/model/prototype.test.ts",
+        "tests/core/model/group.test.ts"
+      ],
+      "tests_added_or_changed": [
+        "tests/core/model/motion.test.ts",
+        "tests/core/export/motionLottie.test.ts"
+      ],
+      "tests_used_unchanged": [
+        "tests/architecture.test.ts"
+      ],
+      "red_before": ".factory/shots/sprint9-motion/implementation/model-red.log",
+      "red_reason": "Feature module did not exist before implementation; initial three model cases then passed. Additional cases were added incrementally without claiming separate red receipts.",
+      "green": ".factory/shots/sprint9-motion/implementation/model-green.log",
+      "verification": ".factory/shots/sprint9-motion/implementation/focused-final.log"
+    },
+    {
+      "unit": "RPC/MCP, CAS, permissions and lifecycle",
+      "behavior_changed": true,
+      "existing_tests_inspected": [
+        "tests/server/api/prototypeRpc.test.ts",
+        "tests/server/mcp.catalog.test.ts",
+        "tests/editor/services/screenshot.test.ts"
+      ],
+      "tests_added_or_changed": [
+        "tests/server/api/motionRpc.test.ts",
+        "tests/editor/services/motionExport.test.ts"
+      ],
+      "tests_used_unchanged": [
+        "tests/server/mcp.catalog.test.ts"
+      ],
+      "red_before": null,
+      "verification": ".factory/shots/sprint9-motion/implementation/focused-final.log",
+      "test_double_boundary": "RPC bridge and pending promises are labelled doubles; browser cancellation separately proven with real exports."
+    },
+    {
+      "unit": "Timeline, real encoders, decoder/player fidelity and cancellation",
+      "behavior_changed": true,
+      "existing_tests_inspected": [
+        "scripts/shots/sprint9Prototype.ts",
+        "scripts/shots/sprint8Pptx.ts"
+      ],
+      "tests_added_or_changed": [
+        "scripts/shots/sprint9Motion.ts",
+        "scripts/ui-shots.ts"
+      ],
+      "tests_used_unchanged": [
+        "scripts/shots/sprint9Prototype.ts"
+      ],
+      "red_before": [
+        ".factory/shots/sprint9-motion/implementation/ui-shots.log",
+        ".factory/shots/sprint9-motion/implementation/ui-shots-r2.log"
+      ],
+      "red_reason": "Initial QA exposed runner focus, CSP local media and wrong Lottie renderer/canvas selection; fixed and rerun without fabricating media. Own-save subscription echo race was fixed with refs and regression asserted.",
+      "verification": ".factory/shots/sprint9-motion/implementation/final-qa/report.json",
+      "test_double_boundary": "Image.src fault injection deliberately retains raster onload; real encoders and next exports are not mocked."
+    }
+  ],
+  "implementation_engine_binding": null,
+  "requested_route": null,
+  "actual_route": "native",
+  "requested_model": null,
+  "actual_model": "gpt-6.1-sol",
+  "requested_effort": null,
+  "user_requested_execution": {
+    "provider": "codex",
+    "model": "gpt-6.1-sol",
+    "effort": "medium",
+    "subagents": false
+  },
+  "fallback_reason": null,
+  "run_id": null,
+  "source_kind": "plan",
+  "source_digest": null,
+  "unit_receipts": null,
+  "plan_checkpoint": null,
+  "blockers": [],
+  "recovery_path": null,
+  "settled_decision_conflicts": [],
+  "behavior_change": true,
+  "standalone_shipping_skipped": true,
+  "commits_created": [],
+  "staging_performed": false,
+  "sources_and_licenses": [
+    {
+      "package": "mediabunny",
+      "version": "1.65.2",
+      "license": "MPL-2.0",
+      "source": "https://github.com/Vanilagy/mediabunny",
+      "docs": [
+        "https://github.com/Vanilagy/mediabunny/blob/main/docs/guide/media-sources.md",
+        "https://github.com/Vanilagy/mediabunny/blob/main/docs/guide/writing-media-files.md"
+      ],
+      "use": "Deferred browser WebCodecs encoder and MP4/WebM muxer"
+    },
+    {
+      "package": "gifenc",
+      "version": "1.0.3",
+      "license": "MIT",
+      "source": "https://github.com/mattdesl/gifenc",
+      "use": "Deferred pure GIF encoder; real ImageDecoder verification"
+    },
+    {
+      "package": "lottie-web",
+      "version": "5.13.0",
+      "license": "MIT",
+      "source": "https://github.com/airbnb/lottie-web",
+      "docs": [
+        "https://github.com/airbnb/lottie-web/wiki/loadAnimation-options",
+        "https://github.com/airbnb/lottie-web/wiki/Usage"
+      ],
+      "use": "Real QA-only player, loaded in isolated runner"
+    },
+    {
+      "package": "@types/dom-mediacapture-transform",
+      "version": "0.1.12",
+      "license": "MIT",
+      "use": "Mediabunny transitive types"
+    },
+    {
+      "package": "@types/dom-webcodecs",
+      "version": "0.1.13",
+      "license": "MIT",
+      "use": "Mediabunny transitive types"
+    }
+  ],
+  "contract_decisions": [
+    "Quadratic ease-in/ease-out; symmetric piecewise quadratic ease-in-out; outgoing hold.",
+    "Deleted targets remain inert; new tracks validate against final batch; internal copy remaps and external refs removed.",
+    "Only numeric dimensions, free x/y, solid fill; no implicit conversion of layout or variables.",
+    "Whole timeline draft saved in one batch/undo with optional expected JSON CAS under lock.",
+    "16 MiB output preserves existing 25 MiB WS limit; 1800 frames, 1920 sides, 2073600 pixels, 600000000 processed pixels, 2000 nodes and 200000 node-frames; timeout 180 seconds.",
+    "MP4 AVC even dimensions, WebM VP9; actual WebCodecs support tested. No MediaRecorder or ffmpeg.",
+    "GIF 256 RGB colors, white background, infinite repeat, cumulative centisecond delays with warnings.",
+    "Lottie native shapes/geometry/easing/hold when representable by implemented subset; complex layout/effects/incompatible coupled timings use embedded raster sequence with explicit layer warnings.",
+    "Local media CSP permits only blob media; no remote media sources added.",
+    "Renderer factory registration from App preserves editor service/feature boundaries."
+  ],
+  "media_evidence": {
+    "mp4": {
+      "bytes": 2883,
+      "codec": "AVC/avc1",
+      "magic": "0000001c6674797069736f6d",
+      "warnings": [],
+      "width": 320,
+      "height": 200,
+      "durationMs": 1000,
+      "hashes": [
+        3005787351,
+        3659844565,
+        1267937070
+      ]
+    },
+    "webm": {
+      "bytes": 2296,
+      "codec": "VP9/V_VP9",
+      "magic": "1a45dfa31000001f42868101",
+      "warnings": [],
+      "width": 320,
+      "height": 200,
+      "durationMs": 1000,
+      "hashes": [
+        2606405515,
+        777544158,
+        2642270029
+      ]
+    },
+    "gif": {
+      "bytes": 6496,
+      "codec": "gif",
+      "magic": "4749463839614001c800f000",
+      "warnings": [
+        "GIF: cuantización RGB de 256 colores, sin transparencia; fondo blanco. Delays redondeados a centésimas."
+      ],
+      "frames": 10,
+      "width": 320,
+      "height": 200,
+      "durationMs": 1000,
+      "hashes": [
+        2592761573,
+        3957816581,
+        1636065125,
+        2882949989,
+        1466934245,
+        1740170885,
+        2582424933,
+        3316912101,
+        9202533,
+        3476368869
+      ],
+      "delays": [
+        100000,
+        100000,
+        100000,
+        100000,
+        100000,
+        100000,
+        100000,
+        100000,
+        100000,
+        100000
+      ],
+      "repeat": "infinite"
+    },
+    "lottie": {
+      "bytes": 1419,
+      "codec": "lottie",
+      "magic": "7b2276223a22352e31322e32",
+      "warnings": [
+        "Lottie: formas editables con easing cuadrático exacto, hold y tiempos del timeline."
+      ],
+      "frames": 10,
+      "width": 320,
+      "height": 200,
+      "durationMs": 1000,
+      "hashes": [
+        2592761573,
+        2739076997,
+        3134696837
+      ]
+    },
+    "lottieEasingPixels": {
+      "ease-in-out": [
+        49.5,
+        74.5,
+        149.5,
+        224.5
+      ],
+      "hold": [
+        49.5,
+        49.5,
+        149.5,
+        199.5
+      ]
+    },
+    "lottieDimensionsPixels": [
+      [
+        60,
+        60
+      ],
+      [
+        90,
+        80
+      ],
+      [
+        114,
+        96
+      ]
+    ],
+    "raster": {
+      "warnings": [
+        "Lottie: secuencia rasterizada por contenido/layout/efectos no representables. Pierde editabilidad. Capas: motion-root, motion-box"
+      ],
+      "assets": 10,
+      "hashes": [
+        "2403575301",
+        "3941448533",
+        "3201625925"
+      ]
+    },
+    "cancellation": {
+      "aborted": true,
+      "reexportBytes": 10791,
+      "remainingStages": 0
+    }
+  },
+  "artifacts": {
+    "report": "docs/sprint9-motion-implementation.md",
+    "logs": ".factory/shots/sprint9-motion/implementation",
+    "ui_downloads": ".factory/shots/sprint9-motion/implementation/final-qa/downloads",
+    "screenshots": [
+      ".factory/shots/sprint9-motion/implementation/final-qa/motion-middle.png",
+      ".factory/shots/sprint9-motion/implementation/final-qa/motion-narrow.png",
+      ".factory/shots/sprint9-motion/implementation/final-qa/motion-conflict.png"
+    ],
+    "protected_files": ".factory/shots/sprint9-motion/implementation/protected-baseline-check.json"
+  },
+  "observed_failures_retained": [
+    {
+      "log": ".factory/shots/sprint9-motion/implementation/full-suite.log",
+      "failure": "Initial CLI SIGTERM cleanup assertion; no CLI code/test modified; isolated 9/9 and later complete 3919/3919 passed."
+    },
+    {
+      "log": ".factory/shots/sprint9-motion/implementation/ui-shots-r2.log",
+      "failure": "Runner exposed absent blob media CSP and canvas-only player mismatch; no mock output used."
+    }
+  ],
+  "unrun_limits": [
+    "Independent parent Preview and Astra review",
+    "Packaged Electron",
+    "Safari and Firefox",
+    "Second display and physical native input",
+    "PowerPoint and real external AI/image providers",
+    "Maximum-budget performance sweep across all media codecs"
+  ],
+  "reproduce_for_parent": [
+    "npm run typecheck",
+    "npm test",
+    "npx tsx --test tests/core/model/motion.test.ts tests/core/export/motionLottie.test.ts tests/server/api/motionRpc.test.ts tests/editor/services/motionExport.test.ts tests/server/mcp.catalog.test.ts tests/architecture.test.ts",
+    "npx tsx scripts/check-bundle.ts --json",
+    "npx tsx scripts/ui-shots.ts --blank-docs --states motion-editor,motion-formats,motion-cancellation --port 4682 --out .factory/shots/sprint9-motion/implementation/final-qa",
+    "npx tsx scripts/ui-shots.ts --no-build --blank-docs --states prototype-draft-conflict,prototype-editor-player,prototype-invalidation,prototype-html-offline --port 4682 --out .factory/shots/sprint9-motion/implementation/regression-9.1",
+    "git diff --check"
+  ],
+  "task_file_updates": "None: parent owns TASKS/AGENTS/Sprint 8 and Sprint 9.1 status."
+}

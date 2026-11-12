@@ -1,0 +1,222 @@
+{
+  "status": "complete",
+  "scope": "implementation_and_local_verification_only",
+  "plan_path": "docs/specs/042-estados-interactivos.md",
+  "branch": "sprint9/estados-interactivos",
+  "head": "3940549f6deeb4965419b66ca3c0c2fd96630b73",
+  "changed_files": [
+    "src/core/model/interactiveStates.ts",
+    "src/core/model/types.ts",
+    "src/core/model/schema.ts",
+    "src/core/model/componentVariants.ts",
+    "src/core/operations/variantEdit.ts",
+    "src/core/operations/ops.ts",
+    "src/core/operations/edit.ts",
+    "src/core/render/resolve.ts",
+    "src/core/export/prototypeHtml.ts",
+    "src/editor/features/inspector/InteractiveStatesSection.tsx",
+    "src/editor/features/inspector/Inspector.tsx",
+    "src/editor/features/prototype/interactiveRender.ts",
+    "src/editor/features/prototype/interactiveEvents.ts",
+    "src/editor/features/prototype/PrototypePlayer.tsx",
+    "src/server/api/guidelines.ts",
+    "skills/jav-design/SKILL.md",
+    "scripts/shots/sprint9States.ts",
+    "scripts/ui-shots.ts",
+    "tests/fixtures/interactiveStates.ts",
+    "tests/core/model/interactiveStates.test.ts",
+    "tests/editor/features/prototype/interactiveRender.test.ts",
+    "tests/server/api/interactiveStatesRpc.test.ts",
+    "tests/core/export/prototypeHtml.test.ts",
+    "docs/sprint9-states-implementation.md",
+    "docs/sprint9-states-implementation-result.json"
+  ],
+  "u_ids_attempted": [],
+  "u_ids_completed": [],
+  "verification_results": [
+    {
+      "command": "npm run typecheck",
+      "exit_code": 0,
+      "log": ".factory/shots/sprint9-states/implementation/typecheck.log"
+    },
+    {
+      "command": "npx tsx --test tests/core/model/interactiveStates.test.ts tests/editor/features/prototype/interactiveRender.test.ts tests/server/api/interactiveStatesRpc.test.ts tests/core/export/prototypeHtml.test.ts tests/core/model/componentVariants.test.ts tests/core/operations/ops.variants.test.ts tests/core/operations/variantEdit.test.ts tests/core/operations/edit.test.ts tests/core/operations/pastePlan.test.ts tests/core/model/prototype.test.ts tests/core/model/motion.test.ts tests/editor/features/prototype/prototypeSession.test.ts",
+      "exit_code": 0,
+      "tests": 108,
+      "passed": 108,
+      "log": ".factory/shots/sprint9-states/implementation/focused-final.log"
+    },
+    {
+      "command": "npm test",
+      "exit_code": 0,
+      "tests": 3928,
+      "passed": 3928,
+      "suites": 11,
+      "skipped": 0,
+      "log": ".factory/shots/sprint9-states/implementation/full-tests-final.log"
+    },
+    {
+      "command": "npx tsx scripts/check-bundle.ts --json",
+      "exit_code": 0,
+      "initial_gzip": 636780,
+      "limit_gzip": 675840,
+      "baseline_gzip": 635026,
+      "headroom_gzip": 39060,
+      "log": ".factory/shots/sprint9-states/implementation/bundle-final.log"
+    },
+    {
+      "command": "npx tsx scripts/ui-shots.ts --blank-docs --states states-editor-player,states-focus-replacement,states-cleanup,states-slot-links,states-draft-conflict,prototype-editor-player,prototype-invalidation,motion-editor --port 4963 --out .factory/shots/sprint9-states/implementation/final-ui",
+      "exit_code": 0,
+      "scenarios": 8,
+      "failures": [],
+      "javascript_errors": [],
+      "report": ".factory/shots/sprint9-states/implementation/final-ui/report.json",
+      "log": ".factory/shots/sprint9-states/implementation/final-ui.log"
+    },
+    {
+      "command": "npx tsx scripts/ui-shots.ts --blank-docs --no-build --states states-focus-replacement,states-slot-links --port 4963 --out .factory/shots/sprint9-states/implementation/supplemental-ui",
+      "exit_code": 0,
+      "scenarios": 2,
+      "failures": [],
+      "javascript_errors": [],
+      "report": ".factory/shots/sprint9-states/implementation/supplemental-ui/report.json"
+    },
+    {
+      "command": "git diff --check",
+      "exit_code": 0,
+      "log": ".factory/shots/sprint9-states/implementation/diff-check.log"
+    },
+    {
+      "command": "validateDocument on saved synthetic .jav fixture",
+      "exit_code": 0,
+      "log": ".factory/shots/sprint9-states/implementation/fixture-validation.log"
+    }
+  ],
+  "verification_evidence": [
+    {
+      "unit": "Sprint 9.3 estados declarativos de componentes",
+      "behavior_changed": true,
+      "existing_tests_inspected": [
+        "tests/core/model/componentVariants.test.ts",
+        "tests/core/operations/ops.variants.test.ts",
+        "tests/core/operations/variantEdit.test.ts",
+        "tests/core/operations/edit.test.ts",
+        "tests/core/operations/pastePlan.test.ts",
+        "tests/core/library/shared.test.ts",
+        "tests/core/library/sync.test.ts",
+        "tests/core/export/prototypeHtml.test.ts",
+        "tests/server/api/prototypeRpc.test.ts"
+      ],
+      "tests_added_or_changed": [
+        "tests/core/model/interactiveStates.test.ts",
+        "tests/editor/features/prototype/interactiveRender.test.ts",
+        "tests/server/api/interactiveStatesRpc.test.ts",
+        "tests/core/export/prototypeHtml.test.ts",
+        "scripts/shots/sprint9States.ts"
+      ],
+      "tests_used_unchanged": [
+        "tests/core/model/prototype.test.ts",
+        "tests/core/model/motion.test.ts",
+        "tests/editor/features/prototype/prototypeSession.test.ts",
+        "scripts/shots/sprint9Prototype.ts",
+        "scripts/shots/sprint9Motion.ts",
+        "tests/architecture.test.ts"
+      ],
+      "red_observations": [
+        {
+          "behavior": "new model absent",
+          "evidence": ".factory/shots/sprint9-states/implementation/core-red.log",
+          "qualification": "module import failed before assertions; no preimplementation schema assertion failure is claimed"
+        },
+        {
+          "behavior": "slotted nested instance missing from projection",
+          "evidence": ".factory/shots/sprint9-states/implementation/slots-red.log",
+          "green": ".factory/shots/sprint9-states/implementation/slots-green.log"
+        },
+        {
+          "behavior": "synthetic compatibility click navigated twice after keyup",
+          "evidence": ".factory/shots/sprint9-states/implementation/ghost-red/report.json",
+          "green": ".factory/shots/sprint9-states/implementation/final-ui/report.json"
+        },
+        {
+          "behavior": "frame/icon renderer replacement lost focus and keyboard release",
+          "evidence": ".factory/shots/sprint9-states/implementation/focus-red/report.json",
+          "diagnostic": ".factory/shots/sprint9-states/implementation/focus-diagnostic/focus-replacement-dom.json",
+          "green": ".factory/shots/sprint9-states/implementation/final-ui/report.json"
+        },
+        {
+          "behavior": "paste demoted variant definitions to ordinary frames",
+          "evidence": ".factory/shots/sprint9-states/implementation/lifecycle-tests.log",
+          "green": ".factory/shots/sprint9-states/implementation/copy-tests.log"
+        }
+      ],
+      "verification_commands": [
+        "npx tsx --test tests/core/model/interactiveStates.test.ts tests/editor/features/prototype/interactiveRender.test.ts tests/server/api/interactiveStatesRpc.test.ts tests/core/export/prototypeHtml.test.ts tests/core/model/componentVariants.test.ts tests/core/operations/ops.variants.test.ts tests/core/operations/variantEdit.test.ts tests/core/operations/edit.test.ts tests/core/operations/pastePlan.test.ts tests/core/model/prototype.test.ts tests/core/model/motion.test.ts tests/editor/features/prototype/prototypeSession.test.ts",
+        "npm test",
+        "npx tsx scripts/ui-shots.ts --blank-docs --states states-editor-player,states-focus-replacement,states-cleanup,states-slot-links,states-draft-conflict,prototype-editor-player,prototype-invalidation,motion-editor --port 4963 --out .factory/shots/sprint9-states/implementation/final-ui",
+        "npm run typecheck",
+        "npx tsx scripts/check-bundle.ts --json",
+        "git diff --check"
+      ],
+      "exception_reason": null
+    }
+  ],
+  "implementation_engine_binding": null,
+  "requested_route": null,
+  "actual_route": "native",
+  "requested_model": null,
+  "actual_model": "gpt-6.1-sol",
+  "requested_effort": null,
+  "fallback_reason": null,
+  "run_id": null,
+  "source_kind": "plan",
+  "source_digest": null,
+  "unit_receipts": null,
+  "plan_checkpoint": null,
+  "user_execution_constraint": {
+    "provider": "codex",
+    "model": "gpt-6.1-sol",
+    "effort": "medium",
+    "subagents": false,
+    "delegations": false,
+    "commits": false,
+    "shipping": false
+  },
+  "instruction_overrides": [
+    "Current user explicitly authorized additive edits to shared dirty WIP files.",
+    "Current user required native Sol medium without delegation.",
+    "Current user prohibited staging/commits/shipping; ce-work returned locally without its commit or shipping tail."
+  ],
+  "blockers": [],
+  "recovery_path": null,
+  "settled_decision_conflicts": [],
+  "behavior_change": true,
+  "standalone_shipping_skipped": true,
+  "pending_parent_acceptance": [
+    "Independent Preview",
+    "Final Astra review",
+    "TASKS closure and any future authorized commit"
+  ],
+  "limitations": [
+    "Interactive exported HTML retains base variants and links, with explicit state limitation warning.",
+    "Chromium headless evidence does not certify packaged Electron, Safari, Firefox or native accessibility.",
+    "Touch, pointercancel, lostpointercapture, window blur and compatibility click were simulated; mouse and keyboard interactions used real CDP input.",
+    "Sprint 8 external blockers were not retried."
+  ],
+  "fixture": ".factory/shots/sprint9-states/implementation/final-ui/states-fixture.jav",
+  "report": "docs/sprint9-states-implementation.md",
+  "baseline_integrity": ".factory/shots/sprint9-states/implementation/baseline-check.json",
+  "screenshots": [
+    ".factory/shots/sprint9-states/implementation/final-ui/states-inspector-draft.png",
+    ".factory/shots/sprint9-states/implementation/final-ui/states-base.png",
+    ".factory/shots/sprint9-states/implementation/final-ui/states-hover.png",
+    ".factory/shots/sprint9-states/implementation/final-ui/states-pressed.png",
+    ".factory/shots/sprint9-states/implementation/final-ui/states-focus.png",
+    ".factory/shots/sprint9-states/implementation/final-ui/states-nested.png",
+    ".factory/shots/sprint9-states/implementation/final-ui/states-overlay.png",
+    ".factory/shots/sprint9-states/implementation/final-ui/states-incomplete.png",
+    ".factory/shots/sprint9-states/implementation/final-ui/states-draft-conflict.png",
+    ".factory/shots/sprint9-states/implementation/supplemental-ui/states-focus-renderer.png",
+    ".factory/shots/sprint9-states/implementation/supplemental-ui/states-slot-overlay.png"
+  ]
+}

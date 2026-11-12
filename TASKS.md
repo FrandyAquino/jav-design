@@ -312,17 +312,26 @@ Sin push ni publicación. El paquete tiene firma ad hoc local, no notarización 
 
 ## Sprint 9 · Prototipado y motion (P2)
 
-### 9.1 Prototipo · `core` `editor` `export` · L
-- [ ] Enlaces entre frames (clic, hover, tras tiempo), overlays, «volver» y modo jugar a pantalla completa (Figma, Framer, Penpot). pen.dev no lo tiene.
-- [ ] Exportación HTML que respeta los enlaces del prototipo.
-- [ ] MCP para que el agente cree y lea los enlaces.
+### 9.1 Prototipo · `core` `editor` `export` · L · implementado localmente (spec 040, 9b0bfc3)
+- [x] Enlaces entre frames (clic, hover, tras tiempo), overlays, «volver» y modo jugar a pantalla completa (Figma, Framer, Penpot). pen.dev no lo tiene.
+- [x] Exportación HTML que respeta los enlaces del prototipo.
+- [x] MCP para que el agente cree y lea los enlaces.
+- Evidencia y límites: [estado 9.1](docs/sprint9-status.md), [aceptación](docs/sprint9-acceptance.md) y [revisión](docs/sprint9-review.md).
+  Typecheck, 3909/3909 pruebas, cuatro escenarios aislados y Preview real aprobados dentro del alcance documentado.
+  Bundle inicial 633057/675840 bytes gzip. Implementación guardada en 9b0bfc3; no acredita Electron empaquetado ni Safari/Firefox.
 
-### 9.2 Motion · `core` `editor` `export` · L
-- [ ] Línea de tiempo con keyframes y easing por propiedad (Figma Motion, Jitter, Rive).
-- [ ] Exportar a video (MP4/WebM), GIF y Lottie.
+### 9.2 Motion · `core` `editor` `export` · L · implementado localmente (spec 041, 9b0bfc3)
+- [x] Línea de tiempo con keyframes y easing por propiedad (Figma Motion, Jitter, Rive).
+- [x] Exportar a video (MP4/WebM), GIF y Lottie.
+- [Estado y límites](docs/sprint9-motion-status.md), [aceptación](docs/sprint9-motion-acceptance.md) y [revisión Astra](docs/sprint9-motion-review.md).
+  Typecheck, 3919/3919 pruebas, tres escenarios Motion y cuatro regresiones 9.1 aprobados; cuatro descargas UI
+  reproducidas independientemente en Preview. Bundle 635026/675840 bytes gzip. Lottie complejo usa raster con aviso.
 
-### 9.3 Estados interactivos · `core` `editor` · M (depende de 5.2)
-- [ ] Hover, pressed y focus de componentes visibles en el modo jugar (Framer, variantes interactivas de Figma).
+### 9.3 Estados interactivos · `core` `editor` · M · cerrado localmente (spec 042, 9b0bfc3)
+- [x] Hover, pressed y focus de componentes visibles en el modo jugar (Framer, variantes interactivas de Figma).
+- [Estado](docs/sprint9-states-status.md), [aceptación](docs/sprint9-states-acceptance.md) y [revisión Astra](docs/sprint9-states-review.md).
+  Typecheck, 3928/3928 pruebas, ocho escenarios aislados y Preview independiente aprobados dentro del alcance documentado.
+  Bundle inicial 636774/675840 bytes gzip. HTML conserva la base y avisa que estos estados solo funcionan en Jugar.
 
 ---
 
