@@ -1,3 +1,6 @@
+import { remapMotion } from "../model/motion.ts";
+import { motionProblem } from "../model/motion.ts";
+import { prototypeBatchProblem, remapPrototype } from "../model/prototype.ts";
 import { slideTransitionProblem } from "../model/slideTransition.ts";
 import { OP_NAMES } from "./opNames.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "./limits.ts";
@@ -23,6 +26,7 @@ import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../
 import { componentCycleMessage, componentCycles } from "../model/componentCycles.ts";
 import { checkVariantSets, setOfVariant } from "../model/componentVariants.ts";
 import { checkComponentProps } from "../model/componentProps.ts";
+import { interactiveComponentIds } from "../model/interactiveStates.ts";
 import { applySetInstance } from "./instanceOps.ts";
 
 /**
@@ -34,7 +38,7 @@ import { applySetInstance } from "./instanceOps.ts";
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown }
+  | { op: "update"; id: string; props: unknown; expectedVariantSet?: string }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
   | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
@@ -152,6 +156,11 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     if (result.errors.length) throw new JavOpError(result.errors[0].opIndex, result.errors[0].message);
     ctx.warnings.push(...result.warnings);
   }
+  for (const id of ctx.marked.keys()) {
+    const before = locate(source, id)?.node.variantSet?.states;
+    const after = locate(doc, id)?.node.variantSet?.states;
+    for (const state of Object.keys(before ?? {})) if (!Object.hasOwn(after ?? {}, state)) ctx.warnings.push(`«${id}»: estado ${state} eliminado o invalidado por la edición del conjunto`);
+  }
   // Librerías compartidas (spec 032 · D4): las copias de una librería son de solo lectura.
   const lock = libraryLockProblem(source, doc, ctx.marked, ctx.entries);
   if (lock) throw new JavOpError(lock.opIndex, lock.message);
@@ -167,6 +176,10 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   // Grupos (spec 016 · D1): su caja es la unión de sus hijos; se recalcula y los vacíos se borran.
   normalizeGroups(doc, ctx.changed, ctx.warnings);
 
+  const motionError = motionProblem(doc, source);
+  if (motionError) throw new JavOpError(ctx.opIndex, motionError);
+  const prototypeProblem = prototypeBatchProblem(source, doc);
+  if (prototypeProblem) throw new JavOpError(ctx.opIndex, prototypeProblem);
   doc.meta.updatedAt = new Date().toISOString();
   return { doc, bindings: ctx.bindings, changed: [...ctx.changed], warnings: ctx.warnings, entries: ctx.entries, pages: ctx.pages };
 }
@@ -528,7 +541,8 @@ function cloneWithNewIds(node: JavNode, ctx: Ctx, map: Map<string, string>): Jav
 function applyProps(target: object, props: Record<string, unknown>) {
   const record = target as Record<string, unknown>;
   for (const [k, v] of Object.entries(props)) {
-    assertSafeKey(k);
+    // `prototype` is a validated declarative property, never an id/path segment.
+    if (k !== "prototype") assertSafeKey(k);
     if (v === null) delete record[k];
     else record[k] = v;
   }
@@ -660,6 +674,8 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
     checkPatchIcons(ctx, patch, bound);
     if (spec.as) bind(ctx, `${spec.as}.${key.startsWith("@") ? key.slice(1) : key}`, bound);
   }
+  remapPrototype([copy], map);
+  remapMotion([copy], map);
   dropOrphanCopies(doc, copy);
   walk([copy], (n) => {
     mark(ctx, n.id);
@@ -740,6 +756,9 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
     }
     case "update": {
       const id = ref(ctx, op.id);
+      if (op.expectedVariantSet !== undefined && (typeof op.expectedVariantSet !== "string" || JSON.stringify(locate(doc, id)?.node.variantSet ?? null) !== op.expectedVariantSet)) {
+        throw new Error("Los estados cambiaron mientras editabas. Cancela el borrador y vuelve a abrirlo.");
+      }
       const props = parseUpdateProps(op.props);
       checkPatchIcons(ctx, props, id);
       const keys = Object.keys(props);
@@ -940,10 +959,13 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const id = newId(ctx.taken);
       const map = new Map<string, string>();
       const children = page.children.map((c) => cloneWithNewIds(c, ctx, map));
+      remapPrototype(children, map);
+  remapMotion(children, map);
       // Las copias de componentes pasan a frames normales; las instancias siguen apuntando a los originales.
       let demoted = 0;
+      const keep = new Set([...interactiveComponentIds(page.children)].map(id => map.get(id)));
       walk(children, (n) => {
-        if (n.reusable) {
+        if (n.reusable && !keep.has(n.id)) {
           delete n.reusable;
           demoted++;
         }

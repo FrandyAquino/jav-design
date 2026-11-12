@@ -119,3 +119,22 @@ Después: `jav_screenshot({ "page": "Pantallas" })` (página entera, sin cambiar
 ## Guías y notas
 
 Las guías se guardan por página: `updatePage` con `props.guides:[{axis:"x",at:120},{axis:"y",at:80}]` (x vertical, y horizontal; máximo 100). `null` las quita. Un frame acepta `layoutGrid:{count:12,gutter:20,margin:24}`. Ambas son ayudas de edición, no contenido exportado. Para una nota adhesiva crea un frame con `note:true`, relleno y padding, y un texto hijo; usa las operaciones normales para editarlo.
+
+
+### Prototipos interactivos
+
+`jav_set_prototype_links({docId,id,links})` reemplaza los enlaces del nodo (`[]` elimina); `jav_get_prototype_links({docId,id?})` los lee (hasta 500 nodos, `truncated`).
+Un enlace declara `trigger: click|hover|afterDelay`, `action: navigate|overlay|back`, `targetId` salvo en back, y `delayMs` entero 100–60000 solo para afterDelay. Máximo tres y uno por evento. Origen concreto dentro de frame raíz visible no nota; destino frame raíz visible del mismo documento. Sin código, URLs ni overrides virtuales. Escribe por batch con permisos de diseño; crítico/solo lectura no escribe y los grupos conservan sus zonas.
+Borrar destino deja el enlace roto reparable. Copiar/duplicar remapea destinos internos y elimina enlaces externos, también dentro del mismo documento. Importar documento completo conserva referencias. `jav_export_html({docId,id?,prototype:true,path?})` exporta el recorrido HTML explícito con permiso exportación; no combinar opciones de HTML estático. Puede necesitar red para fuentes/imágenes/iconos externos. Jugar no modifica el documento.
+
+### Motion (Sprint 9.2)
+
+`jav_get_motion {id}` consulta un frame raíz. `jav_set_motion {id,motion}` reemplaza su timeline (null elimina), por batch/undo con permiso diseño y zona. `motion` contiene `durationMs` 100–30000, `fps` entero 1–60 y `tracks` (máximo 200); cada pista: `nodeId` concreto del subárbol, `property` x/y/width/height/rotation/opacity/fill, `keyframes` (1–200; máximo 10000 total) con `timeMs` ordenados únicos, `value` finito o fill #rrggbb y `easing` linear/ease-in/ease-out/ease-in-out/hold saliente. Width/height requieren píxeles numéricos; no convierte layout/variables. Destinos borrados quedan inertes para reparación. Copias remapean referencias internas y eliminan externas. `expected` opcional contiene JSON del motion leído ("null" si ausente) y evita sobrescribir pistas concurrentes.
+
+`jav_export_motion {id,format,path}` requiere permiso export y editor conectado. Formatos: mp4 (AVC, dimensiones pares), webm (VP9), gif animado y lottie (.json). Sin audio. Máximo 1920 por lado, 2073600 píxeles, 1800 frames, 600 millones píxeles procesados, 2000 capas/200000 capas por frames y 16 MiB; el límite incluye el transporte WS existente. Exporta el snapshot, aborta si cambia la revisión. Lottie conserva formas simples editables y rasteriza contenido complejo con avisos de capas; no ocultar esa pérdida de editabilidad. El archivo usa el sandbox habitual; overwrite explícito para binarios existentes. Exportaciones estáticas no reproducen motion.
+
+### Estados interactivos (Jugar)
+
+Lee el conjunto con `jav_get_nodes`; edita `variantSet.states` por `jav_batch_design` con `update`, conservando `axes`. Ejemplo: `states: { hover: { state: "hover" }, pressed: { state: "pressed" }, focus: { state: "focus" } }`. Son ids/valores de sus ejes, nunca ids de nodos. `expectedVariantSet` opcional es el JSON exacto de la definición leída y evita sobrescribir ediciones concurrentes. Permisos y zonas de batch se mantienen: editar una instancia no autoriza editar su conjunto.
+
+En Jugar cada instancia conserva los demás ejes y aplica pressed > hover > focus > base, solo si existe la combinación exacta; incompleta cae al siguiente estado. No emite ops. Los cambios de ejes deben adaptar o quitar mappings; el inspector avisa de combinaciones ausentes. HTML estático e interactivo exportan la base; el interactivo conserva enlaces y advierte la limitación. Presentación y Motion no activan estados.

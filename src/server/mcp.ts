@@ -1,3 +1,6 @@
+import { MotionSchema } from "../core/model/motion.ts";
+import { MotionFormatSchema } from "../core/export/motion.ts";
+import { PrototypeLinksSchema } from "../core/model/prototype.ts";
 import { DeckSchema } from "../core/library/decks.ts";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
@@ -556,6 +559,7 @@ server.registerTool(
       (sandboxed() ? `Solo puedes escribir dentro de ${EXPORT_ROOT} (path relativo a esa carpeta).` : "path absoluto; no pisa archivos ajenos salvo overwrite: true."),
     inputSchema: {
       docId,
+      prototype: z.boolean().optional().describe("true: HTML interactivo explícito del prototipo; id elige el frame inicial. Sin format/ids/fullDocument/assets/layerAttrs."),
       id: z.string().optional(),
       ids: z.array(z.string()).optional().describe(`Varios nodos en un solo HTML (máx. ${MAX_EXPORT_IDS}), en vez de id o page`),
       page,
@@ -572,11 +576,12 @@ server.registerTool(
       const sandboxRoot = sandboxed() ? EXPORT_ROOT : undefined;
       // Destino validado antes de exportar: un path inválido no debe costar la exportación.
       const target = args.path ? exportTarget(args.path, { sandbox: sandboxed() }) : null;
-      if (wantsCodeExport(args)) {
+      if (args.prototype && [args.format, args.ids, args.fullDocument, args.assets, args.layerAttrs].some(v => v !== undefined)) throw new Error("prototype no se combina con opciones de HTML estático");
+      if (!args.prototype && wantsCodeExport(args)) {
         const result = (await call("exportCode", codeExportParams(args))) as CodeResult;
         return target ? writeCode(target, result, args.overwrite, sandboxRoot) : inlineCode(result);
       }
-      const { html } = (await call("exportHtml", { docId: args.docId, id: args.id, page: args.page })) as { html: string };
+      const { html } = (await call("exportHtml", { docId: args.docId, id: args.id, page: args.page, prototype: args.prototype })) as { html: string };
       if (!target) return omitFontData(html).text;
       await writeGenerated(target, html, { allowedExt: [".html", ".htm"], overwrite: args.overwrite, sandboxRoot });
       return `HTML escrito en ${target} (${html.length} bytes)`;
@@ -1039,6 +1044,24 @@ server.registerTool(
   (args) => run(() => call("createDeck", args)),
 );
 
+
+server.registerTool("jav_set_prototype_links", {
+  description: "Reemplaza los enlaces declarativos de un nodo real (lista vacía elimina). Un enlace por click/hover/afterDelay; navigate/overlay a frame raíz visible o back. Un batch, un undo, permiso diseño y zona.",
+  inputSchema: { docId, id: z.string(), links: PrototypeLinksSchema },
+}, args => run(() => call("setPrototypeLinks", args)));
+server.registerTool("jav_get_prototype_links", {
+  description: "Lee enlaces de un nodo o hasta 500 nodos con enlaces del documento. Solo lectura, incluidos enlaces rotos para reparación.",
+  inputSchema: { docId, id: z.string().optional() },
+}, args => run(() => call("getPrototypeLinks", args)));
+
+server.registerTool("jav_get_motion", { description: "Lee timeline de un frame raíz; null si es estático. Incluye referencias rotas reparables.", inputSchema: { docId, id: z.string() } }, args => run(() => call("getMotion", args)));
+server.registerTool("jav_set_motion", { description: "Reemplaza timeline (null elimina): 100–30000 ms, fps 1–60, 200 pistas, 200 keys/pista, 10000 keys. x/y/width/height/rotation/opacity/fill #rrggbb; easing saliente. Un batch/undo; destinos concretos internos. expected opcional es JSON del motion anterior para detectar conflictos.", inputSchema: { docId, id: z.string(), motion: MotionSchema.nullable(), expected: z.string().max(3000000).optional() } }, args => run(() => call("setMotion", args)));
+server.registerTool("jav_export_motion", { description: "Exporta timeline con editor conectado: MP4 AVC, WebM VP9, GIF animado o Lottie (formas nativas o secuencia raster con aviso). Sin audio. Dimensiones enteras ≤1920, 1800 frames, 16 MiB; MP4 dimensiones pares. Snapshot fijo. path usa sandbox de exportación; extensión .json para Lottie.", inputSchema: { docId, id: z.string(), format: MotionFormatSchema, path: z.string(), overwrite: z.boolean().optional() } }, args => run(async () => {
+ const result = await call("exportMotion", { docId: args.docId, id: args.id, format: args.format }) as { data: string; warnings: string[] };
+ const target = exportTarget(args.path, { sandbox: sandboxed() });
+ await writeGenerated(target, Buffer.from(result.data, "base64"), { allowedExt: [args.format === "lottie" ? ".json" : `.${args.format}`], overwrite: args.overwrite, ...(sandboxed() ? { sandboxRoot: EXPORT_ROOT } : {}) });
+ return { path: target, format: args.format, warnings: result.warnings };
+}));
 
 await server.connect(new StdioServerTransport());
 log(`listo (agente: ${AGENT}, servidor: ${BASE})`);

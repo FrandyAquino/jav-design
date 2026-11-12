@@ -4,6 +4,7 @@ import type { JavDocument, JavNode, NodeProps, ThemeModes, Variable, VariableVal
 import { slotContent } from "../model/slots.ts";
 import { bindProps } from "./bindings.ts";
 import { locate, walk } from "../model/tree.ts";
+import { layerPath } from "../model/componentVariants.ts";
 
 /** Color que delata una variable inexistente en el canvas. */
 export const MISSING_COLOR = "#ff2fd6";
@@ -70,6 +71,7 @@ export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0, mo
 }
 
 export const INSTANCE_PROPS: (keyof NodeProps)[] = [
+  "prototype", "motion",
   "name", "x", "y", "width", "height", "visible", "locked", "opacity", "fill", "stroke", "radius",
   "shadow", "clip", "overflow", "layout", "gap", "padding", "align", "justify", "wrap", "theme", "blendMode", "blur", "backdropBlur",
   "rotation", "flipX", "flipY",
@@ -93,6 +95,13 @@ interface ExpandBudget {
   left: number;
   /** Componentes que se están expandiendo (los de fuera): uno que se repite es un ciclo. */
   chain: Set<string>;
+  options?: ExpansionOptions;
+}
+
+/** Proyección efímera opcional; render y exportación habituales conservan su comportamiento. */
+export interface ExpansionOptions {
+  prepare: (instance: JavNode, path: string) => JavNode;
+  expanded: (instance: JavNode, root: JavNode, path: string) => void;
 }
 
 /**
@@ -110,11 +119,12 @@ function inertInstance(n: JavNode): JavNode {
  * (`MAX_INSTANCE_DEPTH`), en nodos (`MAX_EXPANDED_NODES` por llamada raíz) y contra ciclos de `ref`
  * (el modelo ya los rechaza; esto es defensa en profundidad).
  */
-export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0): JavNode | null {
-  return expand(doc, inst, depth, { left: MAX_EXPANDED_NODES, chain: new Set() });
+export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0, options?: ExpansionOptions): JavNode | null {
+  return expand(doc, inst, depth, { left: MAX_EXPANDED_NODES, chain: new Set(), options }, inst.id);
 }
 
-function expand(doc: JavDocument, inst: JavNode, depth: number, budget: ExpandBudget): JavNode | null {
+function expand(doc: JavDocument, original: JavNode, depth: number, budget: ExpandBudget, path: string): JavNode | null {
+  const inst = budget.options?.prepare(original, path) ?? original;
   if (depth > MAX_INSTANCE_DEPTH || !inst.ref) return null;
   const comp = locate(doc, inst.ref)?.node;
   if (!comp || !comp.reusable) return null;
@@ -127,6 +137,8 @@ function expand(doc: JavDocument, inst: JavNode, depth: number, budget: ExpandBu
     budget.left--;
     if (node.bind !== undefined) bound = true;
     const copy: JavNode = { ...node, id: `${prefix}/${node.id}` };
+    delete copy.prototype;
+    delete copy.motion;
     if (node.children) {
       // Sin presupuesto, el resto del subárbol no se clona (queda vacío).
       const kids: JavNode[] = [];
@@ -157,7 +169,8 @@ function expand(doc: JavDocument, inst: JavNode, depth: number, budget: ExpandBu
       const n = nodes[i];
       if (n.type === "instance") {
         const blocked = depth + 1 > MAX_INSTANCE_DEPTH || budget.left <= 0 || (n.ref !== undefined && budget.chain.has(n.ref));
-        const expanded = blocked ? null : expand(doc, { ...n }, depth + 1, budget);
+        const nestedPath = budget.options ? `${path}/${layerPath(root, n.id) ?? n.id}` : n.id;
+        const expanded = blocked ? null : expand(doc, { ...n }, depth + 1, budget, nestedPath);
         if (expanded) nodes[i] = expanded;
         else if (blocked) nodes[i] = inertInstance(n);
       } else {
@@ -175,6 +188,7 @@ function expand(doc: JavDocument, inst: JavNode, depth: number, budget: ExpandBu
     });
   }
   placeSlotContent(doc, inst, root);
+  budget.options?.expanded(original, root, path);
   return root;
 }
 

@@ -240,6 +240,8 @@ export interface NodeProps {
    */
   note?: boolean;
   /** Solo frame (spec 036): notas del presentador, texto plano ≤ 5000. No se pinta ni se exporta; no va en overrides. */
+  motion?: import("./motion.ts").Motion;
+  prototype?: import("./prototype.ts").PrototypeLink[];
   speakerNotes?: string;
   slideTransition?: import("./slideTransition.ts").SlideTransition;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
@@ -292,7 +294,9 @@ export interface SlotDef {
 
 /** Spec 031 · eje de un conjunto de variantes («Tamaño»). `id` es identificador (también nombre de la prop React). */
 export interface VariantSetAxis { id: string; name: string; values: string[] }
-export interface VariantSetDef { axes: VariantSetAxis[] }
+export type InteractiveState = "hover" | "pressed" | "focus";
+export type InteractiveStates = Partial<Record<InteractiveState, Record<string, string>>>;
+export interface VariantSetDef { axes: VariantSetAxis[]; states?: InteractiveStates }
 export type ComponentPropType = "boolean" | "text" | "swap";
 interface ComponentPropBase { id: string; name: string }
 export interface BooleanPropDef extends ComponentPropBase { type: "boolean"; default: boolean }

@@ -86,7 +86,7 @@ const comboKey = (axes: readonly VariantSetAxis[], values: Readonly<Record<strin
 
 function infoFor(set: JavNode, page: string | null): VariantSetInfo {
   const axes = axesOf(set);
-  const def: VariantSetDef = { axes: axes.map((a) => ({ id: a.id, name: typeof a.name === "string" ? a.name : a.id, values: [...a.values] })) };
+  const def: VariantSetDef = { axes: axes.map((a) => ({ id: a.id, name: typeof a.name === "string" ? a.name : a.id, values: [...a.values] })), ...(set.variantSet?.states ? { states: set.variantSet.states } : {}) };
   const variants: ComponentVariantInfo[] = [];
   const seen = new Set<string>();
   for (const child of set.children ?? []) {
@@ -248,6 +248,12 @@ export function checkVariantSets(doc: JavDocument, touched: ReadonlyMap<string, 
       errors.push({ opIndex: anyAt, message: `el conjunto «${setName}» tiene ${comps.length} variantes; máximo ${MAX_SET_VARIANTS}` });
     }
     if (setAt !== undefined && comps.length === 0) warnings.push(`el conjunto «${setName}» no tiene variantes`);
+    const info = infoFor(set, null);
+    for (const [state, mapping] of Object.entries(info.def.states ?? {})) {
+      if (info.variants.some((base) => !info.variants.some((v) => axes.every((a) => v.values[a.id] === (mapping[a.id] ?? base.values[a.id]))))) {
+        warnings.push(`«${setName}»: estado ${state} incompleto; faltan combinaciones, se conserva la base o el siguiente estado disponible`);
+      }
+    }
     // Todas las combinaciones válidas: una tocada repetida choca con cualquier otra, antes o después.
     const byKey = new Map<string, JavNode[]>();
     for (const c of comps) {

@@ -24,6 +24,11 @@ interface ToolSpec {
 
 /** En el orden en que `toolsFor` las devuelve (por nivel y, dentro de cada uno, como aquí). */
 export const TOOLS = {
+  jav_get_motion: { tier: "read" },
+  jav_set_motion: { tier: "design" },
+  jav_export_motion: { tier: "export" },
+  jav_get_prototype_links: { tier: "read" },
+  jav_set_prototype_links: { tier: "design" },
   jav_get_state: { tier: "read" },
   jav_get_guidelines: { tier: "read" },
   jav_get_nodes: { tier: "read" },

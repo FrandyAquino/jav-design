@@ -1,3 +1,6 @@
+import { normalizeInteractiveStates } from "../model/interactiveStates.ts";
+import { remapMotion } from "../model/motion.ts";
+import { remapPrototype } from "../model/prototype.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import {
   MAX_AXIS_VALUES,
@@ -81,6 +84,10 @@ function plan(ops: Op[], select?: string): EditPlan {
 }
 
 const update = (id: string, props: Record<string, unknown>): Op => ({ op: "update", id, props });
+function withAxes(set: JavNode, axes: VariantSetAxis[]) {
+  const states = normalizeInteractiveStates(set.variantSet?.states, axes);
+  return { axes, ...(states ? { states } : {}) };
+}
 
 /** Nombre de una línea y como mucho `max` caracteres; "" si no queda nada. */
 function cleanName(raw: string, max = VARIANT_NAME_MAX): string {
@@ -162,11 +169,16 @@ function ownerComponents(owner: JavNode): JavNode[] {
 /** Copia profunda con ids nuevos en todo el subárbol (para poder seleccionarla tras el lote). */
 function cloneFresh(node: JavNode, taken: Set<string>): JavNode {
   const copy = cloneDocumentData(node);
+  const ids = new Map<string, string>();
   const renew = (n: JavNode) => {
+    const old = n.id;
     n.id = newId(taken);
+    ids.set(old, n.id);
     for (const c of n.children ?? []) renew(c);
   };
   renew(copy);
+  remapPrototype([copy], ids);
+  remapMotion([copy], ids);
   return copy;
 }
 
@@ -322,7 +334,7 @@ export function addVariantOps(doc: JavDocument, compOrSetId: string): EditPlan {
   const ops: Op[] = [];
   if (next.added !== null) {
     const axes = info.def.axes.map((a, i) => (i === 0 ? { ...a, values: [...a.values, next.added!] } : a));
-    ops.push(update(set.id, { variantSet: { axes } }));
+    ops.push(update(set.id, { variantSet: withAxes(set, axes) }));
   }
   const index = (set.children ?? []).indexOf(sourceNode) + 1;
   ops.push({ op: "insert", parent: set.id, index, node: copy });
@@ -366,7 +378,7 @@ export function addAxisOps(doc: JavDocument, setId: string): EditPlan {
   if (axes.length >= MAX_VARIANT_AXES) return problem(MAX_AXES_PROBLEM);
   const id = propIdFrom(NEW_AXIS_NAME, takenIds(set));
   const name = uniqueName(NEW_AXIS_NAME, new Set(axes.map((a) => a.name)));
-  const ops: Op[] = [update(set.id, { variantSet: { axes: [...axes, { id, name, values: [NEW_AXIS_VALUE] }] } })];
+  const ops: Op[] = [update(set.id, { variantSet: withAxes(set, [...axes, { id, name, values: [NEW_AXIS_VALUE] }]) })];
   for (const v of variantNodes(set)) ops.push(update(v.id, { variant: { ...variantRecord(v), [id]: NEW_AXIS_VALUE } }));
   return plan(ops);
 }
@@ -379,7 +391,7 @@ export function renameAxisOps(doc: JavDocument, setId: string, axisId: string, n
   if (!axis) return problem(`"${axisId}" no es una propiedad de variante`);
   const clean = cleanName(name);
   if (!clean || clean === axis.name) return NOTHING;
-  return plan([update(setId, { variantSet: { axes: found.axes.map((a) => (a.id === axisId ? { ...a, name: clean } : a)) } })]);
+  return plan([update(setId, { variantSet: withAxes(found.set, found.axes.map((a) => (a.id === axisId ? { ...a, name: clean } : a))) })]);
 }
 
 /** Por qué no se puede quitar el eje `axisId`, o null. */
@@ -404,7 +416,7 @@ export function removeAxisOps(doc: JavDocument, setId: string, axisId: string): 
   if (!found.axes.some((a) => a.id === axisId)) return problem(`"${axisId}" no es una propiedad de variante`);
   const blocked = removeAxisProblem(found.info, axisId);
   if (blocked) return problem(blocked);
-  const ops: Op[] = [update(setId, { variantSet: { axes: found.axes.filter((a) => a.id !== axisId) } })];
+  const ops: Op[] = [update(setId, { variantSet: withAxes(found.set, found.axes.filter((a) => a.id !== axisId)) })];
   for (const v of variantNodes(found.set)) {
     const record = variantRecord(v);
     if (!Object.hasOwn(record, axisId)) continue;
@@ -422,7 +434,7 @@ export function addValueOps(doc: JavDocument, setId: string, axisId: string): Ed
   if (!axis) return problem(`"${axisId}" no es una propiedad de variante`);
   if (axis.values.length >= MAX_AXIS_VALUES) return problem(MAX_VALUES_PROBLEM);
   const value = uniqueName(`${NEW_VALUE_NAME} ${axis.values.length + 1}`, new Set(axis.values), axis.values.length + 2);
-  return plan([update(setId, { variantSet: { axes: found.axes.map((a) => (a.id === axisId ? { ...a, values: [...a.values, value] } : a)) } })]);
+  return plan([update(setId, { variantSet: withAxes(found.set, found.axes.map((a) => (a.id === axisId ? { ...a, values: [...a.values, value] } : a))) })]);
 }
 
 /** Renombrar un valor: en el eje y en todas las variantes que lo usan, en el mismo lote. Vacío o igual: nada. */
@@ -434,7 +446,9 @@ export function renameValueOps(doc: JavDocument, setId: string, axisId: string, 
   const clean = cleanName(to);
   if (!clean || clean === from) return NOTHING;
   if (axis.values.includes(clean)) return problem(comboExists(clean));
-  const ops: Op[] = [update(setId, { variantSet: { axes: found.axes.map((a) => (a.id === axisId ? { ...a, values: a.values.map((v) => (v === from ? clean : v)) } : a)) } })];
+  const states = found.set.variantSet?.states;
+  const renamed = states ? Object.fromEntries(Object.entries(states).map(([state, mapping]) => [state, Object.fromEntries(Object.entries(mapping).map(([id, value]) => [id, id === axisId && value === from ? clean : value]))])) : undefined;
+  const ops: Op[] = [update(setId, { variantSet: { ...found.set.variantSet, axes: found.axes.map((a) => (a.id === axisId ? { ...a, values: a.values.map((v) => (v === from ? clean : v)) } : a)), ...(renamed ? { states: renamed } : {}) } })];
   for (const v of variantNodes(found.set)) {
     const record = variantRecord(v);
     if (record[axisId] === from) ops.push(update(v.id, { variant: { ...record, [axisId]: clean } }));
@@ -462,7 +476,7 @@ export function removeValueOps(doc: JavDocument, setId: string, axisId: string, 
   const users = variantNodes(found.set).filter((v) => variantRecord(v)[axisId] === value).length;
   if (users > 0) return problem(valueInUse(users, value));
   if (axis.values.length <= 1) return problem(LAST_VALUE_PROBLEM);
-  return plan([update(setId, { variantSet: { axes: found.axes.map((a) => (a.id === axisId ? { ...a, values: a.values.filter((v) => v !== value) } : a)) } })]);
+  return plan([update(setId, { variantSet: withAxes(found.set, found.axes.map((a) => (a.id === axisId ? { ...a, values: a.values.filter((v) => v !== value) } : a))) })]);
 }
 
 /** Por qué la variante `compId` no puede tener `values` (otra ya tiene esa combinación), o null. */

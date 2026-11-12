@@ -1,3 +1,7 @@
+import { createMotionRpc } from "./motionRpc.ts";
+import { PrototypeLinksSchema, prototypeFrames } from "../../core/model/prototype.ts";
+import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
+import { isNodeIdParam } from "../../core/model/safe.ts";
 import { createDeckRpc } from "./decksRpc.ts";
 import { foldText } from "../../core/model/text.ts";
 import { BATCH_GUARD } from "./batchGuard.ts";
@@ -547,6 +551,31 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   const rpc: Rpc = {
+    ...createMotionRpc(store, bridge, (p) => rpc.batch!(p), refuseReadOnly, docId, async (p, id) => {
+      const agent = signatureOf(p);
+      await assertGroupDoc(agent, id);
+      const zone = zoneFor(agent, id);
+      if (zone && zone.zoneId !== p.id) throw new Error("Motion: exporta solo el frame de tu zona");
+    }),
+    async setPrototypeLinks(p) {
+      refuseReadOnly(p);
+      if (!isNodeIdParam(p.id)) throw new Error("prototype: indica un id de nodo real");
+      const prototype = PrototypeLinksSchema.parse(p.links);
+      return rpc.batch!({ docId: p.docId, agent: p.agent, ops: [{ op: "update", id: p.id, props: { prototype: prototype.length ? prototype : null } }], intent: "Editar prototipo" });
+    },
+    async getPrototypeLinks(p) {
+      const doc = await store.get(docId(p));
+      if (p.id !== undefined) {
+        if (!isNodeIdParam(p.id)) throw new Error("prototype: id inválido");
+        const node = locate(doc, p.id)?.node;
+        if (!node) throw new Error("prototype: nodo inexistente");
+        return { nodes: [{ id: node.id, links: cloneDocumentData(node.prototype ?? []) }] };
+      }
+      const all: JavNode[] = [];
+      for (const page of doc.pages) walk(page.children, (n) => { if (n.prototype?.length) all.push(n); });
+      const nodes = all.slice(0, 500);
+      return { nodes: nodes.map((n) => ({ id: n.id, links: cloneDocumentData(n.prototype ?? []) })), limit: 500, truncated: all.length > 500 };
+    },
     ...createDeckRpc((p) => rpc.batch!(p)),
     ...createStyleRpc({ store, docId, exclusive, guards }),
     // Spec 023 · D5: `importSvg` es un `insert` por este mismo `batch` (zonas, solo lectura, firma e historial).
@@ -906,6 +935,13 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       refuseReadOnly(p);
       const id = docId(p);
       const doc = await store.get(id);
+      if (p.prototype !== undefined && typeof p.prototype !== "boolean") throw new Error("prototype debe ser booleano");
+      if (p.prototype === true) {
+        if ([p.format, p.ids, p.fullDocument, p.assets, p.layerAttrs].some((v) => v !== undefined)) throw new Error("prototype no se combina con opciones de HTML estático");
+        const start = typeof p.id === "string" ? p.id : p.page !== undefined ? prototypeFrames(doc).find((n) => pageFor(doc, id, p).children.includes(n))?.id : undefined;
+        if (p.page !== undefined && !start) throw new Error("Prototipo: la página no tiene frames raíz visibles");
+        return exportPrototypeHtml(doc, start, await iconResolverFor(doc, prototypeFrames(doc)));
+      }
       if (typeof p.id === "string" && p.id) {
         const node = locate(doc, p.id)?.node;
         return { html: exportHtml(doc, { id: p.id }, undefined, node ? await iconResolverFor(doc, [node]) : undefined) };

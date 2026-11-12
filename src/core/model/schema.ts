@@ -1,3 +1,6 @@
+import { normalizeInteractiveStates } from "./interactiveStates.ts";
+import { MotionSchema, motionProblem } from "./motion.ts";
+import { PrototypeLinksSchema, prototypeSources } from "./prototype.ts";
 import { slideTransitionProblem } from "./slideTransition.ts";
 import { z } from "zod";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
@@ -276,6 +279,11 @@ const variantAxis = z
   .strict();
 const variantSetSchema = z
   .object({
+    states: z.object({
+      hover: noReservedKeys(z.record(propId, axisValue)).optional(),
+      pressed: noReservedKeys(z.record(propId, axisValue)).optional(),
+      focus: noReservedKeys(z.record(propId, axisValue)).optional(),
+    }).strict().optional(),
     axes: z
       .array(variantAxis, { error: "axes: una lista de ejes {id, name, values}" })
       .min(1, `axes: entre 1 y ${MAX_VARIANT_AXES} ejes`)
@@ -283,6 +291,12 @@ const variantSetSchema = z
   })
   .strict()
   .superRefine((def, ctx) => {
+    for (const [state, mapping] of Object.entries(def.states ?? {})) {
+      if (!Object.keys(mapping).length) ctx.addIssue({ code: "custom", path: ["states", state], message: "Un estado necesita al menos un eje" });
+      for (const [id, value] of Object.entries(mapping)) {
+        if (!def.axes.some((a) => a.id === id && a.values.includes(value))) ctx.addIssue({ code: "custom", path: ["states", state, id], message: "Estado: eje o valor inexistente" });
+      }
+    }
     const ids = new Set<string>();
     def.axes.forEach((axis, i) => {
       if (ids.has(axis.id)) ctx.addIssue({ code: "custom", path: ["axes", i, "id"], message: `"${axis.id}" está repetido` });
@@ -425,6 +439,8 @@ export const propsShape = {
   // Sprint 6 · pizarra: nota adhesiva; solo en frames (notePropProblem). Para quitarla, `note: null`.
   note: z.literal(true, { error: "note: solo admite true (para quitarlo usa null)" }),
   // Spec 037: configuración de entrada en diapositivas; nunca un estilo de instancia.
+  motion: MotionSchema,
+  prototype: PrototypeLinksSchema,
   slideTransition: z.object({
     kind: z.enum(["none", "fade", "slide", "smart"], { error: "slideTransition: tipo de transición desconocido" }),
     durationMs: z.number({ error: "slideTransition: la duración debe ser numérica" }).finite().min(80, { error: "slideTransition: mínimo 80 ms" }).max(2000, { error: "slideTransition: máximo 2000 ms" }),
@@ -490,6 +506,8 @@ const {
   note: _note,
   // Las instancias no son diapositivas y una nota no es un estilo.
   speakerNotes: _speakerNotes,
+  motion: _motion,
+  prototype: _prototype,
   slideTransition: _slideTransition,
   ...overridableShape
 } = optionalShape;
@@ -513,6 +531,8 @@ export const NOT_OVERRIDABLE = [
   "note",
   "speakerNotes",
   "slideTransition",
+  "prototype",
+  "motion",
 ] as const;
 type Removed = Exclude<keyof typeof optionalShape, keyof typeof overridableShape>;
 const notOverridableMatches: [Removed] extends [(typeof NOT_OVERRIDABLE)[number]] ? ([(typeof NOT_OVERRIDABLE)[number]] extends [Removed] ? true : false) : false = true;
@@ -935,6 +955,13 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   const typeOf = nodeTypesById(pages);
   const visit = (node: JavNode) => {
     const target = node as unknown as Record<string, unknown>;
+    if (node.variantSet?.states && Array.isArray(node.variantSet.axes)) {
+      const normalized = normalizeInteractiveStates(node.variantSet.states, node.variantSet.axes);
+      if (JSON.stringify(normalized) !== JSON.stringify(node.variantSet.states)) {
+        node.variantSet = { ...node.variantSet, states: normalized };
+        dropped.push(`${node.id}.variantSet.states`);
+      }
+    }
     clean(target, node.id);
     if (node.type === "group") dropKeys(target, disallowedGroupKeys(node), node.id);
     else dropKeys(target, disallowedVectorKeys(node.type, withoutMask(node)), node.id);
@@ -963,6 +990,12 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   for (const page of pages) if (Array.isArray(page.children)) repairSlots(page.children, null, dropped);
   repairComponentModel(pages, dropped);
   repairLibraries(doc, dropped);
+  const prototypeSourceIds = prototypeSources(doc as JavDocument);
+  for (const page of pages) if (Array.isArray(page.children)) walk(page.children, (n) => {
+    if (n.prototype?.length && !prototypeSourceIds.has(n.id)) { delete n.prototype; dropped.push(`${n.id}.prototype`); }
+  });
+  const motionRootIds = new Set(pages.flatMap(p => p.children.filter(n => n.type === "frame" && !n.note).map(n => n.id)));
+  for (const p of pages) walk(p.children, n => { if (n.motion && !motionRootIds.has(n.id)) { delete n.motion; dropped.push(`${n.id}.motion`); } });
   return dropped;
 }
 
@@ -1261,6 +1294,12 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   }
   const cycle = componentCycles(doc.pages)[0];
   if (cycle) throw new JavValidationError(`${where}: ${componentCycleMessage(cycle)}`);
+  const prototypeSourceIds = prototypeSources(doc);
+  for (const page of doc.pages) walk(page.children, (n) => {
+    if (n.prototype?.length && !prototypeSourceIds.has(n.id)) throw new JavValidationError(`${where}.${n.id}.prototype: origen fuera de un frame raíz visible`);
+  });
+  const motionError = motionProblem(doc);
+  if (motionError) throw new JavValidationError(motionError);
   return doc;
 }
 

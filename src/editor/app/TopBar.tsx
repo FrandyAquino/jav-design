@@ -107,6 +107,8 @@ export function TopBar() {
         <span className="text-[13px] font-semibold tracking-tight text-fg">Jav Design</span>
       </div>
       <PanelsToggle />
+      <button className="rounded px-2 py-1 text-xs hover:bg-field" onClick={(e) => { const opener = e.currentTarget; const snapshot = useEditor.getState(); void import("../features/motion/launcher.tsx").then(m => { if (useEditor.getState().doc === snapshot.doc) m.openMotion(opener); }); }}>Motion</button>
+      <button className="rounded px-2 py-1 text-xs hover:bg-field" onClick={(e) => { const opener = e.currentTarget; const snapshot = useEditor.getState(); void import("../features/prototype/launcher.tsx").then((m) => { const now = useEditor.getState(); if (now.doc === snapshot.doc && now.docId === snapshot.docId) m.playPrototype(opener); }); }}>Jugar prototipo</button>
       <div className="mx-1 h-5 w-px bg-line" />
       {isIdeCanvas() ? <span className="max-w-56 truncate text-xs text-fg">{doc?.name}</span> : <DocumentsMenu />}
       <WebImportDialog />

@@ -1,0 +1,141 @@
+/** Isolated Sprint 9 fixtures. Run only through ui-shots --blank-docs; no user documents/providers. */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "./page.ts";
+import type { S8Ctx, S8State } from "./sprint8Present.ts";
+const PLAYER = '[aria-label="Reproducir prototipo"]';
+const ACTIVE = `${PLAYER} [data-active="true"]`;
+export function statesSprint9Prototype(ctx: S8Ctx): Record<string, S8State> {
+  const { rpc, expect, shotAs, notes } = ctx;
+  async function seed(p: Page): Promise<string> {
+    const { id } = await rpc<{ id: string }>("createDocument", { name: "S9 Prototipo aislado", template: "blank" });
+    await rpc("batch", { docId: id, ops: [
+      { op: "insert", node: { id: "proto-a", name: "Inicio", type: "frame", width: 800, height: 600, fill: "#eff6ff", children: [
+        { id: "proto-title", type: "text", x: 40, y: 30, text: "Inicio · clic en fondo para navegar", fontSize: 26 },
+        { id: "proto-open", name: "Abrir overlay", type: "frame", x: 40, y: 140, width: 240, height: 80, fill: "#60a5fa", prototype: [{ trigger: "click", action: "overlay", targetId: "proto-c" }], children: [{ type: "text", text: "Abrir overlay", x: 24, y: 24 }] },
+      ] } },
+      { op: "insert", node: { id: "proto-b", name: "Destino", type: "frame", x: 900, width: 800, height: 600, fill: "#dcfce7", prototype: [{ trigger: "afterDelay", action: "navigate", targetId: "proto-a", delayMs: 1500 }], children: [
+        { id: "proto-hover", type: "frame", x: 40, y: 40, width: 250, height: 120, fill: "#86efac", prototype: [{ trigger: "hover", action: "overlay", targetId: "proto-c" }], children: [{ type: "text", text: "Hover abre overlay", x: 15, y: 40 }] },
+      ] } },
+      { op: "insert", node: { id: "proto-c", name: "Overlay", type: "frame", x: 1800, width: 420, height: 240, fill: "#fef3c7", prototype: [{ trigger: "click", action: "back" }], children: [{ type: "text", text: "Overlay · clic para volver", x: 30, y: 70, fontSize: 22 }] } },
+    ] });
+    await p.reload(); await p.wait(400); await p.eval(ctx.watchOps); return id;
+  }
+  const active = (p: Page, id: string) => p.eval<boolean>(`!!document.querySelector(${JSON.stringify(`${ACTIVE} [data-jav-id="${id}"]`)})`);
+  async function setSelect(p: Page, label: string, value: string) {
+    await p.eval(`(()=>{const e=document.querySelector('select[aria-label="${label}"]');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await p.wait(80);
+  }
+  return {
+    "prototype-draft-conflict": {
+      about: "Un borrador antiguo no sobrescribe un enlace cambiado por otro agente",
+      timeout: 60000,
+      run: async (p) => {
+        const name = "prototype-draft-conflict", id = await seed(p);
+        await p.tab("Diseño"); await p.click('[data-layer-id="proto-open"]'); await p.clickText("Prototipo"); await p.wait(350);
+        await p.clickText("Clic → Overlay");
+        const links = [{ trigger: "hover", action: "navigate", targetId: "proto-b" }];
+        await rpc("setPrototypeLinks", { docId: id, id: "proto-open", links, agent: "Otro agente" });
+        await p.wait(200); await ctx.takeOps(p);
+        await p.clickText("Guardar enlace"); await p.wait(200);
+        const result = await rpc<{ nodes: { links: unknown[] }[] }>("getPrototypeLinks", { docId: id, id: "proto-open" });
+        expect(name, JSON.stringify(result.nodes[0]?.links) === JSON.stringify(links), "conserva el cambio concurrente");
+        expect(name, (await ctx.takeOps(p)).length === 0, "guardar borrador obsoleto no emite ops");
+        expect(name, await p.eval<boolean>(`document.body.textContent.includes('Los enlaces cambiaron mientras editabas') && !!document.querySelector('select[aria-label="Evento del prototipo"]')`), "avisa y conserva el borrador");
+        await shotAs(p, "prototype-draft-conflict");
+      },
+    },
+    "prototype-editor-player": {
+      about: "Crear enlace UI a 320 px, click/hover/delay/overlay/back, teclado, reinicio y cero ops al jugar",
+      timeout: 90000,
+      run: async (p) => {
+        const name = "prototype-editor-player", id = await seed(p);
+        await p.tab("Diseño"); await p.click('[data-layer-id="proto-a"]'); await p.clickText("Prototipo"); await p.wait(350);
+        await p.clickText("Añadir enlace"); await setSelect(p, "Acción del prototipo", "navigate"); await setSelect(p, "Destino del prototipo", "proto-b");
+        await p.eval(`document.querySelector('[role="separator"][aria-label="Ancho del panel derecho"]').focus()`);
+        await p.key("Home", "Home", 36); await p.wait(120);
+        await p.eval(`document.querySelector('select[aria-label="Destino del prototipo"]').scrollIntoView({block:'center'})`);
+        expect(name, await p.eval<boolean>(`(()=>{const a=document.querySelector('select[aria-label="Destino del prototipo"]'),panel=document.querySelector('aside[aria-label="Panel derecho"]');return !!a&&Math.round(panel.getBoundingClientRect().width)===320&&a.getBoundingClientRect().right<=panel.getBoundingClientRect().right;})()`), "selector cabe dentro del panel");
+        await shotAs(p, "prototype-inspector-draft");
+        await p.clickText("Guardar enlace"); await p.wait(350);
+        const read = await rpc<{ nodes: { links: { targetId: string }[] }[] }>("getPrototypeLinks", { docId: id, id: "proto-a" });
+        expect(name, read.nodes[0]?.links[0]?.targetId === "proto-b", "UI confirma enlace real por WS/batch");
+        await ctx.takeOps(p);
+        const before = JSON.stringify(await rpc("getNodes", { docId: id, ids: ["proto-a", "proto-b", "proto-c"], depth: 8 }));
+        await p.clickText("Jugar prototipo"); await p.wait(400);
+        expect(name, await active(p, "proto-a"), "inicio desde seleccionado");
+        await p.click(`${ACTIVE} [data-jav-id="proto-open"]`); await p.wait(100);
+        expect(name, await active(p, "proto-c"), "hijo click prevalece; overlay activo"); await shotAs(p, "prototype-overlay");
+        await p.key("Enter", "Enter", 13); await p.wait(100);
+        expect(name, await active(p, "proto-a"), "hotspot por teclado vuelve al estado previo");
+        await p.click(`${ACTIVE} [data-jav-id="proto-a"]`); await p.wait(100);
+        expect(name, await active(p, "proto-b"), "navigate por clic");
+        await p.hover(`${ACTIVE} [data-jav-id="proto-hover"]`); await p.wait(100);
+        expect(name, await active(p, "proto-c"), "entrada hover abre overlay");
+        await p.wait(1700); expect(name, await active(p, "proto-c"), "delay de base inactiva cancelado");
+        await p.clickText("Reiniciar"); await p.move(2, 2); await p.wait(100);
+        await p.click(`${ACTIVE} [data-jav-id="proto-a"]`); await p.move(2, 2); await p.wait(1700);
+        expect(name, await active(p, "proto-a"), "delay navega tras entrada");
+        await p.clickText("Salir");
+        expect(name, (await ctx.takeOps(p)).length === 0, "reproducción no emite ops");
+        expect(name, before === JSON.stringify(await rpc("getNodes", { docId: id, ids: ["proto-a", "proto-b", "proto-c"], depth: 8 })), "documento sin mutaciones");
+        notes[name] = "Fixture temporal; fullscreen y aceptación independiente quedan al padre.";
+      },
+    },
+    "prototype-invalidation": {
+      about: "Cambio de revisión/documento cancela sesión/timers; rechazo fullscreen simulado y foco/cámara/selección conservados",
+      timeout: 60000,
+      run: async (p) => {
+        const name = "prototype-invalidation", id = await seed(p);
+        await rpc("setPrototypeLinks", { docId: id, id: "proto-a", links: [{ trigger: "click", action: "navigate", targetId: "proto-b" }] });
+        await p.wait(200); await ctx.takeOps(p);
+        const camera = await p.eval<string>(`document.querySelector('[data-jav-world]').style.transform`);
+        const selection = JSON.stringify((await rpc<{ selection: string[] }>("getState", { docId: id })).selection);
+        await p.clickText("Jugar prototipo"); await p.wait(250);
+        await p.eval(`document.querySelector(${JSON.stringify(PLAYER)}).requestFullscreen=()=>Promise.reject(new Error('fixture: fullscreen denied'))`);
+        await p.clickText("Pantalla completa"); await p.wait(100);
+        expect(name, await p.eval<boolean>(`document.querySelector(${JSON.stringify(PLAYER)})?.textContent.includes('Pantalla completa no disponible')`), "rechazo fullscreen mantiene reproductor y aviso/reintento");
+        await shotAs(p, "prototype-fullscreen-rejection-simulated");
+        await p.clickText("Salir");
+        expect(name, await p.eval<boolean>(`document.activeElement?.textContent==='Jugar prototipo'`), "restaura foco");
+        expect(name, camera === await p.eval<string>(`document.querySelector('[data-jav-world]').style.transform`), "cámara conservada");
+        expect(name, selection === JSON.stringify((await rpc<{ selection: string[] }>("getState", { docId: id })).selection), "selección conservada");
+        await p.clickText("Jugar prototipo"); await p.wait(200);
+        await p.click(`${ACTIVE} [data-jav-id="proto-a"]`); await p.move(2, 2);
+        await rpc("batch", { docId: id, ops: [{ op: "update", id: "proto-title", props: { text: "Revisión nueva" } }] });
+        await p.wait(1700);
+        expect(name, !await p.eval<boolean>(`!!document.querySelector(${JSON.stringify(PLAYER)})`), "revisión cierra sesión y timer pendiente");
+        await p.clickText("Jugar prototipo"); await p.wait(200);
+        await rpc("createDocument", { name: "S9 Otro documento aislado", template: "blank" }); await p.wait(250);
+        expect(name, !await p.eval<boolean>(`!!document.querySelector(${JSON.stringify(PLAYER)})`), "cambio de documento cierra sesión");
+        expect(name, (await ctx.takeOps(p)).length === 0, "reproducir/cerrar/invalidate no envía ops");
+        notes[name] = "Rechazo de fullscreen SIMULADO por función del fixture; no acredita fullscreen nativo.";
+      },
+    },
+    "prototype-html-offline": {
+      about: "HTML generado sin conexión al servidor: click/overlay/back/restart/delay; sin API ni mutaciones",
+      timeout: 60000,
+      run: async (p) => {
+        const name = "prototype-html-offline", id = await seed(p);
+        await rpc("setPrototypeLinks", { docId: id, id: "proto-a", links: [{ trigger: "click", action: "navigate", targetId: "proto-b" }] });
+        const { html, warnings } = await rpc<{ html: string; warnings: string[] }>("exportHtml", { docId: id, id: "proto-a", prototype: true });
+        writeFileSync(join(ctx.out, "prototype-export.html"), html);
+        await p.send("Network.enable", {});
+        await p.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+        await p.send("Page.navigate", { url: `data:text/html;base64,${Buffer.from(html).toString("base64")}` }); await p.wait(400);
+        expect(name, await p.eval<boolean>(`!!document.querySelector('#stage [data-jav-id="proto-a"]')`), "HTML abre sin Jav");
+        await p.click('#stage [data-jav-id="proto-open"]'); await p.wait(100);
+        expect(name, await p.eval<boolean>(`document.querySelectorAll('#stage .prototype-layer').length===2`), "overlay conserva base");
+        await p.key("Enter", "Enter", 13); await p.wait(100);
+        expect(name, await p.eval<boolean>(`document.querySelectorAll('#stage .prototype-layer').length===1`), "back por teclado");
+        await p.click('#stage [data-jav-id="proto-a"]'); await p.move(2, 2); await p.wait(1700);
+        expect(name, await p.eval<boolean>(`!!document.querySelector('#stage [data-jav-id="proto-a"]')`), "delay funciona offline");
+        await shotAs(p, name); notes[name] = warnings.join(" ");
+      },
+      after: async (p) => {
+        await p.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await p.send("Page.navigate", { url: `http://localhost:${ctx.port}` }); await p.wait(500);
+      },
+    },
+  };
+}

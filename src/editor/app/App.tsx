@@ -1,3 +1,5 @@
+import { configureMotionRenderer } from "../services/motionRenderer.ts";
+configureMotionRenderer(async (host, signal) => { const m = await import("../features/motion/captureRenderer.tsx"); signal.throwIfAborted(); return m.mountMotionRenderer(host, signal); });
 import { WifiOff, X } from "lucide-react";
 import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from "react";
 import { Canvas } from "../features/canvas/Canvas.tsx";

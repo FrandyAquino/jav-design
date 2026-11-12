@@ -53,7 +53,7 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
     const cancel = () => { if (!res.writableEnded) controller.abort(); };
     res.once("close", cancel);
     try {
-      const result = await handler(method === "exportPresentation" ? { ...params, [PPTX_ABORT]: controller.signal } : params);
+      const result = await handler((method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal } : params);
       onRpc?.(method, params, result);
       return json(res, 200, { ok: true, result });
     } catch (err) {

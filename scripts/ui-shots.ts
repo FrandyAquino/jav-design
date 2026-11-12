@@ -1,3 +1,6 @@
+import { statesSprint9States } from "./shots/sprint9States.ts";
+import { statesSprint9Motion } from "./shots/sprint9Motion.ts";
+import { statesSprint9Prototype } from "./shots/sprint9Prototype.ts";
 import type { Page } from "./shots/page.ts";
 import { assertSafePorts } from "./safePorts.ts";
 import { WB_KEEP_FOCUS, statesSprint6Whiteboard } from "./shots/sprint6Whiteboard.ts";
@@ -14673,6 +14676,10 @@ Object.assign(
 // Sprint 8 · Presentar: menú, notas, vista del presentador, ventana del público, teclas, cámara y tinta (scripts/shots/sprint8Present.ts).
 Object.assign(STATES, statesSprint8Present({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 
+Object.assign(STATES, statesSprint9States({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+Object.assign(STATES, statesSprint9Motion({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+Object.assign(STATES, statesSprint9Prototype({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
 const wanted = [...requested.filter((s) => !LAST.includes(s)), ...LAST.filter((s) => requested.includes(s))];
@@ -14942,7 +14949,7 @@ if (requested.includes("assets-agent")) {
 children.push(
   spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, JAV_PRIVATE_DIR: join(tmp, "private"), ...env025, ...env034 },
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, JAV_PRIVATE_DIR: join(tmp, "private"), JAV_INSTANCE_ID: `shots-${process.pid}`, JAV_MODELS_DIR: join(tmp, "models"), ...env025, ...env034 },
     stdio: "ignore",
     detached: true, // grupo propio: tsx lanza a node como hijo y hay que matar a los dos
   }),
@@ -14954,7 +14961,7 @@ ctx034.restart = async (extra) => {
   await until(async () => !(await fetch(`http://127.0.0.1:${PORT}/api/health`).then((r) => r.ok, () => false)), 10_000, "que se pare el servidor aislado");
   children[0] = spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], {
     cwd: ROOT,
-    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, JAV_PRIVATE_DIR: join(tmp, "private"), ...env025, ...extra },
+    env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH ?? ""}`, JAV_PORT: String(PORT), JAV_DOCS_DIR: docs, JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: fontsCache, JAV_SKILLS_DIR: skillsDir, JAV_PRIVATE_DIR: join(tmp, "private"), JAV_INSTANCE_ID: `shots-${process.pid}`, JAV_MODELS_DIR: join(tmp, "models"), ...env025, ...extra },
     stdio: "ignore",
     detached: true,
   });
@@ -14979,13 +14986,19 @@ ctx034.restart = async (extra) => {
   if (!hb.ok || hb.attachment?.id !== HEAVY_ID) throw new Error(`subida del adjunto pesado (${HEAVY_PNG.length} B): ${heavy.status} ${hb.error ?? hb.attachment?.id}`);
 }
 
-// 2. Chrome headless.
+// 2. Chrome headless. Conserva diagnósticos de inicio aunque no se pueda tomar ninguna captura.
+mkdirSync(OUT, { recursive: true });
 if (!existsSync(CHROME)) throw new Error(`no encontré Chrome en ${CHROME}; usa CHROME_PATH`);
 children.push(
   spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${join(tmp, "chrome")}`, `--window-size=${WIDTH},${HEIGHT}`, `http://localhost:${PORT}/`], {
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "pipe"],
   }),
 );
+let chromeStartupLog = "";
+children.at(-1)!.stderr?.on("data", (chunk: Buffer) => {
+  chromeStartupLog += chunk.toString();
+  writeFileSync(join(OUT, "chrome-startup.log"), chromeStartupLog);
+});
 let target: { webSocketDebuggerUrl: string } | undefined;
 await until(
   async () => {

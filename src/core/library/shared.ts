@@ -41,6 +41,7 @@ export interface UnitClosure { roots: JavNode[]; ids: Set<string>; variables: st
 export const ID_FIELDS: readonly string[] = [
   "id",
   "ref",
+  "prototype[].targetId (solo destinos internos)",
   "overrides (claves, cada segmento a/b)",
   "overrides.*.ref",
   "slotOf",
@@ -429,6 +430,11 @@ export function prefixIds(node: JavNode, prefix: string, ids: ReadonlySet<string
   const visit = (raw: JavNode): JavNode => {
     const n = structuredCloneProps(raw);
     n.id = map(n.id) as string;
+    if (n.motion) n.motion = { ...n.motion, tracks: n.motion.tracks.filter(t => ids.has(t.nodeId)).map(t => ({ ...t, nodeId: map(t.nodeId) as string })) };
+    if (n.prototype) {
+      n.prototype = n.prototype.flatMap((l) => l.action === "back" ? [l] : ids.has(l.targetId!) ? [{ ...l, targetId: map(l.targetId) as string }] : []);
+      if (!n.prototype.length) delete n.prototype;
+    }
     if (n.ref !== undefined) n.ref = map(n.ref) as string;
     if (n.slotOf !== undefined) n.slotOf = map(n.slotOf) as string;
     const overrides = ownRecord(n.overrides);

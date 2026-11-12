@@ -78,7 +78,7 @@ export class EditorHub {
         const done = (value: unknown) => { signal?.removeEventListener("abort", cancel); resolve(value); };
         const timer = setTimeout(() => {
           this.pending.delete(reqId);
-          if ((type === "screenshot" || type === "pptx:scene") && target.readyState === target.OPEN) target.send(JSON.stringify({ type: "screenshot:cancel", reqId }));
+          if ((type === "screenshot" || type === "pptx:scene" || type === "motion:export") && target.readyState === target.OPEN) target.send(JSON.stringify({ type: "screenshot:cancel", reqId }));
           fail(new Error(`el editor no respondió a "${type}" a tiempo`));
         }, timeoutMs);
         this.pending.set(reqId, { target, resolve: done, reject: fail, timer });

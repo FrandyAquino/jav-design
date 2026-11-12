@@ -41,6 +41,7 @@ type ServerMessage =
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
   | { type: "screenshot"; reqId: number; docId?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown }
+  | ({ type: "motion:export"; reqId: number } & import("../../core/export/motion.ts").MotionExportRequest)
   | { type: "pptx:scene"; reqId: number; docId: string; pageId: string; revision: string; documentHash: string }
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
   | { type: "agent:thread"; thread: ChatThread }
@@ -1226,6 +1227,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "screenshot:cancel":
       captureControllers.get(msg.reqId)?.abort();
       return;
+    case "motion:export":
     case "pptx:scene":
     case "screenshot": {
       if (pendingCaptures >= MAX_PENDING_CAPTURES) {

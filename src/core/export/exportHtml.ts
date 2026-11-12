@@ -441,3 +441,11 @@ export function externalizeImages(doc: JavDocument): { doc: JavDocument; files: 
   if (!byData.size) return { doc, files: [] };
   return { doc: { ...doc, variables, pages }, files: [...byData.values()] };
 }
+
+/** Prototype rendering shares exactly the static renderer, fonts and icon policy. */
+export function prototypeFrameHtml(doc: JavDocument, node: JavNode, icons?: IconResolver): { body: string; head: string } {
+  const use = iconUse(icons), placed = { ...node, x: 0, y: 0 }, modes = defaultModes(doc);
+  const body = render(doc, placed, "root", "", modes, false, "ids", use);
+  assertIconGlyphs(use);
+  return { body, head: withIconHead(fontHead(doc, [{ node: placed, modes }]), use) };
+}

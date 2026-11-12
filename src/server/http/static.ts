@@ -23,6 +23,7 @@ export function securityHeaders(res: ServerResponse, host: string, frameAncestor
     // `'wasm-unsafe-eval'` (spec 034 · D9, R6): solo deja compilar WebAssembly (de 'self'); nunca `eval` de JS.
     "default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: http: https:",
+    "media-src blob:",
     // Sin Google aquí a propósito (spec 011 · D4): sus fuentes llegan por /api/fonts/… (proxy local con caché),
     // así funcionan sin red, html-to-image las puede incrustar en capturas y el navegador no habla con terceros.
     // Las fuentes propias del documento van en `data:`.

@@ -14,7 +14,6 @@ import { commitSize, setAbsolute } from "../../state/constraintActions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { enterPathEdit } from "../../state/vectorActions.ts";
 import { cropProblem, enterCrop, removeCrop } from "../../state/cropActions.ts";
-import { AgentChat } from "../agent/AgentChat.tsx";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
 import { AppearanceSection } from "./AppearanceSection.tsx";
@@ -45,6 +44,9 @@ import { VariantsSection } from "./VariantsSection.tsx";
 import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
+const AgentChat = lazy(() => import("../agent/AgentChat.tsx").then((m) => ({ default: m.AgentChat })));
+const InteractiveStatesSection = lazy(() => import("./InteractiveStatesSection.tsx"));
+const PrototypeSection = lazy(() => import("../prototype/PrototypeSection.tsx"));
 const TextSection = lazy(() => import("./TextSection.tsx"));
 // Diferida: «Código» arrastra los exportadores de core/export, que solo hacen falta al abrir la pestaña.
 const CodePanel = lazy(() => import("../code/CodePanel.tsx"));
@@ -83,7 +85,7 @@ export function Inspector() {
       </div>
       {tab === "agent" ? (
         <div className="min-h-0 flex-1">
-          <AgentChat />
+          <Suspense fallback={null}><AgentChat /></Suspense>
         </div>
       ) : tab === "code" ? (
         <div className="min-h-0 flex-1">
@@ -208,6 +210,7 @@ function IconFields({ id, node }: { id: string; node: JavNode }) {
 }
 
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
+  const [prototypeOpen, setPrototypeOpen] = useState(false);
   const doc = useEditor((s) => s.doc)!;
   const located = locate(doc, id);
   const source = located?.node;
@@ -253,6 +256,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {themable && <ThemeSection id={id} theme={source ? source.theme : node.theme} />}
       <SlotSection id={id} />
       <VariantsSection id={id} />
+      {!insideInstance && (source?.variantSet || source?.reusable || source?.type === "instance") && <Suspense fallback={null}><InteractiveStatesSection id={id} /></Suspense>}
       <ComponentPropsSection id={id} />
 
       <Section title="Posición y tamaño">
@@ -359,6 +363,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         </Section>
       )}
 
+      {source && !insideInstance && <><button className="w-full border-t border-line p-3 text-left text-xs" aria-expanded={prototypeOpen} onClick={() => setPrototypeOpen(!prototypeOpen)}>Prototipo</button>{prototypeOpen && <Suspense fallback={null}><PrototypeSection id={id} /></Suspense>}</>}
       {source && !insideInstance && <ExportSection id={id} node={source} />}
     </div>
   );

@@ -1,3 +1,9 @@
+import { remapMotion } from "../model/motion.ts";
+import { remapPrototype } from "../model/prototype.ts";
+import { cloneDocumentData } from "../model/clone.ts";
+import { interactiveComponentIds } from "../model/interactiveStates.ts";
+import { newId } from "../model/id.ts";
+import { collectIds } from "../model/tree.ts";
 import type { Op } from "./ops.ts";
 import { expandInstance, findResolved } from "../render/resolve.ts";
 import { parentLayoutOf } from "../render/style.ts";
@@ -37,11 +43,12 @@ export interface ClipboardPayload {
   libraryRefs?: Record<string, { lib: string; id: string }>;
 }
 
-/** Copia sin ids (se regeneran al insertar). Un componente pegado deja de ser componente. */
-export function withoutIds(node: JavNode): Record<string, unknown> {
+/** Copia sin ids (se regeneran al insertar). Solo conserva componentes de conjuntos con estados. */
+export function withoutIds(node: JavNode, keepReusable = false): Record<string, unknown> {
   const { id: _id, children, reusable: _reusable, ...rest } = node;
   const out: Record<string, unknown> = { ...rest };
-  if (children) out.children = children.map(withoutIds);
+  if (keepReusable && _reusable) out.reusable = true;
+  if (children) out.children = children.map(c => withoutIds(c, !!node.variantSet?.states));
   return out;
 }
 
@@ -79,12 +86,21 @@ export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: 
   const parent = slotRef ? (findResolved(doc, parentId!) ?? slotRef.inst) : parentId ? locate(doc, parentId)?.node : null;
   if (parentId && !slotRef && parent?.type !== "frame" && parent?.type !== "group") throw new Error("solo se puede pegar dentro de un frame o un grupo");
   const free = !parent || (parent.layout ?? "none") === "none";
-  return payload.nodes.map((n): Op => {
-    const node = withoutIds(n);
+  const copies = cloneDocumentData(payload.nodes), ids = new Map<string, string>(), taken = collectIds(doc);
+  let hasReferences = false;
+  walk(copies, (n) => { if (n.prototype?.length || n.motion) hasReferences = true; });
+  if (hasReferences) {
+    const keep = interactiveComponentIds(copies);
+    walk(copies, (n) => { const old = n.id; n.id = newId(taken); ids.set(old, n.id); if (!keep.has(old)) delete n.reusable; });
+    remapPrototype(copies, ids);
+  remapMotion(copies, ids);
+  }
+  return copies.map((n, i): Op => {
+    const node = hasReferences ? n as unknown as Record<string, unknown> : withoutIds(n);
     // El slot lo decide el destino (spec 030): copiado de un slot y pegado en otro sitio no arrastra el suyo.
     delete node.slotOf;
     if (free) {
-      const b = payload.bounds[n.id]?.inner ?? payload.bounds[n.id];
+      const b = payload.bounds[payload.nodes[i]!.id]?.inner ?? payload.bounds[payload.nodes[i]!.id];
       node.x = Math.round((n.x ?? b?.x ?? 0) + offset);
       node.y = Math.round((n.y ?? b?.y ?? 0) + offset);
     } else {
