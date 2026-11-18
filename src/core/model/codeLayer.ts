@@ -75,7 +75,7 @@ export type CodeLayer = z.infer<typeof CodeLayerSchema>;
 /** Eligible roots only; configuration is inert until an explicit execution request. */
 export function codeLayerRoots(doc: JavDocument): JavNode[] {
   return doc.pages.flatMap(page => page.library ? [] : page.children.filter(node =>
-    node.type === "frame" && node.visible !== false && !node.note && !node.reusable && !node.variantSet,
+    node.type === "frame" && node.visible !== false && !node.note && !node.reusable && !node.variantSet && !node.chart,
   ));
 }
 

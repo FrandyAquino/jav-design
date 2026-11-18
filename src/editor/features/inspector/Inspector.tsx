@@ -54,6 +54,8 @@ const PrototypeSection = lazy(() => import("../prototype/PrototypeSection.tsx"))
 const TextSection = lazy(() => import("./TextSection.tsx"));
 // Diferida: «Código» arrastra los exportadores de core/export, que solo hacen falta al abrir la pestaña.
 const CodePanel = lazy(() => import("../code/CodePanel.tsx"));
+const PathTextSection = lazy(() => import("../drawing/PathTextSection.tsx"));
+const DataSection = lazy(() => import("../data/DataSection.tsx"));
 const DevPanel = lazy(() => import('../handoff/DevPanel.tsx'));
 
 export function Inspector() {
@@ -249,7 +251,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   return (
     <div>
       <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>
-      <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>
+      {!node.chart && <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>}
       <Section
         title={NODE_TYPE_LABEL[source?.type ?? node.type] ?? node.type}
         action={<CopyIdButton key={id} id={id} />}
@@ -263,6 +265,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         {insideNote && <p className="text-[11px] leading-snug text-muted">{insideNote}</p>}
       </Section>
 
+      {(node.table || node.chart) && <Suspense fallback={null}><DataSection id={id} /></Suspense>}
       <InstanceSection id={id} />
       {themable && <ThemeSection id={id} theme={source ? source.theme : node.theme} />}
       <SlotSection id={id} />
@@ -307,11 +310,12 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
 
       <MaskSection id={id} node={node} />
 
+      {node.type === "path" && <Suspense fallback={null}><PathTextSection node={node} /></Suspense>}
       {vector && <VectorSection id={id} node={node} onEditPoints={() => enterPathEdit(id)} />}
 
       {source && showConstraints(doc, id) && <ConstraintsSection id={id} node={source} />}
 
-      {isFrame && <AutoLayoutSection id={id} node={node} />}
+      {isFrame && !node.chart && <AutoLayoutSection id={id} node={node} />}
 
       {/* Sprint 6 · B: no va en overrides, así que solo en frames propios (no dentro de una instancia). */}
       {isFrame && !insideInstance && <LayoutGridSection id={id} grid={node.layoutGrid} readOnly={false} />}

@@ -80,6 +80,8 @@ export async function capturePptxScene(request: PptxSceneRequest, signal: AbortS
           let left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom;
           let pad = 0;
           for (const child of [el, ...el.querySelectorAll<HTMLElement>("*")]) {
+            // defs no pinta: su caja (0,0) no pertenece a la escena montada fuera de pantalla.
+            if (child.closest("defs")) continue;
             const box = child.getBoundingClientRect();
             const cs = getComputedStyle(child);
             if (cs.display === "none" || cs.visibility === "hidden") continue;
@@ -135,7 +137,7 @@ export async function capturePptxScene(request: PptxSceneRequest, signal: AbortS
           });
           const unevenRadius = kind !== "ellipse" && [cs.borderTopRightRadius, cs.borderBottomLeftRadius, cs.borderBottomRightRadius].some((v) => v !== cs.borderTopLeftRadius);
           const dependent = children.some(readsOutside);
-          const unsupported = !simpleMatrix || !["text", "frame", "group", "rect", "ellipse"].includes(kind ?? "") || cs.filter !== "none" || cs.backdropFilter !== "none" || cs.mixBlendMode !== "normal" || cs.clipPath !== "none" || cs.maskImage !== "none" || cs.boxShadow !== "none" || cs.outlineStyle !== "none" || cs.backgroundImage !== "none" || el.querySelector(":scope > [data-jav-paint]") || overflowing || unevenRadius || dependent || (!fill && !transparent(cs.backgroundColor)) || (children.length > 0 && Number(cs.opacity) < 1) || (border > 0 && (!stroke || [cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].some((v) => parseFloat(v) !== border)));
+          const unsupported = el.hasAttribute("data-jav-data") || !simpleMatrix || !["text", "frame", "group", "rect", "ellipse"].includes(kind ?? "") || cs.filter !== "none" || cs.backdropFilter !== "none" || cs.mixBlendMode !== "normal" || cs.clipPath !== "none" || cs.maskImage !== "none" || cs.boxShadow !== "none" || cs.outlineStyle !== "none" || cs.backgroundImage !== "none" || el.querySelector(":scope > [data-jav-paint]") || overflowing || unevenRadius || dependent || (!fill && !transparent(cs.backgroundColor)) || (children.length > 0 && Number(cs.opacity) < 1) || (border > 0 && (!stroke || [cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].some((v) => parseFloat(v) !== border)));
           if (unsupported) { await raster(el, name); return; }
           const opacity = inheritedOpacity * Number(cs.opacity);
           const width = parseFloat(cs.width) + (cs.boxSizing === "border-box" ? 0 : parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + border * 2);

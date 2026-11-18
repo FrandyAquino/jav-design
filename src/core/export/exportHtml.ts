@@ -1,3 +1,7 @@
+import { tableMarkup } from "./table.ts";
+import { pathTextHtml } from "./pathText.ts";
+import { projectChart, chartSvg } from "../render/chart.ts";
+import { projectTable } from "../render/table.ts";
 import { prepareResponsiveExport, responsiveClass, responsiveStyleTag } from "./responsive.ts";
 import { isVector } from "../model/vector.ts";
 import { blendOf } from "../render/cssPrimitives.ts";
@@ -126,7 +130,8 @@ const withIconHead = (head: string, use: IconUse) => [iconAttribution(use.used),
  * (un `<a>` dentro de otro no es HTML válido, así que el interior se exporta sin enlace).
  */
 function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes, inLink = false, layers = NO_LAYER_ATTRS, icons: IconUse = iconUse(), responsiveExport?: ReturnType<typeof prepareResponsiveExport>): string {
-  const concrete = node.type === "instance" ? expandInstance(doc, node) : node;
+  const source = node.type === "instance" ? expandInstance(doc, node) : node;
+  const concrete = source ? projectChart(projectTable(source)) : null;
   if (!concrete) return `${indent}<!-- instancia sin componente: ${escapeHtml(node.id)} -->`;
   const css = nodeStyle(doc, concrete, parentLayout, modes);
   // Grupo de máscara de imagen (spec 023 · D8): también con prefijo para navegadores sin `mask-*`.
@@ -167,7 +172,7 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   }
   if (isVector(concrete)) {
     const v = vectorRender(doc, concrete, modes);
-    const inner = v ? vectorHtml(v, indent + "  ") : "";
+    const inner = v ? vectorHtml(v, indent + "  ", `jav-path-${encodeURIComponent(concrete.id)}`) : "";
     return inner ? `${indent}${open}\n${inner}\n${indent}</${tag}>` : `${indent}${open}</${tag}>`;
   }
   // Modo capas (spec 012, D3): un `div` por capa de relleno, de abajo arriba, antes que los hijos. `z-index:-1` (viene de `fillCss`)
@@ -176,6 +181,8 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   const paintLayers = responsiveLayerCount ? Array.from({length:responsiveLayerCount},(_,i)=>`${indent}  <div aria-hidden="true" class="${responsiveClass(concrete.id+'#paint'+i)}"></div>`) : (nodeLayers(doc, concrete, parentLayout, modes) ?? []).map(
     (l) => `${indent}  <div aria-hidden="true" style="${escapeHtml(cssText(l))}"></div>`,
   );
+  if (source?.chart) return `${omitted}${indent}${open}${paintLayers.join("")}${chartSvg(source)}</${tag}>`;
+  if (source?.type === "table" && source.table) return `${omitted}${indent}${open}${paintLayers.join("")}${tableMarkup(doc, source, own)}</${tag}>`;
   const children = [
     ...paintLayers,
     ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null, layers, icons, responsiveExport)),
@@ -187,7 +194,7 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
  * Interior de un vector (spec 020 · D3): `div` del relleno (o una por capa) con `clip-path: path(…)` y un `<svg>`
  * con los bordes (de abajo arriba) y los remates. Los `d` salen de `pathD`; todo atributo pasa por `escapeHtml`.
  */
-function vectorHtml(v: VectorRender, indent: string): string {
+function vectorHtml(v: VectorRender, indent: string, id: string): string {
   const lines = (v.layers ?? (v.fill ? [v.fill] : [])).map((l) => `${indent}<div aria-hidden="true" style="${escapeHtml(cssText(l))}"></div>`);
   const attr = (name: string, value: string | number) => ` ${name}="${escapeHtml(String(value))}"`;
   const paths = [
@@ -204,6 +211,7 @@ function vectorHtml(v: VectorRender, indent: string): string {
           `${a.cap !== "butt" ? attr("stroke-linecap", a.cap) : ""}${a.join !== "miter" ? attr("stroke-linejoin", a.join) : ""}/>`,
     ),
   ];
+  if (v.text) paths.push(pathTextHtml(v, id));
   if (paths.length) {
     const w = num(v.svgWidth), h = num(v.svgHeight);
     lines.push(

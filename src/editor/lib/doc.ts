@@ -35,6 +35,7 @@ export const NODE_TYPE_LABEL: Record<JavNode["type"], string> = {
   rect: "Rectángulo",
   ellipse: "Elipse",
   text: "Texto",
+  table: "Tabla",
   image: "Imagen",
   icon: "Icono",
   instance: "Instancia",

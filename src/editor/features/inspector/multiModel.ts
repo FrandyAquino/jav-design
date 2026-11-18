@@ -64,6 +64,7 @@ export const placeholderOf = (v: Shared<unknown>, fallback?: string): string | u
 
 // Todos los tipos (el compilador avisa si falta uno nuevo): nunca sale el tipo crudo en inglés.
 const SINGULAR: Readonly<Record<JavNode["type"], string>> = {
+  table: "tabla",
   rect: "rectángulo",
   ellipse: "elipse",
   text: "texto",
@@ -77,6 +78,7 @@ const SINGULAR: Readonly<Record<JavNode["type"], string>> = {
   star: "estrella",
 };
 const PLURAL: Readonly<Record<JavNode["type"], string>> = {
+  table: "tablas",
   rect: "rectángulos",
   ellipse: "elipses",
   text: "textos",

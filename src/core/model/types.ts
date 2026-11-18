@@ -7,7 +7,7 @@ export type NumValue = number | string;
 /** Spec 033 · familias de iconos. */
 export type IconSetId = "lucide" | "material" | "phosphor";
 
-export type NodeType = "frame" | "group" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance" | "path" | "polygon" | "star";
+export type NodeType = "table" | "frame" | "group" | "rect" | "ellipse" | "text" | "image" | "icon" | "instance" | "path" | "polygon" | "star";
 
 /** Punto de un subtrayecto, en las coordenadas de `viewBox`. Manejadores relativos al punto. */
 export interface PathPoint {
@@ -134,6 +134,9 @@ export interface PaintProps {
 }
 
 export interface NodeProps {
+  pathText?: { text: string; size: number; font: string; color: string; offset: number };
+  chart?: import("./chart.ts").ChartData;
+  table?: import("./table.ts").TableData;
   responsive?: { enabled: true };
   breakpoints?: import("./responsiveProps.ts").BreakpointPatches;
   name?: string;

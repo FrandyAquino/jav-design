@@ -1,3 +1,4 @@
+import { useDrawing } from "../../state/drawing.ts";
 import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
 import { Bot, Check, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, PenTool, Pentagon, Pointer, Scaling, ScanEye, Slash, Square, Star, StickyNote, Type, ZoomIn } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
@@ -37,7 +38,7 @@ const SHAPES: { id: ShapeTool; icon: typeof Square; label: string; key?: string 
   { id: "star", icon: Star, label: "Estrella" },
 ];
 
-const BUTTON = "grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none";
+const BUTTON = "grid shrink-0 size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none";
 
 function ToolButton({ def }: { def: ToolDef }) {
   const tool = useEditor((s) => s.tool);
@@ -154,11 +155,15 @@ export function Toolbar() {
 
   return (
     <div className="@container pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-      <div data-jav-ignore="" data-jav-board={board ? "" : undefined} role="group" aria-label={board ? "Herramientas de pizarra" : "Herramientas"} className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
+      <div onClickCapture={e => { const label = (e.target as Element).closest("button")?.getAttribute("aria-label"); if (label !== "Lápiz" && label !== "Pincel") useDrawing.getState().setMode(null); }} data-jav-ignore="" data-jav-board={board ? "" : undefined} role="group" aria-label={board ? "Herramientas de pizarra" : "Herramientas"} className="pointer-events-auto flex max-w-[calc(100%-16px)] items-center gap-0.5 overflow-x-auto [&>*]:shrink-0 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
         {BEFORE_SHAPES.map((t) => (
           <ToolButton key={t.id} def={t} />
         ))}
         <ShapesButton />
+        <button className={BUTTON} aria-label="Lápiz" data-tip="Lápiz" onClick={() => { useDrawing.getState().setMode("pencil"); }}>✎</button>
+        <button className={BUTTON} aria-label="Pincel" data-tip="Pincel" onClick={() => { useDrawing.getState().setMode("brush"); }}>〰</button>
+        <button className={BUTTON} aria-label="Insertar tabla" data-tip="Insertar tabla" onClick={() => { void import("../data/insertData.ts").then(m => m.insertData("table")); }}>▦</button>
+        <button className={BUTTON} aria-label="Insertar gráfico" data-tip="Insertar gráfico" onClick={() => { void import("../data/insertData.ts").then(m => m.insertData("chart")); }}>▥</button>
         {after.map((t) => (
           <Fragment key={t.id}>
             <ToolButton def={t} />

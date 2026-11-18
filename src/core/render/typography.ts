@@ -116,13 +116,16 @@ export function usedFonts(doc: JavDocument, rootIds?: readonly string[]): Map<st
       if (expanded) visit(expanded, inherited, depth + 1);
       return;
     }
-    if (node.type === "text") {
+    if (node.chart) visit({ id: node.id, type: "text", visible: node.visible, fontFamily: "Inter", fontWeight: 400 }, inherited, depth);
+    if (node.pathText) visit({ ...node, type: "text", pathText: undefined, fontFamily: node.pathText.font }, inherited, depth);
+    if (node.type === "text" || node.type === "table") {
       const family = safeFont(doc, node.fontFamily, modes);
       const weight = Math.round(resolveNumber(doc, node.fontWeight, 400, modes));
       const key = [...out.keys()].find((k) => sameFamily(k, family)) ?? family;
       const entry = out.get(key) ?? { weights: new Set<number>(), italic: false };
       if (Number.isFinite(weight) && weight >= 1 && weight <= 1000) entry.weights.add(weight);
       if (node.fontStyle === "italic") entry.italic = true;
+      if (node.table?.header) entry.weights.add(600);
       out.set(key, entry);
     }
     node.children?.forEach((c) => visit(c, modes, depth));

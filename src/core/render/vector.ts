@@ -27,7 +27,7 @@ import type { FillRule, JavDocument, JavNode, PaintProps, PathPoint, StrokeCap, 
 import { blurPx, fillCss, type ColorFormat } from "./paint.ts";
 import { MISSING_COLOR, resolveColor, resolveNumber } from "./resolve.ts";
 import { applyTheme, defaultModes } from "./theme.ts";
-import type { Css } from "./style.ts";
+import { safeFont, type Css } from "./style.ts";
 
 /** Un borde visible del vector, ya resuelto. `d` en px de la caja (sale de `pathD`). */
 export interface VectorStroke {
@@ -52,6 +52,7 @@ export interface VectorArrow {
 }
 
 export interface VectorRender {
+  text?: { text: string; size: number; font: string; color: string; offset: number };
   /** Caja del nodo en px (la del `viewBox` del `<svg>`: `0 0 width height`). */
   width: number;
   height: number;
@@ -229,6 +230,7 @@ export function vectorRender(doc: JavDocument, node: JavNode, modes?: ThemeModes
   return {
     width,
     height,
+    ...(node.pathText ? { text: { ...node.pathText, font: `"${safeFont(doc, node.pathText.font, m)}", "Inter Variable", system-ui, sans-serif`, color: resolveColor(doc, node.pathText.color, m) ?? MISSING_COLOR } } : {}),
     svgWidth: Math.max(1, width),
     svgHeight: Math.max(1, height),
     fillRule,

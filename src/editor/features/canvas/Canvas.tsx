@@ -1,3 +1,4 @@
+import { useDrawing } from "../../state/drawing.ts";
 import { useResponsive } from "../../state/responsive.ts";
 import { resolveResponsiveTree } from "../../../core/model/responsive.ts";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
@@ -30,6 +31,8 @@ import { useCanvasKeys } from "./useCanvasKeys.ts";
 import { useCanvasView } from "./useCanvasView.ts";
 import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
+const DocumentOverview = lazy(() => import("../overview/DocumentOverview.tsx"));
+const DrawingOverlay = lazy(() => import("../drawing/DrawingOverlay.tsx"));
 const DevOverlay = lazy(() => import('../handoff/DevOverlay.tsx'));
 const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").then(m => ({ default: m.CommentsOverlay })));
 
@@ -38,6 +41,7 @@ const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").the
  * `canvasPointerDown/Move/Up.ts` sobre un `CanvasCtl` (refs y setters de aquí); este componente solo conecta.
  */
 export function Canvas() {
+  const drawing = useDrawing(s => Boolean(s.mode || s.draft));
   const responsivePreview = useResponsive(s=>s.preview);
   const responsiveDocId = useEditor(s=>s.docId);
   const doc = useEditor((s) => s.doc);
@@ -148,6 +152,8 @@ export function Canvas() {
         <MeasureLayer segments={measure} camera={camera} />
       </div>
       <Rulers viewportRef={viewportRef} />
+      <Suspense fallback={null}><DocumentOverview viewportRef={viewportRef} /></Suspense>
+      {drawing && <Suspense fallback={null}><DrawingOverlay /></Suspense>}
       {tool === "scale" && <ScaleBar />}
       {line && <LinePreview a={line.a} b={line.b} />}
       {tool === "pen" && <PenLayer viewportRef={viewportRef} space={space} />}

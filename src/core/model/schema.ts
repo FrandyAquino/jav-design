@@ -1,3 +1,6 @@
+import { dataDocumentProblem, dataNodeProblem } from "./dataNode.ts";
+import { ChartSchema } from "./chart.ts";
+import { TableSchema } from "./table.ts";
 import { RESPONSIVE_KEYS } from "./responsiveProps.ts";
 import { responsiveProblem, repairResponsive } from "./responsive.ts";
 import { normalizeInteractiveStates } from "./interactiveStates.ts";
@@ -222,7 +225,7 @@ export const ROTATION_MESSAGE = "rotation inválido: grados entre -360 y 360 (po
 // z.number de zod 4 ya rechaza NaN e Infinity (con el mismo mensaje).
 const rotation = z.number({ error: ROTATION_MESSAGE }).min(-360, ROTATION_MESSAGE).max(360, ROTATION_MESSAGE);
 
-export const NODE_TYPES = ["frame", "group", "rect", "ellipse", "text", "image", "icon", "instance", "path", "polygon", "star"] as const satisfies readonly NodeType[];
+export const NODE_TYPES = ["table", "frame", "group", "rect", "ellipse", "text", "image", "icon", "instance", "path", "polygon", "star"] as const satisfies readonly NodeType[];
 /** Cada tipo de `NodeType` está en `NODE_TYPES` (el `satisfies` de arriba solo comprueba lo contrario). */
 const allNodeTypes: [NodeType] extends [(typeof NODE_TYPES)[number]] ? true : false = true;
 void allNodeTypes;
@@ -465,6 +468,9 @@ const visualPropsShape = {
 const responsivePatchShape = Object.fromEntries(RESPONSIVE_KEYS.map(k=>[k,visualPropsShape[k].optional()])) as {[K in typeof RESPONSIVE_KEYS[number]]: z.ZodOptional<(typeof visualPropsShape)[K]>};
 const ResponsivePatchSchema = z.object(responsivePatchShape).strict() as z.ZodType<import("./responsiveProps.ts").ResponsivePatch>;
 export const propsShape = {...visualPropsShape,
+ table: TableSchema,
+ chart: ChartSchema,
+ pathText: z.object({ text: z.string().max(2000), size: z.number().positive().max(1000), font: z.string().refine(isSafeFont), color, offset: z.number().min(0).max(100000) }).strict(),
  responsive: z.object({enabled:z.literal(true)}).strict(),
  breakpoints:z.object({tablet:ResponsivePatchSchema.optional(),mobile:ResponsivePatchSchema.optional()}).strict(),
 };
@@ -627,6 +633,8 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (!head.success) throw new JavValidationError(formatIssues(head.error, where));
   const { children, ...rest } = head.data;
   const type = rest.type as NodeType;
+  if (rest.chart && (type !== "frame" || children?.length)) throw new JavValidationError(`${where}: chart requiere un frame sin children`);
+  if ((type === "table") !== (rest.table !== undefined)) throw new JavValidationError(`${where}: table requiere tipo table y datos de tabla`);
   if (children && type !== "frame" && type !== "group" && type !== "instance") {
     throw new JavValidationError(`${where}: solo los frames, los grupos y las instancias pueden tener children (tipo "${type}")`);
   }
@@ -1280,6 +1288,7 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   };
   const check = (node: unknown, path: string) => {
     const { children, id, ...rest } = node as JavNode;
+    if ((rest.table || rest.chart) && children?.length) throw new JavValidationError(`${path}: tablas y gráficos no admiten children propios`);
     if (typeof id !== "string" || !/^[\w-]+$/.test(id)) throw new JavValidationError(`${path}: id inválido`);
     if (reservedSegment(id)) throw new JavValidationError(`${path}: ${reservedKeyMessage(id)}`);
     const parsed = parseNode({ ...rest, id }, path, true);
@@ -1289,7 +1298,7 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
       const childType = overrideTarget(typeOf, child);
       const problem = childType && childType !== "group" ? vectorPropProblem(childType, withoutMask(patch)) : null;
       if (problem) throw new JavValidationError(`${path}.overrides.${child}: ${problem}`);
-      const cropMask = childType ? cropMaskPropProblem(childType, patch) : null;
+      const cropMask = childType ? dataNodeProblem(childType, patch) ?? cropMaskPropProblem(childType, patch) : null;
       if (cropMask) throw new JavValidationError(`${path}.overrides.${child}: ${cropMask}`);
     }
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
@@ -1342,6 +1351,8 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   if (responsiveError) throw new JavValidationError(responsiveError);
   const motionError = motionProblem(doc);
   if (motionError) throw new JavValidationError(motionError);
+  const dataError = dataDocumentProblem(doc);
+  if (dataError) throw new JavValidationError(dataError);
   const codeError = codeLayerProblem(doc);
   if (codeError) throw new JavValidationError(codeError);
   const connectionError = checkCodeConnect(doc);

@@ -1,4 +1,4 @@
-import { Boxes, Circle, Component, Diamond, Frame, Group, Image, Pentagon, Smile, Spline, Square, SquareDashed, Star, Type } from "lucide-react";
+import { Boxes, Circle, Component, Diamond, Frame, Group, Image, Pentagon, Smile, Spline, Square, SquareDashed, Star, Table2, Type } from "lucide-react";
 import type { JavNode } from "../../../core/model/types.ts";
 import { isSetRow } from "./variantLayers.ts";
 
@@ -10,6 +10,8 @@ export function LayerTypeIcon({ node }: { node: JavNode }) {
   // Spec 023 · D11: la máscara lleva su propio icono en vez del de su tipo.
   if (node.mask) return <SquareDashed size={size} />;
   switch (node.type) {
+    case "table":
+      return <Table2 size={size} />;
     case "frame":
       return <Frame size={size} />;
     case "group":

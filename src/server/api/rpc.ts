@@ -1,3 +1,4 @@
+import { readNodeData, nodeDataTextMatches } from "../../core/model/dataRead.ts";
 import { createCodeRpc, CODE_ABORT } from "./codeRpc.ts";
 import { createCodeRuntime } from "../code/runtime.ts";
 import type { CodeRuntime } from "../code/types.ts";
@@ -689,6 +690,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const ids = Array.isArray(p.ids) ? (p.ids as string[]) : null;
       // Sin ids: raíces de la página. Con ids (globales), `page` no filtra pero se valida igual.
       const page = pageFor(doc, id, p);
+      if (p.dataRead !== undefined) {
+        if (ids?.length !== 1 || !isNodeIdParam(ids[0])) throw new Error('dataRead requiere un único id de nodo válido');
+        const node = p.resolveInstances ? findResolved(doc, ids[0]) : (locate(doc, ids[0])?.node ?? findResolved(doc, ids[0]));
+        if (!node) throw new Error('El nodo no existe');
+        return readNodeData(node, p.dataRead);
+      }
       // Spec 020 · D5: trazados de más de 200 puntos van como `d` (`pathsFormat: "d"`), para no inundar el contexto.
       if (!ids?.length) return { page: pageRef(page), nodes: page.children.map((n) => compactPathsView(truncate(n, depth))) };
       return {
@@ -713,7 +720,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         walk(page.children, (n, parent) => {
           if (type && n.type !== type) return;
           const hay = `${n.name ?? ""} ${n.text ?? ""} ${n.id}`.toLowerCase();
-          if (hay.includes(q)) hits.push({ id: n.id, type: n.type, name: n.name, text: n.text, parent: parent?.id ?? null, page: page.id });
+          if (hay.includes(q) || nodeDataTextMatches(n, q)) hits.push({ id: n.id, type: n.type, name: n.name, text: n.text, parent: parent?.id ?? null, page: page.id });
         });
       }
       return { results: hits.slice(0, MAX_SEARCH_RESULTS), total: hits.length };

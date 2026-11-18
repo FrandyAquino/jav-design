@@ -30,12 +30,15 @@ export function fontUsage(doc: JavDocument, roots: { node: JavNode; modes: Theme
       if (expanded) visit(expanded, inherited, depth + 1);
       return;
     }
-    if (node.type === "text" && node.visible !== false) {
+    if (node.chart) visit({ id: node.id, type: "text", visible: node.visible, fontFamily: "Inter", fontWeight: 400 }, inherited, depth);
+    if (node.pathText) visit({ ...node, type: "text", pathText: undefined, fontFamily: node.pathText.font }, inherited, depth);
+    if ((node.type === "text" || node.type === "table") && node.visible !== false) {
       const family = safeFont(doc, node.fontFamily, modes);
       const weight = Math.round(resolveNumber(doc, node.fontWeight, 400, modes));
       const key = [...out.keys()].find((k) => sameFamily(k, family)) ?? family;
       const entry = out.get(key) ?? { normal: new Set<number>(), italic: new Set<number>() };
       if (Number.isFinite(weight) && weight >= 1 && weight <= 1000) (node.fontStyle === "italic" ? entry.italic : entry.normal).add(weight);
+      if (node.table?.header) entry.normal.add(600);
       out.set(key, entry);
     }
     node.children?.forEach((c) => visit(c, modes, depth));

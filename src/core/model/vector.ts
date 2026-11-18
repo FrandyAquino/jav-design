@@ -34,7 +34,7 @@ export const VECTOR_COMMON_KEYS = [
   "strokeCap", "strokeJoin", "export", "bind", "prototype", "devAnnotation",
 ] as const satisfies readonly (keyof NodeProps)[];
 
-export const PATH_KEYS = [...VECTOR_COMMON_KEYS, "paths", "fillRule", "viewBox", "startArrow", "endArrow"] as const satisfies readonly (keyof NodeProps)[];
+export const PATH_KEYS = [...VECTOR_COMMON_KEYS, "pathText", "paths", "fillRule", "viewBox", "startArrow", "endArrow"] as const satisfies readonly (keyof NodeProps)[];
 export const POLYGON_KEYS = [...VECTOR_COMMON_KEYS, "pointCount", "radius"] as const satisfies readonly (keyof NodeProps)[];
 export const STAR_KEYS = [...VECTOR_COMMON_KEYS, "pointCount", "innerRadius", "radius"] as const satisfies readonly (keyof NodeProps)[];
 
@@ -46,6 +46,7 @@ const ALLOWED: Record<VectorType, ReadonlySet<string>> = {
 
 /** Claves que solo existen en vectores y los tipos que las admiten. */
 export const VECTOR_ONLY_KEYS: Readonly<Record<string, readonly VectorType[]>> = {
+  pathText: ["path"],
   paths: ["path"],
   fillRule: ["path"],
   viewBox: ["path"],

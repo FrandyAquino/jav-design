@@ -54,6 +54,8 @@ export function textClampStyle(node: JavNode): Css | null {
 }
 
 export function defaultSize(node: JavNode, axis: "width" | "height"): Size {
+  if (node.table) return axis === "width" ? 480 : node.table.rows.length * 40;
+  if (node.chart) return axis === "width" ? 560 : 320;
   switch (node.type) {
     case "text":
       return "hug";

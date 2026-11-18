@@ -116,6 +116,7 @@ export function scaleNodeProps(doc: JavDocument, node: JavNode, f: number, modes
     }
   }
 
+  if (node.pathText) props.pathText = { ...node.pathText, size: Math.max(0.01, node.pathText.size * f), offset: Math.max(0, node.pathText.offset * f) };
   const fontSize = scaleValue(doc, node.fontSize, f, modes, count, positive);
   if (fontSize !== undefined) props.fontSize = fontSize;
   const letterSpacing = scaleValue(doc, node.letterSpacing, f, modes, count);

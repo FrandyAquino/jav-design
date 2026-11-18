@@ -1,3 +1,7 @@
+import { tableMarkup } from "./table.ts";
+import { pathTextHtml, PATH_TEXT_COMPONENT } from "./pathText.ts";
+import { projectChart, chartSvg } from "../render/chart.ts";
+import { projectTable } from "../render/table.ts";
 import { prepareResponsiveExport, responsiveClass } from "./responsive.ts";
 import { responsiveRoot } from "../model/responsive.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "../render/cssPrimitives.ts";
@@ -960,12 +964,13 @@ const VOID_TAGS: ReadonlySet<string> = new Set(["img"]);
 
 
 class Generator {
+  hasPathText = false;
   private responsive: ReturnType<typeof prepareResponsiveExport>;
   swapCycle: (owner: string, target: string) => boolean;
   b: Builder;
   specs = new Map<string, ComponentSpec>();
   order: string[] = [];
-  names = new Set<string>();
+  names = new Set<string>(["JavPathText"]);
   warnings = new Set<string>();
   repoImports = new Map<string, { connection: CodeConnectDef; alias: string }>();
 
@@ -1144,6 +1149,9 @@ class Generator {
     /** Hijo de un grupo que es raíz de componente: se coloca como en un frame libre, pero puede ser su máscara. */
     inGroupRoot = false,
   ): string {
+    const nativeTable = node.type === "table" ? node : null;
+    const nativeChart = node.chart ? node : null;
+    node = projectChart(projectTable(node));
     // Spec 031: dentro de la función de un componente con propiedades, capas vinculadas y anidadas.
     if (this.propCtx) {
       const bound = this.boundNode(node, ctx, indent, textBinding, modes, from, inLink, isolate, inGroupRoot);
@@ -1226,6 +1234,11 @@ class Generator {
     // `<a>` es inline: sin `flex`/`hidden`, `block` (como el `<p>`/`<div>` al que sustituye).
     if (link && !classes.includes("flex") && !classes.includes("hidden")) classes.push("block");
     const linkAttr = link ? ` ${this.at("href", link)}${isExternalHref(link) ? EXTERNAL_LINK_ATTRS : ""}` : "";
+    if (nativeTable || nativeChart) {
+      const tag = link ? "a" : "div";
+      const content = nativeTable ? tableMarkup(this.doc, nativeTable, own, !this.mode.html) : chartSvg(nativeChart!, !this.mode.html);
+      return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${label}${style}>${layers.join("")}${content}</${tag}>`;
+    }
     if (isVector(node)) return this.vector(node, classes, indent, modes, mark.attrs);
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
@@ -1330,7 +1343,7 @@ class Generator {
   }
 
   private vectorSvgJsx(node: JavNode, vr: VectorRender, indent: string): string[] {
-    if (!vr.strokes.length && !vr.arrows.length) return [];
+    if (!vr.strokes.length && !vr.arrows.length && !vr.text) return [];
     // `vectorRender` da los bordes de ABAJO arriba; los colores crudos van con el de ARRIBA primero.
     const raw = this.b.vectorStrokeColors(node);
     const strokeRaw = raw.length === vr.strokes.length ? [...raw].reverse() : [];
@@ -1352,6 +1365,10 @@ class Generator {
       if (!PATH_D_SAFE.test(a.d)) continue;
       if (a.fill !== null) paths.push(`${indent}  <path d="${a.d}" ${this.cls([this.b.vectorColor("fill", top, a.fill)])} />`);
       else if (a.stroke !== null) paths.push(`${indent}  <path d="${a.d}" ${this.cls([this.b.vectorColor("stroke", top, a.stroke)])}${lineAttrs(a.width, a.cap, a.join)} />`);
+    }
+    if (vr.text) {
+      this.hasPathText = true;
+      paths.push(html ? pathTextHtml(vr, `jav-path-${encodeURIComponent(node.id)}`) : `${indent}  <JavPathText d=${JSON.stringify(vr.d)} text={${JSON.stringify(vr.text.text)}} color={${JSON.stringify(vr.text.color)}} font={${JSON.stringify(vr.text.font)}} size={${vr.text.size}} offset={${vr.text.offset}} />`);
     }
     if (!paths.length) return [];
     // Un `<svg>` de 0 px (o con un `viewBox` de 0) no se pinta: una línea recta horizontal o vertical lo sería.
@@ -1660,20 +1677,22 @@ function sharedSource(g: Generator): { imports: string; components: string; tail
   );
   const icons = g.b.icons.size ? `import { ${[...g.b.icons].sort().join(", ")} } from "lucide-react";\n` : "";
   const repo = [...g.repoImports.values()].map(({ connection, alias }) => connectedImport(connection, alias)).join("");
+  const textImport = g.hasPathText ? 'import { useId } from "react";\n' : "";
+  const textTail = g.hasPathText ? PATH_TEXT_COMPONENT : "";
   assertIconGlyphs(g.iconUse);
   if (!g.phosphor.size && !g.material.size) {
-    const imports = reactTypes || icons || repo ? `${reactTypes}${icons}${repo}\n` : "";
-    return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n"), tail: "" };
+    const imports = textImport || reactTypes || icons || repo ? `${textImport}${reactTypes}${icons}${repo}\n` : "";
+    return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n"), tail: textTail };
   }
   // Spec 033 · D9: `SVGProps` para las funciones Material, imports de Phosphor ordenados y las funciones al final.
   const types = g.material.size ? withSvgProps(reactTypes) : reactTypes;
   const phosphor = g.phosphor.size
     ? `import { ${[...g.phosphor].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([exp, local]) => (exp === local ? exp : `${exp} as ${local}`)).join(", ")} } from "@phosphor-icons/react";\n`
     : "";
-  const imports = `${types}${icons}${phosphor}${repo}\n`;
+  const imports = `${textImport}${types}${icons}${phosphor}${repo}\n`;
   const material = [...g.material.values()].sort((a, b) => (a.fn < b.fn ? -1 : a.fn > b.fn ? 1 : 0));
   const tail = material.length ? `\n${MATERIAL_ATTRIBUTION}\n${material.map((m) => materialSource(m.fn, m.glyph)).join("\n\n")}\n` : "";
-  return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n"), tail };
+  return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n"), tail: tail + textTail };
 }
 
 /** Línea de atribución sobre las funciones Material del final del `.tsx` (spec 033 · D9). */

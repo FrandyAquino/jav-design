@@ -68,6 +68,7 @@ export function createDocumentDelta(before: JavDocument, after: JavDocument): Do
 const forbidden = new Set(["__proto__", "prototype", "constructor"]);
 // Un registro por tipo (no una lista): añadir un NodeType sin listarlo aquí no compila.
 const NODE_TYPE_KEYS: Record<NodeType, true> = {
+  table: true,
   frame: true, group: true, rect: true, ellipse: true, text: true, image: true, icon: true, instance: true,
   path: true, polygon: true, star: true,
 };

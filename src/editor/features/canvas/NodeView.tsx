@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, type CSSProperties } from "react";
 import { useCodeSession } from "../../state/codeSession.ts";
 import { expandInstance } from "../../../core/render/resolve.ts";
 import { nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../../../core/render/style.ts";
@@ -16,6 +16,7 @@ import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
 
+const DataNodeView = lazy(() => import("../data/DataNodeView.tsx"));
 const CodeLayerSurface = lazy(() => import("../codeLayers/CodeLayerSurface.tsx"));
 
 export const NodeView = memo(function CanvasNode({ node, parentLayout, instance, codeSurface }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean; codeSurface?: boolean }) {
@@ -36,6 +37,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
   const theme = n.theme;
   const own = useMemo(() => applyTheme(doc, inherited, theme), [doc, inherited, theme]);
 
+  if (n.type === "table" || n.chart) return <Suspense fallback={null}><DataNodeView node={n} doc={doc} parentLayout={parentLayout} modes={inherited} /></Suspense>;
   if (n.type === "instance") return <InstanceView node={n} parentLayout={parentLayout} />;
 
   // `nodeStyle` recibe los heredados y aplica `n.theme` dentro.
@@ -176,6 +178,7 @@ const hitStroke = (width: number) => `max(${width}px, calc(8px / var(--jav-zoom,
  * Geometría y colores salen de `vectorRender` (core); aquí solo se pinta y se decide el puntero.
  */
 function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown>; doc: JavDocument; node: JavNode; modes: ThemeModes | undefined }) {
+  const textPathId = useId();
   const v = useMemo(() => vectorRender(doc, node, modes), [doc, node, modes]);
   if (!v) return <div {...attrs} />;
   const fills = v.layers ?? (v.fill ? [v.fill] : []);
@@ -193,6 +196,7 @@ function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown
           fill="none"
           style={{ ...(VECTOR_SVG_BASE as CSSProperties), pointerEvents: "none" }}
         >
+          {v.text && <><defs><path id={textPathId} d={v.d} /></defs><text fill={v.text.color} fontFamily={v.text.font} fontSize={v.text.size} style={{ pointerEvents: "auto" }}><textPath href={`#${textPathId}`} startOffset={v.text.offset}>{v.text.text}</textPath></text></>}
           {v.strokes.map((s, i) => (
             <path
               key={`s${i}`}

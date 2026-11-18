@@ -1,3 +1,5 @@
+import { dataValueMatches } from "../model/dataRead.ts";
+import { dataDocumentProblem, dataNodeProblem } from "../model/dataNode.ts";
 import { responsiveProblem, responsiveExpected, responsiveEditable } from "../model/responsive.ts";
 import { remapMotion } from "../model/motion.ts";
 import { detachLostComments } from "../model/comments.ts";
@@ -43,7 +45,7 @@ import { applySetInstance } from "./instanceOps.ts";
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedCodeConnect?: string }
+  | { op: "update"; id: string; props: unknown; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedCodeConnect?: string }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
   | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
@@ -109,6 +111,9 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     throw new JavValidationError(`máximo ${MAX_OPS_PER_BATCH} operaciones por lote; divide el trabajo`);
   }
   ops.forEach((op,index)=>{
+    if (op?.op === "update" && op.expectedPathText !== undefined && !dataValueMatches(findResolved(source, op.id)?.pathText, op.expectedPathText)) throw new JavOpError(index, "El texto del trayecto cambió. Conserva el borrador y vuelve a abrirlo.");
+    if (op?.op === "update" && op.expectedChart !== undefined && !dataValueMatches(findResolved(source, op.id)?.chart, op.expectedChart)) throw new JavOpError(index, "Los datos cambiaron. Conserva el borrador y vuelve a abrirlo.");
+    if (op?.op === "update" && op.expectedTable !== undefined && !dataValueMatches(findResolved(source, op.id)?.table, op.expectedTable)) throw new JavOpError(index, "La tabla cambió. Conserva el borrador y vuelve a abrirlo.");
     if(op?.op==='update' && op.expectedResponsive!==undefined){const node=typeof op.id==='string'?responsiveEditable(source,op.id):null;if(typeof op.expectedResponsive!=='string'||!node||responsiveExpected(node)!==op.expectedResponsive)throw new JavOpError(index,'La capa cambió mientras editabas responsive. Conserva el borrador y vuelve a abrirlo.');}
     if (op?.op === "update" && op.expectedCodeLayer !== undefined) {
       const node = typeof op.id === "string" ? locate(source, op.id)?.node : undefined;
@@ -158,6 +163,8 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   }
   // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
   checkThemes(doc, ctx);
+  const dataError = dataDocumentProblem(doc);
+  if (dataError) throw new JavOpError(ctx.opIndex, dataError);
   const connectionError = checkCodeConnect(doc);
   if (connectionError) throw new JavOpError(ctx.opIndex, connectionError);
   checkOverrideTypes(doc, ctx);
@@ -262,7 +269,7 @@ function checkOverrideTypes(doc: JavDocument, ctx: Ctx) {
         const type = overrideTarget(types, key);
         const problem = type && type !== "group" ? vectorPropProblem(type, withoutMask(patch)) : null;
         if (problem) throw new JavOpError(opIndex, `overrides.${key}: ${problem}`);
-        const cropMask = type ? cropMaskPropProblem(type, patch) : null;
+        const cropMask = type ? dataNodeProblem(type, patch) ?? cropMaskPropProblem(type, patch) : null;
         if (cropMask) throw new JavOpError(opIndex, `overrides.${key}: ${cropMask}`);
       }
     });
@@ -709,7 +716,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props);
+  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);

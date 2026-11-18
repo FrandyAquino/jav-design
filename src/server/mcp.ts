@@ -1,3 +1,4 @@
+import { DATA_READ_FIELDS, DATA_READ_MAX_CHARS } from "../core/model/dataRead.ts";
 import { CodeInputSchema } from "../core/model/codeRuntime.ts";
 import { codeToolResult } from "./code/mcpResult.ts";
 import { MotionSchema } from "../core/model/motion.ts";
@@ -246,13 +247,15 @@ server.registerTool(
   {
     description:
       "Lee nodos por id (o las raíces de la página si no pasas ids) con profundidad limitada; cada nodo trae su page. Los ids son globales: page no filtra ids. " +
-      "resolveInstances expande instancias para ver sus hijos internos (ids 'instancia/hijo').",
+      "resolveInstances expande instancias para ver sus hijos internos (ids 'instancia/hijo'). " +
+      "Para datos grandes usa dataRead con un único id: devuelve fragmentos JSON, nextOffset y expected para lectura/edición protegida. Guía: jav_get_guidelines(\"data\").",
     inputSchema: {
       docId,
       page,
       ids: z.array(z.string()).optional(),
       depth: z.number().optional().describe(`Niveles de hijos (0–${NODE_DEPTH.max}, se recorta; por defecto ${NODE_DEPTH.default})`),
       resolveInstances: z.boolean().optional(),
+      dataRead: z.object({ field: z.enum(DATA_READ_FIELDS), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(DATA_READ_MAX_CHARS).optional(), expected: z.string().optional() }).optional().describe("Lee solo table/chart/pathText como fragmentos JSON; continúa con nextOffset y el mismo expected hasta null"),
     },
   },
   (args) => run(() => call("getNodes", args)),
@@ -261,7 +264,7 @@ server.registerTool(
 server.registerTool(
   "jav_search_nodes",
   {
-    description: "Busca nodos por nombre, texto o id (sin distinguir mayúsculas) en una página; page \"*\" busca en todas. Cada resultado trae su page. Filtra opcionalmente por tipo.",
+    description: "Busca nodos por nombre, texto, celdas de tabla, texto en trayecto, etiquetas/series de gráficos o id (sin distinguir mayúsculas) en una página; page \"*\" busca en todas. Cada resultado trae su page. Filtra opcionalmente por tipo.",
     inputSchema: {
       docId,
       query: z.string().optional().describe("Texto a buscar; puede ir vacío si filtras por type (lista todos los de ese tipo)"),
@@ -277,6 +280,7 @@ server.registerTool(
   {
     description:
       "Crea y modifica el diseño con un lote de operaciones atómico (si una op falla, no se aplica nada). " +
+      'Tablas, gráficos CSV/JSON, texto en trayecto y guardas de datos: jav_get_guidelines("data"). ' +
       `Hasta ${MAX_OPS_PER_BATCH} ops y ${MAX_CREATED_PER_BATCH} nodos creados por lote.\n` +
       "- duplicate acepta overrides: cambios en descendientes de la copia por id, name único o @alias ({\"Cita\":{\"text\":\"…\"}}); la raíz se cambia con props.\n" +
       `- repeat crea hasta ${MAX_REPEAT} copias seguidas en una op: {"op":"repeat","id":"@t1","items":[{"as":"t2","overrides":{"Cita":{"text":"…"}}},{"as":"t3","props":{"fill":"$jav.violet.soft"}}]}. ` +
@@ -301,6 +305,8 @@ server.registerTool(
       "justify \"around\" y align \"baseline\"; constraintX/constraintY solo afectan al redimensionar en el editor. Guía: jav_get_guidelines(\"layout\").\n" +
       "- overflow \"scroll-y\" | \"scroll-x\" | \"scroll\" hace scroll en un frame de tamaño fijo; \"hidden\" recorta (igual que clip: true). Guía: jav_get_guidelines(\"layout\").\n" +
       "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
+      "- Tablas: type table con table:{columns:[1,1],rows:[[\"Nombre\",\"Valor\"]],header:true}. Gráficos: frame sin children con chart:{format:csv|json,source:texto,label:columna,values:[columna],kind:bar|line}. Edita por update; expectedTable/expectedChart aceptan JSON.stringify del dato leído o la huella de dataRead.\n" +
+      "- Texto en trayecto: pathText:{text,size,font,color,offset} en un path; expectedPathText acepta JSON.stringify del valor leído (null si ausente) o la huella de dataRead. Lápiz/pincel son paths normales con strokeCap round y grosor configurable.\n" +
       "- Vectores: type \"path\" con paths (subtrayectos de puntos con manejadores, o un d de SVG), viewBox, fillRule, startArrow/endArrow; \"polygon\" (pointCount) y \"star\" (pointCount, innerRadius); " +
       "op boolean {\"op\":\"boolean\",\"operation\":\"union\",\"ids\":[\"a\",\"b\"]}. Guía: jav_get_guidelines(\"vectors\").\n" +
       "- Slots: un frame de un componente con slot:{} (o {\"suggested\":[\"id\"]}) es un hueco que rellena cada instancia: insert con parent \"<instancia>/<slot>\"; " +

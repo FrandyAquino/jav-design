@@ -1,3 +1,4 @@
+import { useDrawing } from "./drawing.ts";
 import { create } from "zustand";
 import type { ProviderCapabilities } from "../../core/agents/settings.ts";
 import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
@@ -337,6 +338,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   // Interactuar no pinta hover: se limpia al entrar para que no quede una caja colgada.
   // Elegir una forma la recuerda; cualquier cambio de herramienta sale de la edición de puntos.
   setTool: (tool) => {
+    useDrawing.getState().setMode(null);
     if (isShapeTool(tool)) {
       try {
         localStorage.setItem("jav.lastShape", tool);

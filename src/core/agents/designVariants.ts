@@ -114,6 +114,7 @@ function scaledProps(doc: JavDocument, node: JavNode, scale: number, modes: Them
       else props.radius = values as NodeProps["radius"];
     }
   }
+  if (node.pathText) props.pathText = { ...node.pathText, size: round(node.pathText.size * scale), offset: round(node.pathText.offset * scale) };
   if (node.type === "text" && node.fontSize === undefined) props.fontSize = round(16 * scale);
   if (node.type === "instance") warnings.add("Las instancias conservan el componente y sus overrides: revisa el ajuste del contenido interno en cada formato.");
   return props;
