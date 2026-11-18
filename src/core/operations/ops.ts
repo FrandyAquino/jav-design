@@ -24,6 +24,8 @@ import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.
 import { layoutGridProblem, parsePageGuides } from "../model/canvasGuides.ts";
 import { notePropProblem } from "../model/note.ts";
 import { speakerNotesPropProblem } from "../model/speakerNotes.ts";
+import { devHandoffKey, devHandoffPropProblem } from '../model/devHandoff.ts';
+import { checkCodeConnect } from '../model/codeConnect.ts';
 import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
 import { componentCycleMessage, componentCycles } from "../model/componentCycles.ts";
 import { checkVariantSets, setOfVariant } from "../model/componentVariants.ts";
@@ -40,7 +42,7 @@ import { applySetInstance } from "./instanceOps.ts";
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string }
+  | { op: "update"; id: string; props: unknown; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedCodeConnect?: string }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
   | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
@@ -154,6 +156,8 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   }
   // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
   checkThemes(doc, ctx);
+  const connectionError = checkCodeConnect(doc);
+  if (connectionError) throw new JavOpError(ctx.opIndex, connectionError);
   checkOverrideTypes(doc, ctx);
   warnIcons(doc, ctx);
   // Slots (spec 030 · D2): lo tocado da error con su op; lo que el lote causa sin tocarlo, aviso.
@@ -702,7 +706,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props);
+  const cropMask = cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);
@@ -770,6 +774,8 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
     }
     case "update": {
       const id = ref(ctx, op.id);
+      if (op.expectedDev !== undefined && devHandoffKey(locate(doc, id)?.node) !== op.expectedDev) throw new Error('Las anotaciones dev cambiaron mientras editabas. Vuelve a abrir el borrador.');
+      if (op.expectedCodeConnect !== undefined && JSON.stringify(locate(doc, id)?.node.codeConnect ?? null) !== op.expectedCodeConnect) throw new Error('El mapeo Code Connect cambió mientras editabas. Vuelve a abrir el borrador.');
       if (op.expectedVariantSet !== undefined && (typeof op.expectedVariantSet !== "string" || JSON.stringify(locate(doc, id)?.node.variantSet ?? null) !== op.expectedVariantSet)) {
         throw new Error("Los estados cambiaron mientras editabas. Cancela el borrador y vuelve a abrirlo.");
       }

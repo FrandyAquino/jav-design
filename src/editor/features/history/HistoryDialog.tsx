@@ -1,5 +1,5 @@
 import { AlertTriangle, History, Loader2, X } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { VERSION_NAME_MAX, type HistoryStep } from "../../../core/model/history.ts";
 import {
   cancelConfirm,
@@ -22,9 +22,10 @@ import { VersionRow } from "./VersionRow.tsx";
 
 /** Pasos visibles por pila (el resto se resume). */
 const VISIBLE_STEPS = 8;
+const VersionCompare = lazy(() => import("./VersionCompare.tsx"));
 
 function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button, input")).filter(
+  return Array.from(root.querySelectorAll<HTMLElement>("button, input, select, summary")).filter(
     (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement | HTMLInputElement).disabled && el.offsetParent !== null,
   );
 }
@@ -42,6 +43,9 @@ export function HistoryDialog() {
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const { open, seq } = state;
+  const [comparing, setComparing] = useState(false);
+
+  useEffect(() => { setComparing(false); }, [seq, docId]);
 
   useEffect(() => {
     if (!open) return;
@@ -112,7 +116,7 @@ export function HistoryDialog() {
         aria-busy={state.loading || state.pending !== null || undefined}
         data-jav-history-dialog=""
         onKeyDown={onKeyDown}
-        className="flex max-h-[min(640px,100%)] w-[min(440px,100%)] min-w-0 flex-col rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none"
+        className={`flex ${comparing ? "max-h-[min(900px,100%)] w-[min(1100px,100%)]" : "max-h-[min(640px,100%)] w-[min(440px,100%)]"} min-w-0 flex-col rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none`}
       >
         <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
           <h2 id="history-dialog-title" className="flex min-w-0 items-center gap-2 truncate text-[13px] font-semibold text-fg">
@@ -216,6 +220,9 @@ export function HistoryDialog() {
               Al restaurar se guarda antes el estado actual como versión automática (se conservan las {view?.limits.auto ?? 10} más recientes). Las versiones con nombre nunca se borran solas.
             </p>
           </section>
+
+          {!!view?.versions.length && <button type="button" aria-expanded={comparing} onClick={() => setComparing(v => !v)} className="h-8 rounded-md border border-line bg-field px-3 text-[12px] text-fg hover:bg-panel-hi">{comparing ? "Cerrar comparación" : "Comparar versiones"}</button>}
+          {comparing && view && <Suspense fallback={<p role="status" className="text-[12px] text-muted">Cargando comparación…</p>}><VersionCompare key={docId} versions={view.versions} /></Suspense>}
 
           {view && (view.undo.length > 0 || view.redo.length > 0) && (
             <section aria-labelledby="history-steps-title" className="flex flex-col gap-2">

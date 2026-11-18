@@ -1,6 +1,7 @@
 import { useResponsive } from "../../state/responsive.ts";
 import { resolveResponsiveTree } from "../../../core/model/responsive.ts";
-import { useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import { idPath } from '../../lib/dom.ts';
 import { pageById } from "../../../core/model/pages.ts";
 import { resolveColor } from "../../../core/render/resolve.ts";
 import { isLight } from "../../lib/color.ts";
@@ -29,6 +30,7 @@ import { useCanvasKeys } from "./useCanvasKeys.ts";
 import { useCanvasView } from "./useCanvasView.ts";
 import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
+const DevOverlay = lazy(() => import('../handoff/DevOverlay.tsx'));
 
 /**
  * Lienzo: compone el mundo (nodos), las capas de ayuda y los gestos. La lógica de cada gesto vive en
@@ -43,6 +45,7 @@ export function Canvas() {
   const responsiveActive = responsivePreview?.docId===responsiveDocId && roots.some(n=>n.id===responsivePreview.rootId&&n.responsive?.enabled);
   const camera = useEditor((s) => s.camera);
   const tool = useEditor((s) => s.tool);
+  const dev = useEditor(s => s.tab === 'dev');
   const showGrid = useEditor((s) => s.showGrid);
   const pageBackground = useEditor((s) => (s.doc ? (pageById(s.doc, s.pageId) ?? s.doc.pages[0])?.background : undefined));
   const variables = useEditor((s) => s.doc?.variables);
@@ -104,16 +107,22 @@ export function Canvas() {
       style={{ cursor, ...backdropStyle(backdrop, camera, showGrid) }}
       onPointerDown={(e) => {
         if(responsiveActive){const id=(e.target as Element).closest('[data-jav-id]')?.getAttribute('data-jav-id');if(id)useEditor.getState().setSelection([id]);return;}
+        if(dev && e.button===0 && !space && tool!=='hand') {
+          const id=idPath(e.target as Element).at(-1);useEditor.getState().setSelection(id?[id]:[]);return;
+        }
         canvasPointerDown(ctl,e);
       }}
-      onPointerMove={(e) => canvasPointerMove(ctl, e)}
+      onPointerMove={(e) => {
+        if(dev && !drag.current){useEditor.getState().setHover(idPath(e.target as Element).at(-1)??null);return;}
+        canvasPointerMove(ctl,e);
+      }}
       onPointerUp={(e) => canvasPointerUp(ctl, e)}
       onPointerLeave={() => {
         if (drag.current) return;
         useEditor.getState().setHover(null);
         setMeasure([]);
       }}
-      onDoubleClick={responsiveActive ? undefined : canvasDoubleClick}
+      onDoubleClick={dev || responsiveActive ? undefined : canvasDoubleClick}
       onContextMenu={(e) => canvasContextMenu(ctl, e)}
       {...libraryDropHandlers(ctl)}
     >
@@ -141,6 +150,7 @@ export function Canvas() {
       {line && <LinePreview a={line.a} b={line.b} />}
       {tool === "pen" && <PenLayer viewportRef={viewportRef} space={space} />}
       <DocumentFonts />
+      {dev && <Suspense fallback={null}><DevOverlay viewportRef={viewportRef}/></Suspense>}
       {doc && roots.length === 0 && <CanvasEmpty viewportRef={viewportRef} toWorld={view.toWorld} />}
     </div>
   );

@@ -58,7 +58,7 @@ export function exportCode(doc: JavDocument, target: CodeTarget, format: CodeFor
     const single = "ids" in target && target.ids.length === 1;
     const out = single ? exportReact(source, target.ids[0], gen, icons) : exportReactMany(source, target, gen, icons);
     const code = o.fullDocument ? out.tsx : out.tsx.replace(USAGE_LINE, "");
-    return withWarnings({ code, language: "tsx", css: out.css, filename: `${componentName(out.name)}.tsx`, warnings });
+    return withWarnings({ code, language: "tsx", css: out.css, filename: `${componentName(out.name)}.tsx`, warnings:out.warnings });
   }
   if (format === "html-tailwind") {
     const out = exportHtmlTailwind(source, target, { ...gen, fullDocument: o.fullDocument }, icons);

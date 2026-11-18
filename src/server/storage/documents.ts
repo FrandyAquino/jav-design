@@ -7,6 +7,7 @@ import { lstat, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/prom
 import { join } from "node:path";
 import { slugify } from "../../core/model/id.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
+import { VERSION_SNAPSHOT_MAX_BYTES, VERSION_SNAPSHOT_TOO_LARGE, type VersionSnapshot } from "../../core/model/versionCompare.ts";
 import { copyName, documentNameProblem } from "../../core/model/documentName.ts";
 import { pageById } from "../../core/model/pages.ts";
 import { repairDocument, validateDocument } from "../../core/model/schema.ts";
@@ -1360,6 +1361,26 @@ export class DocStore extends EventEmitter {
       warnings: (p?.warnings ?? []).map((w) => ({ ...w })),
       limits: { steps: HISTORY_LIMIT, manual: this.versionLimits.manual, auto: this.versionLimits.auto, versionBytes: this.versionLimits.bytes },
     };
+  }
+
+  /** Lectura privada para comparar: nunca restaura ni añade versiones o pasos de deshacer. */
+  async versionSnapshot(id: string, versionId?: string): Promise<VersionSnapshot> {
+    if (versionId === undefined) {
+      const { doc, revision } = await this.getVersioned(id);
+      if (Buffer.byteLength(JSON.stringify(doc)) > VERSION_SNAPSHOT_MAX_BYTES) throw new HistoryError(VERSION_SNAPSHOT_TOO_LARGE);
+      return { doc: cloneDocumentData(doc), revision, name: "Documento actual" };
+    }
+    await this.get(id);
+    const record = this.persisted.get(id)?.versions.find(v => v.id === versionId);
+    if (!record) throw new HistoryError(VERSION_ERRORS.missing);
+    try {
+      const text = await this.history.readSnapshot(id, record.hash, VERSION_SNAPSHOT_MAX_BYTES);
+      const doc = this.parseDocument(id, text, true);
+      return { doc, revision: record.hash, name: record.name };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === "ERR_BUFFER_TOO_LARGE") throw new HistoryError(VERSION_SNAPSHOT_TOO_LARGE);
+      throw new HistoryError(VERSION_ERRORS.unreadable);
+    }
   }
 
   /** Ejecuta una acción de versiones en la cola de escrituras del documento (con el estado actual como `head`). */

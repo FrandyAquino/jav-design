@@ -9,6 +9,14 @@ Jav Design es el canvas de diseño local del usuario. Tú diseñas a través de 
 
 ## Flujo
 
+### Entrega a desarrollo
+
+Lee y escribe `devAnnotation` (texto plano, ≤2000) y `devReady` (booleano, solo frame) con `jav_get_nodes` y `jav_batch_design`. No van en overrides; `null` los elimina. Para conservar cambios concurrentes, una op update acepta `expectedDev`: JSON de `[devAnnotation ?? null, devReady ?? null]` del nodo leído. Son instrucciones de implementación, no comentarios conversacionales; no aparecen en exportaciones.
+
+`codeConnect: {module:"@/components/button",export:"Button",props:{label:"title"},slots:{Acciones:"footer"}}` se configura en un componente reutilizable o conjunto de variantes, nunca en una instancia. `expectedCodeConnect` es JSON del valor leído, o `"null"`. React importa el componente del repo sin ejecutarlo dentro de Jav; HTML mantiene el diseño. Lee los avisos de exportación cuando overrides, temas o mappings no puedan representarse.
+
+Tokens: el panel Dev intercambia globals.css, Style Dictionary y W3C/DTCG; revisa conflictos antes de aplicar. Para archivos cerrados: `npx tsx scripts/sync-tokens.ts --direction export --document diseño.jav --format css --out globals.css`; la dirección import necesita `--tokens`, y sustituir salida exige `--overwrite`. Sin `--out` solo valida. No uses CLI para pisar un documento abierto. Historial → Comparar versiones permite comparar antes/después de un encargo guardando ambas versiones; lectura privada del editor, sin restauración ni API MCP de historial.
+
 1. **Orientarte**: `jav_get_state`. Mira el documento activo, sus páginas (`pages`, `activePage`), la selección del usuario (si seleccionó algo, probablemente quiere que trabajes sobre eso), las pantallas y los componentes.
 2. **Leer reglas**: `jav_get_guidelines` con `workflow` la primera vez; `ui-craft` (oficio visual) y `ux` (flujos, estados, copy) para diseñar bien; `jav-style`, `layout`, `components`, `pages`, `themes`, `typography`, `effects`, `vectors`, `landing`, `mobile`, `styles` o `parallel` según la tarea; `ops` si dudas del formato.
 3. **Reutilizar**: `jav_get_variables` y `jav_get_nodes` (con `resolveInstances: true` si necesitas ver los hijos de una instancia). Usa los componentes `reusable` existentes antes de crear nuevos. Si el documento no tiene los que necesitas, trae un kit con `jav_import_kit` (`shadcn`, `jav` o los de Arc: `arc`, `arc-forms`, `arc-charts`, `arc-blocks`, `arc-pages`, `arc-site`, `arc-ai`, `arc-ai-plus`, `arc-special`; se pueden combinar porque Arc usa variables `$arc.*`, y cada kit de Arc trae `arc` si falta; ver `jav_get_guidelines("kits")`). Si el pedido no trae dirección visual y el documento no tiene estilo, elige uno con jav_list_styles (filtra por tag), léelo con jav_get_style y aplícalo con jav_apply_style; luego construye con $style.* y sus recipes (ver jav_get_guidelines("styles")).

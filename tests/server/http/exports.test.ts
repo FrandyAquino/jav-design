@@ -46,6 +46,18 @@ afterEach(async () => {
 
 const get = (q: string) => fetch(`${base}/api/export?${q}`);
 
+test('descarga React conserva avisos de fallback Code Connect como comentarios seguros',async()=>{
+  const rpc=createRpc(store,bridge,new AttachmentStore(dir));
+  await rpc.batch({ops:[
+    {op:'insert',node:{id:'mapped',type:'frame',reusable:true,codeConnect:{module:'./Button',export:'Button'},children:[{id:'mapped-label',type:'text',text:'Hola'}]}},
+    {op:'insert',node:{id:'custom',name:'Botón\nexport const injected = true;',type:'instance',ref:'mapped',overrides:{'mapped-label':{fill:'#ff0000'}}}},
+  ]});
+  const response=await get('format=react&node=custom');assert.equal(response.status,200);
+  const body=await response.text();
+  assert.match(body,/\/\/ Aviso: Code Connect:.*overrides/);
+  assert.doesNotMatch(body,/\nexport const injected/);
+});
+
 test("export: más de uno de node/nodes/page → 400", async () => {
   const page = encodeURIComponent(store.activePage());
   for (const q of [`format=react&node=hero&nodes=hero`, `format=react&node=hero&page=${page}`, `format=react&nodes=hero&page=${page}`, `format=html&node=hero&page=${page}`]) {

@@ -1,0 +1,13 @@
+{
+  "verdicts": [
+    {"#":1,"status":"rejected","protected_subject":"data-loss","reason":"Corregido: scripts/sync-tokens.ts:18-28 resuelve el directorio real y compara identidad, y las líneas 83-104 rechazan tanto el alias del documento en exportación como el de tokens en importación; la prueba específica de tests/scripts/sync-tokens.test.ts pasó en el árbol actual sobre HEAD 4a600f9 con Node v24.22.2, comprobando además que ambas entradas quedan intactas."},
+    {"#":2,"status":"rejected","protected_subject":null,"reason":"Corregido: src/core/handoff/tokenCss.ts:69-82 recorre los delimitadores con indexOf y avanza el cursor, y la prueba de cola de 60 000 espacios pasó en el árbol actual con Node v24.22.2."},
+    {"#":3,"status":"rejected","protected_subject":"data-loss","reason":"Corregido: scripts/sync-tokens.ts:61-71 escribe y sincroniza un temporal antes de publicar un destino nuevo mediante link exclusivo y limpia el temporal en finally, por lo que un fallo durante escritura o sync no deja una salida parcial visible en la ruta final."},
+    {"#":4,"status":"rejected","protected_subject":null,"reason":"Corregido: scripts/sync-tokens.ts:99-110 incorpora plan.warnings tanto al resultado de validación como al de escritura, y la prueba específica con 8px y @import pasó en el árbol actual."},
+    {"#":5,"status":"rejected","protected_subject":null,"reason":"Corregido: src/server/mcp.ts:622-636 agrega out.warnings a ambas respuestas y la prueba MCP con fallback por overrides pasó para los modos inline y escritura en el árbol actual."},
+    {"#":6,"status":"rejected","protected_subject":null,"reason":"Corregido: src/core/export/exportReact.ts:1658-1678 y 1713 antepone los avisos como comentarios de línea seguros al TSX que src/server/http/exports.ts:54 descarga, y la prueba HTTP del fallback con overrides y nombre multilínea pasó en el árbol actual."},
+    {"#":7,"status":"rejected","protected_subject":null,"reason":"Corregido: src/core/handoff/tokenCss.ts:52 y 137 usa parseSvgColor para inferir colores con nombre y la prueba específica verificó rebeccapurple y navy como color y navy entre comillas como texto."},
+    {"#":8,"status":"rejected","protected_subject":null,"reason":"Corregido: src/editor/features/handoff/DevPanel.tsx:22 y DevOverlay.tsx:21 priorizan selection[0] sobre hover y el panel ofrece limpiar la selección para volver al cursor."},
+    {"#":9,"status":"rejected","protected_subject":null,"reason":"Corregido: DevOverlay.tsx:37 delega la medición a observeCanvas, que en observeCanvas.ts:24-41 invalida ante mutaciones, cargas y loadingdone de fuentes y libera los observadores al desmontar; su prueba enfocada de invalidación pasó en el árbol actual."}
+  ]
+}

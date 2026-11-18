@@ -54,6 +54,7 @@ const PrototypeSection = lazy(() => import("../prototype/PrototypeSection.tsx"))
 const TextSection = lazy(() => import("./TextSection.tsx"));
 // Diferida: «Código» arrastra los exportadores de core/export, que solo hacen falta al abrir la pestaña.
 const CodePanel = lazy(() => import("../code/CodePanel.tsx"));
+const DevPanel = lazy(() => import('../handoff/DevPanel.tsx'));
 
 export function Inspector() {
   const tab = useEditor((s) => s.tab);
@@ -68,6 +69,7 @@ export function Inspector() {
     { id: "variables", label: "Variables" },
     { id: "agent", label: "Agente" },
     { id: "code", label: "Código" },
+    { id: "dev", label: "Dev" },
   ];
   return (
     // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
@@ -87,7 +89,7 @@ export function Inspector() {
           </button>
         ))}
       </div>
-      {tab === "agent" ? (
+      {tab === 'dev' ? <div className="min-h-0 flex-1"><Suspense fallback={null}><DevPanel /></Suspense></div> : tab === "agent" ? (
         <div className="min-h-0 flex-1">
           <Suspense fallback={null}><AgentChat /></Suspense>
         </div>

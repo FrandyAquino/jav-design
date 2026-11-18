@@ -26,6 +26,8 @@ import { cropImgBox, isValidCrop } from "../model/crop.ts";
 import { slotContent, slotHostId, slotsOf } from "../model/slots.ts";
 import { pathToSlot, slotPropNames, slotSite } from "./reactSlots.ts";
 import { propAttrs, propCallable, propModel, propParams, reactTypeImport, swapAlias, swapDefault, unionSlots, variantCondition, type PropModel } from "./reactProps.ts";
+import { codeConnectOf, type CodeConnectDef } from "../model/codeConnect.ts";
+import { connectedImport, connectedSource } from "./reactCodeConnect.ts";
 import type { CodeOptions, CodeTarget, LayerAttrs } from "./code.ts";
 import type {
   GradientPaint,
@@ -54,6 +56,7 @@ export interface ReactExport {
   name: string;
   tsx: string;
   css: string;
+  warnings: string[];
   /** Nombre sugerido para el tema; es el mismo para todo el documento, así exportar varias pantallas no lo pisa. */
   themeFile: string;
   /**
@@ -962,6 +965,8 @@ class Generator {
   specs = new Map<string, ComponentSpec>();
   order: string[] = [];
   names = new Set<string>();
+  warnings = new Set<string>();
+  repoImports = new Map<string, { connection: CodeConnectDef; alias: string }>();
 
   axes: ThemeAxis[];
   darkMode: { axis: ThemeAxis; mode: ThemeMode } | null;
@@ -1143,6 +1148,9 @@ class Generator {
       const bound = this.boundNode(node, ctx, indent, textBinding, modes, from, inLink, isolate, inGroupRoot);
       if (bound !== null) return bound;
     }
+    if (!this.mode.html && node.reusable && codeConnectOf(this.doc, node.id)) {
+      node = { id: node.id, type: "instance", ref: node.id, name: node.name, x: node.x, y: node.y, width: node.width, height: node.height, absolute: node.absolute };
+    }
     if (node.type === "instance" && this.mode.html) {
       // HTML sin funciones de componente: toda instancia se expande en línea.
       const expanded = expandInstance(this.doc, node);
@@ -1186,6 +1194,7 @@ class Generator {
       }
       const expanded = expandInstance(this.doc, node);
       if (!expanded) return `${indent}{/* componente "${commentSafe(node.ref ?? "")}" no encontrado */}`;
+      if (node.ref && codeConnectOf(this.doc, node.ref)) this.warnings.add(`Code Connect: ${node.name ?? node.id} conserva el diseño expandido porque tiene overrides o temas no representables por el componente del repo.`);
       return this.node(expanded, ctx, indent, undefined, modes, from, inLink, isolate);
     }
 
@@ -1379,6 +1388,8 @@ class Generator {
   slotBinding: Map<string, string> | undefined;
 
   componentSource(spec: ComponentSpec): string {
+    const connected = this.connectedComponent(spec);
+    if (connected !== null) return connected;
     if (spec.model) return this.propComponentSource(spec, spec.model);
     const comp = locate(this.doc, spec.id)!.node;
     const compModes = applyTheme(this.doc, defaultModes(this.doc), comp.theme);
@@ -1419,6 +1430,27 @@ class Generator {
     const open = `<div className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;
     const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
+  }
+
+  connectedComponent(spec: ComponentSpec): string | null {
+    const connection = codeConnectOf(this.doc, spec.id);
+    if (!connection) return null;
+    const comp = spec.model?.comps[0] ?? locate(this.doc, spec.id)!.node;
+    if ((spec.model?.comps ?? [comp]).some(node => Object.keys(node.theme ?? {}).length > 0)) {
+      this.warnings.add(`Code Connect: ${comp.name ?? comp.id} conserva el componente generado porque tiene temas propios no representables por el componente del repo.`);
+      return null;
+    }
+    const key = `${connection.module}\n${connection.export}`;
+    const existing = this.repoImports.get(key);
+    const alias = existing?.alias ?? this.uniqueName(`Repo${pascal(connection.export === "default" ? spec.fn : connection.export)}`);
+    this.b.modes = applyTheme(this.doc, defaultModes(this.doc), comp.theme);
+    const generated = connectedSource(this.doc, spec, alias, this.b.box(comp, "standalone"));
+    if (generated.problem) {
+      this.warnings.add(`Code Connect: ${comp.name ?? comp.id} conserva el componente generado: ${generated.problem}.`);
+      return null;
+    }
+    this.repoImports.set(key, { connection, alias });
+    return generated.source;
   }
 
   // ── Spec 031 · variantes y propiedades (la lógica pura está en reactProps.ts) ──
@@ -1625,9 +1657,10 @@ function sharedSource(g: Generator): { imports: string; components: string; tail
     g.order.some((id) => (g.specs.get(id)!.swapAliases?.size ?? 0) > 0),
   );
   const icons = g.b.icons.size ? `import { ${[...g.b.icons].sort().join(", ")} } from "lucide-react";\n` : "";
+  const repo = [...g.repoImports.values()].map(({ connection, alias }) => connectedImport(connection, alias)).join("");
   assertIconGlyphs(g.iconUse);
   if (!g.phosphor.size && !g.material.size) {
-    const imports = reactTypes || icons ? `${reactTypes}${icons}\n` : "";
+    const imports = reactTypes || icons || repo ? `${reactTypes}${icons}${repo}\n` : "";
     return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n"), tail: "" };
   }
   // Spec 033 · D9: `SVGProps` para las funciones Material, imports de Phosphor ordenados y las funciones al final.
@@ -1635,7 +1668,7 @@ function sharedSource(g: Generator): { imports: string; components: string; tail
   const phosphor = g.phosphor.size
     ? `import { ${[...g.phosphor].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([exp, local]) => (exp === local ? exp : `${exp} as ${local}`)).join(", ")} } from "@phosphor-icons/react";\n`
     : "";
-  const imports = `${types}${icons}${phosphor}\n`;
+  const imports = `${types}${icons}${phosphor}${repo}\n`;
   const material = [...g.material.values()].sort((a, b) => (a.fn < b.fn ? -1 : a.fn > b.fn ? 1 : 0));
   const tail = material.length ? `\n${MATERIAL_ATTRIBUTION}\n${material.map((m) => materialSource(m.fn, m.glyph)).join("\n\n")}\n` : "";
   return { imports, components: g.order.map((id) => sources.get(id)).join("\n\n"), tail };
@@ -1659,6 +1692,11 @@ function materialSource(fn: string, glyph: IconGlyph): string {
   );
 }
 
+/** Los avisos viajan también en el archivo: las descargas directas no tienen un panel donde mostrarlos. */
+function warningComments(warnings: Iterable<string>): string {
+  return [...warnings].map(warning=>`// Aviso: ${warning.replace(/[\r\n\u2028\u2029]/g,' ')}\n`).join('');
+}
+
 export function exportReact(doc: JavDocument, nodeId: string, options?: Partial<CodeOptions>, icons?: IconResolver): ReactExport {
   const p = prepared(doc, options, false);
   const found = locate(p.doc, nodeId);
@@ -1676,7 +1714,7 @@ export function exportReact(doc: JavDocument, nodeId: string, options?: Partial<
     (components ? `${components}\n\n` : "") +
     `export function ${name}() {\n  return (\n${body}\n  );\n}\n` +
     tail;
-  return { name, tsx, css: themeCss(p.source) + responsive.css, themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.source) } };
+  return { name, tsx: warningComments(g.warnings)+tsx, css: themeCss(p.source) + responsive.css, themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.source) }, warnings: [...g.warnings] };
 }
 
 /** Columna de las raíces de una página (D4): en flujo, arriba a la izquierda, con aire entre pantallas. */
@@ -1712,7 +1750,7 @@ export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: 
     functions.join("\n") +
     tail;
   const name = pageFn ?? named[0].fn;
-  return { name, tsx, css: themeCss(p.source) + responsive.css, themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.source) } };
+  return { name, tsx: warningComments(g.warnings)+tsx, css: themeCss(p.source) + responsive.css, themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.source) }, warnings: [...g.warnings] };
 }
 
 /** Tailwind v4 para el navegador (versión y archivo fijos): compila las clases del HTML y el `@theme` en el propio navegador. */

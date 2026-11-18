@@ -51,6 +51,9 @@ export type EditorMessage =
   | { type: "page"; id: string }
   | {
       type: "ops";
+      ref?: string;
+      expectedVariables?: string;
+      expectedThemes?: string;
       docId?: string;
       ops: Op[];
       intent?: string;
@@ -690,10 +693,12 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
       case "page":
         if (typeof msg.id !== "string" || !msg.id) throw new Error("falta el id de la página");
         return store.setActivePage(store.active, msg.id);
-      case "ops":
+      case "ops": {
+        const ref = typeof msg.ref === 'string' ? refOf(msg.ref) : undefined;
+        try {
         if (msg.docId !== undefined && msg.docId !== store.active) throw new Error("Cambió el documento. Vuelve a preparar la inserción.");
         // Sin `page`, la activa (la que resuelve rpc.batch).
-        return rpc.batch({
+        const result = await rpc.batch({
           docId: store.active,
           ops: msg.ops,
           intent: msg.intent,
@@ -701,7 +706,17 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
           ...(typeof msg.page === "string" && msg.page ? { page: msg.page } : {}),
           ...(msg.variables !== undefined ? { variables: msg.variables } : {}),
           ...(msg.themes !== undefined ? { themes: msg.themes } : {}),
+          ...(msg.expectedVariables !== undefined ? { expectedVariables: msg.expectedVariables } : {}),
+          ...(msg.expectedThemes !== undefined ? { expectedThemes: msg.expectedThemes } : {}),
         });
+        if (ref) ws.send(JSON.stringify({type:'ops:result',ref,ok:true}));
+        return result;
+        } catch (err) {
+          if (!ref) throw err;
+          ws.send(JSON.stringify({type:'ops:result',ref,ok:false,error:err instanceof Error ? err.message : 'No se pudo guardar.'}));
+          return;
+        }
+      }
       case "kit":
         return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: USER });
       // Por el RPC (mismo candado que lotes y gestionar documentos), con el activo de ahora fijado: un deshacer no se

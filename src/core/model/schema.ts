@@ -20,6 +20,8 @@ import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withou
 import { disallowedLayoutGridKeys, LayoutGridSchema, layoutGridProblem, PageGuidesSchema, parsePageGuides } from "./canvasGuides.ts";
 import { disallowedNoteKeys, notePropProblem } from "./note.ts";
 import { disallowedSpeakerNotesKeys, MAX_SPEAKER_NOTES, SPEAKER_NOTES_CONTROL_MESSAGE, SPEAKER_NOTES_LENGTH_MESSAGE, speakerNotesProblem, speakerNotesPropProblem } from "./speakerNotes.ts";
+import { devAnnotationProblem, devHandoffPropProblem, DEV_ANNOTATION_MAX } from './devHandoff.ts';
+import { codeConnectProblem, codeConnectPropProblem, checkCodeConnect } from './codeConnect.ts';
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
 import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
@@ -454,6 +456,9 @@ const visualPropsShape = {
     .string({ error: "speakerNotes: debe ser texto" })
     .max(MAX_SPEAKER_NOTES, { error: SPEAKER_NOTES_LENGTH_MESSAGE })
     .refine((v) => speakerNotesProblem(v) === null, { error: SPEAKER_NOTES_CONTROL_MESSAGE }),
+  devAnnotation: z.string().max(DEV_ANNOTATION_MAX, {error:'devAnnotation: máximo 2000 caracteres'}).refine(v => devAnnotationProblem(v) === null, {error:'devAnnotation: sin caracteres de control'}),
+  devReady: z.boolean(),
+  codeConnect: z.object({module:z.string(),export:z.string(),props:z.record(z.string(),z.string()).optional(),slots:z.record(z.string(),z.string()).optional()}).strict().superRefine((value,ctx)=>{const message=codeConnectProblem(value);if(message)ctx.addIssue({code:'custom',message});}),
 };
 
 const responsivePatchShape = Object.fromEntries(RESPONSIVE_KEYS.map(k=>[k,visualPropsShape[k].optional()])) as {[K in typeof RESPONSIVE_KEYS[number]]: z.ZodOptional<(typeof visualPropsShape)[K]>};
@@ -517,6 +522,9 @@ const {
   note: _note,
   // Las instancias no son diapositivas y una nota no es un estilo.
   speakerNotes: _speakerNotes,
+  devAnnotation: _devAnnotation,
+  devReady: _devReady,
+  codeConnect: _codeConnect,
   motion: _motion,
   code: _code,
   prototype: _prototype,
@@ -543,6 +551,9 @@ export const NOT_OVERRIDABLE = [
   "layoutGrid",
   "note",
   "speakerNotes",
+  "devAnnotation",
+  "devReady",
+  "codeConnect",
   "slideTransition",
   "prototype",
   "motion",
@@ -618,8 +629,10 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (children && type !== "frame" && type !== "group" && type !== "instance") {
     throw new JavValidationError(`${where}: solo los frames, los grupos y las instancias pueden tener children (tipo "${type}")`);
   }
-  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest) ?? speakerNotesPropProblem(type, rest) ?? slideTransitionProblem(type, rest);
+  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest) ?? speakerNotesPropProblem(type, rest) ?? devHandoffPropProblem(type, rest) ?? slideTransitionProblem(type, rest);
   if (cropMask) throw new JavValidationError(`${where}: ${cropMask}`);
+  const connectionError = codeConnectPropProblem(type, rest);
+  if (connectionError) throw new JavValidationError(`${where}: ${connectionError}`);
   if (type === "group") {
     const problem = groupPropProblem(rest);
     if (problem) throw new JavValidationError(`${where}: ${problem}`);
@@ -983,6 +996,8 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     dropKeys(target, disallowedLayoutGridKeys(node.type, node), node.id);
     dropKeys(target, disallowedNoteKeys(node.type, node), node.id);
     dropKeys(target, disallowedSpeakerNotesKeys(node.type, node), node.id);
+    if (devHandoffPropProblem(node.type, node)) dropKeys(target, ['devReady'], node.id);
+    if (node.codeConnect && (codeConnectPropProblem(node.type,node) || (!node.reusable && !node.variantSet) || node.variant)) dropKeys(target,['codeConnect'],node.id);
     if (slideTransitionProblem(node.type, node)) dropKeys(target, ["slideTransition"], node.id);
     repairNodeTheme(doc.themes, node, node.id, dropped);
     for (const [child, patch] of Object.entries(node.overrides ?? {})) {
@@ -1320,6 +1335,8 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   if (motionError) throw new JavValidationError(motionError);
   const codeError = codeLayerProblem(doc);
   if (codeError) throw new JavValidationError(codeError);
+  const connectionError = checkCodeConnect(doc);
+  if (connectionError) throw new JavValidationError(connectionError);
   return doc;
 }
 

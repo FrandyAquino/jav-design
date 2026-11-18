@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { VERSION_ERRORS } from "../../../src/core/model/history.ts";
+import { VERSION_SNAPSHOT_TOO_LARGE } from "../../../src/core/model/versionCompare.ts";
 import { createDocLocks } from "../../../src/server/api/docLocks.ts";
 import { DOCUMENT_ERRORS, documentBusyReason } from "../../../src/server/api/documentRpc.ts";
 import { createVersionsRpc, handleVersionRequest } from "../../../src/server/api/versionsRpc.ts";
@@ -115,4 +116,37 @@ test("handleVersionRequest: despacha campo a campo, nunca lanza y sanea errores 
     exclusive: createDocLocks(),
   });
   assert.deepEqual(await handleVersionRequest(broken, { action: "view", id }), { ok: false, action: "view", error: VERSION_ERRORS.list });
+});
+
+test("snapshot privado lee versiones y actual sin restaurar ni modificar historial", async () => {
+  const rpc = createVersionsRpc({ store: s, exclusive: createDocLocks() });
+  const id = await s.create("Antes", "blank");
+  const created = await rpc.create({ id, name: "Antes del encargo" });
+  await edit(id, "Después");
+  const history = await s.historyView(id);
+  const before = await handleVersionRequest(rpc, { action: "snapshot", id, versionId: created.version!.id });
+  const current = await handleVersionRequest(rpc, { action: "snapshot", id });
+  assert.equal(before.ok, true);
+  assert.equal((before.snapshot as { doc: { name: string } }).doc.name, "Antes");
+  assert.equal((current.snapshot as { doc: { name: string } }).doc.name, "Después");
+  assert.deepEqual(await s.historyView(id), history);
+  assert.equal((await s.get(id)).name, "Después");
+  assert.equal((await handleVersionRequest(rpc, { action: "snapshot", id, versionId: "../../secret" })).ok, false);
+  assert.equal((await handleVersionRequest(rpc, { action: "snapshot", id, versionId: "v-000000000000" })).ok, false);
+});
+
+test("snapshot limita versiones grandes tanto actuales como comprimidas sin modificar el documento", async () => {
+  const rpc = createVersionsRpc({ store: s, exclusive: createDocLocks() });
+  const id = await s.create("Grande", "blank");
+  const doc = structuredClone(await s.get(id));
+  doc.pages[0].children = Array.from({ length: 270 }, (_, i) => ({ id: `t${i}`, type: "text", text: "x".repeat(50_000) }));
+  await s.commit(id, doc, { agent: "Tú", summary: "Documento grande", nodeIds: [] });
+  const version = await rpc.create({ id, name: "Grande" });
+  for (const versionId of [undefined, version.version!.id]) {
+    const result = await handleVersionRequest(rpc, { action: "snapshot", id, versionId });
+    assert.equal(result.ok, false);
+    assert.equal(result.error, VERSION_SNAPSHOT_TOO_LARGE);
+    assert.equal(Object.hasOwn(result, "snapshot"), false);
+  }
+  assert.equal((await s.get(id)).pages[0].children.length, 270);
 });

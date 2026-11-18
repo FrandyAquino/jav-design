@@ -210,8 +210,8 @@ export class HistoryFiles {
   }
 
   /** Texto de una instantánea, comprobado contra su huella; lanza si falta, pasa de tope o no coincide. */
-  async readSnapshot(id: string, hash: string): Promise<string> {
-    const max = this.maxSnapshotBytes();
+  async readSnapshot(id: string, hash: string, maxBytes = this.maxSnapshotBytes()): Promise<string> {
+    const max = Math.min(maxBytes, this.maxSnapshotBytes());
     const gz = await readCapped(this.snapPath(id, hash), max);
     if (!gz) throw new Error("instantánea ausente");
     const text = (await gunzipAsync(gz, { maxOutputLength: max })).toString("utf8");
