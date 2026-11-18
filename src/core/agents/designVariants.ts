@@ -1,5 +1,7 @@
-import { locate } from "../model/tree.ts";
+import { locate, walk } from "../model/tree.ts";
 import { isFreeChild } from "../model/layout.ts";
+import { isVariantSet } from "../model/componentVariants.ts";
+import { responsiveRoot } from "../model/responsive.ts";
 import { resolveNumber, resolveValue } from "../render/resolve.ts";
 import { defaultSize } from "../render/style.ts";
 import type { JavDocument, JavNode, NodeProps, ThemeModes } from "../model/types.ts";
@@ -18,6 +20,43 @@ export interface DesignCopy { alias: string; name: string; language?: string }
 export interface DesignVariantsPlan { ops: Op[]; copies: DesignCopy[]; warnings: string[] }
 const MAX_COPIES = 8;
 const round = (n: number) => Math.round(n * 100) / 100;
+type CopyPatch = { [K in keyof NodeProps]?: NodeProps[K] | null };
+
+function requireSavedCodeResult(root: JavNode): void {
+  if (root.code && !root.children?.length) throw new Error("No hay un resultado de código guardado. Ejecuta y guarda el resultado antes de copiarlo.");
+}
+
+/** Only patches data owned by the copied subtree; external component definitions stay untouched. */
+function copyProps(node: JavNode, isRoot: boolean, fixed: boolean, warnings: Set<string>): CopyPatch {
+  const props: CopyPatch = {};
+  if (node.devReady === true) {
+    props.devReady = false;
+    warnings.add("Las copias modificadas quedan pendientes de revisión para desarrollo; se conservan las anotaciones.");
+  }
+  if (isRoot && node.codeConnect && !isVariantSet(node)) {
+    props.codeConnect = null;
+    warnings.add("La raíz copiada deja de ser un componente reutilizable y pierde su conexión al repositorio; el original conserva Code Connect.");
+  }
+  if (isRoot && node.code) {
+    props.code = null;
+    warnings.add("Se crea una copia estática del resultado de código guardado, sin código ejecutable; el original conserva su fuente.");
+    if (node.code.kind === "react") warnings.add("La vista React guardada sigue siendo una imagen raster; no se convierte en texto editable.");
+  }
+  if (fixed) {
+    if (node.responsive) props.responsive = null;
+    if (node.breakpoints) props.breakpoints = null;
+    if (node.overrides && Object.values(node.overrides).some(patch => patch.breakpoints || patch.responsive)) {
+      const cleaned = cloneDocumentData(node.overrides);
+      for (const [key, patch] of Object.entries(cleaned)) {
+        delete patch.responsive;
+        delete patch.breakpoints;
+        if (!Object.keys(patch).length) delete cleaned[key];
+      }
+      props.overrides = Object.keys(cleaned).length ? cleaned : null;
+    }
+  }
+  return props;
+}
 
 function inheritedModes(doc: JavDocument, id: string): ThemeModes {
   const chain: JavNode[] = [];
@@ -83,8 +122,9 @@ function scaledProps(doc: JavDocument, node: JavNode, scale: number, modes: Them
 /** Uniform contain scaling keeps text and image proportions; auto-layout retains flow/fill/hug. */
 export function planResizeDesign(doc: JavDocument, id: string, targets: readonly DesignTarget[]): DesignVariantsPlan {
   const root = sourceFrame(doc, id, targets.length);
+  requireSavedCodeResult(root);
   const from = dimensions(root);
-  const warnings = new Set<string>();
+  const warnings = new Set<string>(["Los formatos son fijos: se eliminan responsive y breakpoints propios de las copias, incluidos sus overrides; los componentes externos no cambian."]);
   const ops: Op[] = [];
   const copies: DesignCopy[] = [];
   let x = (root.x ?? 0) + from.width + 80;
@@ -98,11 +138,11 @@ export function planResizeDesign(doc: JavDocument, id: string, targets: readonly
     const extraX = target.width - from.width * scale;
     const extraY = target.height - from.height * scale;
     const offsets = new Map<string, { x: number; y: number }>();
-    const overrides: Record<string, Partial<NodeProps>> = {};
+    const overrides: Record<string, CopyPatch> = {};
     const visit = (nodes: JavNode[], parent: JavNode, inherited: ThemeModes) => {
       for (const node of nodes) {
         const modes = { ...inherited, ...node.theme };
-        const props = scaledProps(doc, node, scale, modes, warnings);
+        const props: CopyPatch = { ...scaledProps(doc, node, scale, modes, warnings), ...copyProps(node, false, true, warnings) };
         if (parent === root && isFreeChild(node, root)) {
           const offset = {
             x: node.constraintX === "left" ? 0 : node.constraintX === "right" ? extraX : extraX / 2,
@@ -120,7 +160,7 @@ export function planResizeDesign(doc: JavDocument, id: string, targets: readonly
     visit(root.children ?? [], root, rootModes);
     const name = `${root.name ?? "Diseño"} · ${target.name.trim()}`.slice(0, 200);
     const alias = `format${index}`;
-    const props: Record<string, unknown> = { ...scaledProps(doc, root, scale, rootModes, warnings), name, x, y: root.y ?? 0, width: target.width, height: target.height };
+    const props: Record<string, unknown> = { ...scaledProps(doc, root, scale, rootModes, warnings), ...copyProps(root, true, true, warnings), name, x, y: root.y ?? 0, width: target.width, height: target.height };
     for (const key of ["minWidth", "minHeight", "maxWidth", "maxHeight"] as const) if (root[key] !== undefined) {
       props[key] = null;
       warnings.add("Se quitan los límites de tamaño del frame copiado para respetar las dimensiones del formato; el original no cambia.");
@@ -145,16 +185,25 @@ export function planResizeDesign(doc: JavDocument, id: string, targets: readonly
 
 export function planLocalization(doc: JavDocument, id: string, languages: readonly string[]): DesignVariantsPlan {
   const root = sourceFrame(doc, id, languages.length);
+  if (root.code?.kind === "react") throw new Error("La vista React guardada es raster y no se puede localizar como texto editable. Traduce su código fuente y vuelve a ejecutarlo.");
+  requireSavedCodeResult(root);
   const from = dimensions(root);
   if (languages.some((language) => typeof language !== "string" || !/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}$/.test(language))) {
     throw new Error("Usa códigos de idioma como es, en, fr o pt-BR.");
   }
   if (new Set(languages.map((language) => language.toLowerCase())).size !== languages.length) throw new Error("No se permiten idiomas repetidos.");
+  const warnings = new Set<string>(["Se crearon copias editables con el texto original. El agente debe traducir cada copia y revisar jav_get_text_fit después; esta operación no traduce."]);
+  const props = copyProps(root, true, false, warnings);
+  const overrides: Record<string, CopyPatch> = {};
+  walk(root.children ?? [], node => {
+    const patch = copyProps(node, false, false, warnings);
+    if (Object.keys(patch).length) overrides[node.id] = patch;
+  });
   const copies = languages.map((language, index) => ({ alias: `locale${index}`, language, name: `${root.name ?? "Diseño"} · ${language}`.slice(0, 200) }));
   return {
-    ops: copies.map((copy, index) => ({ op: "duplicate", id, as: copy.alias, props: { name: copy.name, x: (root.x ?? 0) + (from.width + 80) * (index + 1), y: root.y ?? 0 } })),
+    ops: copies.map((copy, index) => ({ op: "duplicate", id, as: copy.alias, props: { ...props, name: copy.name, x: (root.x ?? 0) + (from.width + 80) * (index + 1), y: root.y ?? 0 }, overrides })),
     copies,
-    warnings: ["Se crearon copias editables con el texto original. El agente debe traducir cada copia y revisar jav_get_text_fit después; esta operación no traduce."],
+    warnings: [...warnings],
   };
 }
 
@@ -171,6 +220,11 @@ export function textFitWarnings(doc: JavDocument, id: string): TextFitWarning[] 
   const found = locate(doc, id);
   if (!found) throw new Error("El nodo no existe.");
   const warnings: TextFitWarning[] = [];
+  let profiles = !!responsiveRoot(doc, id);
+  walk([found.node], node => {
+    if (node.breakpoints || Object.values(node.overrides ?? {}).some(patch => patch.breakpoints)) profiles = true;
+  });
+  if (profiles) warnings.push({ nodeId: id, status: "unmeasured", measurement: "estimated", message: "Solo se estima el diseño base: no se certifican los breakpoints de tablet o móvil. Revisa cada perfil en el editor." });
   const visit = (nodes: JavNode[], inherited: ThemeModes) => {
     for (const node of nodes) {
       const modes = { ...inherited, ...node.theme };
