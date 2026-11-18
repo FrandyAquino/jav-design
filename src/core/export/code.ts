@@ -47,7 +47,7 @@ export function exportCode(doc: JavDocument, target: CodeTarget, format: CodeFor
   const withWarnings = (result: CodeResult): CodeResult => {
     const text = `${result.code}\n${result.css ?? ""}`;
     const used = assets.files.filter((file) => text.includes(`./assets/${file}`));
-    if (used.length) result.warnings = [`Copia ${used.length === 1 ? "esta imagen" : `estas ${used.length} imágenes`} en ./assets/: ${used.join(", ")}`];
+    if (used.length) result.warnings.push(`Copia ${used.length === 1 ? "esta imagen" : `estas ${used.length} imágenes`} en ./assets/: ${used.join(", ")}`);
     return result;
   };
   const warnings: string[] = [];
@@ -57,7 +57,7 @@ export function exportCode(doc: JavDocument, target: CodeTarget, format: CodeFor
     const single = "ids" in target && target.ids.length === 1;
     const out = single ? exportReact(source, target.ids[0], gen, icons) : exportReactMany(source, target, gen, icons);
     const code = o.fullDocument ? out.tsx : out.tsx.replace(USAGE_LINE, "");
-    return withWarnings({ code, language: "tsx", css: out.css, filename: `${componentName(out.name)}.tsx`, warnings });
+    return withWarnings({ code, language: "tsx", css: out.css, filename: `${componentName(out.name)}.tsx`, warnings:out.warnings });
   }
   if (format === "html-tailwind") {
     const out = exportHtmlTailwind(source, target, { ...gen, fullDocument: o.fullDocument }, icons);

@@ -15,6 +15,7 @@ import {
   openHistory,
   quotaText,
   resetHistoryUiForTests,
+  readHistorySnapshot,
   restoreExplanation,
   runConfirm,
   saveVersion,
@@ -27,10 +28,25 @@ import {
 } from "../../../src/editor/state/history.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 import { useToasts } from "../../../src/editor/state/toasts.ts";
+import { blankDocument } from "../../../src/core/library/starter.ts";
 
 // Sprint 7 · modelo del diálogo «Historial y versiones», sin DOM ni red.
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("leer una versión para comparar no reemplaza el documento ni el estado del historial", async () => {
+  const doc = blankDocument("Versión antigua");
+  reply = async () => ({ ok: true, snapshot: { doc, name: "Antes", revision: "r-old" } });
+  const state = getHistoryUi();
+  const current = useEditor.getState().doc;
+  const snapshot = await readHistorySnapshot("landing", "v-aaaaaaaaaaaa");
+  assert.equal(snapshot.doc.name, "Versión antigua");
+  assert.equal(getHistoryUi(), state);
+  assert.equal(useEditor.getState().doc, current);
+  assert.deepEqual(calls.at(-1), { action: "snapshot", id: "landing", versionId: "v-aaaaaaaaaaaa" });
+  reply = async () => ({ ok: true, snapshot: { doc: {}, name: "Roto", revision: "r" } });
+  await assert.rejects(readHistorySnapshot("landing", "v-aaaaaaaaaaaa"));
+});
 
 function makeView(patch: Partial<HistoryView> = {}): HistoryView {
   return {

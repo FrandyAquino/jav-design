@@ -243,6 +243,11 @@ export interface NodeProps {
   motion?: import("./motion.ts").Motion;
   prototype?: import("./prototype.ts").PrototypeLink[];
   speakerNotes?: string;
+  /** Instrucciones de implementación, sin conversación ni efectos en el render. */
+  devAnnotation?: string;
+  /** Estado de entrega del frame; no se hereda en instancias. */
+  devReady?: boolean;
+  codeConnect?: import('./codeConnect.ts').CodeConnectDef;
   slideTransition?: import("./slideTransition.ts").SlideTransition;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */
   theme?: Record<string, string>;

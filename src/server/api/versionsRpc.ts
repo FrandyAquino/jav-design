@@ -17,7 +17,7 @@ const USER = EDITOR_SIGNATURE;
 
 export type VersionStore = Pick<
   DocStore,
-  "fileInfo" | "historyView" | "createVersion" | "renameVersion" | "deleteVersion" | "restoreVersion" | "dismissWarning"
+  "fileInfo" | "historyView" | "createVersion" | "renameVersion" | "deleteVersion" | "restoreVersion" | "dismissWarning" | "versionSnapshot"
 >;
 
 export interface VersionsRpcDeps {
@@ -27,7 +27,7 @@ export interface VersionsRpcDeps {
   inUse?: (docId: string) => string | null;
 }
 
-export type VersionAction = "view" | "create" | "rename" | "delete" | "restore" | "dismiss";
+export type VersionAction = "view" | "create" | "rename" | "delete" | "restore" | "dismiss" | "snapshot";
 
 export interface VersionActionResult {
   view: HistoryView;
@@ -42,6 +42,7 @@ const FALLBACK: Record<VersionAction, string> = {
   delete: VERSION_ERRORS.remove,
   restore: VERSION_ERRORS.restore,
   dismiss: VERSION_ERRORS.list,
+  snapshot: VERSION_ERRORS.unreadable,
 };
 
 /** Texto que puede volver al editor: el de `HistoryError`; cualquier otro error, el genérico de la acción. */
@@ -70,6 +71,9 @@ export function createVersionsRpc({ store, exclusive, inUse }: VersionsRpcDeps) 
   };
 
   return {
+    snapshot(p: { id: unknown; versionId?: unknown }) {
+      return locked(p.id, (id) => store.versionSnapshot(id, p.versionId === undefined ? undefined : versionId(p.versionId)));
+    },
     view(p: { id: unknown }): Promise<VersionActionResult> {
       return locked(p.id, async (id) => ({ view: await store.historyView(id) }));
     },
@@ -123,9 +127,10 @@ export type VersionsRpc = ReturnType<typeof createVersionsRpc>;
  * Devuelve el cuerpo de `history:result` (sin `type`/`ref`).
  */
 export async function handleVersionRequest(rpc: VersionsRpc, msg: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const action = (["view", "create", "rename", "delete", "restore", "dismiss"] as const).find((a) => a === msg.action);
+  const action = (["view", "create", "rename", "delete", "restore", "dismiss", "snapshot"] as const).find((a) => a === msg.action);
   if (!action) return { ok: false, error: VERSION_ERRORS.list };
   try {
+    if (action === "snapshot") return { ok: true, action, snapshot: await rpc.snapshot({ id: msg.id, versionId: msg.versionId }) };
     const r =
       action === "view" ? await rpc.view({ id: msg.id })
       : action === "create" ? await rpc.create({ id: msg.id, name: msg.name })

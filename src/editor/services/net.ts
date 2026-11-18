@@ -28,6 +28,7 @@ import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, Lib
 import { createPendingRequests } from "./pendingRequests.ts";
 
 type ServerMessage =
+  | { type: "ops:result"; ref: string; ok: boolean; error?: string }
   | { type: "screenshot:cancel"; reqId: number }
   | ({ type: "share:result"; ref: string } & Record<string, unknown>)
   | { type: "agent:providers"; providers: ProviderInfo[] }
@@ -120,6 +121,16 @@ export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, V
   const page = target?.page ?? useEditor.getState().pageId;
   send({ type: "ops", ops, intent, ...(target ? { docId: target.docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
 };
+
+/** Guardados explícitos: el borrador solo se cierra tras el commit confirmado. */
+export function sendConfirmedOps(input: { docId: string; page: string; ops: Op[]; intent: string; variables?: unknown; themes?: unknown; expectedVariables?: string; expectedThemes?: string }): Promise<void> {
+  return request<void>('ops', input, {
+    kind: 'ops', timeoutMs: 30_000,
+    late: () => new Error('No se confirmó el guardado. Revisa el documento antes de reintentar.'),
+    lost: () => new Error('Se perdió la conexión antes de confirmar el guardado.'),
+    offline: () => new Error('Sin conexión con el servidor Jav'),
+  });
+}
 /**
  * Spec 032 · D10: ops + parche de variables **y ejes** en un solo lote (un commit, un ⌘Z). Lo usa pegar entre
  * documentos (T6); el servidor vuelve a validarlo todo (`applyOps` + zod + `applyVariablesPatch`).
@@ -1163,6 +1174,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       else requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error.slice(0, 400) : "El servidor rechazó la acción.") }, "doc:managed");
       return;
     }
+    case 'ops:result':
+      requests.settle(msg.ref, msg.ok ? {ok:true, value:undefined} : {ok:false, error:new Error(msg.error ?? 'No se pudo guardar.')}, 'ops');
+      return;
     case "history:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "history");
       return;

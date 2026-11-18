@@ -16,7 +16,7 @@ import { pushToast } from "./toasts.ts";
  * Una petición a la vez; restaurar envía la revisión que vio la persona y el servidor la rechaza si cambió.
  */
 
-export type HistoryAction = "view" | "create" | "rename" | "delete" | "restore" | "dismiss";
+export type HistoryAction = "view" | "create" | "rename" | "delete" | "restore" | "dismiss" | "snapshot";
 
 export interface HistoryRequest {
   action: HistoryAction;
@@ -63,6 +63,16 @@ const listeners = new Set<() => void>();
 /** La conecta `services/net.ts` (o `app/App.tsx`); en pruebas, un doble. `null` = sin red. */
 export function setHistoryTransport(fn: HistoryTransport | null): void {
   transport = fn ?? (() => Promise.reject(new Error(HISTORY_OFFLINE)));
+}
+
+/** El consumidor conserva su generación: una respuesta antigua no cambia el historial ni el documento vivo. */
+export async function readHistorySnapshot(id: string, versionId?: string): Promise<import("../../core/model/versionCompare.ts").VersionSnapshot> {
+  const reply = await transport({ action: "snapshot", id, ...(versionId ? { versionId } : {}) });
+  if (reply.ok !== true) throw new Error(typeof reply.error === "string" ? reply.error.slice(0, 400) : VERSION_ERRORS.unreadable);
+  const snapshot = reply.snapshot as Record<string, unknown> | undefined;
+  if (!snapshot || typeof snapshot.revision !== "string" || typeof snapshot.name !== "string" || !snapshot.doc) throw new Error(VERSION_ERRORS.unreadable);
+  const { validateDocument } = await import("../../core/model/schema.ts");
+  return { doc: validateDocument(snapshot.doc), revision: snapshot.revision, name: snapshot.name };
 }
 
 function set(patch: Partial<HistoryUi>) {

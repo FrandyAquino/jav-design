@@ -32,6 +32,10 @@ test("historial por WS conserva la firma y rechaza restauraciones obsoletas", as
     assert.equal(replies[1].ok, false);
     assert.equal((await store.get(id)).name, "Después");
     assert.equal((await store.historyView(id)).versions.length, 1);
+    await handle(ws, { type: "history:request", ref: "snapshot", action: "snapshot", id, versionId: version.id });
+    assert.equal(replies[2].ok, true);
+    assert.equal((replies[2].snapshot as { doc: { name: string } }).doc.name, "Antes");
+    assert.equal((await store.get(id)).name, "Después");
   } finally {
     await store.flush();
     await rm(dir, { recursive: true, force: true });

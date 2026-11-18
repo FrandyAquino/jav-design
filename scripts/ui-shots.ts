@@ -1,4 +1,5 @@
 import { statesSprint9States } from "./shots/sprint9States.ts";
+import { statesSprint11Handoff } from './shots/sprint11Handoff.ts';
 import { statesSprint9Motion } from "./shots/sprint9Motion.ts";
 import { statesSprint9Prototype } from "./shots/sprint9Prototype.ts";
 import type { Page } from "./shots/page.ts";
@@ -14677,6 +14678,7 @@ Object.assign(
 Object.assign(STATES, statesSprint8Present({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 
 Object.assign(STATES, statesSprint9States({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+Object.assign(STATES, statesSprint11Handoff({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint9Motion({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint9Prototype({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 

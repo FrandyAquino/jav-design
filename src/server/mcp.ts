@@ -615,15 +615,17 @@ server.registerTool(
         css: string;
         themeFile: string;
         fonts?: { googleHref?: string | null };
+        warnings?: string[];
       };
       const googleHref = out.fonts?.googleHref ?? null;
       const fontsLine = `fonts.googleHref: ${googleHref ? `${googleHref} (añade <link rel="stylesheet" href="${googleHref}"> en index.html)` : "null"}`;
+      const warnings = out.warnings?.length ? `\nAvisos:\n${out.warnings.join('\n')}` : '';
       if (!args.dir) {
         const tsx = omitFontData(out.tsx);
         const css = omitFontData(out.css);
         const omitted = [...new Set([...tsx.omitted, ...css.omitted])];
         const note = omitted.length ? `\nFuentes propias omitidas en esta respuesta (${omitted.join(", ")}): exporta con dir para incluirlas.` : "";
-        return `${tsx.text}\n/* ── ${out.themeFile} ── */\n${css.text}\n${fontsLine}${note}`;
+        return `${tsx.text}\n/* ── ${out.themeFile} ── */\n${css.text}\n${fontsLine}${note}${warnings}`;
       }
       const dir = exportTarget(args.dir, { sandbox: sandboxed() });
       const tsxPath = join(dir, `${out.name}.tsx`);
@@ -631,7 +633,7 @@ server.registerTool(
       const sandboxRoot = sandboxed() ? EXPORT_ROOT : undefined;
       await writeGenerated(tsxPath, out.tsx, { allowedExt: [".tsx"], overwrite: args.overwrite, sandboxRoot });
       await writeGenerated(cssPath, out.css, { allowedExt: [".css"], overwrite: args.overwrite, sandboxRoot });
-      return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos Lucide y @phosphor-icons/react si hay iconos Phosphor; los de Material van en línea.\n${fontsLine}`;
+      return `Escrito ${tsxPath} (componente ${out.name}) y ${cssPath}. Importa ${out.themeFile} después de @import "tailwindcss". Requiere lucide-react si hay iconos Lucide y @phosphor-icons/react si hay iconos Phosphor; los de Material van en línea.\n${fontsLine}${warnings}`;
     }),
 );
 

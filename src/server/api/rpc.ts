@@ -11,7 +11,7 @@ import { cloneDocumentData } from "../../core/model/clone.ts";
 import { exportReact, exportReactMany } from "../../core/export/exportReact.ts";
 import { importKit, kitById, KITS, missingKits } from "../../core/library/kits.ts";
 import { clip, countNodes, describeBatch } from "../../core/operations/batchReport.ts";
-import { applyOps, pageNotFoundMessage, type Op } from "../../core/operations/ops.ts";
+import { applyOps, pageNotFoundMessage, type Op, type BatchResult } from "../../core/operations/ops.ts";
 import { pageById, pageOf, resolvePage } from "../../core/model/pages.ts";
 import { parseVariable, reservedKeyMessage, reservedSegment, THEME_ID_MESSAGE, ThemeAxisInputSchema } from "../../core/model/schema.ts";
 import { isSafeThemeId } from "../../core/model/safe.ts";
@@ -719,6 +719,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       return exclusive(id, async () => {
         const before = await store.get(id);
         p[BATCH_GUARD]?.(before);
+        if (p.expectedVariables !== undefined && (typeof p.expectedVariables !== 'string' || p.expectedVariables !== JSON.stringify(before.variables))) throw new Error('Las variables cambiaron. Vuelve a preparar la sincronización.');
+        if (p.expectedThemes !== undefined && (typeof p.expectedThemes !== 'string' || p.expectedThemes !== JSON.stringify(before.themes ?? {}))) throw new Error('Los temas cambiaron. Vuelve a preparar la sincronización.');
         let doc = before;
         // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
         // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
@@ -736,7 +738,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           varWarnings.push(...patched.warnings);
         }
         const page = pageFor(doc, id, p);
-        const result = applyOps(doc, ops, { page: page.id });
+        // Un intercambio de tokens puede cambiar solo variables/temas; conserva el mismo commit y candado.
+        const result: BatchResult = patch && Array.isArray(ops) && ops.length === 0
+          ? {doc, bindings:{}, changed:[], warnings:[], entries:[], pages:[]}
+          : applyOps(doc, ops, { page: page.id });
         if (zone) {
           // Se compara con el documento de antes de todo el lote (variables incluidas); sin commit si algo se sale.
           const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
