@@ -150,3 +150,22 @@ test("errores inesperados del almacén → texto genérico (sin detalles interno
     console.error = originalError;
   }
 });
+
+test("analytics are opt-in, materialize visible frames and private metrics are document scoped", async () => {
+  const { rpc, shares } = await setup();
+  const plain = await rpc.create({ id: "doc-a" });
+  assert.equal(plain.info.analytics, undefined);
+  const tracked = await rpc.create({ id: "doc-a", analytics: true });
+  assert.equal(tracked.info.analytics, true);
+  assert.match(tracked.info.url, /\/view$/);
+  const token = new URL(tracked.info.url).pathname.split("/")[2]!;
+  const frames = await shares.analyticsFrames(token);
+  assert.ok(frames?.length);
+  assert.doesNotMatch(frames![0]!.html, /<script|<iframe|<object/i);
+  const metrics = await handleShareRequest(rpc, { action: "analytics", id: "doc-a", shareId: tracked.info.id });
+  assert.equal(metrics.ok, true);
+  assert.equal((metrics.analytics as { views: number }).views, 0);
+  const other = await handleShareRequest(rpc, { action: "analytics", id: "doc-b", shareId: tracked.info.id });
+  assert.equal(other.ok, false);
+  await assert.rejects(rpc.analytics({ id: "doc-a", shareId: plain.info.id }));
+});

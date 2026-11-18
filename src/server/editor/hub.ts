@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { EditorContextScope } from '../collaboration/context.ts';
+import { HumanPresence } from '../collaboration/presence.ts';
 import { MAX_PENDING_CAPTURES } from "../../core/editorProtocol.ts";
 import type { WebSocket } from "ws";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
@@ -27,6 +30,61 @@ interface PendingRequest {
  * (snapshot o delta por revisión) y peticiones al editor (capturas) con su respuesta `result`.
  */
 export class EditorHub {
+  readonly humans = new HumanPresence(() => {
+    const data = JSON.stringify({ type: 'human:peers', peers: this.humans.list() });
+    for (const ws of this.editors) if (this.humans.get(ws)) this.send(ws, data);
+  });
+
+  private humanPending = new Map<WebSocket, Promise<void>>();
+  private localNavigation = new AsyncLocalStorage<boolean>();
+  private humanTask(ws: WebSocket, work: () => Promise<void>) {
+    const next = (this.humanPending.get(ws) ?? Promise.resolve()).catch(() => {}).then(() => this.editors.has(ws) ? work() : undefined);
+    this.humanPending.set(ws, next);
+    void next.finally(() => { if (this.humanPending.get(ws) === next) this.humanPending.delete(ws); }).catch(() => {});
+    return next;
+  }
+  humanUpdate(ws: WebSocket, raw: Record<string, unknown>) {
+    return this.humanTask(ws, async () => {
+      const id = this.store.active, doc = await this.store.get(id);
+      if (this.store.active === id) this.humans.update(ws, raw, id, doc);
+    });
+  }
+  humanPage(ws: WebSocket, pageId: string, docId?: string) {
+    const id = docId ?? this.store.active;
+    return this.humanTask(ws, async () => {
+      const doc = await this.store.get(id);
+      if (this.store.active !== id) throw new Error('Cambió el documento.');
+      if (!this.humans.get(ws)) return;
+      this.humans.setPage(ws, id, pageId, doc);
+      // El MCP externo conserva la última página elegida, sin mover otras ventanas.
+      await this.localNavigation.run(true, () => this.store.setActivePage(id, pageId));
+      this.send(ws, JSON.stringify({ type: 'page', id, page: pageId }));
+    });
+  }
+  humanSelection(ws: WebSocket, ids: unknown, docId?: string, pageId?: string) {
+    return this.humanTask(ws, async () => {
+      const id = this.store.active, doc = await this.store.get(id);
+      if (this.store.active !== id || (docId !== undefined && docId !== id)) return;
+      if (pageId && this.humans.get(ws)?.pageId !== pageId) this.humans.setPage(ws, id, pageId, doc);
+      this.humans.setSelection(ws, ids, id, doc);
+    });
+  }
+  async humanContext(ws: WebSocket): Promise<EditorContextScope | undefined> {
+    const joined = this.humans.get(ws);
+    await this.humanPending.get(ws);
+    const peer = this.humans.get(ws);
+    if (joined && !peer) throw new Error('El editor se desconectó antes de enviar el encargo.');
+    return peer?.docId && peer.pageId ? { docId: peer.docId, pageId: peer.pageId, selection: [...peer.selection] } : undefined;
+  }
+  broadcastPage(id: string, page: string) {
+    if (!this.localNavigation.getStore()) this.broadcast({ type: 'page', id, page });
+  }
+
+  joinHuman(ws: WebSocket, name: unknown) {
+    const peer = this.humans.join(ws, name);
+    this.send(ws, JSON.stringify({ type: 'human:self', id: peer.id }));
+  }
+
   private editors = new Set<WebSocket>();
   private clients = new Map<WebSocket, DocumentClient>();
   private revision = 0;
@@ -43,6 +101,7 @@ export class EditorHub {
       this.scheduleDoc();
     });
     store.on("active", () => {
+      this.humans.clearDocument();
       this.revision++;
       this.published = null;
       this.scheduleDoc();
@@ -99,6 +158,8 @@ export class EditorHub {
 
   remove(ws: WebSocket) {
     this.editors.delete(ws);
+    this.humanPending.delete(ws);
+    this.humans.remove(ws);
     this.clients.delete(ws);
     if (!this.editors.size) this.published = null;
     for (const [id, entry] of this.pending) {
@@ -176,7 +237,9 @@ export class EditorHub {
         data = delta;
       } else {
         snapshot ??= JSON.stringify({ type: "doc", id, page: store.activePage(id), revision, doc, documents });
-        data = snapshot;
+        const peer = this.humans.get(target);
+        data = peer?.docId === id && doc.pages.some(p => p.id === peer.pageId)
+          ? JSON.stringify({ type: 'doc', id, page: peer.pageId, revision, doc, documents }) : snapshot;
       }
       if (this.send(target, data)) client.revision = revision;
     }

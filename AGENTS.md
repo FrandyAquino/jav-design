@@ -109,6 +109,14 @@ Sprint 7 añade `npm run cli -- -i in.jav -o out.jav -p "…"`, `npm run cli:bui
 - `editor/features/creative/` y `comments/` son diferidos. Herramientas IA envía imágenes reales al chat Codex; espera confirmación y conserva errores. URL de marca usa la importación web existente desde el editor. Capturas/bocetos no se pegan también en el canvas. Pins fuera de `data-jav-world`: materializan/liberan capas para medir coordenadas mundo, y pan/zoom solo proyecta las posiciones guardadas. RPC/upload nuevos usan `requestDeadline.ts`: 30 s, abort y ningún replay de una escritura sin confirmación.
 - QA: `scripts/ui-shots.ts --states s12-deadlines,s12-comments-pan,s12-comments,s12-creative --blank-docs`; `scripts/check-sprint12-live.ts --live --port 4874` ejecuta Codex real con servidor/documentos/Chrome aislados. Estado y límites en `docs/sprint12-status.md`. No inferir aceptación Electron/Safari/Firefox ni integración de Sprints 10/11.
 
+### Sprint 13 · Colaboración (specs 054–057)
+
+- `server/collaboration/presence.ts`: identidad efímera por conexión; `human:join/update` no escribe documentos. Overlay diferido fuera del mundo exportable, con montaje temporal liberado. El documento activo e historial siguen compartidos; las páginas de personas son independientes. Contexto de chat por conexión/mensaje en cola mediante símbolo interno, defaults del RPC ligados al encargo; nunca tomar página/selección de otra ventana. No abrir acceso LAN ni relajar Host/Origin.
+- `core/branches/` fusiona tres vías por IDs/campos, con órdenes atómicos y conflictos explícitos. `server/branches/` guarda bases privadas; `branchesRpc` bloquea ambos documentos en orden estable, fija revisiones y exige revisión paginada completa antes de fusionar con respaldo duradero y commit condicional. Intención persistente y reconciliación por huellas, sin replay de escrituras desconocidas. No sustituir revisión por una fusión forzada.
+- `core/plugins/` publica API v1 y permisos; `server/plugins/` ejecuta cada fuente en Chrome separado/origen opaco, sin Node ni red. La persona aprueba permisos y hash por ejecución; `pluginsRpc` fija revisión y confirma ops con `BATCH_GUARD`. Instalación/aprobación solo por WS del editor. Nunca evaluar fuente en Node ni darle DOM del editor.
+- Analíticas de compartir son opt-in más consentimiento del visitante. `/s/<token>/view` ejecuta solo instrumentación fija por nonce; cada diseño sigue en iframe opaco sin scripts. Sesiones acotadas y métricas agregadas privadas; revocación invalida sesiones. `/s/<token>` y descarga permanecen inertes. Tiempo aproximado, no personas únicas.
+- QA: estados `s13-people,s13-branches,s13-branch-pages,s13-plugins,s13-share`, `scripts/check-human-collaboration.ts` y `scripts/check-share-analytics.ts`. Límites y evidencia en `docs/sprint13-status.md`; no inferir aceptación nativa o remota.
+
 Evidencia y limitaciones en `docs/sprint7-status.md` y documentos por área. El usuario autorizó el cierre local del
 Sprint 7 el 2026-11-07 y posteriormente cerró por dispensa las pruebas API reales y Windows/Linux/Intel.
 No se ejecutaron. Compilación cruzada, tests simulados y pases parciales nunca equivalen a aprobarlas.
@@ -323,3 +331,9 @@ Tercer modo de grupo, `variants` (2…6 Diseñadores): el contenedor de cada age
 - Minimapa y vista general en `features/overview`, diferidos; cámara local, páginas visibles, raíces fuera del DOM materializadas/liberadas para medir. No se exportan.
 - Tablas/gráficos generados llevan `data-jav-data` para rasterizar su contenido completo en PPTX con aviso. `defs` SVG no cuenta como caja pintada al medir la rasterización. No confundir esta evidencia con fidelidad en PowerPoint nativo.
 - QA aislada: `ui-shots --states s14-data,s14-draw,s14-overview,s14-export,s14-review-drawing,s14-review-file,s14-review-layout --blank-docs --port 4970`; export React real: `npx tsx scripts/check-sprint14-export.ts`. Contratos en specs 058–061; evidencia y límites en `docs/sprint14-status.md`.
+
+## Integración de Sprints 13–14
+
+Conservar conjuntamente defaults RPC por persona y `getNodes.dataRead`; la lectura paginada y sus guardas no sustituyen el contexto de la persona. Ramas valida el documento fusionado con `dataDocumentProblem`: chart no puede ocultar hijos ni coexistir con code, tampoco por overrides. Plugins conserva table/chart/pathText y sus guardas mediante el batch existente.
+
+La revisión de ramas desglosa celdas/anchos de tablas y fuentes de gráficos por fragmentos; la paginación y el token cuentan esas entradas reales. No volver a resumir una matriz modificada solo por su longitud. Pruebas conjuntas en `tests/server/api/sprints13And14.test.ts`; evidencia en `docs/sprints-13-14-integration.md`.

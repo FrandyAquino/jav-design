@@ -1,3 +1,6 @@
+import { EDITOR_CONTEXT } from "../collaboration/context.ts";
+import { handleBranchRequest, type BranchesRpc } from "../api/branchesRpc.ts";
+import type { PluginsRpc } from "../api/pluginsRpc.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createCodeMessageHandler } from "./codeMessages.ts";
 import { refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS } from "../../core/editorProtocol.ts";
@@ -37,8 +40,11 @@ import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
 
 export type EditorMessage =
+  | ({ type: "branch:request" } & Record<string, unknown>)
+  | ({ type: "plugin:request" } & Record<string, unknown>)
+  | ({ type: "human:join" | "human:update" } & Record<string, unknown>)
   | ({ type: "code:request" | "code:cancel" } & Record<string, unknown>)
-  | { type: "share:request"; ref: string; action: unknown; id: unknown; shareId?: unknown }
+  | { type: "share:request"; ref: string; action: unknown; id: unknown; shareId?: unknown; analytics?: unknown }
   | { type: "agent:apiProviders"; ref: string }
   | { type: "agent:apiProviderSave"; ref: string; profile: unknown }
   | { type: "agent:apiProviderRemove"; ref: string; id: string }
@@ -48,7 +54,7 @@ export type EditorMessage =
   | { type: "open"; id: string }
   | { type: "create"; name: string; template?: string }
   | { type: "kit"; kit: string; includeDemo?: boolean }
-  | { type: "page"; id: string }
+  | { type: "page"; id: string; docId?: string }
   | {
       type: "ops";
       ref?: string;
@@ -63,7 +69,7 @@ export type EditorMessage =
     }
   | { type: "undo" }
   | { type: "redo" }
-  | { type: "selection"; ids: string[] }
+  | { type: "selection"; ids: string[]; docId?: string; page?: string }
   /** Parche de variables y/o ejes de tema (al menos uno); `null` borra. Un solo commit. */
   | { type: "variables"; variables?: Record<string, Variable | null>; themes?: Record<string, ThemeAxisInput | null> }
   /**
@@ -178,6 +184,8 @@ interface Deps {
   /** Renombrar, duplicar y borrar documentos (Sprint 6). Sin él, `doc:rename|duplicate|delete` responden «no disponible». */
   documents?: Pick<DocumentRpc, "rename" | "duplicate" | "remove">;
   versions?: VersionsRpc;
+  plugins?: PluginsRpc;
+  branches?: BranchesRpc;
   share?: ShareRpc;
   apiProfiles?: Pick<ProfileStore, "list" | "save" | "remove">;
 }
@@ -587,7 +595,7 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches }: Deps) {
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
@@ -597,9 +605,19 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
       case "code:request":
       case "code:cancel":
         return codeMessage(ws, msg);
+      case "branch:request": {
+        const body = branches ? await handleBranchRequest(branches, msg) : { ok: false, error: 'Ramas no disponibles.' };
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'branch:result', ref: refOf(msg.ref), ...body }));
+        return;
+      }
+      case "plugin:request": {
+        const body = plugins ? await plugins.request(ws, msg) : { ok: false, error: 'Plugins no disponibles.' };
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'plugin:result', ref: refOf(msg.ref), ...body }));
+        return;
+      }
       case "share:request": {
         const body = share
-          ? await handleShareRequest(share, { action: msg.action, id: msg.id, shareId: msg.shareId })
+          ? await handleShareRequest(share, { action: msg.action, id: msg.id, shareId: msg.shareId, analytics: msg.analytics })
           : { ok: false, error: SHARE_ERRORS.unavailable };
         ws.send(JSON.stringify({ type: "share:result", ref: refOf(msg.ref), ...body }));
         return;
@@ -682,6 +700,10 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
         entry.controller.abort();
         return;
       }
+      case "human:join":
+        return hub.joinHuman(ws, msg.name);
+      case "human:update":
+        return hub.humanUpdate(ws, msg);
       case "doc:subscribe":
         return hub.subscribe(ws, msg.protocol);
       case "doc:resync":
@@ -692,6 +714,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
         return rpc.createDocument({ name: msg.name, template: msg.template });
       case "page":
         if (typeof msg.id !== "string" || !msg.id) throw new Error("falta el id de la página");
+        if (hub.humans?.get(ws)) return hub.humanPage(ws, msg.id, msg.docId);
         return store.setActivePage(store.active, msg.id);
       case "ops": {
         const ref = typeof msg.ref === 'string' ? refOf(msg.ref) : undefined;
@@ -702,7 +725,7 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
           docId: store.active,
           ops: msg.ops,
           intent: msg.intent,
-          agent: USER,
+          agent: hub.humans?.get(ws) ? `Persona: ${hub.humans?.get(ws)!.name}` : USER,
           ...(typeof msg.page === "string" && msg.page ? { page: msg.page } : {}),
           ...(msg.variables !== undefined ? { variables: msg.variables } : {}),
           ...(msg.themes !== undefined ? { themes: msg.themes } : {}),
@@ -726,7 +749,8 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
       case "redo":
         return rpc.redo({ docId: store.active, agent: USER });
       case "selection":
-        store.selection = Array.isArray(msg.ids) ? msg.ids.slice(0, 200) : [];
+        store.selection = Array.isArray(msg.ids) ? msg.ids.slice(0, 200).filter(id => typeof id === "string" && id.length <= 256) : [];
+        if (hub.humans?.get(ws)) return hub.humanSelection(ws, msg.ids, msg.docId, msg.page);
         return;
       case "variables":
         return rpc.setVariables({
@@ -812,7 +836,10 @@ export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, 
         try {
           if (msg.attachments !== undefined && !attachments) throw new Error("adjuntos inválidos");
           if (msg.skill !== undefined && msg.skill !== null && msg.skill !== "" && typeof msg.skill !== "string") throw new Error("skill no válida");
-          result = await agents.submit(sendInputOf(msg, attachments));
+          const input = sendInputOf(msg, attachments);
+          const context = await hub.humanContext?.(ws);
+          if (context) input[EDITOR_CONTEXT] = context;
+          result = await agents.submit(input);
         } catch (err) {
           // Con su `ref`, para que el compositor que lo envió (y solo ese) recupere texto y adjuntos.
           // El `throw` mantiene el aviso visible de siempre (`{type:"error"}`).

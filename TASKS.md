@@ -401,16 +401,20 @@ Cierre original en `a1ad478`, desde el Sprint 9. [Estado y evidencia](docs/sprin
 
 ## Sprint 13 · Colaboración (P3)
 
-- [ ] Multijugador humano: varias personas en el mismo documento con cursores y selección (Figma, Penpot, Pitch). L
-- [ ] Ramas de documento: crear, revisar y fusionar (Figma Branching, Abstract). L
-- [ ] Plugins de terceros con API pública y permisos acotados (Figma, Penpot, Framer). L, baja prioridad: superficie de seguridad nueva.
-- [ ] Analíticas de un enlace compartido: vistas y tiempo por frame (Pitch, DocSend). Depende de «Compartir por enlace» (Sprint 7). Baja prioridad.
+Integrado con Sprint 14; contratos conjuntos y evidencia en `docs/sprints-13-14-integration.md`.
+
+- [x] Multijugador humano: varias personas en el mismo documento con cursores y selección (Figma, Penpot, Pitch). L · `e43c57f`
+- [x] Ramas de documento: crear, revisar y fusionar (Figma Branching, Abstract). L · `e43c57f`
+- [x] Plugins de terceros con API pública y permisos acotados (Figma, Penpot, Framer). L, baja prioridad: superficie de seguridad nueva. · `e43c57f`
+- [x] Analíticas de un enlace compartido: vistas y tiempo por frame (Pitch, DocSend). Depende de «Compartir por enlace» (Sprint 7). Baja prioridad. · `e43c57f`
+
+Cierre **local** en `e43c57f`, specs 054–057. Multijugador y enlaces conservan 127.0.0.1: sin LAN/Internet ni hosting. 4128/4128 pruebas, TypeScript, bundle y QA con dos editores Chrome reales aprobados; revisión corregida. Evidencia y límites nativos en [docs/sprint13-status.md](docs/sprint13-status.md).
 
 ---
 
 ## Sprint 14 · Editor+ (P1–P3)
 
-Cierre local de las cuatro capacidades restantes en `bc0efc5`, rama `t3/sprint-14-editor-capabilities`. Revisión OpenAI y 15 hallazgos corregidos; 4110/4110 pruebas con entorno aislado y ajuste HTTP documentado, typecheck, siete estados UI y exportaciones reales aprobados. Evidencia y límites en `docs/sprint14-status.md`. Sin merge a master ni integración con Sprint 13.
+Cierre local de las cuatro capacidades restantes en `bc0efc5`, rama `t3/sprint-14-editor-capabilities`. Revisión OpenAI y 15 hallazgos corregidos; 4110/4110 pruebas con entorno aislado y ajuste HTTP documentado, typecheck, siete estados UI y exportaciones reales aprobados. Evidencia y límites en `docs/sprint14-status.md`. Integración conjunta y sincronización de ramas documentadas en `docs/sprints-13-14-integration.md`.
 
 - [x] Paleta de comandos ⌘K / Ctrl+K para buscar y ejecutar acciones del editor, con atajos y disponibilidad contextual · hecho localmente en 32f0e28.
   - Implementada y revisada en 32f0e28: `editor/features/commands` (⌘K / Ctrl+K y botón «Buscar acciones» de la barra superior). Catálogo: herramientas, deshacer/rehacer, selección, edición y organización, vectores, máscaras, recorte e imágenes, componentes (con slots, variantes y propiedades cuando aplican), vista, páginas, presentar, paneles, documentos, importar, exportar, assets, ajustes y atajos; disponibilidad y motivos del menú contextual (`buildMenu`), revalidada al ejecutar. Fuera, a propósito: gestos continuos (arrastrar, rueda, mover con flechas), modos con teclas propias (recorte, trazado, texto, presentar) y acciones con parámetros del Inspector (alinear, tamaños, variables). Revisión aplicada: un solo orden visible para flechas, hover, aria y Enter (`visibleResults`); acciones de páginas (nueva, renombrar, duplicar, borrar con confirmación, mover) y «Editar texto» comparten el código del panel y de Enter; navegación de páginas solo entre las visibles. Estados nuevos de `ui-shots`: `commands-order`, `-pages`, `-edit-text`, `-new-document`, `-export`.

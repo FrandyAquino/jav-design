@@ -1,4 +1,5 @@
 import { readNodeData, nodeDataTextMatches } from "../../core/model/dataRead.ts";
+import type { EditorContextScope } from "../collaboration/context.ts";
 import { createCodeRpc, CODE_ABORT } from "./codeRpc.ts";
 import { createCodeRuntime } from "../code/runtime.ts";
 import type { CodeRuntime } from "../code/types.ts";
@@ -395,6 +396,8 @@ export type Rpc = Record<string, Handler>;
 
 /** Guardas por firma (`GuardSources`: `zoneOf`, `groupDocOf`, `readOnlyOf`, del runner) y dependencias de main.ts. */
 export interface RpcOptions extends GuardSources {
+  editorContextOf?: (agent: string) => EditorContextScope | undefined;
+  onDocumentActivated?: (agent: string) => void;
   codeRuntime?: CodeRuntime;
   siteFonts?: EmbeddedFonts;
   /** Spec 032 · índice de librerías (main.ts). Sin él, `createRpc` crea uno propio sobre `store`. */
@@ -486,7 +489,8 @@ export async function listIcons(p: Params) {
 }
 
 export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource, options: RpcOptions = {}): Rpc {
-  const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : store.active);
+  const scopeOf = (p: Params) => options.editorContextOf?.(signatureOf(p));
+  const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : scopeOf(p)?.docId ?? store.active);
   const guards = createGuards(store, options);
   const { zoneFor, refuseReadOnly, assertGroupDoc, refuseDocuments, refuseHistory } = guards;
   const libraryIndex = options.libraries ?? new LibraryIndex(store);
@@ -496,16 +500,16 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
    */
   const capture = async (p: Params, format?: RasterFormat): Promise<{ result: Record<string, unknown> }> => {
     // Se fija el documento de origen: `id` y `page` solo tienen sentido en él (un id repetido en otro sería otra capa).
-    const source = store.active;
+    const source = docId(p);
     const doc = await store.get(source);
     const id = typeof p.id === "string" && p.id ? p.id : undefined;
     let page: JavPage;
     if (id) {
       if (!findResolved(doc, id)) throw new Error(`nodo "${id}" no existe en el documento activo "${store.active}"`);
       // El nodo manda: se captura en su página aunque no sea la visible (`page` del parámetro no filtra).
-      page = pageOf(doc, id) ?? pageFor(doc, store.active, p);
+      page = pageOf(doc, id) ?? pageFor(doc, source, p);
     } else {
-      page = pageFor(doc, store.active, p);
+      page = pageFor(doc, source, p);
       if (!page.children.length) throw new Error(`la página «${page.name}» está vacía; no hay nada que capturar`);
     }
     if (!bridge.connected()) {
@@ -534,7 +538,11 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     }
     return { result };
   };
-  const pageFor = (doc: JavDocument, id: string, p: Params) => pageParam(doc, p, store.activePage(id));
+  const pageFor = (doc: JavDocument, id: string, p: Params) => {
+    const scope = scopeOf(p);
+    if (scope?.docId === id && p.page === undefined) return pageParam(doc, { ...p, page: scope.pageId });
+    return pageParam(doc, p, store.activePage(id));
+  };
   // Las mutaciones de un documento (leer → aplicar → commit) van en cola: dos lotes concurrentes
   // (editor por WS, otro agente) no pueden partir del mismo documento y pisarse. La E/S previa
   // (adjuntos) se hace fuera de la cola, para no bloquear al resto mientras tanto.
@@ -618,6 +626,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       refuseReadOnly(p);
       refuseDocuments(signatureOf(p));
       await store.activate(str(p.id, "id"));
+      options.onDocumentActivated?.(signatureOf(p));
       return { active: store.active };
     },
 
@@ -626,6 +635,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       refuseDocuments(signatureOf(p));
       const id = await store.create(str(p.name, "name"), typeof p.template === "string" ? p.template : "blank");
       await store.activate(id);
+      options.onDocumentActivated?.(signatureOf(p));
       return { id, active: id };
     },
 
@@ -648,13 +658,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const id = docId(p);
       const doc = await store.get(id);
       const page = pageFor(doc, id, p);
-      const active = pageById(doc, store.activePage(id)) ?? doc.pages[0];
+      const scope = scopeOf(p);
+      const active = scope?.docId === id ? pageFor(doc, id, { ...p, page: scope.pageId }) : pageById(doc, store.activePage(id)) ?? doc.pages[0];
       const variants = variantsState(doc);
       const libs = await librariesState(doc, libraryIndex);
       return {
         document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
         editorConnected: bridge.connected(),
-        selection: id === store.active ? store.selection : [],
+        selection: scope?.docId === id ? scope.selection.filter(nodeId => !!findResolved(doc, nodeId)) : id === store.active ? store.selection : [],
         pages: doc.pages.map((pg) => ({
           id: pg.id,
           name: pg.name,
@@ -871,7 +882,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async exportImage(p) {
       // `jav_export_image` escribe a disco: un agente de solo lectura no exporta (como exportHtml/exportReact).
       refuseReadOnly(p);
-      const doc = await store.get(store.active);
+      const doc = await store.get(docId(p));
       const id = typeof p.id === "string" && p.id ? p.id : undefined;
       // El ajuste guardado en la capa (spec 027 · D1) solo rellena lo que no se pidió; sin capa, PNG 1×.
       const saved = id ? (locate(doc, id)?.node ?? findResolved(doc, id))?.export : undefined;
@@ -913,8 +924,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       if (p.format !== undefined && p.format !== "pdf" && p.format !== "pptx") throw new Error("Formato de presentación inválido");
       if (p.includeNotes !== undefined && typeof p.includeNotes !== "boolean") throw new Error("includeNotes debe ser booleano");
       // Documento fijado al empezar: entre capturas no puede cambiar, o el PDF mezclaría dos documentos.
-      const source = store.active;
-      if (p.docId !== undefined && p.docId !== source) throw new Error("El documento de la exportación ya no está activo");
+      const source = docId(p);
+      if (store.active !== source) throw new Error("El documento de la exportación ya no está activo");
       const doc = await store.get(source);
       const page = pageFor(doc, source, p);
       if (p.format === "pptx") return createPptxExporter(store, bridge)(source, page, p.includeNotes === true, p[PPTX_ABORT]);

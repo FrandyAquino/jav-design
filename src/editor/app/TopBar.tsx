@@ -22,6 +22,7 @@ import { CommandsButton } from "../features/commands/CommandsButton.tsx";
 import { DocumentsMenu } from "../features/documents/DocumentsMenu.tsx";
 import { NewDocumentButton } from "../features/documents/NewDocument.tsx";
 
+const CollaborationMenu = lazy(() => import("../features/collaboration/CollaborationMenu.tsx"));
 const HistoryDialog = lazy(() => import("../features/history/HistoryDialog.tsx").then((m) => ({ default: m.HistoryDialog })));
 const ShareDialog = lazy(() => import("../features/share/ShareDialog.tsx").then((m) => ({ default: m.ShareDialog })));
 
@@ -113,6 +114,7 @@ export function TopBar() {
       <div className="mx-1 h-5 w-px bg-line" />
       {isIdeCanvas() ? <span className="max-w-56 truncate text-xs text-fg">{doc?.name}</span> : <DocumentsMenu />}
       <WebImportDialog />
+      <Suspense fallback={null}><CollaborationMenu /></Suspense>
       {!isIdeCanvas() && <NewDocumentButton />}
 
       <div className="flex-1" />

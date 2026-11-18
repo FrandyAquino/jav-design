@@ -5,6 +5,7 @@ import {
   type ShareInfo,
   type ShareListView,
 } from "../../core/export/share.ts";
+import { parseShareAnalytics, type ShareAnalyticsView } from "../../core/export/shareAnalytics.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
 
@@ -15,12 +16,13 @@ import { pushToast } from "./toasts.ts";
  * petición a la vez; revocar pide confirmación.
  */
 
-export type ShareAction = "list" | "create" | "revoke";
+export type ShareAction = "list" | "create" | "revoke" | "analytics";
 
 export interface ShareRequest {
   action: ShareAction;
   id: string;
   shareId?: string;
+  analytics?: boolean;
 }
 
 /** Devuelve el cuerpo de `share:result` (`{ok, view?, info?, error?}`), o rechaza con un texto para la persona. */
@@ -144,12 +146,12 @@ export async function refreshShares(): Promise<void> {
   }
 }
 
-export async function createShare(): Promise<ShareInfo | null> {
+export async function createShare(analytics = false): Promise<ShareInfo | null> {
   if (!ui.open || ui.pending) return null;
   const gen = generation;
   set({ pending: "create", error: null, confirm: null, createdId: null });
   try {
-    const r = await run({ action: "create", id: ui.docId });
+    const r = await run({ action: "create", id: ui.docId, ...(analytics ? { analytics: true } : {}) });
     if (gen !== generation) return null;
     set({ view: r.view, pending: null, createdId: r.info?.id ?? null });
     pushToast({ message: "Snapshot creado", hint: "El enlace solo se abre en este equipo. Para enviarlo, descarga el HTML.", tone: "info", actions: [], duration: 5000, group: SHARE_TOAST_GROUP });
@@ -194,4 +196,16 @@ export async function copyShareLink(info: ShareInfo, write: (text: string) => Pr
     set({ error: "No se pudo copiar el enlace; selecciónalo y cópialo a mano." });
     return false;
   }
+}
+
+/** Metrics stay on the authenticated editor transport, never the public link. */
+export async function readShareAnalytics(shareId: string): Promise<ShareAnalyticsView> {
+  const docId = ui.docId;
+  const gen = generation;
+  if (!ui.open || !docId) throw new Error("Abre el diálogo de compartir.");
+  const reply = await transport({ action: "analytics", id: docId, shareId });
+  if (gen !== generation || docId !== useEditor.getState().docId) throw new Error("El documento cambió.");
+  const view = reply.ok === true ? parseShareAnalytics(reply.analytics) : null;
+  if (!view) throw new Error(typeof reply.error === "string" ? reply.error : "No se pudieron leer las estadísticas.");
+  return view;
 }

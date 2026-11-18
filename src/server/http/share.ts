@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SHARE_ACTIONS_MARK } from "../../core/export/shareHtml.ts";
 import type { ShareStore } from "../share/store.ts";
+import { analyticsViewer } from "../share/analyticsViewer.ts";
 import { rawPath } from "./respond.ts";
 
 // ── Snapshots compartidos (Sprint 7) ─────────────────────────────────────
@@ -55,8 +56,42 @@ export function attachmentHeader(fileName: string): string {
 /** Botón de descarga de la vista (solo en la respuesta de ver; el archivo descargado no lo lleva). */
 const downloadButton = (token: string) => `<a class="jav-dl" href="/s/${token}/download" download>Descargar HTML</a>`;
 
-export function createShareHandler(shares: Pick<ShareStore, "read">) {
+export function createShareHandler(shares: Pick<ShareStore, "read"> & Partial<Pick<ShareStore, "analyticsFrames" | "analyticsEvent">>) {
   return async (req: IncomingMessage, res: ServerResponse) => {
+    const tracked = /^\/s\/([A-Za-z0-9_-]{43})\/(view|events)$/.exec(rawPath(req));
+    if (tracked) {
+      const token = tracked[1]!;
+      if (tracked[2] === "events") {
+        if (req.method !== "POST" || req.headers.origin !== `http://${req.headers.host}` || req.headers["content-type"] !== "application/json" || !shares.analyticsEvent) return gone(res);
+        let body = "";
+        const deadline = setTimeout(() => req.destroy(), 5000);
+        try {
+          for await (const chunk of req) {
+            body += chunk.toString("utf8");
+            if (Buffer.byteLength(body) > 2048) { gone(res); req.resume(); return; }
+          }
+          const data: unknown = JSON.parse(body);
+          if (!data || typeof data !== "object" || Array.isArray(data)) return gone(res);
+          const result = await shares.analyticsEvent(token, data as Record<string, unknown>);
+          baseHeaders(res);
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(result));
+        } catch { if (!res.destroyed) gone(res); }
+        finally { clearTimeout(deadline); }
+        return;
+      }
+      if ((req.method !== "GET" && req.method !== "HEAD") || !shares.analyticsFrames) return gone(res);
+      const found = await shares.read(token).catch(() => null);
+      const frames = found ? await shares.analyticsFrames(token).catch(() => null) : null;
+      if (!found || !frames) return gone(res);
+      const viewer = analyticsViewer(token, found.record.title, frames);
+      baseHeaders(res);
+      res.setHeader("Content-Security-Policy", viewer.csp);
+      res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": String(viewer.html.length) });
+      res.end(req.method === "HEAD" ? undefined : viewer.html);
+      return;
+    }
     if (req.method !== "GET" && req.method !== "HEAD") return gone(res);
     const m = ROUTE.exec(rawPath(req));
     if (!m) return gone(res);

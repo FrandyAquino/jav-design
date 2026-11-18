@@ -1,5 +1,6 @@
 import { statesSprint14Review } from "./shots/sprint14Review.ts";
 import { statesSprint14 } from "./shots/sprint14.ts";
+import { statesSprint13 } from "./shots/sprint13.ts";
 import { statesSprint10Responsive } from "./shots/sprint10Responsive.ts";
 import { statesIntegration } from "./shots/integrationSprints.ts";
 import { statesSprint10Site } from "./shots/sprint10Site.ts";
@@ -14692,6 +14693,7 @@ Object.assign(STATES, statesSprint9States({ rpc, expect, shotAs, notes, watchOps
 Object.assign(STATES, statesSprint11Handoff({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14Review({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+Object.assign(STATES, statesSprint13({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint12({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint9Motion({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint9Prototype({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));

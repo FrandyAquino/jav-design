@@ -17,6 +17,9 @@ import { chmod, lstat, mkdir, open, readdir, rename, unlink } from "node:fs/prom
 import { join } from "node:path";
 import { SHARE_ERRORS, SHARE_ID_RE, SHARE_LIMITS, SHARE_TOKEN_RE, ShareError } from "../../core/export/share.ts";
 
+import { ANALYTICS_LIMITS, parseShareAnalytics, type ShareAnalyticsView, type ShareAnalyticsFrame } from "../../core/export/shareAnalytics.ts";
+import { ShareAnalyticsSessions } from "./analytics.ts";
+
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const RECORD_RE = /^([a-f0-9]{64})\.json$/;
 const HTML_RE = /^([a-f0-9]{64})\.html$/;
@@ -35,6 +38,7 @@ export interface ShareRecord {
   revision: string;
   createdAt: string;
   fileName: string;
+  analytics?: { bytes: number; sha256: string; frames: number };
 }
 
 export interface ShareLimits {
@@ -88,6 +92,11 @@ function parseRecord(raw: string, id: string): ShareRecord | null {
   if (rec.v !== 1 || rec.id !== id || !token || !SHARE_TOKEN_RE.test(token) || shareIdOf(token) !== id) return null;
   if (!rec.sha256 || !/^[a-f0-9]{64}$/.test(rec.sha256)) return null;
   if (Object.values(rec).some((v) => v === null)) return null;
+  if (r.analytics !== undefined) {
+    const a = r.analytics as Record<string, unknown>;
+    if (!a || typeof a !== "object" || !Number.isSafeInteger(a.bytes) || (a.bytes as number) < 0 || (a.bytes as number) > ANALYTICS_LIMITS.bytes || typeof a.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(a.sha256) || !Number.isInteger(a.frames) || (a.frames as number) < 1 || (a.frames as number) > ANALYTICS_LIMITS.frames) return null;
+    return { ...rec, analytics: a } as ShareRecord;
+  }
   return rec as ShareRecord;
 }
 
@@ -133,6 +142,7 @@ export class ShareStore {
   private readonly index = new Map<string, ShareRecord>();
   private queue: Promise<unknown> = Promise.resolve();
   private ready = false;
+  private readonly sessions = new ShareAnalyticsSessions();
 
   constructor(opts: ShareStoreOptions) {
     this.dir = opts.dir;
@@ -174,6 +184,10 @@ export class ShareStore {
     }
     // HTML sin registro = creación interrumpida (o revocación a medias): fuera.
     for (const id of htmls) if (!this.index.has(id)) await unlink(join(this.dir, `${id}.html`)).catch(() => {});
+    for (const name of names) {
+      const extra = /^([a-f0-9]{64})\.(?:frames|stats)\.json$/.exec(name);
+      if (extra && !this.index.get(extra[1]!)?.analytics) await unlink(join(this.dir, name)).catch(() => {});
+    }
     this.ready = true;
   }
 
@@ -198,7 +212,7 @@ export class ShareStore {
     if (all.filter((r) => r.docId === docId).length >= this.limits.perDocument) return SHARE_ERRORS.perDocument;
     if (all.length >= this.limits.total) return SHARE_ERRORS.total;
     if (bytes > this.limits.bytes) return SHARE_ERRORS.tooBig;
-    if (all.reduce((sum, r) => sum + r.bytes, 0) + bytes > this.limits.totalBytes) return SHARE_ERRORS.totalBytes;
+    if (all.reduce((sum, r) => sum + r.bytes + (r.analytics?.bytes ?? 0), 0) + bytes > this.limits.totalBytes) return SHARE_ERRORS.totalBytes;
     return null;
   }
 
@@ -224,7 +238,7 @@ export class ShareStore {
   }
 
   /** Guarda un snapshot completo (HTML y después registro) y lo publica en el índice. Lanza `ShareError` si no cabe. */
-  create(meta: NewShare, html: Buffer): Promise<ShareRecord> {
+  create(meta: NewShare, html: Buffer, frames?: ShareAnalyticsFrame[]): Promise<ShareRecord> {
     return this.serial(async () => {
       if (!this.ready) throw new ShareError(SHARE_ERRORS.unavailable);
       const problem = this.quotaProblem(meta.docId, html.byteLength);
@@ -234,13 +248,26 @@ export class ShareStore {
       const id = shareIdOf(token);
       if (this.index.has(id)) throw new Error("token repetido");
       const rec: ShareRecord = { v: 1, id, token, ...meta, bytes: html.byteLength, sha256: sha256(html) };
+      const frameData = frames ? Buffer.from(JSON.stringify(frames)) : undefined;
+      if (frames && frameData) {
+        const data = frameData;
+        if (!frames.length || frames.length > ANALYTICS_LIMITS.frames || data.length > ANALYTICS_LIMITS.bytes) throw new ShareError("El snapshot con estadísticas supera el límite de frames o tamaño.");
+        const combinedProblem = this.quotaProblem(meta.docId, html.byteLength + data.length);
+        if (combinedProblem) throw new ShareError(combinedProblem);
+        rec.analytics = { bytes: data.length, sha256: sha256(data), frames: frames.length };
+      }
       const htmlPath = join(this.dir, `${id}.html`);
       try {
         await this.writeAtomic(`${id}.html`, html);
+        if (frames && frameData) {
+          await this.writeAtomic(`${id}.frames.json`, frameData);
+          await this.writeAtomic(`${id}.stats.json`, Buffer.from(JSON.stringify({ views: 0, frames: frames.map((f) => ({ name: f.name, milliseconds: 0 })) })));
+        }
         await this.writeAtomic(`${id}.json`, Buffer.from(JSON.stringify(rec), "utf8"));
       } catch (err) {
         await unlink(join(this.dir, `${id}.json`)).catch(() => {});
         await unlink(htmlPath).catch(() => {});
+        await this.clearAnalytics(id);
         throw err;
       }
       this.index.set(id, rec);
@@ -266,7 +293,51 @@ export class ShareStore {
       }
       await syncDir(this.dir);
       await unlink(join(this.dir, `${id}.html`)).catch(() => {});
+      await this.clearAnalytics(id);
       return true;
+    });
+  }
+
+  private async clearAnalytics(id: string) {
+    this.sessions.forget(id);
+    for (const suffix of ["frames.json", "stats.json"]) await unlink(join(this.dir, `${id}.${suffix}`)).catch(() => {});
+  }
+
+  async analyticsFrames(token: string): Promise<ShareAnalyticsFrame[] | null> {
+    const rec = this.find(token);
+    if (!rec?.analytics) return null;
+    const bytes = await readRegular(join(this.dir, `${rec.id}.frames.json`), ANALYTICS_LIMITS.bytes, rec.analytics.bytes);
+    if (!bytes || sha256(bytes) !== rec.analytics.sha256 || this.get(rec.id) !== rec) return null;
+    const frames: unknown = JSON.parse(bytes.toString("utf8"));
+    if (!Array.isArray(frames) || frames.length !== rec.analytics.frames || frames.some((f) => !f || typeof f.name !== "string" || f.name.length > 200 || typeof f.html !== "string")) return null;
+    return frames as ShareAnalyticsFrame[];
+  }
+
+  async analyticsView(id: string): Promise<ShareAnalyticsView> {
+    const rec = this.get(id);
+    if (!rec?.analytics) throw new ShareError("Este enlace no tiene estadísticas activadas.");
+    const bytes = await readRegular(join(this.dir, `${id}.stats.json`), 128 * 1024);
+    let view: ShareAnalyticsView | null = null;
+    try { view = bytes ? parseShareAnalytics(JSON.parse(bytes.toString("utf8"))) : null; } catch { /* invalid private file */ }
+    if (!view || view.frames.length !== rec.analytics.frames || this.get(id) !== rec) throw new ShareError("No se pudieron leer las estadísticas.");
+    return view;
+  }
+
+  analyticsEvent(token: string, event: Record<string, unknown>): Promise<{ session?: string }> {
+    return this.serial(async () => {
+      const rec = this.find(token);
+      if (!rec?.analytics) throw new ShareError(SHARE_ERRORS.missing);
+      const view = await this.analyticsView(rec.id);
+      if (event.action === "start") {
+        const session = this.sessions.start(rec.id);
+        const next = { ...view, views: Math.min(Number.MAX_SAFE_INTEGER, view.views + 1) };
+        await this.writeAtomic(`${rec.id}.stats.json`, Buffer.from(JSON.stringify(next)));
+        return { session };
+      }
+      if (event.action !== "pulse") throw new ShareError("Evento de estadísticas inválido.");
+      const next = this.sessions.pulse(rec.id, event, view);
+      if (next) await this.writeAtomic(`${rec.id}.stats.json`, Buffer.from(JSON.stringify(next)));
+      return {};
     });
   }
 

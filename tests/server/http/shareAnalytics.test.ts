@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { ShareStore } from "../../../src/server/share/store.ts";
+import { SHARE_RESPONSE_CSP } from "../../../src/server/http/share.ts";
+import { httpRaw, startShareServer } from "../../helpers/shareFixtures.ts";
+
+test("tracked viewer isolates design; consent events require exact Origin; download and HEAD never count", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-analytics-http-"));
+  const shares = new ShareStore({ dir }); await shares.init();
+  const rec = await shares.create({ docId: "a", title: "</script><script>hostile</script>", pages: 1, revision: "r", createdAt: new Date().toISOString(), fileName: "doc.html" }, Buffer.from("inert original"), [{ name: "</script>", html: "<p>Design</p><script>parent.bad=true</script>" }]);
+  const srv = await startShareServer(() => shares);
+  try {
+    const origin = `http://127.0.0.1:${srv.port}`;
+    const path = `/s/${rec.token}`;
+    const head = await httpRaw(srv.port, "HEAD", `${path}/view`);
+    assert.equal(head.status, 200); assert.equal(head.body.length, 0);
+    const view = await httpRaw(srv.port, "GET", `${path}/view`);
+    assert.equal(view.status, 200);
+    assert.match(String(view.headers["content-security-policy"]), /script-src 'nonce-/);
+    const csp = String(view.headers["content-security-policy"]);
+    const directives = Object.fromEntries(csp.split(';').map(part => part.trim().split(/\s+/)).map(([name, ...sources]) => [name, sources]));
+    assert.deepEqual(directives['img-src'], ['data:']);
+    assert.deepEqual(directives['font-src'], ['data:']);
+    assert.deepEqual(directives['default-src'], ["'none'"]);
+    assert.deepEqual(directives['connect-src'], ["'self'"]);
+    assert.doesNotMatch(String(view.headers["content-security-policy"]), /script-src 'unsafe-inline'|allow-same-origin/);
+    assert.match(view.body.toString(), /sandbox=""/);
+    assert.doesNotMatch(view.body.toString(), /<script>parent.bad|<script>hostile/);
+    assert.match(view.body.toString(), /Ver y compartir estadísticas/);
+    assert.equal((await shares.analyticsView(rec.id)).views, 0);
+    const download = await httpRaw(srv.port, "GET", `${path}/download`);
+    assert.equal(download.body.toString(), "inert original");
+    assert.equal(download.headers["content-security-policy"], SHARE_RESPONSE_CSP);
+    const event = (headers: Record<string, string>, body = { action: "start" }) => fetch(`${origin}${path}/events`, { method: "POST", headers, body: JSON.stringify(body) });
+    assert.equal((await event({ "content-type": "application/json" })).status, 404);
+    assert.equal((await event({ "content-type": "application/json", origin: "https://evil.test" })).status, 404);
+    assert.equal((await event({ "content-type": "text/plain", origin })).status, 404);
+    const allowed = await event({ "content-type": "application/json", origin });
+    assert.equal(allowed.status, 200);
+    assert.match((await allowed.json() as { session: string }).session, /^[\w-]{43}$/);
+    assert.equal((await shares.analyticsView(rec.id)).views, 1);
+    assert.equal((await httpRaw(srv.port, "GET", `${path}/events`)).status, 404);
+    await shares.revoke(rec.id);
+    assert.equal((await event({ "content-type": "application/json", origin })).status, 404);
+    assert.equal((await httpRaw(srv.port, "GET", `${path}/view`)).status, 404);
+  } finally { await srv.close(); await rm(dir, { recursive: true, force: true }); }
+});

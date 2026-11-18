@@ -1,5 +1,7 @@
 # Sprint 14 · implementación y validación local
 
+**Actualización:** integrado con el otro sprint; el cierre conjunto y la sincronización de ramas están en [sprints-13-14-integration.md](sprints-13-14-integration.md). Lo que sigue conserva la evidencia del cierre individual previo.
+
 Implementación en `/Users/frandyaquino/.t3/worktrees/jav-design/t3-7f20deae-fad49b8c07f572e7`, rama `t3/sprint-14-editor-capabilities`. Base verificada: `1330a92247622c2a524c9b86bbd904cda90f3963`. Checkout inicialmente limpio. Implementación y revisión con modelos OpenAI GPT-6 Astra; cierre con commits locales propios. Sin push, merge, PR ni publicación. La primera entrega del implementador no tuvo commits; el cierre autoritativo figura debajo. No se tocó el checkout principal ni el worktree Sprint 13.
 
 Implementación guardada en **`bc0efc5`**. Los cuatro pendientes de TASKS se cerraron localmente tras corregir la revisión.
