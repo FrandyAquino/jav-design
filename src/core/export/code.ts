@@ -1,3 +1,4 @@
+import { responsiveRoot } from "../model/responsive.ts";
 import { safeBaseName } from "../model/safe.ts";
 import type { JavDocument } from "../model/types.ts";
 import { codeRoots, exportHtmlCode, externalizeImages } from "./exportHtml.ts";
@@ -47,10 +48,10 @@ export function exportCode(doc: JavDocument, target: CodeTarget, format: CodeFor
   const withWarnings = (result: CodeResult): CodeResult => {
     const text = `${result.code}\n${result.css ?? ""}`;
     const used = assets.files.filter((file) => text.includes(`./assets/${file}`));
-    if (used.length) result.warnings = [`Copia ${used.length === 1 ? "esta imagen" : `estas ${used.length} imágenes`} en ./assets/: ${used.join(", ")}`];
+    if (used.length) result.warnings = [...result.warnings,`Copia ${used.length === 1 ? "esta imagen" : `estas ${used.length} imágenes`} en ./assets/: ${used.join(", ")}`];
     return result;
   };
-  const warnings: string[] = [];
+  const warnings: string[] = codeRoots(source,target).roots.some(r=>responsiveRoot(source,r.node.id)) ? ["Responsive: utilidades Tailwind v4 y CSS complementario con resets y prioridad explícita; importa también la hoja CSS generada."] : [];
   const gen = { layerAttrs: o.layerAttrs };
 
   if (format === "react-tailwind") {

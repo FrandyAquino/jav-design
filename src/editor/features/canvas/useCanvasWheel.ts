@@ -32,6 +32,7 @@ export function useCanvasWheel(viewportRef: RefObject<HTMLDivElement | null>, cl
     if (!vp) return;
     let latch: Latch | null = null;
     const onWheel = (e: WheelEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-jav-code-runtime]")) { e.preventDefault(); return; }
       // Siempre: el navegador nunca desplaza nada por su cuenta, todo pasa por `scrollTo` (D5 · 6).
       e.preventDefault();
       const s = useEditor.getState();

@@ -5,8 +5,8 @@
  * ya en `data:`; si alguna no lo está, se rechaza con un error accionable en lugar de omitirla.
  */
 import { fontFaceCss, fontUsage } from "../../core/export/fonts.ts";
-import { fontMissingError, remoteImagesError, SHARE_ERRORS, ShareError } from "../../core/export/share.ts";
-import { embeddedFaceCss, googleNeeds, parseCachedFaces, selectFaces } from "../../core/export/shareFonts.ts";
+import { remoteImagesError, SHARE_ERRORS, ShareError } from "../../core/export/share.ts";
+import { embeddedGoogleFonts, type EmbeddedFonts } from "../export/embeddedFonts.ts";
 import {
   prepareShareDocument,
   remoteImageLayers,
@@ -19,9 +19,7 @@ import {
 import type { JavDocument } from "../../core/model/types.ts";
 import { iconRefsIn } from "../../core/render/iconRefs.ts";
 import { ensureIconCatalogs, preloadIconGlyphs, type IconResolver } from "../../core/render/iconSets.ts";
-import type { GoogleFontCache } from "../storage/fontCache.ts";
-
-export type ShareFonts = Pick<GoogleFontCache, "css" | "file">;
+export type ShareFonts = EmbeddedFonts;
 
 export interface MaterializedShare {
   html: Buffer;
@@ -60,26 +58,6 @@ function renderBody(doc: JavDocument, icons: IconResolver, createdAt: string): S
   }
 }
 
-/** `@font-face` en `data:` de las familias de Google que pintan los textos (de la caché local o descargadas por ella). */
-async function googleFaces(doc: JavDocument, body: ShareBody, fonts: ShareFonts, budget: number): Promise<string[]> {
-  const out: string[] = [];
-  let bytes = 0;
-  for (const need of googleNeeds(doc, snapshotRoots(doc))) {
-    const sheet = await fonts.css(need.font.slug, false).catch(() => ({ reason: "error" as const }));
-    if ("reason" in sheet) throw new ShareError(fontMissingError(need.font.family));
-    const faces = parseCachedFaces(sheet.css, need.font.family);
-    if (!faces.length) throw new ShareError(fontMissingError(need.font.family));
-    for (const face of selectFaces(faces, need.usage, body.chars)) {
-      const file = await fonts.file(face.fileId).catch(() => null);
-      if (!file) throw new ShareError(fontMissingError(need.font.family));
-      bytes += file.byteLength;
-      if (bytes > budget) throw new ShareError(SHARE_ERRORS.tooBig);
-      out.push(embeddedFaceCss(face, file.toString("base64")));
-    }
-  }
-  return out;
-}
-
 /**
  * HTML final del snapshot de `frozen` (una copia que nadie más toca). Lanza `ShareError` con un texto para la
  * persona si falta algo (imagen remota, fuente, icono) o si pasa del tope de bytes.
@@ -93,7 +71,7 @@ export async function materializeShare(frozen: JavDocument, deps: { fonts: Share
   if (Buffer.byteLength(body.html, "utf8") > deps.maxBytes) throw new ShareError(SHARE_ERRORS.tooBig);
   const own = fontFaceCss(doc, fontUsage(doc, snapshotRoots(doc)).keys());
   const ownBytes = own.reduce((n, f) => n + f.length, 0);
-  const google = await googleFaces(doc, body, deps.fonts, deps.maxBytes - ownBytes);
+  const google = await embeddedGoogleFonts(doc, snapshotRoots(doc), body.chars, deps.fonts, deps.maxBytes - ownBytes);
   const html = shareDocument({ title: doc.name, body, fontFaces: [...google, ...own] });
   assertSafe(html, doc);
   const bytes = Buffer.from(html, "utf8");

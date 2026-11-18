@@ -3,6 +3,7 @@ import type { ShareStore } from "../share/store.ts";
 import { createShareHandler, isShareRoute } from "./share.ts";
 import type { Rpc } from "../api/rpc.ts";
 import { PPTX_ABORT } from "../api/pptxRpc.ts";
+import { CODE_ABORT } from "../api/codeRpc.ts";
 import type { AttachmentStore } from "../storage/attachments.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { GoogleFontCache } from "../storage/fontCache.ts";
@@ -53,7 +54,9 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
     const cancel = () => { if (!res.writableEnded) controller.abort(); };
     res.once("close", cancel);
     try {
-      const result = await handler((method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal } : params);
+      const input = (method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal }
+        : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal } : params;
+      const result = await handler(input);
       onRpc?.(method, params, result);
       return json(res, 200, { ok: true, result });
     } catch (err) {

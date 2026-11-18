@@ -279,12 +279,16 @@ function cssUrls(css: string): string[] {
 
 const DANGEROUS_CSS = /\\|expression\s*\(|@import|javascript:|-moz-binding|(?<![-\w])behavior\s*:|image-set\s*\(|(?<![-\w])src\s*\(/i;
 
-function checkStyle(css: string, kind: "attr" | "sheet", check: ShareCheck): void {
+function checkStyle(css: string, kind: "attr" | "sheet", check: ShareCheck, responsive = false): void {
   if (DANGEROUS_CSS.test(css)) check.problems.push(`css peligroso en ${kind}`);
-  if (/[<>]/.test(css) && kind === "sheet") check.problems.push("< o > dentro de <style>");
+  const comparable = responsive ? css.replace(/@media \(width < (?:1024|768)px\)/g, "") : css;
+  if (/[<>]/.test(comparable) && kind === "sheet") check.problems.push("< o > dentro de <style>");
   for (const u of cssUrls(css)) {
     if (kind === "sheet") {
-      if (!FONT_URL.test(u)) check.problems.push("url() no permitida en <style>");
+      if (!FONT_URL.test(u) && !(responsive && IMAGE_URL.test(u))) {
+        if (responsive && !/^url\(["']?data:/i.test(u)) check.remote++;
+        else check.problems.push("url() no permitida en <style>");
+      }
     } else if (!IMAGE_URL.test(u)) {
       if (/^url\("data:/i.test(u)) check.problems.push("url(data:) no permitida");
       else check.remote++;
@@ -297,14 +301,14 @@ function checkStyle(css: string, kind: "attr" | "sheet", check: ShareCheck): voi
  * imágenes y fuentes en `data:`) y CSS. Pensado para la salida de `shareDocument` (texto y atributos escapados con
  * `escapeHtml`); cualquier `<` que no abra una etiqueta conocida es un problema.
  */
-export function validateShareHtml(html: string): ShareCheck {
+export function validateShareHtml(html: string, options: { responsive?: boolean } = {}): ShareCheck {
   const check: ShareCheck = { remote: 0, problems: [] };
   if (!html.startsWith("<!doctype html>\n")) check.problems.push("sin doctype");
   let rest = html.slice("<!doctype html>".length).replace(/<!--[\s\S]*?-->/g, "");
   if (rest.includes("<!--") || rest.includes("-->")) check.problems.push("comentario sin cerrar");
   // Contenido de `<style>`: aparte, para que su CSS no se lea como texto.
-  rest = rest.replace(/<style>([^<]*)<\/style>/g, (_all, css: string) => {
-    checkStyle(css, "sheet", check);
+  rest = rest.replace(/<style>([\s\S]*?)<\/style>/g, (_all, css: string) => {
+    checkStyle(css, "sheet", check, options.responsive);
     return "<style></style>";
   });
   let csp = 0;

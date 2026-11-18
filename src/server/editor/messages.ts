@@ -1,4 +1,5 @@
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { createCodeMessageHandler } from "./codeMessages.ts";
 import { refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
@@ -36,6 +37,7 @@ import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
 
 export type EditorMessage =
+  | ({ type: "code:request" | "code:cancel" } & Record<string, unknown>)
   | { type: "share:request"; ref: string; action: unknown; id: unknown; shareId?: unknown }
   | { type: "agent:apiProviders"; ref: string }
   | { type: "agent:apiProviderSave"; ref: string; profile: unknown }
@@ -583,11 +585,15 @@ const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termi
 const WEB_CANCELED = "Importación cancelada";
 
 export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share }: Deps) {
+  const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
 
   return async function handle(ws: WebSocket, msg: EditorMessage) {
     switch (msg.type) {
+      case "code:request":
+      case "code:cancel":
+        return codeMessage(ws, msg);
       case "share:request": {
         const body = share
           ? await handleShareRequest(share, { action: msg.action, id: msg.id, shareId: msg.shareId })

@@ -24,6 +24,8 @@ interface ToolSpec {
 
 /** En el orden en que `toolsFor` las devuelve (por nivel y, dentro de cada uno, como aquí). */
 export const TOOLS = {
+  jav_run_code: { tier: "design", grouped: false },
+  jav_code_session: { tier: "design", grouped: false },
   jav_get_motion: { tier: "read" },
   jav_set_motion: { tier: "design" },
   jav_export_motion: { tier: "export" },
@@ -74,6 +76,7 @@ export const TOOLS = {
   jav_import_document: { tier: "documents", grouped: false },
 
   jav_export_html: { tier: "export" },
+  jav_export_site: { tier: "export", grouped: false },
   jav_export_react: { tier: "export" },
   jav_export_image: { tier: "export" },
   jav_export_presentation: { tier: "export" },

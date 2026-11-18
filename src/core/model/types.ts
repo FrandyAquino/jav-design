@@ -134,6 +134,8 @@ export interface PaintProps {
 }
 
 export interface NodeProps {
+  responsive?: { enabled: true };
+  breakpoints?: import("./responsiveProps.ts").BreakpointPatches;
   name?: string;
   x?: number;
   y?: number;
@@ -241,6 +243,8 @@ export interface NodeProps {
   note?: boolean;
   /** Solo frame (spec 036): notas del presentador, texto plano ≤ 5000. No se pinta ni se exporta; no va en overrides. */
   motion?: import("./motion.ts").Motion;
+  /** Configuración inerte; solo frames raíz visibles fuera de componentes y páginas de librería. */
+  code?: import("./codeLayer.ts").CodeLayer;
   prototype?: import("./prototype.ts").PrototypeLink[];
   speakerNotes?: string;
   slideTransition?: import("./slideTransition.ts").SlideTransition;

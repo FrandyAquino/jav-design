@@ -9,6 +9,7 @@
  *
  */
 import { build } from "esbuild";
+import { packageCodeRuntime } from "./package-code-runtime.ts";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -32,12 +33,13 @@ const esm = {
   platform: "node" as const,
   format: "esm" as const,
   target: "node22",
-  external: ["bufferutil", "utf-8-validate"],
+  external: ["bufferutil", "utf-8-validate", "esbuild", "esbuild-wasm"],
   banner: { js: 'import { createRequire as __jav_cr } from "node:module"; const require = __jav_cr(import.meta.url);' },
   logLevel: "warning" as const,
 };
 await build({ ...esm, entryPoints: [join(ROOT, "src", "server", "main.ts")], outfile: join(OUT, "server", "server.mjs") });
 await build({ ...esm, entryPoints: [join(ROOT, "src", "server", "mcp.ts")], outfile: join(OUT, "server", "mcp.mjs") });
+await packageCodeRuntime(join(OUT, "server"));
 
 // La extensión: CommonJS (el host la carga con require), `vscode` lo pone el host.
 const cjs = { bundle: true, platform: "node" as const, format: "cjs" as const, target: "node20", external: ["vscode", "bufferutil", "utf-8-validate"], logLevel: "warning" as const };

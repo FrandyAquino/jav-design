@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { useCodeSession } from "../../state/codeSession.ts";
 import { expandInstance } from "../../../core/render/resolve.ts";
 import { nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
@@ -15,8 +16,12 @@ import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
 
-export const NodeView = memo(function CanvasNode({ node, parentLayout, instance }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean }) {
+const CodeLayerSurface = lazy(() => import("../codeLayers/CodeLayerSurface.tsx"));
+
+export const NodeView = memo(function CanvasNode({ node, parentLayout, instance, codeSurface }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean; codeSurface?: boolean }) {
   const doc = useEditor((s) => s.doc)!;
+  const docId = useEditor(s => s.docId);
+  const activeCode = useCodeSession(s => !!codeSurface && s.session?.docId === docId && s.session.id === node.id);
   const patch = useEditor((s) => s.patches[node.id]);
   const editing = useEditor((s) => s.editingText === node.id);
   // Grupo de máscara (spec 023): su recorte sale del primer hijo, así que los cambios temporales de ese hijo
@@ -80,6 +85,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
     <div {...attrs}>
       {layers?.map((css, i) => <div key={i} aria-hidden="true" data-jav-paint="" style={css as CSSProperties} />)}
       {own === inherited ? children : <ThemeModesContext.Provider value={own}>{children}</ThemeModesContext.Provider>}
+      {activeCode && <Suspense fallback={null}><CodeLayerSurface /></Suspense>}
     </div>
   );
 });

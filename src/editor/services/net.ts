@@ -1,3 +1,6 @@
+import { locate } from "../../core/model/tree.ts";
+import { responsiveEdit, responsiveRoot } from "../../core/model/responsive.ts";
+import { useResponsive } from "../state/responsive.ts";
 import { MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, type Delivery, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import { historyChanged, setHistoryTransport, type HistoryRequest } from "../state/history.ts";
@@ -28,6 +31,7 @@ import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, Lib
 import { createPendingRequests } from "./pendingRequests.ts";
 
 type ServerMessage =
+  | ({ type: "code:result"; ref: string } & Record<string, unknown>)
   | { type: "screenshot:cancel"; reqId: number }
   | ({ type: "share:result"; ref: string } & Record<string, unknown>)
   | { type: "agent:providers"; providers: ProviderInfo[] }
@@ -93,6 +97,11 @@ export function requestShare(request_: ShareRequest): Promise<Record<string, unk
 export function requestHistory(request_: HistoryRequest): Promise<Record<string, unknown>> {
   return request("history:request", { ...request_ }, { kind: "history", timeoutMs: 30_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
 }
+
+export function requestCode(operation: "configure" | "run" | "session", body: Record<string, unknown>): Promise<unknown> {
+  return request("code:request", { ...body, operation }, { kind: "code", timeoutMs: 40_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE), onTimeout: () => cancelCode(String(body.docId), String(body.id)) });
+}
+export function cancelCode(docId: string, id: string) { send({ type: "code:cancel", docId, id }); }
 let documentRevision: number | null = null;
 let awaitingSnapshot = false;
 let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
@@ -117,7 +126,16 @@ function send(message: unknown) {
  * `variables` se aplica antes de las ops en el mismo commit: crear una variable y usarla se deshace de una vez.
  */
 export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, Variable | null>, target?: { docId: string; page: string }) => {
-  const page = target?.page ?? useEditor.getState().pageId;
+  const state=useEditor.getState(), preview=useResponsive.getState().preview;
+  if(preview?.docId===state.docId && state.doc && locate(state.doc,preview.rootId)?.node.responsive?.enabled && locate(state.doc,preview.rootId)?.page.id===state.pageId && (!target || target.docId===state.docId)) {
+    try { ops=ops.map(op=>{
+      if(op.op==='update' && op.expectedResponsive!==undefined)return op;
+      if(op.op==='update' && responsiveRoot(state.doc!,op.id)?.id===preview.rootId)return responsiveEdit(state.doc!,op.id,preview.profile,op.props as Record<string,unknown>);
+      if(op.op==='update')return op;
+      throw new Error('Sal de responsive para editar la estructura del documento.');
+    }); } catch(error){showError(String(error));return;}
+  }
+  const page = target?.page ?? state.pageId;
   send({ type: "ops", ops, intent, ...(target ? { docId: target.docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
 };
 /**
@@ -1163,6 +1181,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       else requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error.slice(0, 400) : "El servidor rechazó la acción.") }, "doc:managed");
       return;
     }
+    case "code:result":
+      requests.settle(msg.ref, msg.ok === true ? { ok: true, value: msg.result } : { ok: false, error: new Error(typeof msg.error === "string" ? msg.error : "No se pudo ejecutar el código.") }, "code");
+      return;
     case "history:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "history");
       return;

@@ -1,3 +1,5 @@
+import { useResponsive } from "../../state/responsive.ts";
+import { resolveResponsiveTree } from "../../../core/model/responsive.ts";
 import { useMemo, useRef, useState } from "react";
 import { pageById } from "../../../core/model/pages.ts";
 import { resolveColor } from "../../../core/render/resolve.ts";
@@ -33,9 +35,12 @@ import { useRootCulling } from "./useRootCulling.ts";
  * `canvasPointerDown/Move/Up.ts` sobre un `CanvasCtl` (refs y setters de aquí); este componente solo conecta.
  */
 export function Canvas() {
+  const responsivePreview = useResponsive(s=>s.preview);
+  const responsiveDocId = useEditor(s=>s.docId);
   const doc = useEditor((s) => s.doc);
   const pageId = useEditor((s) => s.pageId);
   const roots = useEditor((s) => pageRoots(s.doc, s.pageId));
+  const responsiveActive = responsivePreview?.docId===responsiveDocId && roots.some(n=>n.id===responsivePreview.rootId&&n.responsive?.enabled);
   const camera = useEditor((s) => s.camera);
   const tool = useEditor((s) => s.tool);
   const showGrid = useEditor((s) => s.showGrid);
@@ -97,7 +102,10 @@ export function Canvas() {
       data-jav-tool={tool}
       className="relative h-full w-full overflow-hidden select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       style={{ cursor, ...backdropStyle(backdrop, camera, showGrid) }}
-      onPointerDown={(e) => canvasPointerDown(ctl, e)}
+      onPointerDown={(e) => {
+        if(responsiveActive){const id=(e.target as Element).closest('[data-jav-id]')?.getAttribute('data-jav-id');if(id)useEditor.getState().setSelection([id]);return;}
+        canvasPointerDown(ctl,e);
+      }}
       onPointerMove={(e) => canvasPointerMove(ctl, e)}
       onPointerUp={(e) => canvasPointerUp(ctl, e)}
       onPointerLeave={() => {
@@ -105,7 +113,7 @@ export function Canvas() {
         useEditor.getState().setHover(null);
         setMeasure([]);
       }}
-      onDoubleClick={canvasDoubleClick}
+      onDoubleClick={responsiveActive ? undefined : canvasDoubleClick}
       onContextMenu={(e) => canvasContextMenu(ctl, e)}
       {...libraryDropHandlers(ctl)}
     >
@@ -116,7 +124,7 @@ export function Canvas() {
         // `--jav-zoom`: el trazo invisible del hit-test de los vectores mide 8 px de pantalla a cualquier zoom (D12).
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0", ["--jav-zoom" as string]: camera.zoom }}
       >
-        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={n} parentLayout="root" /> : null))}
+        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsivePreview?.docId===responsiveDocId && responsivePreview.rootId===n.id && doc && n.responsive?.enabled ? resolveResponsiveTree(doc,n,responsivePreview.width) : n} parentLayout="root" codeSurface /> : null))}
       </div>
       {/* Ayudas encima del contenido y debajo de la selección: columnas y rejilla de píxeles. */}
       <div className="pointer-events-none absolute inset-0">

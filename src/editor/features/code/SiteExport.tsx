@@ -1,0 +1,61 @@
+import { useEffect, useRef, useState } from "react";
+import { SITE_SCOPE, siteFrame } from "../../../core/export/site.ts";
+import { useEditor } from "../../state/store.ts";
+
+export function SiteExport() {
+  const doc = useEditor(s => s.doc);
+  const docId = useEditor(s => s.docId);
+  const selection = useEditor(s => s.selection);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  const id = selection.length === 1 ? selection[0] : undefined;
+  let eligible = false;
+  try { if (doc && id) { siteFrame(doc, id); eligible = true; } } catch {}
+  useEffect(() => {
+    setMessage("");
+    setBusy(false);
+    return () => { pending.current?.abort(); pending.current = null; };
+  }, [docId, id]);
+
+  const download = async () => {
+    if (!eligible || !id || !docId || pending.current) return;
+    const controller = new AbortController();
+    const isCurrent = () => {
+      const current = useEditor.getState();
+      return !controller.signal.aborted && current.docId === docId && current.selection.length === 1 && current.selection[0] === id;
+    };
+    pending.current = controller;
+    setBusy(true);
+    setMessage("");
+    try {
+      const params = new URLSearchParams({ format: "site", node: id, docId });
+      const response = await fetch(`/api/export?${params}`, { signal: controller.signal });
+      if (!response.ok) {
+        const error = await response.json() as { error?: string };
+        throw new Error(error.error || "No se pudo preparar el sitio.");
+      }
+      const blob = await response.blob();
+      if (!isCurrent()) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "index.html";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setMessage("Sitio descargado. Guarda index.html en una carpeta y ábrelo para verlo sin Jav ni conexión.");
+    } catch (err) {
+      if (isCurrent()) setMessage(err instanceof Error ? err.message : "No se pudo preparar el sitio.");
+    } finally {
+      if (pending.current === controller) { pending.current = null; setBusy(false); }
+    }
+  };
+
+  return <div className="border-t border-line px-4 py-3">
+    <button type="button" disabled={!eligible || busy} onClick={() => void download()} className="h-7 w-full rounded-md bg-field px-2.5 text-[12px] text-fg hover:bg-panel-hi disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent">
+      {busy ? "Preparando sitio…" : "Descargar sitio estático"}
+    </button>
+    <p className="mt-2 text-[11px] leading-snug text-muted">{eligible ? SITE_SCOPE : "Selecciona un frame raíz visible para descargar su sitio."}</p>
+    {message && <p role="status" className="mt-2 text-[11px] leading-snug text-muted">{message}</p>}
+  </div>;
+}

@@ -1,3 +1,5 @@
+import { CodeInputSchema } from "../core/model/codeRuntime.ts";
+import { codeToolResult } from "./code/mcpResult.ts";
 import { MotionSchema } from "../core/model/motion.ts";
 import { MotionFormatSchema } from "../core/export/motion.ts";
 import { PrototypeLinksSchema } from "../core/model/prototype.ts";
@@ -11,6 +13,7 @@ import { z } from "zod";
 import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./storage/exports.ts";
 import { imageTarget, inlineImage, presentationTarget, writeImage } from "./storage/imageExport.ts";
 import { writePptx } from "./storage/pptxExport.ts";
+import { writeSite } from "./storage/siteExport.ts";
 import { codeExportParams, HTML_CODE_FORMATS, inlineCode, wantsCodeExport, writeCode } from "./storage/codeExport.ts";
 import type { CodeResult } from "../core/export/code.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/operations/ops.ts";
@@ -127,6 +130,11 @@ async function run(fn: () => Promise<unknown>): Promise<ToolResult> {
   } catch (err) {
     return failure(err);
   }
+}
+
+async function runCodeTool(method: "runCode" | "codeSession", args: Record<string, unknown>): Promise<ToolResult> {
+  try { return codeToolResult(await call(method, args)); }
+  catch (error) { return failure(error); }
 }
 
 const server = new McpServer(
@@ -545,6 +553,21 @@ server.registerTool(
     inputSchema: { docId, page, width: z.number(), height: z.number(), gap: z.number().optional() },
   },
   (args) => run(() => call("findSpace", args)),
+);
+
+server.registerTool(
+  "jav_export_site",
+  {
+    description: "Publica un frame raíz visible como sitio estático local: crea una carpeta nueva con index.html, imágenes, fuentes e iconos incorporados y breakpoints responsive. No publica en Internet. No incluye prototipos, motion ni estados interactivos. La carpeta no puede existir. " +
+      (sandboxed() ? `dir relativo a ${EXPORT_ROOT}.` : "dir absoluto, sin carpetas ocultas."),
+    inputSchema: { docId, id: z.string(), dir: z.string() },
+  },
+  (args) => run(async () => {
+    const target = exportTarget(args.dir, { sandbox: sandboxed() });
+    const result = await call("exportSite", { docId: args.docId, id: args.id }) as { html: string; revision: string; warnings: string[] };
+    await writeSite(target, result.html);
+    return `Sitio escrito en ${join(target, "index.html")} (revisión ${result.revision}).\n${result.warnings.join("\n")}`;
+  }),
 );
 
 server.registerTool(
@@ -1062,6 +1085,9 @@ server.registerTool("jav_export_motion", { description: "Exporta timeline con ed
  await writeGenerated(target, Buffer.from(result.data, "base64"), { allowedExt: [args.format === "lottie" ? ".json" : `.${args.format}`], overwrite: args.overwrite, ...(sandboxed() ? { sandboxRoot: EXPORT_ROOT } : {}) });
  return { path: target, format: args.format, warnings: result.warnings };
 }));
+
+server.registerTool("jav_run_code", { description: 'Configura antes un frame raíz visible, no nota/reutilizable/librería, con jav_batch_design update props:{code:{kind:"react"|"generator",source:"export default ...",props:{}}}; usa expectedCodeLayer=JSON.stringify(code anterior o null) para evitar conflictos. Tamaño fijo1..1920. Solo imports react/react/jsx-runtime. Ejecuta el source guardado y reemplaza hijos en un batch: React PNG o generador de nodos. keepAlive:true previsualiza React SIN escribir hasta120s; devuelve imagen visible y sessionId para jav_code_session. Guarda explícitamente con action:save. Nunca ejecuta al importar/leer.', inputSchema: { docId: z.string(), id: z.string(), keepAlive: z.boolean().optional() } }, args => runCodeTool("runCode", args));
+server.registerTool("jav_code_session", { description: "Sesión React propia: input/capture devuelven una imagen visible y metadata sin guardar; save guarda la vista en un batch deshacible; stop libera el runtime. Usa docId,id,sessionId devueltos por jav_run_code keepAlive:true. Solo inputs enumerados, sin métodos CDP arbitrarios.", inputSchema: { docId: z.string(), id: z.string(), sessionId: z.string(), action: z.enum(["input", "save", "stop", "capture"]), input: CodeInputSchema.optional() } }, args => runCodeTool("codeSession", args));
 
 await server.connect(new StdioServerTransport());
 log(`listo (agente: ${AGENT}, servidor: ${BASE})`);

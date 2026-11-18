@@ -68,3 +68,12 @@ test("export: un solo destino sigue descargando", async () => {
   // `node=` vacío cuenta como ausente.
   assert.equal((await get(`format=html&node=&page=${encodeURIComponent(store.activePage())}`)).status, 200);
 });
+
+test("sitio: descarga index.html y exige la identidad explícita del documento", async () => {
+  assert.equal((await get("format=site&node=hero")).status, 400);
+  const res = await get(`format=site&docId=${encodeURIComponent(store.active)}&node=hero`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-disposition")!, /index.html/);
+  assert.match(await res.text(), /Content-Security-Policy/);
+  assert.equal((await get(`format=site&docId=${encodeURIComponent(store.active)}&node=missing`)).status, 400);
+});

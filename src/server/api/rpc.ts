@@ -1,4 +1,9 @@
+import { createCodeRpc, CODE_ABORT } from "./codeRpc.ts";
+import { createCodeRuntime } from "../code/runtime.ts";
+import type { CodeRuntime } from "../code/types.ts";
 import { createMotionRpc } from "./motionRpc.ts";
+import { materializeSite } from "../export/site.ts";
+import type { EmbeddedFonts } from "../export/embeddedFonts.ts";
 import { PrototypeLinksSchema, prototypeFrames } from "../../core/model/prototype.ts";
 import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
@@ -81,7 +86,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown> & { [BATCH_GUARD]?: (doc: JavDocument) => void; [PPTX_ABORT]?: AbortSignal };
+type Params = Record<string, unknown> & { [BATCH_GUARD]?: (doc: JavDocument) => void; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -386,6 +391,8 @@ export type Rpc = Record<string, Handler>;
 
 /** Guardas por firma (`GuardSources`: `zoneOf`, `groupDocOf`, `readOnlyOf`, del runner) y dependencias de main.ts. */
 export interface RpcOptions extends GuardSources {
+  codeRuntime?: CodeRuntime;
+  siteFonts?: EmbeddedFonts;
   /** Spec 032 · índice de librerías (main.ts). Sin él, `createRpc` crea uno propio sobre `store`. */
   libraries?: LibraryIndex;
   /** Spec 032 · ids aleatorios (main.ts: `crypto.randomBytes`). Sin él, `Math.random` (pruebas). */
@@ -551,6 +558,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   const rpc: Rpc = {
+    ...createCodeRpc(store, options.codeRuntime ?? createCodeRuntime(), p => rpc.batch!(p), guards, exclusive),
     ...createMotionRpc(store, bridge, (p) => rpc.batch!(p), refuseReadOnly, docId, async (p, id) => {
       const agent = signatureOf(p);
       await assertGroupDoc(agent, id);
@@ -929,6 +937,21 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         right = Math.max(right, end);
       }
       return { x: page.children.length ? right + gap : 0, y: 0, width: p.width, height: p.height, page: page.id };
+    },
+
+    async exportSite(p) {
+      refuseReadOnly(p);
+      const source = docId(p);
+      const agent = signatureOf(p);
+      await assertGroupDoc(agent, source);
+      const nodeId = str(p.id, "id");
+      const frozen = await exclusive(source, async () => {
+        if (guards.groupDocFor(agent) || zoneFor(agent, source)) throw new Error("Un agente de grupo no puede publicar sitios.");
+        const { doc, revision } = await store.getVersioned(source);
+        return { doc: cloneDocumentData(doc), revision };
+      });
+      const result = await materializeSite(frozen.doc, nodeId, options.siteFonts);
+      return { ...result, revision: frozen.revision };
     },
 
     async exportHtml(p) {

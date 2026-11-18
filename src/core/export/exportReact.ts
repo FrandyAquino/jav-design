@@ -1,3 +1,4 @@
+import { prepareResponsiveExport, responsiveClass } from "./responsive.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "../render/cssPrimitives.ts";
 import { createSwapCycleCheck } from "../model/componentProps.ts";
 import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue, INSTANCE_PROPS } from "../render/resolve.ts";
@@ -125,6 +126,37 @@ function tokenSlug(name: string, kind: TokenKind): string {
 /** `var(--…)` de cualquier token, con el nombre que tiene en el tema (o en :root si es raw). */
 function tokenVar(name: string, kind: TokenKind): string {
   return kind === "raw" ? `var(--${slug(name)})` : `var(--${NAMESPACE[kind]}-${tokenSlug(name, kind)})`;
+}
+
+/** Keep document tokens live in responsive Tailwind rules, including ancestor theme changes. */
+function responsiveTailwind(doc: JavDocument, targets?: string[]): ReturnType<typeof prepareResponsiveExport> {
+  return prepareResponsiveExport(doc, targets, (node, css) => {
+    const token = (value: unknown, numeric: boolean, noUnit = false): string | null => {
+      if (typeof value !== "string" || !value.startsWith("$")) return null;
+      const name = value.slice(1), variable = doc.variables[name];
+      if (!variable || (numeric ? variable.type !== "number" : variable.type !== "color")) return null;
+      const kind = tokenKind(doc, name);
+      if (numeric && noUnit !== (kind === "fontWeight" || kind === "lineHeight")) return null;
+      return tokenVar(name, kind);
+    };
+    const mappings = [["gap", "gap"], ["fontSize", "fontSize"], ["fontWeight", "fontWeight"], ["lineHeight", "lineHeight"], ["letterSpacing", "letterSpacing"]] as const;
+    for (const [property, field] of mappings) {
+      const value = token(node[property], true, property === "fontWeight" || property === "lineHeight");
+      if (value && css[field] !== undefined) css[field] = value;
+    }
+    for (const [property, field] of [["padding", "padding"], ["radius", "borderRadius"]] as const) {
+      const value = node[property];
+      if (value === undefined || css[field] === undefined) continue;
+      const parts = Array.isArray(value) ? value : [value];
+      if (parts.some(v => token(v, true))) css[field] = parts.map(v => token(v, true) ?? `${resolveNumber(doc,v)}px`).join(" ");
+    }
+    if (node.fontFamily?.startsWith("$") && doc.variables[node.fontFamily.slice(1)]?.type === "string" && css.fontFamily !== undefined) css.fontFamily = `${tokenVar(node.fontFamily.slice(1), "raw")}, "Inter Variable", system-ui, sans-serif`;
+    const color = token(node.color ?? node.fill, false);
+    if (color && css.color !== undefined) css.color = color;
+    const fill = token(node.fill, false);
+    if (fill && css.background !== undefined) css.background = fill;
+    return css;
+  });
 }
 
 /** Pesos e interlineados son números sin unidad (600, 1.5); el resto de números son píxeles. */
@@ -924,6 +956,7 @@ const VOID_TAGS: ReadonlySet<string> = new Set(["img"]);
 
 
 class Generator {
+  private responsive: ReturnType<typeof prepareResponsiveExport>;
   swapCycle: (owner: string, target: string) => boolean;
   b: Builder;
   specs = new Map<string, ComponentSpec>();
@@ -944,7 +977,9 @@ class Generator {
     public doc: JavDocument,
     public mode: GenMode = JSX_MODE,
     icons?: IconResolver,
+    responsive?: ReturnType<typeof prepareResponsiveExport>,
   ) {
+    this.responsive = responsive ?? responsiveTailwind(doc);
     this.swapCycle = createSwapCycleCheck(doc);
     this.iconUse = iconUse(icons);
     this.b = new Builder(doc);
@@ -1160,6 +1195,7 @@ class Generator {
     const mark = { dark: themeMark.dark, attrs: themeMark.attrs + this.layer(node) };
     this.b.modes = own;
     const box = this.b.box(node, ctx);
+    if (this.responsive.ids.has(node.id)) box.push(responsiveClass(node.id),...(this.responsive.classes.get(node.id)??[]));
     const positioned = box.includes("absolute");
     const classes = [...box, ...this.b.intrinsic(node, positioned, positioned || box.includes("relative")), ...(mark.dark ? ["dark"] : []), ...(isolate ? ["isolate"] : [])];
     // Máscara de su grupo (spec 023 · D8): ocupa su sitio pero no se ve; recorta el grupo.
@@ -1170,7 +1206,8 @@ class Generator {
     // Grupo de máscara: `clip-path` o `mask-*` en línea (datos, nunca en `className`). Sin máscara, `null`.
     const groupMask = node.type === "group" && node.visible !== false ? maskGroupCss(this.doc, node, own) : null;
     const style = this.st(groupMask ? { ...(paint.style ?? {}), ...groupMask } : paint.style);
-    const layers = (paint.layers ?? []).map((l) => `${indent}  <div ${this.hidden} ${this.cls([LAYER_CLASSES])}${this.st(l)}${this.end("div")}`);
+    const responsiveLayerCount=this.responsive.ids.has(node.id)?this.responsive.layerCounts.get(node.id)??0:0;
+    const layers = responsiveLayerCount ? Array.from({length:responsiveLayerCount},(_,i)=>`${indent}  <div ${this.hidden} ${this.cls([responsiveClass(node.id+'#paint'+i)])}${this.end('div')}`) : (paint.layers ?? []).map((l) => `${indent}  <div ${this.hidden} ${this.cls([LAYER_CLASSES])}${this.st(l)}${this.end("div")}`);
     const label = (node.name && (node.type === "frame" || node.type === "group") ? ` ${this.at("data-name", node.name)}` : "") + mark.attrs;
     // Enlace: `<a>` en lugar de `<p>`/`<div>`; dentro de otro enlace se omite (`<a>` anidado no es HTML válido).
     const href = linkOf(node);
@@ -1185,7 +1222,7 @@ class Generator {
       const tag = link ? "a" : "p";
       const content = prop ? `{${prop}}` : this.mode.html ? escapeHtml(node.text ?? "") : jsxText(node.text ?? "");
       const clamp = textClampStyle(node);
-      const inner = clamp ? `<span ${this.cls([`line-clamp-${clamp.WebkitLineClamp}`])}>${content}</span>` : content;
+      const inner = this.responsive.ids.has(node.id) ? `<span ${this.cls([responsiveClass(node.id+"#text")])}>${content}</span>` : clamp ? `<span ${this.cls([`line-clamp-${clamp.WebkitLineClamp}`])}>${content}</span>` : content;
       return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
     }
     const resolvedIcon = node.type === "icon" ? resolveValue(this.doc, node.icon, own) : undefined;
@@ -1560,10 +1597,11 @@ function hasAbsoluteChild(node: JavNode): boolean {
 export const themeFileName = (doc: JavDocument) => `${slug(doc.name) || "jav"}.theme.css`;
 
 /** Modo de escritura y documento a exportar según las opciones del panel Código (sin opciones: lo de siempre). */
-function prepared(doc: JavDocument, options: Partial<CodeOptions> | undefined, html: boolean): { doc: JavDocument; mode: GenMode } {
+function prepared(doc: JavDocument, options: Partial<CodeOptions> | undefined, html: boolean): { doc: JavDocument; source: JavDocument; mode: GenMode } {
   const source = options?.assets === false ? externalizeImages(doc).doc : doc;
+  const projected = prepareResponsiveExport(source).doc;
   const layers = options?.layerAttrs ?? "none";
-  return { doc: source, mode: html || layers !== "none" ? { html, layers } : JSX_MODE };
+  return { doc: projected, source, mode: html || layers !== "none" ? { html, layers } : JSX_MODE };
 }
 
 /** Cuerpo JSX de una raíz exportada: hereda los modos de su sitio y aísla la fusión dentro de lo exportado (D7). */
@@ -1625,7 +1663,8 @@ export function exportReact(doc: JavDocument, nodeId: string, options?: Partial<
   const p = prepared(doc, options, false);
   const found = locate(p.doc, nodeId);
   if (!found) throw new Error(`nodo "${nodeId}" no existe`);
-  const g = new Generator(p.doc, p.mode, icons);
+  const responsive = responsiveTailwind(p.source,[nodeId]);
+  const g = new Generator(p.doc, p.mode, icons, responsive);
   const root = found.node;
   const name = g.uniqueName(pascal(root.name ?? root.id));
   const body = rootBody(g, p.doc, root, "    ");
@@ -1637,7 +1676,7 @@ export function exportReact(doc: JavDocument, nodeId: string, options?: Partial<
     (components ? `${components}\n\n` : "") +
     `export function ${name}() {\n  return (\n${body}\n  );\n}\n` +
     tail;
-  return { name, tsx, css: themeCss(p.doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.doc) } };
+  return { name, tsx, css: themeCss(p.source) + responsive.css, themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.source) } };
 }
 
 /** Columna de las raíces de una página (D4): en flujo, arriba a la izquierda, con aire entre pantallas. */
@@ -1651,7 +1690,8 @@ const STACK_CLASSES = ["flex", "flex-col", "items-start", "gap-10"];
 export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: Partial<CodeOptions>, icons?: IconResolver): ReactExport {
   const p = prepared(doc, options, false);
   const { roots, page } = codeRoots(p.doc, target);
-  const g = new Generator(p.doc, p.mode, icons);
+  const responsive = responsiveTailwind(p.source, "ids" in target?target.ids:codeRoots(p.source,target).roots.map(r=>r.node.id));
+  const g = new Generator(p.doc, p.mode, icons, responsive);
   // Nombres de las raíces (y de la página) antes que los de los componentes, como en `exportReact`.
   const named = roots.map((r) => ({ node: r.node, fn: g.uniqueName(pascal(r.node.name ?? r.node.id)) }));
   const pageFn = page ? g.uniqueName(pascal(page.name)) : null;
@@ -1672,7 +1712,7 @@ export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: 
     functions.join("\n") +
     tail;
   const name = pageFn ?? named[0].fn;
-  return { name, tsx, css: themeCss(p.doc), themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.doc) } };
+  return { name, tsx, css: themeCss(p.source) + responsive.css, themeFile: themeFileName(doc), fonts: { googleHref: documentGoogleHref(p.source) } };
 }
 
 /** Tailwind v4 para el navegador (versión y archivo fijos): compila las clases del HTML y el `@theme` en el propio navegador. */
@@ -1694,18 +1734,19 @@ const styleSafe = (css: string) => css.replace(/<\/(style)/gi, "<\\/$1");
 export function exportHtmlTailwind(doc: JavDocument, target: CodeTarget, options?: Partial<CodeOptions>, icons?: IconResolver): { html: string; css: string } {
   const p = prepared(doc, options, true);
   const { roots, page } = codeRoots(p.doc, target);
-  const g = new Generator(p.doc, p.mode, icons);
+  const responsive = responsiveTailwind(p.source, "ids" in target?target.ids:codeRoots(p.source,target).roots.map(r=>r.node.id));
+  const g = new Generator(p.doc, p.mode, icons, responsive);
   const full = options?.fullDocument === true;
   const single = roots.length === 1 && !page;
   const indent = full ? (single ? "    " : "      ") : single ? "" : "  ";
   const bodies = roots.map((r) => rootBody(g, p.doc, r.node, indent));
   assertIconGlyphs(g.iconUse);
   const markup = single ? bodies[0] : `${full ? "    " : ""}<div class="${STACK_CLASSES.join(" ")}">\n${bodies.join("\n")}\n${full ? "    " : ""}</div>`;
-  const css = themeCss(p.doc);
+  const css = themeCss(p.source) + responsive.css;
   if (!full) return { html: `${markup}\n`, css };
   const head = [
     iconAttribution(g.iconUse.used),
-    fontHead(p.doc, roots),
+    fontHead(p.source, roots),
     `  <script src="${TAILWIND_BROWSER_CDN}" integrity="${TAILWIND_BROWSER_SRI}" crossorigin="anonymous"></script>`,
     `  <style type="text/tailwindcss">\n${styleSafe(css)}  </style>`,
   ].filter(Boolean).join("\n");

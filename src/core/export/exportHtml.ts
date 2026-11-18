@@ -1,3 +1,4 @@
+import { prepareResponsiveExport, responsiveClass, responsiveStyleTag } from "./responsive.ts";
 import { isVector } from "../model/vector.ts";
 import { blendOf } from "../render/cssPrimitives.ts";
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
@@ -124,14 +125,16 @@ const withIconHead = (head: string, use: IconUse) => [iconAttribution(use.used),
  * modos efectivos (los heredados ⊕ su `theme`), igual que en el canvas. `inLink`: ya hay un `<a>` arriba
  * (un `<a>` dentro de otro no es HTML válido, así que el interior se exporta sin enlace).
  */
-function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes, inLink = false, layers = NO_LAYER_ATTRS, icons: IconUse = iconUse()): string {
+function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes, inLink = false, layers = NO_LAYER_ATTRS, icons: IconUse = iconUse(), responsiveExport?: ReturnType<typeof prepareResponsiveExport>): string {
   const concrete = node.type === "instance" ? expandInstance(doc, node) : node;
   if (!concrete) return `${indent}<!-- instancia sin componente: ${escapeHtml(node.id)} -->`;
   const css = nodeStyle(doc, concrete, parentLayout, modes);
   // Grupo de máscara de imagen (spec 023 · D8): también con prefijo para navegadores sin `mask-*`.
   if (concrete.type === "group" && css.maskImage !== undefined) Object.assign(css, webkitMaskCss(css));
   const own = applyTheme(doc, modes, concrete.theme);
-  const name = (concrete.name ? ` data-name="${escapeHtml(concrete.name)}"` : "") + layerAttr(concrete, layers);
+  const responsive = responsiveExport?.ids.has(concrete.id)??false;
+  const responsiveAttr = responsive ? ` class="${responsiveClass(concrete.id)}"` : "";
+  const name = responsiveAttr + (concrete.name ? ` data-name="${escapeHtml(concrete.name)}"` : "") + layerAttr(concrete, layers);
   const href = linkOf(concrete);
   const link = href && !inLink ? href : null;
   const omitted = href && inLink ? `${indent}${OMITTED_LINK}\n` : "";
@@ -147,7 +150,7 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   if (concrete.type === "text") {
     const text = escapeHtml(concrete.text ?? "");
     const clamp = textClampStyle(concrete);
-    const inner = clamp ? `<span style="${escapeHtml(cssText(clamp))}">${text}</span>` : text;
+    const inner = responsive ? `<span class="${responsiveClass(concrete.id+"#text")}">${text}</span>` : clamp ? `<span style="${escapeHtml(cssText(clamp))}">${text}</span>` : text;
     return `${omitted}${indent}${open}${inner}</${tag}>`;
   }
   const resolvedIcon = concrete.type === "icon" ? resolveValue(doc, concrete.icon, own) : undefined;
@@ -169,12 +172,13 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   }
   // Modo capas (spec 012, D3): un `div` por capa de relleno, de abajo arriba, antes que los hijos. `z-index:-1` (viene de `fillCss`)
   // (dentro del `isolation:isolate` del nodo): debajo de los hijos y del `outline` discontinuo, como en React.
-  const paintLayers = (nodeLayers(doc, concrete, parentLayout, modes) ?? []).map(
+  const responsiveLayerCount=responsiveExport?.ids.has(concrete.id)?responsiveExport.layerCounts.get(concrete.id)??0:0;
+  const paintLayers = responsiveLayerCount ? Array.from({length:responsiveLayerCount},(_,i)=>`${indent}  <div aria-hidden="true" class="${responsiveClass(concrete.id+'#paint'+i)}"></div>`) : (nodeLayers(doc, concrete, parentLayout, modes) ?? []).map(
     (l) => `${indent}  <div aria-hidden="true" style="${escapeHtml(cssText(l))}"></div>`,
   );
   const children = [
     ...paintLayers,
-    ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null, layers, icons)),
+    ...(concrete.children ?? []).map((c) => render(doc, c, parentLayoutOf(concrete), indent + "  ", own, inLink || link !== null, layers, icons, responsiveExport)),
   ].join("\n");
   return children ? `${omitted}${indent}${open}\n${children}\n${indent}</${tag}>` : `${omitted}${indent}${open}</${tag}>`;
 }
@@ -219,7 +223,7 @@ const BASE_INTER = [400, 500, 600, 700, 800];
  * estilos) y `<style>` con un `@font-face` en `data:` por archivo propio de las familias usadas.
  */
 export function fontHead(doc: JavDocument, roots: { node: JavNode; modes: ThemeModes }[]): string {
-  const usage = fontUsage(doc, roots);
+  const usage = fontUsage(doc, roots.map(r=>({...r,node:locate(doc,r.node.id)?.node??r.node})));
   const entries = googleEntries(doc, usage, { skipDefault: true });
   const inter = googleFont(DEFAULT_FONT);
   if (inter && !isDocumentFamily(doc, DEFAULT_FONT)) {
@@ -248,6 +252,9 @@ export type HtmlTarget = string | { id?: string; page?: string };
  * - Sin destino: la primera página.
  */
 export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerAttrs = NO_LAYER_ATTRS, icons?: IconResolver): string {
+  const originalDoc = doc;
+  const responsiveExport = prepareResponsiveExport(doc, typeof target==='string'?[target]:target?.id?[target.id]:(target?.page?resolvePage(doc,target.page):doc.pages[0])?.children.map(n=>n.id)??[]);
+  doc = responsiveExport.doc;
   const use = iconUse(icons);
   const { id: nodeId, page: pageRef } = typeof target === "string" ? { id: target, page: undefined } : (target ?? {});
   let body: string;
@@ -264,20 +271,20 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerA
     const layout = parentLayoutOf(found.parent) === "root" ? "root" : "none";
     // Un nodo suelto se pinta con los modos que hereda en el documento (un hijo de un frame oscuro, en oscuro).
     const inherited = found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
-    body = render(doc, placed, layout, "    ", inherited, false, layers, use);
+    body = render(doc, placed, layout, "    ", inherited, false, layers, use, responsiveExport);
     roots = [{ node: placed, modes: inherited }];
   } else {
     const page = pageRef === undefined ? doc.pages[0] : resolvePage(doc, pageRef);
     if (!page) throw new Error(`página "${pageRef}" no existe; usa el id o el nombre que da jav_get_state`);
     title = `${doc.name} · ${page.name}`;
     background = resolveColor(doc, page.background) ?? background;
-    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc), false, layers, use))].join("\n");
+    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc), false, layers, use, responsiveExport))].join("\n");
     roots = page.children.map((node) => ({ node, modes: defaultModes(doc) }));
   }
   // Fusión del nodo solo dentro de lo exportado, no con el fondo del body (D7). Sin `blendMode`, el HTML de siempre.
   const isolate = roots.some((r) => usesBlend(doc, r.node));
   assertIconGlyphs(use);
-  return htmlDocument(title, withIconHead(fontHead(doc, roots), use), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, body);
+  return htmlDocument(title, responsiveStyleTag(responsiveExport.css) + withIconHead(fontHead(originalDoc, roots), use), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, body);
 }
 
 /** Scripts de Lucide (versión fija con SRI) que convierten cada `<i data-lucide>` en su `<svg>`. */
@@ -353,18 +360,21 @@ const inFlow = (node: JavNode): JavNode => ({ ...node, x: undefined, y: undefine
  * `<head>` ni scripts.
  */
 export function exportHtmlCode(doc: JavDocument, target: CodeTarget, fullDocument: boolean, layers: LayerAttrs, icons?: IconResolver): string {
+  const originalDoc = doc;
+  const responsiveExport = prepareResponsiveExport(doc, "ids" in target?target.ids:resolvePage(doc,target.page)?.children.map(n=>n.id)??[]);
+  doc = responsiveExport.doc;
   const { roots, page } = codeRoots(doc, target);
   const use = iconUse(icons);
-  const draw = (node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes) => render(doc, node, parentLayout, indent, modes, false, layers, use);
+  const draw = (node: JavNode, parentLayout: ParentLayout, indent: string, modes: ThemeModes) => render(doc, node, parentLayout, indent, modes, false, layers, use, responsiveExport);
   if (fullDocument) {
-    if (page) return exportHtml(doc, { page: page.id }, layers, icons);
-    if (roots.length === 1) return exportHtml(doc, roots[0].node.id, layers, icons);
+    if (page) return exportHtml(originalDoc, { page: page.id }, layers, icons);
+    if (roots.length === 1) return exportHtml(originalDoc, roots[0].node.id, layers, icons);
     const body = roots.map((r) => draw(inFlow(r.node), "vertical", "      ", r.modes)).join("\n");
     assertIconGlyphs(use);
     const isolate = roots.some((r) => usesBlend(doc, r.node));
     const wrapped = `    <div style="${STACK_STYLE}">\n${body}\n    </div>`;
     const background = roots[0].background ?? DEFAULT_PAGE_BACKGROUND;
-    return htmlDocument(doc.name, withIconHead(fontHead(doc, roots), use), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, wrapped);
+    return htmlDocument(doc.name, responsiveStyleTag(responsiveExport.css) + withIconHead(fontHead(originalDoc, roots), use), background, `position:relative;min-height:100vh${isolate ? ";isolation:isolate" : ""}`, wrapped);
   }
   let out: string;
   if (page) {
@@ -378,7 +388,7 @@ export function exportHtmlCode(doc: JavDocument, target: CodeTarget, fullDocumen
     out = `<div style="${STACK_STYLE}">\n${body}\n</div>\n`;
   }
   assertIconGlyphs(use);
-  return out;
+  return responsiveStyleTag(responsiveExport.css) + out;
 }
 
 /** Extensión de archivo por subtipo MIME de imagen (los mismos que admite `isSafeSrc`). */

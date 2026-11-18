@@ -1,3 +1,5 @@
+import { resolveResponsiveTree, responsiveRoot, RESPONSIVE_WIDTHS } from "../model/responsive.ts";
+import { walk } from "../model/tree.ts";
 // Fuentes de la exportación (HTML y React): qué familias, pesos y estilos pintan los textos exportados,
 // la URL css2 de Google para las del catálogo y los `@font-face` en `data:` de las propias del documento.
 import { FONT_MIME } from "../model/fontInfo.ts";
@@ -38,7 +40,14 @@ export function fontUsage(doc: JavDocument, roots: { node: JavNode; modes: Theme
     }
     node.children?.forEach((c) => visit(c, modes, depth));
   };
-  for (const r of roots) visit(r.node, r.modes, 0);
+  for (const r of roots) {
+    const web=responsiveRoot(doc,r.node.id);
+    if(!web){visit(r.node,r.modes,0);continue;}
+    for(const width of Object.values(RESPONSIVE_WIDTHS)){
+      const projected=resolveResponsiveTree(doc,web,width);let selected:JavNode|undefined;
+      walk([projected],node=>{if(node.id===r.node.id)selected=node;});if(selected)visit(selected,r.modes,0);
+    }
+  }
   return out;
 }
 

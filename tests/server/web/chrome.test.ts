@@ -49,6 +49,7 @@ test("chromeArgs: todas las banderas de D5 y ninguna prohibida", () => {
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-extensions",
+    "--disable-component-extensions-with-background-pages",
     "--disable-sync",
     "--disable-background-networking",
     "--disable-component-update",

@@ -1,5 +1,7 @@
+import { responsiveProblem, responsiveExpected, responsiveEditable } from "../model/responsive.ts";
 import { remapMotion } from "../model/motion.ts";
 import { motionProblem } from "../model/motion.ts";
+import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
 import { prototypeBatchProblem, remapPrototype } from "../model/prototype.ts";
 import { slideTransitionProblem } from "../model/slideTransition.ts";
 import { OP_NAMES } from "./opNames.ts";
@@ -38,7 +40,7 @@ import { applySetInstance } from "./instanceOps.ts";
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown; expectedVariantSet?: string }
+  | { op: "update"; id: string; props: unknown; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
   | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
@@ -103,6 +105,14 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   if (ops.length > MAX_OPS_PER_BATCH) {
     throw new JavValidationError(`máximo ${MAX_OPS_PER_BATCH} operaciones por lote; divide el trabajo`);
   }
+  ops.forEach((op,index)=>{
+    if(op?.op==='update' && op.expectedResponsive!==undefined){const node=typeof op.id==='string'?responsiveEditable(source,op.id):null;if(typeof op.expectedResponsive!=='string'||!node||responsiveExpected(node)!==op.expectedResponsive)throw new JavOpError(index,'La capa cambió mientras editabas responsive. Conserva el borrador y vuelve a abrirlo.');}
+    if (op?.op === "update" && op.expectedCodeLayer !== undefined) {
+      const node = typeof op.id === "string" ? locate(source, op.id)?.node : undefined;
+      if (typeof op.expectedCodeLayer !== "string" || !node || codeLayerExpected(node) !== op.expectedCodeLayer)
+        throw new JavOpError(index, "La capa cambió mientras editabas código. Conserva el borrador y vuelve a abrirlo.");
+    }
+  });
   const doc = cloneDocumentData(source);
   const start = opts.page === undefined ? doc.pages[0] : resolvePage(doc, opts.page);
   if (!start) throw new JavValidationError(pageNotFoundMessage(opts.page));
@@ -176,8 +186,12 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   // Grupos (spec 016 · D1): su caja es la unión de sus hijos; se recalcula y los vacíos se borran.
   normalizeGroups(doc, ctx.changed, ctx.warnings);
 
+  const responsiveError = responsiveProblem(doc);
+  if (responsiveError) throw new JavOpError(ctx.opIndex, responsiveError);
   const motionError = motionProblem(doc, source);
   if (motionError) throw new JavOpError(ctx.opIndex, motionError);
+  const codeError = codeLayerProblem(doc);
+  if (codeError) throw new JavOpError(ctx.opIndex, codeError);
   const prototypeProblem = prototypeBatchProblem(source, doc);
   if (prototypeProblem) throw new JavOpError(ctx.opIndex, prototypeProblem);
   doc.meta.updatedAt = new Date().toISOString();

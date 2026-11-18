@@ -1,3 +1,7 @@
+import { useResponsive } from "../../state/responsive.ts";
+import { responsiveRoot } from "../../../core/model/responsive.ts";
+const ResponsiveSection = lazy(()=>import("../responsive/ResponsiveSection.tsx"));
+const CodeLayerSection = lazy(() => import("../codeLayers/CodeLayerSection.tsx"));
 import { Check, Component, Copy, Crop } from "lucide-react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolved } from "../../../core/render/resolve.ts";
@@ -210,6 +214,8 @@ function IconFields({ id, node }: { id: string; node: JavNode }) {
 }
 
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
+  const responsivePreview = useResponsive(s=>s.preview);
+  const docId = useEditor(s=>s.docId);
   const [prototypeOpen, setPrototypeOpen] = useState(false);
   const doc = useEditor((s) => s.doc)!;
   const located = locate(doc, id);
@@ -237,8 +243,11 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const size = (axis: "width" | "height") => node[axis];
   const themable = isFrame || isGroup || source?.type === "instance";
 
+  if (responsivePreview?.docId===docId && responsiveRoot(doc,id)?.id===responsivePreview.rootId) return <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>;
   return (
     <div>
+      <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>
+      <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>
       <Section
         title={NODE_TYPE_LABEL[source?.type ?? node.type] ?? node.type}
         action={<CopyIdButton key={id} id={id} />}

@@ -190,6 +190,7 @@ function offscreenHost() {
 
 /** Quita el resaltado de agente y cualquier animación/transición de una copia. */
 function stripMotion(root: HTMLElement) {
+  root.querySelectorAll("[data-jav-code-runtime]").forEach(el => el.remove());
   for (const el of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
     el.classList.remove("jav-flash");
     el.style.animation = "none";

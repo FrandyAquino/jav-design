@@ -1,5 +1,8 @@
+import { RESPONSIVE_KEYS } from "./responsiveProps.ts";
+import { responsiveProblem, repairResponsive } from "./responsive.ts";
 import { normalizeInteractiveStates } from "./interactiveStates.ts";
 import { MotionSchema, motionProblem } from "./motion.ts";
+import { CodeLayerSchema, codeLayerProblem, repairCodeLayers } from "./codeLayer.ts";
 import { PrototypeLinksSchema, prototypeSources } from "./prototype.ts";
 import { slideTransitionProblem } from "./slideTransition.ts";
 import { z } from "zod";
@@ -344,7 +347,7 @@ const propValuesSchema = noReservedKeys(
     .refine((r) => Object.keys(r).length <= MAX_COMPONENT_PROPS, `máximo ${MAX_COMPONENT_PROPS} propiedades`),
 );
 
-export const propsShape = {
+const visualPropsShape = {
   name: z.string(),
   x: z.number(),
   y: z.number(),
@@ -440,6 +443,7 @@ export const propsShape = {
   note: z.literal(true, { error: "note: solo admite true (para quitarlo usa null)" }),
   // Spec 037: configuración de entrada en diapositivas; nunca un estilo de instancia.
   motion: MotionSchema,
+  code: CodeLayerSchema,
   prototype: PrototypeLinksSchema,
   slideTransition: z.object({
     kind: z.enum(["none", "fade", "slide", "smart"], { error: "slideTransition: tipo de transición desconocido" }),
@@ -452,6 +456,12 @@ export const propsShape = {
     .refine((v) => speakerNotesProblem(v) === null, { error: SPEAKER_NOTES_CONTROL_MESSAGE }),
 };
 
+const responsivePatchShape = Object.fromEntries(RESPONSIVE_KEYS.map(k=>[k,visualPropsShape[k].optional()])) as {[K in typeof RESPONSIVE_KEYS[number]]: z.ZodOptional<(typeof visualPropsShape)[K]>};
+const ResponsivePatchSchema = z.object(responsivePatchShape).strict() as z.ZodType<import("./responsiveProps.ts").ResponsivePatch>;
+export const propsShape = {...visualPropsShape,
+ responsive: z.object({enabled:z.literal(true)}).strict(),
+ breakpoints:z.object({tablet:ResponsivePatchSchema.optional(),mobile:ResponsivePatchSchema.optional()}).strict(),
+};
 type PropKey = keyof typeof propsShape;
 export const PROP_KEYS = Object.keys(propsShape) as PropKey[];
 
@@ -489,6 +499,7 @@ export function parsePageBackground(raw: unknown, where = "background"): string 
 // `export` (spec 027) es de la capa que se descarga, no de lo que pinta una instancia.
 // Las cinco claves de la spec 031 son estructura del componente o de la instancia: tampoco van en overrides.
 const {
+  responsive: _responsive,
   overrides: _overrides,
   slot: _slot,
   slotOf: _slotOf,
@@ -507,6 +518,7 @@ const {
   // Las instancias no son diapositivas y una nota no es un estilo.
   speakerNotes: _speakerNotes,
   motion: _motion,
+  code: _code,
   prototype: _prototype,
   slideTransition: _slideTransition,
   ...overridableShape
@@ -517,6 +529,7 @@ const {
  * o `repeat`, así lo que se escribe es lo mismo que acepta `validateDocument`.
  */
 export const NOT_OVERRIDABLE = [
+  "responsive",
   "overrides",
   "slot",
   "slotOf",
@@ -533,6 +546,7 @@ export const NOT_OVERRIDABLE = [
   "slideTransition",
   "prototype",
   "motion",
+  "code",
 ] as const;
 type Removed = Exclude<keyof typeof optionalShape, keyof typeof overridableShape>;
 const notOverridableMatches: [Removed] extends [(typeof NOT_OVERRIDABLE)[number]] ? ([(typeof NOT_OVERRIDABLE)[number]] extends [Removed] ? true : false) : false = true;
@@ -990,6 +1004,8 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   for (const page of pages) if (Array.isArray(page.children)) repairSlots(page.children, null, dropped);
   repairComponentModel(pages, dropped);
   repairLibraries(doc, dropped);
+  dropped.push(...repairResponsive(doc,pages));
+  dropped.push(...repairCodeLayers(doc,pages));
   const prototypeSourceIds = prototypeSources(doc as JavDocument);
   for (const page of pages) if (Array.isArray(page.children)) walk(page.children, (n) => {
     if (n.prototype?.length && !prototypeSourceIds.has(n.id)) { delete n.prototype; dropped.push(`${n.id}.prototype`); }
@@ -1298,8 +1314,12 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   for (const page of doc.pages) walk(page.children, (n) => {
     if (n.prototype?.length && !prototypeSourceIds.has(n.id)) throw new JavValidationError(`${where}.${n.id}.prototype: origen fuera de un frame raíz visible`);
   });
+  const responsiveError = responsiveProblem(doc);
+  if (responsiveError) throw new JavValidationError(responsiveError);
   const motionError = motionProblem(doc);
   if (motionError) throw new JavValidationError(motionError);
+  const codeError = codeLayerProblem(doc);
+  if (codeError) throw new JavValidationError(codeError);
   return doc;
 }
 

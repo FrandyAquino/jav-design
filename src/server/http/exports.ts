@@ -9,6 +9,18 @@ export function createExportHandler(rpc: Rpc, store: DocStore) {
     const node = url.searchParams.get("node") || undefined;
     const pageRef = url.searchParams.get("page") || undefined;
     const format = url.searchParams.get("format") ?? "html";
+    if (format === "site") {
+      if (!node || pageRef || url.searchParams.has("nodes") || !url.searchParams.get("docId")) {
+        return json(res, 400, { ok: false, error: "El sitio necesita docId y un único frame raíz (node)." });
+      }
+      try {
+        const out = await rpc.exportSite({ docId: url.searchParams.get("docId"), id: node }) as { html: string };
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": 'attachment; filename="index.html"', "cache-control": "no-store" });
+        return res.end(out.html);
+      } catch (err) {
+        return json(res, 400, { ok: false, error: errorMessage(err) });
+      }
+    }
     const nodes = (url.searchParams.get("nodes") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     // Destino ambiguo: es un error de quien llama (400), no se elige uno en silencio.
     if ([node, nodes.length ? nodes : undefined, pageRef].filter((v) => v !== undefined).length > 1) {

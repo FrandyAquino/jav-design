@@ -1,3 +1,5 @@
+import { responsiveProps } from "../model/responsiveProps.ts";
+import type { ResponsiveProfile } from "../model/responsiveProps.ts";
 import { isSafeColor } from "../model/safe.ts";
 import { aliasTarget, MAX_ALIAS_DEPTH } from "../model/themes.ts";
 import type { JavDocument, JavNode, NodeProps, ThemeModes, Variable, VariableValue } from "../model/types.ts";
@@ -100,8 +102,9 @@ interface ExpandBudget {
 
 /** Proyección efímera opcional; render y exportación habituales conservan su comportamiento. */
 export interface ExpansionOptions {
-  prepare: (instance: JavNode, path: string) => JavNode;
-  expanded: (instance: JavNode, root: JavNode, path: string) => void;
+  profile?: ResponsiveProfile;
+  prepare?: (instance: JavNode, path: string) => JavNode;
+  expanded?: (instance: JavNode, root: JavNode, path: string) => void;
 }
 
 /**
@@ -124,7 +127,7 @@ export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0, optio
 }
 
 function expand(doc: JavDocument, original: JavNode, depth: number, budget: ExpandBudget, path: string): JavNode | null {
-  const inst = budget.options?.prepare(original, path) ?? original;
+  const inst = budget.options?.prepare?.(original, path) ?? original;
   if (depth > MAX_INSTANCE_DEPTH || !inst.ref) return null;
   const comp = locate(doc, inst.ref)?.node;
   if (!comp || !comp.reusable) return null;
@@ -136,7 +139,8 @@ function expand(doc: JavDocument, original: JavNode, depth: number, budget: Expa
   const cloneTree = (node: JavNode): JavNode => {
     budget.left--;
     if (node.bind !== undefined) bound = true;
-    const copy: JavNode = { ...node, id: `${prefix}/${node.id}` };
+    const copy: JavNode = { ...(budget.options?.profile && node.type!=="instance" ? responsiveProps(node,budget.options.profile) : node), id: `${prefix}/${node.id}` };
+    if (budget.options?.profile && node.type!=="instance") delete copy.breakpoints;
     delete copy.prototype;
     delete copy.motion;
     if (node.children) {
@@ -157,6 +161,7 @@ function expand(doc: JavDocument, original: JavNode, depth: number, budget: Expa
   for (const key of INSTANCE_PROPS) {
     if (inst[key] !== undefined) (root as unknown as Record<string, unknown>)[key] = inst[key];
   }
+  if (budget.options?.profile) Object.assign(root, {...(budget.options.profile!=="desktop"?inst.breakpoints?.tablet:{}),...(budget.options.profile==="mobile"?inst.breakpoints?.mobile:{})});
   // El tema de la instancia se combina por eje con el del componente: los ejes que no fija se conservan.
   if (inst.theme && comp.theme) root.theme = { ...comp.theme, ...inst.theme };
 
@@ -184,11 +189,11 @@ function expand(doc: JavDocument, original: JavNode, depth: number, budget: Expa
   for (const [key, patch] of Object.entries(inst.overrides ?? {})) {
     const targetId = `${prefix}/${key}`;
     walk([root], (n) => {
-      if (n.id === targetId) Object.assign(n, patch);
+      if (n.id === targetId) Object.assign(n, budget.options?.profile ? responsiveProps(patch,budget.options.profile) : patch);
     });
   }
   placeSlotContent(doc, inst, root);
-  budget.options?.expanded(original, root, path);
+  budget.options?.expanded?.(original, root, path);
   return root;
 }
 

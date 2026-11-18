@@ -20,13 +20,16 @@ test("solo lanzar agentes, elegir variantes e importar webs son exclusivas de ag
 test("un agente en paralelo no recibe historial, kits, estilos, documentos, librerías ni red", () => {
   assert.deepEqual(TOOL_NAMES.filter(isGroupDenied).sort(), [
     "jav_apply_style",
+    "jav_code_session",
     "jav_create_document",
+    "jav_export_site",
     "jav_generate_image",
     "jav_import_document",
     "jav_import_kit",
     "jav_library",
     "jav_open_document",
     "jav_redo",
+    "jav_run_code",
     "jav_stock_photo",
     "jav_undo",
   ]);

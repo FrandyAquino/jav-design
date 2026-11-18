@@ -5,7 +5,7 @@ import { updateMeasure } from "./canvasPointerMove.ts";
 import { cancelGesture } from "./canvasPointerUp.ts";
 
 const isTyping = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
+  t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || !!t.closest("[data-jav-code-runtime]"));
 // Controles que Espacio debe poder activar: el lienzo no intercepta la tecla sobre ellos.
 const activatable = (t: EventTarget | null) =>
   t instanceof Element && !!t.closest("button, [role=switch], [role^=menuitem], [role=radio], [role=tab], [role=option], a[href], summary");
@@ -37,6 +37,7 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
   // `ctlRef` apunta siempre al controlador del último render (lo asigna el Canvas).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-jav-code-runtime]")) return;
       const ctl = ctlRef.current;
       if (!ctl) return;
       const d = ctl.drag.current;

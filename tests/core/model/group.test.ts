@@ -21,7 +21,7 @@ function run(d: JavDocument) {
 }
 
 test("GROUP_KEYS e isGroup", () => {
-  assert.deepEqual([...GROUP_KEYS], ["name", "x", "y", "absolute", "constraintX", "constraintY", "visible", "locked", "opacity", "blendMode", "rotation", "flipX", "flipY", "theme", "export", "bind", "prototype"]);
+  assert.deepEqual([...GROUP_KEYS], ["name", "x", "y", "absolute", "constraintX", "constraintY", "visible", "locked", "breakpoints", "opacity", "blendMode", "rotation", "flipX", "flipY", "theme", "export", "bind", "prototype"]);
   assert.ok(isGroup({ type: "group" }));
   assert.ok(!isGroup({ type: "frame" }));
   assert.ok(!isGroup(null));

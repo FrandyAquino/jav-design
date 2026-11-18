@@ -29,10 +29,21 @@ el raster que nunca resuelve conserva cobertura simulada, no se presenta como av
 
 ## Seguimiento externo
 
-PowerPoint real no está instalado: OOXML válido y objetos editables en XML no prueban fidelidad de Office.
-No se acreditaron segunda pantalla física, Safari/Firefox ni F del editor con público abierto y foco nativo;
-Accesibilidad denegada impidió esa última comprobación. El fullscreen de una ventana y el del público sí pasaron.
-No se instalaron aplicaciones, cambiaron permisos ni debilitó seguridad para obtener aprobación.
+Estado comprobado el 2026-11-11; **bloqueado, no aprobado ni dispensado**:
+
+- PowerPoint: no está instalado y la persona confirmó que no dispone de licencia para probar edición real.
+- Segunda pantalla/proyector: macOS detecta solo la pantalla interna y la persona confirmó que no está disponible.
+- F del editor con público abierto y foco físico: Accesibilidad continúa denegada; la persona no puede habilitarla ahora.
+- Safari 27.0.1: WebDriver rechaza la sesión hasta habilitar «Allow remote automation» en los ajustes de Safari.
+- Firefox 160.0: binario oficial firmado por Mozilla, descargado a un directorio temporal; falla antes de abrir el editor con
+  `Operation not permitted` y `Could not find profile folder`. No se desactivó sandbox ni se eludió la restricción.
+
+La matriz real de Safari/Firefox está **UNRUN**. Entorno, fixtures, errores exactos y pasos para reanudar en
+[sprint8-cross-browser-acceptance.md](sprint8-cross-browser-acceptance.md). Build, typecheck y 3.897 pruebas pasan,
+pero no sustituyen la aceptación en estos navegadores. Servidores/drivers propios detenidos y DMG desmontado.
+
+El fullscreen de una ventana y el del público sí pasaron en Electron. OOXML válido y objetos editables en XML
+no prueban fidelidad de Office. No se instalaron aplicaciones globalmente, cambiaron permisos ni debilitó seguridad.
 
 El cierre local no es una certificación de estos entornos. Sus tareas siguen abiertas en TASKS.md.
 Los adjuntos de `documents/` y la planificación previa del Sprint 16 quedan fuera de los commits de este sprint.

@@ -378,3 +378,14 @@ export function safeSrc(doc: JavDocument, value: string | undefined, modes?: The
   const v = resolveValue(doc, value, modes);
   return typeof v === "string" && isSafeSrc(v) && !v.startsWith("$") ? v : undefined;
 }
+
+/** Expand layout shorthands before diffing viewport snapshots: a later longhand reset must not undo its shorthand. */
+export function longhandStyle(style: Css): Css {
+  const { flex, overflow, ...css } = style;
+  if (flex !== undefined) {
+    const [grow, shrink, basis] = String(flex).split(" ");
+    Object.assign(css, { flexGrow: grow!, flexShrink: shrink!, flexBasis: basis! });
+  }
+  if (overflow !== undefined) Object.assign(css, { overflowX: overflow, overflowY: overflow });
+  return css;
+}

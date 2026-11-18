@@ -20,6 +20,7 @@ import {
   type CodeScope,
 } from "./codeModel.ts";
 import { loadCodePrefs, saveCodePrefs } from "./codePrefs.ts";
+import { SiteExport } from "./SiteExport.tsx";
 
 type Outcome = { result: CodeResult; widened: boolean } | { error: string } | { loading: true } | null;
 
@@ -122,6 +123,7 @@ export default function CodePanel() {
         </Section>
       </div>
       <CodeView outcome={outcome} stale={stale} retry={icons?.error ? () => { setIcons(null); setIconAttempt((n) => n + 1); } : undefined} />
+      <SiteExport />
     </div>
   );
 }

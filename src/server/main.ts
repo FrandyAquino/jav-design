@@ -1,3 +1,4 @@
+import { createCodeRuntime } from "./code/runtime.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { MAX_WS_MESSAGE_BYTES } from "../core/editorProtocol.ts";
 import { randomInt } from "node:crypto";
@@ -134,7 +135,10 @@ await shares.init();
 const shareRpc = createShareRpc({ store, exclusive: docLocks, shares, fonts, origin: `http://127.0.0.1:${JAV_PORT}` });
 // Zonas de los agentes en paralelo (spec 021 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
 // El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
+const codeRuntime = createCodeRuntime();
 const baseRpc = createRpc(store, hub.bridge, attachments, {
+  siteFonts: fonts,
+  codeRuntime,
   zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
   groupDocOf: (agent) => agents.groupDocOf(agent),
   isChatAgent: (agent) => agents.isChatAgent(agent),
@@ -333,6 +337,7 @@ async function shutdown(reason: string) {
     libraryChanges.dispose();
     // Mata el Chrome de una importación en curso y borra su perfil temporal.
     await webImporter.dispose().catch(() => {});
+    await codeRuntime.dispose().catch(() => {});
     try {
       await Promise.all([store.flush(), agents.save()]);
       if (ide) console.log("[jav] apagado: guardado");
