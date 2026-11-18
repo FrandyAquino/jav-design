@@ -1,6 +1,7 @@
 import type { ThemeAxis, Variable, VariableValue } from "../model/types.ts";
 import { ownRecord as record } from "../model/componentVariants.ts";
 import { RESERVED_KEYS } from "../model/safe.ts";
+import { BRAND_GUIDE_PREFIX } from '../library/brandStyle.ts';
 import { readDtcgColor, writeDtcgColor } from "./tokenColor.ts";
 import type { TokenBundle, TokenFormat } from "./tokenSync.ts";
 
@@ -12,6 +13,7 @@ export function parseTokenJson(text: string, format: Exclude<TokenFormat, "css">
   const root = record(JSON.parse(text));
   if (!root) throw new Error("Tokens: se esperaba un objeto JSON");
   const variables: Record<string, Variable> = Object.create(null);
+  const restoredNames = new Map<string,string>();
   const rootExt = extension(root);
   const themes = (rootExt.themes ?? []) as ThemeAxis[];
   if (!Array.isArray(themes)) throw new Error("Tokens: ejes inválidos");
@@ -24,10 +26,17 @@ export function parseTokenJson(text: string, format: Exclude<TokenFormat, "css">
     const key = dtcg ? "$value" : "value";
     if (Object.hasOwn(object, key) && (dtcg || type !== undefined || !record(object[key]))) {
       if (!path.length || !["color", "number", "string"].includes(String(type))) throw new Error(`Tipo de token no representable: ${String(type)}`);
-      const name = path.join(".");
-      if (Object.hasOwn(variables, name)) throw new Error(`Token repetido: ${name}`);
-      const raw = object[key];
+      const pathName = path.join('.');
+      if (pathName.startsWith(BRAND_GUIDE_PREFIX)) throw new Error('El espacio reservado de la guía de marca no se puede modificar mediante tokens.');
+      if (pathName.split('.').some(part=>RESERVED_KEYS.has(part))) throw new Error(`Nombre de token inválido: ${pathName}`);
       const ext = extension(object);
+      if (ext.originalName !== undefined && typeof ext.originalName !== 'string') throw new Error('Nombre original de token inválido');
+      const name = typeof ext.originalName === 'string' ? ext.originalName : pathName;
+      if (Object.hasOwn(variables, name)) throw new Error(`Token repetido: ${name}`);
+      const metadata = new Set(['type','value','description','attributes','comment','deprecated']);
+      if (Object.entries(object).some(([field,child])=>!field.startsWith('$') && (dtcg || (!metadata.has(field) && record(child))))) throw new Error(`El token ${pathName} también contiene hijos de un grupo`);
+      restoredNames.set(pathName,name);
+      const raw = object[key];
       let value: VariableValue;
       const ref = alias(raw);
       if (ref) value = ref;
@@ -53,16 +62,42 @@ export function parseTokenJson(text: string, format: Exclude<TokenFormat, "css">
     }
   };
   visit(root, []);
+  // El valor estándar referencia rutas del archivo; los modos de la extensión ya usan nombres Jav.
+  for (const variable of Object.values(variables)) if (typeof variable.value === 'string' && variable.value.startsWith('$')) {
+    const target = variable.value.slice(1);
+    variable.value = `$${restoredNames.get(target) ?? target}`;
+  }
   return { variables, themes, warnings: [] };
 }
 
 export function writeTokenJson(bundle: TokenBundle, format: Exclude<TokenFormat, "css">): string {
   const dtcg = format === "w3c";
   const output: Record<string, unknown> = { $extensions: { [EXT]: { themes: bundle.themes } } };
-  for (const [name, variable] of Object.entries(bundle.variables)) {
+  const entries = Object.entries(bundle.variables).sort(([a],[b])=>a<b?-1:a>b?1:0);
+  const occupied = new Set<string>(), groups = new Set<string>();
+  for (const [name] of entries) {
+    occupied.add(name);
+    for (let dot=name.indexOf('.');dot>=0;dot=name.indexOf('.',dot+1)) {
+      const parent=name.slice(0,dot);occupied.add(parent);groups.add(parent);
+    }
+  }
+  const paths = new Map<string,string>();
+  for (const [name] of entries) {
+    let path=name;
+    if (groups.has(name)) {
+      const base=`${name}.jav-value`;path=base;
+      for(let suffix=2;occupied.has(path);suffix++)path=`${base}-${suffix}`;
+      occupied.add(path);
+    }
+    paths.set(name,path);
+  }
+  for (const [name, variable] of entries) {
     let value: unknown = variable.value;
     const ext: Record<string, unknown> = {};
-    if (typeof value === "string" && value.startsWith("$")) value = `{${value.slice(1)}}`;
+    const path=paths.get(name)!;
+    // Un token no puede ser también un grupo. La hoja nueva conserva identidad explícita y aliases estándar.
+    if(path!==name)ext.originalName=name;
+    if (typeof value === "string" && value.startsWith("$")) value = `{${paths.get(value.slice(1)) ?? value.slice(1)}}`;
     else if (dtcg && variable.type === "color") { ext.cssValue = value; value = writeDtcgColor(String(value)); }
     if (variable.axis !== undefined) ext.axis = variable.axis;
     if (variable.values !== undefined) ext.values = variable.values;
@@ -73,7 +108,7 @@ export function writeTokenJson(bundle: TokenBundle, format: Exclude<TokenFormat,
       ...(Object.keys(ext).length ? { $extensions: { [EXT]: ext } } : {}),
     };
     let group = output;
-    const parts = name.split(".");
+    const parts = path.split(".");
     for (const part of parts.slice(0, -1)) {
       if (group[part] !== undefined && (!record(group[part]) || Object.hasOwn(group[part] as object, dtcg ? "$value" : "value"))) throw new Error(`El token ${name} colisiona con un grupo`);
       group[part] ??= {};

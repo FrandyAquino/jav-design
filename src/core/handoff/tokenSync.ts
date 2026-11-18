@@ -1,5 +1,6 @@
 import { parseVariable, reservedSegment, ThemeAxisSchema, VARIABLE_NAME, variableThemeProblem } from "../model/schema.ts";
 import { applyVariablesPatch, type ThemeAxisInput } from "../model/themes.ts";
+import { BRAND_GUIDE_PREFIX } from '../library/brandStyle.ts';
 import type { JavDocument, ThemeAxis, Variable } from "../model/types.ts";
 import { parseTokenJson, writeTokenJson } from "./tokenJson.ts";
 import { parseTokenCss, writeTokenCss } from "./tokenCss.ts";
@@ -14,6 +15,7 @@ export type TokenSource = Pick<JavDocument, "variables" | "themes">;
 
 export function validTokenName(name: string): void {
   if (!VARIABLE_NAME.test(name) || reservedSegment(name)) throw new Error(`Nombre de token inválido: ${name}`);
+  if (name.startsWith(BRAND_GUIDE_PREFIX)) throw new Error('El espacio reservado de la guía de marca no se puede modificar mediante tokens.');
 }
 
 /** Claves ordenadas: cambios de orden de JSON no invalidan una revisión de valores. */
@@ -49,6 +51,7 @@ function checkBundle(raw: TokenBundle): TokenBundle {
       for (const value of new Set([v.value, ...Object.values(v.values ?? {})])) {
         if (typeof value === "string" && value.startsWith("$")) {
           const target = value.slice(1);
+          if (target.startsWith(BRAND_GUIDE_PREFIX)) throw new Error('Los tokens no pueden referir al espacio reservado de la guía de marca.');
           if (variables[target] && variables[target].type !== v.type) throw new Error(`$${key}: alias de tipo incompatible`);
           depth = Math.max(depth, 1 + visit(target, new Set([...seen, key])));
         }
@@ -71,7 +74,8 @@ export function parseTokens(text: string, format: TokenFormat): TokenBundle {
 }
 
 export function exportTokens(source: TokenSource, format: TokenFormat): string {
-  const bundle = checkBundle({ variables: source.variables, themes: source.themes ?? [], warnings: [] });
+  const variables = Object.fromEntries(Object.entries(source.variables).filter(([name])=>!name.startsWith(BRAND_GUIDE_PREFIX)));
+  const bundle = checkBundle({ variables, themes: source.themes ?? [], warnings: [] });
   const text = format === "css" ? writeTokenCss(bundle) : writeTokenJson(bundle, format);
   if (new TextEncoder().encode(text).byteLength > TOKEN_TEXT_LIMIT) throw new Error("La salida supera el límite de 1 MiB");
   return text;
