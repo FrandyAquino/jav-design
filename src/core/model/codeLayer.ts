@@ -75,7 +75,7 @@ export type CodeLayer = z.infer<typeof CodeLayerSchema>;
 /** Eligible roots only; configuration is inert until an explicit execution request. */
 export function codeLayerRoots(doc: JavDocument): JavNode[] {
   return doc.pages.flatMap(page => page.library ? [] : page.children.filter(node =>
-    node.type === "frame" && node.visible !== false && !node.note && !node.reusable,
+    node.type === "frame" && node.visible !== false && !node.note && !node.reusable && !node.variantSet,
   ));
 }
 
@@ -88,7 +88,7 @@ export function codeLayerProblem(doc: JavDocument): string | null {
   let problem: string | null = null;
   for (const page of doc.pages) walk(page.children, node => {
     if (node.code !== undefined && !roots.has(node))
-      problem ??= `${node.id}.code: solo en un frame raíz visible, sin nota ni componente reutilizable, fuera de páginas de librería`;
+      problem ??= `${node.id}.code: solo en un frame raíz visible, sin nota, componente reutilizable ni conjunto de variantes, fuera de páginas de librería`;
   });
   return problem;
 }

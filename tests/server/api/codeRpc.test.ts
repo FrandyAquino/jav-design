@@ -8,6 +8,8 @@ import { AttachmentStore } from '../../../src/server/storage/attachments.ts';
 import { createRpc } from '../../../src/server/api/rpc.ts';
 import { CODE_ABORT } from '../../../src/server/api/codeRpc.ts';
 import type { CodeRuntime, CodeExecution } from '../../../src/server/code/types.ts';
+import type { CommentThread } from '../../../src/core/model/comments.ts';
+import { createRevertRecord, recordCommit, planRevert } from '../../../src/core/operations/revert.ts';
 const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
 async function fixture(runtime:CodeRuntime){
  const dir=await mkdtemp(join(tmpdir(),'jav-code-rpc-')),store=new DocStore(dir);await store.init();await store.activate(await store.create('Code','blank'));
@@ -67,4 +69,41 @@ test('permission revoked during a live session denies save without mutation and 
   await assert.rejects(rpc.codeSession({docId:f.store.active,id:'root',agent:'Nova',sessionId:result.sessionId,action:'save'}),/solo puede mirar/);
   assert.equal(JSON.stringify(await f.store.get()),before);assert.equal(f.store.activity.length,activity);assert.equal(stopped,1);
  }finally{await f.close()}
+});
+
+test('code replacement preserves root comments, orphans removed children and retains human replies on checkpoint revert',async()=>{
+ const stub=fake(),f=await fixture(stub.runtime);
+ try {
+  const root=(await f.rpc.createComment({anchor:{kind:'node',nodeId:'root'},body:'Root',agent:'Tú'})) as {comment:CommentThread};
+  const child=(await f.rpc.createComment({anchor:{kind:'node',nodeId:'old'},body:'Child',agent:'Tú'})) as {comment:CommentThread};
+  const before=await f.store.get();
+  await f.rpc.runCode({docId:f.store.active,id:'root',agent:'Nova'});
+  const after=await f.store.get();
+  assert.equal(after.comments!.find(c=>c.id===root.comment.id)!.anchor.orphaned,undefined);
+  assert.equal(after.comments!.find(c=>c.id===child.comment.id)!.anchor.orphaned,true);
+  await f.store.undo(f.store.active,'Tú');
+  assert.equal((await f.store.get()).comments!.find(c=>c.id===child.comment.id)!.anchor.orphaned,undefined);
+  await f.store.redo(f.store.active,'Tú');
+  const record=createRevertRecord();recordCommit(record,before,after);
+  const reply=await f.rpc.replyComment({id:child.comment.id,body:'Human reply',expectedRevision:child.comment.revision,expectedVersion:child.comment.version,agent:'Tú'}) as {comment:CommentThread};
+  const human=await f.store.get();
+  await f.rpc.setCommentResolved({id:child.comment.id,resolved:true,expectedRevision:reply.comment.revision,expectedVersion:reply.comment.version,agent:'Nova'});
+  recordCommit(record,human,await f.store.get());
+  const reverted=planRevert(record,await f.store.get());
+  assert.ok(reverted.doc.comments!.find(c=>c.id===child.comment.id)!.messages.some(m=>m.body==='Human reply'));
+  assert.ok(reverted.conflicts.some(c=>c.kind==='comment'&&c.id===child.comment.id));
+ } finally {await f.close()}
+});
+
+test('a comment commit invalidates a live code session without changing its saved result',async()=>{
+ const stub=fake(),f=await fixture(stub.runtime);let stopped=0;
+ try {
+  await f.rpc.batch({ops:[{op:'update',id:'root',props:{code:{kind:'react',source:'export default ()=>null'}}}]});
+  stub.produce=async()=>({kind:'react',snapshot:{width:100,height:80,src:png},input:async()=>({width:100,height:80,src:png}),capture:async()=>({width:100,height:80,src:png}),stop:async()=>{stopped++}});
+  const result=await f.rpc.runCode({docId:f.store.active,id:'root',agent:'Nova',keepAlive:true}) as {sessionId:string};
+  await f.rpc.createComment({anchor:{kind:'node',nodeId:'root'},body:'Review during preview',agent:'Tú'});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(stopped,1);
+  await assert.rejects(f.rpc.codeSession({docId:f.store.active,id:'root',agent:'Nova',sessionId:result.sessionId,action:'save'}));
+  assert.equal((await f.store.get()).pages[0]!.children[0]!.children![0]!.id,'old');
+ } finally {await f.close()}
 });

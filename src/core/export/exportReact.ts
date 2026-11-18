@@ -1,4 +1,5 @@
 import { prepareResponsiveExport, responsiveClass } from "./responsive.ts";
+import { responsiveRoot } from "../model/responsive.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "../render/cssPrimitives.ts";
 import { createSwapCycleCheck } from "../model/componentProps.ts";
 import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue, INSTANCE_PROPS } from "../render/resolve.ts";
@@ -1148,7 +1149,7 @@ class Generator {
       const bound = this.boundNode(node, ctx, indent, textBinding, modes, from, inLink, isolate, inGroupRoot);
       if (bound !== null) return bound;
     }
-    if (!this.mode.html && node.reusable && codeConnectOf(this.doc, node.id)) {
+    if (!this.mode.html && node.reusable && !this.responsive.ids.has(node.id) && codeConnectOf(this.doc, node.id)) {
       node = { id: node.id, type: "instance", ref: node.id, name: node.name, x: node.x, y: node.y, width: node.width, height: node.height, absolute: node.absolute };
     }
     if (node.type === "instance" && this.mode.html) {
@@ -1433,6 +1434,7 @@ class Generator {
   }
 
   connectedComponent(spec: ComponentSpec): string | null {
+    if (this.responsive.ids.has(spec.id)) return null;
     const connection = codeConnectOf(this.doc, spec.id);
     if (!connection) return null;
     const comp = spec.model?.comps[0] ?? locate(this.doc, spec.id)!.node;
@@ -1697,12 +1699,32 @@ function warningComments(warnings: Iterable<string>): string {
   return [...warnings].map(warning=>`// Aviso: ${warning.replace(/[\r\n\u2028\u2029]/g,' ')}\n`).join('');
 }
 
+function warnResponsiveConnections(g: Generator, source: JavDocument, ids: string[]) {
+  const seen = new Set<string>();
+  const visit = (node: JavNode) => {
+    if (seen.has(node.id)) return;
+    seen.add(node.id);
+    if (codeConnectOf(source, node.id)) g.warnings.add(`Code Connect: ${node.name ?? node.id} conserva el diseño visual responsive; los perfiles no se transfieren al componente del repositorio.`);
+    if (node.type === "instance" && node.ref) {
+      const component = locate(source, node.ref)?.node;
+      if (component) visit(component);
+    }
+    node.children?.forEach(visit);
+  };
+  for (const id of ids) {
+    if (!responsiveRoot(source, id)) continue;
+    const node = locate(source, id)?.node ?? locate(source, id.split("/")[0]!)?.node;
+    if (node) visit(node);
+  }
+}
+
 export function exportReact(doc: JavDocument, nodeId: string, options?: Partial<CodeOptions>, icons?: IconResolver): ReactExport {
   const p = prepared(doc, options, false);
   const found = locate(p.doc, nodeId);
   if (!found) throw new Error(`nodo "${nodeId}" no existe`);
   const responsive = responsiveTailwind(p.source,[nodeId]);
   const g = new Generator(p.doc, p.mode, icons, responsive);
+  warnResponsiveConnections(g, p.source, [nodeId]);
   const root = found.node;
   const name = g.uniqueName(pascal(root.name ?? root.id));
   const body = rootBody(g, p.doc, root, "    ");
@@ -1730,6 +1752,7 @@ export function exportReactMany(doc: JavDocument, target: CodeTarget, options?: 
   const { roots, page } = codeRoots(p.doc, target);
   const responsive = responsiveTailwind(p.source, "ids" in target?target.ids:codeRoots(p.source,target).roots.map(r=>r.node.id));
   const g = new Generator(p.doc, p.mode, icons, responsive);
+  warnResponsiveConnections(g, p.source, "ids" in target ? target.ids : codeRoots(p.source, target).roots.map(r => r.node.id));
   // Nombres de las raíces (y de la página) antes que los de los componentes, como en `exportReact`.
   const named = roots.map((r) => ({ node: r.node, fn: g.uniqueName(pascal(r.node.name ?? r.node.id)) }));
   const pageFn = page ? g.uniqueName(pascal(page.name)) : null;

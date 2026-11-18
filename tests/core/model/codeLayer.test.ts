@@ -25,6 +25,14 @@ test("code layers accept inert source and nested JSON without coercion", () => {
   assert.doesNotThrow(() => parseUpdateProps({ code: { kind: "generator", source: "export default () => []" } }));
 });
 
+test("a variant-set root is a component definition, not an executable code viewport", () => {
+  const doc = fixture(), root = doc.pages[0]!.children[0]!;
+  root.variantSet = { axes: [{ id: "size", name: "Size", values: ["sm"] }] };
+  root.children = [{ id: "sm", type: "frame", reusable: true, variant: { size: "sm" } }];
+  assert.equal(codeLayerRoots(doc).includes(root), false);
+  assert.throws(() => validateDocument(doc), /code/);
+});
+
 test("code schema rejects malformed source, mode and hostile JSON props", () => {
   const cycle: Record<string, unknown> = {}; cycle.self = cycle;
   let getterInvoked = false;

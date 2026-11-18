@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { transformSync } from "esbuild";
 import { exportReact, exportHtmlTailwind } from "../../../src/core/export/exportReact.ts";
+import { exportCode } from "../../../src/core/export/code.ts";
 import { locate } from "../../../src/core/model/tree.ts";
 import { variantsFixture, reactProjectFiles, writeReactProject, typecheckReactProject, removeReactProject } from "../../../scripts/check-react-export.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
@@ -82,4 +83,23 @@ test("los temas propios no se pierden al conectar un componente", () => {
   assert.ok(out.warnings.some(w => w.includes("temas propios")));
   assert.match(out.tsx, /data-theme-mode="dark"/);
   assert.doesNotMatch(out.tsx, /from "@\/ui\/button"/);
+});
+
+test("responsive conserva la proyección visual y avisa cuando Code Connect no puede representar perfiles", () => {
+  const doc = fixture();
+  const screen = doc.pages[0].children[1];
+  screen.responsive = { enabled: true };
+  screen.width = 1440; screen.height = 600;
+  screen.children![0].breakpoints = { mobile: { width: 200 } };
+  const result = exportReact(doc, "screen");
+  assert.doesNotMatch(result.tsx, /from "@\/ui\/button"/);
+  assert.match(result.css, /width < 768px/);
+  assert.ok(result.warnings.some(w => /Code Connect/.test(w) && /responsive/i.test(w)));
+  const panel = exportCode(doc, { ids: ["screen"] }, "react-tailwind");
+  assert.ok(panel.warnings.some(w => /CSS complementario/.test(w)));
+  assert.ok(panel.warnings.some(w => /Code Connect/.test(w)));
+  doc.pages[0].children[0].responsive = { enabled: true };
+  const component = exportReact(doc, "button");
+  assert.doesNotMatch(component.tsx, /from "@\/ui\/button"/);
+  assert.ok(component.warnings.some(w => /Code Connect/.test(w)));
 });
