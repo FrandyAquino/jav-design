@@ -765,6 +765,11 @@ export function parseLibraryDone(msg: Record<string, unknown>): LibraryDone {
 let pendingRef = "";
 type AgentErrorListener = (ref: string, message: string) => void;
 const agentErrorListeners = new Set<AgentErrorListener>();
+const agentStartedListeners = new Set<(ref: string, threadId: string) => void>();
+export function onAgentStarted(listener: (ref: string, threadId: string) => void): () => void {
+  agentStartedListeners.add(listener);
+  return () => agentStartedListeners.delete(listener);
+}
 /** Errores de un `agent:send` concreto (llevan su `ref`). El aviso visible llega aparte como `error`. */
 export function onAgentError(listener: AgentErrorListener): () => void {
   agentErrorListeners.add(listener);
@@ -808,6 +813,7 @@ export async function uploadAttachment(
   name: string,
   source: AttachmentSource = "upload",
   type?: AttachmentType,
+  signal?: AbortSignal,
 ): Promise<ChatAttachment> {
   const fail = (reason: string) => new Error(`No se pudo adjuntar «${name}»: ${reason}`);
   let res: Response;
@@ -816,10 +822,12 @@ export async function uploadAttachment(
     const detected = type ?? (await sniffType(blob));
     // Lista blanca también aquí: el valor acaba en la URL.
     const origin = isAttachmentSource(source) ? source : "upload";
+    signal?.throwIfAborted();
     res = await fetch(`/api/attachments?name=${encodeURIComponent(name)}&source=${origin}`, {
       method: "POST",
       headers: { "x-jav-client": "editor", "Content-Type": detected ? `image/${detected}` : blob.type || "application/octet-stream" },
       body: blob,
+      signal,
     });
   } catch {
     throw fail("no hay conexión con el servidor Jav");
@@ -1106,6 +1114,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     }
     case "agent:started":
       if (msg.ref === pendingRef) useEditor.setState({ activeThread: msg.threadId });
+      for (const listener of agentStartedListeners) listener(msg.ref, msg.threadId);
       return;
     case "presence":
       // Solo cuenta lo que pasa en el documento que tienes abierto.

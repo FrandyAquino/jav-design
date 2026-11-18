@@ -30,6 +30,7 @@ test("un agente en paralelo no recibe historial, kits, estilos, documentos, libr
     "jav_open_document",
     "jav_redo",
     "jav_run_code",
+    "jav_save_brand_style",
     "jav_stock_photo",
     "jav_undo",
   ]);

@@ -6,6 +6,7 @@ import { CodeLayerSchema, codeLayerProblem, repairCodeLayers } from "./codeLayer
 import { PrototypeLinksSchema, prototypeSources } from "./prototype.ts";
 import { slideTransitionProblem } from "./slideTransition.ts";
 import { z } from "zod";
+import { CommentsSchema } from "./comments.ts";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
 import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
 import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES } from "./paints.ts";
@@ -938,6 +939,10 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   migrateDocument(raw);
   const doc = raw as JavDocument;
   const dropped: string[] = [];
+  if (doc.comments !== undefined && !CommentsSchema.safeParse(doc.comments).success) {
+    delete doc.comments;
+    dropped.push("comments");
+  }
   repairThemes(doc, dropped);
   repairFonts(doc, dropped);
   for (const [name, v] of Object.entries(doc.variables ?? {})) {
@@ -1242,6 +1247,10 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   }
   if (doc.pages.length < 1) throw new JavValidationError(`${where}.pages: un documento necesita al menos una página`);
   if (doc.pages.length > MAX_PAGES) throw new JavValidationError(`${where}.pages: máximo ${MAX_PAGES} páginas por documento`);
+  if (doc.comments !== undefined) {
+    const comments = CommentsSchema.safeParse(doc.comments);
+    if (!comments.success) throw new JavValidationError(formatIssues(comments.error, `${where}.comments`));
+  }
   if (doc.themes !== undefined) {
     const themes = ThemesSchema.safeParse(doc.themes);
     if (!themes.success) throw new JavValidationError(formatIssues(themes.error, `${where}.themes`));

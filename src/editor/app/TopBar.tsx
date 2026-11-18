@@ -107,6 +107,7 @@ export function TopBar() {
         <span className="text-[13px] font-semibold tracking-tight text-fg">Jav Design</span>
       </div>
       <PanelsToggle />
+      <button type="button" aria-label="Herramientas IA" className="rounded px-2 py-1 text-xs hover:bg-field" onClick={(e) => { const opener = e.currentTarget; const id = useEditor.getState().docId; void import("../features/creative/launcher.tsx").then(m => { if (useEditor.getState().docId === id) m.openCreativeTools(opener); }); }}>Herramientas IA</button>
       <button className="rounded px-2 py-1 text-xs hover:bg-field" onClick={(e) => { const opener = e.currentTarget; const snapshot = useEditor.getState(); void import("../features/motion/launcher.tsx").then(m => { if (useEditor.getState().doc === snapshot.doc) m.openMotion(opener); }); }}>Motion</button>
       <button className="rounded px-2 py-1 text-xs hover:bg-field" onClick={(e) => { const opener = e.currentTarget; const snapshot = useEditor.getState(); void import("../features/prototype/launcher.tsx").then((m) => { const now = useEditor.getState(); if (now.doc === snapshot.doc && now.docId === snapshot.docId) m.playPrototype(opener); }); }}>Jugar prototipo</button>
       <div className="mx-1 h-5 w-px bg-line" />

@@ -31,6 +31,7 @@ import { useCanvasView } from "./useCanvasView.ts";
 import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
 const DevOverlay = lazy(() => import('../handoff/DevOverlay.tsx'));
+const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").then(m => ({ default: m.CommentsOverlay })));
 
 /**
  * Lienzo: compone el mundo (nodos), las capas de ayuda y los gestos. La lógica de cada gesto vive en
@@ -141,6 +142,7 @@ export function Canvas() {
         <PixelGrid camera={camera} />
       </div>
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} scaling={scaling} />
+      {!!doc?.comments?.length && <Suspense fallback={null}><CommentsOverlay onOpen={() => { void import("../creative/launcher.tsx").then(m => m.openCreativeTools()); }} /></Suspense>}
       <div className="pointer-events-none absolute inset-0">
         <GapLayer gaps={gaps} camera={camera} />
         <MeasureLayer segments={measure} camera={camera} />

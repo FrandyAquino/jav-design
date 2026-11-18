@@ -1,4 +1,5 @@
 import type { JavDocument, JavNode, JavPage, ThemeAxis, Variable } from "../model/types.ts";
+import { detachLostComments, type CommentThread } from "../model/comments.ts";
 import { normalizeGroups } from "../model/group.ts";
 import { JavValidationError, validateDocument } from "../model/schema.ts";
 import { createDocumentDelta } from "./documentDelta.ts";
@@ -43,9 +44,19 @@ export interface UnitValues<T> {
   last: T | null;
   /** El agente la cambió de sitio u orden (no basta comparar índices: los desplazan los hermanos). */
   moved?: true;
+  /** Another actor changed this conversation between this agent's commits. */
+  interleaved?: true;
+}
+
+interface BrandState {
+  variables: Record<string, Variable>;
+  mode: AxisState | null;
 }
 
 export interface RevertRecord {
+  /** Whole-guide guard; individual variables still carry their original values for restoration. */
+  brand?: { last: BrandState; interleaved?: true };
+  comments: Map<string, UnitValues<CommentThread>>;
   nodes: Map<string, UnitValues<NodeState>>;
   /** Por nombre de variable. */
   variables: Map<string, UnitValues<Variable>>;
@@ -56,7 +67,7 @@ export interface RevertRecord {
   tooBig: boolean;
 }
 
-export type RevertKind = "node" | "variable" | "theme" | "page";
+export type RevertKind = "node" | "variable" | "theme" | "page" | "comment";
 /**
  * - `changed`: su valor actual no es el último del agente (la cambió la persona, otro agente u otro
  *   encargo; quién, lo sabe quien registra las firmas).
@@ -82,12 +93,12 @@ export interface RevertPlan {
 export const REVERT_INVALID_MESSAGE = "No se pudo deshacer: el resultado no sería un documento válido";
 
 export function createRevertRecord(): RevertRecord {
-  return { nodes: new Map(), variables: new Map(), themes: new Map(), pages: new Map(), tooBig: false };
+  return { comments: new Map(), nodes: new Map(), variables: new Map(), themes: new Map(), pages: new Map(), tooBig: false };
 }
 
 /** Unidades registradas (para el tope). */
 export function recordSize(rec: RevertRecord): number {
-  return rec.nodes.size + rec.variables.size + rec.themes.size + rec.pages.size;
+  return rec.nodes.size + rec.variables.size + rec.themes.size + rec.pages.size + rec.comments.size;
 }
 
 /** Unidades que de verdad cambiaron (base ≠ último valor): lo que muestra «Nova cambió N capas». */
@@ -98,6 +109,7 @@ export function changedUnits(rec: RevertRecord): number {
   for (const u of rec.pages.values()) if (!unchanged(u, samePage)) n++;
   for (const u of rec.variables.values()) if (!same(u.base, u.last)) n++;
   for (const u of rec.themes.values()) if (!unchanged(u, sameAxis)) n++;
+  for (const u of rec.comments.values()) if (!same(u.base, u.last)) n++;
   return n;
 }
 
@@ -172,6 +184,12 @@ function pageState(doc: JavDocument, id: string): PageState | null {
 function axisState(doc: JavDocument, id: string): AxisState | null {
   const index = (doc.themes ?? []).findIndex((a) => a.id === id);
   return index < 0 ? null : { axis: doc.themes![index]!, index };
+}
+
+const isBrandVariable = (name: string) => name.startsWith("brand.guide.") || name.startsWith("style.");
+const hasBrandGuide = (doc: JavDocument) => Object.keys(doc.variables).some(name => name.startsWith("brand.guide."));
+function brandState(doc: JavDocument): BrandState {
+  return { variables: Object.fromEntries(Object.entries(doc.variables).filter(([name]) => isBrandVariable(name))), mode: axisState(doc, "modo") };
 }
 
 /**
@@ -284,11 +302,27 @@ export function recordCommit(rec: RevertRecord, prev: JavDocument, next: JavDocu
   for (const id of movedAxes) touchedAxes.add(id);
   for (const id of touchedNodes) touch(rec.nodes, id, () => nodeState(prevIdx().get(id)), nodeState(nextIdx().get(id)), movedNodes.has(id));
   for (const id of touchedPages) touch(rec.pages, id, () => pageState(prev, id), pageState(next, id), movedPages.has(id));
+  if ((rec.brand || hasBrandGuide(prev) || hasBrandGuide(next)) && ([...touchedVars].some(isBrandVariable) || touchedAxes.has("modo"))) {
+    const interleaved = rec.brand
+      ? rec.brand.interleaved || !same(rec.brand.last, brandState(prev))
+      : [...rec.variables].some(([name, unit]) => isBrandVariable(name) && !same(unit.last, prev.variables[name] ?? null));
+    rec.brand = { last: brandState(next), ...(interleaved ? { interleaved: true } : {}) };
+  }
   for (const name of touchedVars) {
     const value = (doc: JavDocument) => (Object.hasOwn(doc.variables ?? {}, name) ? doc.variables[name]! : null);
     touch(rec.variables, name, () => value(prev), value(next), false);
   }
   for (const id of touchedAxes) touch(rec.themes, id, () => axisState(prev, id), axisState(next, id), movedAxes.has(id));
+  const beforeComments = new Map((prev.comments ?? []).map(comment => [comment.id, comment]));
+  const afterComments = new Map((next.comments ?? []).map(comment => [comment.id, comment]));
+  for (const id of new Set([...beforeComments.keys(), ...afterComments.keys()])) {
+    const beforeComment = beforeComments.get(id) ?? null, afterComment = afterComments.get(id) ?? null;
+    if (!same(beforeComment, afterComment)) {
+      const previous = rec.comments.get(id);
+      if (previous && !same(previous.last, beforeComment)) previous.interleaved = true;
+      touch(rec.comments, id, () => beforeComment, afterComment, false);
+    }
+  }
 
   if (recordSize(rec) > MAX_REVERT_UNITS) {
     rec.tooBig = true;
@@ -296,6 +330,8 @@ export function recordCommit(rec: RevertRecord, prev: JavDocument, next: JavDocu
     rec.variables.clear();
     rec.themes.clear();
     rec.pages.clear();
+    rec.comments.clear();
+    delete rec.brand;
   }
   return rec;
 }
@@ -512,10 +548,11 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
 
   // Variables y ejes: por clave.
   const variables: Record<string, Variable> = { ...current.variables };
+  const brandConflict = !!rec.brand && (rec.brand.interleaved === true || !same(rec.brand.last, brandState(current)));
   for (const [name, u] of rec.variables) {
     if (same(u.base, u.last)) continue;
     const cur = Object.hasOwn(variables, name) ? variables[name]! : null;
-    if (!same(cur, u.last)) {
+    if ((brandConflict && isBrandVariable(name)) || !same(cur, u.last)) {
       conflicts.push({ kind: "variable", id: name, name, reason: "changed" });
       continue;
     }
@@ -528,7 +565,7 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
   for (const [id, u] of rec.themes) {
     if (unchanged(u, sameAxis)) continue;
     const cur = axisState(current, id);
-    if (!sameAxis(cur, u.last)) {
+    if ((brandConflict && id === "modo") || !sameAxis(cur, u.last)) {
       conflicts.push({ kind: "theme", id, name: (cur ?? u.last ?? u.base)!.axis.name, reason: "changed" });
       continue;
     }
@@ -542,6 +579,23 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
   }
   axisMoves.sort((a, b) => a.index - b.index);
   for (const s of axisMoves) axes.splice(Math.min(s.index, axes.length), 0, s.axis);
+
+  const comments = new Map((current.comments ?? []).map(comment => [comment.id, comment]));
+  const conflictingNodes = new Set(conflicts.filter(c => c.kind === "node").map(c => c.id));
+  const conflictingPages = new Set(conflicts.filter(c => c.kind === "page").map(c => c.id));
+  for (const [id, unit] of rec.comments) {
+    if (same(unit.base, unit.last)) continue;
+    const currentComment = comments.get(id) ?? null;
+    const anchor = unit.base?.anchor;
+    const lostAnchor = anchor && !anchor.orphaned && unit.last?.anchor.orphaned && (anchor.kind === "node" ? conflictingNodes.has(anchor.nodeId) : conflictingPages.has(anchor.pageId));
+    if (unit.interleaved || lostAnchor || !same(currentComment, unit.last)) {
+      conflicts.push({ kind: "comment", id, name: (currentComment ?? unit.last ?? unit.base)?.messages[0]?.body.slice(0, 64) ?? id, reason: "changed" });
+      continue;
+    }
+    if (unit.base) comments.set(id, unit.base);
+    else comments.delete(id);
+    reverted.push(`comment:${id}`);
+  }
 
   if (!reverted.length) return { doc: current, reverted, conflicts };
 
@@ -560,8 +614,10 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
     meta: { ...current.meta, updatedAt: new Date().toISOString() },
   };
   if (axes.length || current.themes) doc.themes = axes;
+  if (comments.size || current.comments) doc.comments = [...comments.values()].map(comment => ({ ...comment, anchor: { ...comment.anchor } }));
   try {
     normalizeGroups(doc, new Set(), []);
+    detachLostComments(doc);
     validateDocument(doc);
   } catch (err) {
     if (err instanceof JavValidationError) throw new JavValidationError(REVERT_INVALID_MESSAGE);

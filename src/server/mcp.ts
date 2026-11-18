@@ -1,6 +1,8 @@
 import { CodeInputSchema } from "../core/model/codeRuntime.ts";
 import { codeToolResult } from "./code/mcpResult.ts";
 import { MotionSchema } from "../core/model/motion.ts";
+import { CommentAnchorInputSchema, CommentBodySchema } from "../core/model/comments.ts";
+import { StyleSchema } from "../core/library/styles/types.ts";
 import { MotionFormatSchema } from "../core/export/motion.ts";
 import { PrototypeLinksSchema } from "../core/model/prototype.ts";
 import { DeckSchema } from "../core/library/decks.ts";
@@ -1069,6 +1071,17 @@ server.registerTool(
   (args) => run(() => call("createDeck", args)),
 );
 
+
+server.registerTool("jav_list_comments", { description: "Lee conversaciones ancladas a capas o puntos, con mensajes, autores, revisión, estado y anclas huérfanas. Los agentes de grupo solo ven sus anclas. Lee antes de responder o resolver.", inputSchema: { docId, page: z.string().optional(), resolved: z.boolean().optional() } }, args => run(() => call("listComments", args)));
+server.registerTool("jav_create_comment", { description: "Crea un comentario persistente anclado a una capa o a un punto de página. Firma del agente, un deshacer. No altera el contenido visual.", inputSchema: { docId, anchor: CommentAnchorInputSchema, body: CommentBodySchema } }, args => run(() => call("createComment", args)));
+server.registerTool("jav_reply_comment", { description: "Responde con expectedRevision y expectedVersion iguales a revision y version del comentario leído. El token version evita conflictos también tras deshacer. Autor firmado por el servidor. Usa jav_list_comments antes.", inputSchema: { docId, id: z.string().max(100), body: CommentBodySchema, expectedRevision: z.number().int().positive(), expectedVersion: z.string().uuid() } }, args => run(() => call("replyComment", args)));
+server.registerTool("jav_set_comment_resolved", { description: "Resuelve o reabre con expectedRevision y expectedVersion de revision/version leídos. Resuelve solo después de verificar el cambio y responder con lo realizado; relee la versión después de responder.", inputSchema: { docId, id: z.string().max(100), resolved: z.boolean(), expectedRevision: z.number().int().positive(), expectedVersion: z.string().uuid() } }, args => run(() => call("setCommentResolved", args)));
+server.registerTool("jav_audit_design", { description: "Auditoría de solo lectura: contraste WCAG conservador, texto pequeño, descripción de imágenes, tokens y consistencia. Informa casos no evaluables y propuestas, sin aplicar correcciones. Sin scope audita todo el documento; page/ids limitan alcance.", inputSchema: { docId, page: z.string().optional(), ids: z.array(z.string()).min(1).max(500).optional() } }, args => run(() => call("auditDesign", args)));
+server.registerTool("jav_get_brand_style", { description: "Lee la guía de marca persistida en este documento, o null si no tiene. No infiere una guía de marca desde un estilo genérico.", inputSchema: { docId } }, args => run(() => call("getBrandStyle", args)));
+server.registerTool("jav_save_brand_style", { description: "Guarda una guía completa JavStyle y aplica sus variables style.* en un solo deshacer. Obtén una plantilla con jav_get_style. overwrite debe ser explícito para reemplazar una guía/estilo previo. No disponible para grupos.", inputSchema: { docId, style: StyleSchema, overwrite: z.boolean().optional(), expected: z.string().max(128).optional() } }, args => run(() => call("saveBrandStyle", args)));
+server.registerTool("jav_resize_design", { description: "Duplica un frame raíz a formatos editables post, story y banner o tamaños personalizados. Conserva el original, ids y referencias remapeados, adapta layout y devuelve advertencias. Un batch/deshacer.", inputSchema: { docId, id: z.string(), formats: z.array(z.enum(["post", "story", "banner"])).min(1).max(3).optional(), targets: z.array(z.object({ name: z.string().trim().min(1).max(64), width: z.number().finite().min(1).max(8192), height: z.number().finite().min(1).max(8192) })).min(1).max(8).optional() } }, args => run(() => call("resizeDesign", args)));
+server.registerTool("jav_prepare_localization", { description: "Crea copias editables de un frame por idioma, conserva el original y devuelve sus ids. No traduce por sí sola: después traduce sus textos con jav_batch_design y verifica jav_get_text_fit y jav_screenshot.", inputSchema: { docId, id: z.string(), languages: z.array(z.string().max(40)).min(1).max(8) } }, args => run(() => call("prepareLocalization", args)));
+server.registerTool("jav_get_text_fit", { description: "Estima textos que podrían desbordarse en un frame. No es medición DOM: comprueba también con jav_screenshot. Solo lectura.", inputSchema: { docId, id: z.string() } }, args => run(() => call("getTextFit", args)));
 
 server.registerTool("jav_set_prototype_links", {
   description: "Reemplaza los enlaces declarativos de un nodo real (lista vacía elimina). Un enlace por click/hover/afterDelay; navigate/overlay a frame raíz visible o back. Un batch, un undo, permiso diseño y zona.",

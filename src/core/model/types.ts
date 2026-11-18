@@ -398,6 +398,8 @@ export interface DocumentFont {
 }
 
 export interface JavDocument {
+  /** Conversaciones ancladas; metadatos privados del diseño, no nodos exportables. */
+  comments?: import("./comments.ts").CommentThread[];
   format: "jav";
   version: 2;
   name: string;
