@@ -401,10 +401,12 @@ Cierre original en `a1ad478`, desde el Sprint 9. [Estado y evidencia](docs/sprin
 
 ## Sprint 13 · Colaboración (P3)
 
-- [ ] Multijugador humano: varias personas en el mismo documento con cursores y selección (Figma, Penpot, Pitch). L
-- [ ] Ramas de documento: crear, revisar y fusionar (Figma Branching, Abstract). L
-- [ ] Plugins de terceros con API pública y permisos acotados (Figma, Penpot, Framer). L, baja prioridad: superficie de seguridad nueva.
-- [ ] Analíticas de un enlace compartido: vistas y tiempo por frame (Pitch, DocSend). Depende de «Compartir por enlace» (Sprint 7). Baja prioridad.
+- [x] Multijugador humano: varias personas en el mismo documento con cursores y selección (Figma, Penpot, Pitch). L · `e43c57f`
+- [x] Ramas de documento: crear, revisar y fusionar (Figma Branching, Abstract). L · `e43c57f`
+- [x] Plugins de terceros con API pública y permisos acotados (Figma, Penpot, Framer). L, baja prioridad: superficie de seguridad nueva. · `e43c57f`
+- [x] Analíticas de un enlace compartido: vistas y tiempo por frame (Pitch, DocSend). Depende de «Compartir por enlace» (Sprint 7). Baja prioridad. · `e43c57f`
+
+Cierre **local** en `e43c57f`, specs 054–057. Multijugador y enlaces conservan 127.0.0.1: sin LAN/Internet ni hosting. 4128/4128 pruebas, TypeScript, bundle y QA con dos editores Chrome reales aprobados; revisión corregida. Evidencia y límites nativos en [docs/sprint13-status.md](docs/sprint13-status.md).
 
 ---
 
