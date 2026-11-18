@@ -370,20 +370,22 @@ Sin push ni publicación. El paquete tiene firma ad hoc local, no notarización 
 
 ## Sprint 12 · IA y agentes (P2)
 
+Cerrado localmente en `a1ad478`, rama `sprint12/ai-agents`, desde el cierre del Sprint 9. [Estado y evidencia](docs/sprint12-status.md) · [Revisión completa](docs/reviews/sprint12/README.md). Solo modelos OpenAI; 3969 pruebas, typecheck, cuatro escenarios UI, MCP y Codex real aprobados. Nueve hallazgos corregidos y validados. Sin integración de las ramas de Sprints 10/11 ni publicación.
+
 ### 12.1 Comentarios que el agente resuelve · `core` `editor` `server` · M
-- [ ] Comentarios anclados a capas o puntos del canvas; el agente los lee, los resuelve y responde (Magic Patterns, Figma agent).
+- [x] Comentarios anclados a capas o puntos del canvas; el agente los lee, los resuelve y responde (Magic Patterns, Figma agent). · `a1ad478`
 
 ### 12.2 Del boceto al diseño · `editor` `server` · M
-- [ ] Dibujar a mano o pegar una captura y que el agente la convierta en capas editables (tldraw «make real», Figma Make).
+- [x] Dibujar a mano o pegar una captura y que el agente la convierta en capas editables (tldraw «make real», Figma Make). · `a1ad478`
 
 ### 12.3 Auditoría · `core` `server` · M
-- [ ] Revisión automática de contraste, accesibilidad, tokens sin usar e inconsistencias, con arreglos propuestos; apoyada en el Crítico (Stark, lint de Figma).
+- [x] Revisión automática de contraste, accesibilidad, tokens sin usar e inconsistencias, con arreglos propuestos; apoyada en el Crítico (Stark, lint de Figma). · `a1ad478`
 
 ### 12.4 Marca y contenido · `server` `core` · S–M
-- [ ] Guía de marca (paleta, tipos, estilo) desde un logo o una URL; se guarda como estilo de 2.4 (Framer agent, Pitch Agent).
-- [ ] Contenido realista: textos, datos falsos coherentes y avatares (Content Reel). S
-- [ ] Localizar un diseño: variantes por idioma y aviso de textos que no caben (Framer). Baja prioridad.
-- [ ] Redimensionar mágico: un diseño a varios formatos (post, story, banner) (Canva Magic Resize, Figma Buzz).
+- [x] Guía de marca (paleta, tipos, estilo) desde un logo o una URL; se guarda como estilo de 2.4 (Framer agent, Pitch Agent). · `a1ad478`
+- [x] Contenido realista: textos, datos falsos coherentes y avatares ilustrados editables (Content Reel). S · `a1ad478`
+- [x] Localizar un diseño: variantes por idioma y aviso estimado de textos que no caben, con revisión visual del agente (Framer). Baja prioridad. · `a1ad478`
+- [x] Redimensionar mágico: un diseño a varios formatos (post, story, banner), escala proporcional editable y advertencias para instancias/layout (Canva Magic Resize, Figma Buzz). · `a1ad478`
 
 ---
 

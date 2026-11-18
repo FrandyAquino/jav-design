@@ -2,6 +2,8 @@
 
 Implementación local en `sprint12/ai-agents`, worktree propio desde `d0cd813527952590f5f3904dcaa39de30c35e5e2`. Coordinada con los hilos de Sprint 10 y Sprint 11; no se copiaron cambios pendientes, no se integraron ramas ajenas y no se modificaron sus documentos ni servidores. Specs 050–053. Todos los agentes de desarrollo, revisión y aceptación usados son modelos de OpenAI.
 
+Commits de este alcance: `6e5ec2c` define los contratos; **`a1ad478` implementa y verifica el sprint**. La integración posterior debe reconciliar Canvas/schema/ops/RPC/MCP/net/AGENTS/TASKS con Sprint 11, conservando comentarios y anotaciones dev como contratos distintos.
+
 Revisión completa aprobada: [recibo y validación independiente](reviews/sprint12/README.md), nueve hallazgos corregidos, cero pendientes. Cierre local; la integración con Sprints 10/11 es una operación posterior.
 
 ## Funcionalidad
