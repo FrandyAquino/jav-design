@@ -410,13 +410,15 @@ Cierre original en `a1ad478`, desde el Sprint 9. [Estado y evidencia](docs/sprin
 
 ## Sprint 14 · Editor+ (P1–P3)
 
+Cierre local de las cuatro capacidades restantes en `bc0efc5`, rama `t3/sprint-14-editor-capabilities`. Revisión OpenAI y 15 hallazgos corregidos; 4110/4110 pruebas con entorno aislado y ajuste HTTP documentado, typecheck, siete estados UI y exportaciones reales aprobados. Evidencia y límites en `docs/sprint14-status.md`. Sin merge a master ni integración con Sprint 13.
+
 - [x] Paleta de comandos ⌘K / Ctrl+K para buscar y ejecutar acciones del editor, con atajos y disponibilidad contextual · hecho localmente en 32f0e28.
   - Implementada y revisada en 32f0e28: `editor/features/commands` (⌘K / Ctrl+K y botón «Buscar acciones» de la barra superior). Catálogo: herramientas, deshacer/rehacer, selección, edición y organización, vectores, máscaras, recorte e imágenes, componentes (con slots, variantes y propiedades cuando aplican), vista, páginas, presentar, paneles, documentos, importar, exportar, assets, ajustes y atajos; disponibilidad y motivos del menú contextual (`buildMenu`), revalidada al ejecutar. Fuera, a propósito: gestos continuos (arrastrar, rueda, mover con flechas), modos con teclas propias (recorte, trazado, texto, presentar) y acciones con parámetros del Inspector (alinear, tamaños, variables). Revisión aplicada: un solo orden visible para flechas, hover, aria y Enter (`visibleResults`); acciones de páginas (nueva, renombrar, duplicar, borrar con confirmación, mover) y «Editar texto» comparten el código del panel y de Enter; navegación de páginas solo entre las visibles. Estados nuevos de `ui-shots`: `commands-order`, `-pages`, `-edit-text`, `-new-document`, `-export`.
   - Validación final: typecheck limpio, **3.222/3.222** pruebas; 13 estados de comandos y 7 del panel Páginas comprobados. Revisión `20261105-final-commands-inline`: corregidos el bloqueo del botón durante recorte/trazado y los nombres accesibles de grupos; regresiones de UI en `.factory/shots/20261105-192629/` (7 estados aprobados; la aserción de nombre accesible tenía un error del harness) y repetición corregida de `commands-open` en `.factory/shots/20261105-192807/`, sin errores ni fallos. Sin push ni publicación.
-- [ ] Tablas como nodo nativo, con filas y columnas editables (FigJam, Penpot). M
-- [ ] Gráficos enlazados a datos (CSV/JSON → chart), sobre los kits de charts de Arc (Pitch, Canva). M
-- [ ] Dibujo libre: lápiz, pincel y texto en trayecto (Figma Draw, Sketch). M, baja prioridad.
-- [ ] Minimapa y vista general del documento (Miro, tldraw). S, baja prioridad.
+- [x] Tablas como nodo nativo, con filas y columnas editables (FigJam, Penpot). M · `bc0efc5`
+- [x] Gráficos enlazados a datos (CSV/JSON → chart), sobre los kits de charts de Arc (Pitch, Canva). M · `bc0efc5`
+- [x] Dibujo libre: lápiz, pincel y texto en trayecto (Figma Draw, Sketch). M, baja prioridad. · `bc0efc5`
+- [x] Minimapa y vista general del documento (Miro, tldraw). S, baja prioridad. · `bc0efc5`
 
 ---
 
