@@ -1,0 +1,370 @@
+{
+  "findings": [],
+  "first_evidence_backfilled": 0,
+  "malformed_findings": 0,
+  "malformed_returns": 0,
+  "pre_existing_findings": [],
+  "residual_risks": [],
+  "status": "complete",
+  "suppressed_by_confidence": {},
+  "suppressed_findings": [],
+  "testing_gaps": [
+    "The agent-start acknowledgement timeout path remains without focused regression evidence for a dropped acknowledgement after submission or an acknowledgement arriving after20s. Current source removes both listeners and warns to inspect Conversations before retrying; no automatic replay exists. Happy-path real Codex acceptance and HTTP deadline tests do not exercise this WebSocket acknowledgement scenario."
+  ],
+  "run_id": "20261118-sprint12-3af1ce74",
+  "resolved_findings": [
+    {
+      "#": 1,
+      "autofix_class": "manual",
+      "confidence": 100,
+      "evidence": [
+        "src/core/library/brandStyle.ts:55 -- variables[MARKER] = { type: \"string\", value: ENCODING, description: \"Formato interno de la guía de marca\" };",
+        "src/core/library/brandStyle.ts:56 -- variables[COUNT] = { type: \"number\", value: count, description: \"Partes de la guía de marca\" };",
+        "src/core/operations/revert.ts:525-534 independently compares/restores each variable, including deleting a key whose checkpoint base was null; it has no atomic brand namespace handling.",
+        "Executed read-only in-memory tsx reproduction: starterDocument -> save EDITORIAL -> record A checkpoint -> save {...EDITORIAL,name:'Editorial B'} with overwrite -> planRevert A. Result reverted $brand.guide.encoding and $brand.guide.count, preserved part0 through part12 as conflicts, and readBrandStyle threw 'La guía de marca está incompleta o dañada; conserva las variables para recuperarla.'.",
+        "src/core/library/brandStyle.ts:43 calls readBrandStyle before planning any overwrite, so overwrite:true cannot repair the resulting document through the supported save RPC."
+      ],
+      "file": "src/core/library/brandStyle.ts",
+      "first_evidence": "src/core/library/brandStyle.ts:55 -- variables[MARKER] = { type: \"string\", value: ENCODING, description: \"Formato interno de la guía de marca\" };",
+      "independent_reviewers": [
+        "adversarial"
+      ],
+      "line": 55,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "adversarial"
+      ],
+      "severity": "P1",
+      "suggested_fix": "Treat the entire brand.guide.* namespace as one checkpoint unit: capture its base/last map, compare the complete current map, and restore all keys or preserve all keys with a conflict. Coordinate its style.* restoration so a protected replacement guide is not left with its applied style tokens removed. Add a regression saving guide A, overwriting with guide B, then undoing A.",
+      "title": "Undoing an earlier brand save corrupts the replacement guide",
+      "why_it_matters": "A later valid brand guide becomes unreadable when the user undoes an earlier agent's brand-save checkpoint. The guide is split across independently reverted variables, so unchanged encoding/count fields are removed while modified chunks remain as conflicts; document validation accepts this broken combination. Both getBrandStyle and subsequent saveBrandStyle then fail because saving first reads the damaged guide.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "src/core/operations/revert.ts: brandState snapshots the complete brand.guide.*, style.* and modo set. brandConflict prevents individual key and axis restoration after replacement or an interleaved foreign change.",
+        "Executed tests/core/library/brandStyle.test.ts: later guide and all variables survive checkpoint revert; uncontended guide restoration still succeeds."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    },
+    {
+      "#": 2,
+      "autofix_class": "manual",
+      "confidence": 100,
+      "evidence": [
+        "src/core/operations/revert.ts:299 -- if (!same(beforeComment, afterComment)) touch(rec.comments, id, () => beforeComment, afterComment, false);",
+        "src/core/operations/revert.ts:218 -- if (unit) unit.last = last; retains the first base while absorbing the later foreign message into last.",
+        "src/core/operations/revert.ts:564 -- if (unit.base) comments.set(id, unit.base); restores the entire original thread when current equals last.",
+        "Executed read-only in-memory tsx reproduction using createRevertRecord, recordCommit and planRevert: original revision 1; A reply revision 2; person reply revision 3; A resolves revision 4. Result returned original-only messages, revision 1, resolved false, conflicts [].",
+        "src/server/agents/checkpoints.ts onCommitted records each own commit, while noteForeign only records a writer for conflict wording; planRevert receives rec and current, not a foreign-write exclusion. Thus the constructed sequence matches the actual recorder lifecycle."
+      ],
+      "file": "src/core/operations/revert.ts",
+      "first_evidence": "src/core/operations/revert.ts:299 -- if (!same(beforeComment, afterComment)) touch(rec.comments, id, () => beforeComment, afterComment, false);",
+      "independent_reviewers": [
+        "adversarial"
+      ],
+      "line": 299,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "adversarial"
+      ],
+      "severity": "P1",
+      "suggested_fix": "For comment checkpoint units, detect when the incoming previous thread differs from the unit's prior last snapshot and retain a conflict marker that subsequent own commits cannot clear. Refuse to restore that entire thread on checkpoint undo; alternatively implement message-level inverse operations preserving foreign message IDs. Add the A reply -> person reply -> A resolve -> revert A regression.",
+      "title": "Checkpoint undo deletes interleaved replies from other people",
+      "why_it_matters": "A person's reply disappears without a conflict when an agent replies, the person adds a reply, and the same agent subsequently resolves the thread before its task ends. The second agent commit replaces the checkpoint's last whole-thread snapshot with one containing the person's reply, while retaining the original base; undo then restores that base and deletes both replies. Treating intervening foreign thread changes as a persistent conflict, or tracking messages and state separately, prevents the agent's undo from claiming another writer's conversation.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "src/core/operations/revert.ts: recordCommit sets previous.interleaved when previous.last differs from beforeComment; planRevert refuses that entire thread even after the later own commit.",
+        "Executed tests/core/model/comments.test.ts: agent reply -> human reply -> agent resolve -> checkpoint revert preserves human reply and emits comment conflict."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    },
+    {
+      "#": 3,
+      "autofix_class": "gated_auto",
+      "confidence": 100,
+      "evidence": [
+        "src/core/agents/designVariants.ts:47 -- const value = node[key];",
+        "src/core/agents/designVariants.ts:49 -- if (typeof resolved === \"number\") {",
+        "src/core/render/style.ts:65 -- return axis === \"width\" ? 240 : 160;",
+        "src/core/render/style.ts:116 -- const height = hugInGroup(node.height ?? defaultSize(node, \"height\"), ctx);",
+        "Executed focused pure planResizeDesign + applyOps + nodeStyle probe: original image CSS width=200px,height=160px; half-size copy width=100px,height=160px; warnings=[]. The source frame was 400×200 and target was 200×100."
+      ],
+      "file": "src/core/agents/designVariants.ts",
+      "first_evidence": "src/core/agents/designVariants.ts:47 -- const value = node[key];",
+      "independent_reviewers": [
+        "correctness"
+      ],
+      "line": 47,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "correctness"
+      ],
+      "severity": "P2",
+      "suggested_fix": "Resolve omitted width/height through the renderer's shared defaultSize helper before scaling numeric dimensions; preserve hug/fill values. Add cases for omitted image height, omitted icon dimensions, and omitted shape dimensions, asserting the rendered size ratio after applying the duplicate operations.",
+      "title": "Scale implicit dimensions when resizing design copies",
+      "why_it_matters": "Valid layers with an omitted width or height retain the renderer's unscaled default in resized copies. For example, halving a frame containing an image with width 200 and no height changes its rendered box from 200×160 to 100×160, silently stretching or cropping it instead of preserving its proportions. Default-size icons and shapes similarly stay at their original size while the surrounding design shrinks.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "src/core/agents/designVariants.ts: scaledProps resolves omitted width/height with defaultSize and scales numeric defaults while leaving hug dimensions unset.",
+        "Executed tests/core/agents/designVariants.test.ts: omitted icon, rect and image dimensions scale by half; text hug remains unset."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    },
+    {
+      "#": 4,
+      "autofix_class": "manual",
+      "confidence": 100,
+      "evidence": [
+        "src/core/operations/revert.ts:564 -- if (unit.base) comments.set(id, unit.base);",
+        "src/core/operations/revert.ts:589 -- detachLostComments(doc); only detects absence; it cannot distinguish the foreign node with the reused ID after orphaned was removed.",
+        "Executed read-only in-memory tsx reproduction with applyOps/recordCommit/planRevert: A deletes commented label; B inserts text 'Unrelated replacement' with id label; revert A returns node conflict changed and reverted ['comment:thread']. The unrelated node remains and the comment anchor loses orphaned:true.",
+        "docs/specs/050-comentarios-agentes.md:3 requires deleted anchors to remain identifiable orphans without reassignment to another layer."
+      ],
+      "file": "src/core/operations/revert.ts",
+      "first_evidence": "src/core/operations/revert.ts:564 -- if (unit.base) comments.set(id, unit.base);",
+      "independent_reviewers": [
+        "adversarial"
+      ],
+      "line": 564,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "adversarial"
+      ],
+      "severity": "P2",
+      "suggested_fix": "When restoring a comment from orphaned to attached, require the original anchor node or page to be restored successfully by the same revert plan; if anchor restoration conflicts or its identity cannot be established, retain the orphaned anchor and report a conflict. Cover both node-ID reuse and page-ID reuse.",
+      "title": "Checkpoint undo reattaches orphaned comments to reused node IDs",
+      "why_it_matters": "A discussion about a deleted layer becomes attached to an unrelated replacement after undoing the deleting agent's checkpoint. If another writer inserts a different layer using the deleted ID, the node correctly remains a conflict, but the comment independently restores its old anchor and clears orphaned. The final orphan normalization sees an existing ID and accepts the incorrect attachment, violating the explicit no-reassignment contract.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "src/core/operations/revert.ts: conflictingNodes/conflictingPages protect orphaned anchors before restoring base comments; the orphan remains when the original node restore conflicts.",
+        "Executed tests/core/model/comments.test.ts: reused node id stays foreign, comment remains orphaned and produces a comment conflict. Page-ID reuse branch is inspected in source but has no focused regression in that file."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    },
+    {
+      "#": 5,
+      "autofix_class": "gated_auto",
+      "confidence": 100,
+      "evidence": [
+        "src/server/api/commentsRpc.ts:36 -- if (original.revision !== expected) throw new Error(\"El comentario cambió. Conserva el borrador y revisa las respuestas nuevas.\");",
+        "src/server/api/commentsRpc.ts:40 -- const comment = CommentThreadSchema.parse({ ...original, revision: original.revision + 1, updatedAt: at,",
+        "src/server/storage/documents.ts:746 -- const target = this.entryDoc(id, entry); travel subsequently calls this.replace(id, target), restoring the historical comment revision unchanged.",
+        "src/core/operations/revert.ts restores matching comment units with if (unit.base) comments.set(id, unit.base), including their old revision.",
+        "Executed focused in-memory comments RPC probe: create revision 1; reply Done => 2; restore snapshot 1; reply Still broken => 2; stale resolve with expectedRevision 2 succeeds. Output: {\"staleRevision\":2,\"messages\":[\"Change it\",\"Still broken\"],\"resolved\":true}. No filesystem-backed document was modified."
+      ],
+      "file": "src/server/api/commentsRpc.ts",
+      "first_evidence": "src/server/api/commentsRpc.ts:36 -- if (original.revision !== expected) throw new Error(\"El comentario cambió. Conserva el borrador y revisa las respuestas nuevas.\");",
+      "independent_reviewers": [
+        "correctness"
+      ],
+      "line": 36,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "correctness"
+      ],
+      "severity": "P2",
+      "suggested_fix": "Add an expected comment-state token, derived from the complete current thread content, to list/read responses and require it for reply/resolve in the UI and MCP. Compare it under the same lock, so different replies with the same restored numeric revision conflict. Cover read revision 2, undo, different reply to revision 2, stale resolve.",
+      "title": "Undo reuses comment revisions and admits stale resolutions",
+      "why_it_matters": "An agent can resolve a conversation despite an unseen replacement reply. After reading revision 2, undo restores revision 1 and a different reply recreates revision 2; the stale expectedRevision now passes. Both global undo and checkpoint undo restore the revision from the historical comment, so the lock alone cannot distinguish the two conversation states.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "src/server/api/commentsRpc.ts: required expectedVersion UUID is checked together with expectedRevision under exclusive; every actual mutation creates a new randomUUID.",
+        "Executed tests/server/api/commentsRpc.test.ts: undo then different reply at equal numeric revision rejects both stale reply and stale resolution. CommentsPanel sends revision and version."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    },
+    {
+      "#": 6,
+      "autofix_class": "gated_auto",
+      "confidence": 75,
+      "evidence": [
+        "scripts/check-sprint12-live.ts:137 --   assert.ok(comments.comments[0]?.resolved); assert.ok(comments.comments[0]!.messages.length >= 2);",
+        "scripts/check-sprint12-live.ts:130 --   const { comment } = await rpc<{ comment: { id: string } }>(\"createComment\", { docId, anchor: { kind: \"node\", nodeId: \"s12-real-card\" }, body: \"Cambia el título CAFÉ AURA por Café Aura — recién hecho, conserva lo demás. Verifica el cambio y responde, luego resuelve este comentario.\", agent: \"Tú\" });",
+        "scripts/check-sprint12-live.ts:114 --   const result = await rpc<{ nodes: JavNode[] }>(\"getNodes\", { docId, ids: [\"s12-real-card\"], depth: 5 });",
+        "scripts/check-sprint12-live.ts:139-140 writes ok:true and prints ACEPTACIÓN REAL APROBADA without reading the edited design after the comment run."
+      ],
+      "file": "scripts/check-sprint12-live.ts",
+      "first_evidence": "scripts/check-sprint12-live.ts:137 --   assert.ok(comments.comments[0]?.resolved); assert.ok(comments.comments[0]!.messages.length >= 2);",
+      "independent_reviewers": [
+        "testing"
+      ],
+      "line": 137,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "testing"
+      ],
+      "severity": "P2",
+      "suggested_fix": "After the comment thread completes, call getNodes again for s12-real-card, find the original CAFÉ AURA title by its stable id from result, assert its exact text is Café Aura — recién hecho, and compare the rest of the card against result after normalizing that one text change. Save the post-comment card in the QA artifacts.",
+      "title": "Assert the comment's requested design edit",
+      "why_it_matters": "The real acceptance script reports success when the agent replies and resolves the comment even if it never changes the design. The preceding request explicitly requires changing CAFÉ AURA to Café Aura — recién hecho and preserving the remaining design, but the final checks only inspect conversation state. Re-reading the card and comparing it to the existing pre-comment snapshot would make this acceptance catch a broken comment-to-design workflow.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "scripts/check-sprint12-live.ts: reads afterComment nodes, finds the original title by stable id, asserts exact requested title and compares other pre-existing node properties before writing ok:true.",
+        "Read .factory/sprint12-live/2026-11-18T14-39-09-307Z/result.json: ok:true, Codex gpt-6.1-sol and completed comment. This is artifact inspection, not a new provider invocation by merge. The comparison does not certify native clients."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    },
+    {
+      "#": 7,
+      "autofix_class": "gated_auto",
+      "confidence": 75,
+      "evidence": [
+        "src/editor/features/comments/CommentsOverlay.tsx:33 --         if (ids.length) release = await materialize({ ids }, controller.signal);",
+        "src/editor/features/comments/CommentsOverlay.tsx:51 --   }, [doc, docId, pageId, camera, size]);",
+        "src/editor/features/comments/CommentsOverlay.tsx:48 --       finally { release?.(); }",
+        "src/editor/features/canvas/useRootCulling.ts -- request.ids are added to pinned roots, and Canvas mounts each resulting root's NodeView subtree.",
+        "src/editor/features/canvas/cullModel.ts:301 --     if (input.pinned.has(r.id) || input.keep.has(r.id) || b === undefined) {",
+        "src/editor/features/canvas/cullModel.ts:306 --     if (intersects(b, input.inner) || (input.previous.has(r.id) && intersects(b, input.outer)) || input.regions.some((g) => intersects(b, g))) out.add(r.id);",
+        "Read-only node --import tsx culling probe, 21 clipped frames of 51 nodes each: {\"idle\":1,\"materialize\":21,\"released\":2,\"extraSubtreeNodesPerCameraMeasurement\":1020}. This verifies culling churn, not browser timing."
+      ],
+      "file": "src/editor/features/comments/CommentsOverlay.tsx",
+      "first_evidence": "src/editor/features/comments/CommentsOverlay.tsx:33 --         if (ids.length) release = await materialize({ ids }, controller.signal);",
+      "independent_reviewers": [
+        "performance"
+      ],
+      "line": 33,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "performance"
+      ],
+      "severity": "P2",
+      "suggested_fix": "Materialize and measure anchors when document/page/viewport geometry changes, convert their measured positions to world coordinates, and store those coordinates. Derive screen coordinates from the cached world positions and the current camera during rendering; remove camera from the measurement effect so pan/zoom does not rematerialize offscreen roots.",
+      "title": "Avoid rematerializing commented frames on every camera move",
+      "why_it_matters": "Panning or zooming a page with comments on several frames repeatedly mounts every commented frame, including roots culled far outside the viewport, measures its DOM, then releases it. The camera dependency repeats this work for each input update: a small pure-culling probe with 21 frames containing 51 nodes each changed mounted roots from 1 to 21 during materialization, then 2 after release. Caching anchor positions in document coordinates and applying the camera transform to those positions keeps pan and zoom from repeatedly rendering these offscreen subtrees.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "src/editor/features/comments/CommentsOverlay.tsx: materialization effect depends only on doc/docId/pageId/size; coordinates are cached in world space, camera transform only applies during rendering, release remains in finally.",
+        "Read scripts/shots/sprint12.ts: pan/zoom regression counts mounted roots and asserts fewer than4 plus pin alignment within2px. Read .factory/shots/sprint12-closure/report.json: s12-comments-pan passes with no failures/errors. Browser was run by caller, artifact inspected by merge."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    },
+    {
+      "#": 8,
+      "autofix_class": "gated_auto",
+      "confidence": 75,
+      "evidence": [
+        "src/editor/features/comments/CommentsPanel.tsx:82 -- <textarea aria-label={`Responder comentario ${comment.id}`} rows={2} value={draft} maxLength={MAX_COMMENT_BODY} className={fieldClass} placeholder=\"Responder…\" onChange={event => { setReplies(prev => ({ ...prev, [comment.id]: event.target.value })); setExpected(prev => prev[comment.id] === undefined ? { ...prev, [comment.id]: comment.revision } : prev); }} /> ; src/editor/features/comments/CommentsPanel.tsx:85 -- await request(\"replyComment\", { docId, id: comment.id, body: draft, expectedRevision: revision }, signal); if (!signal.aborted) { setReplies(prev => ({ ...prev, [comment.id]: \"\" }));",
+        "src/editor/features/comments/CommentsPanel.tsx:59-61 -- const result = await request(\"createComment\", { docId, anchor, body }, signal); ... setBody(\"\"); selectComment(docId, result.comment.id);",
+        "src/editor/features/comments/CommentsPanel.tsx:69 -- <textarea aria-label=\"Nuevo comentario\" value={body} onChange={event => setBody(event.target.value)} maxLength={MAX_COMMENT_BODY} rows={3} className={fieldClass} placeholder=\"Describe el cambio que necesitas…\" />",
+        "src/editor/features/comments/CommentsPanel.tsx:48 -- pending.current = true; setBusy(true); setError(\"\");"
+      ],
+      "file": "src/editor/features/comments/CommentsPanel.tsx",
+      "first_evidence": "src/editor/features/comments/CommentsPanel.tsx:82 -- <textarea aria-label={`Responder comentario ${comment.id}`} rows={2} value={draft} maxLength={MAX_COMMENT_BODY} className={fieldClass} placeholder=\"Responder…\" onChange={event => { setReplies(prev => ({ ...prev, [comment.id]: event.target.value })); setExpected(prev => prev[comment.id] === undefined ? { ...prev, [comment.id]: comment.revision } : prev); }} /> ; src/editor/features/comments/CommentsPanel.tsx:85 -- await request(\"replyComment\", { docId, id: comment.id, body: draft, expectedRevision: revision }, signal); if (!signal.aborted) { setReplies(prev => ({ ...prev, [comment.id]: \"\" }));",
+      "independent_reviewers": [
+        "frontend-races"
+      ],
+      "line": 85,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "frontend-races"
+      ],
+      "severity": "P2",
+      "suggested_fix": "Add disabled={busy} to the new-comment and reply textareas, matching their submit buttons, so additional unsent edits cannot be entered and then erased by the pending request's success handler. Verify with delayed createComment/replyComment responses.",
+      "title": "Preserve edits made while a comment saves",
+      "why_it_matters": "Text entered while a comment or reply request is pending disappears when that request succeeds, even though those later edits were never sent. Both textareas remain editable during busy, while the success paths unconditionally clear their current state. Disable the composers during a pending save, or only clear the submitted draft when its current value still matches the sent value.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "src/editor/features/comments/CommentsPanel.tsx: both new and reply textareas have disabled={busy}; pending ref synchronously prevents duplicate submissions.",
+        "Read scripts/shots/sprint12.ts: delayed create response verifies disabled composer; conflict scenario preserves draft. Read .factory/shots/sprint12-closure/report.json: s12-comments passes. Reply textarea disable is source-verified; delayed reply itself was not separately executed by merge."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    },
+    {
+      "#": 9,
+      "autofix_class": "gated_auto",
+      "confidence": 75,
+      "evidence": [
+        "src/editor/features/creative/CreativePanel.tsx:52 -- const controller = new AbortController(); pending.current = controller;",
+        "src/editor/features/creative/CreativePanel.tsx:53 -- return creativeRpc<T>(method, { docId, ...params }, controller.signal);",
+        "src/editor/features/creative/client.ts:7 -- const res = await fetch(\"/api/rpc\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\", \"x-jav-client\": \"editor\" }, body: JSON.stringify({ method, params: { ...params, agent: \"Tú\" } }), signal });",
+        "src/editor/features/creative/CreativePanel.tsx:38 -- return () => { alive.current = false; pending.current?.abort(); cancelWeb.current?.(); off(); };",
+        "src/editor/features/creative/CreativePanel.tsx:66 -- if (e.key === \"Escape\") { e.preventDefault(); e.stopPropagation(); if (!busy) close(); }",
+        "src/editor/features/creative/CreativePanel.tsx:69 -- the Close button has disabled={busy}; outside dismissal at line 63 also requires !busy.",
+        "src/editor/features/creative/CreativePanel.tsx:61 -- const image = async () => { if (!source) throw new Error(\"Dibuja o adjunta una imagen primero.\"); const a = await uploadAttachment(source.blob, source.name); check(); return a; };",
+        "src/editor/services/net.ts:796-801 -- uploadAttachment awaits fetch with neither a signal nor a timeout."
+      ],
+      "file": "src/editor/features/creative/CreativePanel.tsx",
+      "first_evidence": "src/editor/features/creative/CreativePanel.tsx:52 -- const controller = new AbortController(); pending.current = controller;",
+      "independent_reviewers": [
+        "reliability"
+      ],
+      "line": 52,
+      "owner": "downstream-resolver",
+      "pre_existing": false,
+      "requires_verification": true,
+      "reviewers": [
+        "reliability"
+      ],
+      "severity": "P2",
+      "suggested_fix": "Add a finite request deadline to the CreativePanel RPC controller and image-upload phase, clear deadline timers in finally, and restore busy state while preserving the brief/image. For resizeDesign and prepareLocalization, distinguish a timeout after submission as an unknown outcome and tell the user to inspect existing copies before retrying. Verify with a fetch that never settles until its AbortSignal fires.",
+      "title": "Bound pending HTTP requests before locking the modal",
+      "why_it_matters": "A stalled RPC response leaves Herramientas IA displaying Preparando with every action and dismissal path disabled. The request controller is aborted only after unmount, but busy blocks Close, Escape and outside clicks, so the user cannot cancel the stalled request or return to the canvas. Attachment upload has the same problem before the bounded agent-confirmation phase even begins. Give these HTTP phases a deadline and restore the panel on expiry; mutation timeouts should report an unknown outcome rather than encourage blind replay.",
+      "resolution": "resolved_in_current_source",
+      "resolution_evidence": [
+        "src/editor/services/requestDeadline.ts: 30s Promise.race deadline aborts work, removes owner listener and clears timer in finally, including body-read time. Creative client uses wrapper and unknown-result wording for mutations. CreativePanel wraps upload and preserves input on errors. net.ts uploadAttachment forwards signal.",
+        "Executed tests/editor/services/requestDeadline.test.ts: never-settling work times out once without replay, owner abort releases work, completed request timer clears.",
+        "Read scripts/shots/sprint12.ts and .factory/shots/sprint12-closure/report.json: stalled resize and upload assertions verify one submission, abort, enabled Close and preserved image/brief; all four UI states report no failures/errors."
+      ],
+      "supplemental_validation": "pending_independent_closure_recheck"
+    }
+  ],
+  "actionable_findings": [],
+  "triage_groups": [],
+  "coverage_notes": [
+    "All untracked source/tests/scripts explicitly included by caller, overriding default exclusion.",
+    "Criteria fallback root AGENTS.md and CLAUDE.md. No REVIEW.md at base.",
+    "Helper counts 96 executable tracked lines; explicit untracked additions bring more than1000 lines and full selected also for external MCP boundaries.",
+    "Parent reported typecheck clean,3966/3966 full tests bounded2, UI and real Codex runs passed; review did not reproduce full suites.",
+    "During this round parent fixed initial findings: comment UUID CAS, implicit default sizes, composer busy locks, atomic brand checkpoint, interleaved comment conflict, orphaned anchor conflict, and actual design assertions in live smoke. These require current-code validation.",
+    "Performance overlay materialization fix applied after red UI max21roots probe; parent running green. Reliability RPC/upload deadline finding pending parent at dispatch preparation.",
+    "Final caller update: all9 findings patched. Performance cache-world regression red max21roots then green s12-comments-pan. New src/editor/services/requestDeadline.ts and tests/editor/services/requestDeadline.test.ts bound RPC/uploads30s with unknown-outcome messaging; tests ongoing. Validator must inspect these actual current changes; parent claims are not proof.",
+    "Cross-model pass not run: user restricted all work to OpenAI; adversarial lens ran in-process on OpenAI Astra.",
+    "Initial mechanics admitted9 findings:2 P1 and7 P2; current-source inspection resolves all9 after caller edits. Original titles, evidence and stable numbers retained in resolved_findings, not recycled as current risks.",
+    "Merge independently ran24 focused tests in commentsRpc, designVariants, comments model, brandStyle and requestDeadline;24 passed,0 failed. Full suites/typecheck/provider runs were not rerun by merge.",
+    "Merge inspected current source and caller-generated UI closure report with4 states and no failures/errors. Source and scoped regression closure do not certify Electron/Safari/Firefox or integration of Sprints10/11.",
+    "No semantic duplicates, scoped-rule conflicts, review-policy exclusions, confidence suppressions, malformed findings, protected-artifact cleanup claims or soft-bucket demotions. first_evidence_backfilled=0.",
+    "Primary validator batch is empty because no current findings remain; cross-model corroboration skips=0. A separate supplemental9-item closure recheck is requested by dispatch and does not inflate the primary finding count."
+  ],
+  "peer": {
+    "selected": true,
+    "target": null,
+    "route": null,
+    "preference_source": "user",
+    "outcome": "in-process-fallback",
+    "artifact": null,
+    "coverage": "Cross-model pass not run: user restricted all work to OpenAI; adversarial lens ran in-process on OpenAI Astra."
+  },
+  "counts": {
+    "original": 9,
+    "primary": 0,
+    "pre_existing": 0,
+    "resolved": 9,
+    "selected": 0,
+    "closure_validation_candidates": 9,
+    "soft_bucket_demotions": 0
+  },
+  "verification": {
+    "executed_by_merge": {
+      "command": "node --import tsx --test tests/server/api/commentsRpc.test.ts tests/core/agents/designVariants.test.ts tests/core/model/comments.test.ts tests/core/library/brandStyle.test.ts tests/editor/services/requestDeadline.test.ts",
+      "tests": 24,
+      "passed": 24,
+      "failed": 0
+    },
+    "ui_artifact": ".factory/shots/sprint12-closure/report.json"
+  }
+}

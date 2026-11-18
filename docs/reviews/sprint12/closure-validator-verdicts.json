@@ -1,0 +1,58 @@
+{
+  "verdicts": [
+    {
+      "#": 1,
+      "status": "rejected",
+      "protected_subject": "data-loss",
+      "reason": "resolved in current source: src/core/operations/revert.ts:189-193,305-309,551-570 guards brand.guide.*, style.* and modo as one state, preserving all tracked keys after a replacement; on inspected 6e5ec2c plus closure working tree, Node v24.22.2 with node --import tsx --test passed tests/core/library/brandStyle.test.ts:10-29, exercising save A, overwrite B, revert A and asserting B remains readable with every variable intact, while uncontended restoration still succeeds."
+    },
+    {
+      "#": 2,
+      "status": "rejected",
+      "protected_subject": "data-loss",
+      "reason": "resolved in current source: src/core/operations/revert.ts:319-323 retains interleaved when the next own commit observes a foreign thread change, and :591-593 refuses that thread's restoration; on inspected 6e5ec2c plus closure working tree, Node v24.22.2 with node --import tsx --test passed tests/core/model/comments.test.ts:53-65, exercising agent reply, human reply, agent resolve, checkpoint undo and asserting the human reply survives with a comment conflict."
+    },
+    {
+      "#": 3,
+      "status": "rejected",
+      "protected_subject": null,
+      "reason": "resolved in current source: src/core/agents/designVariants.ts:47-50 resolves omitted dimensions with the renderer's defaultSize and scales numeric defaults while leaving hug unset; tests/core/agents/designVariants.test.ts:17-31 passed freshly on inspected 6e5ec2c plus closure working tree under Node v24.22.2/tsx, asserting half-size icon, rect and image defaults and unchanged unset text dimensions after duplicate operations."
+    },
+    {
+      "#": 4,
+      "status": "rejected",
+      "protected_subject": "concurrency",
+      "reason": "resolved in current source: src/core/operations/revert.ts:393-408 records reused node/page IDs as conflicts and :584-593 prevents restoring a non-orphaned base anchor when its original node/page conflicts; on inspected 6e5ec2c plus closure working tree, Node v24.22.2 with node --import tsx --test passed tests/core/model/comments.test.ts:68-75, exercising delete commented layer, foreign reuse of its ID, checkpoint undo and asserting the anchor remains orphaned with node/comment conflicts; page-ID handling is source-verified, not separately executed."
+    },
+    {
+      "#": 5,
+      "status": "rejected",
+      "protected_subject": "concurrency",
+      "reason": "resolved in current source: src/server/api/commentsRpc.ts:28-41 requires expectedVersion alongside expectedRevision inside exclusive and assigns a fresh randomUUID to every changed conversation; on inspected 6e5ec2c plus closure working tree, Node v24.22.2 with node --import tsx --test passed tests/server/api/commentsRpc.test.ts:12-27 using an isolated temporary DocStore, exercising reply, real undo, different reply at the same numeric revision and asserting both stale resolution and stale reply reject."
+    },
+    {
+      "#": 6,
+      "status": "rejected",
+      "protected_subject": null,
+      "reason": "resolved in current source: scripts/check-sprint12-live.ts:138-150 re-reads the card after the comment run, locates the original title by stable ID, asserts exact text Café Aura — recién hecho, compares other pre-existing node properties and saves after-comment.json before success at :152; the inspected .factory/sprint12-live/2026-11-18T14-55-36-111Z/result.json reports success with Codex gpt-6.1-sol, although this validator did not invoke the provider again."
+    },
+    {
+      "#": 7,
+      "status": "rejected",
+      "protected_subject": null,
+      "reason": "resolved in current source: src/editor/features/comments/CommentsOverlay.tsx:39-58 caches world coordinates, excludes camera from the materialization effect dependencies, releases materialization in finally and applies camera only to rendered pins; scripts/shots/sprint12.ts:50-65 exercises pan/zoom across 21 commented roots and asserts fewer than four mounted roots plus pin alignment within two pixels, and inspected .factory/shots/sprint12-closure/report.json reports that state with no failures or errors."
+    },
+    {
+      "#": 8,
+      "status": "rejected",
+      "protected_subject": "data-loss",
+      "reason": "resolved in current source: src/editor/features/comments/CommentsPanel.tsx:55-60 sets busy before awaiting a save and clears it in finally, while :77 and :90 disable both new-comment and reply textareas during that interval, preventing the unsent edits required for the alleged clearing race; scripts/shots/sprint12.ts:69-74 specifically delays createComment and asserts the composer is disabled until completion, with no failures in inspected .factory/shots/sprint12-closure/report.json; delayed reply is refuted by the same explicit source guard rather than a separately executed UI test."
+    },
+    {
+      "#": 9,
+      "status": "rejected",
+      "protected_subject": null,
+      "reason": "resolved in current source: src/editor/services/requestDeadline.ts:6-15 races the full operation against a 30-second abort and cleans timer/listener, src/editor/features/creative/client.ts:9-16 wraps RPC/body reads and reports unknown mutation outcomes, and CreativePanel.tsx:46-50,62-66 wraps upload and restores busy without clearing input; all three requestDeadline tests passed freshly on inspected 6e5ec2c plus closure working tree with Node v24.22.2/tsx including never-settling work, one call, abort and timer cleanup, while scripts/shots/sprint12.ts:30-48 and inspected .factory/shots/sprint12-closure/report.json cover stalled mutation/upload, enabled Close and preserved image/brief."
+    }
+  ]
+}

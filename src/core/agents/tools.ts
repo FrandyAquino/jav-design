@@ -24,6 +24,16 @@ interface ToolSpec {
 
 /** En el orden en que `toolsFor` las devuelve (por nivel y, dentro de cada uno, como aquí). */
 export const TOOLS = {
+  jav_list_comments: { tier: "read" },
+  jav_create_comment: { tier: "design" },
+  jav_reply_comment: { tier: "design" },
+  jav_set_comment_resolved: { tier: "design" },
+  jav_audit_design: { tier: "read" },
+  jav_get_brand_style: { tier: "read" },
+  jav_save_brand_style: { tier: "design", grouped: false },
+  jav_resize_design: { tier: "design" },
+  jav_prepare_localization: { tier: "design" },
+  jav_get_text_fit: { tier: "read" },
   jav_get_motion: { tier: "read" },
   jav_set_motion: { tier: "design" },
   jav_export_motion: { tier: "export" },

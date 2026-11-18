@@ -1,4 +1,7 @@
 import { createMotionRpc } from "./motionRpc.ts";
+import { createCommentsRpc } from "./commentsRpc.ts";
+import { createAuditRpc } from "./auditRpc.ts";
+import { createCreativeRpc } from "./creativeRpc.ts";
 import { PrototypeLinksSchema, prototypeFrames } from "../../core/model/prototype.ts";
 import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
@@ -551,6 +554,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   const rpc: Rpc = {
+    ...createCommentsRpc({ store, docId, exclusive, guards }),
+    ...createAuditRpc({ store, docId }),
+    ...createCreativeRpc({ store, docId, exclusive, guards, batch: p => rpc.batch!(p) }),
     ...createMotionRpc(store, bridge, (p) => rpc.batch!(p), refuseReadOnly, docId, async (p, id) => {
       const agent = signatureOf(p);
       await assertGroupDoc(agent, id);

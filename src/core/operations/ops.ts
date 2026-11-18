@@ -1,4 +1,5 @@
 import { remapMotion } from "../model/motion.ts";
+import { detachLostComments } from "../model/comments.ts";
 import { motionProblem } from "../model/motion.ts";
 import { prototypeBatchProblem, remapPrototype } from "../model/prototype.ts";
 import { slideTransitionProblem } from "../model/slideTransition.ts";
@@ -124,6 +125,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     ctx.opIndex = i;
     try {
       applyOne(doc, op, ctx);
+      if (op.op === "delete" || op.op === "replace" || op.op === "deletePage" || op.op === "boolean" || op.op === "move") detachLostComments(doc);
     } catch (err) {
       if (err instanceof JavOpError || err instanceof BatchLimitError) throw err;
       throw new JavOpError(i, err instanceof Error ? err.message : String(err));
@@ -175,6 +177,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   normalizeMasks(doc, ctx.changed, ctx.warnings);
   // Grupos (spec 016 · D1): su caja es la unión de sus hijos; se recalcula y los vacíos se borran.
   normalizeGroups(doc, ctx.changed, ctx.warnings);
+  detachLostComments(doc);
 
   const motionError = motionProblem(doc, source);
   if (motionError) throw new JavOpError(ctx.opIndex, motionError);

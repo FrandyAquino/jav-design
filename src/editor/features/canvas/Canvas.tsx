@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { pageById } from "../../../core/model/pages.ts";
 import { resolveColor } from "../../../core/render/resolve.ts";
 import { isLight } from "../../lib/color.ts";
@@ -27,6 +27,7 @@ import { useCanvasKeys } from "./useCanvasKeys.ts";
 import { useCanvasView } from "./useCanvasView.ts";
 import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
+const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").then(m => ({ default: m.CommentsOverlay })));
 
 /**
  * Lienzo: compone el mundo (nodos), las capas de ayuda y los gestos. La lógica de cada gesto vive en
@@ -124,6 +125,7 @@ export function Canvas() {
         <PixelGrid camera={camera} />
       </div>
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} scaling={scaling} />
+      {!!doc?.comments?.length && <Suspense fallback={null}><CommentsOverlay onOpen={() => { void import("../creative/launcher.tsx").then(m => m.openCreativeTools()); }} /></Suspense>}
       <div className="pointer-events-none absolute inset-0">
         <GapLayer gaps={gaps} camera={camera} />
         <MeasureLayer segments={measure} camera={camera} />

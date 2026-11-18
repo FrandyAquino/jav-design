@@ -127,6 +127,7 @@ function keysOf(rec: RevertRecord): string[] {
     ...[...rec.variables.keys()].map((id) => unitKey("variable", id)),
     ...[...rec.themes.keys()].map((id) => unitKey("theme", id)),
     ...[...rec.pages.keys()].map((id) => unitKey("page", id)),
+    ...[...rec.comments.keys()].map((id) => unitKey("comment", id)),
   ];
 }
 
@@ -134,7 +135,7 @@ const hasKey = (rec: RevertRecord, key: string): boolean => {
   const at = key.indexOf(":");
   const kind = key.slice(0, at) as RevertKind;
   const id = key.slice(at + 1);
-  const map = kind === "node" ? rec.nodes : kind === "variable" ? rec.variables : kind === "theme" ? rec.themes : rec.pages;
+  const map = kind === "node" ? rec.nodes : kind === "variable" ? rec.variables : kind === "theme" ? rec.themes : kind === "comment" ? rec.comments : rec.pages;
   return map.has(id);
 };
 
