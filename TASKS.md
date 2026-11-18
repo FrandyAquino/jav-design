@@ -356,15 +356,17 @@ Sin push ni publicación. El paquete tiene firma ad hoc local, no notarización 
 ## Sprint 11 · Handoff para desarrolladores (P2)
 
 ### 11.1 Modo dev · `editor` · M
-- [ ] Medidas, specs y CSS/Tailwind al pasar el cursor; estado «listo para dev» por frame (Figma Dev Mode, Penpot Inspect). Complementa 4.2.
-- [ ] Anotaciones atadas a capas que se mueven con el diseño y se ocultan según el zoom (Figma Dev Mode). S
+- [x] Medidas, specs y CSS/Tailwind al pasar el cursor; estado «listo para dev» por frame (Figma Dev Mode, Penpot Inspect). Complementa 4.2. · cierre local en `0da66a5`.
+- [x] Anotaciones atadas a capas que se mueven con el diseño y se ocultan según el zoom (Figma Dev Mode). S · cierre local en `0da66a5`.
 
 ### 11.2 Comparar versiones · `core` `editor` · M
-- [ ] Diferencias entre dos versiones o entre antes y después de un encargo, en visual y en código (Figma compare changes). Clave con varios agentes tocando el documento.
+- [x] Diferencias entre dos versiones o entre antes y después de un encargo, en visual y en código (Figma compare changes). Clave con varios agentes tocando el documento. · cierre local en `0da66a5`; versiones nombradas antes/después.
 
 ### 11.3 Conexión con el repo · `core` `server` `export` · M–L
-- [ ] Sincronización bidireccional de variables con `globals.css`, Style Dictionary y tokens W3C (Penpot tokens, Tokens Studio).
-- [ ] Code Connect: mapear componentes de Jav a los del repo para que la exportación React los use (Figma Code Connect). L
+- [x] Sincronización bidireccional de variables con `globals.css`, Style Dictionary y tokens W3C (Penpot tokens, Tokens Studio). · intercambio explícito por editor/CLI en `0da66a5`, formatos y límites en spec 048.
+- [x] Code Connect: mapear componentes de Jav a los del repo para que la exportación React los use (Figma Code Connect). L · cierre local en `0da66a5`.
+
+Evidencia, revisión y límites del Sprint 11: `docs/sprint11-status.md`. Rama independiente del Sprint 10/12; no acredita su integración ni aceptación nativa adicional.
 
 ---
 
