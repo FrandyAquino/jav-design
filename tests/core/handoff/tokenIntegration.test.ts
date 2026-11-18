@@ -109,3 +109,8 @@ for(const format of ['style-dictionary','w3c'] as const) {
     assert.throws(()=>parseTokens(JSON.stringify({a:{...token(1),child:token(2)}}),format),/grupo|hijos/i);
   });
 }
+test('Style Dictionary groups named value/type remain groups and aliases round-trip', () => {
+  const source = { variables: { 'a.value': { type: 'number' as const, value: 4 }, 'a.value.x': { type: 'number' as const, value: 1 }, 'a.z': { type: 'number' as const, value: 2 }, 'a.type.y': { type: 'number' as const, value: 3 }, ref: { type: 'number' as const, value: '$a.value.x' }, refRoot: { type: 'number' as const, value: '$a.value' } }, themes: [] };
+  for (const format of ['style-dictionary', 'w3c'] as const) assert.deepEqual(parseTokens(exportTokens(source, format), format).variables, source.variables);
+  assert.equal(parseTokens(JSON.stringify({ type: 'number', value: { x: { value: 1 } }, z: { value: 2 } }), 'style-dictionary').variables['value.x']!.value, 1);
+});

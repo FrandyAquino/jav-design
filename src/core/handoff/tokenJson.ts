@@ -22,9 +22,10 @@ export function parseTokenJson(text: string, format: Exclude<TokenFormat, "css">
   const visit = (object: Record<string, unknown>, path: string[], inheritedType?: unknown): void => {
     if (++visited > 16384 || path.length > 32) throw new Error("Tokens: árbol demasiado grande o profundo");
     const ownType = object[dtcg ? "$type" : "type"];
+    if (typeof ownType === "string" && !["color", "number", "string"].includes(ownType)) throw new Error(`Tipo de token no representable: ${ownType}`);
     const type = typeof ownType === "string" ? ownType : inheritedType;
     const key = dtcg ? "$value" : "value";
-    if (Object.hasOwn(object, key) && (dtcg || type !== undefined || !record(object[key]))) {
+    if (Object.hasOwn(object, key) && (dtcg || !record(object[key]))) {
       if (!path.length || !["color", "number", "string"].includes(String(type))) throw new Error(`Tipo de token no representable: ${String(type)}`);
       const pathName = path.join('.');
       if (pathName.startsWith(BRAND_GUIDE_PREFIX)) throw new Error('El espacio reservado de la guía de marca no se puede modificar mediante tokens.');
@@ -110,7 +111,10 @@ export function writeTokenJson(bundle: TokenBundle, format: Exclude<TokenFormat,
     let group = output;
     const parts = path.split(".");
     for (const part of parts.slice(0, -1)) {
-      if (group[part] !== undefined && (!record(group[part]) || Object.hasOwn(group[part] as object, dtcg ? "$value" : "value"))) throw new Error(`El token ${name} colisiona con un grupo`);
+      const child = record(group[part]);
+      const valueKey = dtcg ? "$value" : "value";
+      const leaf = child && Object.hasOwn(child, valueKey) && (dtcg || !record(child[valueKey]));
+      if (group[part] !== undefined && (!child || leaf)) throw new Error(`El token ${name} colisiona con un grupo`);
       group[part] ??= {};
       group = group[part] as Record<string, unknown>;
     }

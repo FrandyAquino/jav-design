@@ -4,12 +4,14 @@ import { commentIsOrphaned, commentPage } from "../../../core/model/comments.ts"
 import { materialize } from "../../lib/canvasMount.ts";
 import { linearOfTransform, nodeEl, worldEl } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
+import { useResponsive } from "../../state/responsive.ts";
 import { selectComment } from "./commentUi.ts";
 
 interface Pin { id: string; x: number; y: number; label: string }
 /** Mount directly inside the canvas viewport, outside data-jav-world. Kept out of export captures. */
 export function CommentsOverlay({ onOpen }: { onOpen: () => void }) {
   const doc = useEditor(state => state.doc), docId = useEditor(state => state.docId), pageId = useEditor(state => state.pageId), camera = useEditor(state => state.camera);
+  const responsive = useResponsive(state => state.preview?.docId === docId ? state.preview : null);
   const host = useRef<HTMLDivElement>(null);
   const [pins, setPins] = useState<Pin[]>([]);
   const [size, setSize] = useState(0);
@@ -53,7 +55,7 @@ export function CommentsOverlay({ onOpen }: { onOpen: () => void }) {
       finally { release?.(); }
     })();
     return () => controller.abort();
-  }, [doc, docId, pageId, size]);
+  }, [doc, docId, pageId, size, responsive]);
   return <div ref={host} className="pointer-events-none absolute inset-0" aria-label="Comentarios en canvas">
     {pins.map(pin => <button key={pin.id} className="pointer-events-auto absolute grid size-6 place-items-center rounded-full bg-accent text-white shadow-sm" style={{ left: camera.x + pin.x * camera.zoom, top: camera.y + pin.y * camera.zoom }} aria-label={`Abrir comentario: ${pin.label.slice(0, 100)}`} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); selectComment(docId, pin.id); onOpen(); }}><MessageSquare size={13} /></button>)}
   </div>;

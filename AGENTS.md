@@ -138,6 +138,14 @@ Hoja de ruta y tareas pendientes en `TASKS.md`: marca lo que termines con su com
 
 Antes de dar algo por terminado: `npm run typecheck && npm test`. Si tocaste el editor, mira también capturas con `ui-shots`.
 
+## Integración de Sprints 10–12
+
+Contratos y evidencia conjunta en `docs/sprints-10-12-integration.md`. No sustituir warnings/CSS/fuentes responsive por Code Connect: los componentes conectados dentro de proyección responsive se exportan visualmente con aviso. Un conjunto de variantes no es viewport ejecutable de `code`.
+
+`brand.guide.*` está fuera del intercambio genérico de tokens; el import lo rechaza incluso en nombres restaurados y aliases. JSON con tokens que también son prefijos usa hojas reversibles y metadata `org.jav-design.originalName`; `value` puede ser nombre de grupo, no siempre un token Style Dictionary.
+
+Copias de formato eliminan perfiles responsive y código ejecutable, conservando el resultado visual estático; localización React raster se rechaza. Quitar Code Connect solo a raíces despromovidas, conservar conexiones válidas anidadas; limpiar devReady de copias modificadas. CommentsOverlay invalida medidas al cambiar preview responsive, manteniendo pan/zoom sin remontar raíces. Historial y capturas siguen inertes.
+
 ## Arquitectura
 
 Tres capas con dependencias en una sola dirección. `tests/architecture.test.ts` las hace cumplir: si falla, mueve el código a la capa correcta; no relajes la regla.

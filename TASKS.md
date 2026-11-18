@@ -1,5 +1,7 @@
 # TASKS · Hoja de ruta de Jav Design
 
+Integración local de Sprints 10–12 verificada: [estado y evidencia](docs/sprints-10-12-integration.md). Los cierres individuales son históricos; este informe describe la validación conjunta.
+
 Lista viva de lo que falta, sacada de comparar el código de Jav con la documentación oficial de pen.dev (docs.pen.dev y `@pen.dev/cli` 0.3.13, octubre 2026). Se trabaja de arriba abajo, una tarea cada vez.
 
 **Cómo usarla**
@@ -337,19 +339,19 @@ Sin push ni publicación. El paquete tiene firma ad hoc local, no notarización 
 
 ## Sprint 10 · Web y responsive (P2)
 
-### 10.1 Breakpoints · `core` `editor` `export` · L · cerrado localmente (spec 043, sin commit)
+### 10.1 Breakpoints · `core` `editor` `export` · L · cerrado localmente (spec 043, 0bced3b)
 - [x] Un frame web con desktop, tablet y móvil; los cambios del principal se heredan y cada breakpoint pisa lo suyo (Figma Sites, Framer, Webflow).
 - [x] Estilos de texto y componentes con valores por breakpoint; exportación con media queries y clases Tailwind responsive.
 - [Estado](docs/sprint10-responsive-status.md), [aceptación](docs/sprint10-responsive-acceptance.md) y [revisión](docs/sprint10-responsive-review.md).
   3942/3942 pruebas, typecheck, exportaciones React/Tailwind compiladas y QA local aprobados.
   Bundle 637994/675840 bytes gzip. Geometría/pintura de path/polygon/star conserva la base; límites documentados.
 
-### 10.2 Publicar · `server` `export` · M · salida local implementada (spec 044, sin commit)
+### 10.2 Publicar · `server` `export` · M · salida local implementada (spec 044, 0bced3b)
 - [x] Publicar como sitio estático local: Código descarga `index.html`; `jav_export_site` crea una carpeta nueva. Recursos incorporados, responsive, copia fija y guardas de exportación.
 - [ ] Más adelante: publicar con enlace de Internet (Figma Sites, Framer, Paper).
 - [Estado y evidencia](docs/sprint10-site-status.md). Typecheck y 3949 pruebas aprobadas; QA aislada del editor, MCP stdio real y archivo offline a 1440/768/390 px. Revisión corrige notas anidadas y respuestas obsoletas al cambiar selección.
 
-### 10.3 Código en el canvas · `core` `editor` `server` · L · cerrado localmente (spec 045, sin commit)
+### 10.3 Código en el canvas · `core` `editor` `server` · L · cerrado localmente (spec 045, 0bced3b)
 - [x] «Code layers»: React/TSX real en Chrome aislado, superficie interactiva en el canvas, preview temporal y guardado explícito de PNG. Imports React cerrados; sin red ni archivos.
 - [x] Nodo de código: script que genera nodos editables en un batch deshacible, con revisión fijada y validación de salida. Ejecución explícita, sin timers que escriban el documento.
 - [Estado, evidencia y límites](docs/sprint10-code-status.md). Typecheck y 3973 pruebas; QA de React/inputs/cola/cancelación, MCP stdio con imágenes, regresiones 10.1/10.2 y compilaciones desktop/CLI/VSIX. React exporta la última vista raster guardada; no DOM ni comportamiento ejecutable. Sin nueva certificación nativa de Electron/Safari/Firefox.
@@ -372,13 +374,13 @@ Sin push ni publicación. El paquete tiene firma ad hoc local, no notarización 
 - [x] Sincronización bidireccional de variables con `globals.css`, Style Dictionary y tokens W3C (Penpot tokens, Tokens Studio). · intercambio explícito por editor/CLI en `0da66a5`, formatos y límites en spec 048.
 - [x] Code Connect: mapear componentes de Jav a los del repo para que la exportación React los use (Figma Code Connect). L · cierre local en `0da66a5`.
 
-Evidencia, revisión y límites del Sprint 11: `docs/sprint11-status.md`. Rama independiente del Sprint 10/12; no acredita su integración ni aceptación nativa adicional.
+Evidencia original del Sprint 11: `docs/sprint11-status.md`. Integración con 10/12 y verificación conjunta: `docs/sprints-10-12-integration.md`; sin aceptación nativa adicional.
 
 ---
 
 ## Sprint 12 · IA y agentes (P2)
 
-Cerrado localmente en `a1ad478`, rama `sprint12/ai-agents`, desde el cierre del Sprint 9. [Estado y evidencia](docs/sprint12-status.md) · [Revisión completa](docs/reviews/sprint12/README.md). Solo modelos OpenAI; 3969 pruebas, typecheck, cuatro escenarios UI, MCP y Codex real aprobados. Nueve hallazgos corregidos y validados. Sin integración de las ramas de Sprints 10/11 ni publicación.
+Cierre original en `a1ad478`, desde el Sprint 9. [Estado y evidencia](docs/sprint12-status.md) · [Revisión completa](docs/reviews/sprint12/README.md). Sus 3969 pruebas y aceptación Codex fueron ampliadas por la [verificación conjunta de Sprints 10–12](docs/sprints-10-12-integration.md). Solo OpenAI; sin publicación remota.
 
 ### 12.1 Comentarios que el agente resuelve · `core` `editor` `server` · M
 - [x] Comentarios anclados a capas o puntos del canvas; el agente los lee, los resuelve y responde (Magic Patterns, Figma agent). · `a1ad478`

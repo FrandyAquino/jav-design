@@ -155,6 +155,14 @@ Lee el conjunto con `jav_get_nodes`; edita `variantSet.states` por `jav_batch_de
 
 En Jugar cada instancia conserva los demás ejes y aplica pressed > hover > focus > base, solo si existe la combinación exacta; incompleta cae al siguiente estado. No emite ops. Los cambios de ejes deben adaptar o quitar mappings; el inspector avisa de combinaciones ausentes. HTML estático e interactivo exportan la base; el interactivo conserva enlaces y advierte la limitación. Presentación y Motion no activan estados.
 
+## Contratos combinados de responsive, handoff e IA
+
+Code Connect dentro de un frame responsive conserva el diseño expandido y devuelve aviso: no presupongas que importó el componente del repo. Conserva la hoja CSS responsive entregada. Los conjuntos de variantes son definiciones, no viewports de código ejecutable.
+
+El intercambio de tokens excluye `brand.guide.*`; usa la herramienta de marca para cambiar la guía completa. Los prefijos solapados usan hojas reversibles en JSON, con metadata de nombre original y aliases remapeados. No borres esa metadata si quieres conservar nombres Jav al importar.
+
+Formatos nuevos son copias estáticas sin `code` ni breakpoints viejos; conservan el resultado guardado y eliminan la aprobación dev anterior. Localizar un generador copia sus nodos guardados sin el script; localizar una vista React raster se rechaza porque no contiene texto editable. Usa los warnings de cada operación y conserva siempre el original.
+
 ## Código en el canvas
 
 Un frame raíz visible (no nota, reusable ni página de librería) puede guardar `code:{kind:"react"|"generator",source:"export default ...",props:{}}`. Configúralo con `jav_batch_design`/`update`; `expectedCodeLayer` es `JSON.stringify(node.code ?? null)` de la lectura anterior. `code:null` quita la configuración conservando el resultado. Ancho/alto enteros fijos de 1 a 1920 px; source hasta 65536 caracteres, props JSON hasta 16 KiB/profundidad 8. No es un override ni un breakpoint. Nunca se ejecuta por leer, importar, duplicar o exportar.
