@@ -1,5 +1,5 @@
 import { Info, Loader2, Share2, X } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { SHARE_IDE_ONLY, SHARE_LOCAL_ONLY, SHARE_REVOKE_NOTE, SHARE_SCOPE } from "../../../core/export/share.ts";
 import { isIdeCanvas } from "../../lib/ide.ts";
 import {
@@ -28,6 +28,7 @@ function focusables(root: HTMLElement): HTMLElement[] {
  * de enviarlo a otra persona.
  */
 export function ShareDialog() {
+  const [analytics, setAnalytics] = useState(false);
   const state = useSyncExternalStore(subscribeShareUi, getShareUi);
   const connected = useEditor((s) => s.connected);
   const docId = useEditor((s) => s.docId);
@@ -37,6 +38,7 @@ export function ShareDialog() {
 
   useEffect(() => {
     if (!open) return;
+    setAnalytics(false);
     createButton.current?.focus();
     return () => {
       const back = shareDialogOpener();
@@ -126,6 +128,10 @@ export function ShareDialog() {
             <h3 id="share-create-title" className="sr-only">
               Crear snapshot
             </h3>
+            <label className="flex items-start gap-2 text-[12px] text-fg">
+              <input type="checkbox" checked={analytics} disabled={busy} onChange={(e) => setAnalytics(e.currentTarget.checked)} className="mt-0.5" />
+              <span>Activar estadísticas de apertura y tiempo por frame <span className="block text-[11px] text-muted">La persona que abra el enlace elige participar. Sin identidad ni cookies; la descarga no registra actividad.</span></span>
+            </label>
             <button
               ref={createButton}
               type="button"
@@ -133,7 +139,7 @@ export function ShareDialog() {
               aria-describedby="share-dialog-status"
               data-tip={blocker ?? undefined}
               onClick={() => {
-                if (!busy && !blocker) void createShare();
+                if (!busy && !blocker) void createShare(analytics);
               }}
               className={`flex h-8 items-center justify-center gap-1.5 self-start rounded-md bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${busy || blocker ? "cursor-not-allowed opacity-50" : ""}`}
             >

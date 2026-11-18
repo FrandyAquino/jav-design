@@ -1,3 +1,4 @@
+import { ShareAnalyticsStats } from "./ShareAnalyticsStats.tsx";
 import { Check, Copy, Download, ExternalLink, Loader2, Unlink } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { SHARE_REVOKE_NOTE, type ShareInfo } from "../../../core/export/share.ts";
@@ -91,6 +92,7 @@ export function ShareRow({ info, state, disabled }: { info: ShareInfo; state: Sh
           Revocar
         </button>
       </div>
+      {info.analytics && <ShareAnalyticsStats shareId={info.id} disabled={disabled} />}
       {confirming && (
         <div role="group" aria-labelledby={titleId} aria-describedby={descId} className="flex flex-col gap-2 border-t border-line pt-2">
           <p id={descId} className="text-[11.5px] break-words text-muted-hi">

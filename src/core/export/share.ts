@@ -69,6 +69,7 @@ export const SHARE_SCOPE =
 export const SHARE_REVOKE_NOTE = "Revocar desactiva el enlace para siempre. Las copias que ya se descargaron no se pueden borrar.";
 
 export interface ShareInfo {
+  analytics?: boolean;
   /** SHA-256 del token (64 hex): identifica el snapshot para revocarlo. */
   id: string;
   /** Enlace local exacto (`http://127.0.0.1:<puerto>/s/<token>`). */
@@ -109,7 +110,7 @@ export function shareFileName(title: string, createdAt: string): string {
 const pad = (n: number) => String(n).padStart(2, "0");
 
 const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
-const LOCAL_URL = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/s\/[A-Za-z0-9_-]{43}(?:\/download)?$/;
+const LOCAL_URL = /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/s\/[A-Za-z0-9_-]{43}(?:\/(?:download|view))?$/;
 
 /** Valida un `ShareInfo` que llega por la red (el editor no se fía de la forma). */
 export function parseShareInfo(raw: unknown): ShareInfo | null {
@@ -126,7 +127,7 @@ export function parseShareInfo(raw: unknown): ShareInfo | null {
   const bytes = typeof r.bytes === "number" && Number.isInteger(r.bytes) && r.bytes >= 0 ? r.bytes : null;
   if (!id || !SHARE_ID_RE.test(id) || !url || !LOCAL_URL.test(url) || !downloadUrl || !LOCAL_URL.test(downloadUrl)) return null;
   if (!title || !revision || !createdAt || !fileName || pages === null || bytes === null) return null;
-  return { id, url, downloadUrl, title, pages, bytes, revision, createdAt, fileName };
+  return { id, url, downloadUrl, title, pages, bytes, revision, createdAt, fileName, ...(r.analytics === true ? { analytics: true } : {}) };
 }
 
 export function parseShareListView(raw: unknown): ShareListView | null {

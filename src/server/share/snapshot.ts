@@ -78,3 +78,22 @@ export async function materializeShare(frozen: JavDocument, deps: { fonts: Share
   if (bytes.byteLength > deps.maxBytes) throw new ShareError(SHARE_ERRORS.tooBig);
   return { html: bytes, pages: body.pages };
 }
+
+/** Each tracked frame gets an inert standalone rendering; the original download stays untouched. */
+export async function materializeShareFrames(frozen: JavDocument, deps: { fonts: ShareFonts; createdAt: string; maxBytes: number }) {
+  const { ANALYTICS_LIMITS } = await import("../../core/export/shareAnalytics.ts");
+  const frames = frozen.pages.filter((p) => !p.library).flatMap((page) => page.children.filter((n) => n.type === "frame" && n.visible !== false && n.note !== true).map((node) => ({ page, node })));
+  if (!frames.length || frames.length > ANALYTICS_LIMITS.frames) throw new ShareError("Las estadísticas necesitan entre 1 y 100 frames raíz visibles.");
+  const result: import("../../core/export/shareAnalytics.ts").ShareAnalyticsFrame[] = [];
+  let bytes = 0;
+  for (const { page, node } of frames) {
+    // Keep hidden component pages available to the resolver; only this frame is exported.
+    const doc: JavDocument = { ...frozen, pages: [{ ...page, children: [{ ...node, x: 0, y: 0 }] }, ...frozen.pages.map((p) => ({ ...p, id: p.id === page.id ? `${p.id}-resolver` : p.id, children: p.children.filter((n) => n.id !== node.id), library: p.library ?? "analytics-resolver" }))] };
+    const rendered = await materializeShare(doc, { ...deps, maxBytes: Math.min(deps.maxBytes, ANALYTICS_LIMITS.bytes - bytes) });
+    const html = rendered.html.toString("utf8");
+    bytes += Buffer.byteLength(JSON.stringify(html)) + 256;
+    if (bytes > ANALYTICS_LIMITS.bytes) throw new ShareError(SHARE_ERRORS.tooBig);
+    result.push({ name: (node.name ?? node.id).slice(0, 200), html });
+  }
+  return result;
+}

@@ -1,0 +1,7 @@
+{
+  "id": "count-layers",
+  "name": "Contar capas",
+  "apiVersion": 1,
+  "permissions": ["document:read"],
+  "source": "if (!jav.document) return {message: 'Concede permiso de lectura para contar las capas.'}; let count = 0; const visit = nodes => { for (const node of nodes) { count++; if (node.children) visit(node.children); } }; for (const page of jav.document.pages) visit(page.children); return {message: `El documento contiene ${count} capas.`};"
+}

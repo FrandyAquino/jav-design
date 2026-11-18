@@ -1,3 +1,5 @@
+import { useHumanPresence } from '../state/humanPresence.ts';
+import type { HumanPeer } from '../../core/collaboration/presence.ts';
 import { locate } from "../../core/model/tree.ts";
 import { responsiveEdit, responsiveRoot } from "../../core/model/responsive.ts";
 import { useResponsive } from "../state/responsive.ts";
@@ -31,6 +33,9 @@ import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, Lib
 import { createPendingRequests } from "./pendingRequests.ts";
 
 type ServerMessage =
+  | ({ type: "plugin:result" | "branch:result"; ref: string } & Record<string, unknown>)
+  | { type: "human:self"; id: string }
+  | { type: "human:peers"; peers: HumanPeer[] }
   | ({ type: "code:result"; ref: string } & Record<string, unknown>)
   | { type: "ops:result"; ref: string; ok: boolean; error?: string }
   | { type: "screenshot:cancel"; reqId: number }
@@ -90,6 +95,11 @@ function request<T>(type: string, body: Record<string, unknown>, options: Omit<P
   if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(options.offline());
   return requests.start<T>({ ...options, kind: options.kind ?? type }, (ref) => ws.send(JSON.stringify({ type, ref, ...body }))).promise;
 }
+
+export const requestPlugin = (action: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> =>
+  request('plugin:request', { ...params, action }, { kind: 'plugin', timeoutMs: 30_000, late: () => new Error('No se confirmó la ejecución. Revisa el documento antes de reintentar.'), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
+export const requestBranch = (body: Record<string, unknown>): Promise<Record<string, unknown>> =>
+  request('branch:request', body, { kind: 'branch', timeoutMs: 30_000, late: () => new Error('No se confirmó la operación. Revisa las ramas antes de reintentar.'), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
 
 export function requestShare(request_: ShareRequest): Promise<Record<string, unknown>> {
   return request("share:request", { ...request_ }, { kind: "share", timeoutMs: 120_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
@@ -174,7 +184,8 @@ const pagePending = (docId: string) => {
 /** Pide al servidor cambiar la página activa. Usa `useEditor.getState().setPage`, que además cambia la vista. */
 export const openPage = (id: string) => {
   pendingPage = { docId: useEditor.getState().docId, page: id, until: Date.now() + PAGE_ECHO_MS };
-  send({ type: "page", id });
+  clearHumanCursor();
+  send({ type: "page", id, docId: useEditor.getState().docId });
 };
 /**
  * Spec 031 · D14: un campo vinculado (`text`/`visible`) de una capa de primer nivel de una instancia escribe la
@@ -209,7 +220,30 @@ export const importKit = (kit: string, includeDemo = true) => send({ type: "kit"
  */
 export const setVariables = (variables?: Record<string, Variable | null>, themes?: Record<string, ThemeAxisInput | null>) =>
   send({ type: "variables", ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
-export const publishSelection = (ids: string[]) => send({ type: "selection", ids });
+let humanCursor: { x: number; y: number } | null = null;
+let humanSentAt = 0;
+let humanTimer: ReturnType<typeof setTimeout> | undefined;
+function clearHumanCursor() { clearTimeout(humanTimer); humanTimer = undefined; humanCursor = null; }
+export function publishHumanCursor(cursor: { x: number; y: number } | null) {
+  humanCursor = cursor;
+  const elapsed = performance.now() - humanSentAt;
+  if (cursor && elapsed < 60) {
+    humanTimer ??= setTimeout(() => { humanTimer = undefined; humanSentAt = performance.now(); publishHuman(); }, 60 - elapsed);
+    return;
+  }
+  clearTimeout(humanTimer); humanTimer = undefined;
+  humanSentAt = performance.now();
+  publishHuman();
+}
+export function joinHuman(name: string) { send({ type: 'human:join', name }); publishHuman(); }
+function publishHuman() {
+  const s = useEditor.getState();
+  send({ type: 'human:update', docId: s.docId, pageId: s.pageId, selection: s.selection.slice(0, 100), cursor: humanCursor });
+}
+export const publishSelection = (ids: string[]) => {
+  const s = useEditor.getState();
+  send({ type: 'selection', ids, docId: s.docId, page: s.pageId }); publishHuman();
+};
 
 export interface FontsResult {
   ids: string[];
@@ -1039,13 +1073,15 @@ export function showError(message: string) {
 function onMessage(msg: ServerMessage, ws: WebSocket) {
   const state = useEditor.getState();
   switch (msg.type) {
+    case 'human:self': useHumanPresence.setState({ self: msg.id }); publishHuman(); return;
+    case 'human:peers': useHumanPresence.setState({ peers: msg.peers }); return;
     case "doc": {
       documentRevision = Number.isSafeInteger(msg.revision) ? msg.revision! : null;
       awaitingSnapshot = false;
       clearTimeout(snapshotTimer);
       const switched = msg.id !== state.docId;
       // Con un cambio de página local sin confirmar, la página que trae este doc puede ser la vieja: se ignora.
-      const held = !switched && pagePending(msg.id) && msg.doc.pages.some((p) => p.id === state.pageId);
+      const held = !switched && (pagePending(msg.id) || !!useHumanPresence.getState().self) && msg.doc.pages.some((p) => p.id === state.pageId);
       const page = held
         ? state.pageId
         : typeof msg.page === "string" && msg.page ? msg.page : (!switched && state.pageId) || msg.doc.pages[0]?.id || "";
@@ -1057,6 +1093,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         ...(moved ? enterPage(state, msg.id, page) : {}),
         ...(switched ? { flash: {}, presence: {} } : {}),
       });
+      if (switched) { clearHumanCursor(); publishHuman(); }
       return;
     }
     case "doc:delta": {
@@ -1069,7 +1106,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       try {
         const doc = applyDocumentDelta(state.doc, msg.delta);
         documentRevision = msg.revision;
-        useEditor.setState({ doc, documents: msg.documents, patches: {} });
+        const missingPage = !doc.pages.some(p => p.id === state.pageId);
+        useEditor.setState({ doc, documents: msg.documents, patches: {}, ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
+        if (missingPage) { clearHumanCursor(); publishHuman(); }
       } catch {
         requestSnapshot();
       }
@@ -1210,6 +1249,8 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "history:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "history");
       return;
+    case 'plugin:result': requests.settle(msg.ref, { ok: true, value: msg }, 'plugin'); return;
+    case 'branch:result': requests.settle(msg.ref, { ok: true, value: msg }, 'branch'); return;
     case "share:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "share");
       return;
@@ -1324,9 +1365,14 @@ export function connect() {
       documentRevision = null;
       awaitingSnapshot = false;
       clearTimeout(snapshotTimer);
+      clearHumanCursor();
       useEditor.setState({ connected: true });
-      publishSelection(useEditor.getState().selection);
-      send({ type: "doc:subscribe", protocol: 1 });
+      send({ type: 'selection', ids: useEditor.getState().selection });
+      send({ type: 'doc:subscribe', protocol: 1 });
+      let name = 'Persona';
+      try { name = sessionStorage.getItem('jav.person.name') || name; } catch {}
+      joinHuman(name);
+
     };
     ws.onmessage = (event) => {
       if (stopped || socket !== ws) return;
@@ -1335,6 +1381,8 @@ export function connect() {
     };
     ws.onclose = () => {
       if (stopped || socket !== ws) return;
+      clearHumanCursor();
+      useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
       clearTimeout(snapshotTimer);
       useEditor.setState({ connected: false });
@@ -1352,6 +1400,8 @@ export function connect() {
     // Sin `onclose` (se acaba de quitar), nadie más las rechazaría: esperarían a su temporizador.
     rejectPending();
     if (socket === current) {
+      clearHumanCursor();
+      useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
       socket = null;
       useEditor.setState({ connected: false });

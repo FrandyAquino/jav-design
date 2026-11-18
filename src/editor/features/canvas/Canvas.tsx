@@ -30,6 +30,7 @@ import { useCanvasKeys } from "./useCanvasKeys.ts";
 import { useCanvasView } from "./useCanvasView.ts";
 import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
+const HumanOverlay = lazy(() => import("../collaboration/HumanOverlay.tsx"));
 const DevOverlay = lazy(() => import('../handoff/DevOverlay.tsx'));
 const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").then(m => ({ default: m.CommentsOverlay })));
 
@@ -127,6 +128,7 @@ export function Canvas() {
       onContextMenu={(e) => canvasContextMenu(ctl, e)}
       {...libraryDropHandlers(ctl)}
     >
+      <Suspense fallback={null}><HumanOverlay /></Suspense>
       <div
         key={pageId}
         data-jav-world=""

@@ -1,3 +1,6 @@
+import { editorAgentContext } from "./collaboration/context.ts";
+import { createBranchesRpc, BranchStore, defaultBranchesDir } from "./api/branchesRpc.ts";
+import { createPluginsRpc } from "./api/pluginsRpc.ts";
 import { createCodeRuntime } from "./code/runtime.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { MAX_WS_MESSAGE_BYTES } from "../core/editorProtocol.ts";
@@ -8,8 +11,6 @@ import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { CAPABILITIES } from "../core/agents/settings.ts";
-import { pageById } from "../core/model/pages.ts";
-import { findResolved } from "../core/render/resolve.ts";
 import { createPresenceReporter } from "./agents/presence.ts";
 import { createCheckpointRecorder } from "./agents/checkpoints.ts";
 import { createLauncher } from "./agents/launcher.ts";
@@ -113,12 +114,7 @@ const agents = new AgentRunner(store.dir, {
   attachments,
   skills: skillStore,
   checkpoints,
-  async context() {
-    const doc = await store.get();
-    const pageId = store.activePage();
-    const selection = store.selection.slice(0, 12).map((id) => ({ id, name: findResolved(doc, id)?.name ?? id }));
-    return { docId: store.active, docName: doc.name, page: { id: pageId, name: pageById(doc, pageId)?.name ?? pageId }, selection };
-  },
+  context: (scope) => editorAgentContext(store, scope),
 });
 await agents.init();
 
@@ -139,6 +135,8 @@ const codeRuntime = createCodeRuntime();
 const baseRpc = createRpc(store, hub.bridge, attachments, {
   siteFonts: fonts,
   codeRuntime,
+  editorContextOf: agent => agents.editorContextOf(agent),
+  onDocumentActivated: agent => agents.clearEditorContext(agent),
   zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
   groupDocOf: (agent) => agents.groupDocOf(agent),
   isChatAgent: (agent) => agents.isChatAgent(agent),
@@ -243,12 +241,16 @@ const busyOf = (id: string) =>
     });
 const documents = createDocumentRpc({ store, exclusive: docLocks, inUse: busyOf });
 const versions = createVersionsRpc({ store, exclusive: docLocks, inUse: busyOf });
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc });
+const branchStore = new BranchStore({ dir: defaultBranchesDir(store.dir) });
+await branchStore.init();
+const branches = createBranchesRpc({ store, branches: branchStore, exclusive: docLocks, inUse: busyOf });
+const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: baseRpc.batch!, directory: join(privateDirOf(process.env), "plugins") });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches });
 
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
 // Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
-store.on("page", (docId: string, page: string) => hub.broadcast({ type: "page", id: docId, page }));
+store.on("page", (docId: string, page: string) => hub.broadcastPage(docId, page));
 agents.on("thread", (thread) => hub.broadcast({ type: "agent:thread", thread }));
 apiProfiles.onChange(() => hub.broadcast({ type: "agent:providers", providers: agents.providers() }));
 agents.on("removed", (id: string) => {
@@ -302,7 +304,7 @@ wss.on("connection", (ws, req) => {
       ws.send(JSON.stringify({ type: "error", message: err instanceof Error ? err.message : String(err) }));
     }
   });
-  ws.on("close", () => hub.remove(ws));
+  ws.on("close", () => { hub.remove(ws); plugins.disconnect(ws); });
 });
 
 server.on("error", (err: NodeJS.ErrnoException) => {
@@ -337,6 +339,7 @@ async function shutdown(reason: string) {
     libraryChanges.dispose();
     // Mata el Chrome de una importación en curso y borra su perfil temporal.
     await webImporter.dispose().catch(() => {});
+    await plugins.dispose().catch(() => {});
     await codeRuntime.dispose().catch(() => {});
     try {
       await Promise.all([store.flush(), agents.save()]);

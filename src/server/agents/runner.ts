@@ -1,3 +1,4 @@
+import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdir, readFile } from "node:fs/promises";
@@ -120,7 +121,7 @@ export function scrubSecretEnv(env: NodeJS.ProcessEnv): void {
 export interface AgentRunnerOptions {
   port: number;
   mcp: McpLaunch;
-  context: () => Promise<AgentContext>;
+  context: (scope?: EditorContextScope) => Promise<AgentContext>;
   /**
    * Adjuntos del chat. main.ts pasa el mismo `AttachmentStore` que usa el RPC:
    * `new AgentRunner(store.dir, { …, attachments })`. Sin store, enviar adjuntos da error.
@@ -140,6 +141,7 @@ export interface AgentRunnerOptions {
 const API_TEXT_THROTTLE_MS = 120;
 
 export class AgentRunner extends EventEmitter {
+  private editorContexts = new WeakMap<object, EditorContextScope>();
   threads = new Map<string, Thread>();
   /** Turnos de plan en curso (solo lectura): al terminar quedan esperando aprobación. */
   private planning = new Set<string>();
@@ -273,6 +275,9 @@ export class AgentRunner extends EventEmitter {
       at: new Date().toISOString(),
     };
 
+    const scope = input[EDITOR_CONTEXT];
+    if (scope) this.editorContexts.set(msg, { ...scope, selection: [...scope.selection] });
+
     if (thread) {
       if (this.threads.get(thread.id) !== thread) throw new Error("la conversación ya no existe");
       // Se vuelve a mirar: durante las lecturas pudo terminar el turno o empezar a cortarse.
@@ -323,7 +328,9 @@ export class AgentRunner extends EventEmitter {
         ...(attachments.length ? { attachments } : {}),
       });
 
-      const ctx = await this.opts.context();
+      const scope = this.editorContexts.get(msg);
+      if (scope) this.editorContexts.set(thread, scope); else this.editorContexts.delete(thread);
+      const ctx = await this.opts.context(scope);
       if (!msg.withSelection) ctx.selection = [];
       // El Crítico no recibe el cuerpo de la skill (solo su nombre) ni la captura automática de la selección.
       const critic = role === "critic";
@@ -434,6 +441,15 @@ export class AgentRunner extends EventEmitter {
   /** true si la firma es de un agente del chat: no puede lanzar agentes. */
   isChatAgent(agent: string): boolean {
     return groups.isChatAgent(this.threads.values(), agent);
+  }
+
+  editorContextOf(agent: string): EditorContextScope | undefined {
+    const id = this.threadIdOf(agent), thread = id ? this.threads.get(id) : undefined;
+    return thread && !thread.group && !thread.judge ? this.editorContexts.get(thread) : undefined;
+  }
+  clearEditorContext(agent: string) {
+    const id = this.threadIdOf(agent), thread = id ? this.threads.get(id) : undefined;
+    if (thread) this.editorContexts.delete(thread);
   }
 
   documentsAllowedOf(agent: string): boolean {
@@ -711,7 +727,7 @@ export class AgentRunner extends EventEmitter {
     if (step.kind === "end") this.plans.delete(thread.id);
     if (step.kind === "critic") {
       const images = await this.inputs.load(thread.provider, step.attachments);
-      await this.turn(thread, "critic", criticTurnPrompt(await this.opts.context(), plan, step.summary, step.attachments), false, images, true);
+      await this.turn(thread, "critic", criticTurnPrompt(await this.opts.context(this.editorContexts.get(thread)), plan, step.summary, step.attachments), false, images, true);
       return true;
     }
     if (step.kind === "fix") {

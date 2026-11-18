@@ -13,6 +13,7 @@ import {
   getShareUi,
   openShare,
   resetShareUiForTests,
+  readShareAnalytics,
   setShareTransport,
   shareCreateBlocker,
   shareQuotaText,
@@ -147,4 +148,19 @@ test("sin red: el diálogo abre y explica que no hay conexión", async () => {
   openShare(null);
   await tick();
   assert.equal(getShareUi().error, SHARE_OFFLINE);
+});
+
+
+test("analytics opt-in is explicit and late metrics cannot cross a document change", async () => {
+  openShare(null); await tick();
+  const tracked = { ...info(), url: `${info().url}/view`, analytics: true };
+  reply = async () => ({ ok: true, view: view([tracked]), info: tracked });
+  assert.deepEqual(await createShare(true), tracked);
+  assert.deepEqual(calls.at(-1), { action: "create", id: "landing", analytics: true });
+  let finish!: (value: Record<string, unknown>) => void;
+  reply = () => new Promise((resolve) => { finish = resolve; });
+  const reading = readShareAnalytics(tracked.id);
+  useEditor.setState({ docId: "different" });
+  finish({ ok: true, analytics: { views: 1, frames: [{ name: "Cover", milliseconds: 1000 }] } });
+  await assert.rejects(reading, /documento cambió/);
 });

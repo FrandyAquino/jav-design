@@ -92,7 +92,7 @@ test("sendOps incluye la página activa", () => {
 test("setPage cambia la vista al momento y avisa al servidor", () => {
   useEditor.getState().setPage("page-2");
   assert.equal(useEditor.getState().pageId, "page-2");
-  assert.deepEqual(socket().sent.at(-1), { type: "page", id: "page-2" });
+  assert.deepEqual(socket().sent.at(-1), { type: "page", id: "page-2", docId: "d1" });
 });
 
 test("uploadAttachment da el error del servidor en español", async () => {

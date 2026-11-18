@@ -1,3 +1,4 @@
+import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
 import { isAbsolute } from "node:path";
 import {
   ATTACHMENT_ID,
@@ -154,6 +155,7 @@ export function createTurnAttachments(store: AttachmentAccess | undefined): Turn
 }
 
 export interface SendInput {
+  [EDITOR_CONTEXT]?: EditorContextScope;
   threadId?: string;
   provider: AgentProvider;
   /** Compatibilidad: si no llegan `settings`, se usa este modelo. */
