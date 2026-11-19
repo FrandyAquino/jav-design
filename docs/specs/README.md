@@ -8,3 +8,5 @@ Sprint 13: [personas](054-multijugador-local.md), [ramas](055-ramas-documento.md
 Sprint 14: [tablas](058-tablas-nativas.md), [gráficos](059-graficos-datos.md), [dibujo](060-dibujo-libre.md) y [minimapa](061-minimapa.md).
 
 [Integración de Sprints 13–14](../sprints-13-14-integration.md).
+
+Sprint 16: [equipos coordinados](062-equipos-coordinados.md).
