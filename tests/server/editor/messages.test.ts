@@ -1,3 +1,4 @@
+import { EDITOR_CONTEXT } from "../../../src/server/collaboration/context.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
@@ -356,4 +357,14 @@ test("ops con destino explícito rechaza cambio de documento y fija el activo pa
   await handle(ws, { type: "ops", docId: "destino", page: "p", ops: [] });
   assert.equal(calls[0]!.docId, "destino");
   assert.equal(calls[0]!.agent, "Tú");
+});
+
+test("team:request conserva paridad, firma humana y contexto propio; no propaga privilegios del JSON",async()=>{
+ const sent:Record<string,unknown>[]=[];const inputs:Parameters<Rpc[string]>[0][]=[];
+ const ws={send:(body:string)=>sent.push(JSON.parse(body))} as unknown as WebSocket;
+ const handle=createEditorMessageHandler({hub:{humanContext:async()=>({docId:'d1',pageId:'p',selection:['f']})} as unknown as EditorHub,rpc:{},store:{} as DocStore,agents:{} as AgentRunner,launcher:{} as Parameters<typeof createEditorMessageHandler>[0]['launcher'],teams:{teamLaunch:async p=>{inputs.push(p);return {id:'team-1'};}}});
+ await handle(ws,{type:'team:request',ref:'r-team',action:'launch',spec:{objective:'Objetivo',agent:'Administrador',chat:false,target:{docId:'d1',pageId:'p',frameId:'f'},permissions:{level:'all'}}});
+ assert.equal(inputs[0].agent,'Tú');assert.equal(inputs[0].chat,undefined);assert.equal(inputs[0].permissions,undefined);assert.deepEqual(inputs[0][EDITOR_CONTEXT],{docId:'d1',pageId:'p',selection:['f']});
+ assert.deepEqual(sent[0],{type:'team:result',ref:'r-team',ok:true,result:{id:'team-1'}});
+ await handle(ws,{type:'team:request',ref:'bad',action:'__proto__'});assert.equal(sent[1].ok,false);
 });

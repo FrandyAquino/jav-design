@@ -1,5 +1,5 @@
 import { readNodeData, nodeDataTextMatches } from "../../core/model/dataRead.ts";
-import type { EditorContextScope } from "../collaboration/context.ts";
+import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
 import { createCodeRpc, CODE_ABORT } from "./codeRpc.ts";
 import { createCodeRuntime } from "../code/runtime.ts";
 import type { CodeRuntime } from "../code/types.ts";
@@ -14,7 +14,7 @@ import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
 import { createDeckRpc } from "./decksRpc.ts";
 import { foldText } from "../../core/model/text.ts";
-import { BATCH_GUARD } from "./batchGuard.ts";
+import { BATCH_GUARD, BATCH_RESULT_GUARD } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
 import { exportHtml } from "../../core/export/exportHtml.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
@@ -91,7 +91,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown> & { [BATCH_GUARD]?: (doc: JavDocument) => void; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
+type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -779,14 +779,16 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
           if (violators.length) throw new Error(zoneMessage(shortName(agent), zone, violators));
         }
+        await p[BATCH_RESULT_GUARD]?.(before, result.doc);
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
-        await store.commit(id, result.doc, {
+        const committed = await store.commitIf(id, before, result.doc, {
           agent,
           summary: intent + feedSummary(result.doc, result.entries, result.bindings),
           nodeIds: result.changed,
           pageId: feedPage(result.doc, result.changed, result.pages, page.id),
         });
+        if (!committed) throw new Error("El documento cambió antes de confirmar el lote.");
         const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
         return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages };
       });

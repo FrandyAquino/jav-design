@@ -1,4 +1,5 @@
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { locate } from "../../core/model/tree.ts";
 import { pageOf, resolvePage } from "../../core/model/pages.ts";
 import type { DocStore } from "../storage/documents.ts";
 
@@ -34,6 +35,8 @@ export interface PresenceEntry {
   nodeIds: string[];
   docId: string;
   pageId?: string;
+  frameId?: string;
+  expiresAt?: number;
 }
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : typeof v === "string" ? [v] : []);
@@ -67,6 +70,8 @@ export function createPresenceReporter(store: DocStore, emit: (entry: PresenceEn
     const nodeIds = [...new Set([...strings(params.ids), ...strings(params.id), ...changed])].slice(0, 40);
     const detail = typeof params.intent === "string" ? params.intent : typeof params.query === "string" ? params.query : undefined;
     const docId = typeof params.docId === "string" && params.docId ? params.docId : store.active;
-    emit({ agent, action, detail: detail?.slice(0, 80), nodeIds, docId, pageId: await pageFor(docId, params, nodeIds) });
+    let frameId:string|undefined;
+    try{const doc=await store.get(docId);let found=nodeIds.length?locate(doc,nodeIds[0]):null;while(found){if(found.node.type==='frame')frameId=found.node.id;found=found.parent?locate(doc,found.parent.id):null;}}catch{/* El documento puede haberse cerrado. */}
+    emit({ agent, action, frameId, expiresAt:Date.now()+15000, detail: detail?.slice(0, 80), nodeIds, docId, pageId: await pageFor(docId, params, nodeIds) });
   };
 }

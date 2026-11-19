@@ -390,7 +390,7 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
   for (const [id, u] of rec.nodes) {
     if (unchanged(u, sameNode)) continue;
     const cur = currentNode(id);
-    if (!sameNode(cur, u.last)) {
+    if (u.interleaved || !sameNode(cur, u.last)) {
       conflicts.push({ kind: "node", id, name: nodeName(id, cur ?? u.last ?? u.base), reason: "changed" });
       continue;
     }
@@ -404,7 +404,7 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
   for (const [id, u] of rec.pages) {
     if (unchanged(u, samePage)) continue;
     const cur = pageState(current, id);
-    if (!samePage(cur, u.last)) {
+    if (u.interleaved || !samePage(cur, u.last)) {
       conflicts.push({ kind: "page", id, name: (cur ?? u.last ?? u.base)!.props.name, reason: "changed" });
       continue;
     }
@@ -552,7 +552,7 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
   for (const [name, u] of rec.variables) {
     if (same(u.base, u.last)) continue;
     const cur = Object.hasOwn(variables, name) ? variables[name]! : null;
-    if ((brandConflict && isBrandVariable(name)) || !same(cur, u.last)) {
+    if (u.interleaved || (brandConflict && isBrandVariable(name)) || !same(cur, u.last)) {
       conflicts.push({ kind: "variable", id: name, name, reason: "changed" });
       continue;
     }
@@ -565,7 +565,7 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
   for (const [id, u] of rec.themes) {
     if (unchanged(u, sameAxis)) continue;
     const cur = axisState(current, id);
-    if ((brandConflict && id === "modo") || !sameAxis(cur, u.last)) {
+    if (u.interleaved || (brandConflict && id === "modo") || !sameAxis(cur, u.last)) {
       conflicts.push({ kind: "theme", id, name: (cur ?? u.last ?? u.base)!.axis.name, reason: "changed" });
       continue;
     }

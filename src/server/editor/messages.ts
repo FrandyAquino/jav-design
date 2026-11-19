@@ -134,6 +134,7 @@ export type EditorMessage =
   /** «Deshacer lo que hizo Nova» (D7): responde `agent:reverted` o `agent:error`. */
   | { type: "agent:revert"; ref: string; threadId: string; checkpointId: string }
   /** Varios agentes en paralelo (spec 021 · D12): `spec` es un `LaunchSpec` sin validar; lo valida el lanzador. */
+  | { type: "team:request"; ref:string; action:string; spec?:unknown; teamId?:string; objective?:unknown; expectedGeneration?:number }
   | { type: "agent:launch"; ref: string; spec: unknown }
   | { type: "agent:stopGroup"; groupId: string }
   /** Crítico de variantes a mano (spec 019 · V6): responde `agent:judging {ref, threadId}` o `agent:error`. */
@@ -167,6 +168,7 @@ export type EditorMessage =
 interface Deps {
   hub: EditorHub;
   rpc: Rpc;
+  teams?: Rpc;
   store: DocStore;
   agents: AgentRunner;
   /** Lanzador de grupos (el mismo que usa `spawnAgents` del MCP, con los mismos topes). */
@@ -595,13 +597,24 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches }: Deps) {
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
 
   return async function handle(ws: WebSocket, msg: EditorMessage) {
     switch (msg.type) {
+      case "team:request": {
+        const methods:Record<string,string>={launch:"teamLaunch",status:"teamStatus",correct:"teamCorrect",stop:"teamStop",resume:"teamResume",revert:"teamRevert"};
+        try {
+          const method=Object.hasOwn(methods,msg.action)?methods[msg.action]:undefined;if(!method||!teams?.[method])throw new Error("Acción de equipo no disponible.");
+          const spec=msg.spec && typeof msg.spec==="object"?msg.spec as Record<string,unknown>:{};
+          const context=await hub.humanContext?.(ws);
+          const result=await teams[method]({[EDITOR_CONTEXT]:context,agent:USER,objective:msg.action==="launch"?spec.objective:msg.objective,target:spec.target,options:spec.options,teamId:msg.teamId,expectedGeneration:msg.expectedGeneration});
+          ws.send(JSON.stringify({type:"team:result",ref:refOf(msg.ref),ok:true,result}));
+        }catch(error){ws.send(JSON.stringify({type:"team:result",ref:refOf(msg.ref),ok:false,error:error instanceof Error?error.message:String(error)}));}
+        return;
+      }
       case "code:request":
       case "code:cancel":
         return codeMessage(ws, msg);

@@ -1,3 +1,6 @@
+import { TeamRuntime } from "./agents/teamRuntime.ts";
+import { TeamStorage } from "./agents/teamStorage.ts";
+import { createTeamsRpc } from "./api/teamsRpc.ts";
 import { editorAgentContext } from "./collaboration/context.ts";
 import { createBranchesRpc, BranchStore, defaultBranchesDir } from "./api/branchesRpc.ts";
 import { createPluginsRpc } from "./api/pluginsRpc.ts";
@@ -146,6 +149,9 @@ const baseRpc = createRpc(store, hub.bridge, attachments, {
   randomId,
   exclusive: docLocks,
 });
+const teams = new TeamRuntime({runner:agents,store,exclusive:docLocks,batch:baseRpc.batch!,storage:new TeamStorage(join(store.dir,".teams")),onState:(state,presence)=>hub.broadcast({type:"team:state",state,presence})});
+await teams.init();
+const teamsRpc = createTeamsRpc({teams,runner:agents,store,bridge:hub.bridge,enabled:process.env.JAV_SPAWN !== "0"});
 const launcher = createLauncher({
   runner: agents,
   rpc: baseRpc,
@@ -221,6 +227,7 @@ const svgWithIcons = createSvgRpc({ batch: (p) => baseRpc.batch!(p), iconJobs: a
 // puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.
 const rpc: Rpc = {
   ...baseRpc,
+  ...teamsRpc,
   ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),
   ...webRpc.http,
   ...assets.http,
@@ -245,7 +252,7 @@ const branchStore = new BranchStore({ dir: defaultBranchesDir(store.dir) });
 await branchStore.init();
 const branches = createBranchesRpc({ store, branches: branchStore, exclusive: docLocks, inUse: busyOf });
 const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: baseRpc.batch!, directory: join(privateDirOf(process.env), "plugins") });
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches });
 
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
@@ -331,6 +338,7 @@ async function shutdown(reason: string) {
     server.close();
     hub.terminateAll();
     // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
+    await teams.dispose().catch(err => console.error("[jav] no se pudo persistir la parada del equipo:", err));
     launcher.dispose();
     // Aborta las generaciones en curso: nada entra al documento.
     assetJobs.cancelAll();
