@@ -145,3 +145,12 @@ test("grupo MCP y juez: cuerpo genérico (el título lo escribió un agente exte
   const e = thread("ea", {}, { id: "ged", size: 1 });
   assert.equal(detectFinished(snap(running(e)), [e]).notices[0]?.body, "Login móvil");
 });
+
+test('team coordinator and worker turns do not announce final completion; ordinary conversations still do', () => {
+  const coordinator=thread('coordinator',{team:{id:'team',participantId:'member-1',target:{docId:'doc',pageId:'page',frameId:'frame'}}});
+  const worker=thread('worker',{team:{id:'team',participantId:'member-2',target:{docId:'doc',pageId:'page',frameId:'frame'}}});
+  const legacy=thread('ordinary');
+  const result=detectFinished(snap(running(coordinator),running(worker),running(legacy)),[coordinator,{...worker,status:'error'},legacy]);
+  assert.deepEqual(result.notices.map(n=>n.threadId),['ordinary']);
+  assert.equal(result.notices[0].kind,'done');
+});

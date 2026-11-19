@@ -14,6 +14,7 @@ export interface TeamRecord {
   checkpoint: RevertRecord;
   threadIds: string[];
   elapsedMs: number;
+  coordinationTurns?: number;
   startedAt?: number;
   intent?: {
     before: string;
@@ -79,12 +80,14 @@ export class TeamStorage {
       ] as const)
         if (!(rec.checkpoint[key] instanceof Map))
           throw new Error("Checkpoint de equipo inválido.");
+      if (rec.checkpoint.orders !== undefined && !(rec.checkpoint.orders instanceof Map)) throw new Error("Orden del checkpoint inválido.");
       if (
         !Array.isArray(rec.threadIds) ||
         !Number.isFinite(rec.elapsedMs) ||
         rec.elapsedMs < 0
       )
         throw new Error("Uso de equipo inválido.");
+      if (rec.coordinationTurns !== undefined && (!Number.isInteger(rec.coordinationTurns) || rec.coordinationTurns < 0 || rec.coordinationTurns > 20)) throw new Error("Consultas de equipo inválidas.");
       result.push(rec);
     }
     return result;
@@ -116,5 +119,12 @@ export class TeamStorage {
     this.tail = run.catch(() => {});
     return run;
   }
+  async archive(record: TeamRecord): Promise<void> {
+    await this.save(record);
+    const directory = join(this.dir, "archive");
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    if ((await lstat(directory)).isSymbolicLink()) throw new Error("El archivo de equipos no puede ser un enlace.");
+    await rename(join(this.dir, record.state.id + ".json"), join(directory, record.state.id + ".json"));
+  }
 }
-export const emptyTeamCheckpoint = createRevertRecord;
+export const emptyTeamCheckpoint = (): RevertRecord => ({ ...createRevertRecord(), guardOrder: true });

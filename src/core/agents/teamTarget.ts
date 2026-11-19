@@ -1,4 +1,4 @@
-import { locate, walk } from "../model/tree.ts";
+import { isDescendant, locate, walk } from "../model/tree.ts";
 import { foldText } from "../model/text.ts";
 import type { JavDocument } from "../model/types.ts";
 import type { TeamTarget } from "./team.ts";
@@ -45,9 +45,10 @@ export function inferTeamTarget(
     });
   }
   const candidates = selected.size ? selected : mentioned;
+  const selectedFrame = selected.size === 1 ? locate(doc, [...selected][0])?.node : undefined;
   if (
     candidates.size !== 1 ||
-    (selected.size && [...mentioned].some((id) => !selected.has(id)))
+    (selectedFrame && [...mentioned].some((id) => id !== selectedFrame.id && !isDescendant(selectedFrame, id)))
   )
     throw new Error(
       "El destino es ambiguo: selecciona o menciona un único frame.",

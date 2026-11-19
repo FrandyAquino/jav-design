@@ -149,7 +149,7 @@ const baseRpc = createRpc(store, hub.bridge, attachments, {
   randomId,
   exclusive: docLocks,
 });
-const teams = new TeamRuntime({runner:agents,store,exclusive:docLocks,batch:baseRpc.batch!,storage:new TeamStorage(join(store.dir,".teams")),onState:(state,presence)=>hub.broadcast({type:"team:state",state,presence})});
+const teams = new TeamRuntime({runner:agents,store,exclusive:docLocks,batch:baseRpc.batch!,storage:new TeamStorage(join(store.dir,".teams")),onArchived:id=>hub.broadcast({type:"team:archived",id}),onState:(state,presence)=>hub.broadcast({type:"team:state",state,presence})});
 await teams.init();
 const teamsRpc = createTeamsRpc({teams,runner:agents,store,bridge:hub.bridge,enabled:process.env.JAV_SPAWN !== "0"});
 const launcher = createLauncher({
@@ -296,6 +296,9 @@ wss.on("connection", (ws, req) => {
   hub.add(ws);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
   ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() }));
+  for (const state of teams.list()) {
+    ws.send(JSON.stringify({ type: "team:state", state, presence: teams.presence(state) }));
+  }
   ws.send(JSON.stringify(assetJobsMessage(assetJobs.views())));
   void hub.sendDoc(ws).catch(() => ws.close(1011, "no se pudo abrir el documento"));
   ws.on("message", async (raw) => {

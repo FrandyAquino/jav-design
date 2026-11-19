@@ -1,7 +1,7 @@
 import { useDeckIntent } from "./deckIntent.ts";
 import { setDraft } from "../../services/attachments.ts";
 import { Bell, BellOff, History, MessageSquarePlus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { PickAction } from "../../../core/agents/variants.ts";
 import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts";
 import { judgeVariants, showError, stopAgent, stopGroup } from "../../services/net.ts";
@@ -20,6 +20,8 @@ import { onVariantsRequest } from "./variantsIntent.ts";
 import { pickAndFollow } from "./pickFlow.ts";
 import { variantsDraft } from "./useGroupLaunch.ts";
 
+const TeamPanel = lazy(() => import("../teams/TeamPanel.tsx"));
+
 const permission = (): NotifyPermission => (typeof Notification === "undefined" ? "unsupported" : Notification.permission);
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -35,7 +37,7 @@ async function pick(groupId: string, zoneId: string, action: PickAction): Promis
 }
 
 export function AgentChat() {
-  const [view, setView] = useState<"chat" | "activity">("chat");
+  const [view, setView] = useState<"chat" | "activity" | "team">("chat");
   const [prefs, setPrefsState] = useState(loadPrefs);
   const threads = useEditor((s) => s.threads);
   const activeId = useEditor((s) => s.activeThread);
@@ -110,6 +112,7 @@ export function AgentChat() {
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line px-2">
         <ThreadMenu thread={thread} />
+        <button className="rounded px-2 py-1 text-xs hover:bg-hover" aria-pressed={view === "team"} onClick={() => setView(view === "team" ? "chat" : "team")}>Equipo</button>
         {thread && <ContextMeter thread={thread} onNewConversation={newConversation} />}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <HeaderButton title={bell.label} tip={bell.tip} pressed={bell.pressed} onClick={pressBell}>
@@ -123,7 +126,7 @@ export function AgentChat() {
           </HeaderButton>
         </div>
       </div>
-      {view === "activity" ? (
+      {view === "team" ? <Suspense fallback={<p className="p-3 text-xs">Cargando equipo…</p>}><TeamPanel prefs={prefs} onChat={id=>{useEditor.getState().setActiveThread(id);setView("chat");}} /></Suspense> : view === "activity" ? (
         <ActivityList />
       ) : (
         <>

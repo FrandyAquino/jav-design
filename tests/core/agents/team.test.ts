@@ -206,3 +206,25 @@ test("destino por selección o mención inequívoca, sin usar otra página ni cr
     /ambiguo/,
   );
 });
+
+test("mencionar secciones del frame seleccionado no vuelve ambiguo el destino", async () => {
+  const { inferTeamTarget } = await import("../../../src/core/agents/team.ts");
+  const doc = teamFixture();
+  doc.pages[0].children[0].children![0].name = "Editorial";
+  doc.pages[0].children[0].children![1].name = "Reserva";
+  assert.deepEqual(inferTeamTarget(doc, "test", ["f"], "Actualiza Editorial y Reserva", "p"), target);
+  doc.pages[0].children.push({ id: "other", type: "frame", name: "Otra pantalla" });
+  assert.throws(() => inferTeamTarget(doc, "test", ["f"], "Actualiza Otra pantalla", "p"), /ambiguo/);
+});
+
+test("la propiedad global solo permite componentes vinculados al frame objetivo", () => {
+  const doc = teamFixture();
+  doc.pages[0].children.push({ id: "shared", type: "frame", reusable: true, children: [] });
+  const scoped = { ...task("edit", "a"), scope: { ...task("edit", "a").scope, components: ["shared"] } };
+  assert.throws(() => validateTeamPlan({ tasks: [scoped], decisions: [] }, doc, target), /vinculado/);
+  const escaped = structuredClone(doc);
+  escaped.pages[0].children[1].name = "Fuera del encargo";
+  assert.throws(() => assertTeamChanges(doc, escaped, target, scoped.scope), /vinculado/);
+  doc.pages[0].children[0].children![0].children!.push({ id: "instance", type: "instance", ref: "shared" });
+  assert.doesNotThrow(() => validateTeamPlan({ tasks: [scoped], decisions: [] }, doc, target));
+});

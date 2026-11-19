@@ -1,3 +1,4 @@
+import { statesSprint16 } from "./shots/sprint16.ts";
 import { statesSprint14Review } from "./shots/sprint14Review.ts";
 import { statesSprint14 } from "./shots/sprint14.ts";
 import { statesSprint13 } from "./shots/sprint13.ts";
@@ -14691,6 +14692,7 @@ Object.assign(STATES, statesSprint10Site({ rpc, expect, shotAs, notes, watchOps:
 Object.assign(STATES, statesSprint10Code({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint9States({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint11Handoff({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+Object.assign(STATES, statesSprint16({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14Review({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint13({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));

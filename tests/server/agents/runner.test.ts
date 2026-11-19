@@ -1460,8 +1460,8 @@ test("equipos: identidad independiente del nombre, sandbox, reserva estable y to
   runner.keepRunning=true;
   const names=runner.reserveNames(6,undefined);runner.holdTeamNames('team-test',names);
   const target={docId:'d1',pageId:'page-2',frameId:'f'};
-  const first=await runner.sendTeam({teamId:'team-test',participantId:'member-first',name:names[0],target,provider:'codex',prompt:'Devuelve JSON estructurado.'});
-  assert.equal(first.agentName,names[0]);assert.equal(runner.readOnlyOf('member-first · Diseñador'),true);assert.equal(runner.groupDocOf('member-first · Diseñador'),'d1');assert.equal(runner.documentsAllowedOf('member-first · Diseñador'),false);
+  const first=await runner.sendTeam({teamId:'team-test',participantId:'member-first',name:names[0],target,provider:'codex',effort:'medium',prompt:'Devuelve JSON estructurado.'});
+  assert.equal(first.settings?.effort,'medium');assert.equal(first.agentName,names[0]);assert.equal(runner.readOnlyOf('member-first · Diseñador'),true);assert.equal(runner.groupDocOf('member-first · Diseñador'),'d1');assert.equal(runner.documentsAllowedOf('member-first · Diseñador'),false);
   assert.deepEqual(runner.editorContextOf('member-first · Diseñador'),{docId:'d1',pageId:'page-2',selection:['f']});
   runner.clearEditorContext('member-first · Diseñador');
   assert.deepEqual(runner.editorContextOf('member-first · Diseñador'),{docId:'d1',pageId:'page-2',selection:['f']});

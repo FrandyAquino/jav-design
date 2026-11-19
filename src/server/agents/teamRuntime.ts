@@ -9,6 +9,7 @@ import {
 } from "../../core/agents/team.ts";
 import { changedUnits, planRevert } from "../../core/operations/revert.ts";
 import { nameOf } from "./groupThreads.ts";
+import { parseSettings } from "../../core/agents/settings.ts";
 import type { AgentRunner } from "./runner.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { Exclusive } from "../api/docLocks.ts";
@@ -42,12 +43,11 @@ export interface TeamRuntimeDeps {
   batch: Rpc[string];
   storage: TeamStorage;
   onState?: (state: TeamState, presence: TeamPresence[]) => void;
+  onArchived?: (id: string) => void;
 }
 interface Running {
   controller: AbortController;
   done: Promise<void>;
-  started: number;
-  timer: ReturnType<typeof setTimeout>;
 }
 export class TeamRuntime {
   private records = new Map<string, TeamRecord>();
@@ -60,6 +60,7 @@ export class TeamRuntime {
       save: (r) => this.save(r),
       emit: (r) => this.emit(r),
       check: (r, signal) => this.check(r, signal),
+      ensureWorkers: (r, count) => this.ensureWorkers(r, count),
     });
   }
   async init() {
@@ -151,7 +152,7 @@ export class TeamRuntime {
         "Ya hay un equipo activo; detenlo antes de iniciar otro.",
       );
     if (this.records.size >= 20)
-      throw new Error("Se alcanzó el límite de 20 encargos guardados.");
+      throw new Error("Se alcanzó el límite de 20 encargos guardados. Archiva uno terminado para iniciar otro.");
     const doc = await this.deps.store.get(spec.target.docId);
     assertTeamTarget(doc, spec.target);
     const available = this.deps.runner.providers().filter((p) => p.available);
@@ -164,12 +165,13 @@ export class TeamRuntime {
       ),
     );
     if (!provider) throw new Error("No hay proveedor permitido disponible.");
+    parseSettings(provider, { model: spec.options.model, effort: spec.options.effort });
     if (spec.options.budgetUsd !== undefined && provider !== "claude")
       throw new Error(
         "Este proveedor no admite un tope monetario verificable: usa el límite de tokens y tiempo, o un proveedor permitido con coste verificable.",
       );
     const names = this.deps.runner.reserveNames(
-      spec.options.maxWorkers + 1,
+      1,
       undefined,
     );
     const id = "team-" + randomUUID(),
@@ -216,6 +218,17 @@ export class TeamRuntime {
     }
     return this.status(id);
   }
+  private async ensureWorkers(r: TeamRecord, count: number) {
+    const missing = Math.min(count, r.state.options.maxWorkers) - (r.state.participants.length - 1);
+    if (missing <= 0) return;
+    const names = this.deps.runner.reserveNames(missing, undefined);
+    for (const name of names) r.state.participants.push({
+      id: "member-" + randomUUID(), name, color: r.state.participants.length,
+      role: "worker", provider: r.state.participants[0].provider, activity: "idle",
+    });
+    this.deps.runner.holdTeamNames(r.state.id, r.state.participants.map(p => p.name));
+    await this.save(r);
+  }
   private check(r: TeamRecord, signal: AbortSignal) {
     signal.throwIfAborted();
     const u = r.state.usage;
@@ -239,8 +252,6 @@ export class TeamRuntime {
     timer.unref();
     const running: Running = {
       controller,
-      started,
-      timer,
       done: Promise.resolve(),
     };
     this.running.set(r.state.id, running);
@@ -304,7 +315,17 @@ export class TeamRuntime {
       target: r.state.target,
       options: r.state.options,
     });
+    this.assertResumeLimits(r);
+    assertTeamTarget(await this.deps.store.get(r.state.target.docId), r.state.target);
     await this.stopNow(id);
+    if (r.elapsedMs >= r.state.options.timeoutMs) {
+      r.state.objective = parsed.objective;
+      r.state.generation++;
+      delete r.state.summary;
+      r.state.error = "Corrección guardada. Se agotó el tiempo mientras se detenían los procesos; inicia otro encargo para continuar.";
+      await this.save(r);
+      return this.status(id);
+    }
     return this.resumeNow(id, r.state.generation, parsed.objective);
   }
   private expected(r: TeamRecord, generation: unknown) {
@@ -313,6 +334,14 @@ export class TeamRuntime {
   }
   resume(id: string, generation: unknown) {
     return this.control(() => this.resumeNow(id, generation));
+  }
+  private assertResumeLimits(r: TeamRecord) {
+    if (r.intent) throw new Error("Hay una escritura de resultado desconocido; requiere reconciliación manual.");
+    if (r.state.checkpoint.reverted) throw new Error("El equipo ya fue revertido; inicia otro encargo.");
+    const running = this.running.get(r.state.id);
+    const elapsed = r.elapsedMs + (running && r.startedAt ? Date.now() - r.startedAt : 0);
+    if (r.state.round >= r.state.options.maxRounds || elapsed >= r.state.options.timeoutMs)
+      throw new Error("El equipo agotó sus rondas o tiempo; inicia otro encargo.");
   }
   private async resumeNow(id: string, generation: unknown, objective?: string) {
     const r = this.get(id);
@@ -325,21 +354,9 @@ export class TeamRuntime {
       throw new Error(
         "El equipo ya terminó; envía una corrección o inicia otro encargo.",
       );
-    if (r.intent)
-      throw new Error(
-        "Hay una escritura de resultado desconocido; requiere reconciliación manual.",
-      );
-    if (r.state.checkpoint.reverted)
-      throw new Error("El equipo ya fue revertido; inicia otro encargo.");
+    this.assertResumeLimits(r);
     if (r.threadIds.some((id) => this.deps.runner.isBusy(id)))
       throw new Error("Todavía hay procesos del equipo cerrándose.");
-    if (
-      r.state.round >= r.state.options.maxRounds ||
-      r.elapsedMs >= r.state.options.timeoutMs
-    )
-      throw new Error(
-        "El equipo agotó sus rondas o tiempo; inicia otro encargo.",
-      );
     assertTeamTarget(
       await this.deps.store.get(r.state.target.docId),
       r.state.target,
@@ -378,18 +395,24 @@ export class TeamRuntime {
       throw new Error("Solicita la decisión al coordinador.");
     if (r.state.messages.length >= 200)
       throw new Error("Se alcanzó el límite de mensajes del equipo.");
-    r.state.messages.push({
+    const message = {
       ...input,
       id: r.state.messages.length + 1,
       from: p.id,
       at: new Date().toISOString(),
-    });
+    };
+    r.state.messages.push(message);
     if (input.kind === "decision") r.state.decisions.push(input.text);
     p.activity =
       input.kind === "request" || input.kind === "blocker"
         ? "waiting"
         : "reading";
     await this.save(r);
+    if (p.role === "worker" && (input.kind === "request" || input.kind === "blocker")) {
+      const run = this.running.get(r.state.id);
+      if (!run) throw new Error("El equipo ya no está ejecutándose.");
+      await this.execution.answer(r, message, run.controller.signal);
+    }
     return {
       decisions: r.state.decisions,
       messages: r.state.messages.slice(-40),
@@ -404,6 +427,20 @@ export class TeamRuntime {
   }
   revert(id: string, generation: unknown) {
     return this.control(() => this.revertNow(id, generation));
+  }
+  archive(id: string, generation: unknown) {
+    return this.control(async () => {
+      const record = this.get(id);
+      this.expected(record, generation);
+      if (this.running.has(id) || record.threadIds.some(thread => this.deps.runner.isBusy(thread))) throw new Error("Detén el equipo antes de archivarlo.");
+      if (record.intent) throw new Error("Resuelve la escritura pendiente antes de archivar.");
+      await this.deps.storage.archive(record);
+      this.records.delete(id);
+      this.deps.runner.holdTeamNames(id, []);
+      this.deps.runner.releaseNames(record.state.participants.map(p => p.name));
+      this.deps.onArchived?.(id);
+      return { archived: id };
+    });
   }
   private async revertNow(id: string, generation: unknown) {
     const r = this.get(id);

@@ -1,3 +1,4 @@
+import { useTeams } from '../../state/teams.ts';
 import { useDrawing } from "../../state/drawing.ts";
 import { useResponsive } from "../../state/responsive.ts";
 import { resolveResponsiveTree } from "../../../core/model/responsive.ts";
@@ -33,6 +34,7 @@ import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
 const DocumentOverview = lazy(() => import("../overview/DocumentOverview.tsx"));
 const DrawingOverlay = lazy(() => import("../drawing/DrawingOverlay.tsx"));
+const TeamPresenceOverlay = lazy(() => import("../teams/TeamPresenceOverlay.tsx"));
 const HumanOverlay = lazy(() => import("../collaboration/HumanOverlay.tsx"));
 const DevOverlay = lazy(() => import('../handoff/DevOverlay.tsx'));
 const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").then(m => ({ default: m.CommentsOverlay })));
@@ -42,6 +44,8 @@ const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").the
  * `canvasPointerDown/Move/Up.ts` sobre un `CanvasCtl` (refs y setters de aquí); este componente solo conecta.
  */
 export function Canvas() {
+  const teamPresence = useTeams(s => s.presence.length > 0);
+  const framePresence = useEditor(s => Object.values(s.presence).some(p => !!p.frameId));
   const drawing = useDrawing(s => Boolean(s.mode || s.draft));
   const responsivePreview = useResponsive(s=>s.preview);
   const responsiveDocId = useEditor(s=>s.docId);
@@ -147,6 +151,7 @@ export function Canvas() {
         <ColumnGrids viewportRef={viewportRef} />
         <PixelGrid camera={camera} />
       </div>
+      {(teamPresence || framePresence) && <Suspense fallback={null}><TeamPresenceOverlay viewportRef={viewportRef} /></Suspense>}
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} scaling={scaling} />
       {!!doc?.comments?.length && <Suspense fallback={null}><CommentsOverlay onOpen={() => { void import("../creative/launcher.tsx").then(m => m.openCreativeTools()); }} /></Suspense>}
       <div className="pointer-events-none absolute inset-0">

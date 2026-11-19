@@ -58,7 +58,7 @@ export const TeamStateSchema = z
           })
           .strict(),
       )
-      .min(2)
+      .min(1)
       .max(6),
     decisions: z.array(z.string().max(4000)).max(280),
     messages: z

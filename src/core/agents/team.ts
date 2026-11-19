@@ -2,7 +2,7 @@ export type { TeamLaunchRequest, TeamWsRequest, TeamRevertResult, TeamResponse, 
 export { inferTeamTarget } from "./teamTarget.ts";
 import { isNodeIdParam } from "../model/safe.ts";
 import { z } from "zod";
-import { locate, isDescendant, walk } from "../model/tree.ts";
+import { locate, isDescendant, walk, components as documentComponents } from "../model/tree.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 import type { AgentProvider } from "./chat.ts";
 
@@ -62,6 +62,7 @@ export const TeamLaunchSchema = z
           .max(3)
           .default(["codex", "claude", "api"]),
         model: z.string().max(128).optional(),
+        effort: z.string().max(32).optional(),
       })
       .strict()
       .default({
@@ -154,6 +155,7 @@ export type TeamAction =
   | "correct"
   | "stop"
   | "resume"
+  | "archive"
   | "revert";
 export interface TeamRequest {
   action: TeamAction;
@@ -192,9 +194,11 @@ export function assertTeamTarget(doc: JavDocument, target: TeamTarget): void {
     if (p.locked || p.libraryRef)
       throw new Error("El destino del equipo está bloqueado.");
 }
-const inside = (doc: JavDocument, root: string, node: string) =>
-  root === node ||
-  (!!locate(doc, root) && isDescendant(locate(doc, root)!.node, node));
+const inside = (doc: JavDocument, root: string, node: string) => {
+  if (root === node) return true;
+  const found = locate(doc, root);
+  return !!found && isDescendant(found.node, node);
+};
 export function teamTasksCompatible(
   a: TeamTaskSpec,
   b: TeamTaskSpec,
@@ -207,6 +211,38 @@ export function teamTasksCompatible(
     !a.scope.variables.some((x) => b.scope.variables.includes(x)) &&
     !(a.scope.themes || b.scope.themes)
   );
+}
+function assertLinkedComponents(doc: JavDocument, target: TeamTarget, scope: TeamScope): void {
+  if (!scope.components.length) return;
+  const linked = new Set<string>();
+  const visitReference = (id: unknown) => {
+    if (typeof id !== "string" || linked.has(id)) return;
+    const found = locate(doc, id);
+    if (!found?.node.reusable) return;
+    linked.add(id);
+    visitTree(found.node);
+    if (found.parent?.variantSet) {
+      for (const variant of found.parent.children ?? []) if (variant.reusable) visitReference(variant.id);
+    }
+  };
+  const visitTree = (root: JavNode) => walk([root], node => {
+    if (node.reusable) linked.add(node.id);
+    visitReference(node.ref);
+    for (const patch of Object.values(node.overrides ?? {})) visitReference(patch.ref);
+    const definitions = node.componentProps ?? (node.ref ? locate(doc, node.ref)?.node.componentProps : undefined);
+    for (const definition of definitions ?? []) {
+      if (definition.type !== "swap") continue;
+      visitReference(node.propValues?.[definition.id] ?? definition.default);
+      for (const preferred of definition.preferred ?? []) visitReference(preferred);
+    }
+    for (const suggested of node.slot?.suggested ?? []) visitReference(suggested);
+  });
+  const root = locate(doc, target.frameId)?.node;
+  if (root) visitTree(root);
+  for (const id of scope.components) {
+    const component = locate(doc, id)?.node;
+    if (component && (!component.reusable || !linked.has(id))) throw new Error("El componente no está vinculado al frame objetivo: " + id);
+  }
 }
 export function validateTeamPlan(
   raw: unknown,
@@ -238,6 +274,7 @@ export function validateTeamPlan(
   };
   for (const t of plan.tasks) {
     ancestors(t);
+    assertLinkedComponents(doc, target, t.scope);
     for (const root of t.scope.roots)
       if (!inside(doc, target.frameId, root))
         throw new Error("Una tarea sale del ámbito del destino.");
@@ -286,11 +323,7 @@ function dependencies(doc: JavDocument, scope: TeamScope, target: TeamTarget) {
       p = locate(doc, p.id)?.parent ?? null
     )
       if (!roots.some((r) => inside(doc, r, p!.id))) parents.set(p.id, own(p));
-  const components: JavNode[] = [];
-  for (const p of doc.pages)
-    walk(p.children, (n) => {
-      if (n.reusable) components.push(n);
-    });
+  const components = documentComponents(doc);
   const page = doc.pages.find((p) => p.id === target.pageId);
   const { children, ...pageProps } = page ?? { children: [] };
   return {
@@ -329,6 +362,7 @@ export function assertTeamChanges(
   target: TeamTarget,
   scope: TeamScope,
 ): void {
+  assertLinkedComponents(before, target, scope);
   assertTeamTarget(after, target);
   const roots = [...scope.roots, ...scope.components];
   const owned = (doc: JavDocument, id: string) =>

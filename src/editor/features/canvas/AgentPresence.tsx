@@ -1,3 +1,4 @@
+import { isTeamPresence } from '../../lib/teamPresenceIdentity.ts';
 import { MIN_ZOOM } from "../../lib/camera.ts";
 import { prefersReducedMotion as reduceMotion } from "../../state/editorPreferences.ts";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -116,7 +117,7 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
         }
       }
       for (const p of Object.values(state.presence)) {
-        if (!alive(p)) continue;
+        if (!alive(p) || p.frameId || isTeamPresence(p.agent, state.threads)) continue;
         // Solo los agentes de la página activa; los demás se ven como punto en el panel de páginas.
         const page = presencePage(state.doc, p);
         if (page && page !== state.pageId) {

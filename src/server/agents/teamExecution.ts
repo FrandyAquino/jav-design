@@ -6,12 +6,12 @@ import {
   teamTasksCompatible,
   type TeamState,
   type TeamParticipant,
+  type TeamMessage,
 } from "../../core/agents/team.ts";
 import type { ChatThread } from "../../core/agents/chat.ts";
 import { threadCost } from "../../core/agents/usage.ts";
-import { lastAssistant } from "./transcript.ts";
 import type { TeamRecord } from "./teamStorage.ts";
-import { planPrompt, reviewPrompt } from "./teamPrompts.ts";
+import { planPrompt, reviewPrompt, teamContext } from "./teamPrompts.ts";
 import type { TeamExecutionDeps } from "./teamExecutionTypes.ts";
 import { TeamWorker } from "./teamWorker.ts";
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -36,12 +36,39 @@ const ReviewResult = z
   .strict();
 export class TeamExecution {
   private reservedBudget = new Map<string, number>();
+  private answers = new Map<string, Promise<void>>();
   private worker: TeamWorker;
   constructor(private deps: TeamExecutionDeps) {
     this.worker = new TeamWorker({
       ...deps,
       turn: (...args) => this.turn(...args),
     });
+  }
+  async answer(r: TeamRecord, message: TeamMessage, signal: AbortSignal): Promise<void> {
+    const previous = this.answers.get(r.state.id) ?? Promise.resolve();
+    const work = previous.catch(() => {}).then(async () => {
+      this.deps.check(r, signal);
+      if (r.state.phase !== "working") throw new Error("La solicitud ya no pertenece a una ejecución activa.");
+      if ((r.coordinationTurns ?? 0) >= 20) throw new Error("Se agotaron las 20 consultas al coordinador del encargo.");
+      r.coordinationTurns = (r.coordinationTurns ?? 0) + 1;
+      await this.deps.save(r);
+      const response = z.object({
+        reply: z.string().min(1).max(4000),
+        decisions: z.array(z.string().min(1).max(4000)).max(12),
+      }).strict().parse(await this.turn(r, r.state.participants[0],
+        "Atiende la solicitud de un trabajador de este equipo. Relee el contexto real y los mensajes; conserva el objetivo y la propiedad asignada. No escribas, no lances tareas ni solicites ayuda recursiva. Responde SOLO JSON: {\"reply\":\"respuesta concreta o bloqueo explicado\",\"decisions\":[\"decisiones compartidas necesarias\"]}. No inventes datos ausentes.\nSOLICITUD:\n" + JSON.stringify(message) + "\nDATOS:\n" + teamContext(r.state, await this.deps.store.get(r.state.target.docId)), signal));
+      this.deps.check(r, signal);
+      if (r.state.messages.length + response.decisions.length + 1 > 200) throw new Error("Se alcanzó el límite de mensajes del equipo.");
+      for (const text of response.decisions) {
+        r.state.decisions.push(text);
+        r.state.messages.push({ id: r.state.messages.length + 1, from: r.state.participants[0].id, kind: "decision", text, at: new Date().toISOString() });
+      }
+      r.state.messages.push({ id: r.state.messages.length + 1, from: r.state.participants[0].id, to: message.from, kind: "result", text: response.reply, at: new Date().toISOString() });
+      await this.deps.save(r);
+    });
+    this.answers.set(r.state.id, work);
+    try { await work; }
+    finally { if (this.answers.get(r.state.id) === work) this.answers.delete(r.state.id); }
   }
   updateUsage(r: TeamRecord) {
     const ts = this.deps.runner
@@ -108,6 +135,7 @@ export class TeamExecution {
         target: r.state.target,
         provider: p.provider,
         model: r.state.options.model,
+        effort: r.state.options.effort,
         prompt,
         budgetUsd,
       });
@@ -164,7 +192,11 @@ export class TeamExecution {
         )
       )
         throw new Error("La revisión no leyó y capturó el documento real.");
-      const raw = lastAssistant(thread, "designer");
+      // Un turno de Codex puede incluir mensajes de progreso antes de la respuesta
+      // estructurada final. No forman parte del JSON ni se concatenan con él.
+      const raw = thread.items.findLast(
+        item => item.kind === "assistant" && item.role === "designer",
+      )?.text ?? "";
       if (raw.length > 200000)
         throw new Error("Respuesta estructurada demasiado grande.");
       return JSON.parse(
@@ -209,6 +241,15 @@ export class TeamExecution {
         s.error = errorText(e);
         continue;
       }
+      const done = new Set<string>();
+      let width = 1;
+      while (done.size < plan.tasks.length) {
+        const ready = plan.tasks.filter(task => !done.has(task.id) && task.dependencies.every(id => done.has(id)));
+        width = Math.max(width, ready.length);
+        for (const task of ready) done.add(task.id);
+      }
+      await this.deps.ensureWorkers(r, width);
+      this.deps.check(r, signal);
       s.decisions = plan.decisions;
       s.tasks = plan.tasks.map((t, index) => ({
         ...t,
@@ -281,6 +322,7 @@ export class TeamExecution {
           for (const p of workers)
             if (p.threadId) this.deps.runner.stop(p.threadId);
         await Promise.all(pending.values());
+        await this.answers.get(s.id)?.catch(() => {});
       }
       this.deps.check(r, signal);
       if (s.tasks.some((t) => t.state === "blocked" || t.state === "failed")) {

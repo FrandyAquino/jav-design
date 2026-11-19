@@ -30,6 +30,7 @@ export const TOOLS = {
   jav_team_stop: { tier: "spawn" },
   jav_team_resume: { tier: "spawn" },
   jav_team_revert: { tier: "spawn" },
+  jav_team_archive: { tier: "spawn" },
   jav_team_message: { tier: "read" },
   jav_run_code: { tier: "design", grouped: false },
   jav_code_session: { tier: "design", grouped: false },

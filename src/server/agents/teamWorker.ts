@@ -51,6 +51,8 @@ export class TeamWorker {
         task.attempts++;
         const base = await this.deps.store.get(r.state.target.docId);
         assertTeamTarget(base, r.state.target);
+        let applied = false;
+        let acceptedResult = "";
         try {
           const result = WorkerResult.parse(
             await this.deps.turn(
@@ -68,6 +70,7 @@ export class TeamWorker {
           }
           if (result.evidence.length < task.criteria.length)
             throw new Error("Falta evidencia para los criterios de la tarea.");
+          acceptedResult = result.summary + "\n" + result.evidence.join("\n");
           // Defensa del servidor: el canal JSON no permite que el modelo añada URLs remotas.
           assertNoRemoteUrls(result.ops);
           assertNoRemoteUrls(result.variables);
@@ -138,6 +141,7 @@ export class TeamWorker {
                     signal.throwIfAborted();
                   },
                 });
+                applied = true;
                 await this.deps.store.flush();
                 if (r.intent) {
                   r.checkpoint = r.intent.checkpoint;
@@ -150,12 +154,14 @@ export class TeamWorker {
                     await this.deps.store.get(r.state.target.docId),
                   );
                   if (hash === r.intent.after) {
+                    applied = true;
                     await this.deps.store.flush();
                     r.checkpoint = r.intent.checkpoint;
                     delete r.intent;
                   } else if (hash === r.intent.before) delete r.intent;
                   await this.deps.save(r);
                 }
+                if (applied && !r.intent) return;
                 throw error;
               }
             });
@@ -172,6 +178,12 @@ export class TeamWorker {
             throw new Error(
               "Escritura pendiente de reconciliar: " + errorText(e),
             );
+          }
+          if (applied) {
+            task.result = acceptedResult;
+            task.state = "reviewing";
+            delete task.error;
+            return;
           }
           task.error = errorText(e);
           if (attempt === r.state.options.maxRetries) task.state = "failed";

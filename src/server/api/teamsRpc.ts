@@ -82,6 +82,10 @@ export function createTeamsRpc(deps: {
       guard(p);
       return teams.revert(teamId.parse(p.teamId), p.expectedGeneration);
     },
+    async teamArchive(p) {
+      guard(p);
+      return teams.archive(teamId.parse(p.teamId), p.expectedGeneration);
+    },
     async teamMessage(p) {
       return teams.message(signatureOf(p), TeamMessageSchema.parse(p.message));
     },

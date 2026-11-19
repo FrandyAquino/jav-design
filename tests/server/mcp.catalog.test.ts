@@ -13,7 +13,7 @@ test("el MCP registra exactamente las herramientas del catálogo, una vez cada u
 test("solo lanzar agentes, elegir variantes e importar webs son exclusivas de agentes externos", () => {
   assert.deepEqual(
     TOOL_NAMES.filter(isExternalOnly).sort(),
-    ["jav_agents_status", "jav_import_web", "jav_pick_variant", "jav_spawn_agents", "jav_stop_agents", "jav_team_correct", "jav_team_launch", "jav_team_resume", "jav_team_revert", "jav_team_status", "jav_team_stop"],
+    ["jav_agents_status", "jav_import_web", "jav_pick_variant", "jav_spawn_agents", "jav_stop_agents", "jav_team_archive", "jav_team_correct", "jav_team_launch", "jav_team_resume", "jav_team_revert", "jav_team_status", "jav_team_stop"],
   );
 });
 

@@ -54,6 +54,9 @@ interface BrandState {
 }
 
 export interface RevertRecord {
+  /** Los equipos conservan el orden humano posterior incluso si solo cambió el índice. */
+  guardOrder?: true;
+  orders?: Map<string, string[]>;
   /** Whole-guide guard; individual variables still carry their original values for restoration. */
   brand?: { last: BrandState; interleaved?: true };
   comments: Map<string, UnitValues<CommentThread>>;
@@ -301,6 +304,16 @@ export function recordCommit(rec: RevertRecord, prev: JavDocument, next: JavDocu
   for (const id of movedPages) touchedPages.add(id);
   for (const id of movedAxes) touchedAxes.add(id);
   for (const id of touchedNodes) touch(rec.nodes, id, () => nodeState(prevIdx().get(id)), nodeState(nextIdx().get(id)), movedNodes.has(id));
+  if (rec.guardOrder) {
+    rec.orders ??= new Map();
+    for (const id of movedNodes) {
+      const placed = nextIdx().get(id);
+      if (!placed) continue;
+      const key = placed.parent === null ? `page:${placed.page}` : `node:${placed.parent}`;
+      const siblings = placed.parent === null ? next.pages.find(page => page.id === placed.page)?.children : nextIdx().get(placed.parent)?.node.children;
+      rec.orders.set(key, ids(siblings));
+    }
+  }
   for (const id of touchedPages) touch(rec.pages, id, () => pageState(prev, id), pageState(next, id), movedPages.has(id));
   if ((rec.brand || hasBrandGuide(prev) || hasBrandGuide(next)) && ([...touchedVars].some(isBrandVariable) || touchedAxes.has("modo"))) {
     const interleaved = rec.brand
@@ -331,6 +344,7 @@ export function recordCommit(rec: RevertRecord, prev: JavDocument, next: JavDocu
     rec.themes.clear();
     rec.pages.clear();
     rec.comments.clear();
+    rec.orders?.clear();
     delete rec.brand;
   }
   return rec;
@@ -384,13 +398,24 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
     return { props: slot.props, hasChildren: slot.children !== null, page: slot.page, parent: slot.parent, index: siblings.indexOf(id) };
   };
   const nodeName = (id: string, s: NodeState | null) => (typeof s?.props.name === "string" && s.props.name) || id;
+  const orderConflicts = new Map<string, boolean>();
+  const orderChanged = (state: NodeState) => {
+    const key = state.parent === null ? `page:${state.page}` : `node:${state.parent}`;
+    if (orderConflicts.has(key)) return orderConflicts.get(key)!;
+    const last = rec.orders?.get(key);
+    const current = state.parent === null ? pageSlots.get(state.page)?.children : slots.get(state.parent)?.children;
+    const known = new Set(last), present = new Set(current ?? []);
+    const changed = !!last && !!current && !same(last.filter(id => present.has(id)), current.filter(id => known.has(id)));
+    orderConflicts.set(key, changed);
+    return changed;
+  };
 
   // 1 · Decisión inicial por unidad.
   const nodePlans = new Map<string, NodePlan>();
   for (const [id, u] of rec.nodes) {
     if (unchanged(u, sameNode)) continue;
     const cur = currentNode(id);
-    if (u.interleaved || !sameNode(cur, u.last)) {
+    if (u.interleaved || !sameNode(cur, u.last) || (rec.guardOrder && u.moved && cur && u.last && (cur.index !== u.last.index || orderChanged(u.last)))) {
       conflicts.push({ kind: "node", id, name: nodeName(id, cur ?? u.last ?? u.base), reason: "changed" });
       continue;
     }

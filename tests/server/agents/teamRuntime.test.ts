@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DocStore } from "../../../src/server/storage/documents.ts";
@@ -29,6 +29,7 @@ class FixtureRunner extends EventEmitter {
   threads: ChatThread[] = [];
   overlaps = 0;
   calls = 0;
+  reservedNames = 0;
   reply: (prompt: string, t: ChatThread) => Promise<unknown> = async (
     prompt,
   ) => {
@@ -70,7 +71,7 @@ class FixtureRunner extends EventEmitter {
     ];
   }
   reserveNames(n: number) {
-    return ["Nova", "Luna", "Vega", "Sol", "Mar", "Leo"].slice(0, n);
+    return Array.from({ length: n }, () => `Persona${++this.reservedNames}`);
   }
   releaseNames() {}
   holdTeamNames() {}
@@ -219,6 +220,22 @@ async function fixture() {
     },
   };
 }
+test("el JSON final del equipo no se mezcla con comentarios de progreso del proveedor", async () => {
+  const f = await fixture();
+  const reply = f.runner.reply;
+  f.runner.reply = async (prompt, thread) => {
+    thread.items.push({ id: 0, at: "", kind: "assistant", role: "designer", text: "Verificaré el documento antes de responder." });
+    return reply(prompt, thread);
+  };
+  try {
+    const state = await f.runtime.launch({ objective: "Actualizar ambas secciones", target: f.target });
+    const result = await f.runtime.settled(state.id);
+    assert.equal(result.phase, "completed", result.error ?? "");
+    assert.equal(result.tasks.filter(task => task.state === "completed").length, 2);
+  } finally {
+    await f.cleanup();
+  }
+});
 test("equipo solapa trabajadores, integra el mismo frame y revierte sin perder edición humana", async () => {
   const f = await fixture();
   const reply = f.runner.reply;
@@ -346,6 +363,199 @@ test("dependencias esperan resultados integrados y canal firma identidad interna
   }
 });
 
+test("una solicitud recibe una decisión del coordinador antes de terminar el trabajador", async () => {
+  const f = await fixture();
+  const original = f.runner.reply;
+  let answers = 0;
+  f.runner.reply = async (prompt, thread) => {
+    if (prompt.includes("Atiende la solicitud")) {
+      answers++;
+      return { reply: "Conserva las dimensiones existentes.", decisions: ["Conservar dimensiones"] };
+    }
+    if (prompt.includes("Ejecuta la tarea")) {
+      const received = await f.runtime.message(thread.team!.participantId + " · Diseñador", {
+        kind: "request", text: "¿Debo conservar las dimensiones?",
+      });
+      assert.ok(received.decisions.includes("Conservar dimensiones"));
+      assert.ok(received.messages.some(message => message.to === thread.team!.participantId && message.text.includes("dimensiones")));
+    }
+    return original(prompt, thread);
+  };
+  try {
+    const state = await f.runtime.launch({ objective: "Coordinar las secciones", target: f.target });
+    const result = await f.runtime.settled(state.id);
+    assert.equal(result.phase, "completed", result.error ?? "");
+    assert.equal(answers, 2);
+    assert.equal(f.runner.threads.filter(t => t.status === "running").length, 0);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("un encargo pequeño reserva solo coordinador y un trabajador aunque el máximo sea cinco", async () => {
+  const f = await fixture();
+  const original = f.runner.reply;
+  f.runner.reply = (prompt, thread) => prompt.includes("Actúas como coordinador.")
+    ? Promise.resolve({ tasks: [task("a", "a")], decisions: [] }) : original(prompt, thread);
+  try {
+    const launched = await f.runtime.launch({ objective: "Un solo cambio", target: f.target, options: { maxWorkers: 5 } });
+    assert.equal(launched.participants.length, 1);
+    const completed = await f.runtime.settled(launched.id);
+    assert.equal(completed.phase, "completed");
+    assert.equal(completed.participants.length, 2);
+    assert.equal(f.runner.reservedNames, 2);
+  } finally { await f.cleanup(); }
+});
+
+test("una corrección rechazada por límites no cambia el equipo terminado", async () => {
+  const f = await fixture();
+  try {
+    const state = await f.runtime.launch({ objective: "Objetivo original", target: f.target, options: { maxRounds: 1 } });
+    const completed = await f.runtime.settled(state.id);
+    assert.equal(completed.phase, "completed");
+    await assert.rejects(f.runtime.correct(state.id, "Otro objetivo", completed.generation), /agotó/);
+    assert.deepEqual(f.runtime.status(state.id), completed);
+  } finally { await f.cleanup(); }
+});
+
+test("si el tiempo vence durante la parada, confirma la corrección guardada sin reiniciar procesos", async () => {
+  const f = await fixture();
+  const original = f.runner.reply, stop = f.runner.stop.bind(f.runner);
+  let started!: () => void, release!: () => void;
+  const working = new Promise<void>(resolve => { started = resolve; });
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  f.runner.reply = async (prompt, thread) => {
+    if (prompt.includes("Ejecuta la tarea")) { started(); await blocked; }
+    return original(prompt, thread);
+  };
+  f.runner.stop = id => { if (f.runner.isBusy(id)) setTimeout(() => stop(id), 1100); else stop(id); };
+  try {
+    const launched = await f.runtime.launch({ objective: "Original", target: f.target, options: { timeoutMs: 1000, maxWorkers: 1 } });
+    await working;
+    const corrected = await f.runtime.correct(launched.id, "Objetivo corregido", launched.generation);
+    assert.equal(corrected.phase, "stopped");
+    assert.equal(corrected.objective, "Objetivo corregido");
+    assert.equal(corrected.generation, launched.generation + 1);
+    assert.match(corrected.error ?? "", /Corrección guardada/);
+    assert.equal(f.runner.threads.filter(thread => thread.status === "running").length, 0);
+  } finally { release(); await f.cleanup(); }
+});
+
+test("un fallo de persistencia posterior al commit no repite la tarea aplicada", async () => {
+  const f = await fixture();
+  const original = f.runner.reply;
+  let proposals = 0, injected = false;
+  const save = f.storage.save.bind(f.storage);
+  f.storage.save = async record => {
+    if (!injected && !record.intent && record.checkpoint.nodes.size > 0) {
+      injected = true;
+      throw new Error("Fallo transitorio después de confirmar");
+    }
+    await save(record);
+  };
+  f.runner.reply = async (prompt, thread) => {
+    if (prompt.includes("Actúas como coordinador.")) return { tasks: [task("a", "a")], decisions: [] };
+    if (prompt.includes("Ejecuta la tarea")) return {
+      status: "result", summary: "Texto insertado", evidence: ["Texto integrado"],
+      ops: [{ op: "insert", parent: "a", node: { id: `generated-${++proposals}`, type: "text", text: "Una sola entrega" } }],
+    };
+    return original(prompt, thread);
+  };
+  try {
+    const state = await f.runtime.launch({ objective: "Añadir un texto", target: f.target });
+    const result = await f.runtime.settled(state.id);
+    assert.ok(injected);
+    assert.equal(result.phase, "completed", result.error ?? "");
+    assert.equal(locate(await f.store.get(f.target.docId), "a")!.node.children!.length, 1);
+    assert.equal(proposals, 1);
+  } finally { await f.cleanup(); }
+});
+
+test("archivar conserva el checkpoint y permite el encargo 21 sin modificar el diseño", async () => {
+  const f = await fixture();
+  try {
+    const states = [];
+    for (let i = 0; i < 20; i++) {
+      const state = await f.runtime.launch({ objective: `Encargo ${i}`, target: f.target });
+      states.push(await f.runtime.settled(state.id));
+    }
+    await assert.rejects(f.runtime.launch({ objective: "Encargo 21", target: f.target }), /Archiva/);
+    const before = await f.store.get(f.target.docId);
+    await assert.rejects(f.runtime.archive(states[0].id, -1), /cambió/);
+    await f.runtime.archive(states[0].id, states[0].generation);
+    assert.deepEqual(await f.store.get(f.target.docId), before);
+    assert.equal((await f.storage.load()).length, 19);
+    const archived = await new TeamStorage(join(f.dir, ".teams", "archive")).load();
+    assert.equal(archived[0].state.id, states[0].id);
+    assert.ok(archived[0].checkpoint.nodes.size > 0);
+    const next = await f.runtime.launch({ objective: "Encargo 21", target: f.target });
+    await assert.rejects(f.runtime.archive(next.id, next.generation), /Detén/);
+    assert.equal((await f.runtime.settled(next.id)).phase, "completed");
+    assert.equal(f.runtime.list().length, 20);
+  } finally { await f.cleanup(); }
+});
+
+test("recupera un estado realmente persistido durante trabajo parcial sin repetir la tarea aplicada", async () => {
+  const f = await fixture();
+  const recovery = await mkdtemp(join(tmpdir(), "jav-team-recovery-"));
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void;
+  const working = new Promise<void>(resolve => { started = resolve; });
+  const original = f.runner.reply;
+  f.runner.reply = async (prompt, thread) => {
+    if (prompt.includes("Actúas como coordinador.")) return { tasks: [task("a", "a"), task("b", "b", ["a"])], decisions: [] };
+    if (prompt.includes("Ejecuta la tarea")) {
+      const id = JSON.parse(prompt.split("TAREA:\n")[1].split("\nDATOS:")[0]).id;
+      if (id === "a") return { status: "result", summary: "Primera entrega", evidence: ["Texto integrado"], ops: [{ op: "insert", parent: "a", node: { id: "completed-once", type: "text", text: "Conservar" } }] };
+      started();
+      await blocked;
+    }
+    return original(prompt, thread);
+  };
+  let recoveredRuntime: TeamRuntime | undefined, recoveredStore: DocStore | undefined;
+  try {
+    const launched = await f.runtime.launch({ objective: "Recuperar entrega parcial", target: f.target });
+    await working;
+    const beforeCrash = f.runtime.status(launched.id);
+    assert.equal(beforeCrash.phase, "working");
+    await f.store.flush();
+    const copied = join(recovery, "documents");
+    await cp(f.dir, copied, { recursive: true });
+    await f.runtime.stop(launched.id);
+    release();
+    recoveredStore = new DocStore(copied);
+    await recoveredStore.init();
+    const runner = new FixtureRunner(), exclusive = createDocLocks();
+    const rpc = createRpc(recoveredStore, { connected: () => true, request: async () => null }, new AttachmentStore(copied), { exclusive });
+    const reply = runner.reply;
+    runner.reply = async (prompt, thread) => {
+      if (prompt.includes("Actúas como coordinador.")) {
+        assert.equal(locate(await recoveredStore!.get(f.target.docId), "a")!.node.children!.length, 1);
+        assert.match(prompt, /completed-once/);
+        return { tasks: [task("b", "b")], decisions: ["Conservar primera entrega persistida"] };
+      }
+      return reply(prompt, thread);
+    };
+    recoveredRuntime = new TeamRuntime({ store: recoveredStore, runner, exclusive, batch: rpc.batch, storage: new TeamStorage(join(copied, ".teams")) });
+    await recoveredRuntime.init();
+    const interrupted = recoveredRuntime.status(launched.id);
+    assert.equal(interrupted.phase, "interrupted");
+    assert.equal(runner.calls, 0);
+    assert.deepEqual(interrupted.participants.map(p => p.id), beforeCrash.participants.map(p => p.id));
+    await recoveredRuntime.resume(launched.id, interrupted.generation);
+    assert.equal((await recoveredRuntime.settled(launched.id)).phase, "completed");
+    assert.deepEqual(locate(await recoveredStore.get(f.target.docId), "a")!.node.children!.map(node => node.id), ["completed-once"]);
+    assert.equal(locate(await recoveredStore.get(f.target.docId), "b")!.node.name, "Hecho b");
+  } finally {
+    release();
+    await recoveredRuntime?.dispose();
+    await recoveredStore?.flush();
+    await f.cleanup();
+    await rm(recovery, { recursive: true, force: true });
+  }
+});
+
 test("conflicto humano rechaza el lote obsoleto y retry relee el documento", async () => {
   const f = await fixture();
   const original = f.runner.reply;
@@ -430,7 +640,7 @@ test("stop cancela trabajadores y pendientes; corrección conserva identidad y c
     assert.equal(next.generation, 1);
     assert.deepEqual(
       end.participants.map((p) => [p.id, p.name, p.color]),
-      s.participants.map((p) => [p.id, p.name, p.color]),
+      stopped.participants.map((p) => [p.id, p.name, p.color]),
     );
     await assert.rejects(f.runtime.resume(s.id, 0), /cambió/);
   } finally {
@@ -445,7 +655,7 @@ test("reinicio conserva checkpoint e identidades y exige reanudación explícita
       objective: "Persistencia",
       target: f.target,
     });
-    await f.runtime.settled(s.id);
+    const completed = await f.runtime.settled(s.id);
     const records = await f.storage.load();
     records[0].state.phase = "working";
     records[0].state.round = 1;
@@ -463,7 +673,7 @@ test("reinicio conserva checkpoint e identidades y exige reanudación explícita
     assert.equal(restarted.status(s.id).phase, "interrupted");
     assert.deepEqual(
       restarted.status(s.id).participants.map((p) => p.id),
-      s.participants.map((p) => p.id),
+      completed.participants.map((p) => p.id),
     );
     await restarted.resume(s.id, 0);
     assert.equal((await restarted.settled(s.id)).phase, "completed");

@@ -605,7 +605,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
   return async function handle(ws: WebSocket, msg: EditorMessage) {
     switch (msg.type) {
       case "team:request": {
-        const methods:Record<string,string>={launch:"teamLaunch",status:"teamStatus",correct:"teamCorrect",stop:"teamStop",resume:"teamResume",revert:"teamRevert"};
+        const methods:Record<string,string>={launch:"teamLaunch",status:"teamStatus",correct:"teamCorrect",stop:"teamStop",resume:"teamResume",revert:"teamRevert",archive:"teamArchive"};
         try {
           const method=Object.hasOwn(methods,msg.action)?methods[msg.action]:undefined;if(!method||!teams?.[method])throw new Error("Acción de equipo no disponible.");
           const spec=msg.spec && typeof msg.spec==="object"?msg.spec as Record<string,unknown>:{};

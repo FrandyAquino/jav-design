@@ -412,10 +412,10 @@ export class AgentRunner extends EventEmitter {
   }
 
   /** Turno gestionado exclusivamente por el coordinador. Sin sesión anterior ni escritura directa. */
-  async sendTeam(input: {teamId:string; participantId:string; name:string; target:{docId:string;pageId:string;frameId:string}; provider:AgentProvider; model?:string; prompt:string; budgetUsd?:number}): Promise<ChatThread> {
+  async sendTeam(input: {teamId:string; participantId:string; name:string; target:{docId:string;pageId:string;frameId:string}; provider:AgentProvider; model?:string; effort?:string; prompt:string; budgetUsd?:number}): Promise<ChatThread> {
     assertPromptSize(input.prompt);
     assertInstalled(this.bins, input.provider);
-    const settings = this.resolveApiModel(input.provider, parseSettings(input.provider, {model:input.model, budgetUsd:input.budgetUsd, plan:false, permissions:{level:"read",export:false,remoteImages:false}}));
+    const settings = this.resolveApiModel(input.provider, parseSettings(input.provider, {model:input.model, effort:input.effort, budgetUsd:input.budgetUsd, plan:false, permissions:{level:"read",export:false,remoteImages:false}}));
     const thread=blankThread(this.newThreadId(),input.provider,settings.model,input.prompt,input.name,{settings});
     thread.team={id:input.teamId,participantId:input.participantId,target:input.target};
     this.editorContexts.set(thread,{docId:input.target.docId,pageId:input.target.pageId,selection:[input.target.frameId]});
