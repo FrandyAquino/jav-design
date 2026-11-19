@@ -814,7 +814,7 @@ try {
       `Trabajador ${id} no comunicó mediante el canal estructurado`,
     );
   const coordinatorIds = new Set(
-    final.participants.filter((p) => p.role === "coordinator").map((p) => p.id),
+    launched!.participants.filter((p) => p.role === "coordinator").map((p) => p.id),
   );
   for (const id of new Set(
     overlap.flatMap((pair) => [pair.a.participantId, pair.b.participantId]),
@@ -931,10 +931,10 @@ try {
     await until(
       () =>
         browser!.evaluate<boolean>(
-          `!document.querySelector('[data-team-presence]')`,
+          `(()=>{const text=document.querySelector('[data-team-presence]')?.textContent??'';return ${JSON.stringify(final.participants.map(p=>p.name))}.every(name=>!text.includes(name+' ·'));})()`,
         ),
       5000,
-      "presencia retirada tras terminar",
+      "participantes del equipo retirados tras terminar, sin borrar presencia externa",
     );
   } else {
     const reverted = await json<{ state: TeamState; conflicts: unknown[] }>(

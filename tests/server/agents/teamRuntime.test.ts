@@ -556,6 +556,37 @@ test("recupera un estado realmente persistido durante trabajo parcial sin repeti
   }
 });
 
+test("la guarda de orden relativo sobrevive al reinicio del checkpoint", async () => {
+  const f = await fixture();
+  const original = f.runner.reply;
+  let restarted: TeamRuntime | undefined;
+  f.runner.reply = (prompt, thread) => {
+    if (prompt.includes("Actúas como coordinador.")) return Promise.resolve({ tasks: [task("a", "f")], decisions: [] });
+    if (prompt.includes("Ejecuta la tarea")) return Promise.resolve({ status: "result", summary: "Reordenado", evidence: ["Texto integrado"], ops: [{ op: "move", id: "b", parent: "f", index: 2 }] });
+    return original(prompt, thread);
+  };
+  try {
+    await f.rpc.batch({ docId: f.target.docId, ops: [
+      { op: "insert", parent: "f", node: { id: "c", type: "rect" } },
+      { op: "insert", parent: "f", node: { id: "d", type: "rect" } },
+    ] });
+    const launched = await f.runtime.launch({ objective: "Reordenar sección", target: f.target });
+    const completed = await f.runtime.settled(launched.id);
+    assert.equal(completed.phase, "completed");
+    const saved = (await f.storage.load())[0];
+    assert.deepEqual(saved.checkpoint.orders?.get("node:f"), ["a", "c", "b", "d"]);
+    restarted = new TeamRuntime({ store: f.store, runner: f.runner, exclusive: f.exclusive, batch: f.rpc.batch, storage: f.storage });
+    await restarted.init();
+    await f.rpc.batch({ docId: f.target.docId, agent: "Tú", ops: [
+      { op: "move", id: "d", parent: "f", index: 0 },
+      { op: "move", id: "a", parent: "f", index: 3 },
+    ] });
+    const reverted = await restarted.revert(launched.id, completed.generation);
+    assert.ok(reverted.conflicts.length > 0);
+    assert.deepEqual(locate(await f.store.get(f.target.docId), "f")!.node.children!.map(node => node.id), ["d", "c", "b", "a"]);
+  } finally { await restarted?.dispose(); await f.cleanup(); }
+});
+
 test("conflicto humano rechaza el lote obsoleto y retry relee el documento", async () => {
   const f = await fixture();
   const original = f.runner.reply;
