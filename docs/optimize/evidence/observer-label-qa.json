@@ -1,0 +1,105 @@
+{
+  "dist": "/Users/frandyaquino/jav-design/dist",
+  "checks": [
+    {
+      "name": "initial and lazy table",
+      "labels": 3,
+      "maxError": 0.0003759765624948841
+    },
+    {
+      "name": "pan",
+      "labels": 3,
+      "maxError": 0.0003759765624948841
+    },
+    {
+      "name": "fractional zoom",
+      "labels": 3,
+      "maxError": 0.00010327148436317657
+    },
+    {
+      "name": "document root edit",
+      "labels": 3,
+      "maxError": 0.0004809570312431788
+    },
+    {
+      "name": "responsive width",
+      "labels": 3,
+      "maxError": 0.0004809570312431788
+    },
+    {
+      "name": "viewport resize",
+      "labels": 3,
+      "maxError": 0.0004809570312431788
+    },
+    {
+      "name": "font event",
+      "labels": 3,
+      "maxError": 0.0004809570312431788
+    },
+    {
+      "name": "load event",
+      "labels": 3,
+      "maxError": 0.0004809570312431788
+    },
+    {
+      "name": "scroll event",
+      "labels": 3,
+      "maxError": 0.0004809570312431788
+    },
+    {
+      "name": "non-camera world style",
+      "labels": 3,
+      "maxError": 0.0004809570312431788
+    },
+    {
+      "name": "world margin",
+      "labels": 3,
+      "maxError": 0.0004809570312431788
+    },
+    {
+      "name": "world margin then zoom",
+      "labels": 2,
+      "maxError": 0.0004851074218663598
+    },
+    {
+      "name": "world margin exact camera",
+      "labels": 3,
+      "maxError": 0.000039550781252728484
+    },
+    {
+      "name": "world margin exact zoom",
+      "labels": 3,
+      "maxError": 0.00007910156250545697
+    },
+    {
+      "name": "large fractional camera",
+      "labels": 1,
+      "maxError": 0
+    },
+    {
+      "name": "large fractional pan",
+      "labels": 1,
+      "maxError": 0
+    },
+    {
+      "name": "document switch",
+      "labels": 1,
+      "maxError": 0.000374511718746362
+    },
+    {
+      "name": "edit after document switch",
+      "labels": 1,
+      "maxError": 0.000374511718746362
+    },
+    {
+      "name": "keyed world page switch",
+      "labels": 1,
+      "maxError": 0
+    },
+    {
+      "name": "edit and scroll after page switch",
+      "labels": 1,
+      "maxError": 0
+    }
+  ]
+}

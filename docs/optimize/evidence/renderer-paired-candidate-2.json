@@ -1,0 +1,453 @@
+{
+  "env": {
+    "label": "renderer-paired-candidate-2",
+    "gitSha": "05ba2e0be933eb527ec315dad5870fe879455e70",
+    "gitStatus": [
+      "M src/core/library/catalog.ts",
+      " M src/core/library/kits.ts",
+      " M src/core/library/styles/variables.ts",
+      " M src/core/library/variableMerge.ts",
+      " M src/core/model/clone.ts",
+      " M src/core/operations/ops.ts",
+      " M src/editor/app/App.tsx",
+      " M src/editor/app/TopBar.tsx",
+      " M src/editor/features/agent/MessageText.tsx",
+      " M src/editor/features/canvas/Canvas.tsx",
+      " M src/editor/features/canvas/Overlay.tsx",
+      " M src/editor/features/canvas/canvasPointerMove.ts",
+      " M src/editor/features/canvas/libraryDrop.ts",
+      " M src/editor/features/canvas/useRootCulling.ts",
+      " M src/editor/features/documents/NewDocument.tsx",
+      " M src/editor/features/layers/LayersPanel.tsx",
+      " M src/editor/features/layers/layerTreeModel.ts",
+      " M src/editor/features/libraries/IconGrid.tsx",
+      " M src/editor/features/libraries/insert.ts",
+      " M tests/core/model/clone.test.ts",
+      " M tests/core/model/interactiveStates.test.ts",
+      "?? .context/",
+      "?? assets/",
+      "?? docs/optimize/",
+      "?? documents/.attachments/",
+      "?? scripts/benchmark-canvas-perf.ts",
+      "?? scripts/benchmark-core-perf.ts",
+      "?? scripts/benchmark-editor-perf.ts",
+      "?? scripts/check-loading-perf.ts",
+      "?? src/core/library/catalogLayout.ts",
+      "?? src/core/library/kitThemes.ts",
+      "?? src/editor/features/agent/layerNameSelector.ts",
+      "?? src/editor/features/documents/NewDocumentForm.tsx",
+      "?? tests/editor/features/agent/editor-perf.test.ts",
+      "?? tests/editor/features/canvas/canvas-perf.test.ts",
+      "?? tests/editor/features/layers/editor-perf.test.ts"
+    ],
+    "diffHash": "ddbb93536d5fa28687504e21a6a214b88752ed371a52cab6cc75a5ff0f52d7a1",
+    "distDir": "/Users/frandyaquino/jav-design/dist",
+    "distHash": "daca7c180cdad1beb835cb9f8228be93fe55da3ef2601842d4b38e2ba0fb782d",
+    "chromePath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "chromeVersion": "Google Chrome 157.0.8103.79",
+    "node": "v24.22.2",
+    "platform": "darwin-arm64",
+    "virtualize": "on",
+    "runs": 1,
+    "seed": 388823,
+    "date": "2026-11-20T16:29:36.764Z"
+  },
+  "workloads": [
+    {
+      "size": 10000,
+      "nodes": 10173,
+      "panEvents": 30,
+      "fixtureHash": "4f21466891dc416485e619965a5b61a68a47346490f67f300edb22fb97e558c7",
+      "summary": {
+        "loadMs": {
+          "median": 459.1999999284744,
+          "min": 459.1999999284744,
+          "max": 459.1999999284744,
+          "n": 1
+        },
+        "settledMs": {
+          "median": 649.8999999761581,
+          "min": 649.8999999761581,
+          "max": 649.8999999761581,
+          "n": 1
+        },
+        "dom.elements": {
+          "median": 15383,
+          "min": 15383,
+          "max": 15383,
+          "n": 1
+        },
+        "dom.canvasNodes": {
+          "median": 10849,
+          "min": 10849,
+          "max": 10849,
+          "n": 1
+        },
+        "dom.layerRows": {
+          "median": 32,
+          "min": 32,
+          "max": 32,
+          "n": 1
+        },
+        "dom.heapMB": {
+          "median": 113.14434814453125,
+          "min": 113.14434814453125,
+          "max": 113.14434814453125,
+          "n": 1
+        },
+        "idle.taskMs": {
+          "median": 0.38599999999999746,
+          "min": 0.38599999999999746,
+          "max": 0.38599999999999746,
+          "n": 1
+        },
+        "idle.rectReads": {
+          "median": 0,
+          "min": 0,
+          "max": 0,
+          "n": 1
+        },
+        "pan.taskMs": {
+          "median": 795.1229999999999,
+          "min": 795.1229999999999,
+          "max": 795.1229999999999,
+          "n": 1
+        },
+        "pan.wallMs": {
+          "median": 783,
+          "min": 783,
+          "max": 783,
+          "n": 1
+        },
+        "pan.rectReads": {
+          "median": 30180,
+          "min": 30180,
+          "max": 30180,
+          "n": 1
+        },
+        "pan.longestTask": {
+          "median": 0,
+          "min": 0,
+          "max": 0,
+          "n": 1
+        },
+        "pan.heapMB": {
+          "median": 70.14095306396484,
+          "min": 70.14095306396484,
+          "max": 70.14095306396484,
+          "n": 1
+        },
+        "afterPan.canvasNodes": {
+          "median": 10849,
+          "min": 10849,
+          "max": 10849,
+          "n": 1
+        },
+        "zoomedDom.zoomPercent": {
+          "median": 110,
+          "min": 110,
+          "max": 110,
+          "n": 1
+        },
+        "zoomedDom.elements": {
+          "median": 5021,
+          "min": 5021,
+          "max": 5021,
+          "n": 1
+        },
+        "zoomedDom.canvasRoots": {
+          "median": 262,
+          "min": 262,
+          "max": 262,
+          "n": 1
+        },
+        "zoomedPan.taskMs": {
+          "median": 132.47799999999987,
+          "min": 132.47799999999987,
+          "max": 132.47799999999987,
+          "n": 1
+        },
+        "zoomedPan.wallMs": {
+          "median": 513,
+          "min": 513,
+          "max": 513,
+          "n": 1
+        },
+        "zoomedPan.rectReads": {
+          "median": 7572,
+          "min": 7572,
+          "max": 7572,
+          "n": 1
+        },
+        "zoomedPan.longestTask": {
+          "median": 0,
+          "min": 0,
+          "max": 0,
+          "n": 1
+        },
+        "zoomedPan.heapMB": {
+          "median": 84.93183135986328,
+          "min": 84.93183135986328,
+          "max": 84.93183135986328,
+          "n": 1
+        },
+        "afterZoomedPan.canvasRoots": {
+          "median": 239,
+          "min": 239,
+          "max": 239,
+          "n": 1
+        },
+        "afterZoomedPan.elements": {
+          "median": 4741,
+          "min": 4741,
+          "max": 4741,
+          "n": 1
+        },
+        "layersScroll.taskMs": {
+          "median": 204.337,
+          "min": 204.337,
+          "max": 204.337,
+          "n": 1
+        },
+        "layersScroll.wallMs": {
+          "median": 683,
+          "min": 683,
+          "max": 683,
+          "n": 1
+        },
+        "layersScroll.longestTask": {
+          "median": 0,
+          "min": 0,
+          "max": 0,
+          "n": 1
+        },
+        "layersFilter.taskMs": {
+          "median": 5.351999999999801,
+          "min": 5.351999999999801,
+          "max": 5.351999999999801,
+          "n": 1
+        },
+        "layersFilter.wallMs": {
+          "median": 28,
+          "min": 28,
+          "max": 28,
+          "n": 1
+        },
+        "layersClear.taskMs": {
+          "median": 7.735999999999965,
+          "min": 7.735999999999965,
+          "max": 7.735999999999965,
+          "n": 1
+        },
+        "layersClear.wallMs": {
+          "median": 30,
+          "min": 30,
+          "max": 30,
+          "n": 1
+        },
+        "exports.nodePng.ms": {
+          "median": 33,
+          "min": 33,
+          "max": 33,
+          "n": 1
+        },
+        "exports.farNodePng.ms": {
+          "median": 22,
+          "min": 22,
+          "max": 22,
+          "n": 1
+        },
+        "exports.farContextPng.ms": {
+          "median": 70,
+          "min": 70,
+          "max": 70,
+          "n": 1
+        },
+        "exports.nodeJpeg.ms": {
+          "median": 22,
+          "min": 22,
+          "max": 22,
+          "n": 1
+        },
+        "exports.nodeWebp.ms": {
+          "median": 13,
+          "min": 13,
+          "max": 13,
+          "n": 1
+        },
+        "exports.nodePdf.ms": {
+          "median": 14,
+          "min": 14,
+          "max": 14,
+          "n": 1
+        },
+        "exports.pagePng.ms": {
+          "median": null,
+          "min": null,
+          "max": null,
+          "n": 0
+        }
+      },
+      "samples": [
+        {
+          "loadMs": 459.1999999284744,
+          "settledMs": 649.8999999761581,
+          "dom": {
+            "elements": 15383,
+            "canvasNodes": 10849,
+            "canvasRoots": 1001,
+            "layerRows": 32,
+            "nodesMetric": 36342,
+            "heapMB": 113.14434814453125
+          },
+          "idle": {
+            "rectReads": 0,
+            "frames": 0,
+            "longTasks": 0,
+            "longestTask": 0,
+            "wallMs": 2002,
+            "taskMs": 0.38599999999999746,
+            "layoutMs": 0,
+            "styleMs": 0,
+            "heapMB": 113.14642715454102
+          },
+          "pan": {
+            "rectReads": 30180,
+            "frames": 182,
+            "longTasks": 0,
+            "longestTask": 0,
+            "wallMs": 783,
+            "taskMs": 795.1229999999999,
+            "layoutMs": 21.563,
+            "styleMs": 212.65800000000002,
+            "heapMB": 70.14095306396484
+          },
+          "afterPan": {
+            "elements": 15133,
+            "canvasNodes": 10849,
+            "canvasRoots": 1001,
+            "layerRows": 32
+          },
+          "zoomedDom": {
+            "elements": 5021,
+            "canvasNodes": 2874,
+            "canvasRoots": 262,
+            "layerRows": 32,
+            "zoomPercent": 110
+          },
+          "zoomedPan": {
+            "rectReads": 7572,
+            "frames": 182,
+            "longTasks": 0,
+            "longestTask": 0,
+            "wallMs": 513,
+            "taskMs": 132.47799999999987,
+            "layoutMs": 4.3279999999999985,
+            "styleMs": 9.165999999999952,
+            "heapMB": 84.93183135986328
+          },
+          "afterZoomedPan": {
+            "elements": 4741,
+            "canvasNodes": 2620,
+            "canvasRoots": 239,
+            "layerRows": 32
+          },
+          "layersScroll": {
+            "rectReads": 0,
+            "frames": 41,
+            "longTasks": 0,
+            "longestTask": 0,
+            "wallMs": 683,
+            "taskMs": 204.337,
+            "layoutMs": 21.66499999999999,
+            "styleMs": 54.430000000000035,
+            "heapMB": 86.87821197509766,
+            "result": {
+              "scrollHeight": 242352,
+              "peakRows": 44
+            }
+          },
+          "layersFilter": {
+            "rectReads": 0,
+            "frames": 2,
+            "longTasks": 0,
+            "longestTask": 0,
+            "wallMs": 28,
+            "taskMs": 5.351999999999801,
+            "layoutMs": 0.3220000000000167,
+            "styleMs": 0.5149999999999877,
+            "heapMB": 89.14470291137695,
+            "result": {
+              "rows": 2,
+              "status": "1 de 10173 capas"
+            }
+          },
+          "layersClear": {
+            "rectReads": 0,
+            "frames": 2,
+            "longTasks": 0,
+            "longestTask": 0,
+            "wallMs": 30,
+            "taskMs": 7.735999999999965,
+            "layoutMs": 0.7669999999999899,
+            "styleMs": 1.344999999999985,
+            "heapMB": 91.71213912963867,
+            "result": {
+              "rows": 32,
+              "status": ""
+            }
+          },
+          "exports": {
+            "nodePng": {
+              "ms": 33,
+              "width": 200,
+              "height": 200,
+              "bytes": 7144
+            },
+            "farNodePng": {
+              "ms": 22,
+              "width": 200,
+              "height": 200,
+              "bytes": 7088
+            },
+            "farContextPng": {
+              "ms": 70,
+              "width": 600,
+              "height": 600,
+              "bytes": 70424
+            },
+            "nodeJpeg": {
+              "ms": 22,
+              "width": 200,
+              "height": 200,
+              "bytes": 5352
+            },
+            "nodeWebp": {
+              "ms": 13,
+              "width": 200,
+              "height": 200,
+              "bytes": 4436
+            },
+            "nodePdf": {
+              "ms": 14,
+              "width": 200,
+              "height": 200,
+              "bytes": 6268
+            },
+            "pagePng": {
+              "skipped": "workload > --page-export-max 0"
+            }
+          },
+          "afterExport": {
+            "elements": 4745,
+            "canvasNodes": 2620,
+            "canvasRoots": 239,
+            "layerRows": 32
+          },
+          "errors": [],
+          "console": []
+        }
+      ]
+    }
+  ]
+}

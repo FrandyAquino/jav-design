@@ -14,6 +14,16 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ---
 
+## Rendimiento transversal · 2026-11-20
+
+- [x] Diferir kits del arranque y reducir trabajo en lotes, proyección responsive, capas y selectores del chat (44ec3f0). [Mediciones, validación y límites](docs/optimize/app-performance-report.md).
+- [x] Reconectar observadores al reemplazar el mundo de una página; detectar tablas diferidas y limpiar listeners anteriores (44ec3f0).
+- [ ] Perfilar las suscripciones completas de NodeView durante ediciones antes de separar recursos visuales y dependencias de instancias.
+- [ ] Reducir el coste CPU del pan con muchas raíces: la caché de etiquetas ensayada se descartó por resultados inconsistentes.
+- [ ] Medir frames únicos con miles de descendientes; el culling actual solo opera por raíces.
+
+---
+
 ## Ya hecho (referencia)
 
 - [x] Frames, rect, elipse, texto, imagen, icono, instancias; auto layout (dirección, gap, padding, align, justify, wrap).

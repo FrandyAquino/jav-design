@@ -1,0 +1,55 @@
+{
+  "width": 1600,
+  "height": 1000,
+  "states": [
+    {
+      "state": "responsive-editor",
+      "about": "Configure/edit/inheritance/reset/resize/undo and concurrent draft, WS batch and zero preview ops",
+      "file": ".factory/shots/app-performance-delivery/responsive-editor.png",
+      "note": "UI real + WS; preview is ephemeral. No manual Preview or native acceptance."
+    },
+    {
+      "state": "layers-keyboard",
+      "about": "Árbol de capas con foco de teclado: ↓ ↓ y → para desplegar (sin blur)",
+      "file": ".factory/shots/app-performance-delivery/layers-keyboard.png"
+    },
+    {
+      "state": "s6-layers-search",
+      "about": "Sprint 6 · Capas: «titulo»/«TÍTULO »/«nandu» encuentran «Título…»/«Ñandú» sin distinguir acentos ni mayúsculas; ancestros como contexto (data-layer-context), ramas plegadas se ven abiertas, contador en role=status",
+      "file": ".factory/shots/app-performance-delivery/s6-layers-search.png",
+      "note": "fixture 23 capas"
+    },
+    {
+      "state": "agent-markdown",
+      "about": "Conversación «Formato del chat»: párrafo + viñetas reales, encabezado, numerada desde 3, hallazgos del Crítico con insignias",
+      "file": ".factory/shots/app-performance-delivery/agent-markdown.png"
+    },
+    {
+      "state": "libraries",
+      "about": "Pestaña Librerías con el documento inicial: componentes con miniatura, kits e iconos",
+      "file": ".factory/shots/app-performance-delivery/libraries.png"
+    },
+    {
+      "state": "libraries-icons",
+      "about": "Librerías con la búsqueda «arrow» y la sección Iconos visible",
+      "file": ".factory/shots/app-performance-delivery/libraries-icons.png"
+    },
+    {
+      "state": "s6-regression-new",
+      "about": "Sprint 6 · Regresión: «Nuevo documento» (botón y paleta ⌘K) abre el selector con nombre y 4 plantillas; Esc lo cierra sin crear nada",
+      "file": ".factory/shots/app-performance-delivery/s6-regression-new.png"
+    },
+    {
+      "state": "libraries-empty",
+      "about": "Librerías en un documento nuevo sin componentes: estado vacío con «Añadir el kit Jav» (crea un documento en el servidor aislado)",
+      "file": ".factory/shots/app-performance-delivery/libraries-empty.png"
+    },
+    {
+      "state": "disconnected",
+      "about": "Servidor caído: banda «Sin conexión»",
+      "file": ".factory/shots/app-performance-delivery/disconnected.png"
+    }
+  ],
+  "errors": [],
+  "failures": []
+}
