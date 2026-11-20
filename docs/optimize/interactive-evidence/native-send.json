@@ -1,0 +1,48 @@
+{
+  "runtime": {
+    "kind": "electron",
+    "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+    "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+    "packaged": true,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "binaryArchitectures": [
+      "arm64"
+    ],
+    "viewport": {
+      "width": 1440,
+      "height": 865,
+      "devicePixelRatio": 2
+    },
+    "processIds": {
+      "app": 47825,
+      "server": 47880
+    }
+  },
+  "checks": [
+    "payload de env\u00edo conserva proveedor, skill y PNG manual",
+    "ack conserva el borrador independiente B",
+    "recibo por ref y delta liberan borrador, skill y bandeja",
+    "error tard\u00edo tras ack no restaura un env\u00edo confirmado",
+    "borrador B sigue separado antes del rechazo",
+    "rechazo de A no contamina B",
+    "rechazo restaura prompt, skill e imagen en A",
+    "reintento conserva id de adjunto y crea un ref nuevo",
+    "ack del reintento mantiene compositor vac\u00edo",
+    "historial conserva las tres entradas autoritativas sin duplicar el rechazo",
+    "un hilo nuevo ajeno con el mismo texto no confirma el env\u00edo pendiente",
+    "snapshot anterior a started confirma solo al llegar el ref correcto",
+    "started anterior al snapshot conserva su confirmaci\u00f3n",
+    "todos los env\u00edos mantienen el borrador independiente B",
+    "el servidor real no recibi\u00f3 ning\u00fan encargo"
+  ],
+  "providerExecution": false,
+  "manualUploads": 3,
+  "capturedSends": 6,
+  "attachmentIds": [
+    "2d373cb511845f412e62483346c4cd88",
+    "c83d9be44bfdca095dcde95c8cadcf50",
+    "8edb5fd005afea18718abee637b138ab"
+  ]
+}

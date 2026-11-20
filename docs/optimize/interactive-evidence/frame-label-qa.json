@@ -1,0 +1,972 @@
+{
+  "baseline": "/Users/frandyaquino/jav-design/.context/performance-round2/baseline-dist",
+  "candidate": "/Users/frandyaquino/jav-design/dist",
+  "states": {
+    "baseline": [
+      {
+        "name": "initial",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 60,
+            "y": 40,
+            "w": 144,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 354.828125,
+            "y": 124.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 620,
+            "y": 88,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -132,
+            "y": 280,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 140,
+            "y": 416,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "label-click",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 60,
+            "y": 40,
+            "w": 144,
+            "h": 20,
+            "color": "rgb(106, 163, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 354.828125,
+            "y": 124.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 620,
+            "y": 88,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -132,
+            "y": 280,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 140,
+            "y": 416,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "multi-selected",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 60,
+            "y": 40,
+            "w": 144,
+            "h": 20,
+            "color": "rgb(236, 235, 243)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 354.828125,
+            "y": 124.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 620,
+            "y": 88,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -132,
+            "y": 280,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 140,
+            "y": 416,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "interact",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 60,
+            "y": 40,
+            "w": 144,
+            "h": 20,
+            "color": "rgb(236, 235, 243)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 354.828125,
+            "y": 124.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 620,
+            "y": 88,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -132,
+            "y": 280,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 140,
+            "y": 416,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "pan-clamped",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": -10,
+            "y": 4,
+            "w": 144,
+            "h": 16,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 284.828125,
+            "y": 14.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 550,
+            "y": 4,
+            "w": 60,
+            "h": 16,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -202,
+            "y": 170,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 70,
+            "y": 306,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "rulers-clamped",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": -10,
+            "y": 24,
+            "w": 144,
+            "h": 16,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 284.828125,
+            "y": 24,
+            "w": 178.3125,
+            "h": 16,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 550,
+            "y": -22,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -202,
+            "y": 170,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 70,
+            "y": 306,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "zoom",
+        "labels": [
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": -325.359375,
+            "y": 224.890625,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "right-edge",
+        "labels": [
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": -325.359375,
+            "y": 224.890625,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "light-background",
+        "labels": [
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": -325.359375,
+            "y": 224.890625,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgba(20, 19, 26, 0.62)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "responsive",
+        "labels": [
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": -325.359375,
+            "y": 224.890625,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(106, 163, 255)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "large-origin",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 99.875,
+            "y": 120,
+            "w": 180,
+            "h": 20,
+            "color": "rgba(20, 19, 26, 0.62)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "fractional-pan",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 100.125,
+            "y": 120,
+            "w": 180,
+            "h": 20,
+            "color": "rgba(20, 19, 26, 0.62)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      }
+    ],
+    "candidate": [
+      {
+        "name": "initial",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 60,
+            "y": 40,
+            "w": 144,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 354.828125,
+            "y": 124.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 620,
+            "y": 88,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -132,
+            "y": 280,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 140,
+            "y": 416,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "label-click",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 60,
+            "y": 40,
+            "w": 144,
+            "h": 20,
+            "color": "rgb(106, 163, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 354.828125,
+            "y": 124.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 620,
+            "y": 88,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -132,
+            "y": 280,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 140,
+            "y": 416,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "multi-selected",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 60,
+            "y": 40,
+            "w": 144,
+            "h": 20,
+            "color": "rgb(236, 235, 243)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 354.828125,
+            "y": 124.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 620,
+            "y": 88,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -132,
+            "y": 280,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 140,
+            "y": 416,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "interact",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 60,
+            "y": 40,
+            "w": 144,
+            "h": 20,
+            "color": "rgb(236, 235, 243)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 354.828125,
+            "y": 124.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 620,
+            "y": 88,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -132,
+            "y": 280,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 140,
+            "y": 416,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "pan-clamped",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": -10,
+            "y": 4,
+            "w": 144,
+            "h": 16,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 284.828125,
+            "y": 14.9375,
+            "w": 178.3125,
+            "h": 20,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 550,
+            "y": 4,
+            "w": 60,
+            "h": 16,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -202,
+            "y": 170,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 70,
+            "y": 306,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "rulers-clamped",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": -10,
+            "y": 24,
+            "w": 144,
+            "h": 16,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "b",
+            "text": "Componente rotado con nombre largo",
+            "x": 284.828125,
+            "y": 24,
+            "w": 178.3125,
+            "h": 16,
+            "color": "rgb(185, 140, 255)",
+            "font": "11px"
+          },
+          {
+            "id": "edge",
+            "text": "Etiqueta larga junto al borde derecho",
+            "x": 550,
+            "y": -22,
+            "w": 60,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "negative",
+            "text": "Frame negativo",
+            "x": -202,
+            "y": 170,
+            "w": 81.21875,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          },
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": 70,
+            "y": 306,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "zoom",
+        "labels": [
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": -325.3700256347656,
+            "y": 224.885009765625,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "right-edge",
+        "labels": [
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": -325.3700256347656,
+            "y": 224.885009765625,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(168, 166, 184)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "light-background",
+        "labels": [
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": -325.3700256347656,
+            "y": 224.885009765625,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgba(20, 19, 26, 0.62)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "responsive",
+        "labels": [
+          {
+            "id": "responsive",
+            "text": "Responsive",
+            "x": -325.3700256347656,
+            "y": 224.885009765625,
+            "w": 60.703125,
+            "h": 20,
+            "color": "rgb(106, 163, 255)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "large-origin",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 99.875,
+            "y": 120,
+            "w": 180,
+            "h": 20,
+            "color": "rgba(20, 19, 26, 0.62)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      },
+      {
+        "name": "fractional-pan",
+        "labels": [
+          {
+            "id": "a",
+            "text": "Nombre largo de frame para conservar su truncado e interacci\u00f3n",
+            "x": 100.125,
+            "y": 120,
+            "w": 180,
+            "h": 20,
+            "color": "rgba(20, 19, 26, 0.62)",
+            "font": "11px"
+          }
+        ],
+        "width": 860,
+        "height": 769
+      }
+    ]
+  },
+  "pixels": [
+    {
+      "name": "initial",
+      "different": 12,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "label-click",
+      "different": 4,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "multi-selected",
+      "different": 0,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "interact",
+      "different": 0,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "pan-clamped",
+      "different": 0,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "rulers-clamped",
+      "different": 44,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "zoom",
+      "different": 5,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "right-edge",
+      "different": 5,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "light-background",
+      "different": 26,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "responsive",
+      "different": 7,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "large-origin",
+      "different": 410,
+      "labelDifferent": 0,
+      "total": 661340
+    },
+    {
+      "name": "fractional-pan",
+      "different": 7,
+      "labelDifferent": 0,
+      "total": 661340
+    }
+  ]
+}

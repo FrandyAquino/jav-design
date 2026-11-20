@@ -18,9 +18,18 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 - [x] Diferir kits del arranque y reducir trabajo en lotes, proyección responsive, capas y selectores del chat (44ec3f0). [Mediciones, validación y límites](docs/optimize/app-performance-report.md).
 - [x] Reconectar observadores al reemplazar el mundo de una página; detectar tablas diferidas y limpiar listeners anteriores (44ec3f0).
-- [ ] Perfilar las suscripciones completas de NodeView durante ediciones antes de separar recursos visuales y dependencias de instancias.
-- [ ] Reducir el coste CPU del pan con muchas raíces: la caché de etiquetas ensayada se descartó por resultados inconsistentes.
-- [ ] Medir frames únicos con miles de descendientes; el culling actual solo opera por raíces.
+- [x] Perfilar y aislar suscripciones completas de NodeView, recursos visuales y dependencias de instancias (5352dfd).
+- [x] Reducir el pan con muchas raíces mediante traslación compartida y memoización de etiquetas, conservando medidas DOM; la caché geométrica anterior sigue descartada (5352dfd).
+- [x] Medir frames de 10.000 descendientes y una mezcla sintética de 14.771 nodos/425 componentes/496 instancias; conservar hijos y eliminar trabajo ajeno (5352dfd). El culling sigue por raíces.
+
+---
+
+## Rendimiento interactivo, chat y agentes · ampliación
+
+- [x] Sincronización incremental revisada y recuperable, colas/planes completos y controles de presupuesto por evento (717fce5).
+- [x] Conversaciones/compositor/presencia estables durante streaming; confirmación por recibo y restauración de envíos rechazados (5352dfd).
+- [x] Paletas lineales, reutilización tipográfica por dependencias y menos trabajo de minimapa/canvas (5352dfd).
+- [x] Validación en navegador y Electron macOS arm64 empaquetado, Codex real y dos trabajadores solapados; 4.250 pruebas y regresiones UI. [Resultados y límites](docs/optimize/interactive-performance-report.md).
 
 ---
 

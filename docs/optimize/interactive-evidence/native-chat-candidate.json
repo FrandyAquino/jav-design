@@ -1,0 +1,449 @@
+{
+  "dist": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+  "runtimes": [
+    {
+      "kind": "electron",
+      "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+      "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+      "packaged": true,
+      "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+      "platform": "darwin",
+      "arch": "arm64",
+      "binaryArchitectures": [
+        "arm64"
+      ],
+      "viewport": {
+        "width": 1440,
+        "height": 865,
+        "devicePixelRatio": 2
+      },
+      "processIds": {
+        "app": 43637,
+        "server": 43709
+      }
+    },
+    {
+      "kind": "electron",
+      "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+      "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+      "packaged": true,
+      "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+      "platform": "darwin",
+      "arch": "arm64",
+      "binaryArchitectures": [
+        "arm64"
+      ],
+      "viewport": {
+        "width": 1440,
+        "height": 866,
+        "devicePixelRatio": 2
+      },
+      "processIds": {
+        "app": 44478,
+        "server": 44535
+      }
+    },
+    {
+      "kind": "electron",
+      "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+      "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+      "packaged": true,
+      "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+      "platform": "darwin",
+      "arch": "arm64",
+      "binaryArchitectures": [
+        "arm64"
+      ],
+      "viewport": {
+        "width": 1440,
+        "height": 866,
+        "devicePixelRatio": 2
+      },
+      "processIds": {
+        "app": 45048,
+        "server": 45107
+      }
+    }
+  ],
+  "canvasNodes": 10000,
+  "itemsPerThread": 400,
+  "textRepeats": 8,
+  "threads": 6,
+  "eventsPerCase": 60,
+  "runs": 3,
+  "mode": "synthetic full snapshots injected into connected client message handler; no server publication or provider execution",
+  "samples": [
+    {
+      "background": {
+        "taskMs": 220.36299999999997,
+        "scriptMs": 81.484,
+        "layoutMs": 0,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 0,
+        "domNodes": 10209
+      },
+      "active": {
+        "taskMs": 489.248,
+        "scriptMs": 88.506,
+        "layoutMs": 15.745999999999997,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 60,
+        "domNodes": 10209
+      },
+      "six-agents": {
+        "taskMs": 237.85299999999987,
+        "scriptMs": 69.60499999999998,
+        "layoutMs": 3.837000000000007,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 10,
+        "domNodes": 10209
+      },
+      "typing": {
+        "taskMs": 437.4999999999998,
+        "layoutMs": 47.90100000000001,
+        "inputCharacters": 12170,
+        "latencyMs": [
+          6.600000023841858,
+          9.899999976158142,
+          9.800000071525574,
+          10.100000023841858,
+          9.100000023841858,
+          8.299999952316284,
+          7.800000071525574,
+          9.299999952316284,
+          7.600000023841858,
+          7.699999928474426,
+          7.700000047683716,
+          8.299999952316284,
+          8.200000047683716,
+          8.299999952316284,
+          8.299999952316284,
+          8.300000071525574,
+          8.299999952316284,
+          8.399999976158142,
+          8.100000023841858,
+          8.600000023841858,
+          8,
+          8.799999952316284,
+          8.200000047683716,
+          8.299999952316284,
+          8.400000095367432,
+          8.299999952316284,
+          8.299999952316284,
+          8.300000071525574,
+          8.299999952316284,
+          8.300000071525574,
+          8.399999976158142,
+          8.399999976158142,
+          8.299999952316284,
+          8.300000071525574,
+          8.399999976158142,
+          8.5,
+          8.100000023841858,
+          8.399999976158142,
+          8.399999976158142,
+          8.200000047683716,
+          8.399999976158142,
+          8.299999952316284,
+          8.300000071525574,
+          8.399999976158142,
+          8.399999976158142,
+          8.200000047683716,
+          8.399999976158142,
+          8.200000047683716,
+          8.599999904632568,
+          8.200000047683716,
+          8.399999976158142,
+          8.200000047683716,
+          8.5,
+          8.299999952316284,
+          8.300000071525574,
+          8.299999952316284,
+          8.200000047683716,
+          8.5,
+          8.199999928474426,
+          8.300000071525574
+        ],
+        "sizing": {
+          "height": 200,
+          "reads": 0,
+          "nativeSupported": true
+        }
+      },
+      "combined": {
+        "taskMs": 1072.752,
+        "layoutMs": 38.609,
+        "rpcMs": [
+          19.377958000000035,
+          8.675709000000097,
+          8.926792000000205,
+          6.75445899999977,
+          6.195791999999528,
+          4.803834000000279,
+          4.818417000000409,
+          5.757416999999805,
+          5.3362080000006245,
+          4.792374999999993
+        ],
+        "edits": 10
+      },
+      "acceptance": {
+        "historyPreserved": true,
+        "draftRestored": true,
+        "queueUpdated": true,
+        "statusUpdated": true
+      }
+    },
+    {
+      "background": {
+        "taskMs": 214.588,
+        "scriptMs": 79.73700000000001,
+        "layoutMs": 0,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 0,
+        "domNodes": 10209
+      },
+      "active": {
+        "taskMs": 453.4050000000001,
+        "scriptMs": 83.22399999999999,
+        "layoutMs": 14.438999999999993,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 60,
+        "domNodes": 10209
+      },
+      "six-agents": {
+        "taskMs": 223.46700000000007,
+        "scriptMs": 64.28699999999998,
+        "layoutMs": 3.5550000000000024,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 10,
+        "domNodes": 10209
+      },
+      "typing": {
+        "taskMs": 427.7,
+        "layoutMs": 46.605,
+        "inputCharacters": 12170,
+        "latencyMs": [
+          6.800000071525574,
+          9,
+          8.799999952316284,
+          9.300000071525574,
+          9.099999904632568,
+          8.400000095367432,
+          7.699999928474426,
+          7.700000047683716,
+          7.600000023841858,
+          8.5,
+          8.399999976158142,
+          7,
+          7.599999904632568,
+          7.600000023841858,
+          7.600000023841858,
+          8.200000047683716,
+          8.399999976158142,
+          8.299999952316284,
+          8.300000071525574,
+          8.5,
+          8.199999928474426,
+          8.399999976158142,
+          8.300000071525574,
+          8.299999952316284,
+          8.399999976158142,
+          8.300000071525574,
+          8.299999952316284,
+          8.300000071525574,
+          8.399999976158142,
+          8.299999952316284,
+          8.300000071525574,
+          8.399999976158142,
+          8.299999952316284,
+          8.300000071525574,
+          8.399999976158142,
+          8.299999952316284,
+          8.399999976158142,
+          8.300000071525574,
+          8.299999952316284,
+          8.300000071525574,
+          8.300000071525574,
+          8.399999976158142,
+          8.299999952316284,
+          8.400000095367432,
+          8.299999952316284,
+          8.299999952316284,
+          8.400000095367432,
+          8.299999952316284,
+          8.299999952316284,
+          8.300000071525574,
+          8.399999976158142,
+          8.200000047683716,
+          8.399999976158142,
+          8.299999952316284,
+          8.399999976158142,
+          8.300000071525574,
+          8.399999976158142,
+          8.299999952316284,
+          8.200000047683716,
+          8.399999976158142
+        ],
+        "sizing": {
+          "height": 200,
+          "reads": 0,
+          "nativeSupported": true
+        }
+      },
+      "combined": {
+        "taskMs": 1018.278,
+        "layoutMs": 37.05900000000001,
+        "rpcMs": [
+          14.666916000000128,
+          7.267208999999639,
+          6.846417000000656,
+          5.369375000000218,
+          8.179041999999754,
+          4.720124999999825,
+          5.423832999998922,
+          5.214042000001427,
+          4.667332999999417,
+          4.558667000001151
+        ],
+        "edits": 10
+      },
+      "acceptance": {
+        "historyPreserved": true,
+        "draftRestored": true,
+        "queueUpdated": true,
+        "statusUpdated": true
+      }
+    },
+    {
+      "background": {
+        "taskMs": 207.21699999999998,
+        "scriptMs": 72.70100000000002,
+        "layoutMs": 0,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 0,
+        "domNodes": 10209
+      },
+      "active": {
+        "taskMs": 447.7500000000001,
+        "scriptMs": 83.44200000000002,
+        "layoutMs": 14.968999999999996,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 60,
+        "domNodes": 10209
+      },
+      "six-agents": {
+        "taskMs": 227.32600000000014,
+        "scriptMs": 64.32699999999997,
+        "layoutMs": 3.6599999999999966,
+        "presenceClears": 0,
+        "presenceVisibleFrames": 60,
+        "historyMutations": 10,
+        "domNodes": 10209
+      },
+      "typing": {
+        "taskMs": 414.28699999999986,
+        "layoutMs": 46.702000000000005,
+        "inputCharacters": 12170,
+        "latencyMs": [
+          7.200000047683716,
+          8.799999952316284,
+          9.200000047683716,
+          10.799999952316284,
+          8.200000047683716,
+          9,
+          7.599999904632568,
+          7.5,
+          7.600000023841858,
+          7.600000023841858,
+          7.5,
+          7.5,
+          7.5,
+          7.199999928474426,
+          7.800000071525574,
+          8.399999976158142,
+          8.399999976158142,
+          8.300000071525574,
+          8.199999928474426,
+          8.5,
+          8.200000047683716,
+          8.299999952316284,
+          7.200000047683716,
+          9.699999928474426,
+          7.5,
+          9.200000047683716,
+          7.899999976158142,
+          8.399999976158142,
+          8.399999976158142,
+          8.300000071525574,
+          8.299999952316284,
+          8.399999976158142,
+          7.400000095367432,
+          9.599999904632568,
+          8,
+          8.400000095367432,
+          8.399999976158142,
+          8.199999928474426,
+          8.400000095367432,
+          8.199999928474426,
+          8.399999976158142,
+          8.5,
+          8.200000047683716,
+          8.399999976158142,
+          8.399999976158142,
+          8.300000071525574,
+          8.299999952316284,
+          8.300000071525574,
+          8.299999952316284,
+          8.299999952316284,
+          8.300000071525574,
+          8.399999976158142,
+          8.200000047683716,
+          8.5,
+          8.399999976158142,
+          8.199999928474426,
+          8.300000071525574,
+          8.5,
+          8.199999928474426,
+          8.400000095367432
+        ],
+        "sizing": {
+          "height": 200,
+          "reads": 0,
+          "nativeSupported": true
+        }
+      },
+      "combined": {
+        "taskMs": 1010.1519999999997,
+        "layoutMs": 36.81799999999999,
+        "rpcMs": [
+          15.177584000000934,
+          7.03204199999891,
+          8.241292000002431,
+          6.779166000000259,
+          5.822874999998021,
+          5.659374999999272,
+          5.767334000000119,
+          4.667249999998603,
+          4.676959000000352,
+          4.5946250000015425
+        ],
+        "edits": 10
+      },
+      "acceptance": {
+        "historyPreserved": true,
+        "draftRestored": true,
+        "queueUpdated": true,
+        "statusUpdated": true
+      }
+    }
+  ]
+}

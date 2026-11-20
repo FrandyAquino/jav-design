@@ -1,0 +1,126 @@
+{
+  "runtime": {
+    "kind": "electron",
+    "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+    "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+    "packaged": true,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "binaryArchitectures": [
+      "arm64"
+    ],
+    "viewport": {
+      "width": 1440,
+      "height": 865,
+      "devicePixelRatio": 2
+    },
+    "processIds": {
+      "app": 48530,
+      "server": 48603
+    }
+  },
+  "dist": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+  "checks": [
+    {
+      "name": "initial and lazy table",
+      "labels": 3,
+      "maxError": 0.00518798828125
+    },
+    {
+      "name": "pan",
+      "labels": 3,
+      "maxError": 0.00518798828125
+    },
+    {
+      "name": "fractional zoom",
+      "labels": 3,
+      "maxError": 0.0059967041015625
+    },
+    {
+      "name": "document root edit",
+      "labels": 3,
+      "maxError": 0.007232666015625
+    },
+    {
+      "name": "responsive width",
+      "labels": 3,
+      "maxError": 0.007232666015625
+    },
+    {
+      "name": "viewport resize",
+      "labels": 3,
+      "maxError": 0.007232666015625
+    },
+    {
+      "name": "font event",
+      "labels": 3,
+      "maxError": 0.007232666015625
+    },
+    {
+      "name": "load event",
+      "labels": 3,
+      "maxError": 0.007232666015625
+    },
+    {
+      "name": "scroll event",
+      "labels": 3,
+      "maxError": 0.007232666015625
+    },
+    {
+      "name": "non-camera world style",
+      "labels": 3,
+      "maxError": 0.007232666015625
+    },
+    {
+      "name": "world margin",
+      "labels": 3,
+      "maxError": 0.007232666015625
+    },
+    {
+      "name": "world margin then zoom",
+      "labels": 2,
+      "maxError": 0.0058441162109375
+    },
+    {
+      "name": "world margin exact camera",
+      "labels": 3,
+      "maxError": 0.0045928955078125
+    },
+    {
+      "name": "world margin exact zoom",
+      "labels": 3,
+      "maxError": 0.00616455078125
+    },
+    {
+      "name": "large fractional camera",
+      "labels": 1,
+      "maxError": 0
+    },
+    {
+      "name": "large fractional pan",
+      "labels": 1,
+      "maxError": 0
+    },
+    {
+      "name": "document switch",
+      "labels": 1,
+      "maxError": 0
+    },
+    {
+      "name": "edit after document switch",
+      "labels": 1,
+      "maxError": 0
+    },
+    {
+      "name": "keyed world page switch",
+      "labels": 1,
+      "maxError": 0
+    },
+    {
+      "name": "edit and scroll after page switch",
+      "labels": 1,
+      "maxError": 0
+    }
+  ]
+}

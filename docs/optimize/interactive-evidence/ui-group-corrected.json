@@ -1,0 +1,18 @@
+{
+  "width": 1600,
+  "height": 1000,
+  "states": [
+    {
+      "state": "s14-data",
+      "about": "Tabla y gráfico editables, conflictos, datos y exportación real",
+      "file": ".factory/shots/performance-round2-group-final/s14-data.png"
+    },
+    {
+      "state": "agent-group-canvas",
+      "about": "Canvas con 3 agentes: presencia por frame y cursores heredados de 3 colores; un lote fuera de zona se rechaza",
+      "file": ".factory/shots/performance-round2-group-final/agent-group-canvas.png"
+    }
+  ],
+  "errors": [],
+  "failures": []
+}

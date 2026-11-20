@@ -1,0 +1,16 @@
+{
+  "types": {
+    "frame": 7574,
+    "icon": 1095,
+    "text": 4798,
+    "rect": 427,
+    "ellipse": 381,
+    "instance": 496
+  },
+  "features": {
+    "layout": 5752,
+    "shadow": 387,
+    "blur": 17,
+    "backdropBlur": 18
+  }
+}
