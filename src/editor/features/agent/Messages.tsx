@@ -41,7 +41,7 @@ function AgentText({ item }: { item: ChatItem }) {
   );
 }
 
-export function Message({ item, showTarget = false }: { item: ChatItem; showTarget?: boolean }) {
+export const Message = memo(function Message({ item, showTarget = false }: { item: ChatItem; showTarget?: boolean }) {
   if (item.kind === "user") {
     const role = item.role ?? "ui";
     return (
@@ -86,7 +86,7 @@ export function Message({ item, showTarget = false }: { item: ChatItem; showTarg
   }
   if (item.role === "critic") return <Critique text={humanizeToolNames(item.text)} />;
   return <AgentText item={item} />;
-}
+});
 
 const SEVERITY: Record<string, string> = {
   alta: "bg-danger/15 text-danger",
@@ -132,7 +132,7 @@ const Critique = memo(function Critique({ text }: { text: string }) {
   );
 });
 
-export function ToolGroup({ items }: { items: ChatItem[] }) {
+export const ToolGroup = memo(function ToolGroup({ items }: { items: ChatItem[] }) {
   const [open, setOpen] = useState(false);
   const failed = items.filter((i) => i.status === "error").length;
   const collapsible = items.length > 3;
@@ -153,7 +153,7 @@ export function ToolGroup({ items }: { items: ChatItem[] }) {
       ))}
     </div>
   );
-}
+}, (before, after) => before.items.length === after.items.length && before.items.every((item, i) => item === after.items[i]));
 
 function ToolRow({ item }: { item: ChatItem }) {
   const label = toolLabel(item.tool);

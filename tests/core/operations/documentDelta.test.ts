@@ -9,6 +9,33 @@ import type { JavDocument } from "../../../src/core/model/types.ts";
 const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const info = (source: JavDocument, ops: Op[]) => wire(applyOps(source, ops).doc);
 
+test("mover un frame o renombrar la página conserva arreglos de hijos sin omitir validación", () => {
+  const before = blankDocument("Identidad de hijos");
+  before.pages[0]!.children = [{ id: "frame", type: "frame", x: 0, width: 100, height: 100,
+    children: [{ id: "one", type: "rect", width: 10, height: 10 }, { id: "two", type: "rect", width: 20, height: 20 }] }];
+  const oldChildren = before.pages[0]!.children[0]!.children;
+  for (const ops of [
+    [{ op: "update", id: "frame", props: { x: 20 } }],
+    [{ op: "renamePage", page: before.pages[0]!.id, name: "Renombrada" }],
+  ] satisfies Op[][]) {
+    const after = info(before, ops), applied = applyDocumentDelta(before, wire(createDocumentDelta(before, after)));
+    assert.deepEqual(applied, after);
+    assert.equal(applied.pages[0]!.children[0]!.children, oldChildren);
+    if (ops[0]!.op === "renamePage") assert.equal(applied.pages[0]!.children, before.pages[0]!.children);
+  }
+  const changed = info(before, [{ op: "update", id: "one", props: { x: 5 } }]);
+  const edited = applyDocumentDelta(before, wire(createDocumentDelta(before, changed)));
+  assert.notEqual(edited.pages[0]!.children[0]!.children, oldChildren);
+  assert.equal(edited.pages[0]!.children[0]!.children![1], oldChildren![1]);
+  const reordered = cloneDocumentData(before);
+  reordered.pages[0]!.children[0]!.children!.reverse();
+  const moved = applyDocumentDelta(before, wire(createDocumentDelta(before, reordered)));
+  assert.deepEqual(moved, reordered);
+  assert.notEqual(moved.pages[0]!.children[0]!.children, oldChildren);
+  assert.equal(before.pages[0]!.children[0]!.x, 0);
+  assert.equal(oldChildren![0]!.id, "one");
+});
+
 test("coordinate/property changes avoid image payloads and preserve untouched renderer subtrees", () => {
   const before = blankDocument("Delta");
   before.pages[0]!.children = [

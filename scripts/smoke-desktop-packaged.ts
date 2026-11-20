@@ -332,7 +332,7 @@ try {
 
   // 6 · Agente real (opcional): un turno de solo lectura en el documento temporal.
   if (agent) {
-    const model = agent === "claude" ? "claude-haiku-5-5" : undefined;
+    const model = opt("model") ?? (agent === "claude" ? "claude-haiku-5-5" : "gpt-6.1-sol");
     const started = await cdp.eval<{ type: string; threadId?: string; message?: string }>(
       wsCall(
         {
@@ -347,6 +347,11 @@ try {
       ),
     );
     assert.equal(started.type, "agent:started", started.message ?? "El agente no inició el turno.");
+    await cdp.eval(`[...document.querySelectorAll('[role="tab"]')].find(e=>e.textContent==='Agente').click()`);
+    await until("selector del chat", () => cdp.eval<boolean>(`!!document.querySelector('button[aria-label="Cambiar de conversación"]')`));
+    await cdp.eval(`document.querySelector('button[aria-label="Cambiar de conversación"]').click()`);
+    await until("hilo real en la lista", () => cdp.eval<boolean>(`document.querySelectorAll('[role="menuitemradio"]').length===1`));
+    await cdp.eval(`document.querySelector('[role="menuitemradio"]').click()`);
     const thread = await until(
       "turno del agente",
       () =>
@@ -360,9 +365,13 @@ try {
     );
     const tools = thread.items.filter((i) => i.kind === "tool").map((i) => i.tool);
     const said = thread.items.filter((i) => i.kind === "assistant").map((i) => i.text).join(" ");
-    report.realAgent = { provider: agent, status: thread.status, tools, replied: /\bOK\b/.test(said), errors: thread.items.filter((i) => i.kind === "error").map((i) => i.text.slice(0, 200)) };
+    const replied = /\bOK\b/.test(said);
+    await until("respuesta del agente visible", () => cdp.eval<boolean>(`[...document.querySelectorAll('[data-text-region] .border-l-2')].some(e=>/\\bOK\\b/.test(e.textContent??''))`));
+    const deltaFrames = cdp.events.filter(event => event.startsWith('Network.webSocketFrameReceived ') && event.includes('agent:thread-delta')).length;
+    report.realAgent = { provider: agent, model, status: thread.status, tools, replied, visibleResponse: true, deltaFrames, errors: thread.items.filter((i) => i.kind === "error").map((i) => i.text.slice(0, 200)) };
     assert.equal(thread.status, "idle", JSON.stringify(report.realAgent));
     assert.ok(tools.includes("jav_get_state"), JSON.stringify(report.realAgent));
+    assert.ok(replied && deltaFrames > 0, "La respuesta debe conservarse y llegar al editor por el transporte incremental");
   }
 
   // 7 · Cerrar con cambios pendientes (dentro del debounce de 250 ms) y comprobar que se guardan.

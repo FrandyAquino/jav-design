@@ -8803,8 +8803,11 @@ function states021(): Record<string, ShotState> {
     },
   },
   "agent-group-canvas": {
-    about: "Canvas con 3 agentes de grupo trabajando: 3 contornos discontinuos (data-agent-zone) y 3 cursores de 3 colores; un lote fuera de zona se rechaza",
+    about: "Canvas con 3 agentes: presencia por frame y cursores heredados de 3 colores; un lote fuera de zona se rechaza",
     run: async (p) => {
+      const target = (SHOT_THREADS.get(GROUP_C[0]!.id)?.group as { docId?: string } | undefined)?.docId;
+      if (!target) throw new Error("falta el documento del grupo sembrado");
+      await rpc("openDocument", { id: target });
       await rpcBatch(GROUP_ZONES.map((z, i) => ({ op: "insert", node: { id: z, type: "frame", name: GROUP_C[i]!.zoneName, x: 30000 + i * 1560, y: 0, width: 1440, height: 1024, fill: "#FFFFFF", clip: true } })));
       await resetGroupThreads(p, ["shot-gc-0", "shot-gc-1", "shot-gc-2"]);
       await p.tab("Diseño");
@@ -8826,6 +8829,16 @@ function states021(): Record<string, ShotState> {
       );
       expect("agent-group-canvas", outside.includes(`solo puede cambiar lo que hay dentro de «${GROUP_C[0]!.zoneName}»`), `lote fuera de la zona: «${outside || "aceptado"}»`);
       await p.wait(900);
+      // Sprint 16: las acciones reales localizan el frame; no deben duplicarse como cursor antiguo.
+      const frameLabels = await p.eval<{ text: string; color: string }[]>(`[...document.querySelectorAll('[data-team-presence] > div')].map(e=>({text:e.textContent??'',color:getComputedStyle(e.querySelector('span')).color}))`);
+      expect("agent-group-canvas", frameLabels.length === 3 && new Set(frameLabels.map(l=>l.color)).size === 3 && GROUP_C.every(m=>frameLabels.some(l=>l.text.includes(`${m.name} · Diseñador`))), `presencia por frame: ${JSON.stringify(frameLabels)}`);
+      await shotAs(p, "agent-group-frame-presence");
+      // Clientes antiguos siguen admitidos: solo el fixture omite frameId, sin lanzar proveedores.
+      for (const [i, id] of GROUP_ZONES.entries()) {
+        const entry = { agent: `${GROUP_C[i]!.name} · Diseñador`, action: "Diseñando", nodeIds: [`${id}-hero`], docId: target };
+        expect("agent-group-canvas", await p.eval<boolean>(`window.__javInject?.(${JSON.stringify({ type: "presence", entry })}) ?? false`), "presencia heredada inyectada");
+      }
+      await p.wait(300);
       const r = await p.eval<{ zones: { id: string; color: string; dashed: boolean }[]; labels: { text: string; bg: string }[] }>(`(() => ({
         zones: [...document.querySelectorAll('[data-agent-zone]')].map((z) => ({ id: z.getAttribute("data-agent-zone"), color: z.style.borderColor, dashed: getComputedStyle(z).borderStyle === "dashed" })),
         labels: [...document.querySelectorAll('[role="status"][aria-label*=" · Diseñador:"]')].map((s) => { const l = s.querySelector("span"); return { text: l?.textContent.trim() ?? "", bg: l ? getComputedStyle(l).backgroundColor : "" }; }),

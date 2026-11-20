@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatThread } from "../../../../src/core/agents/chat.ts";
 import type { ThreadGroup } from "../../../../src/core/agents/group.ts";
-import { AGENT_COLOR_VARS, agentColor, groupColorVar, groupZones, threadOfAgent } from "../../../../src/editor/features/canvas/agentColors.ts";
+import { AGENT_COLOR_VARS, agentColor, createGroupZonesSelector, groupColorVar, groupZones, threadOfAgent } from "../../../../src/editor/features/canvas/agentColors.ts";
 
 const group = (over: Partial<ThreadGroup> = {}): ThreadGroup => ({
   id: "gabc", mode: "split", index: 0, size: 3, color: 0, zoneId: "z1", docId: "doc-a", origin: "editor", ...over,
@@ -14,6 +14,34 @@ const thread = (id: string, over: Partial<ChatThread> = {}): ChatThread => ({
 });
 
 const byId = (...ts: ChatThread[]) => Object.fromEntries(ts.map((t) => [t.id, t]));
+
+test("zonas conservan identidad durante streaming y cambian solo con datos visibles o fijación", () => {
+  const select = createGroupZonesSelector();
+  let active = thread("active", { agentName: "Nova", status: "running", group: group() });
+  const first = select({ threads: byId(active), docId: "doc-a" });
+  let legacyChanges = 0, currentChanges = 0;
+  for (let i = 0; i < 1000; i++) {
+    active = { ...active, updatedAt: String(i), items: [{ id: 1, kind: "assistant", text: String(i), at: String(i) }] };
+    const threads = byId(active);
+    if (groupZones(threads, "doc-a") !== first) legacyChanges++;
+    if (select({ threads, docId: "doc-a" }) !== first) currentChanges++;
+  }
+  assert.equal(legacyChanges, 1000);
+  assert.equal(currentChanges, 0);
+  for (const changed of [
+    { ...active, agentName: "Lía" },
+    { ...active, group: group({ color: 3 }) },
+    { ...active, group: group({ zoneId: "other" }) },
+  ]) {
+    const next = select({ threads: byId(changed), docId: "doc-a" });
+    assert.deepEqual(next, groupZones(byId(changed), "doc-a"));
+    assert.notDeepEqual(next, first);
+  }
+  assert.deepEqual(select({ threads: byId({ ...active, status: "idle" }), docId: "doc-a" }), []);
+  assert.deepEqual(select({ threads: byId(active), docId: "doc-b" }), []);
+  assert.deepEqual(select({ threads: {}, docId: "doc-a" }), []);
+  assert.deepEqual(select({ threads: byId(active), docId: "doc-a" }), first);
+});
 
 test("hilo de grupo: su color para todos sus roles", () => {
   const threads = byId(thread("t1", { agentName: "Nova", status: "running", group: group({ color: 2 }) }));

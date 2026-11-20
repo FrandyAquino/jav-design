@@ -43,6 +43,7 @@ export interface Page {
 }
 
 export interface Session {
+  runtime: SessionRuntime;
   port: number;
   docsDir: string;
   page: Page;
@@ -50,6 +51,19 @@ export interface Session {
   /** Navega al editor y espera a que pinte el mundo y el árbol de capas. Devuelve ms desde la navegación. */
   open(initScript?: string): Promise<number>;
   close(): Promise<void>;
+}
+
+export interface SessionRuntime {
+  kind: "chrome" | "electron";
+  executable: string;
+  editorDir: string;
+  packaged: boolean;
+  version: string;
+  platform: string;
+  arch: string;
+  binaryArchitectures?: string[];
+  viewport?: { width: number; height: number; devicePixelRatio: number };
+  processIds?: { app: number; server: number };
 }
 
 export interface SessionOptions {
@@ -60,6 +74,10 @@ export interface SessionOptions {
 }
 
 export async function startSession(opts: SessionOptions): Promise<Session> {
+  if (process.env.JAV_BENCH_DESKTOP) {
+    const { startDesktopSession } = await import("./desktopSession.ts");
+    return startDesktopSession(opts, process.env.JAV_BENCH_DESKTOP);
+  }
   const distDir = resolve(opts.distDir ?? join(ROOT, "dist"));
   await access(join(distDir, "index.html")).catch(() => { throw new Error(`harness: falta el editor compilado en ${distDir}`); });
   const tmp = await mkdtemp(join(tmpdir(), "jav-bench-"));
@@ -96,7 +114,8 @@ export async function startSession(opts: SessionOptions): Promise<Session> {
     env.JAV_DIST_DIR = distDir;
     children.push(spawn(process.execPath, ["--import", "tsx", "src/server/main.ts"], { cwd: ROOT, env, stdio: "ignore", detached: process.platform !== "win32" }));
     await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 30_000, 100);
-    children.push(spawn(findChrome(), [
+    const executable = findChrome();
+    children.push(spawn(executable, [
       "--headless=new", `--remote-debugging-port=${debugPort}`, `--user-data-dir=${join(tmp, "chrome")}`,
       `--window-size=${opts.width ?? 1440},${opts.height ?? 900}`, "--no-first-run", "--no-default-browser-check",
       "--disable-extensions", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "about:blank",
@@ -156,7 +175,10 @@ export async function startSession(opts: SessionOptions): Promise<Session> {
         return world && world.children.length > 0 && document.querySelector('[role="treeitem"]') ? performance.now() : null;
       })()`), 180_000, 25);
     };
-    return { port, docsDir, page, rpc, open, close };
+    const runtime: SessionRuntime = { kind: "chrome", executable, editorDir: distDir, packaged: false,
+      version: await evaluate<string>("navigator.userAgent"), platform: process.platform, arch: process.arch,
+      viewport: await evaluate("({width:innerWidth,height:innerHeight,devicePixelRatio})") };
+    return { runtime, port, docsDir, page, rpc, open, close };
   } catch (err) {
     await close();
     throw err;

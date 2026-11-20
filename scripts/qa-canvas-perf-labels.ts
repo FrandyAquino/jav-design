@@ -31,8 +31,10 @@ async function check(name: string, required: string) {
       if (!node) throw new Error('Etiqueta sin raíz: ' + label.dataset.javLabel);
       const r = node.getBoundingClientRect(), x = r.left - vp.left, y = r.top - vp.top;
       const top = y - 20 < 4 && y + r.height > 24 ? 4 : y - 20;
-      maxError = Math.max(maxError, Math.abs(parseFloat(label.style.left)-x), Math.abs(parseFloat(label.style.top)-top),
-        Math.abs(parseFloat(label.style.maxWidth)-Math.min(Math.max(r.width,60),320)));
+      const labelRect=label.getBoundingClientRect();
+      const available=Math.max(0,Math.min(Math.max(r.width,60),320,vp.width-x));
+      if(labelRect.width>available+0.1 || (available>1 && labelRect.width<=0))throw Error('Ancho visible incorrecto: '+label.dataset.javLabel);
+      maxError = Math.max(maxError, Math.abs(labelRect.left-vp.left-x), Math.abs(labelRect.top-vp.top-top));
     }
     return { labels: labels.length, maxError };
   })()`);
@@ -84,7 +86,7 @@ try {
   await s.page.evaluate(`document.querySelector('[data-jav-world] [data-jav-id="page-two-label"]').dispatchEvent(new Event('scroll'))`);
   await check('edit and scroll after page switch', 'page-two-label');
   assert.deepEqual(s.page.errors, []);
-  const report = { dist: resolve(arg('dist') ?? 'dist'), checks };
+  const report = { runtime:s.runtime, dist: s.runtime.editorDir ?? resolve(arg('dist') ?? 'dist'), checks };
   if (arg('out')) await writeFile(resolve(arg('out')!), JSON.stringify(report, null, 2)+'\n');
   console.log(JSON.stringify(report, null, 2));
 } finally { await s.close(); }

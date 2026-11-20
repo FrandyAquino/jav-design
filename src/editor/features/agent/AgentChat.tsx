@@ -1,7 +1,7 @@
 import { useDeckIntent } from "./deckIntent.ts";
 import { setDraft } from "../../services/attachments.ts";
 import { Bell, BellOff, History, MessageSquarePlus } from "lucide-react";
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PickAction } from "../../../core/agents/variants.ts";
 import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts";
 import { judgeVariants, showError, stopAgent, stopGroup } from "../../services/net.ts";
@@ -11,7 +11,7 @@ import { ContextMeter } from "./ContextMeter.tsx";
 import { Composer } from "./Composer.tsx";
 import { Conversation } from "./Conversation.tsx";
 import { EmptyChat } from "./EmptyChat.tsx";
-import { GroupBar } from "./GroupBar.tsx";
+import { GroupBar, type GroupBarProps } from "./GroupBar.tsx";
 import { bellPress, bellView, type NotifyPermission } from "./notifyModel.ts";
 import type { LaunchDraft } from "./launchModel.ts";
 import { ThreadMenu } from "./ThreadMenu.tsx";
@@ -19,8 +19,14 @@ import { type Prefs, loadPrefs, savePrefs } from "./prefs.ts";
 import { onVariantsRequest } from "./variantsIntent.ts";
 import { pickAndFollow } from "./pickFlow.ts";
 import { variantsDraft } from "./useGroupLaunch.ts";
+import type { ComposerThread } from './composerThread.ts';
 
 const TeamPanel = lazy(() => import("../teams/TeamPanel.tsx"));
+
+function ConnectedGroupBar(props: Omit<GroupBarProps, "threads">) {
+  const threads = useEditor(s => s.threads);
+  return <GroupBar {...props} threads={threads} />;
+}
 
 const permission = (): NotifyPermission => (typeof Notification === "undefined" ? "unsupported" : Notification.permission);
 
@@ -39,9 +45,12 @@ async function pick(groupId: string, zoneId: string, action: PickAction): Promis
 export function AgentChat() {
   const [view, setView] = useState<"chat" | "activity" | "team">("chat");
   const [prefs, setPrefsState] = useState(loadPrefs);
-  const threads = useEditor((s) => s.threads);
   const activeId = useEditor((s) => s.activeThread);
-  const thread = activeId ? threads[activeId] : undefined;
+  const thread = useEditor(s => s.activeThread ? s.threads[s.activeThread] : undefined);
+  const composerThread = useMemo<ComposerThread | undefined>(() => thread ? {
+    id: thread.id, provider: thread.provider, status: thread.status, agentName: thread.agentName,
+    pendingPlan: thread.pendingPlan, group: thread.group, queue: thread.queue, queuePaused: thread.queuePaused,
+  } : undefined, [thread?.id, thread?.provider, thread?.status, thread?.agentName, thread?.pendingPlan, thread?.group, thread?.queue, thread?.queuePaused]);
   // Modo grupo del compositor (spec 021): borrador del lanzador o null. Aquí y no en el compositor para que
   // sobreviva a la vista de actividad. Solo existe en una conversación nueva: abrir una lo cierra.
   const [multi, setMulti] = useState<LaunchDraft | null>(null);
@@ -82,14 +91,21 @@ export function AgentChat() {
   // Layout effect: el cambio se aplica antes de pintar, sin un fotograma con la bandeja del hilo anterior.
   useLayoutEffect(() => switchTray(trayKeyOf(activeId)), [activeId]);
   // Hilo borrado: se descartan su bandeja y su borrador (y se liberan sus object URLs).
-  useEffect(() => pruneTrays((key) => key in threads), [threads]);
+  useEffect(() => {
+    pruneTrays(key => key in useEditor.getState().threads);
+    return useEditor.subscribe((state, previous) => {
+      if (state.threads !== previous.threads) {
+        pruneTrays(key => key in state.threads);
+      }
+    });
+  }, []);
 
-  const setPrefs = (patch: Partial<Prefs>) =>
+  const setPrefs = useCallback((patch: Partial<Prefs>) =>
     setPrefsState((p) => {
       const next = { ...p, ...patch };
       savePrefs(next);
       return next;
-    });
+    }), []);
 
   // Campana (spec 022 · D3; bloqueada por el sistema = BellOff en el tono apagado de siempre con el motivo). El permiso del sistema no avisa al cambiar; se vuelve a pintar tras pedirlo.
   const [, rerender] = useState(0);
@@ -130,8 +146,7 @@ export function AgentChat() {
         <ActivityList />
       ) : (
         <>
-          <GroupBar
-            threads={threads}
+          <ConnectedGroupBar
             activeThreadId={activeId}
             onOpen={(id) => useEditor.getState().setActiveThread(id)}
             onStop={stopAgent}
@@ -149,7 +164,7 @@ export function AgentChat() {
               group={multi ? { mode: multi.mode, count: multi.rows.length, rounds: prefs.review, judge: multi.judge } : null}
             />
           )}
-          <Composer thread={thread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey} />
+          <Composer thread={composerThread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey} />
         </>
       )}
     </div>

@@ -1,10 +1,10 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTeams } from '../../state/teams.ts';
 import { useEditor } from '../../state/store.ts';
 import { materialize } from '../../lib/canvasMount.ts';
 import { nodeEl, orientedRect } from '../../lib/dom.ts';
 import { observeCanvas } from '../canvas/observeCanvas.ts';
-import { framePresenceModel } from './teamModel.ts';
+import { framePresenceModel, sameFramePresence } from './teamModel.ts';
 import { clipPolygon, type Point } from './presenceGeometry.ts';
 
 interface Mark {id:string;points:Point[];names:{name:string;activity:string;color:string}[]}
@@ -12,6 +12,10 @@ export default function TeamPresenceOverlay({viewportRef}:{viewportRef:RefObject
   const presence=useTeams(s=>s.presence), teams=useTeams(s=>s.teams);
   const docId=useEditor(s=>s.docId),pageId=useEditor(s=>s.pageId), connected=useEditor(s=>s.connected);
   const ordinary=useEditor(s=>s.presence),threads=useEditor(s=>s.threads);
+  const nextPresence=framePresenceModel(presence,teams,ordinary,threads,docId,pageId,Date.now());
+  const stablePresence=useRef(nextPresence);
+  if(!sameFramePresence(stablePresence.current,nextPresence))stablePresence.current=nextPresence;
+  const visible=stablePresence.current;
   const [marks,setMarks]=useState<Mark[]>([]);
   useEffect(()=>{
     const viewport=viewportRef.current;
@@ -22,7 +26,7 @@ export default function TeamPresenceOverlay({viewportRef}:{viewportRef:RefObject
     void (async()=>{
       const mounted=new Map<string,()=>void>();
       try {
-        const live=()=>framePresenceModel(presence,teams,ordinary,threads,docId,pageId,Date.now());
+        const live=()=>visible.filter(p=>p.expiresAt===undefined || p.expiresAt>Date.now());
         const ids=[...new Set(live().map(p=>p.frameId))];
         if(!ids.length)return;
         for(const id of ids) mounted.set(id,await materialize({ids:[id]},controller.signal));
@@ -55,7 +59,7 @@ export default function TeamPresenceOverlay({viewportRef}:{viewportRef:RefObject
       } catch {} finally {cleanup?.();for(const release of mounted.values())release();}
     })();
     return ()=>{controller.abort();cleanup?.();};
-  },[presence,teams,ordinary,threads,docId,pageId,connected,viewportRef]);
+  },[visible,docId,pageId,connected,viewportRef]);
   return <div data-team-presence="" aria-label="Presencia del equipo" className="pointer-events-none absolute inset-0 overflow-hidden">
     <svg className="absolute inset-0 h-full w-full" aria-hidden="true">{marks.map(m=><polygon key={m.id} points={m.points.map(p=>`${p.x},${p.y}`).join(' ')} fill="none" stroke={m.names[0].color} strokeWidth={2} strokeDasharray={m.names.length>1?'6 3':undefined}/>)}</svg>
     {marks.map(m=><div key={m.id} className="absolute max-w-72 rounded border border-line bg-panel px-2 py-1 text-[11px] shadow-sm" style={{left:Math.max(4,Math.min(...m.points.map(p=>p.x))),top:Math.max(4,Math.min(...m.points.map(p=>p.y)))}}>{m.names.map((p,i)=><div key={i}><span style={{color:p.color}}>● </span>{p.name} · {p.activity}</div>)}</div>)}

@@ -21,8 +21,10 @@ import {
   type VariantSource,
 } from "./launchModel.ts";
 import type { Prefs } from "./prefs.ts";
+import type { ComposerThread } from './composerThread.ts';
 
 const appliedOf = (doc: JavDocument | null) => (doc ? appliedStyleId(doc) : null);
+const NO_THREADS: Record<string, ChatThread> = {};
 
 /**
  * Borrador del lanzador en Variantes para «Pedir variantes…» del menú contextual (spec 019): lo recordado, con el
@@ -47,7 +49,7 @@ interface Input {
   /** Borrador del lanzador (null = un solo agente). Vive en `AgentChat`. */
   multi: LaunchDraft | null;
   setMulti: (draft: LaunchDraft | null) => void;
-  thread: ChatThread | undefined;
+  thread: ComposerThread | undefined;
   prefs: Prefs;
   setPrefs: (p: Partial<Prefs>) => void;
   /** Proveedor y ajustes del compositor: base del borrador inicial y de los permisos. */
@@ -69,7 +71,8 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
   const connected = useEditor((s) => s.connected);
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
-  const threads = useEditor((s) => s.threads);
+  // El compositor individual no necesita rehacerse por tokens de los otros agentes.
+  const threads = useEditor((s) => multi ? s.threads : NO_THREADS);
   // Entre `agent:launch` y su respuesta: Lanzar queda deshabilitado con «Lanzando…».
   const [launching, setLaunching] = useState(false);
   // Tras un intento de lanzar, las partes vacías se marcan (antes no es un error).
@@ -85,7 +88,7 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     () => (mode === "variants" ? variantSource(doc, selection, count) : null),
     [mode, doc, selection, count],
   );
-  const applied = appliedOf(doc);
+  const applied = useMemo(() => appliedOf(doc), [doc]);
   // Si la persona aplica otro estilo con el lanzador abierto, el borrador lo sabe (la fila nueva lo salta).
   useEffect(() => {
     if (multi && multi.appliedStyle !== applied) setMulti(setAppliedStyle(multi, applied));

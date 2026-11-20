@@ -1,6 +1,6 @@
 import { prefersReducedMotion } from "../../state/editorPreferences.ts";
 import { ArrowDown } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AgentRole, ChatItem, ChatThread } from "../../../core/agents/chat.ts";
 import { PlanCard } from "./AgentSettings.tsx";
 import { CheckpointBar } from "./CheckpointBar.tsx";
@@ -9,7 +9,7 @@ import { Message, RoleHeader, ToolGroup, Working, groupTools } from "./Messages.
 
 
 
-export function Conversation({ thread }: { thread: ChatThread }) {
+export const Conversation = memo(function Conversation({ thread }: { thread: ChatThread }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [away, setAway] = useState(false);
@@ -74,7 +74,8 @@ export function Conversation({ thread }: { thread: ChatThread }) {
 
   // Nueva = no estaba al abrir el hilo y se creó hace pocos segundos (evita animar cargas tardías).
   const isNew = (i: ChatItem) => !seen.current.ids.has(i.id) && (!i.at || Date.now() - Date.parse(i.at) < 5000);
-  const anchors = checkpointAnchors(thread.items, thread.checkpoints);
+  const anchors = useMemo(() => checkpointAnchors(thread.items, thread.checkpoints), [thread.items, thread.checkpoints]);
+  const entries = useMemo(() => groupTools(thread.items), [thread.items]);
   let lastRole: AgentRole | null = null;
   let lastUserRole: AgentRole | null = null;
   return (
@@ -103,7 +104,7 @@ export function Conversation({ thread }: { thread: ChatThread }) {
       className={`min-h-0 flex-1 overflow-y-auto px-4 py-4 outline-none ${away ? "[mask-image:linear-gradient(to_bottom,transparent,black_14px,black_calc(100%-64px),transparent)]" : "[mask-image:linear-gradient(to_bottom,transparent,black_14px)]"}`}
     >
       <div className="flex flex-col gap-2.5">
-        {groupTools(thread.items).map((entry) => {
+        {entries.map((entry) => {
           const first = Array.isArray(entry) ? entry[0]! : entry;
           const last = Array.isArray(entry) ? entry.at(-1)! : entry;
           const bars = anchors.get(last.id);
@@ -139,4 +140,4 @@ export function Conversation({ thread }: { thread: ChatThread }) {
       )}
     </div>
   );
-}
+});

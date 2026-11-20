@@ -117,7 +117,7 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
       old?.children?.length === children.length && children.every((n, i) => n === old.children![i]);
     if (old && record === prev.nodes.get(id) && sameChildren) return old;
     const { children: _, ...props } = record;
-    return { ...props, ...(children ? { children } : {}) } as unknown as JavNode;
+    return { ...props, ...(children ? { children: sameChildren ? old!.children : children } : {}) } as unknown as JavNode;
   };
   if (!Array.isArray(root.pages) || root.pages.length === 0) throw new Error("documento incremental inválido");
   // Las páginas sin cambios conservan su identidad (el lienzo no se vuelve a pintar).
@@ -125,8 +125,9 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
     if (!object(record) || typeof record.id !== "string" || typeof record.name !== "string") throw new Error("página inválida");
     const children = childrenOf(record.children);
     const old = source.pages.find((p) => p.id === record.id);
-    if (old && old.name === record.name && old.background === record.background && sameGuides(old.guides, record.guides as PageGuide[] | undefined) && old.children.length === children.length && children.every((n, i) => n === old.children[i])) return old;
-    return { ...record, children } as unknown as JavPage;
+    const sameChildren = old?.children.length === children.length && children.every((n, i) => n === old.children[i]);
+    if (old && old.name === record.name && old.background === record.background && sameGuides(old.guides, record.guides as PageGuide[] | undefined) && sameChildren) return old;
+    return { ...record, children: sameChildren ? old!.children : children } as unknown as JavPage;
   });
   if (visited.size !== nodes.size || root.format !== "jav" || root.version !== 2 || typeof root.name !== "string" ||
     !object(root.variables) || !object(root.meta) || (root.themes !== undefined && !Array.isArray(root.themes)) ||

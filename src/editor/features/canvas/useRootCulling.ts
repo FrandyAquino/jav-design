@@ -3,7 +3,7 @@ import type { JavNode } from "../../../core/model/types.ts";
 import { attachCanvas, mountRequest, reportMounted, subscribeMount, virtualizationEnabled } from "../../lib/canvasMount.ts";
 import { getAssets, subscribeAssets } from "../../state/assets.ts";
 import { useEditor } from "../../state/store.ts";
-import { groupZones } from "./agentColors.ts";
+import { createGroupZonesSelector } from "./agentColors.ts";
 import { LIVE_MS } from "./AgentPresence.tsx";
 import { measureRoot } from "./cullMeasure.ts";
 import {
@@ -49,7 +49,8 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   const pathEditId = useEditor((s) => s.pathEdit?.id ?? null);
   const patches = useEditor((s) => s.patches);
   const presence = useEditor((s) => s.presence);
-  const threads = useEditor((s) => s.threads);
+  const selectZones = useMemo(createGroupZonesSelector, []);
+  const zones = useEditor(selectZones);
   const request = useSyncExternalStore(subscribeMount, mountRequest);
   const assets = useSyncExternalStore(subscribeAssets, getAssets);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -117,7 +118,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     add(pathEditId);
     Object.keys(patches).forEach(add);
     for (const p of Object.values(presence)) if (p.docId === docId && presenceClock - p.at < LIVE_MS) p.nodeIds.forEach(add);
-    for (const z of groupZones(threads, docId)) add(z.zoneId);
+    for (const z of zones) add(z.zoneId);
     for (const j of assets.jobs) {
       if (j.docId !== docId) continue;
       add(j.targetId);
@@ -125,7 +126,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     }
     request.ids.forEach(add);
     return out;
-  }, [rootOf, selection, hover, editingText, cropId, pathEditId, patches, presence, presenceClock, threads, docId, assets, request]);
+  }, [rootOf, selection, hover, editingText, cropId, pathEditId, patches, presence, presenceClock, zones, docId, assets, request]);
 
   // Reloj de la presencia: avanza cuando caduca la próxima viva (una nueva llega con `at` posterior: ya está viva).
   useLayoutEffect(() => {

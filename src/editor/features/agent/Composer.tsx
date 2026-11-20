@@ -1,6 +1,6 @@
 import { ArrowUp, Camera, Crosshair, LoaderCircle, Square, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MAX_ATTACHMENTS, type ChatThread } from "../../../core/agents/chat.ts";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { MAX_ATTACHMENTS } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { ACCEPT, addCapture, addFiles, filesOf, isUploading, setDraft, useTray } from "../../services/attachments.ts";
@@ -20,10 +20,11 @@ import { composerKeyAction, QUEUE_TEXT } from "./queueModel.ts";
 import { SlashMenu } from "./SlashMenu.tsx";
 import { hasSendableContent, removeSkillLabel, skillChipLabel } from "./slashModel.ts";
 import { useComposerSend, useSlashMenu } from "./useComposerSend.ts";
+import type { ComposerThread } from './composerThread.ts';
 
 export { MENU_ITEM } from "./ComposerPlusMenu.tsx";
 
-export function Composer({
+export const Composer = memo(function Composer({
   thread,
   prefs,
   setPrefs,
@@ -31,7 +32,7 @@ export function Composer({
   setMulti,
   focusKey,
 }: {
-  thread: ChatThread | undefined;
+  thread: ComposerThread | undefined;
   prefs: Prefs;
   setPrefs: (p: Partial<Prefs>) => void;
   /** Modo grupo (spec 021): borrador del lanzador, o null con un solo agente. Vive en `AgentChat`. */
@@ -85,6 +86,8 @@ export function Composer({
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
+    // El motor puede ajustar el campo sin forzar dos layouts del historial por cada tecla.
+    if (typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
@@ -93,7 +96,7 @@ export function Composer({
   const g = thread?.group;
   const iterateOn = g?.mode === "variants" && g.variant?.picked?.zoneId === g.zoneId ? g.variant.sourceName : null;
 
-  const selected = doc ? selection.map((id) => findResolved(doc, id)?.name ?? id) : [];
+  const selected = useMemo(() => doc ? selection.map((id) => findResolved(doc, id)?.name ?? id) : [], [doc, selection]);
   // El plan solo tiene sentido si el agente puede cambiar algo: ni en Solo lectura ni con el Crítico.
   const planAvailable = planAllowed(settings, prefs.role);
   const planOn = planAvailable && settings.plan;
@@ -233,7 +236,7 @@ export function Composer({
               void send.submit(action === "interrupt" ? "interrupt" : action === "queue" ? "queue" : undefined);
             }
           }}
-          className="block max-h-[200px] min-h-[64px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-muted"
+          className="block max-h-[200px] min-h-[64px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-muted [field-sizing:content]"
         />
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5 @max-[360px]:gap-0">
           <div className="shrink-0">
@@ -353,7 +356,7 @@ export function Composer({
       </DropZone>
     </div>
   );
-}
+});
 
 const SEND_BUTTON =
   "grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 focus-visible:outline-offset-0 active:scale-[0.97] disabled:bg-fg/15 disabled:text-fg/40 disabled:hover:opacity-100 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100";

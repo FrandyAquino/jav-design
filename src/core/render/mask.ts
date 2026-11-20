@@ -1,3 +1,4 @@
+import type { RenderResources } from "./resources.ts";
 /**
  * Render de máscaras (spec 023 · D8). Puro: lo usan `nodeStyle` (canvas y HTML) y `exportReact`.
  *
@@ -18,7 +19,7 @@ import { isMaskType, maskOf } from "../model/mask.ts";
 import { fmt, pathD, PATH_D_SAFE, type Vec } from "../model/path.ts";
 import { shapeOutline, type ShapeRadius } from "../model/shapes.ts";
 import { nodeMatrix } from "../model/transform.ts";
-import type { FillRule, JavDocument, JavNode, ParentLayout, SubPath, ThemeModes } from "../model/types.ts";
+import type { FillRule, JavNode, ParentLayout, SubPath, ThemeModes } from "../model/types.ts";
 import { resolveNumber } from "./resolve.ts";
 import { applyTheme, defaultModes } from "./theme.ts";
 // Ciclo de módulos con style.ts (como paint.ts): solo se usan funciones en llamada, nunca al cargar.
@@ -46,7 +47,7 @@ function axisSize(node: JavNode, axis: "width" | "height"): number | null {
 }
 
 /** Radio del rect (número o uno por esquina) con sus `$variables` resueltas en los modos de la máscara. */
-function radiusOf(doc: JavDocument, node: JavNode, m: ThemeModes | undefined): ShapeRadius {
+function radiusOf(doc: RenderResources, node: JavNode, m: ThemeModes | undefined): ShapeRadius {
   const r = node.radius;
   const one = (v: unknown) => Math.max(0, resolveNumber(doc, v, 0, m));
   if (Array.isArray(r) && r.length === 4) return [one(r[0]), one(r[1]), one(r[2]), one(r[3])];
@@ -76,7 +77,7 @@ function toGroup(node: JavNode, w: number, h: number): (p: Vec) => Vec {
 }
 
 /** `clip-path` de una máscara de forma, o `null` si no hay geometría. */
-function shapeClip(doc: JavDocument, mask: JavNode, m: ThemeModes | undefined, w: number, h: number): Css | null {
+function shapeClip(doc: RenderResources, mask: JavNode, m: ThemeModes | undefined, w: number, h: number): Css | null {
   const radius = mask.type === "rect" ? radiusOf(doc, mask, m) : Math.max(0, resolveNumber(doc, Array.isArray(mask.radius) ? mask.radius[0] : mask.radius, 0, m));
   const source = mask.type === "path" ? { ...mask, paths: sanePaths(mask.paths) } : mask;
   let paths: SubPath[] | null;
@@ -94,7 +95,7 @@ function shapeClip(doc: JavDocument, mask: JavNode, m: ThemeModes | undefined, w
 }
 
 /** `mask-*` de una máscara de imagen (caja sin girar), o `null` sin imagen segura. */
-function imageMask(doc: JavDocument, mask: JavNode, m: ThemeModes | undefined, w: number, h: number): Css | null {
+function imageMask(doc: RenderResources, mask: JavNode, m: ThemeModes | undefined, w: number, h: number): Css | null {
   const src = safeSrc(doc, mask.src, m);
   if (!src) return null;
   let x = finite(mask.x) ? mask.x : 0;
@@ -123,7 +124,7 @@ function imageMask(doc: JavDocument, mask: JavNode, m: ThemeModes | undefined, w
  * o `null` si el grupo no tiene máscara, está oculta o no tiene geometría. `modes` son los del propio grupo (con
  * su `theme` ya aplicado); el `theme` de la máscara se aplica aquí.
  */
-export function maskGroupCss(doc: JavDocument, group: JavNode, modes?: ThemeModes): Css | null {
+export function maskGroupCss(doc: RenderResources, group: JavNode, modes?: ThemeModes): Css | null {
   const mask = maskOf(group);
   if (!mask || mask.visible === false) return null;
   const w = axisSize(mask, "width");

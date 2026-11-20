@@ -22,3 +22,13 @@ export function framePresenceModel(presence: readonly TeamPresence[], teams: Rec
   const external=Object.values(ordinary).filter(p=>p.frameId && p.docId===docId && p.pageId===pageId && (p.expiresAt ?? p.at+9000)>now && !isTeamPresence(p.agent,threads) && !teamMembers.has(p.agent.split(' · ')[0])).map(p=>({frameId:p.frameId!,name:p.agent,activity:p.action,color:agentColor(p.agent,threads),expiresAt:p.expiresAt ?? p.at+9000}));
   return [...coordinated,...external];
 }
+
+export type FramePresence = ReturnType<typeof framePresenceModel>;
+
+/** El texto de un chat no cambia una marca: solo estos datos visibles y su caducidad la invalidan. */
+export function sameFramePresence(a: FramePresence, b: FramePresence): boolean {
+  return a.length === b.length && a.every((p, i) => {
+    const other = b[i];
+    return p.frameId === other.frameId && p.name === other.name && p.activity === other.activity && p.color === other.color && p.expiresAt === other.expiresAt;
+  });
+}

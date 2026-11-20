@@ -1,4 +1,5 @@
-import type { JavDocument, JavNode, ThemeModes } from '../model/types.ts';
+import type { RenderResources } from "./resources.ts";
+import type { JavNode, ThemeModes } from '../model/types.ts';
 import { resolveColor, resolveNumber } from './resolve.ts';
 import { safeFont, type Css } from './style.ts';
 
@@ -6,7 +7,7 @@ export function projectTable(node: JavNode): JavNode {
   if (node.type !== 'table' || !node.table) return node;
   return { ...node, type: 'frame', table: undefined, width: node.width ?? 480, height: node.height ?? node.table.rows.length * 40, layout: 'none', children: undefined };
 }
-export function tableStyle(doc: JavDocument, node: JavNode, modes?: ThemeModes): Css {
+export function tableStyle(doc: RenderResources, node: JavNode, modes?: ThemeModes): Css {
   return { width: '100%', height: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: resolveNumber(doc, node.fontSize, 14, modes), fontFamily: `"${safeFont(doc, node.fontFamily, modes)}", sans-serif`, color: resolveColor(doc, node.color ?? '#172033', modes) ?? '#172033' };
 }
 export function tableCellStyle(header: boolean): Css {

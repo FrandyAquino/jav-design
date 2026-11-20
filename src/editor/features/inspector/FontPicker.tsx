@@ -4,6 +4,7 @@ import { fontUses } from "../../../core/model/fontsPatch.ts";
 import { resolveValue } from "../../../core/render/resolve.ts";
 import { GOOGLE_FONTS, googleFont, type FontCategory } from "../../../core/render/googleFonts.ts";
 import { availableWeights, fontSource, usedFonts } from "../../../core/render/typography.ts";
+import { readFontUsage } from "../../lib/fontUsage.ts";
 import { DEFAULT_FONT } from "../../../core/render/style.ts";
 import { ensurePreview } from "../../services/fonts.ts";
 import { removeFonts, showError } from "../../services/net.ts";
@@ -110,7 +111,7 @@ function FontList({ current, onPick, onFiles }: { current: string; onPick: (fami
   const listId = useId();
   const optionId = (i: number) => `${listId}-o${i}`;
 
-  const used = useMemo(() => [...usedFonts(doc).keys()], [doc]);
+  const used = useMemo(() => [...readFontUsage(doc, usedFonts).keys()], [doc]);
   const list = useMemo(
     () =>
       buildFontList({

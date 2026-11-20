@@ -1,5 +1,4 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { Diamond } from "lucide-react";
 import { nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
 import { isNoteNode } from "../../../core/model/note.ts";
 import { locate } from "../../../core/model/tree.ts";
@@ -17,6 +16,8 @@ import { CropLayer, useCropEntry } from "./CropLayer.tsx";
 import { useRevealSelection } from "./useRevealSelection.ts";
 import { AssetPlaceholders } from "../assets/AssetPlaceholders.tsx";
 import { RULER_SIZE } from "./rulerModel.ts";
+import { FrameLabels, type FrameLabel } from "./FrameLabels.tsx";
+import type { LabelOrigin } from "./frameLabelLayout.ts";
 
 interface Measured {
   /** `o`: caja orientada (gira con el nodo); `r`: AABB visual, para colocar la píldora sin girarla. */
@@ -26,10 +27,12 @@ interface Measured {
   /** Grupos «entrados» (spec 016 · D6): padre `group` de una capa seleccionada o con hover; caja discontinua. */
   entered: { id: string; o: OrientedRect }[];
   flash: { id: string; o: OrientedRect; agent: string }[];
-  labels: { id: string; r: ScreenRect; name: string; component: boolean }[];
+  labels: FrameLabel[];
+  labelOrigin: LabelOrigin;
+  viewportWidth: number;
 }
 
-const EMPTY: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [] };
+const EMPTY: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: 0 };
 
 /** Guía de alineación en pantalla: w = 0 es vertical, h = 0 es horizontal. */
 export type Guide = ScreenRect;
@@ -83,7 +86,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       const zoom = s.camera.zoom || 1;
       const now = Date.now();
       let deadline: number | undefined;
-      const next: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [] };
+      const next: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: box.width };
       for (const id of s.selection) {
         const el = nodeEl(id);
         if (el) next.selection.push({ id, o: orientedRect(el, box, zoom), r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance"), scroll: el.getAttribute("data-jav-scroll") });
@@ -110,6 +113,9 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       // Etiquetas: una lectura por raíz montada, sin buscar cada id en todo el mundo (con miles de raíces eso era
       // O(raíces × nodos) por frame). Las desmontadas por el culling están fuera de la vista: no llevan etiqueta.
       const world = vp.querySelector("[data-jav-world]");
+      // Leer el origen real conserva fracciones y offsets incluso con coordenadas muy grandes.
+      const origin = world?.getBoundingClientRect();
+      if (origin) next.labelOrigin = { x: origin.left - box.left, y: origin.top - box.top };
       const roots = pageRoots(s.doc, s.pageId);
       if (roots !== indexedRoots) {
         indexedRoots = roots;
@@ -154,29 +160,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       {/* Debajo de todo: los slots son una pista del lienzo; selección, hover y agentes van encima (spec 030 · D7). */}
       <SlotOverlay viewportRef={viewportRef} />
       <AgentCursors viewportRef={viewportRef} />
-      {m.labels.map((l) => {
-        // Recortada arriba del todo, la etiqueta queda sobre el propio frame: fondo de lienzo para mantener el contraste. Solo mientras el frame siga asomando en el viewport.
-        const clamped = l.r.y - 20 < topInset && l.r.y + l.r.h > topInset + 20;
-        return (
-        <div
-          key={l.id}
-          data-jav-label={l.id}
-          data-tip={l.name}
-          className={`pointer-events-auto absolute flex min-w-0 items-center gap-1 text-[11px] leading-4 font-medium transition-colors duration-150 motion-reduce:transition-none ${clamped ? "rounded bg-canvas/85 px-1" : "pb-1"} ${
-            l.component ? "text-component" : selection.includes(l.id) && !interact
-                ? "text-accent-soft"
-                : clamped
-                  ? "text-muted-hi hover:text-fg"
-                  : // Sobre el lienzo: el Canvas oscurece estas variables si la página tiene un fondo claro.
-                    "text-[var(--stage-label,var(--color-muted-hi))] hover:text-[var(--stage-label-hover,var(--color-fg))]"
-          }`}
-          style={{ left: l.r.x, top: clamped ? topInset : l.r.y - 20, maxWidth: Math.min(Math.max(l.r.w, 60), 320) }}
-        >
-          {l.component && <Diamond size={11} aria-hidden className="shrink-0" />}
-          <span className="min-w-0 truncate">{l.name}</span>
-        </div>
-        );
-      })}
+      <FrameLabels labels={m.labels} origin={m.labelOrigin} viewportWidth={m.viewportWidth} topInset={topInset} selection={selection} interact={interact} />
 
       {!interact && m.entered.map((g) => (
         <OrientedBox key={g.id} o={g.o} className="border border-dashed border-accent/50" />

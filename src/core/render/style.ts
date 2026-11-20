@@ -1,3 +1,4 @@
+import type { RenderResources } from "./resources.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "./cssPrimitives.ts";
 import { boxShadows, effectCss, fillCss, outlineCss, SIDE_OFFSET, type ColorFormat } from "./paint.ts";
 import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
@@ -10,7 +11,7 @@ import { isVector } from "../model/vector.ts";
 import { vectorShadowFilter } from "./vector.ts";
 import { cropBackground, isValidCrop } from "../model/crop.ts";
 import { isMaskChild, maskGroupCss } from "./mask.ts";
-import { type JavDocument, type JavNode, type ParentLayout, type Size, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
+import { type JavNode, type ParentLayout, type Size, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
 
 export { SIDE_OFFSET };
 
@@ -82,7 +83,7 @@ export function parentLayoutOf(parent: JavNode | null): ParentLayout {
  * Traduce un nodo Jav a CSS. Lo usan el canvas y el exportador HTML. `modes` son los modos heredados del
  * padre (sin ellos, los predeterminados); el `theme` del propio nodo se aplica aquí.
  */
-export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, modes?: ThemeModes): Css {
+export function nodeStyle(doc: RenderResources, node: JavNode, parentLayout: ParentLayout, modes?: ThemeModes): Css {
   const s: Css = { boxSizing: "border-box" };
   const m = node.theme ? applyTheme(doc, modes ?? defaultModes(doc), node.theme) : modes;
   const num = (v: unknown, fallback = 0) => resolveNumber(doc, v, fallback, m);
@@ -242,7 +243,7 @@ export function nodeStyle(doc: JavDocument, node: JavNode, parentLayout: ParentL
  * borde centrado y los remates asomen. Sombras exteriores → `drop-shadow(...)` y luego el `blur(...)` de capa.
  * El desenfoque de fondo va en el `div` del relleno, recortado a la forma.
  */
-function vectorBoxStyle(doc: JavDocument, node: JavNode, s: Css, m: ThemeModes | undefined): Css {
+function vectorBoxStyle(doc: RenderResources, node: JavNode, s: Css, m: ThemeModes | undefined): Css {
   s.overflow = "visible";
   const fmt: ColorFormat = (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;
   const blur = effectCss(doc, { ...node, backdropBlur: undefined, blendMode: undefined }, m).filter;
@@ -263,7 +264,7 @@ const hugInGroup = (size: Size, ctx: ParentLayout): Size => (ctx === "group" && 
  * Resto del CSS de un `group` (spec 016 · D2): una rejilla de una celda que mide lo que la unión de sus hijos.
  * Sin tamaño de modelo ni pintura (aunque el documento trajera alguna); opacidad, fusión, rotación y volteo sí.
  */
-function groupStyle(doc: JavDocument, node: JavNode, s: Css, m: ThemeModes | undefined): Css {
+function groupStyle(doc: RenderResources, node: JavNode, s: Css, m: ThemeModes | undefined): Css {
   if (node.visible === false) s.display = "none";
   else s.display = "grid";
   s.width = "max-content";
@@ -286,7 +287,7 @@ function groupStyle(doc: JavDocument, node: JavNode, s: Css, m: ThemeModes | und
  * Capas de relleno del nodo como `div` (modo capas de D3: alguna imagen con opacidad < 1), de abajo arriba,
  * para pintarlas como primeros hijos. `null` si el nodo se pinta solo con `background`.
  */
-export function nodeLayers(doc: JavDocument, node: JavNode, _parentLayout: ParentLayout, modes?: ThemeModes): Css[] | null {
+export function nodeLayers(doc: RenderResources, node: JavNode, _parentLayout: ParentLayout, modes?: ThemeModes): Css[] | null {
   // Los vectores pintan sus capas recortadas a la forma (`vectorRender`), no aquí.
   if (node.type === "group" || isVector(node)) return null;
   if ((node as { fill?: unknown }).fill === undefined || typeof node.fill === "string") return null;
@@ -302,7 +303,7 @@ export function nodeLayers(doc: JavDocument, node: JavNode, _parentLayout: Paren
 
 
 /** Bordes sólidos y sombras como `box-shadow`, en su orden; las formas antiguas con el CSS de siempre. */
-function edgeShadows(doc: JavDocument, node: JavNode, m: ThemeModes | undefined, fmt: ColorFormat): string[] {
+function edgeShadows(doc: RenderResources, node: JavNode, m: ThemeModes | undefined, fmt: ColorFormat): string[] {
   if (!legacyEdges(node)) return boxShadows(doc, node, m, fmt);
   // Borde y sombra de siempre: mismo CSS byte a byte (la sombra exterior antes que el borde interior; no se solapan).
   const shadows: string[] = [];
@@ -339,7 +340,7 @@ export function withSides(stroke: Stroke, sides: readonly StrokeSide[]): Stroke 
  * Borde interior como sombras `inset` (no ocupa espacio): una para los cuatro lados
  * o una por lado en `stroke.sides` (top `inset 0 W 0 0 C`, bottom `inset 0 -W 0 0 C`, …).
  */
-export function strokeShadows(doc: JavDocument, stroke: Stroke, modes?: ThemeModes): string[] {
+export function strokeShadows(doc: RenderResources, stroke: Stroke, modes?: ThemeModes): string[] {
   const width = resolveNumber(doc, stroke.width, 1, modes);
   const color = resolveColor(doc, stroke.color, modes);
   const sides = [...new Set((stroke.sides ?? []).filter((side) => Object.hasOwn(SIDE_OFFSET, side)))];
@@ -369,13 +370,13 @@ export function iconKey(name: string): string {
 }
 
 /** Familia tipográfica segura (resuelve $variables); si no es válida, la de por defecto. */
-export function safeFont(doc: JavDocument, value: string | undefined, modes?: ThemeModes): string {
+export function safeFont(doc: RenderResources, value: string | undefined, modes?: ThemeModes): string {
   const v = value === undefined ? DEFAULT_FONT : resolveValue(doc, value, modes);
   return typeof v === "string" && isSafeFont(v) && !v.startsWith("$") ? v : DEFAULT_FONT;
 }
 
 /** URL de imagen segura (resuelve $variables) o undefined. */
-export function safeSrc(doc: JavDocument, value: string | undefined, modes?: ThemeModes): string | undefined {
+export function safeSrc(doc: RenderResources, value: string | undefined, modes?: ThemeModes): string | undefined {
   if (!value) return undefined;
   const v = resolveValue(doc, value, modes);
   return typeof v === "string" && isSafeSrc(v) && !v.startsWith("$") ? v : undefined;

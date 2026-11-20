@@ -4,6 +4,7 @@ import { locate, walk } from "../../core/model/tree.ts";
 import type { JavDocument, JavPage } from "../../core/model/types.ts";
 import { DEFAULT_FONT } from "../../core/render/style.ts";
 import { resolveColor, resolveNumber, resolveValue } from "../../core/render/resolve.ts";
+import type { RenderResources } from "../../core/render/resources.ts";
 
 export type ColorProp = "fill" | "color" | "stroke" | "shadow";
 
@@ -32,8 +33,9 @@ const PROP_ORDER: Record<ColorProp, number> = { fill: 0, color: 1, stroke: 2, sh
  * los sueltos (se pueden convertir en variable) y después los de variables, cada grupo por uso. Los hijos de
  * instancias cuentan en su componente, no aquí.
  */
-export function pageColors(doc: JavDocument, page: JavPage): PageColor[] {
+export function pageColors(doc: RenderResources, page: Pick<JavPage, 'children'>): PageColor[] {
   const byValue = new Map<string, PageColor>();
+  const seen = new Set<string>();
   walk(page.children, (n) => {
     const uses = colorUses(n).sort((a, b) => PROP_ORDER[a.prop] - PROP_ORDER[b.prop]);
     for (const use of uses) {
@@ -47,14 +49,18 @@ export function pageColors(doc: JavDocument, page: JavPage): PageColor[] {
         byValue.set(value, entry);
       }
       // Dos paradas del mismo color en un relleno son un solo uso de la capa.
-      if (!entry.uses.some((u) => u.id === n.id && u.prop === use.prop && u.value === raw)) entry.uses.push({ id: n.id, prop: use.prop, value: raw });
+      const key = JSON.stringify([n.id, use.prop, raw]);
+      if (!seen.has(key)) {
+        seen.add(key);
+        entry.uses.push({ id: n.id, prop: use.prop, value: raw });
+      }
     }
   });
   return [...byValue.values()].sort((a, b) => Number(!!a.variable) - Number(!!b.variable) || b.uses.length - a.uses.length);
 }
 
 /** Estilos de texto de la página (familia, tamaño y peso resueltos), del más usado al menos. */
-export function pageFonts(doc: JavDocument, page: JavPage): PageFont[] {
+export function pageFonts(doc: RenderResources, page: Pick<JavPage, 'children'>): PageFont[] {
   const byKey = new Map<string, PageFont>();
   walk(page.children, (n) => {
     if (n.type !== "text") return;

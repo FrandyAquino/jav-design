@@ -6,10 +6,10 @@ import { deckSendProblem, useDeckIntent, type DeckRequest } from "./deckIntent.t
 import { type Delivery } from "../../../core/editorProtocol.ts";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { create } from "zustand";
-import { MAX_ATTACHMENTS, parseAgentNames, type ChatThread } from "../../../core/agents/chat.ts";
+import { MAX_ATTACHMENTS, parseAgentNames } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { captureForSend, detachTray, releaseTray, restoreTray, setDraft, SELECTION_CAPTURE_MS, useTray, type TrayItem } from "../../services/attachments.ts";
-import { launchAgents, onAgentError, onAgentLaunched, onAgentQueued, queueAction, requestSkills, sendToAgent, showError } from "../../services/net.ts";
+import { launchAgents, onAgentError, onAgentLaunched, onAgentQueued, onAgentStarted, queueAction, requestSkills, sendToAgent, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { settingsToSend } from "./modes.ts";
@@ -19,10 +19,13 @@ import { catalogOf, slashComboboxProps } from "./SlashMenu.tsx";
 import { applyPick, firstActive, moveActive, pickable, slashKeyAction, slashToken, slashView, type SlashOption } from "./slashModel.ts";
 import type { useGroupLaunch } from "./useGroupLaunch.ts";
 import type { LaunchDraft } from "./launchModel.ts";
+import type { ComposerThread } from './composerThread.ts';
 
 /** Envío a la espera de confirmación: si el servidor rechaza ese envío (`agent:error` con su `ref`), texto, skill y adjuntos vuelven al compositor. */
 interface PendingSend {
   ref: string;
+  /** Guarda el destino existente; los hilos nuevos se confirman por el ref del servidor. */
+  threadId?: string;
   /** Bandeja (hilo) desde la que se envió: si falla, todo vuelve ahí aunque se haya cambiado de hilo. */
   tray: string;
   text: string;
@@ -49,7 +52,7 @@ function setChip(tray: string, name: string | null) {
 type Group = ReturnType<typeof useGroupLaunch>;
 
 export function useComposerSend(o: {
-  thread: ChatThread | undefined;
+  thread: ComposerThread | undefined;
   prefs: Prefs;
   multi: LaunchDraft | null;
   group: Group;
@@ -96,8 +99,8 @@ export function useComposerSend(o: {
   exitRef.current = group.exit;
   const setLaunching = group.setLaunching;
 
-  // Confirmación del último envío: llega su mensaje al hilo, el servidor lo pone en cola (`agent:queued`), o su
-  // propio `agent:error` (se restaura). Otros avisos de error no cuentan: restaurar duplicaría el envío.
+  // Solo el recibo del mismo ref confirma: mensajes de otra ventana pueden repetir texto incluso en este hilo.
+  // El rechazo propio restaura; un error posterior a la aceptación no debe duplicar el envío.
   useEffect(() => {
     const settle = () => {
       const p = pending.current;
@@ -106,14 +109,10 @@ export function useComposerSend(o: {
       if (p.deck === useDeckIntent.getState().request) useDeckIntent.setState({ request: null });
       releaseTray(p.items);
     };
-    const unsub = useEditor.subscribe((s, prev) => {
+    const unsubStarted = onAgentStarted((ref, threadId) => {
       const p = pending.current;
-      if (!p || p.launch || s.threads === prev.threads) return;
-      const sent = p.text.trim();
-      const arrived = Object.values(s.threads).some((t) =>
-        t.items.some((i) => i.kind === "user" && i.text.trim() === sent && (i.skill ?? undefined) === p.skill && Date.parse(i.at) >= p.at - 5000),
-      );
-      if (arrived) settle();
+      if (!p || p.launch || p.ref !== ref || !threadId || (p.threadId && p.threadId !== threadId)) return;
+      settle();
     });
     const unsubQueued = onAgentQueued((ref) => {
       if (pending.current?.ref === ref) settle();
@@ -142,7 +141,7 @@ export function useComposerSend(o: {
       settle();
     }, 5000);
     return () => {
-      unsub();
+      unsubStarted();
       unsubQueued();
       unsubError();
       unsubLaunched();
@@ -224,7 +223,7 @@ export function useComposerSend(o: {
       ...(deck ? { skill: "deck" } : chip ? { skill: chip } : {}),
       ...(running ? { delivery: delivery ?? "queue" } : {}),
     });
-    hold({ ref, tray: sent.tray, text: prompt, ...(deck ? { skill: "deck", deck } : chip ? { skill: chip } : {}), items: sent.items, at: Date.now() });
+    hold({ ref, ...(threadId ? { threadId } : {}), tray: sent.tray, text: prompt, ...(deck ? { skill: "deck", deck } : chip ? { skill: chip } : {}), items: sent.items, at: Date.now() });
   };
 
   /**

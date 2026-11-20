@@ -8,7 +8,7 @@ import { useEditor, type AgentPresence } from "../../state/store.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import { pageOf } from "../../../core/model/pages.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
-import { agentColor as colorOf, groupZones, type GroupZone } from "./agentColors.ts";
+import { agentColor as colorOf, createGroupZonesSelector, type GroupZone } from "./agentColors.ts";
 
 /** Cuánto tiempo sigue visible un agente tras su última acción. */
 export const LIVE_MS = 9000;
@@ -144,47 +144,47 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
   }, [viewportRef]);
 
   useFollowAgent(viewportRef, lastIds);
-  const threads = useEditor((s) => s.threads);
-
   return (
     <>
       <GroupZoneOutlines viewportRef={viewportRef} />
-      {cursors.map((c) => {
-        const color = colorOf(c.agent, threads);
-        const look = LOOK_ACTIONS.has(c.action);
-        // El cursor se apoya en la esquina superior izquierda de lo que toca (un poco dentro).
-        const x = c.r.x + Math.min(20, c.r.w / 2);
-        const y = c.r.y + Math.min(20, c.r.h / 2);
-        return (
-          <div key={c.agent} className={`transition-opacity duration-500 motion-reduce:transition-none ${c.fading ? "opacity-0" : "opacity-100"}`}>
-            {look && (
-              <div
-                aria-hidden
-                className="absolute rounded-sm border border-dashed"
-                style={{ left: c.r.x - 3, top: c.r.y - 3, width: c.r.w + 6, height: c.r.h + 6, borderColor: color }}
-              />
-            )}
-            <div
-              role="status"
-              aria-label={`${c.agent}: ${c.action}${c.detail ? `, ${c.detail}` : ""}`}
-              className={`absolute top-0 left-0 flex items-start ${c.instant ? "" : "transition-transform duration-[450ms] ease-jav-in-out motion-reduce:transition-none"}`}
-              style={{ transform: `translate(${x}px, ${y}px)` }}
-            >
-              <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
-                <path d="M1 1 L1 15 L5 11 L8 17 L10.5 16 L7.5 10 L13 10 Z" fill={color} stroke="white" strokeWidth="1.2" strokeLinejoin="round" />
-              </svg>
-              <span
-                className="mt-3 -ml-0.5 max-w-[260px] truncate rounded-md px-1.5 py-1 text-[11px] leading-none font-medium text-canvas shadow-lg shadow-black/30"
-                style={{ background: color }}
-              >
-                {c.agent} · {c.action}
-                {c.detail && <span className="font-normal opacity-80"> · {c.detail}</span>}
-              </span>
-            </div>
-          </div>
-        );
-      })}
+      {cursors.map((c) => <AgentCursor key={c.agent} cursor={c} />)}
     </>
+  );
+}
+
+function AgentCursor({ cursor: c }: { cursor: Cursor }) {
+  const color = useEditor(s => colorOf(c.agent, s.threads));
+  const look = LOOK_ACTIONS.has(c.action);
+  // El cursor se apoya en la esquina superior izquierda de lo que toca (un poco dentro).
+  const x = c.r.x + Math.min(20, c.r.w / 2);
+  const y = c.r.y + Math.min(20, c.r.h / 2);
+  return (
+    <div className={`transition-opacity duration-500 motion-reduce:transition-none ${c.fading ? "opacity-0" : "opacity-100"}`}>
+      {look && (
+        <div
+          aria-hidden
+          className="absolute rounded-sm border border-dashed"
+          style={{ left: c.r.x - 3, top: c.r.y - 3, width: c.r.w + 6, height: c.r.h + 6, borderColor: color }}
+        />
+      )}
+      <div
+        role="status"
+        aria-label={`${c.agent}: ${c.action}${c.detail ? `, ${c.detail}` : ""}`}
+        className={`absolute top-0 left-0 flex items-start ${c.instant ? "" : "transition-transform duration-[450ms] ease-jav-in-out motion-reduce:transition-none"}`}
+        style={{ transform: `translate(${x}px, ${y}px)` }}
+      >
+        <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
+          <path d="M1 1 L1 15 L5 11 L8 17 L10.5 16 L7.5 10 L13 10 Z" fill={color} stroke="white" strokeWidth="1.2" strokeLinejoin="round" />
+        </svg>
+        <span
+          className="mt-3 -ml-0.5 max-w-[260px] truncate rounded-md px-1.5 py-1 text-[11px] leading-none font-medium text-canvas shadow-lg shadow-black/30"
+          style={{ background: color }}
+        >
+          {c.agent} · {c.action}
+          {c.detail && <span className="font-normal opacity-80"> · {c.detail}</span>}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -197,9 +197,8 @@ interface MeasuredZone extends GroupZone {
  * color, a 2 px fuera del frame. Es overlay, no contenido; sin transición (aparece y desaparece).
  */
 function GroupZoneOutlines({ viewportRef }: { viewportRef: RefObject<HTMLDivElement | null> }) {
-  const threads = useEditor((s) => s.threads);
-  const docId = useEditor((s) => s.docId);
-  const zones = useMemo(() => groupZones(threads, docId), [threads, docId]);
+  const selectZones = useMemo(createGroupZonesSelector, []);
+  const zones = useEditor(selectZones);
   const [measured, setMeasured] = useState<MeasuredZone[]>([]);
 
   useEffect(() => {

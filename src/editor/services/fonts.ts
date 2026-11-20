@@ -7,6 +7,8 @@ import { resolveValue } from "../../core/render/resolve.ts";
 import { DEFAULT_FONT } from "../../core/render/style.ts";
 import { documentFamilies, documentFontFaceCss, familyOfCss, googleSlugsToLoad, needsGoogleCatalog, scopePreviewCss } from "../lib/fontFaces.ts";
 import { useEditor } from "../state/store.ts";
+import { readFontUsage } from "../lib/fontUsage.ts";
+import type { UsedFont } from "../../core/render/typography.ts";
 
 export type FontStatus = "ready" | "loading" | "offline" | "missing" | "unknown" | "default";
 
@@ -39,7 +41,7 @@ function subscribe(listener: () => void) {
 
 type Catalog = {
   googleFont: (family: string) => { slug: string } | undefined;
-  usedFonts: (doc: JavDocument) => ReadonlyMap<string, unknown>;
+  usedFonts: (doc: JavDocument) => ReadonlyMap<string, UsedFont>;
 };
 let catalog: Catalog | null = null;
 let catalogLoading: Promise<Catalog> | null = null;
@@ -199,7 +201,7 @@ function syncOwnFonts(doc: JavDocument) {
 
 function syncGoogle(doc: JavDocument, cat: Catalog) {
   if (doc !== lastDoc) return; // llegó otro documento mientras cargaba el catálogo
-  const slugs = googleSlugsToLoad(doc, (family) => cat.googleFont(family)?.slug, cat.usedFonts(doc));
+  const slugs = googleSlugsToLoad(doc, (family) => cat.googleFont(family)?.slug, readFontUsage(doc, cat.usedFonts));
   inUse = new Set(slugs);
   for (const slug of slugs) {
     if (full.get(slug) !== "ready") dropPreview(slug);
