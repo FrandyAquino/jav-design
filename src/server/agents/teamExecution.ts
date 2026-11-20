@@ -1,3 +1,4 @@
+import { createTeamThreadObserver } from "./teamThreadUpdates.ts";
 import { z } from "zod";
 import {
   assertTeamTarget,
@@ -71,6 +72,7 @@ export class TeamExecution {
     finally { if (this.answers.get(r.state.id) === work) this.answers.delete(r.state.id); }
   }
   updateUsage(r: TeamRecord) {
+    const previous = r.state.usage;
     const ts = this.deps.runner
       .list()
       .filter((t) => r.threadIds.includes(t.id));
@@ -89,6 +91,8 @@ export class TeamExecution {
       ),
       costKnown: ts.length > 0 && ts.every((t) => threadCost(t.usage) !== null),
     };
+    const next = r.state.usage;
+    return previous.inputTokens !== next.inputTokens || previous.outputTokens !== next.outputTokens || previous.costUsd !== next.costUsd || previous.costKnown !== next.costKnown;
   }
   private async turn(
     r: TeamRecord,
@@ -102,19 +106,14 @@ export class TeamExecution {
     await this.deps.save(r);
     this.deps.check(r, signal);
     let thread: ChatThread | undefined;
-    const changed = (t: ChatThread) => {
-      if (t.team?.id !== r.state.id || t.team.participantId !== p.id) return;
-      if (!r.threadIds.includes(t.id)) r.threadIds.push(t.id);
-      p.threadId = t.id;
-      this.updateUsage(r);
-      this.deps.emit(r);
-      try {
-        this.deps.check(r, signal);
-      } catch {
-        this.deps.runner.stop(t.id);
-      }
-    };
+    const changed = createTeamThreadObserver(r.state.id, p, r.threadIds, {
+      updateUsage: () => this.updateUsage(r),
+      emit: () => this.deps.emit(r),
+      check: () => this.deps.check(r, signal),
+      stop: id => this.deps.runner.stop(id),
+    });
     this.deps.runner.on("thread", changed);
+    this.deps.runner.on("heartbeat", changed);
     try {
       let budgetUsd: number | undefined;
       if (r.state.options.budgetUsd !== undefined) {
@@ -205,6 +204,7 @@ export class TeamExecution {
     } finally {
       this.reservedBudget.delete(p.id);
       this.deps.runner.off("thread", changed);
+      this.deps.runner.off("heartbeat", changed);
       p.activity = "idle";
       this.deps.emit(r);
     }

@@ -13,9 +13,10 @@ export function push(thread: ChatThread, item: Omit<ChatItem, "id" | "at">): Cha
 
 function closeTool(thread: ChatThread, ref: string, ok: boolean, detail?: string) {
   const item = thread.items.findLast((i) => i.ref === ref);
-  if (!item) return;
+  if (!item) return false;
   item.status = ok ? "done" : "error";
   if (!ok && detail) item.text = `${item.text ? `${item.text} · ` : ""}${shortError(detail)}`;
+  return true;
 }
 
 /** Primera frase útil de un error de herramienta, sin etiquetas ni volcados JSON. */
@@ -70,14 +71,16 @@ export const newStreamState = (): StreamState => ({ seen: new Set(), calls: 0 })
 
 /** Escribe el uso nuevo solo si cambió: un evento sin uso no migra ni toca `thread.usage`. */
 function setUsage(thread: ChatThread, base: ThreadUsage | undefined, next: ThreadUsage | undefined) {
-  if (next && next !== base) thread.usage = next;
+  if (!next || next === base) return false;
+  thread.usage = next;
+  return true;
 }
 
 /**
  * Aplicador de eventos para un proceso: `const apply = streamApplier(thread.provider)` al lanzar y
  * `apply(thread, ev, role)` por línea. Guarda su propio `StreamState`.
  */
-export function streamApplier(provider: AgentProvider): (thread: ChatThread, ev: Json, role: AgentRole) => void {
+export function streamApplier(provider: AgentProvider): (thread: ChatThread, ev: Json, role: AgentRole) => boolean {
   const state = newStreamState();
   return provider === "claude" ? (t, ev, role) => applyClaudeEvent(t, ev, role, state) : (t, ev, role) => applyCodexEvent(t, ev, role, state);
 }
@@ -86,34 +89,36 @@ export function streamApplier(provider: AgentProvider): (thread: ChatThread, ev:
  * Aplica una línea de `claude -p --output-format stream-json` a la conversación y a `thread.usage`.
  * `state` debe ser el mismo durante todo el proceso (sin él, los bloques repetidos de un mensaje cuentan de más).
  */
-export function applyClaudeEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui", state: StreamState = newStreamState()) {
+export function applyClaudeEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui", state: StreamState = newStreamState()): boolean {
+  let changed = false;
   if (ev?.type === "assistant" || ev?.type === "result") {
     const base = usageOf(thread);
-    setUsage(thread, base, applyClaudeUsage(base, ev, role, state.seen));
+    changed = setUsage(thread, base, applyClaudeUsage(base, ev, role, state.seen));
   }
   switch (ev.type) {
     case "system":
-      if (ev.subtype === "init" && ev.session_id) thread.sessions[role] = ev.session_id;
-      return;
+      if (ev.subtype === "init" && ev.session_id) { thread.sessions[role] = ev.session_id; return true; }
+      break;
     case "assistant":
       for (const block of ev.message?.content ?? []) {
-        if (block.type === "text" && block.text?.trim()) push(thread, { kind: "assistant", text: block.text.trim() });
+        if (block.type === "text" && block.text?.trim()) { push(thread, { kind: "assistant", text: block.text.trim() }); changed = true; }
         if (block.type === "tool_use" && block.name !== "ToolSearch") {
           const tool = String(block.name).replace(MCP_PREFIX, "");
           push(thread, { kind: "tool", tool, text: toolSummary(tool, block.input), status: "running", ref: block.id });
+          changed = true;
         }
       }
-      return;
+      break;
     case "user":
-      for (const block of ev.message?.content ?? []) {
-        if (block.type === "tool_result") closeTool(thread, block.tool_use_id, !block.is_error, resultText(block.content));
-      }
-      return;
+      for (const block of ev.message?.content ?? []) if (block.type === "tool_result")
+        changed = closeTool(thread, block.tool_use_id, !block.is_error, resultText(block.content)) || changed;
+      break;
     case "result":
-      if (ev.session_id) thread.sessions[role] = ev.session_id;
-      if (ev.is_error) push(thread, { kind: "error", text: String(ev.result || ev.subtype || "el agente terminó con error") });
-      return;
+      if (ev.session_id) { thread.sessions[role] = ev.session_id; changed = true; }
+      if (ev.is_error) { push(thread, { kind: "error", text: String(ev.result || ev.subtype || "el agente terminó con error") }); changed = true; }
+      break;
   }
+  return changed;
 }
 
 /**
@@ -121,47 +126,53 @@ export function applyClaudeEvent(thread: ChatThread, ev: Json, role: AgentRole =
  * del hilo de Codex: se pasa con su sesión (`thread_id` de `thread.started`) y las llamadas al modelo del turno
  * (herramientas + 1), nunca se suma a lo anterior.
  */
-export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui", state: StreamState = newStreamState()) {
+export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = "ui", state: StreamState = newStreamState()): boolean {
   const item = ev.item as Json | undefined;
   switch (ev.type) {
     case "thread.started":
       thread.sessions[role] = ev.thread_id;
-      return;
+      return true;
     case "turn.started":
       state.calls = 0;
-      return;
+      return false;
     case "turn.completed": {
       const session = thread.sessions[role];
       const base = usageOf(thread);
-      setUsage(thread, base, applyCodexUsage(base, ev, role, { ...(typeof session === "string" ? { session } : {}), calls: state.calls + 1 }));
+      const changed = setUsage(thread, base, applyCodexUsage(base, ev, role, { ...(typeof session === "string" ? { session } : {}), calls: state.calls + 1 }));
       state.calls = 0;
-      return;
+      return changed;
     }
     case "item.started":
       if (item?.type === "mcp_tool_call" || item?.type === "command_execution") state.calls++;
       if (item?.type === "mcp_tool_call") {
         push(thread, { kind: "tool", tool: item.tool, text: toolSummary(item.tool, item.arguments), status: "running", ref: item.id });
-      } else if (item?.type === "command_execution") {
+        return true;
+      }
+      if (item?.type === "command_execution") {
         push(thread, { kind: "tool", tool: "comando", text: String(item.command ?? "").slice(0, 120), status: "running", ref: item.id });
+        return true;
       }
-      return;
+      return false;
     case "item.completed":
-      if (!item) return;
-      if (item.type === "agent_message" && item.text?.trim()) push(thread, { kind: "assistant", text: item.text.trim() });
-      else if (item.type === "mcp_tool_call" || item.type === "command_execution") {
+      if (!item) return false;
+      if (item.type === "agent_message" && item.text?.trim()) { push(thread, { kind: "assistant", text: item.text.trim() }); return true; }
+      if (item.type === "mcp_tool_call" || item.type === "command_execution") {
         const failed = item.status === "failed" || !!item.error || (typeof item.exit_code === "number" && item.exit_code !== 0);
-        closeTool(thread, item.id, !failed, item.error?.message);
-      } else if (item.type === "error" && !/under-development features/i.test(item.message ?? "")) {
-        push(thread, { kind: "error", text: String(item.message) });
+        return closeTool(thread, item.id, !failed, item.error?.message);
       }
-      return;
+      if (item.type === "error" && !/under-development features/i.test(item.message ?? "")) {
+        push(thread, { kind: "error", text: String(item.message) });
+        return true;
+      }
+      return false;
     case "turn.failed":
       push(thread, { kind: "error", text: String(ev.error?.message ?? "el turno falló") });
-      return;
+      return true;
     case "error":
       push(thread, { kind: "error", text: String(ev.message ?? "error de Codex") });
-      return;
+      return true;
   }
+  return false;
 }
 
 /** Texto que escribió un rol en su último turno (puede llegar en varios bloques). */

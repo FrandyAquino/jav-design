@@ -258,7 +258,7 @@ store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
 // Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
 store.on("page", (docId: string, page: string) => hub.broadcastPage(docId, page));
-agents.on("thread", (thread) => hub.broadcast({ type: "agent:thread", thread }));
+agents.on("thread", (thread) => hub.threadUpdates.publish(thread));
 apiProfiles.onChange(() => hub.broadcast({ type: "agent:providers", providers: agents.providers() }));
 agents.on("removed", (id: string) => {
   hub.broadcast({ type: "agent:removed", id });
@@ -295,7 +295,7 @@ wss.on("connection", (ws, req) => {
   if (!access.isAllowedHost(req.headers.host) || !access.isAllowedOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
   hub.add(ws);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
-  ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() }));
+  hub.threadUpdates.initial(ws, { providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() });
   for (const state of teams.list()) {
     ws.send(JSON.stringify({ type: "team:state", state, presence: teams.presence(state) }));
   }

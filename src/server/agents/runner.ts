@@ -809,9 +809,10 @@ export class AgentRunner extends EventEmitter {
         return;
       }
       const before = thread.items.length;
-      apply(thread, ev, role);
+      const changed = apply(thread, ev, role);
       for (const item of thread.items.slice(before)) item.role ??= role;
-      this.touch(thread);
+      if (changed) this.touch(thread);
+      else this.emit("heartbeat", thread);
     });
     proc.on("error", (err) => {
       push(thread, { kind: "error", text: `no se pudo iniciar ${bin}: ${err.message}`, role });

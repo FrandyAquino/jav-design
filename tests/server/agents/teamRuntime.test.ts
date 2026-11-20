@@ -1010,3 +1010,22 @@ test("checkpoint de equipo conserva una edición humana intercalada entre dos ta
     await f.cleanup();
   }
 });
+
+test('equipo atiende heartbeats sin dejar listeners tras terminar', async () => {
+  const f = await fixture();
+  const reply = f.runner.reply;
+  let heartbeats = 0;
+  f.runner.reply = async (prompt, thread) => {
+    assert.ok(f.runner.listenerCount('heartbeat') > 0);
+    for (let i = 0; i < 20; i++) { f.runner.emit('heartbeat', thread); heartbeats++; }
+    return reply(prompt, thread);
+  };
+  try {
+    const launched = await f.runtime.launch({ objective: 'Actualizar las secciones con actividad', target: f.target });
+    const result = await f.runtime.settled(launched.id);
+    assert.equal(result.phase, 'completed', result.error ?? '');
+    assert.ok(heartbeats >= 80);
+    assert.equal(f.runner.listenerCount('heartbeat'), 0);
+    assert.equal(f.runner.listenerCount('thread'), 0);
+  } finally { await f.cleanup(); }
+});

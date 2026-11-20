@@ -1,3 +1,4 @@
+import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
 import type { TeamWsRequest, TeamResponse, TeamStateEvent } from '../../core/agents/teamProtocol.ts';
 import { receiveTeam, removeTeam, useTeams } from '../state/teams.ts';
 import { useHumanPresence } from '../state/humanPresence.ts';
@@ -55,8 +56,9 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "screenshot"; reqId: number; docId?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown }
   | ({ type: "motion:export"; reqId: number } & import("../../core/export/motion.ts").MotionExportRequest)
   | { type: "pptx:scene"; reqId: number; docId: string; pageId: string; revision: string; documentHash: string }
-  | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
-  | { type: "agent:thread"; thread: ChatThread }
+  | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[]; threadRevisions?: Record<string, number> }
+  | { type: "agent:thread"; thread: ChatThread; revision?: number }
+  | { type: "agent:thread-delta"; id: string; baseRevision: number; revision: number; delta: ThreadDelta }
   | { type: "agent:removed"; id: string }
   | { type: "agent:started"; ref: string; threadId: string }
   | { type: "agent:error"; ref: string; message: string }
@@ -1154,16 +1156,39 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     }
     case "agents":
+      threadRevisions.clear();
+      threadResyncs.clear();
+      for (const [id, revision] of Object.entries(msg.threadRevisions ?? {})) if (validThreadRevision(revision)) threadRevisions.set(id, revision);
       useEditor.setState({
         providers: msg.providers,
         capabilities: msg.capabilities ?? null,
-        threads: Object.fromEntries(msg.threads.map((t) => [t.id, t])),
+        threads: Object.fromEntries(msg.threads.map((t) => [t.id, reconcileThreadSnapshot(state.threads[t.id], t)])),
       });
       return;
     case "agent:thread":
-      useEditor.setState({ threads: { ...state.threads, [msg.thread.id]: msg.thread } });
+      threadResyncs.delete(msg.thread.id);
+      if (validThreadRevision(msg.revision)) threadRevisions.set(msg.thread.id, msg.revision);
+      else threadRevisions.delete(msg.thread.id);
+      useEditor.setState({ threads: { ...state.threads, [msg.thread.id]: reconcileThreadSnapshot(state.threads[msg.thread.id], msg.thread) } });
       return;
+    case "agent:thread-delta": {
+      if (threadResyncs.has(msg.id)) return;
+      try {
+        const previous = state.threads[msg.id];
+        if (!previous || !validThreadRevision(msg.revision) || msg.revision !== msg.baseRevision + 1 || threadRevisions.get(msg.id) !== msg.baseRevision)
+          throw new Error("Revisión de conversación perdida");
+        const thread = applyThreadDelta(previous, msg.delta);
+        threadRevisions.set(msg.id, msg.revision);
+        useEditor.setState({ threads: { ...state.threads, [msg.id]: thread } });
+      } catch {
+        threadResyncs.add(msg.id);
+        send({ type: "agent:resync", id: msg.id });
+      }
+      return;
+    }
     case "agent:removed": {
+      threadRevisions.delete(msg.id);
+      threadResyncs.delete(msg.id);
       const { [msg.id]: _, ...threads } = state.threads;
       useEditor.setState({ threads, activeThread: state.activeThread === msg.id ? null : state.activeThread });
       return;
@@ -1362,6 +1387,10 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
   }
 }
 
+const threadRevisions = new Map<string, number>();
+const threadResyncs = new Set<string>();
+const validThreadRevision = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
 export function connect() {
   setHistoryTransport(requestHistory);
   setShareTransport(requestShare);
@@ -1382,6 +1411,8 @@ export function connect() {
         ws.send(JSON.stringify(message));
         return true;
       });
+      threadRevisions.clear();
+      threadResyncs.clear();
       documentRevision = null;
       awaitingSnapshot = false;
       clearTimeout(snapshotTimer);
@@ -1389,6 +1420,7 @@ export function connect() {
       useEditor.setState({ connected: true });
       send({ type: 'selection', ids: useEditor.getState().selection });
       send({ type: 'doc:subscribe', protocol: 1 });
+      send({ type: 'agents:subscribe', protocol: 1 });
       void requestTeam({action:'status'}).catch(() => {});
       let name = 'Persona';
       try { name = sessionStorage.getItem('jav.person.name') || name; } catch {}

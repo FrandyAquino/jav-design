@@ -1,3 +1,4 @@
+import { ThreadPublisher } from "./threadPublisher.ts";
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EditorContextScope } from '../collaboration/context.ts';
 import { HumanPresence } from '../collaboration/presence.ts';
@@ -30,6 +31,7 @@ interface PendingRequest {
  * (snapshot o delta por revisión) y peticiones al editor (capturas) con su respuesta `result`.
  */
 export class EditorHub {
+  readonly threadUpdates = new ThreadPublisher<WebSocket>((ws, data) => this.send(ws, data));
   readonly humans = new HumanPresence(() => {
     const data = JSON.stringify({ type: 'human:peers', peers: this.humans.list() });
     for (const ws of this.editors) if (this.humans.get(ws)) this.send(ws, data);
@@ -153,11 +155,13 @@ export class EditorHub {
 
   add(ws: WebSocket) {
     this.editors.add(ws);
+    this.threadUpdates.add(ws);
     this.clients.set(ws, { incremental: false, revision: null });
   }
 
   remove(ws: WebSocket) {
     this.editors.delete(ws);
+    this.threadUpdates.remove(ws);
     this.humanPending.delete(ws);
     this.humans.remove(ws);
     this.clients.delete(ws);

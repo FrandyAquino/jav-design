@@ -49,6 +49,8 @@ export type EditorMessage =
   | { type: "agent:apiProviderSave"; ref: string; profile: unknown }
   | { type: "agent:apiProviderRemove"; ref: string; id: string }
   | { type: "history:request"; ref: string; action: unknown; id: unknown; versionId?: unknown; name?: unknown; revision?: unknown; warningId?: unknown }
+  | { type: "agents:subscribe"; protocol: number }
+  | { type: "agent:resync"; id: string }
   | { type: "doc:subscribe"; protocol: number }
   | { type: "doc:resync" }
   | { type: "open"; id: string }
@@ -717,6 +719,16 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return hub.joinHuman(ws, msg.name);
       case "human:update":
         return hub.humanUpdate(ws, msg);
+      case "agents:subscribe":
+        hub.threadUpdates.subscribe(ws, msg.protocol);
+        return;
+      case "agent:resync": {
+        if (typeof msg.id !== "string") return;
+        const thread = agents.list().find(thread => thread.id === msg.id);
+        if (thread) hub.threadUpdates.resync(ws, thread);
+        else hub.send(ws, JSON.stringify({ type: "agent:removed", id: msg.id }));
+        return;
+      }
       case "doc:subscribe":
         return hub.subscribe(ws, msg.protocol);
       case "doc:resync":
