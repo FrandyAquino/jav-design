@@ -81,11 +81,26 @@ function PanelsToggle() {
   );
 }
 
+function ZoomButton() {
+  const percent = useEditor((s) => Math.round(s.camera.zoom * 100));
+  return (
+    <button
+      data-tip="Ajustar a pantalla"
+      aria-keyshortcuts="Shift+1"
+      aria-label={`Zoom ${percent} %. Ajustar a pantalla`}
+      onClick={() => useEditor.getState().requestFit()}
+      className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted tabular-nums transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
+    >
+      <Scan size={13} />
+      {percent}%
+    </button>
+  );
+}
+
 export function TopBar() {
   const historyOpen = useSyncExternalStore(subscribeHistoryUi, () => getHistoryUi().open);
   const shareOpen = useSyncExternalStore(subscribeShareUi, () => getShareUi().open);
   const connected = useEditor((s) => s.connected);
-  const zoom = useEditor((s) => s.camera.zoom);
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
   const selected = selection.length === 1 && !selection[0].includes("/") ? selection[0] : null;
@@ -134,16 +149,7 @@ export function TopBar() {
       <button data-tip="Rehacer" aria-label="Rehacer" aria-keyshortcuts="Shift+Meta+Z" onClick={redo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
         <Redo2 size={14} />
       </button>
-      <button
-        data-tip="Ajustar a pantalla"
-        aria-keyshortcuts="Shift+1"
-        aria-label={`Zoom ${Math.round(zoom * 100)} %. Ajustar a pantalla`}
-        onClick={() => useEditor.getState().requestFit()}
-        className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted tabular-nums transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
-      >
-        <Scan size={13} />
-        {Math.round(zoom * 100)}%
-      </button>
+      <ZoomButton />
       <Popover
         trigger={(open) => (
           <button className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium text-white transition-[background-color,transform] duration-100 hover:bg-accent-hi active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${open ? "bg-accent-hi" : "bg-accent"}`}>

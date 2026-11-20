@@ -1,5 +1,5 @@
 import type { DragEvent } from "react";
-import { dropTarget } from "../../../core/library/catalog.ts";
+import { dropTarget } from "../../../core/library/catalogLayout.ts";
 import { idPath, nodeEl } from "../../lib/dom.ts";
 import { insertDroppedFiles } from "../../state/importFiles.ts";
 import { useEditor } from "../../state/store.ts";

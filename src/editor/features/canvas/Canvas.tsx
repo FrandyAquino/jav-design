@@ -53,6 +53,12 @@ export function Canvas() {
   const pageId = useEditor((s) => s.pageId);
   const roots = useEditor((s) => pageRoots(s.doc, s.pageId));
   const responsiveActive = responsivePreview?.docId===responsiveDocId && roots.some(n=>n.id===responsivePreview.rootId&&n.responsive?.enabled);
+  // La cámara no cambia el árbol responsive: conservar sus nodos permite que NodeView omita repintados.
+  const responsiveRoot = useMemo(() => {
+    if (!doc || responsivePreview?.docId !== responsiveDocId) return null;
+    const root = roots.find(n => n.id === responsivePreview.rootId && n.responsive?.enabled);
+    return root ? resolveResponsiveTree(doc, root, responsivePreview.width) : null;
+  }, [doc, roots, responsiveDocId, responsivePreview]);
   const camera = useEditor((s) => s.camera);
   const tool = useEditor((s) => s.tool);
   const dev = useEditor(s => s.tab === 'dev');
@@ -144,7 +150,7 @@ export function Canvas() {
         // `--jav-zoom`: el trazo invisible del hit-test de los vectores mide 8 px de pantalla a cualquier zoom (D12).
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0", ["--jav-zoom" as string]: camera.zoom }}
       >
-        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsivePreview?.docId===responsiveDocId && responsivePreview.rootId===n.id && doc && n.responsive?.enabled ? resolveResponsiveTree(doc,n,responsivePreview.width) : n} parentLayout="root" codeSurface /> : null))}
+        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsiveRoot?.id === n.id ? responsiveRoot : n} parentLayout="root" codeSurface /> : null))}
       </div>
       {/* Ayudas encima del contenido y debajo de la selección: columnas y rejilla de píxeles. */}
       <div className="pointer-events-none absolute inset-0">

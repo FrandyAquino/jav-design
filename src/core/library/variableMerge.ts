@@ -1,4 +1,4 @@
-import { fitVariable, mergeKitThemes } from "./kits.ts";
+import { fitVariable, mergeKitThemes } from "./kitThemes.ts";
 import { reservedSegment, VARIABLE_NAME } from "../model/schema.ts";
 import type { ThemeAxisInput } from "../model/themes.ts";
 import type { JavDocument, LibraryLink, ThemeAxis, Variable, VariableConflictMode, VariableValue } from "../model/types.ts";

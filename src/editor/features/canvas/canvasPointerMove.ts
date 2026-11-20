@@ -79,11 +79,14 @@ export function canvasPointerMove(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
     updateMeasure(ctl, e.altKey);
     return;
   }
-  const world = ctl.toWorld(e.clientX, e.clientY);
-  const vp = ctl.viewportRef.current!.getBoundingClientRect();
+  // El pan solo usa píxeles de pantalla; leer geometría aquí fuerza layout sin aportar al gesto.
   if (d.kind === "pan") {
     state.setCamera({ ...d.camera, x: d.camera.x + e.clientX - d.start.x, y: d.camera.y + e.clientY - d.start.y });
-  } else if (d.kind === "zoom") {
+    return;
+  }
+  const world = ctl.toWorld(e.clientX, e.clientY);
+  const vp = ctl.viewportRef.current!.getBoundingClientRect();
+  if (d.kind === "zoom") {
     d.current = { x: e.clientX - vp.left, y: e.clientY - vp.top };
     const a = d.start;
     const b = d.current;

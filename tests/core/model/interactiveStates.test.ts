@@ -4,6 +4,21 @@ import { applyOps } from '../../../src/core/operations/ops.ts';
 import { interactiveVariant } from '../../../src/core/model/interactiveStates.ts';
 import { stateFixture } from '../../fixtures/interactiveStates.ts';
 import type { ClipboardPayload } from '../../../src/core/operations/edit.ts';
+test('removed-state warnings retain batch order across sets and ignore untouched sets', () => {
+ const initial = stateFixture();
+ const copied = applyOps(initial, [{ op: 'duplicate', id: 'set', as: 'second' }]);
+ const second = copied.bindings.second!;
+ const firstSet = copied.doc.pages[0]!.children.find(n => n.id === 'set')!;
+ const secondSet = copied.doc.pages[0]!.children.find(n => n.id === second)!;
+ const clear = (node: typeof firstSet) => ({ op: 'update' as const, id: node.id, props: { variantSet: { axes: node.variantSet!.axes } } });
+ const result = applyOps(copied.doc, [clear(secondSet), clear(firstSet)]);
+ const warnings = result.warnings.filter(w => w.includes('eliminado o invalidado'));
+ const expected = [secondSet, firstSet].flatMap(n => Object.keys(n.variantSet!.states!).map(state => `«${n.id}»: estado ${state} eliminado o invalidado por la edición del conjunto`));
+ assert.deepEqual(warnings, expected);
+ const onlySecond = applyOps(copied.doc, [clear(secondSet)]);
+ assert.deepEqual(onlySecond.doc.pages[0]!.children.find(n => n.id === 'set')!.variantSet, firstSet.variantSet);
+ assert.ok(onlySecond.warnings.every(w => !w.startsWith('«set»: estado')));
+});
 test('exact partial axes, priority, unavailable combinations fall through; no mutation',()=>{
  const doc=stateFixture();
  assert.equal(interactiveVariant(doc,'sm-base',{hover:true,focus:true})?.id,'sm-hover');

@@ -135,10 +135,11 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     return () => clearTimeout(timer);
   }, [presence, presenceClock]);
 
-  const mounted = useMemo((): ReadonlySet<string> | null => {
-    if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
+  // Las dependencias geométricas no cambian con la cámara ni el hover. Validarlas una vez por revisión/medida.
+  const geometry = useMemo(() => {
     const bounds = new Map<string, PaintBounds>();
     const keep = new Set<string>();
+    if (!enabled || !doc) return { bounds, keep };
     for (const r of roots) {
       // Texto, hug, grupos e instancias necesitan su DOM para conservar los imanes y medidas existentes.
       if (modelBox(r) === null) keep.add(r.id);
@@ -153,16 +154,21 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
       const model = modelBoundsOf(r);
       if (model !== null) bounds.set(r.id, model);
     }
+    return { bounds, keep };
+    // `tick` invalida el resultado cuando cambia la caché (es un ref).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, doc, roots, byId, settled, tick]);
+
+  const mounted = useMemo((): ReadonlySet<string> | null => {
+    if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
     return mountedRoots({
-      roots, bounds, pinned, keep,
+      roots, ...geometry, pinned,
       inner: viewBox(camera, size.w, size.h, INNER_MARGIN),
       outer: viewBox(camera, size.w, size.h, OUTER_MARGIN),
       regions: request.regions,
       previous: previous.current,
     });
-    // `tick` invalida el resultado cuando cambia la caché (es un ref).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, doc, roots, byId, pinned, camera, size, request, settled, tick]);
+  }, [enabled, doc, roots, geometry, pinned, camera, size, request]);
 
   // Tras pintar: se miden las montadas sin caja válida y se confirma la petición de montaje en curso.
   useLayoutEffect(() => {

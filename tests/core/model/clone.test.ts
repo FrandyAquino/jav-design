@@ -42,6 +42,25 @@ test("clone treats prototype-shaped keys as own data, never setters", () => {
   assert.equal(Object.getPrototypeOf(copy), Object.prototype);
   assert.equal(Object.hasOwn(copy, "__proto__"), true);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(copy, "__proto__"), {
+    value: { polluted: true }, writable: true, enumerable: true, configurable: true,
+  });
+});
+
+test("clone copies only own enumerable string keys and keeps sparse arrays", () => {
+  const source = Object.create({ inherited: { value: 1 } }) as Record<string | symbol, unknown>;
+  source.own = { value: 2 };
+  source[Symbol('private')] = 3;
+  Object.defineProperty(source, 'hidden', { value: 4 });
+  const copy = cloneDocumentData(source);
+  assert.deepEqual(copy, { own: { value: 2 } });
+  assert.notEqual(copy.own, source.own);
+  const sparse = new Array<unknown>(3);
+  sparse[2] = { value: 5 };
+  const cloned = cloneDocumentData(sparse);
+  assert.deepEqual(cloned, sparse);
+  assert.equal(0 in cloned, false);
+  assert.notEqual(cloned[2], sparse[2]);
 });
 
 test("image replacement, duplicate and a failed batch cannot mutate older revisions", () => {

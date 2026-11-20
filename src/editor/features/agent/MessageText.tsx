@@ -1,6 +1,5 @@
-import { Fragment, type ReactNode } from "react";
-import { findResolved } from "../../../core/render/resolve.ts";
-import { layerName } from "../../lib/doc.ts";
+import { Fragment, useMemo, type ReactNode } from "react";
+import { createLayerNameSelector } from "./layerNameSelector.ts";
 import { parseMarkdown } from "./markdown.ts";
 import { useEditor } from "../../state/store.ts";
 import { Markdown } from "./Messages.tsx";
@@ -12,16 +11,13 @@ export const GENERATED_ID = /^(?=[a-z0-9]*\d)[a-z][a-z0-9]{5}$/;
 
 /** Nombre de la capa `id` (o su tipo en español si no tiene nombre); null si no existe. Devuelve string: nunca objetos en el selector. */
 export function useLayerName(id: string): string | null {
-  return useEditor((s) => {
-    if (!id || !s.doc || !/^[\w/-]+$/.test(id)) return null;
-    const node = findResolved(s.doc, id);
-    return node ? layerName(node) : null;
-  });
+  return useEditor(useMemo(() => createLayerNameSelector(id), [id]));
 }
 
 /** ¿Hay que ocultar este id? Solo si no existe en el documento y tiene forma de id generado. Devuelve boolean estable. */
 function useHiddenId(id: string): boolean {
-  return useEditor((s) => GENERATED_ID.test(id) && !(s.doc && findResolved(s.doc, id)));
+  const name = useLayerName(GENERATED_ID.test(id) ? id : "");
+  return GENERATED_ID.test(id) && name === null;
 }
 
 export function LayerChip({ id, name }: { id: string; name: string }) {

@@ -1,11 +1,12 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useRef, useState, type KeyboardEvent } from "react";
 import { pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
-import { LibrariesPanel } from "../libraries/LibrariesPanel.tsx";
 import { SlidesPanel } from "../slides/SlidesPanel.tsx";
 import { LayersTree } from "./LayersTree.tsx";
 import { PagesPanel } from "./PagesPanel.tsx";
+
+const LibrariesPanel = lazy(() => import("../libraries/LibrariesPanel.tsx").then(m => ({ default: m.LibrariesPanel })));
 
 type LeftTab = "layers" | "libraries" | "slides";
 const LEFT_TABS: { id: LeftTab; label: string }[] = [
@@ -94,7 +95,7 @@ export function LayersPanel() {
           hidden={tab !== t.id}
           className={`min-h-0 flex-1 flex-col ${tab === t.id ? "flex animate-fade-in motion-reduce:animate-none" : "hidden"}`}
         >
-          {tab === t.id && (t.id === "layers" ? <LayersTree /> : t.id === "libraries" ? <LibrariesPanel /> : <SlidesPanel />)}
+          {tab === t.id && (t.id === "layers" ? <LayersTree /> : t.id === "libraries" ? <Suspense fallback={<p role="status" className="p-3 text-xs text-muted">Cargando librerías…</p>}><LibrariesPanel /></Suspense> : <SlidesPanel />)}
         </div>
       ))}
     </aside>

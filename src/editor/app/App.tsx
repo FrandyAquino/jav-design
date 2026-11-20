@@ -61,7 +61,7 @@ export function App() {
   useAgentNotifications();
   const error = useEditor((s) => s.error);
   const connected = useEditor((s) => s.connected);
-  const doc = useEditor((s) => s.doc);
+  const hasDocument = useEditor((s) => s.doc !== null);
   const presenting = useEditor((s) => s.presenting !== null);
   // Tema del chrome (Ajustes generales): el logotipo de «Conectando…» necesita la variante legible sobre el fondo.
   const light = useSyncExternalStore(subscribePreferences, () => getPreferences().prefs.theme === "light");
@@ -82,7 +82,7 @@ export function App() {
           <Toolbar />
           <ToastLayer />
           <ImportAnnouncer />
-          {!connected && doc && (
+          {!connected && hasDocument && (
             <div
               role="status"
               aria-live="polite"
@@ -95,7 +95,7 @@ export function App() {
           {error && (
             <div
               role="alert"
-              className={`absolute left-1/2 z-30 flex max-w-[min(560px,calc(100%-24px))] -translate-x-1/2 items-start gap-2 rounded-lg border border-danger/40 bg-panel py-2 pr-1.5 pl-3 text-[12px] text-fg shadow-xl ${!connected && doc ? "top-11" : "top-3"}`}
+              className={`absolute left-1/2 z-30 flex max-w-[min(560px,calc(100%-24px))] -translate-x-1/2 items-start gap-2 rounded-lg border border-danger/40 bg-panel py-2 pr-1.5 pl-3 text-[12px] text-fg shadow-xl ${!connected && hasDocument ? "top-11" : "top-3"}`}
             >
               <p className="min-w-0 flex-1 py-0.5 break-words">
                 <span className="font-semibold text-danger">Error · </span>
@@ -112,7 +112,7 @@ export function App() {
               </button>
             </div>
           )}
-          {!connected && !doc && (
+          {!connected && !hasDocument && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-5">
               <img src={light ? "/brand/wordmark-dark.png" : "/brand/wordmark-light.png"} alt="Jav" width={240} height={113} className="animate-fade-in motion-reduce:animate-none" draggable={false} />
               <p className="text-[12px] text-muted">Conectando con el servidor Jav…</p>

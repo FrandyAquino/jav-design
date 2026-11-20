@@ -74,6 +74,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
     const vp = viewportRef.current;
     if (!vp) return;
     let last = "";
+    let indexedRoots: ReturnType<typeof pageRoots> | undefined;
+    let byId = new Map<string, ReturnType<typeof pageRoots>[number]>();
     return observeCanvas(vp, () => {
       const s = useEditor.getState();
       if (!s.doc) return;
@@ -108,7 +110,11 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       // Etiquetas: una lectura por raíz montada, sin buscar cada id en todo el mundo (con miles de raíces eso era
       // O(raíces × nodos) por frame). Las desmontadas por el culling están fuera de la vista: no llevan etiqueta.
       const world = vp.querySelector("[data-jav-world]");
-      const byId = new Map(pageRoots(s.doc, s.pageId).map((n) => [n.id, n]));
+      const roots = pageRoots(s.doc, s.pageId);
+      if (roots !== indexedRoots) {
+        indexedRoots = roots;
+        byId = new Map(roots.map(n => [n.id, n]));
+      }
       for (const el of world?.children ?? []) {
         const n = byId.get(el.getAttribute("data-jav-id") ?? "");
         // Las notas adhesivas no llevan etiqueta de frame: en una pizarra con muchas serían ruido.
