@@ -30,6 +30,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Conversaciones/compositor/presencia estables durante streaming; confirmación por recibo y restauración de envíos rechazados (5352dfd).
 - [x] Paletas lineales, reutilización tipográfica por dependencias y menos trabajo de minimapa/canvas (5352dfd).
 - [x] Validación en navegador y Electron macOS arm64 empaquetado, Codex real y dos trabajadores solapados; 4.250 pruebas y regresiones UI. [Resultados y límites](docs/optimize/interactive-performance-report.md).
+- [x] Notificaciones por nodo, recursos por dependencias, menos mediciones de constraints y batches sin versiones vacías; 4.266 pruebas y renders reales en navegador/Electron (c7cbe6f). [Nodos modificados, renders y límites](docs/optimize/node-fanout-report.md).
 
 ---
 
