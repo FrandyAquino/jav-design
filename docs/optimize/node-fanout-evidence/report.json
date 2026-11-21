@@ -1,0 +1,50 @@
+{
+  "width": 1600,
+  "height": 1000,
+  "states": [
+    {
+      "state": "variables-alias",
+      "about": "Alias (→ blue.600) y alias roto (Unlink + $blue.700) en la tabla, filtrada por «color.»",
+      "file": ".context/node-fanout/ui-shots/variables-alias.png"
+    },
+    {
+      "state": "theme-frame-dark",
+      "about": "Hecho cuando (spec 010): el frame pasa a Oscuro desde el Inspector y repinta su contenido; el hermano sigue en Claro",
+      "file": ".context/node-fanout/ui-shots/theme-frame-dark.png"
+    },
+    {
+      "state": "theme-instance-dark",
+      "about": "Instancia de Jav/Button dentro del frame oscuro: se pinta con jav.violet de Oscuro; la del frame claro, no",
+      "file": ".context/node-fanout/ui-shots/theme-instance-dark.png"
+    },
+    {
+      "state": "inspector-theme-child",
+      "about": "Frame hijo de un frame oscuro seleccionado: «Heredado · Oscuro»",
+      "file": ".context/node-fanout/ui-shots/inspector-theme-child.png"
+    },
+    {
+      "state": "mask-apply",
+      "about": "Rect abajo + imagen y texto encima: menú contextual con «Usar como máscara» (⌃⌘M) y, con una capa suelta, el motivo (-menu); ⌃⌘M → un lote «Usar como máscara», «Grupo de máscara» seleccionado, Capas con «Máscara» y lo de encima solo dentro del rect (-applied); máscara de imagen por alfa (-image); máscara oculta no recorta (-hidden); ⌃⌘M otra vez → «Quitar máscara» y el grupo se queda (-remove)",
+      "file": ".context/node-fanout/ui-shots/mask-apply.png",
+      "note": "forma: dentro del rect #e5484d, fuera del rect #ffffff · imagen: dentro del círculo #0362f3, fuera del círculo #ffffff"
+    },
+    {
+      "state": "mask-inspector",
+      "about": "Inspector a 320 px: sección «Máscara» en la capa máscara (nota de qué recorta y «Quitar máscara» ⌃⌘M, -mask) y en su grupo («Recorta con «Forma».», -group); «Usar como máscara» en el Inspector múltiple, activo con dos rects (-multi) y aria-disabled con «La capa de abajo debe ser una forma o una imagen» si la de abajo es un texto; nada desborda",
+      "file": ".context/node-fanout/ui-shots/mask-inspector.png"
+    },
+    {
+      "state": "mask-export",
+      "about": "Máscaras de elipse, trazado evenodd (aro), estrella girada 20° e imagen con alfa sobre rects de color: exportHtml y exportReact (TSX compilado + Tailwind v4) frente al canvas, cajas de los 4 grupos ±1 px y color en 8 puntos dentro y fuera de cada forma (-render)",
+      "file": ".context/node-fanout/ui-shots/mask-export.png",
+      "note": "4 cajas iguales (±1 px) y 8 muestras: elipse dentro #0362f3, elipse fuera #ffffff, aro #ff7a45, hueco del aro #ffffff, estrella dentro #1fb98a, estrella fuera #ffffff, imagen dentro #b98cff, imagen fuera #ffffff"
+    },
+    {
+      "state": "mask-legacy",
+      "about": "Documento sin máscaras ni recortes: ningún grupo con clip-path o mask-image ni capa con visibility: hidden en el canvas; un grupo, una imagen sin crop y un rect sembrados pintan como antes (cover, centro) y seleccionarlos no envía nada; exportHtml/exportReact sin mask, visibility ni invisible",
+      "file": ".context/node-fanout/ui-shots/mask-legacy.png"
+    }
+  ],
+  "errors": [],
+  "failures": []
+}

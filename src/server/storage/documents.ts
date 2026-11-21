@@ -686,6 +686,18 @@ export class DocStore extends EventEmitter {
     return true;
   }
 
+  /** Validated no-op: publish an acknowledgement without persistence or an undo step.
+   * Editors clear optimistic patches on document publication, not on ops:result.
+   * Keep the same synchronous identity check as commitIf after any async guards.
+   */
+  async acknowledgeIf(id: string, expected: JavDocument): Promise<boolean> {
+    await this.get(id);
+    const current = this.docs.get(id);
+    if (!current || current !== expected) return false;
+    this.emit("change", id, current);
+    return true;
+  }
+
   /** Síncrono a propósito: `commitIf` depende de que nada se intercale entre leer y sustituir. */
   private apply(id: string, prev: JavDocument, next: JavDocument, info: CommitInfo) {
     const undo = this.undoStack.get(id) ?? [];

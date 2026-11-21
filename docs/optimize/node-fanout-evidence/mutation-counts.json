@@ -1,0 +1,122 @@
+[
+  {
+    "name": "equal-value update",
+    "sourceNodes": 1107,
+    "requestedIds": 1,
+    "operations": 1,
+    "operationKinds": [
+      "update"
+    ],
+    "reportedChanged": 1,
+    "semanticChanged": 0,
+    "removed": 0,
+    "clonedNodeObjects": 1107,
+    "clientChangedObjects": 0,
+    "measurementCalls": 0
+  },
+  {
+    "name": "ordinary edit",
+    "sourceNodes": 1107,
+    "requestedIds": 1,
+    "operations": 1,
+    "operationKinds": [
+      "update"
+    ],
+    "reportedChanged": 1,
+    "semanticChanged": 1,
+    "removed": 0,
+    "clonedNodeObjects": 1107,
+    "clientChangedObjects": 2,
+    "measurementCalls": 0
+  },
+  {
+    "name": "parent move",
+    "sourceNodes": 1107,
+    "requestedIds": 1,
+    "operations": 1,
+    "operationKinds": [
+      "update"
+    ],
+    "reportedChanged": 1,
+    "semanticChanged": 1,
+    "removed": 0,
+    "clonedNodeObjects": 1107,
+    "clientChangedObjects": 1,
+    "measurementCalls": 0
+  },
+  {
+    "name": "nested group move",
+    "sourceNodes": 1107,
+    "requestedIds": 1,
+    "operations": 1,
+    "operationKinds": [
+      "update"
+    ],
+    "reportedChanged": 1,
+    "semanticChanged": 1,
+    "removed": 0,
+    "clonedNodeObjects": 1107,
+    "clientChangedObjects": 1,
+    "measurementCalls": 0
+  },
+  {
+    "name": "group minimum edit",
+    "sourceNodes": 1107,
+    "requestedIds": 1,
+    "operations": 1,
+    "operationKinds": [
+      "update"
+    ],
+    "reportedChanged": 4,
+    "semanticChanged": 2,
+    "removed": 0,
+    "clonedNodeObjects": 1107,
+    "clientChangedObjects": 3,
+    "measurementCalls": 0
+  },
+  {
+    "name": "component edit",
+    "sourceNodes": 1107,
+    "requestedIds": 1,
+    "operations": 1,
+    "operationKinds": [
+      "update"
+    ],
+    "reportedChanged": 1,
+    "semanticChanged": 1,
+    "removed": 0,
+    "clonedNodeObjects": 1107,
+    "clientChangedObjects": 2,
+    "measurementCalls": 0
+  },
+  {
+    "name": "resize with 50 constrained children",
+    "sourceNodes": 1107,
+    "requestedIds": 51,
+    "operations": 1,
+    "operationKinds": [
+      "replace"
+    ],
+    "reportedChanged": 1001,
+    "semanticChanged": 51,
+    "removed": 0,
+    "clonedNodeObjects": 1107,
+    "clientChangedObjects": 51,
+    "measurementCalls": 0
+  },
+  {
+    "name": "canonical vector/mask/group equal update",
+    "sourceNodes": 3,
+    "requestedIds": 1,
+    "operations": 1,
+    "operationKinds": [
+      "update"
+    ],
+    "reportedChanged": 1,
+    "semanticChanged": 0,
+    "removed": 0,
+    "clonedNodeObjects": 3,
+    "clientChangedObjects": 0,
+    "measurementCalls": 0
+  }
+]

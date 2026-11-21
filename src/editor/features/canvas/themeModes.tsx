@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { defaultModes } from "../../../core/render/theme.ts";
 import type { ThemeModes } from "../../../core/model/types.ts";
-import { useRenderState } from "../../state/renderStore.ts";
+import { useRenderDocumentState } from "../../state/renderStore.ts";
 
 /**
  * Modos de tema que hereda el subárbol del canvas. `null` = sin ancestro con `theme`: se usan los
@@ -15,6 +15,6 @@ export const ThemeModesContext = createContext<ThemeModes | null>(null);
  */
 export function useInheritedModes(): ThemeModes {
   const inherited = useContext(ThemeModesContext);
-  const themes = useRenderState((s) => inherited ? undefined : s.doc?.themes);
+  const themes = useRenderDocumentState((s) => inherited ? undefined : s.doc?.themes);
   return inherited ?? defaultModes({ themes });
 }

@@ -14,6 +14,7 @@ const kinds = (arg('kinds') ?? 'ordinary,instances,variants').split(',');
 assert.ok(kinds.every(kind => ['ordinary', 'instances', 'variants', 'mixed'].includes(kind)));
 const baseline = arg('baseline');
 const countRenders = process.argv.includes('--renders');
+const sparseVariables = process.argv.includes('--sparse-variables');
 let caseIndex = 0;
 assert.ok(sizes.every(n => Number.isInteger(n) && n > 0 && n <= 20000));
 assert.ok(Number.isInteger(repetitions) && repetitions >= 2 && repetitions <= 30);
@@ -46,7 +47,7 @@ for (const kind of kinds) for (const count of sizes) {
   doc.themes = [{ id: 'mode', name: 'Modo', modes: [{ id: 'light', name: 'Claro' }, { id: 'dark', name: 'Oscuro' }] }];
   doc.variables = { tone: { type: 'color', value: '#123456', axis: 'mode', values: { dark: '#abcdef' } } };
   const roots: JavNode[] = kind === 'ordinary'
-    ? Array.from({ length: count }, (_, i) => ({ id: `item-${i}`, type: 'rect', x: i % 100 * 12, y: Math.floor(i / 100) * 12, width: 10, height: 10, fill: '$tone' }))
+    ? Array.from({ length: count }, (_, i) => ({ id: `item-${i}`, type: 'rect', x: i % 100 * 12, y: Math.floor(i / 100) * 12, width: 10, height: 10, fill: sparseVariables && i >= 10 ? '#ffffff' : '$tone' }))
     : Array.from({ length: instanceCount }, (_, i) => ({ id: `item-${i}`, type: 'instance', ref: `component-${i % 20}`, x: i % 50 * 24, y: Math.floor(i / 50) * 24 }));
   doc.pages[0]!.children = [{ id: 'root', type: 'frame', width: 1200, height: 800, clip: true, children: roots }];
   doc.pages.push({ id: 'other', name: 'Componentes', children: [
@@ -75,7 +76,7 @@ for (const kind of kinds) for (const count of sizes) {
       const initialRenders = await page.evaluate<number>('window.__editWork.renders');
       if (countRenders) assert.ok(initialRenders >= expectedNodes, 'el hook debe observar renders reales');
       const metrics = async () => Object.fromEntries(((await page.send('Performance.getMetrics')).metrics as {name:string;value:number}[]).map(m=>[m.name,m.value]));
-      const cases = kind === 'ordinary' ? ['local', 'root', 'foreign', 'variables', 'theme'] : ['local', 'root', 'foreign', 'component', 'variables', 'theme'];
+      const cases = kind === 'ordinary' ? ['local', 'root', 'foreign', ...(sparseVariables ? ['unused-variable'] : []), 'variables', 'theme'] : ['local', 'root', 'foreign', 'component', 'variables', 'theme'];
       const workloads = [];
       for (const scenario of cases) {
         const samples = [];
@@ -86,7 +87,9 @@ for (const kind of kinds) for (const count of sizes) {
           if (profile) { await page.send('Profiler.enable'); await page.send('Profiler.setSamplingInterval', { interval: 100 }); await page.send('Profiler.start'); }
           const before = await metrics(); const start = performance.now();
           const opacity = i % 2 ? 0.7 : 0.6;
-          if (scenario === 'variables') {
+          if (scenario === 'unused-variable') {
+            await rpc('setVariables', { variables: { unused: { type: 'color', value: i % 2 ? '#2468ac' : '#13579b' } } });
+          } else if (scenario === 'variables') {
             const color = i % 2 ? '#2468ac' : '#13579b';
             await rpc('setVariables', { variables: { tone: { type: 'color', value: color, axis: 'mode', values: { dark: '#abcdef' } } } });
           } else if (scenario === 'root') {
@@ -125,6 +128,6 @@ for (const kind of kinds) for (const count of sizes) {
     } finally { await session.close(); }
   }
 }
-const report = { node: process.version, renderInstrumentation: countRenders, profiling: !!arg('profile'), protocol: baseline ? 'alternating versions by workload; independent sessions' : 'single version', repetitions, reports };
+const report = { node: process.version, renderInstrumentation: countRenders, sparseVariables, profiling: !!arg('profile'), protocol: baseline ? 'alternating versions by workload; independent sessions' : 'single version', repetitions, reports };
 if (arg('out')) await writeFile(resolve(arg('out')!), JSON.stringify(report, null, 2)+'\n');
 console.log(JSON.stringify(report, null, 2));

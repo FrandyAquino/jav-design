@@ -1,5 +1,5 @@
 import type { RenderResources } from "../../../core/render/resources.ts";
-import { renderResourcesOf } from "../../lib/renderResources.ts";
+import { createNodeResourcesSelector } from "../../lib/renderResources.ts";
 import { createInstanceExpansionSelector } from "./instanceExpansion.ts";
 import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, type CSSProperties } from "react";
 import { useCodeSession } from "../../state/codeSession.ts";
@@ -16,23 +16,24 @@ import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { IconGlyph } from "../../ui/IconGlyph.tsx";
 import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
-import { useRenderState } from "../../state/renderStore.ts";
+import { useRenderDocumentState, useRenderNodeState } from "../../state/renderStore.ts";
 import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
 
 const DataNodeView = lazy(() => import("../data/DataNodeView.tsx"));
 const CodeLayerSurface = lazy(() => import("../codeLayers/CodeLayerSurface.tsx"));
 
 export const NodeView = memo(function CanvasNode({ node, parentLayout, instance, codeSurface }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean; codeSurface?: boolean }) {
-  const doc = useRenderState((s) => renderResourcesOf(s.doc));
-  const patch = useRenderState((s) => s.patches[node.id]);
-  const editing = useRenderState((s) => s.editingText === node.id);
+  const patch = useRenderNodeState(node.id, (s) => s.patches[node.id]);
+  const editing = useRenderNodeState(node.id, (s) => s.editingText === node.id);
   // Grupo de máscara (spec 023): su recorte sale del primer hijo, así que los cambios temporales de ese hijo
   // (arrastrar, redimensionar) tienen que llegar aquí para que el recorte siga a la máscara en vivo.
   const maskId = node.type === "group" && node.children?.[0]?.mask ? node.children[0].id : undefined;
-  const maskPatch = useRenderState((s) => (maskId ? s.patches[maskId] : undefined));
+  const maskPatch = useRenderNodeState(maskId, (s) => (maskId ? s.patches[maskId] : undefined));
   const n = patch ? { ...node, ...patch } : node;
   // Solo para el estilo: el modelo del nodo y sus hijos no cambian.
   const styled = maskPatch && n.children ? { ...n, children: [{ ...n.children[0]!, ...maskPatch }, ...n.children.slice(1)] } : n;
+  const resources = useMemo(() => createNodeResourcesSelector(styled), [node, patch, maskPatch]);
+  const doc = useRenderDocumentState(s => resources(s.doc));
   const inherited = useInheritedModes();
   // Modos de este nodo y su subárbol: `applyTheme` devuelve el mismo objeto si `theme` no cambia nada.
   const theme = n.theme;
@@ -97,16 +98,17 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
 
 /** Solo las raíces del canvas pueden alojar código: sus descendientes no necesitan observar la sesión. */
 function ActiveCodeSurface({ nodeId }: { nodeId: string }) {
-  const docId = useRenderState(s => s.docId);
+  const docId = useRenderDocumentState(s => s.docId);
   const active = useCodeSession(s => s.session?.docId === docId && s.session.id === nodeId);
   return active ? <Suspense fallback={null}><CodeLayerSurface /></Suspense> : null;
 }
 
 function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: ParentLayout }) {
-  const doc = useRenderState((s) => renderResourcesOf(s.doc));
+  const resources = useMemo(() => createNodeResourcesSelector(node), [node]);
+  const doc = useRenderDocumentState(s => resources(s.doc));
   const inherited = useInheritedModes();
   // La raíz expandida ya trae el `theme` combinado (componente ⊕ instancia): NodeView lo aplica.
-  const expanded = useRenderState(useMemo(() => createInstanceExpansionSelector(node), [node]));
+  const expanded = useRenderDocumentState(useMemo(() => createInstanceExpansionSelector(node), [node]));
   if (!expanded) {
     const style = nodeStyle(doc, { ...node, type: "rect", width: node.width ?? 120, height: node.height ?? 48 }, parentLayout, inherited);
     return (

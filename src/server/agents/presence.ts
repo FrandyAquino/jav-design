@@ -66,7 +66,11 @@ export function createPresenceReporter(store: DocStore, emit: (entry: PresenceEn
     const action = ACTIONS[method];
     // "Tú" es el propio editor: no se pinta un cursor para el usuario.
     if (!agent || agent === EDITOR_SIGNATURE || !action) return;
-    const changed = result && typeof result === "object" && "changed" in result ? strings((result as { changed: unknown }).changed) : [];
+    if (result && typeof result === "object" && "unchanged" in result && result.unchanged === true) return;
+    const changed = result && typeof result === "object"
+      ? "effectiveChanged" in result ? strings(result.effectiveChanged)
+        : "changed" in result ? strings(result.changed) : []
+      : [];
     const nodeIds = [...new Set([...strings(params.ids), ...strings(params.id), ...changed])].slice(0, 40);
     const detail = typeof params.intent === "string" ? params.intent : typeof params.query === "string" ? params.query : undefined;
     const docId = typeof params.docId === "string" && params.docId ? params.docId : store.active;

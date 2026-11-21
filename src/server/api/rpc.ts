@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
 import { readNodeData, nodeDataTextMatches } from "../../core/model/dataRead.ts";
 import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
 import { createCodeRpc, CODE_ABORT } from "./codeRpc.ts";
@@ -782,15 +784,30 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         await p[BATCH_RESULT_GUARD]?.(before, result.doc);
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
-        const committed = await store.commitIf(id, before, result.doc, {
+        // Validate even equal-value edits. Only the generated timestamp is ignored;
+        // metadata, variables, pages and normalization repairs remain real changes.
+        const unchanged = isDeepStrictEqual(before, {
+          ...result.doc, meta: { ...result.doc.meta, updatedAt: before.meta.updatedAt },
+        });
+        // Replacement batches mark whole subtrees for validation. Refine their
+        // activity/presence footprint without another full index for ordinary edits.
+        // Moves can change only a parent's child order (not the moved node's
+        // fields), so their touched IDs must remain intact for activity/presence.
+        const delta = !unchanged && result.changed.length > 1 && ops.every(op => op.op === "replace")
+          ? createDocumentDelta(before, result.doc) : null;
+        const semanticIds = delta ? new Set([...delta.nodes.map(node => node.id), ...delta.removed]) : null;
+        const effective = unchanged ? [] : semanticIds ? result.changed.filter(id => semanticIds.has(id)) : result.changed;
+        const differs = effective.length !== result.changed.length;
+        const committed = unchanged ? await store.acknowledgeIf(id, before) : await store.commitIf(id, before, result.doc, {
           agent,
           summary: intent + feedSummary(result.doc, result.entries, result.bindings),
-          nodeIds: result.changed,
-          pageId: feedPage(result.doc, result.changed, result.pages, page.id),
+          nodeIds: effective,
+          pageId: feedPage(result.doc, effective, result.pages, page.id),
         });
         if (!committed) throw new Error("El documento cambió antes de confirmar el lote.");
         const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
-        return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages };
+        return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages,
+          ...(differs ? { effectiveChanged: effective } : {}), ...(unchanged ? { unchanged: true } : {}) };
       });
     },
 
