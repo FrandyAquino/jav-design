@@ -659,6 +659,14 @@ export class DocStore extends EventEmitter {
     return this.addNew(name, doc);
   }
 
+  /** Origen generado por el servidor: valida sin reparación y conserva su identidad de librería. */
+  async createPublishedLibrary(doc: JavDocument): Promise<string> {
+    const copy = cloneDocumentData(doc);
+    validateDocument(copy, copy.name);
+    if (!copy.library) throw new Error("El kit debe estar publicado como librería.");
+    return this.addNew(copy.name, copy);
+  }
+
   async activate(id: string) {
     await this.get(id);
     this.active = id;

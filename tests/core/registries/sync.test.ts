@@ -17,3 +17,44 @@ test('retirada de componente del registry no se convierte en actualización sile
 
 test('base de consumidor se identifica por contenido; revisiones desconocidas no se infieren',()=>{const b=kit(),c=planUse(blankDocument('Consumer'),{docId:'kit',doc:b},['button'],{prefix:'lab12_',pageId:'libpage1',now:'2026-11-20T00:00:00.000Z'}).doc;const newer=structuredClone(b);newer.variables.brand.value='#000000';assert.equal(findRegistryConsumerBase(c,b.library!.id,[{docId:'kit',doc:newer}]),null);assert.equal(findRegistryConsumerBase(c,b.library!.id,[{docId:'kit',doc:newer},{docId:'kit',doc:b}])?.doc,b);const ambiguous=structuredClone(b);ambiguous.variables.unused={type:'color',value:'#cccccc'};assert.equal(findRegistryConsumerBase(c,b.library!.id,[{docId:'kit',doc:b},{docId:'kit',doc:ambiguous}]),null);});
 test('rollback conserva una personalización posterior independiente',()=>{const old=kit(),installed=structuredClone(old);installed.pages[0].children[0].height=60;const local=structuredClone(installed);local.pages[0].children[0].width=180;const m=mergeRegistryKit(installed,local,old);assert.equal(m.conflicts.length,0);assert.equal(m.document.pages[0].children[0].height,40);assert.equal(m.document.pages[0].children[0].width,180);});
+test('mover un componente entre páginas conserva el traslado y combina la edición remota',()=>{
+ const b=kit(),l=structuredClone(b),r=structuredClone(b);l.pages.push({id:'other',name:'Otra',children:[l.pages[0].children.shift()!]});r.pages[0].children[0].width=200;
+ const m=mergeRegistryKit(b,l,r);assert.equal(m.conflicts.length,0);assert.equal(m.document.pages[0].children.length,0);assert.equal(m.document.pages[1].children[0].width,200);assert.equal(m.document.pages[1].children[0].children![0].id,'label');
+});
+test('resolver origen tras mover localmente no duplica identidades',()=>{
+ const b=kit(),l=structuredClone(b),r=structuredClone(b);l.pages.push({id:'other',name:'Otra',children:[l.pages[0].children.shift()!]});l.pages[1].children[0].width=150;r.pages[0].children[0].width=200;
+ const first=mergeRegistryKit(b,l,r);const result=mergeRegistryKit(b,l,r,{[first.conflicts.find(c=>c.kind==='component')!.id]:'remote'});assert.equal(result.conflicts.length,0);assert.equal(result.document.pages.flatMap(p=>p.children).filter(n=>n.id==='button').length,1);assert.equal(result.document.pages[1].children[0].width,200);
+});
+test('reconversion idéntica ignora fechas generadas pero conserva metadata semántica',async()=>{
+ const {registryDocumentsEqual}=await import('../../../src/core/registries/sync.ts');const b=kit(),r=structuredClone(b);r.meta.createdAt='2026-12-01T00:00:00.000Z';r.meta.updatedAt=r.meta.createdAt;r.library!.publishedAt=r.meta.createdAt;assert.equal(registryDocumentsEqual(b,r),true);r.library!.name='Otro';assert.equal(registryDocumentsEqual(b,r),false);
+});
+test('registryBase opcional valida SHA256 y sobrevive actualización de consumidor',async()=>{
+ const {LibraryLinkSchema}=await import('../../../src/core/library/shared.ts');const b=kit(),c=planUse(blankDocument('Consumer'),{docId:'kit',doc:b},['button'],{prefix:'lab12_',pageId:'libpage1',now:'2026-11-20T00:00:00.000Z'}).doc;
+ const link={...c.libraries![0],registryBase:'a'.repeat(64)};assert.equal(LibraryLinkSchema.safeParse(link).success,true);assert.equal(LibraryLinkSchema.safeParse({...link,registryBase:'wrong'}).success,false);c.libraries![0]=link;
+ const r=structuredClone(b);r.pages[0].children[0].height=60;const result=mergeRegistryConsumer({docId:'kit',doc:b},c,{docId:'kit',doc:r},b.library!.id);assert.equal(result.document.libraries![0].registryBase,link.registryBase);
+});
+test('traslado anidado dentro de componente combina contenido remoto sin duplicar capas',()=>{
+ const b=kit();b.pages[0].children[0].children=[{id:'left',type:'frame',children:[{id:'label',type:'text',text:'Base'}]},{id:'right',type:'frame',children:[]}];const l=structuredClone(b),r=structuredClone(b);
+ l.pages[0].children[0].children![1].children!.push(l.pages[0].children[0].children![0].children!.shift()!);r.pages[0].children[0].children![0].children![0].text='Remoto';
+ const m=mergeRegistryKit(b,l,r);assert.equal(m.conflicts.length,0);assert.equal(m.document.pages[0].children[0].children![0].children!.length,0);assert.equal(m.document.pages[0].children[0].children![1].children![0].text,'Remoto');
+});
+test('altas remotas conservan su orden con una edición local independiente',()=>{
+ const b=kit(),l=structuredClone(b),r=structuredClone(b);l.pages[0].children[0].width=180;r.pages[0].children.unshift({id:'intro',type:'text',text:'Introducción'});
+ const m=mergeRegistryKit(b,l,r);assert.equal(m.conflicts.length,0);assert.deepEqual(m.document.pages[0].children.map(n=>n.id),['intro','button']);assert.equal(m.document.pages[0].children[1].width,180);
+});
+test('traslados concurrentes distintos requieren elegir destino explícitamente',()=>{
+ const b=kit(),l=structuredClone(b),r=structuredClone(b);l.pages.push({id:'local-page',name:'Local',children:[l.pages[0].children.shift()!]});r.pages.push({id:'remote-page',name:'Remoto',children:[r.pages[0].children.shift()!]});
+ const m=mergeRegistryKit(b,l,r),location=m.conflicts.find(c=>c.id.includes('location'))!;assert.ok(location);const selected=mergeRegistryKit(b,l,r,{[location.id]:'remote'});assert.equal(selected.conflicts.length,0);assert.equal(selected.document.pages.find(p=>p.id==='remote-page')!.children[0].id,'button');assert.equal(selected.document.pages.find(p=>p.id==='local-page')!.children.length,0);
+});
+test('estructura posicional convertida exige revisar antes de aplicar una personalización a otro hijo',()=>{
+ const b=kit(),l=structuredClone(b),r=structuredClone(b);
+ l.pages[0].children[0].children![0].color='#ff0000';
+ r.pages[0].children[0].children![0].text='Nuevo hermano';
+ r.pages[0].children[0].children!.push({id:'label-1',type:'text',text:'Hola'});
+ const result=mergeRegistryKit(b,l,r,{},true);
+ assert.ok(result.conflicts.some(c=>c.kind==='component'));
+ assert.equal(result.document.pages[0].children[0].children![0].text,'Hola');
+ const accepted=mergeRegistryKit(b,l,r,{[result.conflicts[0].id]:'remote'},true);
+ assert.equal(accepted.conflicts.length,0);
+ assert.equal(accepted.document.pages[0].children[0].children![0].color,undefined);
+});

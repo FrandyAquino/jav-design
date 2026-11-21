@@ -10,10 +10,10 @@ test("el MCP registra exactamente las herramientas del catálogo, una vez cada u
   assert.deepEqual([...registered].sort(), [...TOOL_NAMES].sort());
 });
 
-test("solo lanzar agentes, elegir variantes e importar webs son exclusivas de agentes externos", () => {
+test("lanzar agentes y acceder a webs/registries requiere agente externo", () => {
   assert.deepEqual(
     TOOL_NAMES.filter(isExternalOnly).sort(),
-    ["jav_agents_status", "jav_import_web", "jav_pick_variant", "jav_spawn_agents", "jav_stop_agents", "jav_team_archive", "jav_team_correct", "jav_team_launch", "jav_team_resume", "jav_team_revert", "jav_team_status", "jav_team_stop"],
+    ["jav_agents_status", "jav_import_web", "jav_pick_variant", "jav_registry", "jav_spawn_agents", "jav_stop_agents", "jav_team_archive", "jav_team_correct", "jav_team_launch", "jav_team_resume", "jav_team_revert", "jav_team_status", "jav_team_stop"],
   );
 });
 
@@ -29,6 +29,7 @@ test("un agente en paralelo no recibe historial, kits, estilos, documentos, libr
     "jav_library",
     "jav_open_document",
     "jav_redo",
+    "jav_registry",
     "jav_run_code",
     "jav_save_brand_style",
     "jav_stock_photo",

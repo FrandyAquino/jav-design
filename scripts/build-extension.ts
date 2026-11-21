@@ -9,7 +9,7 @@
  *
  */
 import { build } from "esbuild";
-import { packageCodeRuntime } from "./package-code-runtime.ts";
+import { packageCodeRuntime, packageRegistryRuntime } from "./package-code-runtime.ts";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -40,6 +40,7 @@ const esm = {
 await build({ ...esm, entryPoints: [join(ROOT, "src", "server", "main.ts")], outfile: join(OUT, "server", "server.mjs") });
 await build({ ...esm, entryPoints: [join(ROOT, "src", "server", "mcp.ts")], outfile: join(OUT, "server", "mcp.mjs") });
 await packageCodeRuntime(join(OUT, "server"));
+await packageRegistryRuntime(join(OUT, "server"));
 
 // La extensión: CommonJS (el host la carga con require), `vscode` lo pone el host.
 const cjs = { bundle: true, platform: "node" as const, format: "cjs" as const, target: "node20", external: ["vscode", "bufferutil", "utf-8-validate"], logLevel: "warning" as const };

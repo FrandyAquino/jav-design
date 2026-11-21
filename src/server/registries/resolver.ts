@@ -21,8 +21,9 @@ export function createRegistryResolver(options:{http:RegistryHttp;origins:()=>Re
     const timer=setTimeout(abort,REGISTRY_LIMITS.jobMs);let bytes=0;
     const read=async(url:string):Promise<unknown>=>{
       controller.signal.throwIfAborted();url=canonicalRegistryUrl(url);
-      const key=hash([url,options.tokenFor?.(new URL(url).origin)??'']), previous=cache.get(key);
-      const response=await options.http.request({url,signal:controller.signal,tokenFor:options.tokenFor,...(previous?.etag?{etag:previous.etag}:{})});
+      const origin = new URL(url).origin, token = options.tokenFor?.(origin);
+      const key=hash([url,token??'']), previous=cache.get(key);
+      const response=await options.http.request({url,signal:controller.signal,tokenFor: candidate => candidate === origin ? token : undefined,...(previous?.etag?{etag:previous.etag}:{})});
       controller.signal.throwIfAborted();
       bytes+=response.status===304?(previous?.bytes??0):response.body.byteLength;
       if(bytes>REGISTRY_LIMITS.totalBytes)throw new RegistryError('La descarga del registry excede el presupuesto');
@@ -30,7 +31,6 @@ export function createRegistryResolver(options:{http:RegistryHttp;origins:()=>Re
       if(response.status!==200||response.body.byteLength>REGISTRY_LIMITS.responseBytes)throw new RegistryError('Respuesta de registry inválida');
       let raw:unknown;try {raw=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(response.body));}catch{throw new RegistryError('El registry no devolvió JSON válido');}
       validateRegistryData(raw);
-      const token=options.tokenFor?.(new URL(url).origin);
       if(token && JSON.stringify(raw).includes(JSON.stringify(token).slice(1,-1))) throw new RegistryError('El registry devolvió contenido que contiene su credencial');
       if(previous){cacheBytes-=previous.bytes;cache.delete(key);}
       while(cache.size && (cache.size>=REGISTRY_LIMITS.cacheEntries||cacheBytes+response.body.byteLength>REGISTRY_LIMITS.totalBytes)) {
@@ -74,7 +74,9 @@ export function createRegistryResolver(options:{http:RegistryHttp;origins:()=>Re
           const dependencies:ResolvedRegistryItem[]=[];
           for(const dependency of dependencyUrls)dependencies.push(await visit(dependency,depth+1));
           const ownHash=hash(stable(item)), dependencyHash=hash(dependencies.map(d=>[d.url,d.hash,d.dependencyHash]));
-          const result:ResolvedRegistryItem={url,item,hash:ownHash,dependencyHash,dependencyUrls};done.set(url,result);visiting.delete(url);return result;
+          const origin=options.origins().find(o=>o.namespace&&o.template&&canonicalRegistryUrl(o.template.replace('{name}',encodeURIComponent(item.name)))===url);
+          const revision=item.meta?.revision??item.meta?.version;
+          const result:ResolvedRegistryItem={url,item,hash:ownHash,dependencyHash,dependencyUrls,...(origin?.namespace?{namespace:origin.namespace}:{}),...(typeof revision==='string'&&revision.length<=200?{revision}: {})};done.set(url,result);visiting.delete(url);return result;
         }
         for(const root of roots)await visit(root,0);
         const items=[...done.values()].sort((a,b)=>a.url.localeCompare(b.url));

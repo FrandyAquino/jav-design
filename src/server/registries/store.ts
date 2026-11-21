@@ -1,3 +1,4 @@
+import { canonicalRegistryUrl } from '../../core/registries/references.ts';
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -19,7 +20,7 @@ export interface RegistryStore {
   get(id:string):Promise<RegistrySubscription|null>;
   save(value:RegistrySubscription,expectedRevision?:number):Promise<RegistrySubscription>;
   delete(id:string,expectedRevision?:number):Promise<void>;
-  saveRevision(id:string,revision:RegistryStoredRevision):Promise<void>;
+  saveRevision(id:string,revision:RegistryStoredRevision,protectedHashes?:readonly string[]):Promise<void>;
   getRevision(id:string,hash:string):Promise<RegistryStoredRevision|null>;
   history(id:string):Promise<{hash:string;createdAt:string;converterVersion:string}[]>;
   prepareIntent(intent:RegistryCommitIntent):Promise<void>;
@@ -30,7 +31,7 @@ export interface RegistryStore {
 const Id=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/);
 const Hash=z.string().regex(/^[a-f0-9]{64}$/);
 const DateValue=z.string().datetime();
-const Url=z.string().max(2048).refine(raw=>{try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password&&!u.hash&&!u.search;}catch{return false;}});
+const Url=z.string().max(2048).refine(raw=>{try{return canonicalRegistryUrl(raw)===raw;}catch{return false;}});
 const Origin=z.object({id:Id,name:z.string().min(1).max(200),url:Url,namespace:z.string().max(100).optional(),template:z.string().max(2048).optional()}).strict();
 const Subscription=z.object({id:Id,origin:Origin,docId:Id,libraryId:Id,policy:z.enum(['notify','automatic','paused']),installedHash:Hash,revision:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),createdAt:DateValue,updatedAt:DateValue,lastCheckedAt:DateValue.optional(),pinnedHash:Hash.optional(),availableHash:Hash.optional(),error:z.string().max(500).optional()}).strict();
 const Intent=z.object({id:Id,subscriptionId:Id,docId:Id,beforeHash:Hash,afterHash:Hash,beforeRevisionHash:Hash.optional(),revisionHash:Hash,createdAt:DateValue}).strict();
@@ -74,10 +75,25 @@ export function createRegistryStore(dir:string):RegistryStore {
       if(at<0&&all.length>=MAX_SUBSCRIPTIONS)throw new Error('registry: máximo de 32 suscripciones');
       const next={...parsed.data,revision:(current?.revision??0)+1};if(at<0)all.push(next);else all[at]=next;await write(join(dir,'subscriptions.json'),all);return next;});},
     delete(id,expectedRevision){return exclusive(async()=>{checkedId(id);const all=await list(),current=all.find(s=>s.id===id);if(!current)return;if(expectedRevision!==undefined&&current.revision!==expectedRevision)throw new Error('registry: la suscripción cambió; vuelve a leerla');await write(join(dir,'subscriptions.json'),all.filter(s=>s.id!==id));});},
-    saveRevision(id,revision){return exclusive(async()=>{const r=parseRevision(revision),folder=await revisionDir(id),path=join(folder,`${r.hash}.json`);const existing=await read(path);if(existing!==null){const old=parseRevision(existing);if(old.graph.hash!==r.graph.hash||old.kit.converterVersion!==r.kit.converterVersion||!registryDocumentsEqual(old.kit.document,r.kit.document))throw new Error('registry: revisión existente con contenido distinto');return;}
-      const entries=(await readdir(folder)).filter(n=>/^[a-f0-9]{64}\.json$/.test(n));if(entries.length>=MAX_REVISIONS)throw new Error('registry: se alcanzaron 16 revisiones conservadas; no se elimina historial automáticamente');await write(path,r);});},
+    saveRevision(id,revision,protectedHashes){return exclusive(async()=>{const r=parseRevision(revision),folder=await revisionDir(id),path=join(folder,`${r.hash}.json`);const existing=await read(path);if(existing!==null){const old=parseRevision(existing);if(old.graph.hash!==r.graph.hash||old.kit.converterVersion!==r.kit.converterVersion||!registryDocumentsEqual(old.kit.document,r.kit.document))throw new Error('registry: revisión existente con contenido distinto');return;}
+      const capacity=id.endsWith('-effective')?128:MAX_REVISIONS;
+      const entries=(await readdir(folder)).filter(n=>/^[a-f0-9]{64}\.json$/.test(n));
+      if(entries.length>capacity*2)throw failure();
+      const victims:{path:string;createdAt:string}[]=[];
+      if(entries.length>=capacity){
+        if(!protectedHashes)throw new Error('registry: se alcanzó el límite de revisiones conservadas');
+        const keep=new Set(protectedHashes.map(checkedHash));keep.add(r.hash);
+        for(const file of entries){if(keep.has(file.slice(0,-5)))continue;const candidate=parseRevision(await read(join(folder,file)));victims.push({path:join(folder,file),createdAt:candidate.createdAt});}
+        victims.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+        const needed=entries.length+1-capacity;if(victims.length<needed)throw new Error('registry: todas las bases conservadas están en uso; desconecta vínculos que ya no necesites');
+        victims.splice(needed);
+      }
+      await write(path,r);
+      for(const victim of victims)await unlink(victim.path);
+      if(victims.length){const parent=await open(folder,constants.O_RDONLY);try{await parent.sync();}finally{await parent.close();}}
+    });},
     async getRevision(id,hash){const folder=await revisionDir(id);const raw=await read(join(folder,`${checkedHash(hash)}.json`));return raw===null?null:parseRevision(raw);},
-    async history(id){const folder=await revisionDir(id),names=(await readdir(folder)).filter(n=>/^[a-f0-9]{64}\.json$/.test(n));if(names.length>MAX_REVISIONS)throw failure();const out:Awaited<ReturnType<RegistryStore['history']>>=[];for(const file of names){const raw=await read(join(folder,file));if(raw===null)continue;const r=parseRevision(raw);out.push({hash:r.hash,createdAt:r.createdAt,converterVersion:r.kit.converterVersion});}return out.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));},
+    async history(id){const folder=await revisionDir(id),names=(await readdir(folder)).filter(n=>/^[a-f0-9]{64}\.json$/.test(n));if(names.length>(id.endsWith('-effective')?128:MAX_REVISIONS)*2)throw failure();const out:Awaited<ReturnType<RegistryStore['history']>>=[];for(const file of names){const raw=await read(join(folder,file));if(raw===null)continue;const r=parseRevision(raw);out.push({hash:r.hash,createdAt:r.createdAt,converterVersion:r.kit.converterVersion});}return out.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));},
     prepareIntent(intent){return exclusive(async()=>{const parsed=Intent.safeParse(intent);if(!parsed.success)throw failure();const folder=await child('intents');const names=await readdir(folder);if(names.length>=512&&!names.includes(`${intent.id}.json`))throw new Error('registry: demasiadas intenciones pendientes');const path=join(folder,`${intent.id}.json`);const existing=await read(path,4096);if(existing!==null&&JSON.stringify(existing)!==JSON.stringify(parsed.data))throw new Error('registry: la intención ya existe');await write(path,parsed.data);});},
     async getIntent(id){const folder=await child('intents'),raw=await read(join(folder,`${checkedId(id)}.json`),4096);if(raw===null)return null;const parsed=Intent.safeParse(raw);if(!parsed.success)throw failure();return parsed.data;},
     async listIntents(subscriptionId){if(subscriptionId!==undefined)checkedId(subscriptionId);const folder=await child('intents'),names=(await readdir(folder)).filter(n=>/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}\.json$/.test(n));if(names.length>512)throw failure();const out:RegistryCommitIntent[]=[];for(const name of names){const intent=await store.getIntent(name.slice(0,-5));if(intent&&(subscriptionId===undefined||intent.subscriptionId===subscriptionId))out.push(intent);}return out.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));},

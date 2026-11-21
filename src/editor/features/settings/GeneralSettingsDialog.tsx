@@ -1,5 +1,5 @@
 import { RotateCcw, X } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { parseNudgeInput, PREFERENCE_DEFAULTS } from "../../lib/editorPreferences.ts";
 import {
   closeGeneralSettings,
@@ -29,10 +29,12 @@ import {
   THEME_OPTIONS,
 } from "./generalSettingsModel.ts";
 
+const RegistrySettings = lazy(() => import('../registries/RegistrySettings.tsx'));
+
 const NOTE = "text-[11px] leading-snug text-muted";
 
 function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button, input")).filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.offsetParent !== null);
+  return Array.from(root.querySelectorAll<HTMLElement>("button, input, select, textarea")).filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.offsetParent !== null);
 }
 
 function subscribeSystemMotion(fn: () => void): () => void {
@@ -84,6 +86,7 @@ function NudgeInput({ id, label, value, onCommit }: { id: string; label: string;
 }
 
 function Body() {
+  const [registriesOpen, setRegistriesOpen] = useState(false);
   const { prefs, saved } = useSyncExternalStore(subscribePreferences, getPreferences);
   const systemReduces = useSystemReducesMotion();
   const status = saveStatus(saved);
@@ -113,6 +116,10 @@ function Body() {
               {motionStatus(prefs.motion, systemReduces)}
             </p>
           </div>
+        </Group>
+        <Group title="Registries de shadcn">
+          <button type="button" className="rounded-md bg-field px-3 py-2 text-left text-xs text-fg hover:bg-panel-hi" aria-expanded={registriesOpen} onClick={() => setRegistriesOpen(value => !value)}>Orígenes y tokens privados…</button>
+          {registriesOpen && <Suspense fallback={<p className={NOTE}>Cargando orígenes…</p>}><RegistrySettings /></Suspense>}
         </Group>
         <Group title="Lienzo">
           <div className="flex flex-col gap-1" data-jav-setting="invertZoom">

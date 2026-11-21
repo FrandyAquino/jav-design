@@ -1,3 +1,11 @@
+import { registryAssetLoader } from './registries/assets.ts';
+import { createRegistriesRpc } from './api/registriesRpc.ts';
+import { createRegistryHttp } from './registries/http.ts';
+import { createRegistryResolver } from './registries/resolver.ts';
+import { createRegistrySettings } from './registries/settings.ts';
+import { createRegistryStore } from './registries/store.ts';
+import { RegistryService } from './registries/service.ts';
+import { createGuards } from './api/guards.ts';
 import { TeamRuntime } from "./agents/teamRuntime.ts";
 import { TeamStorage } from "./agents/teamStorage.ts";
 import { createTeamsRpc } from "./api/teamsRpc.ts";
@@ -135,7 +143,10 @@ const shareRpc = createShareRpc({ store, exclusive: docLocks, shares, fonts, ori
 // Zonas de los agentes en paralelo (spec 021 · D4): el RPC rechaza los lotes de un agente de grupo fuera de su contenedor.
 // El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
 const codeRuntime = createCodeRuntime();
+let registryService: RegistryService;
 const baseRpc = createRpc(store, hub.bridge, attachments, {
+  registrySource: source => registryService.captureSource(source),
+  updateRegistry: (p, id, guard) => registryService.updateConsumer(p, id, guard),
   siteFonts: fonts,
   codeRuntime,
   editorContextOf: agent => agents.editorContextOf(agent),
@@ -225,8 +236,19 @@ const svgWithIcons = createSvgRpc({ batch: (p) => baseRpc.batch!(p), iconJobs: a
 
 // Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents/pickVariant (D9 · 2); el WebSocket usa `baseRpc` y lanza,
 // puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.
+const registrySettings = await createRegistrySettings({ dir: join(privateDirOf(process.env), 'registry-settings') });
+const registryHttp = createRegistryHttp({ javPorts: () => [JAV_PORT, ...(DEV_PORT === null ? [] : [DEV_PORT])] });
+const registryResolver = createRegistryResolver({ http: registryHttp, origins: registrySettings.origins, tokenFor: registrySettings.tokenFor });
+registryService = new RegistryService({ documents: store, storage: createRegistryStore(join(store.dir, '.registries')), exclusive: docLocks,
+  resolve: (refs, signal) => registryResolver.resolve(refs, signal),
+  convert: async (graph, options) => (await import('./registries/converter.ts')).convertRegistryGraph(graph, { ...options, loadAsset: registryAssetLoader(registryHttp) }),
+});
+const registries = createRegistriesRpc({ service: registryService, resolver: registryResolver, settings: registrySettings,
+  guards: createGuards(store, { readOnlyOf: a => agents.readOnlyOf(a), groupDocOf: a => agents.groupDocOf(a), zoneOf: (a, id) => agents.zoneOf(a, id) }), isChatAgent: a => agents.isChatAgent(a),
+});
 const rpc: Rpc = {
   ...baseRpc,
+  ...registries.http,
   ...teamsRpc,
   ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),
   ...webRpc.http,
@@ -252,7 +274,7 @@ const branchStore = new BranchStore({ dir: defaultBranchesDir(store.dir) });
 await branchStore.init();
 const branches = createBranchesRpc({ store, branches: branchStore, exclusive: docLocks, inUse: busyOf });
 const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: baseRpc.batch!, directory: join(privateDirOf(process.env), "plugins") });
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries });
 
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
@@ -314,7 +336,7 @@ wss.on("connection", (ws, req) => {
       ws.send(JSON.stringify({ type: "error", message: err instanceof Error ? err.message : String(err) }));
     }
   });
-  ws.on("close", () => { hub.remove(ws); plugins.disconnect(ws); });
+  ws.on("close", () => { hub.remove(ws); plugins.disconnect(ws); registries.disconnect(ws); });
 });
 
 server.on("error", (err: NodeJS.ErrnoException) => {
@@ -350,6 +372,7 @@ async function shutdown(reason: string) {
     libraryChanges.dispose();
     // Mata el Chrome de una importación en curso y borra su perfil temporal.
     await webImporter.dispose().catch(() => {});
+    registries.dispose();
     await plugins.dispose().catch(() => {});
     await codeRuntime.dispose().catch(() => {});
     try {

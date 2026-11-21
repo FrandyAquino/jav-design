@@ -36,7 +36,7 @@ import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, Lib
 import { createPendingRequests } from "./pendingRequests.ts";
 
 type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:string}
-  | ({ type: "plugin:result" | "branch:result"; ref: string } & Record<string, unknown>)
+  | ({ type: "plugin:result" | "branch:result" | "registry:result"; ref: string } & Record<string, unknown>)
   | { type: "human:self"; id: string }
   | { type: "human:peers"; peers: HumanPeer[] }
   | ({ type: "code:result"; ref: string } & Record<string, unknown>)
@@ -114,6 +114,9 @@ export async function requestTeam(body: Omit<TeamWsRequest, 'type' | 'ref'>): Pr
   else receiveTeam('state' in result ? result.state : result);
   return result;
 }
+
+export const requestRegistry = (action: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> =>
+  request('registry:request', { ...params, action }, { kind: 'registry', timeoutMs: 30_000, late: () => new Error('No se confirmó la operación. Consulta el estado antes de reintentar.'), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
 
 export const requestPlugin = (action: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> =>
   request('plugin:request', { ...params, action }, { kind: 'plugin', timeoutMs: 30_000, late: () => new Error('No se confirmó la ejecución. Revisa el documento antes de reintentar.'), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
@@ -1294,6 +1297,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case 'team:state': receiveTeam(msg.state, msg.presence); return;
     case 'team:archived': removeTeam(msg.id); return;
     case 'team:result': if (msg.ref) requests.settle(msg.ref, msg.ok ? {ok:true,value:msg.result} : {ok:false,error:new Error(msg.error)}, 'team'); return;
+    case 'registry:result': requests.settle(msg.ref, msg.ok ? { ok: true, value: msg.result } : { ok: false, error: new Error(typeof msg.error === 'string' ? msg.error : 'No se pudo completar la operación.') }, 'registry'); return;
     case 'plugin:result': requests.settle(msg.ref, { ok: true, value: msg }, 'plugin'); return;
     case 'branch:result': requests.settle(msg.ref, { ok: true, value: msg }, 'branch'); return;
     case "share:result":

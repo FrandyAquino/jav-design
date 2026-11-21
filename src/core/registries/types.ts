@@ -15,7 +15,7 @@ export interface RegistryCatalog {
   include?: string[]; pagination?: { total: number; offset: number; limit: number; hasMore: boolean };
 }
 export interface RegistryOrigin { id: string; name: string; url: string; namespace?: string; template?: string }
-export interface ResolvedRegistryItem { url: string; item: RegistryItem; hash: string; dependencyHash: string; dependencyUrls: string[] }
+export interface ResolvedRegistryItem { url: string; namespace?: string; revision?: string; item: RegistryItem; hash: string; dependencyHash: string; dependencyUrls: string[] }
 export interface RegistryGraph { roots: string[]; items: ResolvedRegistryItem[]; hash: string; warnings: string[] }
 export type RegistryCompatibility = 'compatible' | 'partial' | 'unsupported';
 export interface RegistrySample { exportName: string; props: Record<string, unknown>; theme: 'light' | 'dark'; originalPreview: string; componentId: string }

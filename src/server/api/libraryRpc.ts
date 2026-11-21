@@ -43,6 +43,8 @@ import { shortName, type Guards } from "./guards.ts";
 type Params = Record<string, unknown>;
 
 export interface LibraryRpcDeps {
+  registrySource?: (source: LibrarySource) => Promise<string | undefined>;
+  updateRegistry?: (params: Params, docId: string, guard: () => void) => Promise<LibraryActionResult | undefined>;
   store: DocStore;
   index: LibraryIndex;
   docId: (p: Params) => string;
@@ -166,12 +168,16 @@ function pickEntry(entries: LibraryEntry[], query: string): LibraryEntry {
 }
 
 /** Vínculo de este documento por id de librería, nombre o documento. */
-function pickLink(doc: JavDocument, query: string): LibraryLink {
+export function findLibraryLink(doc: JavDocument, query: string): LibraryLink | undefined {
   const links = doc.libraries ?? [];
   const hit = links.find((l) => l.id === query) ?? links.find((l) => l.docId === query);
   if (hit) return hit;
   const byName = links.filter((l) => foldText(l.name) === foldText(query));
-  if (byName.length === 1) return byName[0];
+  return byName.length === 1 ? byName[0] : undefined;
+}
+function pickLink(doc: JavDocument, query: string): LibraryLink {
+  const hit = findLibraryLink(doc, query);
+  if (hit) return hit;
   throw new LibraryError(`Este documento no usa ninguna librería «${label(query)}»; usa jav_list_libraries`);
 }
 
@@ -188,7 +194,7 @@ function remoteValues(value: unknown, out: Set<string>, key = ""): Set<string> {
 }
 
 /** S8: ¿el plan añade un valor remoto que el consumidor no tenía? */
-function addsRemote(before: JavDocument, after: JavDocument): boolean {
+export function addsRemote(before: JavDocument, after: JavDocument): boolean {
   const known = remoteValues({ pages: before.pages, variables: before.variables }, new Set());
   const next = remoteValues({ pages: after.pages, variables: after.variables }, new Set());
   for (const v of next) if (!known.has(v)) return true;
@@ -304,6 +310,13 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
       const agent = signatureOf(p);
       await assertGroupDoc(agent, id);
       if (zoneOf(agent, id)) throw new Error(LIBRARY_ZONE_MESSAGE(agent));
+      if (action === 'update' && deps.updateRegistry) {
+        const handled = await deps.updateRegistry(p, id, () => {
+          refuseReadOnly(p);
+          if (zoneOf(agent, id) || guards.groupDocFor(agent)) throw new Error(LIBRARY_ZONE_MESSAGE(agent));
+        });
+        if (handled) return handled;
+      }
       const noRemote = p.noRemote === true;
       const now = new Date().toISOString();
 
@@ -341,12 +354,22 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
         if (entry.docId === id) throw new LibraryError("Un documento no puede usar su propia librería");
         // Fuera de la cola del consumidor: leer otro documento no bloquea sus lotes.
         const source = await sourceOf(entry);
+        if (deps.updateRegistry) {
+          const handled = await deps.updateRegistry({ ...p, library: entry.id, components: units, variables: mode }, id, () => {
+            refuseReadOnly(p);
+            if (zoneOf(agent, id) || guards.groupDocFor(agent)) throw new Error(LIBRARY_ZONE_MESSAGE(agent));
+          });
+          if (handled) return handled;
+        }
+        source.registryBase = await deps.registrySource?.(source);
         return exclusive(id, async () => {
           if (zoneOf(agent, id)) throw new Error(LIBRARY_ZONE_MESSAGE(agent));
           const consumer = await store.get(id);
           if (consumer.library?.id === entry.id) throw new LibraryError("Un documento no puede usar su propia librería");
           const ids = usedIds(consumer);
           const plan = planUse(consumer, source, units, { prefix: freshPrefix(consumer, ids), pageId: freshPageId(ids), ...(mode ? { mode } : {}), now });
+          const nextLink = plan.doc.libraries?.find(l => l.id === entry.id);
+          if (nextLink && source.registryBase) nextLink.registryBase = source.registryBase;
           const linked = (consumer.libraries ?? []).some((l) => l.id === entry.id);
           if (p.askConflicts === true && mode === undefined && !linked && plan.conflicts.length) {
             const n = plan.conflicts.length;
@@ -381,6 +404,7 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
       } else {
         source = await sourceOfLink(first);
       }
+      source.registryBase = await deps.registrySource?.(source);
       return exclusive(id, async () => {
         if (zoneOf(agent, id)) throw new Error(LIBRARY_ZONE_MESSAGE(agent));
         const consumer = await store.get(id);
@@ -388,6 +412,8 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
         if (!link) throw new LibraryError(`Este documento ya no usa «${label(first.name)}»`);
         if (consumer.library && source.doc.library?.id === consumer.library.id) throw new LibraryError("Un documento no puede usar su propia librería");
         const plan = action === "reconnect" ? planRelink(consumer, link.id, source, { now }) : planUpdate(consumer, source, link.id, { now });
+        const nextLink = plan.doc.libraries?.find(l => l.id === source.doc.library?.id);
+        if (nextLink) { if (source.registryBase) nextLink.registryBase = source.registryBase; else delete nextLink.registryBase; }
         await commitPlan(id, consumer, plan, agent, noRemote);
         return result(action, plan);
       });

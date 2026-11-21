@@ -104,6 +104,7 @@ export const LibraryLinkSchema = z
         .refine((r) => Object.keys(r).length <= MAX_LINK_VARIABLES, `máximo ${MAX_LINK_VARIABLES} variables renombradas`)
         .refine((r) => Object.keys(r).every((k) => VAR_NAME.test(k) && notReserved(k)), "nombre de variable inválido en renamed"),
     ).optional(),
+    registryBase: z.string().regex(/^[0-9a-f]{64}$/, "registryBase: huella SHA-256 inválida").optional(),
     syncedAt: isoDate("syncedAt: fecha"),
   })
   .strict();

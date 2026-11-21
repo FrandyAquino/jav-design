@@ -4,7 +4,6 @@ import { REGISTRY_NAME, registryVirtualPath } from './references.ts';
 // Los catálogos oficiales también publican example/internal, aunque el esquema instalable no los enumera.
 // Se conservan como datos; su presencia no otorga compatibilidad al conversor.
 const types = new Set(['ui','block','component','page','theme','hook','lib','file','style','base','font','item','example','internal'].map(s => `registry:${s}`));
-const own = (v: object, k: string) => Object.prototype.hasOwnProperty.call(v,k);
 function object(v: unknown): Record<string, unknown> {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new RegistryError('Objeto de registry inválido');
   return v as Record<string, unknown>;
@@ -30,8 +29,8 @@ function item(raw: unknown): RegistryItem {
   const r=object(raw), name=text(r.name,128), type=text(r.type,64);
   if (!REGISTRY_NAME.test(name) || name.includes('..') || !types.has(type)) throw new RegistryError('Nombre o tipo de registry no compatible');
   const out: RegistryItem={name,type};
-  for (const k of ['title','description','author','docs','license'] as const) if (own(r,k)) out[k]=text(r[k],k==='docs'?16384:4096);
-  for (const k of ['categories','registryDependencies','dependencies','devDependencies'] as const) if(own(r,k)) out[k]=strings(r[k]);
+  for (const k of ['title','description','author','docs','license'] as const) if (Object.hasOwn(r,k)) out[k]=text(r[k],k==='docs'?16384:4096);
+  for (const k of ['categories','registryDependencies','dependencies','devDependencies'] as const) if(Object.hasOwn(r,k)) out[k]=strings(r[k]);
   if (r.files !== undefined) {
     if (!Array.isArray(r.files) || r.files.length>REGISTRY_LIMITS.files) throw new RegistryError('Demasiados archivos de registry');
     const paths=new Set<string>();

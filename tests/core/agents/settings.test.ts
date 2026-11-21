@@ -128,8 +128,8 @@ test("contextTokens: solo valores conocidos y respaldo por modelo (spec 022 · D
   }
 });
 
-test("permisos: ninguna combinación concede jav_import_web (spec 025 · D9)", () => {
-  assert.deepEqual([...WEB_TOOLS], ["jav_import_web"]);
+test("permisos: ningún turno de chat recibe herramientas de red arbitraria", () => {
+  assert.deepEqual([...WEB_TOOLS], ["jav_registry", "jav_import_web"]);
   const roles: AgentRole[] = ["designer", "critic", "ui", "ux"];
   const levels: PermissionLevel[] = ["read", "design", "documents"];
   for (const role of roles)

@@ -17,7 +17,7 @@ import type { DocumentFont, JavDocument, JavNode, JavPage, LibraryInfo, LibraryL
  * (clonado) listo para un único `store.commit`; nada aquí lee disco ni otro documento que el `source` dado.
  */
 
-export interface LibrarySource { docId: string; doc: JavDocument }
+export interface LibrarySource { docId: string; doc: JavDocument; registryBase?: string }
 export type LinkState = "ok" | "outdated" | "moved" | "ambiguous" | "missing" | "unpublished" | "broken";
 export interface LinkStatus { id: string; name: string; docId: string; state: LinkState; outdated: { id: string; name: string }[]; removed: { id: string; name: string }[]; units: number }
 export interface SyncPlan {

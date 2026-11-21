@@ -446,6 +446,8 @@ export interface LibraryLink {
   owned?: string[];
   /** Con "rename": nombre en el origen → nombre aquí. ≤ 500. */
   renamed?: Record<string, string>;
+  /** Huella de la fuente efectiva de registry; la base privada conserva personalizaciones. */
+  registryBase?: string;
   syncedAt: string;
 }
 /** Spec 032 · solo en las raíces de una página de librería: de dónde viene la copia. */

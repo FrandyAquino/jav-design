@@ -1,3 +1,4 @@
+import type { RegistriesRpc } from '../api/registriesRpc.ts';
 import { EDITOR_CONTEXT } from "../collaboration/context.ts";
 import { handleBranchRequest, type BranchesRpc } from "../api/branchesRpc.ts";
 import type { PluginsRpc } from "../api/pluginsRpc.ts";
@@ -165,6 +166,7 @@ export type EditorMessage =
    */
   | { type: "assets:settings"; ref: string }
   | { type: "assets:saveSettings"; ref: string; openaiKey?: unknown; unsplashKey?: unknown; localUrl?: unknown }
+  | ({ type: "registry:request"; ref: string; action: string } & Record<string, unknown>)
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
 
 interface Deps {
@@ -188,6 +190,7 @@ interface Deps {
   /** Renombrar, duplicar y borrar documentos (Sprint 6). Sin él, `doc:rename|duplicate|delete` responden «no disponible». */
   documents?: Pick<DocumentRpc, "rename" | "duplicate" | "remove">;
   versions?: VersionsRpc;
+  registries?: RegistriesRpc;
   plugins?: PluginsRpc;
   branches?: BranchesRpc;
   share?: ShareRpc;
@@ -599,7 +602,7 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries }: Deps) {
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
@@ -623,6 +626,16 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "branch:request": {
         const body = branches ? await handleBranchRequest(branches, msg) : { ok: false, error: 'Ramas no disponibles.' };
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'branch:result', ref: refOf(msg.ref), ...body }));
+        return;
+      }
+      case "registry:request": {
+        try {
+          if (!registries) throw new Error('Registries no disponibles.');
+          const result = await registries.editor(ws, { action: msg.action, id: msg.id, url: msg.url, references: msg.references, name: msg.name, settings: msg.settings, jobId: msg.jobId, hash: msg.hash, item: msg.item, token: msg.token, resolutions: msg.resolutions, acceptPartial: msg.acceptPartial, revision: msg.revision, patch: msg.patch });
+          if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'registry:result', ref: refOf(msg.ref), ok: true, result }));
+        } catch (error) {
+          if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'registry:result', ref: refOf(msg.ref), ok: false, error: error instanceof Error ? error.message : 'No se pudo completar la operación.' }));
+        }
         return;
       }
       case "plugin:request": {

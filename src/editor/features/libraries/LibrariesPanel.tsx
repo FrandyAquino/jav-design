@@ -1,5 +1,5 @@
 import { ChevronRight, Library, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { KITS } from "../../../core/library/kits.ts";
 import { kitInDocument, matchesQuery } from "../../../core/library/catalog.ts";
 import { components } from "../../../core/model/tree.ts";
@@ -12,6 +12,8 @@ import { KitList } from "./KitList.tsx";
 import { SharedLibraries } from "./SharedLibraries.tsx";
 import { hasChanges, linkRows, SECTION_TITLE } from "./sharedLibrariesModel.ts";
 import { getSharedLibraries, subscribeSharedLibraries } from "../../state/libraries.ts";
+
+const RegistriesDialog = lazy(() => import('../registries/RegistriesDialog.tsx'));
 
 type SectionId = "components" | "shared" | "kits" | "icons";
 type OpenState = Record<SectionId, boolean>;
@@ -87,6 +89,7 @@ export function LibrariesPanel() {
   const doc = useEditor((s) => s.doc);
   const connected = useEditor((s) => s.connected);
   const [query, setQuery] = useState("");
+  const [registriesOpen, setRegistriesOpen] = useState(false);
   const [open, setOpenState] = useState<OpenState>(readOpen);
   const [iconCount, setIconCount] = useState<number | null>(null);
   // Coincidencias de iconos en todas las familias (spec 033 · D10): la sección cuenta la activa, el «nada» todas.
@@ -205,6 +208,8 @@ export function LibrariesPanel() {
           )}
         </div>
       </div>
+      <div className="border-b border-line px-3 py-2"><button className="w-full rounded-md bg-field px-2 py-2 text-left text-[12px] text-fg hover:bg-panel-hi disabled:opacity-40" disabled={disabled} onClick={() => setRegistriesOpen(true)}>Importar registry de shadcn…</button></div>
+      {registriesOpen && <Suspense fallback={<div role="status" className="px-3 py-2 text-xs text-muted">Abriendo registries… <button onClick={() => setRegistriesOpen(false)}>Cancelar</button></div>}><RegistriesDialog onClose={() => setRegistriesOpen(false)} /></Suspense>}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         {nothing && (
           <div role="status" className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">

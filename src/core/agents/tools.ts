@@ -24,6 +24,8 @@ interface ToolSpec {
 
 /** En el orden en que `toolsFor` las devuelve (por nivel y, dentro de cada uno, como aquí). */
 export const TOOLS = {
+  jav_list_registries: { tier: "read" },
+  jav_registry: { tier: "web", grouped: false },
   jav_team_launch: { tier: "spawn" },
   jav_team_status: { tier: "spawn" },
   jav_team_correct: { tier: "spawn" },

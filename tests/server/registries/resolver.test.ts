@@ -43,3 +43,19 @@ test('no propaga credenciales reflejadas ni catálogos que se declaran completos
  const c=createRegistryResolver({...fake({[url]:{name:'a',items:[item('a')],pagination:{offset:0,limit:1,total:2,hasMore:false}}}),origins:()=>[]});
  await assert.rejects(c.catalog(url),/incompleto/);
 });
+test('rotar credencial durante descarga no publica la credencial que se envió', async () => {
+  const url = 'https://example.com/a.json'; let token = 'secreto-anterior';
+  const http: RegistryHttp = { async request(r) { const sent = r.tokenFor?.('https://example.com'); token = 'nuevo-secreto'; return { url, status: 200, contentType: 'application/json', body: new TextEncoder().encode(JSON.stringify({ ...item('a'), description: sent })) }; } };
+  await assert.rejects(createRegistryResolver({http,origins:()=>[],tokenFor:()=>token}).resolve([url]), /credencial/);
+});
+test('un catálogo iniciado a mitad o con salto de página nunca se declara completo', async () => {
+  const url='https://example.com/registry.json';
+  const partial=fake({[url]:{name:'a',items:[item('a')],pagination:{offset:100,limit:1,total:101,hasMore:false}}});
+  await assert.rejects(createRegistryResolver({...partial,origins:()=>[]}).catalog(url), /incompleto|Paginación/);
+  const gap=fake({[url]:{name:'a',items:[item('a')],pagination:{offset:0,limit:1,total:3,hasMore:true}},[`${url}?offset=1&limit=1`]:{items:[item('b')],pagination:{offset:2,limit:1,total:3,hasMore:false}}});
+  await assert.rejects(createRegistryResolver({...gap,origins:()=>[]}).catalog(url), /incompleto|Paginación/);
+});
+test('manifiesto conserva namespace configurado y revisión declarada por proveedor',async()=>{
+ const url='https://example.com/button.json',r=createRegistryResolver({...fake({[url]:{...item('button'),meta:{revision:'revision-7'}}}),origins:()=>[{id:'origin',name:'Example',url:'https://example.com/registry.json',namespace:'@example',template:'https://example.com/{name}.json'}]});
+ const graph=await r.resolve(['@example/button']);assert.equal(graph.items[0]?.namespace,'@example');assert.equal(graph.items[0]?.revision,'revision-7');
+});

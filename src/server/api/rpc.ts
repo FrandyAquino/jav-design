@@ -404,6 +404,8 @@ export interface RpcOptions extends GuardSources {
   siteFonts?: EmbeddedFonts;
   /** Spec 032 · índice de librerías (main.ts). Sin él, `createRpc` crea uno propio sobre `store`. */
   libraries?: LibraryIndex;
+  updateRegistry?: import('./libraryRpc.ts').LibraryRpcDeps['updateRegistry'];
+  registrySource?: import('./libraryRpc.ts').LibraryRpcDeps['registrySource'];
   /** Spec 032 · ids aleatorios (main.ts: `crypto.randomBytes`). Sin él, `Math.random` (pruebas). */
   randomId?: (alphabet: string, length: number) => string;
   /** Candado por documento compartido con la gestión de documentos (main.ts). Sin él, uno propio. */
@@ -609,6 +611,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     ...createLibraryRpc({
       store,
       index: libraryIndex,
+      updateRegistry: options.updateRegistry,
+      registrySource: options.registrySource,
       docId,
       exclusive,
       batch: (p) => rpc.batch!(p),
