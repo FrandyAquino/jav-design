@@ -1,0 +1,34 @@
+{
+  "sourceCommit": "ad96ce7",
+  "typecheck": "passed",
+  "suite": {
+    "tests": 4344,
+    "suites": 11,
+    "passed": 4344,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "concurrency": 4,
+    "command": "npx tsx --test --test-concurrency=4 tests/**/*.test.ts",
+    "durationMs": 112485.745667,
+    "logSha256": "730cb2eb1e0a765d4603199928efec0fcd2ad96b364b5098da70a36700464e48"
+  },
+  "ui": {
+    "checks": 19,
+    "transport": "HTTP fixture only in harness",
+    "runtime": "real main, MCP, React compiler and Chrome",
+    "artifactDirectory": ".factory/sprint15-acceptance/2026-11-21T02-03-15-596Z"
+  },
+  "screenshots": {
+    "count": 10,
+    "errors": 0,
+    "failures": 0,
+    "artifactDirectory": ".factory/shots/20261121-020440"
+  },
+  "bundle": {
+    "gzip": 468443,
+    "limit": 675840
+  },
+  "nativeAcceptance": false,
+  "modelsExecutedByAcceptance": []
+}

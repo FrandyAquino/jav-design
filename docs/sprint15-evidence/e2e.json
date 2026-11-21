@@ -1,0 +1,96 @@
+{
+  "ok": true,
+  "provider": "fixture HTTP exclusivamente en harness",
+  "converter": "React/Chrome real",
+  "modelExecution": "ninguna",
+  "nativeAcceptance": false,
+  "evidence": [
+    {
+      "name": "MCP anuncia lectura y gestión de registries",
+      "passed": true
+    },
+    {
+      "name": "UI muestra resultado nativo aislado",
+      "passed": true
+    },
+    {
+      "name": "Conversión produjo componentes y texto editables, no una captura",
+      "passed": true
+    },
+    {
+      "name": "Dimensiones fuente y capas coinciden a un píxel",
+      "passed": true
+    },
+    {
+      "name": "Tipografía y pintura conservan valores declarados",
+      "passed": true
+    },
+    {
+      "name": "Exportación HTML y React real conserva texto nativo sin código del registry",
+      "passed": true
+    },
+    {
+      "name": "Kit integra catálogo de librerías existente",
+      "passed": true
+    },
+    {
+      "name": "Export PNG coincide con dimensiones y color de origen",
+      "passed": true
+    },
+    {
+      "name": "Geometría de texto en export PNG coincide a un píxel",
+      "passed": true,
+      "detail": "{\"source\":[22,26,222,48],\"export\":[22,27,221,49]}"
+    },
+    {
+      "name": "Sincronización actualiza el componente consumidor",
+      "passed": true
+    },
+    {
+      "name": "Override de instancia se conserva",
+      "passed": true
+    },
+    {
+      "name": "Un undo revierte actualización del consumidor",
+      "passed": true
+    },
+    {
+      "name": "Undo conserva override anterior",
+      "passed": true
+    },
+    {
+      "name": "Paridad MCP prepara actualización tras undo",
+      "passed": true
+    },
+    {
+      "name": "Reinicio usa nuevo proceso y conserva capas/overrides",
+      "passed": true
+    },
+    {
+      "name": "Reinicio conserva la base efectiva de sincronización",
+      "passed": true
+    },
+    {
+      "name": "Reimportación idéntica no duplica suscripciones",
+      "passed": true
+    },
+    {
+      "name": "Caída del proveedor conserva kit utilizable",
+      "passed": true
+    },
+    {
+      "name": "Persistencia final contiene instancia nativa",
+      "passed": true
+    }
+  ],
+  "subscriptionId": "d1c6ccce4a45f1eac2add6d0",
+  "docId": "consumidor-sprint-15",
+  "screenshotFiles": [
+    "01-catalog.png",
+    "02-preview.png",
+    "03-conflict.png",
+    "04-resolved.png",
+    "05-consumer.png",
+    "06-persisted.png"
+  ]
+}

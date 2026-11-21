@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "checkedAt": "2026-11-21T02:10:58.882Z",
+  "scope": "Exact provider JSON fixtures; real isolated compilation and Chrome; no model or Electron acceptance",
+  "results": [
+    {
+      "url": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",
+      "graphHash": "0efab075f835f58d0b36baebcbd2c18c4a80501ae58b339ae7298a189936c1ec",
+      "converterVersion": "jav-registry-1",
+      "compatibility": "partial",
+      "reasons": [
+        "Los estados CSS interactivos se conservan solo en su muestra estática.",
+        "La propiedad asChild no tiene un vínculo visual inferido y conserva su estado de muestra."
+      ],
+      "documentNodes": 241,
+      "nativeTexts": 48,
+      "variants": 48,
+      "variables": 6,
+      "libraryUnits": 1
+    },
+    {
+      "url": "https://www.kibo-ui.com/r/announcement.json",
+      "graphHash": "eff2844347d1bbfa60bfb0cb1f8c41cffc87062ce4d8a5a2ab0c158d197f0db8",
+      "converterVersion": "jav-registry-1",
+      "compatibility": "partial",
+      "reasons": [
+        "Varios exports: propiedades y ejes requieren atribución individual.",
+        "Los estados CSS interactivos se conservan solo en su muestra estática.",
+        "La vista previa original excede el viewport y se muestra recortada."
+      ],
+      "documentNodes": 15,
+      "nativeTexts": 3,
+      "variants": 0,
+      "variables": 2,
+      "libraryUnits": 3
+    },
+    {
+      "url": "https://magicui.design/r/shimmer-button.json",
+      "graphHash": "367ef1c313302ec3a292b4756bf0586f7afa77c702908248c0285e97ab6fbbff",
+      "converterVersion": "jav-registry-1",
+      "compatibility": "partial",
+      "reasons": [
+        "Los estados CSS interactivos se conservan solo en su muestra estática.",
+        "Interacción, hooks o animación no se trasladan como comportamiento al canvas.",
+        "1 elemento transformado se importó sin la transformación."
+      ],
+      "documentNodes": 5,
+      "nativeTexts": 1,
+      "variants": 0,
+      "variables": 0,
+      "libraryUnits": 1
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "source": {
+    "width": 320,
+    "height": 160,
+    "background": [
+      239,
+      246,
+      255,
+      255
+    ],
+    "titleBox": [
+      22,
+      26,
+      222,
+      48
+    ]
+  },
+  "exported": {
+    "width": 320,
+    "height": 160,
+    "background": [
+      239,
+      246,
+      255,
+      255
+    ],
+    "titleBox": [
+      22,
+      27,
+      221,
+      49
+    ]
+  }
+}

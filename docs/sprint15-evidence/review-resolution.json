@@ -1,0 +1,22 @@
+{
+  "originalRun": "sprint15-20261121",
+  "originalVerdict": "Not ready",
+  "originalReceiptPreserved": true,
+  "sourceCommit": "ad96ce7",
+  "finding1": {
+    "status": "closed",
+    "fix": "findLibraryLink compartido: id, luego docId, luego nombre único",
+    "regression": "tests/server/registries/service.test.ts: colisión con nombre de otra librería y conflictos de tokens",
+    "redObserved": true,
+    "greenObserved": true,
+    "independentRecheck": {
+      "agent": "verify_review_closure",
+      "verdict": "closed",
+      "focusedTests": 16,
+      "additionalPrecedenceAssertions": 4,
+      "scope": "Selector, persistencia de bases efectivas y recuperación postcreate/postcommit durable; no aprobación integral del sprint"
+    }
+  },
+  "remainingAcceptedFindings": [],
+  "qualification": "El recibo original se emitió antes del último arreglo. Esta disposición y el recheck son posteriores; no cambian su resultado histórico."
+}

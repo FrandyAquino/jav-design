@@ -1,0 +1,13 @@
+{
+  "width": 1600,
+  "height": 1000,
+  "states": [
+    {
+      "state": "s15-registry-fixtures",
+      "about": "Fixtures UI de catálogo, parciales, conflictos, error, cancelación, ajustes y viewport estrecho",
+      "file": "/Users/frandyaquino/.t3/worktrees/jav-design/sprint15-shadcn-registr-d42633fa255290ee/.factory/shots/20261121-020440/s15-registry-fixtures.png"
+    }
+  ],
+  "errors": [],
+  "failures": []
+}

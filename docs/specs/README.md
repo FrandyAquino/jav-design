@@ -10,3 +10,5 @@ Sprint 14: [tablas](058-tablas-nativas.md), [gráficos](059-graficos-datos.md), 
 [Integración de Sprints 13–14](../sprints-13-14-integration.md).
 
 Sprint 16: [equipos coordinados](062-equipos-coordinados.md).
+
+Sprint 15: [registries shadcn como kits sincronizados](063-registries-shadcn.md).

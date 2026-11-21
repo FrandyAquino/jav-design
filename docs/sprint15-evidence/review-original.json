@@ -1,0 +1,452 @@
+{
+  "status": "complete",
+  "verdict": "Not ready",
+  "verdict_reason": "Finding #1 was independently confirmed before a later reported fix; that fix has not been independently revalidated. Explicit sprint closure and complete requirements acceptance are not established on the final changed tree.",
+  "scope": {
+    "base": "ab4c9f9",
+    "branch": "sprint15/shadcn-registries",
+    "head_sha": "1a9691f8cd27982556da632c34f4b50d9fae2252",
+    "pr_url": null,
+    "files_changed": 82,
+    "description": "Standalone base-to-working-tree review including requested untracked Sprint 15 files; source changed during review."
+  },
+  "intent": "Implementar Sprint15 completo: registries shadcn a kits de capas nativas editables, sandbox remoto y red acotados, integración con librerías existentes, sincronización tres vías sin pérdida/CAS/undo/reinicio, UX diferida y paridad MCP. No modificar diseños reales ni secretos, no publicar; preservar arquitectura y rendimiento. Solo modelos OpenAI. No contar raster o JSON como conversión completa.",
+  "intent_confidence": "explicit",
+  "reviewers": [
+    "correctness",
+    "project-standards",
+    "testing",
+    "maintainability",
+    "agent-native",
+    "security",
+    "performance",
+    "api-contract",
+    "reliability",
+    "adversarial",
+    "frontend-races"
+  ],
+  "reviewer_selection": [
+    {
+      "reviewer": "correctness",
+      "tier": "gpt-6.1-terra high",
+      "reason": "Always-on logic/state review"
+    },
+    {
+      "reviewer": "project-standards",
+      "tier": "gpt-6.1-terra high",
+      "reason": "AGENTS.md and CLAUDE.md govern architecture and guards"
+    },
+    {
+      "reviewer": "testing",
+      "tier": "gpt-6.1-terra high",
+      "reason": "New security/sync/conversion fixtures and E2E harness"
+    },
+    {
+      "reviewer": "maintainability",
+      "tier": "gpt-6.1-terra high",
+      "reason": "Large new service/converter/store abstractions"
+    },
+    {
+      "reviewer": "agent-native",
+      "tier": "gpt-6.1-terra high",
+      "reason": "New MCP registry surface and matching editor capability"
+    },
+    {
+      "reviewer": "security",
+      "tier": "gpt-6.1-terra high",
+      "reason": "Untrusted remote code, SSRF and private credentials"
+    },
+    {
+      "reviewer": "performance",
+      "tier": "gpt-6.1-terra high",
+      "reason": "Conversion samples and per-consumer historical source fanout"
+    },
+    {
+      "reviewer": "api-contract",
+      "tier": "gpt-6.1-terra high",
+      "reason": "MCP/WS and persisted LibraryLink contracts"
+    },
+    {
+      "reviewer": "reliability",
+      "tier": "gpt-6.1-terra high",
+      "reason": "Jobs/cancellation/background polling and persistent writes"
+    },
+    {
+      "reviewer": "adversarial",
+      "tier": "gpt-6.1-terra high",
+      "reason": "Remote content may disclose credentials and sync faults can lose designs"
+    },
+    {
+      "reviewer": "frontend-races",
+      "tier": "gpt-6.1-terra high",
+      "reason": "Async preview/jobs and overlapping edits/mount cleanup"
+    }
+  ],
+  "findings": [
+    {
+      "#": 1,
+      "title": "Resolve document IDs before choosing registry update path",
+      "severity": "P1",
+      "file": "src/server/registries/service.ts",
+      "line": 246,
+      "confidence": 100,
+      "autofix_class": "gated_auto",
+      "owner": "downstream-resolver",
+      "requires_verification": true,
+      "pre_existing": false,
+      "suggested_fix": "Apply the same ID, document ID, then unique name precedence as pickLink before deciding whether to fall back; test an exact document ID that equals another link name. Independently revalidate the subsequently reported shared selector fix.",
+      "first_evidence": "const links = snapshot.doc.libraries?.filter(l => l.id === query || l.docId === query || foldText(l.name) === foldText(query)) ?? [];",
+      "why_it_matters": "At the validated revision, an exact registry link or document ID matching another link name fell through to the ordinary library update, which could replace customized linked components without registry three-way conflict review. The caller subsequently reported a shared selector fix and red/green regression; this review did not independently revalidate that change.",
+      "evidence": [
+        "const links = snapshot.doc.libraries?.filter(l => l.id === query || l.docId === query || foldText(l.name) === foldText(query)) ?? [];",
+        "if (links.length !== 1) return undefined;",
+        "const hit = links.find((l) => l.id === query) ?? links.find((l) => l.docId === query);"
+      ],
+      "reviewers": [
+        "correctness"
+      ],
+      "independent_reviewers": [
+        "correctness"
+      ],
+      "validation_status": "confirmed",
+      "validation_reason": "When a registry link's exact ID or document ID also matches another link's name and its source has changed, service.ts returns undefined for multiple matches, libraryRpc.ts selects the exact link and commits planUpdate, and sync.ts replaces the customized copy without registry conflict review; incidence was not measured.",
+      "protected_subject": "data-loss"
+    }
+  ],
+  "actionable_findings": [
+    {
+      "#": 1,
+      "title": "Resolve document IDs before choosing registry update path",
+      "severity": "P1",
+      "file": "src/server/registries/service.ts",
+      "line": 246,
+      "confidence": 100,
+      "autofix_class": "gated_auto",
+      "owner": "downstream-resolver",
+      "requires_verification": true,
+      "pre_existing": false,
+      "suggested_fix": "Apply the same ID, document ID, then unique name precedence as pickLink before deciding whether to fall back; test an exact document ID that equals another link name. Independently revalidate the subsequently reported shared selector fix.",
+      "first_evidence": "const links = snapshot.doc.libraries?.filter(l => l.id === query || l.docId === query || foldText(l.name) === foldText(query)) ?? [];",
+      "why_it_matters": "At the validated revision, an exact registry link or document ID matching another link name fell through to the ordinary library update, which could replace customized linked components without registry three-way conflict review. The caller subsequently reported a shared selector fix and red/green regression; this review did not independently revalidate that change.",
+      "evidence": [
+        "const links = snapshot.doc.libraries?.filter(l => l.id === query || l.docId === query || foldText(l.name) === foldText(query)) ?? [];",
+        "if (links.length !== 1) return undefined;",
+        "const hit = links.find((l) => l.id === query) ?? links.find((l) => l.docId === query);"
+      ],
+      "reviewers": [
+        "correctness"
+      ],
+      "independent_reviewers": [
+        "correctness"
+      ],
+      "validation_status": "confirmed",
+      "validation_reason": "When a registry link's exact ID or document ID also matches another link's name and its source has changed, service.ts returns undefined for multiple matches, libraryRpc.ts selects the exact link and commits planUpdate, and sync.ts replaces the customized copy without registry conflict review; incidence was not measured.",
+      "protected_subject": "data-loss"
+    }
+  ],
+  "triage_groups": [],
+  "pre_existing_findings": [],
+  "requirements_completeness": {
+    "plan": "docs/specs/063-registries-shadcn.md",
+    "source": "explicit",
+    "requirements": [
+      {
+        "id": "TASKS.md:459",
+        "text": "Añadir «Librerías › Importar registry de shadcn…»: pegar URL de catálogo o de un elemento, comprobarla, mostrar nombre, autor/origen, categorías, componentes y estado de compatibilidad.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:460",
+        "text": "Registrar varios orígenes y sus namespaces; admitir plantillas de URL con `{name}` y elementos `@namespace/nombre`. Resolver nombres simples conforme al registry oficial, sin confundirlos con elementos del proveedor actual.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:461",
+        "text": "Leer el catálogo publicado cuando exista (incluidas referencias/paginación admitidas por el contrato); si el proveedor solo publica elementos individuales, importar por URL sin afirmar que se descubrió toda su biblioteca.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:462",
+        "text": "Añadir búsqueda, selección de componentes o kit completo, miniaturas, detalles de dependencias y estimación del trabajo antes de importar. Estados de URL inválida, vacío, carga, error, reintento y cancelación.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:463",
+        "text": "Configurar tokens de registries privados desde Ajustes, opcionales, guardados fuera del documento y sin devolverse a agentes, exportaciones ni registros. Explicar qué origen los recibe y permitir reemplazar/borrar; no exigir variables internas al usuario.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:466",
+        "text": "Validar `registry.json` y `registry-item.json` como entrada no confiable: tipos, archivos, tamaños y campos soportados. Diferenciar UI/bloques/páginas/temas de hooks, utilidades, archivos y código de servidor que no producen un componente visual por sí solos.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:467",
+        "text": "Resolver `registryDependencies` transitivas entre nombres, namespaces y URLs; detectar ciclos, referencias ausentes, duplicados y colisiones. Tratar `dependencies` y `devDependencies` de paquetes como dependencias de compilación, no como componentes de Jav.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:468",
+        "text": "Resolver fuentes y assets, aliases y `files.path`/`target`, `cssVars` claro/oscuro/tema, CSS y configuración Tailwind según compatibilidad. Los destinos de archivos del registry nunca son rutas de escritura autorizadas en el proyecto o equipo del usuario.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:469",
+        "text": "Guardar un manifiesto de origen por elemento: URL canónica, namespace/nombre, hash del contenido y de sus dependencias, revisión cuando el proveedor la ofrezca, fecha y versión del conversor. No depender de que el registry publique versiones semánticas.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:470",
+        "text": "Aplicar permisos de red, límites y protección SSRF a todas las descargas y redirecciones. Credenciales limitadas al origen autorizado; no reenviarlas a dependencias de terceros. No cargar rutas locales ni ejecutar instrucciones de `docs`, scripts de instalación o `envVars` del registry.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:473",
+        "text": "Definir y probar la matriz de compatibilidad React/TSX, Tailwind, primitivas y dependencias habituales; clasificar cada elemento como compatible, parcial o no compatible, con motivo concreto.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:474",
+        "text": "Implementar conversión de estructura, layout, tipografía, rellenos, iconos y assets a nodos nativos; mapear tokens a variables con prefijo del kit, temas claro/oscuro, componentes reutilizables, variantes, propiedades y slots cuando puedan inferirse de forma fiable.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:475",
+        "text": "Compilar y renderizar las muestras necesarias en un entorno desechable aislado del servidor, editor, documentos y secretos del usuario, con límites de CPU/memoria/tiempo y red controlada. No ejecutar código importado dentro del proceso de Jav ni instalar dependencias en el repositorio principal.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:476",
+        "text": "Resolver props y datos de demostración mínimos de forma reproducible. Mostrar qué estados interactivos, animaciones, hooks o integraciones de servidor no se trasladan al canvas; no presentar una captura raster como componente editable ni inventar soporte.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:477",
+        "text": "Presentar original y resultado lado a lado, advertencias y elementos omitidos. Permitir importar los compatibles, revisar los parciales y cancelar sin modificar documentos; conservar el resultado previo si una nueva conversión falla.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:480",
+        "text": "Guardar el kit convertido en el catálogo de librerías del usuario, reutilizando las unidades, dependencias, hashes y vínculos existentes de 5.3. Evitar un segundo sistema incompatible de librerías.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:481",
+        "text": "Insertar componentes desde Librerías por clic o arrastre, con IDs únicos, referencias resueltas y un lote atómico deshacible por inserción. Reimportar el mismo origen/revisión no duplica kits, variables ni componentes.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:482",
+        "text": "Conservar procedencia, atribución y licencia cuando esté disponible; indicar cuando no esté declarada. Mantener el código original como fuente de conversión separada del documento de diseño.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:483",
+        "text": "Verificar que los componentes importados se editan, duplican, guardan, reabren y exportan como el resto de Jav, sin necesitar el registry en línea para utilizar lo ya importado.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:486",
+        "text": "Mantener vínculo registry → kit → documentos consumidores. Configuración por registry: buscar actualizaciones automáticamente, aplicar actualizaciones compatibles automáticamente o solo avisar; botón «Sincronizar ahora» y opción de pausar/fijar una revisión.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:487",
+        "text": "Consultar cambios al abrir la biblioteca y periódicamente mientras Jav esté abierto, con caché/ETag cuando exista, intervalos y reintentos acotados. Sin demonio adicional ni descargas infinitas cuando el proveedor falla.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:488",
+        "text": "Comparar por contenido y dependencias; reconvertir solo lo afectado. Una revisión idéntica no cambia el documento ni crea historial. Validar el kit nuevo antes de sustituir la versión utilizable.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:489",
+        "text": "Hacer fusión de tres versiones (origen importado, origen nuevo y cambios locales): aplicar automáticamente cambios sin conflicto y conservar overrides de instancias. Si hay conflicto, ofrecer conservar local, aceptar origen o mantener ambas copias, con vista previa.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:490",
+        "text": "Detectar eliminaciones, cambios incompatibles, dependencias nuevas y renombres sin asumir identidades por similitud. No borrar componentes usados ni sobrescribir diseños silenciosamente; bloquear la aplicación automática de esos cambios hasta resolverlos.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:491",
+        "text": "Aplicar cada actualización de documento de forma atómica y deshacible, coordinada con agentes y otras ediciones. Informar progreso por documento; un fallo no deja referencias rotas ni obliga a revertir documentos ya actualizados correctamente.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:492",
+        "text": "Permitir volver a una revisión anterior, desconectar el origen conservando el kit local y eliminar una suscripción sin borrar componentes usados. Mostrar última sincronización, revisión instalada, cambios disponibles, conflictos y errores.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:495",
+        "text": "Exponer por MCP catálogo conectado, compatibilidad, procedencia, estado de sincronización y vista previa de cambios; importar/actualizar con permisos explícitos y las mismas guardas que la interfaz.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:496",
+        "text": "Reutilizar `jav_library` y las operaciones de kits cuando corresponda; añadir herramientas nuevas solo para capacidades que no cubran los contratos actuales. Respetar zonas, modo plan, solo lectura y límites de los grupos.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:497",
+        "text": "Documentar cómo un agente encuentra e inserta un componente importado y cómo interpreta advertencias; las claves y el código remoto no se convierten en instrucciones privilegiadas del agente.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:500",
+        "text": "Fixtures reproducibles: registry oficial y al menos dos de terceros con arquitecturas distintas; catálogo completo y URL individual, dependencias cruzadas, autenticación simulada, temas y bloques compuestos. Comprobar licencias y disponibilidad antes de elegir los ejemplos reales.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:501",
+        "text": "Pruebas de esquema hostil, SSRF, rutas, scripts, límites, ciclos, cancelación, desconexión, reinicio y secretos; compilación aislada sin acceso al proyecto ni a credenciales del usuario.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:502",
+        "text": "Pruebas de fidelidad visual y editabilidad, variables/variantes/slots, persistencia, exportación y deshacer. Componentes parciales o no compatibles quedan identificados, nunca contabilizados como conversiones completas.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:503",
+        "text": "Pruebas de sincronización: sin cambios, actualización transitiva, edición local, conflicto, eliminación usada, actualización concurrente, rollback y caída del proveedor; comprobar ausencia de duplicados y pérdida de datos.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:504",
+        "text": "E2E en editor: pegar URL → previsualizar → importar kit → insertar y editar → detectar revisión nueva → sincronizar → resolver conflicto → deshacer. Validar el mismo flujo permitido por MCP.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      },
+      {
+        "id": "TASKS.md:505",
+        "text": "Cerrar solo con `npm run typecheck`, suite completa y capturas/E2E aprobados, matriz de compatibilidad publicada, límites explicados y commits enlazados. No cerrar con solo descargar JSON o renderizar una demo externa.",
+        "status": "partially addressed",
+        "note": "Related implementation or test work appears in the reviewed scope; complete compliance was not independently established by this report."
+      }
+    ],
+    "implementation_units": [
+      {
+        "name": "Resolución segura y ajustes privados",
+        "status": "partially addressed",
+        "note": "Related work appears in the reviewed scope; completeness and final acceptance were not independently established."
+      },
+      {
+        "name": "Conversión editable aislada",
+        "status": "partially addressed",
+        "note": "Related work appears in the reviewed scope; completeness and final acceptance were not independently established."
+      },
+      {
+        "name": "Fusión y almacenamiento privado",
+        "status": "partially addressed",
+        "note": "Related work appears in the reviewed scope; completeness and final acceptance were not independently established."
+      },
+      {
+        "name": "Integración servicio/RPC/WS/MCP/UX",
+        "status": "partially addressed",
+        "note": "Related work appears in the reviewed scope; completeness and final acceptance were not independently established."
+      },
+      {
+        "name": "Aceptación y cierre",
+        "status": "partially addressed",
+        "note": "Related work appears in the reviewed scope; completeness and final acceptance were not independently established."
+      }
+    ],
+    "reverse_check": "No unrequested behavior rule was established by the synthesized review; the reverse check is not an exhaustive independent audit.",
+    "qualification": "Partial means work is present but full compliance was not established; it does not assert that an implementation is absent."
+  },
+  "learnings": [],
+  "deployment_notes": [],
+  "residual_risks": [
+    "The reported 19-scenario acceptance uses an HTTP fixture and real React/Chrome; it does not certify a real provider or native environment. Code changed after that result."
+  ],
+  "testing_gaps": [
+    "Security review was static; no adversarial sandbox or network tests were run by this review under its constraints.",
+    "Recovery between durable kit commit and installedHash persistence requires independent verification on the current version.",
+    "Caller owns final integrated verification after the final selector change."
+  ],
+  "coverage": {
+    "depth": "full",
+    "notes": [
+      "Scope includes untracked Sprint15 implementation explicitly requested by user, overriding default exclusion.",
+      "Standards use instruction-file fallback AGENTS.md and CLAUDE.md; no CODING_STANDARDS or REVIEW policy found.",
+      "Root was applying fixes during this review. Re-read cited current source in validation; original findings may already be resolved.",
+      "Parent reported E2E19/19 at .factory/sprint15-acceptance/2026-11-21T01-37-52-577Z/result.json with HTTP fixture and real main/MCP/Chrome. This is not native or real-provider certification.",
+      "Initial suite 4319/4331 had catalog expectations/dist-related failures, later fixed; final full suite remains caller-owned.",
+      "After validator confirmed finding #1, the caller reported a shared findLibraryLink selector fix with red/green regression (/tmp/jav-s15-selector-red.log and /tmp/jav-s15-selector.log). That post-validation fix was not independently revalidated in this run; retain the historical validator outcome rather than claiming independent approval.",
+      "Caller reports final full suite 4344/4344 passed with zero skipped before the last selector helper change; its focused regression then passed. Caller owns final integrated verification.",
+      "Standards review did not inspect every new file; maintainability review did not fully cover compiler or isolated runtime.",
+      "Eleven original claims were superseded during collection as the caller applied changes.",
+      "No local fixes were applied by this report-only review.",
+      "No learnings or deployment reviewer was dispatched."
+    ],
+    "validator": {
+      "selected": 1,
+      "confirmed": 1,
+      "rejected": 0,
+      "unresolved": 0,
+      "malformed": 0,
+      "failed": 0,
+      "shortcut_skipped": 0,
+      "outcome": "Verdict arrived within the bound; #1 is protected as data loss and was confirmed with incidence unmeasured. Later caller-reported fix was not independently revalidated."
+    },
+    "suppressed_by_confidence": 0,
+    "mode_aware_demotions": 0,
+    "first_evidence_backfilled": 13,
+    "first_evidence_demoted": 0,
+    "failed_reviewers": [],
+    "review_policy": {
+      "sources": [],
+      "removed": 0,
+      "regraded": 0,
+      "not_applied": []
+    },
+    "compound_packs": {
+      "roots": [],
+      "warnings": [],
+      "errors": []
+    }
+  },
+  "peer": {
+    "outcome": "in-process-fallback",
+    "coverage": "Cross-model pass not run: the user restricted execution to OpenAI models, so no attested different-provider route was eligible. The adversarial lens ran with a local OpenAI reviewer."
+  },
+  "artifact_path": "/tmp/compound-engineering-501/ce-code-review/sprint15-20261121",
+  "run_id": "sprint15-20261121"
+}

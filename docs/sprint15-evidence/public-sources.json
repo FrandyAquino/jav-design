@@ -1,0 +1,56 @@
+{
+  "checkedAt": "2026-11-21T01:57:47.723Z",
+  "scope": "Public HTTPS reads; no conversion, model or native acceptance",
+  "results": [
+    {
+      "name": "shadcn",
+      "catalog": "https://ui.shadcn.com/r/styles/new-york-v4/registry.json",
+      "item": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",
+      "items": 471,
+      "individual": false,
+      "graphHash": "0efab075f835f58d0b36baebcbd2c18c4a80501ae58b339ae7298a189936c1ec",
+      "dependencies": [
+        {
+          "url": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",
+          "hash": "5bab95462b7b30b233e7877d4251f059a7fc68bfb0994f0fff08eae61be6a18f",
+          "dependencyHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        }
+      ]
+    },
+    {
+      "name": "Kibo",
+      "catalog": "https://www.kibo-ui.com/r/registry.json",
+      "item": "https://www.kibo-ui.com/r/announcement.json",
+      "items": 41,
+      "individual": false,
+      "graphHash": "eff2844347d1bbfa60bfb0cb1f8c41cffc87062ce4d8a5a2ab0c158d197f0db8",
+      "dependencies": [
+        {
+          "url": "https://ui.shadcn.com/r/styles/new-york-v4/badge.json",
+          "hash": "9d1b04b3a9e9291258490dd81db3d8502915e19c71f37fa62b03d8852dbb1c6a",
+          "dependencyHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        {
+          "url": "https://www.kibo-ui.com/r/announcement.json",
+          "hash": "47323caa099dca80add2ed6d94b259dc7c9938ac8cd2bfefbcf35a08168687e6",
+          "dependencyHash": "08f8c46562d6e93f08675266d0e62e53823429ba97b460bdee307c7cd5dce6c0"
+        }
+      ]
+    },
+    {
+      "name": "MagicUI",
+      "catalog": "https://magicui.design/r/registry.json",
+      "item": "https://magicui.design/r/shimmer-button.json",
+      "items": 260,
+      "individual": false,
+      "graphHash": "367ef1c313302ec3a292b4756bf0586f7afa77c702908248c0285e97ab6fbbff",
+      "dependencies": [
+        {
+          "url": "https://magicui.design/r/shimmer-button.json",
+          "hash": "4b29be660ee9fc2881cfc449a6ed5c3dd95109675a3844e5be0b620f46f6109c",
+          "dependencyHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        }
+      ]
+    }
+  ]
+}

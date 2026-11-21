@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "scope": "Packaged runtime resources outside repository; Node and Chrome, not Electron acceptance",
+  "compatibility": "compatible",
+  "nodes": 3,
+  "texts": 1,
+  "reasons": [],
+  "converterVersion": "jav-registry-1"
+}
