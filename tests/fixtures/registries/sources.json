@@ -1,0 +1,100 @@
+[
+  {
+    "path": "schemas/registry.json",
+    "url": "https://ui.shadcn.com/schema/registry.json",
+    "sha256": "e716ebe595bbc189db2627cb75f0484cd765a09eb397a89b1f1c49074220d4bb",
+    "retrievedAt": "2026-11-20",
+    "license": "schema reference"
+  },
+  {
+    "path": "schemas/registry-item.json",
+    "url": "https://ui.shadcn.com/schema/registry-item.json",
+    "sha256": "cdf0fba75a26ebf594018264eff2d55407ec14deb3071d0fce0e2b20848e5d44",
+    "retrievedAt": "2026-11-20",
+    "license": "schema reference"
+  },
+  {
+    "path": "official/button.json",
+    "url": "https://ui.shadcn.com/r/styles/new-york-v4/button.json",
+    "sha256": "4b8d7d848742727973c1b088af8d15f0b628272a1316f2d2fa344e73ddff9e9c",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "official/skeleton.json",
+    "url": "https://ui.shadcn.com/r/styles/new-york-v4/skeleton.json",
+    "sha256": "1ed4d99f9d632d9697a054eefcd19932abd68cef7808407986f6e14da401edf7",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "official/badge.json",
+    "url": "https://ui.shadcn.com/r/styles/new-york-v4/badge.json",
+    "sha256": "0f988b37cf1c56e7ecc83b1dcf24c9af4e73ce4341da5caf2c9d9b07a551319b",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "kibo/announcement.json",
+    "url": "https://www.kibo-ui.com/r/announcement.json",
+    "sha256": "81fbb4bcbe611009b6ddfca0d9c8b05929d0e29e3ff312e2f0e9a8c331fa2318",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "magicui/shimmer-button.json",
+    "url": "https://magicui.design/r/shimmer-button.json",
+    "sha256": "7ff9c2a7c31a122c7e4778744426fbdffbcbb410efa24587f69ca0ab8581bdaf",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "magicui/magic-card.json",
+    "url": "https://magicui.design/r/magic-card.json",
+    "sha256": "5d7bf1dc21ed7d83dc61dc83ebd8934996d34a722b9aa18c7ae809a8ecac0398",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "official/LICENSE.md",
+    "url": "https://raw.githubusercontent.com/shadcn-ui/ui/main/LICENSE.md",
+    "sha256": "1564074e13439397221ffd522e2e504d56561994a23d371aa5e3ad43e4f5423f",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "kibo/LICENSE.md",
+    "url": "https://raw.githubusercontent.com/shadcnblocks/kibo/main/license.md",
+    "sha256": "1fe9198b595ddadef7e2d99e3e1698c036db61c81e91c7b42df90d59f563b2ba",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "magicui/LICENSE.md",
+    "url": "https://raw.githubusercontent.com/magicuidesign/magicui/main/LICENSE.md",
+    "sha256": "0147b84235ed916b8b4e89c1f80655351c5afe7d211b629be61f553a227b34ba",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "official/registry.json",
+    "url": "https://ui.shadcn.com/r/styles/new-york-v4/registry.json",
+    "sha256": "27939f9c273c8fc5565dfce7cca0e1559886c1ae32c1c836c9e17333597bb66f",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "kibo/registry.json",
+    "url": "https://www.kibo-ui.com/r/registry.json",
+    "sha256": "7f3ff90a3ee0cda5bc25bd07f7bac73aa237e88b1c8b2593efb8c49271ca139d",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  },
+  {
+    "path": "magicui/registry.json",
+    "url": "https://magicui.design/r/registry.json",
+    "sha256": "7b1a356fcac9a1276350bdc89581d786574729a60711f1a30b924c4b4ff605f4",
+    "retrievedAt": "2026-11-20",
+    "license": "MIT"
+  }
+]
