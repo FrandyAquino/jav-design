@@ -14,6 +14,27 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ---
 
+## Rendimiento transversal · 2026-11-20
+
+- [x] Diferir kits del arranque y reducir trabajo en lotes, proyección responsive, capas y selectores del chat (44ec3f0). [Mediciones, validación y límites](docs/optimize/app-performance-report.md).
+- [x] Reconectar observadores al reemplazar el mundo de una página; detectar tablas diferidas y limpiar listeners anteriores (44ec3f0).
+- [x] Perfilar y aislar suscripciones completas de NodeView, recursos visuales y dependencias de instancias (5352dfd).
+- [x] Reducir el pan con muchas raíces mediante traslación compartida y memoización de etiquetas, conservando medidas DOM; la caché geométrica anterior sigue descartada (5352dfd).
+- [x] Medir frames de 10.000 descendientes y una mezcla sintética de 14.771 nodos/425 componentes/496 instancias; conservar hijos y eliminar trabajo ajeno (5352dfd). El culling sigue por raíces.
+
+---
+
+## Rendimiento interactivo, chat y agentes · ampliación
+
+- [x] Sincronización incremental revisada y recuperable, colas/planes completos y controles de presupuesto por evento (717fce5).
+- [x] Conversaciones/compositor/presencia estables durante streaming; confirmación por recibo y restauración de envíos rechazados (5352dfd).
+- [x] Paletas lineales, reutilización tipográfica por dependencias y menos trabajo de minimapa/canvas (5352dfd).
+- [x] Validación en navegador y Electron macOS arm64 empaquetado, Codex real y dos trabajadores solapados; 4.250 pruebas y regresiones UI. [Resultados y límites](docs/optimize/interactive-performance-report.md).
+- [x] Notificaciones por nodo, recursos por dependencias, menos mediciones de constraints y batches sin versiones vacías; 4.266 pruebas y renders reales en navegador/Electron (c7cbe6f). [Nodos modificados, renders y límites](docs/optimize/node-fanout-report.md).
+- [x] Evitar índices de features ausentes, reutilizar snapshots por página y omitir trabajo visual de secciones lejanas elegibles; 4.271 pruebas, 50 controles de virtualización, ocho estados UI y app macOS ejecutada (8286fb5). [Documentos grandes: mediciones y límites](docs/optimize/large-document-report.md).
+
+---
+
 ## Ya hecho (referencia)
 
 - [x] Frames, rect, elipse, texto, imagen, icono, instancias; auto layout (dirección, gap, padding, align, justify, wrap).
@@ -487,56 +508,58 @@ Cierre local de las cuatro capacidades restantes en `bc0efc5`, rama `t3/sprint-1
 
 ## Sprint 16 · Equipo de agentes coordinado y presencia en frames (P1)
 
+Cierre local del 19 de noviembre de 2026: núcleo `9f3b37d`, integración y correcciones `81585b7`, aceptación `54c8710`. Las 33 tareas siguientes quedan completadas con esos commits. Typecheck, 4202 pruebas, 14 capturas y aceptación real UI/MCP con Codex aprobados, incluyendo parada activa, reinicio limpio, reanudación, corrección, respuestas del coordinador, deshacer y archivo. Evidencia y límites en `docs/sprint16-status.md`.
+
 **Objetivo (2026-11-06):** pedir un resultado en lenguaje natural y que un orquestador forme el equipo, asigne nombres y trabajos, coordine agentes realmente en paralelo y entregue un resultado integrado. Si la persona pide trabajar en el mismo frame, todos colaboran sobre ese frame; no se crean pantallas o variantes por defecto. Mostrar claramente qué frame está atendiendo cada agente. Priorizar este sprint antes de ampliar integraciones de registries (Sprint 15).
 
 **Punto de partida verificado:** `MultiLaunch` y `parseLaunchSpec` exigen `part` por agente en modo `split`; `launcher` crea contenedores por trabajador con `planContainers`. Ya existen reserva de nombres, presencia por RPC, colores, zonas y checkpoints: reutilizarlos, sin confundir lanzar varios procesos con orquestar. El resaltado actual tiene cursores, contornos de zonas y bordes para algunas lecturas; falta indicar de forma consistente la actividad sobre el frame. Este sprint no se marca como un arreglo cosmético del formulario.
 
 ### 16.1 Un solo encargo, configuración automática · `editor` `core` · M
-- [ ] Sustituir la configuración obligatoria por agente por un flujo simple: objetivo común, destino inferido de la selección y «Iniciar equipo». No exigir nombres, subtareas, roles, modelos individuales ni elegir entre repartir/comparar/variantes para un encargo normal.
-- [ ] Asignar nombres aleatorios únicos y colores estables automáticamente, reutilizando el banco existente. Conservarlos al reanudar y evitar colisiones con hilos activos; nombre visible e identidad interna no deben confundirse ni afectar permisos.
-- [ ] Elegir automáticamente número de trabajadores, roles y proveedores disponibles según el encargo y los límites configurados. Cantidad máxima, presupuesto y preferencias de modelo quedan como opciones avanzadas, no como requisitos. Un trabajo pequeño puede resolverse con un agente.
-- [ ] Inferir «colaborar sobre este frame» cuando hay un destino seleccionado o mencionado. Mostrar el destino de forma clara; preguntar únicamente si hay ambigüedad real o falta información necesaria, nunca pedir al usuario que reparta el trabajo.
+- [x] Sustituir la configuración obligatoria por agente por un flujo simple: objetivo común, destino inferido de la selección y «Iniciar equipo». No exigir nombres, subtareas, roles, modelos individuales ni elegir entre repartir/comparar/variantes para un encargo normal.
+- [x] Asignar nombres aleatorios únicos y colores estables automáticamente, reutilizando el banco existente. Conservarlos al reanudar y evitar colisiones con hilos activos; nombre visible e identidad interna no deben confundirse ni afectar permisos.
+- [x] Elegir automáticamente número de trabajadores, roles y proveedores disponibles según el encargo y los límites configurados. Cantidad máxima, presupuesto y preferencias de modelo quedan como opciones avanzadas, no como requisitos. Un trabajo pequeño puede resolverse con un agente.
+- [x] Inferir «colaborar sobre este frame» cuando hay un destino seleccionado o mencionado. Mostrar el destino de forma clara; preguntar únicamente si hay ambigüedad real o falta información necesaria, nunca pedir al usuario que reparta el trabajo.
 
 ### 16.2 Orquestador con responsabilidad sobre el resultado · `core` `server` · L
-- [ ] Crear un coordinador que lea el objetivo y el documento, produzca un plan estructurado con tareas, dependencias, criterios de terminado y responsables, y lo valide antes de iniciar trabajadores. Rechazar planes que contradigan el destino o los permisos del encargo.
-- [ ] Lanzar simultáneamente tareas independientes y ordenar solo las dependientes o incompatibles. El coordinador adapta el reparto al progreso real, resuelve bloqueos y reúne los resultados; no se limita a generar varios prompts y abandonarlos.
-- [ ] Mantener un estado compartido de tareas y decisiones: pendiente, ejecutando, esperando dependencia, bloqueada, revisando, completada o fallida. Ninguna tarea se considera completada solo porque terminó el proceso.
-- [ ] Hacer revisión e integración finales sobre el documento resultante: coherencia visual, componentes y variables compartidos, objetivo cumplido y ausencia de duplicados. El coordinador entrega un único resumen con resultados y pendientes comprobados.
+- [x] Crear un coordinador que lea el objetivo y el documento, produzca un plan estructurado con tareas, dependencias, criterios de terminado y responsables, y lo valide antes de iniciar trabajadores. Rechazar planes que contradigan el destino o los permisos del encargo.
+- [x] Lanzar simultáneamente tareas independientes y ordenar solo las dependientes o incompatibles. El coordinador adapta el reparto al progreso real, resuelve bloqueos y reúne los resultados; no se limita a generar varios prompts y abandonarlos.
+- [x] Mantener un estado compartido de tareas y decisiones: pendiente, ejecutando, esperando dependencia, bloqueada, revisando, completada o fallida. Ninguna tarea se considera completada solo porque terminó el proceso.
+- [x] Hacer revisión e integración finales sobre el documento resultante: coherencia visual, componentes y variables compartidos, objetivo cumplido y ausencia de duplicados. El coordinador entrega un único resumen con resultados y pendientes comprobados.
 
 ### 16.3 Colaboración real dentro del mismo frame · `core` `server` · L
-- [ ] Fijar documento, página y frame objetivo por encargo. Colaborar reutilizando nodos y secciones existentes; no crear un frame por agente ni duplicar la pantalla salvo que el objetivo lo requiera explícitamente.
-- [ ] Repartir permisos sobre subárboles y operaciones compatibles dentro del frame común. Dos agentes pueden editar zonas distintas simultáneamente; cambios compartidos de layout, tamaño del padre, orden, variables o componentes tienen un responsable o una coordinación explícita.
-- [ ] Resolver conflictos sobre el mismo nodo/propiedad, eliminaciones, reordenamientos y cambios de ancestros con comprobaciones del estado vigente antes de confirmar. Releer y replantear cuando haya cambios; nunca ganar por «última escritura» ni sobrescribir silenciosamente lo que hizo la persona.
-- [ ] Hacer cumplir el reparto y sus cambios en el servidor/RPC, además de las herramientas y prompts. Sustituir el supuesto «un trabajador = un contenedor exclusivo» sin desactivar las guardas actuales; no otorgar escritura irrestricta para simular colaboración.
-- [ ] Si la persona cambia de página, documento o selección mientras trabaja el equipo, mantener el destino original. Si el objetivo desaparece o deja de ser válido, detener/replanificar con un estado claro en vez de crear pantallas sustitutas automáticamente.
+- [x] Fijar documento, página y frame objetivo por encargo. Colaborar reutilizando nodos y secciones existentes; no crear un frame por agente ni duplicar la pantalla salvo que el objetivo lo requiera explícitamente.
+- [x] Repartir permisos sobre subárboles y operaciones compatibles dentro del frame común. Dos agentes pueden editar zonas distintas simultáneamente; cambios compartidos de layout, tamaño del padre, orden, variables o componentes tienen un responsable o una coordinación explícita.
+- [x] Resolver conflictos sobre el mismo nodo/propiedad, eliminaciones, reordenamientos y cambios de ancestros con comprobaciones del estado vigente antes de confirmar. Releer y replantear cuando haya cambios; nunca ganar por «última escritura» ni sobrescribir silenciosamente lo que hizo la persona.
+- [x] Hacer cumplir el reparto y sus cambios en el servidor/RPC, además de las herramientas y prompts. Sustituir el supuesto «un trabajador = un contenedor exclusivo» sin desactivar las guardas actuales; no otorgar escritura irrestricta para simular colaboración.
+- [x] Si la persona cambia de página, documento o selección mientras trabaja el equipo, mantener el destino original. Si el objetivo desaparece o deja de ser válido, detener/replanificar con un estado claro en vez de crear pantallas sustitutas automáticamente.
 
 ### 16.4 Comunicación y replanificación · `core` `server` · L
-- [ ] Dar a trabajadores y coordinador un canal estructurado para comunicar avances, resultados, decisiones compartidas, solicitudes y bloqueos. No depender de que el usuario copie respuestas entre chats ni de que los procesos compartan memoria implícitamente.
-- [ ] Incluir en cada tarea el contexto relevante del documento y decisiones vigentes; propagar cambios de contratos entre tareas (p. ej. componente o espaciado común) sin reenviar conversaciones enteras ni exponer razonamiento interno.
-- [ ] Permitir que un trabajador pida información o ayuda al coordinador y que este reasigne tareas fallidas, ajuste dependencias o reduzca paralelismo. Acotar rondas, mensajes, tiempo y reintentos para evitar bucles y duplicar trabajo.
-- [ ] Un mensaje nuevo del usuario corrige el objetivo del equipo: el coordinador cancela o actualiza encargos afectados y preserva los resultados válidos. «Detener equipo» detiene también coordinador, revisión y tareas pendientes; ningún hijo inicia equipos recursivos sin autorización.
+- [x] Dar a trabajadores y coordinador un canal estructurado para comunicar avances, resultados, decisiones compartidas, solicitudes y bloqueos. No depender de que el usuario copie respuestas entre chats ni de que los procesos compartan memoria implícitamente.
+- [x] Incluir en cada tarea el contexto relevante del documento y decisiones vigentes; propagar cambios de contratos entre tareas (p. ej. componente o espaciado común) sin reenviar conversaciones enteras ni exponer razonamiento interno.
+- [x] Permitir que un trabajador pida información o ayuda al coordinador y que este reasigne tareas fallidas, ajuste dependencias o reduzca paralelismo. Acotar rondas, mensajes, tiempo y reintentos para evitar bucles y duplicar trabajo.
+- [x] Un mensaje nuevo del usuario corrige el objetivo del equipo: el coordinador cancela o actualiza encargos afectados y preserva los resultados válidos. «Detener equipo» detiene también coordinador, revisión y tareas pendientes; ningún hijo inicia equipos recursivos sin autorización.
 
 ### 16.5 Presencia visual sobre frames · `server` `editor` · M
-- [ ] Resaltar el frame objetivo con borde/halo o sombreado suave del color del agente mientras lo atiende, incluso si la operación afecta a un descendiente. Mostrar nombre automático y estado breve; distinguir editar, leer/revisar y esperar cuando haya evidencia para ello.
-- [ ] Basar la presencia en tareas vigentes y eventos reales del servidor; no simular operaciones durante una espera ni mantener un frame «trabajando» después de terminar, cancelar, fallar o desconectarse. Aplicar caducidad a presencia de clientes externos sin estado de tarea.
-- [ ] Con varios agentes en el mismo frame, mostrar un indicador combinado y sus participantes; permitir identificar sus áreas sin superponer sombras opacas ni mensajes ilegibles. No depender únicamente del color.
-- [ ] Mantener selección, tiradores y contenido legibles en Claro/Oscuro, a distintos niveles de zoom y con frames girados o recortados. Respetar reducción de movimiento; sin parpadeo ni captura de eventos del puntero. El efecto es un overlay del editor y no aparece en capturas/exportaciones del diseño.
+- [x] Resaltar el frame objetivo con borde/halo o sombreado suave del color del agente mientras lo atiende, incluso si la operación afecta a un descendiente. Mostrar nombre automático y estado breve; distinguir editar, leer/revisar y esperar cuando haya evidencia para ello.
+- [x] Basar la presencia en tareas vigentes y eventos reales del servidor; no simular operaciones durante una espera ni mantener un frame «trabajando» después de terminar, cancelar, fallar o desconectarse. Aplicar caducidad a presencia de clientes externos sin estado de tarea.
+- [x] Con varios agentes en el mismo frame, mostrar un indicador combinado y sus participantes; permitir identificar sus áreas sin superponer sombras opacas ni mensajes ilegibles. No depender únicamente del color.
+- [x] Mantener selección, tiradores y contenido legibles en Claro/Oscuro, a distintos niveles de zoom y con frames girados o recortados. Respetar reducción de movimiento; sin parpadeo ni captura de eventos del puntero. El efecto es un overlay del editor y no aparece en capturas/exportaciones del diseño.
 
 ### 16.6 Seguimiento, recuperación y compatibilidad · `core` `server` `editor` · L
-- [ ] Mostrar un encargo de equipo con objetivo, destino, plan resumido, participantes automáticos, progreso y bloqueos. Los chats individuales siguen accesibles para inspección, pero no son una carga de gestión para el usuario.
-- [ ] Mantener «comparar alternativas/variantes» como intención explícita separada de colaborar. Solo ese flujo crea copias para elegir; conservar los grupos e historiales antiguos y sus permisos sin reinterpretarlos como equipos coordinados.
-- [ ] Integrar autoría y checkpoints: conservar quién cambió cada unidad y permitir deshacer el encargo del equipo sin borrar ediciones posteriores de la persona u otros agentes. Mostrar conflictos de reversión y aplicar la reversión autorizada en un lote atómico.
-- [ ] Persistir objetivo, tareas, asignaciones y decisiones necesarias para recuperar el encargo. Tras reiniciar, identificar procesos interrumpidos y ofrecer reanudar desde el estado real; no duplicar tareas ni afirmar que un proceso antiguo sigue vivo.
-- [ ] Contabilizar coordinador, trabajadores y revisión dentro de límites de procesos, uso y presupuesto. Si falta un proveedor o cuota, informar y usar únicamente alternativas permitidas; paralelismo observable, no una promesa de que toda tarea se puede ejecutar a la vez.
-- [ ] Dar paridad a editor y MCP para lanzar un objetivo coordinado, consultar estado, enviar una corrección y detener, con los mismos permisos y límites. Críticos y modo plan permanecen de solo lectura.
+- [x] Mostrar un encargo de equipo con objetivo, destino, plan resumido, participantes automáticos, progreso y bloqueos. Los chats individuales siguen accesibles para inspección, pero no son una carga de gestión para el usuario.
+- [x] Mantener «comparar alternativas/variantes» como intención explícita separada de colaborar. Solo ese flujo crea copias para elegir; conservar los grupos e historiales antiguos y sus permisos sin reinterpretarlos como equipos coordinados.
+- [x] Integrar autoría y checkpoints: conservar quién cambió cada unidad y permitir deshacer el encargo del equipo sin borrar ediciones posteriores de la persona u otros agentes. Mostrar conflictos de reversión y aplicar la reversión autorizada en un lote atómico.
+- [x] Persistir objetivo, tareas, asignaciones y decisiones necesarias para recuperar el encargo. Tras reiniciar, identificar procesos interrumpidos y ofrecer reanudar desde el estado real; no duplicar tareas ni afirmar que un proceso antiguo sigue vivo.
+- [x] Contabilizar coordinador, trabajadores y revisión dentro de límites de procesos, uso y presupuesto. Si falta un proveedor o cuota, informar y usar únicamente alternativas permitidas; paralelismo observable, no una promesa de que toda tarea se puede ejecutar a la vez.
+- [x] Dar paridad a editor y MCP para lanzar un objetivo coordinado, consultar estado, enviar una corrección y detener, con los mismos permisos y límites. Críticos y modo plan permanecen de solo lectura.
 
 ### 16.7 Validación y cierre · `tests` `scripts` · L
-- [ ] E2E principal: seleccionar un frame existente → describir un objetivo → iniciar sin nombres ni subtareas manuales → comprobar al menos dos trabajadores ejecutando tareas independientes en intervalos solapados → resultado integrado en el mismo frame, sin copias ni contenedores artificiales.
-- [ ] Probar comunicación necesaria entre tareas, dependencia bloqueada, corrección del usuario, reintento, cancelación y recuperación. El cierre comprueba el resultado en el documento y la revisión del coordinador, no solo estados «idle».
-- [ ] Probar conflictos entre agentes y ediciones humanas sobre nodos compartidos, propiedades del padre, variables, componentes y borrados. Verificar rechazo fuera del ámbito, ausencia de pérdida de datos y deshacer del equipo con conflictos reales.
-- [ ] Probar nombres únicos/estables, límite global con coordinador y juez, proveedor no disponible y fallo parcial de lanzamiento; no dejar procesos, permisos o presencia huérfanos.
-- [ ] Capturas y flujos reales: un agente y varios sobre el mismo frame, lectura/edición/espera, cambio de página, error y parada, claro/oscuro y movimiento reducido; verificar que overlays no se exportan. Comparar la experiencia de referencia solicitada sin afirmar equivalencia solo por CSS.
-- [ ] Ejecutar typecheck, suite completa, E2E del editor y MCP y una ejecución real coordinada con los proveedores configurados. Fixtures demuestran contratos; no sustituyen la evidencia de que el orquestador divide, comunica, integra y termina. Registrar commits y cerrar únicamente después de esa validación.
+- [x] E2E principal: seleccionar un frame existente → describir un objetivo → iniciar sin nombres ni subtareas manuales → comprobar al menos dos trabajadores ejecutando tareas independientes en intervalos solapados → resultado integrado en el mismo frame, sin copias ni contenedores artificiales.
+- [x] Probar comunicación necesaria entre tareas, dependencia bloqueada, corrección del usuario, reintento, cancelación y recuperación. El cierre comprueba el resultado en el documento y la revisión del coordinador, no solo estados «idle».
+- [x] Probar conflictos entre agentes y ediciones humanas sobre nodos compartidos, propiedades del padre, variables, componentes y borrados. Verificar rechazo fuera del ámbito, ausencia de pérdida de datos y deshacer del equipo con conflictos reales.
+- [x] Probar nombres únicos/estables, límite global con coordinador y juez, proveedor no disponible y fallo parcial de lanzamiento; no dejar procesos, permisos o presencia huérfanos.
+- [x] Capturas y flujos reales: un agente y varios sobre el mismo frame, lectura/edición/espera, cambio de página, error y parada, claro/oscuro y movimiento reducido; verificar que overlays no se exportan. Comparar la experiencia de referencia solicitada sin afirmar equivalencia solo por CSS.
+- [x] Ejecutar typecheck, suite completa, E2E del editor y MCP y una ejecución real coordinada con los proveedores configurados. Fixtures demuestran contratos; no sustituyen la evidencia de que el orquestador divide, comunica, integra y termina. Registrar commits y cerrar únicamente después de esa validación.
 
 ---
 

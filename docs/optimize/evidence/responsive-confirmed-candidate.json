@@ -1,0 +1,42 @@
+{
+  "label": "run",
+  "dist": "/Users/frandyaquino/jav-design/dist",
+  "size": 1000,
+  "runs": 3,
+  "events": 120,
+  "samples": [
+    {
+      "taskMs": 542.494,
+      "layoutMs": 11.529000000000005,
+      "frameMedianMs": 16.600000023841858,
+      "frameP95Ms": 18.200000047683716,
+      "shape": {
+        "width": 768,
+        "nodes": 1001,
+        "opacity": "0.8"
+      }
+    },
+    {
+      "taskMs": 269.393,
+      "layoutMs": 7.098,
+      "frameMedianMs": 16.699999928474426,
+      "frameP95Ms": 18.399999976158142,
+      "shape": {
+        "width": 768,
+        "nodes": 1001,
+        "opacity": "0.8"
+      }
+    },
+    {
+      "taskMs": 305.71899999999994,
+      "layoutMs": 8.256,
+      "frameMedianMs": 16.600000023841858,
+      "frameP95Ms": 18.200000047683716,
+      "shape": {
+        "width": 768,
+        "nodes": 1001,
+        "opacity": "0.8"
+      }
+    }
+  ]
+}

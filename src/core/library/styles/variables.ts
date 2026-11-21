@@ -1,4 +1,4 @@
-import { fitVariable, mergeKitThemes } from "../kits.ts";
+import { fitVariable, mergeKitThemes } from "../kitThemes.ts";
 import { MODE_THEMES } from "../starter.ts";
 import type { VariablesPatch } from "../../model/themes.ts";
 import type { JavDocument, Variable } from "../../model/types.ts";

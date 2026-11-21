@@ -75,6 +75,8 @@ export interface ActivityEntry {
 }
 
 export interface AgentPresence {
+  frameId?: string;
+  expiresAt?: number;
   agent: string;
   /** "Mirando", "Capturando", "Diseñando"… */
   action: string;

@@ -1,0 +1,42 @@
+{
+  "label": "run",
+  "dist": "/Users/frandyaquino/jav-design/.context/compound-engineering/ce-optimize/app-performance/baseline-dist",
+  "size": 1000,
+  "runs": 3,
+  "events": 120,
+  "samples": [
+    {
+      "taskMs": 1066.7949999999998,
+      "layoutMs": 7.845000000000005,
+      "frameMedianMs": 16.600000023841858,
+      "frameP95Ms": 18,
+      "shape": {
+        "width": 768,
+        "nodes": 1001,
+        "opacity": "0.8"
+      }
+    },
+    {
+      "taskMs": 901.791,
+      "layoutMs": 7.545999999999998,
+      "frameMedianMs": 16.699999928474426,
+      "frameP95Ms": 18.300000071525574,
+      "shape": {
+        "width": 768,
+        "nodes": 1001,
+        "opacity": "0.8"
+      }
+    },
+    {
+      "taskMs": 927.536,
+      "layoutMs": 7.815000000000002,
+      "frameMedianMs": 16.600000023841858,
+      "frameP95Ms": 18.399999976158142,
+      "shape": {
+        "width": 768,
+        "nodes": 1001,
+        "opacity": "0.8"
+      }
+    }
+  ]
+}

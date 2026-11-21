@@ -1,0 +1,58 @@
+{
+  "ok": true,
+  "docId": "sprint16-equipo-openai-real",
+  "teamId": "team-a08bd229-c1ab-430f-b099-0d4289b75618",
+  "overlap": [
+    {
+      "a": {
+        "threadId": "tmwpejonr",
+        "participantId": "member-017880fa-fd90-4502-8cb2-e37ca32f7c60",
+        "taskId": "editorial",
+        "start": 1795204732312,
+        "end": 1795204793311
+      },
+      "b": {
+        "threadId": "tmwpejoo1",
+        "participantId": "member-f5fdf767-a77d-4895-b07d-4b370061dd2c",
+        "taskId": "reserva",
+        "start": 1795204732322,
+        "end": 1795204822379
+      },
+      "taskA": "editorial",
+      "taskB": "reserva",
+      "ms": 60989
+    }
+  ],
+  "tools": [
+    "jav_team_launch",
+    "jav_team_status",
+    "jav_team_message",
+    "jav_team_correct",
+    "jav_team_stop",
+    "jav_team_resume",
+    "jav_team_revert",
+    "jav_team_archive"
+  ],
+  "successfulControls": [
+    "launch",
+    "status",
+    "message (participants)",
+    "stop",
+    "revert"
+  ],
+  "rejectedControls": [
+    "external message",
+    "stale correct",
+    "stale resume",
+    "stale revert"
+  ],
+  "exerciseControls": false,
+  "archiveAfterRevert": false,
+  "launchSurface": "UI",
+  "overlayObserved": true,
+  "revertSurface": "UI",
+  "limitations": [
+    "Successful correction/resume and restart recovery are not exercised here."
+  ],
+  "output": "/Users/frandyaquino/jav-design/.factory/sprint16-live/2026-11-20T19-57-59-497Z"
+}

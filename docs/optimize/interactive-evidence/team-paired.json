@@ -1,0 +1,107 @@
+{
+  "agents": 6,
+  "events": 1200,
+  "simulatedDurationMs": 12000,
+  "heartbeatMs": 1000,
+  "pairs": [
+    {
+      "before": {
+        "ms": 51.46070800000001,
+        "emits": 1201,
+        "checks": 1200,
+        "bytes": 51402287
+      },
+      "after": {
+        "ms": 3.3674999999999784,
+        "emits": 73,
+        "checks": 1200,
+        "bytes": 3123515
+      }
+    },
+    {
+      "before": {
+        "ms": 50.81241699999998,
+        "emits": 1201,
+        "checks": 1200,
+        "bytes": 51402287
+      },
+      "after": {
+        "ms": 3.313791999999978,
+        "emits": 73,
+        "checks": 1200,
+        "bytes": 3123515
+      }
+    },
+    {
+      "before": {
+        "ms": 51.38387499999999,
+        "emits": 1201,
+        "checks": 1200,
+        "bytes": 51402287
+      },
+      "after": {
+        "ms": 3.1986249999999927,
+        "emits": 73,
+        "checks": 1200,
+        "bytes": 3123515
+      }
+    },
+    {
+      "before": {
+        "ms": 51.01404100000002,
+        "emits": 1201,
+        "checks": 1200,
+        "bytes": 51402287
+      },
+      "after": {
+        "ms": 3.2571249999999736,
+        "emits": 73,
+        "checks": 1200,
+        "bytes": 3123515
+      }
+    },
+    {
+      "before": {
+        "ms": 55.897042,
+        "emits": 1201,
+        "checks": 1200,
+        "bytes": 51402287
+      },
+      "after": {
+        "ms": 3.262666999999965,
+        "emits": 73,
+        "checks": 1200,
+        "bytes": 3123515
+      }
+    },
+    {
+      "before": {
+        "ms": 51.219416999999964,
+        "emits": 1201,
+        "checks": 1200,
+        "bytes": 51402287
+      },
+      "after": {
+        "ms": 3.318125000000009,
+        "emits": 73,
+        "checks": 1200,
+        "bytes": 3123515
+      }
+    },
+    {
+      "before": {
+        "ms": 51.24354200000005,
+        "emits": 1201,
+        "checks": 1200,
+        "bytes": 51402287
+      },
+      "after": {
+        "ms": 3.183583999999996,
+        "emits": 73,
+        "checks": 1200,
+        "bytes": 3123515
+      }
+    }
+  ],
+  "scope": "Actual observer plus structuredClone/serialization of representative team state. No real agent/network timings."
+}

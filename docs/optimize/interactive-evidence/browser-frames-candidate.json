@@ -1,0 +1,125 @@
+{
+  "dist": "/Users/frandyaquino/jav-design/dist",
+  "nodes": 10000,
+  "events": 30,
+  "runs": 3,
+  "samples": [
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "taskMs": 596.153,
+      "layoutMs": 17.65,
+      "styleMs": 25.609999999999992,
+      "mutations": {
+        "labels": 772,
+        "groups": 30
+      },
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "be5b15bf417e0916e05545365e91f4421830ec928289c231d407a276fd60afc8"
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877,
+        "labelStateSha256": "59c1a0f19d55e2e2c56cb7512ca91fc747a767f323a757c67a22b0d477d1d2aa"
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "taskMs": 580.041,
+      "layoutMs": 17.054,
+      "styleMs": 23.729,
+      "mutations": {
+        "labels": 772,
+        "groups": 30
+      },
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "be5b15bf417e0916e05545365e91f4421830ec928289c231d407a276fd60afc8"
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877,
+        "labelStateSha256": "59c1a0f19d55e2e2c56cb7512ca91fc747a767f323a757c67a22b0d477d1d2aa"
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "taskMs": 605.4839999999999,
+      "layoutMs": 17.457,
+      "styleMs": 24.264000000000006,
+      "mutations": {
+        "labels": 772,
+        "groups": 30
+      },
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "be5b15bf417e0916e05545365e91f4421830ec928289c231d407a276fd60afc8"
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877,
+        "labelStateSha256": "59c1a0f19d55e2e2c56cb7512ca91fc747a767f323a757c67a22b0d477d1d2aa"
+      }
+    }
+  ]
+}

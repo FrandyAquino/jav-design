@@ -119,6 +119,28 @@ test("reordenar y deshacer → índice de antes; solo cuenta lo que se movió", 
   assert.deepEqual(kids(plan.doc, "box"), ["a", "b", "c"]);
 });
 
+test("checkpoint de equipo conserva una reordenación humana posterior", () => {
+  const start = base();
+  const rec = { ...createRevertRecord(), guardOrder: true as const };
+  const after = agent(rec, start, [{ op: "move", id: "c", parent: "box", index: 0 }]);
+  const current = person(after, [{ op: "move", id: "a", parent: "box", index: 0 }]);
+  assert.deepEqual(kids(current, "box"), ["a", "c", "b"]);
+  const plan = planRevert(rec, current);
+  assert.deepEqual(kids(plan.doc, "box"), ["a", "c", "b"]);
+  assert.ok(plan.conflicts.some(conflict => conflict.id === "c" && conflict.reason === "changed"));
+});
+
+test("checkpoint de equipo conserva orden relativo humano aunque el índice coincida", () => {
+  const start = person(base(), [{ op: "insert", parent: "box", node: { id: "d", type: "rect" } }]);
+  const rec = { ...createRevertRecord(), guardOrder: true as const };
+  const after = agent(rec, start, [{ op: "move", id: "b", parent: "box", index: 2 }]);
+  const current = person(after, [{ op: "move", id: "d", parent: "box", index: 0 }, { op: "move", id: "a", parent: "box", index: 3 }]);
+  assert.deepEqual(kids(current, "box"), ["d", "c", "b", "a"]);
+  const plan = planRevert(rec, current);
+  assert.deepEqual(kids(plan.doc, "box"), ["d", "c", "b", "a"]);
+  assert.ok(plan.conflicts.some(conflict => conflict.reason === "changed" && ["b", "c"].includes(conflict.id)));
+});
+
 test("la persona cambia una capa del agente después → conflicto y lo demás se deshace", () => {
   const start = base();
   const rec = createRevertRecord();

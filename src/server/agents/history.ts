@@ -1,3 +1,4 @@
+import { TeamTargetSchema } from "../../core/agents/team.ts";
 import { chmod, rename, writeFile } from "node:fs/promises";
 import { ATTACHMENT_ID, threadTitle, type AgentProvider, type ChatThread } from "../../core/agents/chat.ts";
 import { parseJudgeLink, parseThreadGroup } from "../../core/agents/group.ts";
@@ -24,6 +25,10 @@ export function blankThread(
 
 /** Revalida en sitio un hilo guardado y lo devuelve (un hilo con una forma imposible lanza: el runner para ahí). */
 export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThread {
+  if (t.team) {
+    if (!/^team-[a-f0-9-]{36}$/.test(t.team.id) || !/^member-[a-f0-9-]{36}$/.test(t.team.participantId)) throw new Error("Identidad de equipo inválida.");
+    TeamTargetSchema.parse(t.team.target);
+  }
   // Historial anterior a los roles: una sola sesión, del diseñador UI.
   t.sessions ??= t.sessionId ? { ui: t.sessionId } : {};
   delete t.sessionId;

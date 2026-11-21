@@ -25,19 +25,23 @@ export function prototypeSources(doc: JavDocument): Set<string> {
 export const prototypeSource = (doc: JavDocument, id: string): boolean => prototypeSources(doc).has(id);
 /** Check newly written references against the final batch; old broken links remain repairable. */
 export function prototypeBatchProblem(before: JavDocument, after: JavDocument): string | null {
+  const linked: JavNode[] = [];
+  for (const page of after.pages) walk(page.children, (n) => { if (n.prototype?.length) linked.push(n); });
+  // Most editing batches have no prototype links. Do not allocate two full
+  // document indexes until a reference actually needs validation.
+  if (!linked.length) return null;
   const targets = new Set(prototypeFrames(after).map((n) => n.id));
   const sources = prototypeSources(after), previous = new Map<string, JavNode>();
   for (const page of before.pages) walk(page.children, (n) => { previous.set(n.id, n); });
   let problem: string | null = null;
-  for (const page of after.pages) walk(page.children, (n) => {
-    if (!n.prototype?.length) return;
+  for (const n of linked) {
     if (!sources.has(n.id)) problem ??= `prototype: origen ${n.id} fuera de un frame raíz visible`;
     const old = previous.get(n.id)?.prototype ?? [];
-    for (const link of n.prototype) {
+    for (const link of n.prototype!) {
       if (old.some((l) => JSON.stringify(l) === JSON.stringify(link))) continue;
       if (link.targetId && !targets.has(link.targetId)) problem ??= `prototype: destino ${link.targetId} no es un frame raíz visible`;
     }
-  });
+  }
   return problem;
 }
 /** Copy only the closed graph; external links are removed even within the same document. */

@@ -35,6 +35,8 @@ export interface TurnArgsInput {
   planning?: boolean;
   /** Agente en paralelo (spec 021 · D5): `toolsFor` le quita deshacer, kits, estilos y documentos. Solo quita. */
   grouped?: boolean;
+  /** Protocolo estructurado del coordinador; nunca lo elige el cliente del chat. */
+  team?: boolean;
   /** Sesión a reanudar; se descarta si no pasa `safeSession`. */
   session?: string;
   mcp: McpLaunch;
@@ -88,7 +90,7 @@ export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly Claud
     // Solo las herramientas que conceden los permisos de la conversación.
     "--allowedTools", ...tools.map((t) => `mcp__jav-design__${t}`),
     "--permission-mode", "dontAsk",
-    "--append-system-prompt", planning ? `${systemPrompt(role)}\n\n${PLAN_PROMPT}` : systemPrompt(role),
+    "--append-system-prompt", planning ? `${systemPrompt(role, input.team)}\n\n${PLAN_PROMPT}` : systemPrompt(role, input.team),
   ];
   if (settings.model) args.push("--model", settings.model);
   if (settings.effort) args.push("--effort", settings.effort);
@@ -140,7 +142,7 @@ export function buildCodexArgs(input: TurnArgsInput & { images?: readonly string
   // `--image=` (forma con `=`): el flag es variádico y se tragaría `-` o la sesión.
   options.push(...images);
   const session = safeSession(input.session);
-  const system = planning ? `${systemPrompt(role)}\n\n${PLAN_PROMPT}` : systemPrompt(role);
+  const system = planning ? `${systemPrompt(role, input.team)}\n\n${PLAN_PROMPT}` : systemPrompt(role, input.team);
   const text = session ? (planning ? `${PLAN_PROMPT}\n\n${input.prompt}` : input.prompt) : `${system}\n\n${input.prompt}`;
   // `resume` no admite -s ni -C: el sandbox de solo lectura se fija por config.
   const args = session
@@ -159,7 +161,7 @@ export function buildApiTurn(input: TurnArgsInput): { system: string; tools: str
   const remote = settings.permissions.remoteImages && !planning;
   const session = safeSession(input.session);
   return {
-    system: planning ? `${systemPrompt(role)}\n\n${PLAN_PROMPT}` : systemPrompt(role),
+    system: planning ? `${systemPrompt(role, input.team)}\n\n${PLAN_PROMPT}` : systemPrompt(role, input.team),
     tools,
     mcpEnv: mcpEnv(input, tools, remote),
     ...(session ? { session } : {}),

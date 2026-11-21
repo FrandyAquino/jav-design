@@ -1,0 +1,8 @@
+{
+  "workload": "EditorHub forced snapshot publication: 10000 nodes, 12 human peers on 2 pages",
+  "baseline": { "documentSerializations": 13, "serializedBytes": 6797011 },
+  "optimized": { "documentSerializations": 2, "serializedBytes": 1045694 },
+  "measurement": "JSON.stringify interception for type=doc envelopes; no CPU timing claim",
+  "wireTraffic": "Unchanged: every peer still receives its full snapshot",
+  "coverage": "Per-peer page and revision, full document equality, deleted-page fallback, nonhuman fallback, forced recovery, existing collaboration session"
+}

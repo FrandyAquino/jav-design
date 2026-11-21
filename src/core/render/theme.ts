@@ -1,3 +1,4 @@
+import type { RenderResources } from "./resources.ts";
 import { slotHostId } from "../model/slots.ts";
 import { locate } from "../model/tree.ts";
 import type { JavDocument, JavNode, ThemeAxis, ThemeModes } from "../model/types.ts";
@@ -8,7 +9,7 @@ const NO_MODES: ThemeModes = Object.freeze({});
 const defaults = new WeakMap<ThemeAxis[], ThemeModes>();
 
 /** Modos predeterminados: el primer modo de cada eje. */
-export function defaultModes(doc: JavDocument): ThemeModes {
+export function defaultModes(doc: Pick<RenderResources, 'themes'>): ThemeModes {
   const axes = doc.themes;
   if (!axes || axes.length === 0) return NO_MODES;
   let modes = defaults.get(axes);
@@ -25,7 +26,7 @@ export function defaultModes(doc: JavDocument): ThemeModes {
  * Aplica el `theme` de un nodo sobre los modos heredados. Ignora ejes y modos que el documento no
  * tiene y devuelve el mismo objeto si no cambia nada.
  */
-export function applyTheme(doc: JavDocument, modes: ThemeModes, theme?: Record<string, string>): ThemeModes {
+export function applyTheme(doc: Pick<RenderResources, 'themes'>, modes: ThemeModes, theme?: Record<string, string>): ThemeModes {
   if (!theme) return modes;
   let next: Record<string, string> | null = null;
   for (const key of Object.keys(theme)) {

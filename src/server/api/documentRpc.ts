@@ -168,7 +168,7 @@ async function activateAlternative(store: DocumentRpcDeps["store"], id: string):
 export interface BusyInput {
   id: string;
   active: string;
-  threads: readonly Pick<ChatThread, "id" | "group" | "judge">[];
+  threads: readonly Pick<ChatThread, "id" | "group" | "judge" | "team">[];
   isBusy: (threadId: string) => boolean;
   /** Documentos con trabajos de assets en curso (`AssetJobView.docId`). */
   assetDocs: readonly string[];
@@ -188,7 +188,7 @@ export function documentBusyReason({ id, active, threads, isBusy, assetDocs, web
   let chatBusy = false;
   for (const t of threads) {
     if (!isBusy(t.id)) continue;
-    const doc = t.group ? t.group.docId : t.judge ? groupDocs.get(t.judge.groupId) : undefined;
+    const doc = t.team ? t.team.target.docId : t.group ? t.group.docId : t.judge ? groupDocs.get(t.judge.groupId) : undefined;
     if (doc === undefined) chatBusy = true;
     else if (doc === id) return DOCUMENT_ERRORS.agentBusy;
   }

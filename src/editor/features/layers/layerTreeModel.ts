@@ -54,13 +54,18 @@ export function visibleRows(roots: readonly JavNode[], open: Record<string, bool
 
 /** Exactamente una fila tabbable: la última enfocada si se ve, si no la primera seleccionada que se ve, si no la primera. */
 export function tabbableRowId(visible: readonly string[], focusId: string | null, selection: readonly string[]): string | null {
-  return (focusId && visible.includes(focusId) ? focusId : visible.find((id) => selection.includes(id))) ?? visible[0] ?? null;
+  if (focusId && visible.includes(focusId)) return focusId;
+  if (!selection.length) return visible[0] ?? null;
+  const selected = new Set(selection);
+  return visible.find((id) => selected.has(id)) ?? visible[0] ?? null;
 }
 
 /** Fila que hereda el foco cuando la enfocada deja de verse: la siguiente de las que se veían antes, si no la anterior. */
 export function neighborFocus(prevVisible: readonly string[], visible: readonly string[], goneId: string): string | null {
   const i = prevVisible.indexOf(goneId);
   if (i < 0) return null;
-  const candidates = [...prevVisible.slice(i + 1), ...prevVisible.slice(0, i).reverse()];
-  return candidates.find((id) => visible.includes(id)) ?? null;
+  const remaining = new Set(visible);
+  for (let next = i + 1; next < prevVisible.length; next++) if (remaining.has(prevVisible[next]!)) return prevVisible[next]!;
+  for (let previous = i - 1; previous >= 0; previous--) if (remaining.has(prevVisible[previous]!)) return prevVisible[previous]!;
+  return null;
 }

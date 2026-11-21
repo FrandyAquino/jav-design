@@ -1,0 +1,173 @@
+{
+  "experimental": false,
+  "reports": [
+    {
+      "runtime": {
+        "kind": "electron",
+        "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+        "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+        "packaged": true,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "binaryArchitectures": [
+          "arm64"
+        ],
+        "viewport": {
+          "width": 1440,
+          "height": 866,
+          "devicePixelRatio": 2
+        },
+        "processIds": {
+          "app": 44368,
+          "server": 44806
+        }
+      },
+      "grouped": false,
+      "label": "candidate",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": "capture-only-no-baseline",
+      "dom": {
+        "nodes": 10001,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 10000
+      },
+      "samples": [
+        {
+          "taskMs": 101.13099999999997,
+          "layoutMs": 5.4049999999999985,
+          "styleMs": 7.856000000000002
+        },
+        {
+          "taskMs": 81.37300000000003,
+          "layoutMs": 5.135000000000001,
+          "styleMs": 4.695000000000005
+        },
+        {
+          "taskMs": 81.98400000000005,
+          "layoutMs": 5.240999999999999,
+          "styleMs": 5.260000000000001
+        }
+      ],
+      "task": {
+        "median": 81.98400000000005,
+        "min": 81.37300000000003,
+        "max": 101.13099999999997,
+        "n": 3
+      },
+      "layout": {
+        "median": 5.240999999999999,
+        "min": 5.135000000000001,
+        "max": 5.4049999999999985,
+        "n": 3
+      }
+    },
+    {
+      "runtime": {
+        "kind": "electron",
+        "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+        "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+        "packaged": true,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "binaryArchitectures": [
+          "arm64"
+        ],
+        "viewport": {
+          "width": 1440,
+          "height": 866,
+          "devicePixelRatio": 2
+        },
+        "processIds": {
+          "app": 45429,
+          "server": 45500
+        }
+      },
+      "grouped": true,
+      "label": "candidate",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": "capture-only-no-baseline",
+      "dom": {
+        "nodes": 10101,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 1100
+      },
+      "samples": [
+        {
+          "taskMs": 86.81899999999997,
+          "layoutMs": 2.013000000000001,
+          "styleMs": 8.210000000000003
+        },
+        {
+          "taskMs": 67.2029999999999,
+          "layoutMs": 1.777999999999995,
+          "styleMs": 5.409000000000004
+        },
+        {
+          "taskMs": 74.3069999999999,
+          "layoutMs": 1.9640000000000004,
+          "styleMs": 6.301000000000001
+        }
+      ],
+      "task": {
+        "median": 74.3069999999999,
+        "min": 67.2029999999999,
+        "max": 86.81899999999997,
+        "n": 3
+      },
+      "layout": {
+        "median": 1.9640000000000004,
+        "min": 1.777999999999995,
+        "max": 2.013000000000001,
+        "n": 3
+      }
+    }
+  ]
+}

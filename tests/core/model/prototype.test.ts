@@ -90,3 +90,11 @@ test("prototype: instances do not inherit component links, explicit instance lin
   assert.equal(resolved.prototype, undefined); assert.equal(resolved.children![0]!.prototype, undefined);
   assert.deepEqual(expandInstance(d, { ...instance, prototype: [link] })!.prototype, [link]);
 });
+
+test('prototype: removing the last link then adding nested links revalidates the current document', () => {
+  const cleared = applyOps(fixture(), [{ op: 'update', id: 'a', props: { prototype: null } }]).doc;
+  const linked = applyOps(cleared, [{ op: 'update', id: 'hot', props: { prototype: [link] } }]).doc;
+  assert.deepEqual(locate(linked, 'hot')!.node.prototype, [link]);
+  assert.throws(() => applyOps(cleared, [{ op: 'update', id: 'hot', props: { prototype: [{ ...link, targetId: 'missing' }] } }]), /prototype: destino/);
+  assert.throws(() => applyOps(linked, [{ op: 'update', id: 'a', props: { visible: false } }]), /prototype: origen/);
+});

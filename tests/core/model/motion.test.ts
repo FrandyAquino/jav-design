@@ -240,3 +240,14 @@ test("motion: domain and total keyframe limits, before/after range and explicit 
     /posición libre/,
   );
 });
+
+test('motion: removing the last timeline does not bypass validation when motion is added again', () => {
+  const base = starterDocument();
+  base.pages[0]!.children = [{ id: 'root', type: 'frame', children: [{ id: 'child', type: 'rect', width: 20, height: 20 }] }];
+  const animated = applyOps(base, [{ op: 'update', id: 'root', props: { motion: timeline() } }]).doc;
+  const cleared = applyOps(animated, [{ op: 'update', id: 'root', props: { motion: null } }]).doc;
+  assert.equal(locate(cleared, 'root')!.node.motion, undefined);
+  assert.deepEqual(locate(applyOps(cleared, [{ op: 'update', id: 'root', props: { motion: timeline() } }]).doc, 'root')!.node.motion, timeline());
+  assert.throws(() => applyOps(cleared, [{ op: 'update', id: 'child', props: { motion: timeline() } }]), /motion: timeline/);
+  assert.throws(() => applyOps(cleared, [{ op: 'update', id: 'root', props: { motion: { ...timeline(), tracks: [{ ...timeline().tracks[0], nodeId: 'missing' }] } } }]), /motion: destino/);
+});

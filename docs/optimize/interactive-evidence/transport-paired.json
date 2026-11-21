@@ -1,0 +1,248 @@
+{
+  "node": "v24.22.2",
+  "agents": 6,
+  "messages": 400,
+  "charactersPerOldMessage": 2331,
+  "events": 120,
+  "workloads": [
+    {
+      "queuedPrompts": 0,
+      "planPrompt": false,
+      "charactersPerPrompt": 0,
+      "pairs": [
+        {
+          "before": {
+            "bytes": 114782318,
+            "serverMs": 45.57420400000041,
+            "clientMs": 41.016039000000376,
+            "totalMs": 86.59024300000078,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 11.358674999999948,
+            "clientMs": 7.995832999999834,
+            "totalMs": 19.354507999999782,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 114782318,
+            "serverMs": 49.38512500000047,
+            "clientMs": 44.94332700000086,
+            "totalMs": 94.32845200000133,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 9.49333499999966,
+            "clientMs": 6.421496000000047,
+            "totalMs": 15.914830999999708,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 114782318,
+            "serverMs": 61.331215000000725,
+            "clientMs": 51.43495999999982,
+            "totalMs": 112.76617500000054,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 13.605543999999782,
+            "clientMs": 7.587293999999929,
+            "totalMs": 21.19283799999971,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 114782318,
+            "serverMs": 47.67558999999949,
+            "clientMs": 39.42934099999991,
+            "totalMs": 87.1049309999994,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 9.967331000000627,
+            "clientMs": 5.265711000000238,
+            "totalMs": 15.233042000000864,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 114782318,
+            "serverMs": 44.933878000000504,
+            "clientMs": 38.26737600000081,
+            "totalMs": 83.20125400000131,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 8.368249999999989,
+            "clientMs": 5.481373000000303,
+            "totalMs": 13.849623000000292,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 114782318,
+            "serverMs": 46.16171299999951,
+            "clientMs": 39.698454999999285,
+            "totalMs": 85.8601679999988,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 8.534918000000289,
+            "clientMs": 5.20970500000044,
+            "totalMs": 13.744623000000729,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 114782318,
+            "serverMs": 46.04300799999987,
+            "clientMs": 41.68191400000023,
+            "totalMs": 87.7249220000001,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 8.605082000001858,
+            "clientMs": 5.565959999999677,
+            "totalMs": 14.171042000001535,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        }
+      ]
+    },
+    {
+      "queuedPrompts": 5,
+      "planPrompt": true,
+      "charactersPerPrompt": 105000,
+      "pairs": [
+        {
+          "before": {
+            "bytes": 190527398,
+            "serverMs": 70.4394560000012,
+            "clientMs": 59.62724899999944,
+            "totalMs": 130.06670500000064,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 8.72374899999977,
+            "clientMs": 5.8688769999971555,
+            "totalMs": 14.592625999996926,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 190527398,
+            "serverMs": 70.70267000000149,
+            "clientMs": 60.64091799999983,
+            "totalMs": 131.34358800000132,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 9.466421000001901,
+            "clientMs": 4.352204999999003,
+            "totalMs": 13.818626000000904,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 190527398,
+            "serverMs": 70.68612200000007,
+            "clientMs": 60.92524999999887,
+            "totalMs": 131.61137199999894,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 11.43716200000108,
+            "clientMs": 4.815710000001218,
+            "totalMs": 16.2528720000023,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 190527398,
+            "serverMs": 70.57746199999792,
+            "clientMs": 60.215708999999606,
+            "totalMs": 130.79317099999753,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 9.446550000001025,
+            "clientMs": 4.38962199999969,
+            "totalMs": 13.836172000000715,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 190527398,
+            "serverMs": 70.85725799999773,
+            "clientMs": 62.34479800000054,
+            "totalMs": 133.20205599999827,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 8.819456000000173,
+            "clientMs": 5.407331000003978,
+            "totalMs": 14.226787000004151,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 190527398,
+            "serverMs": 69.40983000000051,
+            "clientMs": 59.74608200000239,
+            "totalMs": 129.1559120000029,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 8.543333999998595,
+            "clientMs": 5.204414999998335,
+            "totalMs": 13.74774899999693,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        },
+        {
+          "before": {
+            "bytes": 190527398,
+            "serverMs": 70.45308199999818,
+            "clientMs": 60.23392300000387,
+            "totalMs": 130.68700500000205,
+            "unchangedItemIdentitiesPreserved": 0
+          },
+          "after": {
+            "bytes": 314340,
+            "serverMs": 9.725157000002582,
+            "clientMs": 4.415829000000031,
+            "totalMs": 14.140986000002613,
+            "unchangedItemIdentitiesPreserved": 47880
+          }
+        }
+      ]
+    }
+  ],
+  "scope": "Server snapshot/diff/stringify and browser-equivalent parse/apply. Not provider latency, disk persistence, React rendering or actual network transport."
+}

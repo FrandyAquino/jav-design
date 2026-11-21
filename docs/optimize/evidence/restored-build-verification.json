@@ -1,0 +1,7 @@
+{
+  "equal": true,
+  "baselineFileCount": 181,
+  "finalFileCount": 181,
+  "changedFiles": [],
+  "stage": "cache reverted, before independently reproduced observer lifecycle correction"
+}

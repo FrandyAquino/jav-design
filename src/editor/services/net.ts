@@ -1,3 +1,6 @@
+import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
+import type { TeamWsRequest, TeamResponse, TeamStateEvent } from '../../core/agents/teamProtocol.ts';
+import { receiveTeam, removeTeam, useTeams } from '../state/teams.ts';
 import { useHumanPresence } from '../state/humanPresence.ts';
 import type { HumanPeer } from '../../core/collaboration/presence.ts';
 import { locate } from "../../core/model/tree.ts";
@@ -32,7 +35,7 @@ import type { ConflictItem } from "../state/pasteConflicts.ts";
 import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
 import { createPendingRequests } from "./pendingRequests.ts";
 
-type ServerMessage =
+type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:string}
   | ({ type: "plugin:result" | "branch:result"; ref: string } & Record<string, unknown>)
   | { type: "human:self"; id: string }
   | { type: "human:peers"; peers: HumanPeer[] }
@@ -53,8 +56,9 @@ type ServerMessage =
   | { type: "screenshot"; reqId: number; docId?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown }
   | ({ type: "motion:export"; reqId: number } & import("../../core/export/motion.ts").MotionExportRequest)
   | { type: "pptx:scene"; reqId: number; docId: string; pageId: string; revision: string; documentHash: string }
-  | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[] }
-  | { type: "agent:thread"; thread: ChatThread }
+  | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[]; threadRevisions?: Record<string, number> }
+  | { type: "agent:thread"; thread: ChatThread; revision?: number }
+  | { type: "agent:thread-delta"; id: string; baseRevision: number; revision: number; delta: ThreadDelta }
   | { type: "agent:removed"; id: string }
   | { type: "agent:started"; ref: string; threadId: string }
   | { type: "agent:error"; ref: string; message: string }
@@ -94,6 +98,21 @@ function request<T>(type: string, body: Record<string, unknown>, options: Omit<P
   const ws = socket;
   if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(options.offline());
   return requests.start<T>({ ...options, kind: options.kind ?? type }, (ref) => ws.send(JSON.stringify({ type, ref, ...body }))).promise;
+}
+
+/** Team writes are never replayed after a lost acknowledgement. */
+export async function requestTeam(body: Omit<TeamWsRequest, 'type' | 'ref'>): Promise<Extract<TeamResponse, {ok:true}>['result']> {
+  const result = await request<Extract<TeamResponse, {ok:true}>['result']>('team:request', body, { kind:'team', timeoutMs:30_000,
+    late:()=>new Error('No se confirmó la operación. Consulta el estado antes de volver a intentarlo.'),
+    lost:()=>new Error('Se perdió la conexión. El resultado es desconocido; consulta el estado al reconectar.'), offline:()=>new Error(OFFLINE) });
+  if ('archived' in result) removeTeam(result.archived);
+  else if ('teams' in result) {
+    const ids = new Set(result.teams.map(team => team.id));
+    for (const id of Object.keys(useTeams.getState().teams)) if (!ids.has(id)) removeTeam(id);
+    for (const state of result.teams) receiveTeam(state);
+  }
+  else receiveTeam('state' in result ? result.state : result);
+  return result;
 }
 
 export const requestPlugin = (action: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> =>
@@ -1137,16 +1156,39 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     }
     case "agents":
+      threadRevisions.clear();
+      threadResyncs.clear();
+      for (const [id, revision] of Object.entries(msg.threadRevisions ?? {})) if (validThreadRevision(revision)) threadRevisions.set(id, revision);
       useEditor.setState({
         providers: msg.providers,
         capabilities: msg.capabilities ?? null,
-        threads: Object.fromEntries(msg.threads.map((t) => [t.id, t])),
+        threads: Object.fromEntries(msg.threads.map((t) => [t.id, reconcileThreadSnapshot(state.threads[t.id], t)])),
       });
       return;
     case "agent:thread":
-      useEditor.setState({ threads: { ...state.threads, [msg.thread.id]: msg.thread } });
+      threadResyncs.delete(msg.thread.id);
+      if (validThreadRevision(msg.revision)) threadRevisions.set(msg.thread.id, msg.revision);
+      else threadRevisions.delete(msg.thread.id);
+      useEditor.setState({ threads: { ...state.threads, [msg.thread.id]: reconcileThreadSnapshot(state.threads[msg.thread.id], msg.thread) } });
       return;
+    case "agent:thread-delta": {
+      if (threadResyncs.has(msg.id)) return;
+      try {
+        const previous = state.threads[msg.id];
+        if (!previous || !validThreadRevision(msg.revision) || msg.revision !== msg.baseRevision + 1 || threadRevisions.get(msg.id) !== msg.baseRevision)
+          throw new Error("Revisión de conversación perdida");
+        const thread = applyThreadDelta(previous, msg.delta);
+        threadRevisions.set(msg.id, msg.revision);
+        useEditor.setState({ threads: { ...state.threads, [msg.id]: thread } });
+      } catch {
+        threadResyncs.add(msg.id);
+        send({ type: "agent:resync", id: msg.id });
+      }
+      return;
+    }
     case "agent:removed": {
+      threadRevisions.delete(msg.id);
+      threadResyncs.delete(msg.id);
       const { [msg.id]: _, ...threads } = state.threads;
       useEditor.setState({ threads, activeThread: state.activeThread === msg.id ? null : state.activeThread });
       return;
@@ -1159,7 +1201,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       // Solo cuenta lo que pasa en el documento que tienes abierto.
       if (msg.entry.docId !== state.docId) return;
       useEditor.setState({ presence: {
-        ...Object.fromEntries(Object.entries(state.presence).filter(([, p]) => Date.now() - p.at < 9000)),
+        ...Object.fromEntries(Object.entries(state.presence).filter(([, p]) => (p.expiresAt ?? p.at + 9000) > Date.now())),
         [msg.entry.agent]: { ...msg.entry, at: Date.now() },
       } });
       return;
@@ -1249,6 +1291,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "history:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "history");
       return;
+    case 'team:state': receiveTeam(msg.state, msg.presence); return;
+    case 'team:archived': removeTeam(msg.id); return;
+    case 'team:result': if (msg.ref) requests.settle(msg.ref, msg.ok ? {ok:true,value:msg.result} : {ok:false,error:new Error(msg.error)}, 'team'); return;
     case 'plugin:result': requests.settle(msg.ref, { ok: true, value: msg }, 'plugin'); return;
     case 'branch:result': requests.settle(msg.ref, { ok: true, value: msg }, 'branch'); return;
     case "share:result":
@@ -1342,6 +1387,10 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
   }
 }
 
+const threadRevisions = new Map<string, number>();
+const threadResyncs = new Set<string>();
+const validThreadRevision = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
 export function connect() {
   setHistoryTransport(requestHistory);
   setShareTransport(requestShare);
@@ -1362,6 +1411,8 @@ export function connect() {
         ws.send(JSON.stringify(message));
         return true;
       });
+      threadRevisions.clear();
+      threadResyncs.clear();
       documentRevision = null;
       awaitingSnapshot = false;
       clearTimeout(snapshotTimer);
@@ -1369,6 +1420,8 @@ export function connect() {
       useEditor.setState({ connected: true });
       send({ type: 'selection', ids: useEditor.getState().selection });
       send({ type: 'doc:subscribe', protocol: 1 });
+      send({ type: 'agents:subscribe', protocol: 1 });
+      void requestTeam({action:'status'}).catch(() => {});
       let name = 'Persona';
       try { name = sessionStorage.getItem('jav.person.name') || name; } catch {}
       joinHuman(name);
@@ -1385,7 +1438,8 @@ export function connect() {
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
       clearTimeout(snapshotTimer);
-      useEditor.setState({ connected: false });
+      useEditor.setState({ connected: false, presence: {} });
+      useTeams.setState({ presence: [] });
       rejectPending();
       retry = setTimeout(open, 1200);
     };
@@ -1404,7 +1458,8 @@ export function connect() {
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
       socket = null;
-      useEditor.setState({ connected: false });
+      useEditor.setState({ connected: false, presence: {} });
+      useTeams.setState({ presence: [] });
     }
   };
   open();

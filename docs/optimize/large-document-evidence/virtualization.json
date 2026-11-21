@@ -1,0 +1,461 @@
+{
+  "distDir": "/Users/frandyaquino/jav-design/dist",
+  "date": "2026-11-21T00:35:50.081Z",
+  "results": [
+    {
+      "name": "capas: con ~8 600 filas solo se montan decenas",
+      "ok": true,
+      "detail": {
+        "mountedRows": 32,
+        "treeHeightPx": 242352
+      }
+    },
+    {
+      "name": "capas: Fin enfoca la última fila aunque no estuviera montada",
+      "ok": true,
+      "detail": {
+        "id": "r999-t4",
+        "level": "2",
+        "pos": "5",
+        "size": "5",
+        "role": "treeitem"
+      }
+    },
+    {
+      "name": "capas: ARIA de la última fila (nivel 2, posición = nº de hermanos)",
+      "ok": true,
+      "detail": {
+        "id": "r999-t4",
+        "level": "2",
+        "pos": "5",
+        "size": "5",
+        "role": "treeitem"
+      }
+    },
+    {
+      "name": "capas: ← va a la raíz padre (nivel 1, posición = total de raíces)",
+      "ok": true,
+      "detail": {
+        "id": "frame-999",
+        "level": "1",
+        "pos": "1001",
+        "size": "1001"
+      }
+    },
+    {
+      "name": "capas: ← sobre la raíz desplegada la pliega",
+      "ok": true,
+      "detail": "false"
+    },
+    {
+      "name": "capas: ↑ desde la última fila va a la anterior del modelo",
+      "ok": true,
+      "detail": "r998-t6"
+    },
+    {
+      "name": "capas: Inicio vuelve a la primera fila",
+      "ok": true,
+      "detail": "bench-card"
+    },
+    {
+      "name": "capas: 60 × ↓ mantiene el foco en una fila visible",
+      "ok": true,
+      "detail": {
+        "id": "r7-t0",
+        "inView": true
+      }
+    },
+    {
+      "name": "capas: con filtro solo coincidencias y contexto, y arrastre desactivado",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "draggable": [
+          "false"
+        ]
+      }
+    },
+    {
+      "name": "capas: al limpiar el filtro la fila seleccionada sigue revelada y montada",
+      "ok": true,
+      "detail": {
+        "mounted": true,
+        "inView": true,
+        "selected": "true",
+        "canvas": true
+      }
+    },
+    {
+      "name": "lienzo: la raíz seleccionada lejana está montada (fijada por la selección)",
+      "ok": true,
+      "detail": {
+        "mounted": true,
+        "inView": true,
+        "selected": "true",
+        "canvas": true
+      }
+    },
+    {
+      "name": "capas: scroll a mitad pinta filas de la mitad",
+      "ok": true,
+      "detail": {
+        "n": 44,
+        "first": "r499-t5"
+      }
+    },
+    {
+      "name": "capas: → sobre una raíz plegada la despliega",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "sin errores de JS (capas)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "scroll anidado bajo recorte conserva posición (on)",
+      "ok": true,
+      "detail": {
+        "scrollBefore": 120,
+        "scrollAway": 120,
+        "scrollAfter": 120
+      }
+    },
+    {
+      "name": "RC3: invalidar componente y fuentes con la raíz fuera de vista conserva el scroll (on)",
+      "ok": true,
+      "detail": {
+        "fontResult": {
+          "ok": true
+        },
+        "scrollAfterComponent": 120,
+        "scrollAfterFonts": 120,
+        "scrollAfter": 120
+      }
+    },
+    {
+      "name": "culling: «qa-overflow» pinta en la vista y está montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: «qa-shadow» pinta en la vista y está montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: «qa-rot» pinta en la vista y está montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: «qa-group» pinta en la vista y está montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: «qa-hug» pinta en la vista y está montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: «qa-inst» pinta en la vista y está montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: raíces lejanas desmontadas",
+      "ok": true,
+      "detail": {
+        "mountedRoots": 29,
+        "total": 109
+      }
+    },
+    {
+      "name": "exportar: tras capturas (página, lejana con contexto) se restaura el culling",
+      "ok": true,
+      "detail": {
+        "before": 29,
+        "after": 29,
+        "farMountedAfter": false
+      }
+    },
+    {
+      "name": "exportar: PDF de un nodo con culling",
+      "ok": true
+    },
+    {
+      "name": "culling: tras un pan lejano los casos se desmontan",
+      "ok": true,
+      "detail": {
+        "awayCount": 3,
+        "vp": {
+          "x": 240,
+          "y": 44
+        }
+      }
+    },
+    {
+      "name": "culling: al volver, los casos vuelven a montarse",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true,
+        "transform": "translate(0px, 0px) scale(1)",
+        "roots": 29
+      }
+    },
+    {
+      "name": "lienzo: clic selecciona la capa y Capas la revela",
+      "ok": true,
+      "detail": "qa-inst"
+    },
+    {
+      "name": "lienzo: arrastrar mueve la capa (≈ +60 px)",
+      "ok": true,
+      "detail": "{\"nodes\":[{\"id\":\"qa-inst\",\"type\":\"instance\",\"name\":\"Instancia\",\"ref\":\"bench-card\",\"x\":360,\"y\":130,\"parent\":null,\"page\":\"page-1\"}]}"
+    },
+    {
+      "name": "culling: «qa-far» empieza desmontada",
+      "ok": true
+    },
+    {
+      "name": "culling: editar por RPC una raíz desmontada y traerla a la vista la monta",
+      "ok": true
+    },
+    {
+      "name": "culling: devuelta lejos por RPC, se desmonta",
+      "ok": true
+    },
+    {
+      "name": "culling: presencia de agente sobre una raíz lejana la mantiene montada",
+      "ok": true
+    },
+    {
+      "name": "sin errores de JS (culling on)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "scroll anidado bajo recorte conserva posición (off)",
+      "ok": true,
+      "detail": {
+        "scrollBefore": 120,
+        "scrollAway": 120,
+        "scrollAfter": 120
+      }
+    },
+    {
+      "name": "RC3: invalidar componente y fuentes con la raíz fuera de vista conserva el scroll (off)",
+      "ok": true,
+      "detail": {
+        "fontResult": {
+          "ok": true
+        },
+        "scrollAfterComponent": 120,
+        "scrollAfterFonts": 120,
+        "scrollAfter": 120
+      }
+    },
+    {
+      "name": "sin errores de JS (culling off)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "exportar «qa-overflow»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 100,
+        "ha": 100,
+        "wb": 100,
+        "hb": 100,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «qa-shadow»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 100,
+        "ha": 100,
+        "wb": 100,
+        "hb": 100,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «qa-rot»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 11,
+        "ha": 4000,
+        "wb": 11,
+        "hb": 4000,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «qa-group»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 4000,
+        "ha": 467,
+        "wb": 4000,
+        "hb": 467,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «qa-hug»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 4000,
+        "ha": 26,
+        "wb": 4000,
+        "hb": 26,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «qa-inst»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 160,
+        "ha": 60,
+        "wb": 160,
+        "hb": 60,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «context»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 960,
+        "ha": 860,
+        "wb": 960,
+        "hb": 860,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «far»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 400,
+        "ha": 400,
+        "wb": 400,
+        "hb": 400,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «page»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 3777,
+        "ha": 4000,
+        "wb": 3777,
+        "hb": 4000,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «jpeg»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 4000,
+        "ha": 467,
+        "wb": 4000,
+        "hb": 467,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar «webp»: con culling = sin culling (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 4000,
+        "ha": 26,
+        "wb": 4000,
+        "hb": 26,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "ajustar: misma cámara con y sin culling",
+      "ok": true,
+      "detail": {
+        "on": "translate(-4px, -9.82358px) scale(0.05)",
+        "off": "translate(-4px, -9.82358px) scale(0.05)"
+      }
+    },
+    {
+      "name": "exportar PDF: mismo tamaño con y sin culling",
+      "ok": true,
+      "detail": {
+        "on": 2436,
+        "off": 2436
+      }
+    }
+  ]
+}

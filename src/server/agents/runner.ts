@@ -162,6 +162,8 @@ export class AgentRunner extends EventEmitter {
   private queueSeq = 0;
   /** Nombres apartados por `reserveNames` hasta su `sendGrouped`/`sendJudge`. */
   private names = createNameReservations();
+  private teamNames = new Map<string,string[]>();
+  holdTeamNames(teamId:string,names:string[]){if(names.length)this.teamNames.set(teamId,[...names]);else this.teamNames.delete(teamId);}
   private inputs: TurnAttachments;
   private groupTurns: GroupTurns;
   private saveTimer?: NodeJS.Timeout;
@@ -243,6 +245,7 @@ export class AgentRunner extends EventEmitter {
     const parsed = this.resolveApiModel(provider.id, parseSettings(provider.id, input.settings, input.model));
     // Los roles antiguos (UI/UX) los envía un editor sin actualizar: hoy los cubre el Diseñador.
     let thread = input.threadId ? this.threads.get(input.threadId) : undefined;
+    if (thread?.team) throw new Error("Corrige el objetivo desde el equipo; sus conversaciones son de inspección.");
     if (input.threadId && !thread) throw new Error("la conversación ya no existe");
     // Seguir hablando con el Crítico de variantes: sigue siendo Crítico (solo lectura), sin rondas ni plan.
     const role: AgentRole = thread?.judge ? "critic" : PICKABLE_ROLES.some((r) => r.id === input.role) ? input.role! : "designer";
@@ -393,7 +396,7 @@ export class AgentRunner extends EventEmitter {
     this.threads.set(thread.id, thread);
     // Encargo de un agente de grupo: punto de control desde su primer mensaje (el juez no escribe: no abre).
     const first = thread.items.findLast((i) => i.kind === "user");
-    if (first) openCheckpoint(this.opts.checkpoints, thread, first.id);
+    if (first && !thread.team) openCheckpoint(this.opts.checkpoints, thread, first.id);
     try {
       await this.turn(thread, role, message, false, images);
     } catch (err) {
@@ -406,6 +409,23 @@ export class AgentRunner extends EventEmitter {
       throw err;
     }
     this.prune();
+  }
+
+  /** Turno gestionado exclusivamente por el coordinador. Sin sesión anterior ni escritura directa. */
+  async sendTeam(input: {teamId:string; participantId:string; name:string; target:{docId:string;pageId:string;frameId:string}; provider:AgentProvider; model?:string; effort?:string; prompt:string; budgetUsd?:number}): Promise<ChatThread> {
+    assertPromptSize(input.prompt);
+    assertInstalled(this.bins, input.provider);
+    const settings = this.resolveApiModel(input.provider, parseSettings(input.provider, {model:input.model, effort:input.effort, budgetUsd:input.budgetUsd, plan:false, permissions:{level:"read",export:false,remoteImages:false}}));
+    const thread=blankThread(this.newThreadId(),input.provider,settings.model,input.prompt,input.name,{settings});
+    thread.team={id:input.teamId,participantId:input.participantId,target:input.target};
+    this.editorContexts.set(thread,{docId:input.target.docId,pageId:input.target.pageId,selection:[input.target.frameId]});
+    push(thread,{kind:"user",text:input.prompt,role:"designer"});
+    await this.startNewThread(thread,input.name,"designer",input.prompt,[]);
+    return thread;
+  }
+
+  private teamThread(agent:string): ChatThread | undefined {
+    return [...this.threads.values()].findLast(t=>t.team && (groups.nameOf(agent)===t.team.participantId || groups.nameOf(agent)===t.agentName));
   }
 
   /** Turno del Crítico de variantes (spec 019 · V6): ver `groupTurns.ts`. Cuenta para el tope de 6 trabajando. */
@@ -435,15 +455,17 @@ export class AgentRunner extends EventEmitter {
 
   /** Documento del grupo de una firma: el RPC rechaza sus escrituras en otro documento (D4). */
   groupDocOf(agent: string): string | null {
-    return groups.groupDocOf(this.threads.values(), agent);
+    return this.teamThread(agent)?.team?.target.docId ?? groups.groupDocOf(this.threads.values(), agent);
   }
 
   /** true si la firma es de un agente del chat: no puede lanzar agentes. */
   isChatAgent(agent: string): boolean {
-    return groups.isChatAgent(this.threads.values(), agent);
+    return !!this.teamThread(agent) || groups.isChatAgent(this.threads.values(), agent);
   }
 
   editorContextOf(agent: string): EditorContextScope | undefined {
+    const target=this.teamThread(agent)?.team?.target;
+    if(target)return {docId:target.docId,pageId:target.pageId,selection:[target.frameId]};
     const id = this.threadIdOf(agent), thread = id ? this.threads.get(id) : undefined;
     return thread && !thread.group && !thread.judge ? this.editorContexts.get(thread) : undefined;
   }
@@ -453,12 +475,13 @@ export class AgentRunner extends EventEmitter {
   }
 
   documentsAllowedOf(agent: string): boolean {
+    if (this.teamThread(agent)) return false;
     return documentsAllowedFor(this.threads.values(), (id) => this.turnOf(id), agent);
   }
 
   /** true si la firma es de un Crítico de variantes: el RPC le rechaza toda mutación (spec 019 · V6). */
   readOnlyOf(agent: string): boolean {
-    return groups.readOnlyOf(this.threads.values(), agent);
+    return !!this.teamThread(agent) || groups.readOnlyOf(this.threads.values(), agent);
   }
 
   /**
@@ -466,12 +489,13 @@ export class AgentRunner extends EventEmitter {
    * juez, con «Imágenes con IA y fotos» y nivel distinto de Solo lectura. El RPC de assets lo exige al chat.
    */
   assetsAllowedOf(agent: string): boolean {
+    if (this.teamThread(agent)) return false;
     return groups.assetsAllowedOf(this.threads.values(), (id) => this.turnOf(id), agent);
   }
 
   /** Hilo del chat de una firma (encargos de icono, spec 034 · D7); null si no hay uno único. */
   threadIdOf(agent: string): string | null {
-    return groups.threadIdOf(this.threads.values(), agent);
+    return this.teamThread(agent)?.id ?? groups.threadIdOf(this.threads.values(), agent);
   }
 
   private turnOf(threadId: string): { role: AgentRole; planning: boolean } | null {
@@ -505,7 +529,7 @@ export class AgentRunner extends EventEmitter {
 
   /** Nombres de las conversaciones (los reservados los añade `names.taken`). */
   private threadNames(): string[] {
-    return [...this.threads.values()].map((t) => t.agentName ?? "");
+    return [...this.threads.values()].map((t) => t.agentName ?? "").concat([...this.teamNames.values()].flat());
   }
 
   /** Comprueba que los adjuntos de un turno existen y caben, sin tocar nada (el lanzador, antes del lote de contenedores). */
@@ -599,6 +623,7 @@ export class AgentRunner extends EventEmitter {
    * parado) y `resume` quita la pausa y, si el hilo está parado, envía el primero.
    */
   async queueAction(threadId: string, action: unknown, queueId?: unknown): Promise<ChatThread> {
+    if (this.threads.get(threadId)?.team) throw new Error("Gestiona el encargo desde el equipo.");
     const thread = this.threads.get(threadId);
     if (!thread) throw new Error("la conversación ya no existe");
     if (typeof action !== "string" || !(QUEUE_ACTIONS as readonly string[]).includes(action)) throw new Error("acción de cola desconocida");
@@ -640,6 +665,7 @@ export class AgentRunner extends EventEmitter {
   }
 
   remove(threadId: string) {
+    if (this.threads.get(threadId)?.team) throw new Error("Las conversaciones del equipo conservan su identidad e historial.");
     this.stop(threadId);
     this.interrupting.delete(threadId);
     this.planSkills.delete(threadId);
@@ -667,16 +693,18 @@ export class AgentRunner extends EventEmitter {
    * siguiente de la cadena de crítica: si entre medias se pidió parar o interrumpir, no se lanza y el encargo acaba.
    */
   private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false) {
+    if ((thread.team || [...this.threads.values()].some(t=>t.team && t.status === "running")) && [...this.threads.values()].filter(t=>t.status === "running" && t.id !== thread.id).length >= 6) throw new GroupCapError(groups.groupCapMessage(6));
     if (chain && this.stopped.delete(thread.id)) return this.haltBetweenTurns(thread, role);
     // Un encargo nuevo arranca con el hilo parado: una parada que no llegó a consumirse no es para él.
     if (!chain) this.stopped.delete(thread.id);
     const input: TurnArgsInput = {
       settings: this.settingsOf(thread),
       role,
-      agentName: thread.agentName,
+      agentName: thread.team?.participantId ?? thread.agentName,
       prompt,
       planning,
       grouped: !!thread.group,
+      team: !!thread.team,
       session: thread.sessions[role],
       mcp: this.opts.mcp,
       port: this.opts.port,
@@ -781,9 +809,10 @@ export class AgentRunner extends EventEmitter {
         return;
       }
       const before = thread.items.length;
-      apply(thread, ev, role);
+      const changed = apply(thread, ev, role);
       for (const item of thread.items.slice(before)) item.role ??= role;
-      this.touch(thread);
+      if (changed) this.touch(thread);
+      else this.emit("heartbeat", thread);
     });
     proc.on("error", (err) => {
       push(thread, { kind: "error", text: `no se pudo iniciar ${bin}: ${err.message}`, role });
@@ -971,7 +1000,7 @@ export class AgentRunner extends EventEmitter {
   private prune() {
     const old = this.list().slice(MAX_THREADS);
     for (const t of old) {
-      if (t.status === "running" || this.starting.has(t.id)) continue;
+      if (t.team || t.status === "running" || this.starting.has(t.id)) continue;
       this.threads.delete(t.id);
       this.opts.checkpoints?.forget(t.id);
       this.forgetApi(t);

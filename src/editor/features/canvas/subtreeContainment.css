@@ -1,0 +1,4 @@
+/* Solo el mundo vivo: clones de captura y exportadores no heredan esta optimización. */
+[data-jav-world][data-jav-containment] [data-jav-contain] {
+  content-visibility: auto;
+}

@@ -1,0 +1,52 @@
+{
+  "width": 1600,
+  "height": 1000,
+  "states": [
+    {
+      "state": "mask-apply",
+      "about": "Rect abajo + imagen y texto encima: menú contextual con «Usar como máscara» (⌃⌘M) y, con una capa suelta, el motivo (-menu); ⌃⌘M → un lote «Usar como máscara», «Grupo de máscara» seleccionado, Capas con «Máscara» y lo de encima solo dentro del rect (-applied); máscara de imagen por alfa (-image); máscara oculta no recorta (-hidden); ⌃⌘M otra vez → «Quitar máscara» y el grupo se queda (-remove)",
+      "file": ".context/performance-round4/ui-shots/mask-apply.png",
+      "note": "forma: dentro del rect #e5484d, fuera del rect #ffffff · imagen: dentro del círculo #0362f3, fuera del círculo #ffffff"
+    },
+    {
+      "state": "resize-fill-child",
+      "about": "Hijo «Llenar» de un auto layout: tiradores e, s, se; e −40 → width fijo y height «fill» intacto; el hermano se recoloca; Alt ignorado",
+      "file": ".context/performance-round4/ui-shots/resize-fill-child.png"
+    },
+    {
+      "state": "resize-sides",
+      "about": "Lados: e +30 → solo width en el lote; w +30 → width y x; n −20 → height e y; cursores ew/ns; girado 30° las franjas siguen los bordes locales; caja < 24 px en pantalla → solo esquinas",
+      "file": ".context/performance-round4/ui-shots/resize-sides.png"
+    },
+    {
+      "state": "image-crop-autolayout",
+      "about": "Imagen hija de un auto layout: la barra dice «En auto layout solo cambia el tamaño…»; tiradores nw y se; Enter → un lote «Recortar» con crop, width y height y sin x/y (la posición la da el flujo)",
+      "file": ".context/performance-round4/ui-shots/image-crop-autolayout.png"
+    },
+    {
+      "state": "path-edit",
+      "about": "Editar trazado (Enter): sin caja ni tiradores y sin ops al entrar; mover un punto, insertar en un tramo (-insert), doble clic suave (-smooth), ⌥ sobre un tramo en danger y ⌥ clic corta (-cut), Supr (-delete): un lote «Editar trazado» por gesto y los demás puntos quietos (±1 px); capa girada 30° y volteada (-rotated) igual; barra (-bar). Captura final: la girada tras insertar",
+      "file": ".context/performance-round4/ui-shots/path-edit.png"
+    },
+    {
+      "state": "prototype-editor-player",
+      "about": "Crear enlace UI a 320 px, click/hover/delay/overlay/back, teclado, reinicio y cero ops al jugar",
+      "file": ".context/performance-round4/ui-shots/prototype-editor-player.png",
+      "note": "Fixture temporal; fullscreen y aceptación independiente quedan al padre."
+    },
+    {
+      "state": "prototype-invalidation",
+      "about": "Cambio de revisión/documento cancela sesión/timers; rechazo fullscreen simulado y foco/cámara/selección conservados",
+      "file": ".context/performance-round4/ui-shots/prototype-invalidation.png",
+      "note": "Rechazo de fullscreen SIMULADO por función del fixture; no acredita fullscreen nativo."
+    },
+    {
+      "state": "motion-editor",
+      "about": "Timeline visual UI, edición/movimiento/eliminación, preview, loop, cero ops, conflicto y foco",
+      "file": ".context/performance-round4/ui-shots/motion-editor.png",
+      "note": "Timeline UI real, preview NodeView y cero ops comprobados. Narrow 500 px."
+    }
+  ],
+  "errors": [],
+  "failures": []
+}

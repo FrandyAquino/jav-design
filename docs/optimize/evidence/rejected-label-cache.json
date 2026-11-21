@@ -1,0 +1,139 @@
+{
+  "nodes": 10000,
+  "events": 30,
+  "pairs": 3,
+  "samples": [
+    {
+      "pair": 0,
+      "label": "baseline",
+      "dist": "/Users/frandyaquino/jav-design/.context/compound-engineering/ce-optimize/app-performance/pre-label-dist",
+      "taskMs": 968.1899999999998,
+      "layoutMs": 28.679999999999996,
+      "rectReads": 30180,
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877
+      }
+    },
+    {
+      "pair": 0,
+      "label": "candidate",
+      "dist": "/Users/frandyaquino/jav-design/dist",
+      "taskMs": 861.516,
+      "layoutMs": 23.43200000000001,
+      "rectReads": 180,
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877
+      }
+    },
+    {
+      "pair": 1,
+      "label": "candidate",
+      "dist": "/Users/frandyaquino/jav-design/dist",
+      "taskMs": 899.2959999999999,
+      "layoutMs": 25.288000000000004,
+      "rectReads": 180,
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877
+      }
+    },
+    {
+      "pair": 1,
+      "label": "baseline",
+      "dist": "/Users/frandyaquino/jav-design/.context/compound-engineering/ce-optimize/app-performance/pre-label-dist",
+      "taskMs": 988.8230000000001,
+      "layoutMs": 25.677000000000007,
+      "rectReads": 30180,
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877
+      }
+    },
+    {
+      "pair": 2,
+      "label": "baseline",
+      "dist": "/Users/frandyaquino/jav-design/.context/compound-engineering/ce-optimize/app-performance/pre-label-dist",
+      "taskMs": 825.576,
+      "layoutMs": 22.404999999999994,
+      "rectReads": 30180,
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877
+      }
+    },
+    {
+      "pair": 2,
+      "label": "candidate",
+      "dist": "/Users/frandyaquino/jav-design/dist",
+      "taskMs": 1001.7400000000001,
+      "layoutMs": 31.03,
+      "rectReads": 180,
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877
+      }
+    }
+  ]
+}

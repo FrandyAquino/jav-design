@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { iconCatalogIfLoaded, ICON_SETS, loadIconCatalog, type IconCatalog, type IconSetId } from "../../../core/render/iconSets.ts";
-import { matchesQuery } from "../../../core/library/catalog.ts";
+import { matchesQuery } from "../../../core/library/catalogLayout.ts";
 import { useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { IconGlyph } from "../../ui/IconGlyph.tsx";
 import { Segmented } from "../../ui/fields.tsx";

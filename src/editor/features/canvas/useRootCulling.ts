@@ -3,7 +3,7 @@ import type { JavNode } from "../../../core/model/types.ts";
 import { attachCanvas, mountRequest, reportMounted, subscribeMount, virtualizationEnabled } from "../../lib/canvasMount.ts";
 import { getAssets, subscribeAssets } from "../../state/assets.ts";
 import { useEditor } from "../../state/store.ts";
-import { groupZones } from "./agentColors.ts";
+import { createGroupZonesSelector } from "./agentColors.ts";
 import { LIVE_MS } from "./AgentPresence.tsx";
 import { measureRoot } from "./cullMeasure.ts";
 import {
@@ -49,7 +49,8 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   const pathEditId = useEditor((s) => s.pathEdit?.id ?? null);
   const patches = useEditor((s) => s.patches);
   const presence = useEditor((s) => s.presence);
-  const threads = useEditor((s) => s.threads);
+  const selectZones = useMemo(createGroupZonesSelector, []);
+  const zones = useEditor(selectZones);
   const request = useSyncExternalStore(subscribeMount, mountRequest);
   const assets = useSyncExternalStore(subscribeAssets, getAssets);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -117,7 +118,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     add(pathEditId);
     Object.keys(patches).forEach(add);
     for (const p of Object.values(presence)) if (p.docId === docId && presenceClock - p.at < LIVE_MS) p.nodeIds.forEach(add);
-    for (const z of groupZones(threads, docId)) add(z.zoneId);
+    for (const z of zones) add(z.zoneId);
     for (const j of assets.jobs) {
       if (j.docId !== docId) continue;
       add(j.targetId);
@@ -125,7 +126,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     }
     request.ids.forEach(add);
     return out;
-  }, [rootOf, selection, hover, editingText, cropId, pathEditId, patches, presence, presenceClock, threads, docId, assets, request]);
+  }, [rootOf, selection, hover, editingText, cropId, pathEditId, patches, presence, presenceClock, zones, docId, assets, request]);
 
   // Reloj de la presencia: avanza cuando caduca la próxima viva (una nueva llega con `at` posterior: ya está viva).
   useLayoutEffect(() => {
@@ -135,10 +136,11 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     return () => clearTimeout(timer);
   }, [presence, presenceClock]);
 
-  const mounted = useMemo((): ReadonlySet<string> | null => {
-    if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
+  // Las dependencias geométricas no cambian con la cámara ni el hover. Validarlas una vez por revisión/medida.
+  const geometry = useMemo(() => {
     const bounds = new Map<string, PaintBounds>();
     const keep = new Set<string>();
+    if (!enabled || !doc) return { bounds, keep };
     for (const r of roots) {
       // Texto, hug, grupos e instancias necesitan su DOM para conservar los imanes y medidas existentes.
       if (modelBox(r) === null) keep.add(r.id);
@@ -153,21 +155,28 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
       const model = modelBoundsOf(r);
       if (model !== null) bounds.set(r.id, model);
     }
+    return { bounds, keep };
+    // `tick` invalida el resultado cuando cambia la caché (es un ref).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, doc, roots, byId, settled, tick]);
+
+  const mounted = useMemo((): ReadonlySet<string> | null => {
+    if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
     return mountedRoots({
-      roots, bounds, pinned, keep,
+      roots, ...geometry, pinned,
       inner: viewBox(camera, size.w, size.h, INNER_MARGIN),
       outer: viewBox(camera, size.w, size.h, OUTER_MARGIN),
       regions: request.regions,
       previous: previous.current,
     });
-    // `tick` invalida el resultado cuando cambia la caché (es un ref).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, doc, roots, byId, pinned, camera, size, request, settled, tick]);
+  }, [enabled, doc, roots, geometry, pinned, camera, size, request]);
 
   // Tras pintar: se miden las montadas sin caja válida y se confirma la petición de montaje en curso.
   useLayoutEffect(() => {
     const vp = viewportRef.current;
     const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
+    // Antes de confirmar materialización: capturas y medidas necesitan layout completo, incluso fuera de pantalla.
+    world?.toggleAttribute('data-jav-containment', enabled && !request.full && !request.ids.size && !request.regions.length && !Object.keys(patches).length && !editingText && !cropId && !pathEditId);
     previous.current = mounted ?? new Set(roots.map((r) => r.id));
     if (enabled && doc && world) {
       const zoom = useEditor.getState().camera.zoom || 1;

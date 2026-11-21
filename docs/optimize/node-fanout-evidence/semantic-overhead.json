@@ -1,0 +1,7 @@
+{
+  "nodes": 1001,
+  "applyOpsMedianMs": 1.9860830000000078,
+  "equalityMedianMs": 0.014707999999984622,
+  "deltaMedianMs": 0.5507920000000013,
+  "equalNoopMedianMs": 0.4495830000000183
+}

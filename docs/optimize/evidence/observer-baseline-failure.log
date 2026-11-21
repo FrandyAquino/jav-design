@@ -1,0 +1,10 @@
+/Users/frandyaquino/jav-design/scripts/qa-canvas-perf-labels.ts:23
+    throw new Error(`${name}: ${String(error)}; scene=${JSON.stringify(scene)}`);
+          ^
+
+Error: initial and lazy table: Error: harness: tiempo de espera agotado; scene={"roots":["responsive-label","rotated-label","table-label"],"labels":["responsive-label","rotated-label"],"world":"transform: translate(40px, 40px) scale(0.6); transform-origin: 0px 0px; --jav-zoom: 0.6;"}
+    at <anonymous> (/Users/frandyaquino/jav-design/scripts/qa-canvas-perf-labels.ts:23:11)
+    at async check (/Users/frandyaquino/jav-design/scripts/qa-canvas-perf-labels.ts:21:3)
+    at async <anonymous> (/Users/frandyaquino/jav-design/scripts/qa-canvas-perf-labels.ts:45:3)
+
+Node.js v24.22.2

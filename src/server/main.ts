@@ -1,3 +1,6 @@
+import { TeamRuntime } from "./agents/teamRuntime.ts";
+import { TeamStorage } from "./agents/teamStorage.ts";
+import { createTeamsRpc } from "./api/teamsRpc.ts";
 import { editorAgentContext } from "./collaboration/context.ts";
 import { createBranchesRpc, BranchStore, defaultBranchesDir } from "./api/branchesRpc.ts";
 import { createPluginsRpc } from "./api/pluginsRpc.ts";
@@ -146,6 +149,9 @@ const baseRpc = createRpc(store, hub.bridge, attachments, {
   randomId,
   exclusive: docLocks,
 });
+const teams = new TeamRuntime({runner:agents,store,exclusive:docLocks,batch:baseRpc.batch!,storage:new TeamStorage(join(store.dir,".teams")),onArchived:id=>hub.broadcast({type:"team:archived",id}),onState:(state,presence)=>hub.broadcast({type:"team:state",state,presence})});
+await teams.init();
+const teamsRpc = createTeamsRpc({teams,runner:agents,store,bridge:hub.bridge,enabled:process.env.JAV_SPAWN !== "0"});
 const launcher = createLauncher({
   runner: agents,
   rpc: baseRpc,
@@ -221,6 +227,7 @@ const svgWithIcons = createSvgRpc({ batch: (p) => baseRpc.batch!(p), iconJobs: a
 // puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.
 const rpc: Rpc = {
   ...baseRpc,
+  ...teamsRpc,
   ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),
   ...webRpc.http,
   ...assets.http,
@@ -245,13 +252,13 @@ const branchStore = new BranchStore({ dir: defaultBranchesDir(store.dir) });
 await branchStore.init();
 const branches = createBranchesRpc({ store, branches: branchStore, exclusive: docLocks, inUse: busyOf });
 const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: baseRpc.batch!, directory: join(privateDirOf(process.env), "plugins") });
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches });
 
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
 // Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
 store.on("page", (docId: string, page: string) => hub.broadcastPage(docId, page));
-agents.on("thread", (thread) => hub.broadcast({ type: "agent:thread", thread }));
+agents.on("thread", (thread) => hub.threadUpdates.publish(thread));
 apiProfiles.onChange(() => hub.broadcast({ type: "agent:providers", providers: agents.providers() }));
 agents.on("removed", (id: string) => {
   hub.broadcast({ type: "agent:removed", id });
@@ -288,7 +295,10 @@ wss.on("connection", (ws, req) => {
   if (!access.isAllowedHost(req.headers.host) || !access.isAllowedOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
   hub.add(ws);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
-  ws.send(JSON.stringify({ type: "agents", providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() }));
+  hub.threadUpdates.initial(ws, { providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() });
+  for (const state of teams.list()) {
+    ws.send(JSON.stringify({ type: "team:state", state, presence: teams.presence(state) }));
+  }
   ws.send(JSON.stringify(assetJobsMessage(assetJobs.views())));
   void hub.sendDoc(ws).catch(() => ws.close(1011, "no se pudo abrir el documento"));
   ws.on("message", async (raw) => {
@@ -331,6 +341,7 @@ async function shutdown(reason: string) {
     server.close();
     hub.terminateAll();
     // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
+    await teams.dispose().catch(err => console.error("[jav] no se pudo persistir la parada del equipo:", err));
     launcher.dispose();
     // Aborta las generaciones en curso: nada entra al documento.
     assetJobs.cancelAll();

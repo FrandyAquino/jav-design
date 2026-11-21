@@ -136,7 +136,8 @@ export function detectFinished(prev: NotifySnapshot | null, threads: Threads): {
   for (const t of all) {
     const before = prev.get(t.id);
     if (before?.status !== "running" || t.status === "running") continue;
-    if (silentEnd(t) || continues(t)) continue;
+    // A team turn is an intermediate orchestration step; its panel owns completion.
+    if (t.team || silentEnd(t) || continues(t)) continue;
     if (t.group) finishedGroups.set(t.group.id, t);
     else notices.push(threadNotice(t));
   }

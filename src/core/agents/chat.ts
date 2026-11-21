@@ -207,6 +207,8 @@ export interface CheckpointInfo {
 }
 
 export interface ChatThread {
+  /** Identidad interna del equipo; el nombre visible no concede permisos. */
+  team?: { id: string; participantId: string; target: {docId:string;pageId:string;frameId:string} };
   id: string;
   provider: AgentProvider;
   model: string;

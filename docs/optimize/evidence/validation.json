@@ -1,0 +1,22 @@
+{
+  "typecheck": "passed",
+  "tests": {
+    "passed": 4211,
+    "failed": 0,
+    "skipped": 0,
+    "command": "npx tsx --test --test-concurrency=4 'tests/**/*.test.ts'",
+    "durationMs": 176875.396125
+  },
+  "defaultConcurrencyAttempts": [
+    "4209/4210: stdin SIGTERM process startup deadline",
+    "4209/4210: HTTP transport conflict process deadline"
+  ],
+  "virtualizationChecks": 50,
+  "uiStates": 9,
+  "uiErrors": [],
+  "reviewAgents": 3,
+  "implementationAndAuditAgents": 5,
+  "codeCommit": "44ec3f035aabb41ee40e39f6d9a901e874b8ac2b",
+  "observerChecks": 20,
+  "status": "passed"
+}

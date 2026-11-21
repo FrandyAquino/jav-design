@@ -1,0 +1,461 @@
+{
+  "distDir": "/Users/frandyaquino/jav-design/dist",
+  "date": "2026-11-20T20:10:18.070Z",
+  "results": [
+    {
+      "name": "capas: con ~8 600 filas solo se montan decenas",
+      "ok": true,
+      "detail": {
+        "mountedRows": 32,
+        "treeHeightPx": 242352
+      }
+    },
+    {
+      "name": "capas: Fin enfoca la \u00faltima fila aunque no estuviera montada",
+      "ok": true,
+      "detail": {
+        "id": "r999-t4",
+        "level": "2",
+        "pos": "5",
+        "size": "5",
+        "role": "treeitem"
+      }
+    },
+    {
+      "name": "capas: ARIA de la \u00faltima fila (nivel 2, posici\u00f3n = n\u00ba de hermanos)",
+      "ok": true,
+      "detail": {
+        "id": "r999-t4",
+        "level": "2",
+        "pos": "5",
+        "size": "5",
+        "role": "treeitem"
+      }
+    },
+    {
+      "name": "capas: \u2190 va a la ra\u00edz padre (nivel 1, posici\u00f3n = total de ra\u00edces)",
+      "ok": true,
+      "detail": {
+        "id": "frame-999",
+        "level": "1",
+        "pos": "1001",
+        "size": "1001"
+      }
+    },
+    {
+      "name": "capas: \u2190 sobre la ra\u00edz desplegada la pliega",
+      "ok": true,
+      "detail": "false"
+    },
+    {
+      "name": "capas: \u2191 desde la \u00faltima fila va a la anterior del modelo",
+      "ok": true,
+      "detail": "r998-t6"
+    },
+    {
+      "name": "capas: Inicio vuelve a la primera fila",
+      "ok": true,
+      "detail": "bench-card"
+    },
+    {
+      "name": "capas: 60 \u00d7 \u2193 mantiene el foco en una fila visible",
+      "ok": true,
+      "detail": {
+        "id": "r7-t0",
+        "inView": true
+      }
+    },
+    {
+      "name": "capas: con filtro solo coincidencias y contexto, y arrastre desactivado",
+      "ok": true,
+      "detail": {
+        "rows": 1,
+        "draggable": [
+          "false"
+        ]
+      }
+    },
+    {
+      "name": "capas: al limpiar el filtro la fila seleccionada sigue revelada y montada",
+      "ok": true,
+      "detail": {
+        "mounted": true,
+        "inView": true,
+        "selected": "true",
+        "canvas": true
+      }
+    },
+    {
+      "name": "lienzo: la ra\u00edz seleccionada lejana est\u00e1 montada (fijada por la selecci\u00f3n)",
+      "ok": true,
+      "detail": {
+        "mounted": true,
+        "inView": true,
+        "selected": "true",
+        "canvas": true
+      }
+    },
+    {
+      "name": "capas: scroll a mitad pinta filas de la mitad",
+      "ok": true,
+      "detail": {
+        "n": 44,
+        "first": "r499-t5"
+      }
+    },
+    {
+      "name": "capas: \u2192 sobre una ra\u00edz plegada la despliega",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "sin errores de JS (capas)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "scroll anidado bajo recorte conserva posici\u00f3n (on)",
+      "ok": true,
+      "detail": {
+        "scrollBefore": 120,
+        "scrollAway": 120,
+        "scrollAfter": 120
+      }
+    },
+    {
+      "name": "RC3: invalidar componente y fuentes con la ra\u00edz fuera de vista conserva el scroll (on)",
+      "ok": true,
+      "detail": {
+        "fontResult": {
+          "ok": true
+        },
+        "scrollAfterComponent": 120,
+        "scrollAfterFonts": 120,
+        "scrollAfter": 120
+      }
+    },
+    {
+      "name": "culling: \u00abqa-overflow\u00bb pinta en la vista y est\u00e1 montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: \u00abqa-shadow\u00bb pinta en la vista y est\u00e1 montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: \u00abqa-rot\u00bb pinta en la vista y est\u00e1 montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: \u00abqa-group\u00bb pinta en la vista y est\u00e1 montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: \u00abqa-hug\u00bb pinta en la vista y est\u00e1 montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: \u00abqa-inst\u00bb pinta en la vista y est\u00e1 montada",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true
+      }
+    },
+    {
+      "name": "culling: ra\u00edces lejanas desmontadas",
+      "ok": true,
+      "detail": {
+        "mountedRoots": 29,
+        "total": 109
+      }
+    },
+    {
+      "name": "exportar: tras capturas (p\u00e1gina, lejana con contexto) se restaura el culling",
+      "ok": true,
+      "detail": {
+        "before": 29,
+        "after": 29,
+        "farMountedAfter": false
+      }
+    },
+    {
+      "name": "exportar: PDF de un nodo con culling",
+      "ok": true
+    },
+    {
+      "name": "culling: tras un pan lejano los casos se desmontan",
+      "ok": true,
+      "detail": {
+        "awayCount": 3,
+        "vp": {
+          "x": 240,
+          "y": 44
+        }
+      }
+    },
+    {
+      "name": "culling: al volver, los casos vuelven a montarse",
+      "ok": true,
+      "detail": {
+        "qa-overflow": true,
+        "qa-shadow": true,
+        "qa-rot": true,
+        "qa-group": true,
+        "qa-hug": true,
+        "qa-inst": true,
+        "transform": "translate(0px, 0px) scale(1)",
+        "roots": 29
+      }
+    },
+    {
+      "name": "lienzo: clic selecciona la capa y Capas la revela",
+      "ok": true,
+      "detail": "qa-inst"
+    },
+    {
+      "name": "lienzo: arrastrar mueve la capa (\u2248 +60 px)",
+      "ok": true,
+      "detail": "{\"nodes\":[{\"id\":\"qa-inst\",\"type\":\"instance\",\"name\":\"Instancia\",\"ref\":\"bench-card\",\"x\":360,\"y\":130,\"parent\":null,\"page\":\"page-1\"}]}"
+    },
+    {
+      "name": "culling: \u00abqa-far\u00bb empieza desmontada",
+      "ok": true
+    },
+    {
+      "name": "culling: editar por RPC una ra\u00edz desmontada y traerla a la vista la monta",
+      "ok": true
+    },
+    {
+      "name": "culling: devuelta lejos por RPC, se desmonta",
+      "ok": true
+    },
+    {
+      "name": "culling: presencia de agente sobre una ra\u00edz lejana la mantiene montada",
+      "ok": true
+    },
+    {
+      "name": "sin errores de JS (culling on)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "scroll anidado bajo recorte conserva posici\u00f3n (off)",
+      "ok": true,
+      "detail": {
+        "scrollBefore": 120,
+        "scrollAway": 120,
+        "scrollAfter": 120
+      }
+    },
+    {
+      "name": "RC3: invalidar componente y fuentes con la ra\u00edz fuera de vista conserva el scroll (off)",
+      "ok": true,
+      "detail": {
+        "fontResult": {
+          "ok": true
+        },
+        "scrollAfterComponent": 120,
+        "scrollAfterFonts": 120,
+        "scrollAfter": 120
+      }
+    },
+    {
+      "name": "sin errores de JS (culling off)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "exportar \u00abqa-overflow\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 100,
+        "ha": 100,
+        "wb": 100,
+        "hb": 100,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abqa-shadow\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 100,
+        "ha": 100,
+        "wb": 100,
+        "hb": 100,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abqa-rot\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 11,
+        "ha": 4000,
+        "wb": 11,
+        "hb": 4000,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abqa-group\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 4000,
+        "ha": 467,
+        "wb": 4000,
+        "hb": 467,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abqa-hug\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 4000,
+        "ha": 26,
+        "wb": 4000,
+        "hb": 26,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abqa-inst\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 160,
+        "ha": 60,
+        "wb": 160,
+        "hb": 60,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abcontext\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 960,
+        "ha": 860,
+        "wb": 960,
+        "hb": 860,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abfar\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 400,
+        "ha": 400,
+        "wb": 400,
+        "hb": 400,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abpage\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 3777,
+        "ha": 4000,
+        "wb": 3777,
+        "hb": 4000,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abjpeg\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 4000,
+        "ha": 467,
+        "wb": 4000,
+        "hb": 467,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "exportar \u00abwebp\u00bb: con culling = sin culling (p\u00edxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 4000,
+        "ha": 26,
+        "wb": 4000,
+        "hb": 26,
+        "diff": 0,
+        "maxDelta": 0
+      }
+    },
+    {
+      "name": "ajustar: misma c\u00e1mara con y sin culling",
+      "ok": true,
+      "detail": {
+        "on": "translate(-4px, -9.82358px) scale(0.05)",
+        "off": "translate(-4px, -9.82358px) scale(0.05)"
+      }
+    },
+    {
+      "name": "exportar PDF: mismo tama\u00f1o con y sin culling",
+      "ok": true,
+      "detail": {
+        "on": 2436,
+        "off": 2436
+      }
+    }
+  ]
+}

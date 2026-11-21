@@ -1,0 +1,125 @@
+{
+  "dist": "/Users/frandyaquino/jav-design/.context/performance-round2/baseline-dist",
+  "nodes": 10000,
+  "events": 30,
+  "runs": 3,
+  "samples": [
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/.context/performance-round2/baseline-dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "taskMs": 1263.4470000000001,
+      "layoutMs": 28.82499999999999,
+      "styleMs": 358.43800000000005,
+      "mutations": {
+        "labels": 58470,
+        "groups": 0
+      },
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "a0b4f4c69480d84bf9597bf9fef8278a3cc72be3158e10818f3df450bd85140b"
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877,
+        "labelStateSha256": "8f44bfea575abb3fcad624557c2089454807fb44d4a24af97d523d30da976a1d"
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/.context/performance-round2/baseline-dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "taskMs": 1253.8719999999998,
+      "layoutMs": 28.444999999999997,
+      "styleMs": 360.483,
+      "mutations": {
+        "labels": 58470,
+        "groups": 0
+      },
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "a0b4f4c69480d84bf9597bf9fef8278a3cc72be3158e10818f3df450bd85140b"
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877,
+        "labelStateSha256": "8f44bfea575abb3fcad624557c2089454807fb44d4a24af97d523d30da976a1d"
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/.context/performance-round2/baseline-dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "taskMs": 1238.4729999999997,
+      "layoutMs": 28.684,
+      "styleMs": 359.95500000000004,
+      "mutations": {
+        "labels": 58470,
+        "groups": 0
+      },
+      "start": {
+        "x": 155.75,
+        "y": 110.25,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "a0b4f4c69480d84bf9597bf9fef8278a3cc72be3158e10818f3df450bd85140b"
+      },
+      "end": {
+        "x": -204.25,
+        "y": -69.75019836425781,
+        "zoom": 0.0756245031952858,
+        "nodes": 10849,
+        "labels": 877,
+        "labelStateSha256": "8f44bfea575abb3fcad624557c2089454807fb44d4a24af97d523d30da976a1d"
+      }
+    }
+  ]
+}

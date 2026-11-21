@@ -80,7 +80,11 @@ function collect(
     const group = child.type === "group";
     const sized = { w: group || typeof child.width === "number", h: group || typeof child.height === "number" };
     // Un eje numérico parte de su width/height: lo medido solo vale en hug/fill (un hijo oculto mide 0 y `stretch`/`scale` lo aplastarían).
-    const measured = sizeOf(child.id);
+    // Numeric dimensions already are authoritative. Asking the editor for even one
+    // unused measurement materializes/measures the entire subtree during a resize.
+    const measured = group || typeof child.width !== "number" || typeof child.height !== "number"
+      ? sizeOf(child.id)
+      : null;
     const w0 = typeof child.width === "number" && !group ? child.width : measured?.w;
     const h0 = typeof child.height === "number" && !group ? child.height : measured?.h;
     if (w0 === undefined || h0 === undefined) continue;

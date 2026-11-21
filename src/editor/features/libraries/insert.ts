@@ -1,7 +1,7 @@
 import type { DragEvent } from "react";
 import { withMaterialized } from "../../lib/canvasMount.ts";
 import { newId } from "../../../core/model/id.ts";
-import { clickTarget, dropTarget, type Rect } from "../../../core/library/catalog.ts";
+import { clickTarget, dropTarget, type Rect } from "../../../core/library/catalogLayout.ts";
 import { collectIds } from "../../../core/model/tree.ts";
 import { idPath, nodeEl, worldEl } from "../../lib/dom.ts";
 import { sendOps, showError } from "../../services/net.ts";

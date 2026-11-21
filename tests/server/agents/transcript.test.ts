@@ -153,3 +153,14 @@ test("Codex: las herramientas del turno reparten la entrada para estimar el cont
   assert.equal(state.calls, 0);
   assert.equal(t.items.length, 2);
 });
+
+test('el aplicador no anuncia cambios por líneas que no modifican el hilo', () => {
+  const t = { id: 't', provider: 'codex' as const, model: 'model', title: 'Title', status: 'running' as const, sessions: {}, items: [], createdAt: '', updatedAt: '' };
+  const apply = streamApplier('codex');
+  for (let i = 0; i < 1000; i++) assert.equal(apply(t, { type: 'item.updated', item: { type: 'command_execution', aggregated_output: 'output' } }, 'designer'), false);
+  assert.equal(apply(t, { type: 'turn.started' }, 'designer'), false);
+  assert.equal(apply(t, { type: 'thread.started', thread_id: 'session' }, 'designer'), true);
+  assert.equal(apply(t, { type: 'item.started', item: { id: 'tool', type: 'mcp_tool_call', tool: 'jav_get_nodes', arguments: {} } }, 'designer'), true);
+  assert.equal(apply(t, { type: 'item.completed', item: { id: 'tool', type: 'mcp_tool_call', status: 'completed' } }, 'designer'), true);
+  assert.equal(apply(t, { type: 'item.completed', item: { type: 'agent_message', text: 'Completed answer' } }, 'designer'), true);
+});

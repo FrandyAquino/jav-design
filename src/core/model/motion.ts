@@ -188,6 +188,12 @@ export function motionProblem(
   doc: JavDocument,
   before?: JavDocument,
 ): string | null {
+  const animated: JavNode[] = [];
+  for (const p of doc.pages)
+    walk(p.children, (n) => { if (n.motion) animated.push(n); });
+  // Keep reference validation global when motion exists, without constructing
+  // global indexes for every ordinary edit of a document without timelines.
+  if (!animated.length) return null;
   const roots = new Set(motionRoots(doc).map((n) => n.id)),
     all = new Set<string>(),
     old = new Map<string, Motion>();
@@ -200,28 +206,26 @@ export function motionProblem(
       if (n.motion) old.set(n.id, n.motion);
     });
   let problem: string | null = null;
-  for (const p of doc.pages)
-    walk(p.children, (n) => {
-      if (!n.motion) return;
-      if (!roots.has(n.id)) {
-        problem ??= "motion: timeline solo en frame raíz sin nota";
-        return;
-      }
-      const local = new Map<string, JavNode>();
-      walk([n], (c) => {
-        local.set(c.id, c);
-      });
-      for (const t of n.motion.tracks) {
-        problem ??= motionPropertyProblem(n, t.nodeId, t.property);
-        if (!local.has(t.nodeId)) {
-          const unchanged = old
-            .get(n.id)
-            ?.tracks.some((o) => JSON.stringify(o) === JSON.stringify(t));
-          if (all.has(t.nodeId) || (before && !unchanged))
-            problem ??= `motion: destino ${t.nodeId} fuera del subárbol`;
-        }
-      }
+  for (const n of animated) {
+    if (!roots.has(n.id)) {
+      problem ??= "motion: timeline solo en frame raíz sin nota";
+      continue;
+    }
+    const local = new Map<string, JavNode>();
+    walk([n], (c) => {
+      local.set(c.id, c);
     });
+    for (const t of n.motion!.tracks) {
+      problem ??= motionPropertyProblem(n, t.nodeId, t.property);
+      if (!local.has(t.nodeId)) {
+        const unchanged = old
+          .get(n.id)
+          ?.tracks.some((o) => JSON.stringify(o) === JSON.stringify(t));
+        if (all.has(t.nodeId) || (before && !unchanged))
+          problem ??= `motion: destino ${t.nodeId} fuera del subárbol`;
+      }
+    }
+  }
   return problem;
 }
 export function remapMotion(

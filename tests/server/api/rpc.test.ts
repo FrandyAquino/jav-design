@@ -930,3 +930,118 @@ test("juez: «Tú», otro agente o sin readOnlyOf → todo como antes", async ()
   assert.equal((await store.get(docId)).pages[0]!.children[0]!.height, 50);
   assert.deepEqual(await rpc.undo({ agent: JUDGE }), { undone: true });
 });
+
+test('equal-value batch acknowledges without history, activity or a new document', async () => {
+  await rpc.batch({ ops: [{ op: 'insert', node: frame('same') }] });
+  const before = await store.get(store.active);
+  const activity = store.activity.length;
+  let changes = 0;
+  let commits = 0;
+  store.on('change', () => changes++);
+  store.on('committed', () => commits++);
+  const result = await rpc.batch({ ops: [{ op: 'update', id: 'same', props: { width: 100 } }] });
+  assert.equal(await store.get(store.active), before);
+  assert.equal(store.activity.length, activity);
+  assert.equal(changes, 1);
+  assert.equal(commits, 0);
+  assert.deepEqual(at(result, 'changed'), ['same']);
+  assert.equal(store.undo(store.active, 'Tú'), true);
+  assert.equal((await store.get(store.active)).pages[0].children.length, 0);
+  // A no-op must not discard the redo entry.
+  const page = store.activePage();
+  await rpc.batch({ ops: [{ op: 'renamePage', page, name: (await store.get(store.active)).pages[0].name }] });
+  assert.equal(store.redo(store.active, 'Tú'), true);
+  assert.equal((await store.get(store.active)).pages[0].children[0].id, 'same');
+});
+
+test('equal-value batch still rejects stale result guards and invalid input', async () => {
+  const { BATCH_RESULT_GUARD } = await import('../../../src/server/api/batchGuard.ts');
+  await rpc.batch({ ops: [{ op: 'insert', node: frame('same') }] });
+  await assert.rejects(rpc.batch({ ops: [{ op: 'update', id: 'same', props: { width: 100 } }],
+    [BATCH_RESULT_GUARD]: async (before: import("../../../src/core/model/types.ts").JavDocument) => {
+      await store.commit(store.active, { ...before, name: 'Concurrent' }, { agent: 'Other', summary: 'Concurrent', nodeIds: [] });
+    },
+  }), /documento cambió/);
+  assert.equal((await store.get(store.active)).name, 'Concurrent');
+  await assert.rejects(rpc.batch({ ops: [{ op: 'update', id: 'missing', props: {} }] }), /no existe/);
+});
+
+test('variable-only equal batch acknowledges but changed variables commit', async () => {
+  await rpc.batch({ ops: [], variables: { test: { type: 'number', value: 10 } } });
+  const before = await store.get(store.active);
+  await rpc.batch({ ops: [], variables: { test: { type: 'number', value: 10 } } });
+  assert.equal(await store.get(store.active), before);
+  await rpc.batch({ ops: [], variables: { test: { type: 'number', value: 11 } } });
+  assert.equal((await store.get(store.active)).variables.test.value, 11);
+});
+
+test('no-op publication has an empty delta and the next real delta keeps revision alignment', async () => {
+  const { EditorHub } = await import('../../../src/server/editor/hub.ts');
+  const { applyDocumentDelta } = await import('../../../src/core/operations/documentDelta.ts');
+  type Delta = import('../../../src/core/operations/documentDelta.ts').DocumentDelta;
+  type Socket = import('ws').WebSocket;
+  await rpc.batch({ ops: [{ op: 'insert', node: frame('same') }] });
+  const hub = new EditorHub(store);
+  const sent: { type: string; revision: number; baseRevision: number; delta: Delta }[] = [];
+  const ws = { OPEN: 1, readyState: 1, bufferedAmount: 0, send: (s: string) => sent.push(JSON.parse(s)) } as unknown as Socket;
+  hub.add(ws);
+  hub.subscribe(ws, 1);
+  try {
+    await hub.sendDoc(ws);
+    const base = await store.get(store.active);
+    const reply = await rpc.batch({ ops: [{ op: 'update', id: 'same', props: { width: 100 } }] });
+    assert.equal(at(reply, 'unchanged'), true);
+    assert.deepEqual(at(reply, 'effectiveChanged'), []);
+    await hub.sendDoc();
+    const ack = sent.at(-1)!;
+    assert.equal(ack.type, 'doc:delta');
+    assert.equal(ack.baseRevision, sent[0].revision);
+    assert.ok(ack.revision > ack.baseRevision);
+    assert.deepEqual(ack.delta, { root: [], nodes: [], removed: [] });
+    const acknowledged = applyDocumentDelta(base, ack.delta);
+    await rpc.batch({ ops: [{ op: 'update', id: 'same', props: { width: 120 } }] });
+    await hub.sendDoc();
+    const edit = sent.at(-1)!;
+    assert.equal(edit.baseRevision, ack.revision);
+    assert.equal(applyDocumentDelta(acknowledged, edit.delta).pages[0].children[0].width, 120);
+  } finally { hub.remove(ws); }
+});
+
+test('replacement diagnostics and activity exclude unchanged descendants', async () => {
+  await rpc.batch({ ops: [{ op: 'insert', node: frame('root', { children: [frame('a'), frame('b')] }) }] });
+  const result = await rpc.batch({ ops: [{ op: 'replace', id: 'root', node: frame('root', { children: [frame('a', { width: 120 }), frame('b')] }) }] });
+  assert.deepEqual(new Set(at(result, 'changed') as string[]), new Set(['root', 'a', 'b']));
+  assert.deepEqual(at(result, 'effectiveChanged'), ['a']);
+  assert.deepEqual(store.activity.at(-1)!.nodeIds, ['a']);
+});
+
+test('move plus update preserves moved IDs in activity even with unchanged node fields', async () => {
+  await rpc.batch({ ops: [
+    { op: 'insert', node: frame('a') },
+    { op: 'insert', node: frame('b') },
+    { op: 'insert', node: frame('c') },
+  ] });
+  const result = await rpc.batch({ ops: [
+    { op: 'move', id: 'a', index: 2 },
+    { op: 'update', id: 'b', props: { width: 120 } },
+  ] });
+  assert.deepEqual(at(result, 'changed'), ['a', 'b']);
+  assert.equal(at(result, 'effectiveChanged'), undefined);
+  assert.deepEqual(store.activity.at(-1)!.nodeIds, ['a', 'b']);
+});
+
+test('two root moves preserve both moved IDs in activity', async () => {
+  await rpc.batch({ ops: [
+    { op: 'insert', node: frame('a') },
+    { op: 'insert', node: frame('b') },
+    { op: 'insert', node: frame('c') },
+  ] });
+  const result = await rpc.batch({ ops: [
+    { op: 'move', id: 'a', index: 2 },
+    { op: 'move', id: 'b', index: 2 },
+  ] });
+  assert.deepEqual(at(result, 'changed'), ['a', 'b']);
+  assert.equal(at(result, 'effectiveChanged'), undefined);
+  assert.deepEqual(store.activity.at(-1)!.nodeIds, ['a', 'b']);
+  assert.deepEqual((await store.get(store.active)).pages[0].children.map(node => node.id), ['c', 'a', 'b']);
+});

@@ -1,3 +1,5 @@
+import './subtreeContainment.css';
+import { useTeams } from '../../state/teams.ts';
 import { useDrawing } from "../../state/drawing.ts";
 import { useResponsive } from "../../state/responsive.ts";
 import { resolveResponsiveTree } from "../../../core/model/responsive.ts";
@@ -33,6 +35,7 @@ import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
 const DocumentOverview = lazy(() => import("../overview/DocumentOverview.tsx"));
 const DrawingOverlay = lazy(() => import("../drawing/DrawingOverlay.tsx"));
+const TeamPresenceOverlay = lazy(() => import("../teams/TeamPresenceOverlay.tsx"));
 const HumanOverlay = lazy(() => import("../collaboration/HumanOverlay.tsx"));
 const DevOverlay = lazy(() => import('../handoff/DevOverlay.tsx'));
 const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").then(m => ({ default: m.CommentsOverlay })));
@@ -42,6 +45,8 @@ const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").the
  * `canvasPointerDown/Move/Up.ts` sobre un `CanvasCtl` (refs y setters de aquí); este componente solo conecta.
  */
 export function Canvas() {
+  const teamPresence = useTeams(s => s.presence.length > 0);
+  const framePresence = useEditor(s => Object.values(s.presence).some(p => !!p.frameId));
   const drawing = useDrawing(s => Boolean(s.mode || s.draft));
   const responsivePreview = useResponsive(s=>s.preview);
   const responsiveDocId = useEditor(s=>s.docId);
@@ -49,6 +54,12 @@ export function Canvas() {
   const pageId = useEditor((s) => s.pageId);
   const roots = useEditor((s) => pageRoots(s.doc, s.pageId));
   const responsiveActive = responsivePreview?.docId===responsiveDocId && roots.some(n=>n.id===responsivePreview.rootId&&n.responsive?.enabled);
+  // La cámara no cambia el árbol responsive: conservar sus nodos permite que NodeView omita repintados.
+  const responsiveRoot = useMemo(() => {
+    if (!doc || responsivePreview?.docId !== responsiveDocId) return null;
+    const root = roots.find(n => n.id === responsivePreview.rootId && n.responsive?.enabled);
+    return root ? resolveResponsiveTree(doc, root, responsivePreview.width) : null;
+  }, [doc, roots, responsiveDocId, responsivePreview]);
   const camera = useEditor((s) => s.camera);
   const tool = useEditor((s) => s.tool);
   const dev = useEditor(s => s.tab === 'dev');
@@ -140,13 +151,14 @@ export function Canvas() {
         // `--jav-zoom`: el trazo invisible del hit-test de los vectores mide 8 px de pantalla a cualquier zoom (D12).
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0", ["--jav-zoom" as string]: camera.zoom }}
       >
-        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsivePreview?.docId===responsiveDocId && responsivePreview.rootId===n.id && doc && n.responsive?.enabled ? resolveResponsiveTree(doc,n,responsivePreview.width) : n} parentLayout="root" codeSurface /> : null))}
+        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsiveRoot?.id === n.id ? responsiveRoot : n} parentLayout="root" codeSurface /> : null))}
       </div>
       {/* Ayudas encima del contenido y debajo de la selección: columnas y rejilla de píxeles. */}
       <div className="pointer-events-none absolute inset-0">
         <ColumnGrids viewportRef={viewportRef} />
         <PixelGrid camera={camera} />
       </div>
+      {(teamPresence || framePresence) && <Suspense fallback={null}><TeamPresenceOverlay viewportRef={viewportRef} /></Suspense>}
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} scaling={scaling} />
       {!!doc?.comments?.length && <Suspense fallback={null}><CommentsOverlay onOpen={() => { void import("../creative/launcher.tsx").then(m => m.openCreativeTools()); }} /></Suspense>}
       <div className="pointer-events-none absolute inset-0">

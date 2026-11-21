@@ -1,3 +1,4 @@
+import type { RenderResources } from "./resources.ts";
 /**
  * Geometría CSS de rellenos, bordes y efectos (spec 012, D3–D6). Una sola implementación para el canvas, el
  * HTML y el TSX exportados: el color se formatea con `fmt` (el canvas y el HTML resuelven `$variable` con los
@@ -5,7 +6,7 @@
  */
 import { blendOf, px } from "./cssPrimitives.ts";
 import { isCssGradient, MAX_BLUR, paintsOf, shadowsOf, stopsOf, strokesOf } from "../model/paints.ts";
-import type { GradientPaint, ImageCrop, JavDocument, JavNode, Paint, PaintProps, Shadow, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
+import type { GradientPaint, ImageCrop, JavNode, Paint, PaintProps, Shadow, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
 import { isSafeSrc } from "../model/safe.ts";
 import { cropBackground, isValidCrop } from "../model/crop.ts";
 import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
@@ -31,7 +32,7 @@ const visible = (p: { visible?: boolean }) => p.visible !== false;
 const opacityOf = (p: { opacity?: number }) => clamp(finite(p.opacity, 1), 0, 1);
 
 /** Como `safeSrc` de style.ts (no se importa: style.ts importa este módulo). */
-function safeSrc(doc: JavDocument, value: string, modes?: ThemeModes): string | undefined {
+function safeSrc(doc: RenderResources, value: string, modes?: ThemeModes): string | undefined {
   const v = resolveValue(doc, value, modes);
   return typeof v === "string" && v && isSafeSrc(v) && !v.startsWith("$") ? v : undefined;
 }
@@ -131,7 +132,7 @@ interface Layer {
  * < 1, `layers` (de abajo arriba) para pintar con `div` y `isolate`. En un nodo image su `src` va arriba de todo.
  * Texto e icono no tienen relleno. `modes` son los del propio nodo (con su `theme` ya aplicado).
  */
-export function fillCss(doc: JavDocument, node: JavNode, modes: ThemeModes | undefined, fmt: ColorFormat): FillCss {
+export function fillCss(doc: RenderResources, node: JavNode, modes: ThemeModes | undefined, fmt: ColorFormat): FillCss {
   if (node.type === "text" || node.type === "icon") return {};
   const fill = paintProps(node).fill;
   const srcOk = (s: string) => safeSrc(doc, s, modes);
@@ -165,7 +166,7 @@ export function fillCss(doc: JavDocument, node: JavNode, modes: ThemeModes | und
 }
 
 /** Muestra de una pintura en el Inspector (valor de `background`), con los colores resueltos en `modes`. */
-export function paintPreviewCss(doc: JavDocument, paint: Paint, modes?: ThemeModes): string {
+export function paintPreviewCss(doc: RenderResources, paint: Paint, modes?: ThemeModes): string {
   const fmt: ColorFormat = (v) => resolveColor(doc, v, modes) ?? MISSING_COLOR;
   return paintLayerCss({ ...paint, visible: true }, fmt, (s) => safeSrc(doc, s, modes)) ?? "transparent";
 }
@@ -217,7 +218,7 @@ function shadowCss(sh: Shadow, fmt: ColorFormat): string {
  * Lista de `box-shadow` (D4 + D5): los bordes continuos visibles (en su orden) y luego las sombras visibles.
  * Un borde con ancho ≤ 0 o no finito se omite. El texto no pinta bordes.
  */
-export function boxShadows(doc: JavDocument, node: JavNode, modes: ThemeModes | undefined, fmt: ColorFormat): string[] {
+export function boxShadows(doc: RenderResources, node: JavNode, modes: ThemeModes | undefined, fmt: ColorFormat): string[] {
   const out: string[] = [];
   if (node.type !== "text") {
     for (const stroke of strokesOf(paintProps(node).stroke)) {
@@ -234,7 +235,7 @@ export function boxShadows(doc: JavDocument, node: JavNode, modes: ThemeModes | 
 }
 
 /** Borde discontinuo o punteado (D4): `outline` con su desplazamiento según la posición. `null` si no hay. */
-export function outlineCss(doc: JavDocument, node: JavNode, modes: ThemeModes | undefined, fmt: ColorFormat): Css | null {
+export function outlineCss(doc: RenderResources, node: JavNode, modes: ThemeModes | undefined, fmt: ColorFormat): Css | null {
   if (node.type === "text") return null;
   const stroke = strokesOf(paintProps(node).stroke).find((s) => visible(s) && isDashed(s) && typeof s.color === "string");
   if (!stroke) return null;
@@ -245,13 +246,13 @@ export function outlineCss(doc: JavDocument, node: JavNode, modes: ThemeModes | 
 }
 
 /** Desenfoque en px ajustado a 0–250; 0 si no hay. */
-export function blurPx(doc: JavDocument, value: unknown, modes?: ThemeModes): number {
+export function blurPx(doc: RenderResources, value: unknown, modes?: ThemeModes): number {
   if (value === undefined || value === null) return 0;
   return round(clamp(resolveNumber(doc, value, 0, modes), 0, MAX_BLUR));
 }
 
 /** Desenfoque de capa, de fondo y fusión del nodo (D5). */
-export function effectCss(doc: JavDocument, node: JavNode, modes?: ThemeModes): Css {
+export function effectCss(doc: RenderResources, node: JavNode, modes?: ThemeModes): Css {
   const css: Css = {};
   const blur = blurPx(doc, node.blur, modes);
   if (blur > 0) css.filter = `blur(${blur}px)`;

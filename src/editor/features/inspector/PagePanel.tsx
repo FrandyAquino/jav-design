@@ -1,9 +1,10 @@
 import { Download, FileCode2, Image as ImageIcon, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { walk } from "../../../core/model/tree.ts";
 import type { JavPage } from "../../../core/model/types.ts";
 import { toHex } from "../../lib/color.ts";
 import { activePage } from "../../lib/doc.ts";
+import { renderResourcesOf } from "../../lib/renderResources.ts";
 import { colorVariableName, mergeSwatches, pageColors, pageFonts, replaceColorOps, type PageSwatch } from "../../lib/pageStyles.ts";
 import { sendOps, showError } from "../../services/net.ts";
 import { clearPageGuides } from "../../state/canvasAidsActions.ts";
@@ -26,8 +27,8 @@ const selectIds = (ids: string[]) => useEditor.getState().setSelection([...new S
  * Pestaña Diseño sin selección: lo que vale para toda la página activa (como Figma con nada seleccionado).
  * Nombre, lienzo (fondo, cuadrícula, imanes), colores y tipografía en uso, y exportación de la página.
  */
-export function PagePanel() {
-  const doc = useEditor((s) => s.doc)!;
+export const PagePanel = memo(function PagePanel() {
+  const docName = useEditor((s) => s.doc?.name ?? '');
   const page = useEditor((s) => activePage(s) ?? s.doc?.pages[0]);
   if (!page) return null;
   return (
@@ -36,23 +37,25 @@ export function PagePanel() {
       <CanvasSection page={page} />
       <ColorsSection page={page} />
       <TypeSection page={page} />
-      <ExportSection page={page} docName={doc.name} />
+      <ExportSection page={page} docName={docName} />
     </div>
   );
-}
+});
 
 function PageSection({ page }: { page: JavPage }) {
-  const doc = useEditor((s) => s.doc)!;
+  const children = page.children;
   const counts = useMemo(() => {
     let layers = 0;
     let components = 0;
-    walk(page.children, (n) => {
+    walk(children, (n) => {
       layers++;
       if (n.reusable) components++;
     });
-    return { frames: page.children.length, layers, components };
-  }, [page]);
+    return { frames: children.length, layers, components };
+  }, [children]);
   const rename = (value: string) => {
+    const doc = useEditor.getState().doc;
+    if (!doc) return;
     const next = value.trim();
     if (next === page.name) return;
     const err = uiNameError(next, doc, page.id);
@@ -98,9 +101,10 @@ function CanvasSection({ page }: { page: JavPage }) {
 }
 
 function ColorsSection({ page }: { page: JavPage }) {
-  const doc = useEditor((s) => s.doc)!;
+  const resources = useEditor((s) => renderResourcesOf(s.doc));
+  const children = page.children;
   // toHex pinta en un canvas: una vez por color y por cambio de página, no en cada render de fila.
-  const colors = useMemo(() => mergeSwatches(pageColors(doc, page), toHex), [doc, page]);
+  const colors = useMemo(() => mergeSwatches(pageColors(resources, { children }), toHex), [resources, children]);
   const [all, setAll] = useState(false);
   const shown = all ? colors : colors.slice(0, PREVIEW);
   const loose = colors.filter((c) => !c.variable).length;
@@ -131,14 +135,14 @@ function ColorsSection({ page }: { page: JavPage }) {
   );
 }
 
-function ColorRow({ color }: { color: PageSwatch }) {
-  const doc = useEditor((s) => s.doc)!;
+const ColorRow = memo(function ColorRow({ color }: { color: PageSwatch }) {
   const hex = color.hex;
   const label = color.variable ?? hex ?? color.value;
   const ids = color.uses.map((u) => u.id);
   const layers = new Set(ids).size;
   const createVariable = () => {
-    if (!hex) return;
+    const doc = useEditor.getState().doc;
+    if (!hex || !doc) return;
     const name = colorVariableName(doc, hex);
     // Variable y usos en el mismo lote: un solo paso de deshacer y nada huérfano si falla.
     sendOps(replaceColorOps(doc, color, name), "Crear variable de color", { [name]: { type: "color", value: hex } });
@@ -163,11 +167,12 @@ function ColorRow({ color }: { color: PageSwatch }) {
       )}
     </li>
   );
-}
+});
 
 function TypeSection({ page }: { page: JavPage }) {
-  const doc = useEditor((s) => s.doc)!;
-  const fonts = useMemo(() => pageFonts(doc, page), [doc, page]);
+  const resources = useEditor((s) => renderResourcesOf(s.doc));
+  const children = page.children;
+  const fonts = useMemo(() => pageFonts(resources, { children }), [resources, children]);
   const [all, setAll] = useState(false);
   const shown = all ? fonts : fonts.slice(0, PREVIEW);
   return (

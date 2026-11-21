@@ -1,0 +1,360 @@
+{
+  "node": "v24.22.2",
+  "renderInstrumentation": false,
+  "profiling": false,
+  "protocol": "single version",
+  "repetitions": 5,
+  "reports": [
+    {
+      "label": "run",
+      "dist": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+      "runtime": {
+        "kind": "electron",
+        "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+        "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+        "packaged": true,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "binaryArchitectures": [
+          "arm64"
+        ],
+        "viewport": {
+          "width": 1440,
+          "height": 865,
+          "devicePixelRatio": 2
+        },
+        "processIds": {
+          "app": 42492,
+          "server": 42859
+        }
+      },
+      "kind": "mixed",
+      "count": 14771,
+      "expectedNodes": 14486,
+      "loadMs": 281.7000000476837,
+      "fontPolicy": "Roboto; servidor offline, fallback del navegador",
+      "initialRenders": null,
+      "workloads": [
+        {
+          "scenario": "local",
+          "samples": [
+            {
+              "wallMs": 202.5176250000004,
+              "taskMs": 86.53500000000003,
+              "layoutMs": 0.5940000000000007,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 89.41275000000041,
+              "taskMs": 28.712000000000014,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 90.93212500000027,
+              "taskMs": 25.630999999999958,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 90.53233400000045,
+              "taskMs": 24.476999999999972,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 82.58704200000011,
+              "taskMs": 25.028999999999968,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            }
+          ],
+          "taskMs": {
+            "median": 25.630999999999958,
+            "min": 24.476999999999972,
+            "max": 86.53500000000003,
+            "n": 5
+          },
+          "renders": null,
+          "wallMs": {
+            "median": 90.53233400000045,
+            "min": 82.58704200000011,
+            "max": 202.5176250000004,
+            "n": 5
+          }
+        },
+        {
+          "scenario": "root",
+          "samples": [
+            {
+              "wallMs": 82.92945799999961,
+              "taskMs": 47.857999999999954,
+              "layoutMs": 0.3109999999999988,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 80.77125000000069,
+              "taskMs": 34.09200000000001,
+              "layoutMs": 0.1280000000000031,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 84.36966699999994,
+              "taskMs": 31.62699999999996,
+              "layoutMs": 0.10999999999999899,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 82.41975000000002,
+              "taskMs": 31.815000000000037,
+              "layoutMs": 0.1010000000000004,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 82.421292,
+              "taskMs": 30.649000000000036,
+              "layoutMs": 0.10999999999999899,
+              "renders": 0,
+              "commits": 0
+            }
+          ],
+          "taskMs": {
+            "median": 31.815000000000037,
+            "min": 30.649000000000036,
+            "max": 47.857999999999954,
+            "n": 5
+          },
+          "renders": null,
+          "wallMs": {
+            "median": 82.421292,
+            "min": 80.77125000000069,
+            "max": 84.36966699999994,
+            "n": 5
+          }
+        },
+        {
+          "scenario": "foreign",
+          "samples": [
+            {
+              "wallMs": 90.35854100000051,
+              "taskMs": 13.646999999999965,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 83.12062499999956,
+              "taskMs": 13.916999999999957,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 83.19691599999987,
+              "taskMs": 13.800000000000034,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 90.95474999999988,
+              "taskMs": 13.14800000000005,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 90.96654200000012,
+              "taskMs": 14.539999999999997,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            }
+          ],
+          "taskMs": {
+            "median": 13.800000000000034,
+            "min": 13.14800000000005,
+            "max": 14.539999999999997,
+            "n": 5
+          },
+          "renders": null,
+          "wallMs": {
+            "median": 90.35854100000051,
+            "min": 83.12062499999956,
+            "max": 90.96654200000012,
+            "n": 5
+          }
+        },
+        {
+          "scenario": "component",
+          "samples": [
+            {
+              "wallMs": 82.08137499999975,
+              "taskMs": 23.096000000000004,
+              "layoutMs": 0.5119999999999986,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 83.03212499999972,
+              "taskMs": 17.264000000000056,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 83.03012500000023,
+              "taskMs": 17.025999999999986,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 91.1919170000001,
+              "taskMs": 18.18900000000001,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 90.49612499999967,
+              "taskMs": 17.079999999999984,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            }
+          ],
+          "taskMs": {
+            "median": 17.264000000000056,
+            "min": 17.025999999999986,
+            "max": 23.096000000000004,
+            "n": 5
+          },
+          "renders": null,
+          "wallMs": {
+            "median": 83.03212499999972,
+            "min": 82.08137499999975,
+            "max": 91.1919170000001,
+            "n": 5
+          }
+        },
+        {
+          "scenario": "variables",
+          "samples": [
+            {
+              "wallMs": 141.141208,
+              "taskMs": 104.9969999999999,
+              "layoutMs": 0.4920000000000029,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 176.76949999999943,
+              "taskMs": 150.12599999999998,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 155.52537499999926,
+              "taskMs": 119.67599999999989,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 149.2624169999999,
+              "taskMs": 116.21799999999993,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 166.0961670000006,
+              "taskMs": 119.42399999999998,
+              "layoutMs": 0,
+              "renders": 0,
+              "commits": 0
+            }
+          ],
+          "taskMs": {
+            "median": 119.42399999999998,
+            "min": 104.9969999999999,
+            "max": 150.12599999999998,
+            "n": 5
+          },
+          "renders": null,
+          "wallMs": {
+            "median": 155.52537499999926,
+            "min": 141.141208,
+            "max": 176.76949999999943,
+            "n": 5
+          }
+        },
+        {
+          "scenario": "theme",
+          "samples": [
+            {
+              "wallMs": 157.50366699999995,
+              "taskMs": 117.7680000000001,
+              "layoutMs": 2.359,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 149.06641599999966,
+              "taskMs": 113.97400000000002,
+              "layoutMs": 2.1039999999999983,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 159.34595799999988,
+              "taskMs": 119.45699999999992,
+              "layoutMs": 2.173999999999999,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 156.04912499999955,
+              "taskMs": 111.99999999999987,
+              "layoutMs": 1.9699999999999995,
+              "renders": 0,
+              "commits": 0
+            },
+            {
+              "wallMs": 141.109958,
+              "taskMs": 108.09099999999994,
+              "layoutMs": 2.0389999999999993,
+              "renders": 0,
+              "commits": 0
+            }
+          ],
+          "taskMs": {
+            "median": 113.97400000000002,
+            "min": 108.09099999999994,
+            "max": 119.45699999999992,
+            "n": 5
+          },
+          "renders": null,
+          "wallMs": {
+            "median": 156.04912499999955,
+            "min": 141.109958,
+            "max": 159.34595799999988,
+            "n": 5
+          }
+        }
+      ]
+    }
+  ]
+}

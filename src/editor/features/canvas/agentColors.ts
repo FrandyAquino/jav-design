@@ -77,3 +77,21 @@ export function groupZones(threads: Record<string, ChatThread>, docId: string): 
   // Orden estable (por color) para que la lista no cambie al reordenarse los hilos.
   return out.sort((a, b) => a.color.localeCompare(b.color) || a.threadId.localeCompare(b.threadId));
 }
+
+/** El texto que llega al chat no cambia las zonas: conservar su identidad evita remontar medidas y fijaciones. */
+export function createGroupZonesSelector() {
+  let previousThreads: Record<string, ChatThread> | undefined;
+  let previousDocId: string | undefined;
+  let zones: GroupZone[] = [];
+  return ({ threads, docId }: { threads: Record<string, ChatThread>; docId: string }): GroupZone[] => {
+    if (threads === previousThreads && docId === previousDocId) return zones;
+    previousThreads = threads;
+    previousDocId = docId;
+    const next = groupZones(threads, docId);
+    if (next.length !== zones.length || next.some((zone, i) => {
+      const old = zones[i]!;
+      return zone.zoneId !== old.zoneId || zone.threadId !== old.threadId || zone.agent !== old.agent || zone.color !== old.color;
+    })) zones = next;
+    return zones;
+  };
+}

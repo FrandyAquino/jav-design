@@ -1,0 +1,289 @@
+{
+  "ok": true,
+  "failures": [],
+  "initial": {
+    "raw": 2191798,
+    "gzip": 653258,
+    "chunks": [
+      "assets/canvasIcons-BRre8eiU.js",
+      "assets/check-DP02dfPI.js",
+      "assets/codeSession-uOb5dZfA.js",
+      "assets/createLucideIcon-CGSCXUn7.js",
+      "assets/doc-C4UZuVfc.js",
+      "assets/iconRefs-D2V8h-yz.js",
+      "assets/iconSets-C0QPtWui.js",
+      "assets/imageInfo-_2N60kLo.js",
+      "assets/index-D9ukAVUv.js",
+      "assets/jsx-runtime-LKYXHABd.js",
+      "assets/layout-BSD8lyIf.js",
+      "assets/overflow-OzIbXlLy.js",
+      "assets/preload-helper-BLdHbfdN.js",
+      "assets/react-DlmbjZJV.js",
+      "assets/react-dom-1flDk5uq.js",
+      "assets/responsive-BHPd1aoK.js",
+      "assets/rolldown-runtime-XKyaHtl9.js",
+      "assets/shapes-Czs2R80j.js",
+      "assets/slides-CXj0cF5x.js",
+      "assets/store-DmLDgfj3.js",
+      "assets/style-D28P928b.js",
+      "assets/text-D0mSssRB.js",
+      "assets/theme-Dc1NVutf.js",
+      "assets/tooltipModel-DijyJaC3.js",
+      "assets/transform-l_8iqkWw.js"
+    ]
+  },
+  "entry": {
+    "raw": 1833796,
+    "gzip": 529445
+  },
+  "lucideIconModules": 119,
+  "iconsetModulesInInitial": [
+    "/Users/frandyaquino/jav-design/src/core/render/iconsets/index.gen.ts"
+  ],
+  "forbiddenModules": [],
+  "shards": [
+    {
+      "id": "lucide.00.gen.ts",
+      "bytes": 46787
+    },
+    {
+      "id": "lucide.01.gen.ts",
+      "bytes": 46764
+    },
+    {
+      "id": "lucide.02.gen.ts",
+      "bytes": 46917
+    },
+    {
+      "id": "lucide.03.gen.ts",
+      "bytes": 46780
+    },
+    {
+      "id": "lucide.04.gen.ts",
+      "bytes": 46906
+    },
+    {
+      "id": "lucide.05.gen.ts",
+      "bytes": 46832
+    },
+    {
+      "id": "lucide.06.gen.ts",
+      "bytes": 20809
+    },
+    {
+      "id": "material.00.gen.ts",
+      "bytes": 48006
+    },
+    {
+      "id": "material.01.gen.ts",
+      "bytes": 47634
+    },
+    {
+      "id": "material.02.gen.ts",
+      "bytes": 47801
+    },
+    {
+      "id": "material.03.gen.ts",
+      "bytes": 47736
+    },
+    {
+      "id": "material.04.gen.ts",
+      "bytes": 47637
+    },
+    {
+      "id": "material.05.gen.ts",
+      "bytes": 47742
+    },
+    {
+      "id": "material.06.gen.ts",
+      "bytes": 48033
+    },
+    {
+      "id": "material.07.gen.ts",
+      "bytes": 47939
+    },
+    {
+      "id": "material.08.gen.ts",
+      "bytes": 48053
+    },
+    {
+      "id": "material.09.gen.ts",
+      "bytes": 47565
+    },
+    {
+      "id": "material.10.gen.ts",
+      "bytes": 47749
+    },
+    {
+      "id": "material.11.gen.ts",
+      "bytes": 48009
+    },
+    {
+      "id": "material.12.gen.ts",
+      "bytes": 48045
+    },
+    {
+      "id": "material.13.gen.ts",
+      "bytes": 47560
+    },
+    {
+      "id": "material.14.gen.ts",
+      "bytes": 47871
+    },
+    {
+      "id": "material.15.gen.ts",
+      "bytes": 47938
+    },
+    {
+      "id": "material.16.gen.ts",
+      "bytes": 47656
+    },
+    {
+      "id": "material.17.gen.ts",
+      "bytes": 47704
+    },
+    {
+      "id": "material.18.gen.ts",
+      "bytes": 47572
+    },
+    {
+      "id": "material.19.gen.ts",
+      "bytes": 47962
+    },
+    {
+      "id": "material.20.gen.ts",
+      "bytes": 48079
+    },
+    {
+      "id": "material.21.gen.ts",
+      "bytes": 47554
+    },
+    {
+      "id": "material.22.gen.ts",
+      "bytes": 47812
+    },
+    {
+      "id": "material.23.gen.ts",
+      "bytes": 48092
+    },
+    {
+      "id": "material.24.gen.ts",
+      "bytes": 47760
+    },
+    {
+      "id": "material.25.gen.ts",
+      "bytes": 47479
+    },
+    {
+      "id": "material.26.gen.ts",
+      "bytes": 48020
+    },
+    {
+      "id": "material.27.gen.ts",
+      "bytes": 47667
+    },
+    {
+      "id": "material.28.gen.ts",
+      "bytes": 47531
+    },
+    {
+      "id": "material.29.gen.ts",
+      "bytes": 47953
+    },
+    {
+      "id": "material.30.gen.ts",
+      "bytes": 47686
+    },
+    {
+      "id": "material.31.gen.ts",
+      "bytes": 47771
+    },
+    {
+      "id": "material.32.gen.ts",
+      "bytes": 46230
+    },
+    {
+      "id": "material.33.gen.ts",
+      "bytes": 47868
+    },
+    {
+      "id": "material.34.gen.ts",
+      "bytes": 47875
+    },
+    {
+      "id": "material.35.gen.ts",
+      "bytes": 41023
+    },
+    {
+      "id": "phosphor.00.gen.ts",
+      "bytes": 47459
+    },
+    {
+      "id": "phosphor.01.gen.ts",
+      "bytes": 47608
+    },
+    {
+      "id": "phosphor.02.gen.ts",
+      "bytes": 47750
+    },
+    {
+      "id": "phosphor.03.gen.ts",
+      "bytes": 47680
+    },
+    {
+      "id": "phosphor.04.gen.ts",
+      "bytes": 47861
+    },
+    {
+      "id": "phosphor.05.gen.ts",
+      "bytes": 47475
+    },
+    {
+      "id": "phosphor.06.gen.ts",
+      "bytes": 47306
+    },
+    {
+      "id": "phosphor.07.gen.ts",
+      "bytes": 47901
+    },
+    {
+      "id": "phosphor.08.gen.ts",
+      "bytes": 47532
+    },
+    {
+      "id": "phosphor.09.gen.ts",
+      "bytes": 47569
+    },
+    {
+      "id": "phosphor.10.gen.ts",
+      "bytes": 47658
+    },
+    {
+      "id": "phosphor.11.gen.ts",
+      "bytes": 47866
+    },
+    {
+      "id": "phosphor.12.gen.ts",
+      "bytes": 47998
+    },
+    {
+      "id": "phosphor.13.gen.ts",
+      "bytes": 15365
+    }
+  ],
+  "names": [
+    {
+      "id": "material.names.gen.ts",
+      "bytes": 56331
+    },
+    {
+      "id": "phosphor.names.gen.ts",
+      "bytes": 20259
+    }
+  ],
+  "deferred": {
+    "lucide": 301795,
+    "material": 1768943,
+    "phosphor": 655287
+  }
+}

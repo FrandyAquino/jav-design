@@ -1,0 +1,18 @@
+{
+  "baseline": {
+    "app": "/Users/frandyaquino/jav-design/.context/performance-round2/reference/release/mac-arm64/Jav Design.app",
+    "hashes": {
+      "Contents/Resources/editor/index.html": "57ab92838aeae88224c3fa9b020f7b5482cbf470a6f7437c2d6d84bd3b5629d5",
+      "Contents/Resources/server/server.mjs": "7150119a8dc46e579561ed6a2045f47e40fcb8870f679e7a316c851a7c9a3860",
+      "Contents/Resources/app.asar": "a3e016b4a3a79673d9b6034e96f9bd01bff32c4fb592377a8dc6700fb2b79402"
+    }
+  },
+  "candidate": {
+    "app": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app",
+    "hashes": {
+      "Contents/Resources/editor/index.html": "4b19f2c00ce2695e3900985a14cc3d1c2893f87addaa17fa45a6aca1f6f72f2f",
+      "Contents/Resources/server/server.mjs": "d977f2fc574922697f05827fe5755cf754406f80e2e20c7b36e076c43728592e",
+      "Contents/Resources/app.asar": "954c4ab08fae3b37c8bc7e9b06277d0b015afc6ba1e67c22e4ed971261984fa7"
+    }
+  }
+}

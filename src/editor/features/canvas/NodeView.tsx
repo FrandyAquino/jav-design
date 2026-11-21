@@ -1,10 +1,13 @@
+import { canContainSubtree } from './subtreeContainment.ts';
+import type { RenderResources } from "../../../core/render/resources.ts";
+import { createNodeResourcesSelector } from "../../lib/renderResources.ts";
+import { createInstanceExpansionSelector } from "./instanceExpansion.ts";
 import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, type CSSProperties } from "react";
 import { useCodeSession } from "../../state/codeSession.ts";
-import { expandInstance } from "../../../core/render/resolve.ts";
 import { nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
 import { scrollAxisOf } from "../../../core/model/overflow.ts";
-import type { JavDocument, JavNode, ParentLayout, ThemeModes } from "../../../core/model/types.ts";
+import type { JavNode, ParentLayout, ThemeModes } from "../../../core/model/types.ts";
 import { isVector } from "../../../core/model/vector.ts";
 import { isSlotFrame } from "../../../core/model/slots.ts";
 import { slotIdOf } from "./slotOverlayModel.ts";
@@ -14,28 +17,31 @@ import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { IconGlyph } from "../../ui/IconGlyph.tsx";
 import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { useRenderDocumentState, useRenderNodeState } from "../../state/renderStore.ts";
 import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
 
 const DataNodeView = lazy(() => import("../data/DataNodeView.tsx"));
 const CodeLayerSurface = lazy(() => import("../codeLayers/CodeLayerSurface.tsx"));
 
 export const NodeView = memo(function CanvasNode({ node, parentLayout, instance, codeSurface }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean; codeSurface?: boolean }) {
-  const doc = useEditor((s) => s.doc)!;
-  const docId = useEditor(s => s.docId);
-  const activeCode = useCodeSession(s => !!codeSurface && s.session?.docId === docId && s.session.id === node.id);
-  const patch = useEditor((s) => s.patches[node.id]);
-  const editing = useEditor((s) => s.editingText === node.id);
+  const patch = useRenderNodeState(node.id, (s) => s.patches[node.id]);
+  const editing = useRenderNodeState(node.id, (s) => s.editingText === node.id);
   // Grupo de máscara (spec 023): su recorte sale del primer hijo, así que los cambios temporales de ese hijo
   // (arrastrar, redimensionar) tienen que llegar aquí para que el recorte siga a la máscara en vivo.
   const maskId = node.type === "group" && node.children?.[0]?.mask ? node.children[0].id : undefined;
-  const maskPatch = useEditor((s) => (maskId ? s.patches[maskId] : undefined));
+  const maskPatch = useRenderNodeState(maskId, (s) => (maskId ? s.patches[maskId] : undefined));
   const n = patch ? { ...node, ...patch } : node;
   // Solo para el estilo: el modelo del nodo y sus hijos no cambian.
   const styled = maskPatch && n.children ? { ...n, children: [{ ...n.children[0]!, ...maskPatch }, ...n.children.slice(1)] } : n;
+  const resources = useMemo(() => createNodeResourcesSelector(styled), [node, patch, maskPatch]);
+  const doc = useRenderDocumentState(s => resources(s.doc));
   const inherited = useInheritedModes();
   // Modos de este nodo y su subárbol: `applyTheme` devuelve el mismo objeto si `theme` no cambia nada.
   const theme = n.theme;
   const own = useMemo(() => applyTheme(doc, inherited, theme), [doc, inherited, theme]);
+  const childLayout = parentLayoutOf(n);
+  // Mover/redimensionar un frame no cambia los hijos: tampoco hace falta reconciliar sus miles de elementos.
+  const children = useMemo(() => n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={childLayout} />), [n.children, childLayout]);
 
   if (n.type === "table" || n.chart) return <Suspense fallback={null}><DataNodeView node={n} doc={doc} parentLayout={parentLayout} modes={inherited} /></Suspense>;
   if (n.type === "instance") return <InstanceView node={n} parentLayout={parentLayout} />;
@@ -53,6 +59,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
   const attrs = {
     "data-jav-id": n.id,
     "data-jav-type": n.type,
+    ...(canContainSubtree(n, parentLayout) ? { "data-jav-contain": "" } : {}),
     ...(instance ? { "data-jav-instance": "" } : {}),
     ...(n.reusable ? { "data-jav-component": "" } : {}),
     ...(scroll ? { "data-jav-scroll": scroll } : {}),
@@ -79,7 +86,6 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
   }
   if (n.type === "icon") return <IconView attrs={attrs} set={iconSetOf(n)} name={n.icon} />;
   if (isVector(n)) return <VectorView attrs={attrs} doc={doc} node={n} modes={inherited} />;
-  const children = n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={parentLayoutOf(n)} />);
   // Modo capas (spec 012 · D3): divs de pintura antes que los hijos, así quedan debajo. Sin `data-jav-id`
   // ni puntero: la selección, el hover y el hit-test no los ven. El nodo ya lleva `isolation: isolate`.
   const layers = nodeLayers(doc, n, parentLayout, inherited);
@@ -87,16 +93,24 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
     <div {...attrs}>
       {layers?.map((css, i) => <div key={i} aria-hidden="true" data-jav-paint="" style={css as CSSProperties} />)}
       {own === inherited ? children : <ThemeModesContext.Provider value={own}>{children}</ThemeModesContext.Provider>}
-      {activeCode && <Suspense fallback={null}><CodeLayerSurface /></Suspense>}
+      {codeSurface && <ActiveCodeSurface nodeId={n.id} />}
     </div>
   );
 });
 
+/** Solo las raíces del canvas pueden alojar código: sus descendientes no necesitan observar la sesión. */
+function ActiveCodeSurface({ nodeId }: { nodeId: string }) {
+  const docId = useRenderDocumentState(s => s.docId);
+  const active = useCodeSession(s => s.session?.docId === docId && s.session.id === nodeId);
+  return active ? <Suspense fallback={null}><CodeLayerSurface /></Suspense> : null;
+}
+
 function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: ParentLayout }) {
-  const doc = useEditor((s) => s.doc)!;
+  const resources = useMemo(() => createNodeResourcesSelector(node), [node]);
+  const doc = useRenderDocumentState(s => resources(s.doc));
   const inherited = useInheritedModes();
   // La raíz expandida ya trae el `theme` combinado (componente ⊕ instancia): NodeView lo aplica.
-  const expanded = useMemo(() => expandInstance(doc, node), [doc, node]);
+  const expanded = useRenderDocumentState(useMemo(() => createInstanceExpansionSelector(node), [node]));
   if (!expanded) {
     const style = nodeStyle(doc, { ...node, type: "rect", width: node.width ?? 120, height: node.height ?? 48 }, parentLayout, inherited);
     return (
@@ -177,7 +191,7 @@ const hitStroke = (width: number) => `max(${width}px, calc(8px / var(--jav-zoom,
  * recorta el hit-test del relleno en Chromium, y el `<svg>` solo capta en los trazos invisibles y en los remates.
  * Geometría y colores salen de `vectorRender` (core); aquí solo se pinta y se decide el puntero.
  */
-function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown>; doc: JavDocument; node: JavNode; modes: ThemeModes | undefined }) {
+function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown>; doc: RenderResources; node: JavNode; modes: ThemeModes | undefined }) {
   const textPathId = useId();
   const v = useMemo(() => vectorRender(doc, node, modes), [doc, node, modes]);
   if (!v) return <div {...attrs} />;

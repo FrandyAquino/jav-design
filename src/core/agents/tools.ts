@@ -24,6 +24,14 @@ interface ToolSpec {
 
 /** En el orden en que `toolsFor` las devuelve (por nivel y, dentro de cada uno, como aquí). */
 export const TOOLS = {
+  jav_team_launch: { tier: "spawn" },
+  jav_team_status: { tier: "spawn" },
+  jav_team_correct: { tier: "spawn" },
+  jav_team_stop: { tier: "spawn" },
+  jav_team_resume: { tier: "spawn" },
+  jav_team_revert: { tier: "spawn" },
+  jav_team_archive: { tier: "spawn" },
+  jav_team_message: { tier: "read" },
   jav_run_code: { tier: "design", grouped: false },
   jav_code_session: { tier: "design", grouped: false },
   jav_list_comments: { tier: "read" },

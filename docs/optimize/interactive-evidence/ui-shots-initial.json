@@ -1,0 +1,132 @@
+{
+  "width": 1600,
+  "height": 1000,
+  "states": [
+    {
+      "state": "theme-frame-dark",
+      "about": "Hecho cuando (spec 010): el frame pasa a Oscuro desde el Inspector y repinta su contenido; el hermano sigue en Claro",
+      "file": ".factory/shots/performance-round2/theme-frame-dark.png"
+    },
+    {
+      "state": "theme-instance-dark",
+      "about": "Instancia de Jav/Button dentro del frame oscuro: se pinta con jav.violet de Oscuro; la del frame claro, no",
+      "file": ".factory/shots/performance-round2/theme-instance-dark.png"
+    },
+    {
+      "state": "font-picker",
+      "about": "Selector de fuente abierto: búsqueda con foco, grupos, «Google Fonts · N», fila actual marcada; «Categoría» anidado se cierra con Esc sin cerrar el selector",
+      "file": ".factory/shots/performance-round2/font-picker.png"
+    },
+    {
+      "state": "font-offline",
+      "about": "«Lobster» sin conexión (fuera de la caché): línea de estado en el Inspector y nota en el selector",
+      "file": ".factory/shots/performance-round2/font-offline.png"
+    },
+    {
+      "state": "text-style",
+      "about": "Cursiva + Subrayado + MAYÚSCULAS desde el Inspector; luego Tachado apaga Subrayado",
+      "file": ".factory/shots/performance-round2/text-style.png"
+    },
+    {
+      "state": "text-sizing",
+      "about": "«Alto automático»: ancho numérico y sin alto, crece con un texto largo; «Fijo»: los dos numéricos",
+      "file": ".factory/shots/performance-round2/text-sizing.png"
+    },
+    {
+      "state": "mask-apply",
+      "about": "Rect abajo + imagen y texto encima: menú contextual con «Usar como máscara» (⌃⌘M) y, con una capa suelta, el motivo (-menu); ⌃⌘M → un lote «Usar como máscara», «Grupo de máscara» seleccionado, Capas con «Máscara» y lo de encima solo dentro del rect (-applied); máscara de imagen por alfa (-image); máscara oculta no recorta (-hidden); ⌃⌘M otra vez → «Quitar máscara» y el grupo se queda (-remove)",
+      "file": ".factory/shots/performance-round2/mask-apply.png",
+      "note": "forma: dentro del rect #e5484d, fuera del rect #ffffff · imagen: dentro del círculo #0362f3, fuera del círculo #ffffff"
+    },
+    {
+      "state": "mask-export",
+      "about": "Máscaras de elipse, trazado evenodd (aro), estrella girada 20° e imagen con alfa sobre rects de color: exportHtml y exportReact (TSX compilado + Tailwind v4) frente al canvas, cajas de los 4 grupos ±1 px y color en 8 puntos dentro y fuera de cada forma (-render)",
+      "file": ".factory/shots/performance-round2/mask-export.png",
+      "note": "4 cajas iguales (±1 px) y 8 muestras: elipse dentro #0362f3, elipse fuera #ffffff, aro #ff7a45, hueco del aro #ffffff, estrella dentro #1fb98a, estrella fuera #ffffff, imagen dentro #b98cff, imagen fuera #ffffff"
+    },
+    {
+      "state": "variants-instance",
+      "about": "Instancia «Pagar» de «Botón»: «Variante» (Tamaño en `Segmented`) y «Propiedades»; `-after`: «lg» → un lote «Cambiar variante», `ref` a la variante lg y etiqueta «Pagar» conservada; `-undo`: ⌘Z",
+      "file": ".factory/shots/performance-round2/variants-instance.png"
+    },
+    {
+      "state": "variants-switch-content",
+      "about": "Instancia «Grande» (lg, «Extra» en «Acciones») con un override de relleno en la etiqueta: a md conserva contenido y override traducido; a sm (sin «Acciones») el contenido queda huérfano y avisado (`-orphan`); de vuelta a md, en su sitio",
+      "file": ".factory/shots/performance-round2/variants-switch-content.png",
+      "note": "a sm: Inspector «1 capa fuera de slotSeleccionar»; toasts «»"
+    },
+    {
+      "state": "responsive-editor",
+      "about": "Configure/edit/inheritance/reset/resize/undo and concurrent draft, WS batch and zero preview ops",
+      "file": ".factory/shots/performance-round2/responsive-editor.png",
+      "note": "UI real + WS; preview is ephemeral. No manual Preview or native acceptance."
+    },
+    {
+      "state": "prototype-editor-player",
+      "about": "Crear enlace UI a 320 px, click/hover/delay/overlay/back, teclado, reinicio y cero ops al jugar",
+      "file": ".factory/shots/performance-round2/prototype-editor-player.png",
+      "note": "Fixture temporal; fullscreen y aceptación independiente quedan al padre."
+    },
+    {
+      "state": "states-editor-player",
+      "about": "UI config, real paints, two sizes, nested paths, outside up/cancel, keyboard repeat, overlay and zero ops",
+      "file": ".factory/shots/performance-round2/states-editor-player.png",
+      "note": "CDP real mouse/keyboard; pointercancel es evento sintético explícito. Preview independiente y plataformas quedan al padre."
+    },
+    {
+      "state": "states-slot-links",
+      "about": "Real slot content keeps click/keyboard navigation through ephemeral ids",
+      "file": ".factory/shots/performance-round2/states-slot-links.png"
+    },
+    {
+      "state": "motion-editor",
+      "about": "Timeline visual UI, edición/movimiento/eliminación, preview, loop, cero ops, conflicto y foco",
+      "file": ".factory/shots/performance-round2/motion-editor.png",
+      "note": "Timeline UI real, preview NodeView y cero ops comprobados. Narrow 500 px."
+    },
+    {
+      "state": "s14-data",
+      "about": "Tabla y gráfico editables, conflictos, datos y exportación real",
+      "file": ".factory/shots/performance-round2/s14-data.png"
+    },
+    {
+      "state": "s14-draw",
+      "about": "Trazo por puntero, cancelación, texto en trayecto y undo",
+      "file": ".factory/shots/performance-round2/s14-draw.png"
+    },
+    {
+      "state": "s14-overview",
+      "about": "Minimapa, navegación a raíz desmontada y vista general",
+      "file": ".factory/shots/performance-round2/s14-overview.png"
+    },
+    {
+      "state": "agent-group-canvas",
+      "about": "Canvas con 3 agentes de grupo trabajando: 3 contornos discontinuos (data-agent-zone) y 3 cursores de 3 colores; un lote fuera de zona se rechaza",
+      "file": ".factory/shots/performance-round2/agent-group-canvas.png"
+    },
+    {
+      "state": "agent-queue",
+      "about": "Hilo trabajando con 2 en cola y texto escrito: [■] [↑] y la lista «En cola · 2» con «Enviar ya» y «Quitar»",
+      "file": ".factory/shots/performance-round2/agent-queue.png"
+    },
+    {
+      "state": "agent-queue-paused",
+      "about": "Tras un error: «En pausa · 2» con «Reanudar»; no se envía nada solo",
+      "file": ".factory/shots/performance-round2/agent-queue-paused.png"
+    },
+    {
+      "state": "agent-checkpoint",
+      "about": "Encargo E2E (CLI simulado: 3 lotes por RPC firmados «Nova · Diseñador»): barra «Nova cambió 3 capas en este encargo» con «Deshacer lo que hizo Nova»",
+      "file": ".factory/shots/performance-round2/agent-checkpoint.png"
+    },
+    {
+      "state": "s16-team-fixtures",
+      "about": "Fixtures UI: destino, errores, presencia combinada, claro/oscuro y reducción de movimiento; no acredita proveedores",
+      "file": ".factory/shots/performance-round2/s16-team-fixtures.png"
+    }
+  ],
+  "errors": [],
+  "failures": [
+    "agent-group-canvas: error en el estado: rpc batch: Ada solo puede trabajar en «Jav Starter»: es el documento de su trabajo en paralelo."
+  ]
+}

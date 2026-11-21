@@ -1454,3 +1454,24 @@ test("punto de control: los agentes de grupo abren al lanzarse; el juez de varia
     { checkpoints: hooks },
   );
 });
+
+test("equipos: identidad independiente del nombre, sandbox, reserva estable y tope global",async()=>{
+ await withRunner(async runner=>{
+  runner.keepRunning=true;
+  const names=runner.reserveNames(6,undefined);runner.holdTeamNames('team-test',names);
+  const target={docId:'d1',pageId:'page-2',frameId:'f'};
+  const first=await runner.sendTeam({teamId:'team-test',participantId:'member-first',name:names[0],target,provider:'codex',effort:'medium',prompt:'Devuelve JSON estructurado.'});
+  assert.equal(first.settings?.effort,'medium');assert.equal(first.agentName,names[0]);assert.equal(runner.readOnlyOf('member-first · Diseñador'),true);assert.equal(runner.groupDocOf('member-first · Diseñador'),'d1');assert.equal(runner.documentsAllowedOf('member-first · Diseñador'),false);
+  assert.deepEqual(runner.editorContextOf('member-first · Diseñador'),{docId:'d1',pageId:'page-2',selection:['f']});
+  runner.clearEditorContext('member-first · Diseñador');
+  assert.deepEqual(runner.editorContextOf('member-first · Diseñador'),{docId:'d1',pageId:'page-2',selection:['f']});
+  const launch=runner.launched[0];assert.ok(launch.args.includes('--ignore-user-config'));assert.ok(launch.args.includes('read-only'));assert.match(launch.stdin,/solo ese JSON/);assert.doesNotMatch(launch.stdin,/No pegues JSON/);
+  await assert.rejects(runner.send({threadId:first.id,provider:'codex',prompt:'Fuera del coordinador'}),/equipo/);
+  assert.throws(()=>runner.remove(first.id),/identidad/);
+  for(let i=1;i<6;i++)await runner.sendTeam({teamId:'team-test',participantId:'member-'+i,name:names[i],target,provider:'codex',prompt:'Tarea'});
+  await assert.rejects(runner.sendTeam({teamId:'team-test',participantId:'member-7',name:'Séptimo',target,provider:'codex',prompt:'Tarea'}),/6 agentes/);
+  assert.equal(runner.list().filter(t=>t.status==='running').length,6);
+  const reserved=runner.reserveNames(1,undefined);assert.ok(!names.includes(reserved[0]));
+  for(const t of runner.list())await runner.end(t.id);
+ });
+});

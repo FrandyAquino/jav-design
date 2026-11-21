@@ -1,3 +1,4 @@
+import type { RenderResources } from "./resources.ts";
 import { responsiveProps } from "../model/responsiveProps.ts";
 import type { ResponsiveProfile } from "../model/responsiveProps.ts";
 import { isSafeColor } from "../model/safe.ts";
@@ -32,7 +33,7 @@ function valueIn(v: Variable, modes: ThemeModes | undefined): VariableValue {
  * Sigue la cadena de alias de `name` con los mismos modos activos en cada paso. Sin `modes` se usan los
  * predeterminados (el primer modo de cada eje, que es `value`). Profundidad máxima MAX_ALIAS_DEPTH.
  */
-export function resolveVariable(doc: JavDocument, name: string, modes?: ThemeModes): ResolvedVariable {
+export function resolveVariable(doc: RenderResources, name: string, modes?: ThemeModes): ResolvedVariable {
   const chain: string[] = [];
   let type: Variable["type"] | undefined;
   let current = name;
@@ -52,20 +53,20 @@ export function resolveVariable(doc: JavDocument, name: string, modes?: ThemeMod
 }
 
 /** Resuelve `$nombre` (con alias y modos); cualquier otro valor se devuelve tal cual. */
-export function resolveValue(doc: JavDocument, value: unknown, modes?: ThemeModes): unknown {
+export function resolveValue(doc: RenderResources, value: unknown, modes?: ThemeModes): unknown {
   if (typeof value !== "string" || !value.startsWith("$")) return value;
   const resolved = resolveVariable(doc, value.slice(1), modes);
   return resolved.problem ? undefined : resolved.value;
 }
 
-export function resolveColor(doc: JavDocument, value: string | undefined, modes?: ThemeModes): string | undefined {
+export function resolveColor(doc: RenderResources, value: string | undefined, modes?: ThemeModes): string | undefined {
   if (value === undefined) return undefined;
   const v = resolveValue(doc, value, modes);
   // Un color que no pasa la validación (documento manipulado) se muestra como "falta", nunca se inserta.
   return typeof v === "string" && isSafeColor(v) && !v.startsWith("$") ? v : MISSING_COLOR;
 }
 
-export function resolveNumber(doc: JavDocument, value: unknown, fallback = 0, modes?: ThemeModes): number {
+export function resolveNumber(doc: RenderResources, value: unknown, fallback = 0, modes?: ThemeModes): number {
   const v = resolveValue(doc, value, modes);
   if (typeof v === "number") return v;
   const n = typeof v === "string" ? Number.parseFloat(v) : Number.NaN;

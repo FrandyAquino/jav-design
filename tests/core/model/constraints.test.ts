@@ -263,3 +263,25 @@ test("constraintPatches: scaleAll en un frame ignora las constraints de los hijo
   });
   assert.deepEqual(constraintPatches(doc, "f", FROM, { w: 800, h: 600 }, none), { r: { x: 500, y: 330 } });
 });
+
+test("numeric constraints do not request DOM measurements, including resized descendants", () => {
+  const doc = docOf({ id: 'frame', type: 'frame', children: [
+    { id: 'fixed', type: 'rect', width: 20, height: 10 },
+    { id: 'nested', type: 'frame', width: 100, height: 50, constraintX: 'stretch', children: [
+      { id: 'right', type: 'rect', width: 10, height: 10, constraintX: 'right' },
+    ] },
+  ] });
+  const patches = constraintPatches(doc, 'frame', FROM, TO, () => { throw new Error('unexpected DOM measurement'); });
+  assert.deepEqual(patches, { nested: { width: 200 }, right: { x: 100 } });
+});
+
+test("mixed numeric and intrinsic dimensions still request only the necessary measurement", () => {
+  const doc = docOf({ id: 'frame', type: 'frame', children: [
+    { id: 'numeric', type: 'rect', width: 20, height: 10, constraintX: 'right' },
+    { id: 'intrinsic', type: 'text', width: 20, height: 'hug', constraintX: 'right' },
+  ] });
+  const measured: string[] = [];
+  const patches = constraintPatches(doc, 'frame', FROM, TO, id => { measured.push(id); return { w: 999, h: 15 }; });
+  assert.deepEqual(measured, ['intrinsic']);
+  assert.deepEqual(patches, { numeric: { x: 100 }, intrinsic: { x: 100 } });
+});

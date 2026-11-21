@@ -1,0 +1,47 @@
+[
+  {
+    "sizeMiB": 8.74,
+    "nodes": 14771,
+    "pages": 2,
+    "roots": 18,
+    "largestRootNodes": 1931,
+    "components": 425,
+    "instances": 496
+  },
+  {
+    "sizeMiB": 3.99,
+    "nodes": 6729,
+    "pages": 2,
+    "roots": 14,
+    "largestRootNodes": 1931,
+    "components": 244,
+    "instances": 295
+  },
+  {
+    "sizeMiB": 0.66,
+    "nodes": 1296,
+    "pages": 1,
+    "roots": 9,
+    "largestRootNodes": 344,
+    "components": 3,
+    "instances": 15
+  },
+  {
+    "sizeMiB": 0.04,
+    "nodes": 0,
+    "pages": 0,
+    "roots": 0,
+    "largestRootNodes": 0,
+    "components": 0,
+    "instances": 0
+  },
+  {
+    "sizeMiB": 0.0,
+    "nodes": 0,
+    "pages": 0,
+    "roots": 0,
+    "largestRootNodes": 0,
+    "components": 0,
+    "instances": 0
+  }
+]

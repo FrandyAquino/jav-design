@@ -1,3 +1,4 @@
+import type { RenderResources } from "./resources.ts";
 /**
  * Render de vectores (spec 020 · D3): `path`, `polygon` y `star`. Una sola geometría para el canvas
  * (`NodeView`), el HTML (`exportHtml`) y el TSX (`exportReact`):
@@ -23,7 +24,7 @@ import { isCssGradient, shadowsOf, strokesOf } from "../model/paints.ts";
 import { pathD } from "../model/path.ts";
 import { applyArrows, vectorPaths, type ShapeRadius } from "../model/shapes.ts";
 import { isVector } from "../model/vector.ts";
-import type { FillRule, JavDocument, JavNode, PaintProps, PathPoint, StrokeCap, StrokeJoin, SubPath, ThemeModes } from "../model/types.ts";
+import type { FillRule, JavNode, PaintProps, PathPoint, StrokeCap, StrokeJoin, SubPath, ThemeModes } from "../model/types.ts";
 import { blurPx, fillCss, type ColorFormat } from "./paint.ts";
 import { MISSING_COLOR, resolveColor, resolveNumber } from "./resolve.ts";
 import { applyTheme, defaultModes } from "./theme.ts";
@@ -101,17 +102,17 @@ export function vectorClipPath(rule: FillRule, d: string): string {
 }
 
 /** Modos del propio nodo: los heredados ⊕ su `theme` (igual que `nodeStyle`). */
-const ownModes = (doc: JavDocument, node: JavNode, modes?: ThemeModes) =>
+const ownModes = (doc: RenderResources, node: JavNode, modes?: ThemeModes) =>
   node.theme ? applyTheme(doc, modes ?? defaultModes(doc), node.theme) : modes;
 
 /** Formateador de color del canvas y del HTML: `$variable` resuelta en los modos del nodo. */
-const colorFormat = (doc: JavDocument, m: ThemeModes | undefined): ColorFormat => (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;
+const colorFormat = (doc: RenderResources, m: ThemeModes | undefined): ColorFormat => (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;
 
 /**
  * Sombras exteriores visibles como `drop-shadow(x y blur color)` (la extensión se ignora: la sombra sigue la
  * forma), en el orden del documento. Las interiores no se pintan en vectores. `""` si no hay.
  */
-export function vectorShadowFilter(doc: JavDocument, node: JavNode, modes?: ThemeModes, fmt?: ColorFormat): string {
+export function vectorShadowFilter(doc: RenderResources, node: JavNode, modes?: ThemeModes, fmt?: ColorFormat): string {
   const f = fmt ?? colorFormat(doc, ownModes(doc, node, modes));
   const n = (v: unknown) => `${round(finite(v) ? v : 0)}px`;
   return shadowsOf((node as unknown as PaintProps).shadow)
@@ -156,7 +157,7 @@ function firstColor(css: string): string {
  * (`modes` = los heredados del padre; el `theme` propio se aplica aquí). `null` si no es path/polygon/star.
  * Puro y determinista: memorízalo por objeto de nodo y modos.
  */
-export function vectorRender(doc: JavDocument, node: JavNode, modes?: ThemeModes): VectorRender | null {
+export function vectorRender(doc: RenderResources, node: JavNode, modes?: ThemeModes): VectorRender | null {
   if (!isVector(node)) return null;
   const m = ownModes(doc, node, modes);
   const fmt = colorFormat(doc, m);

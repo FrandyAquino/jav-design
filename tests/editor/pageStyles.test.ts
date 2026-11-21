@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { blankDocument } from "../../src/core/library/starter.ts";
 import { applyOps } from "../../src/core/operations/ops.ts";
+import type { JavNode } from "../../src/core/model/types.ts";
 import { colorVariableName, mergeSwatches, pageColors, pageFonts, replaceColorOps } from "../../src/editor/lib/pageStyles.ts";
 
 function doc() {
@@ -22,6 +23,18 @@ test("colores de la página: sueltos primero, con sus usos por propiedad; luego 
   assert.deepEqual(colors.map((c) => c.value), ["#F4F3EF", "$ink"]);
   assert.equal(colors[1]!.resolved, "#14131A");
   assert.deepEqual(colors[0]!.uses, [{ id: "card", prop: "fill", value: "#F4F3EF" }, { id: "card", prop: "stroke", value: "#F4F3EF" }]);
+});
+
+test('muchas capas del mismo color conservan usos y orden sin duplicar capas ni propiedades', () => {
+  const d = blankDocument('Muchos colores');
+  d.pages[0]!.children = Array.from({ length: 10000 }, (_, i): JavNode => ({ id: `same-${i}`, type: 'rect', fill: '#fff', stroke: { color: '#fff', width: 1 } }));
+  // Incluso una entrada repetida con el mismo id conserva la semántica previa del deduplicado.
+  d.pages[0]!.children.push(d.pages[0]!.children[0]!);
+  const colors = pageColors(d, d.pages[0]!);
+  assert.equal(colors.length, 1);
+  assert.equal(colors[0]!.uses.length, 20000);
+  assert.deepEqual(colors[0]!.uses.slice(0, 2), [{ id: 'same-0', prop: 'fill', value: '#fff' }, { id: 'same-0', prop: 'stroke', value: '#fff' }]);
+  assert.equal(colors[0]!.uses.at(-1)!.id, 'same-9999');
 });
 
 test("tipografía de la página agrupa familia, tamaño y peso con valores por defecto", () => {

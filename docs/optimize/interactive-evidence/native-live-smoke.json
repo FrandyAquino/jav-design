@@ -1,0 +1,48 @@
+{
+  "platform": "darwin",
+  "arch": "arm64",
+  "exe": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+  "nativeArtifact": true,
+  "firstWindowMs": 1287,
+  "argvFirstLaunch": [
+    "Jav Starter",
+    "Primero"
+  ],
+  "secondInstance": "ok",
+  "activeAfterImports": "segundo",
+  "exportEditor": {
+    "png": "320x200",
+    "htmlBytes": 2611
+  },
+  "exportMcp": {
+    "tools": 66,
+    "files": [
+      "Smoke.tsx",
+      "segundo.theme.css"
+    ]
+  },
+  "snapshotWindow": {
+    "url": "http://127.0.0.1:51029/s/<token>",
+    "htmlBytes": 70008,
+    "scripts": 0
+  },
+  "snapshotDownload": {
+    "file": "Segundo-snapshot-20261120-1953.html",
+    "bytes": 69905
+  },
+  "realAgent": {
+    "provider": "codex",
+    "model": "gpt-6.1-sol",
+    "status": "idle",
+    "tools": [
+      "jav_get_state"
+    ],
+    "replied": true,
+    "visibleResponse": true,
+    "deltaFrames": 6,
+    "errors": []
+  },
+  "quit": "ok",
+  "persistence": "ok",
+  "orphans": 0
+}

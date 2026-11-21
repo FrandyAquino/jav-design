@@ -12,11 +12,12 @@ export function observeCanvas(viewport: HTMLElement, measure: () => number | voi
     frame = requestAnimationFrame(() => {
       frame = 0;
       clearTimeout(timer);
+      bindWorld();
       const deadline = measure();
       if (deadline !== undefined) timer = setTimeout(invalidate, Math.max(1, deadline - Date.now()));
     });
   };
-  const world = viewport.querySelector("[data-jav-world]");
+  let world = viewport.querySelector("[data-jav-world]");
   const resize = new ResizeObserver(invalidate);
   const observeSizes = () => {
     resize.disconnect();
@@ -28,9 +29,24 @@ export function observeCanvas(viewport: HTMLElement, measure: () => number | voi
     if (records.some((r) => r.type === "childList" && r.target === world)) observeSizes();
     invalidate();
   });
-  if (world) mutation.observe(world, { subtree: true, childList: true, attributes: true, characterData: true });
+  const observeWorld = () => {
+    // Canvas reemplaza este hijo al cambiar de página, incluso si el mundo anterior estaba vacío.
+    mutation.observe(viewport, { childList: true });
+    if (world) mutation.observe(world, { subtree: true, childList: true, attributes: true, characterData: true });
+  };
+  const bindWorld = () => {
+    const next = viewport.querySelector('[data-jav-world]');
+    if (next === world) return;
+    world?.removeEventListener('scroll', invalidate, { capture: true });
+    mutation.disconnect();
+    world = next;
+    observeSizes();
+    observeWorld();
+    world?.addEventListener('scroll', invalidate, { capture: true, passive: true });
+  };
+  observeWorld();
   const unsubscribe = useEditor.subscribe((s, prev) => {
-    if (s.doc !== prev.doc || s.camera !== prev.camera || s.patches !== prev.patches ||
+    if (s.doc !== prev.doc || s.pageId !== prev.pageId || s.camera !== prev.camera || s.patches !== prev.patches ||
       s.selection !== prev.selection || s.hover !== prev.hover || s.flash !== prev.flash ||
       s.presence !== prev.presence || s.editingText !== prev.editingText) invalidate();
   });

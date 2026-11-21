@@ -1,0 +1,1863 @@
+[
+  {
+    "ms": 78.87799999999999,
+    "name": "(program)",
+    "source": "",
+    "line": 0,
+    "id": 2
+  },
+  {
+    "ms": 74.5680000000001,
+    "name": "(idle)",
+    "source": "",
+    "line": 0,
+    "id": 3
+  },
+  {
+    "ms": 17.586999999999996,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 182,
+    "children": [
+      183
+    ]
+  },
+  {
+    "ms": 9.494000000000003,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 181,
+    "children": [
+      182
+    ]
+  },
+  {
+    "ms": 8.831,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 183,
+    "children": [
+      184
+    ]
+  },
+  {
+    "ms": 2.3040000000000003,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 175,
+    "children": [
+      176
+    ]
+  },
+  {
+    "ms": 1.6160000000000003,
+    "name": "r",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 24,
+    "id": 70,
+    "children": [
+      71
+    ]
+  },
+  {
+    "ms": 1.5320000000000005,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 184
+  },
+  {
+    "ms": 1.4090000000000003,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 176,
+    "children": [
+      186
+    ]
+  },
+  {
+    "ms": 1.2759999999999998,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 174,
+    "children": [
+      175
+    ]
+  },
+  {
+    "ms": 0.912,
+    "name": "r",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 24,
+    "id": 71,
+    "children": [
+      72
+    ]
+  },
+  {
+    "ms": 0.905,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 177
+  },
+  {
+    "ms": 0.898,
+    "name": "",
+    "source": "../../../../src/editor/features/canvas/NodeView.tsx",
+    "line": 27,
+    "id": 95
+  },
+  {
+    "ms": 0.643,
+    "name": "c",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 110,
+    "id": 80,
+    "children": [
+      81
+    ]
+  },
+  {
+    "ms": 0.514,
+    "name": "",
+    "source": "../../../../node_modules/zustand/esm/react.mjs",
+    "line": 8,
+    "id": 88,
+    "children": [
+      89,
+      95,
+      96
+    ]
+  },
+  {
+    "ms": 0.512,
+    "name": "c",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 110,
+    "id": 82,
+    "children": [
+      83
+    ]
+  },
+  {
+    "ms": 0.398,
+    "name": "buildLucideIconNode",
+    "source": "../../../../node_modules/lucide-react/dist/esm/shared/src/build/buildLucideIconNode.mjs",
+    "line": 14,
+    "id": 20,
+    "children": [
+      21
+    ]
+  },
+  {
+    "ms": 0.388,
+    "name": "applyDocumentDelta",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 97,
+    "id": 67,
+    "children": [
+      68,
+      74
+    ]
+  },
+  {
+    "ms": 0.386,
+    "name": "getState",
+    "source": "../../../../src/editor/state/renderStore.ts",
+    "line": 12,
+    "id": 96
+  },
+  {
+    "ms": 0.385,
+    "name": "",
+    "source": "../../../../src/editor/state/renderStore.ts",
+    "line": 18,
+    "id": 87,
+    "children": [
+      88
+    ]
+  },
+  {
+    "ms": 0.38,
+    "name": "walk",
+    "source": "../../../../src/editor/features/layers/layerWindow.ts",
+    "line": 43,
+    "id": 109
+  },
+  {
+    "ms": 0.276,
+    "name": "s",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 106,
+    "id": 79,
+    "children": [
+      80
+    ]
+  },
+  {
+    "ms": 0.259,
+    "name": "visit",
+    "source": "../../../../src/core/render/typography.ts",
+    "line": 112,
+    "id": 169,
+    "children": [
+      170,
+      178
+    ]
+  },
+  {
+    "ms": 0.257,
+    "name": "n",
+    "source": "../../../../src/editor/features/canvas/cullModel.ts",
+    "line": 199,
+    "id": 119,
+    "children": [
+      120
+    ]
+  },
+  {
+    "ms": 0.256,
+    "name": "visit",
+    "source": "../../../../src/editor/features/canvas/instanceExpansion.ts",
+    "line": 12,
+    "id": 92,
+    "children": [
+      93
+    ]
+  },
+  {
+    "ms": 0.254,
+    "name": "expand",
+    "source": "../../../../src/core/render/resolve.ts",
+    "line": 130,
+    "id": 179,
+    "children": [
+      180,
+      185
+    ]
+  },
+  {
+    "ms": 0.254,
+    "name": "querySelector",
+    "source": "",
+    "line": 0,
+    "id": 65
+  },
+  {
+    "ms": 0.253,
+    "name": "visit",
+    "source": "../../../../src/editor/features/canvas/instanceExpansion.ts",
+    "line": 12,
+    "id": 93,
+    "children": [
+      94
+    ]
+  },
+  {
+    "ms": 0.253,
+    "name": "visit",
+    "source": "../../../../src/core/render/typography.ts",
+    "line": 112,
+    "id": 167,
+    "children": [
+      168
+    ]
+  },
+  {
+    "ms": 0.25,
+    "name": "performUnitOfWork",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12706,
+    "id": 13,
+    "children": [
+      14
+    ]
+  },
+  {
+    "ms": 0.239,
+    "name": "c",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 110,
+    "id": 76,
+    "children": [
+      77,
+      79
+    ]
+  },
+  {
+    "ms": 0.171,
+    "name": "onMessage",
+    "source": "../../../../src/editor/services/net.ts",
+    "line": 1092,
+    "id": 5,
+    "children": [
+      67,
+      85
+    ]
+  },
+  {
+    "ms": 0.149,
+    "name": "bailoutOnAlreadyFinishedWork",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 7622,
+    "id": 16
+  },
+  {
+    "ms": 0.136,
+    "name": "updateProperties",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 15035,
+    "id": 50
+  },
+  {
+    "ms": 0.133,
+    "name": "",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 32,
+    "id": 73
+  },
+  {
+    "ms": 0.133,
+    "name": "vp",
+    "source": "../../../../src/editor/features/canvas/CanvasAids.tsx",
+    "line": 31,
+    "id": 59
+  },
+  {
+    "ms": 0.133,
+    "name": "linearOfTransform",
+    "source": "../../../../src/editor/lib/dom.ts",
+    "line": 58,
+    "id": 63
+  },
+  {
+    "ms": 0.132,
+    "name": "expand",
+    "source": "../../../../src/core/render/resolve.ts",
+    "line": 130,
+    "id": 172,
+    "children": [
+      173
+    ]
+  },
+  {
+    "ms": 0.131,
+    "name": "visit",
+    "source": "../../../../src/core/render/typography.ts",
+    "line": 112,
+    "id": 168,
+    "children": [
+      169
+    ]
+  },
+  {
+    "ms": 0.13,
+    "name": "r",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 24,
+    "id": 72
+  },
+  {
+    "ms": 0.13,
+    "name": "formatShortcut",
+    "source": "../../../../src/editor/ui/tooltipModel.ts",
+    "line": 30,
+    "id": 102
+  },
+  {
+    "ms": 0.13,
+    "name": "querySelector",
+    "source": "",
+    "line": 0,
+    "id": 189
+  },
+  {
+    "ms": 0.129,
+    "name": "visit",
+    "source": "../../../../src/editor/features/canvas/instanceExpansion.ts",
+    "line": 12,
+    "id": 94
+  },
+  {
+    "ms": 0.129,
+    "name": "TopBar",
+    "source": "../../../../src/editor/app/TopBar.tsx",
+    "line": 100,
+    "id": 100
+  },
+  {
+    "ms": 0.129,
+    "name": "modelBox",
+    "source": "../../../../src/editor/features/canvas/cullModel.ts",
+    "line": 165,
+    "id": 160
+  },
+  {
+    "ms": 0.129,
+    "name": "rectIn",
+    "source": "../../../../src/editor/lib/dom.ts",
+    "line": 148,
+    "id": 193
+  },
+  {
+    "ms": 0.128,
+    "name": "useMemo",
+    "source": "../../../../src/editor/features/layers/LayersTree.tsx",
+    "line": 71,
+    "id": 110
+  },
+  {
+    "ms": 0.128,
+    "name": "n",
+    "source": "../../../../src/editor/features/canvas/cullModel.ts",
+    "line": 199,
+    "id": 118,
+    "children": [
+      119
+    ]
+  },
+  {
+    "ms": 0.128,
+    "name": "useState",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 5996,
+    "id": 124
+  },
+  {
+    "ms": 0.128,
+    "name": "updateProperties",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 15035,
+    "id": 132,
+    "children": [
+      133
+    ]
+  },
+  {
+    "ms": 0.128,
+    "name": "setProp",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 14406,
+    "id": 133
+  },
+  {
+    "ms": 0.128,
+    "name": "getAttribute",
+    "source": "",
+    "line": 0,
+    "id": 66
+  },
+  {
+    "ms": 0.128,
+    "name": "vp",
+    "source": "../../../../src/editor/features/assets/AssetPlaceholders.tsx",
+    "line": 74,
+    "id": 192
+  },
+  {
+    "ms": 0.127,
+    "name": "",
+    "source": "../../../../node_modules/lucide-react/dist/esm/shared/src/build/buildLucideIconNode.mjs",
+    "line": 55,
+    "id": 21
+  },
+  {
+    "ms": 0.127,
+    "name": "n",
+    "source": "../../../../src/editor/features/canvas/cullModel.ts",
+    "line": 199,
+    "id": 120
+  },
+  {
+    "ms": 0.127,
+    "name": "visit",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 26,
+    "id": 186
+  },
+  {
+    "ms": 0.127,
+    "name": "getState",
+    "source": "../../../../src/editor/state/renderStore.ts",
+    "line": 12,
+    "id": 97
+  },
+  {
+    "ms": 0.126,
+    "name": "",
+    "source": "../../../../src/editor/features/canvas/instanceExpansion.ts",
+    "line": 59,
+    "id": 89,
+    "children": [
+      90
+    ]
+  },
+  {
+    "ms": 0.126,
+    "name": "f",
+    "source": "../../../../src/core/render/resolve.ts",
+    "line": 140,
+    "id": 185
+  },
+  {
+    "ms": 0.126,
+    "name": "completeRoot",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12867,
+    "id": 191
+  },
+  {
+    "ms": 0.113,
+    "name": "beginWork",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 7768,
+    "id": 57
+  },
+  {
+    "ms": 0.067,
+    "name": "c",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 110,
+    "id": 84
+  },
+  {
+    "ms": 0.035,
+    "name": "c",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 110,
+    "id": 78
+  },
+  {
+    "ms": 0.014,
+    "name": "c",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 110,
+    "id": 77,
+    "children": [
+      78
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "(root)",
+    "source": "",
+    "line": 0,
+    "id": 1,
+    "children": [
+      2,
+      3,
+      4,
+      6,
+      51,
+      58,
+      97,
+      177
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "a.onmessage",
+    "source": "../../../../src/editor/services/net.ts",
+    "line": 1430,
+    "id": 4,
+    "children": [
+      5
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "index",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 21,
+    "id": 68,
+    "children": [
+      69,
+      73
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "r",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 24,
+    "id": 69,
+    "children": [
+      70
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 124,
+    "id": 74,
+    "children": [
+      75
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "s",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 106,
+    "id": 75,
+    "children": [
+      76
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "s",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 106,
+    "id": 81,
+    "children": [
+      82
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "s",
+    "source": "../../../../src/core/operations/documentDelta.ts",
+    "line": 106,
+    "id": 83,
+    "children": [
+      84
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "setState",
+    "source": "../../../../node_modules/zustand/esm/vanilla.mjs",
+    "line": 4,
+    "id": 85,
+    "children": [
+      86
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "",
+    "source": "../../../../src/editor/state/renderStore.ts",
+    "line": 16,
+    "id": 86,
+    "children": [
+      87
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "componentIndex",
+    "source": "../../../../src/editor/features/canvas/instanceExpansion.ts",
+    "line": 8,
+    "id": 90,
+    "children": [
+      91
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "visit",
+    "source": "../../../../src/editor/features/canvas/instanceExpansion.ts",
+    "line": 12,
+    "id": 91,
+    "children": [
+      92
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 13579,
+    "id": 6,
+    "children": [
+      7
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "processRootScheduleInMicrotask",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 13456,
+    "id": 7,
+    "children": [
+      8
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "flushSyncWorkAcrossRoots_impl",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 13408,
+    "id": 8,
+    "children": [
+      9
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "performSyncWorkOnRoot",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 13574,
+    "id": 9,
+    "children": [
+      10
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "performWorkOnRoot",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12069,
+    "id": 10,
+    "children": [
+      11,
+      22
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "renderRootSync",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12522,
+    "id": 11,
+    "children": [
+      12
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "workLoopSync",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12583,
+    "id": 12,
+    "children": [
+      13
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "beginWork",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 7768,
+    "id": 14,
+    "children": [
+      15,
+      17,
+      98
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "attemptEarlyBailoutIfNoScheduledUpdate",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 7658,
+    "id": 15,
+    "children": [
+      16
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "updateForwardRef",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 6425,
+    "id": 17,
+    "children": [
+      18
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "renderWithHooks",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 4627,
+    "id": 18,
+    "children": [
+      19
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "forwardRef",
+    "source": "../../../../node_modules/lucide-react/dist/esm/Icon.mjs",
+    "line": 16,
+    "id": 19,
+    "children": [
+      20
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "updateFunctionComponent",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 6791,
+    "id": 98,
+    "children": [
+      99
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "renderWithHooks",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 4627,
+    "id": 99,
+    "children": [
+      100,
+      101,
+      103,
+      111,
+      121
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "CommandsButton",
+    "source": "../../../../src/editor/features/commands/CommandsButton.tsx",
+    "line": 7,
+    "id": 101,
+    "children": [
+      102
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "LayersTree",
+    "source": "../../../../src/editor/features/layers/LayersTree.tsx",
+    "line": 14,
+    "id": 103,
+    "children": [
+      104
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "e.useMemo",
+    "source": "../../../../node_modules/react/cjs/react.production.js",
+    "line": 536,
+    "id": 104,
+    "children": [
+      105
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "updateMemo",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 5454,
+    "id": 105,
+    "children": [
+      106,
+      110
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "useMemo",
+    "source": "../../../../src/editor/features/layers/LayersTree.tsx",
+    "line": 69,
+    "id": 106,
+    "children": [
+      107
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "flattenLayers",
+    "source": "../../../../src/editor/features/layers/layerWindow.ts",
+    "line": 41,
+    "id": 107,
+    "children": [
+      108
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "walk",
+    "source": "../../../../src/editor/features/layers/layerWindow.ts",
+    "line": 43,
+    "id": 108,
+    "children": [
+      109
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "Canvas",
+    "source": "../../../../src/editor/features/canvas/Canvas.tsx",
+    "line": 46,
+    "id": 111,
+    "children": [
+      112
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "useRootCulling",
+    "source": "../../../../src/editor/features/canvas/useRootCulling.ts",
+    "line": 39,
+    "id": 112,
+    "children": [
+      113
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "e.useMemo",
+    "source": "../../../../node_modules/react/cjs/react.production.js",
+    "line": 536,
+    "id": 113,
+    "children": [
+      114
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "updateMemo",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 5454,
+    "id": 114,
+    "children": [
+      115
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "useMemo",
+    "source": "../../../../src/editor/features/canvas/useRootCulling.ts",
+    "line": 104,
+    "id": 115,
+    "children": [
+      116
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "nodesById",
+    "source": "../../../../src/editor/features/canvas/cullModel.ts",
+    "line": 197,
+    "id": 116,
+    "children": [
+      117
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "n",
+    "source": "../../../../src/editor/features/canvas/cullModel.ts",
+    "line": 199,
+    "id": 117,
+    "children": [
+      118
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "ColorInput",
+    "source": "../../../../src/editor/ui/fields.tsx",
+    "line": 165,
+    "id": 121,
+    "children": [
+      122
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "useDraft",
+    "source": "../../../../src/editor/ui/fields.tsx",
+    "line": 44,
+    "id": 122,
+    "children": [
+      123
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "e.useState",
+    "source": "../../../../node_modules/react/cjs/react.production.js",
+    "line": 548,
+    "id": 123,
+    "children": [
+      124
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "completeRootWhenReady",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12240,
+    "id": 22,
+    "children": [
+      23
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "completeRoot",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12867,
+    "id": 23,
+    "children": [
+      24
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitRoot",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12906,
+    "id": 24,
+    "children": [
+      25,
+      134
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "flushMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12986,
+    "id": 25,
+    "children": [
+      26
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 26,
+    "children": [
+      27
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 27,
+    "children": [
+      28
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 28,
+    "children": [
+      29
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 29,
+    "children": [
+      30
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 30,
+    "children": [
+      31
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 31,
+    "children": [
+      32
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 32,
+    "children": [
+      33
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 33,
+    "children": [
+      34
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 34,
+    "children": [
+      35
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 35,
+    "children": [
+      36
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 36,
+    "children": [
+      37
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 37,
+    "children": [
+      38
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 38,
+    "children": [
+      39
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 39,
+    "children": [
+      40
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 40,
+    "children": [
+      41
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 41,
+    "children": [
+      42
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 42,
+    "children": [
+      43
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 43,
+    "children": [
+      44
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 44,
+    "children": [
+      45
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 45,
+    "children": [
+      46
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 46,
+    "children": [
+      47
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 47,
+    "children": [
+      48
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 48,
+    "children": [
+      49,
+      125
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitHostUpdate",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 9218,
+    "id": 49,
+    "children": [
+      50
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 125,
+    "children": [
+      126
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 126,
+    "children": [
+      127
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 127,
+    "children": [
+      128
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 128,
+    "children": [
+      129
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraverseMutationEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10454,
+    "id": 129,
+    "children": [
+      130
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitMutationEffectsOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 10497,
+    "id": 130,
+    "children": [
+      131
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitHostUpdate",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 9218,
+    "id": 131,
+    "children": [
+      132
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "flushSpawnedWork",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 13134,
+    "id": 134,
+    "children": [
+      135
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "flushPendingEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 13221,
+    "id": 135,
+    "children": [
+      136
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "flushPassiveEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 13229,
+    "id": 136,
+    "children": [
+      137
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 137,
+    "children": [
+      138
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 138,
+    "children": [
+      139
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 139,
+    "children": [
+      140
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 140,
+    "children": [
+      141
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 141,
+    "children": [
+      142
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 142,
+    "children": [
+      143
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 143,
+    "children": [
+      144
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 144,
+    "children": [
+      145
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 145,
+    "children": [
+      146
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 146,
+    "children": [
+      147
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 147,
+    "children": [
+      148
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 148,
+    "children": [
+      149
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 149,
+    "children": [
+      150
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 150,
+    "children": [
+      151
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 151,
+    "children": [
+      152
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 152,
+    "children": [
+      153
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 153,
+    "children": [
+      154,
+      161
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 154,
+    "children": [
+      155
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 155,
+    "children": [
+      156
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "recursivelyTraversePassiveMountEffects",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11392,
+    "id": 156,
+    "children": [
+      157
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitPassiveMountOnFiber",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 11411,
+    "id": 157,
+    "children": [
+      158
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitHookEffectListMount",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 9011,
+    "id": 158,
+    "children": [
+      159
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "",
+    "source": "../../../../src/editor/features/overview/DocumentOverview.tsx",
+    "line": 29,
+    "id": 159,
+    "children": [
+      160
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "commitHookEffectListMount",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 9011,
+    "id": 161,
+    "children": [
+      162
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "",
+    "source": "../../../../src/editor/features/canvas/DocumentFonts.tsx",
+    "line": 12,
+    "id": 162,
+    "children": [
+      163
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "syncDocumentFonts",
+    "source": "../../../../src/editor/services/fonts.ts",
+    "line": 214,
+    "id": 163,
+    "children": [
+      164
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "syncGoogle",
+    "source": "../../../../src/editor/services/fonts.ts",
+    "line": 200,
+    "id": 164,
+    "children": [
+      165,
+      187
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "usedFonts",
+    "source": "../../../../src/core/render/typography.ts",
+    "line": 106,
+    "id": 165,
+    "children": [
+      166
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "",
+    "source": "../../../../src/core/render/typography.ts",
+    "line": 135,
+    "id": 166,
+    "children": [
+      167
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "visit",
+    "source": "../../../../src/core/render/typography.ts",
+    "line": 112,
+    "id": 170,
+    "children": [
+      171
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "expandInstance",
+    "source": "../../../../src/core/render/resolve.ts",
+    "line": 126,
+    "id": 171,
+    "children": [
+      172
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "locate",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 24,
+    "id": 173,
+    "children": [
+      174
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "expandInstance",
+    "source": "../../../../src/core/render/resolve.ts",
+    "line": 126,
+    "id": 178,
+    "children": [
+      179
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "locate",
+    "source": "../../../../src/core/model/tree.ts",
+    "line": 24,
+    "id": 180,
+    "children": [
+      181
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "dropPreview",
+    "source": "../../../../src/editor/services/fonts.ts",
+    "line": 85,
+    "id": 187,
+    "children": [
+      188
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "styleFor",
+    "source": "../../../../src/editor/services/fonts.ts",
+    "line": 74,
+    "id": 188,
+    "children": [
+      189
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "performWorkUntilDeadline",
+    "source": "../../../../node_modules/scheduler/cjs/scheduler.production.js",
+    "line": 121,
+    "id": 51,
+    "children": [
+      52
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "performWorkOnRootViaSchedulerTask",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 13555,
+    "id": 52,
+    "children": [
+      53
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "performWorkOnRoot",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12069,
+    "id": 53,
+    "children": [
+      54,
+      190
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "renderRootSync",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12522,
+    "id": 54,
+    "children": [
+      55
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "workLoopSync",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12583,
+    "id": 55,
+    "children": [
+      56
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "performUnitOfWork",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12706,
+    "id": 56,
+    "children": [
+      57
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "completeRootWhenReady",
+    "source": "../../../../node_modules/react-dom/cjs/react-dom-client.production.js",
+    "line": 12240,
+    "id": 190,
+    "children": [
+      191
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "",
+    "source": "../../../../src/editor/features/canvas/observeCanvas.ts",
+    "line": 12,
+    "id": 58,
+    "children": [
+      59,
+      60,
+      192
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "vp",
+    "source": "../../../../src/editor/features/canvas/Overlay.tsx",
+    "line": 82,
+    "id": 60,
+    "children": [
+      61,
+      64,
+      66,
+      193
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "orientedRect",
+    "source": "../../../../src/editor/lib/dom.ts",
+    "line": 86,
+    "id": 61,
+    "children": [
+      62
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "linearMatrixOf",
+    "source": "../../../../src/editor/lib/dom.ts",
+    "line": 71,
+    "id": 62,
+    "children": [
+      63
+    ]
+  },
+  {
+    "ms": 0,
+    "name": "nodeEl",
+    "source": "../../../../src/editor/lib/dom.ts",
+    "line": 15,
+    "id": 64,
+    "children": [
+      65
+    ]
+  }
+]

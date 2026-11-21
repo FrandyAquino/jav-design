@@ -1,0 +1,146 @@
+{
+  "dist": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+  "nodes": 10000,
+  "events": 30,
+  "runs": 3,
+  "samples": [
+    {
+      "runtime": {
+        "kind": "electron",
+        "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+        "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+        "packaged": true,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "binaryArchitectures": [
+          "arm64"
+        ],
+        "viewport": {
+          "width": 1440,
+          "height": 865,
+          "devicePixelRatio": 2
+        },
+        "processIds": {
+          "app": 45937,
+          "server": 45992
+        }
+      },
+      "taskMs": 379.883,
+      "layoutMs": 11.444999999999997,
+      "styleMs": 17.259000000000004,
+      "mutations": {
+        "labels": 789,
+        "groups": 30
+      },
+      "start": {
+        "x": 132.33299255371094,
+        "y": 112.83300018310547,
+        "zoom": 0.08208180218935013,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "56f12e6832556aac79d49df5a9fc19238fb4b9cf1896c82158151a6b1c575b0d"
+      },
+      "end": {
+        "x": -227.66700744628906,
+        "y": -67.16729736328125,
+        "zoom": 0.08208180218935013,
+        "nodes": 10849,
+        "labels": 904,
+        "labelStateSha256": "fd7422bc9cf4e78d5d755f5d65b9f78568664c581dd7ab8a65bd051d81fe91d3"
+      }
+    },
+    {
+      "runtime": {
+        "kind": "electron",
+        "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+        "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+        "packaged": true,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "binaryArchitectures": [
+          "arm64"
+        ],
+        "viewport": {
+          "width": 1440,
+          "height": 866,
+          "devicePixelRatio": 2
+        },
+        "processIds": {
+          "app": 46342,
+          "server": 46437
+        }
+      },
+      "taskMs": 381.3739999999999,
+      "layoutMs": 11.265000000000004,
+      "styleMs": 17.452,
+      "mutations": {
+        "labels": 637,
+        "groups": 30
+      },
+      "start": {
+        "x": 131.8820037841797,
+        "y": 112.88200378417969,
+        "zoom": 0.08220600336790085,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "6e3ae82747c95c10eca46aba756c6a4b4ef6d323aff3d303e4abba3ac5fb536b"
+      },
+      "end": {
+        "x": -228.1179962158203,
+        "y": -67.11759948730469,
+        "zoom": 0.08220600336790085,
+        "nodes": 10849,
+        "labels": 904,
+        "labelStateSha256": "b3d49059cbf3149e154c846ef564840d49f0b3006cf1032ae90e00f5bb6ee3c6"
+      }
+    },
+    {
+      "runtime": {
+        "kind": "electron",
+        "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+        "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+        "packaged": true,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "binaryArchitectures": [
+          "arm64"
+        ],
+        "viewport": {
+          "width": 1440,
+          "height": 866,
+          "devicePixelRatio": 2
+        },
+        "processIds": {
+          "app": 47029,
+          "server": 47086
+        }
+      },
+      "taskMs": 380.976,
+      "layoutMs": 11.096999999999996,
+      "styleMs": 17.103,
+      "mutations": {
+        "labels": 637,
+        "groups": 30
+      },
+      "start": {
+        "x": 131.8820037841797,
+        "y": 112.88200378417969,
+        "zoom": 0.08220600336790085,
+        "nodes": 10849,
+        "labels": 1001,
+        "labelStateSha256": "6e3ae82747c95c10eca46aba756c6a4b4ef6d323aff3d303e4abba3ac5fb536b"
+      },
+      "end": {
+        "x": -228.1179962158203,
+        "y": -67.11759948730469,
+        "zoom": 0.08220600336790085,
+        "nodes": 10849,
+        "labels": 904,
+        "labelStateSha256": "b3d49059cbf3149e154c846ef564840d49f0b3006cf1032ae90e00f5bb6ee3c6"
+      }
+    }
+  ]
+}

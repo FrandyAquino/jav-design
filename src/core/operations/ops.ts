@@ -179,11 +179,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     if (result.errors.length) throw new JavOpError(result.errors[0].opIndex, result.errors[0].message);
     ctx.warnings.push(...result.warnings);
   }
-  for (const id of ctx.marked.keys()) {
-    const before = locate(source, id)?.node.variantSet?.states;
-    const after = locate(doc, id)?.node.variantSet?.states;
-    for (const state of Object.keys(before ?? {})) if (!Object.hasOwn(after ?? {}, state)) ctx.warnings.push(`«${id}»: estado ${state} eliminado o invalidado por la edición del conjunto`);
-  }
+  warnRemovedStates(source, doc, ctx);
   // Librerías compartidas (spec 032 · D4): las copias de una librería son de solo lectura.
   const lock = libraryLockProblem(source, doc, ctx.marked, ctx.entries);
   if (lock) throw new JavOpError(lock.opIndex, lock.message);
@@ -235,6 +231,24 @@ interface Ctx {
 function mark(ctx: Ctx, id: string) {
   ctx.changed.add(id);
   ctx.marked.set(id, ctx.opIndex);
+}
+
+/** Un insert puede marcar 2000 nodos: no buscar dos veces el documento entero por cada uno. */
+function warnRemovedStates(source: JavDocument, doc: JavDocument, ctx: Ctx) {
+  const previous = new Map<string, string[]>();
+  for (const page of source.pages) walk(page.children, n => {
+    if (n.variantSet?.states && ctx.marked.has(n.id)) previous.set(n.id, Object.keys(n.variantSet.states));
+  });
+  if (!previous.size) return;
+  const current = new Map<string, JavNode>();
+  for (const page of doc.pages) walk(page.children, n => {
+    if (previous.has(n.id)) current.set(n.id, n);
+  });
+  // El orden de avisos sigue siendo el de las operaciones, no el del árbol.
+  for (const id of ctx.marked.keys()) {
+    const after = current.get(id)?.variantSet?.states;
+    for (const state of previous.get(id) ?? []) if (!Object.hasOwn(after ?? {}, state)) ctx.warnings.push(`«${id}»: estado ${state} eliminado o invalidado por la edición del conjunto`);
+  }
 }
 
 /** `theme` de los nodos tocados y de sus overrides: ejes y modos que existen en el documento. */

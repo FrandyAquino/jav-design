@@ -1,0 +1,621 @@
+{
+  "experimental": false,
+  "reports": [
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/.context/performance-round4/baseline-dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "grouped": false,
+      "label": "baseline",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": "baseline",
+      "dom": {
+        "nodes": 10001,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 10000
+      },
+      "samples": [
+        {
+          "taskMs": 87.96099999999996,
+          "layoutMs": 5.246999999999998,
+          "styleMs": 7.496000000000002
+        },
+        {
+          "taskMs": 95.00000000000009,
+          "layoutMs": 9.473000000000003,
+          "styleMs": 7.348999999999995
+        },
+        {
+          "taskMs": 68.96799999999992,
+          "layoutMs": 4.949000000000002,
+          "styleMs": 4.390000000000005
+        }
+      ],
+      "task": {
+        "median": 87.96099999999996,
+        "min": 68.96799999999992,
+        "max": 95.00000000000009,
+        "n": 3
+      },
+      "layout": {
+        "median": 5.246999999999998,
+        "min": 4.949000000000002,
+        "max": 9.473000000000003,
+        "n": 3
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "grouped": false,
+      "label": "candidate",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": true,
+      "dom": {
+        "nodes": 10001,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 10000
+      },
+      "samples": [
+        {
+          "taskMs": 89.12799999999999,
+          "layoutMs": 6.071,
+          "styleMs": 6.614999999999996
+        },
+        {
+          "taskMs": 75.31900000000003,
+          "layoutMs": 4.852000000000002,
+          "styleMs": 4.934000000000008
+        },
+        {
+          "taskMs": 87.727,
+          "layoutMs": 5.641,
+          "styleMs": 5.493999999999999
+        }
+      ],
+      "task": {
+        "median": 87.727,
+        "min": 75.31900000000003,
+        "max": 89.12799999999999,
+        "n": 3
+      },
+      "layout": {
+        "median": 5.641,
+        "min": 4.852000000000002,
+        "max": 6.071,
+        "n": 3
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "grouped": false,
+      "label": "candidate",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": true,
+      "dom": {
+        "nodes": 10001,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 10000
+      },
+      "samples": [
+        {
+          "taskMs": 78.58500000000002,
+          "layoutMs": 4.973000000000002,
+          "styleMs": 5.489000000000001
+        },
+        {
+          "taskMs": 71.11499999999998,
+          "layoutMs": 4.816999999999995,
+          "styleMs": 4.544
+        },
+        {
+          "taskMs": 72.89200000000007,
+          "layoutMs": 5.813000000000006,
+          "styleMs": 4.1290000000000004
+        }
+      ],
+      "task": {
+        "median": 72.89200000000007,
+        "min": 71.11499999999998,
+        "max": 78.58500000000002,
+        "n": 3
+      },
+      "layout": {
+        "median": 4.973000000000002,
+        "min": 4.816999999999995,
+        "max": 5.813000000000006,
+        "n": 3
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/.context/performance-round4/baseline-dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "grouped": false,
+      "label": "baseline",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": true,
+      "dom": {
+        "nodes": 10001,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 10000
+      },
+      "samples": [
+        {
+          "taskMs": 91.44999999999997,
+          "layoutMs": 6.481000000000001,
+          "styleMs": 7.628999999999997
+        },
+        {
+          "taskMs": 70.28499999999998,
+          "layoutMs": 4.747999999999995,
+          "styleMs": 4.415000000000003
+        },
+        {
+          "taskMs": 65.021,
+          "layoutMs": 4.550999999999999,
+          "styleMs": 3.688999999999998
+        }
+      ],
+      "task": {
+        "median": 70.28499999999998,
+        "min": 65.021,
+        "max": 91.44999999999997,
+        "n": 3
+      },
+      "layout": {
+        "median": 4.747999999999995,
+        "min": 4.550999999999999,
+        "max": 6.481000000000001,
+        "n": 3
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/.context/performance-round4/baseline-dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "grouped": true,
+      "label": "baseline",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": "baseline",
+      "dom": {
+        "nodes": 10101,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 10000
+      },
+      "samples": [
+        {
+          "taskMs": 66.79900000000005,
+          "layoutMs": 1.5399999999999996,
+          "styleMs": 5.990000000000002
+        },
+        {
+          "taskMs": 57.26100000000001,
+          "layoutMs": 1.250000000000001,
+          "styleMs": 4.583999999999998
+        },
+        {
+          "taskMs": 65.76100000000007,
+          "layoutMs": 1.563999999999996,
+          "styleMs": 5.347000000000005
+        }
+      ],
+      "task": {
+        "median": 65.76100000000007,
+        "min": 57.26100000000001,
+        "max": 66.79900000000005,
+        "n": 3
+      },
+      "layout": {
+        "median": 1.5399999999999996,
+        "min": 1.250000000000001,
+        "max": 1.563999999999996,
+        "n": 3
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "grouped": true,
+      "label": "candidate",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": true,
+      "dom": {
+        "nodes": 10101,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 1100
+      },
+      "samples": [
+        {
+          "taskMs": 64.72500000000014,
+          "layoutMs": 2.262000000000007,
+          "styleMs": 6.957999999999992
+        },
+        {
+          "taskMs": 50.91500000000004,
+          "layoutMs": 1.471,
+          "styleMs": 4.657000000000008
+        },
+        {
+          "taskMs": 48.86599999999986,
+          "layoutMs": 1.3859999999999983,
+          "styleMs": 4.329
+        }
+      ],
+      "task": {
+        "median": 50.91500000000004,
+        "min": 48.86599999999986,
+        "max": 64.72500000000014,
+        "n": 3
+      },
+      "layout": {
+        "median": 1.471,
+        "min": 1.3859999999999983,
+        "max": 2.262000000000007,
+        "n": 3
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "grouped": true,
+      "label": "candidate",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": true,
+      "dom": {
+        "nodes": 10101,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 1100
+      },
+      "samples": [
+        {
+          "taskMs": 70.99699999999997,
+          "layoutMs": 2.2059999999999995,
+          "styleMs": 7.625000000000007
+        },
+        {
+          "taskMs": 57.90899999999999,
+          "layoutMs": 1.6030000000000073,
+          "styleMs": 5.715999999999999
+        },
+        {
+          "taskMs": 58.28300000000031,
+          "layoutMs": 1.7390000000000043,
+          "styleMs": 4.860000000000003
+        }
+      ],
+      "task": {
+        "median": 58.28300000000031,
+        "min": 57.90899999999999,
+        "max": 70.99699999999997,
+        "n": 3
+      },
+      "layout": {
+        "median": 1.7390000000000043,
+        "min": 1.6030000000000073,
+        "max": 2.2059999999999995,
+        "n": 3
+      }
+    },
+    {
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/Users/frandyaquino/jav-design/.context/performance-round4/baseline-dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "grouped": true,
+      "label": "baseline",
+      "run": 0,
+      "geometry": [
+        [
+          "leaf-0",
+          0,
+          0,
+          90,
+          30
+        ],
+        [
+          "leaf-9900",
+          0,
+          39600,
+          90,
+          30
+        ],
+        [
+          "leaf-9999",
+          900,
+          39960,
+          90,
+          30
+        ]
+      ],
+      "captureParity": true,
+      "dom": {
+        "nodes": 10101,
+        "world": "translate(40.0001px, -559.997px) scale(0.465661)",
+        "visibleLeaves": 10000
+      },
+      "samples": [
+        {
+          "taskMs": 66.5389999999999,
+          "layoutMs": 1.5189999999999995,
+          "styleMs": 6.783999999999998
+        },
+        {
+          "taskMs": 67.45000000000002,
+          "layoutMs": 1.4389999999999958,
+          "styleMs": 5.675
+        },
+        {
+          "taskMs": 60.860000000000134,
+          "layoutMs": 1.3120000000000007,
+          "styleMs": 4.675999999999999
+        }
+      ],
+      "task": {
+        "median": 66.5389999999999,
+        "min": 60.860000000000134,
+        "max": 67.45000000000002,
+        "n": 3
+      },
+      "layout": {
+        "median": 1.4389999999999958,
+        "min": 1.3120000000000007,
+        "max": 1.5189999999999995,
+        "n": 3
+      }
+    }
+  ]
+}
