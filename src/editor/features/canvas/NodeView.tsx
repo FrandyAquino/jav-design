@@ -1,3 +1,4 @@
+import { canContainSubtree } from './subtreeContainment.ts';
 import type { RenderResources } from "../../../core/render/resources.ts";
 import { createNodeResourcesSelector } from "../../lib/renderResources.ts";
 import { createInstanceExpansionSelector } from "./instanceExpansion.ts";
@@ -58,6 +59,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
   const attrs = {
     "data-jav-id": n.id,
     "data-jav-type": n.type,
+    ...(canContainSubtree(n, parentLayout) ? { "data-jav-contain": "" } : {}),
     ...(instance ? { "data-jav-instance": "" } : {}),
     ...(n.reusable ? { "data-jav-component": "" } : {}),
     ...(scroll ? { "data-jav-scroll": scroll } : {}),

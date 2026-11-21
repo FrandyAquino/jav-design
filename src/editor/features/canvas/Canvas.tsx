@@ -1,3 +1,4 @@
+import './subtreeContainment.css';
 import { useTeams } from '../../state/teams.ts';
 import { useDrawing } from "../../state/drawing.ts";
 import { useResponsive } from "../../state/responsive.ts";

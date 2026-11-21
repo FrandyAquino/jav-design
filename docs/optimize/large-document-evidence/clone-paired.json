@@ -1,0 +1,536 @@
+[
+  {
+    "name": "ordinary-10000",
+    "currentCloneMs": 1.001790999999912,
+    "spreadCloneMs": 0.985541000000012,
+    "structuredCloneMs": 3.6096249999999372,
+    "baselineApplyOpsMs": 3.9120419999999854,
+    "applyOpsMs": 2.778250000000014,
+    "paired": {
+      "semanticParity": true,
+      "baseline": {
+        "min": 3.5077079999999796,
+        "median": 3.9120419999999854,
+        "max": 6.176333
+      },
+      "candidate": {
+        "min": 2.5553749999999695,
+        "median": 2.778250000000014,
+        "max": 4.055124999999975
+      },
+      "samples": [
+        {
+          "first": "baseline",
+          "baselineMs": 3.7870000000000346,
+          "candidateMs": 2.6857499999999845
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.920332999999971,
+          "candidateMs": 2.689625000000035
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.547124999999994,
+          "candidateMs": 2.683583999999996
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.5849999999999795,
+          "candidateMs": 2.93670800000001
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.5793330000000196,
+          "candidateMs": 2.8684579999999755
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.5810829999999783,
+          "candidateMs": 2.5692920000000186
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.821624999999983,
+          "candidateMs": 2.592375000000004
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 4.090666999999996,
+          "candidateMs": 2.5705839999999966
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 4.2409170000000245,
+          "candidateMs": 2.67349999999999
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.9554580000000215,
+          "candidateMs": 2.66029199999997
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.687250000000006,
+          "candidateMs": 2.7535419999999817
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.7847920000000386,
+          "candidateMs": 2.5553749999999695
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.5077079999999796,
+          "candidateMs": 2.6414159999999924
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.678916999999956,
+          "candidateMs": 4.055124999999975
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.615374999999972,
+          "candidateMs": 3.1805420000000026
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 4.7762500000000045,
+          "candidateMs": 3.310124999999971
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 5.449374999999975,
+          "candidateMs": 2.823291999999981
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.9228329999999687,
+          "candidateMs": 2.836084000000028
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 4.899791999999991,
+          "candidateMs": 3.0360840000000167
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 6.176333,
+          "candidateMs": 2.930000000000007
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.626542000000029,
+          "candidateMs": 2.6063329999999496
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 4.03283399999998,
+          "candidateMs": 2.5939579999999864
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 4.269165999999984,
+          "candidateMs": 3.1523750000000064
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 4.276207999999997,
+          "candidateMs": 2.9529169999999567
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.9120419999999854,
+          "candidateMs": 2.687332999999967
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 4.397708000000023,
+          "candidateMs": 3.0762920000000236
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 4.544375000000002,
+          "candidateMs": 3.186333999999988
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.8982920000000263,
+          "candidateMs": 2.778250000000014
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.893291999999974,
+          "candidateMs": 2.9012500000000045
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 3.9445420000000126,
+          "candidateMs": 2.665208000000007
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 3.6469999999999914,
+          "candidateMs": 3.277249999999981
+        }
+      ]
+    }
+  },
+  {
+    "name": "mixed-14771",
+    "currentCloneMs": 1.7696250000001328,
+    "spreadCloneMs": 1.7554999999999836,
+    "structuredCloneMs": 6.720000000000027,
+    "baselineApplyOpsMs": 9.294291999999814,
+    "applyOpsMs": 7.030958000000055,
+    "paired": {
+      "semanticParity": true,
+      "baseline": {
+        "min": 8.93308399999978,
+        "median": 9.294291999999814,
+        "max": 10.503584000000046
+      },
+      "candidate": {
+        "min": 6.677500000000009,
+        "median": 7.030958000000055,
+        "max": 14.98179099999993
+      },
+      "samples": [
+        {
+          "first": "baseline",
+          "baselineMs": 9.85024999999996,
+          "candidateMs": 7.030958000000055
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.11729200000002,
+          "candidateMs": 7.0246250000000146
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.153542000000016,
+          "candidateMs": 7.47891699999991
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.17191600000001,
+          "candidateMs": 6.890874999999937
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.157624999999825,
+          "candidateMs": 6.81899999999996
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.44620800000007,
+          "candidateMs": 6.6950829999998405
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.982666000000108,
+          "candidateMs": 6.782208000000082
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.068958000000066,
+          "candidateMs": 6.795959000000039
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.129957999999988,
+          "candidateMs": 14.98179099999993
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.347958000000062,
+          "candidateMs": 7.984125000000176
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.13479099999995,
+          "candidateMs": 6.989375000000109
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.427834000000075,
+          "candidateMs": 7.031541000000061
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 10.214124999999967,
+          "candidateMs": 7.2300840000000335
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.745000000000118,
+          "candidateMs": 7.599749999999858
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.727707999999893,
+          "candidateMs": 7.293582999999899
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.958250000000135,
+          "candidateMs": 8.064916999999923
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 10.03858299999979,
+          "candidateMs": 7.2424170000001595
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 10.275875000000042,
+          "candidateMs": 7.338958000000048
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 10.503584000000046,
+          "candidateMs": 7.267958000000135
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.873082999999951,
+          "candidateMs": 7.561791000000085
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.580458000000135,
+          "candidateMs": 7.2819580000000315
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.823374999999942,
+          "candidateMs": 6.9504169999997885
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.294291999999814,
+          "candidateMs": 6.854792000000089
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.048874999999953,
+          "candidateMs": 6.867208000000119
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.118749999999864,
+          "candidateMs": 7.349459000000024
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.075708000000077,
+          "candidateMs": 6.827250000000049
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.015458999999964,
+          "candidateMs": 6.882666999999856
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.509624999999915,
+          "candidateMs": 6.744791999999961
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.93308399999978,
+          "candidateMs": 6.677500000000009
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.076250000000073,
+          "candidateMs": 6.6944579999999405
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.138083000000051,
+          "candidateMs": 7.398250000000189
+        }
+      ]
+    }
+  },
+  {
+    "name": "mixed-14771-with-prototype-motion",
+    "currentCloneMs": 1.6611659999998665,
+    "spreadCloneMs": 1.8367910000001757,
+    "structuredCloneMs": 6.912832999999864,
+    "baselineApplyOpsMs": 9.029999999999745,
+    "applyOpsMs": 9.029083999999784,
+    "paired": {
+      "semanticParity": true,
+      "baseline": {
+        "min": 8.696915999999874,
+        "median": 9.029999999999745,
+        "max": 9.677666000000045
+      },
+      "candidate": {
+        "min": 8.829291999999896,
+        "median": 9.029083999999784,
+        "max": 9.732625000000098
+      },
+      "samples": [
+        {
+          "first": "baseline",
+          "baselineMs": 9.147667000000183,
+          "candidateMs": 9.029250000000047
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.145457999999962,
+          "candidateMs": 9.060959000000366
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.431292000000212,
+          "candidateMs": 8.998458999999912
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.048874999999953,
+          "candidateMs": 8.975291999999627
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.996708000000126,
+          "candidateMs": 8.99954200000002
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.003375000000233,
+          "candidateMs": 9.321374999999989
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.06216699999959,
+          "candidateMs": 9.157083000000057
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.053541000000223,
+          "candidateMs": 8.978583000000071
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.389166999999816,
+          "candidateMs": 8.87112500000012
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.073959000000286,
+          "candidateMs": 8.933875000000171
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.964000000000397,
+          "candidateMs": 9.029083999999784
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 8.916374999999789,
+          "candidateMs": 9.372000000000298
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.3076659999997,
+          "candidateMs": 9.732625000000098
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.070749999999862,
+          "candidateMs": 9.553750000000036
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.677666000000045,
+          "candidateMs": 9.152500000000146
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 8.986750000000029,
+          "candidateMs": 9.222083000000111
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.963541999999961,
+          "candidateMs": 9.039833000000272
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 8.976165999999921,
+          "candidateMs": 9.68041600000015
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.029999999999745,
+          "candidateMs": 9.161249999999654
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.084249999999884,
+          "candidateMs": 9.390125000000353
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.507665999999972,
+          "candidateMs": 9.000625000000127
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 8.943917000000056,
+          "candidateMs": 8.829291999999896
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.935667000000194,
+          "candidateMs": 8.979957999999897
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.008624999999938,
+          "candidateMs": 9.424458999999842
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.696915999999874,
+          "candidateMs": 8.881542000000081
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.015124999999898,
+          "candidateMs": 8.95208300000013
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 9.518542000000252,
+          "candidateMs": 8.895666999999776
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 9.031541999999718,
+          "candidateMs": 8.920374999999694
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.811625000000276,
+          "candidateMs": 8.85529200000019
+        },
+        {
+          "first": "candidate",
+          "baselineMs": 8.927541999999903,
+          "candidateMs": 9.408374999999978
+        },
+        {
+          "first": "baseline",
+          "baselineMs": 8.84570900000017,
+          "candidateMs": 8.838249999999789
+        }
+      ]
+    }
+  }
+]

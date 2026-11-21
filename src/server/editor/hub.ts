@@ -230,7 +230,7 @@ export class EditorHub {
       return;
     }
     const published = this.published;
-    let snapshot: string | undefined;
+    const snapshots = new Map<string, string>();
     let delta: string | undefined;
     for (const target of ws ? [ws] : this.editors) {
       const client = this.clients.get(target);
@@ -240,10 +240,15 @@ export class EditorHub {
         delta ??= JSON.stringify({ type: "doc:delta", id, baseRevision: published.revision, revision, delta: createDocumentDelta(published.doc, doc), documents });
         data = delta;
       } else {
-        snapshot ??= JSON.stringify({ type: "doc", id, page: store.activePage(id), revision, doc, documents });
         const peer = this.humans.get(target);
-        data = peer?.docId === id && doc.pages.some(p => p.id === peer.pageId)
-          ? JSON.stringify({ type: 'doc', id, page: peer.pageId, revision, doc, documents }) : snapshot;
+        const page = peer?.docId === id && typeof peer.pageId === 'string' && doc.pages.some(p => p.id === peer.pageId)
+          ? peer.pageId : store.activePage(id);
+        let snapshot = snapshots.get(page);
+        if (snapshot === undefined) {
+          snapshot = JSON.stringify({ type: 'doc', id, page, revision, doc, documents });
+          snapshots.set(page, snapshot);
+        }
+        data = snapshot;
       }
       if (this.send(target, data)) client.revision = revision;
     }

@@ -60,3 +60,44 @@ test("evento documents → los editores reciben la lista nueva (delta del activo
   assert.ok(last.type === "doc:delta" || last.type === "doc");
   assert.deepEqual((last.documents as { id: string }[]).map((d) => d.id), ["a", "b"]);
 });
+
+test('snapshots compartidos mantienen la página de cada persona y reutilizan serialización', async t => {
+  const { store } = fakeStore();
+  const doc = await store.get('a');
+  doc.pages.push({ id: 'second', name: 'Segunda', children: [] });
+  doc.pages[0]!.children = Array.from({ length: 10000 }, (_, i) => ({ id: `n${i}`, type: 'rect' as const, width: 20, height: 20 }));
+  const hub = new EditorHub(store);
+  const sockets = Array.from({ length: 12 }, fakeSocket);
+  for (const [i, { ws }] of sockets.entries()) {
+    hub.add(ws);
+    hub.joinHuman(ws, `Persona ${i}`);
+    hub.humans.setPage(ws, 'a', i % 2 ? 'second' : doc.pages[0]!.id, doc);
+  }
+  const original = JSON.stringify;
+  let serializations = 0, serializedBytes = 0;
+  JSON.stringify = (value: unknown, replacer?: unknown, space?: string | number): string => {
+    const result: string = Reflect.apply(original, JSON, [value, replacer, space]);
+    if (value && typeof value === 'object' && 'type' in value && value.type === 'doc') { serializations++; serializedBytes += Buffer.byteLength(result); }
+    return result;
+  };
+  try {
+    await hub.sendDoc(undefined, true);
+    t.diagnostic(JSON.stringify({ serializations, serializedBytes, peers: sockets.length, nodes: 10000 }));
+    assert.equal(serializations, 2);
+    for (const [i, { sent }] of sockets.entries()) {
+      const message = sent.at(-1)!;
+      assert.equal(message.type, 'doc');
+      assert.equal(message.page, i % 2 ? 'second' : doc.pages[0]!.id);
+      assert.deepEqual(message.doc, doc);
+      assert.equal(message.revision, sockets[0]!.sent.at(-1)!.revision);
+    }
+    // Recovery after a page disappears falls back to the active page, including
+    // clients that never joined human presence. Cache is scoped to one publication.
+    doc.pages.splice(1, 1);
+    hub.humans.remove(sockets[0]!.ws);
+    serializations = 0;
+    await hub.sendDoc(undefined, true);
+    assert.equal(serializations, 1);
+    for (const { sent } of sockets) assert.equal(sent.at(-1)!.page, doc.pages[0]!.id);
+  } finally { JSON.stringify = original; sockets.forEach(({ ws }) => hub.remove(ws)); }
+});

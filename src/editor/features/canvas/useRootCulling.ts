@@ -175,6 +175,8 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   useLayoutEffect(() => {
     const vp = viewportRef.current;
     const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
+    // Antes de confirmar materialización: capturas y medidas necesitan layout completo, incluso fuera de pantalla.
+    world?.toggleAttribute('data-jav-containment', enabled && !request.full && !request.ids.size && !request.regions.length && !Object.keys(patches).length && !editingText && !cropId && !pathEditId);
     previous.current = mounted ?? new Set(roots.map((r) => r.id));
     if (enabled && doc && world) {
       const zoom = useEditor.getState().camera.zoom || 1;
