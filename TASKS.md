@@ -31,6 +31,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 - [x] Paletas lineales, reutilización tipográfica por dependencias y menos trabajo de minimapa/canvas (5352dfd).
 - [x] Validación en navegador y Electron macOS arm64 empaquetado, Codex real y dos trabajadores solapados; 4.250 pruebas y regresiones UI. [Resultados y límites](docs/optimize/interactive-performance-report.md).
 - [x] Notificaciones por nodo, recursos por dependencias, menos mediciones de constraints y batches sin versiones vacías; 4.266 pruebas y renders reales en navegador/Electron (c7cbe6f). [Nodos modificados, renders y límites](docs/optimize/node-fanout-report.md).
+- [x] Evitar índices de features ausentes, reutilizar snapshots por página y omitir trabajo visual de secciones lejanas elegibles; 4.271 pruebas, 50 controles de virtualización, ocho estados UI y app macOS ejecutada (8286fb5). [Documentos grandes: mediciones y límites](docs/optimize/large-document-report.md).
 
 ---
 
