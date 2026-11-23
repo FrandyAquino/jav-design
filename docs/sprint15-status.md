@@ -1,6 +1,8 @@
 # Sprint 15 · Registries shadcn
 
-Base `ab4c9f9`, en el worktree T3 `sprint15/shadcn-registries`. Trabajo exclusivamente con modelos OpenAI y commits locales; sin remoto/publicación ni diseños reales modificados. Sprint 16 y las optimizaciones de la base son evidencia histórica separada.
+Implementación desde `ab4c9f9`, en el worktree T3 `sprint15/shadcn-registries`. Trabajo exclusivamente con modelos OpenAI y commits locales; sin remoto/publicación ni diseños reales modificados. Sprint 16 y las optimizaciones de la base son evidencia histórica separada.
+
+Actualización del 23 de noviembre: Sprint 15 integrado en `master` mediante fast-forward a `0558b4f`; corrección posterior de empaquetado en `f0bac61`, typecheck y 4.346 pruebas aprobados, más 21 controles Electron macOS arm64 con registry HTTPS real. Detalles en [aceptación nativa](sprint15-desktop-acceptance.md).
 
 ## Implementación
 
@@ -14,7 +16,7 @@ Contratos: [spec 063](specs/063-registries-shadcn.md), [matriz de compatibilidad
 
 ## Verificación
 
-La suite completa final sobre el código entregado pasó **4.344/4.344**, sin fallos ni omitidas, con concurrencia 4. Typecheck aprobado. La primera ejecución detectó expectativas MCP por actualizar y falta de `dist`; la siguiente detectó que el empaquetado del nuevo runtime activaba npm dentro de una prueba antigua de 30 s. Se separó esa preparación explícita de distribución. Esos intentos fallidos no acreditan cierre.
+La suite completa del cierre inicial pasó **4.344/4.344**, sin fallos ni omitidas, con concurrencia 4. Typecheck aprobado. La primera ejecución detectó expectativas MCP por actualizar y falta de `dist`; la siguiente detectó que el empaquetado del nuevo runtime activaba npm dentro de una prueba antigua de 30 s. Se separó esa preparación explícita de distribución. Esos intentos fallidos no acreditan cierre.
 
 La aceptación integrada con proveedor HTTP fixture ejecuta main, editor, MCP, compilador y Chrome reales. Comprueba importación editable, uso de librería, instancia/override, revisión nueva, conflicto/resolución, actualización, undo, reinicio con nuevo proceso, no duplicados y caída del proveedor. HTML/React conservan texto nativo sin código remoto; PNG fuente/exportado 320×160, fondo idéntico y caja de título dentro de ±1 px. El fixture no equivale a un proveedor de Internet.
 
@@ -22,7 +24,7 @@ Diez capturas UI cubren catálogo, parciales, conflicto, error, carga, cancelaci
 
 Consultas reales de solo lectura a shadcn, Kibo y MagicUI están en [public-sources.json](sprint15-evidence/public-sources.json). Los JSON exactos/licencias fijados se convierten con Chrome real: Button oficial produce 48 variantes; Kibo Announcement composición/slots; MagicUI Shimmer una muestra estática. Se clasifican parciales por sus comportamientos omitidos. No se ejecutaron modelos durante esas conversiones.
 
-Bundle inicial: **468.443/675.840 bytes gzip**, sin elevar límite; [medición](sprint15-evidence/bundle.json). El editor se reconstruyó explícitamente para QA. El [runtime empaquetado](sprint15-evidence/package-runtime.json) convirtió fuera del repo, con Node/Chrome y recursos distribuidos, sin npm en el proceso de conversión. Esto no acredita Electron empaquetado, Windows/Linux/Intel ni Safari/Firefox para el sprint nuevo.
+Bundle inicial: **468.443/675.840 bytes gzip**, sin elevar límite; [medición](sprint15-evidence/bundle.json). El editor se reconstruyó explícitamente para QA. El [runtime empaquetado](sprint15-evidence/package-runtime.json) convirtió fuera del repo, con Node/Chrome y recursos distribuidos, sin npm en el proceso de conversión. Esa comprobación inicial no acreditaba Electron. La aceptación posterior de macOS arm64 se documenta por separado; Windows/Linux/Intel y Safari/Firefox siguen sin acreditarse.
 
 ## Revisión y correcciones
 
@@ -34,7 +36,7 @@ La última colisión ID/docId frente al nombre de otra librería se corrigió me
 
 El sandbox usa límites de pared y vigilancia de CPU/memoria con muerte del proceso; no cuotas duras del SO. Catálogos/selecciones, dependencias, archivos, capas, imágenes y revisiones tienen presupuestos. Los componentes parciales/no compatibles nunca se contabilizan como conversión completa. Bases explícitas que faltan se rechazan sin adivinar ni sobrescribir el consumidor. La retención protege las bases de vínculos activos; un exceso de bases simultáneamente necesarias falla de forma explícita.
 
-La recuperación ejecutada incluye reinicio limpio y fallos de persistencia inyectados después de creación/commit durable; no certifica pérdida eléctrica. No se amplió el sprint a clonado mutable, frames planos enormes ni tema global. No se integró esta rama nuevamente a master ni se publicó: el usuario autorizó desarrollo y commits locales en este worktree.
+La recuperación ejecutada incluye reinicio limpio y fallos de persistencia inyectados después de creación/commit durable; no certifica pérdida eléctrica. No se amplió el sprint a clonado mutable, frames planos enormes ni tema global. El cierre inicial permaneció en esta rama. El 23 de noviembre el usuario autorizó los merges y la continuación: se integró en master y se ejecutó la aceptación nativa, sin publicación.
 
 ## Cierre local
 

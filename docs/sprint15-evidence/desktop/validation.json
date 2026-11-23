@@ -1,0 +1,30 @@
+{
+  "sourceCommit": "f0bac61",
+  "typecheck": "passed",
+  "suite": {
+    "tests": 4346,
+    "passed": 4346,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "suites": 11,
+    "concurrency": 4,
+    "durationMs": 117849.669458,
+    "logSha256": "5dc60695e38a2a415894896609870da81e6d2af6524a8266075c28f91ca8dc4b"
+  },
+  "native": {
+    "checks": 21,
+    "platform": "macOS arm64",
+    "provider": "live HTTPS shadcn badge",
+    "run": ".factory/sprint15-desktop/2026-11-23T15-02-17-428Z",
+    "electron": "44.10.0",
+    "node": "24.22.1",
+    "chromium": "152.0.7977.169"
+  },
+  "review": {
+    "status": "complete",
+    "verdict": "Ready to merge",
+    "runId": "s15-native-20261123"
+  },
+  "published": false
+}

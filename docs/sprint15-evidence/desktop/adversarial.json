@@ -1,0 +1,26 @@
+{
+  "reviewer": "adversarial",
+  "findings": [
+    {
+      "title": "Concurrent app launch is killed during cleanup",
+      "severity": "P1",
+      "file": "scripts/check-sprint15-desktop.ts",
+      "line": 159,
+      "why_it_matters": "A user who opens the same packaged app after the initial preflight can have their independent instance and its child processes terminated with SIGKILL when acceptance ends or fails, risking loss of unsaved work. The preflight is only a snapshot and cleanup selects every process whose command contains the shared app path, rather than processes owned by this run. Tracking and terminating only the launched process tree preserves other instances.",
+      "autofix_class": "manual",
+      "owner": "downstream-resolver",
+      "requires_verification": true,
+      "suggested_fix": "Track the launched app and MCP process trees by PID and parentage, and limit cleanup to verified descendants of those owned processes; never kill processes solely because their command contains the packaged app path.",
+      "confidence": 100,
+      "evidence": [
+        "scripts/check-sprint15-desktop.ts:159 --   if (cleanStart) for (const p of [...artifactProcesses(), ...temporaryProcesses()]) { try { process.kill(p.pid, 'SIGKILL'); } catch {} }",
+        "scripts/check-sprint15-desktop.ts:43 -- const artifactProcesses = () => processes().filter(p => p.pid !== process.pid && p.command.includes(appPath + '/Contents/'));",
+        "scripts/check-sprint15-desktop.ts:106 --   assert.deepEqual(artifactProcesses(), [], 'No se toma control de una app de este artefacto ya abierta.');",
+        "An independent instance launched after the preflight matches the shared executable path and is included in the final SIGKILL loop."
+      ],
+      "pre_existing": false
+    }
+  ],
+  "residual_risks": [],
+  "testing_gaps": []
+}

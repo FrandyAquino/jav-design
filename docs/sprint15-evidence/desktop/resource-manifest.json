@@ -1,0 +1,34 @@
+{
+  "server.mjs": {
+    "bytes": 7973683,
+    "sha256": "83ffa5c8d32a202e1677cc85e24340427de80f123751bc27a3d693cab0b15ce9"
+  },
+  "mcp.mjs": {
+    "bytes": 4515151,
+    "sha256": "2c3c38728cbbc9551360cb1ec8e89a5a21687b1af6007e50837eb285805d9627"
+  },
+  "registry-runtime.js": {
+    "bytes": 1438332,
+    "sha256": "bfd706b120ca23d33a30edc13a491ed56fabb5fa40960b0c1a81412bab525b55"
+  },
+  "registry-font.css": {
+    "bytes": 64515,
+    "sha256": "9cedf44601824555b57dd992bf244ccc7e67c8e594d61fab2ef4fe761faa45ed"
+  },
+  "registry-tailwind.css": {
+    "bytes": 92761,
+    "sha256": "25f6ee17227b5c11b35b341a90b256b8879622058fbcc784d74f553e43cb9f04"
+  },
+  "node_modules/esbuild-wasm/esbuild.wasm": {
+    "bytes": 13978850,
+    "sha256": "b1831a5c0f6cf688034fb94d0419812f165ea316a3380d3fc00a151e562d2eaf"
+  },
+  "node_modules/esbuild-wasm/lib/browser.js": {
+    "bytes": 133484,
+    "sha256": "91593b8f5d1021600a92443717a52e311bb1e1b772981f6aab76cd0ffba33169"
+  },
+  "node_modules/tailwindcss/dist/lib.mjs": {
+    "bytes": 250201,
+    "sha256": "8ebfd51c44d6cca0ef675007e97e6aa918944df2b662c2d7bfa50fdfaa98bb64"
+  }
+}

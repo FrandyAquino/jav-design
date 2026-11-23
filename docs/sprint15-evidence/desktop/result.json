@@ -1,0 +1,156 @@
+{
+  "provider": "live public HTTPS registry",
+  "registryUrl": "https://ui.shadcn.com/r/styles/new-york-v4/badge.json",
+  "platform": "darwin",
+  "arch": "arm64",
+  "executable": "/Users/frandyaquino/.t3/worktrees/jav-design/sprint15-shadcn-registr-d42633fa255290ee/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+  "packagedArtifact": true,
+  "serverSha256": "83ffa5c8d32a202e1677cc85e24340427de80f123751bc27a3d693cab0b15ce9",
+  "editorSha256": "1013ab73e5ff73fea626c9b14c4a6d999447b74d7b173c920aca0af3f628e877",
+  "modelsExecuted": [],
+  "checks": [
+    {
+      "name": "Binario ejecuta macOS arm64 sin emulación",
+      "passed": true
+    },
+    {
+      "name": "Servidor pertenece al ejecutable y recursos empaquetados",
+      "passed": true
+    },
+    {
+      "name": "HTML servido coincide con editor distribuido",
+      "passed": true
+    },
+    {
+      "name": "Renderer es Electron nativo",
+      "passed": true,
+      "detail": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36"
+    },
+    {
+      "name": "MCP empaquetado expone registries",
+      "passed": true
+    },
+    {
+      "name": "Original y resultado nativo aparecen sin ejecutar scripts en el editor",
+      "passed": true
+    },
+    {
+      "name": "Kit conserva componentes nativos editables",
+      "passed": true
+    },
+    {
+      "name": "Contenido del slot es texto editable nativo",
+      "passed": true
+    },
+    {
+      "name": "Instancia importada se edita por MCP empaquetado",
+      "passed": true
+    },
+    {
+      "name": "Undo recupera dimensión original",
+      "passed": true
+    },
+    {
+      "name": "Redo recupera edición",
+      "passed": true
+    },
+    {
+      "name": "Exportación PNG funciona desde Electron",
+      "passed": true
+    },
+    {
+      "name": "Consulta HTTPS repetida es no-op sin conflictos",
+      "passed": true
+    },
+    {
+      "name": "Cierre guarda la instancia en disco",
+      "passed": true
+    },
+    {
+      "name": "Servidor pertenece al ejecutable y recursos empaquetados",
+      "passed": true
+    },
+    {
+      "name": "HTML servido coincide con editor distribuido",
+      "passed": true
+    },
+    {
+      "name": "Renderer es Electron nativo",
+      "passed": true,
+      "detail": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36"
+    },
+    {
+      "name": "Reinicio usa nueva app y servidor propio",
+      "passed": true
+    },
+    {
+      "name": "Reabrir conserva componentes y edición",
+      "passed": true
+    },
+    {
+      "name": "Base de sincronización sobrevive al reinicio",
+      "passed": true
+    },
+    {
+      "name": "App, MCP, servidor y puertos se liberan",
+      "passed": true
+    }
+  ],
+  "embeddedRuntime": {
+    "versions": {
+      "node": "24.22.1",
+      "acorn": "8.18.0",
+      "ada": "4.0.0",
+      "amaro": "1.1.11",
+      "ares": "1.34.9",
+      "brotli": "1.2.0",
+      "cldr": "48.0",
+      "icu": "78.2",
+      "llhttp": "9.4.3",
+      "merve": "1.2.2",
+      "modules": "149",
+      "napi": "10",
+      "nbytes": "0.1.4",
+      "ncrypto": "0.0.1",
+      "nghttp2": "1.70.0",
+      "nghttp3": "",
+      "ngtcp2": "",
+      "openssl": "0.0.0",
+      "simdjson": "4.6.11",
+      "simdutf": "7.7.0",
+      "sqlite": "3.53.4",
+      "tz": "2026e",
+      "undici": "7.30.1",
+      "unicode": "17.0",
+      "uv": "1.52.1",
+      "uvwasi": "0.0.23",
+      "v8": "15.2.124.45-electron.0",
+      "zlib": "1.3.2.1-motley",
+      "zstd": "1.6.0",
+      "electron": "44.10.0",
+      "chrome": "152.0.7977.169"
+    },
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "browserVersion": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/152.0.7977.169",
+    "revision": "@b15eeaf42a2c75f18ac3dbe600132b4d85a9888a",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+    "jsVersion": "15.2.124.45"
+  },
+  "healthInstance": "72db5341-f05e-41a4-8e96-5c10aa54a701",
+  "subscription": {
+    "id": "3cdb6fe7205d00e477561baf",
+    "name": "badge",
+    "url": "https://ui.shadcn.com/r/styles/new-york-v4/badge.json",
+    "docId": "badge",
+    "libraryId": "lib-3cdb6fe720",
+    "policy": "notify",
+    "installedHash": "c6ecb223600f2edbb1d543d210eb30cdfafe2cf002af1b6cf77380ecda5ac91b",
+    "revision": 1
+  },
+  "ok": true,
+  "scope": "Native macOS arm64 app + packaged server/MCP + public HTTPS registry; no remote revision mutation, crash or other-platform certification"
+}

@@ -1,0 +1,40 @@
+{
+  "provider": "live public HTTPS registry",
+  "registryUrl": "https://ui.shadcn.com/r/styles/new-york-v4/badge.json",
+  "platform": "darwin",
+  "arch": "arm64",
+  "executable": "/Users/frandyaquino/.t3/worktrees/jav-design/sprint15-shadcn-registr-d42633fa255290ee/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+  "packagedArtifact": true,
+  "serverSha256": "83ffa5c8d32a202e1677cc85e24340427de80f123751bc27a3d693cab0b15ce9",
+  "editorSha256": "1013ab73e5ff73fea626c9b14c4a6d999447b74d7b173c920aca0af3f628e877",
+  "modelsExecuted": [],
+  "checks": [
+    {
+      "name": "Servidor pertenece al ejecutable y recursos empaquetados",
+      "passed": true
+    },
+    {
+      "name": "HTML servido coincide con editor distribuido",
+      "passed": true
+    },
+    {
+      "name": "Renderer es Electron nativo",
+      "passed": true,
+      "detail": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36"
+    },
+    {
+      "name": "MCP empaquetado expone registries",
+      "passed": true
+    }
+  ],
+  "browserVersion": {
+    "protocolVersion": "1.3",
+    "product": "Chrome/152.0.7977.169",
+    "revision": "@b15eeaf42a2c75f18ac3dbe600132b4d85a9888a",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+    "jsVersion": "15.2.124.45"
+  },
+  "healthInstance": "19e872c2-1b80-470e-a7e7-2d4f8711a2ad",
+  "ok": false,
+  "error": "UI conversión empaquetada: No se pudo completar el trabajo. Comprueba compatibilidad, conexión y límites antes de reintentar."
+}

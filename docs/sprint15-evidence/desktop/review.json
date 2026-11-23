@@ -1,0 +1,94 @@
+{
+  "status": "complete",
+  "verdict": "Ready to merge",
+  "scope": {
+    "base": "0558b4f",
+    "branch": "sprint15/shadcn-registries",
+    "head_sha": "0558b4f7757fc87764b544339c2e974da3a72622",
+    "pr_url": null,
+    "files_changed": 5,
+    "files": [
+      "scripts/desktop-config.ts",
+      "scripts/package-desktop.ts",
+      "scripts/check-sprint15-desktop.ts",
+      "scripts/sprint15/nativeProcesses.ts",
+      "tests/scripts/sprint15NativeProcesses.test.ts"
+    ]
+  },
+  "intent": "Distribuir los recursos de compilación WASM/Tailwind y acreditar el flujo de registries en la app Electron macOS arm64 real, con datos temporales, servidor/MCP empaquetados y limpieza limitada a procesos propios.",
+  "intent_confidence": "explicit",
+  "reviewers": [
+    "correctness",
+    "adversarial"
+  ],
+  "findings": [],
+  "actionable_findings": [],
+  "triage_groups": [],
+  "pre_existing_findings": [],
+  "requirements_completeness": null,
+  "learnings": [],
+  "deployment_notes": [],
+  "residual_risks": [
+    "La aceptación nativa inspeccionada cubre macOS arm64 y el badge oficial HTTPS; no certifica cambios remotos con conflicto, caída abrupta ni otras plataformas."
+  ],
+  "testing_gaps": [
+    "La suite completa y el typecheck integrados son responsabilidad del caller; esta revisión ejecutó cuatro pruebas focalizadas y leyó el recibo nativo final."
+  ],
+  "coverage": {
+    "depth": "focused",
+    "criteria_files": [
+      "AGENTS.md",
+      "CLAUDE.md"
+    ],
+    "criteria_source": "instruction-file fallback; criterios pertinentes a scripts, aislamiento y aceptación nativa",
+    "review_policy": {
+      "sources": [],
+      "removed": 0,
+      "regraded": 0,
+      "not_applied": []
+    },
+    "compound_packs": {
+      "roots": [],
+      "warnings": [],
+      "errors": []
+    },
+    "scope_helper": {
+      "tracked_exec_nontest_lines": 7,
+      "size_band": "small",
+      "hard_block_full": false,
+      "qualification": "El caller incluyó explícitamente el harness untracked; el helper de scope no lo contaba. El helper y sus pruebas posteriores quedaron incluidos al resolver el hallazgo."
+    },
+    "resolved_during_review": [
+      {
+        "title": "Concurrent app launch is killed during cleanup",
+        "original_artifact": "adversarial.json",
+        "status": "closed",
+        "evidence": "nativeOwnedProcesses selecciona identidades PID+command+lstart, descendientes y rutas temporales únicas; el harness captura antes de stop/finally y ya no mata por coincidencia de appPath.",
+        "verification": "npx tsx --test tests/scripts/sprint15NativeProcesses.test.ts tests/desktop/builderConfig.test.ts: 4/4, cero omitidas. Tests cubren otra instancia de la misma app y sus descendientes, PID reutilizado, hijos reparentados y perfil ajeno.",
+        "qualification": "Hallazgo original corroborado por revisión local independiente; cierre inspeccionado y probado por el orquestador de esta revisión tras el fix del caller."
+      }
+    ],
+    "native_evidence": {
+      "path": ".factory/sprint15-desktop/2026-11-23T15-02-17-428Z/result.json",
+      "inspected": true,
+      "passed_checks": 21,
+      "electron": "44.10.0",
+      "node": "24.22.1",
+      "chromium": "152.0.7977.169",
+      "scope": "App real, origen HTTPS real, servidor/MCP propios, HTML distribuido, edición/slot, undo/redo, PNG, no-op, reinicio y liberación de procesos/puertos."
+    },
+    "notes": [
+      "No edits to project files by this review.",
+      "One independent local OpenAI adversarial read; no validator or full persona roster.",
+      "Original adversarial artifact is preserved unchanged.",
+      "No plan document specific to this small native-delivery delta was discovered; the caller provided explicit acceptance intent.",
+      "Learnings, agent-native parity beyond this harness, and deployment review were not separately dispatched."
+    ]
+  },
+  "peer": {
+    "outcome": "in-process-fallback",
+    "coverage": "No different-provider route eligible under the user OpenAI-only restriction. An independent local OpenAI adversarial reviewer covered the lens; no cross-provider corroboration is claimed."
+  },
+  "artifact_path": "/tmp/compound-engineering-501/ce-code-review/s15-native-20261123",
+  "run_id": "s15-native-20261123"
+}
