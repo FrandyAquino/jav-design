@@ -39,6 +39,9 @@ export function desktopBuilderConfig() {
     extraResources: [
       { from: "dist", to: "editor" },
       { from: "build/desktop/server", to: "server" },
+      // electron-builder omite node_modules en el recorrido general de recursos.
+      { from: "build/desktop/server/node_modules/esbuild-wasm", to: "server/node_modules/esbuild-wasm", filter: ["**/*"] },
+      { from: "build/desktop/server/node_modules/tailwindcss", to: "server/node_modules/tailwindcss", filter: ["**/*"] },
     ],
     // Sin icono propio por asociación: cada plataforma usa el de la app en su formato (.icns/.ico).
     fileAssociations: [

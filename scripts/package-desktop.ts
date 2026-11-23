@@ -59,6 +59,10 @@ await build({
 });
 
 const out = join(ROOT, "release", unpackedDir(os, arch));
+const resources = os === "mac" ? join(out, `${PRODUCT_NAME}.app`, "Contents", "Resources") : join(out, "resources");
+for (const file of ["node_modules/esbuild-wasm/esbuild.wasm", "node_modules/esbuild-wasm/lib/browser.js", "node_modules/tailwindcss/package.json", "node_modules/tailwindcss/dist/lib.mjs", "registry-runtime.js", "registry-font.css", "registry-tailwind.css"]) {
+  if (!existsSync(join(resources, "server", file))) throw new Error(`El paquete no contiene el runtime requerido: ${file}`);
+}
 if (os === "mac" && hostOs === "mac") {
   const app = join(out, `${PRODUCT_NAME}.app`);
   if (existsSync(app)) {
