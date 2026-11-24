@@ -382,7 +382,7 @@ export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps:
           try {
             const res = expectOk(await http.request({ url: localUrl("/sdapi/v1/txt2img"), method: "POST",
               headers: { "content-type": "application/json" }, body, destination: "loopback",
-              maxBytes: ASSET_LIMITS.generationJsonBytes, timeoutMs: ASSET_LIMITS.localMs, signal: i.signal }));
+              maxBytes: ASSET_LIMITS.generationJsonBytes, timeoutMs: ASSET_LIMITS.localMs, headersMs: ASSET_LIMITS.localMs, signal: i.signal }));
             const json = parseJson(res);
             const images = json && typeof json === "object" ? (json as { images?: unknown }).images : undefined;
             if (!Array.isArray(images) || !images.length) throw new AssetError("provider");
@@ -418,6 +418,7 @@ export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps:
             destination: cloudDestination,
             maxBytes: ASSET_LIMITS.generationJsonBytes,
             timeoutMs: ASSET_LIMITS.cloudMs,
+            headersMs: ASSET_LIMITS.cloudMs,
             signal: i.signal,
           }));
           const json = parseJson(res);

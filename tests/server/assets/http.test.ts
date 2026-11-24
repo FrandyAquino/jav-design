@@ -170,6 +170,15 @@ test("S5: sin cabeceras corta por el reloj de cabeceras", async () => {
   assert.ok(Date.now() - t0 < 2000);
 });
 
+test("una generación espera sus cabeceras hasta su propio tope, no el general", async () => {
+  // Las generaciones (txt2img, images/generations) no envían cabeceras hasta terminar.
+  const quick = createAssetHttp({ javPorts: () => [], headersMs: 150 });
+  fake.modes = { progress: "silent" };
+  const t0 = Date.now();
+  await rejectsWith(quick.request(req("/sdapi/v1/progress", { timeoutMs: 700, headersMs: 700 })), "timeout");
+  assert.ok(Date.now() - t0 >= 600, "no debe cortar a los 150 ms del reloj general de cabeceras");
+});
+
 test("S5: JSON de 50 MB troceado se corta en el tope", async () => {
   fake.modes = { txt2img: "hugeJson" };
   await rejectsWith(http.request(req("/sdapi/v1/txt2img", { method: "POST", body: "{}", maxBytes: 2 * 1024 * 1024 })), "tooBig");
