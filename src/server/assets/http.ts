@@ -26,6 +26,8 @@ export interface AssetRequest {
   destination: "loopback" | "public";
   maxBytes: number;
   timeoutMs: number;
+  /** Tope de espera de cabeceras para esta petición. Las generaciones no responden hasta terminar: usan su `timeoutMs`. */
+  headersMs?: number;
   signal?: AbortSignal;
 }
 
@@ -193,7 +195,7 @@ export function createAssetHttp(o: AssetHttpOptions): AssetHttp {
         });
       });
       req.on("error", (err: NodeJS.ErrnoException) => finish(networkError(err)));
-      handles.push(timers.setTimeout(() => finish(new AssetError("timeout")), Math.min(headersLimit, r.timeoutMs)));
+      handles.push(timers.setTimeout(() => finish(new AssetError("timeout")), Math.min(r.headersMs ?? headersLimit, r.timeoutMs)));
       handles.push(timers.setTimeout(() => finish(new AssetError("timeout")), r.timeoutMs));
       r.signal?.addEventListener("abort", onAbort, { once: true });
 
