@@ -3,7 +3,7 @@ import { memo, useEffect, useMemo, useState, type RefObject } from 'react';
 import { useEditor } from '../../state/store.ts';
 import { openPage } from '../../services/net.ts';
 import { nodeEl } from '../../lib/dom.ts';
-import { materialize } from '../../lib/canvasMount.ts';
+import { materialize, measuredRootBox } from '../../lib/canvasMount.ts';
 import { modelBox } from '../canvas/cullModel.ts';
 import { contentBounds, mapBounds, mapPoint, type MapBox } from './minimap.ts';
 
@@ -29,9 +29,12 @@ export default function DocumentOverview({ viewportRef }: { viewportRef: RefObje
   useEffect(() => {
     let cancelled = false;
     const abort = new AbortController();
-    const fixed = roots.flatMap(n => { const box = modelBox(n); return box ? [{ id: n.id, box }] : []; });
+    // Caja exacta del modelo o la medida vigente del culling: así el minimapa no remonta raíces que el culling
+    // desmontó (con un `materialize` por cada lote). Solo se mide el DOM de las que no tienen ninguna.
+    const fixed = roots.flatMap(n => { const box = modelBox(n) ?? measuredRootBox(n); return box ? [{ id: n.id, box }] : []; });
     setBoxes(fixed);
-    const unknown = roots.filter(n => !modelBox(n));
+    const known = new Set(fixed.map(b => b.id));
+    const unknown = roots.filter(n => !known.has(n.id));
     if (unknown.length && shown) void (async () => {
       const release = await materialize({ ids: unknown.map(n => n.id) }, abort.signal);
       try {

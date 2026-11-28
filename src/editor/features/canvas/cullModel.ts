@@ -276,6 +276,8 @@ export interface MeasureDeps {
 export interface CacheEntry {
   deps: MeasureDeps;
   bounds: PaintBounds;
+  /** Caja de layout del elemento raíz (sin efectos), la que daría `getBoundingClientRect`: imanes y minimapa. */
+  box: WorldBox | null;
   /** Familias de letra del subárbol (minúsculas): si carga una, la caja caduca. */
   families: ReadonlySet<string>;
   /** Tiene frames con scroll: su desplazamiento vive en el DOM, no se desmonta. */
@@ -300,6 +302,60 @@ export function fontFamilies(stack: string): string[] {
   return splitTop(stack)
     .map((f) => f.trim().replace(/^["']|["']$/g, "").toLowerCase())
     .filter(Boolean);
+}
+
+export interface GeometryInput {
+  roots: readonly JavNode[];
+  doc: JavDocument;
+  byId: NodeLookup;
+  cache: ReadonlyMap<string, CacheEntry>;
+  /** Fuentes asentadas: sin ellas, lo medido se conoce pero no basta para desmontar. */
+  settled: boolean;
+  /** Caja exacta del modelo (cacheada por quien llama). */
+  modelBounds: (n: JavNode) => PaintBounds | null;
+  /** Raíces cuyo DOM no es el del documento (vista previa responsive): ni se desmontan ni publican caja. */
+  live?: ReadonlySet<string>;
+}
+
+export interface Geometry {
+  bounds: Map<string, PaintBounds>;
+  keep: Set<string>;
+  /** Caja de layout medida y vigente por raíz (solo las sin caja de modelo exacta). */
+  boxes: Map<string, { node: JavNode; box: WorldBox }>;
+}
+
+/**
+ * Qué se sabe de cada raíz para decidir si se desmonta (plan de rendimiento 2026-11-28 · fase 2). Una raíz sin caja
+ * de modelo (hug, auto layout, texto, grupo, instancia) solo se puede desmontar con una medida vigente (`depsValid`)
+ * y las fuentes asentadas; sin ella queda en `keep` y se monta, como antes. Con scroll en el DOM nunca se desmonta.
+ */
+export function cullGeometry(input: GeometryInput): Geometry {
+  const { roots, doc, byId, cache, settled, modelBounds, live } = input;
+  const bounds = new Map<string, PaintBounds>();
+  const keep = new Set<string>();
+  const boxes = new Map<string, { node: JavNode; box: WorldBox }>();
+  for (const r of roots) {
+    const entry = cache.get(r.id);
+    // La invalidez geométrica no debe desmontar el scroll antes de volver a medirlo.
+    if (entry?.keep) keep.add(r.id);
+    if (live?.has(r.id)) {
+      keep.add(r.id);
+      continue;
+    }
+    if (entry && depsValid(entry.deps, doc, r, byId)) {
+      // Medidas con fuentes aún cargando: se conocen, pero no se desmontan todavía.
+      if (settled) {
+        bounds.set(r.id, entry.bounds);
+        if (entry.box && modelBox(r) === null) boxes.set(r.id, { node: r, box: entry.box });
+      } else if (modelBox(r) === null) keep.add(r.id);
+      continue;
+    }
+    // Sin medida vigente, lo que no tiene caja exacta en el modelo se queda montado hasta medirlo.
+    if (modelBox(r) === null) keep.add(r.id);
+    const model = modelBounds(r);
+    if (model !== null) bounds.set(r.id, model);
+  }
+  return { bounds, keep, boxes };
 }
 
 export interface CullInput {

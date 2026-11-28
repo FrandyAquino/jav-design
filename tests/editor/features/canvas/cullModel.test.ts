@@ -4,6 +4,7 @@ import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
 import {
   clipsChildren,
   componentDeps,
+  cullGeometry,
   depsFor,
   depsValid,
   filterExtent,
@@ -20,6 +21,7 @@ import {
   shadowExtent,
   usesGeometryVariables,
   viewBox,
+  type CacheEntry,
   type PaintBounds,
 } from "../../../../src/editor/features/canvas/cullModel.ts";
 
@@ -135,4 +137,53 @@ test("fontFamilies normaliza pilas de estilo en línea", () => {
 test("intersects es estricto en los bordes", () => {
   assert.equal(intersects({ x: 0, y: 0, w: 10, h: 10 }, { x: 10, y: 0, w: 5, h: 5 }), false);
   assert.equal(intersects({ x: 0, y: 0, w: 10, h: 10 }, { x: 9.9, y: 0, w: 5, h: 5 }), true);
+});
+
+test("cullGeometry: una raíz hug solo se desmonta con medida vigente y fuentes asentadas", () => {
+  const hug: JavNode = { id: "hug", type: "frame", x: 5000, y: 0, width: "hug", height: "hug", layout: "vertical", children: [{ id: "t", type: "text", text: "x" }] } as JavNode;
+  const text: JavNode = { id: "txt", type: "text", x: 9000, y: 0, text: "hola" };
+  const exact: JavNode = { id: "exact", type: "rect", x: 7000, y: 0, width: 10, height: 10 };
+  const roots = [hug, text, exact];
+  const doc = { format: "jav", version: 2, name: "d", variables: {}, pages: [{ id: "p", name: "P", children: roots }], meta: {} } as unknown as JavDocument;
+  const byId = nodesById(doc);
+  const view = { inner: { x: 0, y: 0, w: 1000, h: 1000 }, outer: { x: -1000, y: -1000, w: 3000, h: 3000 }, regions: [], pinned: new Set<string>(), previous: new Set<string>() };
+  const entry = (n: JavNode, over: Partial<CacheEntry> = {}): CacheEntry => ({
+    deps: depsFor(doc, n, byId), bounds: { x: Number(n.x), y: 0, w: 120, h: 40 }, box: { x: Number(n.x), y: 0, w: 100, h: 30 }, families: new Set(), keep: false, ...over,
+  });
+  const base = { roots, doc, byId, settled: true, modelBounds: modelPaintBounds };
+  const mount = (g: ReturnType<typeof cullGeometry>) => [...mountedRoots({ roots, bounds: g.bounds, keep: g.keep, ...view })];
+
+  // Sin medida: se conservan montadas (comportamiento previo); la exacta se desmonta con la caja del modelo.
+  const none = cullGeometry({ ...base, cache: new Map() });
+  assert.deepEqual([...none.keep], ["hug", "txt"]);
+  assert.deepEqual(mount(none), ["hug", "txt"]);
+  assert.equal(none.boxes.size, 0);
+
+  // Medidas vigentes: fuera de la vista se desmontan y publican su caja de layout, atada al nodo medido.
+  const cache = new Map([["hug", entry(hug)], ["txt", entry(text)]]);
+  const ok = cullGeometry({ ...base, cache });
+  assert.deepEqual([...ok.keep], []);
+  assert.deepEqual(mount(ok), []);
+  assert.deepEqual(ok.boxes.get("hug"), { node: hug, box: { x: 5000, y: 0, w: 100, h: 30 } });
+  assert.equal(ok.boxes.has("exact"), false, "la caja exacta sale del modelo, no se publica");
+
+  // Fuentes cargando: se conoce la medida, pero no se desmonta ni se publica.
+  const loading = cullGeometry({ ...base, cache, settled: false });
+  assert.deepEqual(mount(loading), ["hug", "txt"]);
+  assert.equal(loading.boxes.size, 0);
+
+  // El nodo cambió (contenido, tamaño…): la medida caduca y vuelve a montarse hasta medirla de nuevo.
+  const hug2 = { ...hug, children: [{ id: "t", type: "text", text: "más texto" }] } as JavNode;
+  const roots2 = [hug2, text, exact];
+  const doc2 = { ...doc, pages: [{ ...doc.pages[0]!, children: roots2 }] } as JavDocument;
+  const changed = cullGeometry({ ...base, roots: roots2, doc: doc2, byId: nodesById(doc2), cache });
+  assert.deepEqual([...changed.keep], ["hug"]);
+  assert.equal(changed.boxes.has("hug"), false);
+
+  // Scroll en el DOM y vista previa responsive: nunca se desmontan.
+  const scroll = cullGeometry({ ...base, cache: new Map([["hug", entry(hug, { keep: true })], ["txt", entry(text)]]) });
+  assert.deepEqual(mount(scroll), ["hug"]);
+  const preview = cullGeometry({ ...base, cache, live: new Set(["txt"]) });
+  assert.deepEqual(mount(preview), ["txt"]);
+  assert.equal(preview.boxes.has("txt"), false);
 });

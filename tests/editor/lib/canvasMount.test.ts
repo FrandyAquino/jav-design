@@ -80,3 +80,16 @@ test("desmontar el Canvas libera a quien esperaba", async () => {
   (await p)();
   assert.equal(mount.mountRequest().ids.size, 0);
 });
+
+test("measuredRootBox: solo la caja del mismo objeto nodo que se midió, y una copia", () => {
+  const node = { id: "a" };
+  mount.publishMeasuredBoxes(new Map([["a", { node, box: { x: 1, y: 2, w: 3, h: 4 } }]]));
+  const box = mount.measuredRootBox(node);
+  assert.deepEqual(box, { x: 1, y: 2, w: 3, h: 4 });
+  box!.x = 99;
+  assert.equal(mount.measuredRootBox(node)!.x, 1, "quien la lee no altera la publicada");
+  assert.equal(mount.measuredRootBox({ id: "a" }), null, "otro objeto (nodo editado): sin caja");
+  assert.equal(mount.measuredRootBox({ id: "b" }), null);
+  mount.publishMeasuredBoxes(new Map());
+  assert.equal(mount.measuredRootBox(node), null);
+});

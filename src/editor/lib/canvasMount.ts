@@ -124,3 +124,21 @@ export function virtualizationEnabled(): boolean {
     return true;
   }
 }
+
+/**
+ * Cajas de layout medidas de raíces sin caja exacta en el modelo (hug, auto layout, texto, grupos, instancias), las
+ * que el culling puede desmontar (plan de rendimiento 2026-11-28 · fase 2). Las publica el Canvas tras decidir;
+ * cada una va atada al objeto nodo que se midió: si el nodo cambió, no hay caja y quien pregunta mide el DOM
+ * (con `materialize`) o prescinde de ella. Es la caja del elemento raíz, la que daría `getBoundingClientRect`.
+ */
+let measured: ReadonlyMap<string, { node: object; box: WorldBox }> = new Map();
+
+export function publishMeasuredBoxes(boxes: ReadonlyMap<string, { node: object; box: WorldBox }>) {
+  measured = boxes;
+}
+
+/** Caja medida y vigente de una raíz de la página activa, o `null` si no se conoce para ese mismo nodo. */
+export function measuredRootBox(node: { id: string }): WorldBox | null {
+  const entry = measured.get(node.id);
+  return entry && entry.node === node ? { ...entry.box } : null;
+}
