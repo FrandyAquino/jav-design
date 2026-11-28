@@ -8,8 +8,15 @@ import { clipsChildren, filterExtent, fontFamilies, grow, outlineExtent, SAFETY,
  */
 export interface Measured {
   bounds: PaintBounds;
+  /** Caja de layout del elemento raíz, sin efectos: la de `getBoundingClientRect`. */
+  box: WorldBox | null;
   families: Set<string>;
   keep: boolean;
+  /**
+   * Hay imágenes cargando: su tamaño intrínseco aún puede mover el layout de un hug. La medida no vale para
+   * desmontar; quien mide la repite más tarde.
+   */
+  pending: boolean;
 }
 
 export function measureRoot(rootEl: HTMLElement, worldRect: DOMRect, zoom: number): Measured {
@@ -20,6 +27,10 @@ export function measureRoot(rootEl: HTMLElement, worldRect: DOMRect, zoom: numbe
   // El recorte limita la pintura, pero no elimina el estado de scroll de sus descendientes.
   let keep = rootEl.hasAttribute("data-jav-scroll") || rootEl.querySelector("[data-jav-scroll]") !== null;
   let unknown = false;
+  let pending = false;
+  for (const img of rootEl.querySelectorAll("img")) if (!img.complete) pending = true;
+  const rootRect = rootEl.getBoundingClientRect();
+  const layoutBox = rootRect.width || rootRect.height ? toWorld(rootRect, 0) : null;
   const stack: Element[] = [rootEl];
   while (stack.length) {
     const el = stack.pop()!;
@@ -61,6 +72,6 @@ export function measureRoot(rootEl: HTMLElement, worldRect: DOMRect, zoom: numbe
     for (let c = el.lastElementChild; c; c = c.previousElementSibling) stack.push(c);
   }
   // Algo que no se sabe acotar: sin caja, la raíz se queda montada.
-  if (unknown) return { bounds: { x: -Infinity, y: -Infinity, w: Infinity, h: Infinity }, families, keep: true };
-  return { bounds: box ?? "empty", families, keep };
+  if (unknown) return { bounds: { x: -Infinity, y: -Infinity, w: Infinity, h: Infinity }, box: layoutBox, families, keep: true, pending };
+  return { bounds: box ?? "empty", box: layoutBox, families, keep, pending };
 }
