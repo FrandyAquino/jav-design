@@ -1,6 +1,6 @@
 /**
  * npx tsx scripts/benchmark-interactions.ts [--fixture pages|mixed] [--doc ruta.jav [--page 1]] [--zoom 1.2] [--dev]
- *   [--only pan,zoom] [--backdrop 18] [--css 'regla'] [--out informe.json] [--enforce]
+ *   [--only pan,zoom] [--backdrop 18] [--css 'regla'] [--profile commit-text,drag] [--out informe.json] [--enforce]
  *
  * Gestos reales por CDP (rueda, ratón, teclado y lotes RPC) sobre un servidor, documentos y Chrome aislados, con
  * trazas de Chrome para separar JS de estilo, layout, paint y layerize. Línea base de la fase 0 del plan
@@ -9,7 +9,8 @@
  * `JAV_BENCH_DESKTOP=<ejecutable>` mide la app empaquetada (como el resto de benchmarks).
  * `--doc` mide una copia de un documento propio: se lee una vez y se escribe solo en la carpeta temporal del
  * harness. El informe guarda recuentos, nunca contenido ni la ruta. `--css` inyecta una hoja para probar una
- * hipótesis antes de tocar el código.
+ * hipótesis antes de tocar el código. `--profile` añade las 25 funciones con más tiempo propio (muestreo de CPU) a
+ * los escenarios indicados.
  */
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -57,6 +58,7 @@ interface Result {
   /** Hilo principal por frame (`TaskDuration` / frames de rAF). */
   taskPerFrameMs: number;
   extra?: Record<string, unknown>;
+  hot?: string[];
 }
 
 /** Segunda conexión CDP solo para `Tracing` (la del harness no entrega eventos). */
@@ -161,9 +163,41 @@ try {
     await page.evaluate(twoFrames);
     await page.evaluate(`(()=>{window.__f=[];let last=performance.now();window.__on=true;const t=()=>{const n=performance.now();window.__f.push(n-last);last=n;if(window.__on)requestAnimationFrame(t)};requestAnimationFrame(t)})()`);
     await trace?.start();
+    const profile = (arg('profile') ?? '').split(',').includes(name);
+    if (profile) {
+      await page.send('Profiler.enable');
+      await page.send('Profiler.setSamplingInterval', { interval: 200 });
+      await page.send('Profiler.start');
+    }
     const before = await metrics(page);
     const t0 = Date.now();
     const extra = await run();
+    let hot: string[] | undefined;
+    if (profile) {
+      const { profile: p } = await page.send('Profiler.stop');
+      const self = new Map<string, number>();
+      const nodesById = new Map<number, Json>(p.nodes.map((n: Json) => [n.id, n]));
+      (p.samples as number[]).forEach((id, i) => {
+        const f = nodesById.get(id).callFrame;
+        const key = `${f.functionName || '(anónima)'} ${String(f.url).replace(/^.*\/(src|assets)\//, '$1/').replace(/\?.*$/, '')}:${f.lineNumber + 1}`;
+        self.set(key, (self.get(key) ?? 0) + (p.timeDeltas[i] ?? 0) / 1000);
+      });
+      hot = [...self].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => `${v.toFixed(1)} ms ${k}`);
+      // Tiempo total (no propio) por archivo del editor: dice qué componente o módulo arrastra el coste.
+      const total = new Map<string, number>();
+      const parent = new Map<number, number>();
+      for (const n of p.nodes as Json[]) for (const c of n.children ?? []) parent.set(c, n.id);
+      (p.samples as number[]).forEach((id, i) => {
+        const files = new Set<string>();
+        for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) {
+          const url = String(nodesById.get(at).callFrame.url);
+          const m = /\/(src\/[^?]+|features\/[^?]+|state\/[^?]+|lib\/[^?]+|app\/[^?]+|ui\/[^?]+|services\/[^?]+)/.exec(url);
+          if (m) files.add(m[1]!);
+        }
+        for (const f of files) total.set(f, (total.get(f) ?? 0) + (p.timeDeltas[i] ?? 0) / 1000);
+      });
+      hot.push('— total por archivo —', ...[...total].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => `${v.toFixed(1)} ms ${k}`));
+    }
     await page.evaluate(twoFrames);
     const wallMs = Date.now() - t0;
     const after = await metrics(page);
@@ -178,6 +212,7 @@ try {
       frame: { frames: frames.length, p50: q(0.5), p95: q(0.95), max: q(1), over33: frames.filter((f) => f > 33.4).length },
       taskPerFrameMs: frames.length ? Math.round(cpu.taskMs / frames.length * 100) / 100 : 0,
       ...(extra ? { extra } : {}),
+      ...(hot ? { hot } : {}),
     };
     results[name] = result;
     process.stderr.write(`${name}: ${cpu.taskMs} ms CPU, ${result.taskPerFrameMs} ms/frame, ${result.frame.over33} frames >33 ms ${JSON.stringify(mainThread)}\n`);

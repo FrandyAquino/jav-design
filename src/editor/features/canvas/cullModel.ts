@@ -193,21 +193,46 @@ export function usesGeometryVariables(value: unknown, key = ""): boolean {
   return false;
 }
 
-/** Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página). */
-export function nodesById(doc: JavDocument): Map<string, JavNode> {
-  const out = new Map<string, JavNode>();
-  const walk = (nodes: readonly JavNode[]) => {
-    for (const n of nodes) {
-      out.set(n.id, n);
-      if (n.children) walk(n.children);
-    }
+/** Búsqueda por id: un `Map` o el índice incremental de `nodesById`. */
+export interface NodeLookup {
+  get(id: string): JavNode | undefined;
+}
+
+/**
+ * Ids de un subárbol en orden de recorrido. Los nodos son inmutables y un commit conserva la identidad de lo que no
+ * cambia: tras editar una capa solo se reindexa su raíz, no el documento (plan de rendimiento 2026-11-28 · C5).
+ */
+const subtrees = new WeakMap<JavNode, Map<string, JavNode>>();
+function subtreeIds(root: JavNode): Map<string, JavNode> {
+  let out = subtrees.get(root);
+  if (out) return out;
+  const map = new Map<string, JavNode>();
+  const walk = (n: JavNode) => {
+    map.set(n.id, n);
+    if (n.children) for (const c of n.children) walk(c);
   };
-  for (const p of doc.pages) walk(p.children);
+  walk(root);
+  subtrees.set(root, (out = map));
   return out;
 }
 
+/** Busca en los subárboles del último al primero: con ids repetidos gana el último, como un `Map` recorrido en orden. */
+function lookupIn<T>(maps: readonly Map<string, JavNode>[], id: string, pick: (n: JavNode, i: number) => T): T | undefined {
+  for (let i = maps.length - 1; i >= 0; i--) {
+    const n = maps[i]!.get(id);
+    if (n) return pick(n, i);
+  }
+  return undefined;
+}
+
+/** Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página). */
+export function nodesById(doc: JavDocument): NodeLookup {
+  const maps = doc.pages.flatMap((p) => p.children.map(subtreeIds));
+  return { get: (id) => lookupIn(maps, id, (n) => n) };
+}
+
 /** Componentes de los que depende el subárbol (también anidados): id → nodo actual. */
-export function componentDeps(root: JavNode, byId: ReadonlyMap<string, JavNode>): Map<string, JavNode | undefined> {
+export function componentDeps(root: JavNode, byId: NodeLookup): Map<string, JavNode | undefined> {
   const out = new Map<string, JavNode | undefined>();
   const stack: JavNode[] = [root];
   while (stack.length) {
@@ -257,13 +282,13 @@ export interface CacheEntry {
   keep: boolean;
 }
 
-export function depsFor(doc: JavDocument, root: JavNode, byId: ReadonlyMap<string, JavNode>): MeasureDeps {
+export function depsFor(doc: JavDocument, root: JavNode, byId: NodeLookup): MeasureDeps {
   const components = componentDeps(root, byId);
   const geometryVars = usesGeometryVariables(root) || [...components.values()].some((c) => c && usesGeometryVariables(c));
   return { node: root, components, variables: geometryVars ? doc.variables : null, themes: geometryVars ? doc.themes : null, fonts: doc.fonts ?? null };
 }
 
-export function depsValid(prev: MeasureDeps, doc: JavDocument, root: JavNode, byId: ReadonlyMap<string, JavNode>): boolean {
+export function depsValid(prev: MeasureDeps, doc: JavDocument, root: JavNode, byId: NodeLookup): boolean {
   if (prev.node !== root || prev.fonts !== (doc.fonts ?? null)) return false;
   for (const [id, n] of prev.components) if (byId.get(id) !== n) return false;
   if (prev.variables !== null && (prev.variables !== doc.variables || prev.themes !== doc.themes)) return false;
@@ -308,20 +333,17 @@ export function mountedRoots(input: CullInput): Set<string> {
   return out;
 }
 
+/** Raíz de cada id de la página. */
+export interface RootLookup {
+  get(id: string): string | undefined;
+}
+
 /** Raíz de un id de nodo («inst/hijo» y «inst/slot» incluidos) en la página, por el índice `rootOf`. */
-export function rootIdOf(rootOf: ReadonlyMap<string, string>, id: string): string | undefined {
+export function rootIdOf(rootOf: RootLookup, id: string): string | undefined {
   return rootOf.get(id) ?? rootOf.get(id.split("/")[0]!);
 }
 
-export function rootIndex(roots: readonly JavNode[]): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const r of roots) {
-    const stack: JavNode[] = [r];
-    while (stack.length) {
-      const n = stack.pop()!;
-      out.set(n.id, r.id);
-      if (n.children) stack.push(...n.children);
-    }
-  }
-  return out;
+export function rootIndex(roots: readonly JavNode[]): RootLookup {
+  const maps = roots.map(subtreeIds);
+  return { get: (id) => lookupIn(maps, id, (_, i) => roots[i]!.id) };
 }

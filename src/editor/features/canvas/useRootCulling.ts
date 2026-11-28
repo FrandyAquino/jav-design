@@ -171,14 +171,24 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     });
   }, [enabled, doc, roots, geometry, pinned, camera, size, request]);
 
-  // Tras pintar: se miden las montadas sin caja válida y se confirma la petición de montaje en curso.
-  useLayoutEffect(() => {
-    const vp = viewportRef.current;
-    const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
-    // Antes de confirmar materialización: capturas y medidas necesitan layout completo, incluso fuera de pantalla.
-    world?.toggleAttribute('data-jav-containment', enabled && !request.full && !request.ids.size && !request.regions.length && !Object.keys(patches).length && !editingText && !cropId && !pathEditId);
-    previous.current = mounted ?? new Set(roots.map((r) => r.id));
-    if (enabled && doc && world) {
+  // Lo último pintado: la medida diferida lee esto, nunca el estado de un render todavía sin confirmar.
+  const latest = useRef({ doc, roots, byId, rootOf, patches });
+  const pendingMeasure = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => pendingMeasure.current?.(), []);
+
+  /*
+   * Medir una raíz lee la caja de cada elemento (~2.000 `getBoundingClientRect` en una página real) y fuerza layout.
+   * Dentro del commit, eso alargaba el frame de cada lote de un agente (plan de rendimiento 2026-11-28 · C5).
+   * Se mide en un hueco libre tras pintar; mientras tanto la raíz sin caja válida sigue montada (no se pierde nada).
+   */
+  const measureLater = () => {
+    if (pendingMeasure.current) return;
+    const run = () => {
+      pendingMeasure.current = null;
+      const vp = viewportRef.current;
+      const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
+      const { doc, roots, byId, rootOf, patches } = latest.current;
+      if (!doc || !world) return;
       const zoom = useEditor.getState().camera.zoom || 1;
       let worldRect: DOMRect | null = null;
       let measured = false;
@@ -199,6 +209,30 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
       // Raíces que ya no están en la página: fuera de la caché.
       if (cache.current.size > roots.length * 2) for (const id of cache.current.keys()) if (!byRoot.has(id)) cache.current.delete(id);
       if (measured) setTick((t) => t + 1);
+    };
+    if (typeof requestIdleCallback === "function") {
+      const handle = requestIdleCallback(run, { timeout: 250 });
+      pendingMeasure.current = () => cancelIdleCallback(handle);
+    } else {
+      const handle = setTimeout(run, 50);
+      pendingMeasure.current = () => clearTimeout(handle);
+    }
+  };
+
+  // Tras pintar: se programan las medidas de las montadas sin caja válida y se confirma la petición de montaje.
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
+    // Antes de confirmar materialización: capturas y medidas necesitan layout completo, incluso fuera de pantalla.
+    world?.toggleAttribute('data-jav-containment', enabled && !request.full && !request.ids.size && !request.regions.length && !Object.keys(patches).length && !editingText && !cropId && !pathEditId);
+    previous.current = mounted ?? new Set(roots.map((r) => r.id));
+    latest.current = { doc, roots, byId, rootOf, patches };
+    if (enabled && doc && world) {
+      const stale = roots.some((r) => {
+        const entry = cache.current.get(r.id);
+        return (!entry || !depsValid(entry.deps, doc, r, byId)) && (mounted === null || mounted.has(r.id));
+      });
+      if (stale) measureLater();
     }
     reportMounted(request.version);
   });
