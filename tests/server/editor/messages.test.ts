@@ -14,7 +14,7 @@ import type { DocStore } from "../../../src/server/storage/documents.ts";
 // Mensajes WS de agentes (spec 021 · D12): `agent:launch`, `agent:stopGroup` y `agent:send` sin `...msg`;
 // y de variantes (spec 019 · V8): `agent:judge` y `agent:pickVariant` campo a campo.
 
-function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResult>, submit?: (input: SendInput) => SubmitResult) {
+function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResult>, submit?: (input: SendInput) => SubmitResult, queue?: () => Promise<unknown>) {
   const sent: Record<string, unknown>[] = [];
   const sends: SendInput[] = [];
   const launches: { raw: unknown; origin: LaunchOrigin; extra: number }[] = [];
@@ -31,6 +31,7 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
     },
     async queueAction(...args: unknown[]) {
       queues.push(args);
+      if (queue) return queue();
       return { id: args[0] };
     },
   } as unknown as AgentRunner;
@@ -301,6 +302,26 @@ test("agent:queue con acción desconocida, hilo o queueId inválidos → error s
   await assert.rejects(h.handle({ type: "agent:queue", threadId: "t1", action: "now", queueId: "../q" }), /ya no está en la cola/);
   await assert.rejects(h.handle({ type: "agent:queue", threadId: { id: "t1" }, action: "resume" }), /ya no existe/);
   assert.deepEqual(h.queues, []);
+});
+
+test("agent:queue con ref confirma solo después del runner y correlaciona el rechazo", async () => {
+  let resolve!: () => void;
+  const pending = new Promise<void>(done => { resolve = done; });
+  const h = make(ok, undefined, () => pending);
+  const command = h.handle({ type: 'agent:queue', ref: 'q-request', threadId: 't1', action: 'remove', queueId: 'qabc' });
+  assert.deepEqual(h.sent, [], 'el recibo espera a que termine la mutación');
+  resolve();
+  await command;
+  assert.deepEqual(h.sent, [{ type: 'agent:queue-result', ref: 'q-request', ok: true }]);
+  await assert.rejects(h.handle({ type: 'agent:queue', ref: 'q-invalid', threadId: 't1', action: 'remove', queueId: '../x' }));
+  assert.deepEqual(h.sent[1], { type: 'agent:queue-result', ref: 'q-invalid', ok: false, error: 'ese mensaje ya no está en la cola' });
+  assert.equal(h.queues.length, 1);
+});
+
+test('agent:queue correlaciona fallos del runner sin emitir confirmación de éxito', async () => {
+  const h = make(ok, undefined, async () => { throw new Error('No se pudo guardar la cola'); });
+  await assert.rejects(h.handle({ type: 'agent:queue', ref: 'q-write-failure', threadId: 't1', action: 'remove', queueId: 'qabc' }), /guardar la cola/);
+  assert.deepEqual(h.sent, [{ type: 'agent:queue-result', ref: 'q-write-failure', ok: false, error: 'No se pudo guardar la cola' }]);
 });
 
 test("agent:skills responde solo a este socket con nombre, descripción y origen: sin cuerpos ni rutas", async () => {

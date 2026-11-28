@@ -16,6 +16,8 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ## Rendimiento transversal · 2026-11-20
 
+Inicio visual con miniaturas reales y carga acotada implementado localmente: [galería](docs/design/home-gallery.md). Inicio principal y cabecera de cinco accesos, sin commit: [evidencia](docs/design/workspace-verification.md). Refinamiento de marca, herramientas y chat de 2026-11-28 en [chrome-polish](docs/design/chrome-polish.md), sin commit. Adopción Arc previa: [sistema](DESIGN.md), [entrega y límites](docs/design/arc-research/delivery.md), [matriz de aceptación](docs/design/arc-research/acceptance-matrix.md). La primera iteración permanece como registro histórico. Los once fallos de runtime Chrome fueron corregidos conservando el aislamiento; la suite posterior pasó 4353/4353 sin omisiones. No equivale a aceptación completa de cada plataforma o flujo.
+
 - [x] Diferir kits del arranque y reducir trabajo en lotes, proyección responsive, capas y selectores del chat (44ec3f0). [Mediciones, validación y límites](docs/optimize/app-performance-report.md).
 - [x] Reconectar observadores al reemplazar el mundo de una página; detectar tablas diferidas y limpiar listeners anteriores (44ec3f0).
 - [x] Perfilar y aislar suscripciones completas de NodeView, recursos visuales y dependencias de instancias (5352dfd).

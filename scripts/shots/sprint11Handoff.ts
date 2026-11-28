@@ -86,7 +86,7 @@ export function statesSprint11Handoff(ctx:S8Ctx):Record<string,S8State> {
       await select(p,'Versión después',options.find(o=>o.text.includes('Después del encargo'))!.value);await p.wait(400);
       expect(name,await p.eval<boolean>(`document.querySelectorAll('[data-jav-version-compare] iframe').length===2`),'muestra ambas versiones visuales');
       await p.eval(`document.querySelector('[data-jav-version-compare]').scrollIntoView({block:'start'})`);await shotAs(p,'handoff-compare-visual');
-      await p.clickText('Código');await p.wait(150);
+      await p.eval(`(()=>{const button=[...document.querySelectorAll('[data-jav-version-compare] button')].find(b=>b.textContent.trim()==='Código');if(!button)throw Error('No apareció la pestaña Código de comparación');button.dataset.compareCode='';})()`);await p.click('[data-compare-code]');await p.wait(150);
       expect(name,await p.eval<boolean>(`(()=>{const t=document.querySelector('[data-jav-version-compare]').textContent;return t.includes('Tu próxima idea')&&t.includes('Entrega lista')})()`),'comparación código muestra antes/después');
       await shotAs(p,'handoff-compare-code');
       const now=await rpc<{nodes:{text:string}[]}>('getNodes',{docId,ids:['handoff-title']});expect(name,now.nodes[0]?.text==='Entrega lista','comparar no restaura documento');

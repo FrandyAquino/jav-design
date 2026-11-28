@@ -20,7 +20,7 @@ export function CommandsButton() {
       onClick={() => {
         if (!paletteBlocker(useEditor.getState())) useEditor.setState({ commandsOpen: true });
       }}
-      className="flex h-8 items-center gap-2 rounded-md border border-line bg-field pr-1.5 pl-2.5 text-[12px] text-muted transition-colors duration-150 hover:bg-panel-hi hover:text-fg motion-reduce:transition-none"
+      className="jav-action flex h-7 items-center gap-2 rounded bg-field pr-1.5 pl-2 text-[12px] text-muted hover:bg-panel-hi hover:text-fg motion-reduce:transition-none"
     >
       <Search size={13} aria-hidden />
       <span className="max-[1100px]:hidden">Buscar acciones</span>

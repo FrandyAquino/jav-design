@@ -38,7 +38,8 @@ export function deckStates({ ctx, createFixture, st }: Helpers): Record<string, 
       const name = "present-deck-brief";
       await createFixture(p);
       await p.tab("Agente");
-      await p.click('button[data-rung="model"]');
+      for (let attempt = 0; attempt < 40 && !await p.eval<boolean>(`!!document.querySelector('[data-jav-model-trigger]')`); attempt++) await p.wait(100);
+      ctx.expect(name, await p.click('button[data-jav-model-trigger]'), "abre el selector de modelo");
       await p.clickText("GPT-6.1 Sol");
       await p.key("Escape", "Escape", 27);
       await p.clickText("Plantillas y deck desde brief");
@@ -49,7 +50,7 @@ export function deckStates({ ctx, createFixture, st }: Helpers): Record<string, 
       await p.wait(300);
       const draft = await p.eval<string>(`[...document.querySelectorAll('textarea')].map((e) => e.value).find((s) => s.includes('Crea un deck editable')) ?? ''`);
       ctx.expect(name, draft.includes("Destino fijo docId=") && draft.includes("datos por confirmar"), "brief y destino explícitos en el compositor");
-      ctx.expect(name, await p.eval<boolean>(`document.querySelector('button[data-rung="model"]')?.textContent.includes('GPT-6.1 Sol') ?? false`), "conserva Codex seleccionado, sin enviar");
+      ctx.expect(name, await p.eval<boolean>(`document.querySelector('button[data-jav-model-trigger]')?.textContent.includes('GPT-6.1 Sol') ?? false`), "conserva Codex seleccionado, sin enviar");
       ctx.expect(name, (await ctx.takeOps(p)).length === 0, "preparar no muta documentos");
       await ctx.shotAs(p, name);
     }),

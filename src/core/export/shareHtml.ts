@@ -301,7 +301,7 @@ function checkStyle(css: string, kind: "attr" | "sheet", check: ShareCheck, resp
  * imágenes y fuentes en `data:`) y CSS. Pensado para la salida de `shareDocument` (texto y atributos escapados con
  * `escapeHtml`); cualquier `<` que no abra una etiqueta conocida es un problema.
  */
-export function validateShareHtml(html: string, options: { responsive?: boolean } = {}): ShareCheck {
+export function validateShareHtml(html: string, options: { responsive?: boolean; tables?: boolean } = {}): ShareCheck {
   const check: ShareCheck = { remote: 0, problems: [] };
   if (!html.startsWith("<!doctype html>\n")) check.problems.push("sin doctype");
   let rest = html.slice("<!doctype html>".length).replace(/<!--[\s\S]*?-->/g, "");
@@ -320,7 +320,8 @@ export function validateShareHtml(html: string, options: { responsive?: boolean 
     last = m.index + m[0].length;
     const [, closing, rawName, rawAttrs] = m;
     const name = rawName!.toLowerCase();
-    if (!TAGS.has(name)) {
+    const tableTag = options.tables === true && ["table", "colgroup", "col", "tbody", "tr", "th", "td"].includes(name);
+    if (!TAGS.has(name) && !tableTag) {
       check.problems.push(`etiqueta no permitida: ${name.slice(0, 20)}`);
       continue;
     }
@@ -344,7 +345,7 @@ export function validateShareHtml(html: string, options: { responsive?: boolean 
       pos = ATTR.lastIndex;
       const attr = a[1]!.toLowerCase();
       const value = decodeEntities(a[2] ?? "");
-      if (!ATTRS.has(attr)) check.problems.push(`atributo no permitido: ${attr.slice(0, 30)}`);
+      if (!ATTRS.has(attr) && !(options.tables && name === "th" && attr === "scope" && value === "col")) check.problems.push(`atributo no permitido: ${attr.slice(0, 30)}`);
       if (seen.has(attr)) check.problems.push(`atributo repetido: ${attr}`);
       seen.add(attr);
       if (/&(?!amp;|lt;|gt;|quot;)/.test(a[2] ?? "")) check.problems.push("entidad no esperada en un atributo");
@@ -359,7 +360,7 @@ export function validateShareHtml(html: string, options: { responsive?: boolean 
       if (attr === "content" && seen.has("http-equiv") && value !== SHARE_META_CSP) check.problems.push("CSP del meta alterada");
       if (attr === "rel" && value !== "noopener noreferrer") check.problems.push("rel no permitido");
     }
-    if (!selfClosing && !VOID.has(name)) stack.push(name);
+    if (!selfClosing && !VOID.has(name) && !(options.tables && name === "col")) stack.push(name);
   }
   if (/[<>]/.test(rest.slice(last))) check.problems.push("< o > sueltos al final");
   if (stack.length) check.problems.push("etiquetas sin cerrar");

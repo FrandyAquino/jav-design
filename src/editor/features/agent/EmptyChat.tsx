@@ -46,12 +46,12 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
   const captureReason = !doc ? "No hay ningún documento abierto" : full ? MAX_MESSAGE : !connected ? OFFLINE : undefined;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5">
+    <div className="jav-chat-empty flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5">
       {/* `m-auto`: centrado cuando cabe; si no cabe, empieza arriba y hace scroll (nunca se corta). */}
-      <div className="m-auto flex w-full max-w-[420px] animate-fade-in flex-col gap-5 motion-reduce:animate-none">
+      <div className="jav-chat-welcome m-auto flex w-full max-w-[420px] flex-col gap-5">
         <header className="flex flex-col gap-1.5">
-          <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={32} height={32} className="mb-1.5" draggable={false} />
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-fg">¿Qué diseñamos hoy?</h2>
+          <img src="/brand/jav-design-64.png" srcSet="/brand/jav-design-64.png 1x, /brand/jav-design-128.png 2x" alt="" width={40} height={40} className="jav-chat-welcome-logo mb-1.5" draggable={false} />
+          <h2 className="text-[16px] font-medium tracking-[-0.02em] text-fg">¿Qué diseñamos hoy?</h2>
           <p className="text-[12px] leading-relaxed text-muted">
             {group
               ? groupDescription(group.mode)
@@ -59,7 +59,7 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
                 ? "El Crítico revisa con capturas y no edita nada."
                 : "Describe lo que necesitas y el agente lo construye en el canvas."}
           </p>
-          {group ? <GroupModeLine group={group} /> : <ModeLine role={role} rounds={rounds} />}
+          {group && <GroupModeLine group={group} />}
         </header>
 
         {none && (
@@ -68,9 +68,9 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
           </p>
         )}
 
-        <section aria-label="Contexto" className="flex flex-col items-start gap-1.5">
-          <p className="text-[11px] text-muted">Contexto</p>
+        <section aria-label="Contexto" className="jav-empty-context flex flex-col items-start gap-2">
           <ContextChip ctx={ctx} elements={pageRoots(doc, pageId).length} onInclude={() => setPrefs({ withSelection: true })} />
+          {!group && <ModeLine role={role} rounds={rounds} />}
         </section>
 
         {!group && (
@@ -78,8 +78,8 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
             <h3 id="empty-ideas" className="text-[11px] font-medium text-muted">
               Ideas para empezar
             </h3>
-            <div key={ideasKey} className="grid animate-fade-in grid-cols-1 gap-1.5 motion-reduce:animate-none @min-[480px]:grid-cols-2">
-              {ideas.map((s, i) => {
+            <div key={ideasKey} className="flex flex-col gap-0.5">
+              {ideas.map((s) => {
                 const Icon = ICONS[s.icon];
                 return (
                   <button
@@ -90,15 +90,16 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
                       fillComposer(draft ? `${draft}\n${s.prompt}` : s.prompt);
                     }}
                     data-tip={s.prompt}
-                    className={`flex min-w-0 items-center gap-2.5 rounded-xl bg-field px-3 py-2.5 text-left transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi ${i === 3 ? "@max-[359px]:hidden" : ""}`}
+                    className="jav-chat-suggestion flex min-w-0 items-center gap-2.5 px-2 py-2 text-left"
                   >
-                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-panel-hi text-muted">
+                    <span className="jav-chat-suggestion-icon grid size-5 shrink-0 place-items-center text-muted">
                       <Icon size={14} aria-hidden />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-[12px] font-medium text-fg">{s.title}</span>
                       <span className="truncate text-[11px] text-muted">{s.description}</span>
                     </span>
+                    <ArrowRight size={13} aria-hidden className="jav-chat-suggestion-arrow shrink-0" />
                   </button>
                 );
               })}
@@ -270,7 +271,7 @@ function QuickAction({ icon: Icon, label, reason, onRun }: { icon: LucideIcon; l
       aria-disabled={disabled || undefined}
       data-tip={reason}
       onClick={() => !disabled && onRun()}
-      className={`flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-[12px] text-muted transition-colors duration-150 motion-reduce:transition-none ${disabled ? "cursor-not-allowed opacity-50" : "hover:bg-panel-hi hover:text-fg"}`}
+      className={`jav-chat-quick-action flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted ${disabled ? "cursor-not-allowed opacity-50" : "hover:bg-panel-hi hover:text-fg"}`}
     >
       <Icon size={14} aria-hidden />
       {label}

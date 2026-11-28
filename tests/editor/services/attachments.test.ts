@@ -5,6 +5,11 @@ import type { JavDocument } from "../../../src/core/model/types.ts";
 import {
   SELECTION_CAPTURE_FAILED,
   captureForSend,
+  captureTraySnapshot,
+  isTraySnapshotCurrent,
+  detachTray,
+  setDraft,
+  switchTray,
   focusAfterClose,
   galleryMove,
   selectionCaptureName,
@@ -18,6 +23,35 @@ import { useEditor } from "../../../src/editor/state/store.ts";
 import { useToasts } from "../../../src/editor/state/toasts.ts";
 
 const attachment: ChatAttachment = { id: "0123456789abcdef0123456789abcdef", name: "captura.png", type: "png", width: 1280, height: 720, bytes: 112 * 1024, source: "upload" };
+
+test('materializar un lanzamiento puede cambiar de hilo sin vaciar la bandeja nueva', async () => {
+  const a = { key: 'a', name: 'A', attachment }, b = { key: 'b', name: 'B', attachment };
+  useTray.setState({ current: 'new', draft: 'Encargo A', items: [a], drafts: { new: 'Encargo A', b: 'Borrador B' }, trays: { new: [a], b: [b] } });
+  const origin = captureTraySnapshot();
+  let release!: () => void;
+  const materialized = new Promise<void>(resolve => { release = resolve; });
+  const launch = (async () => {
+    await materialized;
+    assert.equal(isTraySnapshotCurrent(origin), true);
+    const sent = detachTray(origin.tray);
+    setDraft('', origin.tray);
+    return sent;
+  })();
+  switchTray('b'); release();
+  assert.deepEqual(await launch, { tray: 'new', items: [a] });
+  assert.equal(useTray.getState().draft, 'Borrador B');
+  assert.deepEqual(useTray.getState().items, [b]);
+  useTray.setState({ current: 'new', draft: '', items: [], drafts: {}, trays: {} });
+});
+
+test('cambiar el borrador original durante materialización invalida el lanzamiento sin borrar nada', () => {
+  useTray.setState({ current: 'new', draft: 'Antes', items: [], drafts: { new: 'Antes' }, trays: {} });
+  const origin = captureTraySnapshot();
+  setDraft('Después', 'new');
+  assert.equal(isTraySnapshotCurrent(origin), false);
+  assert.equal(useTray.getState().draft, 'Después');
+  useTray.setState({ current: 'new', draft: '', items: [], drafts: {}, trays: {} });
+});
 
 test("trayThumbSrc: usa la URL del servidor en cuanto hay adjunto, aunque el blob: siga ahí", () => {
   assert.equal(trayThumbSrc({ preview: "blob:x", attachment }), `/api/attachments/${attachment.id}.png`);

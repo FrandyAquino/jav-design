@@ -1,15 +1,14 @@
-import { deckSendProblem, useDeckIntent, type DeckRequest } from "./deckIntent.ts";
+import { deckSendProblem, useDeckIntent } from "./deckIntent.ts";
 /**
  * Lógica de envío del compositor (spec 022 · D4–D6, y lo de 2.1/2.2): enviar, poner en cola, interrumpir (⌘↵),
  * captura automática de la selección, chip de skill y menú `/`. `Composer` solo pinta y conecta el teclado.
  */
 import { type Delivery } from "../../../core/editorProtocol.ts";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { create } from "zustand";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
 import { MAX_ATTACHMENTS, parseAgentNames } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
-import { captureForSend, detachTray, releaseTray, restoreTray, setDraft, SELECTION_CAPTURE_MS, useTray, type TrayItem } from "../../services/attachments.ts";
-import { launchAgents, onAgentError, onAgentLaunched, onAgentQueued, onAgentStarted, queueAction, requestSkills, sendToAgent, showError } from "../../services/net.ts";
+import { captureForSend, captureTraySnapshot, isTraySnapshotCurrent, detachTray, setDraft, SELECTION_CAPTURE_MS, useTray } from "../../services/attachments.ts";
+import { captureAgentReplyFocus, launchAgents, onAgentError, onAgentLaunched, requestSkills, sendToAgent, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { settingsToSend } from "./modes.ts";
@@ -21,34 +20,8 @@ import type { useGroupLaunch } from "./useGroupLaunch.ts";
 import type { LaunchDraft } from "./launchModel.ts";
 import type { ComposerThread } from './composerThread.ts';
 
-/** Envío a la espera de confirmación: si el servidor rechaza ese envío (`agent:error` con su `ref`), texto, skill y adjuntos vuelven al compositor. */
-interface PendingSend {
-  ref: string;
-  /** Guarda el destino existente; los hilos nuevos se confirman por el ref del servidor. */
-  threadId?: string;
-  /** Bandeja (hilo) desde la que se envió: si falla, todo vuelve ahí aunque se haya cambiado de hilo. */
-  tray: string;
-  text: string;
-  skill?: string;
-  items: TrayItem[];
-  at: number;
-  /** `agent:launch` (modo grupo): se confirma con `agent:launched`, no con la llegada del mensaje. */
-  launch?: boolean;
-  deck?: DeckRequest;
-}
-
-/**
- * Chip de skill por bandeja (hilo), como el borrador: fuera del componente para sobrevivir a la vista de
- * actividad y a cambiar de conversación.
- */
-const useSkillChips = create<Record<string, string>>(() => ({}));
-function setChip(tray: string, name: string | null) {
-  useSkillChips.setState((s) => {
-    const { [tray]: _, ...rest } = s;
-    return name ? { ...rest, [tray]: name } : rest;
-  }, true);
-}
-
+import { deliveries, holdDelivery } from "./deliveries.ts";
+import { useSkillChips, setSkillChip as setChip } from "./skillChips.ts";
 type Group = ReturnType<typeof useGroupLaunch>;
 
 export function useComposerSend(o: {
@@ -69,7 +42,9 @@ export function useComposerSend(o: {
   const trayKey = useTray((s) => s.current);
   const skill = useSkillChips((s) => s[trayKey] ?? null);
   const connected = useEditor((s) => s.connected);
-  const pending = useRef<PendingSend | null>(null);
+  const pendingDeliveries = useSyncExternalStore(deliveries.subscribe, deliveries.getSnapshot);
+  const waiting = pendingDeliveries.some(entry => entry.tray === trayKey && entry.status === "pending");
+  const launchRef = useRef<string | null>(null);
   // Bandeja que está capturando la selección (el spinner solo sale en esa conversación).
   const [capturingTray, setCapturingTray] = useState<string | null>(null);
   const running = thread?.status === "running";
@@ -82,7 +57,7 @@ export function useComposerSend(o: {
     tray: tray.map((i) => ({ source: i.attachment?.source ?? i.source })),
     maxAttachments: MAX_ATTACHMENTS,
   });
-  const state = sendState({
+  const readyState = sendState({
     connected,
     available: o.available,
     uploading,
@@ -94,66 +69,26 @@ export function useComposerSend(o: {
     queued: thread?.queue?.length ?? 0,
   });
 
+  const state = waiting ? { ...readyState, enabled: false, busy: true, tip: "Esperando confirmación…" } : readyState;
+
   // El efecto de confirmación se monta una vez: siempre llama a la última versión.
   const exitRef = useRef(group.exit);
   exitRef.current = group.exit;
   const setLaunching = group.setLaunching;
-
-  // Solo el recibo del mismo ref confirma: mensajes de otra ventana pueden repetir texto incluso en este hilo.
-  // El rechazo propio restaura; un error posterior a la aceptación no debe duplicar el envío.
   useEffect(() => {
-    const settle = () => {
-      const p = pending.current;
-      if (!p) return;
-      pending.current = null;
-      if (p.deck === useDeckIntent.getState().request) useDeckIntent.setState({ request: null });
-      releaseTray(p.items);
-    };
-    const unsubStarted = onAgentStarted((ref, threadId) => {
-      const p = pending.current;
-      if (!p || p.launch || p.ref !== ref || !threadId || (p.threadId && p.threadId !== threadId)) return;
-      settle();
-    });
-    const unsubQueued = onAgentQueued((ref) => {
-      if (pending.current?.ref === ref) settle();
-    });
-    const unsubError = onAgentError((ref) => {
-      const p = pending.current;
-      if (!p || p.ref !== ref) return;
-      pending.current = null;
-      if (p.launch) setLaunching(false);
-      setDraft((cur) => (cur.trim() ? cur : p.text), p.tray);
-      if (p.skill && !useSkillChips.getState()[p.tray]) setChip(p.tray, p.skill);
-      restoreTray(p.items, p.tray);
-    });
-    // Grupo lanzado: net.ts ya abrió el primer agente; el compositor sale del modo grupo.
-    const unsubLaunched = onAgentLaunched((ref) => {
-      const p = pending.current;
-      if (!p || p.ref !== ref) return;
-      settle();
-      setLaunching(false);
-      exitRef.current(true);
-    });
-    const timer = setInterval(() => {
-      const p = pending.current;
-      if (!p || Date.now() - p.at <= 20000) return;
-      if (p.launch) setLaunching(false);
-      settle();
-    }, 5000);
-    return () => {
-      unsubStarted();
-      unsubQueued();
-      unsubError();
-      unsubLaunched();
-      clearInterval(timer);
-      settle();
-    };
-  }, []);
+    const ref = launchRef.current;
+    if (ref && pendingDeliveries.some(entry => entry.ref === ref && entry.status !== 'pending')) setLaunching(false);
+  }, [pendingDeliveries, setLaunching]);
 
-  const hold = (p: PendingSend) => {
-    if (pending.current) releaseTray(pending.current.items);
-    pending.current = p;
-  };
+  // Solo gestiona el modo visual; las entregas sobreviven al desmontaje en deliveries.ts.
+  useEffect(() => {
+    const error = onAgentError(ref => { if (ref === launchRef.current) { launchRef.current = null; setLaunching(false); } });
+    const accepted = onAgentLaunched(ref => {
+      if (ref !== launchRef.current) return;
+      launchRef.current = null; setLaunching(false); exitRef.current(true);
+    });
+    return () => { error(); accepted(); };
+  }, []);
 
   const preparingLaunch = useRef(false);
   const launch = async () => {
@@ -161,12 +96,16 @@ export function useComposerSend(o: {
     if (!multi) return;
     group.setShowErrors(true);
     if (group.blocker || group.launching || preparingLaunch.current) return;
-    const attachments = tray.flatMap((i) => (i.attachment ? [{ id: i.attachment.id, name: i.attachment.name, source: i.attachment.source }] : []));
+    const origin = captureTraySnapshot(trayKey);
+    const focusOwner = captureAgentReplyFocus();
+    const attachments = origin.items.flatMap((i) => (i.attachment ? [{ id: i.attachment.id, name: i.attachment.name, source: i.attachment.source }] : []));
     setLaunching(true);
     preparingLaunch.current = true;
     let ref: string;
     try {
-      ref = launchAgents(await group.spec(multi, attachments));
+      const spec = await group.spec(multi, attachments);
+      if (!isTraySnapshotCurrent(origin)) throw new Error('El borrador o sus adjuntos cambiaron mientras se preparaba el grupo. No se envió.');
+      ref = launchAgents(spec, focusOwner);
     } catch (err) {
       setLaunching(false);
       showError(err instanceof Error ? err.message : "No se pudo preparar el grupo.");
@@ -174,10 +113,11 @@ export function useComposerSend(o: {
     } finally {
       preparingLaunch.current = false;
     }
-    const sent = detachTray();
-    hold({ ref, tray: sent.tray, text, items: sent.items, at: Date.now(), launch: true });
+    const sent = detachTray(origin.tray);
+    launchRef.current = ref;
+    holdDelivery({ ref, tray: sent.tray, launch: true, payload: { text: origin.text, items: sent.items } });
     setLaunching(true);
-    setDraft("");
+    setDraft("", origin.tray);
   };
 
   /**
@@ -194,6 +134,8 @@ export function useComposerSend(o: {
     }
     if (multi) return launch();
     if (!state.enabled) return;
+    if (deliveries.getSnapshot().some(entry => entry.tray === trayKey && entry.status === 'pending')) return;
+    const destination = { ...captureAgentReplyFocus(), pageId: useEditor.getState().pageId };
     const threadId = thread?.id ?? null;
     const prompt = text;
     const chip = skill ?? undefined;
@@ -210,6 +152,13 @@ export function useComposerSend(o: {
         setCapturingTray(null);
       }
     }
+    const current = useEditor.getState();
+    if (current.docId !== destination.docId || current.pageId !== destination.pageId || !current.connected) {
+      const ref = `unsent-${crypto.randomUUID()}`;
+      holdDelivery({ ref, tray: sent.tray, threadId: threadId ?? undefined, payload: { text: prompt, skill: chip, items: sent.items } });
+      deliveries.reject(ref, 'El destino o la conexión cambió antes de enviar. Se conserva el borrador.');
+      return;
+    }
     const ref = sendToAgent({
       threadId,
       provider,
@@ -222,19 +171,8 @@ export function useComposerSend(o: {
       agentNames: parseAgentNames(prefs.agentNames),
       ...(deck ? { skill: "deck" } : chip ? { skill: chip } : {}),
       ...(running ? { delivery: delivery ?? "queue" } : {}),
-    });
-    hold({ ref, ...(threadId ? { threadId } : {}), tray: sent.tray, text: prompt, ...(deck ? { skill: "deck", deck } : chip ? { skill: chip } : {}), items: sent.items, at: Date.now() });
-  };
-
-  /**
-   * «Quitar» de la cola: el mensaje vuelve al compositor para reescribirlo. Con texto ya escrito no se pisa
-   * nada: el recuperado va detrás, tras una línea en blanco. El chip de skill vuelve solo si no hay otro.
-   */
-  const takeBack = (queueId: string, back: { text: string; skill: string | null }) => {
-    if (!thread) return;
-    queueAction(thread.id, "remove", queueId);
-    setDraft((cur) => (cur.trim() ? `${cur.replace(/\s+$/, "")}\n\n${back.text}` : back.text));
-    if (back.skill && !useSkillChips.getState()[trayKey]) setChip(trayKey, back.skill);
+    }, destination);
+    holdDelivery({ ref, ...(threadId ? { threadId } : {}), tray: sent.tray, payload: { text: prompt, ...(deck ? { skill: "deck", deck } : chip ? { skill: chip } : {}), items: shot ? [...sent.items, { key: `selection-${ref}`, name: shot.name, attachment: shot, source: shot.source }] : sent.items } });
   };
 
   return {
@@ -246,7 +184,6 @@ export function useComposerSend(o: {
     pickSkill: (name: string) => setChip(trayKey, name),
     submit,
     launch,
-    takeBack,
     mac: isMac(),
   };
 }

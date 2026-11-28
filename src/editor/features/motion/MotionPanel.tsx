@@ -315,7 +315,7 @@ export default function MotionPanel({
           Guardar Motion
         </button>
         <button onClick={reload}>Recargar pistas</button>
-        <span role="status" className="min-w-0 flex-1 text-xs">
+        <span role="status" className="min-w-0 flex-1 basis-64 text-xs">
           {notice}
         </span>
       </header>

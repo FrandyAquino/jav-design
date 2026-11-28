@@ -1,3 +1,4 @@
+import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { MAX_PAGE_GUIDES } from "../../../core/model/canvasGuides.ts";
 import type { PageGuide } from "../../../core/model/types.ts";
@@ -60,6 +61,7 @@ export function Rulers({ viewportRef }: { viewportRef: RefObject<HTMLDivElement 
   useEffect(() => {
     if (!drag) return;
     const onKey = (e: KeyboardEvent) => {
+      if (hasForegroundLayer()) return;
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();

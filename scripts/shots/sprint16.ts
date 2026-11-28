@@ -23,7 +23,8 @@ export function statesSprint16({rpc,expect,shotAs}:S8Ctx):Record<string,S8State>
     try {
       await p.reload();await p.wait(900);
       if(!await p.eval<boolean>(`!!window.__s16Socket && !!window.__s16Doc && window.__s16Requests?.some(r=>r.action==='status')`))throw new Error('Interceptor WS no activo: no se permite lanzar ningún equipo desde el fixture');
-      await p.click('[data-layer-id="s16-frame"]');
+      await p.tab('Capas');
+      if(!await p.click('[data-layer-id="s16-frame"]'))throw new Error('No apareció el frame del fixture en Capas');
       await p.tab('Agente');await p.wait(250);
       await p.eval(`window.__s16Socket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'agent:providers',providers:[{id:'codex',label:'Codex (fixture)',agentName:'Codex',available:true,models:[]}]})}))`);
       await p.clickText('Equipo');await p.wait(400);

@@ -5,7 +5,7 @@ import { duplicateDocument, getDocumentsUi, openDeleteDocument, openRenameDocume
 import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../../state/importDocuments.ts";
 import { useEditor } from "../../state/store.ts";
 import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport, subscribeWebImport } from "../../state/webImport.ts";
-import { Popover } from "../../ui/Popover.tsx";
+import { Popover, popoverTriggerOf } from "../../ui/Popover.tsx";
 import { DocumentDialog } from "./DocumentDialog.tsx";
 
 const ITEM = "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] focus-visible:outline-offset-[-2px]";
@@ -14,8 +14,7 @@ const DISABLED = "cursor-not-allowed opacity-50";
 
 /** Disparador «Documento: …» (el foco vuelve aquí al cerrar diálogos abiertos desde el menú). */
 const triggerOf = (e: MouseEvent<HTMLElement>) => {
-  const trigger = e.currentTarget.closest('[role="menu"]')?.previousElementSibling;
-  return trigger instanceof HTMLElement ? trigger : null;
+  return popoverTriggerOf(e.currentTarget);
 };
 
 function Action({ icon, label, tip, blocked, danger, onRun }: { icon: ReactNode; label: string; tip: string; blocked: string | null; danger?: boolean; onRun: (e: MouseEvent<HTMLButtonElement>) => void }) {
@@ -71,7 +70,7 @@ export function DocumentsMenu() {
           <button
             data-tip={currentName}
             aria-label={`Documento: ${currentName}`}
-            className="flex h-8 max-w-[200px] items-center gap-2 rounded-md bg-field pr-2 pl-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi transition-colors duration-150 motion-reduce:transition-none"
+            className="jav-action flex h-7 w-full max-w-full items-center gap-2 rounded bg-field pr-2 pl-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi motion-reduce:transition-none"
           >
             <span className="min-w-0 truncate">{currentName}</span>
             <ChevronDown size={12} className="shrink-0 text-muted" />

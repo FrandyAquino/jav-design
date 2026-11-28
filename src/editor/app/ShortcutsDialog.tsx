@@ -1,5 +1,6 @@
+import { EditorDialog } from "../ui/EditorDialog.tsx";
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { maskKeys } from "../state/maskActions.ts";
 import { useEditor } from "../state/store.ts";
 import { formatShortcut, isMac } from "../ui/tooltipModel.ts";
@@ -145,43 +146,15 @@ export function ShortcutsDialog() {
   const open = useEditor((s) => s.shortcutsOpen);
   const close = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    close.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" && e.key !== "?") return;
-      e.preventDefault();
-      e.stopPropagation();
-      hide();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open]);
-
   const hide = () => {
     useEditor.setState({ shortcutsOpen: false });
-    opener.current?.focus();
   };
 
-  if (!open) return null;
   const mac = isMac();
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4 animate-fade-in motion-reduce:animate-none" onPointerDown={(e) => e.target === e.currentTarget && hide()}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="shortcuts-title"
-        className="flex max-h-[min(640px,calc(100dvh-32px))] w-[min(720px,100%)] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none"
-        onKeyDown={(e) => {
-          // Foco atrapado entre Cerrar y la lista (enfocable para desplazarla con el teclado).
-          if (e.key !== "Tab") return;
-          e.preventDefault();
-          (document.activeElement === close.current ? body.current : close.current)?.focus();
-        }}
-      >
+    <EditorDialog open={open} title="Atajos de teclado" width={720} maxHeight={640} aria-labelledby="shortcuts-title"
+      onDismiss={hide} initialFocus={() => close.current} onKeyDown={(event) => { if (event.key === "?") { event.preventDefault(); event.stopPropagation(); hide(); } }}
+    >
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
           <h2 id="shortcuts-title" className="text-[13px] font-semibold text-fg">
             Atajos de teclado
@@ -223,7 +196,6 @@ export function ShortcutsDialog() {
             </section>
           ))}
         </div>
-      </div>
-    </div>
+    </EditorDialog>
   );
 }

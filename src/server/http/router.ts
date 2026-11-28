@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ShareStore } from "../share/store.ts";
 import { createShareHandler, isShareRoute } from "./share.ts";
 import type { Rpc } from "../api/rpc.ts";
+import { HOME_PREVIEW_ABORT, HOME_PREVIEW_EDITOR } from "../api/homePreview.ts";
 import { PPTX_ABORT } from "../api/pptxRpc.ts";
 import { CODE_ABORT } from "../api/codeRpc.ts";
 import type { AttachmentStore } from "../storage/attachments.ts";
@@ -54,7 +55,11 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
     const cancel = () => { if (!res.writableEnded) controller.abort(); };
     res.once("close", cancel);
     try {
-      const input = (method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal }
+      if (method === "getHomePreview" && (req.headers["x-jav-client"] !== "editor" || typeof req.headers.origin !== "string" || !access.isAllowedOrigin(req.headers.origin))) {
+        return json(res, 403, { ok: false, error: "Las vistas previas requieren el editor del mismo origen." });
+      }
+      const input = method === "getHomePreview" ? { ...params, [HOME_PREVIEW_EDITOR]: true, [HOME_PREVIEW_ABORT]: controller.signal }
+        : (method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal }
         : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal } : params;
       const result = await handler(input);
       onRpc?.(method, params, result);

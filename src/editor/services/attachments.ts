@@ -151,11 +151,20 @@ export function removeFromTray(key: string) {
 export const isUploading = (list: TrayItem[]) => list.some((i) => !i.attachment);
 
 /** Vacía la bandeja del hilo activo al enviar sin revocar las miniaturas: si el envío falla se devuelven con `restoreTray`. */
-export function detachTray(): { tray: string; items: TrayItem[] } {
-  const tray = useTray.getState().current;
+export function detachTray(tray = useTray.getState().current): { tray: string; items: TrayItem[] } {
   const out = trayOf(tray);
   setTray(tray, () => EMPTY);
   return { tray, items: out };
+}
+
+export interface TraySnapshot { tray: string; text: string; items: readonly TrayItem[] }
+/** Fija la bandeja antes de preparar una captura o materializar un grupo. */
+export function captureTraySnapshot(tray = useTray.getState().current): TraySnapshot {
+  return { tray, text: useTray.getState().drafts[tray] ?? '', items: [...trayOf(tray)] };
+}
+export function isTraySnapshotCurrent(snapshot: TraySnapshot): boolean {
+  const items = trayOf(snapshot.tray);
+  return (useTray.getState().drafts[snapshot.tray] ?? '') === snapshot.text && items.length === snapshot.items.length && items.every((item, index) => item === snapshot.items[index]);
 }
 
 /** Devuelve a la bandeja del hilo que envió lo que se intentó enviar (delante de lo añadido después), hasta el máximo. */

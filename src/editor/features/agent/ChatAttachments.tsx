@@ -117,6 +117,8 @@ function refocus(list: HTMLElement | null, key: string | null, fallback: () => H
 export function AttachmentTray() {
   const items = useTray((s) => s.items);
   const [open, setOpen] = useState<Opened | null>(null);
+  const remembered = useRef<Opened | null>(null);
+  if (open) remembered.current = open;
   const list = useRef<HTMLUListElement>(null);
   // Se recuerda el elemento del compositor para cuando la bandeja se vacía y la lista desaparece.
   const zone = useRef<HTMLElement | null>(null);
@@ -153,16 +155,19 @@ export function AttachmentTray() {
           })}
         </ul>
       )}
-      {open && (
+      {remembered.current && (
         <ImageGallery
+          open={!!open}
           items={gallery}
-          index={open.index}
-          keyboard={open.keyboard}
+          index={remembered.current.index}
+          keyboard={remembered.current.keyboard}
           onRemove={removeFromTray}
-          onClose={() => {
+          onClose={() => setOpen(null)}
+          returnFocus={() => {
+            const last = remembered.current;
+            if (!last) return;
             const keys = useTray.getState().items.map((i) => i.key);
-            setOpen(null);
-            refocus(list.current, focusAfterClose(keys, open.key, open.index), () => zone.current?.querySelector("textarea"));
+            refocus(list.current, focusAfterClose(keys, last.key, last.index), () => zone.current?.querySelector("textarea"));
           }}
         />
       )}
@@ -237,6 +242,8 @@ export const SELECTION_BADGE = "Selección";
 /** Rejilla de miniaturas de 72 px sobre el texto del mensaje del usuario; abren la galería del mensaje. */
 export function MessageImages({ attachments }: { attachments: ChatAttachment[] }) {
   const [open, setOpen] = useState<Opened | null>(null);
+  const remembered = useRef<Opened | null>(null);
+  if (open) remembered.current = open;
   const list = useRef<HTMLUListElement>(null);
   const gallery: GalleryItem[] = attachments.map((a) => ({ key: a.id, src: attachmentUrl(a), name: a.name, info: describeAttachment(a), attachment: a }));
   return (
@@ -248,15 +255,14 @@ export function MessageImages({ attachments }: { attachments: ChatAttachment[] }
           </li>
         ))}
       </ul>
-      {open && (
+      {remembered.current && (
         <ImageGallery
+          open={!!open}
           items={gallery}
-          index={open.index}
-          keyboard={open.keyboard}
-          onClose={() => {
-            setOpen(null);
-            refocus(list.current, open.key, () => null);
-          }}
+          index={remembered.current.index}
+          keyboard={remembered.current.keyboard}
+          onClose={() => setOpen(null)}
+          returnFocus={() => refocus(list.current, remembered.current?.key ?? null, () => null)}
         />
       )}
     </>

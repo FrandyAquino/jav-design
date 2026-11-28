@@ -43,7 +43,7 @@ export function statesSprint14({ rpc, expect, shotAs, out }: S8Ctx): Record<stri
       await input(p, '[aria-label="Texto en trayecto"]', 'Texto editable sobre una curva'); await p.clickText('Guardar texto'); await p.wait(250);
       expect(name, await p.eval<boolean>(`document.querySelector('[data-jav-id="data-path"] textPath')?.textContent==='Texto editable sobre una curva'`), 'textPath renderizado');
       await shotAs(p, 's14-path-text');
-      await p.click('[aria-label="Pincel"]'); await p.wait(250);
+      await p.click('button[aria-label="Dibujar"]'); await p.click('[role="menuitemradio"][aria-label="Pincel"]'); await p.wait(250);
       const rect = await p.eval<{ x: number; y: number }>(`(()=>{const r=document.querySelector('[aria-label="Dibujar con pincel"]').getBoundingClientRect();return {x:r.left+150,y:r.top+250}})()`);
       await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
       for (let i = 1; i <= 12; i++) await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rect.x + i * 15, y: rect.y + Math.sin(i / 2) * 35, button: 'left', buttons: 1 });
@@ -53,7 +53,7 @@ export function statesSprint14({ rpc, expect, shotAs, out }: S8Ctx): Record<stri
       await shotAs(p, 's14-freehand');
       await rpc('undo', { docId }); await p.wait(200);
       expect(name, !await p.eval<boolean>(`[...document.querySelectorAll('[data-layer-id]')].some(el=>el.textContent.includes('Pincel'))`), 'un undo quita el trazo');
-      await p.click('[aria-label="Lápiz"]'); await p.wait(200); await p.key('Escape');
+      await p.click('button[aria-label="Dibujar"]'); await p.click('[role="menuitemradio"][aria-label="Lápiz"]'); await p.wait(200); await p.key('Escape');
       expect(name, !await p.eval<boolean>(`!!document.querySelector('[aria-label="Dibujar con lápiz"]')`), 'Escape cancela modo sin escribir');
     } },
     's14-export': { about: 'Exportaciones reales PNG/PDF/PPTX conservan tablas, gráficos y texto curvo', timeout: 120000, run: async p => {

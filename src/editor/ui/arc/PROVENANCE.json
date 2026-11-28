@@ -1,0 +1,784 @@
+{
+  "schemaVersion": 2,
+  "retrievedAt": "2026-11-28T16:13:19.603Z",
+  "verifiedAt": "2026-11-28T21:18:49.123937+00:00",
+  "source": "https://uiarc.dev",
+  "licenseSources": {
+    "free": "https://uiarc.dev/license",
+    "pro": "https://uiarc.dev/license",
+    "mitNotice": "src/editor/ui/arc/LICENSE-MIT.txt"
+  },
+  "hashes": {
+    "algorithm": "sha256",
+    "registry": "Original retrieved registry JSON bytes.",
+    "upstream": "Original file content from retrieved registry metadata.",
+    "local": "Current file bytes at verifiedAt; rerun verification after edits."
+  },
+  "scope": "Editor chrome only; not canvas/export kits. Fetched items are not necessarily retained or executed.",
+  "runtimeDependencies": [
+    {
+      "name": "react",
+      "declared": "^19.3.1",
+      "resolved": "19.3.1"
+    },
+    {
+      "name": "react-dom",
+      "declared": "^19.3.1",
+      "resolved": "19.3.1"
+    },
+    {
+      "name": "motion",
+      "declared": "^14.14.0",
+      "resolved": "14.14.0"
+    },
+    {
+      "name": "lucide-react",
+      "declared": "^1.62.0",
+      "resolved": "1.62.0"
+    },
+    {
+      "name": "@radix-ui/react-dialog",
+      "declared": "^1.3.1",
+      "resolved": "1.3.1"
+    },
+    {
+      "name": "@radix-ui/react-popover",
+      "declared": "^1.3.1",
+      "resolved": "1.3.1"
+    },
+    {
+      "name": "@radix-ui/react-tabs",
+      "declared": "^1.2.1",
+      "resolved": "1.2.1"
+    },
+    {
+      "name": "@radix-ui/react-switch",
+      "declared": "^1.4.1",
+      "resolved": "1.4.1"
+    }
+  ],
+  "items": [
+    {
+      "name": "arc-foundation",
+      "url": "https://uiarc.dev/r/arc-foundation.json",
+      "license": "MIT",
+      "registrySha256": "67238cefd23b252710ae78f589608f28d0578188d69d6d22aeb3e65f3417ddda",
+      "status": "retained",
+      "upstreamDependencies": [],
+      "files": [
+        {
+          "path": "src/editor/design-system/arc-foundation.css",
+          "previousLocalPath": "src/editor/ui/arc/foundation.css",
+          "upstreamPath": "registry/foundation.css",
+          "upstreamSha256": "2adb68a95015d72cecebb3e121a87dcf626bc17a729c5c3f8be9ab2e20846749",
+          "localSha256": "6384e3de067cb1db667c35a987863e6502ebfb5ce4179a81faa6aef4cce0ac12",
+          "modifiedFromUpstream": true
+        }
+      ]
+    },
+    {
+      "name": "button",
+      "url": "https://uiarc.dev/r/button.json",
+      "license": "MIT",
+      "registrySha256": "71ff0c80c643821b9ef193011448ffefca475a5c034f7f2d5d659856da1038ec",
+      "status": "retained",
+      "upstreamDependencies": [
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/button/button.tsx",
+          "upstreamPath": "registry/components/button/button.tsx",
+          "upstreamSha256": "c531a0d3d7b7bd8c3df44b50ecf5e3c10d65c528ae529fa4e63ed968fdfe44f5",
+          "localSha256": "ce4f51a68d658629510a283b0a8de607f62fb773457d3fe3d47e0bd6fc02d324",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/button/button.module.css",
+          "upstreamPath": "registry/components/button/button.module.css",
+          "upstreamSha256": "3577295f022f3ddd4de6039ad370cf3ff5d6eff5eb54e066efc9a16e15d35e8d",
+          "localSha256": "ff57ca45fa510d0d2048b34a749e006df1f38f3e614e48aa60d84d6ee1e363dc",
+          "modifiedFromUpstream": true
+        }
+      ]
+    },
+    {
+      "name": "tabs",
+      "url": "https://uiarc.dev/r/tabs.json",
+      "license": "MIT",
+      "registrySha256": "e2e8fa7fc587df1582072bf51d38fc38768d3766dcb61219aa4b2c88089d88d4",
+      "status": "retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-tabs",
+        "lucide-react",
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/tabs/tabs.tsx",
+          "upstreamPath": "registry/components/tabs/tabs.tsx",
+          "upstreamSha256": "c37859cd1549cd44ca59d4e33e31fe18248919cc870d578439035c687716c7f9",
+          "localSha256": "e714f6fd38ffacf4a920ab0882011e223a1b385089795639f6f1ef060923af74",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/tabs/tabs.module.css",
+          "upstreamPath": "registry/components/tabs/tabs.module.css",
+          "upstreamSha256": "573e4a572e884b5f184efe731f2955341bb56f7ff640d2d01e3a409456ce4469",
+          "localSha256": "89c6cb2ae4fa5be61cc3dbe7f196cc495da06d0f61c538a562ecffd7b05cf6f5",
+          "modifiedFromUpstream": true
+        }
+      ]
+    },
+    {
+      "name": "dialog",
+      "url": "https://uiarc.dev/r/dialog.json",
+      "license": "MIT",
+      "registrySha256": "46fd0e14247ec0b9f3b21d6e04e0aefd3eed77cfd9dfef02414e3b69d38ba0e9",
+      "status": "retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-dialog",
+        "lucide-react",
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/dialog/dialog.tsx",
+          "upstreamPath": "registry/components/dialog/dialog.tsx",
+          "upstreamSha256": "eb84a7eb2ac864dc07f2825eab252eac78e9c6b889d0e9f00bf6b2b799975ade",
+          "localSha256": "cf1f8d2cb64a839ab6b1e616ae4cadd7b69dc92bab007f7baddda86df490a581",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/dialog/dialog.module.css",
+          "upstreamPath": "registry/components/dialog/dialog.module.css",
+          "upstreamSha256": "cb60c25d2d4f7bed5d1dc555ca81d07a84da7d69399b4bad0ed04b9e4b588e2d",
+          "localSha256": "a9f680926ed9b1a8bdaf0242183a4219ab1d6b97965f8c9f2b87c42e5f60e3e1",
+          "modifiedFromUpstream": true
+        }
+      ]
+    },
+    {
+      "name": "switch",
+      "url": "https://uiarc.dev/r/switch.json",
+      "license": "MIT",
+      "registrySha256": "960f492284d73274c42b012a5ea40119be2f1d5ff51cbc66dd1778ddcc289be3",
+      "status": "retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-switch",
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/switch/switch.tsx",
+          "upstreamPath": "registry/components/switch/switch.tsx",
+          "upstreamSha256": "e8a4fa5782ceb350fbd84289b1fb1c4609e7b54e28a4e397ecb75f16d6d830f4",
+          "localSha256": "044db8d79beec24e9436bea1a18609be8b5f7418e900014816ab2bb82c585b8f",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/switch/switch.module.css",
+          "upstreamPath": "registry/components/switch/switch.module.css",
+          "upstreamSha256": "3793e7ee1a4c2db46fce615c3fd76212c3c78ea005e23ae07c24b53453c1b6f7",
+          "localSha256": "3793e7ee1a4c2db46fce615c3fd76212c3c78ea005e23ae07c24b53453c1b6f7",
+          "modifiedFromUpstream": false
+        }
+      ]
+    },
+    {
+      "name": "popover",
+      "url": "https://uiarc.dev/r/popover.json",
+      "license": "MIT",
+      "registrySha256": "5bfaa4af94c78364799d8d5fbb66ba9c095d641531286c2510247d4ed9e18e20",
+      "status": "retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-popover"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/popover/popover.tsx",
+          "upstreamPath": "registry/components/popover/popover.tsx",
+          "upstreamSha256": "c564d1974bc55e805cb92e37ab0d5dbf48b46429353981985f50adab2c93ff4c",
+          "localSha256": "71d8c80877d425890702d0ec646d5bcf54afc2f57046356c2577586f8c958273",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/popover/popover.module.css",
+          "upstreamPath": "registry/components/popover/popover.module.css",
+          "upstreamSha256": "6b92cdac211568a53a81b1d84bcbd0728cec93f741e64074f7e9f91f673702f6",
+          "localSha256": "73a022828b1555747466c9fb4f5f646a7ab5b7639152834d8d15e8a2561ae803",
+          "modifiedFromUpstream": true
+        }
+      ]
+    },
+    {
+      "name": "dropdown-menu",
+      "url": "https://uiarc.dev/r/dropdown-menu.json",
+      "license": "MIT",
+      "registrySha256": "4297440ba4c5e27e66b9de2bbc8fdc8c14c9a120054ba3a03539446bb69a46f9",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-dropdown-menu",
+        "lucide-react",
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/dropdown-menu/dropdown-menu.tsx",
+          "upstreamPath": "registry/components/dropdown-menu/dropdown-menu.tsx",
+          "upstreamSha256": "cd24b2d7d2aeda797c836698aa0d10a542d1950556fce6e940356f97e2fbeead",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/dropdown-menu/dropdown-menu.module.css",
+          "upstreamPath": "registry/components/dropdown-menu/dropdown-menu.module.css",
+          "upstreamSha256": "62d84ac6b8f6752fc80f00771eef7ac86fd774a34a0ad8e438a16343b6ea9545",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    },
+    {
+      "name": "segmented-control",
+      "url": "https://uiarc.dev/r/segmented-control.json",
+      "license": "MIT",
+      "registrySha256": "4ce2bbe7d294de277013aa8900a38345a61e103e29df7729d9f70cf36fd212d8",
+      "status": "retained",
+      "upstreamDependencies": [
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/segmented-control/segmented-control.tsx",
+          "upstreamPath": "registry/components/segmented-control/segmented-control.tsx",
+          "upstreamSha256": "80b288f4161a0e3a58c81476fd33c0e5ea38534c9f664f9cf30feee15e1b5fd6",
+          "localSha256": "cc298cdf366eb62c7fe680e6d42b982c18240428b079f4462ac68938e39e28e2",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/segmented-control/segmented-control.module.css",
+          "upstreamPath": "registry/components/segmented-control/segmented-control.module.css",
+          "upstreamSha256": "bb613ac35d49309c4e5ddd708997474641440d56c47f2a500eed21b35c83e52f",
+          "localSha256": "4f13dd5ecd737d5f0e79a1ca2dea1b33755f68442e2dceb244df1280ad535d4a",
+          "modifiedFromUpstream": true
+        }
+      ]
+    },
+    {
+      "name": "input",
+      "url": "https://uiarc.dev/r/input.json",
+      "license": "MIT",
+      "registrySha256": "9e3c9e00818f799f496934a9f76ab2195132bc112575c4f7bfdb409ec5b0a4e7",
+      "status": "retained",
+      "upstreamDependencies": [
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/input/input.tsx",
+          "upstreamPath": "registry/components/input/input.tsx",
+          "upstreamSha256": "16a4e761b51482e9c066f284a38171085e71ae390e4b26f9f0c18dd8af21c8f2",
+          "localSha256": "774df6c40771ddb398c37b9a74a54806eb7d29c9bf1bd13311d6b32a28625449",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/input/input.module.css",
+          "upstreamPath": "registry/components/input/input.module.css",
+          "upstreamSha256": "cc64d94399a39bb5e55c9b1dee2ef1101eab584a79eafcd19f097638121b79a1",
+          "localSha256": "90c349a6260f15342f66d29a78e5bbb6b4519262fd3f1a0c0300e80e30377612",
+          "modifiedFromUpstream": true
+        }
+      ]
+    },
+    {
+      "name": "select",
+      "url": "https://uiarc.dev/r/select.json",
+      "license": "MIT",
+      "registrySha256": "7bcfa2f43efbb0a27e708dd819472f7ca5430c343e01843d5389a64f2645b5b1",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-select",
+        "lucide-react",
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/select/select.tsx",
+          "upstreamPath": "registry/components/select/select.tsx",
+          "upstreamSha256": "673dc0c887a255c87bfbabd1835606d87cfbf59ed6fd4909a28038f00f673eaa",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/select/select.module.css",
+          "upstreamPath": "registry/components/select/select.module.css",
+          "upstreamSha256": "44a91666dec37e5547bcb177a8819eb3a54296fa866d795842cf3ae40b6a19f7",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    },
+    {
+      "name": "tooltip",
+      "url": "https://uiarc.dev/r/tooltip.json",
+      "license": "MIT",
+      "registrySha256": "7348cccf3b922ae40885e72e58a1b5bc42a2af27a69b4c033db483f217887bc0",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-tooltip",
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/tooltip/tooltip.tsx",
+          "upstreamPath": "registry/components/tooltip/tooltip.tsx",
+          "upstreamSha256": "25ad5ea2b707da617e055f0c2fd9bcf8776775ad658e67f3e9176f3030855f9b",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/tooltip/tooltip.module.css",
+          "upstreamPath": "registry/components/tooltip/tooltip.module.css",
+          "upstreamSha256": "a6126eda83bbbc1164018ad9df811f437098167077ca493ec5c06538e7f901f4",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    },
+    {
+      "name": "workspace-sidebar",
+      "url": "https://uiarc.dev/r/pro/workspace-sidebar.json",
+      "license": "Arc Pro End Product License",
+      "registrySha256": "4a847c6409caf266d37dff04fc67350a9b2b98decc6585ad5b56d7b86091e213",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-dropdown-menu",
+        "@radix-ui/react-tooltip",
+        "lucide-react",
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/workspace-sidebar/workspace-sidebar.tsx",
+          "upstreamPath": "registry/blocks/workspace-sidebar/workspace-sidebar.tsx",
+          "upstreamSha256": "a025c35bdeecbdc49958447bbba2674422287aae750d15fd3448b3bc6e7e3458",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/workspace-sidebar/workspace-sidebar.module.css",
+          "upstreamPath": "registry/blocks/workspace-sidebar/workspace-sidebar.module.css",
+          "upstreamSha256": "41843494705a9fc42fdd2210db3858485916a789df23578b0fa4754420cbbdb6",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        }
+      ]
+    },
+    {
+      "name": "settings-command",
+      "url": "https://uiarc.dev/r/pro/settings-command.json",
+      "license": "Arc Pro End Product License",
+      "registrySha256": "c8e4590cd2b8157e922a562195f3fc224e08fcf2b5c82f42637f0a55f32e6645",
+      "status": "partially-retained",
+      "upstreamDependencies": [
+        "lucide-react",
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/blocks/settings-command/settings-command.module.css",
+          "upstreamPath": "registry/blocks/settings-command/settings-command.module.css",
+          "upstreamSha256": "93bc5aa2f774c336004a1c6ae1c141789e91611553a24b4210e465f72f74611a",
+          "localSha256": "93bc5aa2f774c336004a1c6ae1c141789e91611553a24b4210e465f72f74611a",
+          "modifiedFromUpstream": false
+        }
+      ],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/settings-command/settings-command.tsx",
+          "upstreamPath": "registry/blocks/settings-command/settings-command.tsx",
+          "upstreamSha256": "bf58fef27be5d8e5631f1e16d500f37fbbdc5218e94e8bc0f604c3fd372a14da",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/settings-command/settings-command-data.ts",
+          "upstreamPath": "registry/blocks/settings-command/settings-command-data.ts",
+          "upstreamSha256": "d2a78fc1b1c2618e25fb45306d168ec96f8feead87e2d9158c01cd114acab65a",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        }
+      ]
+    },
+    {
+      "name": "ai-composer",
+      "url": "https://uiarc.dev/r/pro/ai-composer.json",
+      "license": "Arc Pro End Product License",
+      "registrySha256": "3bb9e4c6cba4e858dc4d1930769aa79929b840866050d9475babee6c78df9ae9",
+      "status": "partially-retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-dropdown-menu",
+        "lucide-react",
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/blocks/ai-composer/ai-composer.module.css",
+          "upstreamPath": "registry/blocks/ai-composer/ai-composer.module.css",
+          "upstreamSha256": "4a04fd003dafb255abb73b6ccdcf38838af03b03897964a9a78b943dee66f193",
+          "localSha256": "3b46aa4651a22505ee68945327203939bd99e7fc7dd813afe2ac2f1499b7c007",
+          "modifiedFromUpstream": true
+        }
+      ],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-composer/ai-composer.tsx",
+          "upstreamPath": "registry/blocks/ai-composer/ai-composer.tsx",
+          "upstreamSha256": "fe1adf1844833e48a90e7940359d1f91ac493e6f61e980598ef7c9ca958a851c",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-composer/composer-data.ts",
+          "upstreamPath": "registry/blocks/ai-composer/composer-data.ts",
+          "upstreamSha256": "c44e292b7541704c8ee1aa65902b07c5dfaa354e9f211a33d0136188a602d2b4",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-composer/composer-parts.tsx",
+          "upstreamPath": "registry/blocks/ai-composer/composer-parts.tsx",
+          "upstreamSha256": "c12611b204f032870b30662ec697d64597b8811b749213e910847a4135fc3b95",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-composer/composer-marks.tsx",
+          "upstreamPath": "registry/blocks/ai-composer/composer-marks.tsx",
+          "upstreamSha256": "ffe15e66ab656ac3c09ebb3ee2f552234e894306f3e197d836927b84f297f087",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-composer/composer.tsx",
+          "upstreamPath": "registry/blocks/ai-composer/composer.tsx",
+          "upstreamSha256": "12c5bcd74ef27acf60827ba262826083e181963c4c00dc80acbff6b65f7917e6",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        }
+      ]
+    },
+    {
+      "name": "ai-chat",
+      "url": "https://uiarc.dev/r/pro/ai-chat.json",
+      "license": "Arc Pro End Product License",
+      "registrySha256": "e4e2a1f7146802eef4ceeaeecc62b118df6af3aef98a21970277a618bd933201",
+      "status": "partially-retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-dropdown-menu",
+        "lucide-react",
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/blocks/ai-chat/chat.module.css",
+          "upstreamPath": "registry/blocks/ai-chat/chat.module.css",
+          "upstreamSha256": "1840fc111a13f28f3ccdaa7d9da110f0537fe61551455edfb8b870d15a2f7588",
+          "localSha256": "e2b2c3e27d742ea6f3489daaaa57ed8f9129251064d67029902933027da7d699",
+          "modifiedFromUpstream": true
+        }
+      ],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-chat/ai-chat.tsx",
+          "upstreamPath": "registry/blocks/ai-chat/ai-chat.tsx",
+          "upstreamSha256": "a87edd268a4f5aa1072c23f7a1aaf8d745c7c0bde876ead76f4e1ed5ccb14576",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-chat/chat-data.ts",
+          "upstreamPath": "registry/blocks/ai-chat/chat-data.ts",
+          "upstreamSha256": "f2955ff66514ec936afdad27931c7ed82c4e973565f9d9817a5197002d3a333f",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-chat/ai-chat-marks.tsx",
+          "upstreamPath": "registry/blocks/ai-chat/ai-chat-marks.tsx",
+          "upstreamSha256": "5b4ca9ad49601f02500a26bd35409899e79804b305c995c2099c874808e27dd0",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-chat/chat-state.ts",
+          "upstreamPath": "registry/blocks/ai-chat/chat-state.ts",
+          "upstreamSha256": "442c7998363fd4628b9d87133c1dd0538894835baf8c0256087557ed05d087ad",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-chat/chat-thread.tsx",
+          "upstreamPath": "registry/blocks/ai-chat/chat-thread.tsx",
+          "upstreamSha256": "75e496d79a16f909068aabad4d840979ea3abc022470e8c176d9939bf8c674fc",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-chat/chat-parts.tsx",
+          "upstreamPath": "registry/blocks/ai-chat/chat-parts.tsx",
+          "upstreamSha256": "decfa87a85f91a68e3b16a79e97ffd4b22fc65102e8b5fc133decb2e642987b7",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/lib/use-copy-feedback.ts",
+          "upstreamPath": "lib/use-copy-feedback.ts",
+          "upstreamSha256": "176429f080b59a2a37a8211a2a7fc29a49d350a66601a69ee359ee3ea4836202",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/blocks/ai-chat/chat-markdown.tsx",
+          "upstreamPath": "registry/blocks/ai-chat/chat-markdown.tsx",
+          "upstreamSha256": "dad435b72e42206763ae51842604751b65f739c87b0dfbc90be09daf43c382a7",
+          "reason": "Demo or unused block source excluded from the product; only selected styles/adaptations are retained."
+        }
+      ]
+    },
+    {
+      "name": "arc-motion-tokens",
+      "url": "https://uiarc.dev/r/arc-motion-tokens.json",
+      "license": "MIT",
+      "registrySha256": "17f6e7011d19d69f2b00518e873797be9bfb5747c9260b95ab49aafbda6aa72b",
+      "status": "retained",
+      "upstreamDependencies": [],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/motion-tokens.ts",
+          "upstreamPath": "registry/motion-tokens.ts",
+          "upstreamSha256": "882069888146c8f52435777dd5f147c465df14f24ae5b2226c127fa54808aec3",
+          "localSha256": "7bbf523e6cef9e670b54ce331883e97e7fb3e69cc32549c33177d7ad28dfe292",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/lib/motion-tokens.ts",
+          "upstreamPath": "lib/motion-tokens.ts",
+          "upstreamSha256": "bec65d2e1b180dd3c574edc60cf84e0fa336e7ff8640eba0c70bcf0ae765fb8a",
+          "localSha256": "c0c2c9797d157845873b96233e88f66c75065e253180e533f79fb352dca664fe",
+          "modifiedFromUpstream": true,
+          "role": "compatibility-reexport"
+        }
+      ]
+    },
+    {
+      "name": "animated-counter",
+      "url": "https://uiarc.dev/r/animated-counter.json",
+      "license": "MIT",
+      "registrySha256": "01046ee4db66aa33671f460ee76bbae54db7b0059a9ccde4b77da4548ac5453a",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/animated-counter/animated-counter.tsx",
+          "upstreamPath": "registry/components/animated-counter/animated-counter.tsx",
+          "upstreamSha256": "2542f8bcd8a413c7a846d440d917a3c11a77f4e016014dfdd242c4549df01750",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/animated-counter/animated-counter.module.css",
+          "upstreamPath": "registry/components/animated-counter/animated-counter.module.css",
+          "upstreamSha256": "33b7d7f0081f4fd3907a4fafcff64444581845a58cb7b0b7844c394a2e254adf",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    },
+    {
+      "name": "avatar",
+      "url": "https://uiarc.dev/r/avatar.json",
+      "license": "MIT",
+      "registrySha256": "8d128c779fa302d8ed8997b3380d651da4f7e8000ff2f65929c7d25c7f573d7d",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/avatar/avatar.tsx",
+          "upstreamPath": "registry/components/avatar/avatar.tsx",
+          "upstreamSha256": "94c22aa1f558a72d3dae928b35516fe182c296636cc8c24ea9fee194718e166c",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/avatar/avatar.module.css",
+          "upstreamPath": "registry/components/avatar/avatar.module.css",
+          "upstreamSha256": "7a24bd77c83d3c14ac2c90905dc7d64eea7b60e8bf6eddd2e5d30dd6c96bd816",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/lib/arc-provider.tsx",
+          "upstreamPath": "lib/arc-provider.tsx",
+          "upstreamSha256": "bcc7358163968a9508d81586134bf8d921d75783033182f81ca9015985815884",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    },
+    {
+      "name": "search-field",
+      "url": "https://uiarc.dev/r/search-field.json",
+      "license": "MIT",
+      "registrySha256": "f6024b474eebae508f503ea5ebb6186b7efd4ed4edb4de87428e8712bb72dfda",
+      "status": "retained",
+      "upstreamDependencies": [
+        "lucide-react",
+        "motion"
+      ],
+      "files": [
+        {
+          "path": "src/editor/ui/arc/search-field/search-field.tsx",
+          "upstreamPath": "registry/components/search-field/search-field.tsx",
+          "upstreamSha256": "d93a8d0778c83d33793bf3fe7e5b206a5d0c6e50948b83f39777b89899392d93",
+          "localSha256": "0b5677d03722770a254a45e16308eabcc6638532625d61d698c1452745294ff4",
+          "modifiedFromUpstream": true
+        },
+        {
+          "path": "src/editor/ui/arc/search-field/search-field.module.css",
+          "upstreamPath": "registry/components/search-field/search-field.module.css",
+          "upstreamSha256": "dc59699fe5bcb7415ccb89ed86ae0add2e8199b4ac1066439ec8402d4ca5d962",
+          "localSha256": "dc59699fe5bcb7415ccb89ed86ae0add2e8199b4ac1066439ec8402d4ca5d962",
+          "modifiedFromUpstream": false
+        }
+      ]
+    },
+    {
+      "name": "text-morph",
+      "url": "https://uiarc.dev/r/text-morph.json",
+      "license": "MIT",
+      "registrySha256": "13b71d8e9977f7310f803a916242e82d8bfd88527672a9934ae1cef11d8424bd",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/text-morph/text-morph.tsx",
+          "upstreamPath": "registry/components/text-morph/text-morph.tsx",
+          "upstreamSha256": "24b6559369ab4e5ca84e4465f3c9e4a973f3c259e90a539f8778c0cc0b9042c2",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/text-morph/text-morph.module.css",
+          "upstreamPath": "registry/components/text-morph/text-morph.module.css",
+          "upstreamSha256": "bd51e5ba739e7b7272ad4b46fb500617aaaefb2ae4303010edaea6057f975989",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    },
+    {
+      "name": "copy-button",
+      "url": "https://uiarc.dev/r/copy-button.json",
+      "license": "MIT",
+      "registrySha256": "c1f75088a9a37cfcbf6eb5faa4d7bc7406363ba7a964ee1606ad20b21ad9eba8",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/copy-button/copy-button.tsx",
+          "upstreamPath": "registry/components/copy-button/copy-button.tsx",
+          "upstreamSha256": "722937e7d591a2ee8cf61413a091b2e35d478bde879528dfad14aba40e61448a",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/copy-button/copy-button.module.css",
+          "upstreamPath": "registry/components/copy-button/copy-button.module.css",
+          "upstreamSha256": "833ce5050970e5c298f545cfa6cf457dabad022822fa5e518e4431cf36446080",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/lib/use-copy-feedback.ts",
+          "upstreamPath": "lib/use-copy-feedback.ts",
+          "upstreamSha256": "176429f080b59a2a37a8211a2a7fc29a49d350a66601a69ee359ee3ea4836202",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    },
+    {
+      "name": "text-shimmer",
+      "url": "https://uiarc.dev/r/text-shimmer.json",
+      "license": "MIT",
+      "registrySha256": "1e7bff48541186a4da10bb2e841f5aeba625d86c61c2dde2b9a3bc7acdac3141",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/text-shimmer/text-shimmer.tsx",
+          "upstreamPath": "registry/components/text-shimmer/text-shimmer.tsx",
+          "upstreamSha256": "021bfe6d2ae791f2e4e3832473e2bb76b01e929aded277025810013045950236",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/text-shimmer/text-shimmer.module.css",
+          "upstreamPath": "registry/components/text-shimmer/text-shimmer.module.css",
+          "upstreamSha256": "a16da76e363bd7cec888c848b67043f5e1000f8bf9f1b3cc57a0dd01109ace4b",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    },
+    {
+      "name": "hover-card",
+      "url": "https://uiarc.dev/r/hover-card.json",
+      "license": "MIT",
+      "registrySha256": "45a94eb3e285389b1b2d21678ebb2da0dedd8827ed8429b7f2d78dec5b04e763",
+      "status": "not-retained",
+      "upstreamDependencies": [
+        "@radix-ui/react-popover",
+        "motion"
+      ],
+      "files": [],
+      "notRetainedFiles": [
+        {
+          "formerLocalPath": "src/editor/ui/arc/hover-card/hover-card.tsx",
+          "upstreamPath": "registry/components/hover-card/hover-card.tsx",
+          "upstreamSha256": "690f9f85abe6b6b6a693928d3c9f77fea104be85184bcd5eaa5a5e43cc0aa116",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        },
+        {
+          "formerLocalPath": "src/editor/ui/arc/hover-card/hover-card.module.css",
+          "upstreamPath": "registry/components/hover-card/hover-card.module.css",
+          "upstreamSha256": "2a847a6020215674247678354139cb7a9b7b5311f86f0a7d6403a3575c83ba2d",
+          "reason": "Unused upstream dependency/source excluded from the product."
+        }
+      ]
+    }
+  ],
+  "adaptations": [
+    {
+      "path": "src/editor/design-system/arc-bridge.css",
+      "localSha256": "90cf8fd146f3aa1652b83bb8c787d0715f6800c8a0099198e1ba662bb1698992",
+      "note": "Jav semantic aliases, density, brand, portals and document isolation."
+    },
+    {
+      "path": "src/editor/ui/useReducedMotion.ts",
+      "localSha256": "cd7f95bfa761ffbeb16f0b1afafd31f3f6d254cb46c2ab4f9ce12d5fd13586ee",
+      "note": "Jav explicit/system preference adapter for retained Arc components."
+    },
+    {
+      "path": "src/editor/features/home/Home.module.css",
+      "derivedFrom": "workspace-sidebar",
+      "localSha256": "df07db641b95b3857a54f198b57dc56a9474775cd2db9517bb9bff10a48ad02f",
+      "note": "Adapted workspace/list composition; no upstream demo data or component is mounted."
+    },
+    {
+      "path": "src/editor/features/home/Home.tsx",
+      "derivedFrom": "workspace-sidebar",
+      "localSha256": "2a31951dedd7747a8db7183533e31578a4611c788f5824fa3dbb621fa01973df",
+      "note": "Jav document workflow using Arc primitives and adapted workspace composition."
+    },
+    {
+      "path": "src/editor/features/settings/GeneralSettingsBody.tsx",
+      "derivedFrom": "settings-command",
+      "localSha256": "d4831641026d73956ffeddd757599bfc78194a7773d364c19cb492bf97841b4a",
+      "note": "Jav immediate preferences; reuses retained Pro layout CSS without fake save/demo schema."
+    },
+    {
+      "path": "src/editor/features/settings/GeneralSettings.module.css",
+      "derivedFrom": "settings-command",
+      "localSha256": "c4a70348f2e5aa0d676ce199ed856b167d7c363683eb3eca661a6d25e21f2365",
+      "note": "Jav sizing and responsive adaptations for retained settings layout."
+    }
+  ]
+}

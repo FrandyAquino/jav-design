@@ -1,5 +1,5 @@
 import { Image, ImagePlus, Settings, Shapes, Sparkles } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos, subscribeAssets } from "../../state/assets.ts";
 import { useEditor } from "../../state/store.ts";
@@ -11,6 +11,9 @@ import { ProviderSettingsDialog } from "./ProviderSettingsDialog.tsx";
 import { SETTINGS_MENU_LABEL } from "./providerSettingsModel.ts";
 import { StockPhotoDialog } from "./StockPhotoDialog.tsx";
 import { VectorizePopover } from "./VectorizePopover.tsx";
+import { AssetDialogPresence } from "./assetDialogPresence.tsx";
+
+type ModalSession = { kind: "image" | "stock" | "icon" | "settings"; seq: number };
 
 const ITEMS: { id: InsertOption; icon: typeof Image; label: string; open: (from?: HTMLElement | null) => void }[] = [
   { id: "image", icon: Sparkles, label: "Generar imagen…", open: openGenerateImage },
@@ -24,17 +27,23 @@ const trigger = () => document.querySelector<HTMLElement>("[data-jav-assets-trig
  * Botón «Insertar imagen» de la barra (§ Entradas) y montaje de los diálogos de assets: la barra está siempre
  * montada, así que no hace falta tocar `App.tsx`. También la región viva que anuncia «Imagen generada»…
  */
-export function InsertImageMenu() {
+export function InsertImageMenu({ side = "top" }: { side?: "top" | "right" }) {
   const s = useSyncExternalStore(subscribeAssets, getAssets);
   const connected = useEditor((st) => st.connected);
   const agentsInstalled = useEditor((st) => st.providers.some((p) => p.available));
   const options = insertMenuOptions({ status: s.status, connected, busy: busySlots(s.jobs, s.pending), agentsInstalled });
   const dialog = s.dialog?.kind;
+  const [retained, setRetained] = useState<ModalSession | null>(null);
+  const modal = dialog && dialog !== "vectorize" ? { kind: dialog, seq: s.openSeq } : null;
+  if (modal && (retained?.kind !== modal.kind || retained.seq !== modal.seq)) setRetained(modal);
+  if (dialog === "vectorize" && retained) setRetained(null);
+  const visible = modal ?? (dialog === "vectorize" ? null : retained);
+  const finish = () => setRetained(current => current?.seq === visible?.seq && current?.kind === visible?.kind && !getAssets().dialog ? null : current);
 
   return (
     <>
       <Popover
-        side="top"
+        side={side}
         align="left"
         label="Insertar imagen"
         className="w-[220px] max-w-[calc(100vw-16px)]"
@@ -46,7 +55,7 @@ export function InsertImageMenu() {
             // El estado se pide al acercarse (antes del clic, que es del Popover) para que los motivos ya estén.
             onPointerEnter={() => ensureAssetStatus()}
             onFocus={() => ensureAssetStatus()}
-            className={`grid size-8 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${
+            className={`jav-icon-button grid size-7 place-items-center rounded ${
               open || dialog ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
             }`}
           >
@@ -100,22 +109,23 @@ export function InsertImageMenu() {
         ]}
       </Popover>
       {/* Fuera de la barra: su `backdrop-blur` y su `@container` harían de bloque contenedor de lo `fixed`. */}
-      {dialog &&
+      {visible &&
         typeof document !== "undefined" &&
         createPortal(
-          dialog === "image" ? (
+          <AssetDialogPresence.Provider key={visible.kind} value={{ open: modal !== null, onExitComplete: finish }}>
+          {visible.kind === "image" ? (
             <GenerateImageDialog />
-          ) : dialog === "stock" ? (
+          ) : visible.kind === "stock" ? (
             <StockPhotoDialog />
-          ) : dialog === "icon" ? (
+          ) : visible.kind === "icon" ? (
             <IconDialog />
-          ) : dialog === "settings" ? (
-            <ProviderSettingsDialog />
           ) : (
-            <VectorizePopover />
-          ),
+            <ProviderSettingsDialog />
+          )}
+          </AssetDialogPresence.Provider>,
           document.body,
         )}
+      {dialog === "vectorize" && typeof document !== "undefined" && createPortal(<VectorizePopover />, document.body)}
       {/* Un carácter invisible alterno para que el mismo texto dos veces seguidas se vuelva a anunciar. */}
       <span role="status" aria-live="polite" className="sr-only">
         {s.announce ? `${s.announce.text}${s.announce.seq % 2 ? "\u200b" : ""}` : ""}

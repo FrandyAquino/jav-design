@@ -8,7 +8,7 @@ export function statesSprint14Review({ rpc, expect, shotAs }: S8Ctx): Record<str
     return id;
   }
   async function begin(p: Page) {
-    await p.click('[aria-label="Lápiz"]'); await p.wait(150);
+    await p.click('button[aria-label="Dibujar"]'); await p.click('[role="menuitemradio"][aria-label="Lápiz"]'); await p.wait(150);
     const pt = await p.eval<{ x: number; y: number }>(`(()=>{const r=document.querySelector('[aria-label="Dibujar con lápiz"]').getBoundingClientRect();return {x:r.left+200,y:r.top+280}})()`);
     await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...pt, button: 'left', clickCount: 1 });
     await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x + 90, y: pt.y + 20, button: 'left', buttons: 1 });
@@ -57,7 +57,7 @@ export function statesSprint14Review({ rpc, expect, shotAs }: S8Ctx): Record<str
       await shotAs(p, 's14-fill-resized');
       await p.click('[data-layer-id="group"]'); await p.keyMod('@', 'Digit2', 50, 8); await p.wait(250);
       expect(name, await p.eval<boolean>(`(()=>{const el=document.querySelector('[data-jav-id="group-table"]'),r=el.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('[data-jav-id]')?.getAttribute('data-jav-id')==='group-table'})()`), 'tabla agrupada recibe hit test de navegador');
-      await p.click('[aria-label="Lápiz"]'); await p.wait(150);
+      await p.click('button[aria-label="Dibujar"]'); await p.click('[role="menuitemradio"][aria-label="Lápiz"]'); await p.wait(150);
       await p.keyMod('k','KeyK',75,4); await p.wait(200);
       await p.click('[data-command="tool:rect"]'); await p.wait(100);
       expect(name, !await p.eval<boolean>(`!!document.querySelector('[aria-label="Dibujar con lápiz"]')`), 'paleta sale del modo dibujo');

@@ -130,8 +130,8 @@ export type EditorMessage =
       /** Con el hilo trabajando (D5): "queue" (por defecto) o "interrupt". */
       delivery?: unknown;
     }
-  /** Cola de un hilo (D5): sin `ref`; la respuesta es el `agent:thread` emitido y un rechazo, `error`. */
-  | { type: "agent:queue"; threadId: string; action: string; queueId?: string }
+  /** `ref` opcional para clientes que esperan confirmación; clientes antiguos reciben el hilo como siempre. */
+  | { type: "agent:queue"; ref?: string; threadId: string; action: string; queueId?: string }
   /** Lista del menú `/` (D4): responde `agent:skills {skills, dir, errors}` solo a este socket, sin cuerpos. */
   | { type: "agent:skills" }
   /** «Deshacer lo que hizo Nova» (D7): responde `agent:reverted` o `agent:error`. */
@@ -894,6 +894,8 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return;
       }
       case "agent:queue": {
+        const ref = refOf(msg.ref);
+        try {
         // Campo a campo: hilo, acción de la lista blanca y, si hace falta, el id del mensaje.
         const threadId = msg.threadId;
         if (typeof threadId !== "string" || !THREAD_ID.test(threadId)) throw new Error("la conversación ya no existe");
@@ -903,6 +905,11 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         if (action !== "resume" && (typeof queueId !== "string" || !QUEUE_ID.test(queueId))) throw new Error("ese mensaje ya no está en la cola");
         // La respuesta es el hilo, que el runner difunde (`agent:thread`).
         await agents.queueAction(threadId, action, action === "resume" ? undefined : queueId);
+        if (ref) ws.send(JSON.stringify({ type: 'agent:queue-result', ref, ok: true }));
+        } catch (error) {
+          if (ref) ws.send(JSON.stringify({ type: 'agent:queue-result', ref, ok: false, error: errorText(error) }));
+          throw error;
+        }
         return;
       }
       case "agent:skills": {

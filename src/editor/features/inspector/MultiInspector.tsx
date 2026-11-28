@@ -247,7 +247,7 @@ function RotationField({ value, onCommit }: { value: number | typeof MIXED; onCo
   return (
     <Field label="Rotación" title="Grados, en el sentido de las agujas del reloj. Cada capa gira sobre su centro">
       <input
-        className="h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] tabular-nums text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none"
+        className="jav-field tabular-nums"
         inputMode="decimal"
         aria-label="Rotación"
         placeholder={mixed ? MIXED_LABEL : undefined}

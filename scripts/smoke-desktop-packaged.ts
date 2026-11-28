@@ -12,6 +12,7 @@
  * borra. Solo corre en la plataforma del artefacto: no hay emulación ni Rosetta aquí.
  */
 import assert from "node:assert/strict";
+import { NATIVE_EDIT_SCOPE } from "../desktop/editScope.ts";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -89,9 +90,9 @@ class Cdp {
     await new Promise((r, j) => (ws.once("open", r), ws.once("error", j)));
     return new Cdp(ws);
   }
-  send<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  send<T = unknown>(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<T> {
     const id = this.next++;
-    this.ws.send(JSON.stringify({ id, method, params }));
+    this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     return new Promise((r, j) =>
       this.pending.set(id, (m) => (m.error ? j(new Error(`${method}: ${m.error.message}`)) : r(m.result as T))),
     );
@@ -238,6 +239,9 @@ try {
     return documents.some((d) => d.name === "Primero") ? documents : null;
   });
   report.argvFirstLaunch = docs1.map((d) => d.name);
+  assert.equal(await cdp.eval("!!document.querySelector('[data-jav-home]')"), false, "un archivo explícito entra directamente al editor");
+  await cdp.eval("document.querySelector('[data-jav-home-trigger]').click()");
+  await until("Inicio antes de abrir otro archivo", () => cdp.eval("!!document.querySelector('[data-jav-home]')"));
 
   // 2 · Segunda instancia con otro .jav: sale sola y la primera lo importa (additionalData).
   const again = launch([second]);
@@ -247,6 +251,8 @@ try {
     return documents.some((d) => d.name === "Segundo");
   });
   report.secondInstance = "ok";
+  await until("abrir archivo nativo sale de Inicio", () => cdp.eval("!document.querySelector('[data-jav-home]')"));
+  report.nativeFileLeavesHome = true;
 
   // 3 · Contenido con iconos de las tres familias (trazados empaquetados en el servidor).
   const { active: activeId } = await rpc<{ active: string }>("listDocuments");
@@ -385,6 +391,41 @@ try {
   // 8 · Reabrir: el documento y la ventana persisten.
   const reopened = launch([]);
   cdp = await editorPage();
+  await until("Inicio en arranque normal", () => cdp.eval("!!document.querySelector('[data-jav-home]')"));
+  await cdp.eval("document.querySelector('[data-jav-home] button').focus()");
+  assert.equal(await cdp.eval(NATIVE_EDIT_SCOPE), "blocked", "el menú nativo no edita el documento oculto detrás de Inicio");
+  report.homeOnNormalLaunch = true;
+  report.nativeEditScopeInHome = "blocked";
+  await until("miniatura real en Inicio nativo", () => cdp.eval(`!!document.querySelector('[data-home-preview="${activeId}"] iframe[data-preview-loaded="true"]')`));
+  assert.equal(await cdp.eval(`document.querySelector('[data-home-preview="${activeId}"] iframe').contentDocument===null`), true, "la miniatura nativa conserva origen opaco");
+  if (opt("screenshots")) {
+    const screenshotDir = resolve(opt("screenshots")!);
+    await mkdir(screenshotDir, { recursive: true });
+    const capture = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(screenshotDir, "native-home.png"), Buffer.from(capture.data, "base64"));
+  }
+  // Opaque srcdoc frames can be OOPIFs: do not assume they are in the parent's Page frame tree.
+  const frameTargets = await cdp.send<{ targetInfos: { targetId: string; type: string; url: string }[] }>("Target.getTargets");
+  report.previewTargets = frameTargets.targetInfos.filter(target => target.type === "iframe").map(target => target.url);
+  let previewReadable = false;
+  for (const target of frameTargets.targetInfos.filter(target => target.type === "iframe" && target.url === "about:srcdoc")) {
+    const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+    try {
+      const text = await cdp.send<{ result: { value?: string } }>("Runtime.evaluate", { expression: "document.body?.innerText", returnByValue: true }, sessionId);
+      if (text.result.value?.includes("Hola escritorio")) previewReadable = true;
+    } finally { await cdp.send("Target.detachFromTarget", { sessionId }); }
+  }
+  if (!previewReadable) {
+    const frames = await cdp.send<{ frameTree: { childFrames?: { frame: { id: string; url: string } }[] } }>("Page.getFrameTree");
+    for (const frame of frames.frameTree.childFrames ?? []) {
+      if (frame.frame.url !== "about:srcdoc") continue;
+      const world = await cdp.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId: frame.frame.id, worldName: "jav-preview-qa" });
+      const text = await cdp.send<{ result: { value?: string } }>("Runtime.evaluate", { expression: "document.body?.innerText", returnByValue: true, contextId: world.executionContextId });
+      if (text.result.value?.includes("Hola escritorio")) previewReadable = true;
+    }
+  }
+  assert.ok(previewReadable, "la miniatura nativa renderiza el contenido real del documento");
+  report.nativeHomePreview = "real content, opaque srcdoc";
   const after = await rpc<{ nodes: { id: string; error?: string }[] }>("getNodes", { docId: activeId, ids: ["shutdown-save", "smoke-frame"] });
   assert.deepEqual(after.nodes.map((n) => [n.id, n.error ?? null]), [["shutdown-save", null], ["smoke-frame", null]], "cambios guardados al cerrar");
   assert.ok(existsSync(join(dirs.userData, "window.json")), "posición de la ventana guardada en el perfil aislado");

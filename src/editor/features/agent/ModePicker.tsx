@@ -17,17 +17,16 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
         align="left"
         anchored
         label="Modo del agente"
-        className="w-[280px] max-h-[min(440px,70vh)] overflow-y-auto"
+        className="jav-role-menu w-[280px] max-h-[min(440px,70vh)] overflow-y-auto"
         trigger={(open) => (
           <button
             // El chip de rondas y, bajo 360 px, el nombre del modo desaparecen de la píldora, pero no de aquí.
             aria-label={review > 0 ? `Rol: ${role.label}. ${rounds}` : `Rol: ${role.label}`}
             data-tip={review > 0 ? `Modo: ${role.label} · ${rounds}` : `Modo: ${role.label}`}
-            className={`${PILL} @max-[360px]:w-8 @max-[360px]:justify-center @max-[360px]:gap-0 @max-[360px]:px-0! ${open ? "bg-panel-hi text-fg" : ""}`}
+            className={`${PILL} jav-role-trigger ${open ? "bg-panel-hi text-fg" : ""}`}
           >
             <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[prefs.role].dot}`} />
-            <span className="whitespace-nowrap @max-[600px]:hidden">{role.label}</span>
-            <span className="text-[11px] font-medium whitespace-nowrap @min-[600px]:hidden @max-[360px]:hidden">{ROLE_SHORT[prefs.role]}</span>
+            <span className="whitespace-nowrap text-[12px]">{ROLE_SHORT[prefs.role]}</span>
             {review > 0 && (
               <span aria-hidden className="flex shrink-0 items-center gap-0.5 rounded-full bg-panel-hi px-1.5 py-px text-[11px] font-medium text-muted-hi tabular-nums @max-[540px]:hidden">
                 <RefreshCw size={10} />
@@ -40,7 +39,7 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
       >
         {(close) => (
           <>
-            <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Modo</p>
+            <div className="jav-chat-menu-heading"><span>Modo de trabajo</span><p>Diseñar o revisar el documento.</p></div>
             {PICKABLE_ROLES.map((r) => (
               <button
                 key={r.id}

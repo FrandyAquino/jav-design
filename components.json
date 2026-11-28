@@ -1,0 +1,26 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/editor/styles.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "aliases": {
+    "components": "@/editor/ui",
+    "ui": "@/editor/ui",
+    "utils": "@/editor/lib/utils",
+    "lib": "@/editor/lib",
+    "hooks": "@/editor/lib"
+  },
+  "registries": {
+    "@uiarc": "https://uiarc.dev/r/{name}.json",
+    "@uiarc-pro": {
+      "url": "https://uiarc.dev/r/pro/{name}.json",
+      "headers": { "Authorization": "Bearer ${ARC_PRO_TOKEN}" }
+    }
+  }
+}

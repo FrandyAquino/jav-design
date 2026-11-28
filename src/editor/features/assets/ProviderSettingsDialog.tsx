@@ -115,7 +115,7 @@ export function ProviderSettingsDialog() {
     <DialogShell
       id="asset-settings"
       title={SETTINGS_TITLE}
-      width="w-[min(520px,100%)]"
+      width={520}
       describedBy="asset-settings-intro"
       initialFocus={firstEditable ? first : close}
       // Al llegar el estado se enfoca el primer campo editable (mientras carga, «Cerrar»).

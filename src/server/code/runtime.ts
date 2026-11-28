@@ -104,6 +104,8 @@ export function createCodeRuntime(options: { chromePath?: string; tmpRoot?: stri
           const send = (method: string, params: CdpParams = {}) => client.send(method, params, parentSession);
           client.on("Fetch.requestPaused", (p, session) => { void client.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, session).catch(abort); });
           await send("Page.enable");
+          // Commit a local document before attaching an opaque iframe: Chromium can crash on the initial about:blank SiteInstance.
+          await send("Page.navigate", { url: "data:text/html,%3C!doctype%20html%3E%3Ctitle%3EJav%20isolated%20runtime%3C/title%3E" });
           await send("Page.bringToFront");
           await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
           await send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });

@@ -3,6 +3,7 @@ import { previewTransform, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf } from "./canvasDrag.ts";
 import { updateMeasure } from "./canvasPointerMove.ts";
 import { cancelGesture } from "./canvasPointerUp.ts";
+import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || !!t.closest("[data-jav-code-runtime]"));
@@ -20,6 +21,7 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      if (hasForegroundLayer()) return;
       if (e.code === "Space" && !isTyping(e.target) && !activatable(e.target)) {
         e.preventDefault();
         setSpace(true);
@@ -37,6 +39,7 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
   // `ctlRef` apunta siempre al controlador del último render (lo asigna el Canvas).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.type === "keydown" && hasForegroundLayer()) return;
       if (e.target instanceof Element && e.target.closest("[data-jav-code-runtime]")) return;
       const ctl = ctlRef.current;
       if (!ctl) return;

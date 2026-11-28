@@ -42,7 +42,10 @@ export async function renderRegistry(compiled:RegistryCompiled,trusted:string,op
   const attached=await client.send('Target.attachToTarget',{targetId:target.targetId,flatten:true});const session=String(attached.sessionId);
   const send=(method:string,params:CdpParams={})=>client.send(method,params,session);
   let blocked=0;client.on('Fetch.requestPaused',(p,s)=>{blocked++;void client.send('Fetch.failRequest',{requestId:p.requestId,errorReason:'BlockedByClient'},s).catch(stop);});
-  await send('Page.enable');await send('Fetch.enable',{patterns:[{urlPattern:'*'}]});await send('Emulation.setDeviceMetricsOverride',{...size,deviceScaleFactor:1,mobile:false});
+  await send('Page.enable');
+  // Commit a local document before attaching an opaque iframe: Chromium can crash on the initial about:blank SiteInstance.
+  await send('Page.navigate',{url:'data:text/html,%3C!doctype%20html%3E%3Ctitle%3EJav%20isolated%20runtime%3C/title%3E'});
+  await send('Fetch.enable',{patterns:[{urlPattern:'*'}]});await send('Emulation.setDeviceMetricsOverride',{...size,deviceScaleFactor:1,mobile:false});
   const parentFrame=frame(await send('Page.getFrameTree'));
   const childHtml=`<html class="${options.theme==='dark'?'dark':''}"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'none';style-src 'unsafe-inline';img-src data:;font-src data:;connect-src 'none';frame-src 'none';object-src 'none';form-action 'none';base-uri 'none'"></head><body style="margin:0"><div id="root" style="display:flow-root;min-width:1px;min-height:1px"></div></body></html>`;
   await send('Page.setDocumentContent',{frameId:parentFrame,html:`<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none';frame-src about:;img-src data:;font-src data:;style-src 'unsafe-inline';form-action 'none';base-uri 'none'"></head><body style="margin:0;overflow:hidden"><iframe sandbox="allow-scripts" style="border:0;width:${size.width}px;height:${size.height}px;display:block" srcdoc="${escape(childHtml)}"></iframe></body></html>`});

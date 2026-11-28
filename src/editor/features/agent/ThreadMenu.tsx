@@ -1,7 +1,7 @@
 import { ChevronDown, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChatThread } from "../../../core/agents/chat.ts";
-import { removeThread } from "../../services/net.ts";
+import { cancelAgentReplyFocus, removeThread } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
 import { groupColorVar, threadSubtitle } from "./groupModel.ts";
@@ -11,10 +11,9 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
   const setActive = useEditor((s) => s.setActiveThread);
   const list = Object.values(threads).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const [confirming, setConfirming] = useState<string | null>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!confirming) return;
-    const t = setTimeout(() => setConfirming(null), 3000);
-    return () => clearTimeout(t);
+    if (confirming) cancel.current?.focus();
   }, [confirming]);
   const fullTitle = thread?.title ?? "Nueva conversación";
   const title = <span className="truncate">{fullTitle}</span>;
@@ -27,6 +26,7 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
         label="Conversaciones"
         trigger={(open) => (
           <button
+            onPointerDown={() => { if (!open) setConfirming(null); }}
             aria-label="Cambiar de conversación"
             data-tip={fullTitle}
             className={`flex max-w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-fg hover:bg-field focus-visible:outline-offset-[-2px] ${open ? "bg-field" : ""}`}
@@ -46,6 +46,7 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                   aria-checked={t.id === thread?.id}
                   className="min-w-0 flex-1 text-left"
                   onClick={() => {
+                    cancelAgentReplyFocus();
                     setActive(t.id);
                     close();
                   }}
@@ -64,6 +65,8 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                   </span>
                 </button>
                 {confirming === t.id ? (
+                  <div role="group" aria-label={`Confirmar borrar ${t.title}`} className="flex shrink-0 items-center gap-1" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setConfirming(null); } }}>
+                  <button ref={cancel} type="button" onClick={() => setConfirming(null)} className="h-7 rounded px-2 text-[11px] text-muted hover:bg-field">Cancelar</button>
                   <button
                     onClick={() => {
                       removeThread(t.id);
@@ -71,8 +74,9 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                     }}
                     className="h-6 shrink-0 rounded-md bg-danger/15 px-2 text-[11px] font-medium text-danger hover:bg-danger/25"
                   >
-                    ¿Borrar?
+                    Borrar
                   </button>
+                  </div>
                 ) : (
                   <button
                     data-tip="Borrar conversación"

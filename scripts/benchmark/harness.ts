@@ -169,7 +169,7 @@ export async function startSession(opts: SessionOptions): Promise<Session> {
     };
     const open = async (initScript?: string) => {
       if (initScript) await send("Page.addScriptToEvaluateOnNewDocument", { source: initScript });
-      await send("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+      await send("Page.navigate", { url: `http://127.0.0.1:${port}/?view=editor` });
       return until(() => evaluate<number | null>(`(() => {
         const world = document.querySelector('[data-jav-world]');
         return world && world.children.length > 0 && document.querySelector('[role="treeitem"]') ? performance.now() : null;

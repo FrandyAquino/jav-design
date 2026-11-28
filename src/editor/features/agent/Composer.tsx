@@ -4,10 +4,10 @@ import { MAX_ATTACHMENTS } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { ACCEPT, addCapture, addFiles, filesOf, isUploading, setDraft, useTray } from "../../services/attachments.ts";
-import { queueAction, stopAgent } from "../../services/net.ts";
+import { stopAgent } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { planAllowed, togglePlan } from "./modes.ts";
-import { ModelPicker, MultiPill, PermissionsPicker, PlanToggle } from "./AgentSettings.tsx";
+import { ComposerOptions, ModelPicker, MultiPill, PermissionsPicker } from "./AgentSettings.tsx";
 import { AttachButton, AttachmentTray, DropZone } from "./ChatAttachments.tsx";
 import { ComposerPlusMenu, MULTI_NEEDS_NEW } from "./ComposerPlusMenu.tsx";
 import { RolePicker } from "./ModePicker.tsx";
@@ -21,6 +21,9 @@ import { SlashMenu } from "./SlashMenu.tsx";
 import { hasSendableContent, removeSkillLabel, skillChipLabel } from "./slashModel.ts";
 import { useComposerSend, useSlashMenu } from "./useComposerSend.ts";
 import type { ComposerThread } from './composerThread.ts';
+import { DeliveryNotice } from './DeliveryNotice.tsx';
+import { runQueueOperation, useQueueOperations } from './queueRecovery.ts';
+import arcComposer from '../../ui/arc/blocks/ai-composer/ai-composer.module.css';
 
 export { MENU_ITEM } from "./ComposerPlusMenu.tsx";
 
@@ -47,6 +50,9 @@ export const Composer = memo(function Composer({
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
   const tray = useTray((s) => s.items);
+  const trayKey = useTray((s) => s.current);
+  const queueOperations = useQueueOperations(s => s.operations);
+  const queuePending = Object.values(queueOperations).some(operation => operation.threadId === thread?.id && operation.status !== 'rejected');
   // Aviso para lectores de pantalla solo cuando el plan cambia con el atajo (con el botón ya lo dice aria-pressed).
   const [planNotice, setPlanNotice] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -103,8 +109,20 @@ export const Composer = memo(function Composer({
   const switchPlan = () => planAvailable && setSettings(togglePlan(settings));
 
   return (
-    <div className="shrink-0 px-3 pt-2 pb-3">
-      <DropZone className="@container relative rounded-[22px] border border-line bg-field shadow-[0_2px_12px_rgba(0,0,0,0.25)] transition-[border-color] duration-150 motion-reduce:transition-none has-[textarea:focus]:border-accent/50">
+    <div className={`${arcComposer.dock} jav-composer-dock`}>
+      <DeliveryNotice tray={trayKey} />
+      <DropZone className={`${arcComposer.surface} jav-composer-surface @container`}>
+        {!multi && <div className="jav-composer-model-row" aria-label="Configuración del próximo mensaje">
+          <ModelPicker
+            provider={provider}
+            settings={settings}
+            lockedTo={thread?.provider ?? null}
+            onPickModel={(p, model) => setPrefs({ provider: p, settings: { ...prefs.settings, [p]: { ...prefs.settings[p], model } } })}
+            onChange={setSettings}
+            agentNames={prefs.agentNames}
+            onAgentNames={(agentNames) => setPrefs({ agentNames })}
+          />
+        </div>}
         {slash.open && <SlashMenu id={slash.listId} view={slash.view} connected={connected} active={slash.active} onActiveChange={slash.setActive} onPick={slash.pick} />}
         {multi && (
           <MultiLaunch
@@ -126,9 +144,10 @@ export const Composer = memo(function Composer({
             thread={thread}
             mac={send.mac}
             connected={connected}
-            onSendNow={(queueId) => queueAction(thread.id, "now", queueId)}
-            onRemove={send.takeBack}
-            onResume={() => queueAction(thread.id, "resume")}
+            pending={queuePending}
+            onSendNow={(queueId) => void runQueueOperation(thread.id, "now", thread.queue?.find(item => item.id === queueId))}
+            onRemove={(queueId) => void runQueueOperation(thread.id, "remove", thread.queue?.find(item => item.id === queueId))}
+            onResume={() => void runQueueOperation(thread.id, "resume")}
           />
         )}
         <AttachmentTray />
@@ -236,9 +255,9 @@ export const Composer = memo(function Composer({
               void send.submit(action === "interrupt" ? "interrupt" : action === "queue" ? "queue" : undefined);
             }
           }}
-          className="block max-h-[200px] min-h-[64px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[13px] leading-relaxed text-fg outline-none placeholder:text-muted [field-sizing:content]"
+          className="jav-composer-input block max-h-[200px] min-h-[76px] w-full resize-none bg-transparent px-3 pt-3 pb-2 text-[13px] leading-relaxed text-fg outline-none placeholder:text-muted [field-sizing:content]"
         />
-        <div className="flex items-center gap-0.5 px-1.5 pb-1.5 @max-[360px]:gap-0">
+        <div className="jav-composer-actions">
           <div className="shrink-0">
             <ComposerPlusMenu
               prefs={prefs}
@@ -285,20 +304,12 @@ export const Composer = memo(function Composer({
           ) : (
             <>
               <RolePicker prefs={prefs} setPrefs={setPrefs} />
-              <ModelPicker
-                provider={provider}
+              <ComposerOptions
                 settings={settings}
-                lockedTo={thread?.provider ?? null}
-                onPickModel={(p, model) => setPrefs({ provider: p, settings: { ...prefs.settings, [p]: { ...prefs.settings[p], model } } })}
+                critic={prefs.role === "critic"}
                 onChange={setSettings}
-                agentNames={prefs.agentNames}
-                onAgentNames={(agentNames) => setPrefs({ agentNames })}
-              />
-              <PermissionsPicker settings={settings} critic={prefs.role === "critic"} onChange={setSettings} />
-              <PlanToggle
-                on={settings.plan}
-                available={planAvailable}
-                onToggle={() => {
+                planAvailable={planAvailable}
+                onPlanToggle={() => {
                   setPlanNotice("");
                   switchPlan();
                 }}
@@ -359,4 +370,4 @@ export const Composer = memo(function Composer({
 });
 
 const SEND_BUTTON =
-  "grid size-8 shrink-0 place-items-center rounded-full bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 focus-visible:outline-offset-0 active:scale-[0.97] disabled:bg-fg/15 disabled:text-fg/40 disabled:hover:opacity-100 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100";
+  "jav-send-button grid size-8 shrink-0 place-items-center rounded-lg bg-fg text-canvas transition-[opacity,background-color,transform] duration-100 hover:opacity-85 focus-visible:outline-offset-0 active:scale-[0.97] disabled:bg-fg/15 disabled:text-fg/40 disabled:hover:opacity-100 disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100";

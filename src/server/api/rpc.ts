@@ -18,6 +18,7 @@ import { createDeckRpc } from "./decksRpc.ts";
 import { foldText } from "../../core/model/text.ts";
 import { BATCH_GUARD, BATCH_RESULT_GUARD } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
+import { createHomePreviewRpc } from "./homePreview.ts";
 import { exportHtml } from "../../core/export/exportHtml.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
 import { exportReact, exportReactMany } from "../../core/export/exportReact.ts";
@@ -623,6 +624,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
       return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };
     },
+    ...createHomePreviewRpc(store, refuseReadOnly),
 
     async listDocuments() {
       return { active: store.active, documents: await store.list() };

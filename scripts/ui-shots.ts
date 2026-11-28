@@ -1,6 +1,8 @@
+import { clickHeaderAction } from "./shots/headerActions.ts";
 import { statesSprint15 } from './shots/sprint15.ts';
 import { statesSprint16 } from "./shots/sprint16.ts";
 import { statesSprint14Review } from "./shots/sprint14Review.ts";
+import { statesUiRefactor } from "./shots/uiRefactor.ts";
 import { statesSprint14 } from "./shots/sprint14.ts";
 import { statesSprint13 } from "./shots/sprint13.ts";
 import { statesSprint10Responsive } from "./shots/sprint10Responsive.ts";
@@ -543,7 +545,7 @@ const STATES: Record<string, ShotState> = {
   },
   shortcuts: {
     about: "Diálogo de atajos abierto desde el botón de la barra superior",
-    run: async (p) => void (await p.click('button[aria-label="Atajos de teclado"]')),
+    run: async (p) => { await clickHeaderAction(p, "Ajustes", "Atajos de teclado"); },
     // Cerrarlo: si no, tapa las capturas de los estados siguientes.
     after: async (p) => void (await p.key("Escape", "Escape", 27)),
   },
@@ -824,34 +826,44 @@ const STATES: Record<string, ShotState> = {
     },
   },
   "agent-model-menu": {
-    about: "Menú de modelo abierto",
+    about: "Selector de modelo con búsqueda y lista accesible abiertos",
     run: async (p) => {
       await p.key("Escape", "Escape", 27);
-      await p.click('button[aria-label^="Modelo:"]');
+      await p.tab("Agente");
+      await until(() => p.eval<boolean>(`!!document.querySelector('[data-jav-model-trigger]')`), 4000, 'carga del compositor');
+      expect("agent-model-menu", await p.click('[data-jav-model-trigger]'), "existe el selector de modelo");
+      expect("agent-model-menu", await p.eval<boolean>(`!!document.querySelector('[data-jav-model-search][role="combobox"]') && !!document.querySelector('[role="listbox"][aria-label="Modelos disponibles"] [role="option"]')`), "búsqueda y opciones de modelo visibles");
     },
   },
   "agent-model-effort": {
-    about: "Menú de modelo con el esfuerzo dentro: elige «Alto» (cierra) y lo reabre; píldora «Sonnet 5.5 · Alto»",
+    about: "Esfuerzo independiente: elige Alto, conserva modelo y muestra el valor en el compositor",
     run: async (p) => {
       await p.key("Escape", "Escape", 27);
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
-      await p.click('button[aria-label^="Modelo:"]');
-      await p.eval(`(() => { const b = [...document.querySelectorAll('[role="group"][aria-label="Esfuerzo"] [role="menuitemradio"]')].find((x) => x.textContent.trim() === "Alto"); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); })()`);
+      const model = await p.eval<string>(`document.querySelector('[data-jav-model-trigger]').textContent`);
+      expect("agent-model-effort", await p.click('button[aria-label^="Esfuerzo:"]'), "existe el control de esfuerzo separado");
+      expect("agent-model-effort", await p.eval<boolean>(`(() => { const b = [...document.querySelectorAll('[aria-label="Niveles de esfuerzo"] [role="menuitemradio"]')].find((x) => x.textContent.trim() === "Alto"); if(!b)return false;b.click();return true; })()`), "existe la opción Alto");
       await p.wait(200);
-      await p.click('button[aria-label^="Modelo:"]');
+      expect("agent-model-effort", await p.eval<boolean>(`document.querySelector('[aria-label="Esfuerzo: Alto"]') !== null && document.querySelector('[data-jav-model-trigger]').textContent === ${JSON.stringify(model)}`), "el esfuerzo cambia y el modelo se conserva");
+      await p.click('button[aria-label="Esfuerzo: Alto"]');
+      expect("agent-model-effort", await p.eval<boolean>(`document.querySelector('[aria-label="Niveles de esfuerzo"] [aria-checked="true"]')?.textContent === 'Alto'`), "Alto permanece seleccionado al reabrir");
     },
   },
   "agent-model-keyboard": {
-    about: "Menú de modelo abierto con teclado (Enter) y foco en el esfuerzo con flechas: anillo interior visible",
+    about: "Modelo por teclado: Enter abre búsqueda, flechas cambian descendiente activo sin seleccionar ni mover foco",
     run: async (p) => {
       await p.key("Escape", "Escape", 27);
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
-      // Click con detail 0 = activación por teclado (Enter/Espacio): el Popover mete el foco en la opción marcada.
-      await p.eval(`(() => { const b = document.querySelector('button[aria-label^="Modelo:"]'); b?.focus(); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 })); })()`);
+      await p.eval(`document.querySelector('[data-jav-model-trigger]').focus()`);
+      await p.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" });
+      await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       await p.wait(150);
-      for (let i = 0; i < 9; i++) await p.key("ArrowDown", "ArrowDown", 40);
+      const before = await p.eval<{ active: string; model: string }>(`({active:document.querySelector('[data-jav-model-search]')?.getAttribute('aria-activedescendant'),model:document.querySelector('[data-jav-model-trigger]').textContent})`);
+      expect("agent-model-keyboard", !!before.active, "Enter abre el combobox con una opción activa");
+      await p.key("ArrowDown", "ArrowDown", 40);
+      expect("agent-model-keyboard", await p.eval<boolean>(`(()=>{const input=document.querySelector('[data-jav-model-search]');return document.activeElement===input&&input.getAttribute('aria-activedescendant')!==${JSON.stringify(before.active)}&&document.querySelector('[data-jav-model-trigger]').textContent===${JSON.stringify(before.model)}})()`), "flecha navega opciones sin seleccionar otro modelo ni sacar foco del campo");
     },
   },
   "agent-permissions-menu": {
@@ -863,29 +875,36 @@ const STATES: Record<string, ShotState> = {
       // El estado anterior (agent-model-keyboard) deja el foco de teclado en la píldora del modelo; los clics
       // sintéticos no mueven el foco, así que sin blur la captura mostraba un anillo residual fuera del menú.
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      await p.click('button[aria-label^="Permisos:"]');
+      expect("agent-permissions-menu", await p.click('button[aria-label="Opciones del mensaje"]'), "abre las opciones agrupadas del mensaje");
+      expect("agent-permissions-menu", await p.click('button[aria-label^="Permisos:"]'), "abre el selector de permisos anidado");
+      expect("agent-permissions-menu", await p.eval<boolean>(`document.querySelectorAll('[aria-label="Permisos del agente"] [role="menuitemradio"]').length === 3`), "los tres permisos siguen accesibles");
     },
   },
   "agent-plan": {
-    about: "Modo plan activado con Mayús+Tab en el mensaje: «Plan» resaltado en la fila del compositor",
+    about: "Modo plan activado con Mayús+Tab: estado visible en Opciones y conmutador accesible en su desplegable",
     run: async (p) => {
       await p.key("Escape", "Escape", 27);
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
       await p.eval(`(() => {
         const t = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
-        if (!t || document.querySelector('button[aria-label="Modo plan"][aria-pressed="true"]')) return;
+        if (!t || document.querySelector('button[aria-label="Opciones del mensaje"][data-plan="on"]')) return;
         t.focus();
         t.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
       })()`);
+      expect("agent-plan", await p.eval<boolean>(`!!document.querySelector('button[aria-label="Opciones del mensaje"][data-plan="on"]')`), "el atajo activa el plan y su indicador visible");
+      await p.click('button[aria-label="Opciones del mensaje"]');
+      expect("agent-plan", await p.eval<boolean>(`!!document.querySelector('button[aria-label="Modo plan"][aria-pressed="true"]')`), "el conmutador agrupado conserva el estado");
     },
   },
   "agent-read-only": {
-    about: "Compositor en Solo lectura: píldora «Solo lectura» y Plan visible pero deshabilitado",
+    about: "Solo lectura conserva su estado en Opciones; el plan sigue deshabilitado dentro del desplegable",
     run: async (p) => {
       await setAgentPrefs(p, "claude", { permissions: { level: "read", export: false, remoteImages: false }, plan: false });
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
+      await p.click('button[aria-label="Opciones del mensaje"]');
+      expect("agent-read-only", await p.eval<boolean>(`!!document.querySelector('button[aria-label="Permisos: Solo lectura"]') && !!document.querySelector('button[aria-label="Modo plan"][aria-disabled="true"]')`), "solo lectura y plan no disponible siguen explícitos");
     },
   },
   "agent-narrow": {
@@ -1565,7 +1584,7 @@ const STATES: Record<string, ShotState> = {
     about: "Librerías en un documento nuevo sin componentes: estado vacío con «Añadir el kit Jav» (crea un documento en el servidor aislado)",
     run: async (p) => {
       await p.key("Escape", "Escape", 27);
-      await p.click('button[aria-label="Nuevo documento"]');
+      await clickHeaderAction(p, "Documento", "Nuevo documento");
       await p.eval(`(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent.includes("En blanco")); l?.querySelector("input")?.click(); })()`);
       await p.wait(150);
       await p.clickText("Crear");
@@ -2026,7 +2045,7 @@ const STATES: Record<string, ShotState> = {
         const d = document.querySelector('[role="dialog"][aria-label="Nueva fuente"]');
         return {
           dialog: !!d,
-          family: [...(d?.querySelectorAll("label") ?? [])].find((l) => l.textContent.startsWith("Familia"))?.querySelector("input")?.value ?? "",
+          family: [...(d?.querySelectorAll("label") ?? [])].find((l) => l.textContent.startsWith("Familia"))?.control?.value ?? "",
           weight: d?.querySelector('button[aria-label^="Peso:"]')?.getAttribute("aria-label") ?? "",
         };
       })()`);
@@ -5274,7 +5293,7 @@ const STATES: Record<string, ShotState> = {
   },
   // ——— Vectores (spec 020 · T18): siembran por RPC en y = 40000, registran las `ops` del socket y limpian ———
   "vector-legacy": {
-    about: "Documento sin vectores: ningún nodo path/polygon/star, ninguna op al seleccionar y la barra con «Rectángulo» como botón principal de Formas (+ «Más formas» y «Pluma»)",
+    about: "Documento sin vectores: ningún nodo path/polygon/star, ninguna op al seleccionar y nueve grupos de herramientas con Formas/Dibujar accesibles",
     run: async (p) => {
       const NAME = "vector-legacy";
       for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
@@ -5287,23 +5306,24 @@ const STATES: Record<string, ShotState> = {
       await p.wait(400);
       const ops = await takeOps(p);
       expect(NAME, roots.length > 0 && ops.length === 0, `seleccionar ${roots.length} capas envió ${ops.length} lotes`);
-      const bar = await p.eval<{ main: string | null; keys: string | null; more: string | null; pen: string | null; order: string[] }>(`(() => {
+      const bar = await p.eval<{ shapes: string | null; drawing: string | null; order: string[] }>(`(() => {
         const g = document.querySelector('[role="group"][aria-label="Herramientas"]');
-        const main = g?.querySelector('button[aria-label="Más formas"]')?.parentElement?.parentElement?.querySelector("button");
         return {
-          main: main?.getAttribute("aria-label") ?? null, keys: main?.getAttribute("aria-keyshortcuts") ?? null,
-          more: g?.querySelector('button[aria-label="Más formas"]')?.getAttribute("aria-haspopup") ?? null,
-          pen: g?.querySelector('button[aria-label="Pluma"]')?.getAttribute("aria-keyshortcuts") ?? null,
-          order: [...(g?.querySelectorAll("button[aria-label]") ?? [])].map((b) => b.getAttribute("aria-label")).filter((l) => !/agente|chat/i.test(l)),
+          shapes: g?.querySelector('button[aria-label="Formas"]')?.getAttribute("aria-haspopup") ?? null,
+          drawing: g?.querySelector('button[aria-label="Dibujar"]')?.getAttribute("aria-haspopup") ?? null,
+          order: [...(g?.querySelectorAll("button[aria-label]") ?? [])].map((b) => b.getAttribute("aria-label")),
         };
       })()`);
-      expect(NAME, bar.main === "Rectángulo" && bar.keys === "R" && !!bar.more && bar.pen === "P", `barra: ${JSON.stringify(bar)}`);
-      expect(NAME, bar.order.slice(0, 8).join(",") === "Seleccionar,Frame,Rectángulo,Más formas,Pluma,Texto,Escala,Interactuar", `orden de la barra: ${bar.order.join(", ")}`);
+      expect(NAME, bar.shapes === "menu" && bar.drawing === "menu", `grupos de herramientas: ${JSON.stringify(bar)}`);
+      expect(NAME, bar.order.join(",") === "Selección,Frame,Formas,Dibujar,Texto,Insertar imagen,Insertar contenido,Navegación,Agentes", `orden compacto de la barra: ${bar.order.join(", ")}`);
+      await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Dibujar"]')`);
+      expect(NAME, await p.eval<string>(`document.querySelector('[role="menuitemradio"][aria-label="Pluma"]')?.getAttribute('aria-keyshortcuts') ?? ''`) === "P", "el menú conserva Pluma y su atajo P");
+      await p.key("Escape", "Escape", 27);
     },
     after: closeV20,
   },
   "shapes-menu": {
-    about: "Menú de Formas abierto (chevron «Más formas»): seis formas con su icono, atajos (R, L, ⇧L, O) y Check en la actual; sale hacia arriba sin salirse del canvas",
+    about: "Menú de Formas abierto: seis formas, atajos (R, L, ⇧L, O), última forma recordada y ubicación lateral dentro de la ventana",
     run: async (p) => {
       await openShapesMenu(p, "shapes-menu");
     },
@@ -6068,13 +6088,10 @@ type V20Point = { id: string; x: number; y: number; sel: boolean };
 
 async function closeV20(p: Page) {
   await closeRotStates(p);
-  // La última forma usada se guarda en localStorage: los demás estados esperan «Rectángulo» como botón principal.
-  const main = await p.eval<string>(`document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Más formas"]')?.parentElement?.parentElement?.querySelector("button")?.getAttribute("aria-label") ?? ""`);
-  if (main && main !== "Rectángulo") {
-    await pickShape(p, "Rectángulo");
-    await blur14(p);
-    await p.key("v", "KeyV", 86);
-  }
+  // La última forma se recuerda aunque el rail muestre ahora un grupo en lugar de un botón dividido.
+  await pickShape(p, "Rectángulo");
+  await blur14(p);
+  await p.key("v", "KeyV", 86);
   await p.move(4, 4);
 }
 
@@ -6088,32 +6105,31 @@ async function shot20(p: Page, name: string) {
 const v20Kids = async (id: string) =>
   ((await rpc<{ nodes: { children?: Record<string, unknown>[] }[] }>("getNodes", { ids: [id], depth: 3 })).nodes[0]?.children ?? []) as Record<string, unknown>[];
 
-/** Elige una forma en el menú «Más formas» (clic de puntero). */
+/** Elige una forma en el grupo «Formas» (clic de puntero). */
 async function pickShape(p: Page, label: string) {
-  await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Más formas"]')`);
+  await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Formas"]')`);
   await clickEl(p, `[...document.querySelectorAll('[role="menuitemradio"]')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))`);
 }
 
 async function openShapesMenu(p: Page, NAME: string) {
   for (let i = 0; i < 2; i++) await p.key("Escape", "Escape", 27);
-  await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Más formas"]')`);
-  const menu = await p.eval<{ items: { text: string; keys: string | null; checked: string | null; icon: boolean }[]; anim: string; inside: boolean; above: boolean } | null>(`(() => {
+  await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Formas"]')`);
+  const menu = await p.eval<{ items: { text: string; keys: string | null; checked: string | null; icon: boolean }[]; opacity: number; inside: boolean; beside: boolean } | null>(`(() => {
     const m = [...document.querySelectorAll('[role="menu"]')].find((x) => x.querySelector('[role="menuitemradio"]') && x.textContent.includes("Estrella"));
     if (!m) return null;
     const r = m.getBoundingClientRect();
-    const cv = document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();
     const tb = document.querySelector('[role="group"][aria-label="Herramientas"]').getBoundingClientRect();
     return {
       items: [...m.querySelectorAll('[role="menuitemradio"]')].map((b) => ({ text: b.textContent.trim(), keys: b.getAttribute("aria-keyshortcuts"), checked: b.getAttribute("aria-checked"), icon: !!b.querySelector("svg") })),
-      anim: m.className, inside: r.left >= cv.left - 0.5 && r.right <= cv.right + 0.5 && r.top >= cv.top - 0.5, above: r.bottom <= tb.top + 0.5,
+      opacity: Number(getComputedStyle(m).opacity), inside: r.left >= 0 && r.right <= innerWidth + 0.5 && r.top >= 0 && r.bottom <= innerHeight + 0.5, beside: r.left >= tb.right - 0.5,
     };
   })()`);
   const want = ["Rectángulo", "Línea", "Flecha", "Elipse", "Polígono", "Estrella"];
   expect(NAME, !!menu && menu.items.length === 6 && menu.items.every((it, i) => it.text.startsWith(want[i]!) && it.icon), `opciones: ${JSON.stringify(menu?.items.map((i) => i.text))}`);
   expect(NAME, !!menu && menu.items.map((i) => i.keys ?? "").join(",") === "R,L,Shift+L,O,,", `atajos: ${JSON.stringify(menu?.items.map((i) => i.keys))}`);
   expect(NAME, !!menu && menu.items[0]!.checked === "true" && menu.items.filter((i) => i.checked === "true").length === 1, "la forma actual (Rectángulo) no lleva aria-checked");
-  expect(NAME, !!menu && menu.inside && menu.above, `menú fuera del canvas o no sobre la barra: ${JSON.stringify(menu && { inside: menu.inside, above: menu.above })}`);
-  expect(NAME, !!menu && menu.anim.includes("animate-pop-in") && menu.anim.includes("origin-bottom-left"), `clases del menú: ${menu?.anim}`);
+  expect(NAME, !!menu && menu.inside && menu.beside, `menú fuera de ventana o no lateral al rail: ${JSON.stringify(menu && { inside: menu.inside, beside: menu.beside })}`);
+  expect(NAME, !!menu && menu.opacity > 0, `menú visible con presencia Arc: ${menu?.opacity}`);
   await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
   await p.move(4, 4);
 }
@@ -9998,7 +10014,7 @@ async function rpcBatch(ops: object[]) {
 /** Abre el menú «Nuevo documento», elige «En blanco» y lo crea. */
 async function createBlankDocument(p: Page) {
   await p.key("Escape", "Escape", 27);
-  await p.click('button[aria-label="Nuevo documento"]');
+  await clickHeaderAction(p, "Documento", "Nuevo documento");
   await p.eval(`(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent.includes("En blanco")); l?.querySelector("input")?.click(); })()`);
   await p.wait(150);
   await p.clickText("Crear");
@@ -12887,6 +12903,8 @@ function states025(): Record<string, ShotState> {
       await p.hover('[role="menu"][aria-label="Documentos"] [role="menuitem"]:last-of-type');
       await p.wait(200);
       await shotAs(p, `${NAME}-menu`);
+      // Medimos la entrada real: Arc usa Motion/WAAPI, no un nombre de keyframe CSS.
+      await p.eval(`(() => { window.__webDialogEntrance = []; let frames = 0; const sample = () => { const d = document.getElementById("web-import-title")?.closest('[role="dialog"]'); if (d) { const style = getComputedStyle(d); window.__webDialogEntrance.push({ opacity: Number(style.opacity), transform: style.transform }); } if (++frames < 60) requestAnimationFrame(sample); }; requestAnimationFrame(sample); })()`);
       await p.eval(`(() => { const b = [...document.querySelectorAll('[role="menu"][aria-label="Documentos"] [role="menuitem"]')].find((x) => x.textContent.trim() === "Importar web…"); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; })()`);
       await p.wait(400);
       const menuClosed = !(await p.eval<boolean>(`!!document.querySelector('[role="menu"][aria-label="Documentos"]')`));
@@ -12910,7 +12928,8 @@ function states025(): Record<string, ShotState> {
       expect(NAME, e.device === "Escritorio · 1440" && e.mode === "Página entera" && !e.selector, `marcados: ${e.device} / ${e.mode}, selector ${e.selector}`);
       expect(NAME, e.submit.disabled && e.submit.tip === "Escribe la dirección de una página" && e.submit.text === "Importar" && /opacity-40/.test(e.submit.cls), `«Importar» vacío: ${JSON.stringify(e.submit)}`);
       expect(NAME, e.deviceTexts.join("|") === "Escritorio · 1440|Tablet · 768|Móvil · 390", `dispositivos a ${e.vw} px: ${e.deviceTexts.join("|")}`);
-      expect(NAME, e.anim === "pop-in" || /pop/.test(e.anim), `animación de la caja: ${e.anim}`);
+      const entrance = await p.eval<{ reduced: boolean; samples: { opacity: number; transform: string }[] }>(`({ reduced: document.body.dataset.javMotion === "reduce", samples: window.__webDialogEntrance ?? [] })`);
+      expect(NAME, entrance.samples.length > 1 && entrance.samples.at(-1)!.opacity === 1 && (entrance.reduced || entrance.samples.some(frame => frame.opacity > 0 && frame.opacity < 1)), `entrada observada y asentada: ${JSON.stringify(entrance)}`);
       // Enter con el campo vacío no envía nada.
       await enter025(p);
       await p.move(4, 4);
@@ -14710,6 +14729,7 @@ Object.assign(STATES, statesSprint15({ rpc, expect, shotAs, notes, watchOps: WAT
 Object.assign(STATES, statesSprint16({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14Review({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+Object.assign(STATES, statesUiRefactor({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint13({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint12({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint9Motion({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
@@ -15025,7 +15045,7 @@ ctx034.restart = async (extra) => {
 mkdirSync(OUT, { recursive: true });
 if (!existsSync(CHROME)) throw new Error(`no encontré Chrome en ${CHROME}; usa CHROME_PATH`);
 children.push(
-  spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${join(tmp, "chrome")}`, `--window-size=${WIDTH},${HEIGHT}`, `http://localhost:${PORT}/`], {
+  spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${join(tmp, "chrome")}`, `--window-size=${WIDTH},${HEIGHT}`, `http://localhost:${PORT}/?view=editor`], {
     stdio: ["ignore", "ignore", "pipe"],
   }),
 );
@@ -16037,9 +16057,7 @@ function states034(): Record<string, ShotState> {
   /** Barra superior › Ajustes › «Proveedores de imágenes…». */
   async function openSettings(p: Page) {
     await closeAll(p);
-    if (!(await p.click("[data-jav-settings-trigger]"))) throw new Error("no encontré el botón «Ajustes»");
-    await p.wait(400);
-    await choose(p, "Proveedores de imágenes…");
+    await clickHeaderAction(p, "Ajustes", "Proveedores de imágenes");
     await waitFor(p, async () => (await settingsRows(p)).every((x) => x.status), 5000, "el estado de los ajustes");
   }
   const settingsRows = (p: Page) =>

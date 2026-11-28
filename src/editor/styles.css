@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "./design-system/foundations.css";
+@import "./design-system/controls.css";
+@import "./design-system/arc-foundation.css";
+@import "./design-system/arc-bridge.css";
 
 /* Ajustes generales › Reducir animaciones (state/editorPreferences.ts pone data-jav-motion="reduce" en <body> si lo
    pide la persona o el sistema). Amplía motion-reduce: para que la opción explícita valga igual que el SO. */
@@ -11,96 +15,6 @@
   }
 }
 
-@theme {
-  --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
-  --color-canvas: #101014;
-  /* Fondo del lienzo de diseño: más claro que el chrome para separar paneles y lienzo. */
-  --color-stage: #2e2e35;
-  --color-stage-dot: #3c3c45;
-  --color-panel: #17171c;
-  --color-panel-hi: #2a2a33;
-  --color-field: #222229;
-  /* Damero de transparencia (muestras, barra de degradado, vista previa de imagen): = panel-hi y field.
-     Sin damero un relleno translúcido no se distingue de uno opaco más oscuro. Clase: bg-checker. */
-  --color-checker-a: #2a2a33;
-  --color-checker-b: #222229;
-  --color-line: #2a2a32;
-  --color-fg: #ecebf3;
-  --color-muted: #8f8d9e;
-  /* Texto secundario sobre panel-hi: muted no llega a AA ahí. */
-  --color-muted-hi: #a8a6b8;
-  /* Acento = azul de marca. Fondo de primario/selección, bordes y anillo de foco
-     (3,4:1 sobre panel: vale como no-texto, no para texto pequeño). Blanco encima: 5,2:1. */
-  --color-accent: #0362f3;
-  /* Hover de botones bg-accent con texto blanco (4,7:1). */
-  --color-accent-hi: #1a6cf5;
-  /* Texto e iconos pequeños de selección/enlace sobre fondos oscuros (7,1:1 sobre panel). */
-  --color-accent-soft: #6aa3ff;
-  /* Texto sobre component o agent: text-canvas (7,5:1 y 7,3:1); blanco no llega a AA. */
-  --color-component: #b98cff;
-  --color-agent: #ff7a45;
-  --color-ok: #1fb98a;
-  --color-danger: #ff5a6a;
-  /* Roles del chat: UX en turquesa para no confundirse con el acento azul. */
-  --color-role-ui: #a78bfa;
-  --color-role-ux: #2dd4bf;
-  --color-role-critic: #f5b042;
-  /* Agentes en paralelo (spec 021 · D3): un color por hueco de grupo (ThreadGroup.color 0…5 → agent-1…6).
-     Distintos de accent, agent, ok y danger; text-canvas encima ≥ 7:1. Solo por var(), nunca hex en componentes. */
-  --color-agent-1: #a78bfa;
-  --color-agent-2: #2dd4bf;
-  --color-agent-3: #f472b6;
-  --color-agent-4: #fbbf24;
-  --color-agent-5: #a3e635;
-  --color-agent-6: #7dd3fc;
-  /* Presentar (spec 036): pintan sobre el contenido de la persona, no sobre el chrome, así que no cambian con el
-     tema y tienen que verse en diapositivas claras y oscuras. La tinta no reutiliza `danger` (error del chrome). */
-  --color-present-ink: #ff3b30;
-  --color-present-dim: rgb(0 0 0 / 0.72);
-
-  /* Movimiento (ver .claude/skills/jav-motion). Clases: ease-jav-out, ease-jav-in-out, animate-pop-in, animate-pop-in-down, animate-fade-in. */
-  --ease-jav-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-jav-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --animate-pop-in: jav-pop-in 160ms var(--ease-jav-out);
-  --animate-fade-in: jav-fade-in 140ms var(--ease-jav-out);
-  /* Igual que pop-in pero entrando desde arriba: tooltips que salen por debajo de su elemento. */
-  --animate-pop-in-down: jav-pop-in-down 160ms var(--ease-jav-out);
-  /* Spec 034: brillo que recorre el placeholder de una generación (solo transform; parado con reduced motion). */
-  --animate-asset-shimmer: asset-shimmer 1600ms linear infinite;
-  /* Spec 036: la estela del láser se apaga por opacidad en 250 ms (LASER_TRAIL_MS); sin estela con reduced motion. */
-  --animate-present-trail: present-trail 250ms linear forwards;
-
-  @keyframes jav-pop-in {
-    from {
-      opacity: 0;
-      transform: translateY(4px) scale(0.98);
-    }
-  }
-  @keyframes jav-pop-in-down {
-    from {
-      opacity: 0;
-      transform: translateY(-4px) scale(0.98);
-    }
-  }
-  @keyframes jav-fade-in {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes present-trail {
-    to {
-      opacity: 0;
-    }
-  }
-  @keyframes asset-shimmer {
-    from {
-      transform: translateX(-100%);
-    }
-    to {
-      transform: translateX(100%);
-    }
-  }
-}
 
 html,
 body,
@@ -118,46 +32,6 @@ body,
 :root {
   --jav-scrollbar: #44444f;
   --jav-scrollbar-hover: #5a5a67;
-}
-
-/* Ajustes generales › Tema Claro: solo los tokens del chrome, en <body> (no en <html>: la captura de un documento
-   sin fondo propio sigue tomando el --color-canvas oscuro de <html>, así las exportaciones no cambian con el tema).
-   Lo que pinta el documento (rellenos, textos, fondo propio de la página) no usa estos tokens y no cambia.
-   Contraste comprobado sobre panel (#fff): fg 17:1, muted 5,9:1, muted-hi 8,4:1 (6,6:1 sobre panel-hi),
-   accent-soft 7,3:1; texto canvas sobre component/agent/danger/agent-N ≥ 4,5:1; blanco sobre accent 5,2:1.
-   Los colores con tinte (`text-agent` sobre `bg-agent/15`…) se oscurecen hasta ≥ 4,5:1 sobre su propio tinte al 20 %
-   y sobre panel-hi (el 15 % a #c2410c daba 4,15:1). */
-body[data-jav-theme="light"] {
-  --color-canvas: #f3f3f6;
-  --color-stage: #e4e4e9;
-  --color-stage-dot: #c3c3cc;
-  --color-panel: #ffffff;
-  --color-panel-hi: #e2e2e8;
-  --color-field: #eeeef2;
-  --color-checker-a: #e2e2e8;
-  --color-checker-b: #f7f7f9;
-  --color-line: #dcdce3;
-  --color-fg: #18181d;
-  --color-muted: #615f6d;
-  --color-muted-hi: #4a4856;
-  --color-accent: #0362f3;
-  --color-accent-hi: #0255d4;
-  --color-accent-soft: #0350c4;
-  --color-component: #7637e1;
-  --color-agent: #ad3a0b;
-  --color-ok: #047051;
-  --color-danger: #ba1c30;
-  --color-role-ui: #7637e1;
-  --color-role-ux: #0e6e66;
-  --color-role-critic: #9e4908;
-  --color-agent-1: #7637e1;
-  --color-agent-2: #0e6e66;
-  --color-agent-3: #b61759;
-  --color-agent-4: #9e4908;
-  --color-agent-5: #446d0d;
-  --color-agent-6: #03679e;
-  --jav-scrollbar: #c3c3cc;
-  --jav-scrollbar-hover: #a3a3ae;
 }
 
 /* El diseño no hereda el tema del editor: un icono sin `color` pinta `currentColor` y un borde sin color también, y

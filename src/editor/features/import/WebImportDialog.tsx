@@ -1,3 +1,4 @@
+import { EditorDialog } from "../../ui/EditorDialog.tsx";
 import { Loader2, Monitor, Smartphone, Tablet, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { WEB_DEVICES, WEB_DEVICE_IDS, type WebDevice } from "../../../core/web/devices.ts";
@@ -48,18 +49,10 @@ const MODE_OPTIONS: { value: WebImportMode; label: string }[] = [
 
 const FIELD = "h-8 w-full min-w-0 rounded-md border bg-field px-2.5 font-mono text-[12px] text-fg outline-none placeholder:font-sans placeholder:text-muted focus:border-accent";
 
-/** Enfocables del diálogo en orden de Tab (los `Segmented` tienen un solo botón con `tabIndex` 0). */
-function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button, input")).filter(
-    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement | HTMLInputElement).disabled && el.offsetParent !== null,
-  );
-}
-
 /** «Documentos» › «Importar web…» (y Archivo › «Importar web…» en el escritorio). Montado una vez en `TopBar`. */
 export function WebImportDialog() {
   const s = useSyncExternalStore(subscribeWebImport, getWebImport);
   const connected = useEditor((st) => st.connected);
-  const dialog = useRef<HTMLDivElement>(null);
   const urlInput = useRef<HTMLInputElement>(null);
   const selectorInput = useRef<HTMLInputElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -79,20 +72,6 @@ export function WebImportDialog() {
     el?.select();
   }, [s.open, s.openSeq]);
 
-  // Al cerrar, el foco vuelve a quien abrió (o al disparador del menú de documentos).
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (s.open) {
-      wasOpen.current = true;
-      return;
-    }
-    if (!wasOpen.current) return;
-    wasOpen.current = false;
-    const back = webImportOpener();
-    const target = back?.isConnected ? back : document.querySelector<HTMLElement>('button[aria-label^="Documento: "]');
-    target?.focus();
-  }, [s.open]);
-
   // Empieza: el foco pasa a «Cancelar» (los campos quedan deshabilitados). Error: vuelve a «Dirección».
   useEffect(() => {
     if (!s.open) return;
@@ -108,22 +87,6 @@ export function WebImportDialog() {
     return () => clearInterval(timer);
   }, [running]);
 
-  // Esc sube un nivel: importando, cancela; si no, cierra. En captura, para que el canvas no la vea.
-  useEffect(() => {
-    if (!s.open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (getWebImport().phase === "running") cancelWebImport();
-      else closeWebImport();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [s.open]);
-
-  if (!s.open) return null;
-
   const submit = () => {
     if (running) return;
     if (submitWebImport()) return;
@@ -133,29 +96,10 @@ export function WebImportDialog() {
   const seconds = s.startedAt ? Math.max(0, Math.floor((now - s.startedAt) / 1000)) : 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4 animate-fade-in motion-reduce:animate-none"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget && !running) closeWebImport();
-      }}
+    <EditorDialog open={s.open} title="Importar web" aria-labelledby="web-import-title" aria-describedby="web-import-help" className="@container"
+      onDismiss={closeWebImport} onEscape={() => getWebImport().phase === "running" ? cancelWebImport() : closeWebImport()} dismissOutside={!running}
+      initialFocus={() => urlInput.current} returnFocus={() => { const back = webImportOpener(); (back?.isConnected ? back : document.querySelector<HTMLElement>('button[aria-label^="Documento: "]'))?.focus(); }}
     >
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="web-import-title"
-        aria-describedby="web-import-help"
-        className="@container flex max-h-[calc(100dvh-32px)] w-[min(440px,100%)] flex-col overflow-y-auto rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none"
-        onKeyDown={(e) => {
-          if (e.key !== "Tab" || !dialog.current) return;
-          const list = focusables(dialog.current);
-          if (!list.length) return;
-          const i = list.indexOf(document.activeElement as HTMLElement);
-          const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-          e.preventDefault();
-          list[next]!.focus();
-        }}
-      >
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
           <h2 id="web-import-title" className="text-[13px] font-semibold text-fg">
             Importar web
@@ -300,7 +244,6 @@ export function WebImportDialog() {
             </span>
           </footer>
         </form>
-      </div>
-    </div>
+    </EditorDialog>
   );
 }

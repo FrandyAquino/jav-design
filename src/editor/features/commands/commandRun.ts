@@ -2,12 +2,14 @@ import { isNoteNode, noteTextOf } from "../../../core/model/note.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { activePage, pageRoots } from "../../lib/doc.ts";
 import { parentIdOf } from "../../lib/dom.ts";
+import { isIdeCanvas } from "../../lib/ide.ts";
 import { slidesOf } from "../../lib/slides.ts";
 import { openDocument, redo, undo } from "../../services/net.ts";
 import { selectAll, zoomStep } from "../../state/actions.ts";
 import { clearPageGuides, togglePixelSnap, toggleRulers } from "../../state/canvasAidsActions.ts";
 import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos } from "../../state/assets.ts";
 import { openGeneralSettings } from "../../state/editorPreferences.ts";
+import { openNewDocument } from "../../state/newDocument.ts";
 import { downloadPresentationPdf } from "../../state/exportImage.ts";
 import { isImportingDocuments } from "../../state/importDocuments.ts";
 import { startPresentation } from "../../state/presentation.ts";
@@ -133,7 +135,7 @@ const APP: Record<AppAction, () => void> = {
   presentPresenter: () => startPresentation(undefined, { presenterView: true }),
   presentTour: () => startPresentation(undefined, { mode: "tour" }),
   toggleWhiteboard,
-  newDocument: () => clickTopBar("[data-jav-new-document]"),
+  newDocument: () => { if (!isIdeCanvas()) openNewDocument(); },
   // Sigue dentro del gesto (Enter o clic) de la paleta: el selector de archivos necesita esa activación.
   importDocuments: () => clickTopBar('input[data-jav-import="jav"]'),
   importWeb: () => openWebImport(),

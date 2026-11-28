@@ -5,6 +5,11 @@ import { createRoot } from "react-dom/client";
 import { App } from "./app/App.tsx";
 import { connect } from "./services/net.ts";
 
+// Solo presentación: no otorga permisos ni identifica un origen de confianza.
+if (new URLSearchParams(location.search).get("desktop") === "mac" && /Electron\//.test(navigator.userAgent)) {
+  document.documentElement.dataset.javDesktop = "mac";
+}
+
 connect();
 
 createRoot(document.getElementById("root")!).render(

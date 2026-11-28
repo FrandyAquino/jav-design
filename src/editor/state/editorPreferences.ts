@@ -45,6 +45,8 @@ function applyToDom() {
   const a = chromeAttributes(store.get().prefs, systemReducesMotion());
   document.body.dataset.javTheme = a.javTheme;
   document.body.dataset.javMotion = a.javMotion;
+  document.body.dataset.accent = "jav";
+  document.documentElement.dataset.theme = a.javTheme;
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", a.themeColor);
 }
 
@@ -78,6 +80,7 @@ let opener: HTMLElement | null = null;
 const dialogListeners = new Set<() => void>();
 
 export const isGeneralSettingsOpen = (): boolean => open;
+export const generalSettingsOpener = (): HTMLElement | null => opener;
 
 export function subscribeGeneralSettings(fn: () => void): () => void {
   dialogListeners.add(fn);

@@ -1,3 +1,4 @@
+import { clickHeaderAction } from "./headerActions.ts";
 /**
  * Sprint 6 · QA reproducible de Capas (buscar y filtrar) y de gestionar Documentos (renombrar, duplicar, borrar).
  * Estados `s6-*` de `scripts/ui-shots.ts`. Sin efectos al importarlo: `ui-shots.ts` llama a `statesSprint6(ctx)`.
@@ -901,15 +902,15 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
       const before = (await list()).documents.length;
       for (let i = 0; i < 3; i++) await press(p, "Escape");
       const info = () =>
-        p.eval<{ open: boolean; name: string; templates: string[]; submit: string } | null>(`(() => {
-          const d = document.querySelector('[role="dialog"][aria-label="Nuevo documento"]');
+        p.eval<{ open: boolean; title: string; name: string; templates: string[]; submit: string } | null>(`(() => {
+          const d = document.querySelector('[role="dialog"][data-jav-new-document-dialog][data-state="open"]');
           if (!d) return null;
-          return { open: true, name: d.querySelector('input[aria-label="Nombre del documento"]')?.value ?? "", templates: [...d.querySelectorAll('input[type="radio"][name="template"]')].map((r) => r.closest("label")?.querySelector("span span")?.textContent.trim() ?? ""), submit: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()).find((t) => t === "Crear") ?? "" };
+          return { open: true, title: d.getAttribute("aria-label") ?? document.getElementById(d.getAttribute("aria-labelledby"))?.textContent.trim() ?? "", name: d.querySelector('input[aria-label="Nombre del documento"]')?.value ?? "", templates: [...d.querySelectorAll('input[type="radio"][name="template"]')].map((r) => r.closest("label")?.querySelector("span span")?.textContent.trim() ?? ""), submit: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()).find((t) => t === "Crear") ?? "" };
         })()`);
-      expect(N, await p.click("[data-jav-new-document]"), "no hay botón «Nuevo documento»");
+      await clickHeaderAction(p, "Documento", "Nuevo documento");
       await p.wait(300);
       let d = await info();
-      expect(N, !!d && d.name === "Proyecto Jav" && fmt(d.templates) === fmt(["Jav Kit", "shadcn/ui", "Arc", "En blanco"]) && d.submit === "Crear", `selector (botón): ${JSON.stringify(d)}`);
+      expect(N, !!d && d.title === "Nuevo documento" && d.name === "Proyecto Jav" && fmt(d.templates) === fmt(["Jav Kit", "shadcn/ui", "Arc", "En blanco"]) && d.submit === "Crear", `selector (botón): ${JSON.stringify(d)}`);
       await shotAs(p, `${N}-button`);
       await press(p, "Escape");
       await p.wait(300);
@@ -926,7 +927,7 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
       await p.wait(400);
       expect(N, !(await p.eval<boolean>(`!!document.querySelector('[role="dialog"][data-jav-commands]')`)), "la paleta siguió abierta tras Enter");
       d = await info();
-      expect(N, !!d && d.name === "Proyecto Jav", `selector (paleta): ${JSON.stringify(d)}`);
+      expect(N, !!d && d.title === "Nuevo documento" && d.name === "Proyecto Jav", `selector (paleta): ${JSON.stringify(d)}`);
       await shotAs(p, `${N}-palette`);
       await press(p, "Escape");
       await p.wait(300);

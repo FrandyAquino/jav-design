@@ -1,0 +1,164 @@
+/* Densidad de escritorio y marca Jav sobre los fundamentos recibidos de Arc. */
+body[data-jav-theme][data-accent] {
+  --font-geist: "Google Sans Flex";
+  --font-inter: "Google Sans Flex";
+  --font-body: "Google Sans Flex", "Inter Variable", system-ui, sans-serif;
+  --font-display: var(--font-body);
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-surface: 16px;
+  --control-height-sm: 28px;
+  --control-height-md: 34px;
+  --control-height-lg: 40px;
+  --text-field: 13px;
+  --text-field-floor: 0px;
+  --jav-property-height: 30px;
+  --text-muted: color-mix(in srgb, var(--foreground) 68%, var(--surface));
+  --border-strong: color-mix(in srgb, var(--foreground) 55%, var(--surface));
+  --control-on: #c04a28;
+  --control-glyph: #fff;
+  --control-thumb-on: #fff;
+  --control-fill: var(--control-on);
+  --focus-outline: var(--control-on);
+
+  --color-canvas: var(--background);
+  --color-stage: var(--background);
+  --color-stage-dot: var(--border);
+  --color-panel: var(--surface);
+  --color-panel-hi: var(--surface-muted);
+  --color-field: var(--surface-muted);
+  --color-line: var(--border);
+  --color-fg: var(--foreground);
+  --color-muted: var(--text-muted);
+  --color-muted-hi: var(--text-secondary);
+  --color-accent: var(--control-on);
+  --color-accent-hi: #a93b20;
+  --color-accent-soft: var(--accent);
+  --jav-control-radius: var(--radius-control);
+  --jav-surface-radius: var(--radius-panel);
+  --jav-dialog-radius: var(--radius-surface);
+  --jav-elevation-popover: var(--shadow-floating);
+  --jav-elevation-dialog: var(--shadow-floating);
+  --jav-elevation-toolbar: var(--shadow-raised);
+  --jav-motion-press: var(--duration-instant);
+  --jav-motion-feedback: var(--duration-fast);
+  --jav-motion-enter: var(--duration-standard);
+  --jav-motion-panel: var(--duration-standard);
+}
+
+
+/* Marca 2026-11: materiales del chrome, independientes de los documentos. */
+body[data-jav-theme][data-accent] {
+  --jav-brand-coral: #f87c69;
+  --jav-brand-amber: #ffb540;
+  --jav-glass-blur: 16px;
+  --jav-menu-surface: color-mix(in srgb, var(--surface-raised) 98%, transparent);
+  --jav-glass-surface: rgb(255 255 255 / .93);
+  --jav-glass-border: rgb(30 25 23 / .16);
+  --jav-glass-shadow: 0 12px 32px rgb(27 21 18 / .12), 0 1px 3px rgb(27 21 18 / .06), inset 0 1px 0 rgb(255 255 255 / .65);
+  --background: #f1f0ee;
+  --surface: #faf9f7;
+  --surface-raised: #ffffff;
+  --surface-muted: #eeedea;
+  --foreground: #242321;
+  --text-secondary: #64615d;
+  --border: #dcdad5;
+  --border-subtle: #e9e7e2;
+  --accent: #b94424;
+  --accent-strong: #9c351c;
+  --accent-subtle: rgb(192 74 40 / .1);
+  --focus-outline: var(--accent);
+  --color-stage-dot: #d7d4cf;
+}
+body[data-jav-theme="dark"][data-accent] {
+  --border-strong: color-mix(in srgb, var(--foreground) 45%, var(--surface));
+  --background: #121214;
+  --surface: #1b1b1e;
+  --surface-raised: #262629;
+  --surface-muted: #28282c;
+  --foreground: #f1f0ee;
+  --text-secondary: #bbb9b6;
+  --border: #36363b;
+  --border-subtle: #2a2a2e;
+  --accent: #ff9b80;
+  --accent-strong: #ffb59f;
+  --accent-subtle: rgb(248 124 105 / .13);
+  --jav-glass-surface: rgb(31 31 35 / .92);
+  --jav-glass-border: rgb(255 255 255 / .14);
+  --jav-glass-shadow: 0 12px 32px rgb(0 0 0 / .28), 0 2px 5px rgb(0 0 0 / .16), inset 0 1px 0 rgb(255 255 255 / .04);
+  --color-stage-dot: #2b2b2f;
+}
+/* Blur only small floating chrome: never full canvas, panel, message or modal scrim. */
+.jav-glass-surface, .jav-popover[data-state], .jav-editor-dialog[data-state] {
+  background: var(--jav-glass-surface);
+  border-color: var(--jav-glass-border);
+  box-shadow: var(--jav-glass-shadow);
+}
+.jav-popover[data-state], .jav-editor-dialog[data-state] { background: var(--jav-menu-surface); }
+@supports (backdrop-filter: blur(1px)) {
+  .jav-glass-surface, .jav-popover[data-state] {
+    backdrop-filter: blur(var(--jav-glass-blur));
+    -webkit-backdrop-filter: blur(var(--jav-glass-blur));
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body[data-jav-theme][data-accent] {
+    --jav-glass-surface: var(--surface-raised);
+    --jav-menu-surface: var(--surface-raised);
+  }
+  .jav-glass-surface, .jav-popover[data-state], .jav-editor-dialog[data-state] {
+    background: var(--surface-raised);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  .jav-glass-surface, .jav-popover[data-state], .jav-editor-dialog[data-state] {
+    background: Canvas;
+    border: 1px solid ButtonText;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Los módulos Arc son CSS sin capas: las variantes Jav conservan sus contratos de tamaño. */
+.jav-popover[data-state] {
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  max-height: min(440px, var(--radix-popover-content-available-height, 70vh));
+  padding: 6px;
+  overflow-y: auto;
+  z-index: 80;
+}
+.jav-popover[data-state] :where([role^="menuitem"]) {
+  min-height: 30px;
+  border-radius: calc(var(--radius-control) - 2px);
+}
+.jav-popover[data-state] :where([role^="menuitem"]:focus-visible) {
+  background: var(--surface-muted);
+  outline-offset: -2px;
+}
+body[data-jav-motion="reduce"] .jav-popover[data-state] {
+  transform: none !important;
+  transition: none !important;
+}
+.jav-field.jav-field {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  min-height: var(--jav-property-height);
+  height: var(--jav-property-height);
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
+  border-radius: 7px;
+}
+textarea.jav-field.jav-field { height: auto; min-height: 72px; }
+.jav-field.jav-field:hover { border-color: var(--border-strong); }
+.jav-field.jav-field:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; }
+.jav-panel-section { padding: 14px 16px; }
+.jav-panel-section h3 { font-weight: 500; }
+.jav-switch-row[role="switch"] { width: 100%; justify-content: space-between; flex-direction: row-reverse; min-height: 30px; }
+.jav-switch-row > span:last-child { min-width: 0; font-size: var(--text-sm); color: var(--text-secondary); }
+
+@media (pointer: coarse) {
+  body[data-jav-theme] { --control-height-sm: 36px; --control-height-md: 40px; }
+}

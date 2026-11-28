@@ -6,6 +6,10 @@ user-invocable: false
 
 # Criticar la UI de Jav Design
 
+## Alcance y evidencia
+
+Aplica el contrato de `docs/design/specialists.md` y la dirección vigente de `DESIGN.md` / `docs/design/ui-refactor.md`. Declara superficies, estados, tema, runtime y revisión inspeccionados; enumera lo no verificado. Un veredicto solo cubre ese alcance. Revisión independiente significa que otro responsable examina el resultado, no que el implementador repite una rúbrica. Las referencias de movimiento exigen observación temporal; no conviertas capturas o una lectura de CSS en prueba de comportamiento real.
+
 ## Procedimiento
 1. **Contexto:** lee la spec (si hay) y `git diff --stat` / `git diff` de los archivos de `src/editor`. Sabes qué cambió y qué se pretendía.
 2. **Mira la app real:** `npx tsx scripts/ui-shots.ts` (todos los estados) o `--states a,b` para los afectados. Estados: design, variables, agent-empty, agent-role-menu, agent-model-menu, agent-thread, export-menu, narrow. Si el cambio introduce un estado nuevo, dilo como hallazgo de "falta cobertura" y descríbelo desde el código. Lee cada PNG con la herramienta Read. Si el script sale con errores de JavaScript, eso es severidad alta.

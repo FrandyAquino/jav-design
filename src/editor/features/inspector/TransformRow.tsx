@@ -7,8 +7,7 @@ import { flipSelection } from "../../state/transformActions.ts";
 import { Field } from "../../ui/fields.tsx";
 import { formatRotation, parseRotation, rotationOf, rotationProp, stepRotation } from "./rotationInput.ts";
 
-const inputClass =
-  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] tabular-nums text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none";
+const inputClass = "jav-field tabular-nums";
 
 const flipButton = (pressed: boolean) =>
   `grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150 motion-reduce:transition-none ${

@@ -6,6 +6,12 @@ user-invocable: false
 
 # Motion en Jav Design
 
+## Evidencia y fuente vigente
+
+Lee `DESIGN.md`, `docs/design/specialists.md` y [jav-arc-ui](../jav-arc-ui/SKILL.md). La fuente vigente del chrome es `src/editor/ui/arc/motion-tokens.ts`, junto a `src/editor/design-system/arc-foundation.css` y `arc-bridge.css`; `ui/arc/lib/motion-tokens.ts` solo reexporta la tabla. Consulta [procedencia y adaptaciones](../../../src/editor/ui/arc/PROVENANCE.md) antes de actualizar Arc. Motion ya forma parte de la integración autorizada: reutilízalo cuando lo use la primitiva; CSS basta para feedback simple.
+
+Las recetas por spec de esta skill son registros históricos de consumidores, no instrucciones para reintroducir entradas antiguas, salidas inmediatas o pulsos. Conserva sus contratos funcionales y consulta el componente vigente para su comportamiento visual. Capturas estáticas solo acreditan apariencia; observa una secuencia temporal para acreditar duración, easing, interrupción o springs. Prueba cierre/reapertura rápida y reduced motion del SO y del editor. No animes la geometría del documento ni uses transiciones globales para el chrome.
+
 ## Importar SVG, recortar y máscaras (spec 023)
 
 - `CropBar` entra con `animate-fade-in motion-reduce:animate-none` y sale al instante; hover de botones con `transition-colors duration-150 motion-reduce:transition-none`. Aplicar reduce su escala solo sin reduced motion.
@@ -28,23 +34,37 @@ El movimiento explica causa y efecto: de dónde viene algo, qué cambió, qué e
 - Fundido de 140 ms entre diapositivas solo en modo diapositivas; en el tour no hay (el viaje ya explica el cambio). Barras, contador, chip «Ir a N» y pista de pantalla completa: `animate-fade-in` y opacidad en 150 ms, siempre con `motion-reduce:animate-none motion-reduce:transition-none`.
 - Láser: el punto sigue al puntero 1:1; la estela dura `LASER_TRAIL_MS` 250 ms con `animate-present-trail` (token nuevo, solo opacidad) y con movimiento reducido no hay estela. La tinta no se anima nunca. Nada pulsa.
 
-## Tokens (src/editor/styles.css)
-| Token | Clase Tailwind | Uso |
-|---|---|---|
-| `--ease-jav-out` cubic-bezier(.22,1,.36,1) | `ease-jav-out` | entradas, respuestas a una acción |
-| `--ease-jav-in-out` cubic-bezier(.65,0,.35,1) | `ease-jav-in-out` | cambios de tamaño/posición de algo que ya estaba |
-| `--animate-pop-in` 160 ms | `animate-pop-in` | menús, popovers, tooltips (fade + 4 px + scale .98) |
-| `--animate-pop-in-down` 160 ms | `animate-pop-in-down` | lo mismo entrando desde arriba: tooltips que salen por debajo de su elemento |
-| `--animate-fade-in` 140 ms | `animate-fade-in` | contenido que reemplaza a otro |
+## Tokens vigentes de Arc
 
-Duraciones: **100–150 ms** hover/press/colores · **150–200 ms** menús y chips · **200–280 ms** paneles y cambios de layout · **> 300 ms** casi nunca. Salidas un 25 % más rápidas que entradas (o instantáneas).
+Valores del archivo local; no son mediciones de Pen ni prueba del tiempo renderizado.
 
-## Patrones
+| Familia | Configuración |
+|---|---|
+| Duraciones (segundos) | instant `.1`, fast `.15`, exit `.14`, standard `.2`, considered `.36` |
+| Easing | enter `[.16,1,.3,1]`, exit `[.7,0,.84,0]`, standard `[.22,1,.36,1]`, inOut `[.65,0,.35,1]` |
+| Springs sin rebote | snappy `visualDuration:.2`, smooth/morph `.3`, todos `bounce:0` |
+| Springs físicos | responsive `stiffness:520/damping:44`; gentle `340/34` |
+
+Importa la tabla; no copies estos números en cada feature. Las variables CSS y aliases Jav proceden de foundation/bridge. La duración visual de un spring no equivale a su tiempo total de asentamiento. `considered` es excepcional; no ralentiza controles frecuentes.
+
+Usa `ui/useReducedMotion.ts`, que combina preferencia del SO y ajuste explícito Jav. Las reglas CSS también deben respetar ambos; `motion-reduce:*` por sí solo solo consulta el SO. No sustituir este hook por el de Motion exclusivo del sistema.
+
+## Patrones actuales del chrome
+
+- Popovers y diálogos delegan presencia, salida y foco en `ui/Popover.tsx` y `ui/EditorDialog.tsx`. No dupliques animación en el consumidor ni desmontes el contenedor antes de su salida. Un elemento que sale deja de recibir interacción; reabrir debe interrumpir la salida sin duplicarlo.
+- Pestañas: anima el indicador o el trigger; conserva un único contenido pesado montado. No cruces dos conversaciones o árboles de canvas.
+- Paneles redimensionables y gestos: seguimiento 1:1 durante el arrastre. No interpolar la posición tras cada evento.
+- Chat: no animar tokens ni reiniciar smooth scroll con cada chunk. Conserva el scroll de quien lee arriba; agrupa seguimiento al fondo y mide con streaming real. Animar una entrada nueva no exige animar texto incremental ni historial restaurado.
+- Busy y progreso deben representar estado real; no añadir latencia simulada, porcentaje inventado o pulsos a cada mensaje. Estados reducidos siguen legibles sin movimiento.
+
+## Catálogo histórico por feature
+
+Estas recetas conservan contexto funcional; los patrones actuales y la fuente Arc prevalecen sobre sus clases, tiempos y afirmaciones de salida.
 - **Menús/popovers:** `animate-pop-in` con `origin-bottom` si abren hacia arriba (`side="top"`), `origin-top` hacia abajo. Sin animación de salida (desmontar es inmediato). El origen sigue la alineación: `side="top"` → `origin-bottom-left`/`origin-bottom-right`; hacia abajo → `origin-top-left`/`origin-top-right` (clases literales completas para que Tailwind las genere).
 - **Tooltips:** entrada `animate-pop-in` (arriba, `origin-bottom`) o `animate-pop-in-down` (abajo, `origin-top`); salida instantánea. En warm-up (pasar de un control a otro con uno visible) el siguiente aparece sin animación, solo se recoloca. `motion-reduce:animate-none`.
 - **Hover/press:** `transition-colors duration-150`; press en botones primarios `active:scale-[0.97]` con `transition-transform duration-100`.
 - **Paneles redimensionables:** sin transición mientras se arrastra (seguir el puntero 1:1); restablecer con doble clic sí puede animar 200 ms `ease-jav-in-out`.
-- **Listas que crecen (chat, actividad):** el elemento nuevo entra con `animate-fade-in`; el scroll al final usa `behavior: "smooth"` solo si el usuario ya estaba abajo.
+- **Listas que crecen (chat, actividad):** conservar seguimiento al fondo solo si la persona ya estaba abajo; no usar smooth scroll por token. La entrada visual se decide en el componente vigente.
 - **Estado vivo (agente trabajando):** un solo indicador pulsante pequeño (`animate-ping` en un punto), nunca varios a la vez, nunca bloques enteros pulsando.
 - **Estados que caducan:** un `setTimeout` hasta el vencimiento (`plazo - (Date.now() - at)`), reprogramado cuando cambia el dato; nunca un `setInterval` que re-renderice solo para comparar fechas.
 - **Solo lo vivo pulsa:** desconectado o "editado por un agente" son estados estáticos (color/punto fijo); únicamente un agente trabajando usa `animate-ping`.
@@ -61,9 +81,9 @@ Duraciones: **100–150 ms** hover/press/colores · **150–200 ms** menús y ch
 ## Reglas duras
 - Solo anima `opacity` y `transform` (y colores). Nunca `width/height/top/left` en bucle, nunca layout del canvas.
 - Nada se anima durante arrastre, zoom o pan del canvas, ni mientras el usuario escribe.
-- `prefers-reduced-motion`: toda animación no esencial se desactiva (`motion-reduce:animate-none`, `motion-reduce:transition-none`). Los spinners pueden quedarse; los pulsos y desplazamientos no.
-- Sin librerías nuevas de animación salvo aprobación en la spec: CSS + Tailwind cubren el chrome.
-- Una animación nueva = un token o patrón de esta lista. Si necesitas otro, añádelo aquí y en `@theme` en el mismo cambio.
+- Movimiento reducido del SO y del editor: elimina movimiento no esencial y conserva feedback estático. Comprueba el ajuste explícito con SO sin reducción; una media query sola no lo acredita.
+- Reutiliza Motion/Arc y CSS existentes. No añadir otro motor para resolver una transición local.
+- Una animación nueva reutiliza un token/patrón vigente; una extensión se documenta en su fuente central, sin crear una tabla paralela. Cámara de presentación y timelines/exportación del documento mantienen sus contratos separados, sin operaciones por fotograma.
 
 ## Verificación
 Describe en el informe qué se anima, duración, easing y qué pasa con reduced motion. Las capturas estáticas no muestran movimiento: revisa el código además de `scripts/ui-shots.ts`.

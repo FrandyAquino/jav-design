@@ -160,7 +160,7 @@ export async function startDesktopSession(opts: SessionOptions, requestedExecuta
     };
     const open=async(initScript?:string)=>{
       if(initScript)await page.send('Page.addScriptToEvaluateOnNewDocument',{source:initScript});
-      await page.send('Page.navigate',{url:`${origin}/`});
+      await page.send('Page.navigate',{url:`${origin}/?view=editor${process.platform === "darwin" ? "&desktop=mac" : ""}`});
       return until(()=>page.evaluate<number|null>(`(()=>{const world=document.querySelector('[data-jav-world]');return world&&world.children.length>0&&document.querySelector('[role="treeitem"]')?performance.now():null;})()`),180000,25);
     };
     return {runtime,port,docsDir:dirs.documents,page,rpc,open,close};

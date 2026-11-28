@@ -17,6 +17,7 @@ export interface QueueListProps {
   connected: boolean;
   /** El servidor está deteniendo al agente (interrumpir en curso): «Enviar ya» espera. */
   stopping?: boolean;
+  pending?: boolean;
   /** «Enviar ya»: `queueAction(threadId, "now", queueId)`. */
   onSendNow: (queueId: string) => void;
   /** «Quitar»: `queueAction(threadId, "remove", queueId)` y devolver `back` al compositor. */
@@ -36,16 +37,16 @@ function focusComposer(e: MouseEvent<HTMLElement>) {
   requestAnimationFrame(() => zone?.querySelector("textarea")?.focus());
 }
 
-export function QueueList({ thread, mac, connected, stopping = false, onSendNow, onRemove, onResume }: QueueListProps) {
+export function QueueList({ thread, mac, connected, stopping = false, pending = false, onSendNow, onRemove, onResume }: QueueListProps) {
   const view = queueView(thread, { mac });
   if (!view) return null;
-  const blocked = !connected ? OFFLINE : null;
+  const blocked = !connected ? OFFLINE : pending ? 'En espera de confirmación de la cola' : null;
   const nowBlocked = blocked ?? (stopping ? STOPPING : null);
   const name = thread.agentName || "el agente";
   return (
     <div className="flex flex-col gap-0.5 border-b border-line px-2.5 pt-2 pb-1.5">
       <div className="flex min-h-6 min-w-0 items-center gap-2 px-1.5 text-[11px] text-muted">
-        <span className="shrink-0 font-medium text-muted-hi tabular-nums">{view.header}</span>
+        <span role="status" aria-live="polite" aria-atomic="true" className="shrink-0 font-medium text-muted-hi tabular-nums">{view.header}</span>
         {view.help && (
           <span data-tip={view.help} className="min-w-0 flex-1 truncate">
             {view.help}

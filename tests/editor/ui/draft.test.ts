@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftAfterBlur } from "../../../src/editor/ui/fields.tsx";
+import { draftAfterBlur } from "../../../src/editor/ui/fieldDraft.ts";
 
 // Un commit rechazado (onCommit → false) devuelve el borrador al valor guardado; si aplica o no dice nada, se queda.
 

@@ -3,6 +3,7 @@ import { encodeBase64, sniffFont } from "../../../core/model/fontInfo.ts";
 import { addFonts, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { SelectInput, Switch } from "../../ui/fields.tsx";
+import { Input } from "../../ui/arc/input/input.tsx";
 import { addButtonLabel, fileError, proposeUpload, uploadError, uploadLimitError, type UploadEntry } from "./fontPickerModel.ts";
 import { weightLabel } from "./textSectionModel.ts";
 
@@ -134,9 +135,7 @@ export function FontUploadDialog({
               )}
               {!e.error && (
                 <>
-                  <label className="flex min-w-0 items-center gap-1.5">
-                    <span className="w-12 shrink-0 text-[11px] text-muted">Familia</span>
-                    <input
+                    <Input label="Familia"
                       value={e.family}
                       onChange={(ev) => update(i, { family: ev.target.value })}
                       aria-invalid={errors[i] === undefined || !errors[i]?.startsWith("Familia") ? undefined : true}
@@ -144,7 +143,6 @@ export function FontUploadDialog({
                         errors[i]?.startsWith("Familia") ? "ring-2 ring-danger/60" : ""
                       }`}
                     />
-                  </label>
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span className="w-12 shrink-0 text-[11px] text-muted">Peso</span>
                     <div className="min-w-0 flex-1">

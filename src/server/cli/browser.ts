@@ -214,7 +214,7 @@ export async function launchEditor(o: BrowserOptions): Promise<EditorBrowser> {
       jsErrors.push(String(str(rec(d.exception).description) || str(d.text) || "error").split("\n")[0]!.slice(0, 300));
     });
     await send("Emulation.setDeviceMetricsOverride", { width: VIEWPORT.width, height: VIEWPORT.height, deviceScaleFactor: 1, mobile: false }, sessionId);
-    const nav = await send("Page.navigate", { url: `${o.origin}/` }, sessionId);
+    const nav = await send("Page.navigate", { url: `${o.origin}/?view=editor` }, sessionId);
     if (str(nav.errorText)) throw new CliError("render", `el editor headless no cargó (${str(nav.errorText).slice(0, 120)})`);
 
     // Listo = el lienzo del documento está montado (llega por el WebSocket del editor).

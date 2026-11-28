@@ -287,7 +287,7 @@ export function TooltipLayer() {
         id={id}
         role="tooltip"
         key={`${tip.text}-${side}`}
-        className={`flex max-w-[240px] items-center gap-2 rounded-md border border-muted/20 bg-panel-hi px-2 py-1 text-[12px] leading-4 text-fg shadow-lg shadow-black/50 ${
+        className={`jav-tooltip flex max-w-[240px] items-center gap-2 px-2 py-1 text-[12px] leading-4 text-fg ${
           tip.animate ? (side === "top" ? "origin-bottom animate-pop-in" : "origin-top animate-pop-in-down") : ""
         } motion-reduce:animate-none`}
       >

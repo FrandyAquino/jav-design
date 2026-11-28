@@ -1,5 +1,6 @@
 import { Loader2, X } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { EditorDialog } from "../../ui/EditorDialog.tsx";
 import { DOCUMENT_NAME_MAX } from "../../../core/model/documentName.ts";
 import {
   closeDocumentDialog,
@@ -14,26 +15,22 @@ import {
 } from "../../state/documents.ts";
 import { useEditor } from "../../state/store.ts";
 
-function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button, input")).filter(
-    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement | HTMLInputElement).disabled && el.offsetParent !== null,
-  );
-}
-
 /**
  * Sprint 6 · «Renombrar documento» y «¿Borrar «Nombre»?». Montado una vez en `DocumentsMenu` (fuera del Popover).
  * Modal como `PasteConflictDialog`: foco atrapado, Esc cancela (salvo con la petición en curso), el foco vuelve al
  * disparador. Borrar es `alertdialog` con «Cancelar» enfocado: Enter no borra por accidente.
  */
 export function DocumentDialog() {
-  const { dialog } = useSyncExternalStore(subscribeDocumentsUi, getDocumentsUi);
+  const { dialog: activeDialog } = useSyncExternalStore(subscribeDocumentsUi, getDocumentsUi);
+  const retained = useRef(activeDialog);
+  if (activeDialog) retained.current = activeDialog;
+  const dialog = activeDialog ?? retained.current;
   const connected = useEditor((s) => s.connected);
   const documents = useEditor((s) => s.documents);
   const docId = useEditor((s) => s.docId);
-  const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  const open = dialog !== null;
+  const open = activeDialog !== null;
   const seq = dialog?.seq ?? 0;
   const kind = dialog?.kind;
 
@@ -44,25 +41,7 @@ export function DocumentDialog() {
       field.current?.focus();
       field.current?.select();
     } else cancel.current?.focus();
-    return () => {
-      const back = documentDialogOpener();
-      const target = back?.isConnected ? back : document.querySelector<HTMLElement>('header button[aria-label^="Documento: "]');
-      target?.focus();
-    };
   }, [open, seq, kind]);
-
-  // Esc = Cancelar, en captura para que el canvas no la vea.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      closeDocumentDialog();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open]);
 
   if (!dialog) return null;
   const blocker = dialogBlocker(dialog, { connected, documents });
@@ -72,34 +51,17 @@ export function DocumentDialog() {
   const isRename = dialog.kind === "rename";
   const title = isRename ? "Renombrar documento" : `¿Borrar «${dialog.name}»?`;
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Tab" || !root.current) return;
-    const list = focusables(root.current);
-    if (!list.length) return;
-    const i = list.indexOf(document.activeElement as HTMLElement);
-    const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-    e.preventDefault();
-    list[next]!.focus();
-  };
-
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) closeDocumentDialog();
-      }}
-    >
-      <div
-        ref={root}
+    <EditorDialog open={open} title={title} width={380}
         role={isRename ? "dialog" : "alertdialog"}
-        aria-modal="true"
         aria-labelledby="document-dialog-title"
         aria-describedby="document-dialog-desc"
         aria-busy={dialog.pending || undefined}
         data-jav-document-dialog={dialog.kind}
-        onKeyDown={onKeyDown}
-        className="flex w-[min(380px,100%)] min-w-0 flex-col rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none"
-      >
+        onDismiss={closeDocumentDialog} dismissOutside={!dialog.pending}
+        initialFocus={() => isRename ? field.current : cancel.current}
+        returnFocus={() => { const back = documentDialogOpener(); (back?.isConnected ? back : document.querySelector<HTMLElement>('header button[aria-label^="Documento: "]'))?.focus(); }}
+    >
         <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
           <h2 id="document-dialog-title" className="min-w-0 truncate text-[13px] font-semibold text-fg" data-tip={title}>
             {title}
@@ -171,7 +133,6 @@ export function DocumentDialog() {
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </EditorDialog>
   );
 }

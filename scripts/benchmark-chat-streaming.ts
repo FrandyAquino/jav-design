@@ -31,10 +31,16 @@ for (let run = 0; run < runs; run++) {
   try {
     runtimes.push(s.runtime);
     const p = s.page;
+    // Radix Tabs activates on pointerdown; use the same real pointer gesture for both frozen builds.
+    const click = async (expression: string) => {
+      const point = await p.evaluate<{ x: number; y: number }>(`(()=>{const el=${expression};if(!el)throw Error('Benchmark control missing');el.scrollIntoView({block:'nearest'});const r=el.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    };
     await s.open(`(()=>{const Native=window.WebSocket;window.WebSocket=class extends Native{constructor(...args){super(...args);if(String(args[0]).endsWith('/ws')){window.__chatSocket=this;this.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.type==='doc')window.__chatDoc=m;});}}send(data){const m=JSON.parse(data);if(m.type==='selection')window.__chatSelection=m.ids;if(m.type==='agent:send'||m.type==='agent:launch'||(m.type==='team:request'&&m.action!=='status'))throw Error('El benchmark nunca lanza agentes');super.send(data);}};})();`);
     await until(() => p.evaluate('!!window.__chatSocket && !!window.__chatDoc'));
     const threads = Array.from({ length: 6 }, (_, i) => fixture(i));
-    await p.evaluate(`window.__chatThreads=${JSON.stringify(threads)};window.__emitChat=m=>window.__chatSocket.dispatchEvent(new MessageEvent('message',{data:typeof m==='string'?m:JSON.stringify(m)}));window.__emitChat({type:'agents',providers:[],threads:window.__chatThreads});[...document.querySelectorAll('[role="tab"]')].find(e=>e.textContent==='Agente').click();`);
+    await p.evaluate(`window.__chatThreads=${JSON.stringify(threads)};window.__emitChat=m=>window.__chatSocket.dispatchEvent(new MessageEvent('message',{data:typeof m==='string'?m:JSON.stringify(m)}));window.__emitChat({type:'agents',providers:[],threads:window.__chatThreads});`);
+    await click(`[...document.querySelectorAll('[role="tab"]')].find(e=>e.textContent==='Agente')`);
     await until(() => p.evaluate('!!document.querySelector(\'button[aria-label="Cambiar de conversación"]\')'));
     await p.evaluate(`document.querySelector('button[aria-label="Cambiar de conversación"]').click()`);
     await until(() => p.evaluate(`!![...document.querySelectorAll('[role="menuitemradio"]')].find(e=>e.textContent.includes('Conversación 0'))`));

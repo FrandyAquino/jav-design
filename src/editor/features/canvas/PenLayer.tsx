@@ -1,3 +1,4 @@
+import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { newId } from "../../../core/model/id.ts";
 import type { Vec } from "../../../core/model/path.ts";
@@ -116,6 +117,7 @@ export function PenLayer({ viewportRef, space }: { viewportRef: RefObject<HTMLDi
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (hasForegroundLayer()) return;
       const t = e.target as HTMLElement;
       if (e.defaultPrevented || TYPING(t) || t.closest?.(LAYERED)) return;
       const s = useEditor.getState();

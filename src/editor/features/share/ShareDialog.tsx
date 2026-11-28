@@ -1,5 +1,6 @@
+import { EditorDialog } from "../../ui/EditorDialog.tsx";
 import { Info, Loader2, Share2, X } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SHARE_IDE_ONLY, SHARE_LOCAL_ONLY, SHARE_REVOKE_NOTE, SHARE_SCOPE } from "../../../core/export/share.ts";
 import { isIdeCanvas } from "../../lib/ide.ts";
 import {
@@ -15,12 +16,6 @@ import {
 import { useEditor } from "../../state/store.ts";
 import { ShareRow } from "./ShareRow.tsx";
 
-function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button, input, a[href]")).filter(
-    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement | HTMLInputElement).disabled && el.offsetParent !== null,
-  );
-}
-
 /**
  * Sprint 7 · «Compartir snapshot». Modal (como `HistoryDialog`): foco atrapado, Esc cierra (o cancela la
  * confirmación abierta), el foco vuelve a quien lo abrió. Montar una vez (p. ej. en `TopBar`) y abrir con
@@ -32,7 +27,6 @@ export function ShareDialog() {
   const state = useSyncExternalStore(subscribeShareUi, getShareUi);
   const connected = useEditor((s) => s.connected);
   const docId = useEditor((s) => s.docId);
-  const root = useRef<HTMLDivElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const { open, seq } = state;
 
@@ -40,10 +34,6 @@ export function ShareDialog() {
     if (!open) return;
     setAnalytics(false);
     createButton.current?.focus();
-    return () => {
-      const back = shareDialogOpener();
-      if (back?.isConnected) back.focus();
-    };
   }, [open, seq]);
 
   // Otro documento abierto: la lista de este ya no es la que se ve.
@@ -51,54 +41,17 @@ export function ShareDialog() {
     if (open && docId !== state.docId) closeShare();
   }, [open, docId, state.docId]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      const s = getShareUi();
-      if (s.pending) return;
-      if (s.confirm) cancelRevoke();
-      else closeShare();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open]);
+  const escape = () => { const s = getShareUi(); if (s.pending) return; if (s.confirm) cancelRevoke(); else closeShare(); };
 
-  if (!open) return null;
   const view = state.view;
   const blocker = shareCreateBlocker(state, connected);
   const busy = state.pending !== null || !connected;
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Tab" || !root.current) return;
-    const list = focusables(root.current);
-    if (!list.length) return;
-    const i = list.indexOf(document.activeElement as HTMLElement);
-    const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-    e.preventDefault();
-    list[next]!.focus();
-  };
-
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget && !state.pending) closeShare();
-      }}
+    <EditorDialog open={open} title="Compartir snapshot" width={480} maxHeight={680} aria-labelledby="share-dialog-title" aria-describedby="share-dialog-desc share-dialog-local" data-jav-share-dialog="" aria-busy={state.loading || state.pending !== null || undefined}
+      onDismiss={() => { if (!getShareUi().pending) closeShare(); }} onEscape={escape} dismissOutside={!state.pending}
+      initialFocus={() => createButton.current} returnFocus={() => { const back = shareDialogOpener(); if (back?.isConnected) back.focus(); }}
     >
-      <div
-        ref={root}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="share-dialog-title"
-        aria-describedby="share-dialog-desc share-dialog-local"
-        aria-busy={state.loading || state.pending !== null || undefined}
-        data-jav-share-dialog=""
-        onKeyDown={onKeyDown}
-        className="flex max-h-[min(680px,100%)] w-[min(480px,100%)] min-w-0 flex-col rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none"
-      >
         <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
           <h2 id="share-dialog-title" className="flex min-w-0 items-center gap-2 truncate text-[13px] font-semibold text-fg">
             <Share2 size={14} aria-hidden className="shrink-0 text-muted" />
@@ -190,7 +143,6 @@ export function ShareDialog() {
 
           <p className="text-[11px] break-words text-muted">{SHARE_REVOKE_NOTE}</p>
         </div>
-      </div>
-    </div>
+    </EditorDialog>
   );
 }

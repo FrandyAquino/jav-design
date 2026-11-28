@@ -17,6 +17,7 @@ import { killProcessTree } from "../src/server/agents/process.ts";
 import { exportTarget, writeGenerated } from "../src/server/storage/exports.ts";
 import { allowAudienceWindow, audienceWindowOptions, createAudienceRegistry } from "./audience.ts";
 import { readJavFile } from "./files.ts";
+import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
 import { menuTemplate } from "./menu.ts";
 import { classifyUrl, safeDownloadName, snapshotUrl } from "./navigation.ts";
 import { allowPermissionCheck, allowPermissionRequest } from "./permissions.ts";
@@ -310,8 +311,10 @@ async function createWindow() {
     y: bounds?.y,
     minWidth: 960,
     minHeight: 600,
-    backgroundColor: "#101014",
+    backgroundColor: "#121214",
     title: "Jav Design",
+    // En macOS el chrome del editor comparte la fila con los controles nativos de ventana.
+    ...(platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 14, y: 17 } } : {}),
     show: false,
     webPreferences: {
       // El editor es una página web normal: sin Node, aislada y en sandbox.
@@ -347,7 +350,10 @@ async function createWindow() {
     }
     lockAudienceWindow(child);
   });
-  await window.loadURL(origin());
+  const entry = new URL("/", origin());
+  if (platform === "darwin") entry.searchParams.set("desktop", "mac");
+  if (pendingFiles.length) entry.searchParams.set("view", "editor");
+  await window.loadURL(entry.href);
 }
 
 // ── Acciones del menú ────────────────────────────────────────────────
@@ -357,10 +363,11 @@ async function openFiles(paths: string[]) {
     try {
       // Antes de leer: archivo normal (no enlace ni dispositivo), extensión .jav y tamaño razonable (desktop/files.ts).
       const content = await readJavFile(path);
-      const { dropped } = await rpc<{ id: string; dropped: string[] }>("importDocument", {
+      const { id, dropped } = await rpc<{ id: string; dropped: string[] }>("importDocument", {
         content,
         name: basename(path, extname(path)),
       });
+      await revealEditorDocument(id);
       if (dropped.length) {
         void dialog.showMessageBox({
           type: "warning",
@@ -381,17 +388,23 @@ async function openDialog() {
 }
 
 async function newDocument() {
-  await rpc("createDocument", { name: "Sin título", template: "blank" });
+  const { id } = await rpc<{ id: string }>("createDocument", { name: "Sin título", template: "blank" });
+  await revealEditorDocument(id);
+}
+
+/** An explicit native file action enters its confirmed document, including from Home. */
+async function revealEditorDocument(id: string) {
+  if (!win || win.isDestroyed()) return;
+  await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: ${JSON.stringify(id)} } }))`).catch(() => {});
 }
 
 /** Deshacer/rehacer: en un campo de texto actúan sobre el texto; si no, sobre el documento. */
 async function undoRedo(kind: "undo" | "redo") {
   const contents = win?.webContents;
   if (!contents) return;
-  const editing = await contents
-    .executeJavaScript(`(() => { const el = document.activeElement; return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA"].includes(el.tagName)); })()`)
-    .catch(() => false);
-  if (editing) return kind === "undo" ? contents.undo() : contents.redo();
+  const scope = await contents.executeJavaScript(NATIVE_EDIT_SCOPE).catch(() => "blocked");
+  if (scope === "text") return kind === "undo" ? contents.undo() : contents.redo();
+  if (scope !== "document") return;
   await rpc(kind, { agent: "Tú" });
 }
 

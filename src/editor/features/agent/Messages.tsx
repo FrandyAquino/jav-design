@@ -6,6 +6,7 @@ import { MessageImages } from "./ChatAttachments.tsx";
 import { GENERATED_ID, ID_LEAD, LayerChip, inline, renderMarkdown, useLayerName } from "./MessageText.tsx";
 import { ROLE_STYLE, roleInfo } from "./roles.ts";
 import { formatElapsed } from "./elapsed.ts";
+import arcChat from '../../ui/arc/blocks/ai-chat/chat.module.css';
 
 export function groupTools(items: ChatItem[]): (ChatItem | ChatItem[])[] {
   const out: (ChatItem | ChatItem[])[] = [];
@@ -19,7 +20,7 @@ export function groupTools(items: ChatItem[]): (ChatItem | ChatItem[])[] {
 
 export function RoleHeader({ role }: { role: AgentRole }) {
   return (
-    <div className="mt-2 flex items-center gap-2 text-[12px] font-semibold">
+    <div className={`${arcChat.replyHead} jav-reply-header`}>
       <span className={`grid size-5 place-items-center rounded-md ${ROLE_STYLE[role].soft}`}>
         <span className={`size-2 rounded-full ${ROLE_STYLE[role].dot}`} />
       </span>
@@ -35,7 +36,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
 
 function AgentText({ item }: { item: ChatItem }) {
   return (
-    <div className={`border-l-2 pl-3 text-[12.5px] leading-relaxed text-fg ${ROLE_STYLE[item.role ?? "ui"].rail}`}>
+    <div className={`${arcChat.reply} jav-agent-message`}>
       <Markdown text={humanizeToolNames(item.text)} />
     </div>
   );
@@ -58,7 +59,7 @@ export const Message = memo(function Message({ item, showTarget = false }: { ite
           </span>
         )}
         {(item.text || !item.skill) && (
-          <div className="rounded-2xl rounded-tr-md bg-panel-hi px-3.5 py-2 text-[12.5px] leading-relaxed whitespace-pre-wrap text-fg">{item.text}</div>
+          <div className={`${arcChat.bubble} jav-user-message whitespace-pre-wrap`}>{item.text}</div>
         )}
       </div>
     );

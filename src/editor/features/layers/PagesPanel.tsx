@@ -8,6 +8,7 @@ import { createPage } from "./pageActions.ts";
 import { DeleteDialog, PageMenu } from "./PageFloating.tsx";
 import { PageRow } from "./PageRow.tsx";
 import { nameKey, rectOf, rowEl, setPagesOpen, usePagesUi, type PlacedFloating } from "./pagesUi.ts";
+import styles from "./EditorPanels.module.css";
 
 // Fachada: la paleta de comandos (commands/commandRun.ts) y el inspector (inspector/PagePanel.tsx) importan de aquí;
 // se mantiene para no tocar esas áreas al dividir el panel.
@@ -107,17 +108,17 @@ export function PagesPanel() {
   }, [floating, open, panelsShown, pages]);
 
   return (
-    <section ref={section} aria-label="Páginas" className="flex max-h-[calc(30%+2.5rem)] min-h-0 shrink-0 flex-col border-b border-line">
-      <div className="flex h-10 shrink-0 items-center gap-1 pr-2 pl-1">
+    <section ref={section} aria-label="Páginas" className={`${styles.pages} flex max-h-[calc(30%+2.5rem)] min-h-0 shrink-0 flex-col`}>
+      <div className={styles.pagesHeader}>
         <h2 className="min-w-0 flex-1">
           <button
             aria-expanded={open}
             aria-controls={listId}
             data-tip={open ? "Plegar páginas" : `Desplegar páginas · ${activeName}`}
             onClick={() => setOpen(!open)}
-            className="flex h-7 w-full min-w-0 items-center gap-0.5 rounded-md pr-1.5 pl-0 text-left text-[12px] font-semibold text-fg hover:bg-field"
+            className="jav-action flex h-7 w-full min-w-0 items-center gap-1 rounded pr-1.5 pl-0 text-left text-[12px] font-medium text-fg hover:bg-field"
           >
-            <ChevronDown size={12} className={`-ml-0.5 shrink-0 text-muted transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
+            <ChevronDown size={12} className={`shrink-0 text-muted transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
             <span className="min-w-0 truncate">
               Páginas
               {!open && activeName && <span className="font-normal text-muted"> · {activeName}</span>}
@@ -135,7 +136,7 @@ export function PagesPanel() {
             if (!open) setOpen(true);
             createPage();
           }}
-          className="grid size-6 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+          className={styles.pageAction}
         >
           <Plus size={14} />
         </button>

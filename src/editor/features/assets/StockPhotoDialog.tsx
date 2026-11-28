@@ -56,7 +56,7 @@ export function StockPhotoDialog() {
   const searching = stock.phase === "loading";
 
   return (
-    <DialogShell id="asset-stock" title="Fotos de Unsplash" width="w-[min(560px,100%)]" describedBy="asset-stock-help" initialFocus={input} openSeq={s.openSeq}>
+    <DialogShell id="asset-stock" title="Fotos de Unsplash" width={560} describedBy="asset-stock-help" initialFocus={input} openSeq={s.openSeq}>
       {view === "nokey" ? (
         <div className="flex flex-col items-start gap-3 p-4">
           <p id="asset-stock-help" className="text-[12px] leading-relaxed text-muted-hi">

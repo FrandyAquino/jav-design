@@ -1,5 +1,6 @@
+import { EditorDialog } from "../../ui/EditorDialog.tsx";
 import { X } from "lucide-react";
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useRef, useSyncExternalStore, type KeyboardEvent } from "react";
 import {
   cancelPasteConflict,
   choosePasteConflictMode,
@@ -20,11 +21,6 @@ import {
   visibleConflicts,
 } from "../../state/pasteConflicts.ts";
 import type { Variable } from "../../../core/model/types.ts";
-
-/** Enfocables del diálogo en orden de Tab (el grupo de opciones tiene una sola parada). */
-function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLButtonElement>("button")).filter((el) => el.tabIndex >= 0 && !el.disabled && el.offsetParent !== null);
-}
 
 function Value({ label, v }: { label: string; v: Variable | undefined }) {
   if (!v) return <span className="min-w-0" />;
@@ -50,48 +46,11 @@ function Value({ label, v }: { label: string; v: Variable | undefined }) {
  */
 export function PasteConflictDialog() {
   const s = useSyncExternalStore(subscribePasteConflict, getPasteConflict);
-  const dialog = useRef<HTMLDivElement>(null);
   const group = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-
-  // Al abrir: foco en la opción marcada (la primera). Al cerrar: vuelve a quien estaba.
-  useEffect(() => {
-    if (!s.open) return;
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    group.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-    return () => {
-      if (opener.current?.isConnected) opener.current.focus();
-      opener.current = null;
-    };
-  }, [s.open, s.seq]);
-
-  // Esc = Cancelar, en captura para que el canvas no la vea.
-  useEffect(() => {
-    if (!s.open) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      cancelPasteConflict();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [s.open]);
-
-  if (!s.open) return null;
   const { rows, more } = visibleConflicts(s.conflicts);
   const note = renameNote(s.conflicts);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Tab" && dialog.current) {
-      const list = focusables(dialog.current);
-      if (!list.length) return;
-      const i = list.indexOf(document.activeElement as HTMLElement);
-      const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-      e.preventDefault();
-      list[next]!.focus();
-      return;
-    }
     // Enter pega desde cualquier sitio salvo un botón que no sea una opción (Cancelar, Cerrar: hacen lo suyo).
     if (e.key === "Enter") {
       const t = e.target as HTMLElement;
@@ -113,21 +72,9 @@ export function PasteConflictDialog() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) cancelPasteConflict();
-      }}
+    <EditorDialog open={s.open} title={PASTE_CONFLICT_TITLE} aria-labelledby="paste-conflict-title" aria-describedby="paste-conflict-desc"
+      onDismiss={cancelPasteConflict} initialFocus={() => group.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? null} onKeyDown={onKeyDown}
     >
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="paste-conflict-title"
-        aria-describedby="paste-conflict-desc"
-        onKeyDown={onKeyDown}
-        className="flex max-h-[calc(100dvh-32px)] w-[min(440px,100%)] min-w-0 flex-col overflow-y-auto rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none"
-      >
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
           <h2 id="paste-conflict-title" className="truncate text-[13px] font-semibold text-fg">
             {PASTE_CONFLICT_TITLE}
@@ -208,7 +155,6 @@ export function PasteConflictDialog() {
             {PASTE_CONFLICT_CONFIRM}
           </button>
         </footer>
-      </div>
-    </div>
+    </EditorDialog>
   );
 }

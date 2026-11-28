@@ -118,7 +118,7 @@ function Palette() {
         aria-modal="true"
         aria-label="Paleta de comandos"
         data-jav-commands=""
-        className="flex max-h-[min(520px,calc(100dvh-24vh))] w-[min(600px,100%)] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none"
+        className="jav-dialog flex max-h-[min(520px,calc(100dvh-24vh))] w-[min(600px,100%)] flex-col overflow-hidden animate-pop-in motion-reduce:animate-none"
       >
         <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line px-4">
           <Search size={15} className="shrink-0 text-muted" aria-hidden />

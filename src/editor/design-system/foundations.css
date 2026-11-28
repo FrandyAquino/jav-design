@@ -1,0 +1,172 @@
+/* Fuentes locales: la interfaz no depende de Google ni cambia las fuentes del documento. */
+@font-face {
+  font-family: "Google Sans Flex";
+  font-style: normal;
+  font-weight: 1 1000;
+  font-display: swap;
+  src: url("./fonts/google-sans-flex-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: "Google Sans Flex";
+  font-style: normal;
+  font-weight: 1 1000;
+  font-display: swap;
+  src: url("./fonts/google-sans-flex-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+:root {
+  --jav-space-1: 4px;
+  --jav-space-2: 8px;
+  --jav-space-3: 12px;
+  --jav-space-4: 16px;
+  --jav-control-size: 28px;
+  --jav-control-radius: 5px;
+  --jav-surface-radius: 8px;
+  --jav-dialog-radius: 12px;
+  --jav-shell-height: 48px;
+  --jav-font-caption: 11px;
+  --jav-font-body: 12px;
+  --jav-font-title: 14px;
+  --jav-motion-press: 80ms;
+  --jav-motion-feedback: 120ms;
+  --jav-motion-enter: 160ms;
+  --jav-motion-panel: 180ms;
+  --jav-elevation-popover: 0 8px 24px rgb(0 0 0 / 0.24), 0 2px 6px rgb(0 0 0 / 0.16);
+  --jav-elevation-dialog: 0 16px 48px rgb(0 0 0 / 0.32);
+  --jav-elevation-toolbar: 0 3px 10px rgb(0 0 0 / 0.16);
+}
+
+@theme {
+  --font-sans: "Google Sans Flex", "Inter Variable", system-ui, sans-serif;
+  --color-canvas: #101014;
+  /* Superficie de trabajo oscura: los controles se elevan respecto al canvas. */
+  --color-stage: #19191b;
+  --color-stage-dot: #2b2b2f;
+  --color-panel: #202023;
+  --color-panel-hi: #303034;
+  --color-field: #28282c;
+  /* Damero de transparencia (muestras, barra de degradado, vista previa de imagen): = panel-hi y field.
+     Sin damero un relleno translúcido no se distingue de uno opaco más oscuro. Clase: bg-checker. */
+  --color-checker-a: #303034;
+  --color-checker-b: #28282c;
+  --color-line: #36363b;
+  --color-fg: #eeeef0;
+  --color-muted: #a1a1aa;
+  /* Segundo nivel de énfasis; ambos textos secundarios conservan contraste AA. */
+  --color-muted-hi: #b5b5bf;
+  /* Azul de marca para primarios, selección y foco; texto pequeño usa accent-soft. */
+  --color-accent: #0362f3;
+  /* Hover de botones bg-accent con texto blanco (4,7:1). */
+  --color-accent-hi: #1a6cf5;
+  /* Texto e iconos pequeños de selección/enlace sobre fondos oscuros. */
+  --color-accent-soft: #6aa3ff;
+  /* Texto sobre component o agent: text-canvas (7,5:1 y 7,3:1); blanco no llega a AA. */
+  --color-component: #b98cff;
+  --color-agent: #ff7a45;
+  --color-ok: #1fb98a;
+  --color-danger: #ff5a6a;
+  /* Roles del chat: UX en turquesa para no confundirse con el acento azul. */
+  --color-role-ui: #a78bfa;
+  --color-role-ux: #2dd4bf;
+  --color-role-critic: #f5b042;
+  /* Agentes en paralelo (spec 021 · D3): un color por hueco de grupo (ThreadGroup.color 0…5 → agent-1…6).
+     Distintos de accent, agent, ok y danger; text-canvas encima ≥ 7:1. Solo por var(), nunca hex en componentes. */
+  --color-agent-1: #a78bfa;
+  --color-agent-2: #2dd4bf;
+  --color-agent-3: #f472b6;
+  --color-agent-4: #fbbf24;
+  --color-agent-5: #a3e635;
+  --color-agent-6: #7dd3fc;
+  /* Presentar (spec 036): pintan sobre el contenido de la persona, no sobre el chrome, así que no cambian con el
+     tema y tienen que verse en diapositivas claras y oscuras. La tinta no reutiliza `danger` (error del chrome). */
+  --color-present-ink: #ff3b30;
+  --color-present-dim: rgb(0 0 0 / 0.72);
+
+  /* Movimiento (ver .claude/skills/jav-motion). Clases: ease-jav-out, ease-jav-in-out, animate-pop-in, animate-pop-in-down, animate-fade-in. */
+  --ease-jav-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-jav-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --animate-pop-in: jav-pop-in var(--jav-motion-enter) var(--ease-jav-out);
+  --animate-fade-in: jav-fade-in var(--jav-motion-feedback) var(--ease-jav-out);
+  /* Igual que pop-in pero entrando desde arriba: tooltips que salen por debajo de su elemento. */
+  --animate-pop-in-down: jav-pop-in-down var(--jav-motion-enter) var(--ease-jav-out);
+  /* Spec 034: brillo que recorre el placeholder de una generación (solo transform; parado con reduced motion). */
+  --animate-asset-shimmer: asset-shimmer 1600ms linear infinite;
+  /* Spec 036: la estela del láser se apaga por opacidad en 250 ms (LASER_TRAIL_MS); sin estela con reduced motion. */
+  --animate-present-trail: present-trail 250ms linear forwards;
+
+  @keyframes jav-pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px) scale(0.99);
+    }
+  }
+  @keyframes jav-pop-in-down {
+    from {
+      opacity: 0;
+      transform: translateY(-3px) scale(0.99);
+    }
+  }
+  @keyframes jav-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes present-trail {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes asset-shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+}
+
+/* Ajustes generales › Tema Claro: solo los tokens del chrome, en <body> (no en <html>: la captura de un documento
+   sin fondo propio sigue tomando el --color-canvas oscuro de <html>, así las exportaciones no cambian con el tema).
+   Lo que pinta el documento (rellenos, textos, fondo propio de la página) no usa estos tokens y no cambia.
+   Los colores con tinte (`text-agent` sobre `bg-agent/15`…) conservan variantes propias para superficies claras.
+   Contrastes de los tokens de texto y límites de la verificación en docs/design/ui-refactor.md. */
+body[data-jav-theme="light"] {
+  --jav-elevation-popover: 0 8px 24px rgb(0 0 0 / 0.10), 0 2px 6px rgb(0 0 0 / 0.06);
+  --jav-elevation-dialog: 0 16px 48px rgb(0 0 0 / 0.16);
+  --jav-elevation-toolbar: 0 3px 10px rgb(0 0 0 / 0.08);
+  --color-canvas: #f7f7f8;
+  --color-stage: #ececee;
+  --color-stage-dot: #c5c5cb;
+  --color-panel: #ffffff;
+  --color-panel-hi: #e8e8ec;
+  --color-field: #f1f1f4;
+  --color-checker-a: #e8e8ec;
+  --color-checker-b: #f7f7f9;
+  --color-line: #d9d9df;
+  --color-fg: #18181d;
+  --color-muted: #63636e;
+  --color-muted-hi: #50505c;
+  --color-accent: #0362f3;
+  --color-accent-hi: #0255d4;
+  --color-accent-soft: #0350c4;
+  --color-component: #7637e1;
+  --color-agent: #ad3a0b;
+  --color-ok: #047051;
+  --color-danger: #ba1c30;
+  --color-role-ui: #7637e1;
+  --color-role-ux: #0e6e66;
+  --color-role-critic: #9e4908;
+  --color-agent-1: #7637e1;
+  --color-agent-2: #0e6e66;
+  --color-agent-3: #b61759;
+  --color-agent-4: #9e4908;
+  --color-agent-5: #446d0d;
+  --color-agent-6: #03679e;
+  --jav-scrollbar: #c5c5cb;
+  --jav-scrollbar-hover: #a3a3ae;
+}
+
+

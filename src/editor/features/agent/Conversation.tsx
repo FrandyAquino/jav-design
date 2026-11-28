@@ -6,15 +6,15 @@ import { PlanCard } from "./AgentSettings.tsx";
 import { CheckpointBar } from "./CheckpointBar.tsx";
 import { checkpointAnchors } from "./checkpointModel.ts";
 import { Message, RoleHeader, ToolGroup, Working, groupTools } from "./Messages.tsx";
+import arcChat from '../../ui/arc/blocks/ai-chat/chat.module.css';
 
-
+const scrollMemory = new Map<string, { top: number; following: boolean }>();
 
 export const Conversation = memo(function Conversation({ thread }: { thread: ChatThread }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [away, setAway] = useState(false);
-  const count = thread.items.length;
-  const lastStatus = thread.items.at(-1)?.status;
 
   // Entradas ya presentes al abrir el hilo: no se animan (solo las nuevas).
   const seen = useRef<{ id: string; ids: Set<number> }>({ id: "", ids: new Set() });
@@ -26,7 +26,6 @@ export const Conversation = memo(function Conversation({ thread }: { thread: Cha
   // Termina con `scrollend` si el navegador lo tiene (tope de seguridad 1,5 s); si no, a los 450 ms.
   const autoUntil = useRef(0);
   const stopAutoEnd = useRef<(() => void) | null>(null);
-  const lastThread = useRef("");
 
   const cancelAuto = () => {
     autoUntil.current = 0;
@@ -49,16 +48,28 @@ export const Conversation = memo(function Conversation({ thread }: { thread: Cha
 
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el || !stick.current) return;
-    const switched = lastThread.current !== thread.id;
-    lastThread.current = thread.id;
-    if (switched || prefersReducedMotion()) el.scrollTop = el.scrollHeight;
-    else smoothToBottom(el);
-  }, [thread.id, count, lastStatus, thread.status]);
-
-  useEffect(() => {
-    stick.current = true;
-    setAway(false);
+    const inner = content.current;
+    if (!el || !inner) return;
+    const saved = scrollMemory.get(thread.id);
+    stick.current = saved?.following ?? true;
+    el.scrollTop = stick.current ? el.scrollHeight : saved?.top ?? 0;
+    setAway(!stick.current);
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        // Sigue la altura real (tokens, imágenes y herramientas), sin reiniciar un tween por fragmento.
+        if (stick.current) { cancelAuto(); el.scrollTop = el.scrollHeight; }
+        else setAway(el.scrollHeight - el.clientHeight - el.scrollTop > 40);
+      });
+    });
+    observer.observe(inner); observer.observe(el);
+    return () => {
+      scrollMemory.set(thread.id, { top: el.scrollTop, following: stick.current });
+      if (scrollMemory.size > 100) scrollMemory.delete(scrollMemory.keys().next().value!);
+      cancelAnimationFrame(frame); observer.disconnect(); cancelAuto();
+    };
   }, [thread.id]);
 
   const toBottom = () => {
@@ -82,14 +93,18 @@ export const Conversation = memo(function Conversation({ thread }: { thread: Cha
     <div className="relative flex min-h-0 flex-1 flex-col">
     <div
       ref={scroller}
+      role="log"
+      aria-label={`Conversación con ${thread.agentName || 'el agente'}`}
+      aria-live="off"
       // Si el usuario toma el control durante un scroll automático, deja de ignorar sus movimientos.
-      onWheel={cancelAuto}
-      onTouchMove={cancelAuto}
+      onWheel={(event) => { cancelAuto(); if (event.deltaY < 0) stick.current = false; }}
+      onTouchMove={() => { cancelAuto(); stick.current = false; }}
       // Enfocable con el clic: ⌘A selecciona el texto de la conversación, no los nodos del canvas ni toda la página.
       tabIndex={-1}
       data-text-region=""
       onKeyDown={(e) => {
         cancelAuto();
+        if (["ArrowUp", "PageUp", "Home"].includes(e.key)) stick.current = false;
         if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
           e.preventDefault();
           window.getSelection()?.selectAllChildren(e.currentTarget);
@@ -101,9 +116,9 @@ export const Conversation = memo(function Conversation({ thread }: { thread: Cha
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         setAway(!stick.current);
       }}
-      className={`min-h-0 flex-1 overflow-y-auto px-4 py-4 outline-none ${away ? "[mask-image:linear-gradient(to_bottom,transparent,black_14px,black_calc(100%-64px),transparent)]" : "[mask-image:linear-gradient(to_bottom,transparent,black_14px)]"}`}
+      className={`${arcChat.scroller} min-h-0 flex-1 px-4 py-4 outline-none`}
     >
-      <div className="flex flex-col gap-2.5">
+      <div ref={content} className={`${arcChat.thread} jav-conversation-content`}>
         {entries.map((entry) => {
           const first = Array.isArray(entry) ? entry[0]! : entry;
           const last = Array.isArray(entry) ? entry.at(-1)! : entry;
@@ -126,9 +141,10 @@ export const Conversation = memo(function Conversation({ thread }: { thread: Cha
           );
         })}
         {thread.status === "running" && <Working thread={thread} />}
-        <PlanCard key={`${thread.id}-${thread.items.length}`} thread={thread} />
+        <PlanCard key={`${thread.id}-${thread.pendingPlan?.task ?? ''}`} thread={thread} />
       </div>
     </div>
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{thread.status === 'running' ? `${thread.agentName || 'El agente'} está trabajando.` : thread.status === 'error' ? 'El agente terminó con un error. Revisa el mensaje de la conversación.' : 'Respuesta completada.'}</p>
       {away && (
         <button
           onClick={toBottom}

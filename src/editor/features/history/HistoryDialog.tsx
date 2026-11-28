@@ -1,5 +1,6 @@
+import { EditorDialog } from "../../ui/EditorDialog.tsx";
 import { AlertTriangle, History, Loader2, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { VERSION_NAME_MAX, type HistoryStep } from "../../../core/model/history.ts";
 import {
   cancelConfirm,
@@ -24,12 +25,6 @@ import { VersionRow } from "./VersionRow.tsx";
 const VISIBLE_STEPS = 8;
 const VersionCompare = lazy(() => import("./VersionCompare.tsx"));
 
-function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button, input, select, summary")).filter(
-    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement | HTMLInputElement).disabled && el.offsetParent !== null,
-  );
-}
-
 /**
  * Sprint 7 · «Historial y versiones». Modal (como `DocumentDialog`): foco atrapado, Esc cierra (o cancela la
  * confirmación/renombrado abierto), el foco vuelve a quien lo abrió. Montar una vez (p. ej. en `TopBar`) y abrir con
@@ -40,7 +35,6 @@ export function HistoryDialog() {
   const connected = useEditor((s) => s.connected);
   const doc = useEditor((s) => s.doc);
   const docId = useEditor((s) => s.docId);
-  const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const { open, seq } = state;
   const [comparing, setComparing] = useState(false);
@@ -50,10 +44,6 @@ export function HistoryDialog() {
   useEffect(() => {
     if (!open) return;
     field.current?.focus();
-    return () => {
-      const back = historyDialogOpener();
-      if (back?.isConnected) back.focus();
-    };
   }, [open, seq]);
 
   // Con el diálogo abierto, cada cambio del documento (deshacer, un agente…) pone la lista al día.
@@ -68,56 +58,17 @@ export function HistoryDialog() {
     if (open && docId !== state.docId) closeHistory();
   }, [open, docId, state.docId]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      // Esc deshace lo último abierto: confirmación, renombrado y, si no hay nada, el diálogo.
-      const s = getHistoryUi();
-      if (s.pending) return;
-      if (s.confirm) cancelConfirm();
-      else if (s.renaming) cancelRename();
-      else closeHistory();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open]);
+  const escape = () => { const s = getHistoryUi(); if (s.pending) return; if (s.confirm) cancelConfirm(); else if (s.renaming) cancelRename(); else closeHistory(); };
 
-  if (!open) return null;
   const view = state.view;
   const blocker = createBlocker(state, connected);
   const busy = state.pending !== null || !connected;
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Tab" || !root.current) return;
-    const list = focusables(root.current);
-    if (!list.length) return;
-    const i = list.indexOf(document.activeElement as HTMLElement);
-    const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-    e.preventDefault();
-    list[next]!.focus();
-  };
-
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget && !state.pending) closeHistory();
-      }}
+    <EditorDialog open={open} title="Historial y versiones" width={comparing ? 1100 : 440} maxHeight={comparing ? 900 : 640} aria-labelledby="history-dialog-title" aria-describedby="history-dialog-desc" data-jav-history-dialog="" aria-busy={state.loading || state.pending !== null || undefined}
+      onDismiss={() => { if (!getHistoryUi().pending) closeHistory(); }} onEscape={escape} dismissOutside={!state.pending}
+      initialFocus={() => field.current} returnFocus={() => { const back = historyDialogOpener(); if (back?.isConnected) back.focus(); }}
     >
-      <div
-        ref={root}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="history-dialog-title"
-        aria-describedby="history-dialog-desc"
-        aria-busy={state.loading || state.pending !== null || undefined}
-        data-jav-history-dialog=""
-        onKeyDown={onKeyDown}
-        className={`flex ${comparing ? "max-h-[min(900px,100%)] w-[min(1100px,100%)]" : "max-h-[min(640px,100%)] w-[min(440px,100%)]"} min-w-0 flex-col rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none`}
-      >
         <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
           <h2 id="history-dialog-title" className="flex min-w-0 items-center gap-2 truncate text-[13px] font-semibold text-fg">
             <History size={14} aria-hidden className="shrink-0 text-muted" />
@@ -232,8 +183,7 @@ export function HistoryDialog() {
             </section>
           )}
         </div>
-      </div>
-    </div>
+    </EditorDialog>
   );
 }
 

@@ -1,3 +1,4 @@
+import { clickHeaderAction } from "./headerActions.ts";
 /**
  * Sprint 7 · QA integrada de la interfaz: historial y versiones, snapshots compartidos, proveedores por API y el
  * lienzo en modo IDE (`?ide=1`). Estados `s7-*` de `scripts/ui-shots.ts`. Sin efectos al importarlo.
@@ -320,7 +321,7 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
   const st = (about: string, body: (p: S7Page) => Promise<void>, timeout = 120_000): S7State => ({ about, timeout, run: guard(body), after: cleanup });
 
   const openHistory = async (p: S7Page) => {
-    await rclick(p, q('header button[aria-label="Historial y versiones"]'), "el botón «Historial y versiones»");
+    await clickHeaderAction(p, "Documento", "Historial y versiones");
     await until(p, q(HIST), 4000, "el diálogo de historial");
     await until(p, `${q(HIST)}?.getAttribute("aria-busy") !== "true"`, 8000, "que termine de cargar el historial");
     await p.wait(300);
@@ -367,7 +368,7 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
       await press(p, Esc);
       await p.wait(300);
       expect(N, !(await p.eval<boolean>(`!!${q(HIST)}`)), "Esc no cerró el diálogo");
-      const back = await p.eval<boolean>(`document.activeElement === ${q('header button[aria-label="Historial y versiones"]')}`);
+      const back = await p.eval<boolean>(`document.activeElement === ${q('header button[data-jav-more-trigger]')}`);
       expect(N, back, "el foco no volvió al botón del historial");
       // Clic fuera (sobre el velo).
       await openHistory(p);
@@ -541,7 +542,7 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
   states["s7-history-reduced"] = themed("History", q(HIST), openHistory, "reduced");
 
   const openShare = async (p: S7Page) => {
-    await rclick(p, q('header button[aria-label="Compartir snapshot"]'), "el botón «Compartir snapshot»");
+    await clickHeaderAction(p, "Documento", "Compartir snapshot");
     await until(p, q(SHARE), 4000, "el diálogo de snapshots");
     await until(p, `${q(SHARE)}?.getAttribute("aria-busy") !== "true"`, 8000, "que termine de cargar la lista");
     await p.wait(300);
@@ -579,7 +580,7 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
       await press(p, Esc);
       await p.wait(300);
       expect(N, !(await p.eval<boolean>(`!!${q(SHARE)}`)), "Esc no cerró");
-      expect(N, await p.eval<boolean>(`document.activeElement === ${q('header button[aria-label="Compartir snapshot"]')}`), "el foco no volvió al botón de compartir");
+      expect(N, await p.eval<boolean>(`document.activeElement === ${q('header button[data-jav-more-trigger]')}`), "el foco no volvió al botón de compartir");
       await openShare(p);
     },
   );
@@ -821,13 +822,13 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
   const openApi = async (p: S7Page) => {
     await p.tab("Agente");
     await p.wait(400);
-    // Píldora de modelo: botón cuyo aria-label empieza por el nombre del agente y contiene «: ».
-    await rclick(p, q("button[data-rung]"), "la píldora de modelo del compositor");
-    await until(p, `[...document.querySelectorAll('[role="menuitem"]')].find((b) => /proveedor/i.test(b.textContent))`, 4000, "la entrada «…proveedores por API…» del menú de modelo").catch(async (err: Error) => {
+    await rclick(p, q("button[data-jav-model-trigger]"), "el selector de modelo del compositor");
+    await rclick(p, q('[aria-label="Modelo y esfuerzo"] summary'), "Ajustes avanzados del modelo");
+    await until(p, `[...document.querySelectorAll('[aria-label="Modelo y esfuerzo"] button')].find((b) => /Configurar proveedores por API/.test(b.textContent))`, 4000, "la entrada «…proveedores por API…» del menú de modelo").catch(async (err: Error) => {
       const seen = await p.eval<string[]>(`[...document.querySelectorAll('[role^="menuitem"], [role="group"]')].map((b) => (b.getAttribute("aria-label") || "") + "|" + b.textContent.trim().slice(0, 40))`);
       throw new Error(`${err.message}; menú visto: ${fmt(seen)}`);
     });
-    await rclick(p, `[...document.querySelectorAll('[role="menuitem"]')].find((b) => /proveedor/i.test(b.textContent))`, "la entrada de proveedores");
+    await rclick(p, `[...document.querySelectorAll('[aria-label="Modelo y esfuerzo"] button')].find((b) => /Configurar proveedores por API/.test(b.textContent))`, "la entrada de proveedores");
     await until(p, apiDialog, 4000, "el diálogo de proveedores");
     await until(p, `!${apiDialog}.textContent.includes("Cargando")`, 6000, "que cargue la lista");
     await p.wait(300);
@@ -875,8 +876,7 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
       await press(p, Esc);
       await p.wait(400);
       expect(N, !(await p.eval<boolean>(`!!${apiDialog}`)), "Esc no cerró el diálogo de proveedores");
-      const back = await p.eval<string>(`document.activeElement?.getAttribute("data-rung") ?? document.activeElement?.tagName ?? ""`);
-      expect(N, back !== "BODY" && back !== "", `el foco no volvió a la píldora (${back})`);
+      expect(N, await p.eval<boolean>(`document.activeElement?.hasAttribute('data-jav-model-trigger') ?? false`), "el foco vuelve al selector de modelo");
       await openApi(p);
     },
   );

@@ -12,3 +12,6 @@ documents/.jav-shares/
 build/
 release/
 .untangle/
+.env.local
+.context/
+documents/.attachments/

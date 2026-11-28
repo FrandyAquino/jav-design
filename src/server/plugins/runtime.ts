@@ -50,7 +50,10 @@ export function createPluginRuntime(options: { chromePath?: string; tmpRoot?: st
           const attached = await client.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
           const send = (method: string, params: CdpParams = {}) => client.send(method, params, String(attached.sessionId));
           client.on("Fetch.requestPaused", (p, session) => { void client.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, session).catch(abort); });
-          await send("Page.enable"); await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+          await send("Page.enable");
+          // Commit a local document before attaching an opaque iframe: Chromium can crash on the initial about:blank SiteInstance.
+          await send("Page.navigate", { url: "data:text/html,%3C!doctype%20html%3E%3Ctitle%3EJav%20isolated%20runtime%3C/title%3E" });
+          await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
           const childHtml = '<html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'none\'; connect-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'"></head><body></body></html>';
           await send("Page.setDocumentContent", { frameId: frameId(await send("Page.getFrameTree")), html: `<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about:; form-action 'none'; base-uri 'none'"></head><body><iframe sandbox="allow-scripts" srcdoc="${attr(childHtml)}"></iframe></body></html>` });
           let childTarget: CdpParams | undefined;

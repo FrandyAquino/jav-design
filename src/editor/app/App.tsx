@@ -1,7 +1,7 @@
 import { configureMotionRenderer } from "../services/motionRenderer.ts";
 configureMotionRenderer(async (host, signal) => { const m = await import("../features/motion/captureRenderer.tsx"); signal.throwIfAborted(); return m.mountMotionRenderer(host, signal); });
 import { WifiOff, X } from "lucide-react";
-import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Canvas } from "../features/canvas/Canvas.tsx";
 import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
 import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
@@ -19,14 +19,17 @@ import { TopBar } from "./TopBar.tsx";
 import { useClipboard } from "./useClipboard.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { publishSelection, showError } from "../services/net.ts";
-import { getPreferences, subscribePreferences } from "../state/editorPreferences.ts";
 import { useEditor } from "../state/store.ts";
 import { onImportNotice } from "../state/importFiles.ts";
 import { onFigmaPasteNotice } from "../state/importFig.ts";
+import { isIdeCanvas } from "../lib/ide.ts";
+import { recordRecentDocument } from "../state/recentDocuments.ts";
+import { isDocumentId } from "../../core/model/documentName.ts";
 
 // Presentar se carga al usarlo: no entra en el bundle inicial (topes de spec 033 · D5).
 const Presenter = lazy(() => import("../features/slides/Presenter.tsx").then((m) => ({ default: m.Presenter })));
 const AudienceWindow = lazy(() => import("../features/slides/AudienceWindow.tsx"));
+const Home = lazy(() => import("../features/home/Home.tsx"));
 
 /** Permite forzar el aviso de error desde fuera (capturas de ui-shots): window.dispatchEvent(new CustomEvent("jav:error", { detail })). */
 function useErrorEvent() {
@@ -54,6 +57,52 @@ function ImportAnnouncer() {
 }
 
 export function App() {
+  const [homeOpen, setHomeOpen] = useState(() => !isIdeCanvas() && new URLSearchParams(location.search).get("view") !== "editor");
+  const homeVisible = useRef(homeOpen);
+  homeVisible.current = homeOpen;
+  const requestedEditor = useRef<string | null>(null);
+  const navigationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const closeHome = useCallback(() => {
+    requestedEditor.current = null;
+    clearTimeout(navigationTimer.current);
+    setHomeOpen(false);
+    const state = useEditor.getState();
+    if (state.doc && state.docId) recordRecentDocument(state.docId);
+  }, []);
+  const openHome = useCallback(() => {
+    requestedEditor.current = null;
+    clearTimeout(navigationTimer.current);
+    setHomeOpen(true);
+  }, []);
+  useEffect(() => {
+    const request = (event: Event) => {
+      const id = (event as CustomEvent<{ docId?: unknown }>).detail?.docId;
+      if (!isDocumentId(id)) return;
+      clearTimeout(navigationTimer.current);
+      requestedEditor.current = id;
+      const state = useEditor.getState();
+      if (state.docId === id && state.doc) { closeHome(); return; }
+      navigationTimer.current = setTimeout(() => {
+        if (requestedEditor.current === id) {
+          requestedEditor.current = null;
+          showError("No se confirmó la apertura. Revisa Proyectos antes de volver a intentarlo.");
+        }
+      }, 10_000);
+    };
+    const unsubscribe = useEditor.subscribe((state, previous) => {
+      if (state.doc && requestedEditor.current === state.docId) { closeHome(); return; }
+      if (!homeVisible.current && state.doc && state.docId !== previous.docId) recordRecentDocument(state.docId);
+    });
+    const initial = useEditor.getState();
+    if (!homeVisible.current && initial.doc && initial.docId) recordRecentDocument(initial.docId);
+    window.addEventListener("jav:open-editor", request);
+    return () => { unsubscribe(); window.removeEventListener("jav:open-editor", request); clearTimeout(navigationTimer.current); };
+  }, [closeHome]);
+  const openLibraries = useCallback(() => {
+    closeHome();
+    useEditor.setState({ panels: true });
+    requestAnimationFrame(() => document.getElementById("left-tab-libraries")?.click());
+  }, [closeHome]);
   useShortcuts();
   useClipboard();
   useErrorEvent();
@@ -63,8 +112,6 @@ export function App() {
   const connected = useEditor((s) => s.connected);
   const hasDocument = useEditor((s) => s.doc !== null);
   const presenting = useEditor((s) => s.presenting !== null);
-  // Tema del chrome (Ajustes generales): el logotipo de «Conectando…» necesita la variante legible sobre el fondo.
-  const light = useSyncExternalStore(subscribePreferences, () => getPreferences().prefs.theme === "light");
 
   // El servidor guarda la selección para que los agentes sepan qué estás mirando.
   useEffect(() => useEditor.subscribe((s, prev) => {
@@ -72,8 +119,15 @@ export function App() {
   }), []);
 
   return (
-    <div className="flex h-dvh flex-col bg-canvas text-fg">
-      <TopBar />
+    <div
+      className="h-dvh"
+      onKeyDown={(event) => { if (homeOpen) event.stopPropagation(); }}
+      onCopy={(event) => { if (homeOpen) event.stopPropagation(); }}
+      onCut={(event) => { if (homeOpen) event.stopPropagation(); }}
+      onPaste={(event) => { if (homeOpen) event.stopPropagation(); }}
+    >
+    <div inert={homeOpen} className="flex h-dvh flex-col bg-canvas text-fg">
+      <TopBar homeOpen={homeOpen} onHome={openHome} />
       <div className="flex min-h-0 flex-1">
         <LayersPanel />
         <main className="relative min-w-0 flex-1">
@@ -114,7 +168,7 @@ export function App() {
           )}
           {!connected && !hasDocument && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-5">
-              <img src={light ? "/brand/wordmark-dark.png" : "/brand/wordmark-light.png"} alt="Jav" width={240} height={113} className="animate-fade-in motion-reduce:animate-none" draggable={false} />
+              <img src="/brand/jav-design-128.png" srcSet="/brand/jav-design-128.png 1x, /brand/jav-design-256.png 2x" alt="Jav Design" width={80} height={80} className="animate-fade-in motion-reduce:animate-none" draggable={false} />
               <p className="text-[12px] text-muted">Conectando con el servidor Jav…</p>
             </div>
           )}
@@ -133,6 +187,12 @@ export function App() {
           <AudienceWindow />
         </Suspense>
       )}
+    </div>
+    {homeOpen && <Suspense fallback={
+      <div role="dialog" aria-modal="true" aria-label="Inicio" tabIndex={-1} ref={(element) => element?.focus()} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeHome(); } }} className="fixed inset-0 z-40 grid place-items-center bg-canvas text-fg">
+        <div className="flex flex-col items-center gap-4"><p role="status" className="text-[13px] text-muted">Abriendo Inicio…</p><button className="jav-action rounded px-3 py-2 text-[12px]" onClick={closeHome}>Volver al editor</button></div>
+      </div>
+    }><Home onClose={closeHome} onOpenLibraries={openLibraries} /></Suspense>}
     </div>
   );
 }

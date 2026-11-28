@@ -4,12 +4,17 @@ import { resolveColor } from "../../core/render/resolve.ts";
 import type { NumValue, Size, ThemeModes } from "../../core/model/types.ts";
 import { useEditor } from "../state/store.ts";
 import { Popover } from "./Popover.tsx";
+import { Switch as ArcSwitch } from "./arc/switch/switch.tsx";
+import inputStyles from "./arc/input/input.module.css";
+import ArcSegmentedControl from "./arc/segmented-control/segmented-control.tsx";
+import { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
+export { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
 
 /** Sección del Inspector. Sin contenido (p. ej. «Borde» o «Sombra» sin valor) queda solo la cabecera, sin hueco debajo. */
 export function Section({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   const empty = Children.toArray(children).length === 0;
   return (
-    <section className="border-b border-line px-4 py-3.5">
+    <section className="jav-panel-section">
       <div className={`flex h-5 items-center justify-between gap-2 ${empty ? "" : "mb-2.5"}`}>
         <h3 className="min-w-0 truncate text-[12px] font-semibold text-fg" data-tip={title}>
           {title}
@@ -25,21 +30,12 @@ export function Grid({ children }: { children: ReactNode }) {
   return <div className="grid grid-cols-2 gap-2">{children}</div>;
 }
 
-const inputClass =
-  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none";
+const inputClass = `${inputStyles.input} jav-field motion-reduce:transition-none`;
 
 /**
  * Confirmación de un borrador: `onCommit` puede devolver `false` si no aplicó nada (vacío, duplicado…); entonces
  * el borrador vuelve al guardado, porque `value` no cambia y el efecto de `useDraft` no lo repondría.
  */
-export type DraftCommit = (v: string) => boolean | void;
-
-/** Borrador tras salir del campo: el mismo si no cambió o se aplicó; el guardado si el commit se rechazó. */
-export function draftAfterBlur(draft: string, value: string, onCommit: DraftCommit): string {
-  if (draft === value) return draft;
-  return onCommit(draft) === false ? value : draft;
-}
-
 /** Input con estado local que confirma al salir o con Enter. */
 export function useDraft(value: string, onCommit: DraftCommit) {
   const [draft, setDraft] = useState(value);
@@ -237,37 +233,7 @@ export function Segmented<T extends string>({
   /** Tooltip nativo del grupo (p. ej. «Mixto» cuando ninguna opción está marcada). */
   title?: string;
 }) {
-  const current = Math.max(0, options.findIndex((o) => o.value === value));
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    const next = e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : step ? (current + step + options.length) % options.length : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    onChange(options[next].value);
-    (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
-  };
-  return (
-    <div role="radiogroup" aria-label={label} title={title} onKeyDown={onKeyDown} className="flex h-7 rounded-md bg-field p-0.5">
-      {options.map((o, i) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          tabIndex={i === current ? 0 : -1}
-          data-tip={o.title}
-          aria-label={typeof o.label === "string" ? undefined : o.title}
-          onClick={() => onChange(o.value)}
-          className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[5px] text-[11px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
-            value === o.value ? "bg-panel-hi text-fg shadow-sm" : "text-muted hover:text-fg"
-          }`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
+  return <ArcSegmentedControl options={options} value={value} onValueChange={(next) => onChange(next as T)} label={label} title={title} fullWidth semantics="radiogroup" />;
 }
 
 /**
@@ -365,31 +331,10 @@ export function SelectInput<T extends string>({
  * La fila sobresale 6 px por cada lado (con el mismo padding) para que el anillo de foco no pegue al texto ni a la pista.
  */
 export function Switch({ label, checked, onChange, tip, compact = false }: { label: string; checked: boolean; onChange: (v: boolean) => void; tip?: string; compact?: boolean }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={compact ? label : undefined}
-      data-tip={tip ?? (compact ? label : undefined)}
-      onClick={() => onChange(!checked)}
-      className={compact ? "group grid h-7 shrink-0 place-items-center rounded-md px-1 focus-visible:outline-2 focus-visible:outline-accent" : "group -mx-1.5 flex h-7 items-center justify-between gap-3 self-stretch rounded-md px-1.5 text-left text-[12px] text-muted transition-colors duration-150 hover:text-fg motion-reduce:transition-none"}
-    >
-      {!compact && <span className="min-w-0 truncate">{label}</span>}
-      <span
-        aria-hidden
-        className={`relative h-4 w-7 shrink-0 rounded-full transition-colors duration-150 motion-reduce:transition-none ${
-          checked ? "bg-accent" : "bg-field ring-1 ring-line ring-inset group-hover:ring-muted/40"
-        }`}
-      >
-        <span
-          className={`absolute top-0.5 left-0.5 size-3 rounded-full transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${
-            checked ? "translate-x-3 bg-white" : "bg-muted-hi"
-          }`}
-        />
-      </span>
-    </button>
-  );
+  return <ArcSwitch checked={checked} onCheckedChange={onChange} label={compact ? undefined : label}
+    aria-label={label} data-tip={tip ?? (compact ? label : undefined)}
+    className={compact ? "jav-switch-compact" : "jav-switch-row"}
+    onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onChange(!checked); } }} />;
 }
 
 export interface ToggleOption<T extends string> {

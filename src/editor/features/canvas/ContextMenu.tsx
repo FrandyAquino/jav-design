@@ -113,7 +113,7 @@ export function ContextMenu() {
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
       style={{ left: pos?.x ?? menu.x, top: pos?.y ?? menu.y, visibility: pos ? "visible" : "hidden" }}
-      className="fixed z-50 max-h-[calc(100dvh-16px)] w-[248px] origin-top-left animate-pop-in overflow-y-auto rounded-xl border border-line bg-panel p-1.5 shadow-2xl shadow-black/50 outline-none motion-reduce:animate-none"
+      className="jav-popover fixed z-50 max-h-[calc(100dvh-16px)] w-[248px] origin-top-left animate-pop-in overflow-y-auto outline-none motion-reduce:animate-none"
     >
       {sections.map((items, i) => (
         <div key={i} role="group">
@@ -133,7 +133,7 @@ export function ContextMenu() {
                   close(!!menu.keyboard);
                   runMenuAction(item.action, { x: menu.x, y: menu.y });
                 }}
-                className={`flex h-7 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[12px] outline-none focus-visible:outline-none ${
+                className={`flex h-7 w-full items-center gap-3 rounded px-2.5 text-left text-[12px] outline-none focus-visible:outline-none ${
                   disabled
                     ? "cursor-not-allowed text-muted opacity-50"
                     : `${item.danger ? "text-danger" : "text-fg"} hover:bg-field focus-visible:bg-field`

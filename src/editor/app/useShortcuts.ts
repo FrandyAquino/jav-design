@@ -1,3 +1,4 @@
+import { hasForegroundLayer } from "../lib/keyboardScope.ts";
 import { useEffect } from "react";
 import { saveInIde } from "../lib/ide.ts";
 import { isNoteNode, noteTextOf } from "../../core/model/note.ts";
@@ -64,6 +65,7 @@ export function useShortcuts() {
       if (t.closest?.("[data-text-region]")) return;
       // Un componente que ya usó la tecla (lista, grupo de opciones…) no la comparte con el canvas.
       if (e.defaultPrevented) return;
+      if (hasForegroundLayer()) return;
       // Sobre un botón u opción enfocados, Retroceso/Supr/Enter/flechas son del control: no borran ni mueven capas.
       // Las filas de Capas (treeitem) no cuentan: ahí Supr borra la capa, como en el canvas.
       if (CONTROL_KEYS.has(e.key) && !e.metaKey && !e.ctrlKey && t.closest?.(CONTROLS)) return;

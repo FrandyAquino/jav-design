@@ -1,3 +1,4 @@
+import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { isFreeChild } from "../../../core/model/layout.ts";
 import type { Vec } from "../../../core/model/path.ts";
@@ -450,6 +451,7 @@ function PathEditSession({ id, viewportRef }: { id: string; viewportRef: RefObje
   };
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
+    if (e.type === "keydown" && hasForegroundLayer()) return;
     if (e.type === "keyup" && e.key.startsWith("Arrow")) flushNudge();
     if (e.code === "Space" && !isTyping(e.target) && !isControl(e.target)) setSpace(e.type === "keydown");
     if (e.key === "Alt") setAlt(e.type === "keydown");

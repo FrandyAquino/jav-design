@@ -1,33 +1,31 @@
-import { openGeneralSettings } from "../state/editorPreferences.ts";
 import { isIdeCanvas } from "../lib/ide.ts";
-import { getHistoryUi, openHistory, subscribeHistoryUi } from "../state/history.ts";
-import { History, Share2 } from "lucide-react";
-import { getShareUi, openShare, subscribeShareUi } from "../state/share.ts";
-import { GENERAL_SETTINGS_MENU_LABEL, GENERAL_SETTINGS_TIP } from "../features/settings/generalSettingsModel.ts";
-import { ChevronDown, Code2, Download, FileCode2, FileDown, ImageDown, Keyboard, Palette, ImagePlus, PanelLeftClose, PanelLeftOpen, Redo2, Scan, Settings, SlidersHorizontal, Undo2 } from "lucide-react";
+import { getHistoryUi, subscribeHistoryUi } from "../state/history.ts";
+import { getShareUi, subscribeShareUi } from "../state/share.ts";
+import { ChevronDown, Code2, Download, FileCode2, FileDown, ImageDown, Palette } from "lucide-react";
 import { activePage } from "../lib/doc.ts";
-import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { locate } from "../../core/model/tree.ts";
-import { redo, undo } from "../services/net.ts";
-import { OFFLINE_REASON } from "../state/webImport.ts";
 import { WebImportDialog } from "../features/import/WebImportDialog.tsx";
 import { slidesOf } from "../lib/slides.ts";
 import { downloadPresentationPdf, downloadSelectionImages } from "../state/exportImage.ts";
 import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
 import { useEditor } from "../state/store.ts";
-import { openProviderSettings } from "../state/assets.ts";
-import { SETTINGS_MENU_LABEL } from "../features/assets/providerSettingsModel.ts";
 import { Popover } from "../ui/Popover.tsx";
 import { CommandsButton } from "../features/commands/CommandsButton.tsx";
 import { DocumentsMenu } from "../features/documents/DocumentsMenu.tsx";
-import { NewDocumentButton } from "../features/documents/NewDocument.tsx";
+import { NewDocumentDialog } from "../features/documents/NewDocumentDialog.tsx";
+import type { CollaborationPanelKind } from "../features/collaboration/CollaborationMenu.tsx";
+import { Button } from "../ui/arc/button/button.tsx";
+import { HeaderActions, headerActionsTrigger } from "./HeaderActions.tsx";
+import styles from "./TopBar.module.css";
 
-const CollaborationMenu = lazy(() => import("../features/collaboration/CollaborationMenu.tsx"));
+const preloadHome = () => { void import("../features/home/Home.tsx"); };
+const CollaborationPanels = lazy(() => import("../features/collaboration/CollaborationMenu.tsx").then(m => ({ default: m.CollaborationPanels })));
 const HistoryDialog = lazy(() => import("../features/history/HistoryDialog.tsx").then((m) => ({ default: m.HistoryDialog })));
 const ShareDialog = lazy(() => import("../features/share/ShareDialog.tsx").then((m) => ({ default: m.ShareDialog })));
 
 export function JavLogo({ size = 32 }: { size?: number }) {
-  return <img src="/brand/icon-dark-32.png" srcSet="/brand/icon-dark-32.png 1x, /brand/icon-dark-64.png 2x" alt="" width={size} height={size} draggable={false} />;
+  return <img src="/brand/jav-design-64.png" srcSet="/brand/jav-design-64.png 1x, /brand/jav-design-128.png 2x" alt="" width={size} height={size} draggable={false} />;
 }
 
 function MenuItem({ icon, title, detail, href, onClick, disabled, disabledTip = "Selecciona un frame para exportar" }: { icon: ReactNode; title: string; detail: string; href?: string; onClick?: () => void; disabled?: boolean; disabledTip?: string }) {
@@ -62,44 +60,16 @@ function MenuItem({ icon, title, detail, href, onClick, disabled, disabledTip = 
   );
 }
 
-function PanelsToggle() {
-  const open = useEditor((s) => s.panels);
-  const togglePanels = useEditor((s) => s.togglePanels);
-  const label = open ? "Ocultar paneles" : "Mostrar paneles";
-  return (
-    <button
-      data-tip={label}
-      aria-label={label}
-      aria-pressed={!open}
-      aria-keyshortcuts="Meta+\\"
-      onClick={togglePanels}
-      // Márgenes negativos: el icono queda a la misma distancia del nombre y del separador.
-      className="-mr-2 -ml-1 grid size-8 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
-    >
-      {open ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
-    </button>
-  );
-}
-
-function ZoomButton() {
-  const percent = useEditor((s) => Math.round(s.camera.zoom * 100));
-  return (
-    <button
-      data-tip="Ajustar a pantalla"
-      aria-keyshortcuts="Shift+1"
-      aria-label={`Zoom ${percent} %. Ajustar a pantalla`}
-      onClick={() => useEditor.getState().requestFit()}
-      className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted tabular-nums transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
-    >
-      <Scan size={13} />
-      {percent}%
-    </button>
-  );
-}
-
-export function TopBar() {
+export function TopBar({ homeOpen = false, onHome }: { homeOpen?: boolean; onHome?: () => void }) {
   const historyOpen = useSyncExternalStore(subscribeHistoryUi, () => getHistoryUi().open);
   const shareOpen = useSyncExternalStore(subscribeShareUi, () => getShareUi().open);
+  const [collaboration, setCollaboration] = useState<CollaborationPanelKind | null>(null);
+  const closeCollaboration = useCallback(() => {
+    setCollaboration(null);
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) headerActionsTrigger()?.focus();
+    });
+  }, []);
   const connected = useEditor((s) => s.connected);
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
@@ -116,45 +86,25 @@ export function TopBar() {
   const q = (format: string) => `/api/export?format=${format}${scope}`;
   const emptyHint = pageName ? `Exporta la página «${pageName}» como HTML` : "Exporta la página activa como HTML";
 
-  return (
-    <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-panel px-3">
-      <div className="flex items-center gap-2">
-        <JavLogo />
-        <span className="text-[13px] font-semibold tracking-tight text-fg">Jav Design</span>
+  return <>
+    <header className={`jav-topbar ${styles.header}`}>
+      <div className={styles.navigation} aria-label="Documentos y espacio de trabajo">
+        {!isIdeCanvas() && onHome ? <Button size="sm" variant="ghost" type="button" aria-label="Inicio" aria-pressed={homeOpen}
+          data-jav-home-trigger="" data-tip="Inicio · Proyectos y sistemas de diseño" onPointerEnter={preloadHome} onFocus={preloadHome} onClick={onHome} className={styles.home}>
+          <JavLogo size={27} /><span>Inicio</span>
+        </Button> : <div className={styles.brand} aria-label="Jav Design"><JavLogo size={27} /><span>Jav Design</span></div>}
+        <span aria-hidden className={styles.breadcrumb}>/</span>
+        <div className={`jav-document-control ${styles.document}`}>
+          {isIdeCanvas() ? <span className="block truncate text-xs text-fg">{doc?.name}</span> : <DocumentsMenu />}
+        </div>
       </div>
-      <PanelsToggle />
-      <button type="button" aria-label="Herramientas IA" className="rounded px-2 py-1 text-xs hover:bg-field" onClick={(e) => { const opener = e.currentTarget; const id = useEditor.getState().docId; void import("../features/creative/launcher.tsx").then(m => { if (useEditor.getState().docId === id) m.openCreativeTools(opener); }); }}>Herramientas IA</button>
-      <button className="rounded px-2 py-1 text-xs hover:bg-field" onClick={(e) => { const opener = e.currentTarget; const snapshot = useEditor.getState(); void import("../features/motion/launcher.tsx").then(m => { if (useEditor.getState().doc === snapshot.doc) m.openMotion(opener); }); }}>Motion</button>
-      <button className="rounded px-2 py-1 text-xs hover:bg-field" onClick={(e) => { const opener = e.currentTarget; const snapshot = useEditor.getState(); void import("../features/prototype/launcher.tsx").then((m) => { const now = useEditor.getState(); if (now.doc === snapshot.doc && now.docId === snapshot.docId) m.playPrototype(opener); }); }}>Jugar prototipo</button>
-      <div className="mx-1 h-5 w-px bg-line" />
-      {isIdeCanvas() ? <span className="max-w-56 truncate text-xs text-fg">{doc?.name}</span> : <DocumentsMenu />}
-      <WebImportDialog />
-      <Suspense fallback={null}><CollaborationMenu /></Suspense>
-      {!isIdeCanvas() && <NewDocumentButton />}
-
-      <div className="flex-1" />
-
-      <CommandsButton />
-      <button type="button" aria-label="Historial y versiones" data-tip="Historial y versiones" onClick={(e) => openHistory(e.currentTarget)} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
-        <History size={14} />
-      </button>
-      {historyOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo historial…</span>}><HistoryDialog /></Suspense>}
-      <button type="button" aria-label="Compartir snapshot" data-tip="Compartir snapshot" onClick={(e) => openShare(e.currentTarget)} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
-        <Share2 size={14} />
-      </button>
-      {shareOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo snapshots…</span>}><ShareDialog /></Suspense>}
-      <button data-tip="Deshacer" aria-label="Deshacer" aria-keyshortcuts="Meta+Z" onClick={undo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
-        <Undo2 size={14} />
-      </button>
-      <button data-tip="Rehacer" aria-label="Rehacer" aria-keyshortcuts="Shift+Meta+Z" onClick={redo} className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none">
-        <Redo2 size={14} />
-      </button>
-      <ZoomButton />
+      <div className={styles.delivery} role="group" aria-label="Acciones del documento">
+        <div className={styles.command}><CommandsButton /></div>
       <Popover
         trigger={(open) => (
-          <button className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium text-white transition-[background-color,transform] duration-100 hover:bg-accent-hi active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${open ? "bg-accent-hi" : "bg-accent"}`}>
+          <Button size="sm" variant="secondary" className={`${styles.export} ${open ? "bg-panel-hi" : ""}`}>
             <Download size={13} /> Exportar <ChevronDown size={12} />
-          </button>
+          </Button>
         )}
         role="menu"
         label="Exportar"
@@ -199,65 +149,17 @@ export function TopBar() {
           </div>
         )}
       </Popover>
-      <Popover
-        align="right"
-        role="menu"
-        label="Ajustes"
-        className="w-[240px] max-w-[calc(100vw-16px)]"
-        trigger={(open) => (
-          <button
-            data-tip="Ajustes"
-            aria-label="Ajustes"
-            data-jav-settings-trigger=""
-            className={`grid size-8 place-items-center rounded-md transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none ${open ? "bg-field text-fg" : "text-muted"}`}
-          >
-            <Settings size={14} />
-          </button>
-        )}
-      >
-        {(close) => (
-          <>
-          <button role="menuitem" data-tip={GENERAL_SETTINGS_TIP}
-            onClick={() => { close(); openGeneralSettings(document.querySelector<HTMLElement>("[data-jav-settings-trigger]")); }}
-            className="flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg hover:bg-field">
-            <SlidersHorizontal size={14} className="shrink-0 text-muted-hi" />
-            <span>{GENERAL_SETTINGS_MENU_LABEL}</span>
-          </button>
-          <button
-            role="menuitem"
-            aria-disabled={!connected ? "true" : undefined}
-            data-tip={connected ? "Claves de OpenAI y Unsplash y URL del generador local" : OFFLINE_REASON}
-            onClick={(e) => {
-              if (!connected) {
-                e.preventDefault();
-                return;
-              }
-              close();
-              openProviderSettings(document.querySelector<HTMLElement>("[data-jav-settings-trigger]"));
-            }}
-            className={`flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg focus-visible:outline-offset-[-2px] ${!connected ? "cursor-not-allowed opacity-50" : "transition-colors duration-150 hover:bg-field motion-reduce:transition-none"}`}
-          >
-            <ImagePlus size={14} className="shrink-0 text-muted-hi" />
-            <span className="min-w-0 flex-1 truncate">{SETTINGS_MENU_LABEL}</span>
-          </button>
-          </>
-        )}
-      </Popover>
-      <button
-        data-tip="Atajos de teclado"
-        aria-label="Atajos de teclado"
-        aria-keyshortcuts="?"
-        onClick={() => useEditor.setState({ shortcutsOpen: true })}
-        className="grid size-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
-      >
-        <Keyboard size={14} />
-      </button>
-      <span
-        role="img"
-        aria-label={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
-        data-tip={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
-        className={`size-2 rounded-full ${connected ? "bg-ok" : "bg-danger"}`}
-      />
+        <HeaderActions onCollaboration={setCollaboration} />
+        <span role="img" aria-label={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
+          data-tip={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
+          className={`${styles.status} ${connected ? "bg-ok" : "bg-danger"}`} />
+      </div>
     </header>
-  );
+    {/* Hosts estables: cerrar los menús nunca destruye sus formularios ni tareas. */}
+    <WebImportDialog />
+    <NewDocumentDialog />
+    {historyOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo historial…</span>}><HistoryDialog /></Suspense>}
+    {shareOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo snapshots…</span>}><ShareDialog /></Suspense>}
+    {collaboration && <Suspense fallback={<span role="status" className="sr-only">Abriendo colaboración…</span>}><CollaborationPanels panel={collaboration} close={closeCollaboration} /></Suspense>}
+  </>;
 }

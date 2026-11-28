@@ -15,6 +15,8 @@ import {
 } from "../../state/assets.ts";
 import { useEditor } from "../../state/store.ts";
 import { Segmented, Switch } from "../../ui/fields.tsx";
+import { EditorDialog } from "../../ui/EditorDialog.tsx";
+import { useAssetDialogPresence } from "./assetDialogPresence.tsx";
 import { IMAGE_PROMPT_PLACEHOLDER, generateBlocker, imageDialogView, imageNote, promptCounter, providerReason, sizeTip } from "./assetsModel.ts";
 
 // ── Piezas compartidas por los diálogos de assets (forma de `WebImportDialog`, spec 025) ──────────────
@@ -61,12 +63,6 @@ export function SecondaryButton({ children, onClick }: { children: ReactNode; on
   );
 }
 
-function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button, input, textarea, a[href]")).filter(
-    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.offsetParent !== null,
-  );
-}
-
 /** Al cerrar, el foco vuelve a quien abrió (o al botón «Insertar imagen» de la barra). */
 export function returnAssetFocus(): void {
   const back = assetsOpener();
@@ -81,7 +77,7 @@ export function returnAssetFocus(): void {
 export function DialogShell({
   id,
   title,
-  width = "w-[min(440px,100%)]",
+  width = 440,
   describedBy,
   initialFocus,
   openSeq,
@@ -89,62 +85,27 @@ export function DialogShell({
 }: {
   id: string;
   title: string;
-  width?: string;
+  width?: number;
   describedBy?: string;
   initialFocus: RefObject<HTMLElement | null>;
   openSeq: number;
   children: ReactNode;
 }) {
-  const dialog = useRef<HTMLDivElement>(null);
-
+  const presence = useAssetDialogPresence();
   useEffect(() => {
-    const el = initialFocus.current ?? (dialog.current ? focusables(dialog.current)[0] : null);
+    if (presence && !presence.open) return;
+    const el = initialFocus.current;
     el?.focus();
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select();
-  }, [openSeq, initialFocus]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // Un popover abierto dentro del diálogo consume su propia Esc antes (pila de capas).
-      e.preventDefault();
-      e.stopPropagation();
-      closeAssetDialog();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      // Desmontar = cerrar: el foco vuelve a quien abrió, salvo que haya ido a otro diálogo de assets.
-      queueMicrotask(() => {
-        if (!getAssets().dialog) returnAssetFocus();
-      });
-    };
-  }, []);
+  }, [openSeq, initialFocus, presence?.open]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4 animate-fade-in motion-reduce:animate-none"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) closeAssetDialog();
-      }}
-    >
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
+    <EditorDialog open={presence?.open ?? true} title={title} width={width} onExitComplete={presence?.onExitComplete} data-jav-asset-dialog={id}
         aria-labelledby={`${id}-title`}
         aria-describedby={describedBy}
-        className={`@container flex max-h-[calc(100dvh-32px)] ${width} flex-col overflow-y-auto rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none`}
-        onKeyDown={(e) => {
-          if (e.key !== "Tab" || !dialog.current) return;
-          const list = focusables(dialog.current);
-          if (!list.length) return;
-          const i = list.indexOf(document.activeElement as HTMLElement);
-          const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-          e.preventDefault();
-          list[next]!.focus();
-        }}
-      >
+        className="@container" initialFocus={() => initialFocus.current} onDismiss={closeAssetDialog}
+        returnFocus={() => { if (!getAssets().dialog) returnAssetFocus(); }}
+    >
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
           <h2 id={`${id}-title`} className="text-[13px] font-semibold text-fg">
             {title}
@@ -160,8 +121,7 @@ export function DialogShell({
           </button>
         </header>
         {children}
-      </div>
-    </div>
+    </EditorDialog>
   );
 }
 

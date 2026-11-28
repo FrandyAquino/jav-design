@@ -1,0 +1,25 @@
+.dock { position: absolute; inset-block: 16px; left: 12px; z-index: 40; display: flex; max-height: calc(100% - 32px); flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; pointer-events: none; }
+.rail { display: flex; width: 50px; min-height: 0; flex-direction: column; align-items: center; gap: 2px; padding: 6px; overflow-y: auto; border: 1px solid var(--jav-glass-border, var(--border)); border-radius: 15px; background: var(--jav-glass-surface, var(--surface)); pointer-events: auto; scrollbar-width: thin; }
+.rail > * { flex-shrink: 0; }
+.tool[class], .rail :global([data-jav-assets-trigger]) { position: relative; display: grid; width: 36px; height: 36px; min-height: 36px; flex: none; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 9px; color: var(--text-secondary); background: transparent; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
+.tool[data-active], .tool[aria-pressed="true"] { color: var(--foreground); background: var(--surface-muted); border-color: var(--border); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent); }
+.tool:hover:not(:disabled), .tool[data-open], .rail :global([data-jav-assets-trigger]):hover, .rail :global([data-jav-assets-trigger][data-state="open"]) { color: var(--foreground); background: var(--surface-muted); }
+.groupGlyph { position: relative; display: grid; width: 32px; height: 32px; place-items: center; }
+.tool svg { width: 17px; height: 17px; stroke-width: 1.7; }
+.tool svg.disclosure { position: absolute; right: 1px; bottom: 1px; width: 7px; height: 7px; stroke-width: 2; color: var(--text-muted); }
+.divider { height: 1px; width: 22px; margin-block: 3px; background: var(--border); }
+.menu { width: 222px; min-width: 0; }
+.menuHeading { padding: 7px 9px 8px; font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.menuItem { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 9px; padding: 6px 9px; border-radius: 7px; color: var(--foreground); text-align: left; font-size: 12px; outline-offset: -2px; }
+.menuItem > svg { flex: none; color: var(--text-secondary); stroke-width: 1.7; }
+.menuItem:hover, .menuItem:focus-visible { background: var(--surface-muted); }
+.menuItem[aria-checked="true"] { background: var(--surface-muted); }
+.menuLabel { min-width: 0; flex: 1; }
+.shortcut { flex: none; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.check { display: grid; width: 14px; flex: none; place-items: center; color: var(--color-accent-soft); }
+.agentStatus { position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.scrollButton { display: grid; width: 50px; height: 24px; flex: none; place-items: center; border: 1px solid var(--jav-glass-border, var(--border)); border-radius: 8px; color: var(--text-secondary); pointer-events: auto; }
+.board { flex: none; padding: 5px; border: 1px solid var(--jav-glass-border, var(--border)); border-radius: 12px; pointer-events: auto; }
+.board > button { justify-content: center; min-width: 38px; }
+@media (prefers-reduced-motion: reduce) { .tool[class], .rail :global([data-jav-assets-trigger]) { transition: none; } }
+:global(body[data-jav-motion="reduce"]) .tool[class], :global(body[data-jav-motion="reduce"]) .rail :global([data-jav-assets-trigger]) { transition: none; }

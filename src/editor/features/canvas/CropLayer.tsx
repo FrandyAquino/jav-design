@@ -1,3 +1,4 @@
+import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { locate } from "../../../core/model/tree.ts";
 import { idPath, nodeEl, orientedRect } from "../../lib/dom.ts";
@@ -194,6 +195,7 @@ function CropSession({ viewportRef }: { viewportRef: RefObject<HTMLDivElement | 
 
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e: KeyboardEvent) => {
+    if (e.type === "keydown" && hasForegroundLayer()) return;
     // Mayús y ⌥ se actualizan en vivo aunque el puntero no se mueva.
     if ((e.key === "Shift" || e.key === "Alt") && drag.current) {
       drag.current.mods = { shift: e.shiftKey, alt: e.altKey };

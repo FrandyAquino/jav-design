@@ -1,0 +1,25 @@
+/* Opaque work panels: depth comes from surfaces, never live-canvas backdrop filtering. */
+.panel { position: relative; display: flex; flex: none; min-height: 0; flex-direction: column; background: var(--surface); color: var(--foreground); }
+.panel[hidden] { display: none; }
+.left { border-right: 1px solid var(--border); }
+.right { border-left: 1px solid var(--border); }
+.tabsRoot { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.tabsHeader { display: flex; min-width: 0; min-height: 44px; flex: none; align-items: center; gap: 4px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); background: color-mix(in srgb,var(--surface-muted) 25%,var(--surface)); }
+.tabsHeader > div { min-width: 0; flex: 1; }
+.tabsHeader > :global([data-overflow]) { border: 0; border-radius: 0; background: transparent; }
+.tabsHeader :global([role="tablist"]) { gap: 2px; padding: 0; }
+.tabsHeader :global([role="tab"]) { min-width: 0; min-height: 38px; padding-inline: 6px; border-radius: 6px 6px 0 0; font-size: 12px; font-weight: 500; }
+.tabsHeader :global([role="tab"][data-state="active"]) { color: var(--foreground); }
+.tabsHeader :global([role="tab"]:focus-visible) { outline-offset: -3px; }
+.tabsHeader :global([role="tab"] > span[aria-hidden="true"]) { border: 0; border-bottom: 2px solid var(--accent); border-radius: 0; background: transparent; box-shadow: none; }
+.tabsHeader :global([role="tab"]:hover) { background: color-mix(in srgb,var(--foreground) 3%,transparent); }
+.count { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.content { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.content[hidden] { display: none; }
+.pages { border-bottom: 1px solid var(--border-subtle); }
+.pagesHeader { display: flex; min-width: 0; min-height: 38px; flex: none; align-items: center; gap: 4px; padding-inline: 12px; }
+.pageAction { display: grid; width: 28px; height: 28px; flex: none; place-items: center; border-radius: 7px; color: var(--text-secondary); transition: background-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard); }
+.pageAction:hover { background: var(--surface-muted); color: var(--foreground); }
+.pageAction:disabled { opacity: .45; cursor: not-allowed; }
+@media(prefers-reduced-motion:reduce) { .pageAction { transition: none; } }
+body[data-jav-motion="reduce"] .pageAction { transition: none; }

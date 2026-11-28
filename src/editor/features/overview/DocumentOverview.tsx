@@ -56,12 +56,12 @@ export default function DocumentOverview({ viewportRef }: { viewportRef: RefObje
     useEditor.getState().requestFit(id ? [id] : undefined);
     setOpen(false);
   };
-  return <div data-jav-ignore className="absolute bottom-20 right-3 z-20 w-48 max-w-[calc(100%-24px)] rounded-lg border border-line bg-panel shadow-lg" onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
+  return <div data-jav-ignore className="jav-glass-surface absolute bottom-4 right-3 z-40 w-48 max-w-[calc(100%-24px)] rounded-lg border border-line bg-panel shadow-lg" onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
     <div className="flex justify-between p-2 text-[11px]"><button aria-expanded={open} onClick={() => setOpen(!open)}>Vista general</button><button aria-label={shown ? 'Ocultar minimapa' : 'Mostrar minimapa'} onClick={() => setShown(!shown)}>{shown ? '−' : '+'}</button></div>
     {shown && <svg aria-label="Minimapa" role="img" viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} preserveAspectRatio="none" className="h-28 w-full cursor-crosshair border-t border-line"
       onClick={e => { const r = e.currentTarget.getBoundingClientRect(); const point = mapPoint(bounds, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); useEditor.getState().setCamera({ ...camera, x: size.w / 2 - point.x * camera.zoom, y: size.h / 2 - point.y * camera.zoom }); }}>
       <MinimapRoots boxes={boxes} />
-      <rect x={viewport.x} y={viewport.y} width={viewport.w} height={viewport.h} fill="#6366f1" fillOpacity="0.12" stroke="#6366f1" strokeWidth={Math.max(bounds.w / 190, bounds.h / 110)} />
+      <rect x={viewport.x} y={viewport.y} width={viewport.w} height={viewport.h} fill="var(--color-accent)" fillOpacity="0.12" stroke="var(--color-accent)" strokeWidth={Math.max(bounds.w / 190, bounds.h / 110)} />
     </svg>}
     {open && <div aria-label="Vista general del documento" className="max-h-72 overflow-auto border-t border-line p-2 text-xs">{visiblePages(doc).map(p => <div key={p.id} className="mb-3"><button className="font-semibold" onClick={() => navigate(p.id)}>{p.name}</button><div className="mt-1 flex flex-col gap-1 pl-2">{p.children.filter(n => n.visible !== false).map(n => <button key={n.id} className="truncate text-left text-muted hover:text-fg" onClick={() => navigate(p.id, n.id)}>{n.name ?? n.id}</button>)}</div></div>)}</div>}
   </div>;

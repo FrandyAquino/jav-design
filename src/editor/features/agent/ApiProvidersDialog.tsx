@@ -1,6 +1,6 @@
 import { KeyRound, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { EditorDialog } from "../../ui/EditorDialog.tsx";
 import { kindInfo, type ApiKind, type ApiProfileView } from "../../../core/agents/apiProfiles.ts";
 import {
   clearApiProviderKey,
@@ -38,50 +38,23 @@ const PRIMARY =
 const ICON_BUTTON =
   "grid size-7 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
-function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href]")).filter(
-    (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.offsetParent !== null,
-  );
-}
-
 /**
  * Ajustes › Proveedores por API (Sprint 7 · R3). Diálogo modal en un portal (fuera de las container queries del
  * compositor): lista de perfiles con su destino y si hay clave, y un formulario para crear o editar. La clave va en un
  * campo de contraseña que se vacía al guardar; el servidor nunca la devuelve. Esc y clic fuera cierran; el foco
  * vuelve a quien lo abrió. Sin animación con «reducir movimiento».
  */
-export function ApiProvidersDialog({ onClose, onSaved }: { onClose: () => void; onSaved?: (id: string) => void }) {
+export function ApiProvidersDialog({ open = true, onClose, onSaved, returnFocus, onExitComplete }: { open?: boolean; onClose: () => void; onSaved?: (id: string) => void; returnFocus?: () => void; onExitComplete?: () => void }) {
   const s = useSyncExternalStore(subscribeApiProviders, getApiProviders);
   const connected = useEditor((st) => st.connected);
   const [draft, setDraft] = useState<ApiDraft | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  const dialog = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
   const first = useRef<HTMLButtonElement>(null);
   const id = useId();
   const savedSeq = useRef(s.noticeSeq);
 
-  useEffect(() => {
-    requestApiProviders();
-    first.current?.focus();
-    const back = opener.current;
-    return () => { queueMicrotask(() => back?.isConnected && back.focus()); };
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (s.saving) return;
-      if (confirmRemove) { setConfirmRemove(null); return; }
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [onClose, confirmRemove, s.saving]);
+  useEffect(() => { if (open) requestApiProviders(); }, [open]);
 
   // Guardado correcto: se cierra el formulario (y la clave escrita se olvida) y se avisa al menú de modelo.
   useEffect(() => {
@@ -96,35 +69,17 @@ export function ApiProvidersDialog({ onClose, onSaved }: { onClose: () => void; 
 
   const editing = draft?.id ? (s.profiles.find((p) => p.id === draft.id) ?? null) : null;
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4 animate-fade-in motion-reduce:animate-none"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-intro`}
-        className="flex max-h-[calc(100dvh-32px)] w-[min(520px,100%)] flex-col overflow-y-auto rounded-xl border border-line bg-panel shadow-2xl shadow-black/50 animate-pop-in motion-reduce:animate-none"
-        onKeyDown={(e) => {
-          if (e.key !== "Tab" || !dialog.current) return;
-          const list = focusables(dialog.current);
-          if (!list.length) return;
-          const i = list.indexOf(document.activeElement as HTMLElement);
-          const next = e.shiftKey ? (i <= 0 ? list.length - 1 : i - 1) : i < 0 || i === list.length - 1 ? 0 : i + 1;
-          e.preventDefault();
-          list[next]!.focus();
-        }}
-      >
+  const dismiss = () => { if (!s.saving) onClose(); };
+  return (
+    <EditorDialog open={open} title={API_DIALOG_TITLE} width={520} onDismiss={dismiss} onExitComplete={onExitComplete}
+      onEscape={() => { if (s.saving) return; if (confirmRemove) setConfirmRemove(null); else onClose(); }}
+      initialFocus={() => first.current} returnFocus={returnFocus ?? (() => { if (opener.current?.isConnected) opener.current.focus(); })}
+      aria-labelledby={`${id}-title`} aria-describedby={`${id}-intro`} className="overflow-y-auto">
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-line px-4">
           <h2 id={`${id}-title`} className="text-[13px] font-semibold text-fg">
             {API_DIALOG_TITLE}
           </h2>
-          <button ref={first} type="button" aria-label="Cerrar" aria-keyshortcuts="Escape" onClick={onClose} className={ICON_BUTTON}>
+          <button ref={first} type="button" aria-label="Cerrar" aria-keyshortcuts="Escape" disabled={s.saving} onClick={dismiss} className={ICON_BUTTON}>
             <X size={14} aria-hidden />
           </button>
         </header>
@@ -172,9 +127,7 @@ export function ApiProvidersDialog({ onClose, onSaved }: { onClose: () => void; 
         </section>
 
         {draft && <ProfileForm draft={draft} saved={editing} setDraft={setDraft} connected={connected} saving={s.saving} />}
-      </div>
-    </div>,
-    document.body,
+    </EditorDialog>
   );
 }
 

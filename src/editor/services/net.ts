@@ -34,6 +34,7 @@ import { pushToast } from "../state/toasts.ts";
 import type { ConflictItem } from "../state/pasteConflicts.ts";
 import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
 import { createPendingRequests } from "./pendingRequests.ts";
+import { mayFocusAgentReply, type AgentReplyFocus } from '../lib/agentReplyFocus.ts';
 
 type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:string}
   | ({ type: "plugin:result" | "branch:result" | "registry:result"; ref: string } & Record<string, unknown>)
@@ -61,6 +62,7 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "agent:thread-delta"; id: string; baseRevision: number; revision: number; delta: ThreadDelta }
   | { type: "agent:removed"; id: string }
   | { type: "agent:started"; ref: string; threadId: string }
+  | { type: "agent:queue-result"; ref: string; ok: boolean; error?: string }
   | { type: "agent:error"; ref: string; message: string }
   | { type: "agent:launched"; ref: string; groupId: string; threadIds: string[] }
   | { type: "agent:group"; groupId: string; origin: "mcp"; by: string; count: number; threadIds: string[] }
@@ -819,6 +821,11 @@ export function parseLibraryDone(msg: Record<string, unknown>): LibraryDone {
 }
 
 let pendingRef = "";
+let pendingFocusOwner: AgentReplyFocus | null = null;
+let agentFocusIntent = 0;
+export function captureAgentReplyFocus(): AgentReplyFocus {
+  return { docId: useEditor.getState().docId, threadId: useEditor.getState().activeThread, intent: agentFocusIntent };
+}
 type AgentErrorListener = (ref: string, message: string) => void;
 const agentErrorListeners = new Set<AgentErrorListener>();
 const agentStartedListeners = new Set<(ref: string, threadId: string) => void>();
@@ -850,14 +857,16 @@ export function sendToAgent(input: {
   /** Skill elegida con `/` (solo el nombre: el servidor lee el cuerpo al enviar). Spec 022 · D4. */
   skill?: string;
   delivery?: Delivery;
-}): string {
-  pendingRef = Math.random().toString(36).slice(2);
+}, focusOwner: AgentReplyFocus = captureAgentReplyFocus()): string {
+  const ref = Math.random().toString(36).slice(2);
+  pendingRef = input.threadId === null ? ref : '';
+  pendingFocusOwner = focusOwner;
   // Del adjunto solo viajan id, nombre y origen: tipo y medidas los deriva el servidor del disco.
   const attachments = input.attachments?.length
     ? input.attachments.map((a) => ({ id: a.id, name: a.name, source: a.source }))
     : undefined;
-  send({ type: "agent:send", ref: pendingRef, ...input, threadId: input.threadId ?? undefined, attachments });
-  return pendingRef;
+  send({ type: "agent:send", ref, ...input, threadId: input.threadId ?? undefined, attachments });
+  return ref;
 }
 
 /**
@@ -927,6 +936,20 @@ export function queueAction(threadId: string, action: QueueAction, queueId?: str
   send({ type: "agent:queue", threadId, action, ...(queueId ? { queueId } : {}) });
 }
 
+export class QueueActionError extends Error {
+  constructor(message: string, readonly outcome: 'rejected' | 'unknown') { super(message); }
+}
+
+/** La cola puede cambiar antes del recibo; el snapshot no basta para atribuir la acción a esta ventana. */
+export function confirmQueueAction(threadId: string, action: QueueAction, queueId?: string): Promise<void> {
+  return request<void>('agent:queue', { threadId, action, ...(queueId ? { queueId } : {}) }, {
+    timeoutMs: 20_000,
+    late: () => new QueueActionError('No se confirmó el cambio de cola. Revisa el estado antes de repetirlo.', 'unknown'),
+    lost: () => new QueueActionError('Conexión perdida antes de confirmar la cola. No se repetirá automáticamente.', 'unknown'),
+    offline: () => new QueueActionError('Sin conexión con Jav.', 'rejected'),
+  });
+}
+
 /**
  * Pide la lista de skills para el menú `/` (D4). La respuesta (`agent:skills`, solo a este editor) se guarda en
  * `useEditor().skills`; hasta entonces queda la última conocida (o `null`). Devuelve false sin conexión.
@@ -964,6 +987,9 @@ export function onAgentReverted(listener: AgentRevertedListener): () => void {
 
 /** `ref` del último `agent:launch`: solo su `agent:launched` abre el primer agente del grupo. */
 let pendingLaunchRef = "";
+let pendingLaunchFocusOwner: AgentReplyFocus | null = null;
+/** Una navegación explícita prevalece sobre recibos de trabajos que siguen en segundo plano. */
+export function cancelAgentReplyFocus() { agentFocusIntent++; pendingRef = ''; pendingLaunchRef = ''; }
 type AgentLaunchedListener = (ref: string, groupId: string, threadIds: string[]) => void;
 const agentLaunchedListeners = new Set<AgentLaunchedListener>();
 /** Confirmación de un `agent:launch` concreto (su error llega por `onAgentError` con el mismo `ref`). */
@@ -973,8 +999,9 @@ export function onAgentLaunched(listener: AgentLaunchedListener): () => void {
 }
 
 /** Lanza un grupo de agentes. Devuelve el `ref` con el que el servidor confirma (`agent:launched`) o falla (`agent:error`). */
-export function launchAgents(spec: LaunchSpec): string {
+export function launchAgents(spec: LaunchSpec, focusOwner: AgentReplyFocus = captureAgentReplyFocus()): string {
   pendingLaunchRef = Math.random().toString(36).slice(2);
+  pendingLaunchFocusOwner = focusOwner;
   send({ type: "agent:launch", ref: pendingLaunchRef, spec });
   return pendingLaunchRef;
 }
@@ -1197,8 +1224,14 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     }
     case "agent:started":
-      if (msg.ref === pendingRef) useEditor.setState({ activeThread: msg.threadId });
+      if (msg.ref === pendingRef) {
+        pendingRef = '';
+        if (mayFocusAgentReply(pendingFocusOwner, captureAgentReplyFocus())) useEditor.setState({ activeThread: msg.threadId });
+      }
       for (const listener of agentStartedListeners) listener(msg.ref, msg.threadId);
+      return;
+    case 'agent:queue-result':
+      requests.settle(msg.ref, msg.ok ? { ok: true, value: undefined } : { ok: false, error: new QueueActionError(msg.error || 'No se pudo cambiar la cola.', 'rejected') }, 'agent:queue');
       return;
     case "presence":
       // Solo cuenta lo que pasa en el documento que tienes abierto.
@@ -1248,7 +1281,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       if (!Array.isArray(msg.threadIds)) return;
       if (msg.ref === pendingLaunchRef) {
         pendingLaunchRef = "";
-        if (msg.threadIds[0]) state.setActiveThread(msg.threadIds[0]);
+        if (msg.threadIds[0] && mayFocusAgentReply(pendingLaunchFocusOwner, captureAgentReplyFocus())) state.setActiveThread(msg.threadIds[0]);
       }
       for (const listener of agentLaunchedListeners) listener(msg.ref, msg.groupId, msg.threadIds);
       return;

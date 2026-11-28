@@ -46,6 +46,8 @@ import { insideInstanceNote } from "./instanceSectionModel.ts";
 import { PropBindingSection } from "./PropBindingSection.tsx";
 import { VariantsSection } from "./VariantsSection.tsx";
 import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
+import { Tabs, TabsList, TabsTrigger } from "../../ui/arc/tabs/tabs.tsx";
+import panelStyles from "../layers/EditorPanels.module.css";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
 const AgentChat = lazy(() => import("../agent/AgentChat.tsx").then((m) => ({ default: m.AgentChat })));
@@ -75,38 +77,49 @@ export function Inspector() {
   ];
   return (
     // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
-    <aside hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className="relative flex shrink-0 flex-col border-l border-line bg-panel">
+    <aside hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
       <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />
-      <div role="tablist" aria-label="Panel" className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-1.5">
+      <Tabs value={tab} onValueChange={(value) => { if (tabs.some(item => item.id === value)) setTab(value as InspectorTab); }} className={panelStyles.tabsRoot}>
+      <div className={panelStyles.tabsHeader}>
+      <TabsList aria-label="Panel">
         {tabs.map((t) => (
-          <button
+          <TabsTrigger
             key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors ${tab === t.id ? "bg-panel-hi text-fg" : "text-muted hover:bg-field hover:text-fg"}`}
+            value={t.id}
+            id={`inspector-tab-${t.id}`}
+            aria-controls={`inspector-panel-${t.id}`}
           >
             {t.label}
             {t.id === "agent" && busyRole && <span role="status" aria-label="Agente trabajando" className={`size-1.5 rounded-full ${ROLE_DOT[busyRole]}`} />}
-          </button>
+          </TabsTrigger>
         ))}
+      </TabsList>
       </div>
-      {tab === 'dev' ? <div className="min-h-0 flex-1"><Suspense fallback={null}><DevPanel /></Suspense></div> : tab === "agent" ? (
-        <div className="min-h-0 flex-1">
-          <Suspense fallback={null}><AgentChat /></Suspense>
+      {tabs.map((item) => (
+        <div
+          key={item.id}
+          id={`inspector-panel-${item.id}`}
+          role="tabpanel"
+          aria-labelledby={`inspector-tab-${item.id}`}
+          hidden={tab !== item.id}
+          className={panelStyles.content}
+        >
+          {tab === item.id && (
+            item.id === "design" || item.id === "variables" ? (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {item.id === "design" ? <DesignTab /> : <VariablesPanel />}
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1">
+                <Suspense fallback={null}>
+                  {item.id === "dev" ? <DevPanel /> : item.id === "agent" ? <AgentChat /> : <CodePanel />}
+                </Suspense>
+              </div>
+            )
+          )}
         </div>
-      ) : tab === "code" ? (
-        <div className="min-h-0 flex-1">
-          <Suspense fallback={null}>
-            <CodePanel />
-          </Suspense>
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {tab === "design" && <DesignTab />}
-          {tab === "variables" && <VariablesPanel />}
-        </div>
-      )}
+      ))}
+      </Tabs>
     </aside>
   );
 }
@@ -250,8 +263,6 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   if (responsivePreview?.docId===docId && responsiveRoot(doc,id)?.id===responsivePreview.rootId) return <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>;
   return (
     <div>
-      <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>
-      {!node.chart && <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>}
       <Section
         title={NODE_TYPE_LABEL[source?.type ?? node.type] ?? node.type}
         action={<CopyIdButton key={id} id={id} />}
@@ -379,6 +390,8 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       )}
 
       {source && !insideInstance && <><button className="w-full border-t border-line p-3 text-left text-xs" aria-expanded={prototypeOpen} onClick={() => setPrototypeOpen(!prototypeOpen)}>Prototipo</button>{prototypeOpen && <Suspense fallback={null}><PrototypeSection id={id} /></Suspense>}</>}
+      <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>
+      {!node.chart && <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>}
       {source && !insideInstance && <ExportSection id={id} node={source} />}
     </div>
   );

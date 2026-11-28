@@ -157,7 +157,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
         expect(
           name,
           await p.eval<boolean>(
-            `[...document.querySelectorAll('[aria-label="Motion"] button')].some(b=>b.textContent==='Pausar')`,
+            `[...document.querySelectorAll('[role="dialog"][aria-label="Motion"] button')].some(b=>b.textContent==='Pausar')`,
           ),
           "loop sigue reproduciendo tras la duración",
         );
@@ -179,7 +179,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
         expect(
           name,
           await p.eval<boolean>(
-            `!document.querySelector('[aria-label="Motion"]').textContent.includes('Las pistas cambiaron')`,
+            `!document.querySelector('[role="dialog"][aria-label="Motion"]').textContent.includes('Las pistas cambiaron')`,
           ),
           "guardar y reproducir no produce conflicto propio",
         );
@@ -188,7 +188,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
         expect(
           name,
           await p.eval<boolean>(
-            `document.querySelector('[aria-label="Motion"]').scrollWidth<=innerWidth`,
+            `document.querySelector('[role="dialog"][aria-label="Motion"]').scrollWidth<=innerWidth`,
           ),
           "dialog no ensancha viewport",
         );
@@ -199,7 +199,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
         expect(
           name,
           await p.eval<boolean>(
-            `document.querySelector('[aria-label="Motion"]').textContent.includes('Las pistas cambiaron')`,
+            `document.querySelector('[role="dialog"][aria-label="Motion"]').textContent.includes('Las pistas cambiaron')`,
           ),
           "aviso concurrente conserva borrador",
         );
@@ -359,7 +359,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
         expect(
           name,
           !(await p.eval<boolean>(
-            `!!document.querySelector('[aria-label="Motion"]')`,
+            `!!document.querySelector('[role="dialog"][aria-label="Motion"]')`,
           )),
           "cambio de documento cierra sesión",
         );

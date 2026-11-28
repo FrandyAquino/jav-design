@@ -6,6 +6,12 @@ user-invocable: false
 
 # UI de Jav Design (chrome del editor)
 
+## Fuentes vigentes para el refactor de escritorio
+
+Lee `DESIGN.md`, `docs/design/specialists.md`, [jav-arc-ui](../jav-arc-ui/SKILL.md) y la [procedencia Arc](../../../src/editor/ui/arc/PROVENANCE.md). La fuente implementada es `src/editor/design-system/arc-foundation.css` y `arc-bridge.css`, junto a las primitivas reales de `src/editor/ui/arc/` y sus fachadas Jav. Las recetas por spec de esta skill son históricas: conserva sus contratos funcionales y escenarios, pero no copies sus hex, clases, radios o tiempos si difieren de Arc vigente. No reintroduzcas `layerStack`, diálogos paralelos ni CSS de demos retiradas.
+
+Preserva el logo Jav, todas las funciones y la tipografía de los documentos. El catálogo `core/library/arc` contiene nodos para diseños; no es la biblioteca React del chrome. Las fuentes Pro permanecen en el producto final, fuera de kits/exportaciones/MCP de componentes.
+
 ## Importar SVG, recortar y máscaras (spec 023)
 
 - `CropBar` comparte la forma de `PenBar`: panel con borde, título 12 px, pista 11 px y un solo primario «Aplicar». Bajo 520 px la pista desaparece y «Restablecer» pasa a icono con `aria-label` y `data-tip`; debe caber en 400 px de canvas.
@@ -44,51 +50,48 @@ Estética: herramienta profesional oscura, densa pero respirable, precisa. Refer
 - `PresenterView` (`fixed inset-0 z-[100] bg-canvas`, `role="dialog" aria-modal`): barra `h-12` con `PresenterTimer` (`font-mono text-[20px] tabular-nums`, `role="timer"`), columna derecha `border-l bg-panel` con «Siguiente» y `PresenterNotes` (tamaño A−/A+ 14–32 px en `localStorage` `jav.presenter.notesSize`), banda `border-danger/40` del público. Panel Diapositivas: `PresentMenu` (`Popover role="menu" w-[248px]`), `SlidesPanelBody` (diferido con `lazy`) y `SlideNotesField` (`TextArea` de `ui/fields.tsx`, contador 11 px, `text-role-critic` desde 4800). `Presenter` se carga con `lazy` desde `App.tsx`, junto a `AudienceWindow` (portal en la ventana del público).
 - Copia de estilos a la ventana del público (`services/audienceMirror.ts`, diferida con el resto de `audienceWindow.ts`): clona `<link rel="stylesheet">` y `<style>` (incluidos `jav-doc-fonts` y `data-jav-font`), los mantiene con un `MutationObserver` y copia `class`/`data-*` de `<html>` y `<body>`.
 
-## Tokens (src/editor/styles.css → clases Tailwind)
-| Uso | Token / clase |
+## Tokens semánticos vigentes
+
+Foundation contiene los temas; bridge adapta densidad, marca y aliases Jav. Consume tokens del componente y evita hex o sobrescrituras locales. Esta tabla describe relaciones, no una paleta congelada:
+
+| Uso | Fuente/alias |
 |---|---|
-| Fondo de la app | `bg-canvas` #101014 |
-| Lienzo de diseño | `--color-stage` #2e2e35 con puntos `--color-stage-dot` #3c3c45 (se ocultan si la cuadrícula baja de 8 px). Texto sobre el lienzo: `text-muted-hi` (muted no llega a AA) |
-| Scroll | pulgar #44444f (hover #5a5a67), pista transparente: distinto del panel y del lienzo |
-| Paneles | `bg-panel` #17171c · elevado/hover/activo `bg-panel-hi` #2a2a33 |
-| Campos | `bg-field` #222229 |
-| Bordes y divisores | `border-line` #2a2a32 (1 px, nunca más gruesos) |
-| Texto | `text-fg` principal · `text-muted` secundario · `text-muted-hi` secundario sobre `bg-panel-hi` |
-| Acción / selección / foco | `accent` #0362F3 (azul de marca): fondo de primario, selección, herramienta activa, bordes de selección y anillo de foco. Una acción primaria por zona |
-| Hover del primario | `accent-hi` #1A6CF5: `hover:bg-accent-hi` en botones `bg-accent` (nunca `hover:brightness-110` ni `hover:bg-accent/90`) |
-| Texto/icono de selección o enlace | `accent-soft` #6AA3FF: texto pequeño seleccionado, chips de id, enlaces, `Check` de la opción activa |
-| Componentes Jav | `component` #b98cff · agentes externos `agent` #ff7a45 |
-| Estados | `ok` #1fb98a · `danger` #ff5a6a |
-| Roles del chat | `role-ui` violeta #A78BFA · `role-ux` turquesa #2DD4BF · `role-critic` ámbar #F5B042 |
-| Agentes en paralelo (spec 021) | `agent-1` #A78BFA violeta (= `role-ui`) · `agent-2` #2DD4BF turquesa · `agent-3` #F472B6 rosa · `agent-4` #FBBF24 ámbar claro · `agent-5` #A3E635 lima · `agent-6` #7DD3FC celeste. Un hueco por agente de grupo (`ThreadGroup.color` 0…5); en componentes solo por `groupColorVar(color)` / `AGENT_COLOR_VARS` (`features/canvas/agentColors.ts`) en `style`, nunca hex. Texto encima: `text-canvas` |
+| Superficies | `--surface` → `--color-panel`; `--surface-muted` → `--color-panel-hi` y `--color-field` |
+| Texto | `--foreground` → `--color-fg`; `--text-muted` → `--color-muted` |
+| Divisores | `--border` → `--color-line` |
+| Control y selección | `--control-on` → `--color-accent`; `--accent` → `--color-accent-soft` |
+| Geometría | `--control-height-*`, `--radius-control/panel/surface` en bridge |
+| Lienzo y estado | Tokens Jav específicos de canvas, componentes, agentes y estados; no reasignarlos para decorar el chrome |
 
-### Texto sobre fondos de color (contraste)
-- `accent` como texto sobre panel da 3,4:1: vale para bordes, anillos y fondos, **no** para texto ni iconos pequeños. Usa `text-accent-soft` (7,1:1 sobre panel, 6,3:1 sobre `bg-accent/15`).
-- Texto blanco solo sobre `bg-accent` (5,2:1) o `bg-accent-hi` (4,7:1).
-- Sobre `bg-agent` o `bg-component` el texto es `text-canvas` (7,3:1 y 7,5:1); blanco ahí no llega a AA (2,5:1 sobre component).
-- Selección suave en listas: `bg-accent/15` (no `/18` ni otras opacidades) + `text-fg` o `text-accent-soft`.
+### Contraste y estados
 
-Nunca escribas hex sueltos en componentes: si falta un color, añade el token en `@theme` y justifícalo.
+Mide colores calculados en ambos temas y acentos, con fondo real y composición alfa. No reutilices ratios históricos de otra paleta. Texto normal requiere 4.5:1, texto grande 3:1; límites/estados visuales esenciales, 3:1 según WCAG aplicable. Foco debe ser visible y no quedar tapado; selección, error y estado no dependen solo del color. Comprueba disabled, hover, selected y focus con contenido real.
+
+Si falta un token, amplía la fuente central con una función semántica explícita. No conviertas todos los paneles en tarjetas ni todas las acciones en botones primarios.
 
 ## Marca (src/editor/public/brand)
 - Iconos "J": `icon-dark-{16,32,64,180,192,512}.png` (fondo oscuro, uso por defecto en el editor) e `icon-light-*` (para superficies o pestañas oscuras donde el oscuro no contrasta).
 - Wordmark "Jav": `wordmark-light.png` (letras blancas, sobre fondos oscuros) y `wordmark-dark.png` (letras grafito, sobre fondos claros).
 - Azul de marca ≈ #0362F3. Muéstralo siempre a 1× o 2× de un tamaño de archivo existente; no estires PNG pequeños.
 
-## Tipografía (Inter Variable)
-- Escala: **11** (mínimo absoluto: metadatos, chips) · **11.5** (mono de valores) · **12** (cuerpo de panel, controles) · **12.5–13** (mensajes, títulos de sección) · **15** (título de estado vacío). Nada por debajo de 11 px.
-- Pesos: 400 cuerpo, 500 controles/labels activos, 600 títulos de sección. No uses 700 en el chrome.
-- `tabular-nums` en números que cambian (zoom, medidas, contadores). `font-mono` solo para ids, hex, tokens `$var` y teclas en texto corrido.
-- Tecla dentro de una frase: `<kbd className="rounded border border-line px-1 font-mono text-[11px] text-muted-hi">F</kbd>` (AA sobre `bg-panel`/`bg-canvas`).
+## Tipografía del chrome
+
+- `--font-body`: **Google Sans Flex**, con Inter Variable y system-ui como fallback. Reutiliza la fuente distribuida y los tokens; no cambia las fuentes de nodos/documentos ni su exportación.
+- Texto de campo actual: `--text-field` 13 px. Usa la escala semántica implementada para títulos, cuerpo y metadata; no comprimas todo a 11 px para ganar espacio.
+- Pesos habituales: 400 cuerpo, 500 controles, 600 títulos. `tabular-nums` en medidas/contadores; mono solo para código, IDs, hex y teclas.
+- Verifica carga real de la fuente, truncado, zoom de texto y nombres largos. El nombre CSS no acredita que el archivo cargó ni que sea idéntico a una versión concreta de Gemini.
 
 ## Espaciado, tamaños y forma
-- Escala 4/8: 2, 4, 6, 8, 10, 12, 16, 20, 24. Padding de panel `px-3`/`px-4`; secciones `py-3.5` con `border-b border-line`.
-- Alturas: barras de panel `h-10` (pestañas) / `h-11` (sub-cabeceras); controles `h-7` (densos, inspector) u `h-8` (barras, buscador, píldoras); filas de lista ≥ 28 px.
-- Radios: `rounded-md` controles · `rounded-lg` filas/botones de icono · `rounded-xl` menús y tarjetas · `rounded-full` píldoras, chips y botón de envío · `rounded-[22px]` solo el compositor del chat.
-- Iconos lucide: 12 (en filas densas), 13–15 (botones), 16–17 (acciones principales). Mismo color que el texto que acompañan.
+
+- Usa la escala central de espaciado y CSS Modules; no acumules overrides para conservar recetas antiguas.
+- Alturas actuales de control en bridge: small 28, medium 34, large 40 px; puntero grueso eleva small/medium a 36/40 px. El área interactiva y la separación deben cumplir el criterio de tamaño de objetivo aplicable; no confundir icono con hit target.
+- Radios de control/panel/superficie: 8/12/16 px mediante tokens. No recrear el compositor de 22 px ni redondear cada fila por una receta histórica.
+- Iconos Lucide consistentes y ópticamente alineados; tamaño según contexto del control. Etiqueta accesible para acciones de solo icono.
 
 ## Primitivas (reutiliza antes de crear)
-- `ui/Popover.tsx`: menús accesibles (aria, foco, flechas, Esc en captura, `anchored`, `side`, `role`). Por defecto `role="menu"`: opciones con `role="menuitem" | "menuitemradio" | "menuitemcheckbox"`. Si el popover contiene un formulario (crear documento, renombrar), usa `role="dialog"` con `label`: el disparador lleva `aria-haspopup="dialog"`, las flechas no se interceptan y Tab recorre los campos. Nunca un `<select>` nativo en el chrome cuando hay que mostrar más que texto: usa Popover con `menuitemradio`. **Anidados** (un `SelectInput` dentro de un popover diálogo: «Peso» en «Nueva fuente», «Categoría» en «Elegir fuente»): funcionan sin nada extra. Los abiertos forman una pila (`ui/layerStack.ts`): Esc solo lo consume el más interno (`stopImmediatePropagation`) y devuelve el foco a su disparador; otra Esc cierra el de fuera. Si hay un `aria-modal` abierto fuera del popover (galería), Esc es del modal. Un menú propio dentro de un popover (el «…» de una fuente propia) que no sea `Popover` no entra en la pila: Esc cierra el popover entero.
+- `ui/Popover.tsx`: fachada Jav sobre Arc/Radix con portales, `anchored`, `side`, callbacks y roles compatibles. Menús usan `menuitem`, `menuitemradio` o `menuitemcheckbox`; formularios usan `role="dialog"` y `label`, con disparador `aria-haspopup="dialog"`. Los menús se portalan al modal activo cuando corresponde. Obtén el disparador mediante `popoverTriggerOf(element)`, que usa ID estable; no mediante siblings/parent DOM. La pila histórica `layerStack.ts` fue retirada. Verifica Escape del overlay más interno, restauración del foco y reapertura durante salida, sin añadir listeners globales paralelos.
+- `ui/EditorDialog.tsx`: fachada común para presencia, foco y Escape. Declara título/descripción, foco inicial y retorno, cancelación y política de busy. Conserva identidad del documento/objeto y borrador ante errores; cerrar no confirma una mutación.
+- `ui/arc/`: Button, Tabs, SearchField y otras primitivas reales. Usa su API local; los bloques Pro conservados son CSS adaptado a lógica Jav, no pantallas demo completas. Reutiliza `ui/fields.tsx` para borradores/confirmación del inspector y `ui/useReducedMotion.ts` para SO más preferencia Jav.
 - Opción no disponible en un menú: `aria-disabled="true"` (no `disabled`, para que siga recorriéndose con flechas y muestre su tooltip), `opacity-50 cursor-not-allowed`, `data-tip` con el motivo; activarla no hace nada.
 - `ui/Tooltip.tsx`: capa global de tooltips (`<TooltipLayer />`, montada una vez en `app/App.tsx`, portal a `body`, delegación de eventos). No envuelvas nada: basta con atributos.
   - Texto: **siempre `data-tip="…"`; nunca `title` en el chrome** (saldría el nativo duplicado). Condicional: `data-tip={motivo ?? undefined}`. Sin `data-tip`, un botón de solo icono usa su `aria-label`. La capa solo lee atributos: nunca escribe `title` ni `aria-label`. Si topa con un `title` (componente no migrado, p. ej. `AgentPresence`), no lo toca y no muestra el suyo: queda el nativo.

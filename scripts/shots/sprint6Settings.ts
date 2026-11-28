@@ -1,3 +1,4 @@
+import { clickHeaderAction, openHeaderMenu } from "./headerActions.ts";
 /**
  * Sprint 6 · QA de Ajustes generales (tema, movimiento, zoom con la rueda, paso de las flechas).
  * Estados `s6set-*` de `scripts/ui-shots.ts`. Sin efectos al importarlo: `ui-shots.ts` llama a `statesSprint6Settings(ctx)`.
@@ -48,7 +49,7 @@ const SHIFT = 8;
 const META = 4;
 
 const DIALOG = `document.querySelector('[data-jav-general-settings]')`;
-const TRIGGER = `[data-jav-settings-trigger]`;
+const TRIGGER = `[data-jav-more-trigger]`;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const fmt = (x: unknown) => JSON.stringify(x);
 
@@ -177,10 +178,7 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
   const activeDesc = (p: SetPage) => p.eval<{ label: string; inDialog: boolean }>(`(() => { const a = document.activeElement; return { label: (a?.getAttribute?.("aria-label") || a?.id || a?.textContent?.trim() || a?.tagName || "").slice(0, 30), inDialog: !!a?.closest?.("[data-jav-general-settings]") }; })()`);
   const focusIsTrigger = (p: SetPage) => p.eval<boolean>(`document.activeElement === document.querySelector(${fmt(TRIGGER)})`);
   async function openFromGear(p: SetPage) {
-    expect("s6set", await p.click(TRIGGER), "no hay engranaje de Ajustes");
-    await p.wait(250);
-    const ok = await p.eval<boolean>(`(() => { const o = [...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent.trim().startsWith("Ajustes generales")); o?.dispatchEvent(${CLICK}); return !!o; })()`);
-    if (!ok) throw new Error("el menú del engranaje no tiene «Ajustes generales…»");
+    await clickHeaderAction(p, "Ajustes", "Ajustes generales");
     await until(p, DIALOG, 3000, "el diálogo de Ajustes generales");
     await p.wait(350);
   }
@@ -253,7 +251,8 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         expect(N, first.inDialog && first.label === "Cerrar", `foco inicial: ${fmt(first)}`);
         // Tab hacia delante: nunca sale del diálogo y da la vuelta.
         const fwd: string[] = [];
-        for (let i = 0; i < 12; i++) {
+        const stops = await p.eval<number>(`[...${DIALOG}.querySelectorAll('button,input,select,textarea,a[href],[tabindex="0"]')].filter(e=>e.tabIndex>=0&&!e.matches(':disabled')&&e.getClientRects().length>0).length`);
+        for (let i = 0; i < Math.min(80, stops + 2); i++) {
           await press(p, "Tab");
           const a = await activeDesc(p);
           fwd.push(a.label);
@@ -282,12 +281,12 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 6, y: 6, button: "left", clickCount: 1 });
         await p.wait(300);
         expect(N, !(await dialogOpen(p)), "clic fuera (ratón real) no cerró el diálogo");
-        // Con ratón real, el mousedown que sigue al pointerdown cae sobre lo que hay debajo y se lleva el foco (esperado, como en cualquier
-        // modal); la restauración se comprueba con el pointerdown solo, que es lo que dispara el cierre.
+        // Arc/Radix resuelve el gesto exterior completo, también para puntero táctil. Repetimos el clic real y comprobamos el retorno.
         await openFromGear(p);
-        await p.eval(`(() => { const o = ${DIALOG}.parentElement; o.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); return true; })()`);
+        await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x: 6, y: 6, button: "left", clickCount: 1 });
+        await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 6, y: 6, button: "left", clickCount: 1 });
         await p.wait(300);
-        expect(N, !(await dialogOpen(p)), "pointerdown fuera no cerró el diálogo");
+        expect(N, !(await dialogOpen(p)), "el segundo clic exterior no cerró el diálogo");
         expect(N, await focusIsTrigger(p), "tras cerrar por clic fuera el foco no volvió al engranaje");
         // Clic dentro del diálogo no cierra.
         await openFromGear(p);
@@ -323,9 +322,10 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         const tokens = await p.eval<Record<string, string>>(`(() => { const cs = getComputedStyle(document.body); const o = {}; for (const k of ["canvas","stage","panel","panel-hi","field","line","fg","muted","muted-hi","accent","accent-soft","danger","ok"]) o[k] = cs.getPropertyValue("--color-" + k).trim(); return o; })()`);
         const pairs = await p.eval<Record<string, number>>(`(() => {
           const cs = getComputedStyle(document.body); const v = (k) => cs.getPropertyValue("--color-" + k).trim();
-          const hex = (h) => { h = h.replace("#", ""); if (h.length === 3) h = h.split("").map((c) => c + c).join(""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)); };
+          const canvas = document.createElement("canvas"); canvas.width = canvas.height = 1; const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          const rgb = (color) => { if (!CSS.supports("color", color)) throw new Error("Token de color inválido"); ctx.clearRect(0,0,1,1); ctx.fillStyle = color; ctx.fillRect(0,0,1,1); return [...ctx.getImageData(0,0,1,1).data].slice(0,3); };
           const lum = (c) => { const k = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2]; };
-          const r = (a, b) => { const x = lum(hex(v(a))), y = lum(hex(v(b))); return Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100; };
+          const r = (a, b) => { const x = lum(rgb(v(a))), y = lum(rgb(v(b))); return Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100; };
           return { "fg/panel": r("fg", "panel"), "muted/panel": r("muted", "panel"), "muted/field": r("muted", "field"), "muted/canvas": r("muted", "canvas"), "muted-hi/panel-hi": r("muted-hi", "panel-hi"), "accent-soft/panel": r("accent-soft", "panel"), "danger/panel": r("danger", "panel"), "fg/stage": r("fg", "stage") };
         })()`);
         notes[N] = `tokens ${fmt(tokens)} · pares ${fmt(pairs)}`;
@@ -347,11 +347,12 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         const lightMain = await lightAudit(p, "document.body");
         expect(N, lightMain.checked >= 15, `textos auditados en el chrome: ${lightMain.checked}`);
         expect(N, newLow(lightMain, darkMain).length === 0, `chrome claro: contraste < 4,5 (nuevo frente al oscuro): ${fmt(newLow(lightMain, darkMain))}`);
-        await p.click(TRIGGER);
+        await openHeaderMenu(p, "Ajustes");
         await p.wait(300);
         const menu = await lightAudit(p, `document.querySelector('[role="menu"][aria-label="Ajustes"]') ?? document.querySelector('[role="menu"]')`);
         expect(N, !menu.missing && menu.low.length === 0, `menú claro: ${fmt(menu)}`);
         await shotAs(p, `${N}-menu`);
+        await press(p, "Esc");
         await press(p, "Esc");
         await p.wait(250);
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
@@ -463,7 +464,7 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
           await p.reload();
           notes[N + "-probe"] = await p.eval<string>(`(() => (window.__blocked ? "script aplicado, " : "script NO aplicado, ") + (() => { try { localStorage.length; return "accesible"; } catch (e) { return "lanza " + e.name; } })())()`);
           await until(p, `document.querySelector("header")`, 10_000, "el editor con localStorage bloqueado").catch(() => undefined);
-          const alive = await p.eval<boolean>(`!!document.querySelector("header") && !!document.querySelector('[data-jav-settings-trigger]')`);
+          const alive = await p.eval<boolean>(`!!document.querySelector("header") && !!document.querySelector('[data-jav-more-trigger]')`);
           expect(N, alive, "el editor no arrancó con localStorage bloqueado");
           if (alive) {
             await openFromGear(p);
@@ -496,25 +497,32 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
         const secs = (s: string) => s.split(",").map((x) => parseFloat(x) * (x.trim().endsWith("ms") ? 0.001 : 1));
         const still = (s: string) => secs(s).every((x) => x <= 0.00002);
         const results: Record<string, unknown> = {};
+        const traceOpen = async () => {
+          await p.eval(`(() => { const frames=[]; window.__javSettingsFrames=frames; const start=performance.now(); const sample=()=>{const e=document.querySelector('[data-jav-general-settings]');if(e){const s=getComputedStyle(e);frames.push({opacity:Number(s.opacity),transform:s.transform});}if(performance.now()-start<1600)requestAnimationFrame(sample);};requestAnimationFrame(sample);})()`);
+          await openFromGear(p);
+          await p.wait(250);
+          return p.eval<{ opacity: number; transform: string }[]>("window.__javSettingsFrames");
+        };
         // Caso A: sistema sin reducir, «Según el sistema»: el diálogo SÍ anima.
         await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
         await p.wait(150);
-        await openFromGear(p);
+        const fullFrames = await traceOpen();
         const A = await probe();
-        results.A = A;
+        results.A = { ...A, frames: fullFrames };
         expect(N, A.motion === "full", `A: data-jav-motion ${A.motion}`);
-        expect(N, A.anim !== "none" && secs(A.animDur).some((x) => x > 0.05), `A: el diálogo no anima con animaciones completas: ${fmt(A)}`);
+        expect(N, fullFrames.length > 1 && fullFrames.some(frame => frame.opacity < 0.99 || !["none", "matrix(1, 0, 0, 1, 0, 0)"].includes(frame.transform)) && fullFrames.at(-1)!.opacity > 0.99, `A: no se observó entrada y estado final del diálogo: ${fmt(fullFrames)}`);
         expect(N, secs(A.trans).some((x) => x >= 0.1), `A: el engranaje no tiene transición: ${A.trans}`);
         // Caso B: «Siempre» con el sistema sin reducir.
         await setSegment(p, "motion", "Siempre");
         const note = await p.eval<string>(`document.querySelector('[data-jav-setting="motion"]').parentElement.querySelector("p").textContent.trim()`);
         expect(N, /reducidas en paneles/.test(note), `B: nota del movimiento: ${note}`);
         await closeDialog(p);
-        await openFromGear(p);
+        const reducedFrames = await traceOpen();
         const B = await probe();
-        results.B = B;
+        results.B = { ...B, frames: reducedFrames };
         expect(N, B.motion === "reduce", `B: data-jav-motion ${B.motion}`);
         expect(N, B.anim === "none" || still(B.animDur), `B: el diálogo anima con «Siempre»: ${fmt(B)}`);
+        expect(N, reducedFrames.length > 1 && reducedFrames.every(frame => ["none", "matrix(1, 0, 0, 1, 0, 0)"].includes(frame.transform)), `B: se observó movimiento espacial con «Siempre»: ${fmt(reducedFrames)}`);
         expect(N, still(B.trans), `B: el engranaje transiciona con «Siempre»: ${B.trans}`);
         const keyframes = await p.eval<string>(`(() => { const e = document.createElement("div"); e.className = "jav-flash"; document.body.appendChild(e); const n = getComputedStyle(e).animationName; e.remove(); return n; })()`);
         expect(N, keyframes === "none", `B: .jav-flash sigue animado: ${keyframes}`);

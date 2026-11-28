@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
@@ -35,28 +35,42 @@ export function usePanelWidth(key: string, initial: number, min: number, max: nu
  */
 export function ResizeHandle({ panel, edge, label }: { panel: ReturnType<typeof usePanelWidth>; edge: "left" | "right"; label: string }) {
   const [dragging, setDragging] = useState(false);
+  const stopDrag = useRef<((updateState?: boolean) => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(false), []);
   const sign = edge === "right" ? 1 : -1;
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || stopDrag.current) return;
     e.preventDefault();
     const startX = e.clientX;
     const startW = panel.width;
     const el = e.currentTarget;
-    el.setPointerCapture(e.pointerId);
+    const pointerId = e.pointerId;
+    el.setPointerCapture(pointerId);
     setDragging(true);
+    const previousCursor = document.body.style.cursor;
+    const previousPriority = document.body.style.getPropertyPriority("cursor");
     document.body.style.cursor = "col-resize";
-    const move = (ev: PointerEvent) => panel.setWidth(startW + (ev.clientX - startX) * sign);
-    const up = () => {
-      setDragging(false);
-      document.body.style.cursor = "";
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) panel.setWidth(startW + (ev.clientX - startX) * sign);
+    };
+    const finish = (updateState = true) => {
+      stopDrag.current = null;
+      if (updateState) setDragging(false);
+      // Otro gesto puede haber cambiado el cursor: solo restauramos el que este separador tomó prestado.
+      if (document.body.style.cursor === "col-resize") document.body.style.setProperty("cursor", previousCursor, previousPriority);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
+      el.removeEventListener("lostpointercapture", up);
+      if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
     };
+    const up = (ev: PointerEvent) => { if (ev.pointerId === pointerId) finish(); };
+    stopDrag.current = finish;
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
+    el.addEventListener("lostpointercapture", up);
   };
 
   return (
