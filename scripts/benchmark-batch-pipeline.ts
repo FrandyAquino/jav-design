@@ -23,13 +23,14 @@ import type { JavDocument } from '../src/core/model/types.ts';
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : process.argv[i + 1]; };
 const runs = Number(arg('runs') ?? 9);
 
-/** Mediana en ms de `runs` ejecuciones tras dos de calentamiento. */
-function time(fn: () => unknown): number {
-  for (let i = 0; i < 2; i++) fn();
+/** Mediana en ms de `runs` ejecuciones tras dos de calentamiento; `setup` prepara cada una fuera del tiempo. */
+function time<T>(fn: (input: T) => unknown, setup: () => T = () => undefined as T): number {
+  for (let i = 0; i < 2; i++) fn(setup());
   const samples: number[] = [];
   for (let i = 0; i < runs; i++) {
+    const input = setup();
     const t0 = performance.now();
-    fn();
+    fn(input);
     samples.push(performance.now() - t0);
   }
   return Math.round(median(samples) * 100) / 100;
@@ -66,7 +67,9 @@ for (const c of cases) {
     applyOps: time(() => applyOps(before, ops)),
     cloneDocumentData: time(() => cloneDocumentData(before)),
     noOpCompare: time(() => isDeepStrictEqual(before, { ...after, meta: { ...after.meta, updatedAt: before.meta.updatedAt } })),
-    createDocumentDelta: time(() => createDocumentDelta(before, after)),
+    // Un `after` nuevo en cada medida: el servidor nunca repite la pareja (y la segunda llamada sale de la memo).
+    createDocumentDelta: time((next: JavDocument) => createDocumentDelta(before, next), () => applyOps(before, ops).doc),
+    createDocumentDeltaRepeat: time(() => createDocumentDelta(before, after)),
     applyDocumentDelta: time(() => applyDocumentDelta(before, delta)),
     stringifyIndented: time(() => JSON.stringify(after, null, 2)),
     stringifyCompact: time(() => JSON.stringify(after)),
@@ -80,7 +83,7 @@ for (const c of cases) {
     name: c.name, nodes: c.nodes, megabytesIndented: Math.round(indented.length / 1e4) / 100,
     deltaBytes: JSON.stringify(delta).length, stages, serverPerBatch,
     /** Con un encargo de agente abierto, `recordCommit` calcula un segundo delta (`revert.ts`). */
-    serverPerBatchWithCheckpoint: Math.round((serverPerBatch + stages.createDocumentDelta) * 100) / 100,
+    serverPerBatchWithCheckpoint: Math.round((serverPerBatch + stages.createDocumentDeltaRepeat) * 100) / 100,
     saveBlocking: Math.round((stages.stringifyIndented + stages.sha256) * 100) / 100,
   };
   rows.push(row);

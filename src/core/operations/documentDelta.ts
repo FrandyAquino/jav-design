@@ -51,17 +51,86 @@ function diff(a: unknown, b: unknown, path: string[], changes: ValueChange[]) {
   }
 }
 
+/** Nodos por id en orden de recorrido. Un documento confirmado es inmutable: se indexa una vez por objeto. */
+const nodeMaps = new WeakMap<JavDocument, Map<string, JavNode>>();
+function nodeMap(doc: JavDocument): Map<string, JavNode> {
+  let out = nodeMaps.get(doc);
+  if (out) return out;
+  const map = new Map<string, JavNode>();
+  const visit = (node: JavNode) => {
+    if (map.has(node.id)) throw new Error("id de nodo duplicado");
+    map.set(node.id, node);
+    node.children?.forEach(visit);
+  };
+  for (const page of doc.pages) page.children.forEach(visit);
+  nodeMaps.set(doc, (out = map));
+  return out;
+}
+
+const recordOf = (node: JavNode): RecordValue => {
+  const { children, ...props } = node;
+  return { ...props, ...(children ? { children: children.map((c) => c.id) } : {}) };
+};
+
+/**
+ * Igualdad estricta y barata de dos nodos (hijos por id). Solo afirma «igual» cuando `diff` tampoco vería cambios;
+ * ante cualquier duda dice «distinto» y el nodo pasa por `diff`, que decide. Así la salida no cambia.
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
+    return true;
+  }
+  if (!object(a) || !object(b) || Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key])) return false;
+  return true;
+}
+function sameNode(a: JavNode, b: JavNode): boolean {
+  const ra = a as unknown as RecordValue;
+  const rb = b as unknown as RecordValue;
+  const keys = Object.keys(ra);
+  if (keys.length !== Object.keys(rb).length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(rb, key)) return false;
+    if (key === "children") {
+      const ca = a.children!;
+      const cb = b.children;
+      if (!cb || ca.length !== cb.length) return false;
+      for (let i = 0; i < ca.length; i++) if (ca[i]!.id !== cb[i]!.id) return false;
+    } else if (!sameValue(ra[key], rb[key])) return false;
+  }
+  return true;
+}
+
+/** El servidor pide el mismo delta para publicar y para el punto de control de un encargo: se calcula una vez. */
+const lastDelta = new WeakMap<JavDocument, { after: JavDocument; delta: DocumentDelta }>();
+
+/**
+ * Delta autoritativo entre dos documentos. Compara todos los nodos (no se fía de qué dice haber cambiado un lote),
+ * pero solo construye registros y recorre en profundidad los que difieren (plan de rendimiento 2026-11-28 · C4).
+ * Quien lo reciba no debe mutarlo: puede ser el mismo objeto para dos llamadas con la misma pareja.
+ */
 export function createDocumentDelta(before: JavDocument, after: JavDocument): DocumentDelta {
-  const prev = index(before);
-  const next = index(after);
+  const memo = lastDelta.get(before);
+  if (memo?.after === after) return memo.delta;
+  const prev = nodeMap(before);
+  const next = nodeMap(after);
   const delta: DocumentDelta = { root: [], nodes: [], removed: [] };
-  diff(prev.root, next.root, [], delta.root);
-  for (const [id, node] of next.nodes) {
+  const rootOf = (doc: JavDocument) => ({ ...doc, pages: doc.pages.map((p) => ({ ...p, children: p.children.map((n) => n.id) })) });
+  diff(rootOf(before), rootOf(after), [], delta.root);
+  for (const [id, node] of next) {
+    const old = prev.get(id);
+    if (old && (old === node || sameNode(old, node))) continue;
     const changes: ValueChange[] = [];
-    diff(prev.nodes.get(id), node, [], changes);
+    diff(old ? recordOf(old) : undefined, recordOf(node), [], changes);
     if (changes.length) delta.nodes.push({ id, changes });
   }
-  for (const id of prev.nodes.keys()) if (!next.nodes.has(id)) delta.removed.push(id);
+  for (const id of prev.keys()) if (!next.has(id)) delta.removed.push(id);
+  lastDelta.set(before, { after, delta });
   return delta;
 }
 
