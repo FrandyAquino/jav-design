@@ -70,7 +70,9 @@ for (const c of cases) {
     // Un `after` nuevo en cada medida: el servidor nunca repite la pareja (y la segunda llamada sale de la memo).
     createDocumentDelta: time((next: JavDocument) => createDocumentDelta(before, next), () => applyOps(before, ops).doc),
     createDocumentDeltaRepeat: time(() => createDocumentDelta(before, after)),
-    applyDocumentDelta: time(() => applyDocumentDelta(before, delta)),
+    // Cliente: primer delta sobre un documento recién abierto (indexa) y deltas siguientes (índice derivado).
+    applyDocumentDelta: time((base: JavDocument) => applyDocumentDelta(base, delta), () => structuredClone(before)),
+    applyDocumentDeltaChained: time(() => applyDocumentDelta(before, delta)),
     stringifyIndented: time(() => JSON.stringify(after, null, 2)),
     stringifyCompact: time(() => JSON.stringify(after)),
     sha256: time(() => createHash('sha256').update(indented).digest('hex')),

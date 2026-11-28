@@ -1,4 +1,4 @@
-# Fase 3 · Resultados parciales · 2026-11-28
+# Fase 3 · Resultados · 2026-11-28
 
 Plan: [`2026-11-28-performance-plan.md`](2026-11-28-performance-plan.md). Mismo método que la línea base
 (M5, Chrome 158 headless, producción). Máquina con otras sesiones activas: diferencias < 10 % son ruido.
@@ -38,19 +38,34 @@ Plan: [`2026-11-28-performance-plan.md`](2026-11-28-performance-plan.md). Mismo 
 | Documento real B, página pesada: hilo principal por commit | 55,6–63,0 ms | 49–53 ms (incluye el trabajo diferido) |
 | Fixture «pages»: lotes de color con frames > 33 ms | 19/20 | 0/20 |
 
-## Pendiente de esta fase
+### Editor: `applyDocumentDelta` incremental
 
-- `applyDocumentDelta` en el cliente sigue siendo O(documento) (9–12 ms a 13–15k nodos, en el frame del
-  commit). Hacerlo incremental exige índice y padres derivados por documento y reproducir de forma incremental
-  la validación del grafo (duplicados, ciclos, alcanzabilidad). Riesgo medio; necesita su propia prueba
-  diferencial.
+- Índice `id → nodo` y `id → lista que lo contiene` por documento (`WeakMap`), derivado del anterior al aplicar
+  cada delta: el siguiente delta no vuelve a recorrer el documento.
+- Solo se comprueba y reconstruye lo afectado: listas de hijos que cambian, nodos nuevos o con registro nuevo,
+  borrados y sus antepasados. Mismas reglas que el recorrido completo: cada nodo vivo en exactamente una lista, un
+  borrado tiene que salir de una lista que cambia, sin ciclos, ids y tipos válidos, raíz válida.
+- `applyDocumentDeltaFull` (el algoritmo anterior) queda como respaldo para ids de página repetidos y como
+  referencia de las pruebas: 150 deltas válidos encadenados (resultado, igualdad con el servidor e identidad
+  conservada idénticos) y 400 deltas corrompidos al azar (borrados sueltos, listas duplicadas, ciclos, nodos
+  huérfanos, listas vaciadas) que ambas versiones aceptan o rechazan igual, con > 40 de cada tipo.
+
+| Medida | Antes | Después |
+|---|---|---|
+| `applyDocumentDelta` encadenado, 15k (Node) | 11,5 ms | 2,0 ms |
+| `applyDocumentDelta` encadenado, 50k (Node) | 44,1 ms | 8,2 ms |
+| Documento real B, página pesada: lotes con frames > 33 ms (texto · color) | 20/20 · 20/20 | 0/20 · 0/20 |
+| Documento real B, página pesada: CPU del renderer por lote (incluye lo diferido) | 63,0 · 55,6 ms | 41,8 · 36,2 ms |
+
+## Pendiente
+
+- El índice derivado copia dos `Map` por delta (≈1,5 ms a 15k): un índice persistente lo haría O(cambios).
 - `isDeepStrictEqual` de no-op en `rpc.ts` (6 ms a 15k): se mantiene; cambiarlo afecta al contrato de no-op.
 - `applyOps` (15 ms a 15k) es la fase 4.
-- Presupuesto «commit ≤ 16 ms en cliente» aún sin cumplir.
 
 ## Verificación
 
-`npm run typecheck` en verde; `npm test` 4.338/4.349 (las dos pruebas nuevas pasan; los mismos 11 fallos
+`npm run typecheck` en verde; `npm test` 4.340/4.351 (las pruebas nuevas pasan; los mismos 11 fallos
 previos de Chrome real). `ui-shots`: `design`, `design-empty-selection`, `frame-labels`, `s14-overview`,
 `scroll-perf`, `s12-comments-pan`, `fx-capture-probe`, `inspector-fills`, `inspector-effects` sin errores de
 JavaScript ni comprobaciones fallidas.
