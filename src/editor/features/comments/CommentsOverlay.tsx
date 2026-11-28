@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageSquare } from "lucide-react";
 import { commentIsOrphaned, commentPage } from "../../../core/model/comments.ts";
-import { materialize } from "../../lib/canvasMount.ts";
+import { materialize, measuredRootBox, type WorldBox } from "../../lib/canvasMount.ts";
 import { linearOfTransform, nodeEl, worldEl } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
 import { useResponsive } from "../../state/responsive.ts";
@@ -33,7 +33,16 @@ export function CommentsOverlay({ onOpen }: { onOpen: () => void }) {
     void (async () => {
       let release: (() => void) | undefined;
       try {
-        const ids = comments.flatMap(comment => comment.anchor.kind === "node" ? [comment.anchor.nodeId] : []);
+        // Un ancla en una raíz que el culling desmontó con caja medida vigente no la remonta en cada lote.
+        const roots = new Map((doc.pages.find(page => page.id === pageId)?.children ?? []).map(node => [node.id, node]));
+        const known = new Map<string, WorldBox>();
+        for (const comment of comments) {
+          if (comment.anchor.kind !== "node") continue;
+          const root = roots.get(comment.anchor.nodeId);
+          const box = root && !nodeEl(root.id) ? measuredRootBox(root) : null;
+          if (box) known.set(root!.id, box);
+        }
+        const ids = comments.flatMap(comment => comment.anchor.kind === "node" && !known.has(comment.anchor.nodeId) ? [comment.anchor.nodeId] : []);
         if (ids.length) release = await materialize({ ids }, controller.signal);
         controller.signal.throwIfAborted();
         const world = worldEl();
@@ -45,7 +54,10 @@ export function CommentsOverlay({ onOpen }: { onOpen: () => void }) {
         for (const comment of comments) {
           const anchor = comment.anchor;
           if (anchor.kind === "point") next.push({ id: comment.id, x: anchor.x, y: anchor.y, label: comment.messages[0]!.body });
-          else {
+          else if (known.has(anchor.nodeId)) {
+            const box = known.get(anchor.nodeId)!;
+            next.push({ id: comment.id, x: box.x + box.w, y: box.y, label: comment.messages[0]!.body });
+          } else {
             const rect = nodeEl(anchor.nodeId)?.getBoundingClientRect();
             if (rect) next.push({ id: comment.id, x: (rect.right - origin.left) / zoom, y: (rect.top - origin.top) / zoom, label: comment.messages[0]!.body });
           }

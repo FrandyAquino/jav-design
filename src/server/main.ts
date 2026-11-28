@@ -13,6 +13,7 @@ import { editorAgentContext } from "./collaboration/context.ts";
 import { createBranchesRpc, BranchStore, defaultBranchesDir } from "./api/branchesRpc.ts";
 import { createPluginsRpc } from "./api/pluginsRpc.ts";
 import { createCodeRuntime } from "./code/runtime.ts";
+import { shellPathMessage } from "./desktopIpc.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { MAX_WS_MESSAGE_BYTES } from "../core/editorProtocol.ts";
 import { randomInt } from "node:crypto";
@@ -79,6 +80,9 @@ const assetSettings = await createLiveAssetSettings({
   javPorts: new Set(CONFIGURED_PORTS),
 });
 scrubSecretEnv(process.env);
+// Escritorio (fase 5): Node ya leyó la caché de compilación al arrancar; ningún hijo (agentes, Chrome, plugins) la hereda.
+// Nunca una caché de compilación heredada: su bytecode correría aquí sin firma (revisión de seguridad, fase 5).
+delete process.env.NODE_COMPILE_CACHE;
 
 // Sprint 7 · sesión IDE: la extensión fija una carpeta privada y duradera por documento para el historial (fuera de
 // su carpeta temporal) y el `.jav` de la sesión es una copia del archivo del usuario. Sin `JAV_IDE_DOC`, nada cambia.
@@ -385,9 +389,17 @@ async function shutdown(reason: string) {
     }
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown(signal));
+let shellPathReceived = false;
 if (process.send) {
   process.on("message", (message: unknown) => {
     if (message && typeof message === "object" && "type" in message && message.type === "jav:shutdown") void shutdown("jav:shutdown");
+    // Escritorio (fase 5): el PATH de la shell de login llega después de arrancar; solo lo usan los agentes.
+    // Una sola vez: después ya pudo lanzarse un agente con este PATH y no se cambia por debajo.
+    const path = shellPathReceived ? null : shellPathMessage(message);
+    if (path !== null) {
+      shellPathReceived = true;
+      process.env.PATH = path;
+    }
   });
   process.on("disconnect", () => void shutdown("disconnect"));
 }

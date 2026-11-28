@@ -163,7 +163,7 @@ export async function startDesktopSession(opts: SessionOptions, requestedExecuta
       await page.send('Page.navigate',{url:`${origin}/?view=editor${process.platform === "darwin" ? "&desktop=mac" : ""}`});
       return until(()=>page.evaluate<number|null>(`(()=>{const world=document.querySelector('[data-jav-world]');return world&&world.children.length>0&&document.querySelector('[role="treeitem"]')?performance.now():null;})()`),180000,25);
     };
-    return {runtime,port,docsDir:dirs.documents,page,rpc,open,close};
+    return {runtime,port,debugPort,docsDir:dirs.documents,page,rpc,open,close};
   } catch(error) {
     await close();
     throw new Error(`desktop benchmark: ${error instanceof Error?error.message:String(error)}\n${output}`,{cause:error});

@@ -32,8 +32,14 @@ export function isLight(color: string): boolean | null {
  * Hex #RRGGBB de un color CSS opaco, o null: degradados, inválidos y colores con transparencia
  * (`transparent`, `rgba(…, .5)`), que un hex de 6 cifras convertiría en sólidos.
  */
+const hexes = new Map<string, string | null>();
 export function toHex(color: string): string | null {
+  // Pintar en el canvas cuesta un `getImageData`; un color CSS siempre da el mismo hex.
+  const cached = hexes.get(color);
+  if (cached !== undefined) return cached;
   const rgba = cssRgba(color);
-  if (!rgba || rgba[3] < 255) return null;
-  return `#${rgba.slice(0, 3).map((c) => c.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+  const hex = !rgba || rgba[3] < 255 ? null : `#${rgba.slice(0, 3).map((c) => c.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+  if (hexes.size >= 4096) hexes.clear();
+  hexes.set(color, hex);
+  return hex;
 }

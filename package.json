@@ -20,7 +20,7 @@
     "extension:smoke": "tsx scripts/smoke-extension.ts",
     "models:bg": "tsx scripts/fetch-bg-model.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test \"tests/**/*.test.ts\"",
+    "test": "tsx --test --import ./tests/helpers/freezeSharedRoots.ts \"tests/**/*.test.ts\"",
     "desktop": "vite build && tsx scripts/build-desktop.ts && electron .",
     "desktop:build": "vite build && tsx scripts/build-desktop.ts && tsx scripts/package-desktop.ts",
     "desktop:smoke": "tsx scripts/smoke-desktop-packaged.ts",

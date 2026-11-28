@@ -35,6 +35,7 @@ import { checkVariantSets, setOfVariant } from "../model/componentVariants.ts";
 import { checkComponentProps } from "../model/componentProps.ts";
 import { interactiveComponentIds } from "../model/interactiveStates.ts";
 import { applySetInstance } from "./instanceOps.ts";
+import { batchFeatures, changedSourcePages, cowDocument, onOwnedRoots, touchedPages } from "./cowDocument.ts";
 
 /**
  * Operaciones de diseño. Un id que empieza por `@` apunta a un alias creado
@@ -121,11 +122,14 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
         throw new JavOpError(index, "La capa cambió mientras editabas código. Conserva el borrador y vuelve a abrirlo.");
     }
   });
-  const doc = cloneDocumentData(source);
+  // Fase 4: un lote acotado comparte las raíces que no toca (copia en escritura); el resto, clon completo.
+  const cow = cowDocument(source, ops);
+  const doc = cow ? cow.doc : cloneDocumentData(source);
+  const shared = cow ? cow.shared : null;
   const start = opts.page === undefined ? doc.pages[0] : resolvePage(doc, opts.page);
   if (!start) throw new JavValidationError(pageNotFoundMessage(opts.page));
   const ctx: Ctx = {
-    taken: collectIds(doc),
+    taken: cow ? cow.taken : collectIds(doc),
     bindings: {},
     changed: new Set(),
     marked: new Map(),
@@ -162,12 +166,14 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     throw new JavOpError(at, componentCycleMessage(cycle));
   }
   // Igual que las `ref`: el `theme` de lo tocado se valida contra los ejes del documento al final.
-  checkThemes(doc, ctx);
-  const dataError = dataDocumentProblem(doc);
+  checkThemes(touchedPages(doc, shared), doc, ctx);
+  // Validadores que sin su característica siempre dan `null`: un censo por raíz evita recorrer el documento.
+  const features = batchFeatures(doc, shared);
+  const dataError = features.has("data") ? dataDocumentProblem(doc) : null;
   if (dataError) throw new JavOpError(ctx.opIndex, dataError);
-  const connectionError = checkCodeConnect(doc);
+  const connectionError = features.has("codeConnect") ? checkCodeConnect(doc) : null;
   if (connectionError) throw new JavOpError(ctx.opIndex, connectionError);
-  checkOverrideTypes(doc, ctx);
+  checkOverrideTypes(touchedPages(doc, shared), doc, ctx);
   warnIcons(doc, ctx);
   // Slots (spec 030 · D2): lo tocado da error con su op; lo que el lote causa sin tocarlo, aviso.
   const slots = checkSlots(doc, ctx.marked);
@@ -179,30 +185,30 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     if (result.errors.length) throw new JavOpError(result.errors[0].opIndex, result.errors[0].message);
     ctx.warnings.push(...result.warnings);
   }
-  warnRemovedStates(source, doc, ctx);
+  warnRemovedStates(changedSourcePages(source, doc, shared), touchedPages(doc, shared), ctx);
   // Librerías compartidas (spec 032 · D4): las copias de una librería son de solo lectura.
   const lock = libraryLockProblem(source, doc, ctx.marked, ctx.entries);
   if (lock) throw new JavOpError(lock.opIndex, lock.message);
   // Vectores (spec 020 · D5): forma canónica antes de los grupos, que miden su caja con width/height.
   try {
-    normalizeVectors(doc, ctx.changed, ctx.warnings);
+    onOwnedRoots(doc, shared, (view) => normalizeVectors(view, ctx.changed, ctx.warnings));
   } catch (err) {
     if (err instanceof VectorNormalizeError) throw new JavOpError(ctx.marked.get(err.nodeId) ?? ctx.opIndex, err.message);
     throw err;
   }
   // Máscaras (spec 023 · D8): solo el primer hijo de un grupo; fuera de ahí y en overrides se quitan.
-  normalizeMasks(doc, ctx.changed, ctx.warnings);
+  onOwnedRoots(doc, shared, (view) => normalizeMasks(view, ctx.changed, ctx.warnings));
   // Grupos (spec 016 · D1): su caja es la unión de sus hijos; se recalcula y los vacíos se borran.
-  normalizeGroups(doc, ctx.changed, ctx.warnings);
+  onOwnedRoots(doc, shared, (view) => normalizeGroups(view, ctx.changed, ctx.warnings));
   detachLostComments(doc);
 
-  const responsiveError = responsiveProblem(doc);
+  const responsiveError = features.has("responsive") ? responsiveProblem(doc) : null;
   if (responsiveError) throw new JavOpError(ctx.opIndex, responsiveError);
-  const motionError = motionProblem(doc, source);
+  const motionError = features.has("motion") ? motionProblem(doc, source) : null;
   if (motionError) throw new JavOpError(ctx.opIndex, motionError);
-  const codeError = codeLayerProblem(doc);
+  const codeError = features.has("code") ? codeLayerProblem(doc) : null;
   if (codeError) throw new JavOpError(ctx.opIndex, codeError);
-  const prototypeProblem = prototypeBatchProblem(source, doc);
+  const prototypeProblem = features.has("prototype") ? prototypeBatchProblem(source, doc) : null;
   if (prototypeProblem) throw new JavOpError(ctx.opIndex, prototypeProblem);
   doc.meta.updatedAt = new Date().toISOString();
   return { doc, bindings: ctx.bindings, changed: [...ctx.changed], warnings: ctx.warnings, entries: ctx.entries, pages: ctx.pages };
@@ -234,14 +240,14 @@ function mark(ctx: Ctx, id: string) {
 }
 
 /** Un insert puede marcar 2000 nodos: no buscar dos veces el documento entero por cada uno. */
-function warnRemovedStates(source: JavDocument, doc: JavDocument, ctx: Ctx) {
+function warnRemovedStates(sourcePages: JavPage[], docPages: JavPage[], ctx: Ctx) {
   const previous = new Map<string, string[]>();
-  for (const page of source.pages) walk(page.children, n => {
+  for (const page of sourcePages) walk(page.children, n => {
     if (n.variantSet?.states && ctx.marked.has(n.id)) previous.set(n.id, Object.keys(n.variantSet.states));
   });
   if (!previous.size) return;
   const current = new Map<string, JavNode>();
-  for (const page of doc.pages) walk(page.children, n => {
+  for (const page of docPages) walk(page.children, n => {
     if (previous.has(n.id)) current.set(n.id, n);
   });
   // El orden de avisos sigue siendo el de las operaciones, no el del árbol.
@@ -252,12 +258,12 @@ function warnRemovedStates(source: JavDocument, doc: JavDocument, ctx: Ctx) {
 }
 
 /** `theme` de los nodos tocados y de sus overrides: ejes y modos que existen en el documento. */
-function checkThemes(doc: JavDocument, ctx: Ctx) {
+function checkThemes(pages: JavPage[], doc: JavDocument, ctx: Ctx) {
   const check = (theme: Record<string, string> | undefined, opIndex: number) => {
     const problem = theme ? themeProblem(doc.themes, theme) : null;
     if (problem) throw new JavOpError(opIndex, `theme${problem.key ? `.${problem.key}` : ""}: ${problem.message}`);
   };
-  for (const page of doc.pages) {
+  for (const page of pages) {
     walk(page.children, (n) => {
       const opIndex = ctx.marked.get(n.id);
       if (opIndex === undefined) return;
@@ -272,9 +278,9 @@ function checkThemes(doc: JavDocument, ctx: Ctx) {
  * spec 020 · D1). El tipo sale del último segmento de la clave (ids únicos en todo el documento); un destino
  * que no existe no se comprueba. El mapa de tipos se construye solo si hace falta.
  */
-function checkOverrideTypes(doc: JavDocument, ctx: Ctx) {
+function checkOverrideTypes(pages: JavPage[], doc: JavDocument, ctx: Ctx) {
   let types: Map<string, string> | null = null;
-  for (const page of doc.pages) {
+  for (const page of pages) {
     walk(page.children, (n) => {
       const opIndex = ctx.marked.get(n.id);
       if (opIndex === undefined || n.type !== "instance" || !n.overrides) return;

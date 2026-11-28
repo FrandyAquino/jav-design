@@ -6,6 +6,8 @@ import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gunzipSync, gzip } from "node:zlib";
 import { SNAPSHOT_HASH_RE } from "../../core/model/history.ts";
+import type { JavDocument } from "../../core/model/types.ts";
+import { COMPACT_SNAPSHOT_MARK, compactSnapshotText, docText } from "./docSerializer.ts";
 import { parseHistoryIndex, type HistoryIndex } from "./historyIndex.ts";
 import { readCapped, readCappedSync } from "./regularFile.ts";
 
@@ -16,6 +18,10 @@ import { readCapped, readCappedSync } from "./regularFile.ts";
  * - `index.json`: pilas de deshacer/rehacer, versiones y avisos (`historyIndex.ts`).
  * - `snap/<sha256>.json.gz`: instantáneas completas, inmutables y direccionadas por contenido. Un paso repetido
  *   (deshacer/rehacer/versión del mismo estado) se guarda una vez; una instantánea dañada solo afecta a su paso.
+ *   La huella es siempre la del texto del `.jav` (indentado). Fase 5: las de Jav se guardan en JSON compacto con la
+ *   cabecera `COMPACT_SNAPSHOT_MARK` (≈ 1/3 del texto, 0,67× comprimidas); al leerlas se reconstruye el texto
+ *   indentado y se comprueba su huella. Las antiguas (texto indentado tal cual) y los cambios externos (bytes del
+ *   archivo tal cual, que no tienen por qué ser canónicos) se leen y se escriben como siempre.
  * - `damaged/*.jav`: copias de archivos de documento dañados que se sustituyeron por la última versión buena.
  * - `<n>.hold`: enlace duro al `.jav` que una publicación desplaza (`publish`); vive solo durante la publicación, salvo
  *   que contenga un cambio externo desplazado o se corte el proceso (al abrir se conserva como versión).
@@ -39,6 +45,25 @@ const MAX_DAMAGED = 3;
 const NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
 
 export const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+
+/**
+ * Contenido de una instantánea nueva: `raw` = texto tal cual (cambios externos: sus bytes no tienen por qué ser los
+ * canónicos y la huella es la suya); `gz` = ya comprimida en formato compacto (`DocumentSerializer`); `doc` = se
+ * comprime aquí en formato compacto (fuera del hilo principal).
+ */
+export type SnapshotSource = { raw: string } | { gz: Uint8Array } | { doc: JavDocument };
+
+/** Texto del `.jav` a partir del contenido descomprimido de una instantánea (compacta o antigua). */
+function snapshotText(buf: Buffer, max: number): string {
+  const text = buf.toString("utf8");
+  if (!text.startsWith(COMPACT_SNAPSHOT_MARK)) return text;
+  // El texto indentado nunca es más corto que el compacto: si este ya pasa el tope, ni se parsea ni se reindenta.
+  if (buf.length > max) throw new Error("instantánea demasiado grande");
+  const full = docText(JSON.parse(text.slice(COMPACT_SNAPSHOT_MARK.length)) as JavDocument);
+  // Mismo tope que una instantánea antigua (que lo daba `maxOutputLength` sobre el texto indentado).
+  if (Buffer.byteLength(full, "utf8") > max) throw new Error("instantánea demasiado grande");
+  return full;
+}
 
 /**
  * Escritura atómica y duradera: temporal único (`O_EXCL`), `FileHandle.sync()`, `rename` sobre el destino y `sync`
@@ -200,10 +225,12 @@ export class HistoryFiles {
   }
 
   /** Guarda la instantánea si falta (comprimida). Devuelve sus bytes en disco. */
-  async putSnapshot(id: string, hash: string, text: string, known: Map<string, number>): Promise<number> {
+  async putSnapshot(id: string, hash: string, source: SnapshotSource, known: Map<string, number>): Promise<number> {
     const have = known.get(hash);
     if (have !== undefined) return have;
-    const gz = await gzipAsync(Buffer.from(text, "utf8"), { level: 6 });
+    const gz = "gz" in source
+      ? source.gz
+      : await gzipAsync(Buffer.from("raw" in source ? source.raw : compactSnapshotText(source.doc), "utf8"), { level: 6 });
     await writeFileDurable(this.snapPath(id, hash), gz, 0o600);
     known.set(hash, gz.length);
     return gz.length;
@@ -214,7 +241,7 @@ export class HistoryFiles {
     const max = Math.min(maxBytes, this.maxSnapshotBytes());
     const gz = await readCapped(this.snapPath(id, hash), max);
     if (!gz) throw new Error("instantánea ausente");
-    const text = (await gunzipAsync(gz, { maxOutputLength: max })).toString("utf8");
+    const text = snapshotText(await gunzipAsync(gz, { maxOutputLength: max }), max);
     if (sha256(text) !== hash) throw new Error("instantánea alterada");
     return text;
   }
@@ -224,7 +251,7 @@ export class HistoryFiles {
     const max = this.maxSnapshotBytes();
     const gz = readCappedSync(this.snapPath(id, hash), max);
     if (!gz) throw new Error("instantánea ausente");
-    const text = gunzipSync(gz, { maxOutputLength: max }).toString("utf8");
+    const text = snapshotText(gunzipSync(gz, { maxOutputLength: max }), max);
     if (sha256(text) !== hash) throw new Error("instantánea alterada");
     return text;
   }
@@ -308,7 +335,7 @@ export class HistoryFiles {
    * el `rename` de Jav no queda apartado. Node no expone `RENAME_EXCHANGE`/`renamex_np`; ese hueco es de microsegundos
    * y es el límite residual documentado. Sin enlaces duros (otro volumen, sistema sin soporte) solo se hace (3).
    */
-  async publish(id: string, file: string, data: string, expected: FileIdentity | null, max: number): Promise<PublishOutcome> {
+  async publish(id: string, file: string, data: string | Uint8Array, expected: FileIdentity | null, max: number): Promise<PublishOutcome> {
     let tmp: string | null = await writeTemp(file, data, 0o666);
     let hold: string | null = null;
     let keepHold = false;
@@ -316,7 +343,6 @@ export class HistoryFiles {
       // Esta identidad corresponde a los bytes conocidos. Leer el nombre después del rename podría
       // observar ya otro escritor y asociar por error su firma con nuestra huella.
       const written = await lstat(tmp);
-      const sig = statSig(written);
       let held: { ino: number; size: number; mtimeMs: number } | null = null;
       if (expected) {
         const current = await lstat(file).catch(() => null);
@@ -339,6 +365,13 @@ export class HistoryFiles {
       await rename(tmp, file);
       tmp = null;
       await syncDir(dirname(file));
+      // `rename` cambia el `ctime` del inodo (macOS, Linux): con la firma de antes, el guardado siguiente lo veía
+      // como «quizá externo» y releía y resumía el archivo entero en el hilo principal. Solo se adopta la firma de
+      // después si sigue siendo nuestro inodo con el mismo tamaño y `mtime` que escribimos; si no, la de antes (y el
+      // guardado siguiente lee y compara la huella, como siempre).
+      let sig = statSig(written);
+      const after = await lstat(file).catch(() => null);
+      if (after?.isFile() && after.ino === written.ino && after.size === written.size && after.mtimeMs === written.mtimeMs) sig = statSig(after);
       let displaced: (Observed & { hold: string }) | null = null;
       if (hold && held && expected) {
         const info = await lstat(hold).catch(() => null);

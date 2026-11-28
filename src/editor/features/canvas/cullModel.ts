@@ -193,21 +193,46 @@ export function usesGeometryVariables(value: unknown, key = ""): boolean {
   return false;
 }
 
-/** Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página). */
-export function nodesById(doc: JavDocument): Map<string, JavNode> {
-  const out = new Map<string, JavNode>();
-  const walk = (nodes: readonly JavNode[]) => {
-    for (const n of nodes) {
-      out.set(n.id, n);
-      if (n.children) walk(n.children);
-    }
+/** Búsqueda por id: un `Map` o el índice incremental de `nodesById`. */
+export interface NodeLookup {
+  get(id: string): JavNode | undefined;
+}
+
+/**
+ * Ids de un subárbol en orden de recorrido. Los nodos son inmutables y un commit conserva la identidad de lo que no
+ * cambia: tras editar una capa solo se reindexa su raíz, no el documento (plan de rendimiento 2026-11-28 · C5).
+ */
+const subtrees = new WeakMap<JavNode, Map<string, JavNode>>();
+function subtreeIds(root: JavNode): Map<string, JavNode> {
+  let out = subtrees.get(root);
+  if (out) return out;
+  const map = new Map<string, JavNode>();
+  const walk = (n: JavNode) => {
+    map.set(n.id, n);
+    if (n.children) for (const c of n.children) walk(c);
   };
-  for (const p of doc.pages) walk(p.children);
+  walk(root);
+  subtrees.set(root, (out = map));
   return out;
 }
 
+/** Busca en los subárboles del último al primero: con ids repetidos gana el último, como un `Map` recorrido en orden. */
+function lookupIn<T>(maps: readonly Map<string, JavNode>[], id: string, pick: (n: JavNode, i: number) => T): T | undefined {
+  for (let i = maps.length - 1; i >= 0; i--) {
+    const n = maps[i]!.get(id);
+    if (n) return pick(n, i);
+  }
+  return undefined;
+}
+
+/** Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página). */
+export function nodesById(doc: JavDocument): NodeLookup {
+  const maps = doc.pages.flatMap((p) => p.children.map(subtreeIds));
+  return { get: (id) => lookupIn(maps, id, (n) => n) };
+}
+
 /** Componentes de los que depende el subárbol (también anidados): id → nodo actual. */
-export function componentDeps(root: JavNode, byId: ReadonlyMap<string, JavNode>): Map<string, JavNode | undefined> {
+export function componentDeps(root: JavNode, byId: NodeLookup): Map<string, JavNode | undefined> {
   const out = new Map<string, JavNode | undefined>();
   const stack: JavNode[] = [root];
   while (stack.length) {
@@ -251,19 +276,21 @@ export interface MeasureDeps {
 export interface CacheEntry {
   deps: MeasureDeps;
   bounds: PaintBounds;
+  /** Caja de layout del elemento raíz (sin efectos), la que daría `getBoundingClientRect`: imanes y minimapa. */
+  box: WorldBox | null;
   /** Familias de letra del subárbol (minúsculas): si carga una, la caja caduca. */
   families: ReadonlySet<string>;
   /** Tiene frames con scroll: su desplazamiento vive en el DOM, no se desmonta. */
   keep: boolean;
 }
 
-export function depsFor(doc: JavDocument, root: JavNode, byId: ReadonlyMap<string, JavNode>): MeasureDeps {
+export function depsFor(doc: JavDocument, root: JavNode, byId: NodeLookup): MeasureDeps {
   const components = componentDeps(root, byId);
   const geometryVars = usesGeometryVariables(root) || [...components.values()].some((c) => c && usesGeometryVariables(c));
   return { node: root, components, variables: geometryVars ? doc.variables : null, themes: geometryVars ? doc.themes : null, fonts: doc.fonts ?? null };
 }
 
-export function depsValid(prev: MeasureDeps, doc: JavDocument, root: JavNode, byId: ReadonlyMap<string, JavNode>): boolean {
+export function depsValid(prev: MeasureDeps, doc: JavDocument, root: JavNode, byId: NodeLookup): boolean {
   if (prev.node !== root || prev.fonts !== (doc.fonts ?? null)) return false;
   for (const [id, n] of prev.components) if (byId.get(id) !== n) return false;
   if (prev.variables !== null && (prev.variables !== doc.variables || prev.themes !== doc.themes)) return false;
@@ -275,6 +302,60 @@ export function fontFamilies(stack: string): string[] {
   return splitTop(stack)
     .map((f) => f.trim().replace(/^["']|["']$/g, "").toLowerCase())
     .filter(Boolean);
+}
+
+export interface GeometryInput {
+  roots: readonly JavNode[];
+  doc: JavDocument;
+  byId: NodeLookup;
+  cache: ReadonlyMap<string, CacheEntry>;
+  /** Fuentes asentadas: sin ellas, lo medido se conoce pero no basta para desmontar. */
+  settled: boolean;
+  /** Caja exacta del modelo (cacheada por quien llama). */
+  modelBounds: (n: JavNode) => PaintBounds | null;
+  /** Raíces cuyo DOM no es el del documento (vista previa responsive): ni se desmontan ni publican caja. */
+  live?: ReadonlySet<string>;
+}
+
+export interface Geometry {
+  bounds: Map<string, PaintBounds>;
+  keep: Set<string>;
+  /** Caja de layout medida y vigente por raíz (solo las sin caja de modelo exacta). */
+  boxes: Map<string, { node: JavNode; box: WorldBox }>;
+}
+
+/**
+ * Qué se sabe de cada raíz para decidir si se desmonta (plan de rendimiento 2026-11-28 · fase 2). Una raíz sin caja
+ * de modelo (hug, auto layout, texto, grupo, instancia) solo se puede desmontar con una medida vigente (`depsValid`)
+ * y las fuentes asentadas; sin ella queda en `keep` y se monta, como antes. Con scroll en el DOM nunca se desmonta.
+ */
+export function cullGeometry(input: GeometryInput): Geometry {
+  const { roots, doc, byId, cache, settled, modelBounds, live } = input;
+  const bounds = new Map<string, PaintBounds>();
+  const keep = new Set<string>();
+  const boxes = new Map<string, { node: JavNode; box: WorldBox }>();
+  for (const r of roots) {
+    const entry = cache.get(r.id);
+    // La invalidez geométrica no debe desmontar el scroll antes de volver a medirlo.
+    if (entry?.keep) keep.add(r.id);
+    if (live?.has(r.id)) {
+      keep.add(r.id);
+      continue;
+    }
+    if (entry && depsValid(entry.deps, doc, r, byId)) {
+      // Medidas con fuentes aún cargando: se conocen, pero no se desmontan todavía.
+      if (settled) {
+        bounds.set(r.id, entry.bounds);
+        if (entry.box && modelBox(r) === null) boxes.set(r.id, { node: r, box: entry.box });
+      } else if (modelBox(r) === null) keep.add(r.id);
+      continue;
+    }
+    // Sin medida vigente, lo que no tiene caja exacta en el modelo se queda montado hasta medirlo.
+    if (modelBox(r) === null) keep.add(r.id);
+    const model = modelBounds(r);
+    if (model !== null) bounds.set(r.id, model);
+  }
+  return { bounds, keep, boxes };
 }
 
 export interface CullInput {
@@ -308,20 +389,17 @@ export function mountedRoots(input: CullInput): Set<string> {
   return out;
 }
 
+/** Raíz de cada id de la página. */
+export interface RootLookup {
+  get(id: string): string | undefined;
+}
+
 /** Raíz de un id de nodo («inst/hijo» y «inst/slot» incluidos) en la página, por el índice `rootOf`. */
-export function rootIdOf(rootOf: ReadonlyMap<string, string>, id: string): string | undefined {
+export function rootIdOf(rootOf: RootLookup, id: string): string | undefined {
   return rootOf.get(id) ?? rootOf.get(id.split("/")[0]!);
 }
 
-export function rootIndex(roots: readonly JavNode[]): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const r of roots) {
-    const stack: JavNode[] = [r];
-    while (stack.length) {
-      const n = stack.pop()!;
-      out.set(n.id, r.id);
-      if (n.children) stack.push(...n.children);
-    }
-  }
-  return out;
+export function rootIndex(roots: readonly JavNode[]): RootLookup {
+  const maps = roots.map(subtreeIds);
+  return { get: (id) => lookupIn(maps, id, (_, i) => roots[i]!.id) };
 }

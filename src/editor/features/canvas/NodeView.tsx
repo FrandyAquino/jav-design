@@ -182,7 +182,7 @@ function IconView({ attrs, set, name }: { attrs: Record<string, unknown>; set: I
   );
 }
 
-/** Ancho del trazo invisible del hit-test: el del borde o 8 px de pantalla, lo que sea mayor (`--jav-zoom` lo pone el Canvas). */
+/** Ancho del trazo invisible del hit-test: el del borde o 8 px de pantalla, lo que sea mayor (`--jav-zoom` lo pone `hitZoom.ts` en el lienzo y el contenedor en Presentar). */
 const hitStroke = (width: number) => `max(${width}px, calc(8px / var(--jav-zoom, 1)))`;
 
 /**

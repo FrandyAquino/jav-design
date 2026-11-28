@@ -1,5 +1,5 @@
 import { Download, FileCode2, Image as ImageIcon, Plus } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import { walk } from "../../../core/model/tree.ts";
 import type { JavPage } from "../../../core/model/types.ts";
 import { toHex } from "../../lib/color.ts";
@@ -42,8 +42,12 @@ export const PagePanel = memo(function PagePanel() {
   );
 });
 
+/*
+ * Resúmenes de la página (recuentos, colores, tipografía): recorren todas sus capas. Con `useDeferredValue` se
+ * calculan después de pintar el commit, no dentro de él: un agente que escribe en ráfaga no espera a este panel.
+ */
 function PageSection({ page }: { page: JavPage }) {
-  const children = page.children;
+  const children = useDeferredValue(page.children);
   const counts = useMemo(() => {
     let layers = 0;
     let components = 0;
@@ -101,8 +105,8 @@ function CanvasSection({ page }: { page: JavPage }) {
 }
 
 function ColorsSection({ page }: { page: JavPage }) {
-  const resources = useEditor((s) => renderResourcesOf(s.doc));
-  const children = page.children;
+  const resources = useDeferredValue(useEditor((s) => renderResourcesOf(s.doc)));
+  const children = useDeferredValue(page.children);
   // toHex pinta en un canvas: una vez por color y por cambio de página, no en cada render de fila.
   const colors = useMemo(() => mergeSwatches(pageColors(resources, { children }), toHex), [resources, children]);
   const [all, setAll] = useState(false);
@@ -170,8 +174,8 @@ const ColorRow = memo(function ColorRow({ color }: { color: PageSwatch }) {
 });
 
 function TypeSection({ page }: { page: JavPage }) {
-  const resources = useEditor((s) => renderResourcesOf(s.doc));
-  const children = page.children;
+  const resources = useDeferredValue(useEditor((s) => renderResourcesOf(s.doc)));
+  const children = useDeferredValue(page.children);
   const fonts = useMemo(() => pageFonts(resources, { children }), [resources, children]);
   const [all, setAll] = useState(false);
   const shown = all ? fonts : fonts.slice(0, PREVIEW);

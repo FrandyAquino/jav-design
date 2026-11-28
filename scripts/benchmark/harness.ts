@@ -45,6 +45,8 @@ export interface Page {
 export interface Session {
   runtime: SessionRuntime;
   port: number;
+  /** Puerto CDP del navegador o de la app: permite abrir una segunda conexión para `Tracing`. */
+  debugPort?: number;
   docsDir: string;
   page: Page;
   rpc(method: string, params?: Record<string, unknown>): Promise<Json>;
@@ -178,7 +180,7 @@ export async function startSession(opts: SessionOptions): Promise<Session> {
     const runtime: SessionRuntime = { kind: "chrome", executable, editorDir: distDir, packaged: false,
       version: await evaluate<string>("navigator.userAgent"), platform: process.platform, arch: process.arch,
       viewport: await evaluate("({width:innerWidth,height:innerHeight,devicePixelRatio})") };
-    return { runtime, port, docsDir, page, rpc, open, close };
+    return { runtime, port, debugPort, docsDir, page, rpc, open, close };
   } catch (err) {
     await close();
     throw err;

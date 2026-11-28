@@ -1,0 +1,48 @@
+/**
+ * npx tsx scripts/qa-hit-zoom.ts
+ *
+ * El trazo invisible del hit-test de un vector mide 8 px de pantalla (o su borde, si es mayor) a cualquier zoom
+ * (spec 020 · D12), ahora que `--jav-zoom` no se hereda desde el mundo (`features/canvas/hitZoom.ts`). Abre un
+ * documento sintético con servidor y Chrome aislados, cambia el zoom con ctrl+rueda y comprueba el ancho calculado
+ * y que un clic a 3 px de pantalla del trazo selecciona el vector.
+ */
+import assert from 'node:assert/strict';
+import { blankDocument } from '../src/core/library/starter.ts';
+import { sleep, startSession, until } from './benchmark/harness.ts';
+
+const doc = blankDocument('Hit-test de vectores');
+doc.pages[0]!.children = [
+  { id: 'line', type: 'path', x: 0, y: 0, width: 400, height: 4, viewBox: [0, 0, 400, 4], stroke: { color: '#111111', width: 1 },
+    paths: [{ points: [{ x: 0, y: 2 }, { x: 400, y: 2 }] }] },
+];
+const session = await startSession({ docs: { qa: doc } });
+try {
+  const { page } = session;
+  await session.open();
+  await sleep(800);
+  const vp = await page.evaluate<{ x: number; y: number; w: number; h: number }>(`(()=>{const r=document.querySelector('[data-jav-world]').parentElement.getBoundingClientRect();return {x:r.left,y:r.top,w:r.width,h:r.height}})()`);
+  const mouse = (type: string, x: number, y: number, extra: Record<string, unknown> = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...extra });
+  const zoom = () => page.evaluate<number>(`new DOMMatrix(document.querySelector('[data-jav-world]').style.transform).a`);
+  const checked: { zoom: number; width: number; expected: number }[] = [];
+  for (const direction of [1, -1]) {
+    for (let step = 0; step < 6; step++) {
+      for (let i = 0; i < 4; i++) await mouse('mouseWheel', vp.x + vp.w / 2, vp.y + vp.h / 2, { deltaX: 0, deltaY: 60 * direction, modifiers: 2 });
+      await sleep(250);
+      const z = await zoom();
+      const width = await page.evaluate<number>(`parseFloat(getComputedStyle(document.querySelector('[data-jav-world] [data-jav-hit]')).strokeWidth)`);
+      const expected = Math.max(1, 8 / z);
+      assert.ok(Math.abs(width - expected) < 0.01 * expected, `zoom ${z}: trazo ${width}, esperado ${expected}`);
+      checked.push({ zoom: Math.round(z * 1000) / 1000, width: Math.round(width * 100) / 100, expected: Math.round(expected * 100) / 100 });
+    }
+  }
+  assert.ok(checked.some((c) => c.zoom < 0.5) && checked.some((c) => c.zoom > 2), 'debe recorrer zooms bajos y altos');
+  // Clic a 3 px de pantalla del trazo: dentro de los 8 px del hit-test, el vector queda seleccionado.
+  const at = await page.evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector('[data-jav-world] [data-jav-hit]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2+3}})()`);
+  await mouse('mousePressed', at.x, at.y, { button: 'left', clickCount: 1, buttons: 1 });
+  await mouse('mouseReleased', at.x, at.y, { button: 'left', clickCount: 1 });
+  await until(() => page.evaluate<number>(`document.querySelectorAll('[data-jav-handle]').length`), 5000);
+  assert.deepEqual(page.errors, []);
+  console.log(JSON.stringify({ ok: true, checked }, null, 2));
+} finally {
+  await session.close();
+}

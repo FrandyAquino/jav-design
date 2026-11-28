@@ -10,10 +10,39 @@ export interface ScreenRect {
   h: number;
 }
 
-export const worldEl = () => document.querySelector<HTMLElement>("[data-jav-world]");
+/*
+ * `nodeEl` se llama varias veces por movimiento de puntero (reordenar, hover, imanes): un `querySelector` sobre el
+ * mundo recorre miles de elementos (3,3 ms por movimiento con 13.335 nodos, plan de rendimiento 2026-11-28 · C6).
+ * Caché por id, válida mientras no cambie la estructura del mundo: un MutationObserver (hijos y `data-jav-id`,
+ * nunca estilos) la vacía, y `takeRecords()` la vacía también si la mutación es de esta misma tarea.
+ * Mismo resultado que el `querySelector`: el primer elemento con ese id, o `null`.
+ */
+let world: HTMLElement | null = null;
+let observer: MutationObserver | null = null;
+const byId = new Map<string, HTMLElement | null>();
+
+export function worldEl(): HTMLElement | null {
+  if (world?.isConnected) return world;
+  observer?.disconnect();
+  observer = null;
+  byId.clear();
+  world = document.querySelector<HTMLElement>("[data-jav-world]");
+  if (world && typeof MutationObserver !== "undefined") {
+    observer = new MutationObserver(() => byId.clear());
+    observer.observe(world, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-jav-id"] });
+  }
+  return world;
+}
 
 export function nodeEl(id: string): HTMLElement | null {
-  return worldEl()?.querySelector<HTMLElement>(`[data-jav-id="${CSS.escape(id)}"]`) ?? null;
+  const w = worldEl();
+  if (!w) return null;
+  if (!observer) return w.querySelector<HTMLElement>(`[data-jav-id="${CSS.escape(id)}"]`);
+  if (observer.takeRecords().length) byId.clear();
+  if (byId.has(id)) return byId.get(id)!;
+  const el = w.querySelector<HTMLElement>(`[data-jav-id="${CSS.escape(id)}"]`);
+  byId.set(id, el);
+  return el;
 }
 
 /** Ids desde el nodo de primer nivel hasta el más profundo bajo el elemento. */

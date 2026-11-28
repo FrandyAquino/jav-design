@@ -586,6 +586,22 @@ const NodeHeadSchema = z
   })
   .strict();
 
+/**
+ * Fase 5 · esquema de nodo que usa `parseNode`. El servidor lo sustituye por su versión compilada (`z.compile`,
+ * `server/storage/compiledSchemas.ts`): mismos resultados y mismos errores, porque ante cualquier entrada que el
+ * camino compilado no acepta Zod vuelve al parser de siempre, que es quien da los mensajes. El editor no lo compila
+ * (CSP sin `unsafe-eval` y tope del bundle inicial).
+ */
+let nodeHeadSchema: z.ZodType = NodeHeadSchema;
+
+/** Solo servidor: instala la versión compilada del esquema de nodo (idempotente; recibe el original). */
+export function installNodeHeadCompiler(compile: (schema: typeof NodeHeadSchema) => z.ZodType): void {
+  nodeHeadSchema = compile(NodeHeadSchema);
+}
+
+/** Pruebas diferenciales: el esquema de nodo original (sin compilar) y el que está en uso. */
+export const nodeHeadSchemas = () => ({ runtime: NodeHeadSchema as z.ZodType, active: nodeHeadSchema });
+
 /** Nodo de entrada (desde agentes o el editor): sin id obligatorio y con alias `as`. */
 export type NodeInput = Omit<JavNode, "id" | "children"> & {
   id?: string;
@@ -629,9 +645,9 @@ export function parseNodeInput(raw: unknown, where = "node"): NodeInput {
  */
 function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   checkReservedOverrides(raw, where);
-  const head = NodeHeadSchema.safeParse(stored ? raw : withPathData(raw, where));
+  const head = nodeHeadSchema.safeParse(stored ? raw : withPathData(raw, where));
   if (!head.success) throw new JavValidationError(formatIssues(head.error, where));
-  const { children, ...rest } = head.data;
+  const { children, ...rest } = head.data as z.output<typeof NodeHeadSchema>;
   const type = rest.type as NodeType;
   if (rest.chart && (type !== "frame" || children?.length)) throw new JavValidationError(`${where}: chart requiere un frame sin children`);
   if ((type === "table") !== (rest.table !== undefined)) throw new JavValidationError(`${where}: table requiere tipo table y datos de tabla`);

@@ -3,7 +3,7 @@ import { useTeams } from '../../state/teams.ts';
 import { useDrawing } from "../../state/drawing.ts";
 import { useResponsive } from "../../state/responsive.ts";
 import { resolveResponsiveTree } from "../../../core/model/responsive.ts";
-import { lazy, Suspense, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { idPath } from '../../lib/dom.ts';
 import { pageById } from "../../../core/model/pages.ts";
 import { resolveColor } from "../../../core/render/resolve.ts";
@@ -21,6 +21,7 @@ import { ColumnGrids, GapLayer, MeasureLayer, PixelGrid } from "./CanvasAids.tsx
 import { CanvasEmpty } from "./CanvasEmpty.tsx";
 import { clampZoom } from "../../lib/camera.ts";
 import { DocumentFonts } from "./DocumentFonts.tsx";
+import { setHitZoom } from "./hitZoom.ts";
 import { libraryDropHandlers } from "./libraryDrop.ts";
 import type { MeasureSegment } from "./measureModel.ts";
 import { NodeView } from "./NodeView.tsx";
@@ -61,6 +62,7 @@ export function Canvas() {
     return root ? resolveResponsiveTree(doc, root, responsivePreview.width) : null;
   }, [doc, roots, responsiveDocId, responsivePreview]);
   const camera = useEditor((s) => s.camera);
+  useLayoutEffect(() => setHitZoom(camera.zoom), [camera.zoom]);
   const tool = useEditor((s) => s.tool);
   const dev = useEditor(s => s.tab === 'dev');
   const showGrid = useEditor((s) => s.showGrid);
@@ -148,8 +150,8 @@ export function Canvas() {
         key={pageId}
         data-jav-world=""
         className="absolute top-0 left-0 animate-fade-in motion-reduce:animate-none"
-        // `--jav-zoom`: el trazo invisible del hit-test de los vectores mide 8 px de pantalla a cualquier zoom (D12).
-        style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0", ["--jav-zoom" as string]: camera.zoom }}
+        // El zoom del hit-test de vectores no va aquí (`hitZoom.ts`): heredado, recalcularía el estilo de todo el mundo.
+        style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0" }}
       >
         {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsiveRoot?.id === n.id ? responsiveRoot : n} parentLayout="root" codeSurface /> : null))}
       </div>

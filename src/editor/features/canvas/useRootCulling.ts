@@ -1,16 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import type { JavNode } from "../../../core/model/types.ts";
-import { attachCanvas, mountRequest, reportMounted, subscribeMount, virtualizationEnabled } from "../../lib/canvasMount.ts";
+import { attachCanvas, mountRequest, publishMeasuredBoxes, reportMounted, subscribeMount, virtualizationEnabled } from "../../lib/canvasMount.ts";
 import { getAssets, subscribeAssets } from "../../state/assets.ts";
+import { useResponsive } from "../../state/responsive.ts";
 import { useEditor } from "../../state/store.ts";
 import { createGroupZonesSelector } from "./agentColors.ts";
 import { LIVE_MS } from "./AgentPresence.tsx";
 import { measureRoot } from "./cullMeasure.ts";
 import {
+  cullGeometry,
   depsFor,
   depsValid,
   INNER_MARGIN,
-  modelBox,
   modelPaintBounds,
   mountedRoots,
   nodesById,
@@ -49,6 +50,8 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   const pathEditId = useEditor((s) => s.pathEdit?.id ?? null);
   const patches = useEditor((s) => s.patches);
   const presence = useEditor((s) => s.presence);
+  // La vista previa responsive pinta otro árbol para esa raíz: ni se desmonta ni se mide como si fuera el documento.
+  const previewRoot = useResponsive((s) => (s.preview && s.preview.docId === docId ? s.preview.rootId : null));
   const selectZones = useMemo(createGroupZonesSelector, []);
   const zones = useEditor(selectZones);
   const request = useSyncExternalStore(subscribeMount, mountRequest);
@@ -138,32 +141,19 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
 
   // Las dependencias geométricas no cambian con la cámara ni el hover. Validarlas una vez por revisión/medida.
   const geometry = useMemo(() => {
-    const bounds = new Map<string, PaintBounds>();
-    const keep = new Set<string>();
-    if (!enabled || !doc) return { bounds, keep };
-    for (const r of roots) {
-      // Texto, hug, grupos e instancias necesitan su DOM para conservar los imanes y medidas existentes.
-      if (modelBox(r) === null) keep.add(r.id);
-      const entry = cache.current.get(r.id);
-      // La invalidez geométrica no debe desmontar el scroll antes de volver a medirlo.
-      if (entry?.keep) keep.add(r.id);
-      if (entry && depsValid(entry.deps, doc, r, byId)) {
-        // Medidas con fuentes aún cargando: se conocen, pero no se desmontan todavía.
-        if (settled) bounds.set(r.id, entry.bounds);
-        continue;
-      }
-      const model = modelBoundsOf(r);
-      if (model !== null) bounds.set(r.id, model);
-    }
-    return { bounds, keep };
+    if (!enabled || !doc) return { bounds: new Map<string, PaintBounds>(), keep: new Set<string>(), boxes: new Map() };
+    return cullGeometry({
+      roots, doc, byId, cache: cache.current, settled, modelBounds: modelBoundsOf,
+      live: previewRoot ? new Set([previewRoot]) : undefined,
+    });
     // `tick` invalida el resultado cuando cambia la caché (es un ref).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, doc, roots, byId, settled, tick]);
+  }, [enabled, doc, roots, byId, settled, tick, previewRoot]);
 
   const mounted = useMemo((): ReadonlySet<string> | null => {
     if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
     return mountedRoots({
-      roots, ...geometry, pinned,
+      roots, bounds: geometry.bounds, keep: geometry.keep, pinned,
       inner: viewBox(camera, size.w, size.h, INNER_MARGIN),
       outer: viewBox(camera, size.w, size.h, OUTER_MARGIN),
       regions: request.regions,
@@ -171,34 +161,83 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     });
   }, [enabled, doc, roots, geometry, pinned, camera, size, request]);
 
-  // Tras pintar: se miden las montadas sin caja válida y se confirma la petición de montaje en curso.
-  useLayoutEffect(() => {
-    const vp = viewportRef.current;
-    const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
-    // Antes de confirmar materialización: capturas y medidas necesitan layout completo, incluso fuera de pantalla.
-    world?.toggleAttribute('data-jav-containment', enabled && !request.full && !request.ids.size && !request.regions.length && !Object.keys(patches).length && !editingText && !cropId && !pathEditId);
-    previous.current = mounted ?? new Set(roots.map((r) => r.id));
-    if (enabled && doc && world) {
+  // Lo último pintado: la medida diferida lee esto, nunca el estado de un render todavía sin confirmar.
+  const latest = useRef({ doc, roots, byId, rootOf, patches, previewRoot });
+  const pendingMeasure = useRef<(() => void) | null>(null);
+  const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => () => {
+    pendingMeasure.current?.();
+    if (retry.current) clearTimeout(retry.current);
+  }, []);
+
+  /*
+   * Medir una raíz lee la caja de cada elemento (~2.000 `getBoundingClientRect` en una página real) y fuerza layout.
+   * Dentro del commit, eso alargaba el frame de cada lote de un agente (plan de rendimiento 2026-11-28 · C5).
+   * Se mide en un hueco libre tras pintar; mientras tanto la raíz sin caja válida sigue montada (no se pierde nada).
+   */
+  const measureLater = () => {
+    if (pendingMeasure.current) return;
+    const run = () => {
+      pendingMeasure.current = null;
+      const vp = viewportRef.current;
+      const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
+      const { doc, roots, byId, rootOf, patches, previewRoot } = latest.current;
+      if (!doc || !world) return;
       const zoom = useEditor.getState().camera.zoom || 1;
       let worldRect: DOMRect | null = null;
       let measured = false;
+      let pending = false;
       const byRoot = new Map(roots.map((r) => [r.id, r]));
       for (const el of world.children) {
         const id = (el as HTMLElement).getAttribute?.("data-jav-id");
         const root = id ? byRoot.get(id) : undefined;
-        if (!root || !(el instanceof HTMLElement)) continue;
+        if (!root || !(el instanceof HTMLElement) || root.id === previewRoot) continue;
         const entry = cache.current.get(root.id);
         if (entry && depsValid(entry.deps, doc, root, byId)) continue;
         // Con patches (arrastre en curso) la caja no es la del documento: se mide al soltar.
         if (useEditor.getState().patches !== patches || Object.keys(patches).some((p) => rootIdOf(rootOf, p) === root.id)) continue;
         worldRect ??= world.getBoundingClientRect();
         const m = measureRoot(el, worldRect, zoom);
-        cache.current.set(root.id, { deps: depsFor(doc, root, byId), bounds: m.bounds, families: m.families, keep: m.keep });
+        // Con imágenes cargando, la caja puede crecer todavía: no se guarda y se vuelve a intentar.
+        if (m.pending) {
+          pending = true;
+          continue;
+        }
+        cache.current.set(root.id, { deps: depsFor(doc, root, byId), bounds: m.bounds, box: m.box, families: m.families, keep: m.keep });
         measured = true;
       }
       // Raíces que ya no están en la página: fuera de la caché.
       if (cache.current.size > roots.length * 2) for (const id of cache.current.keys()) if (!byRoot.has(id)) cache.current.delete(id);
       if (measured) setTick((t) => t + 1);
+      if (pending) retry.current ??= setTimeout(() => {
+        retry.current = null;
+        setTick((t) => t + 1);
+      }, 500);
+    };
+    if (typeof requestIdleCallback === "function") {
+      const handle = requestIdleCallback(run, { timeout: 250 });
+      pendingMeasure.current = () => cancelIdleCallback(handle);
+    } else {
+      const handle = setTimeout(run, 50);
+      pendingMeasure.current = () => clearTimeout(handle);
+    }
+  };
+
+  // Tras pintar: se programan las medidas de las montadas sin caja válida y se confirma la petición de montaje.
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    const world = vp?.querySelector<HTMLElement>("[data-jav-world]");
+    // Antes de confirmar materialización: capturas y medidas necesitan layout completo, incluso fuera de pantalla.
+    world?.toggleAttribute('data-jav-containment', enabled && !request.full && !request.ids.size && !request.regions.length && !Object.keys(patches).length && !editingText && !cropId && !pathEditId);
+    previous.current = mounted ?? new Set(roots.map((r) => r.id));
+    latest.current = { doc, roots, byId, rootOf, patches, previewRoot };
+    publishMeasuredBoxes(geometry.boxes);
+    if (enabled && doc && world) {
+      const stale = roots.some((r) => {
+        const entry = cache.current.get(r.id);
+        return r.id !== previewRoot && (!entry || !depsValid(entry.deps, doc, r, byId)) && (mounted === null || mounted.has(r.id));
+      });
+      if (stale) measureLater();
     }
     reportMounted(request.version);
   });

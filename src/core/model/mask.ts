@@ -104,6 +104,17 @@ export function normalizeMasks(doc: JavDocument, changed: Set<string>, warnings:
   for (const page of doc.pages) visit(page.children, null);
 }
 
+/** ¿Cambiaría algo `normalizeMasks` en estas raíces? Mismas condiciones, sin mutar (copia en escritura, fase 4). */
+export function masksNeedNormalize(list: readonly JavNode[], parent: JavNode | null = null): boolean {
+  for (let i = 0; i < list.length; i++) {
+    const node = list[i]!;
+    if (Object.hasOwn(node, "mask") && !(parent?.type === "group" && i === 0 && isMaskType(node.type))) return true;
+    if (node.overrides && Object.values(node.overrides).some((patch) => patch && Object.hasOwn(patch, "mask"))) return true;
+    if (node.children && masksNeedNormalize(node.children, node)) return true;
+  }
+  return false;
+}
+
 /** Quita `mask` de cada parche de overrides (y los parches y el registro que queden vacíos). ¿Quitó algo? */
 function stripOverrideMasks(node: JavNode): boolean {
   const overrides = node.overrides!;

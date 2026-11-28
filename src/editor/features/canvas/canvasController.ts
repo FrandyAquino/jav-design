@@ -5,6 +5,7 @@ import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { activePage, isLocked, pageRoots } from "../../lib/doc.ts";
 import { nodeEl, type ScreenRect } from "../../lib/dom.ts";
+import { measuredRootBox } from "../../lib/canvasMount.ts";
 import { modelBox } from "./cullModel.ts";
 import { useEditor } from "../../state/store.ts";
 import { pixelRound } from "../../lib/camera.ts";
@@ -71,10 +72,11 @@ export function snapContext(ctl: CanvasCtl, doc: JavDocument, ids: string[]): Sn
   if (parents.size !== 1) return { targets: guides, peers: [] };
   const parentId = [...parents][0];
   const siblings = (parentId ? containerChildren(doc, parentId) : pageRoots(doc, state.pageId)).filter((s) => !ids.includes(s.id) && s.visible !== false);
-  // Raíces desmontadas por el culling (fuera de la vista): su caja exacta del modelo, si la hay; si no, no imantan.
+  // Raíces desmontadas por el culling (fuera de la vista): su caja exacta del modelo o la última medida vigente
+  // (hug, auto layout, texto…); sin ninguna de las dos, no imantan.
   const measured = siblings.flatMap((s) => {
     const el = nodeEl(s.id);
-    const r = el ? ctl.worldRectOf(el) : parentId ? null : modelBox(s);
+    const r = el ? ctl.worldRectOf(el) : parentId ? null : (modelBox(s) ?? measuredRootBox(s));
     return r ? [{ s, r }] : [];
   });
   const rects = measured.map((x) => x.r);
