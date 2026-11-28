@@ -13,6 +13,7 @@ import { editorAgentContext } from "./collaboration/context.ts";
 import { createBranchesRpc, BranchStore, defaultBranchesDir } from "./api/branchesRpc.ts";
 import { createPluginsRpc } from "./api/pluginsRpc.ts";
 import { createCodeRuntime } from "./code/runtime.ts";
+import { shellPathMessage } from "./desktopIpc.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { MAX_WS_MESSAGE_BYTES } from "../core/editorProtocol.ts";
 import { randomInt } from "node:crypto";
@@ -79,6 +80,8 @@ const assetSettings = await createLiveAssetSettings({
   javPorts: new Set(CONFIGURED_PORTS),
 });
 scrubSecretEnv(process.env);
+// Escritorio (fase 5): Node ya leyó la caché de compilación al arrancar; ningún hijo (agentes, Chrome, plugins) la hereda.
+delete process.env.NODE_COMPILE_CACHE;
 
 // Sprint 7 · sesión IDE: la extensión fija una carpeta privada y duradera por documento para el historial (fuera de
 // su carpeta temporal) y el `.jav` de la sesión es una copia del archivo del usuario. Sin `JAV_IDE_DOC`, nada cambia.
@@ -388,6 +391,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => vo
 if (process.send) {
   process.on("message", (message: unknown) => {
     if (message && typeof message === "object" && "type" in message && message.type === "jav:shutdown") void shutdown("jav:shutdown");
+    // Escritorio (fase 5): el PATH de la shell de login llega después de arrancar; solo lo usan los agentes.
+    const path = shellPathMessage(message);
+    if (path !== null) process.env.PATH = path;
   });
   process.on("disconnect", () => void shutdown("disconnect"));
 }
