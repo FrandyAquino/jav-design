@@ -1,7 +1,7 @@
 # Fase 4 · Núcleo incremental · diseño y medición · 2026-11-28
 
-Plan: [`2026-11-28-performance-plan.md`](2026-11-28-performance-plan.md). Esta fase no se implementó: este
-documento fija lo medido, por qué no se hizo en esta ronda y cómo hacerlo con seguridad.
+Plan: [`2026-11-28-performance-plan.md`](2026-11-28-performance-plan.md). Primera ronda: solo diseño. Segunda
+ronda (mismo día): implementados los pasos 1, 2 (por raíz) y parte del 4; resultados al final.
 
 ## Medición
 
@@ -46,3 +46,41 @@ confirmado y el historial sin ningún error visible. No es un cambio para hacer 
 
 Objetivo: `applyOps` de un `update` ≤ 3 ms a 15k nodos. Estimación: 3–5 semanas de una persona, con revisión de
 `jav-security-reviewer` en los pasos 2 y 4.
+
+## Implementado (segunda ronda)
+
+`src/core/operations/cowDocument.ts`, conectado en `applyOps`:
+
+- **Red de seguridad.** `npm test` precarga `tests/helpers/freezeSharedRoots.ts`: las raíces del documento de
+  entrada y las compartidas con el resultado se congelan. Encontró dos pruebas que editaban un documento ya pasado
+  a `applyOps` (corregidas); ningún camino de producción. Una revisión independiente recorrió los llamadores de
+  producción (RPC, DocStore, historial, librerías, ramas, revert, equipos, `getNodes`): solo leen o trabajan sobre
+  copias.
+- **Copia por raíz.** Lotes de `update`/`delete`/`insert`/`move` con ids literales del documento de entrada: solo se
+  copian las raíces que nombran las ops (borrar una raíz entera no la copia) y las que `normalizeGroups` o
+  `normalizeMasks` cambiarían (`groupsNeedNormalize`/`masksNeedNormalize`, mismas condiciones sin mutar). Los
+  normalizadores recorren solo raíces propias (`onOwnedRoots`). Alias, ids nuevos del mismo lote, ops de página,
+  duplicar, booleanas, ids inexistentes o **ids duplicados entre raíces** → clon completo de siempre. Orden de
+  claves igual al del clon completo (el `.jav` no cambia según el camino).
+- **Información por raíz inmutable** (`WeakMap`): ids y «¿hay que normalizar?». `LayeredIds` sustituye a
+  `collectIds` con la misma semántica de `has`/`add`/`delete`.
+- **Censo de características** (`batchFeatures`): `dataDocumentProblem`, `checkCodeConnect`, `responsiveProblem`,
+  `motionProblem`, `codeLayerProblem` y `prototypeBatchProblem` solo se ejecutan si alguna raíz usa su
+  característica (sin ella siempre daban `null`). Cacheado solo para raíces compartidas.
+- `checkThemes`, `checkOverrideTypes` y `warnRemovedStates` miran solo raíces tocadas (incluidas las borradas).
+- Prueba diferencial `tests/core/operations/cowDocument.test.ts`: `setCowDocument(false)` apaga copia y censo, y se
+  compara documento, JSON, avisos, cambios, entradas y errores en lotes aleatorios sobre cinco documentos (grupos y
+  máscaras sin normalizar, instancias, estados, varias páginas, características). Cada pieza saboteada a propósito
+  hace fallar la prueba.
+
+Medido (`scripts/profile-applyops-stages.ts`, `benchmark-batch-pipeline.ts`):
+
+| | Antes | Ahora |
+|---|---|---|
+| `applyOps` de un `update`, mixed-15k | 14,0 ms | 4,4 ms |
+| `applyOps` encadenado, documento real (copia) | ~25 ms | 9–10 ms |
+| Tubería del servidor por lote, mixed-15k | 28,9 ms | 8,6 ms |
+
+Pendiente: validadores de componentes (dependencias entre raíces: instancias ↔ componentes), `createDocumentDelta`
+saltando raíces compartidas, copia por ruta dentro de la raíz tocada (una raíz de 1.905 nodos cuesta ~0,6 ms) y
+ampliar `COW_OPS` a `duplicate`/`replace` con su propia prueba.

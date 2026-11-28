@@ -81,7 +81,9 @@ function run(source: JavDocument, ops: Op[], cow: boolean): Outcome {
   setCowDocument(cow);
   try {
     const r = applyOps(source, ops);
-    return { ok: true, value: { ...r, doc: { ...r.doc, meta: { ...r.doc.meta, updatedAt: "" } } } };
+    const doc = { ...r.doc, meta: { ...r.doc.meta, updatedAt: "" } };
+    // `json` también compara el orden de claves: el `.jav` guardado no depende del camino del lote.
+    return { ok: true, value: { ...r, doc, json: JSON.stringify(doc) } };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   } finally {
@@ -168,4 +170,49 @@ test("copia en escritura: borrar una raíz con estados avisa igual que el clon c
     assert.ok(full.ok && (full.value as { warnings: string[] }).warnings.some((w) => w.includes("eliminado o invalidado")), JSON.stringify(full));
     assert.deepEqual(run(doc, ops, true), full);
   }
+});
+
+test("copia en escritura: ids duplicados entre raíces usan el clon completo y no tocan el documento de entrada", () => {
+  const doc = starterDocument();
+  doc.pages[0]!.children.push(
+    { id: "root-a", type: "frame", children: [{ id: "dup", type: "rect", width: 4, height: 4 }] },
+    { id: "root-b", type: "frame", children: [{ id: "dup", type: "rect", width: 4, height: 4, variant: { size: "sm" } } as JavNode] },
+  );
+  const ops: Op[] = [{ op: "update", id: "dup", props: { name: "x" } }];
+  assert.equal(cowDocument(doc, ops), null);
+  const snapshot = cloneDocumentData(doc);
+  assert.deepEqual(run(doc, ops, true), run(doc, ops, false));
+  assert.deepEqual(doc, snapshot);
+});
+
+test("copia en escritura: varias páginas, insertar con page y mover entre páginas", () => {
+  const random = rng(77);
+  let doc = richDocument("Doc");
+  assert.ok(doc.pages.length >= 2);
+  for (let i = 0; i < 200; i++) {
+    const all = nodesOf(doc);
+    const n = all[Math.floor(random() * all.length)]!;
+    const page = doc.pages[Math.floor(random() * doc.pages.length)]!.id;
+    const ops: Op[] = random() < 0.5
+      ? [{ op: "move", id: n.id, page, index: 0 }]
+      : [{ op: "insert", page, node: { id: `p-${i}`, type: "group", x: 3, y: 4, children: [{ id: `p-${i}-r`, type: "rect", x: 5, y: 6, width: 2, height: 2 }] } }];
+    const full = run(doc, ops, false);
+    assert.deepEqual(run(doc, ops, true), full, `lote ${i}: ${JSON.stringify(ops)}`);
+    if (full.ok) doc = applyOps(doc, ops).doc;
+    if (nodesOf(doc).length < 6) doc = richDocument("Doc");
+  }
+});
+
+test("copia en escritura: una raíz sin normalizar sigue bien tras varios lotes encadenados", () => {
+  let doc = mixedDocument();
+  const ids = ["comp-t", "vec", "inst", "g-ok-a", "comp-t"];
+  for (const [i, id] of ids.entries()) {
+    const ops: Op[] = [{ op: "update", id, props: { name: `paso ${i}` } }];
+    const full = run(doc, ops, false);
+    assert.deepEqual(run(doc, ops, true), full, `paso ${i}`);
+    doc = applyOps(doc, ops).doc;
+  }
+  // El primer lote ya normalizó g-raw y quitó la máscara mal puesta; después ninguna raíz necesita copiarse.
+  const plan = cowDocument(doc, [{ op: "update", id: "vec", props: { name: "z" } }])!;
+  assert.equal(plan.shared.size, doc.pages[0]!.children.length - 1);
 });

@@ -8,7 +8,9 @@ import type { JavDocument, JavNode } from "../model/types.ts";
  *
  * El lote trabaja sobre un documento cuyas raíces no tocadas se comparten con `source`: solo se copian en
  * profundidad las raíces que contienen algún id que nombran las ops. Las páginas y sus listas de raíces son
- * copias superficiales; el resto del documento (variables, temas, comentarios, meta…) se clona entero.
+ * copias superficiales: los demás campos de página (`guides`, `background`, `library`…) también se comparten,
+ * así que una op que los mute (ops de página) nunca puede entrar en `COW_OPS`. El resto del documento
+ * (variables, temas, comentarios, meta…) se clona entero.
  *
  * Solo se acepta un lote cuyas ops se sabe que mutan únicamente dentro de las raíces que nombran
  * (`update`, `delete`, `insert`, `move` con ids literales del documento de entrada). Cualquier otra cosa
@@ -89,10 +91,29 @@ export function cowDocument(source: JavDocument, ops: readonly unknown[]): CowDo
     if (!at) return null;
     owned.add(`${at.page}:${at.root}`);
   }
-  const { pages, ...rest } = source;
-  const doc = { ...cloneDocumentData(rest), pages: pages.map((page) => ({ ...page, children: page.children.slice() })) } as JavDocument;
+  // Ids duplicados entre raíces (documento dañado): los validadores buscan por id en todo el documento y
+  // podrían tocar el duplicado de una raíz compartida. Clon completo, como antes.
+  const infos = roots.flat();
+  for (const key of owned) {
+    const [p, r] = key.split(":").map(Number) as [number, number];
+    const mine = roots[p]![r]!;
+    for (const other of infos) {
+      if (other === mine) continue;
+      const [small, big] = other.ids.size < mine.ids.size ? [other.ids, mine.ids] : [mine.ids, other.ids];
+      for (const id of small) if (big.has(id)) return null;
+    }
+  }
+  const pages = source.pages;
+  // Mismo orden de claves que `cloneDocumentData(source)`: el `.jav` guardado y las huellas JSON no dependen
+  // del camino que tomó el lote.
+  const doc = {} as Record<string, unknown>;
+  for (const key of Object.keys(source)) {
+    doc[key] = key === "pages"
+      ? pages.map((page) => ({ ...page, children: page.children.slice() }))
+      : cloneDocumentData((source as unknown as Rec)[key]);
+  }
   const shared = new Set<JavNode>();
-  doc.pages.forEach((page, p) => {
+  (doc.pages as JavDocument["pages"]).forEach((page, p) => {
     page.children.forEach((root, r) => {
       // Una raíz que los normalizadores de fin de lote cambiarían (un grupo o una máscara que ya venían sin
       // normalizar) también se copia: el resultado es el mismo que con el clon completo.
@@ -106,7 +127,7 @@ export function cowDocument(source: JavDocument, ops: readonly unknown[]): CowDo
   }
   const pageIds = new Set(source.pages.map((page) => page.id));
   const taken = new LayeredIds((id) => pageIds.has(id) || roots.some((list) => list.some((info) => info.ids.has(id))));
-  return { doc, shared, taken };
+  return { doc: doc as unknown as JavDocument, shared, taken };
 }
 
 interface RootInfo {
@@ -204,7 +225,12 @@ function featuresIn(root: JavNode): Set<BatchFeature> {
     if (n.prototype?.length) out.add("prototype");
     if (n.overrides) {
       for (const patch of Object.values(n.overrides)) {
-        if (!patch) continue;
+        // Un parche dañado hace lanzar a los validadores completos: que se ejecuten y lancen igual.
+        if (!patch || typeof patch !== "object") {
+          out.add("responsive");
+          out.add("data");
+          continue;
+        }
         if (patch.breakpoints) out.add("responsive");
         if ("chart" in patch || "table" in patch) out.add("data");
       }
