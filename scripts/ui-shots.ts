@@ -5635,8 +5635,10 @@ const STATES: Record<string, ShotState> = {
       await p.key("Escape", "Escape", 27);
       for (let i = 0; i < 12 && (await zoomOf(p)) > 0.25; i++) await p.keyMod("-", "Minus", 189, META);
       const z = await zoomOf(p);
-      const css = await p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-world]')).getPropertyValue("--jav-zoom").trim()`);
-      expect(NAME, z <= 0.25 && Math.abs(Number(css) - z) < 1e-6, `zoom ${z}, --jav-zoom «${css}»`);
+      // `--jav-zoom` vive solo en los trazos de hit-test (`hitZoom.ts`), no en el mundo: heredado recalcularía todo.
+      const css = await p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-world] [data-jav-hit]')).getPropertyValue("--jav-zoom").trim()`);
+      const world = await p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-world]')).getPropertyValue("--jav-zoom").trim()`);
+      expect(NAME, z <= 0.25 && Math.abs(Number(css) - z) < 1e-6 && world === "", `zoom ${z}, --jav-zoom del hit-test «${css}», del mundo «${world}»`);
       await p.key("Escape", "Escape", 27);
       const l = await screenRect(p, L);
       await click20(p, { x: l.x + l.w / 2, y: l.y + 3 });

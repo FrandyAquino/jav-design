@@ -1,6 +1,6 @@
 /**
  * npx tsx scripts/benchmark-interactions.ts [--fixture pages|mixed] [--doc ruta.jav [--page 1]] [--zoom 1.2] [--dev]
- *   [--only pan,zoom] [--backdrop 18] [--out informe.json] [--enforce]
+ *   [--only pan,zoom] [--backdrop 18] [--css 'regla'] [--out informe.json] [--enforce]
  *
  * Gestos reales por CDP (rueda, ratón, teclado y lotes RPC) sobre un servidor, documentos y Chrome aislados, con
  * trazas de Chrome para separar JS de estilo, layout, paint y layerize. Línea base de la fase 0 del plan
@@ -8,7 +8,8 @@
  * (`--enforce` sale con 1 si alguno no se cumple). Usa `dist` (o `JAV_DIST_DIR`); `--dev` sirve el editor con Vite.
  * `JAV_BENCH_DESKTOP=<ejecutable>` mide la app empaquetada (como el resto de benchmarks).
  * `--doc` mide una copia de un documento propio: se lee una vez y se escribe solo en la carpeta temporal del
- * harness. El informe guarda recuentos, nunca contenido ni la ruta.
+ * harness. El informe guarda recuentos, nunca contenido ni la ruta. `--css` inyecta una hoja para probar una
+ * hipótesis antes de tocar el código.
  */
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -129,7 +130,11 @@ try {
     await until(() => page.evaluate(`(() => { const w = document.querySelector('[data-jav-world]'); return w && w.children.length > 0 && document.querySelector('[role="treeitem"]') ? 1 : null; })()`), 240_000, 25);
     report.loadMs = Date.now() - t0;
   } else {
-    report.loadMs = Math.round(await session.open());
+    const css = arg('css');
+    report.css = css ?? null;
+    report.loadMs = Math.round(await session.open(css
+      ? `document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent=${JSON.stringify(css)};document.head.appendChild(s)});`
+      : undefined));
   }
   await until(() => page.evaluate(`!document.querySelector('[data-jav-icon-pending]') && document.fonts.status === 'loaded'`));
   await sleep(1500);
