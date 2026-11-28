@@ -149,7 +149,7 @@ export class DocumentSerializer {
   private ensureWorker(): Worker | null {
     if (this.worker) return this.worker;
     try {
-      const worker = new Worker(WORKER_SOURCE, { eval: true, name: "jav-serializer" });
+      const worker = new Worker(WORKER_SOURCE, { eval: true, name: "jav-serializer", env: {} });
       worker.unref();
       worker.on("message", (reply: WorkerReply) => this.onReply(reply));
       worker.on("error", (err) => this.fail(worker, err));

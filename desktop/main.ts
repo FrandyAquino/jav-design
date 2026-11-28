@@ -149,7 +149,6 @@ async function startServer() {
     ...(dev ? {} : { JAV_MCP_BUNDLE: join(resources, "server", "mcp.mjs"), ELECTRON_RUN_AS_NODE: "1" }),
     // Fase 5 · caché de compilación de V8 para `server.mjs` (≈ 50 ms menos al arrancar). Node la lee al iniciar; el
     // servidor la quita de su entorno para que no la hereden agentes, Chrome ni plugins.
-    ...(dev ? {} : { NODE_COMPILE_CACHE: join(app.getPath("userData"), "compile-cache") }),
   };
   const log = dev ? undefined : serverLog();
   // Windows no tiene SIGTERM (matar = TerminateProcess, sin guardar): se pide el cierre por un canal IPC. macOS y

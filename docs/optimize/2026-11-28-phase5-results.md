@@ -168,3 +168,23 @@ No se edita en esta rama. Sección sugerida (tras «Rendimiento de edición y ag
   `v8CacheOptions: "bypassHeatCheck"` en la ventana principal. Benchmark: `scripts/benchmark-persistence.ts`;
   resultados en `docs/optimize/2026-11-28-phase5-results.md`.
 ```
+
+## Tras la revisión de seguridad (2026-11-28)
+
+`jav-security-reviewer` aprobó el cambio sin bloqueantes. Se aplicó además:
+
+- **Caché de compilación retirada.** `NODE_COMPILE_CACHE` en `userData/compile-cache` era un directorio escribible
+  por cualquier proceso del usuario cuyo bytecode se ejecutaría dentro del servidor sin firma. El ahorro (~50 ms
+  de arranque en caliente) no compensa esa superficie: el escritorio ya no la define y el servidor sigue borrando
+  la variable heredada antes de lanzar nada. Las cifras de arranque de arriba que la usan ya no aplican.
+- PATH por IPC: solo entradas absolutas (una vacía o relativa buscaría `claude`/`codex`/`npm` en la carpeta del
+  servidor) y se acepta una sola vez.
+- Worker de serialización con `env: {}`.
+- Instantánea compacta mayor que el tope: se rechaza antes de parsear y reindentar.
+- La prueba diferencial de `z.compile` fija entradas hostiles (`javascript:`, `data:text/html`, `//host`,
+  `url(…)`, CSS en `fontFamily`, `__proto__`/`constructor` en `overrides` y `propValues`).
+
+Pendiente señalado por la revisión, sin cambiar: el orden de `shutdown` hace `dispose` de equipos, importador web,
+plugins y runtime de código antes de `store.flush()` sin tope de tiempo (ya era así); con el padre desconectado
+nadie fuerza la salida si uno se cuelga. La firma adoptada en `publish` admite, en teoría, una reescritura externa
+del mismo inodo que forje `mtime` en microsegundos.

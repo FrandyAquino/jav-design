@@ -60,6 +60,15 @@ test("nodos inválidos: mismos errores, mensajes y rutas", () => {
     (n) => ({ ...n, motion: { duration: -1 } }),
     (n) => ({ ...n, children: "no" }),
     (n) => ({ ...n, fill: { type: "linear", stops: [{ color: "rojo", at: 2 }] } }),
+    // Entradas hostiles (revisión de seguridad de la fase 5): el compilado debe rechazarlas igual que el original.
+    (n) => ({ ...n, src: "javascript:alert(1)" }),
+    (n) => ({ ...n, src: "data:text/html,<script>alert(1)</script>" }),
+    (n) => ({ ...n, src: "//host.example/x.png" }),
+    (n) => ({ ...n, fill: "url(https://host.example/x)" }),
+    (n) => ({ ...n, fontFamily: "Inter;}body{display:none" }),
+    (n) => ({ ...n, overrides: JSON.parse('{"__proto__": {"fill": "#fff"}}') }),
+    (n) => ({ ...n, overrides: { constructor: { fill: "#fff" } } }),
+    (n) => ({ ...n, propValues: JSON.parse('{"__proto__": true}') }),
   ];
   const inputs = nodeInputs().filter((_, i) => i % 7 === 0);
   let invalid = 0;

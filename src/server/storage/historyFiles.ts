@@ -57,6 +57,8 @@ export type SnapshotSource = { raw: string } | { gz: Uint8Array } | { doc: JavDo
 function snapshotText(buf: Buffer, max: number): string {
   const text = buf.toString("utf8");
   if (!text.startsWith(COMPACT_SNAPSHOT_MARK)) return text;
+  // El texto indentado nunca es más corto que el compacto: si este ya pasa el tope, ni se parsea ni se reindenta.
+  if (buf.length > max) throw new Error("instantánea demasiado grande");
   const full = docText(JSON.parse(text.slice(COMPACT_SNAPSHOT_MARK.length)) as JavDocument);
   // Mismo tope que una instantánea antigua (que lo daba `maxOutputLength` sobre el texto indentado).
   if (Buffer.byteLength(full, "utf8") > max) throw new Error("instantánea demasiado grande");
