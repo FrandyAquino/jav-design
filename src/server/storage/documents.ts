@@ -30,7 +30,9 @@ import {
   type VersionInfo,
   type VersionLimits,
 } from "../../core/model/history.ts";
-import { HistoryFiles, sha256, statSig, type FileIdentity, type Observed } from "./historyFiles.ts";
+import { HistoryFiles, sha256, statSig, type FileIdentity, type Observed, type SnapshotSource } from "./historyFiles.ts";
+import { COMPILE_FROM_CHARS, ensureCompiledNodeSchema } from "./compiledSchemas.ts";
+import { docText, DocumentSerializer, type DocumentSerializerOptions } from "./docSerializer.ts";
 import type { HistoryEntryRecord, HistoryIndex, VersionRecord, WarningRecord } from "./historyIndex.ts";
 
 export interface Activity {
@@ -115,6 +117,8 @@ export interface DocStoreOptions {
   hostCopy?: boolean;
   /** Traza de guardados (diagnóstico de la sesión IDE): huellas cortas y tamaños de pila, nunca contenido ni rutas. */
   trace?: (line: string) => void;
+  /** Fase 5 · cuándo se serializa en un hilo aparte (pruebas: `{ workerFrom: 0 }` siempre, `Infinity` nunca). */
+  serializer?: DocumentSerializerOptions;
 }
 
 /**
@@ -166,8 +170,7 @@ interface HistoryDraft {
 /** Cambio de versiones/avisos que se aplica en la misma escritura que el estado actual (`head` = su instantánea). */
 type HistoryMutation = (draft: HistoryDraft, head: { hash: string; bytes: number }) => void;
 
-/** Texto canónico de un documento en disco (el mismo que siempre). */
-export const docText = (doc: JavDocument) => JSON.stringify(doc, null, 2) + "\n";
+export { docText };
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const randomId = (prefix: string) => prefix + [...randomBytes(12)].map((b) => ALPHABET[b % 36]).join("");
 const EXTERNAL_VERSION_NAME = "Cambio externo sin guardar en Jav";
@@ -220,6 +223,10 @@ export class DocStore extends EventEmitter {
 
   private readonly hostCopy: boolean;
   private readonly trace: ((line: string) => void) | null;
+  /** Fase 5 · serializa los guardados (en un hilo aparte a partir de cierto tamaño). */
+  private readonly serializer: DocumentSerializer;
+  /** Bytes del último `.jav` serializado por documento: decide si compensa el hilo. */
+  private savedBytes = new Map<string, number>();
 
   constructor(
     public dir: string,
@@ -229,6 +236,7 @@ export class DocStore extends EventEmitter {
     this.history = new HistoryFiles(options.historyParent ?? dir, () => this.maxFileBytes);
     this.hostCopy = options.hostCopy === true;
     this.trace = options.trace ?? null;
+    this.serializer = new DocumentSerializer(options.serializer);
   }
 
   async init() {
@@ -457,6 +465,7 @@ export class DocStore extends EventEmitter {
       // Un .jav puede venir de fuera (descargado, compartido): pasa por las mismas reglas que las ops.
       // Si trae valores inválidos se descartan esos valores (con aviso) en vez de impedir abrirlo.
       const parsed = JSON.parse(raw) as JavDocument;
+      if (raw.length >= COMPILE_FROM_CHARS) ensureCompiledNodeSchema();
       let dropped: string[] = [];
       try {
         doc = validateDocument(parsed, `${id}.jav`);
@@ -476,6 +485,8 @@ export class DocStore extends EventEmitter {
       throw new Error(`"${id}.jav" no se puede abrir: ${err instanceof Error ? err.message : String(err)}`);
     }
     doc.variables ??= {};
+    // Tamaño aproximado del primer guardado (decide si compensa serializar en el hilo aparte).
+    if (!this.savedBytes.has(id)) this.savedBytes.set(id, raw.length);
     return doc;
   }
 
@@ -852,13 +863,14 @@ export class DocStore extends EventEmitter {
       const revision = this.headRevision(id);
       const undo = [...(this.undoStack.get(id) ?? [])];
       const redo = [...(this.redoStack.get(id) ?? [])];
-      const text = docText(head);
-      const hash = sha256(text);
+      // Fase 5: texto, huella e instantánea compacta fuera del hilo del servidor en documentos grandes.
+      const { bytes: text, hash, snapshot } = await this.serializer.serialize(head, this.savedBytes.get(id));
+      this.savedBytes.set(id, text.byteLength);
       this.knownHash.set(head, hash);
       this.trace?.(`[jav] guardar ${id} ${revision} ${hash.slice(0, 8)} deshacer ${undo.length} rehacer ${redo.length}`);
       let tx: PreparedHistory | null = null;
       try {
-        tx = await this.persistHistory(id, head, text, hash, undo, redo, mutate);
+        tx = await this.persistHistory(id, head, snapshot, hash, undo, redo, mutate);
       } catch (err) {
         if (mutate) throw err;
         console.error(`[jav] no se pudo guardar el historial de ${id}:`, err);
@@ -886,7 +898,7 @@ export class DocStore extends EventEmitter {
    * - Cambio que cae en el hueco final sobre el mismo inodo: el inodo apartado se conserva como versión.
    * - Sin historial (`tx` nulo) no se puede conservar nada: ante cualquier cambio externo, no se sobrescribe.
    */
-  private async publishDoc(id: string, text: string, hash: string, tx: PreparedHistory | null): Promise<void> {
+  private async publishDoc(id: string, text: Uint8Array, hash: string, tx: PreparedHistory | null): Promise<void> {
     const p = this.persisted.get(id);
     let expected: FileIdentity | null;
     if (tx) {
@@ -956,7 +968,7 @@ export class DocStore extends EventEmitter {
    */
   private async keepExternalVersion(id: string, draft: HistoryDraft, text: string, hash: string, snaps: Map<string, number>, reuseKept: boolean): Promise<void> {
     if (!reuseKept || !draft.versions.some((v) => v.hash === hash)) {
-      const bytes = await this.history.putSnapshot(id, hash, text, snaps);
+      const bytes = await this.history.putSnapshot(id, hash, { raw: text }, snaps);
       const plan = planVersionAdd(draft.versions, { kind: "auto", bytes }, this.versionLimits);
       if (plan.ok) {
         draft.versions = draft.versions.filter((v) => !plan.evict.includes(v.id));
@@ -1009,7 +1021,7 @@ export class DocStore extends EventEmitter {
   private async persistHistory(
     id: string,
     head: JavDocument,
-    text: string,
+    headSnapshot: Uint8Array | null,
     hash: string,
     undo: HistoryEntry[],
     redo: HistoryEntry[],
@@ -1039,7 +1051,7 @@ export class DocStore extends EventEmitter {
     const expected: FileIdentity | null = external ? { hash: external.hash, sig: external.sig } : p.file;
     const publishing = expected?.hash !== hash;
 
-    const headBytes = await this.history.putSnapshot(id, hash, text, snaps);
+    const headBytes = await this.history.putSnapshot(id, hash, headSnapshot ? { gz: headSnapshot } : { doc: head }, snaps);
     const kept = await this.persistSteps(id, undo, redo, snaps);
     mutate?.(draft, { hash, bytes: headBytes });
 
@@ -1106,13 +1118,14 @@ export class DocStore extends EventEmitter {
           continue;
         }
         let entryHash = entry.hash && snaps.has(entry.hash) ? entry.hash : undefined;
-        let text: string | undefined;
+        let source: SnapshotSource | undefined;
         if (!entryHash) {
           const known = entry.doc && this.knownHash.get(entry.doc);
           if (known && snaps.has(known)) entryHash = known;
           else if (entry.doc) {
-            text = docText(entry.doc);
-            entryHash = sha256(text);
+            const out = await this.serializer.serialize(entry.doc, this.savedBytes.get(id));
+            source = out.snapshot ? { gz: out.snapshot } : { doc: entry.doc };
+            entryHash = out.hash;
           }
         }
         if (!entryHash) {
@@ -1121,7 +1134,7 @@ export class DocStore extends EventEmitter {
           continue;
         }
         // Comprimir es lo que da el tamaño real; si no cabe, su instantánea se recoge al final (nadie la usa).
-        const bytes = text !== undefined ? await this.history.putSnapshot(id, entryHash, text, snaps) : snaps.get(entryHash)!;
+        const bytes = source !== undefined ? await this.history.putSnapshot(id, entryHash, source, snaps) : snaps.get(entryHash)!;
         const size = counted.has(entryHash) ? 0 : bytes;
         if (total + size > this.historyMaxBytes) {
           demote(side, entry);
