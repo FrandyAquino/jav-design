@@ -30,8 +30,10 @@ for (const [id, field, expectedKey, next] of [
 test('override de gráfico no oculta hijos; importar también valida instancias', () => {
   const doc = fixture();
   assert.throws(() => applyOps(doc, [{ op: 'update', id: 'inst/content', props: { chart } }]), /children|hijos/);
-  doc.pages[0]!.children.find(n => n.id === 'inst')!.overrides = { content: { chart: chart as never } };
-  assert.throws(() => validateDocument(doc), /children|hijos/);
+  // Documento nuevo: el pasado a `applyOps` comparte raíces con su resultado y en pruebas queda congelado.
+  const edited = fixture();
+  edited.pages[0]!.children.find(n => n.id === 'inst')!.overrides = { content: { chart: chart as never } };
+  assert.throws(() => validateDocument(edited), /children|hijos/);
 });
 test('gráfico y código ejecutable no pueden coexistir', () => {
   assert.throws(() => applyOps(starterDocument(), [{ op: 'insert', node: { type: 'frame', chart, code: { kind: 'react', source: 'export default()=>null' } } }]), /code|código/);

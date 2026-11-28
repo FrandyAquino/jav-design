@@ -227,9 +227,11 @@ test("zonas: no se puede «revivir» una instancia rota de fuera creando su comp
   const base = fixture();
   base.pages[0].children.find((n) => n.id === "orphan")!.ref = "z-box";
   assert.deepEqual(zoneViolations(base, applyOps(base, [{ op: "update", id: "z-box", props: { reusable: true } }]).doc, [], "z1").map((v) => v.id), ["orphan"]);
-  // Y el propio contenedor como componente.
-  base.pages[0].children.find((n) => n.id === "orphan")!.ref = "z1";
-  assert.deepEqual(zoneViolations(base, applyOps(base, [{ op: "update", id: "z1", props: { reusable: true } }]).doc, [], "z1").map((v) => v.id), ["orphan"]);
+  // Y el propio contenedor como componente. Documento nuevo: `applyOps` comparte (y en pruebas congela) las
+  // raíces que no toca, así que el anterior ya no se puede editar en sitio.
+  const other = fixture();
+  other.pages[0].children.find((n) => n.id === "orphan")!.ref = "z1";
+  assert.deepEqual(zoneViolations(other, applyOps(other, [{ op: "update", id: "z1", props: { reusable: true } }]).doc, [], "z1").map((v) => v.id), ["orphan"]);
 });
 
 test("zonas: las ops de página también se detectan comparando documentos", () => {

@@ -62,6 +62,27 @@ export function normalizeGroups(doc: JavDocument, changed: Set<string>, warnings
   for (const page of doc.pages) normalizeList(page.children, null, changed, warnings);
 }
 
+/** ¿Cambiaría algo `normalizeGroups` en estas raíces? Mismas condiciones, sin mutar (copia en escritura, fase 4). */
+export function groupsNeedNormalize(list: readonly JavNode[]): boolean {
+  for (const node of list) {
+    if (node.type === "group") {
+      if (!node.children || node.children.length === 0) return true;
+      let dx = Infinity;
+      let dy = Infinity;
+      for (const c of node.children) {
+        if (c.visible === false) continue;
+        const x = c.x ?? 0;
+        const y = c.y ?? 0;
+        if (x < dx) dx = x;
+        if (y < dy) dy = y;
+      }
+      if (dx !== Infinity && (dx !== 0 || dy !== 0)) return true;
+    }
+    if (node.children && groupsNeedNormalize(node.children)) return true;
+  }
+  return false;
+}
+
 function normalizeList(list: JavNode[], parent: JavNode | null, changed: Set<string>, warnings: string[]) {
   // Una pasada que compacta en sitio: borrar grupos vacíos con `splice` sería O(n²).
   let write = 0;
