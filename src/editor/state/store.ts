@@ -76,6 +76,10 @@ export interface ActivityEntry {
 
 export interface AgentPresence {
   frameId?: string;
+  /** Frames que toca o mira el agente (el servidor ya los acota). */
+  frameIds?: string[];
+  /** Leyendo (mirar, capturar, buscar): los frames se muestran escaneándose. */
+  reading?: boolean;
   expiresAt?: number;
   agent: string;
   /** "Mirando", "Capturando", "Diseñando"… */

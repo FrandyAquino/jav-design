@@ -46,3 +46,18 @@ test('ordinary external frame presence uses server activity and TTL, team identi
   assert.equal(framePresenceModel([],{},ordinary,threads,'doc','other',100).length,0);
   assert.equal(framePresenceModel([],{}, {},threads,'doc','page',100).length,0);
 });
+
+test('a reading agent marks every frame it looks at and flags it for the scan effect', async()=>{
+  const {framePresenceModel,sameFramePresence}=await import('../../src/editor/features/teams/teamModel.ts');
+  const reading={agent:'Codex',action:'Mirando',nodeIds:['a','b'],docId:'doc',pageId:'page',frameId:'f1',frameIds:['f1','f2','f1'],reading:true,expiresAt:500,at:0};
+  const visible=framePresenceModel([],{},{reading},{}, 'doc','page',100);
+  assert.deepEqual(visible.map(p=>p.frameId),['f1','f2']);
+  assert.ok(visible.every(p=>p.reading));
+  // Editar no escanea; un cliente sin frameIds sigue marcando solo frameId.
+  const editing=framePresenceModel([],{},{e:{...reading,action:'Diseñando',reading:false,frameIds:undefined}},{},'doc','page',100);
+  assert.deepEqual(editing.map(p=>[p.frameId,p.reading]),[['f1',false]]);
+  assert.equal(sameFramePresence(visible,editing),false);
+  // Tope en el cliente: nunca más de 12 frames por agente.
+  const many=framePresenceModel([],{},{m:{...reading,frameIds:Array.from({length:30},(_,i)=>`f${i}`)}},{},'doc','page',100);
+  assert.equal(many.length,12);
+});

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useReducedMotion } from '../../ui/useReducedMotion.ts';
 import { useTeams } from '../../state/teams.ts';
 import { useEditor } from '../../state/store.ts';
 import { materialize } from '../../lib/canvasMount.ts';
@@ -7,7 +8,7 @@ import { observeCanvas } from '../canvas/observeCanvas.ts';
 import { framePresenceModel, sameFramePresence } from './teamModel.ts';
 import { clipPolygon, type Point } from './presenceGeometry.ts';
 
-interface Mark {id:string;points:Point[];names:{name:string;activity:string;color:string}[]}
+interface Mark {id:string;points:Point[];scanning:boolean;names:{name:string;activity:string;color:string}[]}
 export default function TeamPresenceOverlay({viewportRef}:{viewportRef:RefObject<HTMLDivElement|null>}) {
   const presence=useTeams(s=>s.presence), teams=useTeams(s=>s.teams);
   const docId=useEditor(s=>s.docId),pageId=useEditor(s=>s.pageId), connected=useEditor(s=>s.connected);
@@ -17,6 +18,8 @@ export default function TeamPresenceOverlay({viewportRef}:{viewportRef:RefObject
   if(!sameFramePresence(stablePresence.current,nextPresence))stablePresence.current=nextPresence;
   const visible=stablePresence.current;
   const [marks,setMarks]=useState<Mark[]>([]);
+  const uid=useId().replace(/[^a-zA-Z0-9_-]/g,'');
+  const reduceMotion=useReducedMotion();
   useEffect(()=>{
     const viewport=viewportRef.current;
     if(!viewport || !connected) {setMarks([]);return;}
@@ -47,7 +50,7 @@ export default function TeamPresenceOverlay({viewportRef}:{viewportRef:RefObject
               if(['hidden','clip','auto','scroll'].some(v=>style.overflowX===v || style.overflowY===v)) points=clipPolygon(points,corners(parent));
             }
             points=clipPolygon(points,[{x:0,y:0},{x:container.width,y:0},{x:container.width,y:container.height},{x:0,y:container.height}]);
-            if(points.length)next.push({id,points,names:participants.map(p=>({name:p.name,activity:p.activity,color:p.color}))});
+            if(points.length)next.push({id,points,scanning:participants.some(p=>p.reading),names:participants.map(p=>({name:p.name,activity:p.activity,color:p.color}))});
           }
           setMarks(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);
           for(const [id,release] of mounted) if(!current.some(p=>p.frameId===id)){release();mounted.delete(id);}
@@ -61,7 +64,46 @@ export default function TeamPresenceOverlay({viewportRef}:{viewportRef:RefObject
     return ()=>{controller.abort();cleanup?.();};
   },[visible,docId,pageId,connected,viewportRef]);
   return <div data-team-presence="" aria-label="Presencia del equipo" className="pointer-events-none absolute inset-0 overflow-hidden">
-    <svg className="absolute inset-0 h-full w-full" aria-hidden="true">{marks.map(m=><polygon key={m.id} points={m.points.map(p=>`${p.x},${p.y}`).join(' ')} fill="none" stroke={m.names[0].color} strokeWidth={2} strokeDasharray={m.names.length>1?'6 3':undefined}/>)}</svg>
+    <svg className="absolute inset-0 h-full w-full" aria-hidden="true">{marks.map((m,i)=><g key={m.id}>
+      {m.scanning && <ScanEffect mark={m} uid={`${uid}-${i}`} still={reduceMotion}/>}
+      <polygon points={m.points.map(p=>`${p.x},${p.y}`).join(' ')} fill="none" style={{stroke:m.names[0].color}} strokeWidth={2} strokeDasharray={m.names.length>1?'6 3':undefined}/>
+    </g>)}</svg>
     {marks.map(m=><div key={m.id} className="absolute max-w-72 rounded border border-line bg-panel px-2 py-1 text-[11px] shadow-sm" style={{left:Math.max(4,Math.min(...m.points.map(p=>p.x))),top:Math.max(4,Math.min(...m.points.map(p=>p.y)))}}>{m.names.map((p,i)=><div key={i}><span style={{color:p.color}}>● </span>{p.name} · {p.activity}</div>)}</div>)}
   </div>;
+}
+
+/** Duración de una pasada de la banda de escaneo. */
+const SCAN_MS = 1800;
+
+/**
+ * Agente leyendo el frame (mirar, capturar, buscar): sombreado de su color recortado al frame visible y una
+ * banda que lo recorre de arriba abajo, como un escáner. Con movimiento reducido queda solo el sombreado.
+ * Es overlay de presencia: no está en el mundo exportable ni recibe eventos.
+ */
+function ScanEffect({mark,uid,still}:{mark:Mark;uid:string;still:boolean}) {
+  const color=mark.names[0].color;
+  const xs=mark.points.map(p=>p.x), ys=mark.points.map(p=>p.y);
+  const x=Math.min(...xs), y=Math.min(...ys), w=Math.max(...xs)-x, h=Math.max(...ys)-y;
+  const band=Math.max(24,Math.min(160,h*0.28));
+  const points=mark.points.map(p=>`${p.x},${p.y}`).join(' ');
+  return <g data-agent-scan={mark.id}>
+    <defs>
+      <clipPath id={`${uid}-clip`}><polygon points={points}/></clipPath>
+      <linearGradient id={`${uid}-band`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" style={{stopColor:color,stopOpacity:0}}/>
+        <stop offset="0.85" style={{stopColor:color,stopOpacity:0.28}}/>
+        <stop offset="1" style={{stopColor:color,stopOpacity:0.55}}/>
+      </linearGradient>
+    </defs>
+    <g clipPath={`url(#${uid}-clip)`}>
+      <polygon points={points} style={{fill:color,fillOpacity:0.08}}>
+        {!still && <animate attributeName="fill-opacity" values="0.05;0.12;0.05" dur={`${SCAN_MS*2}ms`} repeatCount="indefinite"/>}
+      </polygon>
+      {!still && <g>
+        <rect x={x} y={y-band} width={w} height={band} fill={`url(#${uid}-band)`}/>
+        <rect x={x} y={y-1.5} width={w} height={1.5} style={{fill:color,fillOpacity:0.9}}/>
+        <animateTransform attributeName="transform" type="translate" from="0 0" to={`0 ${h+band}`} dur={`${SCAN_MS}ms`} repeatCount="indefinite"/>
+      </g>}
+    </g>
+  </g>;
 }
