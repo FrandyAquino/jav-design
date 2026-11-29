@@ -34,7 +34,7 @@ test("una captura que vence avisa al editor para liberar el montaje temporal", a
   const hub = new EditorHub(store);
   const { ws, sent } = fakeSocket();
   hub.add(ws);
-  await assert.rejects(hub.bridge.request("screenshot", {}, 5), /a tiempo/);
+  await assert.rejects(hub.bridge.request("screenshot", {}, 5), /no respondió a "screenshot" a tiempo \(5 ms\).*Reintenta una vez; si vuelve a fallar, dilo en tu respuesta/);
   assert.deepEqual(sent.map((message) => message.type), ["screenshot", "screenshot:cancel"]);
   assert.equal(sent[0].reqId, sent[1].reqId);
   hub.remove(ws);

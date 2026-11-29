@@ -41,7 +41,7 @@ import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_MIME, type ExportFormat, type Ja
 import { imagesToPdf, type PdfPage } from "../../core/export/pdf.ts";
 import { exportCode, type CodeFormat, type CodeOptions, type CodeTarget, type LayerAttrs } from "../../core/export/code.ts";
 import { MAX_SLIDES, slidesOf } from "../../core/model/slides.ts";
-import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_SEARCH_RESULTS, NODE_DEPTH, SLIDE_LIMITS } from "../../core/agents/toolLimits.ts";
+import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, CONCISE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_SEARCH_RESULTS, NODE_DEPTH, SLIDE_LIMITS } from "../../core/agents/toolLimits.ts";
 import { compactPathsView } from "../../core/model/vector.ts";
 import { slotsOf } from "../../core/model/slots.ts";
 import { setOfVariant, variantSets } from "../../core/model/componentVariants.ts";
@@ -65,6 +65,7 @@ import { createPptxExporter, PPTX_ABORT } from "./pptxRpc.ts";
 import { createDocLocks, type Exclusive } from "./docLocks.ts";
 import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
 import { captureLayoutOf, selectionDetails, tokensSummary } from "./agentSummaries.ts";
+import { conciseBudget, conciseNode, conciseTokens, detailOf } from "./conciseView.ts";
 
 /**
  * Canal con el editor abierto. `request("screenshot", payload)` recibe `ScreenshotRequest`:
@@ -681,9 +682,31 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const page = pageFor(doc, id, p);
       const scope = scopeOf(p);
       const active = scope?.docId === id ? pageFor(doc, id, { ...p, page: scope.pageId }) : pageById(doc, store.activePage(id)) ?? doc.pages[0];
+      const selection = scope?.docId === id ? scope.selection.filter(nodeId => !!findResolved(doc, nodeId)) : id === store.active ? store.selection : [];
+      if (detailOf(p.detail) === "concise") {
+        // Sin librerías (no lee el índice), componentes ni valores de tokens: solo para orientarse.
+        const roots = page.children.slice(0, CONCISE_LIMITS.topLevel);
+        return {
+          detail: "concise",
+          document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
+          editorConnected: bridge.connected(),
+          selection,
+          selectionDetails: selectionDetails(doc, selection),
+          pages: doc.pages.map((pg) => ({ id: pg.id, name: pg.name, topLevel: pg.children.length })),
+          activePage: pageRef(active),
+          page: pageRef(page),
+          topLevel: roots.map((n) => ({ id: n.id, name: n.name, type: n.type, x: n.x ?? 0, y: n.y ?? 0, ...sizeOf(n), childCount: n.children?.length ?? 0 })),
+          ...(roots.length < page.children.length ? { topLevelOmitted: page.children.length - roots.length } : {}),
+          componentCount: components(doc).length,
+          libraryCount: doc.libraries?.length ?? 0,
+          variableCount: Object.keys(doc.variables).length,
+          tokens: conciseTokens(tokensSummary(doc)),
+          themes: themesOf(doc).map((a) => ({ id: a.id, name: a.name, modes: a.modes.length })),
+          fonts: ownFonts(doc).map((f) => f.family),
+        };
+      }
       const variants = variantsState(doc);
       const libs = await librariesState(doc, libraryIndex);
-      const selection = scope?.docId === id ? scope.selection.filter(nodeId => !!findResolved(doc, nodeId)) : id === store.active ? store.selection : [];
       return {
         document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
         editorConnected: bridge.connected(),
@@ -731,6 +754,19 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         const node = p.resolveInstances ? findResolved(doc, ids[0]) : (locate(doc, ids[0])?.node ?? findResolved(doc, ids[0]));
         if (!node) throw new Error('El nodo no existe');
         return readNodeData(node, p.dataRead);
+      }
+      if (detailOf(p.detail) === "concise") {
+        const budget = conciseBudget();
+        if (!ids?.length) {
+          const nodes = page.children.map((n) => conciseNode(n, depth, budget));
+          return { detail: "concise", page: pageRef(page), nodes, ...(budget.truncated ? { truncated: true } : {}) };
+        }
+        const nodes = ids.map((nodeId) => {
+          const node = p.resolveInstances ? findResolved(doc, nodeId) : (locate(doc, nodeId)?.node ?? findResolved(doc, nodeId));
+          if (!node) return { id: nodeId, error: "no existe" };
+          return { ...conciseNode(node, depth, budget), parent: locate(doc, nodeId)?.parent?.id ?? null, page: pageOf(doc, nodeId)?.id ?? null };
+        });
+        return { detail: "concise", nodes, ...(budget.truncated ? { truncated: true } : {}) };
       }
       // Spec 020 · D5: trazados de más de 200 puntos van como `d` (`pathsFormat: "d"`), para no inundar el contexto.
       if (!ids?.length) return { page: pageRef(page), nodes: page.children.map((n) => compactPathsView(truncate(n, depth))) };

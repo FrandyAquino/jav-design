@@ -30,11 +30,11 @@ import { STYLE_TAGS } from "../core/library/styles/types.ts";
 import { captureLayoutText, type CaptureLayer } from "./api/captureLayoutText.ts";
 import { EXPORT_FORMATS } from "../core/model/types.ts";
 import { EXTERNAL_SIGNATURE } from "../core/agents/signature.ts";
-import { isExternalOnly, TOOLS, type ToolName } from "../core/agents/tools.ts";
+import { isExternalOnly, toolAnnotations, TOOLS, type ToolName } from "../core/agents/tools.ts";
 import { MAX_GROUP_AGENTS, MAX_RUNNING_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_AGENT_MINUTES, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, MIN_VARIANTS } from "../core/agents/group.ts";
 import { ASSET_LIMITS, ASSET_PROVIDER_IDS, VECTOR_DETAILS } from "../core/assets/assets.ts";
 import { TRACE_LIMITS } from "../core/assets/trace.ts";
-import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_STOCK_PAGE, NODE_DEPTH, SLIDE_LIMITS } from "../core/agents/toolLimits.ts";
+import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, CONCISE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_STOCK_PAGE, NODE_DEPTH, SLIDE_LIMITS } from "../core/agents/toolLimits.ts";
 import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../core/agents/chat.ts";
 import { NODE_TYPES } from "../core/model/schema.ts";
 import { SVG_LIMITS } from "../core/model/svgXml.ts";
@@ -163,7 +163,9 @@ const registerTool = server.registerTool.bind(server) as (name: string, config: 
 server.registerTool = ((name: ToolName, config: unknown, cb: unknown) => {
   if (!Object.hasOwn(TOOLS, name)) throw new Error(`herramienta fuera del catálogo de core/agents/tools.ts: ${name}`);
   if (CHAT && isExternalOnly(name)) return undefined;
-  const tool = registerTool(name, config, cb);
+  // Título y pistas salen del catálogo (una sola fuente); la llamada no puede declarar otras.
+  const { title, ...annotations } = toolAnnotations(name);
+  const tool = registerTool(name, { ...(config as object), title, annotations: { title, ...annotations } }, cb);
   if (ALLOWED_TOOLS && !ALLOWED_TOOLS.has(name)) tool.disable();
   return tool;
 }) as unknown as typeof server.registerTool;
@@ -175,6 +177,7 @@ const noRemote = () => (blockRemote() ? { noRemote: true } : {});
 
 const docId = z.string().optional().describe("Id del documento; por defecto el activo");
 const page = z.string().optional().describe("Página: id, nombre (sin distinguir mayúsculas) o @alias del lote; por defecto la activa");
+const detail = z.enum(["concise", "full"]).optional().describe("concise para explorar; full (por defecto) solo para lo que vas a editar");
 
 interface ScreenshotResult {
   data: string;
@@ -221,8 +224,9 @@ server.registerTool(
       "Estado actual: documento activo, páginas (pages, activePage), selección del usuario, nodos de primer nivel de la página, " +
       "componentes de todo el documento (con su page), ejes de tema (themes), fuentes propias del documento (fonts: family, weights, italic) " +
       "y si el editor está abierto. Llámalo primero. " +
-      "Incluye tokens (resumen acotado por prefijo con tipo y valor por defecto, y systems: estilo/kits detectados) y selectionDetails (tipo, nombre y tamaño).",
-    inputSchema: { docId, page },
+      "Incluye tokens (resumen acotado por prefijo con tipo y valor por defecto, y systems: estilo/kits detectados) y selectionDetails (tipo, nombre y tamaño). " +
+      "detail 'concise': páginas, raíces, selección, nombres de tokens y recuentos de componentes/librerías, sin valores ni listas pesadas.",
+    inputSchema: { docId, page, detail },
   },
   (args) => run(() => call("getState", args)),
 );
@@ -256,10 +260,12 @@ server.registerTool(
     description:
       "Lee nodos por id (o las raíces de la página si no pasas ids) con profundidad limitada; cada nodo trae su page. Los ids son globales: page no filtra ids. " +
       "resolveInstances expande instancias para ver sus hijos internos (ids 'instancia/hijo'). " +
-      "Para datos grandes usa dataRead con un único id: devuelve fragmentos JSON, nextOffset y expected para lectura/edición protegida. Guía: jav_get_guidelines(\"data\").",
+      "Para datos grandes usa dataRead con un único id: devuelve fragmentos JSON, nextOffset y expected para lectura/edición protegida. Guía: jav_get_guidelines(\"data\"). " +
+      `Usa detail:'concise' para explorar (id, nombre, tipo, caja, layout, hijos, texto hasta ${CONCISE_LIMITS.textChars} caracteres y resumen del relleno; máx. ${CONCISE_LIMITS.maxNodes} nodos, el resto como childCount); 'full' (por defecto) solo para los nodos que vas a editar.`,
     inputSchema: {
       docId,
       page,
+      detail,
       ids: z.array(z.string()).optional(),
       depth: z.number().optional().describe(`Niveles de hijos (0–${NODE_DEPTH.max}, se recorta; por defecto ${NODE_DEPTH.default})`),
       resolveInstances: z.boolean().optional(),
@@ -292,12 +298,16 @@ server.registerTool(
       OPS_BRIEF + "\n" +
       "Errores frecuentes:\n" +
       "- x/y solo cuentan en la raíz, en frames layout \"none\" o con absolute:true; dentro de un auto layout usa gap/padding. Texto que salta de línea: width \"fill\" o número (\"hug\" = una línea).\n" +
-      "- Textos e iconos se pintan con color, no con fill. fill/stroke/shadow aceptan forma simple o lista de capas (la primera, arriba). stroke.sides dibuja solo esos lados.\n" +
+      "- Textos e iconos se pintan con color, no con fill. fill/stroke/shadow aceptan forma simple o lista de capas (la primera, arriba); para quitarlos usa null, nunca []. stroke.sides dibuja solo esos lados.\n" +
       "- Icono: {\"type\":\"icon\",\"icon\":\"arrow-right\"}; iconSet \"lucide\" (por defecto), \"material\" (snake_case) o \"phosphor\"; busca con jav_list_icons. Uno inexistente no falla: sale el de reserva y warnings sugiere parecidos. Lucide no tiene logos de marcas.\n" +
       "- group no tiene width/height/fill/layout (caja = unión de hijos); para fondo, padding o auto layout usa frame. Vectores: width/height siempre números.\n" +
       "- fontFamily: nombre exacto de Google Fonts o fuente del documento (jav_list_fonts). Valores \"$nombre\" se resuelven contra las variables; usa los tokens del sistema.\n" +
-      `- Imágenes del chat: src "attachment:<id>" (máx. ${MAX_CANVAS_IMAGE_BYTES / MiB} MB por imagen y ${MAX_CANVAS_BATCH_BYTES / MiB} MB por lote).\n` +
-      "- Overrides de duplicate/repeat: clave = name único, id o @alias de un descendiente (o \"instancia/hijo\"); la raíz cambia con props.\n" +
+      `- src: "attachment:<id>" para imágenes del chat (máx. ${MAX_CANVAS_IMAGE_BYTES / MiB} MB por imagen y ${MAX_CANVAS_BATCH_BYTES / MiB} MB por lote), data:image/<png|jpeg|webp|gif|avif|svg+xml>;base64,… (≤ 4,5 M caracteres) o ruta relativa; ` +
+      "http(s) solo si el servidor admite remotas (en sandbox, no). Para fotos, jav_stock_photo si la tienes.\n" +
+      "- page (del lote o de una op): id o nombre exacto que devuelve jav_get_state, o @alias de un addPage del lote.\n" +
+      "- overrides (instancia, duplicate/repeat) solo llevan props visuales de la capa (las de update), nunca children, type ni id. " +
+      "Clave en una instancia: id del hijo en el componente original (jav_get_nodes del componente); en duplicate/repeat: name único, id o @alias de un descendiente. " +
+      "En update, un hijo de instancia es id \"instancia/idHijo\". La raíz cambia con props.\n" +
       "- Variantes y propiedades: un frame con variantSet agrupa componentes-variante (variant: {eje: valor}); componentProps en el componente o el conjunto; bind en sus capas; " +
       "en una instancia, {\"op\":\"setInstance\",\"id\":\"…\",\"variant\":{…},\"props\":{…}}. Slots: insert con parent \"<instancia>/<slot>\". Guía: jav_get_guidelines(\"components\").\n" +
       "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol; null lo quita.",
@@ -427,7 +437,8 @@ server.registerTool(
       "Los frames con scroll (overflow) salen en su posición inicial; expand: true (con id y sin context) despliega su contenido. " +
       "Para revisar detalle usa scale: 2 y captura el frame o la sección concreta (id) en vez de una página larga entera. " +
       `La imagen no pasa de ${AGENT_CAPTURE_LIMITS.maxSide} px por lado (se baja la escala y se avisa). Con id, el texto lista hasta ${AGENT_CAPTURE_LIMITS.layoutItems} capas ` +
-      "medidas en el editor (id, nombre, tipo, caja en px de imagen y banderas outside/clipped/overflow) para ubicar problemas sin adivinar.",
+      "medidas en el editor (id, nombre, tipo, caja en px de imagen y banderas outside/clipped/overflow) para ubicar problemas sin adivinar. " +
+      "Si falla, reintenta una vez (mejor con el id de la sección); si vuelve a fallar, no des la sección por verificada y dilo en tu respuesta.",
     inputSchema: {
       id: z.string().optional().describe("Nodo a capturar; sin id, la página entera"),
       page,

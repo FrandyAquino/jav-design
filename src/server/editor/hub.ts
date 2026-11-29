@@ -140,7 +140,7 @@ export class EditorHub {
         const timer = setTimeout(() => {
           this.pending.delete(reqId);
           if ((type === "screenshot" || type === "pptx:scene" || type === "motion:export") && target.readyState === target.OPEN) target.send(JSON.stringify({ type: "screenshot:cancel", reqId }));
-          fail(new Error(`el editor no respondió a "${type}" a tiempo`));
+          fail(new Error(`el editor no respondió a "${type}" a tiempo (${timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`}): puede estar en segundo plano u ocupado. Reintenta una vez; si vuelve a fallar, dilo en tu respuesta en vez de darlo por verificado`));
         }, timeoutMs);
         this.pending.set(reqId, { target, resolve: done, reject: fail, timer });
         signal?.addEventListener("abort", cancel, { once: true });

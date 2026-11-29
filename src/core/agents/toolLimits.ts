@@ -36,3 +36,9 @@ export const MAX_EXPORT_IDS = 50;
 
 /** Páginas de resultados de `jav_stock_photo`. */
 export const MAX_STOCK_PAGE = 100;
+
+/**
+ * `detail: "concise"` de `jav_get_nodes`/`jav_get_state`: caracteres de texto, nombre y color, nodos por respuesta
+ * (los que no caben quedan como `childCount`) y raíces de la página que lista `jav_get_state`.
+ */
+export const CONCISE_LIMITS = { textChars: 80, nameChars: 64, colorChars: 40, maxNodes: 400, topLevel: 100 } as const;

@@ -35,6 +35,11 @@ test("mcp.ts: batch usa el resumen y las instrucciones llevan el bucle de verifi
   assert.ok(tool.includes("OPS_BRIEF"));
   assert.ok(!tool.includes("OPS_REFERENCE"));
   assert.ok(OPS_BRIEF.length + tool.length < 6500, `${OPS_BRIEF.length + tool.length}`);
+  // Errores reales del historial de agentes (docs/agents/transcript-analysis.md).
+  for (const part of ["nunca []", "nunca children, type ni id", "instancia/idHijo", "attachment:<id>", "data:image/", "nombre exacto que devuelve jav_get_state"])
+    assert.ok(tool.includes(part), part);
+  const shot = MCP.slice(MCP.indexOf('"jav_screenshot"'), MCP.indexOf("inputSchema", MCP.indexOf('"jav_screenshot"')));
+  assert.match(shot, /reintenta una vez.*no des la sección por verificada/);
   const start = MCP.indexOf("instructions:");
   const instructions = MCP.slice(start, MCP.indexOf("},", start));
   for (const part of ["jav_get_state", "'workflow'", "'ui-craft'", "'anti-slop'", "jav_batch_design", "jav_screenshot", "jav_audit_design", "'critique'"])
@@ -44,6 +49,7 @@ test("mcp.ts: batch usa el resumen y las instrucciones llevan el bucle de verifi
 test("workflow apunta al oficio y a la auditoría antes de entregar", () => {
   const w = guidelines("workflow");
   for (const part of ['"ui-craft"', '"anti-slop"', "jav_audit_design", '"critique"']) assert.ok(w.includes(part), part);
+  assert.match(w, /Si la captura falla, reintenta una vez/);
 });
 
 test("números canónicos coherentes entre temas", () => {
