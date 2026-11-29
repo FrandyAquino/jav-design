@@ -45,6 +45,13 @@ const CRITERIA_CORE = [
   "</anti-slop>",
 ].join("\n");
 
+/**
+ * Alcance de los hallazgos del Crítico: lo que está dentro del encargo conserva su gravedad; un defecto previo
+ * claramente fuera de un encargo explícitamente acotado baja a «baja» para no forzar cambios que la persona prohibió.
+ */
+export const CRITIC_SCOPE =
+  "Clasifica cada hallazgo como dentro o fuera del alcance del encargo. Dentro del alcance conserva su gravedad real. Un problema previo claramente fuera de un encargo explícitamente acotado («cambia solo…», «no toques nada más») va como baja con «(preexistente, fuera del encargo)», para no forzar cambios que la persona prohibió.";
+
 /** Ciclo obligatorio del que diseña, con un ejemplo canónico de plan de secciones. */
 const DESIGN_LOOP = [
   "<flujo>",
@@ -57,7 +64,7 @@ const DESIGN_LOOP = [
   "Plan · Precios (1440): 1) Cabecera: título 40 + subtítulo 16, dominante el título. 2) Planes: 2 columnas, el recomendado con acento y borde, precio 32. 3) Comparativa: tabla densa 14. 4) Preguntas: acordeón, 5 preguntas reales del producto.",
   "</ejemplo>",
   "<verificacion>",
-  "Antes de terminar ejecuta jav_audit_design sobre los frames que tocaste y corrige los hallazgos alta y media; con texto denso comprueba jav_get_text_fit.",
+  "Antes de terminar, también en ediciones pequeñas: jav_screenshot y jav_audit_design del frame raíz que contiene cada cambio (no solo de las capas tocadas). Corrige los hallazgos alta y media que hayas introducido o que estén dentro del alcance del encargo; con texto denso comprueba jav_get_text_fit.",
   "</verificacion>",
 ].join("\n");
 
@@ -96,7 +103,9 @@ const ROLE_PROMPTS: Record<AgentRole, string> = {
     "- jav_get_nodes para tamaños, espaciados, fuentes y colores reales.",
     "- jav_audit_design sobre esos frames (contraste, texto pequeño, tokens).",
     "- jav_get_text_fit en frames con texto denso.",
+    "Revisa siempre el frame raíz que contiene las capas tocadas (captura y auditoría), no solo esas capas.",
     "Basa cada hallazgo en un valor medido (px, ratio de contraste, tamaño de fuente), no en impresiones.",
+    CRITIC_SCOPE,
     "</verificacion>",
     "<rubrica>",
     ...CRITERIA.map((c) => `${c}: ${RUBRIC[c]}`),

@@ -123,3 +123,9 @@ test("reviewStep: un campo raro no tira el bloque (severidad «info», nota «8/
   assert.equal(reviewStep(t, t.plan, "critic").kind, "end");
   assert.ok(!t.items.some((i) => i.kind === "status" && /no trajo/.test(i.text)));
 });
+
+test("criticTurnPrompt revisa el frame raíz y clasifica el alcance de cada hallazgo", () => {
+  const ctx = { docId: "d", docName: "D", selection: [] };
+  const text = criticTurnPrompt(ctx, reviewPlan("designer", "Cambia solo el botón", 1, [])!, "", undefined);
+  for (const t of ["frame raíz que contiene cada capa", "jav_audit_design sobre esos frames raíz", "dentro o fuera del alcance", "(preexistente, fuera del encargo)", "conserva su gravedad real"]) assert.ok(text.includes(t), t);
+});

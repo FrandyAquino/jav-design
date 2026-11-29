@@ -1,6 +1,6 @@
 import type { AgentRole, ChatAttachment, ChatThread } from "../../core/agents/chat.ts";
 import { CRITIQUE_FORMAT, FINDINGS_RENDER_MAX, judgeCritique, lowScores, MIN_SCORE, renderFindings, stripCritiqueBlock } from "../../core/agents/critique.ts";
-import { attachmentsBlock, contextBlock, criticAttachments, criticSkillNote, roleLabel, type AgentContext } from "./prompts.ts";
+import { attachmentsBlock, contextBlock, CRITIC_SCOPE, criticAttachments, criticSkillNote, roleLabel, type AgentContext } from "./prompts.ts";
 import { capText, finalAssistant, lastAssistant, push } from "./transcript.ts";
 
 // Crítica automática del chat: el plan de rondas (diseñador → Crítico → diseñador…), qué paso toca tras cada turno
@@ -35,7 +35,8 @@ export function criticTurnPrompt(ctx: AgentContext, plan: ReviewPlan, summary: s
     criticSkillNote(plan.skill),
     summary ? `Resumen del diseñador: «${summary}»` : "",
     attachments?.length ? "Compara también con las imágenes de referencia que adjuntó el usuario." : "",
-    "Verifica antes de opinar: jav_screenshot de cada frame que tocó (por su id, scale 2), jav_get_nodes para medidas reales, jav_audit_design sobre esos frames y jav_get_text_fit donde haya texto denso.",
+    "Verifica antes de opinar: jav_screenshot del frame raíz que contiene cada capa que tocó (por su id, scale 2), jav_get_nodes para medidas reales, jav_audit_design sobre esos frames raíz (no solo las capas tocadas) y jav_get_text_fit donde haya texto denso.",
+    CRITIC_SCOPE,
     "Critica jerarquía, alineación, espaciado, tipografía, contraste, consistencia, estados y copy con valores medidos.",
     "Primero la lista numerada `[alta|media|baja] id-del-nodo — problema — arreglo`. Después un único bloque json con la rúbrica (la única excepción a no pegar JSON), notas enteras 0–10:",
     CRITIQUE_FORMAT,

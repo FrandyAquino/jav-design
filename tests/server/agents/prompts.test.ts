@@ -247,3 +247,11 @@ test("buildClaudeArgs: esfuerzo alto por defecto al diseñar; Crítico, plan y e
   assert.ok(!design.includes("mcp__jav-design__jav_team_message"));
   assert.ok(buildClaudeArgs({ ...base, settings, role: "designer", team: true }).args.includes("mcp__jav-design__jav_team_message"));
 });
+
+test("el diseñador verifica el frame raíz también en ediciones pequeñas y el Crítico clasifica el alcance", async () => {
+  const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
+  const designer = systemPrompt("designer");
+  for (const t of ["también en ediciones pequeñas", "jav_screenshot y jav_audit_design del frame raíz", "dentro del alcance del encargo"]) assert.ok(designer.includes(t), t);
+  const critic = systemPrompt("critic");
+  for (const t of ["frame raíz que contiene las capas tocadas", "(preexistente, fuera del encargo)", "conserva su gravedad real"]) assert.ok(critic.includes(t), t);
+});

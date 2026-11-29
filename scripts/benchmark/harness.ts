@@ -73,6 +73,8 @@ export interface SessionOptions {
   distDir?: string;
   width?: number;
   height?: number;
+  /** Puerto fijo del servidor (y `port + 1` para CDP); sin él, puertos libres al azar. Compruébalo con `safePorts`. */
+  port?: number;
 }
 
 export async function startSession(opts: SessionOptions): Promise<Session> {
@@ -104,8 +106,8 @@ export async function startSession(opts: SessionOptions): Promise<Session> {
     await rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
   };
   try {
-    const port = await freePort();
-    const debugPort = await freePort();
+    const port = opts.port ?? await freePort();
+    const debugPort = opts.port ? opts.port + 1 : await freePort();
     const docsDir = join(tmp, "documents");
     await mkdir(docsDir);
     for (const [id, doc] of Object.entries(opts.docs)) await writeFile(join(docsDir, `${id}.jav`), JSON.stringify(doc));
