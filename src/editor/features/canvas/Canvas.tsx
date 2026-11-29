@@ -23,7 +23,7 @@ import { Overlay, type Guide } from "./Overlay.tsx";
 import { HANDLES, type Handle } from "./handleModel.ts";
 import { scaleCommit, snapMirrors, startGroupResize, startScale, transformDragIds, transformPreview, type TransformDrag as HandleDrag, unionRect } from "./groupDrag.ts";
 import { ScaleBar } from "./ScaleBar.tsx";
-import { SNAP_PX, snapMove, snapResize, snapTargetsFrom, type SnapTargets, type WorldGuide, type WorldRect } from "./snap.ts";
+import { SNAP_PX, snapResize, snapTargetsFrom, type SnapTargets, type WorldGuide, type WorldRect } from "./snap.ts";
 import { rotateTo, startResize, startRotate, type Mods, type RotateDrag } from "./transformDrag.ts";
 import { commitScale } from "../../state/scaleActions.ts";
 import { hitIds, marqueeCandidates, marqueeScope } from "./marqueeModel.ts";
@@ -34,13 +34,21 @@ import { LINE_TOOLS, drawnShape, isDrawnShape, lineEnd, shapeBox } from "./penMo
 import { LinePreview, PenLayer } from "./PenLayer.tsx";
 import { containerChildren, doubleClickNext, reorderParent } from "./slotPick.ts";
 import { containerRefOf } from "../../../core/model/slots.ts";
+import { invert, type Mat2 } from "../../../core/model/transform.ts";
+import { parentMatrix } from "./transformDrag.ts";
+import { Rulers } from "./Rulers.tsx";
+import { PrecisionOverlay } from "./PrecisionOverlay.tsx";
+import { type Distance } from "./precisionModel.ts";
+import { useZoomGesture } from "./useZoomGesture.ts";
+
+import { movePreview, type MoveItem } from "./movePreview.ts";
 
 type Point = { x: number; y: number };
 type TransformDrag = HandleDrag & { snap: SnapTargets | null; moved: boolean };
 
 type Drag =
   | { kind: "pan"; start: Point; camera: Camera; link?: string | null }
-  | { kind: "move"; start: Point; items: { id: string; x: number; y: number }[]; moved: boolean; box: WorldRect | null; snap: SnapTargets | null }
+  | { kind: "move"; start: Point; items: MoveItem[]; siblings: WorldRect[]; moved: boolean; box: WorldRect | null; snap: SnapTargets | null }
   | TransformDrag
   | RotateDrag
   | { kind: "create"; tool: Tool; start: Point; current: Point; parent: string | null; origin: Point; flow: boolean }
@@ -73,6 +81,9 @@ export function Canvas() {
   const viewportRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [space, setSpace] = useState(false);
+  const zoomGesture = useZoomGesture(viewportRef, space);
+  const [altDown, setAltDown] = useState(false);
+  const [spacing, setSpacing] = useState<Distance[]>([]);
   const [panning, setPanning] = useState(false);
   const [boxRect, setBoxRect] = useState<{ r: ScreenRect; kind: "create" | "marquee" } | null>(null);
   const [guides, setGuides] = useState<Guide[]>([]);
@@ -84,6 +95,24 @@ export function Canvas() {
   const [line, setLine] = useState<{ a: Point; b: Point } | null>(null);
   /** Último puntero (mundo) del arrastre: Mayús/Alt/⌘ recalculan la vista previa sin mover el ratón (D3). */
   const lastWorld = useRef<Point>({ x: 0, y: 0 });
+  const cancelDrag = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    useEditor.getState().setPatches({});
+    setGuides([]); setSpacing([]); setBoxRect(null); setDropLine(null); setRotating(null); setScaling(null); setLine(null); setPanning(false);
+  };
+  useEffect(() => {
+    const unsubscribe = useEditor.subscribe((s, prev) => {
+      if (s.docId !== prev.docId || s.pageId !== prev.pageId || s.tool !== prev.tool || (s.camera !== prev.camera && drag.current?.kind !== "pan")) cancelDrag();
+    });
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Alt") setAltDown(e.type === "keydown");
+      if (e.key === "Escape" && drag.current) { e.preventDefault(); e.stopImmediatePropagation(); cancelDrag(); }
+    };
+    const blur = () => { cancelDrag(); setSpace(false); setAltDown(false); };
+    window.addEventListener("keydown", key, true); window.addEventListener("keyup", key, true); window.addEventListener("blur", blur);
+    return () => { unsubscribe(); window.removeEventListener("keydown", key, true); window.removeEventListener("keyup", key, true); window.removeEventListener("blur", blur); };
+  }, []);
 
   const toWorld = useCallback((clientX: number, clientY: number): Point => {
     const r = viewportRef.current!.getBoundingClientRect();
@@ -164,7 +193,13 @@ export function Canvas() {
     const siblings = parentId ? containerChildren(doc, parentId) : pageRoots(doc, useEditor.getState().pageId);
     const els = siblings.filter((s) => !ids.includes(s.id) && s.visible !== false).map((s) => nodeEl(s.id));
     if (parentId) els.push(nodeEl(parentId));
-    return snapTargetsFrom(els.filter((el) => !!el).map(worldRectOf));
+    const targets = snapTargetsFrom(els.filter((el) => !!el).map(worldRectOf));
+    const s = useEditor.getState();
+    if (s.showRulers) for (const guide of doc.pages.find((p) => p.id === s.pageId)?.guides ?? []) {
+      const r = { x: guide.axis === "x" ? guide.position : 0, y: guide.axis === "y" ? guide.position : 0, w: 0, h: 0 };
+      (guide.axis === "x" ? targets.xs : targets.ys).unshift({ v: guide.position, r });
+    }
+    return targets;
   };
 
   const screenGuides = (gs: WorldGuide[]): Guide[] => {
@@ -360,10 +395,15 @@ export function Canvas() {
     if (movable.length) {
       const items = movable.map((id) => {
         const n = locate(state.doc!, id)!.node;
-        return { id, x: n.x ?? 0, y: n.y ?? 0 };
+        const el = nodeEl(id);
+        return { id, x: n.x ?? 0, y: n.y ?? 0, toParent: el ? invert(parentMatrix(el)) : [1, 0, 0, 1] as Mat2 };
       });
       const box = unionRect(movable.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
-      drag.current = { kind: "move", start: world, items, moved: false, box, snap: snapTargets(state.doc, movable) };
+      const parents = new Set(movable.map((id) => containerRefOf(state.doc!, id)));
+      const parent = [...parents][0];
+      const siblings = parents.size === 1 ? (parent ? containerChildren(state.doc, parent) : pageRoots(state.doc, state.pageId))
+        .filter((n) => !movable.includes(n.id) && n.visible !== false && isAbsolute(state.doc!, n.id)).map((n) => nodeEl(n.id)).filter((el) => !!el).map(worldRectOf) : [];
+      drag.current = { kind: "move", start: world, items, siblings, moved: false, box, snap: snapTargets(state.doc, movable) };
       return;
     }
     // Hijo de un auto-layout: arrastrar lo reordena.
@@ -392,19 +432,14 @@ export function Canvas() {
     if (d.kind === "pan") {
       state.setCamera({ ...d.camera, x: d.camera.x + e.clientX - d.start.x, y: d.camera.y + e.clientY - d.start.y });
     } else if (d.kind === "move") {
-      let dx = Math.round(world.x - d.start.x);
-      let dy = Math.round(world.y - d.start.y);
-      if (!d.moved && Math.abs(dx) + Math.abs(dy) < 2) return;
+      const dx = world.x - d.start.x;
+      const dy = world.y - d.start.y;
+      if (!d.moved && Math.hypot(dx, dy) * state.camera.zoom < 2) return;
       d.moved = true;
-      if (d.box && d.snap && state.snap && !(e.metaKey || e.ctrlKey)) {
-        const s = snapMove(d.box, dx, dy, d.snap, SNAP_PX / state.camera.zoom);
-        dx = s.dx;
-        dy = s.dy;
-        setGuides(screenGuides(s.guides));
-      } else setGuides([]);
-      const patches: Record<string, Partial<NodeProps>> = {};
-      for (const it of d.items) patches[it.id] = { x: it.x + dx, y: it.y + dy };
-      state.setPatches(patches);
+      const result = movePreview(d.items, d.box, d.siblings, state.snap && !(e.metaKey || e.ctrlKey) ? d.snap : null, dx, dy, state.camera.zoom, state.pixelSnap);
+      setSpacing(result.gaps.map((g) => ({ ...toScreen(g), w: g.w * state.camera.zoom, h: g.h * state.camera.zoom, value: g.value })));
+      setGuides(screenGuides(result.guides));
+      state.setPatches(result.patches);
     } else if (d.kind === "resize" || d.kind === "group-resize" || d.kind === "scale") {
       if (e.altKey) e.preventDefault();
       previewTransform(d, world, modsOf(e));
@@ -453,6 +488,7 @@ export function Canvas() {
     drag.current = null;
     setPanning(false);
     setGuides([]);
+    setSpacing([]);
     setBoxRect(null);
     setDropLine(null);
     setRotating(null);
@@ -569,7 +605,7 @@ export function Canvas() {
     requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje para el agente"]')?.focus()));
   };
 
-  const cursor = rotating ? rotating.cursor : panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "select" || tool === "scale" || tool === "interact" ? "default" : "crosshair";
+  const cursor = rotating ? rotating.cursor : panning ? "grabbing" : space || tool === "hand" ? "grab" : tool === "zoom" ? altDown ? "zoom-out" : "zoom-in" : tool === "select" || tool === "scale" || tool === "interact" ? "default" : "crosshair";
   const grid = 24 * camera.zoom;
   // Con la cuadrícula muy apretada los puntos taparían el fondo: por debajo de 8 px no se dibujan.
   const dots = showGrid && grid >= 8;
@@ -597,6 +633,8 @@ export function Canvas() {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={cancelDrag}
+      {...zoomGesture.handlers}
       onPointerLeave={() => !drag.current && useEditor.getState().setHover(null)}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
@@ -637,6 +675,9 @@ export function Canvas() {
         {roots.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} scaling={scaling} />
+      <PrecisionOverlay viewport={viewportRef} spacing={spacing} />
+      <Rulers viewport={viewportRef} />
+      {zoomGesture.area && <div data-jav-zoom-area="" className="pointer-events-none absolute border border-accent bg-accent/10" style={{ left: zoomGesture.area.x, top: zoomGesture.area.y, width: zoomGesture.area.w, height: zoomGesture.area.h }} />}
       {tool === "scale" && <ScaleBar />}
       {line && <LinePreview a={line.a} b={line.b} />}
       {tool === "pen" && <PenLayer viewportRef={viewportRef} space={space} />}

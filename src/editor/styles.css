@@ -6,6 +6,7 @@
   /* Fondo del lienzo de diseño: más claro que el chrome para separar paneles y lienzo. */
   --color-stage: #2e2e35;
   --color-stage-dot: #3c3c45;
+  --color-pixel-grid: #808080;
   --color-panel: #17171c;
   --color-panel-hi: #2a2a33;
   --color-field: #222229;

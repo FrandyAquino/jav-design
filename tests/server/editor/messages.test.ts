@@ -13,7 +13,7 @@ import type { DocStore } from "../../../src/server/storage/documents.ts";
 // Mensajes WS de agentes (spec 021 · D12): `agent:launch`, `agent:stopGroup` y `agent:send` sin `...msg`;
 // y de variantes (spec 019 · V8): `agent:judge` y `agent:pickVariant` campo a campo.
 
-function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResult>, submit?: (input: SendInput) => SubmitResult) {
+function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResult>, submit?: (input: SendInput) => SubmitResult, rpc = {} as Rpc, store = {} as DocStore) {
   const sent: Record<string, unknown>[] = [];
   const sends: SendInput[] = [];
   const launches: { raw: unknown; origin: LaunchOrigin; extra: number }[] = [];
@@ -64,8 +64,8 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
   };
   const handle = createEditorMessageHandler({
     hub: {} as EditorHub,
-    rpc: {} as Rpc,
-    store: {} as DocStore,
+    rpc,
+    store,
     agents,
     skills,
     checkpoints,
@@ -94,6 +94,23 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
   });
   return { handle: (msg: unknown) => handle(ws, msg as EditorMessage), sent, sends, launches, stops, judges, picks, queues, reverts };
 }
+
+test("ops fija el documento de origen antes de una espera y rechaza un origen inválido", async () => {
+  const store = { active: "nuevo" } as DocStore;
+  const commits: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const rpc = { async batch(p: Record<string, unknown>) { await pending; commits.push(String(p.docId)); } } as unknown as Rpc;
+  const h = make(async () => { throw new Error("no se lanza"); }, undefined, rpc, store);
+  const run = h.handle({ type: "ops", docId: "origen", page: "page1", ops: [] });
+  store.active = "tercero";
+  release(); await run;
+  assert.deepEqual(commits, ["origen"]);
+  for (const docId of [null, 0, ""]) await assert.rejects(h.handle({ type: "ops", docId, ops: [] }), /documento de origen/);
+  assert.deepEqual(commits, ["origen"]);
+  await h.handle({ type: "ops", ops: [] });
+  assert.deepEqual(commits, ["origen", "tercero"]);
+});
 
 const ok = async (): Promise<LaunchResult> => ({
   groupId: "gabc",

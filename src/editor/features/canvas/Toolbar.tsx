@@ -1,5 +1,6 @@
-import { Bot, Check, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, PenTool, Pentagon, Pointer, Scaling, ScanEye, Slash, Square, Star, Type } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { Bot, Check, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, PenTool, Pentagon, Pointer, Scaling, ScanEye, Slash, Square, Star, Type, ZoomIn, Wrench } from "lucide-react";
+import { PrecisionControls } from "./PrecisionControls.tsx";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { isShapeTool, useEditor, type ShapeTool, type Tool } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
@@ -19,6 +20,7 @@ const AFTER_SHAPES: ToolDef[] = [
   { id: "scale", icon: Scaling, label: "Escala", key: "K" },
   { id: "interact", icon: Pointer, label: "Interactuar", key: "I" },
   { id: "hand", icon: Hand, label: "Mano", key: "H" },
+  { id: "zoom", icon: ZoomIn, label: "Zoom", key: "Z" },
 ];
 
 /** Formas del menú «Formas» (spec 020 · D8). Polígono y estrella no tienen atajo. */
@@ -120,6 +122,15 @@ function ShapesButton() {
 }
 
 export function Toolbar() {
+  const root = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const resize = new ResizeObserver(() => setCompact(el.clientWidth < 320));
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, []);
   const follow = useEditor((s) => s.follow);
   const setFollow = useEditor((s) => s.setFollow);
   const last = useEditor((s) => [...s.activity].reverse().find((a) => a.agent !== "Tú"));
@@ -143,9 +154,7 @@ export function Toolbar() {
   const working = !!busyAgent;
   const tone = role ? ROLE_TONE[role] : "bg-agent/15 text-agent";
 
-  return (
-    <div className="@container pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-      <div data-jav-ignore="" role="group" aria-label="Herramientas" className="pointer-events-auto flex max-w-[calc(100%_-_16px)] flex-wrap items-center justify-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">
+  const actions = <>
         {BEFORE_SHAPES.map((t) => (
           <ToolButton key={t.id} def={t} />
         ))}
@@ -157,6 +166,7 @@ export function Toolbar() {
             {t.id === "text" && <InsertImageMenu />}
           </Fragment>
         ))}
+        <PrecisionControls />
         <div className="mx-1 h-5 w-px bg-line" />
         <button
           data-tip={working ? `${busyAgent} trabajando… · Abrir chat` : "Abrir chat con agentes"}
@@ -183,7 +193,13 @@ export function Toolbar() {
         >
           <ScanEye size={16} />
         </button>
-      </div>
-    </div>
-  );
+  </>;
+  return <div ref={root} data-jav-toolbar="" className="@container pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
+    {compact ? <div data-jav-ignore="" className="pointer-events-auto">
+      <Popover role="dialog" label="Herramientas del canvas" side="top" align="left" className="w-[300px] max-w-[calc(100vw-24px)] !overflow-visible -translate-x-1/2 left-1/2"
+        trigger={() => <button aria-label="Herramientas" data-tip="Herramientas" className="grid size-8 place-items-center rounded-lg border border-line bg-panel text-muted shadow-lg"><Wrench size={16} /></button>}>
+        {(close) => <div role="group" aria-label="Acciones del canvas" className="flex flex-wrap items-center justify-center gap-0.5" onClick={(e) => { if ((e.target as Element).closest('button[aria-pressed][aria-keyshortcuts]')) close(); }}>{actions}</div>}
+      </Popover>
+    </div> : <div data-jav-ignore="" role="group" aria-label="Herramientas" className="pointer-events-auto flex max-w-[calc(100%_-_16px)] flex-wrap items-center justify-center gap-0.5 rounded-xl border border-line bg-panel/95 p-1 shadow-2xl shadow-black/40 backdrop-blur">{actions}</div>}
+  </div>;
 }

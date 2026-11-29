@@ -676,6 +676,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           name: pg.name,
           topLevel: pg.children.length,
           nodes: pg.children.reduce((sum, n) => sum + countNodes(n), 0),
+          ...(pg.guides ? { guides: pg.guides.map((guide) => ({ ...guide })) } : {}),
           ...libs.page(pg),
         })),
         activePage: pageRef(active),

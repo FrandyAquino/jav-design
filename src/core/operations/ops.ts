@@ -1,4 +1,5 @@
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "./limits.ts";
+import { changeGuides, GuidesSchema, precisionPropProblem } from "../model/precision.ts";
 import { libraryLockProblem } from "../library/shared.ts";
 import { BOOLEAN_OPERATIONS, booleanNode, type BooleanOperation } from "./boolean.ts";
 import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
@@ -225,7 +226,7 @@ function checkOverrideTypes(doc: JavDocument, ctx: Ctx) {
         const type = overrideTarget(types, key);
         const problem = type && type !== "group" ? vectorPropProblem(type, withoutMask(patch)) : null;
         if (problem) throw new JavOpError(opIndex, `overrides.${key}: ${problem}`);
-        const cropMask = type ? cropMaskPropProblem(type, patch) : null;
+        const cropMask = type ? cropMaskPropProblem(type, patch) ?? precisionPropProblem(type, patch) : null;
         if (cropMask) throw new JavOpError(opIndex, `overrides.${key}: ${cropMask}`);
       }
     });
@@ -669,7 +670,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = cropMaskPropProblem(node.type, props);
+  const cropMask = cropMaskPropProblem(node.type, props) ?? precisionPropProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);
@@ -904,12 +905,23 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       const props = op.props;
       if (!props || typeof props !== "object" || Array.isArray(props)) throw new Error('updatePage necesita "props", p. ej. {"background":"#F4F3EF"}');
       const keys = Object.keys(props);
-      const unknown = keys.filter((k) => k !== "background");
-      if (unknown.length) throw new Error(`updatePage: prop desconocida "${unknown[0]}"; solo admite background (para el nombre usa renamePage)`);
+      const unknown = keys.filter((k) => k !== "background" && k !== "guides" && k !== "guideChange");
+      if (unknown.length) throw new Error(`updatePage: prop desconocida "${unknown[0]}"; solo admite background, guides y guideChange (para el nombre usa renamePage)`);
+      if (!keys.length) throw new Error("updatePage necesita background, guides o guideChange");
+      if (keys.includes("guides") && keys.includes("guideChange")) throw new Error("usa guides o guideChange, no ambos");
       const raw = (props as { background?: unknown }).background;
-      if (raw === undefined) throw new Error('updatePage necesita props.background (un color, $variable o null para quitarlo)');
       if (raw === null) delete page.background;
-      else page.background = parsePageBackground(raw, "props.background");
+      else if (raw !== undefined) page.background = parsePageBackground(raw, "props.background");
+      if (keys.includes("guides")) {
+        const guides = (props as { guides?: unknown }).guides;
+        if (guides === null) delete page.guides;
+        else {
+          const result = GuidesSchema.safeParse(guides);
+          if (!result.success) throw new Error("guides: máximo 200 guías con ids únicos y posiciones finitas");
+          page.guides = result.data;
+        }
+      }
+      if (keys.includes("guideChange")) page.guides = changeGuides(page.guides ?? [], (props as { guideChange: unknown }).guideChange);
       touchPage(ctx, page.id);
       ctx.entries.push({ index, op: "updatePage", page: pageLabel(page), keys });
       return;
@@ -943,7 +955,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       if (demoted > 0) {
         ctx.warnings.push(`op[${index}] · los componentes de «${page.name}» se copiaron como frames normales; las instancias siguen apuntando a los originales`);
       }
-      const copy: JavPage = { id, name, ...(page.background !== undefined ? { background: page.background } : {}), children };
+      const copy: JavPage = { id, name, ...(page.background !== undefined ? { background: page.background } : {}), ...(page.guides ? { guides: page.guides.map((g) => ({ ...g })) } : {}), children };
       if (op.as) bind(ctx, op.as, id);
       doc.pages.splice(doc.pages.indexOf(page) + 1, 0, copy);
       touchPage(ctx, id);

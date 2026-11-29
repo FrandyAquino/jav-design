@@ -60,6 +60,7 @@ export function snapMove(
   dy: number,
   targets: SnapTargets,
   limit: number,
+  round = true,
 ): { dx: number; dy: number; guides: WorldGuide[] } {
   const moved = { x: box.x + dx, y: box.y + dy, w: box.w, h: box.h };
   const hx = best([moved.x, moved.x + moved.w / 2, moved.x + moved.w], targets.xs, limit);
@@ -70,7 +71,7 @@ export function snapMove(
   const guides: WorldGuide[] = [];
   if (hx) guides.push(vGuide(hx.v, final, hx.r));
   if (hy) guides.push(hGuide(hy.v, final, hy.r));
-  return { dx: Math.round(ndx), dy: Math.round(ndy), guides };
+  return { dx: round ? Math.round(ndx) : ndx, dy: round ? Math.round(ndy) : ndy, guides };
 }
 
 /** Bordes que mueve un tirador: `min` = izquierdo/superior, `max` = derecho/inferior. */

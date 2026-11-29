@@ -63,6 +63,18 @@ afterEach(async () => {
 
 const frame = (id: string, extra: Record<string, unknown> = {}) => ({ type: "frame", id, name: id, width: 100, height: 80, ...extra });
 
+test("guías concurrentes por RPC conservan ambas identidades y acumulan pulsaciones", async () => {
+  const docId = store.active, page = store.activePage();
+  const mutate = (guideChange: unknown) => rpc.batch({ docId, ops: [{ op: "updatePage", page, props: { guideChange } }] });
+  await Promise.all([mutate({ action: "add", guide: { id: "a", axis: "x", position: 1 } }), mutate({ action: "add", guide: { id: "b", axis: "y", position: 2 } })]);
+  await Promise.all(Array.from({ length: 10 }, () => mutate({ action: "offset", id: "a", delta: 1 })));
+  assert.deepEqual((await store.get(docId)).pages[0].guides, [{ id: "a", axis: "x", position: 11 }, { id: "b", axis: "y", position: 2 }]);
+  await rpc.undo({ docId });
+  assert.equal((await store.get(docId)).pages[0].guides![0].position, 10);
+  await rpc.redo({ docId });
+  assert.equal((await store.get(docId)).pages[0].guides![0].position, 11);
+});
+
 /** «Componentes» (activa, primera) con un componente y «Pantallas» con una instancia. */
 async function twoPages() {
   await rpc.batch({

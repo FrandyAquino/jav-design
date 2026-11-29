@@ -364,11 +364,12 @@ export function SelectInput<T extends string>({
  * a la derecha. Clic, Espacio o Enter alternan. `tip` explica qué hace (la capa lo enlaza como descripción).
  * La fila sobresale 6 px por cada lado (con el mismo padding) para que el anillo de foco no pegue al texto ni a la pista.
  */
-export function Switch({ label, checked, onChange, tip, compact = false }: { label: string; checked: boolean; onChange: (v: boolean) => void; tip?: string; compact?: boolean }) {
+export function Switch({ label, checked, onChange, tip, compact = false, shortcut }: { label: string; checked: boolean; onChange: (v: boolean) => void; tip?: string; compact?: boolean; shortcut?: string }) {
   return (
     <button
       type="button"
       role="switch"
+      aria-keyshortcuts={shortcut}
       aria-checked={checked}
       aria-label={compact ? label : undefined}
       data-tip={tip ?? (compact ? label : undefined)}

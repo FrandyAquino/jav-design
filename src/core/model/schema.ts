@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ColumnsSchema, GuidesSchema, precisionPropProblem } from "./precision.ts";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
 import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
 import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES } from "./paints.ts";
@@ -329,6 +330,7 @@ const propValuesSchema = noReservedKeys(
 );
 
 export const propsShape = {
+  columns: ColumnsSchema,
   name: z.string(),
   x: z.number(),
   y: z.number(),
@@ -522,7 +524,7 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (children && type !== "frame" && type !== "group" && type !== "instance") {
     throw new JavValidationError(`${where}: solo los frames, los grupos y las instancias pueden tener children (tipo "${type}")`);
   }
-  const cropMask = cropMaskPropProblem(type, rest);
+  const cropMask = cropMaskPropProblem(type, rest) ?? precisionPropProblem(type, rest);
   if (cropMask) throw new JavValidationError(`${where}: ${cropMask}`);
   if (type === "group") {
     const problem = groupPropProblem(rest);
@@ -842,6 +844,10 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   const pages = Array.isArray(doc.pages) ? doc.pages.filter(isPageObject) : [];
   repairPages(pages, dropped);
   for (const page of pages) {
+    if (page.guides !== undefined && !GuidesSchema.safeParse(page.guides).success) {
+      delete page.guides;
+      dropped.push(`página ${page.id}.guides`);
+    }
     if (page.background !== undefined && !(typeof page.background === "string" && isSafeColor(page.background))) {
       delete page.background;
       dropped.push(`página ${page.id}.background`);
@@ -870,6 +876,7 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   const visit = (node: JavNode) => {
     const target = node as unknown as Record<string, unknown>;
     clean(target, node.id);
+    if (precisionPropProblem(node.type, target)) dropKeys(target, ["columns"], node.id);
     if (node.type === "group") dropKeys(target, disallowedGroupKeys(node), node.id);
     else dropKeys(target, disallowedVectorKeys(node.type, withoutMask(node)), node.id);
     dropKeys(target, disallowedCropMaskKeys(node.type, node), node.id);
@@ -877,6 +884,7 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     for (const [child, patch] of Object.entries(node.overrides ?? {})) {
       clean(patch, `${node.id}/${child}`);
       const childType = overrideTarget(typeOf, child);
+      if (childType && precisionPropProblem(childType, patch)) dropKeys(patch, ["columns"], `${node.id}/${child}`);
       const wrongKeys = childType && childType !== "group" ? disallowedVectorKeys(childType, patch) : [];
       dropKeys(patch, wrongKeys, `${node.id}/${child}`);
       const themeDropped = repairNodeTheme(doc.themes, patch, `${node.id}/${child}`, dropped);
@@ -1146,7 +1154,7 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
       const childType = overrideTarget(typeOf, child);
       const problem = childType && childType !== "group" ? vectorPropProblem(childType, withoutMask(patch)) : null;
       if (problem) throw new JavValidationError(`${path}.overrides.${child}: ${problem}`);
-      const cropMask = childType ? cropMaskPropProblem(childType, patch) : null;
+      const cropMask = childType ? cropMaskPropProblem(childType, patch) ?? precisionPropProblem(childType, patch) : null;
       if (cropMask) throw new JavValidationError(`${path}.overrides.${child}: ${cropMask}`);
     }
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
@@ -1172,6 +1180,9 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
     }
     if (page.library !== undefined && !PageLibrarySchema.safeParse(page.library).success) {
       throw new JavValidationError(`${path}.library: id de librería inválido`);
+    }
+    if (page.guides !== undefined && !GuidesSchema.safeParse(page.guides).success) {
+      throw new JavValidationError(`${path}.guides: guías inválidas (máximo 200, ids únicos y posiciones finitas)`);
     }
     if (!Array.isArray(children)) throw new JavValidationError(`${path}.children: debe ser una lista de nodos`);
     children.forEach((n, j) => check(n, `${path}.children[${j}]`));

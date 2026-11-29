@@ -54,7 +54,7 @@ import type { BooleanOperation } from "../../core/operations/booleanCheck.ts";
 
 const CONTROLS = "button, a[href], summary, [role=button], [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch], [role=checkbox], [role=slider], [role=combobox]";
 const CONTROL_KEYS = new Set(["Backspace", "Delete", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
-const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", p: "pen", k: "scale", i: "interact", h: "hand" };
+const TOOL_KEYS: Record<string, Tool> = { v: "select", f: "frame", r: "rect", o: "ellipse", t: "text", p: "pen", k: "scale", i: "interact", h: "hand", z: "zoom" };
 /** ⌥⇧ + letra (por código: ⌥ cambia e.key en Mac) = booleana de la selección (spec 020 · D14). */
 const BOOLEAN_KEYS: Record<string, BooleanOperation> = { KeyU: "union", KeyS: "subtract", KeyI: "intersect", KeyX: "exclude" };
 
@@ -139,6 +139,9 @@ function useShortcuts() {
         // Por código: la tecla \ cambia de e.key según la distribución del teclado.
         e.preventDefault();
         s.togglePanels();
+      } else if (mod && (e.code === "Quote" || e.key === "'")) {
+        e.preventDefault();
+        if (!e.repeat) s.setPrecision("pixelSnap", !s.pixelSnap);
       } else if (mod && key === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();

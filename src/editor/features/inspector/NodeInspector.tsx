@@ -27,6 +27,7 @@ import { SlotSection } from "./SlotSection.tsx";
 import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
 import { TransformRow } from "./TransformRow.tsx";
+import { ColumnsSection } from "./ColumnsSection.tsx";
 import { VectorSection } from "./VectorSection.tsx";
 import { isShape } from "./vectorModel.ts";
 import { ComponentPropsSection } from "./ComponentPropsSection.tsx";
@@ -219,6 +220,7 @@ export function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {source && showConstraints(doc, id) && <ConstraintsSection id={id} node={source} />}
 
       {isFrame && <AutoLayoutSection id={id} node={node} />}
+      {isFrame && <ColumnsSection id={id} node={node} />}
 
       {node.type === "text" && (
         <Suspense fallback={<Section title="Texto" />}>

@@ -79,18 +79,18 @@ function send(message: unknown) {
  * `variables` se aplica antes de las ops en el mismo commit: crear una variable y usarla se deshace de una vez.
  */
 export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, Variable | null>) => {
-  const page = useEditor.getState().pageId;
-  send({ type: "ops", ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
+  const { pageId: page, docId } = useEditor.getState();
+  send({ type: "ops", docId, ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
 };
 /**
  * Spec 032 · D10: ops + parche de variables **y ejes** en un solo lote (un commit, un ⌘Z). Lo usa pegar entre
  * documentos (T6); el servidor vuelve a validarlo todo (`applyOps` + zod + `applyVariablesPatch`).
  */
 export const sendOpsPatch = (ops: Op[], intent: string, patch: { variables?: Record<string, Variable>; themes?: Record<string, ThemeAxisInput> }) => {
-  const page = useEditor.getState().pageId;
+  const { pageId: page, docId } = useEditor.getState();
   const variables = patch.variables && Object.keys(patch.variables).length ? patch.variables : undefined;
   const themes = patch.themes && Object.keys(patch.themes).length ? patch.themes : undefined;
-  send({ type: "ops", ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
+  send({ type: "ops", docId, ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 };
 /** Cuánto se espera el eco `{type:"page"}` de un cambio de página local antes de volver a aceptar la del servidor. */
 const PAGE_ECHO_MS = 2000;

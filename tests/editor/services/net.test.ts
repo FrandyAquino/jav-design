@@ -83,10 +83,11 @@ test("doc con otra página activa también cambia de página", () => {
   assert.deepEqual(useEditor.getState().selection, []);
 });
 
-test("sendOps incluye la página activa", () => {
+test("sendOps fija documento y página de origen al enviar", () => {
   socket().receive({ type: "page", id: "d1", page: "page-2" });
   sendOps([{ op: "delete", id: "a" }], "borrar");
-  assert.deepEqual(socket().sent.at(-1), { type: "ops", ops: [{ op: "delete", id: "a" }], intent: "borrar", page: "page-2" });
+  useEditor.setState({ docId: "otro" });
+  assert.deepEqual(socket().sent.at(-1), { type: "ops", docId: "d1", ops: [{ op: "delete", id: "a" }], intent: "borrar", page: "page-2" });
 });
 
 test("setPage cambia la vista al momento y avisa al servidor", () => {

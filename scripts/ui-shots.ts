@@ -17,6 +17,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createHttp025 } from "node:http";
 import { homedir as homedir025 } from "node:os";
+import { editorPeer } from "./uiShots/peer.ts";
+import { precisionStates } from "./uiShots/precision.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 // Los fixtures nunca heredan proveedores privados, ni del entorno ni de assets.env.
@@ -55,7 +57,7 @@ const CLIP = (() => {
 })();
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-type Page = {
+export type Page = {
   eval: <T>(expr: string) => Promise<T>;
   click: (selector: string) => Promise<boolean>;
   clickText: (text: string) => Promise<boolean>;
@@ -465,7 +467,7 @@ const modeHeaders = (p: Page) => p.eval<string[]>(`[...document.querySelectorAll
 
 /** Cada estado deja la interfaz lista para la captura. Se ejecutan en orden, sobre la misma página. */
 /** `timeout`: tope propio en ms para estados largos (la matriz del compositor); por defecto STATE_TIMEOUT_MS. */
-type ShotState = { about: string; run: (p: Page) => Promise<void>; after?: (p: Page) => Promise<void>; timeout?: number };
+export type ShotState = { about: string; run: (p: Page) => Promise<void>; after?: (p: Page) => Promise<void>; timeout?: number };
 const STATES: Record<string, ShotState> = {
   design: {
     about: "Canvas con un frame seleccionado y la pestaña Diseño",
@@ -14631,6 +14633,12 @@ function states033(): Record<string, ShotState> {
 
 Object.assign(STATES, states033());
 Object.assign(STATES, states034());
+Object.assign(STATES, precisionStates({ rpc, expect, notes, selectLayer, shot: shotAs, peer: () => editorPeer(DEBUG_PORT, `http://localhost:${PORT}`), restart: () => ctx034.restart!(ctx034.env), pixels: async (p, points) => {
+  const r = await p.send("Page.captureScreenshot", { format: "png" }) as { result?: { data?: string } };
+  const png = decodePng20(Buffer.from(String(r.result?.data), "base64"));
+  const width = await p.eval<number>("innerWidth");
+  return points.map((point) => png.at(Math.round(point.x * png.width / width), Math.round(point.y * png.width / width)));
+} }));
 
 const requested = flag("states", Object.keys(STATES).join(",")).split(",").filter(Boolean);
 for (const s of requested) if (!STATES[s]) throw new Error(`estado desconocido "${s}"; disponibles: ${Object.keys(STATES).join(", ")}`);
@@ -15920,6 +15928,10 @@ function states034(): Record<string, ShotState> {
   }
 
   async function openMenu(p: Page) {
+    if (!await p.eval(`!!document.querySelector('[data-jav-assets-trigger]')`)) {
+      if (!await p.click('button[aria-label="Herramientas"]')) throw new Error("no encontré la barra de herramientas");
+      await p.wait(200);
+    }
     await p.hover("[data-jav-assets-trigger]");
     await p.wait(600);
     if (!(await p.click("[data-jav-assets-trigger]"))) throw new Error("no encontré el botón «Insertar imagen»");

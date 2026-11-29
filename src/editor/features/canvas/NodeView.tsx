@@ -46,6 +46,12 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance 
   const attrs = {
     "data-jav-id": n.id,
     "data-jav-type": n.type,
+    ...(n.type === "frame" && n.columns ? {
+      "data-jav-column-grid": "",
+      "data-jav-column-count": n.columns.count,
+      "data-jav-column-margin": n.columns.margin,
+      "data-jav-column-gap": n.columns.gap,
+    } : {}),
     ...(instance ? { "data-jav-instance": "" } : {}),
     ...(n.reusable ? { "data-jav-component": "" } : {}),
     ...(scroll ? { "data-jav-scroll": scroll } : {}),

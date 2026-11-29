@@ -34,6 +34,7 @@ export function Popover({
   className = "min-w-[260px]",
   label,
   role = "menu",
+  onEscape,
 }: {
   trigger: (open: boolean) => ReactElement<Record<string, unknown>>;
   children: (close: () => void) => ReactNode;
@@ -44,6 +45,8 @@ export function Popover({
   label?: string;
   /** "menu" para listas de opciones; "dialog" para formularios (las flechas no se interceptan). */
   role?: "menu" | "dialog";
+  /** Un formulario puede cancelar primero su borrador; true conserva abierto el diálogo. */
+  onEscape?: () => boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -53,6 +56,8 @@ export function Popover({
   const keyboard = useRef(false);
   const layer = useRef({}).current;
   const id = useId();
+  const escapeHandler = useRef(onEscape);
+  escapeHandler.current = onEscape;
 
   const close = () => {
     setOpen(false);
@@ -75,6 +80,7 @@ export function Popover({
       if (modal && !modal.contains(root.current)) return;
       e.stopImmediatePropagation();
       e.preventDefault();
+      if (escapeHandler.current?.()) return;
       close();
     };
     const leave = layers.push(layer);

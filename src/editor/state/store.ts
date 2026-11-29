@@ -13,7 +13,7 @@ export type ShapeTool = "rect" | "line" | "arrow" | "ellipse" | "polygon" | "sta
 export const SHAPE_TOOLS: readonly ShapeTool[] = ["rect", "line", "arrow", "ellipse", "polygon", "star"];
 export const isShapeTool = (tool: string): tool is ShapeTool => (SHAPE_TOOLS as readonly string[]).includes(tool);
 
-export type Tool = "select" | "frame" | "text" | "scale" | "interact" | "hand" | "pen" | ShapeTool;
+export type Tool = "select" | "frame" | "text" | "scale" | "interact" | "hand" | "pen" | "zoom" | ShapeTool;
 
 /** Edición de puntos de un vector: capa, puntos seleccionados y sub-modo (Mover / Pluma). */
 export interface PathEditState {
@@ -199,6 +199,10 @@ interface EditorState {
   setFollow: (follow: boolean) => void;
   /** Cuadrícula de puntos del lienzo. */
   showGrid: boolean;
+  showRulers: boolean;
+  pixelSnap: boolean;
+  showColumns: boolean;
+  setPrecision: (key: "showRulers" | "pixelSnap" | "showColumns", value: boolean) => void;
   setShowGrid: (show: boolean) => void;
   /** Imanes al mover (⌘ los desactiva mientras se arrastra). */
   snap: boolean;
@@ -268,6 +272,10 @@ export const useEditor = create<EditorState>((set, get) => ({
   presence: {},
   follow: loadFollow(),
   showGrid: loadFlag("jav.canvas.grid"),
+  showRulers: loadFlag("jav.canvas.showRulers"),
+  pixelSnap: loadFlag("jav.canvas.pixelSnap"),
+  showColumns: loadFlag("jav.canvas.showColumns"),
+  setPrecision: (key, value) => { saveFlag(`jav.canvas.${key}`, value); set({ [key]: value }); },
   snap: loadFlag("jav.canvas.snap"),
   shortcutsOpen: false,
   error: null,

@@ -123,7 +123,7 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
     if (!object(record) || typeof record.id !== "string" || typeof record.name !== "string") throw new Error("página inválida");
     const children = childrenOf(record.children);
     const old = source.pages.find((p) => p.id === record.id);
-    if (old && old.name === record.name && old.background === record.background && old.children.length === children.length && children.every((n, i) => n === old.children[i])) return old;
+    if (old && old.name === record.name && old.background === record.background && old.library === record.library && JSON.stringify(old.guides) === JSON.stringify(record.guides) && old.children.length === children.length && children.every((n, i) => n === old.children[i])) return old;
     return { ...record, children } as unknown as JavPage;
   });
   if (visited.size !== nodes.size || root.format !== "jav" || root.version !== 2 || typeof root.name !== "string" ||

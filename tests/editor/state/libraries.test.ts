@@ -354,7 +354,7 @@ test("net: library:list / library:action campo a campo, conflictos, library:chan
 
     sendOpsPatch([{ op: "delete", id: "x" }], "Pegar", { variables: { "c-2": { type: "color", value: "#fff" } }, themes: {} });
     const ops = msgs().find((m) => m.type === "ops")!;
-    assert.deepEqual(ops, { type: "ops", ops: [{ op: "delete", id: "x" }], intent: "Pegar", page: "page-1", variables: { "c-2": { type: "color", value: "#fff" } } });
+    assert.deepEqual(ops, { type: "ops", docId: "app", ops: [{ op: "delete", id: "x" }], intent: "Pegar", page: "page-1", variables: { "c-2": { type: "color", value: "#fff" } } });
 
     const lost = listLibraries();
     ws.onclose?.();

@@ -135,6 +135,8 @@ export interface PaintProps {
 }
 
 export interface NodeProps {
+  /** Rejilla visual de columnas; no participa en el layout ni se exporta. Solo frames. */
+  columns?: import("./precision.ts").ColumnGrid;
   name?: string;
   x?: number;
   y?: number;
@@ -336,6 +338,8 @@ export interface JavPage {
   name: string;
   /** Color del lienzo de la página ($variable o color). Lo usan el editor, las capturas y la exportación HTML. */
   background?: string;
+  /** Ayudas de posición propias de la página; no forman parte del diseño exportado. */
+  guides?: import("./precision.ts").ManualGuide[];
   /** Spec 032 · id de la librería cuyas copias guarda esta página (oculta en el panel Páginas). */
   library?: string;
   children: JavNode[];

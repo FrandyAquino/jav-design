@@ -16,6 +16,8 @@ Ops de página (página = id, nombre sin distinguir mayúsculas o @alias del lot
 - {"op":"addPage","name":"Componentes","index":0,"as":"comp"}   → index opcional (0 = la primera; sin él, al final)
 - {"op":"renamePage","page":"@comp","name":"Sistema"}
 - {"op":"updatePage","page":"Pantallas","props":{"background":"$jav.paper"}}   → color del lienzo de la página (null lo quita); sale en capturas y HTML
+- Guías por página: updatePage con props.guideChange {action:"add"|"set",guide:{id:"guia-1",axis:"x",position:120}}, {action:"offset",id:"guia-1",delta:10} o {action:"remove",id:"guia-1"} modifica una guía sobre el estado vigente (seguro entre editores). props.guides reemplaza la lista completa (máx. 200, ids únicos, posiciones ±1000000); null la quita; úsalo solo para reemplazo deliberado. No combines guides y guideChange. getState devuelve las guías. No se exportan.
+- Rejilla visual de un frame: update con props.columns {count:12,margin:24,gap:16}; null la quita. No modifica auto layout ni participa en snapping o exportaciones.
 - {"op":"movePage","page":"Pantallas","index":0}
 - {"op":"duplicatePage","page":"Pantallas","name":"Pantallas v2","as":"v2"}  → ids nuevos; los componentes copiados pasan a frames normales
 - {"op":"deletePage","page":"Borrador"}   → borra la página y sus nodos; no se puede borrar la última

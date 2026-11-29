@@ -215,7 +215,7 @@ server.registerTool(
       "- Icono: {\"type\":\"icon\",\"icon\":\"arrow_forward\",\"iconSet\":\"material\"}; iconSet \"lucide\" (por defecto, omítelo), \"material\" (snake_case) o \"phosphor\" (kebab-case); busca nombres con jav_list_icons. " +
       "Uno que no existe en su familia no falla: se ve como el de reserva (circle-question-mark, help o question) y warnings sugiere parecidos o la familia donde existe.\n" +
       "- type \"group\": contenedor sin tamaño propio (caja = unión de los hijos, x/y de los hijos relativos al grupo). Guía: jav_get_guidelines().\n" +
-      "- Páginas: addPage, renamePage, updatePage (fondo: props.background), movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
+      "- Páginas: addPage, renamePage, updatePage (props.background; props.guideChange {action:add|set,guide:{id,axis:x|y,position}} o {action:offset,id,delta} o {action:remove,id}; props.guides reemplaza toda la lista, máx. 200, null elimina), movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
       "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
       "Los ids son globales: un componente en «Componentes» se usa con instancias en cualquier otra página, incluso en el mismo lote.\n" +
       "- Imágenes del chat: src \"attachment:<id>\" en un nodo image o en una capa de imagen de fill coloca un adjunto (máx. 3 MB por imagen y 12 MB por lote).\n" +
