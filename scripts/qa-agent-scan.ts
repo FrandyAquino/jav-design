@@ -2,7 +2,7 @@
  * npx vite build && npx tsx scripts/qa-agent-scan.ts
  *
  * Un agente que lee frames (jav_get_nodes, jav_screenshot) los muestra escaneándose en el editor: sombreado de su
- * color y una banda que los recorre. Abre un documento sintético con servidor y Chrome aislados, simula la
+ * color y una ola lenta que los recorre. Abre un documento sintético con servidor y Chrome aislados, simula la
  * lectura por RPC firmada como agente, comprueba un escaneo por frame, que la banda se mueve y que editar lo
  * sustituye por la marca normal. Capturas en `.factory/shots/agent-scan-*.png`.
  */
@@ -44,6 +44,11 @@ try {
   const second = await bandAt();
   await shot('reading-2');
   assert.ok(Number.isFinite(first) && Number.isFinite(second) && first !== second, `la banda debe moverse (${first} → ${second})`);
+  // La ola tarda ~3,2 s en bajar y otro tanto en subir: capturas a lo largo del recorrido.
+  for (const at of [1, 2, 3]) {
+    await sleep(800);
+    await shot(`reading-wave-${at}`);
+  }
   // Editar sustituye la lectura: queda la marca normal del frame, sin escaneo.
   await session.rpc('batch', { agent, ops: [{ op: 'update', id: 'screen-b-body', props: { fill: '#D7E3FF' } }] });
   await until(() => page.evaluate<boolean>(`document.querySelectorAll('[data-agent-scan]').length === 0`), 10_000);
