@@ -61,7 +61,9 @@ export function desktopBuilderConfig() {
     },
     mac: {
       category: "public.app-category.graphics-design",
-      icon: "icon.png",
+      // Icon Composer (macOS 26): sin `Assets.car` el sistema encierra el icono en una placa gris y lo recorta.
+      // electron-builder compila `desktop/AppIcon.icon` con `actool` (Xcode 26) y genera también el `.icns`.
+      icon: "AppIcon.icon",
       target: [{ target: "dir", arch: ["arm64"] }],
       // Sin identidad: `package-desktop.ts` firma ad hoc después (`codesign --sign -`), como hasta ahora en ARM.
       identity: null,
