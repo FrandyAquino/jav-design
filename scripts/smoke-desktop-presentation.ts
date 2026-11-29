@@ -46,7 +46,7 @@ class Cdp {
   private constructor(private ws: WebSocket) {
     ws.on("message", (raw) => {
       const msg = JSON.parse(String(raw)) as { id?: number; result?: unknown; error?: { message: string }; method?: string; params?: { exceptionDetails?: { text?: string; exception?: { description?: string } } } };
-      if (msg.id) this.pending.get(msg.id)?.(msg), this.pending.delete(msg.id);
+      if (msg.id) { this.pending.get(msg.id)?.(msg); this.pending.delete(msg.id); }
       if (msg.method && /^(Page|Network)\./.test(msg.method)) this.events.push(`${msg.method} ${JSON.stringify(msg.params).slice(0, 300)}`);
       if (msg.method === "Runtime.exceptionThrown") this.errors.push(msg.params?.exceptionDetails?.exception?.description ?? msg.params?.exceptionDetails?.text ?? "error del renderer");
     });

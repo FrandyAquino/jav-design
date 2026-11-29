@@ -104,7 +104,7 @@ export function inline(text: string): ReactNode {
       const after = parts[i + 1] ?? "";
       // "Nombre (`id`)": el chip ya muestra el nombre, así que se decide al resolver (ParenCodeSpan).
       if (/\(\s*$/.test(before) && /^\s*\)/.test(after) && out.at(-1) === before && before) {
-        out.pop();
+        out.length -= 1;
         out.push(<ParenCodeSpan key={i} text={part.slice(1, -1)} before={before} after={after} />);
         i++;
       } else out.push(<CodeSpan key={i} text={part.slice(1, -1)} />);

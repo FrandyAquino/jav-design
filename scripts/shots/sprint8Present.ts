@@ -166,7 +166,7 @@ async function connectTab(wsUrl: string, out: string): Promise<Tab> {
   const waiting = new Map<number, (m: { result?: Record<string, any>; error?: { message: string } }) => void>();
   ws.onmessage = (e) => {
     const m = JSON.parse(String(e.data));
-    if (m.id && waiting.has(m.id)) (waiting.get(m.id)!(m), waiting.delete(m.id));
+    if (m.id && waiting.has(m.id)) { waiting.get(m.id)!(m); waiting.delete(m.id); }
   };
   const send = (method: string, params: object = {}) =>
     new Promise<Record<string, any>>((resolve, reject) => {

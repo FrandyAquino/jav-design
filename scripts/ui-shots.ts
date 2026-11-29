@@ -12592,7 +12592,7 @@ function importChromes025(): string[] {
   const mine = new Set<number>(root ? [root] : []);
   for (let grew = true; grew; ) {
     grew = false;
-    for (const r of rows) if (mine.has(r.ppid) && !mine.has(r.pid)) (mine.add(r.pid), (grew = true));
+    for (const r of rows) if (mine.has(r.ppid) && !mine.has(r.pid)) { mine.add(r.pid); grew = true; }
   }
   return rows.filter((r) => (mine.has(r.pid) && r.cmd.includes("--remote-debugging-pipe")) || (S025_TMP && r.cmd.includes(`--user-data-dir=${S025_TMP}`))).map((r) => `${r.pid} ${r.cmd.slice(0, 80)}`);
 }
@@ -12770,7 +12770,7 @@ async function referenceBoxes025(url: string, width: number, height: number, sel
   const wait = new Map<number, (v: { result?: Record<string, any> }) => void>();
   tab.onmessage = (e) => {
     const m = JSON.parse(String(e.data));
-    if (m.id && wait.has(m.id)) (wait.get(m.id)!(m), wait.delete(m.id));
+    if (m.id && wait.has(m.id)) { wait.get(m.id)!(m); wait.delete(m.id); }
   };
   const cmd = (method: string, params: object = {}) => new Promise<{ result?: Record<string, any> }>((r) => { const id = ++n; wait.set(id, r); tab.send(JSON.stringify({ id, method, params })); });
   try {
@@ -13640,7 +13640,7 @@ async function reactBoxes031(url: string, file: string): Promise<{ root: Box031;
   const wait = new Map<number, (v: { result?: Record<string, any> }) => void>();
   tab.onmessage = (e) => {
     const m = JSON.parse(String(e.data));
-    if (m.id && wait.has(m.id)) (wait.get(m.id)!(m), wait.delete(m.id));
+    if (m.id && wait.has(m.id)) { wait.get(m.id)!(m); wait.delete(m.id); }
   };
   const cmd = (method: string, params: object = {}) => new Promise<{ result?: Record<string, any> }>((r) => { const id = ++n; wait.set(id, r); tab.send(JSON.stringify({ id, method, params })); });
   try {

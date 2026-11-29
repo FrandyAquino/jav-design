@@ -7,7 +7,7 @@ import { startSession, until, sleep } from './benchmark/harness.ts';
 const arg=(n:string)=>{const i=process.argv.indexOf(`--${n}`);return i<0?undefined:process.argv[i+1];};
 const baseline=arg('baseline');assert.ok(baseline,'--baseline obligatorio');
 const snapshots:Record<string, {name:string;labels:{id:string;text:string;x:number;y:number;w:number;h:number;color:string;font:string}[];width:number;height:number;png:string}[]>={};
-let pixels:{name:string;different:number;labelDifferent:number;total:number}[]=[];
+const pixels:{name:string;different:number;labelDifferent:number;total:number}[]=[];
 for(const [name,distDir] of [['baseline',baseline],['candidate',arg('candidate')??'dist']] as const){
  const doc=blankDocument('Frame labels');doc.pages[0]!.children=[
   {id:'a',type:'frame',name:'Nombre largo de frame para conservar su truncado e interacción',x:0,y:0,width:180,height:180,fill:'#334155'},

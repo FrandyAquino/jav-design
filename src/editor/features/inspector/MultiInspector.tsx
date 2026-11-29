@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { SquareDashed, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2 } from "lucide-react";
 import type { BlendMode, NodeProps } from "../../../core/model/types.ts";
 import { maskProblem } from "../../../core/operations/mask.ts";
-import { maskKeys, useAsMask } from "../../state/maskActions.ts";
+import { maskKeys, applyAsMask } from "../../state/maskActions.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { deleteSelection } from "../../state/actions.ts";
 import { commitSizeMany, updateMany } from "../../state/constraintActions.ts";
@@ -28,7 +28,7 @@ function UseMaskButton({ problem }: { problem: string | null }) {
       aria-disabled={problem ? true : undefined}
       data-tip={problem ?? undefined}
       onClick={() => {
-        if (!problem) useAsMask();
+        if (!problem) applyAsMask();
       }}
       className={`flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none ${
         problem ? "cursor-not-allowed opacity-40" : "hover:bg-panel-hi"

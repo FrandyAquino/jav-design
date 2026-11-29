@@ -543,7 +543,7 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
     }
   });
 
-  app.whenReady().then(async () => {
+  void app.whenReady().then(async () => {
     // En la .app el icono lo pone electron-builder; con `electron .` el Dock mostraría el de Electron.
     if (dev) app.dock?.setIcon(join(repo, "desktop", "icon.png"));
     app.setAboutPanelOptions({ applicationName: "Jav Design", applicationVersion: app.getVersion() });

@@ -35,7 +35,7 @@ export function chooseAgent(providers: readonly ProviderInfo[], options: Pick<Cl
     }
   }
 
-  let model = options.model;
+  const model = options.model;
   if (provider === "api") {
     const profiles = info("api")?.models ?? [];
     if (!profiles.length) throw new CliError("provider", "no hay perfiles de proveedores por API: créalos en el editor (Configurar proveedores…) o pasa --providers-file");
