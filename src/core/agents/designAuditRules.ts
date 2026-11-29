@@ -2,6 +2,8 @@ import type { JavDocument, JavNode, Padding, ThemeModes } from "../model/types.t
 import { resolveValue } from "../render/resolve.ts";
 import { BRAND_GUIDE_PREFIX } from "../library/brandStyle.ts";
 import { aliasTarget } from "../model/themes.ts";
+import { overflowOf } from "../model/overflow.ts";
+import { paintsOf, shadowsOf, strokesOf } from "../model/paints.ts";
 import { SPACING_SCALE, TOUCH_MIN } from "./designScale.ts";
 
 export { SPACING_SCALE, TOUCH_MIN };
@@ -21,10 +23,36 @@ export const NEAR_ALIGN = { min: 1, max: 3 } as const;
 const SCALE = new Set<number>(SPACING_SCALE);
 const SOFT = new Set<number>(SPACING_SOFT);
 
-/** `null` = en la escala (o token, o 0). */
-export function spacingSeverity(value: number): "info" | "warning" | null {
+/** Por encima de este valor la escala es gruesa (64/96/128): un múltiplo de 8 sigue la rejilla 4/8 de la guía. */
+const COARSE_FROM = 48;
+
+function baseSeverity(value: number): "info" | "warning" | null {
   if (!Number.isFinite(value) || value <= 0 || SCALE.has(value)) return null;
+  // Por debajo del primer paso (4) no hay ritmo de layout: 1 o 3 px son ajustes ópticos de controles (pista de un
+  // switch, segmentos), como el 2 de SOFT. Se informan sin advertir (eval-design: Switch y Tabs de los kits).
+  if (value < SPACING_SCALE[0]) return "info";
+  // 56/72/80 están en la rejilla de 8 aunque no sean un paso canónico; la guía pide «escala 4/8» (bloques de Arc).
+  if (value > COARSE_FROM && value % 8 === 0) return "info";
   return SOFT.has(value) ? "info" : "warning";
+}
+
+/**
+ * `null` = en la escala (o token, o 0). `inset`: grosor de un trazo interior uniforme del frame; el ojo mide el
+ * padding desde la línea visible, así que 5 px con trazo de 1 px se percibe como 4 (controles con borde de Arc).
+ */
+export function spacingSeverity(value: number, inset = 0): "info" | "warning" | null {
+  const own = baseSeverity(value);
+  if (!own || !(inset > 0) || value - inset <= 0) return own;
+  const seen = SCALE.has(value - inset) ? null : baseSeverity(value - inset);
+  return seen === null ? null : seen === "info" || own === "info" ? "info" : "warning";
+}
+
+/** Grosor del trazo interior, uniforme y visible de un nodo (0 si no hay o depende de un token/lado). */
+export function strokeInset(node: JavNode): number {
+  const strokes = strokesOf(node.stroke).filter((s) => s.visible !== false);
+  if (strokes.length !== 1) return 0;
+  const s = strokes[0]! as { width?: unknown; align?: unknown; sides?: unknown };
+  return (s.align ?? "inside") === "inside" && s.sides === undefined && typeof s.width === "number" && s.width > 0 ? s.width : 0;
 }
 export function nearestSpacing(value: number): number {
   return SPACING_SCALE.reduce((best, step) => (Math.abs(step - value) < Math.abs(best - value) ? step : best), SPACING_SCALE[0]);
@@ -65,9 +93,31 @@ export function isTouchTarget(node: JavNode): boolean {
   const inner = (node.children ?? []).filter((c) => c.visible !== false && looksInteractive(c));
   return !(inner.length >= 2 || inner.some((c) => CONTAINER_TYPES.has(c.type)));
 }
-/** Capas decorativas (no texto): un recorte suyo suele ser una sangría deliberada. */
+/**
+ * Capas decorativas (no texto): un recorte suyo suele ser una sangría deliberada. Un frame sin hijos visibles es una
+ * forma pintada más (manchas, brillos y paneles de ImageReveal/SemanticZoom en los kits de Arc).
+ */
 const DECORATIVE = new Set<JavNode["type"]>(["rect", "ellipse", "image", "path", "polygon", "star"]);
-export function isDecorative(node: JavNode): boolean { return DECORATIVE.has(node.type); }
+export function isDecorative(node: JavNode): boolean {
+  if (DECORATIVE.has(node.type)) return true;
+  return node.type === "frame" && !node.code && !(node.children ?? []).some((c) => c.visible !== false);
+}
+
+/**
+ * Texto de glifo (iniciales de avatar, teclas como «⌘K», flechas, contadores): ≤ 3 caracteres sin espacios. Se lee
+ * como un símbolo, no como texto corrido; el aviso de texto pequeño pasa a informativo (avatares y kbd de los kits).
+ */
+export function isGlyphLabel(text: string): boolean {
+  const chars = [...text.trim()];
+  return chars.length > 0 && chars.length <= 3 && !chars.some((c) => /\s/.test(c));
+}
+
+/** ¿El radio se ve? Hace falta pintura (relleno, trazo, sombra, imagen) o un recorte de hijos. */
+export function radiusVisible(node: JavNode): boolean {
+  return node.type === "image" || paintsOf(node.fill).some((p) => p.visible !== false) ||
+    strokesOf(node.stroke).some((s) => s.visible !== false) || shadowsOf(node.shadow).some((s) => s.visible !== false) ||
+    (overflowOf(node) === "hidden" && (node.children?.length ?? 0) > 0);
+}
 
 const MONO = /mono|code|courier|consolas|menlo/i;
 export function isMonoFamily(family: string): boolean { return MONO.test(family); }
@@ -129,14 +179,22 @@ export function fixedBox(node: JavNode): { x: number; y: number; w: number; h: n
  * Rachas de bordes izquierdos casi iguales entre hermanos libres, con su deriva. La racha se mide contra su primer
  * borde (no contra el anterior): una escalera de 3 en 3 px no se encadena en un único grupo de deriva enorme.
  */
+/** Marcadores (puntos de una gráfica, indicadores): su x es un dato, no el borde de una columna. */
+const MARKER_MAX = 12;
+const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
 export function nearAlignedGroups(siblings: readonly JavNode[]): { ids: string[]; delta: number }[] {
   const lefts = siblings.flatMap((n) => {
     const box = fixedBox(n);
-    return box ? [{ id: n.id, x: box.x }] : [];
+    return box && (box.w > MARKER_MAX || box.h > MARKER_MAX) ? [{ id: n.id, x: box.x, box }] : [];
   }).sort((a, b) => a.x - b.x);
   const groups: { ids: string[]; delta: number }[] = [];
   let run: typeof lefts = [];
   const flush = () => {
+    // Capas superpuestas (insignia sobre un avatar, pista/relleno/tirador de un slider) se colocan una respecto de
+    // otra, no en columna: solo cuentan las que no pisan a otra de la racha.
+    run = run.filter((r) => !run.some((o) => o !== r && overlaps(r.box, o.box)));
     const delta = run.length ? run.at(-1)!.x - run[0]!.x : 0;
     // Por debajo de 1 px es redondeo, no un error visible.
     if (delta >= NEAR_ALIGN.min) groups.push({ ids: run.map((r) => r.id), delta: Math.round(delta * 100) / 100 });
@@ -150,10 +208,22 @@ export function nearAlignedGroups(siblings: readonly JavNode[]): { ids: string[]
   return groups;
 }
 
-/** Firma de radio comparable (número, lista o `$token`); los frames/rects sin radio cuentan como 0. */
-export function radiusKey(node: JavNode): string | null {
-  if (!(node.type === "frame" || node.type === "rect" || node.type === "image")) return null;
+/**
+ * Firma de radio comparable de una capa cuyo radio se ve (`radiusVisible`); los frames/rects sin radio cuentan como
+ * 0. Los tokens se resuelven (`$arc.radius.pill` y 999 son el mismo radio) y una lista de esquinas se compara con
+ * sus reflejos: las dos mitades de un control partido (10/0/0/10 y 0/10/10/0) tienen la misma forma. Con caja fija,
+ * un radio ≥ la mitad del lado menor es «pill»: el render lo recorta igual, 999 y 9999 se ven idénticos.
+ */
+export function radiusKey(doc: JavDocument, node: JavNode, modes: ThemeModes): string | null {
+  if (!(node.type === "frame" || node.type === "rect" || node.type === "image") || !radiusVisible(node)) return null;
+  const half = typeof node.width === "number" && typeof node.height === "number" ? Math.min(node.width, node.height) / 2 : Infinity;
+  const value = (v: unknown) => {
+    const r = resolveValue(doc, v, modes);
+    return typeof r !== "number" ? String(v) : r > 0 && r >= half ? "pill" : String(r);
+  };
   const r = node.radius ?? 0;
-  if (Array.isArray(r)) return r.every((v) => v === r[0]) ? String(r[0]) : r.join("/");
-  return String(r);
+  if (!Array.isArray(r)) return value(r);
+  const [tl, tr, br, bl] = [0, 1, 2, 3].map((i) => value(r[i] ?? r[0]));
+  if (tl === tr && tr === br && br === bl) return tl!;
+  return [[tl, tr, br, bl], [tr, tl, bl, br], [bl, br, tr, tl], [br, bl, tl, tr]].map((c) => c.join("/")).sort()[0]!;
 }

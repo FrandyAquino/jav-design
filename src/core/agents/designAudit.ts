@@ -14,7 +14,7 @@ import { oneLine } from "../model/text.ts";
 import { walk } from "../model/tree.ts";
 import { expandInstance } from "../render/resolve.ts";
 import {
-  fixedBox, isDecorative, isTouchTarget, MOBILE_MAX_WIDTH, nearAlignedGroups, radiusKey, SPACING_SCALE, tokenIndex, TOUCH_MIN, type TokenIndex,
+  fixedBox, isDecorative, isGlyphLabel, isTouchTarget, MOBILE_MAX_WIDTH, nearAlignedGroups, radiusKey, SPACING_SCALE, tokenIndex, TOUCH_MIN, type TokenIndex,
 } from "./designAuditRules.ts";
 import { autoLayoutOverflow, createLiteralCollector, newRootStats, recordRadius, recordText, rootFindings, type RootStats } from "./designAuditCraft.ts";
 
@@ -155,6 +155,11 @@ function nodeReferences(node: JavNode): Set<string> {
 interface VisitContext { root: RootStats | null; inTarget: boolean }
 const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => { const list = map.get(key); if (!list) map.set(key, [value]); else if (!list.includes(value)) list.push(value); };
 const rgbKey = (value: unknown) => rgb(value)?.join(",") ?? null;
+/**
+ * Hoja de componentes: raíz que es o contiene componentes reutilizables o conjuntos de variantes. No es una pantalla,
+ * así que la escala tipográfica y los radios por raíz no aplican (cada componente trae los suyos; Arc · Kit).
+ */
+const isCatalog = (node: JavNode): boolean => !!node.reusable || !!node.variantSet || (node.children ?? []).some(isCatalog);
 /** Nombre de capa en un mensaje: dato del documento, nunca texto libre (una línea, sin delimitadores, acotado). */
 const layerName = (node: JavNode) => oneLine(node.name ?? "", 60) || oneLine(node.id, 60);
 
@@ -265,7 +270,7 @@ export function auditDesign(doc: JavDocument, options: AuditOptions = {}): Desig
       }
       const bySize = new Map<string, { id: string; radius: string }[]>();
       for (const n of visible) {
-        const box = fixedBox(n); const radius = radiusKey(n);
+        const box = fixedBox(n); const radius = radiusKey(doc, n, applyTheme(doc, modes, n.theme));
         if (box && radius !== null) push(bySize, `${n.type}|${Math.round(box.w / 4)}|${Math.round(box.h / 4)}`, { id: n.id, radius });
       }
       for (const group of bySize.values()) {
@@ -284,7 +289,7 @@ export function auditDesign(doc: JavDocument, options: AuditOptions = {}): Desig
       const ownBackground = background(doc, node, inherited, ownModes);
       let root = ctx.root;
       if (!parent) {
-        root = newRootStats(node.id, layerName(node), node.type === "frame" && typeof node.width === "number" && node.width <= MOBILE_MAX_WIDTH);
+        root = newRootStats(node.id, layerName(node), node.type === "frame" && typeof node.width === "number" && node.width <= MOBILE_MAX_WIDTH, isCatalog(node));
         roots.push(root);
       }
       let inTarget = ctx.inTarget;
@@ -318,7 +323,7 @@ export function auditDesign(doc: JavDocument, options: AuditOptions = {}): Desig
           const weight = resolveNumber(doc, node.fontWeight, 400, ownModes);
           const family = String(resolveValue(doc, node.fontFamily ?? "Inter", ownModes));
           if (root) recordText(root, node.id, size, weight, family);
-          if (size < 12) add({ kind: "small-text", severity: "warning", nodeIds: [node.id], value: size, message: `Texto de ${size} px: puede resultar difícil de leer.`, suggestion: "Revisa su legibilidad a tamaño real y considera al menos 12 px; no es un umbral de conformidad WCAG." });
+          if (size < 12) add({ kind: "small-text", severity: isGlyphLabel(node.text) ? "info" : "warning", nodeIds: [node.id], value: size, message: `Texto de ${size} px: puede resultar difícil de leer.`, suggestion: "Revisa su legibilidad a tamaño real y considera al menos 12 px; no es un umbral de conformidad WCAG." });
           const foreground = rgb(resolveValue(doc, node.color ?? simpleFill(node) ?? "#111111", ownModes));
           if (uncertain || !foreground || !ownBackground) {
             result.summary.contrastUnknown++;
@@ -338,7 +343,7 @@ export function auditDesign(doc: JavDocument, options: AuditOptions = {}): Desig
         }
         if (!fromInstance) {
           literals.collect(node, ownModes);
-          const radius = radiusKey(node);
+          const radius = radiusKey(doc, node, ownModes);
           if (root && radius !== null && radius !== "0") recordRadius(root, node.id, radius);
           for (const use of colorUses(node)) {
             const color = rgb(resolveValue(doc, use.value, ownModes));

@@ -180,12 +180,12 @@ test("audit: literal values that equal a token suggest the token; loose colors o
 });
 
 test("audit: radius inconsistency among same-role siblings and too many radii in one frame", () => {
-  const card = (id: string, radius: number, x: number): JavNode => ({ id, type: "frame", radius, x, y: 0, width: 120, height: 80 });
+  const card = (id: string, radius: number, x: number): JavNode => ({ id, type: "frame", fill: "#eee", radius, x, y: 0, width: 120, height: 80 });
   const doc = fixture([{ id: "screen", type: "frame", name: "Pantalla", width: 1200, height: 800, children: [
     card("c1", 8, 0), card("c2", 12, 200),
-    { id: "r1", type: "rect", radius: 2, x: 0, y: 300, width: 10, height: 10 },
-    { id: "r2", type: "rect", radius: 4, x: 100, y: 300, width: 20, height: 10 },
-    { id: "r3", type: "rect", radius: 6, x: 200, y: 300, width: 30, height: 10 },
+    { id: "r1", type: "rect", fill: "#eee", radius: 2, x: 0, y: 300, width: 10, height: 10 },
+    { id: "r2", type: "rect", fill: "#eee", radius: 4, x: 100, y: 300, width: 20, height: 10 },
+    { id: "r3", type: "rect", fill: "#eee", radius: 6, x: 200, y: 300, width: 30, height: 10 },
   ] }]);
   const found = kinds(doc, "radius-inconsistency");
   assert.ok(found.some((f) => f.severity === "warning" && f.nodeIds.join() === "c1,c2"));
