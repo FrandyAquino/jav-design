@@ -144,7 +144,7 @@ const toggle = (on: boolean): JavNode => {
     layout: "horizontal",
     align: "center",
     justify: on ? "end" : "start",
-    padding: 2,
+    padding: "$pu.space.1",
     radius: 8,
     ...(on ? { fill: "$pu.accent" } : { fill: "$pu.surface-2", stroke: { color: "$pu.muted", width: 1 } }),
     children: [{ id: `${id}-knob`, type: "frame", name: "Mando", width: 12, height: 12, radius: 6, fill: on ? "$pu.on-accent" : "$pu.muted" }],
@@ -228,8 +228,8 @@ export const METRIC: JavNode = col(
     row(
       "pu-metric-trend",
       [
-        mt("pu-metric-trend-value", "−12 %", { name: "Tendencia", fontSize: "$pu.text.size.xs", fontWeight: 500, color: "$pu.ok", bind: { text: "tendencia" } }),
-        mt("pu-metric-trend-caption", "vs. 24 h", { name: "Referencia", fontSize: "$pu.text.size.xs", color: "$pu.muted" }),
+        mt("pu-metric-trend-value", "−12 %", { name: "Tendencia", fontWeight: 500, color: "$pu.ok", bind: { text: "tendencia" } }),
+        mt("pu-metric-trend-caption", "vs. 24 h", { name: "Referencia", color: "$pu.muted" }),
       ],
       6,
       { name: "Tendencia", bind: { visible: "mostrarTendencia" } },
@@ -354,9 +354,9 @@ export const SERVICE_ROW: JavNode = serviceRow("pu-service-row", { servicio: "ap
 export const LOG_LINE: JavNode = row(
   "pu-log-line",
   [
-    mt("pu-log-line-time", "12:04:31", { name: "Hora", fontSize: "$pu.text.size.xs", color: "$pu.muted", bind: { text: "hora" } }),
-    mt("pu-log-line-level", "INFO", { name: "Nivel", width: 40, fontSize: "$pu.text.size.xs", fontWeight: 500, color: "$pu.info", bind: { text: "nivel" } }),
-    mt("pu-log-line-message", "deploy api-gateway v2.14.0 iniciado", { name: "Mensaje", width: "fill", fontSize: "$pu.text.size.xs", maxLines: 1, bind: { text: "mensaje" } }),
+    mt("pu-log-line-time", "12:04:31", { name: "Hora", color: "$pu.muted", bind: { text: "hora" } }),
+    mt("pu-log-line-level", "INFO", { name: "Nivel", width: 40, fontWeight: 500, color: "$pu.info", bind: { text: "nivel" } }),
+    mt("pu-log-line-message", "deploy api-gateway v2.14.0 iniciado", { name: "Mensaje", width: "fill", maxLines: 1, bind: { text: "mensaje" } }),
   ],
   12,
   {
@@ -381,9 +381,9 @@ export const TOAST: JavNode = row(
       "pu-toast-body",
       [
         ut("pu-toast-title", "Despliegue completado", { name: "Título", width: "fill", fontWeight: 600, lineHeight: "$pu.text.leading.tight", bind: { text: "titulo" } }),
-        mt("pu-toast-message", "api-gateway · v2.14.0 · 48 s", { name: "Mensaje", width: "fill", fontSize: "$pu.text.size.xs", color: "$pu.muted", bind: { text: "mensaje" } }),
+        mt("pu-toast-message", "api-gateway · v2.14.0 · 48 s", { name: "Mensaje", width: "fill", color: "$pu.muted", bind: { text: "mensaje" } }),
       ],
-      2,
+      "$pu.space.1",
       { name: "Texto", width: "fill" },
     ),
     { id: "pu-toast-action", type: "instance", name: "Deshacer", ref: "pu-button-fantasma-sm", propValues: { etiqueta: "Revertir", icono: "pu-icon-undo" } },

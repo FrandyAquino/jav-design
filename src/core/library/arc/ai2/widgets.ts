@@ -146,7 +146,7 @@ const enrichColumn = col(
     ], { width: "fill", height: 40, padding: [0, 0, 0, 14], fill: "$arc.surface-muted" }),
     ...ENRICH.map((r, i) => enrichRow(`arc-enrich-column-r${i}`, r, i)),
   ],
-  { name: "Arc/EnrichColumn", reusable: true, width: 520, clip: true, ...card(18) },
+  { name: "Arc/EnrichColumn", reusable: true, width: 520, clip: true, ...card("$arc.radius.control") },
 );
 
 // Marca de chispa: cuatro rayos y cuatro diagonales más claras, girados alrededor del centro (48, 48).

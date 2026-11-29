@@ -32,7 +32,7 @@ const SIDEBAR: JavNode = col(
           "pu-demo-brand-text",
           [
             ut("pu-demo-brand-name", "Pulso", { name: "Nombre", fontSize: "$pu.text.size.h3", fontWeight: 600, lineHeight: 1 }),
-            mt("pu-demo-brand-env", "prod · eu-west-1", { name: "Entorno", fontSize: "$pu.text.size.xs", lineHeight: 1, color: "$pu.muted" }),
+            mt("pu-demo-brand-env", "prod · eu-west-1", { name: "Entorno", lineHeight: 1, color: "$pu.muted" }),
           ],
           4,
           { name: "Texto" },
@@ -60,7 +60,7 @@ const SIDEBAR: JavNode = col(
       { name: "Auto-despliegue", width: "fill", height: 36, padding: [0, 10], radius: "$pu.radius.sm", stroke: { color: "$pu.line", width: 1 } },
     ),
   ],
-  2,
+  "$pu.space.1",
   { name: "Barra lateral", width: 232, height: "fill", padding: 12, fill: "$pu.surface", stroke: { color: "$pu.line", width: 1, sides: ["right"] } },
 );
 

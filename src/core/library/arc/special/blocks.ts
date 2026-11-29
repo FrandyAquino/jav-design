@@ -33,7 +33,7 @@ const layoutMorph = col("arc-block-layout-morph", 32, [
 // Scroll Story: el texto a la izquierda (paso 2 activo) mueve la vista de producto fijada a la derecha.
 const STEPS: [string, string][] = [["Importa tus datos", "Conecta Stripe, HubSpot o un CSV y Lumen ordena todo en minutos."], ["Encuentra lo que importa", "Los filtros guardados resaltan las cuentas que necesitan atención."], ["Actúa sin cambiar de pestaña", "Envía, asigna o pausa desde la misma vista."], ["Mide el resultado", "Cada acción queda en el informe semanal."]];
 const scrollStory = line("arc-block-scroll-story", 64, [
-  line("arc-block-scroll-story-copy", 20, [
+  line("arc-block-scroll-story-copy", "$arc.space.5", [
     col("arc-block-scroll-story-rail", 0, [box("arc-block-scroll-story-rail-done", 0, 0, 2, 150, { fill: "$arc.foreground" })], { width: 2, height: 420, fill: "$arc.border" }),
     col("arc-block-scroll-story-steps", 56, STEPS.map(([a, b], i) => col(`arc-block-scroll-story-step-${i}`, 8, [small(`arc-block-scroll-story-step-${i}-n`, `0${i + 1}`, { fontFamily: "$arc.font.mono" }), display(`arc-block-scroll-story-step-${i}-t`, a, "$arc.text.size.xl", { width: "fill" }), t(`arc-block-scroll-story-step-${i}-p`, b, { color: "$arc.text-secondary", width: "fill" })], { width: "fill", opacity: i === 1 ? 1 : 0.35 })), { width: "fill" }),
   ], { width: 400, align: "start" }),
@@ -43,18 +43,18 @@ const scrollStory = line("arc-block-scroll-story", 64, [
       line("arc-block-scroll-story-filters", 8, ["Riesgo alto", "Renovación < 30 días", "MRR > 1.000 €"].map((f, i) => line(`arc-block-scroll-story-f${i}`, 6, [icon(`arc-block-scroll-story-f${i}-i`, "filter", 12, i === 0 ? "$arc.accent-strong" : "$arc.text-muted"), small(`arc-block-scroll-story-f${i}-t`, f, { color: i === 0 ? "$arc.accent-strong" : "$arc.text-secondary" })], { height: 28, padding: [0, 10], radius: 999, ...(i === 0 ? { fill: "$arc.accent-subtle", stroke: { color: "$arc.accent-tint-border", width: 1 } } : { stroke: { color: "$arc.border", width: 1 } }) })), { width: "fill" }),
       ...[["N", "#0B0B0B", "Nubo", "4.200 €", true], ["K", "#0DB879", "Kiro Studio", "1.850 €", true], ["M", "#F48120", "Marea", "980 €", false], ["P", "#0562EF", "Pliego", "640 €", false]].map(([l, c, n, mrr, hot], i) =>
         line(`arc-block-scroll-story-row-${i}`, 12, [monogram(`arc-block-scroll-story-row-${i}-m`, String(l), String(c), 28, "#FFFFFF", 8), t(`arc-block-scroll-story-row-${i}-n`, String(n), { width: "fill" }), t(`arc-block-scroll-story-row-${i}-v`, String(mrr), { fontFamily: "$arc.font.mono", letterSpacing: 0 }), ...(hot ? [{ id: `arc-block-scroll-story-row-${i}-b`, type: "instance" as const, ref: "arc-badge-danger", overrides: { "arc-badge-danger-label": { text: "Riesgo" } } }] : [])], { width: "fill", height: 52, padding: [0, 12], radius: 14, ...(hot ? { fill: "$arc.accent-tint", stroke: { color: "$arc.accent-tint-border", width: 1 } } : { opacity: 0.45 }) })),
-    ], { width: "fill", padding: 20 }),
+    ], { width: "fill", padding: "$arc.space.5" }),
   ], { width: "fill", height: 460, clip: true, radius: "$arc.radius.panel", fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_FLOATING }),
 ], { name: "Arc/Block/ScrollStory", reusable: true, width: WIDTH, padding: [96, 64], align: "center", fill: "$arc.background" });
 
 // Semantic Zoom: el mapa de la empresa ya acercado a Ingeniería; el resto de equipos se ve fuera de foco.
 const team = (id: string, x: number, y: number, w: number, h: number, name: string, color: string): JavNode =>
-  box(id, x, y, w, h, { radius: 32, blur: 3, opacity: 0.6, fill: layers(rad([color, "rgba(0,0,0,0)"], [0.5, 0.5], [0.7, 0.7])), stroke: { color: "$arc.border", width: 1 }, layout: "horizontal", align: "start", padding: 20, children: [medium(`${id}-t`, name, { fontSize: "$arc.text.size.lg" })] });
+  box(id, x, y, w, h, { radius: 32, blur: 3, opacity: 0.6, fill: layers(rad([color, "rgba(0,0,0,0)"], [0.5, 0.5], [0.7, 0.7])), stroke: { color: "$arc.border", width: 1 }, layout: "horizontal", align: "start", padding: "$arc.space.5", children: [medium(`${id}-t`, name, { fontSize: "$arc.text.size.lg" })] });
 const project = (id: string, name: string, tasks: [string, boolean][], people: string[]): JavNode =>
   col(id, 10, [
     line(`${id}-h`, 8, [icon(`${id}-i`, "folder-kanban", 15, "$arc.accent"), medium(`${id}-n`, name, { width: "fill" }), line(`${id}-ppl`, 4, people.map((p, i) => monogram(`${id}-p${i}`, p, i ? "$arc.text-secondary" : "$arc.accent", 22, "$arc.background")))], { width: "fill" }),
     ...tasks.map(([task, done], i) => line(`${id}-t${i}`, 8, [icon(`${id}-t${i}-i`, done ? "circle-check" : "circle", 14, done ? "$arc.success" : "$arc.text-muted"), small(`${id}-t${i}-x`, task, { color: done ? "$arc.text-muted" : "$arc.foreground", width: "fill" })], { width: "fill" })),
-  ], { width: 260, padding: 14, ...CARD, radius: 18, shadow: SHADOW_RAISED });
+  ], { width: 260, padding: 14, ...CARD, radius: "$arc.radius.control", shadow: SHADOW_RAISED });
 const semanticZoom = stage("arc-block-semantic-zoom", "Arc/Block/SemanticZoom", WIDTH, 640, [
   team("arc-block-semantic-zoom-design", -60, 40, 300, 260, "Diseño", "rgba(237,78,157,0.18)"),
   team("arc-block-semantic-zoom-sales", 960, 380, 320, 260, "Ventas", "rgba(13,184,121,0.18)"),
@@ -71,7 +71,7 @@ const semanticZoom = stage("arc-block-semantic-zoom", "Arc/Block/SemanticZoom", 
     ],
   }),
   at(line("arc-block-semantic-zoom-crumbs", 6, [small("arc-block-semantic-zoom-c0", "Lumen"), icon("arc-block-semantic-zoom-c-i", "chevron-right", 12), small("arc-block-semantic-zoom-c1", "Ingeniería", { color: "$arc.foreground", fontWeight: "$arc.text.weight.medium" })], { height: 34, padding: [0, 14], radius: 999, fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED }), 32, 574),
-  at(col("arc-block-semantic-zoom-controls", 0, [disc("arc-block-semantic-zoom-in", 36, "rgba(0,0,0,0)", "plus", "$arc.foreground"), disc("arc-block-semantic-zoom-out", 36, "rgba(0,0,0,0)", "minus", "$arc.foreground")], { radius: 18, fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED }), 1132, 540),
+  at(col("arc-block-semantic-zoom-controls", 0, [disc("arc-block-semantic-zoom-in", 36, "rgba(0,0,0,0)", "plus", "$arc.foreground"), disc("arc-block-semantic-zoom-out", 36, "rgba(0,0,0,0)", "minus", "$arc.foreground")], { radius: "$arc.radius.control", fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED }), 1132, 540),
 ], { fill: "$arc.surface-muted" });
 
 // Exploded View: la pantalla del móvil separada en cinco capas (escalonadas y algo giradas) con sus etiquetas.
@@ -95,7 +95,7 @@ const explodedView = line("arc-block-exploded-view", 48, [
       const y = 300 - i * 62;
       const lifted = i === 2;
       return [
-        box(`arc-block-exploded-view-layer-${i}`, x, y, 180, 220, { radius: 26, rotation: -14, opacity: lifted ? 1 : 0.9, ...layerArt(i), ...(i === 1 ? { layout: "vertical", gap: 8, padding: [36, 16], children: [0, 1, 2].map((k) => box(`arc-block-exploded-view-layer-1-row-${k}`, 0, 0, 0, 26, { width: "fill", radius: 8, fill: "$arc.surface" })) } : {}), ...(lifted ? { stroke: { color: "$arc.accent", width: 2 }, shadow: shadows({ x: 0, y: 24, blur: 36, color: "rgba(0,0,0,0.18)" }) } : {}) }),
+        box(`arc-block-exploded-view-layer-${i}`, x, y, 180, 220, { radius: "$arc.radius.panel", rotation: -14, opacity: lifted ? 1 : 0.9, ...layerArt(i), ...(i === 1 ? { layout: "vertical", gap: 8, padding: [36, 16], children: [0, 1, 2].map((k) => box(`arc-block-exploded-view-layer-1-row-${k}`, 0, 0, 0, 26, { width: "fill", radius: 8, fill: "$arc.surface" })) } : {}), ...(lifted ? { stroke: { color: "$arc.accent", width: 2 }, shadow: shadows({ x: 0, y: 24, blur: 36, color: "rgba(0,0,0,0.18)" }) } : {}) }),
         at(line(`arc-block-exploded-view-tag-${i}`, 6, [box(`arc-block-exploded-view-tag-${i}-line`, 0, 0, 28, 1, { fill: lifted ? "$arc.accent" : "$arc.border-strong" }), small(`arc-block-exploded-view-tag-${i}-t`, a, { color: lifted ? "$arc.accent-strong" : "$arc.text-secondary", fontWeight: "$arc.text.weight.medium" })]), 490, y + 100),
       ];
     }),

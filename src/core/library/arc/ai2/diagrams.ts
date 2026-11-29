@@ -115,7 +115,7 @@ const vectorSearch = component("arc-vector-search", "Arc/VectorSearch", 640, [
       ]),
       at(dot("arc-vector-search-ring", 96, "$arc.accent-subtle", { stroke: { color: "$arc.accent", width: 1.5, style: "dashed" } }), 90, 112),
       at(dot("arc-vector-search-q", 12, "$arc.foreground", { stroke: { color: "$arc.surface", width: 2 } }), 132, 154),
-    ], { radius: 18, fill: "$arc.surface-muted", clip: true }),
+    ], { radius: "$arc.radius.control", fill: "$arc.surface-muted", clip: true }),
     col("arc-vector-search-results", 4, [
       small("arc-vector-search-results-title", "Vecinos más cercanos", { fontWeight: "$arc.text.weight.medium", padding: [0, 10, 4, 10] }),
       result("arc-vector-search-r1", 1, "Política de devoluciones", "0,91", true),

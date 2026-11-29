@@ -102,7 +102,7 @@ const sketchToImage = component("arc-sketch-to-image", "Arc/SketchToImage", 440,
     { id: "arc-sketch-to-image-veil", type: "frame", name: "Boceto", x: 240, y: 0, width: 160, height: 260, fill: "$arc.surface", opacity: 0.72, stroke: { color: "$arc.border-strong", width: 1, sides: ["left"] } },
     hline("arc-sketch-to-image-pencil-1", 256, 196, 120, "$arc.text-muted", 1),
     hline("arc-sketch-to-image-pencil-2", 270, 214, 110, "$arc.text-muted", 1),
-  ], { radius: 18, clip: true }),
+  ], { radius: "$arc.radius.control", clip: true }),
   line("arc-sketch-to-image-stages", "$arc.space.3", [small("arc-sketch-to-image-s1", "Boceto"), small("arc-sketch-to-image-s2", "Color", { color: "$arc.foreground", fontWeight: "$arc.text.weight.medium" }), small("arc-sketch-to-image-s3", "Luz"), small("arc-sketch-to-image-s4", "Final"), spacer("arc-sketch-to-image-spacer"), mono("arc-sketch-to-image-pct", "48 %", { color: "$arc.text-secondary" })], { width: "fill" }),
   line("arc-sketch-to-image-track", 0, [bar("arc-sketch-to-image-fill", 192, 2, "$arc.accent", 0)], { width: "fill", height: 2, fill: "$arc.track" }),
 ], { gap: "$arc.space.3" });
@@ -127,7 +127,7 @@ const buildingBlocks = component("arc-building-blocks", "Arc/BuildingBlocks", 44
       spacer("arc-building-blocks-foot-sp"),
       block("arc-building-blocks-button", "Botón", 110, 36, "ghost"),
     ], { width: "fill" }),
-  ], { width: "fill", padding: 12, radius: 18, fill: "$arc.surface-muted" }),
+  ], { width: "fill", padding: 12, radius: "$arc.radius.control", fill: "$arc.surface-muted" }),
   line("arc-building-blocks-status", 8, [icon("arc-building-blocks-status-icon", "loader", 14, "$arc.accent"), small("arc-building-blocks-status-text", "Rellenando contenido · 3 de 5 bloques", { color: "$arc.text-secondary", width: "fill" }), chip("arc-building-blocks-status-next", "Siguiente: estilo", "outline")], { width: "fill" }),
 ]);
 

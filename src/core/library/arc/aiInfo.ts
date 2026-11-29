@@ -87,7 +87,7 @@ const starter = (id: string, glyph: string, title: string, text: string, app?: [
     line(`${id}-head`, 8, [icon(`${id}-icon`, glyph, 16, "$arc.text-secondary"), { id: `${id}-spacer`, type: "frame", name: "Hueco", width: "fill", height: 1 }, ...(app ? [siteMark(`${id}-app`, app[0], app[1], 18)] : [])], { width: "fill" }),
     medium(`${id}-title`, title, { width: "fill" }),
     small(`${id}-text`, text, { fontSize: "$arc.text.size.sm", color: "$arc.text-secondary", width: "fill", maxLines: 2 }),
-  ], { name: title, width: "fill", height: 120, padding: "$arc.space.4", ...card(18) });
+  ], { name: title, width: "fill", height: 120, padding: "$arc.space.4", ...card("$arc.radius.control") });
 
 const starterPrompts = col(
   "arc-starter-prompts",

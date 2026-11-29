@@ -11,7 +11,7 @@ import { at, box, disc, GLASS, layers, lin, oval, photo, rad, SCENE, shadows, st
 // Dock: la selección (rellena), la etiqueta que se desliza sobre ella y una bandeja que crece del dock.
 const DOCK_TOOLS = ["mouse-pointer-2", "pen-tool", "square", "type", "image", "message-circle"];
 const dock = stage("arc-dock", "Arc/Dock", 520, 240, [
-  box("arc-dock-tray", 150, 34, 168, 52, { layout: "horizontal", align: "center", justify: "center", gap: 10, radius: 18, fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED, children: ["#F15F55", "#F3AD20", "#0DB879", "#0562EF", "$arc.foreground"].map((c, i) => ({ id: `arc-dock-swatch-${i}`, type: "ellipse" as const, name: "Color", width: 20, height: 20, fill: c, ...(i === 3 ? { stroke: { color: "$arc.surface-raised", width: 3, align: "inside" as const } } : {}) })) }),
+  box("arc-dock-tray", 150, 34, 168, 52, { layout: "horizontal", align: "center", justify: "center", gap: 10, radius: "$arc.radius.control", fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED, children: ["#F15F55", "#F3AD20", "#0DB879", "#0562EF", "$arc.foreground"].map((c, i) => ({ id: `arc-dock-swatch-${i}`, type: "ellipse" as const, name: "Color", width: 20, height: 20, fill: c, ...(i === 3 ? { stroke: { color: "$arc.surface-raised", width: 3, align: "inside" as const } } : {}) })) }),
   at(line("arc-dock-label", 0, [small("arc-dock-label-text", "Pluma", { fontWeight: "$arc.text.weight.medium", color: "$arc.background" })], { height: 24, padding: [0, 10], radius: 8, fill: "$arc.foreground" }), 186, 100),
   box("arc-dock-bar", 90, 140, 340, 64, {
     layout: "horizontal", align: "center", justify: "center", gap: 6, radius: 22, fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_FLOATING,
@@ -100,14 +100,14 @@ const controlCenter = stage("arc-control-center", "Arc/ControlCenter", 360, 360,
 
 // Sheet Stack: dos hojas detrás, cada vez más pequeñas y apagadas, y la de delante con su asa.
 const sheetStack = stage("arc-sheet-stack", "Arc/SheetStack", 360, 460, [
-  box("arc-sheet-stack-back-2", 44, 60, 272, 400, { radius: 26, fill: "$arc.surface", opacity: 0.55 }),
-  box("arc-sheet-stack-back-1", 30, 82, 300, 400, { radius: 26, fill: "$arc.surface", opacity: 0.8, shadow: SHADOW_RAISED }),
+  box("arc-sheet-stack-back-2", 44, 60, 272, 400, { radius: "$arc.radius.panel", fill: "$arc.surface", opacity: 0.55 }),
+  box("arc-sheet-stack-back-1", 30, 82, 300, 400, { radius: "$arc.radius.panel", fill: "$arc.surface", opacity: 0.8, shadow: SHADOW_RAISED }),
   at(col("arc-sheet-stack-front", 14, [
     line("arc-sheet-stack-grab", 0, [box("arc-sheet-stack-grabber", 0, 0, 36, 5, { radius: 999, fill: "$arc.border-strong" })], { width: "fill", justify: "center" }),
     line("arc-sheet-stack-head", 8, [icon("arc-sheet-stack-back", "chevron-left", 18, "$arc.text-secondary"), medium("arc-sheet-stack-title", "Dirección de envío", { width: "fill", fontSize: "$arc.text.size.base" }), icon("arc-sheet-stack-x", "x", 18, "$arc.text-muted")], { width: "fill" }),
     ...[["Calle Mayor 12, 3.º B", "Madrid · 28013", true], ["Avenida del Puerto 4", "Valencia · 46023", false]].map(([a, b, on], i) =>
       line(`arc-sheet-stack-addr-${i}`, 10, [icon(`arc-sheet-stack-addr-${i}-pin`, "map-pin", 16, on ? "$arc.accent" : "$arc.text-muted"), col(`arc-sheet-stack-addr-${i}-copy`, 0, [t(`arc-sheet-stack-addr-${i}-a`, String(a)), small(`arc-sheet-stack-addr-${i}-b`, String(b))], { width: "fill" }), ...(on ? [icon(`arc-sheet-stack-addr-${i}-ok`, "check", 16, "$arc.accent")] : [])], { width: "fill", padding: 12, radius: 14, ...(on ? { fill: "$arc.accent-tint", stroke: { color: "$arc.accent-tint-border", width: 1 } } : { stroke: { color: "$arc.border", width: 1 } }) })),
-  ], { width: 330, height: 360, padding: [10, 18, 18, 18], radius: [26, 26, 0, 0], fill: "$arc.surface", shadow: SHADOW_FLOATING }), 15, 106),
+  ], { width: 330, height: 360, padding: [10, 18, 18, 18], radius: ["$arc.radius.panel", "$arc.radius.panel", 0, 0], fill: "$arc.surface", shadow: SHADOW_FLOATING }), 15, 106),
 ], { fill: lin(["rgba(11,11,11,0.55)", "rgba(11,11,11,0.75)"], 180), radius: "$arc.radius.panel" });
 
 export const ARC_SPECIAL_GLASS = { dock, liquidTabBar, glassMenu, glassSegmented, glassCard, glassTabbar, controlCenter, sheetStack };

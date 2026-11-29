@@ -65,7 +65,7 @@ export const JAV_KIT: JavNode = {
   width: 420,
   height: "hug",
   layout: "vertical",
-  gap: 28,
+  gap: "$jav.space.lg",
   padding: 32,
   fill: "$jav.surface",
   radius: "$jav.radius.lg",
@@ -203,7 +203,7 @@ export const JAV_DEMO: JavNode = {
       height: "fill",
       layout: "vertical",
       gap: 6,
-      padding: [28, 16],
+      padding: ["$jav.space.lg", "$jav.space.md"],
       fill: "$jav.surface",
       stroke: { color: "$jav.line", width: 1 },
       children: [
@@ -226,9 +226,9 @@ export const JAV_DEMO: JavNode = {
               layout: "horizontal",
               align: "center",
               justify: "center",
-              children: [text("brand-j", "J", { color: "#FFFFFF", fontWeight: "$jav.text.weight.extrabold", fontSize: 17 })],
+              children: [text("brand-j", "J", { color: "#FFFFFF", fontWeight: "$jav.text.weight.extrabold", fontSize: "$jav.text.size.lg" })],
             },
-            text("brand-name", "Jav Studio", { fontSize: 17, fontWeight: "$jav.text.weight.bold" }),
+            text("brand-name", "Jav Studio", { fontSize: "$jav.text.size.lg", fontWeight: "$jav.text.weight.bold" }),
           ],
         },
         navItem("nav-home", "layout-dashboard", "Inicio", true),
@@ -245,7 +245,7 @@ export const JAV_DEMO: JavNode = {
       width: "fill",
       height: "fill",
       layout: "vertical",
-      gap: 28,
+      gap: "$jav.space.lg",
       padding: 40,
       children: [
         {
@@ -264,7 +264,7 @@ export const JAV_DEMO: JavNode = {
               gap: 6,
               children: [
                 text("hello", "Hola, Jav 👋", { fontSize: 30, fontWeight: "$jav.text.weight.bold", letterSpacing: -0.6 }),
-                text("sub", "Tus agentes diseñaron 14 pantallas hoy.", { color: "$jav.muted", fontSize: 15 }),
+                text("sub", "Tus agentes diseñaron 14 pantallas hoy.", { color: "$jav.muted", fontSize: "$jav.text.size.body" }),
               ],
             },
             { id: "cta", type: "instance", ref: "jav-button", overrides: { "btn-label": { text: "Nuevo diseño" } } },
@@ -318,7 +318,7 @@ export const JAV_DEMO: JavNode = {
           fill: "$jav.surface",
           stroke: { color: "$jav.line", width: 1 },
           children: [
-            text("recent-title", "Proyectos recientes", { fontSize: 17, fontWeight: 650, lineHeight: "$jav.text.leading.loose" }),
+            text("recent-title", "Proyectos recientes", { fontSize: "$jav.text.size.lg", fontWeight: 650, lineHeight: "$jav.text.leading.loose" }),
             ...[
               ["Jav Budget · App móvil", "Editado por Jav Agent", "Nuevo"],
               ["Landing Jav Studio", "Editado hace 2 h", "Revisión"],
@@ -331,7 +331,7 @@ export const JAV_DEMO: JavNode = {
               layout: "horizontal",
               align: "center",
               justify: "between",
-              padding: [14, 0],
+              padding: [12, 0],
               children: [
                 {
                   id: `row-${i}-copy`,

@@ -214,8 +214,8 @@ const docsSidebar = line("arc-block-docs-sidebar", 0, [
     medium("arc-block-docs-sidebar-h2", "Requisitos", { fontSize: "$arc.text.size.lg" }),
     muted("arc-block-docs-sidebar-p", "React 19, Tailwind v4 y un proyecto con alias de rutas configurado.", { width: "fill" }),
     col("arc-block-docs-sidebar-code", 4, [mono("arc-block-docs-sidebar-code-1", "npx shadcn@latest add @arc/button", { color: "$arc.foreground" }), mono("arc-block-docs-sidebar-code-2", "✓ components/arc/button.tsx", { color: "$arc.code.string" })], { width: "fill", padding: "$arc.space.4", radius: "$arc.radius.control", fill: "$arc.surface-muted", stroke: { color: "$arc.border", width: 1 } }),
-  ], { width: "fill", padding: [40, 48] }),
-  col("arc-block-docs-sidebar-outline", 0, [use("arc-block-docs-sidebar-toc", "arc-toc", { "arc-toc-intro-label": { text: "Requisitos" }, "arc-toc-install-label": { text: "Instalar la CLI" }, "arc-toc-tokens-label": { text: "Añadir componentes" }, "arc-toc-motion-label": { text: "Actualizar" }, "arc-toc-a11y-label": { text: "Problemas comunes" } })], { width: 240, padding: [40, 20] }),
+  ], { width: "fill", padding: ["$arc.space.10", 48] }),
+  col("arc-block-docs-sidebar-outline", 0, [use("arc-block-docs-sidebar-toc", "arc-toc", { "arc-toc-intro-label": { text: "Requisitos" }, "arc-toc-install-label": { text: "Instalar la CLI" }, "arc-toc-tokens-label": { text: "Añadir componentes" }, "arc-toc-motion-label": { text: "Actualizar" }, "arc-toc-a11y-label": { text: "Problemas comunes" } })], { width: 240, padding: ["$arc.space.10", "$arc.space.5"] }),
 ], { name: "Arc/Block/DocsSidebar", reusable: true, width: 1200, height: 640, fill: "$arc.background", stroke: { color: "$arc.border", width: 1 }, radius: "$arc.radius.panel", clip: true, align: "start" });
 
 export const ARC_ACCOUNT_PAGES = { rolesPermissions, invitePeople, seatManager, integrations, settingsCommand, sidebarRail, inboxSidebar, docsSidebar };

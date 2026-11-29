@@ -112,6 +112,18 @@ export function isGlyphLabel(text: string): boolean {
   return chars.length > 0 && chars.length <= 3 && !chars.some((c) => /\s/.test(c));
 }
 
+const KEYCAP_NAME = /^(?:kbd|tecla|key|keycap)$/i;
+/**
+ * Rótulo compacto de ≥ 10 px: mayúsculas con tracking positivo (antetítulos y cabeceras de tabla, token xs de Pulso)
+ * o el texto de una tecla (frame «Kbd»/«Tecla», como «Intro» o «Esc»). La versal espaciada se lee por su altura de
+ * mayúscula y una tecla es un símbolo; el aviso de texto pequeño pasa a informativo. El texto corrido sigue advirtiendo.
+ */
+export function isCompactLabel(node: JavNode, parent: JavNode | null, size: number, tracking: number): boolean {
+  if (node.type !== "text" || size < 10) return false;
+  if (node.textTransform === "uppercase" && tracking > 0) return true;
+  return !!parent?.name && KEYCAP_NAME.test(parent.name.trim()) && [...(node.text ?? "").trim()].length <= 12;
+}
+
 /** ¿El radio se ve? Hace falta pintura (relleno, trazo, sombra, imagen) o un recorte de hijos. */
 export function radiusVisible(node: JavNode): boolean {
   return node.type === "image" || paintsOf(node.fill).some((p) => p.visible !== false) ||

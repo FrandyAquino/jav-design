@@ -16,7 +16,7 @@ const WALLET: [string[], string, string][] = [
 ];
 const walletCard = (id: string, i: number, x: number, y: number, rotation: number): JavNode => {
   const [stops, name, num] = WALLET[i];
-  return box(id, x, y, 250, 156, { layout: "vertical", justify: "between", padding: 18, radius: 18, rotation, fill: layers(rad(["rgba(255,255,255,0.22)", "rgba(255,255,255,0)"], [0.15, 0], [0.7, 0.8]), lin(stops, 135)), shadow: SHADOW_FLOATING, children: [line(`${id}-top`, 0, [medium(`${id}-name`, name, { color: "#FFFFFF", width: "fill" }), icon(`${id}-nfc`, "nfc", 18, "rgba(255,255,255,0.8)")], { width: "fill" }), mono(`${id}-num`, num, { fontSize: 14, color: "rgba(255,255,255,0.85)" })] });
+  return box(id, x, y, 250, 156, { layout: "vertical", justify: "between", padding: 18, radius: "$arc.radius.control", rotation, fill: layers(rad(["rgba(255,255,255,0.22)", "rgba(255,255,255,0)"], [0.15, 0], [0.7, 0.8]), lin(stops, 135)), shadow: SHADOW_FLOATING, children: [line(`${id}-top`, 0, [medium(`${id}-name`, name, { color: "#FFFFFF", width: "fill" }), icon(`${id}-nfc`, "nfc", 18, "rgba(255,255,255,0.8)")], { width: "fill" }), mono(`${id}-num`, num, { fontSize: 14, color: "rgba(255,255,255,0.85)" })] });
 };
 const walletStack = stage("arc-wallet-stack", "Arc/WalletStack", 380, 420, [
   walletCard("arc-wallet-stack-c0", 0, 40, 40, -9),
@@ -59,7 +59,7 @@ const nowPlaying = col("arc-now-playing", 16, [
   line("arc-now-playing-meta", 8, [col("arc-now-playing-copy", 2, [medium("arc-now-playing-song", "Luz de agosto", { fontSize: "$arc.text.size.lg" }), t("arc-now-playing-artist", "Marea Baja", { color: "$arc.text-secondary" })], { width: "fill" }), disc("arc-now-playing-like", 32, "$arc.surface-muted", "heart", "$arc.foreground")], { width: "fill" }),
   col("arc-now-playing-scrub", 6, [line("arc-now-playing-track", 0, [box("arc-now-playing-done", 0, 0, 120, 4, { radius: 999, fill: "$arc.foreground" })], { width: "fill", height: 4, radius: 999, fill: "$arc.control-track" }), line("arc-now-playing-times", 0, [mono("arc-now-playing-at", "1:24", { color: "$arc.text-muted", width: "fill" }), mono("arc-now-playing-left", "−2:11", { color: "$arc.text-muted" })], { width: "fill" })], { width: "fill" }),
   line("arc-now-playing-controls", 28, [icon("arc-now-playing-prev", "skip-back", 24, "$arc.foreground"), disc("arc-now-playing-play", 56, "$arc.foreground", "pause", "$arc.background"), icon("arc-now-playing-next", "skip-forward", 24, "$arc.foreground")], { width: "fill", justify: "center" }),
-], { name: "Arc/NowPlaying", reusable: true, width: 340, padding: 20, ...CARD, radius: "$arc.radius.surface", shadow: SHADOW_FLOATING });
+], { name: "Arc/NowPlaying", reusable: true, width: 340, padding: "$arc.space.5", ...CARD, radius: "$arc.radius.surface", shadow: SHADOW_FLOATING });
 
 // Voice Recorder: grabando, con la forma de onda en vivo (barras) y el botón de parar.
 const WAVE = [6, 10, 18, 28, 16, 34, 22, 40, 26, 14, 30, 44, 24, 12, 20, 36, 18, 8, 14, 26, 10, 6];
@@ -86,7 +86,7 @@ const actionMorph = stage("arc-action-morph", "Arc/ActionMorph", 340, 340, [
 
 // Morph Nav: la barra se ha convertido en un menú rico bajo «Producto».
 const morphNav = col("arc-morph-nav", 0, [
-  line("arc-morph-nav-bar", 20, [monogram("arc-morph-nav-logo", "A", "$arc.foreground", 26, "$arc.background", 8), ...["Producto", "Precios", "Docs"].map((x, i) => t(`arc-morph-nav-link-${i}`, x, { color: i === 0 ? "$arc.foreground" : "$arc.text-secondary", ...(i === 0 ? { fontWeight: "$arc.text.weight.medium" } : {}) })), spacer("arc-morph-nav-s"), icon("arc-morph-nav-search", "search", 16)], { width: "fill", height: 52, padding: [0, 16] }),
+  line("arc-morph-nav-bar", "$arc.space.5", [monogram("arc-morph-nav-logo", "A", "$arc.foreground", 26, "$arc.background", 8), ...["Producto", "Precios", "Docs"].map((x, i) => t(`arc-morph-nav-link-${i}`, x, { color: i === 0 ? "$arc.foreground" : "$arc.text-secondary", ...(i === 0 ? { fontWeight: "$arc.text.weight.medium" } : {}) })), spacer("arc-morph-nav-s"), icon("arc-morph-nav-search", "search", 16)], { width: "fill", height: 52, padding: [0, 16] }),
   line("arc-morph-nav-panel", 10, [
     ...[["layout-grid", "Lienzo", "Diseña con tu equipo"], ["sparkles", "Agentes", "Delega tareas a la IA"], ["git-branch", "Versiones", "Ramas para cada idea"]].map(([g, a, b], i) =>
       col(`arc-morph-nav-item-${i}`, 8, [disc(`arc-morph-nav-item-${i}-i`, 32, i === 0 ? "$arc.accent-subtle" : "$arc.surface-muted", g, i === 0 ? "$arc.accent-strong" : "$arc.foreground", { radius: 10 }), small(`arc-morph-nav-item-${i}-a`, a, { fontWeight: "$arc.text.weight.medium", color: "$arc.foreground" }), small(`arc-morph-nav-item-${i}-b`, b, { width: "fill" })], { width: "fill", padding: 12, radius: 16, ...(i === 0 ? { fill: "$arc.surface-muted" } : {}) })),

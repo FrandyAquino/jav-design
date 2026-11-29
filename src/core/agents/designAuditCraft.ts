@@ -106,7 +106,9 @@ export function createLiteralCollector(doc: JavDocument, tokens: TokenIndex, rgb
       }
     }
     const radii = Array.isArray(node.radius) ? node.radius : node.radius === undefined ? [] : [node.radius];
-    for (const value of radii) if (typeof value === "number" && value > 0) { const token = tokens.radius.get(value); if (token) push(literalTokens, `$${token}`, node.id); }
+    // Un radio de media caja redondea del todo (mando de 12×12 con 6): es un círculo, no el rol del token que coincide.
+    const side = typeof node.width === "number" && typeof node.height === "number" ? Math.min(node.width, node.height) : Infinity;
+    for (const value of radii) if (typeof value === "number" && value > 0 && value * 2 < side) { const token = tokens.radius.get(value); if (token) push(literalTokens, `$${token}`, node.id); }
     for (const use of colorUses(node)) {
       if (isToken(use.value)) continue;
       const key = rgbKey(resolveValue(doc, use.value, modes));

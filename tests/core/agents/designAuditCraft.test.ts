@@ -102,6 +102,18 @@ test("audit rules: texto de glifo informativo; texto corrido pequeño sigue advi
   assert.deepEqual(kinds(doc, "small-text").map((f) => [f.nodeIds[0], f.severity]), [["cap", "warning"], ["ini", "info"]]);
 });
 
+test("audit rules: versales con tracking y teclas son rótulos compactos; el texto corrido de 11 px sigue advirtiendo", () => {
+  const doc = fixture([{ id: "f", type: "frame", fill: "#fff", width: 400, height: 300, children: [
+    { id: "caps", type: "text", text: "Latencia p95", textTransform: "uppercase", letterSpacing: 0.6, color: "#000", fontSize: 11, width: 120, height: 16 },
+    { id: "caps-sin-tracking", type: "text", text: "Latencia p95", textTransform: "uppercase", color: "#000", fontSize: 11, y: 30, width: 120, height: 16 },
+    { id: "caps-9", type: "text", text: "Latencia", textTransform: "uppercase", letterSpacing: 0.6, color: "#000", fontSize: 9, y: 60, width: 120, height: 16 },
+    { id: "kbd", type: "frame", name: "Kbd", y: 90, width: 48, height: 20, children: [{ id: "kbd-t", type: "text", text: "Intro", color: "#000", fontSize: 11, width: 40, height: 16 }] },
+    { id: "nota", type: "frame", name: "Nota", y: 120, width: 300, height: 20, children: [{ id: "nota-t", type: "text", text: "deploy api-gateway iniciado", color: "#000", fontSize: 11, width: 280, height: 16 }] },
+  ] }]);
+  const severities = Object.fromEntries(kinds(doc, "small-text").map((f) => [f.nodeIds[0], f.severity]));
+  assert.deepEqual(severities, { caps: "info", "caps-sin-tracking": "warning", "caps-9": "warning", "kbd-t": "info", "nota-t": "warning" });
+});
+
 test("audit rules: radios resueltos, píldoras equivalentes, reflejos y capas sin pintura", () => {
   const doc = fixture([]);
   doc.variables = { "radius.pill": { type: "number", value: 999 } };

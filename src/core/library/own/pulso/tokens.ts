@@ -46,7 +46,7 @@ export const PULSO_VARIABLES: Record<string, Variable> = {
   "pu.text.size.h3": num(16, "Título de panel"),
   "pu.text.size.body": num(13, "Cuerpo y controles md"),
   "pu.text.size.sm": num(12, "Datos y controles sm"),
-  "pu.text.size.xs": num(11, "Etiquetas en mayúsculas y registro"),
+  "pu.text.size.xs": num(11, "Solo etiquetas en mayúsculas con tracking y teclas; datos y registro en sm"),
   "pu.text.size.metric": num(24, "Valor de una métrica"),
   "pu.text.leading.tight": num(1.15, "Interlineado de títulos y métricas"),
   "pu.text.leading.normal": num(1.4, "Interlineado de cuerpo"),

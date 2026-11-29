@@ -151,7 +151,7 @@ const field = (state: FieldState): JavNode => {
         name: "Caja",
         width: "fill",
         height: 40,
-        padding: [0, 14],
+        padding: [0, "$fo.space.3"],
         radius: "$fo.radius.md",
         fill: "$fo.surface",
         stroke: FIELD_STROKE[state],
@@ -195,7 +195,7 @@ const notice = (tone: NoticeTone): JavNode => {
     layout: "horizontal",
     align: "start",
     gap: 12,
-    padding: [14, 16],
+    padding: ["$fo.space.3", "$fo.space.4"],
     radius: "$fo.radius.md",
     fill: "$fo.surface",
     stroke: { color: t.stroke, width: 1 },
@@ -330,7 +330,7 @@ export const NAVIGATION: JavNode = row(
         row(
           "fo-nav-links",
           NAV_LINKS.map((label, i) => ft(`fo-nav-link-${i + 1}`, label, { name: label, fontSize: "$fo.text.size.sm", fontWeight: 500, lineHeight: 1 })),
-          28,
+          "$fo.space.5",
           { name: "Enlaces" },
         ),
         row("fo-nav-search", [iconUse("fo-nav-search-icon", "fo-icon-search", 18)], 0, {

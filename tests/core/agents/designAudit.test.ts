@@ -179,6 +179,15 @@ test("audit: literal values that equal a token suggest the token; loose colors o
   assert.equal(loose.severity, "info");
 });
 
+test("audit: un radio de media caja (círculo) no se confunde con el token de radio del mismo valor", () => {
+  const doc = fixture([
+    { id: "knob", type: "frame", fill: "#000", radius: 12, width: 24, height: 24 },
+    { id: "card", type: "frame", fill: "#000", radius: 12, width: 100, height: 100, x: 200 },
+  ]);
+  doc.variables = { "radius.md": { type: "number", value: 12 } };
+  assert.deepEqual(kinds(doc, "literal-instead-of-token").map((f) => f.nodeIds), [["card"]]);
+});
+
 test("audit: radius inconsistency among same-role siblings and too many radii in one frame", () => {
   const card = (id: string, radius: number, x: number): JavNode => ({ id, type: "frame", fill: "#eee", radius, x, y: 0, width: 120, height: 80 });
   const doc = fixture([{ id: "screen", type: "frame", name: "Pantalla", width: 1200, height: 800, children: [
@@ -192,6 +201,15 @@ test("audit: radius inconsistency among same-role siblings and too many radii in
   assert.ok(found.some((f) => f.severity === "info" && f.nodeIds[0] === "screen" && f.value === 5));
   doc.pages[0].children[0].children = [card("c1", 8, 0), card("c2", 8, 200)];
   assert.equal(kinds(doc, "radius-inconsistency").length, 0);
+});
+
+test("audit: el mismo radio de origen recortado a píldora en una barra más baja no es incoherente", () => {
+  const bar = (id: string, x: number, height: number, radius: JavNode["radius"]): JavNode => ({ id, type: "rect", fill: "#eee", radius, x, y: 0, width: 10, height });
+  const doc = fixture([{ id: "chart", type: "frame", width: 400, height: 100, children: [bar("b0", 0, 6, [3, 3, 0, 0]), bar("b1", 20, 8, [3, 3, 0, 0])] }]);
+  assert.equal(kinds(doc, "radius-inconsistency").filter((f) => f.severity === "warning").length, 0);
+  // Radios de origen distintos en la misma caja siguen avisando.
+  doc.pages[0].children[0].children = [bar("b0", 0, 8, [3, 3, 0, 0]), bar("b1", 20, 8, [4, 4, 0, 0])];
+  assert.equal(kinds(doc, "radius-inconsistency").filter((f) => f.severity === "warning").length, 1);
 });
 
 test("audit: clipped children, auto layout overflow and estimated text overflow", () => {

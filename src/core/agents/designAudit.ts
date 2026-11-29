@@ -14,7 +14,7 @@ import { oneLine } from "../model/text.ts";
 import { walk } from "../model/tree.ts";
 import { expandInstance } from "../render/resolve.ts";
 import {
-  fixedBox, isDecorative, isGlyphLabel, isTouchTarget, MOBILE_MAX_WIDTH, nearAlignedGroups, radiusKey, SPACING_SCALE, tokenIndex, TOUCH_MIN, type TokenIndex,
+  fixedBox, isCompactLabel, isDecorative, isGlyphLabel, isTouchTarget, MOBILE_MAX_WIDTH, nearAlignedGroups, radiusKey, SPACING_SCALE, tokenIndex, TOUCH_MIN, type TokenIndex,
 } from "./designAuditRules.ts";
 import { autoLayoutOverflow, createLiteralCollector, newRootStats, recordRadius, recordText, rootFindings, type RootStats } from "./designAuditCraft.ts";
 
@@ -268,14 +268,15 @@ export function auditDesign(doc: JavDocument, options: AuditOptions = {}): Desig
           add({ kind: "near-alignment", severity: "warning", nodeIds: group.ids, value: group.delta, message: `Bordes izquierdos casi alineados (a ${group.delta} px): parece un error, no una decisión.`, suggestion: "Iguala la x de estas capas o sepáralas al menos un paso de la escala; considera auto layout para alinearlas por construcción." });
         }
       }
-      const bySize = new Map<string, { id: string; radius: string }[]>();
+      // `raw`: el mismo radio de origen recortado a píldora por una caja algo menor (barras de histograma) no es incoherente.
+      const bySize = new Map<string, { id: string; radius: string; raw: string }[]>();
       for (const n of visible) {
         const box = fixedBox(n); const radius = radiusKey(doc, n, applyTheme(doc, modes, n.theme));
-        if (box && radius !== null) push(bySize, `${n.type}|${Math.round(box.w / 4)}|${Math.round(box.h / 4)}`, { id: n.id, radius });
+        if (box && radius !== null) push(bySize, `${n.type}|${Math.round(box.w / 4)}|${Math.round(box.h / 4)}`, { id: n.id, radius, raw: JSON.stringify(n.radius ?? 0) });
       }
       for (const group of bySize.values()) {
         const distinct = new Set(group.map((g) => g.radius));
-        if (group.length >= 2 && distinct.size > 1) add({ kind: "radius-inconsistency", severity: "warning", nodeIds: group.map((g) => g.id), value: [...distinct].join(", "), message: `Hermanos del mismo tipo y tamaño con radios distintos (${[...distinct].join(", ")}).`, suggestion: "Si cumplen el mismo rol, usa un único radio (idealmente un token de radio)." });
+        if (group.length >= 2 && distinct.size > 1 && new Set(group.map((g) => g.raw)).size > 1) add({ kind: "radius-inconsistency", severity: "warning", nodeIds: group.map((g) => g.id), value: [...distinct].join(", "), message: `Hermanos del mismo tipo y tamaño con radios distintos (${[...distinct].join(", ")}).`, suggestion: "Si cumplen el mismo rol, usa un único radio (idealmente un token de radio)." });
       }
     }
     concrete.forEach((original, index) => {
@@ -323,7 +324,8 @@ export function auditDesign(doc: JavDocument, options: AuditOptions = {}): Desig
           const weight = resolveNumber(doc, node.fontWeight, 400, ownModes);
           const family = String(resolveValue(doc, node.fontFamily ?? "Inter", ownModes));
           if (root) recordText(root, node.id, size, weight, family);
-          if (size < 12) add({ kind: "small-text", severity: isGlyphLabel(node.text) ? "info" : "warning", nodeIds: [node.id], value: size, message: `Texto de ${size} px: puede resultar difícil de leer.`, suggestion: "Revisa su legibilidad a tamaño real y considera al menos 12 px; no es un umbral de conformidad WCAG." });
+          const compact = size < 12 && (isGlyphLabel(node.text) || isCompactLabel(node, parent, size, resolveNumber(doc, node.letterSpacing, 0, ownModes)));
+          if (size < 12) add({ kind: "small-text", severity: compact ? "info" : "warning", nodeIds: [node.id], value: size, message: `Texto de ${size} px: puede resultar difícil de leer.`, suggestion: "Revisa su legibilidad a tamaño real y considera al menos 12 px; no es un umbral de conformidad WCAG." });
           const foreground = rgb(resolveValue(doc, node.color ?? simpleFill(node) ?? "#111111", ownModes));
           if (uncertain || !foreground || !ownBackground) {
             result.summary.contrastUnknown++;

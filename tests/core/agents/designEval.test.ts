@@ -26,11 +26,13 @@ test("eval: la tabla del Crítico coincide entera", () => {
 
 /**
  * Techo de falsos positivos (warning/error) sobre los diseños propios, medido con `npm run eval:design` tras ajustar
- * las reglas (antes: 451). Si un cambio de reglas o de kits lo supera, revisa los mensajes nuevos; si bajan, baja el techo.
+ * las reglas (antes: 451; 131 antes del triaje de kits del 2026-11-29). Lo que queda es deliberado: espaciado 14/18 de
+ * Arc fiel al original, botones de Folio (spec 033) y padding compuesto de Brote, tabbar iOS de 10 px, recortes a sangre.
+ * Si un cambio de reglas o de kits lo supera, revisa los mensajes nuevos; si bajan, baja el techo.
  */
 const CEILING: Partial<Record<AuditKind, number>> = {
-  "small-text": 63, "spacing-off-scale": 38, "literal-instead-of-token": 18, "clipped-content": 7,
-  "type-scale": 3, "radius-inconsistency": 1, "near-alignment": 1,
+  "small-text": 3, "spacing-off-scale": 36, "literal-instead-of-token": 2, "clipped-content": 7,
+  "type-scale": 2, "near-alignment": 1,
 };
 
 test("eval: los diseños propios no superan el techo de falsos positivos por tipo", () => {

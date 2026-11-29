@@ -83,7 +83,7 @@ const promptCache = component("arc-prompt-cache", "Arc/PromptCache", 560, [
 ]);
 
 const thought = (id: string, x: number, y: number, w: number, text: string, score: string, state: "best" | "ok" | "weak" | "answer" = "ok"): JavNode =>
-  line(id, 6, [small(`${id}-text`, text, { color: state === "answer" ? "$arc.accent-foreground" : "$arc.foreground", width: "fill", maxLines: 1 }), ...(score ? [mono(`${id}-score`, score, { fontSize: 11, color: state === "answer" ? "$arc.accent-foreground" : state === "best" ? "$arc.accent-strong" : "$arc.text-muted" })] : [])], {
+  line(id, 6, [small(`${id}-text`, text, { color: state === "answer" ? "$arc.accent-foreground" : "$arc.foreground", width: "fill", maxLines: 1 }), ...(score ? [mono(`${id}-score`, score, { color: state === "answer" ? "$arc.accent-foreground" : state === "best" ? "$arc.accent-strong" : "$arc.text-muted" })] : [])], {
     name: text, x, y, width: w, height: 36, padding: [0, 10], radius: 10,
     ...(state === "answer" ? { fill: ACCENT } : state === "best" ? { fill: "$arc.accent-tint", stroke: { color: "$arc.accent", width: 1 } } : card(10)),
     ...(state === "weak" ? { opacity: 0.4 } : {}),
