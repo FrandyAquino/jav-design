@@ -41,7 +41,7 @@ import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_MIME, type ExportFormat, type Ja
 import { imagesToPdf, type PdfPage } from "../../core/export/pdf.ts";
 import { exportCode, type CodeFormat, type CodeOptions, type CodeTarget, type LayerAttrs } from "../../core/export/code.ts";
 import { MAX_SLIDES, slidesOf } from "../../core/model/slides.ts";
-import { CAPTURE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_SEARCH_RESULTS, NODE_DEPTH, SLIDE_LIMITS } from "../../core/agents/toolLimits.ts";
+import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_SEARCH_RESULTS, NODE_DEPTH, SLIDE_LIMITS } from "../../core/agents/toolLimits.ts";
 import { compactPathsView } from "../../core/model/vector.ts";
 import { slotsOf } from "../../core/model/slots.ts";
 import { setOfVariant, variantSets } from "../../core/model/componentVariants.ts";
@@ -64,6 +64,7 @@ import type { DocStore } from "../storage/documents.ts";
 import { createPptxExporter, PPTX_ABORT } from "./pptxRpc.ts";
 import { createDocLocks, type Exclusive } from "./docLocks.ts";
 import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
+import { captureLayoutOf, selectionDetails, tokensSummary } from "./agentSummaries.ts";
 
 /**
  * Canal con el editor abierto. `request("screenshot", payload)` recibe `ScreenshotRequest`:
@@ -89,6 +90,10 @@ export interface ScreenshotRequest {
   expand?: true;
   /** Solo para `exportImage` (spec 027 · D3); ausente = PNG. */
   format?: RasterFormat;
+  /** Solo `screenshot` (agentes): lado máximo de la imagen (`AGENT_CAPTURE_LIMITS.maxSide`); exportar no lo manda. */
+  maxSide?: number;
+  /** Solo `screenshot` con `id`: el editor devuelve las capas medidas bajo el nodo (`layout`). */
+  layout?: true;
 }
 
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
@@ -503,7 +508,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
    * Captura en el editor compartida por `screenshot` y `exportImage` (spec 027 · D6): mismos `id`, `page`,
    * `scale`, `context` y `expand`; `format` solo se reenvía si se pide (la captura de siempre sigue siendo PNG).
    */
-  const capture = async (p: Params, format?: RasterFormat): Promise<{ result: Record<string, unknown> }> => {
+  const capture = async (p: Params, format?: RasterFormat, agent = false): Promise<{ result: Record<string, unknown> }> => {
     // Se fija el documento de origen: `id` y `page` solo tienen sentido en él (un id repetido en otro sería otra capa).
     const source = docId(p);
     const doc = await store.get(source);
@@ -529,6 +534,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     const payload: ScreenshotRequest = id ? { docId: source, id, page: page.id, scale, context } : { docId: source, page: page.id, scale, context: 0 };
     if (expand) payload.expand = true;
     if (format) payload.format = format;
+    if (agent) {
+      payload.maxSide = AGENT_CAPTURE_LIMITS.maxSide;
+      if (id && !expand) payload.layout = true;
+    }
     // Las páginas grandes requieren clonar y rasterizar el árbol completo, aunque el lienzo esté virtualizado.
     let nodes = 0;
     walk(page.children, () => { nodes++; });
@@ -536,7 +545,11 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     if (!shot || typeof shot !== "object" || Array.isArray(shot)) throw new Error("el editor no devolvió una captura");
     if (store.active !== source) throw new Error("se cambió de documento durante la captura");
     // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
-    const result: Record<string, unknown> = { ...shot, page: pageRef(page) };
+    const { layout: rawLayout, ...rest } = shot as Record<string, unknown>;
+    const result: Record<string, unknown> = { ...rest, page: pageRef(page) };
+    // Lo mide el editor: dato no confiable; se acota, se valida y se completa con nombre y tipo del documento.
+    const layout = payload.layout ? captureLayoutOf(doc, rawLayout) : [];
+    if (layout.length) result.layout = layout;
     if (wantsExpand && !expand) {
       const prev = Array.isArray(result.warnings) ? result.warnings.filter((w) => w !== EXPAND_IGNORED) : [];
       result.warnings = [...prev, EXPAND_IGNORED];
@@ -670,10 +683,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const active = scope?.docId === id ? pageFor(doc, id, { ...p, page: scope.pageId }) : pageById(doc, store.activePage(id)) ?? doc.pages[0];
       const variants = variantsState(doc);
       const libs = await librariesState(doc, libraryIndex);
+      const selection = scope?.docId === id ? scope.selection.filter(nodeId => !!findResolved(doc, nodeId)) : id === store.active ? store.selection : [];
       return {
         document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
         editorConnected: bridge.connected(),
-        selection: scope?.docId === id ? scope.selection.filter(nodeId => !!findResolved(doc, nodeId)) : id === store.active ? store.selection : [],
+        selection,
+        selectionDetails: selectionDetails(doc, selection),
         pages: doc.pages.map((pg) => ({
           id: pg.id,
           name: pg.name,
@@ -696,6 +711,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         ...variants.extra,
         ...libs.extra,
         variableCount: Object.keys(doc.variables).length,
+        // Resumen acotado para elegir tokens sin otra llamada; el detalle completo sigue en jav_get_variables.
+        tokens: tokensSummary(doc),
         themes: themesOf(doc),
         fonts: ownFonts(doc),
       };
@@ -901,7 +918,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async screenshot(p) {
-      return (await capture(p)).result;
+      return (await capture(p, undefined, true)).result;
     },
 
     async exportImage(p) {

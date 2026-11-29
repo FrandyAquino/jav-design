@@ -1,4 +1,5 @@
-import { CAPTURE_LIMITS } from "../../core/agents/toolLimits.ts";
+import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS } from "../../core/agents/toolLimits.ts";
+import { measureCaptureLayout, type CaptureLayoutEntry } from "./captureLayout.ts";
 import { pageById, pageOf } from "../../core/model/pages.ts";
 import { rotatedAabb, type Mat2 } from "../../core/model/transform.ts";
 import { EXPORT_MIME, type RasterFormat } from "../../core/model/types.ts";
@@ -42,6 +43,10 @@ export interface ScreenshotRequest {
   expand?: unknown;
   /** Formato de la imagen (spec 027 · D3): `png` (por defecto), `jpeg` o `webp`; cualquier otro valor, `png`. */
   format?: unknown;
+  /** Lado máximo pedido (solo `jav_screenshot`): entre `AGENT_CAPTURE_LIMITS.minSide` y `MAX_SIDE`; otro valor, `MAX_SIDE`. */
+  maxSide?: unknown;
+  /** Solo `true`: devuelve `layout` con las capas medidas bajo el nodo (con `id` y sin `expand`). */
+  layout?: unknown;
 }
 
 /** Formato pedido, o PNG si no es uno que sepa codificar la captura. */
@@ -60,6 +65,8 @@ export interface ScreenshotResult {
   /** Escala usada de verdad: menor que la pedida si la imagen pasaba de MAX_SIDE. */
   scale: number;
   warnings?: string[];
+  /** Capas medidas bajo el nodo capturado (px de imagen); solo si se pidió `layout`. */
+  layout?: CaptureLayoutEntry[];
 }
 
 export interface CaptureBlob {
@@ -135,11 +142,12 @@ export function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLE
 
 const clampContext = (c: unknown) => (typeof c === "number" && Number.isFinite(c) ? Math.min(Math.max(Math.round(c), 0), MAX_CONTEXT) : 0);
 const clampScale = (s: unknown) => (typeof s === "number" && Number.isFinite(s) ? Math.min(Math.max(s, 0.25), 3) : 1);
+const clampMaxSide = (s: unknown) => (typeof s === "number" && Number.isFinite(s) ? Math.min(Math.max(Math.round(s), AGENT_CAPTURE_LIMITS.minSide), MAX_SIDE) : MAX_SIDE);
 
 /** Reduce la escala para que ningún lado de la imagen pase de MAX_SIDE. */
-function fitScale(width: number, height: number, scale: number) {
+function fitScale(width: number, height: number, scale: number, maxSide: number = MAX_SIDE) {
   const side = Math.max(width, height) * scale;
-  return side > MAX_SIDE ? MAX_SIDE / Math.max(width, height) : scale;
+  return side > maxSide ? maxSide / Math.max(width, height) : scale;
 }
 
 type WorldRect = { x: number; y: number; w: number; h: number };
@@ -243,7 +251,7 @@ async function settle(root: HTMLElement, label: string): Promise<string | null> 
  * Nodo aislado en el origen (context = 0). Con `expand`, los frames con scroll del clon se despliegan y el
  * tamaño se mide tras el relayout, recortado a `EXPAND_CAP` por eje (`capped`).
  */
-async function captureNode(el: HTMLElement, scale: number, expand = false, format: RasterFormat = "png"): Promise<ScreenshotResult & { capped?: boolean }> {
+async function captureNode(el: HTMLElement, scale: number, expand = false, format: RasterFormat = "png", maxSide: number = MAX_SIDE): Promise<ScreenshotResult & { capped?: boolean }> {
   const m = linearMatrixOf(el);
   const own = { w: el.offsetWidth, h: el.offsetHeight };
   // Copia fuera de pantalla en el origen: el original depende de su posición en el canvas y del
@@ -280,7 +288,7 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
       Object.assign(clone.style, { left: `${(width - own.w) / 2}px`, top: `${(height - own.h) / 2}px` });
       Object.assign(target.style, { width: `${width}px`, height: `${height}px` });
     }
-    const s = fitScale(width, height, scale);
+    const s = fitScale(width, height, scale, maxSide);
     const url = await encode(target, { pixelRatio: s, width, height, cacheBust: true }, format);
     const w = Math.round(width * s);
     const h = Math.round(height * s);
@@ -300,9 +308,9 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
  * pasada única y, debajo, la imagen ya pintada de los anteriores: lo nuevo se rasteriza sobre los mismos píxeles
  * opacos que en una pasada (mismo orden z, sin recortar por cajas), no sobre transparente.
  */
-async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: RasterFormat = "png", signal?: AbortSignal) {
+async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: RasterFormat = "png", signal?: AbortSignal, maxSide: number = MAX_SIDE) {
   const toWorld = worldMapper(world, zoom);
-  const s = fitScale(region.w, region.h, scale);
+  const s = fitScale(region.w, region.h, scale, maxSide);
   // Los clones conservan el color heredado del diseño, no el tema del chrome que rodea al host.
   const color = getComputedStyle(world).color;
   const clones: HTMLElement[] = [];
@@ -447,20 +455,20 @@ async function paintLayers(
 }
 
 /** Nodo con `context` px de canvas alrededor, tal como se ve en el lienzo. */
-async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number, background: string, format: RasterFormat, signal?: AbortSignal): Promise<ScreenshotResult> {
+async function captureWithContext(el: HTMLElement, world: HTMLElement, context: number, scale: number, background: string, format: RasterFormat, signal?: AbortSignal, maxSide: number = MAX_SIDE): Promise<ScreenshotResult> {
   const zoom = zoomOf(world);
   const node = worldMapper(world, zoom)(el.getBoundingClientRect());
   // Girado: la región y `nodeRect` son su AABB (la esquina ya la da `getBoundingClientRect`).
   const visual = visualSize(linearMatrixOf(el), el.offsetWidth, el.offsetHeight);
   const w = visual?.w ?? el.offsetWidth;
   const h = visual?.h ?? el.offsetHeight;
-  const shot = await captureRegion(world, zoom, { x: node.x - context, y: node.y - context, w: w + 2 * context, h: h + 2 * context }, scale, background, format, signal);
+  const shot = await captureRegion(world, zoom, { x: node.x - context, y: node.y - context, w: w + 2 * context, h: h + 2 * context }, scale, background, format, signal, maxSide);
   const c = Math.round(context * shot.scale);
   return { ...shot, context, nodeRect: { x: c, y: c, width: Math.round(w * shot.scale), height: Math.round(h * shot.scale) } };
 }
 
 /** Página entera: unión de sus raíces visibles, sin contexto. */
-async function capturePage(world: HTMLElement, pageName: string, scale: number, background: string, format: RasterFormat, signal?: AbortSignal): Promise<ScreenshotResult> {
+async function capturePage(world: HTMLElement, pageName: string, scale: number, background: string, format: RasterFormat, signal?: AbortSignal, maxSide: number = MAX_SIDE): Promise<ScreenshotResult> {
   const roots = [...world.children].filter(visible);
   if (!roots.length) throw new Error(`la página «${pageName}» no tiene nada visible que capturar`);
   const zoom = zoomOf(world);
@@ -469,7 +477,7 @@ async function capturePage(world: HTMLElement, pageName: string, scale: number, 
   const x = Math.min(...rects.map((r) => r.x));
   const y = Math.min(...rects.map((r) => r.y));
   const region = { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
-  const shot = await captureRegion(world, zoom, region, scale, background, format, signal);
+  const shot = await captureRegion(world, zoom, region, scale, background, format, signal, maxSide);
   return { ...shot, context: 0 };
 }
 
@@ -502,6 +510,7 @@ export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): 
   const scale = clampScale(req.scale);
   const context = clampContext(req.context);
   const format = shotFormat(req.format);
+  const maxSide = clampMaxSide(req.maxSide);
   const doc = useEditor.getState().doc;
   const page = doc && req.page ? pageById(doc, req.page) : undefined;
   const pageName = page?.name ?? req.page ?? "activa";
@@ -518,7 +527,9 @@ export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): 
       if (!el) throw new Error(`el nodo "${id}" no está renderizado en el editor`);
       // Con contexto entran también los vecinos: se espera a todo el mundo.
       const warning = await settle(context > 0 ? w : el, `"${id}"`);
-      const { capped, ...shot }: ScreenshotResult & { capped?: boolean } = await (context > 0 ? captureWithContext(el, w, context, scale, background, format, signal) : captureNode(el, scale, expand, format));
+      const { capped, ...shot }: ScreenshotResult & { capped?: boolean } = await (context > 0 ? captureWithContext(el, w, context, scale, background, format, signal, maxSide) : captureNode(el, scale, expand, format, maxSide));
+      // Medido en el original (su sitio del lienzo); con `expand` el clon se relayouta y las cajas ya no valen.
+      if (req.layout === true && !expand && shot.nodeRect) shot.layout = measureCaptureLayout(el, shot.nodeRect);
       // Solo el nodo suelto pierde lo que hay detrás (sondeo T2 de la spec 012).
       const cs = context > 0 ? null : getComputedStyle(el);
       const fx = cs ? isolatedCaptureWarnings({ backdropFilter: cs.backdropFilter, webkitBackdropFilter: cs.getPropertyValue("-webkit-backdrop-filter"), mixBlendMode: cs.mixBlendMode }) : combinedCaptureWarnings(blendedStyles(w));
@@ -529,7 +540,7 @@ export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): 
       return shot;
     }
     const warning = await settle(w, `la página «${pageName}»`);
-    const shot = await capturePage(w, pageName, scale, background, format, signal);
+    const shot = await capturePage(w, pageName, scale, background, format, signal, maxSide);
     const warnings = [...(warning ? [warning] : []), ...combinedCaptureWarnings(blendedStyles(w)), ...scrollHiddenWarnings(hiddenScrolls(w))];
     if (warnings.length) shot.warnings = warnings;
     return shot;

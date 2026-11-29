@@ -66,7 +66,7 @@ const doc = docOf([
 test("lanzador: borrador inicial con lo recordado", () => {
   const d = draftOf("split", 3);
   assert.equal(d.rows.length, 3);
-  assert.ok(d.rows.every((r) => key(r) === "claude:claude-sonnet-5-5" && r.part === ""));
+  assert.ok(d.rows.every((r) => key(r) === "claude:claude-opus-5-5" && r.part === ""));
   assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive" });
 });
 
@@ -89,10 +89,10 @@ test("lanzador: en Lado a lado el modelo añadido no repite mientras haya libres
   const d = draftOf("compare", 6);
   const keys = d.rows.map(key);
   assert.equal(new Set(keys).size, 6);
-  assert.equal(keys[0], "claude:claude-sonnet-5-5");
+  assert.equal(keys[0], "claude:claude-opus-5-5");
   // El siguiente al de la última fila en el catálogo.
-  assert.equal(keys[1], "claude:claude-haiku-5-5");
-  assert.equal(keys[2], "codex:");
+  assert.equal(keys[1], "claude:claude-sonnet-5-5");
+  assert.equal(keys[2], "claude:claude-haiku-5-5");
 });
 
 test("lanzador: nextCompareModel repite el último si están todos en uso", () => {
@@ -113,7 +113,7 @@ test("lanzador: pasar a Lado a lado con el mismo modelo en todas las filas diver
   assert.equal(d.rows[1]!.part, "Precios");
   // Con modelos ya distintos no se toca nada.
   const custom = setRowModel(draftOf("split", 2), 1, "codex", "gpt-6-luna");
-  assert.deepEqual(setMode(custom, "compare", both).rows.map(key), ["claude:claude-sonnet-5-5", "codex:gpt-6-luna"]);
+  assert.deepEqual(setMode(custom, "compare", both).rows.map(key), ["claude:claude-opus-5-5", "codex:gpt-6-luna"]);
 });
 
 test("lanzador: setRowModel conserva el esfuerzo solo si el proveedor lo admite", () => {

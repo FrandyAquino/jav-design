@@ -54,7 +54,7 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
-  | { type: "screenshot"; reqId: number; docId?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown }
+  | { type: "screenshot"; reqId: number; docId?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown; maxSide?: unknown; layout?: unknown }
   | ({ type: "motion:export"; reqId: number } & import("../../core/export/motion.ts").MotionExportRequest)
   | { type: "pptx:scene"; reqId: number; docId: string; pageId: string; revision: string; documentHash: string }
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[]; threadRevisions?: Record<string, number> }

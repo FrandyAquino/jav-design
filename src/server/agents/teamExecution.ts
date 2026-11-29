@@ -15,6 +15,7 @@ import type { TeamRecord } from "./teamStorage.ts";
 import { planPrompt, reviewPrompt, teamContext } from "./teamPrompts.ts";
 import type { TeamExecutionDeps } from "./teamExecutionTypes.ts";
 import { TeamWorker } from "./teamWorker.ts";
+import { extractTeamJson } from "../../core/agents/teamJson.ts";
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const ReviewResult = z
   .object({
@@ -27,7 +28,7 @@ const ReviewResult = z
             taskId: z.string(),
             criterion: z.string(),
             passed: z.boolean(),
-            evidence: z.string().min(1).max(2000),
+            evidence: z.string().trim().min(1).max(2000),
           })
           .strict(),
       )
@@ -198,9 +199,7 @@ export class TeamExecution {
       )?.text ?? "";
       if (raw.length > 200000)
         throw new Error("Respuesta estructurada demasiado grande.");
-      return JSON.parse(
-        raw.replace(/^```(?:json)?\s*|\s*```$/g, ""),
-      ) as unknown;
+      return extractTeamJson(raw);
     } finally {
       this.reservedBudget.delete(p.id);
       this.deps.runner.off("thread", changed);

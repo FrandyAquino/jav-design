@@ -9,6 +9,13 @@
  */
 export const CAPTURE_LIMITS = { minScale: 0.25, maxScale: 3, defaultScale: 1, maxContext: 800, maxSide: 4000 } as const;
 
+/**
+ * Solo `jav_screenshot` (no exportar imagen): los modelos reducen las imágenes de más de ~1568 px por lado, así que
+ * una captura mayor gasta contexto sin ganar detalle; el editor baja la escala y el texto lo dice. `layout*`: capas
+ * medidas en el DOM que acompañan a la captura (profundidad desde el nodo, cuántas y caracteres del texto).
+ */
+export const AGENT_CAPTURE_LIMITS = { maxSide: 1568, minSide: 256, layoutItems: 40, layoutDepth: 2, layoutChars: 3000 } as const;
+
 /** Resolución de cada diapositiva de `jav_export_presentation` (el tope de diapositivas es `MAX_SLIDES`). */
 export const SLIDE_LIMITS = { minScale: 1, maxScale: 3, defaultScale: 2 } as const;
 

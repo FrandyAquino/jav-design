@@ -302,7 +302,10 @@ const found = JSON.parse((await tool("jav_search_nodes", { query: "login" })).te
 console.log("búsqueda 'login':", found.results.map((r: { id: string; name: string }) => `${r.name} (${r.id})`).join(", "));
 
 const loginText = await screenshot(batch.bindings.screen, "login.png");
-check(loginText === `${batch.bindings.screen}: 390×844px`, "captura sin context: mismo texto y tamaño que antes", loginText);
+// La primera línea conserva el formato de siempre; debajo van las capas medidas.
+const firstLine = (text: string) => text.split("\n", 1)[0] ?? "";
+check(firstLine(loginText) === `${batch.bindings.screen}: 390×844px`, "captura sin context: mismo texto y tamaño que antes", loginText);
+check(/\nCapas medidas/.test(loginText), "captura: lista las capas medidas", loginText);
 await screenshot("jav-dashboard", "dashboard.png");
 console.log((await tool("jav_export_html", { id: batch.bindings.screen, path: join(OUT, "login.html"), overwrite: true })).text);
 
@@ -398,7 +401,7 @@ check(flat.find((n) => n.id === sec.bindings["t2.Cita"])?.color === "$jav.violet
 await sleep(2900); // deja pasar el resaltado de agente (.jav-flash)
 const secText = await screenshot(sec.bindings.sec, "testimonios.png");
 const ctxText = await screenshot(sec.bindings.t2, "testimonio-contexto.png", { context: 120 });
-const m = /^(\S+): (\d+)×(\d+)px con 120 px de contexto; el nodo ocupa x (\d+), y (\d+), (\d+)×(\d+) px dentro de la imagen$/.exec(ctxText);
+const m = /^(\S+): (\d+)×(\d+)px con 120 px de contexto; el nodo ocupa x (\d+), y (\d+), (\d+)×(\d+) px dentro de la imagen$/.exec(firstLine(ctxText));
 check(m, "captura con context 120: texto con la posición del nodo", ctxText);
 if (m) {
   const [W, H, x, y, w, h] = m.slice(2).map(Number) as [number, number, number, number, number, number];
@@ -461,7 +464,7 @@ const box = await evaluate<{ x: number; y: number; width: number; height: number
 );
 const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...box, scale: 1 } });
 writeFileSync(join(OUT, "testimonios-react.png"), Buffer.from(String(shot.result?.data), "base64"));
-const canvasSize = /: (\d+)×(\d+)px$/.exec(secText);
+const canvasSize = /: (\d+)×(\d+)px$/.exec(firstLine(secText));
 console.log("captura:", join(OUT, "testimonios-react.png"), `· ${Math.round(box.width)}×${Math.round(box.height)}px (canvas: ${canvasSize?.[1]}×${canvasSize?.[2]}px)`);
 check(canvasSize && Math.abs(Number(canvasSize[1]) - box.width) <= 2 && Math.abs(Number(canvasSize[2]) - box.height) <= 4, "el React compilado mide lo mismo que la captura del canvas (±2/±4 px)", { box, secText });
 console.log((await tool("jav_export_html", { id: sec.bindings.sec, path: join(OUT, "testimonios.html"), overwrite: true })).text);

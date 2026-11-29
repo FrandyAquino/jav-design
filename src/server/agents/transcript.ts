@@ -186,3 +186,39 @@ export function lastAssistant(thread: ChatThread, role: AgentRole): string {
   }
   return parts.join("\n\n");
 }
+
+/** Tope del resumen de un turno que pasa al siguiente de la cadena (el Crítico). */
+export const SUMMARY_MAX = 4_000;
+
+/** Recorta `text` a `max` caracteres con una marca visible de que falta el resto. */
+export function capText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const mark = "… [recortado]";
+  return `${text.slice(0, Math.max(0, max - mark.length)).trimEnd()}${mark}`;
+}
+
+/**
+ * Mensaje final del último turno de un rol: el texto que escribió después de su última herramienta (la narración
+ * de progreso de antes no cuenta), acotado a `max`. Si el turno acabó en una herramienta, su último texto.
+ */
+export function finalAssistant(thread: ChatThread, role: AgentRole, max = SUMMARY_MAX): string {
+  const parts: string[] = [];
+  let afterTool = false;
+  for (let i = thread.items.length - 1; i >= 0; i--) {
+    const item = thread.items[i]!;
+    const started = parts.length > 0 || afterTool;
+    if (item.kind === "user" || (item.kind === "status" && started)) break;
+    if (item.kind === "tool") {
+      if (parts.length) break;
+      afterTool = true;
+    } else if (item.kind === "assistant") {
+      if (item.role !== role) {
+        if (started) break;
+        continue;
+      }
+      parts.unshift(item.text);
+      if (afterTool) break;
+    }
+  }
+  return capText(parts.join("\n\n"), max);
+}

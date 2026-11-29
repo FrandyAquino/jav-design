@@ -22,7 +22,7 @@ test("ajustes: esfuerzo medium por defecto, permisos de diseño, sin plan, model
   assert.equal(c.settings.effort, "medium");
   assert.equal(c.settings.plan, false);
   assert.deepEqual(c.settings.permissions, { level: "design", export: false, remoteImages: false });
-  assert.equal(c.settings.model, "claude-sonnet-5-5");
+  assert.equal(c.settings.model, "claude-opus-5-5");
   assert.equal(chooseAgent([provider("claude", true)], { effort: "high", budgetUsd: 0.5 }).settings.budgetUsd, 0.5);
   assert.throws(() => chooseAgent([provider("claude", true)], { model: "gpt-x" }), isCode("usage", /modelo desconocido/));
   const codex = chooseAgent([provider("claude", false), provider("codex", true)], { model: "gpt-6.1-sol" });

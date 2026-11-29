@@ -7,7 +7,8 @@ import { parseSettings } from "../../../src/core/agents/settings.ts";
 import { AGENT_NAMES, threadTitle, type AgentRole, type ChatAttachment, type ChatThread, type CheckpointInfo } from "../../../src/core/agents/chat.ts";
 import type { CheckpointHooks, SkillReader } from "../../../src/server/agents/queue.ts";
 import { buildClaudeArgs, buildCodexArgs, safeSession, type TurnArgsInput } from "../../../src/server/agents/cli.ts";
-import { attachmentsBlock, contextBlock, groupBrief, VERDICT_OK } from "../../../src/server/agents/prompts.ts";
+import { attachmentsBlock, contextBlock, groupBrief } from "../../../src/server/agents/prompts.ts";
+import { legacyApproved } from "../../../src/core/agents/critique.ts";
 import { READ_TOOLS, SPAWN_TOOLS } from "../../../src/core/agents/tools.ts";
 import type { ThreadGroup } from "../../../src/core/agents/group.ts";
 import { readFile, writeFile } from "node:fs/promises";
@@ -96,9 +97,9 @@ test("la crítica se lee completa y el veredicto se detecta", () => {
   assert.equal(t.sessions.critic, "c1");
   const critique = lastAssistant(t, "critic");
   assert.match(critique, /título pequeño[\s\S]*VEREDICTO: CAMBIOS/);
-  assert.equal(VERDICT_OK.test(critique), false);
+  assert.equal(legacyApproved(critique), false);
   assert.equal(lastAssistant(t, "ui"), "Hice el hero.");
-  assert.ok(VERDICT_OK.test("bien.\nVEREDICTO: APROBADO"));
+  assert.ok(legacyApproved("bien.\nVEREDICTO: APROBADO"));
 });
 
 test("el título de la conversación no filtra nombres de herramientas", () => {
@@ -501,10 +502,11 @@ test("cli: grouped quita deshacer/kits/documentos y conserva las banderas de con
   }
   const env = JSON.parse(claude[claude.indexOf("--mcp-config") + 1]!).mcpServers["jav-design"].env as Record<string, string>;
   assert.ok(!env.JAV_ALLOWED_TOOLS!.split(",").includes("jav_undo"));
-  // Mismas banderas que sin grupo, salvo la lista de herramientas.
+  // Mismas banderas que sin grupo, salvo la lista de herramientas y el `--effort high` por defecto (solo chat individual).
   const plain = buildClaudeArgs({ ...baseInput("claude"), settings, role: "designer" }).args;
-  const flags = (args: string[]) => args.filter((a) => a.startsWith("--"));
+  const flags = (args: string[]) => args.filter((a) => a.startsWith("--") && a !== "--effort");
   assert.deepEqual(flags(claude), flags(plain));
+  assert.ok(!claude.includes("--effort") && plain.includes("--effort"));
 
   const codex = buildCodexArgs({ ...baseInput("codex"), settings: parseSettings("codex", { permissions: { level: "documents" } }), role: "designer", grouped: true }).args;
   const enabled = codex.find((a) => a.startsWith("mcp_servers.jav-design.enabled_tools="))!;

@@ -5,7 +5,7 @@
  */
 import type { AgentProvider, AgentRole } from "./chat.ts";
 import { API_PROFILE_ID } from "./apiProfiles.ts";
-import { ASSET_NET_TOOLS, DESIGN_TOOLS, DOCUMENT_TOOLS, EXPORT_TOOLS, isGroupDenied, READ_TOOLS } from "./tools.ts";
+import { ASSET_NET_TOOLS, DESIGN_TOOLS, DOCUMENT_TOOLS, EXPORT_TOOLS, isGroupDenied, READ_TOOLS, TEAM_TOOLS } from "./tools.ts";
 
 export type PermissionLevel = "read" | "design" | "documents";
 
@@ -44,6 +44,8 @@ export interface ModelOption {
    * no la llevan. Codex: `model_context_window` que registra el propio CLI en sus sesiones.
    */
   contextTokens?: number;
+  /** false: el modelo no admite esfuerzo explícito; no se le aplica el esfuerzo por defecto de diseño. */
+  supportsEffort?: false;
 }
 
 export interface ProviderCapabilities {
@@ -59,9 +61,9 @@ export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
       { id: "claude-fable-5-1", label: "Fable 5.1", hint: "El más capaz, más lento y caro" },
       { id: "claude-opus-5-5", label: "Opus 5.5", hint: "Máxima calidad para diseño" },
       { id: "claude-sonnet-5-5", label: "Sonnet 5.5", hint: "Equilibrado" },
-      { id: "claude-haiku-5-5", label: "Haiku 5.5", hint: "Rápido y económico" },
+      { id: "claude-haiku-5-5", label: "Haiku 5.5", hint: "Rápido y económico", supportsEffort: false },
     ],
-    defaultModel: "claude-sonnet-5-5",
+    defaultModel: "claude-opus-5-5",
     efforts: [
       { id: "low", label: "Bajo" },
       { id: "medium", label: "Medio" },
@@ -146,15 +148,34 @@ export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel
   };
 }
 
+/** Esfuerzo de los turnos que diseñan cuando la persona no eligió uno (null = por defecto). */
+export const DESIGN_DEFAULT_EFFORT: Partial<Record<AgentProvider, string>> = { claude: "high" };
+
+/**
+ * Esfuerzo efectivo de un turno: el elegido por la persona; si no eligió, `high` solo en el turno de diseño de un
+ * chat individual de Claude (no Crítico, plan, agentes en paralelo/variantes ni equipos, que pueden ser hasta 6 a la
+ * vez, ni modelos sin esfuerzo), y si no, el del modelo (null).
+ */
+export function effectiveEffort(provider: AgentProvider, settings: AgentSettings, role: AgentRole, planning = false, grouped = false): string | null {
+  if (settings.effort) return settings.effort;
+  if (role === "critic" || planning || grouped) return null;
+  const model = Object.hasOwn(LEGACY_MODELS, settings.model) ? LEGACY_MODELS[settings.model]! : settings.model;
+  if (CAPABILITIES[provider].models.find((m) => m.id === model)?.supportsEffort === false) return null;
+  const effort = DESIGN_DEFAULT_EFFORT[provider];
+  return effort && CAPABILITIES[provider].efforts.some((e) => e.id === effort) ? effort : null;
+}
+
 // ── Herramientas por permiso (catálogo en tools.ts) ──────────────────
 
 /**
  * Herramientas que recibe un turno. El Crítico y los turnos de plan solo leen, sean cuales sean los permisos.
- * `grouped` (agente en paralelo) solo quita herramientas, nunca añade.
+ * `grouped` (agente en paralelo) solo quita herramientas, nunca añade. `team` (participante de un equipo coordinado,
+ * lo decide el servidor) añade solo el canal del equipo, que es de lectura.
  */
-export function toolsFor(permissions: AgentPermissions, role: AgentRole, planning: boolean, grouped = false): string[] {
-  if (role === "critic" || planning || permissions.level === "read") return [...READ_TOOLS];
-  const tools: string[] = [...READ_TOOLS, ...DESIGN_TOOLS];
+export function toolsFor(permissions: AgentPermissions, role: AgentRole, planning: boolean, grouped = false, team = false): string[] {
+  const read = team ? [...READ_TOOLS, ...TEAM_TOOLS] : [...READ_TOOLS];
+  if (role === "critic" || planning || permissions.level === "read") return read;
+  const tools: string[] = [...read, ...DESIGN_TOOLS];
   if (permissions.level === "documents") tools.push(...DOCUMENT_TOOLS);
   if (permissions.export) tools.push(...EXPORT_TOOLS);
   if (permissions.assets === true && !grouped) tools.push(...ASSET_NET_TOOLS);

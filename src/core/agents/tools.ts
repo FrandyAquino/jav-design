@@ -20,11 +20,18 @@ interface ToolSpec {
   tier: ToolTier;
   /** `false`: un agente en paralelo no la recibe (spec 021 · D5), aunque su permiso la incluya. */
   grouped?: false;
+  /**
+   * Alcance en los turnos del chat (el MCP la registra igual para agentes externos):
+   * - `team`: solo la reciben los participantes de un equipo coordinado.
+   * - `none`: ningún turno del chat la recibe (sin su pareja de escritura no le sirve de nada).
+   */
+  chat?: "team" | "none";
 }
 
 /** En el orden en que `toolsFor` las devuelve (por nivel y, dentro de cada uno, como aquí). */
 export const TOOLS = {
-  jav_list_registries: { tier: "read" },
+  // Sin `jav_registry` (solo externos) un turno del chat no puede hacer nada con el listado.
+  jav_list_registries: { tier: "read", chat: "none" },
   jav_registry: { tier: "web", grouped: false },
   jav_team_launch: { tier: "spawn" },
   jav_team_status: { tier: "spawn" },
@@ -33,7 +40,7 @@ export const TOOLS = {
   jav_team_resume: { tier: "spawn" },
   jav_team_revert: { tier: "spawn" },
   jav_team_archive: { tier: "spawn" },
-  jav_team_message: { tier: "read" },
+  jav_team_message: { tier: "read", chat: "team" },
   jav_run_code: { tier: "design", grouped: false },
   jav_code_session: { tier: "design", grouped: false },
   jav_list_comments: { tier: "read" },
@@ -129,7 +136,12 @@ export const isExternalOnly = (name: ToolName): boolean => tierOf(name) === "spa
 /** Un agente en paralelo no la recibe. */
 export const isGroupDenied = (name: string): boolean => Object.hasOwn(TOOLS, name) && (TOOLS[name as ToolName] as ToolSpec).grouped === false;
 
-export const READ_TOOLS = byTier("read");
+const chatScope = (name: ToolName) => (TOOLS[name] as ToolSpec).chat;
+
+/** Lectura de cualquier turno del chat (Crítico, plan y Solo lectura incluidos); sin las de equipo ni las inútiles. */
+export const READ_TOOLS = byTier("read").filter((n) => chatScope(n as ToolName) === undefined);
+/** Solo para participantes de un equipo coordinado (spec 062). */
+export const TEAM_TOOLS = TOOL_NAMES.filter((n) => chatScope(n) === "team");
 export const DESIGN_TOOLS = byTier("design");
 export const DOCUMENT_TOOLS = byTier("documents");
 export const EXPORT_TOOLS = byTier("export");

@@ -15,6 +15,27 @@ import { BATCH_GUARD, BATCH_RESULT_GUARD } from "../api/batchGuard.ts";
 import { workerPrompt } from "./teamPrompts.ts";
 import type { TeamExecutionDeps } from "./teamExecutionTypes.ts";
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Error del intento anterior, legible para el trabajador y acotado para el prompt. */
+export function retryReason(e: unknown): string {
+  const text =
+    e instanceof z.ZodError
+      ? "La respuesta no cumple el formato: " +
+        e.issues
+          .slice(0, 12)
+          .map((i) => (i.path.length ? i.path.join(".") + ": " : "") + i.message)
+          .join("; ")
+      : errorText(e);
+  return text.length > 2000 ? text.slice(0, 1999) + "…" : text;
+}
+/** Evidencia mínima: una entrada no vacía y distinta por criterio. */
+export function evidenceProblem(evidence: string[], criteria: string[]): string | undefined {
+  const items = evidence.map((e) => e.trim().replace(/\s+/g, " ").toLowerCase());
+  if (items.some((e) => !e)) return "Hay evidencia vacía.";
+  if (new Set(items).size !== items.length) return "La evidencia repetida no cuenta: aporta una observación distinta por criterio.";
+  if (items.length < criteria.length)
+    return `Falta evidencia para los criterios de la tarea (${items.length} de ${criteria.length}).`;
+  return undefined;
+}
 const WorkerResult = z
   .object({
     status: z.enum(["result", "blocked"]),
@@ -46,6 +67,7 @@ export class TeamWorker {
     p: TeamParticipant,
     signal: AbortSignal,
   ) {
+    let previousError: string | undefined;
     try {
       for (let attempt = 0; attempt <= r.state.options.maxRetries; attempt++) {
         task.attempts++;
@@ -58,7 +80,7 @@ export class TeamWorker {
             await this.deps.turn(
               r,
               p,
-              workerPrompt(r.state, task, base),
+              workerPrompt(r.state, task, base, previousError),
               signal,
             ),
           );
@@ -68,8 +90,8 @@ export class TeamWorker {
             task.error = result.summary;
             return;
           }
-          if (result.evidence.length < task.criteria.length)
-            throw new Error("Falta evidencia para los criterios de la tarea.");
+          const missing = evidenceProblem(result.evidence, task.criteria);
+          if (missing) throw new Error(missing);
           acceptedResult = result.summary + "\n" + result.evidence.join("\n");
           // Defensa del servidor: el canal JSON no permite que el modelo añada URLs remotas.
           assertNoRemoteUrls(result.ops);
@@ -186,6 +208,7 @@ export class TeamWorker {
             return;
           }
           task.error = errorText(e);
+          previousError = retryReason(e);
           if (attempt === r.state.options.maxRetries) task.state = "failed";
         }
       }
