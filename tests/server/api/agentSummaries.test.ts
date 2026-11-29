@@ -87,3 +87,12 @@ test("selectionDetails: no recorre más de selectionScan entradas", () => {
   const ids = [...Array.from({ length: TOKEN_SUMMARY_LIMITS.selectionScan }, (_, i) => `missing-${i}`), "real"];
   assert.deepEqual(selectionDetails(doc, ids), []);
 });
+
+test("tokensSummary: los tokens de Jav no se confunden con el kit Referencias, que los amplía", () => {
+  const doc = blankDocument("Prueba");
+  const systems = tokensSummary(doc).systems;
+  assert.ok(!systems.some((x) => x.includes("referencias")), JSON.stringify(systems));
+  doc.variables["ref.positive"] = { type: "color", value: "#0a7a3d" };
+  doc.variables["ref.negative"] = { type: "color", value: "#b42318" };
+  assert.ok(tokensSummary(doc).systems.some((x) => x.includes("referencias")), "con sus tokens propios sí se detecta");
+});

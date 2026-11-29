@@ -9,6 +9,7 @@ import type { JavDocument, JavNode, ThemeAxis, Variable } from "../model/types.t
 import { SHADCN_DEMO, SHADCN_KIT, SHADCN_THEMES, SHADCN_VARIABLES } from "./shadcn.ts";
 import { GENERATED_KITS } from "./generated/index.ts";
 import { OWN_KITS } from "./own/index.ts";
+import { REFERENCES_KIT } from "./references/index.ts";
 import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_CHARTS_DEMO, ARC_CHARTS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT, ARC_PAGES_DEMO, ARC_PAGES_KIT, ARC_SITE_DEMO, ARC_SITE_KIT, ARC_SPECIAL_DEMO, ARC_SPECIAL_KIT } from "./arc/extraKits.ts";
 import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
@@ -26,6 +27,11 @@ export interface Kit {
    * uno en su lote: un kit grande no cabe junto a los suyos en los 2000 nodos de un lote.
    */
   requires?: string[];
+  /**
+   * Raíces de demostración adicionales, a la derecha de `demo` (kit Referencias: una raíz por composición, porque
+   * la auditoría mide la escala tipográfica y las áreas táctiles por raíz). Entran y salen con la demo.
+   */
+  screens?: JavNode[];
 }
 
 export const KITS: Record<string, Kit> = {
@@ -138,6 +144,8 @@ export const KITS: Record<string, Kit> = {
     demo: ARC_SITE_DEMO,
     requires: ["arc"],
   },
+  // Composiciones canónicas para agentes (few-shot visual): una raíz por referencia.
+  referencias: REFERENCES_KIT,
   // Kits convertidos desde documentos con scripts/doc-to-kit.ts.
   ...Object.fromEntries(GENERATED_KITS.map((k) => [k.id, k])),
 };
@@ -192,7 +200,7 @@ export function importKit(doc: JavDocument, kitId: string, includeDemo = true, g
     throw new Error(`el kit ${kit.name} usa componentes de ${names}: impórtalo antes`);
   }
   const taken = collectIds(doc);
-  const nodes = includeDemo ? [kit.kit, kit.demo] : [kit.kit];
+  const nodes = includeDemo ? [kit.kit, kit.demo, ...(kit.screens ?? [])] : [kit.kit];
   walk(nodes, (n) => {
     if (taken.has(n.id)) throw new Error(`el kit ${kit.name} ya está en este documento (id "${n.id}" existe)`);
   });
@@ -232,7 +240,7 @@ export function kitDocument(kitId: string, name: string): JavDocument {
   // Cada raíz a la derecha de la anterior, con la misma separación que usa importKit.
   const roots: JavNode[] = [];
   let x = 0;
-  for (const node of [...chain.map((k) => k.kit), kit.demo]) {
+  for (const node of [...chain.map((k) => k.kit), kit.demo, ...(kit.screens ?? [])]) {
     roots.push({ ...structuredClone(node), x, y: 0 });
     x += (typeof node.width === "number" ? node.width : 400) + 120;
   }

@@ -1,4 +1,5 @@
 import { LARGE_TEXT, spacingScaleText, TOUCH_MIN, typeScaleText } from "../../core/agents/designScale.ts";
+import { REFERENCE_ENTRIES, REFERENCES_KIT } from "../../core/library/references/index.ts";
 import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../../core/operations/limits.ts";
 
 const HANDOFF_GUIDE = `Entrega dev: update admite devAnnotation (texto plano <=2000) en capas concretas y devReady (booleano) solo en frames; null elimina, no overrides. expectedDev es JSON de [devAnnotation??null,devReady??null] leído para rechazar cambios concurrentes. codeConnect={module,export,props?,slots?} enlaza un componente reusable o conjunto de variantes al repo; props mapea ids de propiedades/ejes a props React, slots nombres de slots a props. expectedCodeConnect es JSON de codeConnect leído o "null". El exportador React importa el componente y avisa si debe conservar la representación generada; HTML mantiene diseño. Jav nunca ejecuta el módulo.\n`;
@@ -148,6 +149,7 @@ Bocetos: convierte el adjunto en nodos nativos editables, no una imagen aplanada
 1. Orientarte: jav_get_state (documento activo, páginas, página activa, selección, pantallas, componentes, cantidad de variables).
    Trabaja en la página que corresponda pasando "page" a las herramientas (tema "pages"); sin "page" se usa la activa.
 2. Leer el oficio (trabajo visual): jav_get_guidelines("ui-craft") y jav_get_guidelines("anti-slop"); "ux" para flujos, estados y copy.
+   Antes de componer una pantalla de un tipo conocido (dashboard, precios, ajustes, login, vacío, tabla, hero, lista móvil), mira su referencia (tema "referencias").
 3. Reutilizar: jav_get_variables y jav_get_nodes sobre los componentes (reusable) antes de crear nada nuevo.
    Si faltan componentes base, jav_import_kit("shadcn") trae Button, Input, Card, Tabs, Alert… (tema "kits").
    Sin dirección visual (el pedido no trae marca, colores ni referencias): jav_list_styles → jav_get_style → jav_apply_style y construye con $style.* (tema "styles").
@@ -155,6 +157,7 @@ Bocetos: convierte el adjunto en nodos nativos editables, no una imagen aplanada
 5. Construir por secciones: un jav_batch_design por bloque lógico (header, hero, lista...). Usa alias "as" y "@alias".
    Lee summary y created de la respuesta: dicen qué se creó, con qué ids y alias.
 6. Verificar cada sección: jav_screenshot de la sección con context: 120 (scale: 2 para revisar detalle) y corrige lo que se vea mal antes de seguir.
+   Si la captura falla, reintenta una vez; si vuelve a fallar, no des la sección por verificada y dilo en el resumen.
 7. Antes de entregar: jav_audit_design sobre lo que hiciste (contraste, legibilidad, tokens) y autocrítica con jav_get_guidelines("critique")
    y la lista de "anti-slop". Corrige todo lo de severidad alta y media, vuelve a capturar y resume en 2–3 líneas qué hiciste y los ids principales.
 
@@ -312,6 +315,7 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un acento d
   kits: `# Kits de componentes
 
 - jav_list_kits lista los kits; jav_import_kit los trae al documento activo (variables + componentes + demo opcional).
+- "${REFERENCES_KIT.id}" no trae componentes: son 8 pantallas canónicas para mirar antes de componer (tema "referencias").
 - shadcn: variables con los nombres de shadcn/ui ($primary, $muted-foreground, $border, $radius.md…).
   Componentes: sh-button (+ -secondary, -outline, -ghost, -destructive), sh-badge (+ variantes), sh-input, sh-field,
   sh-select, sh-textarea, sh-checkbox(-off), sh-switch(-off), sh-avatar, sh-progress, sh-separator, sh-tabs, sh-alert, sh-card,
@@ -436,7 +440,8 @@ Componentes y detalle
 - Datos: números tabulares alineados a la derecha, unidades en muted.
 - Usa componentes del documento o de un kit; no dupliques estilos a mano.
 
-Composiciones de referencia (bien vs mal)
+Composiciones de referencia (bien vs mal). Antes de componer una pantalla de un tipo conocido, mira su referencia
+construida (tema "referencias": jav_import_kit "${REFERENCES_KIT.id}" y jav_screenshot).
 - Cabecera de dashboard 1280. Bien: fila horizontal justify between, padding [24,32]; a la izquierda título 24/600 + subtítulo 14 muted con gap 4;
   a la derecha un botón primario de 40 de alto y uno secundario ghost; debajo 4 KPIs width "fill" con gap 16: etiqueta 12–14 muted, valor 32/700
   tabular, variación 12 en verde/rojo con icono. Mal: título 40 centrado, 3 botones primarios de colores distintos, KPIs con degradado,
@@ -477,6 +482,23 @@ Comprobación antes de entregar (todas «sí»)
 - ¿Como mucho una sección con tarjetas repetidas de icono + título + texto?
 - ¿Líneas de lectura ≤ 75 caracteres (maxWidth ~640 en párrafos)?
 - ¿Sin texto recortado ni desbordado en la captura (jav_get_text_fit si dudas)?`,
+
+  referencias: `# Referencias: composiciones canónicas
+
+Ocho pantallas resueltas con tokens $jav.* (más $ref.positive/$ref.negative para variaciones), la escala de "ui-craft",
+copy real en español y 0 avisos de jav_audit_design en Claro y Oscuro. Antes de componer una pantalla de un tipo conocido, mira la suya.
+
+Cómo verlas
+- jav_import_kit({kit: "${REFERENCES_KIT.id}"}) trae el índice (${REFERENCES_KIT.kit.id}) y cada referencia como frame raíz, a la derecha de lo que haya.
+  Usa una página aparte ("page") para no mezclarlas con el trabajo. Luego jav_screenshot({id}) de la que necesites y jav_get_nodes para
+  leer su estructura (auto layout, tamaños, tokens). En Oscuro: update con theme {"modo":"oscuro"} en el frame y vuelve a capturar.
+- No las copies tal cual: toma la estructura y la jerarquía, y cambia contenido, marca y densidad a lo que pida el brief.
+
+Qué aprender de cada una (id · ancho)
+${REFERENCE_ENTRIES.map((e) => `- ${e.title} (${e.node.id} · ${e.size}): ${e.lesson}`).join("\n")}
+
+Comunes a todas: un solo elemento dominante y un acento, 3 pesos (400/600/700), botones de 40 en escritorio y ≥ ${TOUCH_MIN} en móvil,
+nombres de capa claros («Plan · Equipo», «Fila · A-20931») y estados con texto además de color.`,
 
   ux: `# Oficio de UX (Diseñador UX)
 

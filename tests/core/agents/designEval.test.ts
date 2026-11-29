@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AuditKind } from "../../../src/core/agents/designAudit.ts";
+import { auditDesign, type AuditKind } from "../../../src/core/agents/designAudit.ts";
 import {
-  CRITIC_CASES, falsePositivesByKind, recallByKind, runCritic, runReferences, runSeeded, SEEDED_CASES,
+  CRITIC_CASES, falsePositivesByKind, recallByKind, REFERENCE_FRAME_PREFIX, referenceFrames, runCritic, runReferences, runSeeded, SEEDED_CASES,
 } from "../../../src/core/agents/designEval.ts";
 
 test("eval: cada defecto sembrado sale con su tipo y sin ruido de otros avisos", () => {
@@ -45,4 +45,18 @@ test("eval: los diseños propios no superan el techo de falsos positivos por tip
   }
   // Los decks generados por estilo deben salir limpios del todo.
   assert.deepEqual(results.filter((r) => r.id.startsWith("deck:") && Object.keys(r.byKind).length).map((r) => r.id), []);
+});
+
+test("eval: las composiciones del kit Referencias salen limpias en Claro y Oscuro, con el contraste medido", () => {
+  const frames = referenceFrames();
+  assert.equal(frames.length, 18, "índice + 8 referencias, en dos modos");
+  const results = runReferences(frames);
+  // Tope 0: son el few-shot visual de los agentes; un aviso aquí se copia en cada pantalla que las imite.
+  assert.deepEqual(results.filter((r) => Object.keys(r.byKind).length).map((r) => `${r.id}: ${JSON.stringify(r.byKind)}`), []);
+  for (const frame of frames) {
+    const { summary } = auditDesign(frame.doc());
+    assert.equal(summary.contrastUnknown, 0, `${frame.id}: contraste sin evaluar`);
+    assert.ok(summary.contrastChecked > 0, frame.id);
+  }
+  assert.ok(runReferences().some((r) => r.id.startsWith(REFERENCE_FRAME_PREFIX)), "forman parte del conjunto limpio de eval:design");
 });

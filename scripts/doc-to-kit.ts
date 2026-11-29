@@ -17,7 +17,7 @@ import type { JavDocument } from "../src/core/model/types.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const GENERATED_DIR = resolve(ROOT, "src/core/library/generated");
 /** Kits escritos a mano: un kit generado no puede usar su id. */
-const BUILT_IN = new Set(["jav", "shadcn", "arc", "arc-blocks", "arc-ai", "arc-forms", "arc-charts", "arc-pages", "arc-site", "arc-ai-plus", "arc-special", "folio", "pulso", "brote"]);
+const BUILT_IN = new Set(["jav", "shadcn", "arc", "arc-blocks", "arc-ai", "arc-forms", "arc-charts", "arc-pages", "arc-site", "arc-ai-plus", "arc-special", "folio", "pulso", "brote", "referencias"]);
 
 const varName = (id: string) => `kit_${id.replace(/-/g, "_")}`;
 

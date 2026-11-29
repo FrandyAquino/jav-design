@@ -1,6 +1,7 @@
 import { firstPage } from "../library/starter.ts";
 import { DECK_TEMPLATES, deckOps, type DeckSlide } from "../library/decks.ts";
 import { KIT_IDS, kitById, kitDocument } from "../library/kits.ts";
+import { REFERENCES_KIT } from "../library/references/index.ts";
 import { starterDocument } from "../library/starter.ts";
 import { STYLES } from "../library/styles/index.ts";
 import type { JavDocument, JavNode, Variable } from "../model/types.ts";
@@ -111,7 +112,28 @@ const DECK_SLIDES: DeckSlide[] = DECK_TEMPLATES.map((template) => ({
   ...(template === "contenido" ? { body: "Lo esencial en tres ideas", bullets: ["Más clientes activos", "Menos abandono", "Margen estable"] } : { body: "Resumen para el equipo directivo", bullets: [] }),
 }));
 
-/** Diseños propios que damos por buenos: demos de cada kit, el documento inicial y los decks de cada estilo. */
+/**
+ * Cada composición del kit Referencias sola en su documento y en cada modo: con varias raíces `hug` en la página, la
+ * auditoría no puede descartar solapes y deja el contraste sin evaluar. Tope 0 de avisos y errores (few-shot de agentes).
+ */
+export const REFERENCE_FRAME_PREFIX = "ref:";
+export function referenceFrames(): Reference[] {
+  const out: Reference[] = [];
+  const roots = [REFERENCES_KIT.kit, REFERENCES_KIT.demo, ...(REFERENCES_KIT.screens ?? [])];
+  for (const root of roots) {
+    for (const mode of ["claro", "oscuro"] as const) {
+      out.push({ id: `${REFERENCE_FRAME_PREFIX}${root.id}:${mode}`, doc: () => {
+        const base = kitDocument(REFERENCES_KIT.id, REFERENCES_KIT.name);
+        const node = structuredClone(base.pages[0]!.children.find((n) => n.id === root.id)!);
+        base.pages[0]!.children = [{ ...node, x: 0, y: 0, ...(mode === "oscuro" ? { theme: { modo: "oscuro" } } : {}) }];
+        return base;
+      } });
+    }
+  }
+  return out;
+}
+
+/** Diseños propios que damos por buenos: demos de cada kit, el documento inicial, los decks de cada estilo y las referencias. */
 export function references(): Reference[] {
   const out: Reference[] = [{ id: "starter", doc: () => starterDocument() }];
   for (const id of KIT_IDS) {
@@ -127,6 +149,7 @@ export function references(): Reference[] {
       } });
     }
   }
+  out.push(...referenceFrames());
   return out;
 }
 

@@ -161,11 +161,17 @@ function detectSystems(doc: JavDocument, byPrefix: Map<string, string[]>): strin
     list.push(kit.id);
     kitTokens.set(kit.variables, list);
   }
-  for (const [variables, ids] of kitTokens) {
+  // Un kit que amplía los tokens de otro (Referencias = $jav.* + $ref.*) solo cuenta si están sus tokens
+  // propios: si no, cualquier documento con los de Jav parecería tener el kit ampliado.
+  const sets = [...kitTokens];
+  for (const [variables, ids] of sets) {
     const keys = Object.keys(variables);
     if (keys.length === 0) continue;
-    const hits = keys.filter((k) => Object.hasOwn(doc.variables, k)).length;
-    if (hits / keys.length >= 0.8) out.push(`tokens del kit ${ids.join("/")} (${hits}/${keys.length})`);
+    const others = new Set(sets.filter(([v]) => v !== variables).flatMap(([v]) => Object.keys(v)));
+    const own = keys.filter((k) => !others.has(k));
+    const basis = own.length > 0 && own.length < keys.length ? own : keys;
+    const hits = basis.filter((k) => Object.hasOwn(doc.variables, k)).length;
+    if (hits / basis.length >= 0.8) out.push(`tokens del kit ${ids.join("/")} (${hits}/${basis.length})`);
   }
   if (doc.libraries?.length) out.push(`${doc.libraries.length} librería(s) compartida(s) vinculada(s)`);
   return out.slice(0, 12);
