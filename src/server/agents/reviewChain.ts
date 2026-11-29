@@ -17,6 +17,8 @@ export interface ReviewPlan {
   attachments?: ChatAttachment[];
   /** Skill del encargo: el Crítico solo recibe su nombre (`criticSkillNote`), nunca el cuerpo. */
   skill?: string;
+  /** Hallazgos de la ronda anterior (listado compacto): desde la ronda 2 el Crítico dice cuáles quedan resueltos. */
+  previous?: string;
 }
 
 /** Plan de rondas de un encargo (`undefined` si no lleva crítica). */
@@ -35,6 +37,7 @@ export function criticTurnPrompt(ctx: AgentContext, plan: ReviewPlan, summary: s
     criticSkillNote(plan.skill),
     summary ? `Resumen del diseñador: «${summary}»` : "",
     attachments?.length ? "Compara también con las imágenes de referencia que adjuntó el usuario." : "",
+    plan.round >= 2 && plan.previous ? previousRoundBlock(plan.previous) : "",
     "Verifica antes de opinar: jav_screenshot del frame raíz que contiene cada capa que tocó (por su id, scale 2), jav_get_nodes para medidas reales, jav_audit_design sobre esos frames raíz (no solo las capas tocadas) y jav_get_text_fit donde haya texto denso.",
     CRITIC_SCOPE,
     "Critica jerarquía, alineación, espaciado, tipografía, contraste, consistencia, estados y copy con valores medidos.",
@@ -46,6 +49,19 @@ export function criticTurnPrompt(ctx: AgentContext, plan: ReviewPlan, summary: s
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * Antes/después (ronda ≥ 2): los hallazgos de la ronda anterior para que el Crítico diga cuáles quedaron resueltos.
+ * `resolved` es un campo opcional del bloque json (el servidor no lo exige ni decide con él).
+ */
+export function previousRoundBlock(previous: string): string {
+  return [
+    "Hallazgos de tu ronda anterior (el diseñador ya intentó corregirlos):",
+    capText(previous, FINDINGS_RENDER_MAX),
+    "Compara el estado actual con esa lista: para cada hallazgo anterior escribe una línea `#n resuelto|sin resolver — motivo medido` antes de los hallazgos nuevos.",
+    'En el bloque json añade "resolved": [números de los hallazgos anteriores ya resueltos]. Lo que siga sin resolver vuelve a ir en findings.',
+  ].join("\n");
 }
 
 /** Turno de corrección: recibe el listado compacto de hallazgos (o la crítica en bruto, acotada, si no trajo json). */
@@ -109,7 +125,9 @@ export function reviewStep(thread: ChatThread, plan: ReviewPlan, role: AgentRole
     if (low) push(thread, { kind: "status", text: `Notas bajas: ${low}`, role: "critic" });
   }
   push(thread, { kind: "status", text: `Corrección · ronda ${plan.round} de ${plan.rounds}`, role: plan.designer });
-  return { kind: "fix", critique: verdict.kind === "structured" ? renderFindings(verdict.critique) : capText(raw, FINDINGS_RENDER_MAX) };
+  const critique = verdict.kind === "structured" ? renderFindings(verdict.critique) : capText(raw, FINDINGS_RENDER_MAX);
+  plan.previous = critique;
+  return { kind: "fix", critique };
 }
 
 /**

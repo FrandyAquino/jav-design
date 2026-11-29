@@ -32,7 +32,14 @@ export interface AgentSettings {
   permissions: AgentPermissions;
   /** Gasto máximo por turno en USD (solo Claude). null = sin límite. */
   budgetUsd: number | null;
+  /**
+   * Quién hace de Crítico en la crítica automática: `same` = el mismo proveedor; `other` = la otra familia
+   * (Claude ↔ Codex), porque un juez tiende a favorecer a su propia familia. Ausente = `other` si está instalada.
+   */
+  criticProvider?: CriticProviderPref;
 }
+
+export type CriticProviderPref = "same" | "other";
 
 export interface ModelOption {
   id: string;
@@ -139,12 +146,44 @@ export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel
     budgetUsd = caps.supportsBudget ? Math.round(n * 100) / 100 : null;
   }
 
+  const critic = input.criticProvider;
+  if (critic !== undefined && critic !== null && critic !== "same" && critic !== "other") throw new Error(`crítico desconocido "${String(critic).slice(0, 20)}"`);
+
   return {
     model,
     effort,
     plan: input.plan === true,
     permissions: { level, export: p.export === true, remoteImages: p.remoteImages === true, ...(p.assets === true ? { assets: true } : {}) },
     budgetUsd,
+    ...(critic === "same" || critic === "other" ? { criticProvider: critic } : {}),
+  };
+}
+
+/** La otra familia de un proveedor de CLI (el de API no tiene pareja). */
+export function otherFamily(provider: AgentProvider): AgentProvider | null {
+  return provider === "claude" ? "codex" : provider === "codex" ? "claude" : null;
+}
+
+/**
+ * Proveedor del turno del Crítico en la crítica automática. `other` (o sin elegir) usa la otra familia solo si está
+ * instalada; si no, el mismo proveedor del diseñador.
+ */
+export function criticProviderFor(provider: AgentProvider, settings: Pick<AgentSettings, "criticProvider">, installed: (p: AgentProvider) => boolean): AgentProvider {
+  if (settings.criticProvider === "same") return provider;
+  const other = otherFamily(provider);
+  return other && installed(other) ? other : provider;
+}
+
+/**
+ * Ajustes del Crítico de la otra familia: su modelo y esfuerzo por defecto, los permisos del encargo (el Crítico solo
+ * recibe `READ_TOOLS` igualmente) y el presupuesto solo si el proveedor lo admite. Sin plan.
+ */
+export function crossCriticSettings(critic: AgentProvider, designer: AgentSettings): AgentSettings {
+  const base = defaultSettings(critic);
+  return {
+    ...base,
+    permissions: { ...designer.permissions },
+    budgetUsd: CAPABILITIES[critic].supportsBudget ? designer.budgetUsd : null,
   };
 }
 

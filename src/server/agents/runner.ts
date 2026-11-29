@@ -5,7 +5,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { groupSettings, parseSettings, type AgentSettings } from "../../core/agents/settings.ts";
+import { criticProviderFor, crossCriticSettings, groupSettings, parseSettings, type AgentSettings } from "../../core/agents/settings.ts";
 import type { ThreadGroup } from "../../core/agents/group.ts";
 import type { JudgeLink, VariantPicked } from "../../core/agents/variants.ts";
 import type { Zone } from "../../core/agents/zones.ts";
@@ -692,13 +692,21 @@ export class AgentRunner extends EventEmitter {
    * Lanza un turno de un rol dentro de la conversación (planning = solo lectura, termina en plan). `chain` = turno
    * siguiente de la cadena de crítica: si entre medias se pidió parar o interrumpir, no se lanza y el encargo acaba.
    */
-  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false) {
+  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false, provider: AgentProvider = thread.provider) {
     if ((thread.team || [...this.threads.values()].some(t=>t.team && t.status === "running")) && [...this.threads.values()].filter(t=>t.status === "running" && t.id !== thread.id).length >= 6) throw new GroupCapError(groups.groupCapMessage(6));
     if (chain && this.stopped.delete(thread.id)) return this.haltBetweenTurns(thread, role);
     // Un encargo nuevo arranca con el hilo parado: una parada que no llegó a consumirse no es para él.
     if (!chain) this.stopped.delete(thread.id);
+    const cross = provider !== thread.provider;
+    // La sesión del Crítico es de quien la abrió (`criticProvider`): con otro proveedor no se reanuda.
+    const owner = role === "critic" ? (thread.criticProvider ?? thread.provider) : thread.provider;
+    if (role === "critic" && owner !== provider) delete thread.sessions.critic;
+    if (role === "critic") {
+      if (cross) thread.criticProvider = provider;
+      else delete thread.criticProvider;
+    }
     const input: TurnArgsInput = {
-      settings: this.settingsOf(thread),
+      settings: cross ? crossCriticSettings(provider, this.settingsOf(thread)) : this.settingsOf(thread),
       role,
       agentName: thread.team?.participantId ?? thread.agentName,
       prompt,
@@ -730,16 +738,16 @@ export class AgentRunner extends EventEmitter {
       this.touch(thread);
       return;
     }
-    const bin = this.bins[thread.provider]!;
+    const bin = this.bins[provider]!;
     const { args, stdin } =
-      thread.provider === "claude"
+      provider === "claude"
         ? buildClaudeArgs({ ...input, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
         : buildCodexArgs({ ...input, images: images.map((i) => i.path) });
     if (planning) this.planning.add(thread.id);
     else this.planning.delete(thread.id);
     this.turnRoles.set(thread.id, role);
     thread.status = "running";
-    this.launch(thread, role, bin, args, stdin);
+    this.launch(thread, role, bin, args, stdin, provider);
     this.touch(thread);
   }
 
@@ -754,8 +762,9 @@ export class AgentRunner extends EventEmitter {
     const step = reviewStep(thread, plan, role);
     if (step.kind === "end") this.plans.delete(thread.id);
     if (step.kind === "critic") {
-      const images = await this.inputs.load(thread.provider, step.attachments);
-      await this.turn(thread, "critic", criticTurnPrompt(await this.opts.context(this.editorContexts.get(thread)), plan, step.summary, step.attachments), false, images, true);
+      const provider = this.chainCriticProvider(thread);
+      const images = await this.inputs.load(provider, step.attachments);
+      await this.turn(thread, "critic", criticTurnPrompt(await this.opts.context(this.editorContexts.get(thread)), plan, step.summary, step.attachments), false, images, true, provider);
       return true;
     }
     if (step.kind === "fix") {
@@ -765,15 +774,24 @@ export class AgentRunner extends EventEmitter {
     return false;
   }
 
+  /**
+   * Proveedor del Crítico de la cadena: la otra familia (instalada) salvo que la persona eligiera `same`. Grupos,
+   * jueces, equipos y proveedores por API siguen con el suyo (zonas, firmas y sesiones van atadas al hilo).
+   */
+  private chainCriticProvider(thread: Thread): AgentProvider {
+    if (thread.group || thread.judge || thread.team || thread.provider === "api") return thread.provider;
+    return criticProviderFor(thread.provider, this.settingsOf(thread), (p) => !!this.bins[p]);
+  }
+
   private settingsOf(thread: Thread): AgentSettings {
     const settings = thread.settings ?? parseSettings(thread.provider, undefined, thread.model);
     return thread.judge ? judgeSettings(settings) : thread.group ? groupSettings(settings) : settings;
   }
 
   /** Lanza el proceso (protegido para que las pruebas lo sustituyan sin lanzar nada). */
-  protected launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string) {
-    // Un estado por proceso (ids de mensaje ya contados para el uso).
-    const apply = streamApplier(thread.provider);
+  protected launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string, provider: AgentProvider = thread.provider) {
+    // Un estado por proceso (ids de mensaje ya contados para el uso); el formato es el del proveedor del turno.
+    const apply = streamApplier(provider);
     // Windows: un `.cmd` de npm se lanza como `node script` (nunca por cmd.exe); si no se puede, error del turno.
     let command: Launch;
     try {

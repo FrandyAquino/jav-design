@@ -10,6 +10,8 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
   const role = roleInfo(prefs.role);
   const review = prefs.role === "critic" ? 0 : prefs.review;
   const rounds = `Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`;
+  // Ausente = la otra familia (el servidor cae al mismo proveedor si no está instalada).
+  const crossCritic = prefs.settings[prefs.provider]?.criticProvider !== "same";
   return (
     <div className="shrink-0">
       <Popover
@@ -87,6 +89,21 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
                 </button>
               </div>
             </div>
+            {prefs.provider !== "api" && prefs.role !== "critic" && review > 0 && (
+              <button
+                role="menuitemcheckbox"
+                aria-checked={crossCritic}
+                data-tip="Un juez tiende a favorecer a su propia familia de modelos. Sin el otro agente instalado, revisa el mismo."
+                className={MENU_ITEM}
+                onClick={() => setPrefs({ settings: { ...prefs.settings, [prefs.provider]: { ...prefs.settings[prefs.provider], criticProvider: crossCritic ? "same" : "other" } } })}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[12px]">Crítico de la otra familia</span>
+                  <span className="block text-[11px] leading-snug text-muted">{prefs.provider === "claude" ? "Codex revisa a Claude" : "Claude revisa a Codex"}</span>
+                </span>
+                {crossCritic && <Check size={14} className="shrink-0 text-accent-soft" />}
+              </button>
+            )}
           </>
         )}
       </Popover>

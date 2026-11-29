@@ -400,7 +400,7 @@ test("sin AttachmentStore los adjuntos se rechazan", async () => {
 
 test("el Crítico recibe las imágenes del encargo en su primer turno", async () => {
   await withRunner(async (runner) => {
-    const thread = await runner.send({ provider: "claude", prompt: "diseña", review: 1, attachments: [{ id: ID_A }] });
+    const thread = await runner.send({ provider: "claude", prompt: "diseña", review: 1, attachments: [{ id: ID_A }], settings: { criticProvider: "same" } });
     thread.items.push({ id: 99, kind: "assistant", text: "Hecho: hero (`h1`).", role: "designer", at: "" });
     const advance = Reflect.get(runner, "advance") as (t: ChatThread, r: AgentRole) => Promise<boolean>;
     assert.equal(await advance.call(runner, thread, "designer"), true);
@@ -1330,6 +1330,7 @@ test("el Crítico no recibe la captura automática de la selección", async () =
       provider: "claude",
       prompt: "diseña",
       review: 1,
+      settings: { criticProvider: "same" },
       attachments: [
         { id: ID_A, source: "selection" },
         { id: ID_B, source: "upload" },

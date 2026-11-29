@@ -32,6 +32,12 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
   // Historial anterior a los roles: una sola sesión, del diseñador UI.
   t.sessions ??= t.sessionId ? { ui: t.sessionId } : {};
   delete t.sessionId;
+  // Dueño de la sesión del Crítico (otra familia): uno desconocido o igual al del hilo no se guarda.
+  if (t.criticProvider === t.provider) delete t.criticProvider;
+  else if (t.criticProvider !== undefined && t.criticProvider !== "claude" && t.criticProvider !== "codex") {
+    delete t.criticProvider;
+    delete t.sessions.critic;
+  }
   // Un proceso que corría cuando se apagó el servidor ya no existe.
   if (t.status === "running") t.status = "idle";
   delete t.reviewLeft;

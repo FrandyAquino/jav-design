@@ -219,6 +219,8 @@ export interface ChatThread {
   items: ChatItem[];
   /** Sesión del proveedor por rol, para reanudar cada conversación por separado. */
   sessions: Partial<Record<AgentRole, string>>;
+  /** Proveedor dueño de `sessions.critic` cuando no es `provider` (Crítico de la otra familia). */
+  criticProvider?: AgentProvider;
   /** Rondas de crítica pendientes del encargo en curso. */
   reviewLeft?: number;
   /** @deprecated Solo para leer historiales antiguos (sumaba acumulados); usa `usage` y `usageOf`. */

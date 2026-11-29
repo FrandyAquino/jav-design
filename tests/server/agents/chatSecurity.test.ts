@@ -345,7 +345,7 @@ test("captura: el Crítico no recibe la imagen `selection` (ni en su turno ni en
     assert.ok(ct.args.some((a) => a.includes(ID_B)));
 
     runner.keepRunning = true;
-    const designer = await runner.send({ provider: "codex", prompt: "haz", attachments, review: 1 });
+    const designer = await runner.send({ provider: "codex", prompt: "haz", attachments, review: 1, settings: { criticProvider: "same" } });
     const dt = runner.lastOf(designer.id);
     assert.ok(dt.args.some((a) => a.includes(ID_A)), "el diseñador ve la selección");
     await runner.end(designer.id);

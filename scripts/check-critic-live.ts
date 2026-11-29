@@ -3,7 +3,7 @@
  * servidor → corrección o fin. Servidor, documentos, `JAV_PRIVATE_DIR` y Chrome del editor aislados (el editor hace
  * de puente para `jav_screenshot`). Gasta dinero: sin `--live` solo describe lo que haría.
  *
- *   npx tsx scripts/check-critic-live.ts [--live] [--scenario default|flawed] [--brief «…»] [--port 4990] [--dist dist] [--timeout-min 15]
+ *   npx tsx scripts/check-critic-live.ts [--live] [--scenario default|flawed] [--brief «…»] [--critic same|other] [--port 4990] [--dist dist] [--timeout-min 15]
  *
  * Evidencia JSON en una carpeta temporal propia (se imprime la ruta). Para leer el mensaje del Crítico tal como lo
  * escribió (antes de que el servidor oculte el bloque) se leen, solo lectura, las sesiones que el CLI de Claude
@@ -18,6 +18,7 @@ import { auditDesign, type DesignAudit } from "../src/core/agents/designAudit.ts
 import type { JavDocument, JavNode } from "../src/core/model/types.ts";
 import { threadCost } from "../src/core/agents/usage.ts";
 import { blankDocument } from "../src/core/library/starter.ts";
+import { liveInitScript, rawCriticTexts, sendAgent } from "./benchmark/criticHarness.ts";
 import { startSession, sleep, until } from "./benchmark/harness.ts";
 import { assertSafePorts } from "./safePorts.ts";
 
@@ -38,7 +39,10 @@ const flawed = scenario === "flawed";
 const PROMPT = opt("--brief") ?? (flawed
   ? "Cambia solo el texto del botón a «Empezar ahora». No toques nada más."
   : "Diseña una tarjeta de precios para un plan Pro en un frame de 1280×800: nombre, precio mensual, 4 ventajas y un botón principal.");
-const settings = { model: MODEL, effort: null, plan: false, permissions: { level: "design", export: false, remoteImages: false }, budgetUsd: BUDGET_USD };
+// `same` por defecto: las comprobaciones leen la sesión de Claude del Crítico. `other` = Crítico Codex (otra familia).
+const criticPref = opt("--critic") ?? "same";
+if (criticPref !== "same" && criticPref !== "other") throw new Error("--critic debe ser same u other");
+const settings = { model: MODEL, effort: null, plan: false, permissions: { level: "design", export: false, remoteImages: false }, budgetUsd: BUDGET_USD, criticProvider: criticPref };
 
 assertSafePorts({ server: port, cdp: port + 1 });
 
@@ -192,17 +196,13 @@ const p = s.page;
 let threadId: string | undefined;
 try {
   report.runtime = s.runtime;
-  await s.open(`(()=>{const Native=window.WebSocket;window.__liveEvents=[];window.__liveThreads={};window.WebSocket=class extends Native{constructor(...args){super(...args);if(String(args[0]).endsWith('/ws')){window.__liveSocket=this;this.addEventListener('message',event=>{const message=JSON.parse(event.data);if(message.type.startsWith('agent:')&&message.type!=='agent:thread')window.__liveEvents.push({type:message.type,ref:message.ref,threadId:message.threadId,message:message.message,at:Date.now()});if(message.type==='agents')window.__liveProviders=message.providers;if(message.type==='agent:thread')window.__liveThreads[message.thread.id]=message.thread;if(message.type==='agent:started')window.__liveThreadId=message.threadId;});}}};localStorage.setItem('jav.agent.prefs',JSON.stringify({provider:'claude',role:'designer',review:1,withSelection:false,captureSelection:false,notify:false,settings:{claude:${JSON.stringify(settings)}}}));})();`);
+  await s.open(liveInitScript({ provider: "claude", role: "designer", review: 1, withSelection: false, captureSelection: false, notify: false, settings: { claude: settings } }));
   await until(() => p.evaluate("!!window.__liveProviders"), 30_000);
   const available = await p.evaluate<boolean>(`window.__liveProviders.some(x=>x.id==='claude'&&x.available)`);
   if (!available) throw new Error("Claude no está disponible en el servidor aislado");
 
-  const send = { type: "agent:send", ref: "critic-live-1", provider: "claude", model: MODEL, settings, prompt: PROMPT, role: "designer", review: 1, withSelection: false };
   const started = Date.now();
-  await p.evaluate(`window.__liveSocket.send(${JSON.stringify(JSON.stringify(send))})`);
-  await until(() => p.evaluate("window.__liveThreadId || window.__liveEvents.find(e=>e.type==='agent:error')"), 30_000);
-  threadId = await p.evaluate<string | undefined>("window.__liveThreadId");
-  if (!threadId) throw new Error(`agent:send rechazado: ${JSON.stringify(await p.evaluate("window.__liveEvents"))}`);
+  threadId = await sendAgent(p, { ref: "critic-live-1", provider: "claude", model: MODEL, settings, prompt: PROMPT, role: "designer", review: 1, withSelection: false });
   console.log(`hilo ${threadId} en marcha; esperando (máx. ${timeoutMs / 60_000} min)…`);
 
   let thread: ChatThread | undefined;
@@ -236,7 +236,10 @@ try {
 
   const criticSession = await readSession(t.sessions.critic);
   const designerSession = await readSession(t.sessions.designer);
-  const rawCritic = criticSession.assistantTexts.at(-1) ?? "";
+  // Crítico de otra familia (o sesión no encontrada): el texto completo capturado del WS antes de ocultar el bloque.
+  const captured = await rawCriticTexts(p, threadId);
+  const lastCritic = criticItems.filter((i) => i.kind === "assistant").at(-1);
+  const rawCritic = criticSession.assistantTexts.at(-1) ?? (lastCritic ? captured[String(lastCritic.id)] ?? lastCritic.text : "");
   const judged = judgeCritique(rawCritic);
   const visibleCritic = criticItems.filter((i) => i.kind === "assistant").map((i) => i.text).join("\n\n");
   const fixPrompt = designerSession.userTexts.find((u) => u.includes("El Crítico revisó tu trabajo"));
@@ -265,7 +268,8 @@ try {
   check("diseñador: jav_audit_design antes de terminar", count(designerItems, "jav_audit_design") > 0, false);
   check("hubo turno del Crítico", reviewAt >= 0 && criticItems.length > 0);
   for (const tool of ["jav_screenshot", "jav_audit_design", "jav_get_nodes"]) check(`crítico: ${tool}`, count(criticItems, tool) > 0);
-  check("sesión del Crítico legible", !!criticSession.file && !!rawCritic, true, criticSession.file);
+  check("texto del Crítico legible", !!rawCritic, true, criticSession.file ?? "capturado del WS");
+  report.criticProvider = t.criticProvider ?? t.provider;
   check("rúbrica por la vía estructurada", judged.kind === "structured", true, judged.kind === "legacy" ? judged.reason : undefined);
   check("sin línea de respaldo «no trajo…»", !statuses.some((x) => x.startsWith("La crítica no trajo")));
   if (judged.kind === "structured") {
