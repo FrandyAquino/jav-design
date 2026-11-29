@@ -8,4 +8,4 @@ Para los iconos se recortó el espacio transparente con el bounding box del cana
 - `assets/icon.png`: copia de identidad del proyecto, 1024×1024.
 - `src/editor/public/brand/jav-design-{16,32,64,128,180,256,512}.png`: favicon, chrome, estado de conexión, Inicio y chat. La interfaz pequeña descarga la variante de 64 px (~8 KiB), no el original de 1 MiB.
 
-Los nombres antiguos de iconos que ya existían se actualizaron por compatibilidad. Las referencias activas del editor utilizan los nombres nuevos para evitar mostrar el recurso anterior desde caché. Google Sans Flex sigue siendo la tipografía del chrome; las fuentes de los documentos son independientes.
+Los nombres antiguos de iconos que ya existían (`icon-dark-*`, `icon-light-*`) se actualizaron por compatibilidad. El wordmark azul «Jav» anterior se retiró; el README del repositorio muestra este logo. Las referencias activas del editor utilizan los nombres nuevos para evitar mostrar el recurso anterior desde caché. Google Sans Flex sigue siendo la tipografía del chrome; las fuentes de los documentos son independientes.

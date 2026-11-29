@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src/editor/public/brand/wordmark-light.png" />
-    <img src="src/editor/public/brand/wordmark-dark.png" alt="Jav" width="260" />
-  </picture>
+  <img src="src/editor/public/brand/jav-design-256.png" alt="Jav Design" width="160" height="160" />
 </p>
 
 # Jav Design

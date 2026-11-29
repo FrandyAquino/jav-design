@@ -70,9 +70,8 @@ Mide colores calculados en ambos temas y acentos, con fondo real y composición 
 Si falta un token, amplía la fuente central con una función semántica explícita. No conviertas todos los paneles en tarjetas ni todas las acciones en botones primarios.
 
 ## Marca (src/editor/public/brand)
-- Iconos "J": `icon-dark-{16,32,64,180,192,512}.png` (fondo oscuro, uso por defecto en el editor) e `icon-light-*` (para superficies o pestañas oscuras donde el oscuro no contrasta).
-- Wordmark "Jav": `wordmark-light.png` (letras blancas, sobre fondos oscuros) y `wordmark-dark.png` (letras grafito, sobre fondos claros).
-- Azul de marca ≈ #0362F3. Muéstralo siempre a 1× o 2× de un tamaño de archivo existente; no estires PNG pequeños.
+- Logo (carpetas coral/naranja con la «J» grafito): `jav-design-{16,32,64,128,180,256,512}.png`, generados desde `assets/brand/jav-design-logo-source.png` (proceso en `assets/brand/README.md`). Es multicolor con alfa: no lo recolorees, no le pongas fondo ni lo estires; usa 1× o 2× de un tamaño existente. La interfaz pequeña usa 64 px.
+- `icon-dark-*`/`icon-light-*` son el mismo logo con nombres antiguos, solo por compatibilidad; no los uses en código nuevo. Ya no hay wordmark «Jav» ni azul de marca.
 
 ## Tipografía del chrome
 
