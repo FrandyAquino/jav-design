@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Edit(/.factory/jobs/**)",
+      "Write(/.factory/jobs/**)",
+      "Edit(/.factory/trusted-sources.json)",
+      "Write(/.factory/trusted-sources.json)",
+      "Bash(npx tsx scripts/factory.ts approve:*)",
+      "Bash(npx tsx scripts/factory.ts grant:*)",
+      "Bash(npx tsx scripts/factory.ts trust:*)",
+      "Bash(tsx scripts/factory.ts approve:*)",
+      "Bash(tsx scripts/factory.ts grant:*)",
+      "Bash(tsx scripts/factory.ts trust:*)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 180,
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" || exit 0; input=$(cat); active=$(printf '%s' \"$input\" | node -e 'let s=\"\";process.stdin.on(\"data\",(d)=>(s+=d)).on(\"end\",()=>{try{console.log(JSON.parse(s).stop_hook_active===true?\"yes\":\"no\")}catch{console.log(\"?\")}})' 2>/dev/null); [ \"$active\" = yes ] && exit 0; [ \"$active\" = no ] || { printf '%s' \"$input\" | grep -Eq '\"stop_hook_active\"[[:space:]]*:[[:space:]]*true' && exit 0; }; git diff --quiet HEAD -- src tests scripts desktop 2>/dev/null && [ -z \"$(git ls-files --others --exclude-standard -- src tests scripts desktop)\" ] && exit 0; out=$(npm run -s typecheck 2>&1) && exit 0; printf '%s\\n' \"$out\" | tail -40 >&2; echo 'npm run typecheck falla con los cambios sin confirmar en src/, tests/, scripts/ o desktop/: corrígelo (o di por qué no es tuyo) antes de terminar.' >&2; exit 2"
+          }
+        ]
+      }
+    ]
+  }
+}

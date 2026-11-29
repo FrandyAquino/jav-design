@@ -98,8 +98,11 @@ export function patch(root: string, base: string): string {
   return out;
 }
 
-/** Archivos que forman las reglas de la fábrica: guías, agentes, skills y el propio orquestador. */
-const BRAIN_FILE = /^(AGENTS\.md|CLAUDE\.md|\.claude\/settings[^/]*\.json|scripts\/factory-improve\.sh|scripts\/factory\.ts|scripts\/factory\/[^/]+\.ts|\.claude\/agents\/[^/]+\.md|\.claude\/skills\/[^/]+\/SKILL\.md)$/;
+/**
+ * Archivos que forman las reglas de la fábrica: guías, agentes, skills, el propio orquestador y lo que decide
+ * qué ejecutan sus comprobaciones (scripts de `package.json`, ayudantes de pruebas y las pruebas de la fábrica).
+ */
+const BRAIN_FILE = /^(AGENTS\.md|CLAUDE\.md|package\.json|\.claude\/settings[^/]*\.json|scripts\/factory-improve\.sh|scripts\/factory-eval\.ts|scripts\/factory\.ts|scripts\/factory\/[^/]+\.ts|tests\/helpers\/.+|tests\/scripts\/factory\/.+|\.claude\/agents\/[^/]+\.md|\.claude\/skills\/[^/]+\/(?:SKILL\.md|references\/[^/]+\.md))$/;
 
 /**
  * Huella de las reglas. Con `ref`, la del commit (así un cambio sin confirmar previo a `new` no entra en la

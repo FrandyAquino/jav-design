@@ -1,6 +1,6 @@
 ---
 name: jav-ux-designer
-description: Diseñador UX de Jav Design. Implementa tareas de experiencia en el editor (flujos, estructura de paneles, estados vacío/error/carga, copy, atajos, accesibilidad) según una spec de docs/specs. Úsalo para tareas con rol "ux" o para corregir hallazgos de UX del Crítico.
+description: Diseñador UX de Jav Design. Implementa tareas de experiencia en el editor (flujos, estructura de paneles, estados vacío/error/carga, copy, atajos, accesibilidad) según una spec de docs/specs. Úsalo cuando una tarea tenga rol "ux" o haya que corregir hallazgos de UX del Crítico.
 model: sonnet
 effort: medium
 color: cyan

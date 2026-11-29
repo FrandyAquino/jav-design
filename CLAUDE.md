@@ -7,7 +7,9 @@
 
 ## Fábrica de diseño (equipo interno)
 
-Para construir o pulir la UI/UX de la propia app usa `/jav-factory <pedido>` (o `review`, `audit <área>`, `improve`). Equipo en `.claude/agents/` (spec writer, UX, UI, motion, crítico, revisor de código, seguridad, QA) con skills en `.claude/skills/` (`jav-app-ui`, `jav-app-ux`, `jav-motion`, `jav-security`, `jav-critique-app`, `jav-spec`). Specs en `docs/specs/`.
+Para construir o pulir la UI/UX de la propia app usa `/jav-factory <pedido>` (o `--rapido`, `review`, `audit <área>`, `improve`). Equipo y roles en `.claude/agents/` (tabla en `.claude/skills/jav-factory/SKILL.md`); las skills de `.claude/skills/` son concisas y cargan su detalle histórico desde `references/` solo cuando hace falta. Specs en `docs/specs/`.
+
+- `.claude/settings.json` impide al agente escribir `.factory/jobs/` y ejecutar `approve`/`grant`/`trust` (las firmas son tuyas, desde tu terminal) y, al terminar un turno con cambios en `src/`, `tests/`, `scripts/` o `desktop/`, ejecuta `npm run typecheck`. `npm run factory:eval` comprueba los controles de la fábrica.
 
 - `npx tsx scripts/ui-shots.ts [--states design,variables,agent-empty,…]`: capturas con servidor y documentos aislados en `.factory/shots/` (sale con 1 si hay errores de JS). Los agentes la usan para ver la app.
 - `scripts/factory.ts`: orquestador obligatorio de cada ciclo (estados, recibos de pruebas, candidato fijo, gate, aprobaciones humanas). La política está en `scripts/factory/policy.ts`; inventario y decisiones en `docs/jav-factory/`.

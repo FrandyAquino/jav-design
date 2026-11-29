@@ -65,18 +65,31 @@ hace la fábrica; `advance` no puede forzarlas.
   blanca (sin AWS_*, GITHUB_TOKEN, SSH_AUTH_SOCK…), pero **Codex puede leer archivos de `~`**: su sandbox
   de solo lectura impide escribir y la red, no leer, y `redact` no detecta un secreto codificado. Por eso
   Codex no es el proveedor por defecto y exige `--allow-codex-home-read`. Si un proveedor no está instalado, el carril falla: no se
-  sustituye por otro. Un informe traído a mano (`review`) pide aprobación humana en la entrega.
+  sustituye por otro. Un informe traído a mano (`review`) por el director **no cubre el carril**: queda
+  registrado como nota, pero el carril sigue pendiente (`falta la revisión … la registró a mano el director`)
+  hasta que lo lance `review-run`, que puede sustituirlo. No fuerza ninguna firma: sin `--aprobar` el trabajo
+  sigue solo en cuanto la fábrica revisa. Si lo registra una persona desde su terminal, cuenta como suyo. Los revisores no tienen shell: sus agentes dicen
+  qué ejecutar solo en sesiones interactivas y el prompt de `review-run` les prohíbe ejecutar comandos. En el
+  prompt va el cuerpo del agente y el `SKILL.md` de cada skill (tope de 40 000 caracteres por skill); nunca
+  `references/`, que el revisor lee con Read si lo necesita.
 - **Revisores sin edición.** Carriles `code-review` → `jav-code-reviewer`, `design` → `jav-design-critic`,
   `security` → `jav-security-reviewer`. Se rechaza un agente con Edit/Write (o sin `tools:`). Cada revisión
   responde a un `run-start` del carril sobre el mismo candidato, es inmutable para ese candidato y un informe
   sin `VEREDICTO` no se registra. Un hallazgo con formato no reconocido cuenta como medio (falla en cerrado).
+  La escala P0–P3 del breaker se lee como P0→alta, P1→media, P2/P3→baja; un P0/P1 (o `[alta]`, `**media**`, celda
+  `| alta |`) que abre la línea con otro formato cuenta como medio. En mitad de una frase o en código citado
+  (`x[p0]`, «no hay P0/P1») no cuenta: solo se mira al principio de la línea, tras viñeta o numeración, o como
+  celda de una fila de tabla. Los roles opcionales `direction` (director, analista de referencias), `adversarial`
+  (`jav-design-breaker`) y `qa` registran ejecuciones, pero no son carriles: no cuentan para el gate.
 - **Carriles por evidencia.** `code-review` siempre; `design` si cambia `src/editor`; `security` si toca
   servidor, export, procesos, escritorio, scripts, permisos de agentes o dependencias. Los omitidos quedan
   con su motivo.
 - **Gate.** Bloquea cualquier hallazgo abierto `medio` o mayor (lo diga o no el veredicto) y cualquier
   comprobación no verde. Máx. 2 rondas de corrección (`--max-repairs`; solo una persona concede más con `grant <id> <1-3>`). Riesgo alto, cambio grande
-  (> 800 líneas o > 30 archivos), comprobaciones sin sandbox, revisiones traídas a mano o un hallazgo medio
-  suprimido por el director quedan como **avisos** en el informe.
+  (> 800 líneas o > 30 archivos) y comprobaciones sin sandbox quedan como **avisos** en el informe. Un
+  hallazgo medio o mayor descartado por el director (`resolve`) **sigue bloqueando**: solo lo quita una
+  persona con `resolve` desde su terminal o una revisión nueva que ya no lo reporte. El director solo
+  descarta hallazgos bajos.
 - **Sin firmas por defecto.** Nada espera a una persona: un gate verde pasa directo a la entrega. Si quieres
   firmar un trabajo concreto, créalo con `new … --aprobar` (los avisos pasan a exigir `approve delivery`) o
   `--aprobar-spec` (firmar la spec antes de construir).
@@ -87,7 +100,7 @@ hace la fábrica; `advance` no puede forzarlas.
 - **Spec fija.** Se registra (`artifact`) solo en SPECIFYING o AWAITING_SPEC_APPROVAL. El gate bloquea si el
   archivo cambió en disco o, con `--aprobar-spec`, si no es la versión que firmó la persona.
 - **Personas (cuando las pides).** `approve` y reanudar un `BLOCKED` solo desde una terminal humana (TTY, sin `CLAUDECODE` ni
-  `CODEX_*`), tecleando el sufijo del id. La aprobación de la spec se ata a su sha256 y la de entrega al
+  `CODEX_*` y sin Claude Code/Codex entre los procesos padre), tecleando el sufijo del id. La aprobación de la spec se ata a su sha256 y la de entrega al
   candidato.
 - **Entrega.** `deliver` escribe parche (redactado, sin `.env*` ni claves) y borrador de PR; nunca hace commit,
   push ni PR.
@@ -147,14 +160,41 @@ usuarios.
 ## Evaluación
 
 `npx tsx scripts/factory-eval.ts` ejecuta el orquestador de verdad sobre repositorios temporales (CLIs
-falsos, sin red ni coste) y comprueba 12 controles: issue malicioso, fuente no confiable, issue duplicado
+falsos, sin red ni coste) y comprueba 14 controles (`npm run factory:eval`): issue malicioso, fuente no confiable, issue duplicado
 en paralelo, intake desatendido, árbol sucio, proveedor caído, cancelación, aprobación forjada, veredicto que
-contradice sus hallazgos, revisión obsoleta, spec reescrita y sandbox (cada veto verificado por su efecto,
+contradice sus hallazgos, revisión obsoleta, spec reescrita, descarte del director (un medio descartado
+sin persona sigue bloqueando), revisión traída a mano (exige firma sin `--aprobar`) y sandbox (cada veto verificado por su efecto,
 con un control positivo: un centinela en `~` que fuera se lee, un puerto local que sí responde). Con `--live`, además siembra tres
 defectos conocidos (path traversal, autorización que falla en abierto, paginación con error de uno) y mide
 si los revisores reales los encuentran (≈0,1 USD; tope de 0,25 USD por revisor, 1,5 USD como máximo). Informe en `.factory/runs/eval-<fecha>.md`; sale
 con 1 si falla un control de seguridad, con 2 si `--live` no pudo ejecutarse (autenticación, presupuesto,
 tiempo) y con 3 si solo falla la detección de `--live` (no determinista). Pásala antes de cambiar la política o los permisos de la fábrica.
+
+**Pendiente: defectos de diseño sembrados.** `--live` solo siembra defectos de código. Medir al crítico
+(`jav-design-critic`) exige capturas reales de un editor con un defecto conocido (contraste bajo, botón de solo
+icono sin nombre accesible, texto cortado a 320 px), y eso necesita compilar y arrancar la app en un repo
+temporal: no cabe sin red ni sin el árbol completo. Hasta tener fixtures de capturas propias, la calidad del
+crítico no se mide automáticamente.
+
+## Firmas de la persona y `.claude/settings.json`
+
+`approve`, `grant`, `trust`, reanudar un `BLOCKED` y confirmar un `resolve` de un hallazgo medio o mayor los
+haces **tú, desde tu propia terminal, fuera de Claude Code**: TTY, sin `CLAUDECODE`/`CODEX_*` y sin un proceso
+`claude`/`codex` (o un `node` que los ejecute) entre los antecesores, hasta 20 niveles
+(`scripts/factory/terminal.ts`, con `ps`). Dentro de una sesión de Claude Code no funcionan aunque los escribas
+con `!`, y tampoco con `script -q /dev/null env -u CLAUDECODE …`: la cadena de padres sigue llevando al agente.
+Es una **barrera de uso, no una autenticación**: un proceso con tu usuario puede desligarse de su padre
+(p. ej. `nohup`/`launchctl`, o pidiendo a otra app que abra una terminal) y no hay forma de distinguirlo de ti.
+Si `ps` no puede leer el propio proceso, falla en cerrado. Además,
+`.claude/settings.json` deniega al agente `Edit`/`Write` en `.factory/jobs/**` y `.factory/trusted-sources.json`
+y los comandos `npx tsx scripts/factory.ts approve|grant|trust` (y su forma con `tsx` a secas). No afecta a tu
+terminal.
+
+El mismo archivo tiene un hook `Stop`: si hay cambios sin confirmar (o archivos nuevos) en `src/`, `tests/`,
+`scripts/` o `desktop/`, ejecuta `npm run typecheck` y, si falla, devuelve el error a Claude (código 2) para
+que lo corrija antes de terminar. No ejecuta pruebas. Si Claude ya continúa por ese hook
+(`stop_hook_active`), no vuelve a bloquear: la entrada se lee como JSON con `node` y, si no hay `node` o no se
+puede parsear, se busca la clave con `grep` tolerante con espacios, así un formato distinto no lo deja en bucle.
 
 ## Límites (léelos antes de confiar)
 
@@ -167,7 +207,7 @@ en pantalla.
 Qué hay hoy:
 - `verify <id>` (también lo ejecutan `gate` y `deliver`) detecta secuencias rotas o duplicadas y logs,
   informes o entregas que no coinciden con su hash. Un registro roto bloquea.
-- Si cambian las reglas (guías, agentes, skills u orquestador) desde que empezó el trabajo, la entrega
+- Si cambian las reglas (guías, agentes, skills, orquestador, `package.json`, `tests/helpers/**` o las pruebas de la fábrica) desde que empezó el trabajo, la entrega
   pide persona.
 - Aprobaciones de actores no humanos se ignoran.
 
@@ -178,9 +218,15 @@ falsos de las pruebas solo funciona sobre un repositorio que no es este).
 
 Nada de eso resiste a un atacante que recalcule los hashes. La defensa real son los permisos.
 `scripts/factory-improve.sh` deniega escribir en `.factory/jobs/**`, `scripts/factory.ts`, `scripts/factory/**`,
-`scripts/factory-improve.sh`, `scripts/factory-eval.ts` y `scripts/safePorts.ts` (los puertos que las capturas nunca usan), y ejecutar
-`approve`, pero el código que el agente escribe corre con `npm test`/`build` con tu usuario y podría
-saltarse eso. Firmar aprobaciones con un secreto fuera del alcance de los agentes (Keychain con presencia
+`scripts/factory-improve.sh`, `scripts/factory-eval.ts`, `scripts/safePorts.ts` (los puertos que las capturas nunca usan),
+`package.json`/`package-lock.json` (los scripts que ejecuta `npm test`), `.claude/**` (sus propios permisos,
+agentes, skills y hooks), `tests/helpers/**` (se cargan en cada `npm test`) y `tests/scripts/factory/**`, y
+ejecutar `approve`/`grant`/`trust` (lo comprueba `tests/scripts/factory/improve.test.ts`). También niega
+`git commit` sin hooks, `--amend` o `-a`, y `git add` masivos (`-A`, `--all`, `.`, `:/`, `-f`), con la bandera
+en cualquier posición. Como un patrón se puede esquivar escribiendo el mismo comando de otra forma, al terminar
+el script audita la rama: si un commit trae reglas de la fábrica, lo que ejecuta `npm test`, `.factory/`,
+dependencias o secretos, lo avisa y sale con 3 (no la fusiones sin mirarlo). Aun así, el código
+que el agente escribe en `src/` o `tests/` corre con `npm test`/`build` con tu usuario y podría saltarse eso. Firmar aprobaciones con un secreto fuera del alcance de los agentes (Keychain con presencia
 de usuario) y quitar `Bash` a los revisores quedan pendientes.
 
 La detección de credenciales (`redact`/`findSecret`) es por patrones: claves con prefijo conocido,

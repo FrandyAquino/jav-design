@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { reduce, type EventBody, type FactoryEvent, type JobState, type Workflow } from "../../../scripts/factory/model.ts";
-import { classifyRisk, evaluateGate, guard, mirrorTests, planLanes, requiredChecks, type Live } from "../../../scripts/factory/policy.ts";
+import { classifyRisk, evaluateGate, guard, LANE_AGENTS, mirrorTests, planLanes, requiredChecks, ROLE_AGENTS, type Live } from "../../../scripts/factory/policy.ts";
 
 function job(workflow: Workflow, bodies: EventBody[], extra: Partial<Extract<EventBody, { type: "job.created" }>["data"]> = {}) {
   const created: EventBody = {
@@ -155,7 +155,7 @@ test("por defecto nada pide firma: los motivos quedan como avisos y el trabajo s
   assert.match(d.humanApproval.join(), /riesgo alto/);
 });
 
-test("con --aprobar: riesgo alto pasa a aprobación humana; suprimir un alto sin persona también", () => {
+test("con --aprobar: riesgo alto pasa a aprobación humana; un alto descartado por el director sigue bloqueando", () => {
   const evidence = ["typecheck", "test"].map((n) => pass(n));
   const ok = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), review("security", { verdict: "approved" })], { requireHumanApproval: true }), SERVER);
   assert.equal(ok.next, "AWAITING_DELIVERY_APPROVAL");
@@ -164,8 +164,9 @@ test("con --aprobar: riesgo alto pasa a aprobación humana; suprimir un alto sin
   const editorEvidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
   const withHigh = [...TO_CONSOLIDATING, ...editorEvidence, review("code-review", { verdict: "changes", findings: [{ severity: "high", title: "x" }] }), review("design", { verdict: "approved" }), suppressed];
   const decision = evaluateGate(job("feature", withHigh, { requireHumanApproval: true }), EDITOR);
-  assert.equal(decision.blockers.length, 0);
-  assert.equal(decision.next, "AWAITING_DELIVERY_APPROVAL");
+  assert.equal(decision.pass, false);
+  assert.match(decision.blockers.join(), /descartado por el director/);
+  assert.equal(decision.next, "FIXING");
 });
 
 test("un BLOCKED solo sale por resume; CONSOLIDATING vuelve a verificar si falta evidencia", () => {
@@ -209,20 +210,60 @@ test("comprobaciones sin sandbox piden persona, ui-shots incluido (carga la app 
   assert.match(bare.humanApproval.join(), /sin sandbox: test/);
 });
 
-test("con --aprobar, una revisión traída a mano por el director pide persona", () => {
+test("una revisión traída a mano por el director no cuenta para el carril, sin forzar firma", () => {
   const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
-  const manual: EventBody = { ...(review("design", { verdict: "approved" }) as Extract<EventBody, { type: "review.recorded" }>) };
-  (manual as Extract<EventBody, { type: "review.recorded" }>).data.launchedBy = "director";
-  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), manual], { requireHumanApproval: true }), EDITOR);
-  assert.equal(d.next, "AWAITING_DELIVERY_APPROVAL");
-  assert.match(d.humanApproval.join(), /a mano.*design/);
+  const manual = review("design", { verdict: "approved" }) as Extract<EventBody, { type: "review.recorded" }>;
+  manual.data.launchedBy = "director";
+  const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), manual]), EDITOR);
+  assert.equal(d.pass, false);
+  assert.match(d.missing.join(), /design.*a mano el director/);
+  assert.ok(!d.humanApproval.some((h) => /a mano/.test(h)));
+  assert.notEqual(d.next, "AWAITING_DELIVERY_APPROVAL");
+  // Cuando la fábrica la lanza después, el carril queda cubierto y no se pide firma (sin --aprobar).
+  const later = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), manual, review("design", { verdict: "approved" })]), EDITOR);
+  assert.deepEqual(later.missing, []);
+  assert.equal(later.next, "PREPARING_PR");
 });
 
-test("con --aprobar, suprimir un medio sin persona pide aprobación humana", () => {
+test("una revisión registrada a mano por una persona cuenta sin firma extra", () => {
+  const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
+  const manual = review("design", { verdict: "approved" }) as Extract<EventBody, { type: "review.recorded" }>;
+  manual.data.launchedBy = "director";
+  const bodies = [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "approved" }), manual];
+  const created: EventBody = { type: "job.created", data: { request: "r", workflow: "feature", source: "manual", base: "b", branch: "x", candidate: "c0", dirtyAtStart: [], policyVersion: "1", brainSnapshot: "s", maxRepairs: 2, requireSpecApproval: false } };
+  const events = [created, ...bodies].map((b, i) => ({ seq: i + 1, id: `e${i}`, at: "2026-10-28T00:00:00Z", actor: b === manual ? "humano:t" : b.type === "review.recorded" ? "fábrica" : "director", ...b }) as FactoryEvent);
+  const d = evaluateGate(reduce("j", events), EDITOR);
+  assert.deepEqual(d.missing, []);
+  assert.equal(d.next, "PREPARING_PR");
+});
+
+test("descartar: el director solo quita hallazgos bajos; una persona, cualquiera", () => {
+  const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
+  const findings = review("code-review", { verdict: "changes", findings: [{ severity: "medium", title: "m" }, { severity: "low", title: "l" }] });
+  const resolve = (print: string): EventBody => ({ type: "finding.resolved", data: { fingerprint: print, status: "false-positive", rationale: "x" } });
+  const bodies = [...TO_CONSOLIDATING, ...evidence, findings, review("design", { verdict: "approved" }), resolve("code-review-0"), resolve("code-review-1")];
+  const byDirector = evaluateGate(job("feature", bodies), EDITOR);
+  assert.equal(byDirector.blockers.length, 1);
+  assert.match(byDirector.blockers[0]!, /\[medium\].*descartado por el director/);
+  const created: EventBody = { type: "job.created", data: { request: "r", workflow: "feature", source: "manual", base: "b", branch: "x", candidate: "c0", dirtyAtStart: [], policyVersion: "1", brainSnapshot: "s", maxRepairs: 2, requireSpecApproval: false } };
+  const events = [created, ...bodies].map((b, i) => ({ seq: i + 1, id: `e${i}`, at: "2026-10-28T00:00:00Z", actor: b.type === "finding.resolved" ? "humano:t" : b.type === "review.recorded" ? "fábrica" : "director", ...b }) as FactoryEvent);
+  const byHuman = evaluateGate(reduce("j", events), EDITOR);
+  assert.equal(byHuman.blockers.length, 0);
+  assert.equal(byHuman.next, "PREPARING_PR");
+});
+
+test("roles opcionales: director de diseño, breaker y rendimiento registran ejecuciones pero no son carriles", () => {
+  assert.ok(ROLE_AGENTS.direction!.includes("jav-design-director"));
+  assert.ok(ROLE_AGENTS.adversarial!.includes("jav-design-breaker"));
+  assert.ok(ROLE_AGENTS.builder!.includes("jav-performance-engineer"));
+  for (const agent of Object.values(LANE_AGENTS)) assert.ok(!["jav-design-breaker", "jav-design-director"].includes(agent));
+});
+
+test("suprimir un medio sin persona no lo quita del gate", () => {
   const evidence = ["typecheck", "test", "build", "ui-shots"].map((n) => pass(n));
   const suppressed: EventBody = { type: "finding.resolved", data: { fingerprint: "code-review-0", status: "false-positive", rationale: "x" } };
   const d = evaluateGate(job("feature", [...TO_CONSOLIDATING, ...evidence, review("code-review", { verdict: "changes", findings: [{ severity: "medium", title: "y" }] }), review("design", { verdict: "approved" }), suppressed], { requireHumanApproval: true }), EDITOR);
-  assert.equal(d.next, "AWAITING_DELIVERY_APPROVAL");
+  assert.equal(d.next, "FIXING");
 });
 
 test("entrega: aprobar y entregar exige el mismo candidato que pasó el gate", () => {

@@ -1,23 +1,29 @@
 ---
 name: jav-factory
-description: Fábrica de diseño interna para construir y pulir la propia app Jav Design con un equipo de subagentes — spec writer, UX, UI, motion, crítico de diseño, revisor de código, seguridad y QA — trabajando en paralelo con gates de calidad y ciclo de correcciones. Úsalo cuando el usuario pida construir, rediseñar, pulir o auditar la interfaz/experiencia de Jav Design ("usa la fábrica", "/jav-factory …").
-argument-hint: "<pedido> | review | audit <área>"
+description: Fábrica de diseño interna para construir y pulir la propia app Jav Design con un equipo de subagentes — spec writer, dirección, UX, UI, motion, rendimiento, crítico de diseño, revisor de código, seguridad y breaker — trabajando en paralelo con gates de calidad y ciclo de correcciones. Úsalo cuando el usuario pida construir, rediseñar, pulir o auditar la interfaz/experiencia de Jav Design ("usa la fábrica", "/jav-factory …").
+argument-hint: "<pedido> [--rapido] | review | audit <área> | improve [n] [área]"
 ---
 
 # Fábrica de diseño de Jav Design
 
 Tú (la sesión principal) eres el **director**: no implementas, coordinas. El equipo vive en `.claude/agents/`:
 
-| Agente | Rol | Edita |
-|---|---|---|
-| `jav-spec-writer` (opus) | Spec con tareas paralelas y propiedad de archivos | solo docs/specs |
-| `jav-ux-designer` (sonnet) | Flujos, estados, copy, accesibilidad | sí |
-| `jav-ui-engineer` (opus) | Implementación visual, componentes, tokens | sí |
-| `jav-motion-designer` (sonnet) | Animaciones y micro-interacciones | sí |
-| `jav-design-critic` (sonnet) | Crítica con capturas reales + veredicto | no |
-| `jav-code-reviewer` (sonnet) | Bugs, convenciones, pruebas + veredicto | no |
-| `jav-security-reviewer` (sonnet) | Modelo de amenazas + veredicto | no |
-| `jav-qa` (haiku) | typecheck, tests, build, capturas | no |
+| Agente | Rol en `run-start` | Qué hace | Edita |
+|---|---|---|---|
+| `jav-spec-writer` (opus) | `spec-writer` | Spec con tareas paralelas y propiedad de archivos | solo docs/specs |
+| `jav-design-director` | `direction` (opcional) | Decisiones visuales y criterios antes de un cambio amplio del shell | no |
+| `jav-reference-analyst` | `direction` (opcional) | Medir otra app como referencia | no |
+| `jav-ux-designer` (sonnet) | `builder` | Flujos, estados, copy, accesibilidad | sí |
+| `jav-ui-engineer` (opus) | `builder` | Implementación visual, componentes, tokens y primitivas | sí |
+| `jav-motion-designer` (sonnet) | `builder` | Animaciones y micro-interacciones | sí |
+| `jav-performance-engineer` | `builder` | Rendimiento medido (bundle, render, gestos) | sí |
+| `jav-design-critic` (sonnet) | carril `design` | Crítica con capturas reales, accesibilidad y ruido visual + veredicto | no |
+| `jav-code-reviewer` (sonnet) | carril `code-review` | Bugs, convenciones, pruebas + veredicto | no |
+| `jav-security-reviewer` (sonnet) | carril `security` | Modelo de amenazas + veredicto | no |
+| `jav-design-breaker` | `adversarial` (opcional) | Intenta romper flujos críticos; recibo y retest. No cuenta para el gate | no |
+| `jav-qa` (haiku) | `qa` (opcional) | Informe legible de verificación fuera de la fábrica | no |
+
+Formato común de todos los revisores: `[alta|media|baja] archivo:línea — problema — escenario — arreglo` (seguridad añade `crítica`) y última línea `VEREDICTO: APROBADO|CAMBIOS`. Lanzados por `review-run` no tienen shell: trabajan con el diff, los recibos y las capturas que les pasa la fábrica.
 
 Herramienta compartida de "ojos": `npx tsx scripts/ui-shots.ts [--states …]` (servidor y documentos aislados).
 
@@ -39,14 +45,14 @@ Cada ciclo es un **trabajo** de `scripts/factory.ts` (guía: `docs/jav-factory/R
 | Cambio pequeño | `$F advance <id> IMPLEMENTING` directamente desde TRIAGING |
 | Builders | `$F run-start <id> builder <agente>` antes de lanzarlo · `$F run-finish <id> <runId> succeeded\|failed` al volver |
 | Verificar | `$F advance <id> VERIFYING` → `$F check <id>` (recibos reales; pasa solo a REVIEWING o FIXING) |
-| Gates | **`$F review-run <id>`**: la fábrica lanza a los revisores de todos los carriles en paralelo, en solo lectura (todos con Claude `--restricted`; Codex solo con `--provider carril=codex --allow-codex-home-read`, porque puede leer `~`), registra su informe y su coste, y pasa a CONSOLIDATING. Solo si un proveedor no está disponible: `$F run-start <id> <carril> <agente>`, lanza tú al subagente con el candidato en el prompt y guarda su informe tal cual en `.factory/inbox/<id>-<carril>.md` y regístralo con `$F review <id> <carril> --candidate <c> --file …` (la entrega pedirá persona) |
+| Gates | **`$F review-run <id>`**: la fábrica lanza a los revisores de todos los carriles en paralelo, en solo lectura (todos con Claude `--restricted`; Codex solo con `--provider carril=codex --allow-codex-home-read`, porque puede leer `~`), registra su informe y su coste, y pasa a CONSOLIDATING. Solo si un proveedor no está disponible: `$F run-start <id> <carril> <agente>`, lanza tú al subagente con el candidato en el prompt y guarda su informe tal cual en `.factory/inbox/<id>-<carril>.md` y regístralo con `$F review <id> <carril> --candidate <c> --file …`. Un informe registrado así por ti **no cuenta sin firma**: la entrega queda en AWAITING_DELIVERY_APPROVAL aunque no se pidiera `--aprobar` |
 | Decidir | `$F gate <id>` → FIXING (corrige y vuelve a `advance … VERIFYING`), BLOCKED, AWAITING_DELIVERY_APPROVAL o PREPARING_PR. Si dice que falta evidencia (el candidato cambió), `advance <id> VERIFYING` o `REVIEWING` |
 | Bloqueado tras 2 rondas | Para y pregunta a la persona: más rondas (`grant <id> <n>`, en su terminal), aceptar riesgos o un trabajo nuevo |
-| Descartar un hallazgo | `$F resolve <id> <huella> false-positive\|accepted-risk --reason "…"` (si es medio o mayor, la entrega pedirá persona) |
+| Descartar un hallazgo | `$F resolve <id> <huella> false-positive\|accepted-risk --reason "…"`: tú solo descartas bajos. Uno medio o mayor sigue bloqueando hasta que una persona lo confirme con `resolve` desde su terminal o una revisión nueva ya no lo reporte |
 | Entregar | `$F deliver <id>` → parche + borrador de PR; commit solo si la persona lo pidió; luego `$F advance <id> COMPLETED` |
 | Informe | `$F status <id>`, `$F verify <id>` (integridad del registro) y `$F report <id>` (Markdown en `.factory/runs/`) |
 
-`jav-qa` ya no es la fuente de verdad de las pruebas: lo son los recibos de `check`.
+`jav-qa` ya no es la fuente de verdad de las pruebas: lo son los recibos de `check`. Los roles opcionales (`direction`, `adversarial`, `qa`) se registran con `run-start`/`run-finish` para el informe; nunca sustituyen a un carril.
 
 ## Ciclo completo
 **0 · Intake.** Si el pedido es ambiguo en algo que cambia el resultado, haz ≤ 3 preguntas. Si no, sigue. Comprueba `git status`: si hay cambios sin commit ajenos al pedido, avisa antes de empezar.
@@ -61,7 +67,7 @@ Cada ciclo es un **trabajo** de `scripts/factory.ts` (guía: `docs/jav-factory/R
 - `jav-security-reviewer` si el diff toca `src/server`, `src/core/export*`, `scripts/`, red, procesos o disco.
 Cada uno devuelve hallazgos con severidad y `VEREDICTO`.
 
-**4 · Correcciones (máx. 2 rondas, las cuenta `gate`).** Junta los bloqueos que lista `gate` (ya deduplicados), asígnalos al rol dueño del archivo y lanza los builders necesarios en paralelo con la lista exacta. Luego `advance <id> VERIFYING` + `check`: el candidato cambió, así que todos los carriles obligatorios vuelven a revisar. Tras 2 rondas, lo que quede pasa al informe como pendiente (no sigas en bucle). Si discrepas de un hallazgo, descártalo con `resolve` y una razón (queda en el informe).
+**4 · Correcciones (máx. 2 rondas, las cuenta `gate`).** Junta los bloqueos que lista `gate` (ya deduplicados), asígnalos al rol dueño del archivo y lanza los builders necesarios en paralelo con la lista exacta. Luego `advance <id> VERIFYING` + `check`: el candidato cambió, así que todos los carriles obligatorios vuelven a revisar. Tras 2 rondas, lo que quede pasa al informe como pendiente (no sigas en bucle). Si discrepas de un hallazgo bajo, descártalo con `resolve` y una razón (queda en el informe); si es medio o alto, pide a la persona que lo descarte desde su terminal o corrígelo.
 
 **5 · QA.** Los recibos de `check` (en VERIFYING, antes de los gates) son la QA. `jav-qa` solo si quieres un informe legible; nunca sustituye a `check`.
 
@@ -88,5 +94,5 @@ La política lo guarda en el trabajo y cambia sus reglas:
 - Paraleliza solo tareas con archivos disjuntos; nunca dos builders sobre el mismo archivo a la vez.
 - No dupliques trabajo: si delegaste algo, no lo hagas tú también.
 - Revisa lo que devuelven los agentes (lee los diffs) antes de darlo por bueno; sus informes pueden equivocarse.
-- Escala con criterio: un cambio de un archivo no necesita spec ni 8 agentes (usa directamente el builder + crítico + QA). Dilo cuando simplifiques.
+- Escala con criterio: un cambio de un archivo no necesita spec ni el equipo entero (usa directamente el builder + los carriles que pida `lanes`). Dilo cuando simplifiques.
 - Los subagentes no ven esta conversación: cada prompt lleva todo el contexto que necesitan.

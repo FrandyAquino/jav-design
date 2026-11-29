@@ -8,20 +8,20 @@ Los perfiles en `.claude/agents/` son especialistas de **desarrollo del editor**
 |---|---|---|---|
 | Dirección visual | `jav-design-director` | `jav-design-direction` | Decisiones y aceptación por superficie |
 | Referencia de escritorio | `jav-reference-analyst` | `jav-reference-analysis` | Medidas, observaciones y límites |
-| Tokens y componentes | `jav-design-system-architect` | `jav-design-system` | Contratos, aliases y migración |
+| Tokens y componentes | `jav-ui-engineer` | `jav-design-system` | Contratos, aliases y migración |
 | Shell y controles de escritorio | `jav-ui-engineer` | `jav-app-ui` | Implementación y verificación |
 | Movimiento | `jav-motion-designer` | `jav-motion` | Patrones, tokens y evidencia temporal |
 | Flujos e interacción | `jav-ux-designer` | `jav-app-ux` | Estados, teclado y recuperación |
-| Accesibilidad | `jav-accessibility-reviewer` | `jav-accessibility` | Barreras reproducibles y correcciones |
+| Accesibilidad | `jav-design-breaker` / `jav-design-critic` | `jav-accessibility` | Barreras reproducibles y correcciones |
 | Regresión visual | `jav-qa` | `jav-visual-regression` | Matriz y artefactos comparables |
-| Ruido y estética genérica | `jav-anti-slop-auditor` | `jav-anti-slop` | Hallazgos visuales accionables |
+| Ruido y estética genérica | `jav-design-critic` | `jav-critique-app` | Hallazgos visuales accionables |
 | Rendimiento visual | `jav-performance-engineer` | `jav-ui-performance` | Perfil, cambio mínimo y comparación |
 | Revisión final independiente | `jav-design-critic` | `jav-critique-app` | Hallazgos y veredicto acotado |
 | Ruptura adversarial de flujos | `jav-design-breaker` | `jav-design-breaker` | Casos reproducibles, bloqueos, matriz y recibo de retest |
 
 Las skills están en `.claude/skills/<nombre>/SKILL.md`. Un host que admita estos agentes puede invocarlos por nombre. En Codex u otro host se leen los archivos de agente y skills como instrucciones del encargo, respetando la política de orquestación del host. Los perfiles nuevos usan `model: inherit`: no fuerzan un proveedor. Los perfiles históricos conservan sus metadatos; la elección efectiva de modelo depende del host y de la autorización vigente.
 
-Los carriles y roles de la fábrica siguen cerrados en `scripts/factory/policy.ts`: los perfiles nuevos son descubribles, pero **no se registran automáticamente como nuevos carriles**. Los recibos formales siguen usando `jav-ui-engineer`, `jav-ux-designer`, `jav-motion-designer`, `jav-qa` y `jav-design-critic` según el rol permitido. No alterar esa política para hacer pasar una revisión.
+Los carriles y roles de la fábrica siguen cerrados en `scripts/factory/policy.ts`: los roles opcionales `direction` y `adversarial` y el `builder` de rendimiento están registrados, pero **no son carriles del gate**. Los recibos formales siguen usando `jav-ui-engineer`, `jav-ux-designer`, `jav-motion-designer`, `jav-qa` y `jav-design-critic` según el rol permitido. No alterar esa política para hacer pasar una revisión.
 
 Ejemplos de encargos:
 

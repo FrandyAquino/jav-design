@@ -37,7 +37,9 @@ import { findSecret, parseReview, redact, stripControl } from "./factory/finding
 import { fileSha, verifyJob } from "./factory/integrity.ts";
 import {
   FACTORY_ACTOR,
+  gateReviewsFor,
   HUMAN_PREFIX,
+  isHuman,
   isReadOnly,
   latestArtifact,
   receiptsFor,
@@ -74,6 +76,7 @@ import { resolveProvider, resolveTool, REVIEW_TIMEOUT_MS, runReviewer } from "./
 import { issueIntake, parseIssueRef, REPO_RE, sentryIntake } from "./factory/intake.ts";
 import { append, jobDir, jobsDir, listJobs, loadJob, newJobId, readEvents, tryLoadJob, withDirLock } from "./factory/store.ts";
 import { childEnv } from "./factory/checks.ts";
+import { isHumanTerminal, psLister } from "./factory/terminal.ts";
 import { agentInfo, branch, brainSnapshot, candidate, dirtyFiles, head, isSecretPath, live, patch } from "./factory/workspace.ts";
 
 // JAV_FACTORY_ROOT solo lo usan las pruebas (un repo temporal); por defecto, este repositorio.
@@ -110,10 +113,12 @@ const flag = (name: string): string | undefined => {
   return typeof v === "string" ? stripControl(v) : undefined;
 };
 
-/** Terminal de una persona: con TTY y fuera de las shells de agentes (Claude Code, Codex). */
+/**
+ * Terminal de una persona: TTY, sin variables de agente y sin Claude Code/Codex entre los procesos padre
+ * (`factory/terminal.ts`). Barrera de uso, no autenticación.
+ */
 function humanTerminal(): boolean {
-  const agentEnv = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_THREAD_ID"];
-  return Boolean(process.stdin.isTTY && process.stdout.isTTY) && !agentEnv.some((k) => process.env[k]);
+  return isHumanTerminal({ stdinTTY: Boolean(process.stdin.isTTY), stdoutTTY: Boolean(process.stdout.isTTY), env: process.env, pid: process.pid, list: psLister });
 }
 /** Ruta de archivo de entrada dentro del repo (sin enlaces simbólicos que salgan de él). */
 function insideRoot(path: string): string {
@@ -329,7 +334,9 @@ function recordReview(
   if (snap.state !== "REVIEWING") throw new Refused(`El trabajo ya no está en REVIEWING (${snap.state}): no se registra la revisión.`);
   const l = liveOf(snap);
   if (run.candidate !== l.candidate) throw new Refused(`El árbol cambió durante la revisión (${run.candidate} → ${l.candidate}): repítela.`);
-  if (reviewsFor(snap, l.candidate).has(lane)) throw new Refused(`${lane} ya tiene revisión sobre ${l.candidate}: es inmutable. Si cambias el código, el candidato cambia y toca revisar de nuevo.`);
+  // Inmutable la que cuenta; la que trajo el director (no cuenta) la puede sustituir `review-run` o una persona.
+  const counts = meta.launchedBy === "factory" || isHuman(meta.actor);
+  if (gateReviewsFor(snap, l.candidate).has(lane) || (!counts && reviewsFor(snap, l.candidate).has(lane))) throw new Refused(`${lane} ya tiene revisión sobre ${l.candidate}: es inmutable. Si cambias el código, el candidato cambia y toca revisar de nuevo.`);
   if (!raw.trim()) throw new Refused("El informe del revisor está vacío.");
   const text = redact(raw);
   const { verdict, findings } = parseReview(lane, text);
@@ -357,7 +364,7 @@ function closeReviewing(snapId: string) {
   const now = loadJob(ROOT, snapId);
   if (now.state !== "REVIEWING") return;
   const l = liveOf(now);
-  const reviews = reviewsFor(now, l.candidate);
+  const reviews = gateReviewsFor(now, l.candidate);
   const pending = planLanes(now, l.files, l.diffLines).lanes.filter((x) => !reviews.has(x.lane));
   if (!pending.length) {
     transition(now, "CONSOLIDATING", "todos los carriles revisaron el mismo candidato", FACTORY);
@@ -372,14 +379,17 @@ function review(snap: JobSnapshot) {
   const claimed = flag("candidate");
   if (!claimed) throw new Refused(`Falta --candidate (el candidato que se dio al revisor). Actual: ${l.candidate}.`);
   if (claimed !== l.candidate) throw new Refused(`El árbol cambió desde que se lanzó la revisión (${claimed} → ${l.candidate}): repite la revisión.`);
-  if (reviewsFor(snap, l.candidate).has(lane)) throw new Refused(`${lane} ya tiene revisión sobre ${l.candidate}: es inmutable. Si cambias el código, el candidato cambia y toca revisar de nuevo.`);
+  // Registrado por una persona desde su terminal cuenta como suyo; por el director queda como nota y el carril
+  // sigue pendiente hasta que lo lance `review-run` (sin pedir firma).
+  const actor = humanTerminal() ? humanActor() : DIRECTOR;
+  if (gateReviewsFor(snap, l.candidate).has(lane) || (!isHuman(actor) && reviewsFor(snap, l.candidate).has(lane))) throw new Refused(`${lane} ya tiene revisión sobre ${l.candidate}: es inmutable. Si cambias el código, el candidato cambia y toca revisar de nuevo.`);
   // La revisión responde a una ejecución del revisor abierta sobre este mismo candidato.
   const run = snap.runs.find((r) => r.role === lane && r.agent === agent && r.candidate === l.candidate && !r.finished);
   if (!run) throw new Refused(`Antes de lanzar al revisor: run-start ${snap.id} ${lane} ${agent} (ata la ejecución al candidato ${l.candidate}).`);
   const file = flag("file");
   const raw = file ? readFileSync(insideRoot(file), "utf8") : readFileSync(0, "utf8");
-  const r = recordReview(snap.id, lane, agent, run, raw, { actor: DIRECTOR, provider: flag("provider") ?? "claude", model: flag("model") ?? info.model, launchedBy: "director" });
-  console.log(`${lane}: ${r.verdict} · ${r.findings} hallazgos`);
+  const r = recordReview(snap.id, lane, agent, run, raw, { actor, provider: flag("provider") ?? "claude", model: flag("model") ?? info.model, launchedBy: "director" });
+  console.log(`${lane}: ${r.verdict} · ${r.findings} hallazgos${isHuman(actor) ? "" : " (registrada por el director: no cuenta para el gate; lanza `review-run`)"}`);
   closeReviewing(snap.id);
 }
 
@@ -403,7 +413,7 @@ async function reviewRun(snap: JobSnapshot) {
   if (snap.state !== "REVIEWING") throw new Refused(`Las revisiones se lanzan en REVIEWING; el trabajo está en ${snap.state}.`);
   const l = liveOf(snap);
   const plan = planLanes(snap, l.files, l.diffLines);
-  const done = reviewsFor(snap, l.candidate);
+  const done = gateReviewsFor(snap, l.candidate);
   // Cada revisión cuesta: sin repetidos, sin carriles ya revisados sobre este candidato ni fuera del plan.
   const asked = [...new Set(positional.slice(1))];
   for (const lane of asked) {
@@ -941,7 +951,7 @@ async function main() {
       if (!snap.reviews.some((r) => r.findings.some((f) => f.fingerprint === print))) throw new Refused(`No hay ningún hallazgo con huella ${print}.`);
       const actor = humanTerminal() ? humanActor() : DIRECTOR;
       append(ROOT, snap.id, actor, { type: "finding.resolved", data: { fingerprint: print!, status, rationale: reason } });
-      console.log(`${print}: ${status} por ${actor}${actor === DIRECTOR ? " (si es alta o crítica, la entrega pedirá aprobación humana)" : ""}.`);
+      console.log(`${print}: ${status} por ${actor}${actor === DIRECTOR ? " (si es media o mayor, sigue bloqueando hasta que una persona lo confirme desde su terminal o una revisión nueva ya no lo reporte)" : ""}.`);
       return;
     }
     case "trust": {

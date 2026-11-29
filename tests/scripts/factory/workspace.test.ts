@@ -80,6 +80,24 @@ test("la huella de reglas de HEAD no incluye cambios sin confirmar en AGENTS.md"
   assert.notEqual(brainSnapshot(dir, "HEAD"), brainSnapshot(dir));
 });
 
+test("package.json, los ayudantes de pruebas y las pruebas de la fábrica forman parte de las reglas", async () => {
+  const { brainSnapshot } = await import("../../../scripts/factory/workspace.ts");
+  const { dir } = repo();
+  const base = brainSnapshot(dir);
+  for (const [file, content] of [["package.json", '{"scripts":{"test":"true"}}\n'], ["tests/helpers/freeze.ts", "export {};\n"], ["tests/scripts/factory/policy.test.ts", "export {};\n"]] as const) {
+    const before = brainSnapshot(dir);
+    mkdirSync(join(dir, file, ".."), { recursive: true });
+    writeFileSync(join(dir, file), content);
+    assert.notEqual(brainSnapshot(dir), before, file);
+  }
+  // Una prueba cualquiera del producto no cambia las reglas.
+  const rules = brainSnapshot(dir);
+  mkdirSync(join(dir, "tests", "core"), { recursive: true });
+  writeFileSync(join(dir, "tests", "core", "x.test.ts"), "export {};\n");
+  assert.equal(brainSnapshot(dir), rules);
+  assert.notEqual(rules, base);
+});
+
 test("las comprobaciones y los revisores no heredan credenciales del entorno", async () => {
   const { childEnv } = await import("../../../scripts/factory/checks.ts");
   const { reviewerEnv } = await import("../../../scripts/factory/reviewers.ts");
