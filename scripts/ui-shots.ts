@@ -1,3 +1,4 @@
+import { BUILTIN_SKILLS } from "../src/core/agents/skills.ts";
 import { clickHeaderAction } from "./shots/headerActions.ts";
 import { statesSprint15 } from './shots/sprint15.ts';
 import { statesSprint16 } from "./shots/sprint16.ts";
@@ -11655,7 +11656,7 @@ function states022(): Record<string, ShotState> {
     },
     // — Skills `/` (D4) —
     "agent-slash": {
-      about: "«/» al principio: lista «Skills» con «De Jav» (6) y «Tuyas» (2 válidas + las de error deshabilitadas con su motivo: > 32 KB y nombre de una de Jav)",
+      about: "«/» al principio: lista «Skills» con «De Jav» (todas las BUILTIN_SKILLS) y «Tuyas» (2 válidas + las de error deshabilitadas con su motivo: > 32 KB y nombre de una de Jav)",
       run: async (p) => {
         await p.key("Escape", "Escape", 27);
         await openSlash(p, "/");
@@ -11663,7 +11664,7 @@ function states022(): Record<string, ShotState> {
         expect("agent-slash", s.open, "la lista de skills no se abrió con «/»");
         const jav = s.groups.find((g) => g.title === "De Jav");
         const mine = s.groups.find((g) => g.title === "Tuyas");
-        expect("agent-slash", jav?.options.length === 6, `«De Jav» debería tener 6: ${JSON.stringify(jav?.options.map((o) => o.name))}`);
+        expect("agent-slash", jav?.options.length === BUILTIN_SKILLS.length, `«De Jav» debería tener ${BUILTIN_SKILLS.length}: ${JSON.stringify(jav?.options.map((o) => o.name))}`);
         expect("agent-slash", mine?.options.filter((o) => !o.disabled).length === 2, `«Tuyas» debería tener 2 válidas: ${JSON.stringify(mine?.options)}`);
         const big = mine?.options.find((o) => o.disabled && o.name === "/pesada");
         expect("agent-slash", !!big && big.text.includes("demasiado grande (máx. 32 KB)"), `falta la skill de más de 32 KB deshabilitada con su motivo: ${JSON.stringify(mine?.options)}`);
