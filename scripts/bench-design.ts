@@ -1,10 +1,10 @@
 /**
- * Benchmark de calidad de diseño con modelos REALES: 6 encargos fijos, cada uno en su frame vacío sembrado, con el
+ * Benchmark de calidad de diseño con modelos REALES: encargos fijos de creación y edición, con semillas reproducibles, con el
  * Diseñador (Claude Sonnet, 1 USD por turno) y crítica automática (Crítico de la otra familia por defecto). Puntúa
  * auditoría final, notas del Crítico, veredicto, rondas, coste, duración y hábitos de herramientas; guarda PNG + JSON.
  * Gasta dinero: sin `--live` solo describe el plan. Comparar dos ejecuciones no gasta nada.
  *
- *   npx tsx scripts/bench-design.ts [--live] [--critic other|same] [--rounds 1] [--set core|extended|all] [--only pricing,login]
+ *   npx tsx scripts/bench-design.ts [--live] [--critic other|same] [--rounds 1] [--set core|extended|contextual|all] [--repeat 1] [--only pricing,login]
  *     [--model claude-opus-5-5] [--effort high] [--budget 1]
  *                                   [--server-root ../otra-rama] [--concurrency 2]
  *                                   [--max-usd 10] [--timeout-min 20] [--port 4996] [--dist dist] [--out dir]
@@ -18,8 +18,11 @@ import type { ChatItem, ChatThread } from "../src/core/agents/chat.ts";
 import { CRITERIA, lowScores } from "../src/core/agents/critique.ts";
 import { auditDesign } from "../src/core/agents/designAudit.ts";
 import { threadCost } from "../src/core/agents/usage.ts";
-import { blankDocument } from "../src/core/library/starter.ts";
-import type { JavDocument, JavNode } from "../src/core/model/types.ts";
+import { DESIGN_CRITERIA_VERSION } from "../src/core/agents/contextualDesign.ts";
+import { auditEvidence } from "../src/core/agents/designEvidence.ts";
+import { CAPABILITIES } from "../src/core/agents/settings.ts";
+import { aggregateSamples, benchmarkMetadata, checkEditContract, comparableConfig, seedDocument } from "./benchmark/designReport.ts";
+import type { JavDocument } from "../src/core/model/types.ts";
 import { chainOf, countTool, liveInitScript, providersReady, rawCriticTexts, resolvedOf, sendAgent, toolsOf, waitThread } from "./benchmark/criticHarness.ts";
 import { ROOT, sleep, startSession, type Session } from "./benchmark/harness.ts";
 import { assertSafePorts } from "./safePorts.ts";
@@ -30,18 +33,22 @@ const opt = (name: string) => {
   return i < 0 ? undefined : argv[i + 1];
 };
 
-import { ALL_BRIEFS, BRIEFS, EXTENDED_BRIEFS, scope, type Brief } from "./benchmark/briefs.ts";
+import { ALL_BRIEFS, BRIEFS, EXTENDED_BRIEFS, CONTEXTUAL_BRIEFS, scope, type Brief } from "./benchmark/briefs.ts";
 
 /* ───────── resultado ───────── */
 
 interface BriefResult {
   id: string;
   title: string;
+  repetition?: number;
+  configurationValid?: boolean;
+  models?: { designerSelected: string; lastObserved: string | null; lastObservedRole: string | null };
+  editContract?: ReturnType<typeof checkEditContract>;
   status: "ok" | "error" | "aborted";
   error?: string;
   threadId?: string;
   criticProvider: string;
-  audit: { errors: number; warnings: number; byKind: Record<string, number> } | { error: string };
+  audit: { errors: number; warnings: number; byKind: Record<string, number>; evidence: ReturnType<typeof auditEvidence> } | { error: string };
   rounds: number;
   /** Veredicto final del servidor: aprobado en alguna ronda. */
   approved: boolean;
@@ -49,7 +56,8 @@ interface BriefResult {
   findings: { alta: number; media: number; baja: number };
   structured: boolean;
   resolved?: unknown[];
-  costUsd: number;
+  costUsd: number | null;
+  costCoverage?: "reported-only";
   tokens: { input: number; cached: number; output: number; critic?: { input: number; cached: number; output: number } };
   durationMs: { total: number; designer: number; critic: number; fix: number };
   habits: { firstTools: string[]; batches: number; screenshots: number; audits: number; getNodes: number; guidelines: number; textFit: number; criticTools: string[] };
@@ -61,7 +69,7 @@ const avg = (s: Record<string, number> | undefined) => (s ? Math.round((CRITERIA
 function auditOf(doc: JavDocument, ids: string[]): BriefResult["audit"] {
   try {
     const a = auditDesign(doc, { ids });
-    return { errors: a.summary.errors, warnings: a.summary.warnings, byKind: a.summary.byKind as Record<string, number> };
+    return { errors: a.summary.errors, warnings: a.summary.warnings, byKind: a.summary.byKind as Record<string, number>, evidence: auditEvidence(a) };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
@@ -84,7 +92,7 @@ function habitsOf(designer: ChatItem[], all: ChatItem[]): BriefResult["habits"] 
 /* ───────── tabla y comparación ───────── */
 
 const pad = (v: unknown, n: number) => String(v ?? "—").padEnd(n).slice(0, n);
-const money = (n: number) => `$${n.toFixed(2)}`;
+const money = (n: number | null) => n === null ? "sin USD" : `$${n.toFixed(2)}`;
 
 function table(rows: BriefResult[]): string {
   const head = `${pad("encargo", 10)} ${pad("estado", 8)} ${pad("crítico", 7)} ${pad("err", 4)} ${pad("warn", 5)} ${pad("nota1", 6)} ${pad("notaN", 6)} ${pad("veredicto", 10)} ${pad("rondas", 6)} ${pad("coste", 7)} ${pad("min", 5)} ${pad("lotes", 5)} ${pad("capt", 5)} ${pad("audit", 5)}`;
@@ -98,8 +106,8 @@ function table(rows: BriefResult[]): string {
 }
 
 function totals(rows: BriefResult[]) {
-  const num = (f: (r: BriefResult) => number | undefined) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
-  const mean = (f: (r: BriefResult) => number | undefined) => {
+  const num = (f: (r: BriefResult) => number | null | undefined) => rows.reduce((a, r) => a + (f(r) ?? 0), 0);
+  const mean = (f: (r: BriefResult) => number | null | undefined) => {
     const v = rows.map(f).filter((x): x is number => typeof x === "number");
     return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : undefined;
   };
@@ -112,37 +120,49 @@ function totals(rows: BriefResult[]) {
     approved: rows.filter((r) => r.approved).length,
     rounds: num((r) => r.rounds),
     costUsd: Math.round(num((r) => r.costUsd) * 100) / 100,
+    costCoverage: "reported-only",
+    missingCost: rows.filter((r) => r.costUsd === null).length,
     ms: num((r) => r.durationMs.total),
   };
 }
 
+function aggregates(rows: BriefResult[]) {
+  return [...new Set(rows.map((r) => r.id))].map((id) => {
+    const samples = rows.filter((r) => r.id === id);
+    return {
+      id, samples: samples.length, successful: samples.filter((r) => r.status === "ok").length,
+      objectiveDefects: aggregateSamples(samples.map((r) => r.status !== "ok" || "error" in r.audit ? undefined : r.audit.evidence?.objective)),
+      contextualSignals: aggregateSamples(samples.map((r) => r.status !== "ok" || "error" in r.audit ? undefined : r.audit.evidence?.contextual)),
+      editViolations: aggregateSamples(samples.map((r) => r.status === "ok" && r.editContract ? r.editContract.violations.length + r.editContract.unmet.length : undefined)),
+      subjectiveScore: aggregateSamples(samples.map((r) => r.status === "ok" ? r.scores.lastAvg : undefined)),
+      reportedUsd: aggregateSamples(samples.map((r) => r.costUsd)),
+    };
+  });
+}
+
 async function compare(oldPath: string, newPath: string) {
-  const load = async (p: string) => JSON.parse(await readFile(p, "utf8")) as { results: BriefResult[]; config?: unknown };
-  const [a, b] = [await load(oldPath), await load(newPath)];
-  const delta = (x: number | undefined, y: number | undefined, lowerBetter = false) => {
-    if (x === undefined || y === undefined) return "—";
-    const d = Math.round((y - x) * 100) / 100;
-    const mark = d === 0 ? "=" : (d < 0) === lowerBetter ? "+" : "-";
-    return `${x}→${y} (${d > 0 ? "+" : ""}${d}${mark === "=" ? "" : mark === "+" ? " mejor" : " peor"})`;
-  };
-  const auditN = (r: BriefResult | undefined, k: "errors" | "warnings") => (!r || "error" in r.audit ? undefined : r.audit[k]);
-  console.log(`antes: ${oldPath}\ndespués: ${newPath}\n`);
-  for (const id of [...new Set([...a.results, ...b.results].map((r) => r.id))]) {
-    const x = a.results.find((r) => r.id === id), y = b.results.find((r) => r.id === id);
-    console.log(`${pad(id, 10)} errores ${delta(auditN(x, "errors"), auditN(y, "errors"), true)} · avisos ${delta(auditN(x, "warnings"), auditN(y, "warnings"), true)} · nota final ${delta(x?.scores.lastAvg, y?.scores.lastAvg)} · aprobado ${x?.approved ?? "—"}→${y?.approved ?? "—"} · coste ${delta(x?.costUsd, y?.costUsd, true)}`);
+  type Saved = { results: BriefResult[]; metadata?: Awaited<ReturnType<typeof benchmarkMetadata>> };
+  const load = async (p: string) => JSON.parse(await readFile(p, "utf8")) as Saved;
+  const [a, b] = await Promise.all([load(oldPath), load(newPath)]);
+  if (a.metadata?.schemaVersion !== 2 || b.metadata?.schemaVersion !== 2) throw new Error("Comparación no reproducible: faltan metadatos v2; vuelve a ejecutar ambos conjuntos.");
+  if (a.metadata.casesHash !== b.metadata.casesHash || a.metadata.seedHash !== b.metadata.seedHash || !comparableConfig(a.metadata.settings, b.metadata.settings)) {
+    throw new Error("Ejecuciones no comparables: cambiaron encargos, semillas o configuración de modelos/rondas/concurrencia.");
   }
-  const [ta, tb] = [totals(a.results), totals(b.results)];
-  console.log(`\nTOTAL errores ${delta(ta.errors, tb.errors, true)} · avisos ${delta(ta.warnings, tb.warnings, true)} · nota final ${delta(ta.lastAvg, tb.lastAvg)} · aprobados ${delta(ta.approved, tb.approved)} · coste ${delta(ta.costUsd, tb.costUsd, true)}`);
+  if (!comparableConfig(a.metadata.evaluatorSources, b.metadata.evaluatorSources)) throw new Error("Cambió el evaluador estático: vuelve a auditar ambos documentos con la misma versión antes de compararlos.");
+  console.log(`antes: ${oldPath}\ndespués: ${newPath}\n`);
+  console.log("Defectos estáticos y cumplimiento de edición separados de heurísticas y notas subjetivas. Menos avisos no certifica mejor diseño.");
+  console.log("Las notas del Crítico son muestras; un modelo observado desconocido impide atribuir causalidad a un cambio de prompt.");
+  console.log(JSON.stringify({ before: aggregates(a.results), after: aggregates(b.results), sourceChanges: Object.keys(b.metadata.serverSources).filter((key) => a.metadata!.serverSources[key] !== b.metadata!.serverSources[key]) }, null, 2));
 }
 
 /* ───────── ejecución ───────── */
 
-async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => number, outDir: string, onCost: (usd: number) => void): Promise<BriefResult> {
+async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => number, outDir: string, initial: JavDocument, onCost: (usd: number) => void): Promise<BriefResult> {
   const p = s.page;
   const ids = brief.frames.map((f) => f.id);
   const base: BriefResult = {
     id: brief.id, title: brief.title, status: "error", criticProvider: "?", audit: { error: "sin ejecutar" }, rounds: 0, approved: false, scores: {},
-    findings: { alta: 0, media: 0, baja: 0 }, structured: false, costUsd: 0, tokens: { input: 0, cached: 0, output: 0 },
+    findings: { alta: 0, media: 0, baja: 0 }, structured: false, costUsd: null, costCoverage: "reported-only", tokens: { input: 0, cached: 0, output: 0 },
     durationMs: { total: 0, designer: 0, critic: 0, fix: 0 }, habits: habitsOf([], []), screenshots: [],
   };
   const started = Date.now();
@@ -150,7 +170,7 @@ async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => numb
   try {
     const threadId = await sendAgent(p, {
       ref: `bench-${brief.id}`, provider: "claude", model: cfg.model, settings: cfg.settings, role: "designer", review: cfg.rounds, withSelection: false,
-      prompt: `${brief.prompt}\n\n${scope(ids)}`,
+      prompt: `${brief.prompt}\n\n${scope(ids, !!brief.edits)}`,
     });
     base.threadId = threadId;
     console.log(`[${brief.id}] hilo ${threadId}`);
@@ -177,6 +197,12 @@ async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => numb
   const raw = await rawCriticTexts(p, thread.id);
   const chain = chainOf(thread, raw);
   base.criticProvider = thread.criticProvider ?? thread.provider;
+  base.models = { designerSelected: thread.model, lastObserved: thread.usage?.context?.model ?? null, lastObservedRole: thread.usage?.context?.role ?? null };
+  base.configurationValid = thread.model === cfg.model && (cfg.rounds === 0 || base.criticProvider === (cfg.critic === "other" ? "codex" : "claude"));
+  if (!base.configurationValid) {
+    base.status = "error";
+    base.error = "Proveedor o modelo seleccionado distinto del solicitado; muestra no válida para comparar.";
+  }
   base.rounds = chain.rounds.length;
   base.approved = chain.rounds.some((r) => r.approved);
   const judged = chain.rounds.map((r) => r.judgement).filter((j) => j.kind === "structured");
@@ -197,7 +223,7 @@ async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => numb
   base.durationMs.fix = chain.rounds.reduce((a, r) => a + (r.ms.fix || 0), 0);
   base.habits = habitsOf(chain.designer, thread.items);
   const u = thread.usage;
-  base.costUsd = Math.round((threadCost(u) ?? 0) * 1000) / 1000;
+  base.costUsd = threadCost(u);
   base.tokens = { input: u?.inputTokens ?? 0, cached: u?.cachedTokens ?? 0, output: u?.outputTokens ?? 0 };
   const cs = thread.sessions.critic;
   const ct = cs ? u?.bySession?.[cs] : undefined;
@@ -206,6 +232,7 @@ async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => numb
   await sleep(1500); // el DocStore escribe con retardo
   const doc = JSON.parse(await readFile(join(s.docsDir, "bench.jav"), "utf8")) as JavDocument;
   base.audit = auditOf(doc, ids);
+  base.editContract = checkEditContract(initial, doc, brief);
   for (const id of ids) {
     try {
       const shot = (await s.rpc("screenshot", { id, scale: 1 })) as { data?: string };
@@ -244,29 +271,40 @@ async function main() {
   if (critic !== "other" && critic !== "same") throw new Error("--critic debe ser other o same");
   const only = opt("--only")?.split(",").map((x) => x.trim());
   const set = opt("--set") ?? "core";
-  if (!["core", "extended", "all"].includes(set)) throw new Error("--set debe ser core, extended o all");
-  const pool = set === "core" ? BRIEFS : set === "extended" ? EXTENDED_BRIEFS : ALL_BRIEFS;
+  if (!["core", "extended", "contextual", "all"].includes(set)) throw new Error("--set debe ser core, extended, contextual o all");
+  const pool = set === "core" ? BRIEFS : set === "extended" ? EXTENDED_BRIEFS : set === "contextual" ? CONTEXTUAL_BRIEFS : ALL_BRIEFS;
   const briefs = only ? ALL_BRIEFS.filter((b) => only.includes(b.id)) : pool;
   if (!briefs.length) throw new Error(`--only sin encargos conocidos (${ALL_BRIEFS.map((b) => b.id).join(", ")})`);
+  if (only?.some((id) => !ALL_BRIEFS.some((b) => b.id === id))) throw new Error("--only contiene encargos desconocidos");
+  const repeats = Number(opt("--repeat") ?? 1);
+  if (!Number.isInteger(repeats) || repeats < 1 || repeats > 10) throw new Error("--repeat debe ser un entero de 1 a 10");
   const serverRoot = opt("--server-root");
   // Por defecto Sonnet sin esfuerzo (barato y comparable con ejecuciones anteriores); `--model`/`--effort` reproducen la
   // configuración real de la app (Opus + esfuerzo de diseño).
   const model = opt("--model") ?? "claude-sonnet-5-5";
+  if (!CAPABILITIES.claude.models.some((m) => m.id === model)) throw new Error(`Modelo Claude desconocido: ${model}; no se permite fallback`);
   const effort = opt("--effort") ?? null;
+  if (effort && !CAPABILITIES.claude.efforts.some((e) => e.id === effort)) throw new Error(`Esfuerzo desconocido: ${effort}`);
   const budgetUsd = Number(opt("--budget") ?? 1);
   const cfg: Config = {
-    model, rounds: Math.max(0, Math.min(3, Number(opt("--rounds") ?? 1))), critic,
+    model, rounds: Number(opt("--rounds") ?? 1), critic,
     maxUsd: Number(opt("--max-usd") ?? 10), timeoutMs: Number(opt("--timeout-min") ?? 20) * 60_000,
-    concurrency: Math.max(1, Math.min(3, Number(opt("--concurrency") ?? 2))),
+    concurrency: Number(opt("--concurrency") ?? 2),
     settings: { model, effort, plan: false, permissions: { level: "design", export: false, remoteImages: false }, budgetUsd, criticProvider: critic },
   };
+  for (const [name, value] of Object.entries({ budgetUsd, maxUsd: cfg.maxUsd, timeoutMs: cfg.timeoutMs, concurrency: cfg.concurrency, rounds: cfg.rounds })) {
+    if (!Number.isFinite(value) || value < 0 || (name !== "rounds" && value === 0)) throw new Error(`Configuración numérica inválida: ${name}`);
+  }
+  if (!Number.isInteger(cfg.rounds) || cfg.rounds > 3 || !Number.isInteger(cfg.concurrency) || cfg.concurrency > 3) throw new Error("--rounds debe ser 0–3 y --concurrency 1–3, enteros");
+  const metadata = await benchmarkMetadata(resolve(serverRoot ?? ROOT), ROOT, briefs, { ...cfg.settings, rounds: cfg.rounds, concurrency: cfg.concurrency, timeoutMs: cfg.timeoutMs, maxUsd: cfg.maxUsd });
   assertSafePorts({ server: port, cdp: port + 1 });
   if (!live) {
     console.log([
       "bench-design (simulacro: no se lanza nada ni se gasta dinero).",
+      `Criterio ${DESIGN_CRITERIA_VERSION} · ${repeats} repetición(es) con documentos/sesiones nuevos · semilla ${metadata.seedHash}.`,
       `Con --live: servidor aislado en 127.0.0.1:${port} y Chrome por CDP en ${port + 1}, documentos y JAV_PRIVATE_DIR temporales.`,
       `Diseñador claude/${model}${effort ? ` (esfuerzo ${effort})` : ""} (${budgetUsd} USD/turno), ${cfg.rounds} ronda(s) de crítica, Crítico ${critic === "other" ? "de la otra familia (Codex)" : "del mismo proveedor"}.`,
-      `Concurrencia ${cfg.concurrency}, tope total ${money(cfg.maxUsd)} (se paran los hilos al superarlo), ${cfg.timeoutMs / 60_000} min por encargo.`,
+      `Concurrencia ${cfg.concurrency}, tope de USD informados ${money(cfg.maxUsd)} (Codex no informa USD) (se paran los hilos al superarlo), ${cfg.timeoutMs / 60_000} min por encargo.`,
       ...briefs.map((b) => `  · ${b.id}: ${b.title} → ${b.frames.map((f) => `${f.id} ${f.width}×${f.height}`).join(", ")}`),
     ].join("\n"));
     return;
@@ -275,51 +313,63 @@ async function main() {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const outDir = resolve(opt("--out") ?? join(ROOT, ".factory", "bench", `design-${stamp}`));
   await mkdir(outDir, { recursive: true });
-  const doc = blankDocument("Benchmark de diseño");
-  let x = 0;
-  const roots: JavNode[] = [];
-  for (const b of briefs) for (const f of b.frames) {
-    roots.push({ id: f.id, type: "frame", name: `${b.title} · ${f.id}`, x, y: 0, width: f.width, height: f.height, fill: "#ffffff" } as JavNode);
-    x += f.width + 200;
-  }
-  doc.pages[0]!.children = roots;
-
-  const s = await startSession({ docs: { bench: doc }, port, ...(serverRoot ? { serverRoot } : {}), ...(opt("--dist") ? { distDir: opt("--dist")! } : {}) });
   const results: BriefResult[] = [];
-  const spentDone = () => results.reduce((a, r) => a + r.costUsd, 0);
-  // Gasto de los hilos aún en marcha: cada uno se vigila con lo terminado + lo suyo; con concurrencia, se suma lo vivo.
-  const live$ = new Map<string, number>();
+  const runtimes: Session["runtime"][] = [];
+  const editorErrors: string[] = [];
+  let invalidConfiguration = false;
+  const spentDone = () => results.reduce((sum, r) => sum + (r.costUsd ?? 0), 0);
   try {
-    await s.open(liveInitScript({ provider: "claude", role: "designer", review: cfg.rounds, withSelection: false, captureSelection: false, notify: false, settings: { claude: cfg.settings } }));
-    const providers = await providersReady(s.page);
-    if (!providers.some((x) => x.id === "claude" && x.available)) throw new Error("Claude no está disponible en el servidor aislado");
-    if (critic === "other" && !providers.some((x) => x.id === "codex" && x.available)) console.log("aviso: Codex no está instalado; el Crítico será Claude");
-    const queue = [...briefs];
-    let stop = false;
-    const worker = async () => {
-      while (!stop) {
-        const b = queue.shift();
-        if (!b) return;
-        const spent = () => spentDone() + [...live$].filter(([k]) => k !== b.id).reduce((a, [, v]) => a + v, 0);
-        live$.set(b.id, 0);
-        const r = await runBrief(s, b, cfg, spent, outDir, (usd) => live$.set(b.id, usd));
-        live$.delete(b.id);
-        results.push(r);
-        console.log(`[${b.id}] ${r.status} · ${money(r.costUsd)} · total ${money(spentDone())}`);
-        if (r.status === "aborted" || spentDone() > cfg.maxUsd) stop = true;
+    for (let repetition = 1; repetition <= repeats; repetition++) {
+      if (invalidConfiguration || spentDone() >= cfg.maxUsd) break;
+      const runDir = join(outDir, `run-${String(repetition).padStart(2, "0")}`);
+      await mkdir(runDir, { recursive: true });
+      const initial = seedDocument(briefs);
+      const s = await startSession({ docs: { bench: initial }, port, ...(serverRoot ? { serverRoot } : {}), ...(opt("--dist") ? { distDir: opt("--dist")! } : {}) });
+      runtimes.push(s.runtime);
+      const liveCosts = new Map<string, number>();
+      try {
+        await s.open(liveInitScript({ provider: "claude", role: "designer", review: cfg.rounds, withSelection: false, captureSelection: false, notify: false, settings: { claude: cfg.settings } }));
+        const providers = await providersReady(s.page);
+        if (!providers.some((x) => x.id === "claude" && x.available)) throw new Error("Claude no está disponible en el servidor aislado");
+        const models = await s.page.evaluate<string[]>("window.__liveProviders.find(p=>p.id==='claude').models.map(m=>m.id)");
+        if (!models.includes(model)) throw new Error("El servidor no ofrece el modelo solicitado; no se permite fallback");
+        if (cfg.rounds > 0 && critic === "other" && !providers.some((x) => x.id === "codex" && x.available)) throw new Error("Codex no está disponible: no se permite cambiar de Crítico silenciosamente; usa --critic same explícitamente");
+        const queue = [...briefs];
+        let stop = false;
+        const worker = async () => {
+          while (!stop) {
+            const brief = queue.shift();
+            if (!brief) return;
+            const spent = () => spentDone() + [...liveCosts].filter(([id]) => id !== brief.id).reduce((sum, [, v]) => sum + v, 0);
+            liveCosts.set(brief.id, 0);
+            const result = await runBrief(s, brief, cfg, spent, runDir, initial, (usd) => liveCosts.set(brief.id, usd));
+            liveCosts.delete(brief.id);
+            result.repetition = repetition;
+            results.push(result);
+            console.log(`[${brief.id} · ${repetition}/${repeats}] ${result.status} · ${money(result.costUsd)} informados · total informado ${money(spentDone())}`);
+            if (result.configurationValid === false) invalidConfiguration = true;
+            if (invalidConfiguration || result.status === "aborted" || spentDone() >= cfg.maxUsd) stop = true;
+          }
+        };
+        await Promise.all(Array.from({ length: cfg.concurrency }, worker));
+        await writeFile(join(runDir, "bench.jav"), await readFile(join(s.docsDir, "bench.jav"), "utf8"));
+      } finally {
+        editorErrors.push(...s.page.errors.slice(0, 20));
+        await s.close();
       }
-    };
-    await Promise.all(Array.from({ length: cfg.concurrency }, worker));
-    for (const b of queue) results.push({ id: b.id, title: b.title, status: "aborted", error: "no se lanzó: tope de gasto", criticProvider: "—", audit: { error: "sin ejecutar" }, rounds: 0, approved: false, scores: {}, findings: { alta: 0, media: 0, baja: 0 }, structured: false, costUsd: 0, tokens: { input: 0, cached: 0, output: 0 }, durationMs: { total: 0, designer: 0, critic: 0, fix: 0 }, habits: habitsOf([], []), screenshots: [] });
-    results.sort((a, b) => BRIEFS.findIndex((x) => x.id === a.id) - BRIEFS.findIndex((x) => x.id === b.id));
-    await writeFile(join(outDir, "bench.jav"), await readFile(join(s.docsDir, "bench.jav"), "utf8")).catch(() => {});
+    }
   } finally {
-    const summary = { startedAt: stamp, config: { ...cfg, settings: undefined, runtime: s.runtime, serverRoot: serverRoot ?? null, set }, totals: totals(results), results, editorErrors: s.page.errors.slice(0, 20) };
+    // Toda muestra planificada sin resultado queda explícita, incluso si falló el preflight o se agotó el gasto.
+    for (let repetition = 1; repetition <= repeats; repetition++) for (const brief of briefs) {
+      if (results.some((r) => r.id === brief.id && r.repetition === repetition)) continue;
+      results.push({ id: brief.id, title: brief.title, repetition, status: "aborted", error: "sin resultado: preflight, interrupción o tope de gasto", criticProvider: "—", audit: { error: "sin ejecutar" }, rounds: 0, approved: false, scores: {}, findings: { alta: 0, media: 0, baja: 0 }, structured: false, costUsd: null, costCoverage: "reported-only", tokens: { input: 0, cached: 0, output: 0 }, durationMs: { total: 0, designer: 0, critic: 0, fix: 0 }, habits: habitsOf([], []), screenshots: [] });
+    }
+    results.sort((a, b) => (a.repetition ?? 0) - (b.repetition ?? 0) || briefs.findIndex((x) => x.id === a.id) - briefs.findIndex((x) => x.id === b.id));
+    const summary = { startedAt: stamp, metadata, config: { ...cfg, repeats, runtimes, serverRoot: serverRoot ?? null, set }, totals: totals(results), aggregates: aggregates(results), results, editorErrors };
     await writeFile(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
-    await s.close();
     console.log(`\n${table(results)}\n`);
-    console.log(`evidencia: ${outDir}`);
     console.log(`resumen: ${join(outDir, "summary.json")}`);
+    console.log("USD = solo costes informados, no coste total. Notas subjetivas ≠ defectos medidos. Repeticiones: consultar n/missing y min/max en aggregates.");
   }
 }
 

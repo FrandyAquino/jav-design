@@ -13,14 +13,15 @@ if (process.argv.includes("--json")) {
   console.log(JSON.stringify(report, null, 2));
 } else {
   const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
-  console.log(`\nDefectos sembrados · cobertura ${report.recall.found}/${report.recall.total} (${pct(report.recall.found, report.recall.total)})`);
+  console.log(`\nCriterio ${report.criteriaVersion} · casos sembrados (defectos y heurísticas) · detección ${report.recall.found}/${report.recall.total} (${pct(report.recall.found, report.recall.total)})`);
   for (const s of report.seeded) console.log(`  ${s.found ? "ok  " : "FALTA"} ${s.id.padEnd(24)} ${s.kind.padEnd(26)}${s.extra.length ? ` ruido: ${s.extra.join(", ")}` : ""}`);
   console.log("\nPor tipo:");
   for (const [kind, r] of Object.entries(report.recall.byKind)) console.log(`  ${kind.padEnd(26)} ${r!.found}/${r!.total}`);
 
   const refs = report.references;
   const clean = refs.filter((r) => Object.keys(r.byKind).length === 0).length;
-  console.log(`\nReferencias limpias · ${clean}/${refs.length} sin avisos · falsos positivos (warning/error): ${report.falsePositives.total}`);
+  console.log(`\nReferencias · ${clean}/${refs.length} sin avisos · hallazgos para triaje (warning/error): ${report.falsePositives.total}`);
+  console.log(`Defectos estáticos: ${report.referenceSignals.objective} · heurísticas por confirmar: ${report.referenceSignals.contextual}. No son falsos positivos confirmados.`);
   for (const [kind, n] of Object.entries(report.falsePositives.byKind).sort((a, b) => b[1]! - a[1]!)) console.log(`  ${kind.padEnd(26)} ${n}`);
   const worst = refs.filter((r) => Object.keys(r.byKind).length).sort((a, b) => Object.values(b.byKind).reduce((x, y) => x + y!, 0) - Object.values(a.byKind).reduce((x, y) => x + y!, 0)).slice(0, 8);
   if (worst.length) {

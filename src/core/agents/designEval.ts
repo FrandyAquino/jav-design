@@ -8,6 +8,8 @@ import type { JavDocument, JavNode, Variable } from "../model/types.ts";
 import { applyOps } from "../operations/ops.ts";
 import { judgeCritique, CRITERIA } from "./critique.ts";
 import { auditDesign, type AuditKind } from "./designAudit.ts";
+import { DESIGN_CRITERIA_VERSION } from "./contextualDesign.ts";
+import { OBJECTIVE_AUDIT_KINDS } from "./designEvidence.ts";
 
 /**
  * Evaluación medible de la calidad de diseño (puro): defectos sembrados para la cobertura de `auditDesign`, diseños
@@ -166,7 +168,7 @@ export function references(): Reference[] {
 
 export interface ReferenceResult { id: string; byKind: Partial<Record<AuditKind, number>>; samples: { kind: AuditKind; message: string }[]; truncated: boolean }
 
-/** Advertencias y errores (no info ni incertidumbre) de cada referencia: en un diseño bueno, son falsos positivos. */
+/** Avisos en referencias: requieren triaje; pertenecer al catálogo no prueba que un hallazgo sea falso. */
 export function runReferences(refs: readonly Reference[] = references()): ReferenceResult[] {
   return refs.map((ref) => {
     const audit = auditDesign(ref.doc(), ref.ids ? { ids: ref.ids } : {});
@@ -244,9 +246,12 @@ export function runCritic(cases: readonly CriticCase[] = CRITIC_CASES, now: () =
 // ─── Informe ─────────────────────────────────────────────────────────────────
 
 export interface DesignEvalReport {
+  criteriaVersion: string;
+  referenceSignals: { objective: number; contextual: number; interpretation: string };
   seeded: SeededResult[];
   recall: { found: number; total: number; byKind: ReturnType<typeof recallByKind> };
   references: ReferenceResult[];
+  /** Nombre histórico: avisos candidatos a triaje, no falsos positivos confirmados. */
   falsePositives: { total: number; byKind: Partial<Record<AuditKind, number>>; top: ReturnType<typeof topMessages> };
   critic: CriticResult[];
   criticMismatches: string[];
@@ -260,7 +265,11 @@ export function runDesignEval(now?: () => number): DesignEvalReport {
   const byKind = falsePositivesByKind(refs);
   const found = seeded.filter((s) => s.found).length;
   const criticMismatches = critic.filter((c) => c.expected !== c.actual).map((c) => c.id);
+  const objective = OBJECTIVE_AUDIT_KINDS.reduce((sum, kind) => sum + (byKind[kind] ?? 0), 0);
+  const allSignals = Object.values(byKind).reduce((sum, count) => sum + (count ?? 0), 0);
   return {
+    criteriaVersion: DESIGN_CRITERIA_VERSION,
+    referenceSignals: { objective, contextual: allSignals - objective, interpretation: "Defectos estáticos separados de heurísticas por confirmar; una referencia no certifica ausencia de defectos." },
     seeded,
     recall: { found, total: seeded.length, byKind: recallByKind(seeded) },
     references: refs,

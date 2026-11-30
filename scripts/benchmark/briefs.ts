@@ -1,14 +1,17 @@
 /** Encargos fijos del benchmark de diseño (`bench-design.ts`) y del juez por pares (`bench-judge.ts`). */
+import type { JavNode } from "../../src/core/model/types.ts";
 
 export interface Brief {
   id: string;
   title: string;
-  frames: { id: string; width: number; height: number }[];
+  frames: { id: string; width: number; height: number; children?: JavNode[] }[];
   prompt: string;
+  /** En ediciones puntuales, solo estas propiedades pueden cambiar; las demás se comparan con la semilla. */
+  edits?: { id: string; props: Partial<JavNode> }[];
 }
 
-export const scope = (ids: string[]) =>
-  `Trabaja solo dentro de ${ids.length > 1 ? "los frames" : "el frame"} ${ids.map((i) => `\`${i}\``).join(", ")} (ya ${ids.length > 1 ? "existen y están vacíos" : "existe y está vacío"}). No crees otros frames raíz ni toques el resto de la página.`;
+export const scope = (ids: string[], existing = false) =>
+  `Trabaja solo dentro de ${ids.length > 1 ? "los frames" : "el frame"} ${ids.map((i) => `\`${i}\``).join(", ")} (ya ${ids.length > 1 ? "existen" : "existe"}${existing ? " con contenido que debes conservar salvo lo pedido" : ids.length > 1 ? " y están vacíos" : " y está vacío"}). No crees otros frames raíz ni toques el resto de la página.`;
 
 export const BRIEFS: Brief[] = [
   { id: "pricing", title: "Tarjeta de precios (escritorio)", frames: [{ id: "b-pricing", width: 1280, height: 800 }],
@@ -40,4 +43,39 @@ export const EXTENDED_BRIEFS: Brief[] = [
   { id: "finance", title: "App de finanzas en modo oscuro", frames: [{ id: "b-finance", width: 390, height: 844 }],
     prompt: "Diseña la pantalla principal de una app de finanzas móvil en modo oscuro: saldo total, 3 accesos rápidos, lista de 5 movimientos recientes con importe y tab bar inferior." },
 ];
-export const ALL_BRIEFS = [...BRIEFS, ...EXTENDED_BRIEFS];
+const label = (id: string, text: string, x: number, y: number, width = 180): JavNode =>
+  ({ id, type: "text", text, x, y, width, height: 20, fontFamily: "Inter", fontSize: 13, color: "#172b4d" });
+
+/** Semillas existentes: el éxito incluye conservar las decisiones del producto, no rediseñarlas. */
+export const CONTEXTUAL_BRIEFS: Brief[] = [
+  {
+    id: "dense-edit", title: "Edición de tabla operativa densa",
+    frames: [{ id: "b-dense-edit", width: 1280, height: 800, children: [
+      label("dense-title", "Cobros pendientes", 24, 24, 360),
+      label("dense-filter", "Vencidas · 12 facturas", 24, 56, 360),
+      ...Array.from({ length: 12 }, (_, i) => ({
+        id: `dense-row-${i}`, type: "frame" as const, x: 24, y: 100 + i * 36, width: 1200, height: 32,
+        fill: i % 2 ? "#f0f4f8" : "#ffffff", children: [
+          label(`dense-invoice-${i}`, `FAC-${100 + i}`, 8, 6),
+          label(`dense-client-${i}`, `Cliente ${i + 1}`, 220, 6),
+          label(`dense-status-${i}`, "Pendiente", 650, 6),
+          label(`dense-amount-${i}`, `${(i + 1) * 150},00 €`, 960, 6),
+        ],
+      })),
+    ] }],
+    prompt: "Esta es una herramienta operativa de escritorio con ratón y teclado, tabla de 12 filas de 32 px y tipografía existente de 13 px. Cambia solo el texto del estado de FAC-103 (dense-status-3) a «Pagada» y su color a #176338. Conserva exactamente las filas, importes, geometría, densidad y el resto del contenido y estilo; no añadas controles ni conviertas la tabla en tarjetas.",
+    edits: [{ id: "dense-status-3", props: { text: "Pagada", color: "#176338" } }],
+  },
+  {
+    id: "brand-edit", title: "Cambio puntual en diseño editorial existente",
+    frames: [{ id: "b-brand-edit", width: 1280, height: 720, children: [
+      { id: "brand-panel", type: "rect", x: 0, y: 0, width: 480, height: 720, fill: "#163c36" },
+      { ...label("brand-title", "Encuentro de diseño", 540, 160, 650), fontFamily: "Lora", fontSize: 40, height: 64 },
+      { ...label("brand-date", "14 de mayo · 18:00", 540, 260, 600), fontSize: 20, height: 32 },
+      { ...label("brand-cta", "Reserva tu plaza", 540, 360, 400), color: "#8c3517", fontSize: 20, height: 32 },
+    ] }],
+    prompt: "El cartel editorial ya está aprobado: verde #163c36 y terracota #8c3517, título Lora y cuerpo Inter. Cambia únicamente el texto de la fecha (brand-date) a «21 de mayo · 18:00». Conserva los dos acentos, fuentes, tamaños, posiciones y todos los demás nodos. No añadas secciones, controles, imágenes ni testimonios.",
+    edits: [{ id: "brand-date", props: { text: "21 de mayo · 18:00" } }],
+  },
+];
+export const ALL_BRIEFS = [...BRIEFS, ...EXTENDED_BRIEFS, ...CONTEXTUAL_BRIEFS];
