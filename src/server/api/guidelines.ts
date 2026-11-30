@@ -423,6 +423,7 @@ Jerarquía
 - Títulos 600–700 con letterSpacing negativo; cuerpo 400–500. Máximo 2–3 tamaños de texto por tarjeta.
 - El texto secundario baja de color (muted), no solo de tamaño.
 - Familias: como mucho dos para texto (títulos y cuerpo) y una mono opcional para código o datos.
+- Titulares de varias líneas: corta por sentido (una frase o idea por línea, sin palabras sueltas al final) con \n o un ancho que lo fuerce.
 
 Espaciado y ritmo
 - Más espacio entre grupos que dentro de ellos (proximidad). Padding de tarjeta ≥ 16; secciones de escritorio 64–128 vertical.
@@ -438,6 +439,7 @@ Componentes y detalle
 - Iconos de una familia, mismo trazo y tamaño (16–20 px), alineados ópticamente con el texto.
 - Botones: alto 36–44 en escritorio, ≥ ${TOUCH_MIN} en móvil/táctil; padding horizontal ≥ 16; una primaria por vista. Inputs con label visible.
 - Datos: números tabulares alineados a la derecha, unidades en muted.
+- Gráficos dentro de maquetas: escala verosímil, el acento solo en el dato destacado y el resto en un tinte suave; sin rótulos de relleno («Sin datos»).
 - Usa componentes del documento o de un kit; no dupliques estilos a mano.
 
 Composiciones de referencia (bien vs mal). Antes de componer una pantalla de un tipo conocido, mira su referencia
