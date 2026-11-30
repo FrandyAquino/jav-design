@@ -4,7 +4,8 @@
  * auditoría final, notas del Crítico, veredicto, rondas, coste, duración y hábitos de herramientas; guarda PNG + JSON.
  * Gasta dinero: sin `--live` solo describe el plan. Comparar dos ejecuciones no gasta nada.
  *
- *   npx tsx scripts/bench-design.ts [--live] [--critic other|same] [--rounds 1] [--only pricing,login] [--concurrency 2]
+ *   npx tsx scripts/bench-design.ts [--live] [--critic other|same] [--rounds 1] [--set core|extended|all] [--only pricing,login]
+ *                                   [--server-root ../otra-rama] [--concurrency 2]
  *                                   [--max-usd 10] [--timeout-min 20] [--port 4996] [--dist dist] [--out dir]
  *   npx tsx scripts/bench-design.ts --compare old/summary.json new/summary.json
  *
@@ -28,32 +29,7 @@ const opt = (name: string) => {
   return i < 0 ? undefined : argv[i + 1];
 };
 
-/* ───────── encargos ───────── */
-
-interface Brief {
-  id: string;
-  title: string;
-  frames: { id: string; width: number; height: number }[];
-  prompt: string;
-}
-
-const scope = (ids: string[]) =>
-  `Trabaja solo dentro de ${ids.length > 1 ? "los frames" : "el frame"} ${ids.map((i) => `\`${i}\``).join(", ")} (ya ${ids.length > 1 ? "existen y están vacíos" : "existe y está vacío"}). No crees otros frames raíz ni toques el resto de la página.`;
-
-export const BRIEFS: Brief[] = [
-  { id: "pricing", title: "Tarjeta de precios (escritorio)", frames: [{ id: "b-pricing", width: 1280, height: 800 }],
-    prompt: "Diseña una tarjeta de precios para el plan Pro en escritorio: nombre del plan, precio mensual, 4 ventajas y un botón principal." },
-  { id: "login", title: "Login móvil 390×844", frames: [{ id: "b-login", width: 390, height: 844 }],
-    prompt: "Diseña una pantalla de inicio de sesión móvil: marca, título, email, contraseña con «mostrar», botón Entrar, enlace «¿Olvidaste tu contraseña?» y alternativa con Google." },
-  { id: "dashboard", title: "Cabecera de dashboard con 4 KPIs (1440)", frames: [{ id: "b-dashboard", width: 1440, height: 360 }],
-    prompt: "Diseña la cabecera de un dashboard de 1440 px: título, selector de rango de fechas, acción principal y 4 KPIs (ingresos, usuarios activos, conversión, cancelaciones) con su variación frente al periodo anterior." },
-  { id: "settings", title: "Formulario de ajustes", frames: [{ id: "b-settings", width: 1280, height: 900 }],
-    prompt: "Diseña un formulario de ajustes de perfil: nombre, email, zona horaria (desplegable), idioma, 3 interruptores de notificaciones, Guardar/Cancelar y un error de validación visible en el email." },
-  { id: "hero", title: "Hero de landing", frames: [{ id: "b-hero", width: 1440, height: 900 }],
-    prompt: "Diseña el hero de una landing para una app de facturación para autónomos: titular, subtítulo, 2 CTAs, prueba social y una maqueta del producto construida con formas." },
-  { id: "deck", title: "Mini deck de 3 diapositivas", frames: [1, 2, 3].map((n) => ({ id: `b-deck-${n}`, width: 1280, height: 720 })),
-    prompt: "Diseña un mini deck de 3 diapositivas: portada, problema con 3 puntos y cierre con llamada a la acción. Mismo estilo en las tres." },
-];
+import { ALL_BRIEFS, BRIEFS, EXTENDED_BRIEFS, scope, type Brief } from "./benchmark/briefs.ts";
 
 /* ───────── resultado ───────── */
 
@@ -266,8 +242,12 @@ async function main() {
   const critic = (opt("--critic") ?? "other") as Config["critic"];
   if (critic !== "other" && critic !== "same") throw new Error("--critic debe ser other o same");
   const only = opt("--only")?.split(",").map((x) => x.trim());
-  const briefs = only ? BRIEFS.filter((b) => only.includes(b.id)) : BRIEFS;
-  if (!briefs.length) throw new Error(`--only sin encargos conocidos (${BRIEFS.map((b) => b.id).join(", ")})`);
+  const set = opt("--set") ?? "core";
+  if (!["core", "extended", "all"].includes(set)) throw new Error("--set debe ser core, extended o all");
+  const pool = set === "core" ? BRIEFS : set === "extended" ? EXTENDED_BRIEFS : ALL_BRIEFS;
+  const briefs = only ? ALL_BRIEFS.filter((b) => only.includes(b.id)) : pool;
+  if (!briefs.length) throw new Error(`--only sin encargos conocidos (${ALL_BRIEFS.map((b) => b.id).join(", ")})`);
+  const serverRoot = opt("--server-root");
   const model = "claude-sonnet-5-5";
   const budgetUsd = 1;
   const cfg: Config = {
@@ -294,13 +274,13 @@ async function main() {
   const doc = blankDocument("Benchmark de diseño");
   let x = 0;
   const roots: JavNode[] = [];
-  for (const b of BRIEFS) for (const f of b.frames) {
+  for (const b of briefs) for (const f of b.frames) {
     roots.push({ id: f.id, type: "frame", name: `${b.title} · ${f.id}`, x, y: 0, width: f.width, height: f.height, fill: "#ffffff" } as JavNode);
     x += f.width + 200;
   }
   doc.pages[0]!.children = roots;
 
-  const s = await startSession({ docs: { bench: doc }, port, ...(opt("--dist") ? { distDir: opt("--dist")! } : {}) });
+  const s = await startSession({ docs: { bench: doc }, port, ...(serverRoot ? { serverRoot } : {}), ...(opt("--dist") ? { distDir: opt("--dist")! } : {}) });
   const results: BriefResult[] = [];
   const spentDone = () => results.reduce((a, r) => a + r.costUsd, 0);
   // Gasto de los hilos aún en marcha: cada uno se vigila con lo terminado + lo suyo; con concurrencia, se suma lo vivo.
@@ -330,7 +310,7 @@ async function main() {
     results.sort((a, b) => BRIEFS.findIndex((x) => x.id === a.id) - BRIEFS.findIndex((x) => x.id === b.id));
     await writeFile(join(outDir, "bench.jav"), await readFile(join(s.docsDir, "bench.jav"), "utf8")).catch(() => {});
   } finally {
-    const summary = { startedAt: stamp, config: { ...cfg, settings: undefined, runtime: s.runtime }, totals: totals(results), results, editorErrors: s.page.errors.slice(0, 20) };
+    const summary = { startedAt: stamp, config: { ...cfg, settings: undefined, runtime: s.runtime, serverRoot: serverRoot ?? null, set }, totals: totals(results), results, editorErrors: s.page.errors.slice(0, 20) };
     await writeFile(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
     await s.close();
     console.log(`\n${table(results)}\n`);

@@ -407,7 +407,7 @@ precios, FAQ, CTA final, footer. Una landing corta de 3–4 secciones bien hecha
 - Tarjetas repetidas (beneficios, testimonios, precios): construye una y cópiala con repeat (tema "components").
 - Nav y footer separados con stroke {"color":"$jav.line","width":1,"sides":["bottom"]} (o ["top"]), no con rectángulos de 1 px.
 - Hero con $jav.text.size.display; títulos de sección h2; descripciones lg.
-- Copy concreto del producto del brief; nada de cifras, logos ni testimonios inventados como si fueran reales (tema "anti-slop").
+- Copy concreto del producto del brief con datos ficticios verosímiles; sin marcas reales de terceros ni rótulos provisionales (tema "anti-slop").
 - Tras cada sección, jav_screenshot con context: 120 para ver la transición con la anterior.`,
 
   "ui-craft": `# Oficio de UI (Diseñador UI)
@@ -466,7 +466,7 @@ Evita (y qué hacer en su lugar)
 - Eyebrow encima de cada título → solo donde aporte información (categoría, paso, fecha).
 - Degradado violeta-azul por defecto → la paleta del sistema activo o del brief.
 - Solo Inter sin jerarquía → contraste real de tamaño y peso (p. ej. 40/700 frente a 16/400) o una familia de títulos con carácter.
-- Métricas, logos de clientes y testimonios inventados como reales → datos del brief, o marcadores evidentes («Logo cliente», «Por confirmar»).
+- Marcas reales de terceros o rótulos provisionales («Ejemplo», «Logo cliente», «Por confirmar») → datos del brief o ficticios verosímiles y concretos: nombres inventados, cifras plausibles, citas con nombre y cargo. Un rótulo provisional hace que el diseño parezca inacabado.
 - Sombra fuerte + borde a la vez en todo → una sola señal de elevación por superficie.
 - Pill en todo (botones, tarjetas, inputs, insignias) → radios del sistema; pill solo en insignias o chips.
 - Radios distintos sin motivo → uno para controles, otro para tarjetas/contenedores.
@@ -478,7 +478,7 @@ Comprobación antes de entregar (todas «sí»)
 - ¿≤ 2 familias de texto (+ mono opcional), ≤ 3 tamaños de texto por tarjeta y ≤ 1 acento dominante?
 - ¿Contraste ≥ 4.5:1 en texto normal y ≥ 3:1 en texto grande (≥ ${LARGE_TEXT.regular} px, o ≥ ${LARGE_TEXT.bold} px bold), comprobado con jav_audit_design?
 - ¿Controles de 36–44 de alto en escritorio y ≥ ${TOUCH_MIN}×${TOUCH_MIN} en móvil?
-- ¿Cero emoji como iconos, cero lorem, cero cifras o logos inventados como reales?
+- ¿Cero emoji como iconos, cero lorem ni rótulos provisionales, cero marcas reales de terceros?
 - ¿Como mucho una sección con tarjetas repetidas de icono + título + texto?
 - ¿Líneas de lectura ≤ 75 caracteres (maxWidth ~640 en párrafos)?
 - ¿Sin texto recortado ni desbordado en la captura (jav_get_text_fit si dudas)?`,
