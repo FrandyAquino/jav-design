@@ -567,6 +567,17 @@ Cierre local del 19 de noviembre de 2026: núcleo `9f3b37d`, integración y corr
 
 ---
 
+## Mejoras internas · 2026-11-30
+
+- [x] Recuperación explícita de colas, checkpoints y orquestación, sin replay de resultados inciertos y conservando cambios humanos (`cd097a2`, ajustes de revisión en `b072dee`).
+- [x] Evidencia de entrega vinculada a raíces/revisiones reales, recibo del renderer y diagnósticos de turnos sin contenido privado (`b072dee`).
+- [x] Criterio contextual y benchmark repetible con casos de edición, contratos de preservación y separación de métricas objetivas/subjetivas (`d0097d7`).
+- [x] Previsualización temporal de propuestas de trabajadores, sin confirmar cambios, con permisos de propiedad y render aislado sin red (`b072dee`).
+- [x] Rebuild con identidad de fuentes/recursos/artefacto y readiness de la conexión nativa específica (`8052e35`, ajustes de revisión en `b072dee`).
+- [x] Fixtures de agentes separados, QA de recuperación/evidencia, parser acotado y smoke MCP protegido contra ejecución de modelos reales (`3980757`).
+
+Verificación local: typecheck, 4735 pruebas, lint sin errores, QA visual de paneles/recuperación, renderer temporal real y smoke MCP. La revisión independiente produjo cinco hallazgos, corregidos con regresiones. Los benchmarks con modelos reales no se usaron para afirmar una mejora estética, y no se certifica pérdida de alimentación ni otras plataformas mediante fixtures.
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)
