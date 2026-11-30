@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isPenClipboardHtml, PEN_PASTE_ERRORS, PenImportError, readPenClipboard } from "../../../src/core/pen/penClipboard.ts";
-import { PEN_CONVERT_ERRORS, PEN_CONVERT_LIMITS, penToPasteNode } from "../../../src/core/pen/penConvert.ts";
+import { PEN_CONVERT_ERRORS, PEN_CONVERT_LIMITS, PEN_CONVERT_WARN, penToPasteNode } from "../../../src/core/pen/penConvert.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
 import { starterDocument } from "../../../src/core/library/starter.ts";
 import { newId } from "../../../src/core/model/id.ts";
@@ -72,10 +72,10 @@ test("pen: traduce layout, tamaños, pinturas, bordes por lado y efectos; Jav lo
 });
 
 test("pen: varias raíces van en un grupo; tipos desconocidos y variables se avisan; topes", () => {
-  const two = penToPasteNode([{ ...card, x: 100, y: 50 }, { type: "rectangle", x: 400, y: 80, width: 10, height: 10, fill: "$brand" }, { type: "note" }], { x: 0, y: 0 });
+  const two = penToPasteNode([{ ...card, x: 100, y: 50 }, { type: "rectangle", x: 400, y: 80, width: 10, height: 10, fill: "$brand" }, { type: "script", x: 100, y: 50 }], { x: 0, y: 0 });
   assert.equal(two.node.type, "group");
   assert.deepEqual(two.node.children!.map((c) => [c.x, c.y]), [[0, 0], [300, 30]]);
-  assert.ok(two.warnings.some((w) => /variables/.test(w)) && two.warnings.some((w) => /«note»/.test(w)));
+  assert.ok(two.warnings.some((w) => /variables/.test(w)) && two.warnings.some((w) => /«script»/.test(w)));
   assert.ok(insert(two.node).doc);
 
   const many = { type: "frame", children: Array.from({ length: PEN_CONVERT_LIMITS.maxNodes + 1 }, () => ({ type: "rectangle", width: 1, height: 1 })) };
@@ -83,5 +83,49 @@ test("pen: varias raíces van en un grupo; tipos desconocidos y variables se avi
   let deep: Record<string, unknown> = { type: "frame" };
   for (let i = 0; i < 100; i++) deep = { type: "frame", children: [deep] };
   assert.ok(penToPasteNode([deep], { x: 0, y: 0 }).warnings.some((w) => /anidadas/.test(w)));
-  assert.throws(() => penToPasteNode([{ type: "note" }, "x", null], { x: 0, y: 0 }));
+  assert.throws(() => penToPasteNode([{ type: "script" }, "x", null], { x: 0, y: 0 }));
+});
+
+test("pen: giro con caja conocida (texto fijo, frame fit calculable) se coloca exacto; en auto layout o tamaño automático, aviso", () => {
+  // Pen: 90° antihorario desde la esquina superior izquierda (x, y) → la caja girada sube desde ese punto.
+  const visual = (n: NodeInput, size?: [number, number]) => {
+    const [w, h] = size ?? [n.width as number, n.height as number];
+    // Jav gira ±90° desde el centro: la caja visual es la traspuesta centrada.
+    const cx = (n.x ?? 0) + w / 2, cy = (n.y ?? 0) + h / 2;
+    return [cx - h / 2, cy - w / 2, cx + h / 2, cy + w / 2].map((v) => Math.round(v * 100) / 100);
+  };
+  const free = (child: Record<string, unknown>) => penToPasteNode([{ type: "frame", layout: "none", width: 800, height: 400, children: [child] }], { x: 0, y: 0 });
+  // Texto fixed-width-height 100 × 20 en (200, 130): en Pen ocupa x 200..220, y 30..130.
+  const text = free({ type: "text", content: "Rotado", textGrowth: "fixed-width-height", width: 100, height: 20, x: 200, y: 130, rotation: 90 });
+  const t = text.node.children![0]!;
+  assert.equal(t.rotation, -90);
+  assert.deepEqual(visual(t), [200, 30, 220, 130]);
+  assert.deepEqual(text.warnings, []);
+  // Frame que abraza a hijos numéricos: sigue siendo hug, pero se mide (40 × 10) y el giro también es exacto.
+  const hug = free({ type: "frame", x: 600, y: 30, rotation: 90, children: [{ type: "rectangle", width: 40, height: 10 }] });
+  const h = hug.node.children![0]!;
+  assert.deepEqual([h.width, h.height], ["hug", "hug"]);
+  assert.deepEqual(visual(h, [40, 10]), [600, -10, 610, 30]);
+  assert.deepEqual(hug.warnings, []);
+  // Texto automático girado: no se sabe su tamaño → aviso.
+  assert.ok(free({ type: "text", content: "x", x: 10, y: 10, rotation: 90 }).warnings.some((w) => w.startsWith(PEN_CONVERT_WARN.rotateAuto)));
+  // En un auto layout Jav ignora x/y: no se escriben y se avisa.
+  const flow = penToPasteNode([{ type: "frame", layout: "horizontal", children: [{ type: "icon", icon: "x", width: 16, height: 16, rotation: 90 }] }], { x: 0, y: 0 });
+  const icon = flow.node.children![0]!;
+  assert.deepEqual([icon.x, icon.y, icon.rotation], [undefined, undefined, -90]);
+  assert.ok(flow.warnings.some((w) => w.startsWith(PEN_CONVERT_WARN.rotateFlow)));
+  assert.ok(insert(text.node).doc && insert(hug.node).doc && insert(flow.node).doc);
+});
+
+test("pen: efectos de iconos se traducen; los de grupos se avisan", () => {
+  const shadow = { type: "shadow", color: "#00000040", blur: 4, offset: { x: 0, y: 2 } };
+  const { node, warnings } = penToPasteNode([{ type: "frame", layout: "none", width: 100, height: 100, children: [
+    { type: "group", effect: shadow, children: [{ type: "rectangle", width: 5, height: 5 }] },
+    { type: "icon", icon: "x", x: 10, y: 10, effect: [shadow, { type: "blur", radius: 2 }] },
+  ] }], { x: 0, y: 0 });
+  const [group, icon] = node.children!;
+  assert.equal(group!.shadow, undefined);
+  assert.ok(warnings.includes(PEN_CONVERT_WARN.groupEffects));
+  assert.deepEqual([icon!.shadow, icon!.blur], [{ x: 0, y: 2, blur: 4, color: "#00000040" }, 2]);
+  assert.ok(insert(node).doc);
 });
