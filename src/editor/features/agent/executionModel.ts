@@ -9,6 +9,7 @@
 import type { GroupMode } from "../../../core/agents/group.ts";
 import { MAX_EXPLORE, initialDraft, setCount, setMode, type CatalogModel, type LaunchDraft, type MultiPrefs } from "./launchModel.ts";
 import { usesLead } from "./launchFlags.ts";
+import { MAX_TEAM_WORKERS, TEAM_HINT, TEAM_LABEL } from "./teamLaunch.ts";
 
 export { MAX_EXPLORE };
 
@@ -16,11 +17,13 @@ export { MAX_EXPLORE };
 export const AGENT_COUNTS = [1, 2, 3, 4, 5, 6] as const;
 export const EXPLORE_COUNTS = [0, 1, 2, 3, 4, 5] as const;
 
-export type BaseMode = "split" | "compare";
+/** Los tres modos con 2+ agentes: `team` es «Mejorar el frame seleccionado» (equipo coordinado, D7). */
+export type BaseMode = "split" | "compare" | "team";
 
 export const BASE_MODE_OPTIONS: { value: BaseMode; label: string; hint: string }[] = [
   { value: "split", label: "Repartir el trabajo", hint: "Un orquestador divide tu encargo y cada agente hace una parte." },
   { value: "compare", label: "Versiones separadas", hint: "Todos hacen el mismo encargo, cada uno en su frame, para comparar." },
+  { value: "team", label: TEAM_LABEL, hint: TEAM_HINT },
 ];
 
 export const EXPLORE_TIP = "Cada agente hace una variación del frame seleccionado.";
@@ -31,8 +34,8 @@ export const NEEDS_FRAME = "Selecciona un frame";
 export const exploreOf = (draft: Pick<LaunchDraft, "mode" | "rows">): number => (draft.mode === "variants" ? draft.rows.length : 0);
 
 /** Modo de trabajo de fondo: el actual o, explorando, al que se vuelve con «No». */
-export const baseModeOf = (draft: Pick<LaunchDraft, "mode" | "back">): BaseMode =>
-  draft.mode === "variants" ? (draft.back?.mode ?? "split") : draft.mode;
+export const baseModeOf = (draft: Pick<LaunchDraft, "mode" | "back" | "team">): BaseMode =>
+  draft.mode === "variants" ? (draft.back?.team ? "team" : (draft.back?.mode ?? "split")) : draft.team ? "team" : draft.mode;
 
 /** Nº de agentes (1…6). Con variaciones no se toca: lo marca «Explorar variaciones». */
 export function setAgents(draft: LaunchDraft, n: number, catalog: readonly CatalogModel[]): LaunchDraft {
@@ -41,8 +44,12 @@ export function setAgents(draft: LaunchDraft, n: number, catalog: readonly Catal
 
 /** Repartir o Versiones separadas. Explorando, solo cambia el modo al que se volverá. */
 export function setBaseMode(draft: LaunchDraft, mode: BaseMode, catalog: readonly CatalogModel[]): LaunchDraft {
-  if (draft.mode === "variants") return { ...draft, back: { mode, count: draft.back?.count ?? 1 } };
-  return setMode(draft, mode as GroupMode, catalog);
+  const team = mode === "team";
+  const real: "split" | "compare" = team ? "split" : mode;
+  if (draft.mode === "variants") return { ...draft, back: { mode: real, count: draft.back?.count ?? 1, ...(team ? { team } : {}) } };
+  // Un equipo admite 1…5 trabajadores: con 6 se recorta a 5 al elegirlo.
+  const next = { ...setMode(draft, real as GroupMode, catalog), team };
+  return team ? setCount(next, Math.min(next.rows.length, MAX_TEAM_WORKERS), catalog) : next;
 }
 
 /** «Explorar variaciones»: 0 = No (vuelve a lo de antes); 1…5 = esas variaciones del frame seleccionado. */
@@ -50,12 +57,14 @@ export function setExplore(draft: LaunchDraft, n: number, catalog: readonly Cata
   if (!Number.isFinite(n) || n <= 0) {
     if (draft.mode !== "variants") return draft;
     const back = draft.back ?? { mode: "split" as const, count: 1 };
-    return { ...setCount(setMode(draft, back.mode, catalog), back.count, catalog), back: null };
+    const team = !!back.team;
+    return { ...setCount({ ...setMode(draft, back.mode, catalog), team }, back.count, catalog), back: null };
   }
   let next = draft;
   if (draft.mode !== "variants") {
-    const back = { mode: draft.mode as BaseMode, count: draft.rows.length };
-    next = { ...setMode(draft, "variants", catalog), back };
+    const back = { mode: draft.mode as "split" | "compare", count: draft.rows.length, ...(draft.team ? { team: true } : {}) };
+    // Un equipo mejora un frame; las variaciones lo copian: no se combinan.
+    next = { ...setMode({ ...draft, team: false }, "variants", catalog), back };
   }
   return setCount(next, n, catalog);
 }
@@ -75,23 +84,23 @@ export function idleDraft(
 export { usesLead };
 
 /** Mensajes de coste: agentes + el orquestador. null con un solo agente sin orquestador (es un mensaje normal). */
-export function costMultiplier(draft: Pick<LaunchDraft, "mode" | "rows">): number {
+export function costMultiplier(draft: Pick<LaunchDraft, "mode" | "rows" | "team">): number {
   return draft.rows.length + (usesLead(draft) ? 1 : 0);
 }
 
-export function costLine(draft: Pick<LaunchDraft, "mode" | "rows">): string | null {
+export function costLine(draft: Pick<LaunchDraft, "mode" | "rows" | "team">): string | null {
   const n = costMultiplier(draft);
   return n > 1 ? `≈ ${n}× el coste de un mensaje` : null;
 }
 
 /** Resumen de la píldora y de su nombre accesible: «3 agentes · Repartir», «2 variaciones · Layout». */
-export function executionSummary(draft: Pick<LaunchDraft, "mode" | "rows" | "axis" | "back">): string {
+export function executionSummary(draft: Pick<LaunchDraft, "mode" | "rows" | "axis" | "back" | "team">): string {
   const n = draft.rows.length;
   if (draft.mode === "variants") {
     const axis = draft.axis === "layout" ? "Layout" : draft.axis === "style" ? "Estilo" : "Creativo";
     return `${n} ${n === 1 ? "variación" : "variaciones"} · ${axis}`;
   }
-  return `${n} ${n === 1 ? "agente" : "agentes"} · ${draft.mode === "split" ? "Repartir" : "Versiones separadas"}`;
+  return `${n} ${n === 1 ? "agente" : "agentes"} · ${draft.team ? "Mejorar el frame" : draft.mode === "split" ? "Repartir" : "Versiones separadas"}`;
 }
 
 /** Texto bajo «Qué variar». */

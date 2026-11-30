@@ -1,11 +1,12 @@
 import { useDeckIntent } from "./deckIntent.ts";
 import { setDraft } from "../../services/attachments.ts";
-import { Bell, BellOff, History, MessageSquare, MessageSquarePlus, Users } from "lucide-react";
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Bell, BellOff, History, MessageSquare, MessageSquarePlus } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PickAction } from "../../../core/agents/variants.ts";
 import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts";
 import { cancelAgentReplyFocus, judgeVariants, showError, stopAgent, stopGroup } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { TeamStatus } from "../teams/TeamStatus.tsx";
 import { ActivityList } from "./ActivityList.tsx";
 import { ContextMeter } from "./ContextMeter.tsx";
 import { Composer } from "./Composer.tsx";
@@ -24,7 +25,6 @@ import { Button } from '../../ui/arc/button/button.tsx';
 import arcChat from '../../ui/arc/blocks/ai-chat/chat.module.css';
 import './agentChat.css';
 
-const TeamPanel = lazy(() => import("../teams/TeamPanel.tsx"));
 
 function ConnectedGroupBar(props: Omit<GroupBarProps, "threads">) {
   const threads = useEditor(s => s.threads);
@@ -46,7 +46,7 @@ async function pick(groupId: string, zoneId: string, action: PickAction): Promis
 }
 
 export function AgentChat() {
-  const [view, setView] = useState<"chat" | "activity" | "team">("chat");
+  const [view, setView] = useState<"chat" | "activity">("chat");
   const [prefs, setPrefsState] = useState(loadPrefs);
   const activeId = useEditor((s) => s.activeThread);
   const thread = useEditor(s => s.activeThread ? s.threads[s.activeThread] : undefined);
@@ -147,10 +147,9 @@ export function AgentChat() {
       </div>
       <div role="group" aria-label="Vistas del agente" className="jav-chat-views">
         <Button size="sm" variant="ghost" className="jav-chat-view" aria-label="Volver al chat" aria-pressed={view === "chat"} onClick={() => setView("chat")}><MessageSquare size={13} aria-hidden />Chat</Button>
-        <Button size="sm" variant="ghost" className="jav-chat-view" aria-pressed={view === "team"} onClick={() => setView("team")}><Users size={13} aria-hidden />Equipo</Button>
         <Button size="sm" variant="ghost" className="jav-chat-view" aria-label="Ver actividad del documento" aria-pressed={view === "activity"} onClick={() => setView("activity")}><History size={13} aria-hidden />Actividad</Button>
       </div>
-      {view === "team" ? <Suspense fallback={<p className="p-3 text-xs">Cargando equipo…</p>}><TeamPanel prefs={prefs} onChat={id=>{cancelAgentReplyFocus();useEditor.getState().setActiveThread(id);setView("chat");}} /></Suspense> : view === "activity" ? (
+      {view === "activity" ? (
         <ActivityList />
       ) : (
         <>
@@ -164,6 +163,7 @@ export function AgentChat() {
             pickAction={prefs.multi.pickAction}
             onPickActionChange={(pickAction) => setPrefs({ multi: { ...prefs.multi, pickAction } })}
           />
+          <TeamStatus prefs={prefs} onChat={(id) => { cancelAgentReplyFocus(); useEditor.getState().setActiveThread(id); }} />
           {thread ? <Conversation key={thread.id} thread={thread} /> : (
             <EmptyChat
               role={multi ? "designer" : prefs.role}

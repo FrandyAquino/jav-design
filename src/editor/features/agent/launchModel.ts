@@ -29,6 +29,7 @@ import { layerName } from "../../lib/doc.ts";
 import { trimName } from "../../lib/deletion.ts";
 import { MODE_LABEL, runningGroupColors } from "./groupModel.ts";
 import { hasManualDirections, hasManualParts, sequentialOf } from "./launchFlags.ts";
+import { teamBlocker, type TeamContext } from "./teamLaunch.ts";
 
 export const MIN_AGENTS = 1;
 /** Variaciones de «Explorar variaciones» (spec 065 · D1): 1…5 (los agentes del grupo llegan a 6). */
@@ -88,8 +89,13 @@ export interface LaunchDraft {
   appliedStyle: string | null;
   /** «Una a una» en Variantes (spec 065 · D5); null = por defecto según el nº de variaciones. */
   sequential: boolean | null;
+  /**
+   * «Mejorar el frame seleccionado» (spec 065 · D7): equipo coordinado (spec 062) en vez de un grupo. Solo con
+   * `mode` "split"; no se recuerda entre sesiones.
+   */
+  team: boolean;
   /** Modo y nº de agentes a los que vuelve «Explorar variaciones: No» (null: Repartir con 1). */
-  back: { mode: "split" | "compare"; count: number } | null;
+  back: { mode: "split" | "compare"; count: number; team?: boolean } | null;
 }
 
 /** Modelo del catálogo (los dos proveedores en orden: Claude y luego Codex). */
@@ -119,7 +125,7 @@ const clampCount = (n: number, min: number = MIN_AGENTS, max: number = MAX_GROUP
 /** Mínimo de filas del modo (1 en todos desde la spec 065: se puede explorar una sola variación). */
 export const minCount = (mode: GroupMode) => (mode === "variants" ? MIN_VARIANTS : MIN_AGENTS);
 /** Máximo de filas del modo: 5 variaciones, 6 agentes. */
-export const maxCount = (mode: GroupMode) => (mode === "variants" ? MAX_EXPLORE : MAX_GROUP_AGENTS);
+export const maxCount = (mode: GroupMode, team = false) => (mode === "variants" || team ? MAX_EXPLORE : MAX_GROUP_AGENTS);
 
 /**
  * Siguiente estilo para una fila de Estilo: el primero del catálogo (en orden) que no sea el aplicado al
@@ -179,7 +185,7 @@ export function initialDraft(
   };
   const axis: VariantAxis = multi.axis === "style" || multi.axis === "creative" ? multi.axis : "layout";
   const appliedStyle = options.appliedStyle ?? null;
-  let draft: LaunchDraft = { mode: multi.mode, rows: [first], preset: multi.preset, where: null, axis, judge: multi.judge !== false, appliedStyle, sequential: multi.sequential ?? null, back: null };
+  let draft: LaunchDraft = { mode: multi.mode, rows: [first], preset: multi.preset, where: null, axis, judge: multi.judge !== false, appliedStyle, sequential: multi.sequential ?? null, team: false, back: null };
   if (draft.mode === "variants" && axis === "style") draft = { ...draft, rows: [{ ...first, style: nextVariantStyle([], appliedStyle) }] };
   draft = setCount(draft, multi.count, catalog);
   return draft;
@@ -221,7 +227,7 @@ function fillStyles(draft: LaunchDraft): LaunchDraft {
 
 /** Nº de agentes (1…6; en Variantes, 1…5). Subir añade filas al final; bajar quita las últimas. */
 export function setCount(draft: LaunchDraft, count: number, catalog: readonly CatalogModel[]): LaunchDraft {
-  const n = clampCount(count, minCount(draft.mode), maxCount(draft.mode));
+  const n = clampCount(count, minCount(draft.mode), maxCount(draft.mode, draft.team));
   if (n === draft.rows.length) return draft;
   if (n < draft.rows.length) return { ...draft, rows: draft.rows.slice(0, n) };
   const base = draft.rows[0]!;
@@ -232,7 +238,7 @@ export function setCount(draft: LaunchDraft, count: number, catalog: readonly Ca
 
 /** ¿Se puede subir / bajar el contador? Con el motivo para `data-tip` si no. */
 export const countUpBlocker = (draft: LaunchDraft): string | null => {
-  const max = maxCount(draft.mode);
+  const max = maxCount(draft.mode, draft.team);
   return draft.rows.length >= max ? `Máximo ${max} ${draft.mode === "variants" ? "variaciones" : "agentes"}` : null;
 };
 export const countDownBlocker = (draft: LaunchDraft): string | null => {
@@ -380,8 +386,10 @@ export function modeHelp(mode: GroupMode, source?: VariantSource | null): string
   return problem ?? `Cada agente parte de una copia de «${(source as { name: string }).name}» y explora otra dirección.`;
 }
 
-export const taskPlaceholder = (mode: GroupMode) =>
-  mode === "split"
+export const taskPlaceholder = (mode: GroupMode, team = false) =>
+  team
+    ? "Describe qué mejorar del frame; un coordinador reparte las tareas…"
+    : mode === "split"
     ? "Describe el encargo completo; el orquestador lo reparte entre los agentes…"
     : mode === "compare"
       ? "Describe lo que quieres comparar…"
@@ -402,7 +410,8 @@ export const countNoun = (mode?: GroupMode) => (mode === "variants" ? "Variantes
 /** Píldora de la fila de controles: «3 agentes» / «3 variantes». */
 export const multiPillLabel = (n: number, mode?: GroupMode) => (mode === "variants" ? variantsOf(n) : agents(n));
 /** `aria-label` y `data-tip` del botón: «Lanzar 3 agentes» / «Pedir 3 variantes». */
-export const launchLabel = (n: number, mode?: GroupMode) => (mode === "variants" ? `Pedir ${variantsOf(n)}` : `Lanzar ${agents(n)}`);
+export const launchLabel = (n: number, mode?: GroupMode, team = false) =>
+  mode === "variants" ? `Pedir ${variantsOf(n)}` : team ? `Iniciar equipo de ${n}` : `Lanzar ${agents(n)}`;
 
 /** Nota bajo el lanzador si el rol guardado es Crítico. */
 export const roleNote = (role: string): string | null => (role === "critic" ? "Los agentes en paralelo trabajan como Diseñador." : null);
@@ -425,6 +434,8 @@ export interface LaunchContext {
   runningGrouped: number;
   /** Solo Variantes: origen desde la selección (`variantSource`); sin él, «Selecciona un frame…». */
   source?: VariantSource | null;
+  /** Solo con `draft.team`: destino, permisos e imágenes (`teamBlocker`). */
+  team?: Omit<TeamContext, "task" | "available">;
 }
 
 /**
@@ -444,6 +455,10 @@ export function launchBlocker(draft: LaunchDraft, ctx: LaunchContext): string | 
   if (!ctx.connected) return "Sin conexión con el servidor";
   if (ctx.launching) return "Lanzando…";
   if (ctx.uploading) return "Esperando a que suban las imágenes";
+  if (draft.team && draft.mode !== "variants") {
+    const t = ctx.team ?? { check: { target: null, name: "", problem: "Selecciona un frame" } as const, readonlyReason: null, images: 0 };
+    return teamBlocker(draft, { ...t, task: ctx.task, available: ctx.available });
+  }
   if (draft.mode === "variants") {
     // Variantes (spec 019 · «Experiencia» 8): el encargo es opcional; el origen va en su lugar.
     const problem = sourceProblem(ctx.source);

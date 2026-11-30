@@ -75,7 +75,7 @@ export const Composer = memo(function Composer({
   const full = tray.length >= MAX_ATTACHMENTS;
   const review = prefs.role === "critic" ? 0 : prefs.review;
 
-  const group = useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, focus: () => input.current?.focus() });
+  const group = useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, images: tray.length, focus: () => input.current?.focus() });
   const { blocker } = group;
   // Lanzador pedido desde una conversación abierta: se abre en cuanto el compositor ya no tiene hilo.
   const enterRef = useRef(group.enter);
@@ -203,7 +203,7 @@ export const Composer = memo(function Composer({
           aria-label={multi ? (multi.mode === "variants" ? "Encargo para las variantes" : "Encargo para los agentes") : "Mensaje para el agente"}
           placeholder={
             multi
-              ? taskPlaceholder(multi.mode)
+              ? taskPlaceholder(multi.mode, multi.team)
               : planPending
               ? "Aprueba el plan o escribe otro encargo…"
               : iterateOn
@@ -308,6 +308,7 @@ export const Composer = memo(function Composer({
             settings={prefs.settings}
             source={group.source}
             exploreProblem={group.exploreProblem}
+            teamProblem={group.teamProblem}
             showErrors={group.showErrors}
             onSubmit={send.launch}
             onFresh={thread ? enterMulti : undefined}
@@ -345,9 +346,9 @@ export const Composer = memo(function Composer({
             )}
             {multi ? (
               <button
-                data-tip={blocker ?? launchLabel(multi.rows.length, multi.mode)}
+                data-tip={blocker ?? launchLabel(multi.rows.length, multi.mode, multi.team)}
                 data-tip-key={blocker ? undefined : "↵"}
-                aria-label={launchLabel(multi.rows.length, multi.mode)}
+                aria-label={launchLabel(multi.rows.length, multi.mode, multi.team)}
                 disabled={!!blocker}
                 onClick={send.launch}
                 className={SEND_BUTTON}

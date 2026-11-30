@@ -116,7 +116,7 @@ Cada fila exige hover/focus/pressed/disabled cuando aplique, 320/340/680 px de p
 | Checkpoints | Capas cambiadas, deshacer encargo, conflictos, seleccionar conflictos, rehacer | CheckpointBar/model tests | Estado por id/documento, una mutación, no pisar intervención humana |
 | Grupo | Agentes 1–6, modo/copias/secciones, objetivo/zonas, filas/nombres/modelos | MultiLaunch/useGroupLaunch/model tests | Mantener borrador al cambiar pestaña/vista; validación inline; teclas y enfoque de fila |
 | Variantes | Eje/brief por copia, juez, puntuar, elegir, archivar/borrar otras, seguir iterando | GroupActions/VariantPicker/pickFlow; variants tests | Revisión explícita y guardas fuente; ningún atajo visual salta aprobación |
-| Equipo coordinado | Launch, estado, tareas, mensajes, revisión, stop/resume/revert/archive | TeamPanel y spec062 (área enlazada, no auditada en profundidad aquí) | Matriz independiente necesaria; no contar este inventario como aceptación de teams |
+| Equipo coordinado | Launch, estado, tareas, mensajes, revisión, stop/resume/revert/archive | TeamStatus (antes TeamPanel) y spec062 (área enlazada, no auditada en profundidad aquí) | Matriz independiente necesaria; no contar este inventario como aceptación de teams |
 | Actividad | Registro documento, firmas/tiempos, selección/revelado | ActivityList | Actualizaciones de fondo sin repintar todo; no confundir actividad con conversación |
 
 ## Reutilización de Arc para este dominio

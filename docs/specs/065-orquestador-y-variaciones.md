@@ -94,6 +94,22 @@ a la última.
 (`runningGrouped` también cuenta `team`). Presupuesto por agente el del compositor; el lanzador muestra «≈ N× el
 coste de un mensaje». Los agentes del grupo siguen sin `jav_undo`, importar kits ni abrir/crear documentos.
 
+**D7 · Mejorar el frame = equipos 062 desde «Ejecución»; pestaña Equipo retirada.** Problema: había dos puertas para
+repartir trabajo (el popover y una pestaña «Equipo» con su propio formulario de objetivo, proveedor, modelo y límites).
+Decisión: el radiogroup «Modo» (con ≥ 2 agentes) gana «Mejorar el frame seleccionado» (hint: un coordinador reparte
+tareas sobre ese frame, con dependencias, y revisa; los cambios se aplican al mismo frame). Solo se puede elegir si
+`inferTeamTarget` da destino; si lanza, la opción queda `aria-disabled` con el texto del error en `data-tip`.
+Incompatible con «Explorar variaciones» (explorar apaga el modo y «No» lo recupera). Admite 1…5 trabajadores: al
+elegirlo con 6 se recorta a 5 y la opción 6 queda bloqueada («Como mucho 5 agentes en un equipo»). Lanzar dice «Iniciar
+equipo de N» y envía `team:request {launch}` (no `agent:launch`) con proveedor, modelo y esfuerzo de la primera fila,
+presupuesto solo en Claude, 3 rondas, 300 000 tokens y 20 min; plan, Crítico o Solo lectura lo bloquean con motivo y el
+encargo es obligatorio. Los errores salen por `showError` y el borrador se conserva. El seguimiento pasa al chat:
+`features/teams/TeamStatus.tsx` es una tarjeta «Equipo» (objetivo, fase, «N/M tareas · ronda R», participantes que
+abren su chat, Detener) con «Detalles» (tareas y dependencias, decisiones, avances, uso, Enviar corrección, Reanudar,
+Deshacer encargo, Archivar con confirmación). Alternativa descartada: dejar la pestaña como vista de solo seguimiento
+(volvía a partir el flujo en dos sitios). Verificación: `tests/editor/features/agent/teamLaunch.test.ts` y los estados
+`agent-execution-improve`, `agent-team-status` y `s16-team-fixtures`.
+
 ## Seguridad
 
 Sin cambios de superficie: todo va por el WS del editor (`agent:launch` ampliado) y los turnos de plan/director son
@@ -108,3 +124,4 @@ criterios ≤ 12), nunca ejecutado; el `brief` va por stdin dentro del bloque de
 3. editor: popover «Ejecución» (agentes, modo, variaciones, eje, una a una) que sustituye a las filas obligatorias;
    barra de progreso del grupo con «Planificando… · N de M · Integrando».
 4. pruebas de dominio, de flujo con runner simulado y capturas `ui-shots`; una prueba real con `--live`.
+5. editor (D7): modo «Mejorar el frame seleccionado» en «Ejecución», `TeamStatus` en el chat y retirada de la pestaña Equipo.

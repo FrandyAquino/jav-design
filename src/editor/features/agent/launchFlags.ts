@@ -15,8 +15,10 @@ export const hasManualDirections = (draft: Pick<LaunchDraft, "mode" | "rows">): 
   draft.mode === "variants" && draft.rows.some((r) => !!cleanPart(r.direction));
 
 /** ¿Planifica un orquestador? Repartir sin partes a mano (con 2+ agentes) o variaciones sin direcciones a mano. */
-export const usesLead = (draft: Pick<LaunchDraft, "mode" | "rows">): boolean =>
-  draft.mode === "variants" ? !hasManualDirections(draft) : draft.mode === "split" && draft.rows.length > 1 && !hasManualParts(draft);
+export const usesLead = (draft: Pick<LaunchDraft, "mode" | "rows" | "team">): boolean =>
+  draft.mode === "variants"
+    ? !hasManualDirections(draft)
+    : draft.mode === "split" && draft.rows.length > 1 && (draft.team || !hasManualParts(draft));
 
 /** «Una a una»: lo elegido, o por defecto activo con un solo agente y apagado con varios. */
 export const sequentialOf = (draft: Pick<LaunchDraft, "sequential" | "rows">): boolean => draft.sequential ?? draft.rows.length === 1;

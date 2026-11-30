@@ -96,6 +96,8 @@ export function useComposerSend(o: {
     if (!multi) return;
     group.setShowErrors(true);
     if (group.blocker || group.launching || preparingLaunch.current) return;
+    // «Mejorar el frame»: equipo coordinado, no `agent:launch`.
+    if (multi.team) return void group.launchTeam(multi);
     const origin = captureTraySnapshot(trayKey);
     const focusOwner = captureAgentReplyFocus();
     const attachments = origin.items.flatMap((i) => (i.attachment ? [{ id: i.attachment.id, name: i.attachment.name, source: i.attachment.source }] : []));

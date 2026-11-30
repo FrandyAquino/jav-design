@@ -24,6 +24,7 @@ import {
   setExplore,
 } from "./executionModel.ts";
 import { isSingle, sequentialOf } from "./launchFlags.ts";
+import { MAX_TEAM_WORKERS, TEAM_TOO_MANY } from "./teamLaunch.ts";
 import {
   AXIS_OPTIONS,
   JUDGE_LABEL,
@@ -54,6 +55,8 @@ export interface ExecutionPopoverProps {
   /** `variantSource(...)` con la selección de ahora (solo con variaciones) y el motivo si no hay frame (con 1). */
   source: VariantSource | null;
   exploreProblem: string | null;
+  /** «Mejorar el frame seleccionado»: null si hay destino; si no, el motivo (el texto del error de `inferTeamTarget`). */
+  teamProblem: () => string | null;
   showErrors: boolean;
   /** Enter en un campo de «Avanzado»: lanzar. */
   onSubmit: () => void;
@@ -114,7 +117,7 @@ export function ExecutionPopover(props: ExecutionPopoverProps) {
   );
 }
 
-function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, source, exploreProblem, showErrors, onSubmit, close }: ExecutionPopoverProps & { close: () => void }) {
+function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, source, exploreProblem, teamProblem: teamProblemOf, showErrors, onSubmit, close }: ExecutionPopoverProps & { close: () => void }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const n = draft.rows.length;
   const explore = exploreOf(draft);
@@ -122,8 +125,12 @@ function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, so
   const mode = baseModeOf(draft);
   const cost = costLine(draft);
   const single = isSingle(draft);
+  const team = mode === "team";
+  // Solo se calcula con el popover abierto (el destino sale de la selección y del encargo).
+  const teamProblem = teamProblemOf();
+  const modeOptions = BASE_MODE_OPTIONS.map((o) => ({ ...o, blocked: o.value === "team" && teamProblem && !team ? teamProblem : null }));
 
-  const agentOptions = AGENT_COUNTS.map((v) => ({ value: v, label: String(v), name: `${v} ${v === 1 ? "agente" : "agentes"}`, blocked: exploring ? AGENTS_LOCKED_TIP : null }));
+  const agentOptions = AGENT_COUNTS.map((v) => ({ value: v, label: String(v), name: `${v} ${v === 1 ? "agente" : "agentes"}`, blocked: exploring ? AGENTS_LOCKED_TIP : team && v > MAX_TEAM_WORKERS ? TEAM_TOO_MANY : null }));
   // Sin frame no se puede explorar: las opciones 1…5 se ven, con el motivo; «No» siempre se puede.
   const exploreOptions = EXPLORE_COUNTS.map((v) => ({
     value: v,
@@ -155,14 +162,16 @@ function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, so
               e.stopPropagation();
               // React suelta `currentTarget` al terminar el evento: se guarda antes del rAF.
               const root = e.currentTarget;
-              const at = BASE_MODE_OPTIONS.findIndex((o) => o.value === mode);
-              const next = BASE_MODE_OPTIONS[(at + step + BASE_MODE_OPTIONS.length) % BASE_MODE_OPTIONS.length]!;
+              // Las flechas eligen: saltan la opción bloqueada (su motivo se lee con el puntero o enfocándola con Tab).
+              const free = modeOptions.filter((o) => !o.blocked);
+              const at = free.findIndex((o) => o.value === mode);
+              const next = free[(at + step + free.length) % free.length]!;
               onDraft(setBaseMode(draft, next.value, catalog));
               requestAnimationFrame(() => root.querySelector<HTMLElement>(`[data-mode="${next.value}"]`)?.focus());
             }}
           >
-            {BASE_MODE_OPTIONS.map((o) => (
-              <ModeRow key={o.value} value={o.value} on={mode === o.value} label={o.label} hint={o.hint} onPick={() => onDraft(setBaseMode(draft, o.value, catalog))} />
+            {modeOptions.map((o) => (
+              <ModeRow key={o.value} value={o.value} on={mode === o.value} label={o.label} hint={o.hint} blocked={o.blocked} onPick={() => onDraft(setBaseMode(draft, o.value, catalog))} />
             ))}
           </div>
         </div>
@@ -192,7 +201,8 @@ function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, so
         </>
       )}
 
-      {!single && (
+      {/* Un equipo no lleva partes ni direcciones a mano: el coordinador las escribe. */}
+      {!single && !team && (
         <div className="flex flex-col border-t border-line pt-2">
           <button
             type="button"
@@ -225,16 +235,18 @@ function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, so
   );
 }
 
-function ModeRow({ value, on, label, hint, onPick }: { value: string; on: boolean; label: string; hint: string; onPick: () => void }) {
+function ModeRow({ value, on, label, hint, blocked, onPick }: { value: string; on: boolean; label: string; hint: string; blocked?: string | null; onPick: () => void }) {
   return (
     <button
       type="button"
       role="radio"
       aria-checked={on}
+      aria-disabled={blocked ? true : undefined}
+      data-tip={blocked ?? undefined}
       data-mode={value}
-      tabIndex={on ? 0 : -1}
-      onClick={onPick}
-      className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-field focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${on ? "bg-panel-hi" : ""}`}
+      tabIndex={on || blocked ? 0 : -1}
+      onClick={() => !blocked && onPick()}
+      className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-field focus-visible:outline-offset-[-2px] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent motion-reduce:transition-none ${on ? "bg-panel-hi" : ""}`}
     >
       <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full border ${on ? "border-accent bg-accent" : "border-muted"}`} />
       <span className="min-w-0 flex-1">

@@ -36,3 +36,22 @@ export function sameFramePresence(a: FramePresence, b: FramePresence): boolean {
     return p.frameId === other.frameId && p.name === other.name && p.activity === other.activity && p.color === other.color && p.reading === other.reading && p.expiresAt === other.expiresAt;
   });
 }
+
+export const roleLabel = { coordinator: 'Coordinador', reviewer: 'Revisor', worker: 'Trabajador' } as const;
+
+/** Equipos del documento, el más reciente primero (los archivados ya no están en el store). */
+export function teamsOfDoc(teams: Record<string,TeamState>, docId: string): TeamState[] {
+  return Object.values(teams).filter(t => t.target.docId === docId).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Qué acciones admite un equipo ahora: lo que antes decidían los `disabled` de la pestaña Equipo. */
+export function teamActions(team: TeamState, o: { pending: boolean; connected: boolean; readonly: boolean; correction: string }) {
+  const idle = !o.pending && o.connected, active = activeTeam(team);
+  return {
+    correct: idle && !o.readonly && !!o.correction.trim(),
+    stop: idle && active,
+    resume: idle && !o.readonly && ['stopped','interrupted','failed','blocked'].includes(team.phase),
+    revert: idle && !o.readonly && !active && team.checkpoint.changed && !team.checkpoint.reverted,
+    archive: idle && !o.readonly && !active,
+  };
+}

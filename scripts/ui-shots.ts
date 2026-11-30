@@ -8725,6 +8725,122 @@ function states021(): Record<string, ShotState> {
       expect(NAME, r.help === "Cada agente parte de una copia de «Hero» y explora otra dirección.", `ayuda de origen: «${r.help}»`);
     },
   },
+  "agent-execution-improve": {
+    about: "Popover «Ejecución» › «Mejorar el frame seleccionado» (spec 065 · D7): sin frame la opción queda deshabilitada con el motivo; con «Hero» seleccionado se elige y Lanzar dice «Iniciar equipo de 3»; 6 agentes quedan bloqueados «Como mucho 5 agentes en un equipo»",
+    run: async (p) => {
+      const NAME = "agent-execution-improve";
+      await p.key("Escape", "Escape", 27);
+      await p.reload();
+      await seedVariantFrames();
+      await p.wait(800);
+      const openPopover = async () => {
+        await p.tab("Agente");
+        await p.click('button[aria-label="Nueva conversación"]');
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.click('button[aria-label^="Ejecución"]');
+        await p.wait(250);
+        await p.click('[role="radiogroup"][aria-label="Agentes en paralelo"] [data-chip="3"]');
+        await p.wait(250);
+      };
+      // Sin selección: el destino es ambiguo y la opción lo dice.
+      await openPopover();
+      const none = await p.eval<{ disabled: string | null; tip: string }>(`(() => { const r = document.querySelector('[role="radio"][data-mode="team"]'); return { disabled: r?.getAttribute("aria-disabled") ?? null, tip: r?.getAttribute("data-tip") ?? "" }; })()`);
+      expect(NAME, none.disabled === "true" && none.tip.includes("ambiguo"), `sin frame: ${JSON.stringify(none)}`);
+      await p.key("Escape", "Escape", 27);
+      // Con «Hero» seleccionado (el documento de las capturas tiene cientos de capas: lo sembrado queda al final).
+      await p.tab("Capas");
+      await p.eval(`(() => { let el = document.querySelector('[role="tree"][aria-label="Capas"]'); while (el) { if (el.scrollHeight > el.clientHeight + 10) el.scrollTop = el.scrollHeight; el = el.parentElement; } return true; })()`);
+      await p.wait(500);
+      await selectLayer(p, VAR_SRC);
+      await openPopover();
+      expect(NAME, await p.click('[role="radio"][data-mode="team"]'), "no encontré la opción «Mejorar el frame seleccionado»");
+      await p.wait(250);
+      await p.eval(`(() => { const t = document.querySelector('textarea[aria-label="Encargo para los agentes"]'); if (!t) return false; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Mejora la jerarquía del hero"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+      await p.wait(300);
+      const r = await p.eval<{ pill: string; mode: string; cost: string; advanced: boolean; launch: { label: string; disabled: boolean; tip: string } | null; blockedSix: string | null }>(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Ejecución"]');
+        const b = document.querySelector('button[aria-label^="Iniciar equipo"]');
+        return {
+          pill: document.querySelector('button[aria-label^="Ejecución"]')?.getAttribute("aria-label") ?? "",
+          mode: d?.querySelector('[role="radiogroup"][aria-label="Modo"] [aria-checked="true"]')?.textContent.trim() ?? "",
+          cost: [...(d?.querySelectorAll("p") ?? [])].map((x) => x.textContent.trim()).find((t) => t.startsWith("≈")) ?? "",
+          advanced: [...(d?.querySelectorAll("button[aria-expanded]") ?? [])].some((x) => x.textContent.includes("Avanzado")),
+          launch: b ? { label: b.getAttribute("aria-label") ?? "", disabled: !!b.disabled, tip: b.getAttribute("data-tip") ?? "" } : null,
+          blockedSix: d?.querySelector('[data-chip="6"]')?.getAttribute("data-tip") ?? null,
+        };
+      })()`);
+      expect(NAME, r.pill === "Ejecución: 3 agentes · Mejorar el frame", `píldora: «${r.pill}»`);
+      expect(NAME, r.mode.startsWith("Mejorar el frame seleccionado"), `modo: «${r.mode}»`);
+      expect(NAME, r.cost === "≈ 4× el coste de un mensaje", `coste: «${r.cost}»`);
+      expect(NAME, !r.advanced, "un equipo no lleva «Avanzado»");
+      expect(NAME, r.blockedSix === "Como mucho 5 agentes en un equipo", `opción 6: «${r.blockedSix}»`);
+      expect(NAME, !!r.launch && !r.launch.disabled && r.launch.label === "Iniciar equipo de 3", `Lanzar: ${JSON.stringify(r.launch)}`);
+    },
+    after: async () => {
+      await dropVariantFrames();
+    },
+  },
+  "agent-team-status": {
+    about: "Equipo coordinado en el chat (spec 065 · D7): sin pestaña Equipo; tarjeta «Equipo» con fase, «1/3 tareas · ronda 1», participantes y «Detalles» plegado; abierto, tareas con dependencias y acciones",
+    run: async (p) => {
+      const NAME = "agent-team-status";
+      await p.key("Escape", "Escape", 27);
+      await p.reload();
+      const { active } = await activeDoc024();
+      const scope = { roots: ["hero"], variables: [], components: [], themes: false };
+      const team = {
+        id: "shotteam", objective: "Mejora la jerarquía del hero y el ritmo de espaciado", target: { docId: active, pageId: "p1", frameId: "hero" },
+        options: { maxWorkers: 3, maxRounds: 3, maxRetries: 1, timeoutMs: 1_200_000, maxTokens: 300_000, providers: ["claude"] },
+        phase: "working", generation: 3, round: 1,
+        tasks: [
+          { id: "t1", title: "Jerarquía del titular", brief: "Escala y peso del titular.", criteria: ["Contraste AA"], dependencies: [], scope, state: "completed", attempts: 1, result: "Titular a 56 px." },
+          { id: "t2", title: "Espaciado vertical", brief: "Ritmo de 8 px.", criteria: ["Múltiplos de 8"], dependencies: ["t1"], scope, state: "running", attempts: 1 },
+          { id: "t3", title: "Llamada a la acción", brief: "Botón principal.", criteria: ["Un solo primario"], dependencies: ["t2"], scope, state: "waiting", attempts: 0 },
+        ],
+        participants: [
+          { id: "c", name: "Nova", color: 0, role: "coordinator", activity: "reading", provider: "claude" },
+          { id: "w1", name: "Lía", color: 1, role: "worker", activity: "editing", provider: "claude", taskId: "t2" },
+          { id: "w2", name: "Bruno", color: 2, role: "worker", activity: "waiting", provider: "claude", taskId: "t3" },
+        ],
+        decisions: ["Escala tipográfica de 8 px", "Un solo color de acento"],
+        messages: [{ id: 1, kind: "progress", text: "Titular listo", from: "w1", at: new Date().toISOString() }],
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        usage: { inputTokens: 1200, outputTokens: 800, costUsd: 0, costKnown: false }, checkpoint: { changed: 2, reverted: false },
+      };
+      for (let i = 0; i < 20; i++) {
+        if (await p.eval<boolean>(`(window.__javReceived ?? []).some((m) => m.type === "agents")`)) break;
+        await p.wait(150);
+      }
+      const ok = await p.eval<boolean>(`window.__javInject?.(${JSON.stringify({ type: "team:state", state: team, presence: [] })}) ?? false`);
+      expect(NAME, ok, "no pude simular team:state (gancho del WebSocket)");
+      await p.tab("Agente");
+      await p.wait(400);
+      const r = await p.eval<{ tabs: string[]; card: boolean; phase: string; chips: number; details: string | null; stop: boolean; tasks: number }>(`(() => {
+        const c = document.querySelector('section[aria-label="Equipo"]');
+        return {
+          tabs: [...document.querySelectorAll('[aria-label="Vistas del agente"] button')].map((b) => b.textContent.trim()),
+          card: !!c,
+          phase: c?.querySelector('[role="status"]')?.textContent.trim() ?? "",
+          chips: c?.querySelectorAll('ul[aria-label="Participantes"] button').length ?? 0,
+          details: [...(c?.querySelectorAll("button[aria-expanded]") ?? [])].find((b) => b.textContent.includes("Detalles"))?.getAttribute("aria-expanded") ?? null,
+          stop: !!c?.querySelector('button[aria-label="Detener equipo"]'),
+          tasks: c?.querySelectorAll('ol[aria-label="Tareas"] > li').length ?? 0,
+        };
+      })()`);
+      expect(NAME, JSON.stringify(r.tabs) === JSON.stringify(["Chat", "Actividad"]), `vistas: ${JSON.stringify(r.tabs)}`);
+      expect(NAME, r.card && r.phase === "Trabajando · 1/3 tareas · ronda 1", `tarjeta: ${JSON.stringify(r)}`);
+      expect(NAME, r.chips === 3 && r.stop && r.details === "false" && r.tasks === 0, `participantes/Detener/Detalles: ${JSON.stringify(r)}`);
+      await shotAs(p, `${NAME}-closed`);
+      await p.eval(`(() => { const b = [...document.querySelectorAll('section[aria-label="Equipo"] button[aria-expanded]')].find((x) => x.textContent.includes("Detalles")); b?.click(); return true; })()`);
+      await p.wait(300);
+      const open = await p.eval<{ tasks: number; deps: boolean; buttons: string[] }>(`(() => {
+        const c = document.querySelector('section[aria-label="Equipo"]');
+        return { tasks: c?.querySelectorAll('ol[aria-label="Tareas"] > li').length ?? 0, deps: !!c && c.textContent.includes("Depende de: Jerarquía del titular"), buttons: [...(c?.querySelectorAll("button") ?? [])].map((b) => b.textContent.trim()).filter(Boolean) };
+      })()`);
+      expect(NAME, open.tasks === 3 && open.deps, `detalles: ${JSON.stringify(open)}`);
+      expect(NAME, ["Enviar corrección", "Reanudar equipo", "Deshacer encargo", "Archivar encargo"].every((t) => open.buttons.includes(t)), `acciones: ${JSON.stringify(open.buttons)}`);
+    },
+  },
   // ——— Spec 021 · agentes en paralelo (T12) ———
   "agent-plus-multi": {
     about: "Menú + de una conversación nueva con «Varios agentes…» (tras «Enviar la selección como contexto» y «Captura automática al enviar»)",
@@ -9177,7 +9293,7 @@ function states021(): Record<string, ShotState> {
 // ——— Ayudantes de los estados de la spec 021 (agentes en paralelo) ———
 
 /** Estados de las specs 021 y 019: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
-const GROUP_STATE = /^(agent-(multi|group|plus-multi|launch-e2e|variants)|canvas-menu-variants)/;
+const GROUP_STATE = /^(agent-(multi|group|plus-multi|launch-e2e|variants|team-status)|canvas-menu-variants)/;
 const SHOT_LANDING = "shot-landing";
 const GROUP_ZONES = ["shot-zone-c0", "shot-zone-c1", "shot-zone-c2"];
 let e2eFrames: string[] = [];
