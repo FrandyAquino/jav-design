@@ -14,7 +14,7 @@ import { oneLine } from "../model/text.ts";
 import { walk } from "../model/tree.ts";
 import { expandInstance } from "../render/resolve.ts";
 import {
-  fixedBox, isCompactLabel, isDecorative, isGlyphLabel, isTouchTarget, MOBILE_MAX_WIDTH, nearAlignedGroups, radiusKey, SPACING_SCALE, tokenIndex, TOUCH_MIN, type TokenIndex,
+  fixedBox, isCompactLabel, isDecorative, isGlyphLabel, isTouchTarget, MAX_OVERLAP_SIBLINGS, MOBILE_MAX_WIDTH, nearAlignedGroups, overlappingSibling, radiusKey, SPACING_SCALE, tokenIndex, TOUCH_MIN, type TokenIndex,
 } from "./designAuditRules.ts";
 import { withAlternateModes } from "./designAuditModes.ts";
 import { autoLayoutOverflow, createLiteralCollector, newRootStats, recordRadius, recordText, rootFindings, type RootStats } from "./designAuditCraft.ts";
@@ -58,7 +58,6 @@ export interface DesignAudit {
 type RGB = [number, number, number];
 const MAX_FINDINGS = 500;
 const MAX_COLOR_GROUPS = 128;
-const MAX_OVERLAP_SIBLINGS = 200;
 /** Tope por tipo para las reglas de oficio: un problema sistemático no debe tapar los demás. */
 const MAX_PER_KIND = 60;
 const CRAFT_KINDS = new Set<AuditKind>(["contrast-unknown", "spacing-off-scale", "literal-instead-of-token", "radius-inconsistency", "clipped-content", "text-overflow", "touch-target", "type-scale", "near-alignment"]);
@@ -89,6 +88,7 @@ function luminance(color: RGB): number {
   });
   return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
 }
+const over = (fg: RGB, bg: RGB, alpha: number): RGB => fg.map((v, i) => v * alpha + bg[i]! * (1 - alpha)) as RGB;
 function contrast(a: RGB, b: RGB): number {
   const l1 = luminance(a), l2 = luminance(b);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
@@ -111,10 +111,6 @@ function uncertainEffects(doc: JavDocument, node: JavNode, modes: ThemeModes): b
     resolveNumber(doc, node.blur, 0, modes) !== 0 || resolveNumber(doc, node.backdropBlur, 0, modes) !== 0 ||
     !!node.mask || shadowsOf(node.shadow).some((s) => s.visible !== false && s.inset === true);
 }
-function box(node: JavNode): [number, number, number, number] | null {
-  if ((node.rotation ?? 0) !== 0 || typeof node.width !== "number" || typeof node.height !== "number") return null;
-  return [node.x ?? 0, node.y ?? 0, node.width, node.height];
-}
 function outsideParent(node: JavNode, parent: JavNode | null): boolean {
   if (!parent || (parent.layout && parent.layout !== "none" && !node.absolute)) return false;
   if (node.rotation) return true;
@@ -123,18 +119,6 @@ function outsideParent(node: JavNode, parent: JavNode | null): boolean {
     (typeof parent.width === "number" && (x >= parent.width || (typeof node.width === "number" && x + node.width > parent.width))) ||
     (typeof parent.height === "number" && (y >= parent.height || (typeof node.height === "number" && y + node.height > parent.height)));
 }
-function overlappingSibling(node: JavNode, visible: JavNode[], flowSeparated: boolean): boolean {
-  if (visible.length <= 1 || flowSeparated) return false;
-  if (visible.length > MAX_OVERLAP_SIBLINGS) return true;
-  const own = box(node);
-  return visible.some((peer) => {
-    if (peer === node) return false;
-    const other = box(peer);
-    if (!own || !other || peer.shadow) return true;
-    return own[0] < other[0] + other[2] && own[0] + own[2] > other[0] && own[1] < other[1] + other[3] && own[1] + own[3] > other[1];
-  });
-}
-
 function references(value: unknown, out: Set<string>): void {
   const alias = aliasTarget(value);
   if (alias !== null) out.add(alias);
@@ -294,7 +278,10 @@ function auditInModes(doc: JavDocument, options: AuditOptions, baseModes: ThemeM
       const fromInstance = cloned || original.type === "instance";
       const active = inScope(original);
       const ownModes = applyTheme(doc, modes, node.theme);
-      const uncertain = unsafe || uncertainEffects(doc, node, ownModes) || outsideParent(node, parent) || overlappingSibling(node, visible, flowSeparated);
+      // La opacidad propia de un texto sobre un fondo sólido conocido se compone como el navegador (sRGB): es medible.
+      const textOpacity = node.type === "text" ? resolveNumber(doc, node.opacity, 1, ownModes) : 1;
+      const fadedText = textOpacity > 0 && textOpacity < 1;
+      const uncertain = unsafe || uncertainEffects(doc, fadedText ? { ...node, opacity: 1 } : node, ownModes) || outsideParent(node, parent) || overlappingSibling(node, visible, flowSeparated);
       const ownBackground = background(doc, node, inherited, ownModes);
       let root = ctx.root;
       if (!parent) {
@@ -334,7 +321,8 @@ function auditInModes(doc: JavDocument, options: AuditOptions, baseModes: ThemeM
           if (root) recordText(root, node.id, size, weight, family);
           const compact = size < 12 && (isGlyphLabel(node.text) || isCompactLabel(node, parent, size, resolveNumber(doc, node.letterSpacing, 0, ownModes)));
           if (size < 12) add({ kind: "small-text", severity: compact ? "info" : "warning", nodeIds: [node.id], value: size, message: `Texto de ${size} px: puede resultar difícil de leer.`, suggestion: "Revisa su legibilidad a tamaño real y considera al menos 12 px; no es un umbral de conformidad WCAG." });
-          const foreground = rgb(resolveValue(doc, node.color ?? simpleFill(node) ?? "#111111", ownModes));
+          const ink = rgb(resolveValue(doc, node.color ?? simpleFill(node) ?? "#111111", ownModes));
+          const foreground = ink && fadedText && ownBackground ? over(ink, ownBackground, textOpacity) : ink;
           if (uncertain || !foreground || !ownBackground) {
             result.summary.contrastUnknown++;
             add({ kind: "contrast-unknown", severity: "info", nodeIds: [node.id], message: "Contraste no evaluable con certeza desde las propiedades estáticas.", suggestion: "Mide los colores renderizados: revisa fondos, superposiciones, transparencias y efectos antes de aprobar." });
@@ -342,7 +330,7 @@ function auditInModes(doc: JavDocument, options: AuditOptions, baseModes: ThemeM
             result.summary.contrastChecked++;
             const ratio = contrast(foreground, ownBackground);
             const requiredRatio = size >= 24 || (size >= 14 * 96 / 72 && weight >= 700) ? 3 : 4.5;
-            if (ratio < requiredRatio) add({ kind: "contrast", severity: "error", nodeIds: [node.id], ratio, requiredRatio, message: `Contraste ${ratio.toFixed(2)}:1; WCAG AA requiere ${requiredRatio}:1 para este texto.`, suggestion: "Ajusta el color del texto o del fondo y vuelve a medir; conserva la intención de los tokens de marca." });
+            if (ratio < requiredRatio) add({ kind: "contrast", severity: "error", nodeIds: [node.id], ratio, requiredRatio, message: `Contraste ${ratio.toFixed(2)}:1${fadedText ? ` (con opacidad ${Math.round(textOpacity * 100)} %)` : ""}; WCAG AA requiere ${requiredRatio}:1 para este texto.`, suggestion: "Ajusta el color del texto o del fondo y vuelve a medir; conserva la intención de los tokens de marca." });
           }
           if (node.name?.trim() && !fromInstance) {
             const role = oneLine(node.name, 60).toLowerCase();

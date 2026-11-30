@@ -33,6 +33,10 @@ test("eval: la tabla del Crítico coincide entera", () => {
 const CEILING: Partial<Record<AuditKind, number>> = {
   "small-text": 3, "spacing-off-scale": 36, "literal-instead-of-token": 2, "clipped-content": 7,
   "type-scale": 2, "near-alignment": 1,
+  // Deuda real, no falso positivo: hasta el 2026-11-30 las raíces con alto hug dejaban sin medir el contraste de sus
+  // hermanas. Casi todo es `$arc.text-muted` en texto normal (4,12:1 y 3,88:1, AA pide 4,5) y `$jav.mint` (2,5:1);
+  // arreglarlo es decidir los tokens de marca. Solo puede bajar.
+  contrast: 405,
 };
 
 test("eval: los diseños propios no superan el techo de falsos positivos por tipo", () => {

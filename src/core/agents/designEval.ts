@@ -45,6 +45,7 @@ export const SEEDED_CASES: readonly SeededCase[] = [
       themes: [{ id: "mode", name: "Modo", modes: [{ id: "light", name: "Claro" }, { id: "dark", name: "Oscuro" }] }],
     }),
   },
+  { id: "texto-opacidad", kind: "contrast", description: "Texto #111 al 50 % de opacidad sobre blanco", doc: () => doc([screen([text("t", { opacity: 0.5 })])]) },
   { id: "texto-11px", kind: "small-text", description: "Texto de 11 px", doc: () => doc([screen([text("t", { fontSize: 11 })])]) },
   {
     id: "gap-13", kind: "spacing-off-scale", description: "Gap 13 en auto layout",

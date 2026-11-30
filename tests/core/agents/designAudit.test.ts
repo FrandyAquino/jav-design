@@ -336,3 +336,36 @@ test("audit: scoped audits only expand in-scope instances", () => {
   const doc = fixture([cmp, { id: "box", type: "frame", width: 2000, height: 100, x: 100, children: many }]);
   assert.equal(auditDesign(doc, { ids: ["i3"] }).summary.instancesExpanded, 1);
 });
+
+test("audit: la opacidad propia de un texto sobre fondo sólido se compone y se mide", () => {
+  const doc = fixture([{ id: "f", type: "frame", fill: "#ffffff", width: 300, height: 200, children: [
+    text("faded", "#111111", { opacity: 0.5, y: 0 }),
+    text("soft", "#111111", { opacity: 0.9, y: 60 }),
+    text("blend", "#111111", { opacity: 0.5, blendMode: "multiply", y: 120 }),
+  ] }]);
+  const result = auditDesign(doc);
+  const c = result.findings.filter((f) => f.kind === "contrast");
+  assert.deepEqual(c.map((f) => f.nodeIds[0]), ["faded"]);
+  assert.match(c[0].message, /con opacidad 50 %/);
+  assert.ok(c[0].ratio! > 3 && c[0].ratio! < 4.5);
+  assert.deepEqual(result.findings.filter((f) => f.kind === "contrast-unknown").map((f) => f.nodeIds[0]), ["blend"]);
+  assert.equal(result.summary.contrastChecked, 2);
+});
+
+test("audit: una raíz con alto hug o con sombra no vuelve incierto el contraste de raíces separadas", () => {
+  const doc = fixture([
+    { id: "hug", type: "frame", fill: "#ffffff", x: 0, y: 0, width: 300, height: "hug", layout: "vertical", children: [text("a", "#111111")] },
+    { id: "shadowed", type: "frame", fill: "#ffffff", x: 400, y: 0, width: 200, height: 100, shadow: { x: 0, y: 8, blur: 24, color: "#0000001a" }, children: [text("b", "#111111")] },
+    { id: "far", type: "frame", fill: "#ffffff", x: 700, y: 0, width: 200, height: 100, children: [text("c", "#999999")] },
+  ]);
+  const result = auditDesign(doc);
+  assert.equal(result.summary.contrastUnknown, 0);
+  assert.equal(result.summary.contrastChecked, 3);
+  assert.deepEqual(result.findings.filter((f) => f.kind === "contrast").map((f) => f.nodeIds[0]), ["c"]);
+  // Sombra que sí alcanza al vecino: incierto.
+  const near = fixture([
+    { id: "s", type: "frame", fill: "#ffffff", x: 0, y: 0, width: 200, height: 100, shadow: { x: 0, y: 0, blur: 40, color: "#000000" } },
+    { id: "n", type: "frame", fill: "#ffffff", x: 220, y: 0, width: 200, height: 100, children: [text("t", "#111111")] },
+  ]);
+  assert.equal(auditDesign(near).summary.contrastUnknown, 1);
+});

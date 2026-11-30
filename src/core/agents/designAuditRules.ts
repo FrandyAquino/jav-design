@@ -239,3 +239,34 @@ export function radiusKey(doc: JavDocument, node: JavNode, modes: ThemeModes): s
   if (tl === tr && tr === br && br === bl) return tl!;
   return [[tl, tr, br, bl], [tr, tl, bl, br], [bl, br, tr, tl], [br, bl, tl, tr]].map((c) => c.join("/")).sort()[0]!;
 }
+
+/** Con más hermanos fuera de flujo, las superposiciones se dan por inciertas: mantiene acotado el análisis. */
+export const MAX_OVERLAP_SIBLINGS = 200;
+
+/**
+ * Extensión en cada eje: un tamaño hug/fill deja el final abierto (∞) pero el inicio se conoce, así que dos raíces
+ * separadas en X no se tocan aunque una crezca en alto. Las sombras exteriores amplían la caja de quien la proyecta.
+ */
+function extent(node: JavNode, withShadow: boolean): [[number, number], [number, number]] | null {
+  if ((node.rotation ?? 0) !== 0) return null;
+  const x = node.x ?? 0, y = node.y ?? 0;
+  let grow = 0;
+  if (withShadow) for (const s of shadowsOf(node.shadow)) {
+    if (s.visible === false || s.inset) continue;
+    grow = Math.max(grow, Math.abs(s.x) + Math.abs(s.y) + Math.max(0, s.blur) + Math.max(0, s.spread ?? 0));
+  }
+  if (!Number.isFinite(grow)) return null;
+  const end = (start: number, size: JavNode["width"]) => typeof size === "number" ? start + size : Infinity;
+  return [[x - grow, end(x, node.width) + grow], [y - grow, end(y, node.height) + grow]];
+}
+export function overlappingSibling(node: JavNode, visible: JavNode[], flowSeparated: boolean): boolean {
+  if (visible.length <= 1 || flowSeparated) return false;
+  if (visible.length > MAX_OVERLAP_SIBLINGS) return true;
+  const own = extent(node, false);
+  return visible.some((peer) => {
+    if (peer === node) return false;
+    const other = extent(peer, true);
+    if (!own || !other) return true;
+    return own[0][0] < other[0][1] && own[0][1] > other[0][0] && own[1][0] < other[1][1] && own[1][1] > other[1][0];
+  });
+}
