@@ -167,3 +167,25 @@ test("ops por lote: se leen del resumen «· N ops», también en lotes fallidos
   const old = analyzeTranscripts([thread([user(), tool("jav_batch_design", "designer", true, "Hero")])]);
   assert.equal(old.batch.opsPerCall, null);
 });
+
+test('diagnósticos: agregados de evidencia real separados de heurísticas, sin huellas ni prompts', () => {
+  const report = analyzeTranscripts([thread([user()], { turnDiagnostics: [
+    { startedAt: at(0), outcome: 'success', verification: 'verified', durationMs: 300, tokenStatus: 'delta', promptHash: 'HUELLA PRIVADA', requestedModel: 'MODELO PRIVADO', prompt: 'PROMPT PRIVADO' },
+    { startedAt: at(1), outcome: 'error', verification: 'stale', durationMs: 700, tokenStatus: 'reset' },
+  ] })]);
+  assert.equal(report.diagnostics.turns, 2);
+  assert.equal(report.diagnostics.verification.verified, 1);
+  assert.equal(report.diagnostics.verification.stale, 1);
+  assert.equal(report.diagnostics.outcomes.error, 1);
+  assert.equal(report.diagnostics.tokenDeltaTurns, 1);
+  assert.equal(report.diagnostics.tokenResetTurns, 1);
+  assert.equal(report.verification.designerTurnsWithBatch, 0);
+  assert.doesNotMatch(JSON.stringify(report), /HUELLA PRIVADA|MODELO PRIVADO|PROMPT PRIVADO/);
+  const legacy = analyzeTranscripts([thread([user(), tool('jav_screenshot', 'designer')])]);
+  assert.equal(legacy.diagnostics.turns, 0);
+});
+
+test('diagnósticos: Codex no publica USD heredados como coste observado', () => {
+  const report = analyzeTranscripts([thread([user()], { provider: 'codex', costUsd: 123, usage: { bySession: {}, costBySession: { legacy: 123 } } })]);
+  assert.equal(report.usage[0]?.costUsd, null);
+});

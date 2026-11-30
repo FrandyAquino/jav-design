@@ -34,7 +34,7 @@ import { isExternalOnly, toolAnnotations, TOOLS, type ToolName } from "../core/a
 import { MAX_GROUP_AGENTS, MAX_RUNNING_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_AGENT_MINUTES, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, MIN_VARIANTS } from "../core/agents/group.ts";
 import { ASSET_LIMITS, ASSET_PROVIDER_IDS, VECTOR_DETAILS } from "../core/assets/assets.ts";
 import { TRACE_LIMITS } from "../core/assets/trace.ts";
-import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, CONCISE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_STOCK_PAGE, NODE_DEPTH, SLIDE_LIMITS } from "../core/agents/toolLimits.ts";
+import { PROPOSAL_PREVIEW_LIMITS, AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, CONCISE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_STOCK_PAGE, NODE_DEPTH, SLIDE_LIMITS } from "../core/agents/toolLimits.ts";
 import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../core/agents/chat.ts";
 import { NODE_TYPES } from "../core/model/schema.ts";
 import { SVG_LIMITS } from "../core/model/svgXml.ts";
@@ -1153,6 +1153,16 @@ server.registerTool("jav_team_stop",{description:"Detiene coordinador, trabajado
 server.registerTool("jav_team_resume",{description:"Reanuda explícitamente un equipo interrumpido desde el documento real, sin reproducir escrituras desconocidas.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamResume",args)));
 server.registerTool("jav_team_archive",{description:"Archiva explícitamente un equipo inactivo para liberar un cupo. Conserva su historial y checkpoint en el archivo privado; sale de la lista y no se puede reanudar ni revertir desde ella. No cambia el diseño.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamArchive",args)));
 server.registerTool("jav_team_revert",{description:"Revierte el checkpoint del equipo detenido en un solo commit, conservando unidades modificadas posteriormente. Devuelve conflictos.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamRevert",args)));
+server.registerTool("jav_preview_design", {
+  description: "Previsualiza ops/variables/themes de tu tarea vigente sobre una copia validada: devuelve PNG real, auditoría, huellas y applied:false. No cambia diseño, historial ni vista del usuario. Inspecciona la imagen y las limitaciones antes de devolver tu propuesta. Nunca acredita el documento aplicado; la revisión final debe usar jav_screenshot real. Solo trabajadores de equipo; máximo 500 ops y frame fijo de hasta 2048 px por lado. Usa id para capturar una sección del destino si el frame es mayor.",
+  inputSchema: { id: z.string().max(128).optional(), ops: z.array(z.looseObject({ op: z.enum(OP_NAMES) })).max(PROPOSAL_PREVIEW_LIMITS.ops), variables: z.record(z.string(), z.unknown()).optional(), themes: z.record(z.string(), z.unknown()).optional() },
+}, async args => {
+  try {
+    const result = await call("previewDesign", args, PROPOSAL_PREVIEW_LIMITS.timeoutMs + 5000) as { data: string; [key: string]: unknown };
+    const { data, ...metadata } = result;
+    return { content: [{ type: "image", data, mimeType: "image/png" }, { type: "text", text: JSON.stringify(metadata) }] } satisfies ToolResult;
+  } catch (error) { return failure(error); }
+});
 server.registerTool("jav_team_message",{description:"Canal estructurado de un participante vigente: avances, resultados, solicitudes y bloqueos. Devuelve decisiones y mensajes recientes. No modifica el diseño ni lanza agentes; solo funciona con la identidad interna del participante.",inputSchema:{message:TeamMessageSchema}},args=>run(()=>call("teamMessage",args)));
 
 await server.connect(new StdioServerTransport());

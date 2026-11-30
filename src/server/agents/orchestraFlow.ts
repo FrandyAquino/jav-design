@@ -1,6 +1,7 @@
 import { readRecoveryFile, writeRecoveryFile } from "./chatRecoveryStorage.ts";
 import { orchestraStateSchema, recoverMember, recoveryHash, type OrchestraRecoveryInfo } from "./orchestraRecovery.ts";
 import type { ChatThread } from "../../core/agents/chat.ts";
+import type { GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { newGroupId, type LaunchSpec, type ThreadGroup } from "../../core/agents/group.ts";
 import { parseDirections, parsePlan, parseReview, PLAN_ATTEMPTS, type Direction, type OrchestraPlan } from "../../core/agents/orchestra.ts";
 import type { JudgeLink } from "../../core/agents/variants.ts";
@@ -85,7 +86,7 @@ export interface Orchestra {
   sequence(groupId: string, rest: PreparedMember[]): Promise<void>;
   recovery(groupId: string): OrchestraRecoveryInfo | undefined;
   pendingSequence(groupId: string): boolean;
-  recover(groupId: string, action: "resume" | "cancel"): Promise<void>;
+  recover(groupId: string, action: GroupRecoveryAction): Promise<void>;
   /** Al grupo le queda trabajo del orquestador (planificar, lanzar, revisar) o variaciones por lanzar. */
   busy(groupId: string): boolean;
   leadOf(groupId: string): ChatThread | undefined;

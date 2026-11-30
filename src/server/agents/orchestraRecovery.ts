@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { parseLaunchSpec, parseThreadGroup } from "../../core/agents/group.ts";
 import { groupSettings, parseSettings } from "../../core/agents/settings.ts";
 import type { PreparedMember } from "./launcher.ts";
+import type { ChatThread } from "../../core/agents/chat.ts";
 
-export interface OrchestraRecoveryInfo { state: "paused" | "unknown"; reason: string; canResume: boolean }
+export type OrchestraRecoveryInfo = NonNullable<ChatThread["orchestraRecovery"]>;
 export const recoveryHash = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const id = z.string().min(1).max(1000);
 const memberSchema = z.object({

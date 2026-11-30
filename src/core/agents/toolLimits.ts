@@ -42,3 +42,11 @@ export const MAX_STOCK_PAGE = 100;
  * (los que no caben quedan como `childCount`) y raíces de la página que lista `jav_get_state`.
  */
 export const CONCISE_LIMITS = { textChars: 80, nameChars: 64, colorChars: 40, maxNodes: 400, topLevel: 100 } as const;
+
+/** Propuestas temporales: sin colas de navegador ni renders fuera de estos topes. */
+export const PROPOSAL_PREVIEW_LIMITS = {
+  ops: 500, inputBytes: 2 * 1024 * 1024, documentBytes: 24 * 1024 * 1024,
+  documentNodes: 10_000, renderedNodes: 1500, depth: 32,
+  htmlBytes: 8 * 1024 * 1024, imageBytes: 6 * 1024 * 1024,
+  maxSide: 2048, pixels: 4_194_304, timeoutMs: 20_000, concurrency: 1,
+} as const;

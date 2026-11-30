@@ -7,6 +7,8 @@ import { createRegistryStore } from './registries/store.ts';
 import { RegistryService } from './registries/service.ts';
 import { createGuards } from './api/guards.ts';
 import { TeamRuntime } from "./agents/teamRuntime.ts";
+import { deliverySnapshot } from "./agents/deliveryVerification.ts";
+import { withDeliveryEvidence } from "./api/deliveryEvidenceRpc.ts";
 import { TeamStorage } from "./agents/teamStorage.ts";
 import { createTeamsRpc } from "./api/teamsRpc.ts";
 import { editorAgentContext } from "./collaboration/context.ts";
@@ -15,7 +17,7 @@ import { createPluginsRpc } from "./api/pluginsRpc.ts";
 import { createCodeRuntime } from "./code/runtime.ts";
 import { shellPathMessage } from "./desktopIpc.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
-import { MAX_WS_MESSAGE_BYTES } from "../core/editorProtocol.ts";
+import { MAX_WS_MESSAGE_BYTES, NATIVE_RENDERER_QUERY, nativeRendererId } from "../core/editorProtocol.ts";
 import { randomInt } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
@@ -55,7 +57,7 @@ import { createModelStore, defaultModelsDir } from "./http/models.ts";
 import { createHttpHandler } from "./http/router.ts";
 import { attachIdeBridge } from "./ide/bridge.ts";
 import { AttachmentStore } from "./storage/attachments.ts";
-import { DocStore } from "./storage/documents.ts";
+import { DocStore, COMMITTED_EVENT, type CommittedEvent } from "./storage/documents.ts";
 import { LibraryIndex } from "./storage/libraries.ts";
 import { GoogleFontCache } from "./storage/fontCache.ts";
 import { createWebImporter } from "./web/importer.ts";
@@ -130,9 +132,21 @@ const agents = new AgentRunner(store.dir, {
   attachments,
   skills: skillStore,
   checkpoints,
+  deliveryTracking: true,
   context: (scope) => editorAgentContext(store, scope),
 });
 await agents.init();
+
+store.on(COMMITTED_EVENT, (event: CommittedEvent) => {
+  const before = deliverySnapshot(event.docId, event.prev, "");
+  const after = deliverySnapshot(event.docId, event.next, store.headRevision(event.docId));
+  agents.observeDeliveryMutation({ agent: event.agent, before: { docId: before.docId, roots: before.roots }, after });
+});
+store.on("removed", (docId: string, doc: CommittedEvent["prev"] | undefined) => {
+  if (!doc) return;
+  const before = deliverySnapshot(docId, doc, "");
+  agents.observeDeliveryMutation({ agent: "Tú", before: { docId, roots: before.roots }, after: { docId, revision: store.headRevision(docId), roots: {} } });
+});
 
 const hub = new EditorHub(store);
 // Librerías compartidas (spec 032): un índice para todo el servidor (caché de hashes por documento) e ids de
@@ -150,6 +164,8 @@ const shareRpc = createShareRpc({ store, exclusive: docLocks, shares, fonts, ori
 const codeRuntime = createCodeRuntime();
 let registryService: RegistryService;
 const baseRpc = createRpc(store, hub.bridge, attachments, {
+  proposalIdentityOf: agent => teams.previewIdentity(agent),
+  proposalFonts: fonts.cacheOnly(),
   registrySource: source => registryService.captureSource(source),
   updateRegistry: (p, id, guard) => registryService.updateConsumer(p, id, guard),
   siteFonts: fonts,
@@ -252,7 +268,7 @@ registryService = new RegistryService({ documents: store, storage: createRegistr
 const registries = createRegistriesRpc({ service: registryService, resolver: registryResolver, settings: registrySettings,
   guards: createGuards(store, { readOnlyOf: a => agents.readOnlyOf(a), groupDocOf: a => agents.groupDocOf(a), zoneOf: (a, id) => agents.zoneOf(a, id) }), isChatAgent: a => agents.isChatAgent(a),
 });
-const rpc: Rpc = {
+const rpc: Rpc = withDeliveryEvidence({
   ...baseRpc,
   ...registries.http,
   ...teamsRpc,
@@ -260,7 +276,7 @@ const rpc: Rpc = {
   ...webRpc.http,
   ...assets.http,
   importSvg: svgWithIcons.importSvg,
-};
+}, { store, contextOf: agent => agents.editorContextOf(agent), observe: event => agents.observeDeliveryRead(event) });
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
 // Sprint 6 · renombrar, duplicar y borrar: solo el WS del editor (nunca `rpc`/MCP). Borrar se rechaza con un agente,
@@ -316,12 +332,14 @@ const server = createServer(
 );
 
 const wss = new WebSocketServer({ server, path: "/ws", maxPayload: MAX_WS_MESSAGE_BYTES });
+const nativeRenderer = nativeRendererId(process.env.JAV_NATIVE_RENDERER_ID);
 wss.on("error", (err) => console.error("[jav] WebSocket:", err.message));
 wss.on("connection", (ws, req) => {
   ws.on("error", (err) => console.error("[jav] editor desconectado:", err.message));
   // El WS lanza agentes con tus cuentas: solo el editor, nunca otra página ni otra app local.
   if (!access.isAllowedHost(req.headers.host) || !access.isAllowedOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
-  hub.add(ws);
+  const renderer = nativeRendererId(new URL(req.url ?? "/ws", `http://127.0.0.1:${JAV_PORT}`).searchParams.get(NATIVE_RENDERER_QUERY));
+  hub.add(ws, nativeRenderer !== null && renderer === nativeRenderer);
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
   hub.threadUpdates.initial(ws, { providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() });
   for (const state of teams.list()) {

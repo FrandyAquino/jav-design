@@ -7,6 +7,7 @@ import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts
 import { cancelAgentReplyFocus, judgeVariants, showError, stopAgent, stopGroup } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { TeamStatus } from "../teams/TeamStatus.tsx";
+import { DeliveryStatus } from "./DeliveryStatus.tsx";
 import { ActivityList } from "./ActivityList.tsx";
 import { ContextMeter } from "./ContextMeter.tsx";
 import { Composer } from "./Composer.tsx";
@@ -172,6 +173,7 @@ export function AgentChat() {
               group={multi ? { mode: multi.mode, count: multi.rows.length, rounds: prefs.review, judge: multi.judge } : null}
             />
           )}
+          {thread && <DeliveryStatus thread={thread} />}
           <Composer thread={composerThread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey}
             enterMultiKey={enterMultiKey} onFreshMulti={() => { newConversation(); setEnterMultiKey((k) => k + 1); }} />
         </>

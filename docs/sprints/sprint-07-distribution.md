@@ -57,12 +57,12 @@ compilación. `build-identity.json` acompaña los recursos y fija hashes del mai
 
 `desktop/startup.ts` define la evidencia de arranque y su clasificación; `desktop/main.ts` guarda
 `desktop-startup.json` en el perfil (o en `JAV_STARTUP_REPORT`, ruta absoluta del lanzador), con build, instancia,
-PID principal/servidor, puerto real y carga del renderer. `scripts/desktopRebuild.ts` cruza esa evidencia con
-`/api/health` (`buildId`, `pid`, `desktopPid`, `instance`, `editorConnected`). La apertura deja
+PID principal/servidor, puerto real y carga del renderer. Cada proceso nativo asigna un identificador de conexión a su ventana y lo transporta al WebSocket; otra pestaña no satisface esa conexión. `scripts/desktopRebuild.ts` cruza esa evidencia con
+`/api/health` (`buildId`, `pid`, `desktopPid`, `instance`, `editorConnected`, `nativeRendererConnected`). La apertura deja
 `.factory/desktop-rebuild/launch-*/receipt.json`, `startup.json` y `desktop.log`; no contiene documentos ni credenciales.
 Las solicitudes HTTP tienen plazo y el comando termina con código distinto de cero si no acredita readiness:
 
-- `ready`: identidad coincidente, renderer cargado y editor conectado; no equivale a QA visual o funcional completo.
+- `ready`: identidad coincidente, renderer cargado y su conexión nativa activa; no equivale a QA visual o funcional completo.
 - `server-ready-editor-not-connected`: HTTP del servidor correcto está listo, pero falta carga/conexión del renderer.
   Revisar la ventana y posibles diálogos nativos, incluido el llavero; por sí solo no prueba un bug del frontend.
 - `identity-mismatch`: build, instancia, ejecutable o PID diferente, o segunda instancia redirigida.

@@ -22,6 +22,12 @@ function closeTool(thread: ChatThread, ref: string, ok: boolean, detail?: string
 /** Primera frase útil de un error de herramienta, sin etiquetas ni volcados JSON. */
 export function shortError(detail: string): string {
   const clean = detail
+    .slice(0, 4096)
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/data:[^\s]+/gi, "[datos omitidos]")
+    .replace(/\b(?:sk-|sk_)[A-Za-z0-9_-]{12,}/g, "[clave omitida]")
+    .replace(/(authorization\s*[:=]\s*(?:bearer\s+)?|api[_-]?key\s*[:=]\s*)\S+/gi, "$1[omitido]")
     .replace(/<\/?[\w_]+>/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -48,10 +54,11 @@ export function toolSummary(tool: string, input: unknown): string {
 export const opsLabel = (n: number) => `${n} ${n === 1 ? "op" : "ops"}`;
 
 function resultText(content: unknown): string {
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return content.slice(0, 4096);
   if (Array.isArray(content)) {
     return content
-      .map((c) => (c && typeof c === "object" && "text" in c && typeof c.text === "string" ? c.text : ""))
+      .slice(0, 8)
+      .map((c) => (c && typeof c === "object" && "text" in c && typeof c.text === "string" ? c.text.slice(0, 4096) : ""))
       .join(" ")
       .trim();
   }
@@ -160,7 +167,7 @@ export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = 
       if (!item) return false;
       if (item.type === "agent_message" && item.text?.trim()) { push(thread, { kind: "assistant", text: item.text.trim() }); return true; }
       if (item.type === "mcp_tool_call" || item.type === "command_execution") {
-        const failed = item.status === "failed" || !!item.error || (typeof item.exit_code === "number" && item.exit_code !== 0);
+        const failed = item.status === "failed" || !!item.error || item.result?.isError === true || (typeof item.exit_code === "number" && item.exit_code !== 0);
         // Un MCP que devuelve isError llega como `failed` sin `error`: el porqué va en `result.content`.
         const detail = item.error?.message || resultText(item.result?.content) || (failed ? String(item.aggregated_output ?? "") : "");
         return closeTool(thread, item.id, !failed, detail);

@@ -18,6 +18,7 @@ import { exportTarget, writeGenerated } from "../src/server/storage/exports.ts";
 import { allowAudienceWindow, audienceWindowOptions, createAudienceRegistry } from "./audience.ts";
 import { readJavFile } from "./files.ts";
 import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
+import { NATIVE_RENDERER_QUERY } from "../src/core/editorProtocol.ts";
 import type { DesktopStartup } from "./startup.ts";
 import { menuTemplate } from "./menu.ts";
 import { classifyUrl, safeDownloadName, snapshotUrl } from "./navigation.ts";
@@ -50,6 +51,7 @@ const stateFile = () => join(app.getPath("userData"), "window.json");
 let port = DEFAULT_PORT;
 /** Id del servidor que lanza esta app: /api/health lo devuelve y así se sabe que responde el nuestro. */
 const instanceId = randomUUID();
+const rendererId = randomUUID();
 /** Reutilizar un servidor ya abierto (npm start) solo en desarrollo: en la app un proceso local podría suplantarlo. */
 const allowReuse = dev && process.env.JAV_REUSE !== "0";
 let server: ChildProcess | null = null;
@@ -66,7 +68,7 @@ let rendererLoaded = false;
 const startupFile = process.env.JAV_STARTUP_REPORT && isAbsolute(process.env.JAV_STARTUP_REPORT)
   ? process.env.JAV_STARTUP_REPORT : join(app.getPath("userData"), "desktop-startup.json");
 function reportStartup(phase: DesktopStartup["phase"], error?: string) {
-  const report: DesktopStartup = { buildId: JAV_BUILD_ID, instance: instanceId, desktopPid: process.pid,
+  const report: DesktopStartup = { buildId: JAV_BUILD_ID, instance: instanceId, desktopPid: process.pid, rendererId,
     serverPid: server?.pid ?? null, port, executable: process.execPath, rendererLoaded, phase, ...(error ? { error } : {}) };
   try {
     const temporary = `${startupFile}.${process.pid}.tmp`;
@@ -161,6 +163,7 @@ async function startServer() {
     JAV_INSTANCE_ID: instanceId,
     JAV_BUILD_ID,
     JAV_DESKTOP_PID: String(process.pid),
+    JAV_NATIVE_RENDERER_ID: rendererId,
     JAV_DOCS_DIR: docsDir,
     JAV_DIST_DIR: dev ? join(repo, "dist") : join(resources, "editor"),
     ...(dev ? {} : { JAV_MCP_BUNDLE: join(resources, "server", "mcp.mjs"), ELECTRON_RUN_AS_NODE: "1" }),
@@ -393,6 +396,7 @@ async function createWindow() {
     lockAudienceWindow(child);
   });
   const entry = new URL("/", origin());
+  entry.searchParams.set(NATIVE_RENDERER_QUERY, rendererId);
   if (platform === "darwin") entry.searchParams.set("desktop", "mac");
   if (pendingFiles.length) entry.searchParams.set("view", "editor");
   await window.loadURL(entry.href);

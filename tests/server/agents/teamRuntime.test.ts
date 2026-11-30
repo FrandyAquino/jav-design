@@ -1087,3 +1087,34 @@ test("una respuesta con prosa alrededor del JSON se acepta", async () => {
     await f.cleanup();
   }
 });
+
+test("previewIdentity solo admite el trabajador vigente y entrega una copia de su propiedad", async () => {
+  const f = await fixture();
+  const reply = f.runner.reply;
+  let announce!: (id: string) => void;
+  const workerReady = new Promise<string>(resolve => { announce = resolve; });
+  let finish!: () => void;
+  f.runner.reply = async (prompt, thread) => {
+    if (!prompt.includes("TAREA:\n")) {
+      assert.throws(() => f.runtime.previewIdentity(thread.team!.participantId), /trabajador/);
+      return reply(prompt, thread);
+    }
+    await new Promise(resolve => setTimeout(resolve, 10));
+    announce(thread.team!.participantId);
+    await new Promise<void>(resolve => { finish = resolve; });
+    return { status: "blocked", summary: "Detenido en fixture", evidence: [], ops: [] };
+  };
+  try {
+    assert.throws(() => f.runtime.previewIdentity("externo"), /trabajador/);
+    const state = await f.runtime.launch({ objective: "Preview", target: f.target, options: { maxWorkers: 1, maxRounds: 1 } });
+    const id = await workerReady;
+    const first = f.runtime.previewIdentity(id);
+    assert.deepEqual(first.target, f.target); assert.equal(first.scope.roots[0], "a");
+    first.scope.roots[0] = "ajeno";
+    assert.equal(f.runtime.previewIdentity(id).scope.roots[0], "a");
+    assert.equal(first.signal.aborted, false);
+    await f.runtime.stop(state.id); finish();
+    assert.equal(first.signal.aborted, true);
+    assert.throws(() => f.runtime.previewIdentity(id), /trabajador/);
+  } finally { finish?.(); await f.cleanup(); }
+});

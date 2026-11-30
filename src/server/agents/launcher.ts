@@ -1,5 +1,6 @@
 import type { AgentProvider, ChatThread } from "../../core/agents/chat.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
+import type { GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import {
   BY_MAX,
@@ -146,7 +147,7 @@ export interface GroupStatus {
 }
 
 export interface Launcher {
-  recover(groupId: string, action: "resume" | "cancel", origin: LaunchOrigin): Promise<void>;
+  recover(groupId: string, action: GroupRecoveryAction, origin: LaunchOrigin): Promise<void>;
   launch(raw: unknown, origin: LaunchOrigin, options?: LaunchOptions): Promise<LaunchResult>;
   /** Estado del grupo; espera hasta `waitSeconds` (0…50) a que no quede ninguno trabajando. */
   status(groupId: string, waitSeconds?: number, origin?: LaunchOrigin): Promise<GroupStatus>;

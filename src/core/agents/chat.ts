@@ -4,6 +4,7 @@ import type { ThreadGroup } from "./group.ts";
 import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "./signature.ts";
 import type { JudgeLink } from "./variants.ts";
 import type { AgentSettings } from "./settings.ts";
+import type { DeliveryVerification, TurnDiagnostic } from "./deliveryVerification.ts";
 
 /**
  * `claude`/`codex`: CLIs instalados. `api` (Sprint 7 · R3): un perfil de proveedor por API que configura la persona
@@ -209,6 +210,10 @@ export interface CheckpointInfo {
 }
 
 export interface ChatThread {
+  /** Evidencia del servidor; ausente en historiales antiguos. */
+  deliveryVerification?: DeliveryVerification;
+  /** Últimos turnos: metadatos locales acotados, sin contenido de los prompts. */
+  turnDiagnostics?: TurnDiagnostic[];
   /** Identidad interna del equipo; el nombre visible no concede permisos. */
   team?: { id: string; participantId: string; target: {docId:string;pageId:string;frameId:string} };
   id: string;
@@ -229,7 +234,6 @@ export interface ChatThread {
   costUsd?: number;
   /** Tokens, contexto y coste (spec 022 · D1). */
   usage?: ThreadUsage;
-  /** Mensajes en espera mientras el agente trabaja (D5). No sobreviven a un reinicio del servidor. */
   orchestraRecovery?: { state: "paused" | "unknown"; reason: string; canResume: boolean };
   queue?: QueuedMessage[];
   /** Intención persistida antes de consumir la cola; nunca se reproduce tras reiniciar. */

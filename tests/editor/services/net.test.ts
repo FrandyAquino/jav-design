@@ -58,6 +58,16 @@ afterEach(() => {
   Object.assign(g, saved);
 });
 
+test("el socket conserva solo un identificador nativo válido de la ventana", () => {
+  const id = "11111111-2222-3333-4444-555555555555";
+  for (const [search, suffix] of [[`?nativeRenderer=${id}`, `?nativeRenderer=${id}`], ["?nativeRenderer=../otro", ""], ["", ""]]) {
+    dispose();
+    g.location = { protocol: "http:", host: "localhost:5173", search };
+    dispose = connect();
+    assert.equal(socket().url, `ws://localhost:5173/ws${suffix}`);
+  }
+});
+
 test("un mensaje page cambia pageId y limpia selección, hover, edición y parches", () => {
   useEditor.setState({ selection: ["a"], hover: "a", editingText: "a", patches: { a: { x: 5 } } });
   socket().receive({ type: "page", id: "d1", page: "page-2" });

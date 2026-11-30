@@ -1,3 +1,4 @@
+import { createProposalPreviewRpc, type ProposalIdentity, type ProposalRenderer } from "./proposalPreview.ts";
 import { isDeepStrictEqual } from "node:util";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
 import { readNodeData, nodeDataTextMatches } from "../../core/model/dataRead.ts";
@@ -8,6 +9,7 @@ import type { CodeRuntime } from "../code/types.ts";
 import { createMotionRpc } from "./motionRpc.ts";
 import { materializeSite } from "../export/site.ts";
 import type { EmbeddedFonts } from "../export/embeddedFonts.ts";
+import type { CacheOnlyFonts } from "../storage/fontCache.ts";
 import { createCommentsRpc } from "./commentsRpc.ts";
 import { createAuditRpc } from "./auditRpc.ts";
 import { createCreativeRpc } from "./creativeRpc.ts";
@@ -62,6 +64,7 @@ import { iconRefsIn } from "../../core/render/iconRefs.ts";
 import { ensureIconCatalogs, ICON_SET_INFO, ICON_SETS, isIconSet, loadIconCatalog, preloadIconGlyphs, type IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { createPptxExporter, PPTX_ABORT } from "./pptxRpc.ts";
+import { pptxDocumentJson } from "../../core/export/pptxScene.ts";
 import { createDocLocks, type Exclusive } from "./docLocks.ts";
 import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
 import { captureLayoutOf, selectionDetails, tokensSummary } from "./agentSummaries.ts";
@@ -75,6 +78,7 @@ import { conciseBudget, conciseNode, conciseTokens, detailOf } from "./conciseVi
  */
 export interface EditorBridge {
   connected(): boolean;
+  nativeConnected?(): boolean;
   request(type: string, payload: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>;
 }
 
@@ -83,6 +87,8 @@ export interface ScreenshotRequest {
   [key: string]: unknown;
   /** Documento en el que el servidor resolvió `id`/`page`; el editor rechaza la captura si tiene otro abierto. */
   docId: string;
+  documentHash?: string;
+  revision?: string;
   id?: string;
   page: string;
   scale: number;
@@ -405,6 +411,9 @@ export type Rpc = Record<string, Handler>;
 
 /** Guardas por firma (`GuardSources`: `zoneOf`, `groupDocOf`, `readOnlyOf`, del runner) y dependencias de main.ts. */
 export interface RpcOptions extends GuardSources {
+  proposalIdentityOf?: (agent: string) => ProposalIdentity;
+  proposalRenderer?: ProposalRenderer;
+  proposalFonts?: CacheOnlyFonts;
   editorContextOf?: (agent: string) => EditorContextScope | undefined;
   onDocumentActivated?: (agent: string) => void;
   codeRuntime?: CodeRuntime;
@@ -536,6 +545,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     if (expand) payload.expand = true;
     if (format) payload.format = format;
     if (agent) {
+      payload.documentHash = createHash("sha256").update(pptxDocumentJson(doc)).digest("hex");
+      payload.revision = store.headRevision(source);
       payload.maxSide = AGENT_CAPTURE_LIMITS.maxSide;
       if (id && !expand) payload.layout = true;
     }
@@ -548,6 +559,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
     const { layout: rawLayout, ...rest } = shot as Record<string, unknown>;
     const result: Record<string, unknown> = { ...rest, page: pageRef(page) };
+    delete result.renderedRevision;
+    if (payload.documentHash && rest.documentHash === payload.documentHash && rest.revision === payload.revision) result.renderedRevision = payload.revision;
     // Lo mide el editor: dato no confiable; se acota, se valida y se completa con nombre y tipo del documento.
     const layout = payload.layout ? captureLayoutOf(doc, rawLayout) : [];
     if (layout.length) result.layout = layout;
@@ -588,7 +601,48 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     };
   };
 
+  /** Misma validación atómica para confirmar o previsualizar; no escribe en el store. */
+  const prepareBatch = (before: JavDocument, ops: Op[], p: Params, id: string, agent: string) => {
+    let doc = before;
+    // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
+    // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
+    const patch = variablesPatchOf(p);
+    const zone = zoneFor(agent, id);
+    if (zone) {
+      if (pageOpsIn(ops).length) throw new Error(pageOpsMessage(shortName(agent)));
+      const violations = patch ? variablePatchViolations(before, patch) : [];
+      if (violations.length) throw new Error(variablesMessage(violations));
+    }
+    const varWarnings: string[] = [];
+    if (patch) {
+      const patched = applyVariablesPatch(doc, patch);
+      doc = patched.doc;
+      varWarnings.push(...patched.warnings);
+    }
+    const page = pageFor(doc, id, p);
+    // Un intercambio de tokens puede cambiar solo variables/temas; conserva el mismo commit y candado.
+    const result: BatchResult = patch && Array.isArray(ops) && ops.length === 0
+      ? {doc, bindings:{}, changed:[], warnings:[], entries:[], pages:[]}
+      : applyOps(doc, ops, { page: page.id });
+    if (zone) {
+      // Se compara con el documento de antes de todo el lote (variables incluidas); sin commit si algo se sale.
+      const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
+      if (violators.length) throw new Error(zoneMessage(shortName(agent), zone, violators));
+    }
+
+    return { result, page, varWarnings };
+  };
+
   const rpc: Rpc = {
+    ...createProposalPreviewRpc({ store, guards, exclusive,
+      identityOf: options.proposalIdentityOf, render: options.proposalRenderer, fonts: options.proposalFonts,
+      prepare: async (before, p) => {
+        const ops = await resolveAttachmentSources(p.ops as Op[], attachments);
+        await ensureIconCatalogs();
+        const prepared = prepareBatch(before, ops, p, String(p.docId), signatureOf(p));
+        return { ...prepared.result, warnings: [...prepared.varWarnings, ...prepared.result.warnings, ...fontWarnings(prepared.result.doc, ops), ...fillOnTextWarnings(prepared.result.doc, ops)] };
+      },
+    }),
     ...createCodeRpc(store, options.codeRuntime ?? createCodeRuntime(), p => rpc.batch!(p), guards, exclusive),
     ...createCommentsRpc({ store, docId, exclusive, guards }),
     ...createAuditRpc({ store, docId }),
@@ -642,7 +696,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null,
         buildId: process.env.JAV_BUILD_ID ?? null, pid: process.pid,
         desktopPid: Number.isSafeInteger(desktopPid) && desktopPid > 0 ? desktopPid : null,
-        active: store.active, editorConnected: bridge.connected(),
+        active: store.active, editorConnected: bridge.connected(), nativeRendererConnected: bridge.nativeConnected?.() ?? false,
       };
     },
     ...createHomePreviewRpc(store, refuseReadOnly),
@@ -821,32 +875,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         p[BATCH_GUARD]?.(before);
         if (p.expectedVariables !== undefined && (typeof p.expectedVariables !== 'string' || p.expectedVariables !== JSON.stringify(before.variables))) throw new Error('Las variables cambiaron. Vuelve a preparar la sincronización.');
         if (p.expectedThemes !== undefined && (typeof p.expectedThemes !== 'string' || p.expectedThemes !== JSON.stringify(before.themes ?? {}))) throw new Error('Los temas cambiaron. Vuelve a preparar la sincronización.');
-        let doc = before;
-        // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
-        // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
-        const patch = variablesPatchOf(p);
-        const zone = zoneFor(agent, id);
-        if (zone) {
-          if (pageOpsIn(ops).length) throw new Error(pageOpsMessage(shortName(agent)));
-          const violations = patch ? variablePatchViolations(before, patch) : [];
-          if (violations.length) throw new Error(variablesMessage(violations));
-        }
-        const varWarnings: string[] = [];
-        if (patch) {
-          const patched = applyVariablesPatch(doc, patch);
-          doc = patched.doc;
-          varWarnings.push(...patched.warnings);
-        }
-        const page = pageFor(doc, id, p);
-        // Un intercambio de tokens puede cambiar solo variables/temas; conserva el mismo commit y candado.
-        const result: BatchResult = patch && Array.isArray(ops) && ops.length === 0
-          ? {doc, bindings:{}, changed:[], warnings:[], entries:[], pages:[]}
-          : applyOps(doc, ops, { page: page.id });
-        if (zone) {
-          // Se compara con el documento de antes de todo el lote (variables incluidas); sin commit si algo se sale.
-          const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
-          if (violators.length) throw new Error(zoneMessage(shortName(agent), zone, violators));
-        }
+        const { result, page, varWarnings } = prepareBatch(before, ops, p, id, agent);
         await p[BATCH_RESULT_GUARD]?.(before, result.doc);
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);

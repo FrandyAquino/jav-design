@@ -2,6 +2,7 @@ import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, ren
 import { open, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
+import { RESERVED_KEYS } from "../../core/model/safe.ts";
 
 /** Estado privado de chat, acotado y confirmado antes de lanzar efectos. Rutas solo de composición. */
 export const MAX_CHAT_RECOVERY_BYTES = 32 * 1024 * 1024;
@@ -19,7 +20,7 @@ export function readRecoveryFile(file: string, maxBytes = MAX_CHAT_RECOVERY_BYTE
     const bytes = readFileSync(fd);
     if (bytes.length > maxBytes) throw new Error(`El estado guardado creció durante la lectura: ${file}`);
     return JSON.parse(bytes.toString("utf8"), (key, value: unknown) => {
-      if (["__proto__", "constructor", "prototype"].includes(key)) throw new Error("Estado privado de chat inválido");
+      if (RESERVED_KEYS.has(key)) throw new Error("Estado privado de chat inválido");
       return value;
     });
   } finally { closeSync(fd); }

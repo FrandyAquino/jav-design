@@ -63,6 +63,7 @@ export function reconcileThreadSnapshot(previous: ChatThread | undefined, incomi
 }
 
 const HEADER_KEYS: Record<keyof Omit<ChatThread, 'items'>, true> = {
+  deliveryVerification: true, turnDiagnostics: true,
   team: true, id: true, provider: true, model: true, title: true, agentName: true, status: true, sessions: true,
   reviewLeft: true, costUsd: true, usage: true, queue: true, queuePaused: true, checkpoints: true, settings: true,
   orchestraRecovery: true, queueInFlight: true, queueVersion: true,

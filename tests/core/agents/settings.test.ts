@@ -102,7 +102,7 @@ test("permisos: ninguna combinación concede las herramientas de lanzar agentes"
               const tools = toolsFor({ level, export: exp, remoteImages }, role, planning, grouped);
               for (const spawn of SPAWN_TOOLS) assert.ok(!tools.includes(spawn), `${spawn} en ${role}/${level}`);
             }
-  assert.deepEqual([...SPAWN_TOOLS], ["jav_team_launch", "jav_team_status", "jav_team_correct", "jav_team_stop", "jav_team_resume", "jav_team_revert", "jav_team_archive", "jav_spawn_agents", "jav_agents_status", "jav_stop_agents", "jav_pick_variant"]);
+  assert.deepEqual([...SPAWN_TOOLS], ["jav_team_launch", "jav_team_status", "jav_team_correct", "jav_team_stop", "jav_team_resume", "jav_team_revert", "jav_team_archive", "jav_spawn_agents", "jav_agents_status", "jav_recover_agents", "jav_stop_agents", "jav_pick_variant"]);
 });
 
 test("groupSettings: sin plan, documents → design y read es un error", () => {
@@ -172,8 +172,8 @@ test("esfuerzo efectivo: alto por defecto solo al diseñar con Claude; lo elegid
 });
 
 test("herramientas de equipo y registries: fuera de los turnos normales del chat", () => {
-  assert.deepEqual(TEAM_TOOLS, ["jav_team_message"]);
-  for (const name of ["jav_team_message", "jav_list_registries"]) assert.ok(!READ_TOOLS.includes(name), name);
+  assert.deepEqual(TEAM_TOOLS, ["jav_preview_design", "jav_team_message"]);
+  for (const name of ["jav_preview_design", "jav_team_message", "jav_list_registries"]) assert.ok(!READ_TOOLS.includes(name), name);
   for (const role of ["designer", "critic", "ui", "ux"] as AgentRole[]) {
     for (const planning of [false, true]) {
       const tools = toolsFor({ level: "documents", export: true, remoteImages: false, assets: true }, role, planning);
@@ -183,6 +183,6 @@ test("herramientas de equipo y registries: fuera de los turnos normales del chat
   }
   // Participante de equipo: recibe su canal, de lectura, también con Solo lectura.
   const team = toolsFor({ level: "read", export: false, remoteImages: false }, "designer", false, false, true);
-  assert.deepEqual(team, [...READ_TOOLS, "jav_team_message"]);
+  assert.deepEqual(team, [...READ_TOOLS, ...TEAM_TOOLS]);
   assert.ok(!team.includes("jav_batch_design"));
 });

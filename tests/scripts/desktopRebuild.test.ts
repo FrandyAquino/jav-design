@@ -61,7 +61,7 @@ test("espera acotada con HTTP real: missing, renderer ausente, build ajeno y rea
     assert.equal((await waitForDesktop(file, expected, 150)).status, "server-ready-editor-not-connected");
     health = { ...health, buildId: "wrong" };
     assert.equal((await waitForDesktop(file, expected, 150)).status, "identity-mismatch");
-    health = { ...health, buildId: expected.buildId, editorConnected: true };
+    health = { ...health, buildId: expected.buildId, editorConnected: true, nativeRendererConnected: true };
     await writeFile(file, JSON.stringify({ ...expected, serverPid: 11, instance: "ours", port, rendererLoaded: true, phase: "renderer-loaded" }));
     assert.equal((await waitForDesktop(file, expected, 150)).status, "ready");
     hang = true;

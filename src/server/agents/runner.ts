@@ -55,6 +55,8 @@ import {
 } from "./queue.ts";
 import { approvedPlanPrompt, criticTurnPrompt, fixTurnPrompt, markPlanReady, reviewPlan, reviewStep, type ReviewPlan } from "./reviewChain.ts";
 import { push, streamApplier, type Json } from "./transcript.ts";
+import { DeliveryRecorder, type DeliveryMutation, type DeliveryRead } from "./deliveryVerification.ts";
+import { TurnDiagnostics, restoreDeliveryMetadata } from "./turnDiagnostics.ts";
 import { documentsAllowedOf as documentsAllowedFor } from "./documentAccess.ts";
 import {
   assertInstalled,
@@ -119,6 +121,8 @@ export function scrubSecretEnv(env: NodeJS.ProcessEnv): void {
 }
 
 export interface AgentRunnerOptions {
+  /** true solo si main conecta commits confirmados y lecturas reales del RPC. */
+  deliveryTracking?: boolean;
   port: number;
   mcp: McpLaunch;
   context: (scope?: EditorContextScope) => Promise<AgentContext>;
@@ -141,6 +145,8 @@ export interface AgentRunnerOptions {
 const API_TEXT_THROTTLE_MS = 120;
 
 export class AgentRunner extends EventEmitter {
+  private delivery = new DeliveryRecorder();
+  private diagnostics = new TurnDiagnostics();
   private editorContexts = new WeakMap<object, EditorContextScope>();
   threads = new Map<string, Thread>();
   /** Turnos de plan en curso (solo lectura): al terminar quedan esperando aprobación. */
@@ -207,6 +213,7 @@ export class AgentRunner extends EventEmitter {
     try {
       const saved = await readHistory(this.file);
       for (const t of saved) {
+        restoreDeliveryMetadata(t);
         this.threads.set(t.id, restoreThread(t));
         syncCheckpoints(this.opts.checkpoints, t);
       }
@@ -532,6 +539,22 @@ export class AgentRunner extends EventEmitter {
     return this.teamThread(agent)?.id ?? groups.threadIdOf(this.threads.values(), agent);
   }
 
+  /** Observación del store, también para cambios humanos y de otros agentes. Nunca causa escrituras. */
+  observeDeliveryMutation(event: DeliveryMutation) {
+    const id = this.threadIdOf(event.agent);
+    const actor = id && this.turnRoles.has(id) ? this.threads.get(id) : undefined;
+    for (const thread of this.delivery.mutation(this.threads.values(), actor, event)) this.touch(thread);
+  }
+
+  /** Solo resultados del RPC real; el stream y las afirmaciones del modelo no certifican entregas. */
+  observeDeliveryRead(event: DeliveryRead) {
+    const id = this.threadIdOf(event.agent);
+    const thread = id && this.turnRoles.has(id) ? this.threads.get(id) : undefined;
+    if (!thread) return;
+    this.delivery.read(thread, event);
+    this.touch(thread);
+  }
+
   private turnOf(threadId: string): { role: AgentRole; planning: boolean } | null {
     const role = this.turnRoles.get(threadId);
     return role ? { role, planning: this.planning.has(threadId) } : null;
@@ -756,6 +779,7 @@ export class AgentRunner extends EventEmitter {
       mcp: this.opts.mcp,
       port: this.opts.port,
     };
+    this.delivery.begin(thread, { enabled: !!this.opts.deliveryTracking, exempt: planning || role === "critic" || input.settings.permissions.level === "read", chain, critic: role === "critic" });
     if (thread.provider === "api") {
       const api = buildApiTurn(input);
       const turn: Omit<ApiTurnInput, "signal"> = {
@@ -769,6 +793,7 @@ export class AgentRunner extends EventEmitter {
         tools: api.tools,
         mcpEnv: api.mcpEnv,
       };
+      this.diagnostics.begin(thread, role, provider, input.settings, [api.system, prompt, ...images.map(i => i.data ?? "")]);
       if (planning) this.planning.add(thread.id);
       else this.planning.delete(thread.id);
       this.turnRoles.set(thread.id, role);
@@ -783,6 +808,8 @@ export class AgentRunner extends EventEmitter {
       provider === "claude"
         ? buildClaudeArgs({ ...input, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
         : buildCodexArgs({ ...input, images: images.map((i) => i.path) });
+    const systemIndex = args.indexOf("--append-system-prompt");
+    this.diagnostics.begin(thread, role, provider, input.settings, [systemIndex >= 0 ? args[systemIndex + 1]! : "", stdin]);
     if (planning) this.planning.add(thread.id);
     else this.planning.delete(thread.id);
     this.turnRoles.set(thread.id, role);
@@ -868,6 +895,7 @@ export class AgentRunner extends EventEmitter {
         return;
       }
       const before = thread.items.length;
+      this.diagnostics.observe(thread, ev);
       const changed = apply(thread, ev, role);
       for (const item of thread.items.slice(before)) item.role ??= role;
       if (changed) this.touch(thread);
@@ -904,6 +932,7 @@ export class AgentRunner extends EventEmitter {
     const run = runtime
       ? runtime.run({ ...turn, signal: ctl.signal }, (ev) => {
           if (!current()) return;
+          this.diagnostics.observe(thread, ev);
           if (applyApiEvent(thread, ev, role, state)) pending ??= setTimeout(flush, API_TEXT_THROTTLE_MS);
           else flush();
         })
@@ -943,6 +972,7 @@ export class AgentRunner extends EventEmitter {
       push(thread, { kind: "error", text: tail || `el agente terminó con código ${code}`, role });
     }
     const failed = !stopped && (code !== 0 || lastError);
+    this.diagnostics.finish(thread, stopped ? "stopped" : failed ? "error" : "success");
     if (failed || stopped) {
       this.abandon(thread);
       return this.endTask(thread, failed, stopped);
@@ -978,6 +1008,7 @@ export class AgentRunner extends EventEmitter {
    * esperando aprobación), se envía el primero.
    */
   private endTask(thread: ChatThread, failed: boolean, stopped: boolean) {
+    this.diagnostics.finish(thread, stopped ? "stopped" : failed ? "error" : "success");
     this.procs.delete(thread.id);
     this.apiTurns.delete(thread.id);
     this.stopped.delete(thread.id);
@@ -1003,8 +1034,7 @@ export class AgentRunner extends EventEmitter {
   /** Si la cola puede avanzar (hilo parado, sin pausa ni plan listo esperando), envía el primero. */
   private drain(thread: Thread): Promise<void> {
     if (thread.queuePaused || !thread.queue?.length || thread.pendingPlan?.ready || this.busy(thread)) return Promise.resolve();
-    const msg = thread.queue.shift()!;
-    if (!thread.queue.length) delete thread.queue;
+    const msg = thread.queue[0]!;
     return this.runQueued(thread, msg, false);
   }
 
@@ -1014,13 +1044,16 @@ export class AgentRunner extends EventEmitter {
    */
   private async runQueued(thread: Thread, msg: QueuedMessage, interrupted: boolean) {
     this.starting.add(thread.id);
+    const wasQueued = thread.queue?.some(item => item.id === msg.id) === true;
     let consumed = false;
     try {
       assertInstalled(this.bins, thread.provider);
       const body = msg.skill ? await readSkill(this.opts.skills, msg.skill) : undefined;
       const images = await this.inputs.load(thread.provider, msg.attachments);
       if (this.threads.get(thread.id) !== thread) return;
+      if (wasQueued && !thread.queue?.some(item => item.id === msg.id)) return;
       // Consumir antes de lanzar: una caída entre ambos pasos deja una intención incierta, nunca un reenvío.
+      takeQueued(thread, msg.id);
       thread.queueInFlight = msg;
       try { writeHistorySync(this.file, this.list()); consumed = true; } catch (err) {
         delete thread.queueInFlight;

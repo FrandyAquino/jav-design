@@ -32,6 +32,8 @@ La persona elige cuántos agentes (1…6), el modo y si explora variaciones (1�
 
 ### Chat completo (spec 022)
 
+- **Evidencia de entrega:** `server/agents/deliveryVerification.ts` combina commits confirmados y lecturas RPC observadas por `api/deliveryEvidenceRpc.ts`. Capturas de hijos, propuestas temporales, fallos y revisiones obsoletas no certifican una raíz modificada. La crítica automática sin evidencia suficiente termina sin aprobar ni lanzar otra corrección; la persona ve el motivo en `DeliveryStatus`. Los diagnósticos de turnos son acotados, sin texto de prompts/documentos y sin coste USD inventado. Contrato, límites y eliminación de raíces en `docs/agents/delivery-verification.md`.
+
 - **Criterio contextual:** `core/agents/contextualDesign.ts` versiona la política utilizada por los prompts y la rúbrica. El brief y el sistema existente prevalecen sobre preferencias estéticas genéricas; seguridad, accesibilidad y contratos de alcance se mantienen. `designEvidence.ts` separa defectos estáticos de señales contextuales en la evaluación. Véanse `docs/agents/contextual-design.md` y `docs/agents/benchmark.md` para casos de edición, repeticiones, huellas y límites de las puntuaciones.
 
 - **Uso** (`core/agents/usage.ts`): tokens, contexto ocupado y coste salen **solo de los streams** (nada se estima aparte). Claude trae `total_cost_usd` y `modelUsage` **acumulados por sesión** (al reanudar incluyen lo anterior), así que se guarda el último total por sesión y el hilo suma sesiones; Codex trae el uso **acumulado por hilo** y sin coste ni ventana, por eso su cifra es aproximada («aprox.»). El `costUsd` de hilos antiguos se marca como `legacy`. Medidor en la cabecera del chat (`ContextMeter`).

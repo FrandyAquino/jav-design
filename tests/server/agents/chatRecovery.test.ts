@@ -4,16 +4,49 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { AgentRole, ChatThread } from "../../../src/core/agents/chat.ts";
-import { AgentRunner } from "../../../src/server/agents/runner.ts";
+import { AgentRunner, type AgentRunnerOptions } from "../../../src/server/agents/runner.ts";
 import { readRecoveryFile, writeRecoveryFile } from "../../../src/server/agents/chatRecoveryStorage.ts";
 
 class RecoveryRunner extends AgentRunner {
   launches = 0;
   protected override launch(thread: ChatThread, _role: AgentRole) { this.launches++; thread.status = "running"; }
 }
-const make = (dir: string) => new RecoveryRunner(dir, {
+const make = (dir: string, options: Partial<AgentRunnerOptions> = {}) => new RecoveryRunner(dir, {
   port: 1, mcp: { command: "node", args: [] }, bins: { claude: "/bin/test" },
   context: async () => ({ docId: "doc", docName: "Doc", page: { id: "page-1", name: "Página" }, selection: [] }),
+  ...options,
+});
+
+test("un mensaje sigue recuperable y cancelable durante una carga de skill pendiente", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-chat-preparing-"));
+  let block = false;
+  let release!: () => void;
+  let entered!: () => void;
+  const loading = new Promise<void>(resolve => { entered = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const first = make(dir, { skills: { read: async () => { if (block) { entered(); await gate; } return { body: "Guía local" }; } } });
+  let second: RecoveryRunner | undefined;
+  let pending: Promise<ChatThread> | undefined;
+  try {
+    const thread = await first.send({ provider: "claude", prompt: "primero" });
+    const queued = await first.submit({ provider: "claude", threadId: thread.id, prompt: "conservar durante carga", skill: "custom-slow" });
+    thread.status = "idle"; thread.queuePaused = true;
+    block = true;
+    pending = first.queueAction(thread.id, "resume");
+    await loading;
+    await first.save();
+    second = make(dir); await second.init();
+    assert.equal(second.threads.get(thread.id)?.queue?.[0]?.text, "conservar durante carga");
+    assert.equal(second.threads.get(thread.id)?.queuePaused, true);
+    assert.equal(second.launches, 0);
+    await first.queueAction(thread.id, "remove", queued.queueId);
+    release(); await pending;
+    assert.equal(first.launches, 1, "quitar el mensaje durante la preparación evita su lanzamiento");
+  } finally {
+    release(); await pending?.catch(() => {});
+    await first.save(); if (second) await second.save();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("cola: reinicio pausa, reanudar consume una vez y quitar persiste", async () => {

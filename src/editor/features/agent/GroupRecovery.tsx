@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { GroupView } from "./groupModel.ts";
+import type { GroupRecoveryAction } from "../../../core/editorProtocol.ts";
 import { confirmGroupRecovery } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { EditorDialog } from "../../ui/EditorDialog.tsx";
@@ -15,7 +16,7 @@ export function GroupRecovery({ view }: { view: GroupView }) {
   const cancelButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   if (!view.recovery || view.origin !== "editor") return null;
-  const act = async (action: "resume" | "cancel") => {
+  const act = async (action: GroupRecoveryAction) => {
     if (pending.current || !connected) return;
     pending.current = true;
     setBusy(true);
@@ -39,7 +40,7 @@ export function GroupRecovery({ view }: { view: GroupView }) {
       <button type="button" className={button} disabled={busy || !connected} onClick={() => { setError(""); setConfirm(true); }}>Descartar pendientes…</button>
     </div>
     {error && !confirm && <p role="alert" className="text-danger">{error}</p>}
-    <EditorDialog open={confirm} title="Descartar el trabajo pendiente" onDismiss={dismiss} dismissOutside={!busy} initialFocus={() => cancelButton.current}>
+    {confirm && <EditorDialog open title="Descartar el trabajo pendiente" onDismiss={dismiss} dismissOutside={!busy} initialFocus={() => cancelButton.current}>
       <div className="space-y-3 p-4">
         <h2 className="text-sm font-medium">Descartar el trabajo pendiente</h2>
         <p className="text-xs text-muted-hi">Se cancelará la continuación de este grupo. Se conservan los cambios hechos; solo se eliminan las copias aún sin trabajar que no hayas modificado.</p>
@@ -49,6 +50,6 @@ export function GroupRecovery({ view }: { view: GroupView }) {
           <button type="button" className={button} disabled={busy || !connected} onClick={() => void act("cancel")}>{busy ? "Descartando…" : "Descartar pendientes"}</button>
         </div>
       </div>
-    </EditorDialog>
+    </EditorDialog>}
   </div>;
 }

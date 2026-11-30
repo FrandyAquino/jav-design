@@ -87,3 +87,18 @@ test('recuperación: snapshot y delta publican pausa y limpian estados consumido
   delete thread.queueInFlight;
   assert.deepEqual(applyThreadDelta(next, createThreadDelta(snapshot, thread)), thread);
 });
+
+test('deltas: evidencia y diagnóstico nuevos viajan sin retransmitir mensajes antiguos', () => {
+  const thread = fixture(), previous = snapshotThread(thread);
+  thread.deliveryVerification = { status: 'unverified', reason: 'Falta captura', roots: [{ docId: 'd', rootId: 'r', revision: 'rev1', captured: false, audited: false }] };
+  thread.turnDiagnostics = [{ id: 'turn', role: 'designer', provider: 'codex', promptHash: 'a'.repeat(64), criteriaVersion: 'contextual-1', requestedModel: 'gpt-test', requestedEffort: 'medium', startedAt: 'now', outcome: 'running', toolCalls: 0, toolErrors: 0, tokenStatus: 'unknown' }];
+  const delta = createThreadDelta(previous, thread);
+  assert.equal(delta.items.length, 0);
+  const client = applyThreadDelta(previous, JSON.parse(JSON.stringify(delta)));
+  assert.deepEqual(client.deliveryVerification, thread.deliveryVerification);
+  assert.deepEqual(client.turnDiagnostics, thread.turnDiagnostics);
+  assert.equal(client.items[0], previous.items[0]);
+  const before = snapshotThread(thread);
+  thread.deliveryVerification.roots[0]!.captured = true;
+  assert.equal(before.deliveryVerification!.roots[0]!.captured, false);
+});
