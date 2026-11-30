@@ -7,7 +7,7 @@ import { ACCEPT, addCapture, addFiles, filesOf, isUploading, setDraft, useTray }
 import { stopAgent } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { planAllowed, togglePlan } from "./modes.ts";
-import { ComposerOptions, ModelPicker, MultiPill, PermissionsPicker } from "./AgentSettings.tsx";
+import { ComposerOptions, ModelPicker, MultiEntry, MultiPill, PermissionsPicker } from "./AgentSettings.tsx";
 import { AttachButton, AttachmentTray, DropZone } from "./ChatAttachments.tsx";
 import { ComposerPlusMenu, MULTI_NEEDS_NEW } from "./ComposerPlusMenu.tsx";
 import { RolePicker } from "./ModePicker.tsx";
@@ -34,6 +34,8 @@ export const Composer = memo(function Composer({
   multi,
   setMulti,
   focusKey,
+  enterMultiKey,
+  onFreshMulti,
 }: {
   thread: ComposerThread | undefined;
   prefs: Prefs;
@@ -43,6 +45,10 @@ export const Composer = memo(function Composer({
   setMulti: (draft: LaunchDraft | null) => void;
   /** Cambia cuando alguien de fuera abre el lanzador (p. ej. «Pedir variantes…» del menú contextual): foco al texto. */
   focusKey?: number;
+  /** Cambia cuando hay que abrir el lanzador en una conversación nueva (botón «Agentes» con un hilo abierto). */
+  enterMultiKey?: number;
+  /** Empieza una conversación nueva y pide abrir el lanzador (la vive `AgentChat`). */
+  onFreshMulti?: () => void;
 }) {
   const text = useTray((s) => s.draft);
   const setText = setDraft;
@@ -71,6 +77,17 @@ export const Composer = memo(function Composer({
 
   const group = useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, focus: () => input.current?.focus() });
   const { blocker } = group;
+  // Lanzador pedido desde una conversación abierta: se abre en cuanto el compositor ya no tiene hilo.
+  const enterRef = useRef(group.enter);
+  enterRef.current = group.enter;
+  // Cada petición se atiende una vez: volver luego a «Nueva conversación» no debe reabrir el lanzador.
+  const handledMultiKey = useRef(enterMultiKey ?? 0);
+  useEffect(() => {
+    if (!enterMultiKey || enterMultiKey === handledMultiKey.current || thread) return;
+    handledMultiKey.current = enterMultiKey;
+    enterRef.current();
+  }, [enterMultiKey, thread]);
+  const enterMulti = () => (thread ? onFreshMulti?.() : group.enter());
   const send = useComposerSend({ thread, prefs, multi, group, settings, available: !!info?.available, review, selected: selection.length, input });
   const { state, running } = send;
   const slash = useSlashMenu({ text, group: !!multi, input, onPick: send.pickSkill });
@@ -304,6 +321,7 @@ export const Composer = memo(function Composer({
           ) : (
             <>
               <RolePicker prefs={prefs} setPrefs={setPrefs} />
+              <MultiEntry onEnter={enterMulti} />
               <ComposerOptions
                 settings={settings}
                 critic={prefs.role === "critic"}

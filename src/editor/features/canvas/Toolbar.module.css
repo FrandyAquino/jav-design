@@ -19,7 +19,7 @@
 .check { display: grid; width: 14px; flex: none; place-items: center; color: var(--color-accent-soft); }
 .agentStatus { position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .scrollButton { display: grid; width: 50px; height: 24px; flex: none; place-items: center; border: 1px solid var(--jav-glass-border, var(--border)); border-radius: 8px; color: var(--text-secondary); pointer-events: auto; }
-.board { flex: none; padding: 5px; border: 1px solid var(--jav-glass-border, var(--border)); border-radius: 12px; pointer-events: auto; }
+.board { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 5px; border: 1px solid var(--jav-glass-border, var(--border)); border-radius: 12px; pointer-events: auto; }
 .board > button { justify-content: center; min-width: 38px; }
 @media (prefers-reduced-motion: reduce) { .tool[class], .rail :global([data-jav-assets-trigger]) { transition: none; } }
 :global(body[data-jav-motion="reduce"]) .tool[class], :global(body[data-jav-motion="reduce"]) .rail :global([data-jav-assets-trigger]) { transition: none; }

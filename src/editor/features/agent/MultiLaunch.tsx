@@ -131,9 +131,10 @@ export function MultiLaunch({ draft, onDraft, catalog, targets, threads, setting
       onKeyDown={onKeyDown}
       className="flex flex-col gap-2 border-b border-line px-2.5 pt-2.5 pb-2 animate-fade-in motion-reduce:animate-none"
     >
-      <div className="flex items-center gap-2">
+      {/* El modo ocupa su propia fila: con el contador al lado, tres opciones no cabían y «Repartir» salía cortado. */}
+      <div className="flex flex-wrap items-center gap-2">
         {/* Segmented y SelectInput usan bg-field: sobre el bg-field del compositor pasan a bg-panel (sin tocar fields.tsx). */}
-        <div className="min-w-0 flex-1 [&>[role=radiogroup]]:bg-panel">
+        <div className="min-w-0 basis-full [&>[role=radiogroup]]:bg-panel">
           <Segmented
             label="Modo de lanzamiento"
             value={draft.mode}
@@ -154,7 +155,7 @@ export function MultiLaunch({ draft, onDraft, catalog, targets, threads, setting
             onChange={(mode) => onDraft(setMode(draft, mode, catalog))}
           />
         </div>
-        <div role="group" aria-label={`${noun}: ${n}`} className="flex shrink-0 items-center gap-1.5">
+        <div role="group" aria-label={`${noun}: ${n}`} className="ml-auto flex shrink-0 items-center gap-1.5">
           <span aria-hidden className="text-[11px] text-muted @max-[360px]:hidden">
             {noun}
           </span>

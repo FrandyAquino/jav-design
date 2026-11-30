@@ -65,6 +65,7 @@ export function AgentChat() {
   prefsRef.current = prefs;
   // Foco al texto cuando el lanzador se abre desde fuera del compositor.
   const [focusKey, setFocusKey] = useState(0);
+  const [enterMultiKey, setEnterMultiKey] = useState(0);
   // «Pedir variantes…» (menú contextual): conversación nueva con el lanzador en Variantes sobre la selección.
   useEffect(
     () =>
@@ -171,7 +172,8 @@ export function AgentChat() {
               group={multi ? { mode: multi.mode, count: multi.rows.length, rounds: prefs.review, judge: multi.judge } : null}
             />
           )}
-          <Composer thread={composerThread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey} />
+          <Composer thread={composerThread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey}
+            enterMultiKey={enterMultiKey} onFreshMulti={() => { newConversation(); setEnterMultiKey((k) => k + 1); }} />
         </>
       )}
     </div>

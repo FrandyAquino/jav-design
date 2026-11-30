@@ -231,6 +231,25 @@ export function MultiPill({ count, mode, onExit }: { count: number; mode?: Group
   );
 }
 
+/**
+ * Entrada visible al modo de varios agentes (spec 021): antes solo estaba en el menú «+», y nadie la encontraba.
+ * Con una conversación abierta empieza una nueva (el grupo siempre lanza hilos nuevos) y abre el lanzador.
+ */
+export function MultiEntry({ onEnter }: { onEnter: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Varios agentes a la vez"
+      data-tip="Varios agentes a la vez: repartir el trabajo o crear variantes"
+      onClick={onEnter}
+      className={PILL}
+    >
+      <Users size={13} aria-hidden className="shrink-0" />
+      <span className="whitespace-nowrap @max-[300px]:hidden">Agentes</span>
+    </button>
+  );
+}
+
 /** Tarjeta del plan propuesto: aprobar (con comentario opcional) o descartar. */
 export function PlanCard({ thread }: { thread: ChatThread }) {
   const [note, setNote] = useState("");
