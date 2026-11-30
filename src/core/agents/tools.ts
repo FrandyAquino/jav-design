@@ -131,6 +131,7 @@ export const TOOLS = {
   // Spec 021 · D9 y 019 · V9: un agente lanzado por Jav no puede lanzar más ni elegir variantes.
   jav_spawn_agents: { tier: "spawn", annotations: { title: "Lanzar agentes" } },
   jav_agents_status: { tier: "spawn", annotations: { title: "Estado de agentes" } },
+  jav_recover_agents: { tier: "spawn", annotations: { title: "Recuperar trabajo de agentes" } },
   jav_stop_agents: { tier: "spawn", annotations: { title: "Detener agentes", destructive: true, idempotent: true } },
   jav_pick_variant: { tier: "spawn", annotations: { title: "Elegir variante", destructive: true } },
 

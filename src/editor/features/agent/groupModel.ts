@@ -100,6 +100,7 @@ export interface GroupView {
   lead?: LeadState;
   /** Agentes previstos (`group.size`): «N de M» y los que aún no tienen hilo. */
   size: number;
+  recovery?: ChatThread["orchestraRecovery"];
 }
 
 type Threads = Record<string, ChatThread> | readonly ChatThread[];
@@ -123,6 +124,7 @@ const STOP_STATUS = /^(Detenido|Tiempo agotado)/;
  */
 export function memberState(thread: ChatThread): MemberState {
   if (thread.status === "running") return "running";
+  if (thread.orchestraRecovery) return "stopped";
   if (thread.status === "error") return "error";
   for (let i = thread.items.length - 1; i >= 0; i--) {
     const item = thread.items[i]!;
@@ -215,6 +217,7 @@ export function groupOf(threads: Threads, threadId: string | null | undefined): 
       members: [],
       running: memberState(self!) === "running" ? 1 : 0,
       lead: { threadId: self!.id, state: memberState(self!) },
+      ...(self?.orchestraRecovery ? { recovery: self.orchestraRecovery } : {}),
       size: 0,
       ...(link.by ? { by: link.by } : {}),
     };
@@ -245,6 +248,8 @@ export function groupOf(threads: Threads, threadId: string | null | undefined): 
     running: members.filter((m) => m.state === "running").length,
     size: Math.max(group.size, members.length),
   };
+  const recovery = all.find(t => (t.group?.id === group.id || t.judge?.groupId === group.id) && t.orchestraRecovery)?.orchestraRecovery;
+  if (recovery) view.recovery = recovery;
   const lead = leadOf(all, group.id);
   if (lead) {
     view.lead = lead;

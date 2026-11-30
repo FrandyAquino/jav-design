@@ -59,10 +59,10 @@ export function queuedAttachmentIds(thread: Pick<ChatThread, "queue">): string[]
   return (thread.queue ?? []).flatMap((m) => (m.attachments ?? []).map((a) => a.id));
 }
 
-/** Copia del hilo para `.agents.json`: cola, pausa y puntos de control no sobreviven a un reinicio. */
+/** Copia del hilo para `.agents.json`: los valores de checkpoints viven en su archivo privado. */
 export function persistable(thread: ChatThread): ChatThread {
-  const { queue: _q, queuePaused: _p, checkpoints: _c, ...rest } = thread;
-  return rest;
+  const { checkpoints: _c, ...rest } = thread;
+  return rest.queue?.length || rest.queueInFlight ? { ...rest, queueVersion: 1 } : rest;
 }
 
 export function takeQueued(thread: ChatThread, id: string): QueuedMessage | undefined {

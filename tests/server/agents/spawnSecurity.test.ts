@@ -243,6 +243,7 @@ test("el WebSocket no expone spawnAgents: el RPC del WS no tiene los métodos y 
           return { groupId: "gx", origin, docId: ctx.docId, agents: [] };
         },
         stopGroup: () => [],
+        recover: async () => {},
         judge: async () => ({ threadId: "tj" }),
         pick: async () => {
           throw new Error("no");
@@ -1033,6 +1034,7 @@ test("WS: no expone pickVariant/spawnAgents; agent:judge y agent:pickVariant se 
           throw new Error("no");
         },
         stopGroup: () => [],
+        recover: async () => {},
         async judge(...args: unknown[]) {
           calls.push({ kind: "judge", args });
           return { threadId: "tj" };

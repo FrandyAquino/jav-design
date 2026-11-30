@@ -1,3 +1,5 @@
+import { readRecoveryFile, writeRecoveryFile } from "./chatRecoveryStorage.ts";
+import { orchestraStateSchema, recoverMember, recoveryHash, type OrchestraRecoveryInfo } from "./orchestraRecovery.ts";
 import type { ChatThread } from "../../core/agents/chat.ts";
 import { newGroupId, type LaunchSpec, type ThreadGroup } from "../../core/agents/group.ts";
 import { parseDirections, parsePlan, parseReview, PLAN_ATTEMPTS, type Direction, type OrchestraPlan } from "../../core/agents/orchestra.ts";
@@ -41,10 +43,14 @@ interface LeadState {
   launched: boolean;
   /** Mandando reintentos o correcciones: los eventos de «todos parados» de en medio no cuentan. */
   sending: boolean;
+  effect?: "launch" | "submit";
+  cancelOnly?: true;
 }
 
 interface SequenceState {
   docId: string;
+  hashes: Record<string, string>;
+  inFlight?: string;
   queue: PreparedMember[];
   /** Nombres aún apartados de los que faltan por lanzar. */
   reserved: string[];
@@ -53,7 +59,8 @@ interface SequenceState {
 }
 
 export interface OrchestraDeps {
-  runner: Pick<AgentRunner, "threads" | "reserveNames" | "releaseNames" | "sendJudge" | "submit" | "note" | "on" | "off">;
+  recoveryFile?: string;
+  runner: Pick<AgentRunner, "threads" | "createRecoveryMarker" | "reserveNames" | "releaseNames" | "sendJudge" | "submit" | "note" | "on" | "off">;
   store: Pick<DocStore, "active" | "get">;
   now(): number;
   enqueue<T>(fn: () => Promise<T>): Promise<T>;
@@ -64,7 +71,7 @@ export interface OrchestraDeps {
   /** Lanza el error del tope de 6 si no caben `n` más. */
   checkRoom(n: number): void;
   /** Quita contenedores reservados que se quedaron sin agente (una a una cortada). */
-  dropZones(docId: string, zoneIds: readonly string[]): Promise<void>;
+  dropZones(docId: string, zoneIds: readonly string[], hashes: Record<string, string>): Promise<void>;
   /** Una a una terminó (o se cortó): el juez automático vuelve a mirar. */
   sequenceEnded(groupId: string): void;
 }
@@ -75,7 +82,10 @@ export interface Orchestra {
   /** Arranca el turno del orquestador y devuelve en el acto (los agentes llegan después). */
   start(spec: LaunchSpec, raw: unknown, origin: Origin, options: LaunchOptions): Promise<LaunchResult>;
   /** Variaciones una a una: lanza `rest` de uno en uno, cada una al terminar la anterior. */
-  sequence(groupId: string, rest: PreparedMember[]): void;
+  sequence(groupId: string, rest: PreparedMember[]): Promise<void>;
+  recovery(groupId: string): OrchestraRecoveryInfo | undefined;
+  pendingSequence(groupId: string): boolean;
+  recover(groupId: string, action: "resume" | "cancel"): Promise<void>;
   /** Al grupo le queda trabajo del orquestador (planificar, lanzar, revisar) o variaciones por lanzar. */
   busy(groupId: string): boolean;
   leadOf(groupId: string): ChatThread | undefined;
@@ -99,6 +109,39 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
   const { runner } = deps;
   const leads = new Map<string, LeadState>();
   const sequences = new Map<string, SequenceState>();
+  const paused = new Map<string, OrchestraRecoveryInfo>();
+  const recovering = new Set<string>();
+  const saved = deps.recoveryFile ? readRecoveryFile(deps.recoveryFile) : undefined;
+  if (saved !== undefined) {
+    const data = orchestraStateSchema.parse(saved);
+    for (const raw of data.leads) {
+      if (leads.has(raw.groupId)) throw new Error("Orquestadores guardados duplicados");
+      leads.set(raw.groupId, { ...raw, retried: new Set(raw.retried) } as LeadState);
+      paused.set(raw.groupId, { state: "paused", reason: "Orquestación interrumpida; reanudar revisa el estado actual sin repetir turnos anteriores.", canResume: true });
+    }
+    for (const raw of data.sequences) {
+      if (sequences.has(raw.groupId)) throw new Error("Secuencias guardadas duplicadas");
+      const { groupId, ...value } = raw;
+      sequences.set(groupId, { ...value, queue: raw.queue.map(m => recoverMember(m, groupId, raw.docId)), launching: false });
+      paused.set(groupId, { state: "paused", reason: "Variaciones pendientes en pausa tras reiniciar.", canResume: true });
+    }
+  }
+  const persist = () => {
+    if (deps.recoveryFile) writeRecoveryFile(deps.recoveryFile, { version: 1, leads: [...leads.values()].map(st => ({ ...st, retried: [...st.retried] })), sequences: [...sequences].map(([groupId, seq]) => ({ groupId, ...seq })) });
+  };
+  const persistConfirmed = () => {
+    try { persist(); } catch (err) { console.error("[jav] no se pudo guardar la confirmación de orquestación:", err); }
+  };
+  const publishRecovery = (groupId: string) => {
+    for (const t of runner.threads.values()) if (t.group?.id === groupId || t.judge?.groupId === groupId) {
+      const recovery = paused.get(groupId);
+      if (recovery) t.orchestraRecovery = { ...recovery }; else delete t.orchestraRecovery;
+    }
+  };
+  const uncertain = (groupId: string, reason: string) => {
+    paused.set(groupId, { state: "unknown", reason, canResume: false });
+    publishRecovery(groupId);
+  };
 
   const members = (groupId: string) => [...runner.threads.values()].filter((t) => t.group?.id === groupId).sort((a, b) => a.group!.index - b.group!.index);
   const note = (st: LeadState, text: string) => runner.note(st.leadId, text);
@@ -108,6 +151,9 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     if (text) note(st, text);
     st.phase = "done";
     leads.delete(st.groupId);
+    paused.delete(st.groupId);
+    publishRecovery(st.groupId);
+    persistConfirmed();
     deps.poke();
   };
 
@@ -117,10 +163,12 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     if (!lead) return finish(st);
     st.awaiting = true;
     st.sawRunning = false;
+    persist();
     const link: JudgeLink = { groupId: st.groupId, origin: st.origin, lead: true };
     const thread = await runner.sendJudge({ provider: lead.provider, settings: lead.settings, prompt: visible }, link, lead.agentName ?? "", prompt);
     if (thread.status === "running") st.sawRunning = true;
     else void onLeadIdle(st);
+    persist();
   }
 
   const leadFailed = (st: LeadState): boolean => {
@@ -131,7 +179,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
   };
 
   async function onLeadIdle(st: LeadState) {
-    if (!st.awaiting) return;
+    if (!st.awaiting || paused.has(st.groupId)) return;
     st.awaiting = false;
     const lead = runner.threads.get(st.leadId);
     if (!lead || leadFailed(st)) {
@@ -144,7 +192,10 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       else if (st.phase === "directions") await afterDirections(st, text);
       else if (st.phase === "review") await afterReview(st, text);
     } catch (err) {
-      if (alive(st)) finish(st, LEAD_STATUS.launchFailed(errText(err)));
+      if (alive(st) && (st.effect || st.launched)) {
+        uncertain(st.groupId, `No se confirmó el estado de la operación: ${errText(err)}. No se repetirá el trabajo.`);
+        note(st, paused.get(st.groupId)!.reason);
+      } else if (alive(st)) finish(st, LEAD_STATUS.launchFailed(errText(err)));
     }
   }
 
@@ -160,11 +211,15 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     note(st, LEAD_STATUS.planned(plan.parts.length));
     const raw = { ...st.raw, orchestrate: false, agents: (st.raw.agents as unknown[]).slice(0, plan.parts.length).map((a, i) => ({ ...(isRecord(a) ? a : {}), part: plan.parts[i]!.name })) };
     const extras = plan.parts.map((p) => assignmentBlock(p, plan));
+    st.effect = "launch";
+    persist();
     await deps.enqueue(() => {
       if (!alive(st)) throw new Error(CANCELLED);
       return deps.launch(raw, st.origin, st.options, { groupId: st.groupId, extras });
     });
     st.launched = true;
+    delete st.effect;
+    persist();
     deps.poke();
     // Si todos terminaron antes de que volviera el lanzamiento, no llegará otro evento.
     if (!members(st.groupId).some((t) => t.status === "running")) void onGroupIdle(st).catch((err) => alive(st) && finish(st, LEAD_STATUS.launchFailed(errText(err))));
@@ -185,6 +240,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       agents: (st.raw.agents as unknown[]).map((a, i) => ({ ...(isRecord(a) ? a : {}), direction: directions?.[i]?.label ?? "", style: undefined })),
     };
     const extras = directions?.map((d) => directionBlock(d));
+    st.effect = "launch";
+    persist();
     await deps.enqueue(() => {
       if (!alive(st)) throw new Error(CANCELLED);
       return deps.launch(raw, st.origin, st.options, { groupId: st.groupId, ...(extras ? { extras } : {}) });
@@ -195,7 +252,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
 
   /** Todos los agentes de Repartir terminaron: reintento de los fallidos (una vez) o revisión. */
   async function onGroupIdle(st: LeadState) {
-    if (!alive(st) || !st.launched || st.sending) return;
+    if (!alive(st) || !st.launched || st.sending || paused.has(st.groupId)) return;
     const list = members(st.groupId);
     if (!list.length || list.some((t) => t.status === "running")) return;
     if (st.phase === "fixing") return finish(st, LEAD_STATUS.done);
@@ -205,6 +262,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     for (const t of failed) st.retried.add(t.id);
     let started = 0;
     st.sending = true;
+    st.effect = "submit";
+    persist();
     try {
       for (const t of failed) {
         if (!alive(st)) return;
@@ -214,6 +273,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       }
     } finally {
       st.sending = false;
+      delete st.effect;
+      persist();
     }
     // Con algún reintento en marcha, se espera a que termine; si no arrancó ninguno, se sigue con la revisión.
     if (started) return;
@@ -239,6 +300,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     let sent = 0;
     const failed: string[] = [];
     st.sending = true;
+    st.effect = "submit";
+    persist();
     try {
       for (const f of fixes) {
         if (!alive(st)) return;
@@ -255,6 +318,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       }
     } finally {
       st.sending = false;
+      delete st.effect;
+      persist();
     }
     note(st, LEAD_STATUS.fixes(sent));
     if (failed.length) note(st, LEAD_STATUS.fixFailed(failed.join("; ")));
@@ -270,24 +335,35 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
   function endSequence(groupId: string, seq: SequenceState) {
     if (sequences.get(groupId) === seq) sequences.delete(groupId);
     const orphans = seq.queue.splice(0).map((m) => m.group.zoneId);
+    paused.delete(groupId);
+    publishRecovery(groupId);
+    persist();
     for (const m of seq.reserved.splice(0)) runner.releaseNames([m]);
-    if (orphans.length) void deps.dropZones(seq.docId, orphans).catch(() => undefined);
+    if (orphans.length) void deps.store.get(seq.docId).then(doc => {
+      const safe = orphans.filter(id => id !== seq.inFlight && recoveryHash(locate(doc, id)?.node ?? null) === seq.hashes[id]);
+      if (safe.length) return deps.dropZones(seq.docId, safe, seq.hashes);
+    }).catch(() => undefined);
     deps.poke();
     deps.sequenceEnded(groupId);
   }
 
   async function launchNext(groupId: string) {
     const seq = sequences.get(groupId);
-    if (!seq || seq.launching) return;
-    const next = seq.queue.shift();
+    if (!seq || seq.launching || paused.has(groupId)) return;
+    const next = seq.queue[0];
     if (!next) return endSequence(groupId, seq);
     seq.launching = true;
+    seq.inFlight = next.group.zoneId;
+    try { persist(); } catch (err) {
+      seq.launching = false;
+      delete seq.inFlight;
+      uncertain(groupId, `No se pudo guardar el siguiente lanzamiento: ${errText(err)}`);
+      return;
+    }
     let error: string | null = null;
     try {
-      const previous = seq.done
-        .map((d) => ({ label: d.label, thread: runner.threads.get(d.threadId) }))
-        .filter((d) => d.thread)
-        .map((d) => ({ label: d.label, summary: lastAssistant(d.thread!, "designer") }));
+      const previous = members(groupId).filter(t => t.group!.index < next.index)
+        .map(t => ({ label: t.group!.direction ?? t.group!.zoneName ?? "", summary: lastAssistant(t, "designer") }));
       // El nombre ya está en el contenedor: se suelta y se vuelve a apartar el mismo (la reserva caduca al minuto).
       runner.releaseNames([next.name]);
       seq.reserved = seq.reserved.filter((n) => n !== next.name);
@@ -301,18 +377,22 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
         deps.checkRoom(1);
         return deps.sendMember(member);
       });
+      seq.queue.shift();
+      delete seq.inFlight;
+      persist();
       seq.done.push({ label: next.group.direction ?? next.group.zoneName ?? "", threadId: thread.id });
     } catch (err) {
       // Sin sitio, sin poder lanzar o cancelada: se deja de lanzar (las hechas quedan; el Crítico puntúa lo que haya).
-      seq.queue.unshift(next);
+      if (sequences.get(groupId) === seq) uncertain(groupId, "No se confirmó el inicio de la variación. Revisa el documento; solo se puede cancelar lo pendiente.");
       if (errText(err) !== CANCELLED) error = errText(err);
     } finally {
       seq.launching = false;
+      persistConfirmed();
     }
     if (error) {
       const first = seq.done[0] ? runner.threads.get(seq.done[0].threadId) : undefined;
       if (first) runner.note(first.id, `No se pudo lanzar la siguiente variación: ${error.slice(0, 300)}`, "designer");
-      return endSequence(groupId, seq);
+      return;
     }
     if (sequences.get(groupId) !== seq) return;
     if (!seq.queue.length) endSequence(groupId, seq);
@@ -327,7 +407,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       return;
     }
     const groupId = thread.group?.id;
-    if (!groupId || thread.status === "running") return;
+    if (!groupId || thread.status === "running" || paused.has(groupId)) return;
     const all = members(groupId);
     if (all.some((t) => t.status === "running")) return;
     if (sequences.has(groupId)) {
@@ -339,15 +419,109 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
   };
   runner.on("thread", onThread);
 
-  // Tras un reinicio del servidor, las fases en memoria se pierden: el orquestador que se quedó a medias lo dice
-  // en su conversación (una vez) para que la persona sepa que hay que relanzar. Lo hecho se conserva.
+  // Nunca se consume un evento de cierre antiguo durante la restauración.
+  for (const [groupId, st] of leads) {
+    let lead = [...runner.threads.values()].find(t => t.judge?.lead && t.judge.groupId === groupId && t.judge.origin === st.origin);
+    if (!lead) {
+      const first = st.spec.agents[0]!;
+      lead = runner.createRecoveryMarker({ groupId, origin: st.origin, provider: first.provider, settings: first.settings, task: st.spec.task || "Recuperación de variaciones" });
+      st.cancelOnly = true;
+    }
+    if (st.cancelOnly) uncertain(groupId, "No se confirmó el inicio del orquestador. Solo se puede cancelar lo pendiente.");
+    st.leadId = lead.id;
+    if (st.effect === "launch" && members(groupId).length !== (st.plan?.parts.length ?? st.spec.agents.length))
+      uncertain(groupId, "Reserva o lanzamiento de resultado desconocido. Conserva lo hecho y cancela lo pendiente; no se repetirá el lote.");
+  }
+  for (const [groupId, seq] of sequences) {
+    if (seq.inFlight) {
+      const found = members(groupId).find(t => t.group?.zoneId === seq.inFlight);
+      if (found) {
+        seq.queue = seq.queue.filter(m => m.group.zoneId !== seq.inFlight);
+        if (!seq.done.some(d => d.threadId === found.id)) seq.done.push({ label: found.group?.direction ?? "", threadId: found.id });
+        delete seq.inFlight;
+      } else uncertain(groupId, "Inicio de variación de resultado desconocido. No se volverá a enviar.");
+    }
+    if (!members(groupId).length) {
+      const first = seq.queue[0];
+      if (first && ![...runner.threads.values()].some(t => t.judge?.groupId === groupId))
+        runner.createRecoveryMarker({ groupId, origin: first.group.origin, provider: first.provider, settings: first.settings, task: first.task });
+      uncertain(groupId, "No se confirmó el primer agente de la secuencia. No se repetirá el lanzamiento.");
+    }
+  }
+  if (saved !== undefined) persist();
+  for (const groupId of paused.keys()) publishRecovery(groupId);
   for (const t of runner.threads.values()) {
     if (!t.judge?.lead) continue;
-    const last = t.items.findLast((i) => i.kind === "status")?.text ?? "";
-    if (!LEAD_FINAL.some((re) => re.test(last))) runner.note(t.id, LEAD_STATUS.interrupted);
+    const last = t.items.findLast(i => i.kind === "status")?.text ?? "";
+    if (paused.has(t.judge.groupId)) runner.note(t.id, paused.get(t.judge.groupId)!.reason);
+    else if (!LEAD_FINAL.some(re => re.test(last))) runner.note(t.id, LEAD_STATUS.interrupted);
+  }
+
+  async function resume(groupId: string) {
+    const recovery = paused.get(groupId);
+    if (!recovery) throw new Error("Ese grupo no tiene recuperación pendiente");
+    if (!recovery.canResume) throw new Error(recovery.reason);
+    const seq = sequences.get(groupId);
+    const st = leads.get(groupId);
+    const docId = seq?.docId ?? st?.options.docId;
+    if (!docId || deps.store.active !== docId) throw new Error("Abre el documento del grupo para reanudarlo");
+    if (members(groupId).some(t => t.status === "running") || (st && runner.threads.get(st.leadId)?.status === "running")) throw new Error("El grupo sigue trabajando");
+    const doc = await deps.store.get(docId);
+    if (paused.get(groupId) !== recovery) throw new Error("La recuperación se canceló mientras esperaba");
+    if (seq && seq.queue.some(m => recoveryHash(locate(doc, m.group.zoneId)?.node ?? null) !== seq.hashes[m.group.zoneId]))
+      throw new Error("Una variación pendiente cambió después; conserva esos cambios y cancela lo pendiente");
+    if (members(groupId).some(t => !locate(doc, t.group!.zoneId))) throw new Error("Ya no existe un contenedor del grupo");
+    deps.checkRoom(1);
+    paused.delete(groupId);
+    publishRecovery(groupId);
+    try {
+      if (seq) { persist(); await launchNext(groupId); return; }
+      if (!st) return;
+      st.sending = false;
+      st.awaiting = false;
+      delete st.effect;
+      if (members(groupId).length) {
+        st.phase = "work";
+        st.launched = true;
+        // Los procesos interrumpidos pueden haber escrito: solo una revisión nueva, nunca un reintento.
+        st.retried = new Set(members(groupId).map(t => t.id));
+        persist();
+        await onGroupIdle(st);
+      } else {
+        const v = st.spec.variant;
+        if (v && !locate(doc, v.sourceId)) throw new Error("La selección original ya no existe");
+        const prompt = st.phase === "directions" && v
+          ? directorBrief({ sourceId: v.sourceId, sourceName: sourceNameOf(locate(doc, v.sourceId)!.node), axis: v.axis, n: st.spec.agents.length, task: st.spec.task, sequential: !!v.sequential })
+          : planBrief({ task: st.spec.task, agents: st.spec.agents.length, target: st.spec.target ?? { kind: "screens", preset: "desktop" } });
+        await leadTurn(st, prompt, st.phase === "directions" ? LEAD_VISIBLE.directions : LEAD_VISIBLE.plan);
+      }
+    } catch (err) {
+      paused.set(groupId, recovery);
+      publishRecovery(groupId);
+      throw err;
+    }
   }
 
   return {
+    recovery: groupId => paused.get(groupId),
+    pendingSequence: groupId => sequences.has(groupId),
+    async recover(groupId, action) {
+      if (recovering.has(groupId)) throw new Error("La recuperación de ese grupo ya está en curso");
+      if (action === "resume") {
+        recovering.add(groupId);
+        try { await resume(groupId); } finally { recovering.delete(groupId); }
+        return;
+      }
+      if (action !== "cancel") throw new Error("Acción de recuperación desconocida");
+      if (!paused.has(groupId)) throw new Error("Ese grupo no tiene recuperación pendiente");
+      const seq = sequences.get(groupId);
+      if (seq) endSequence(groupId, seq);
+      leads.delete(groupId);
+      paused.delete(groupId);
+      publishRecovery(groupId);
+      persist();
+      deps.poke();
+    },
     wants: (spec) => (spec.mode === "split" && spec.orchestrate === true) || (spec.mode === "variants" && spec.variant?.auto === true),
 
     async start(spec, raw, origin, given) {
@@ -388,33 +562,43 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
         sending: false,
       };
       leads.set(groupId, st);
+      try { persist(); } catch (err) { leads.delete(groupId); runner.releaseNames([name]); throw err; }
       let thread: ChatThread;
       try {
         thread = await runner.sendJudge({ provider: lead0.provider, settings: lead0.settings, prompt: visible }, { groupId, origin, lead: true }, name, prompt);
       } catch (err) {
         leads.delete(groupId);
+        persistConfirmed();
         runner.releaseNames([name]);
         throw err;
       }
       st.leadId = thread.id;
+      try { persist(); } catch (err) {
+        uncertain(groupId, `No se pudo guardar el inicio confirmado del orquestador: ${errText(err)}`);
+        note(st, paused.get(groupId)!.reason);
+      }
       if (thread.status === "running") st.sawRunning = true;
       else void onLeadIdle(st);
       return { groupId, origin, docId, agents: [], leadThreadId: thread.id };
     },
 
-    sequence(groupId, rest) {
+    async sequence(groupId, rest) {
       if (!rest.length) return;
-      const seq: SequenceState = { docId: rest[0]!.group.docId, queue: [...rest], reserved: rest.map((m) => m.name), launching: false, done: [] };
+      const doc = await deps.store.get(rest[0]!.group.docId);
+      const hashes = Object.fromEntries(rest.map(m => [m.group.zoneId, recoveryHash(locate(doc, m.group.zoneId)?.node ?? null)]));
+      const seq: SequenceState = { hashes, docId: rest[0]!.group.docId, queue: [...rest], reserved: rest.map((m) => m.name), launching: false, done: [] };
       sequences.set(groupId, seq);
+      persist();
       // El primero ya está lanzado: su etiqueta va en «lo ya hecho» cuando se lance el segundo.
       const first = members(groupId)[0];
       if (first) seq.done.push({ label: first.group!.direction ?? first.group!.zoneName ?? "", threadId: first.id });
+      persist();
       if (first && first.status !== "running") void launchNext(groupId);
     },
 
     busy: (groupId) => {
       const st = leads.get(groupId);
-      return (!!st && st.phase !== "done") || sequences.has(groupId);
+      return !paused.has(groupId) && ((!!st && st.phase !== "done") || sequences.has(groupId));
     },
 
     leadOf: (groupId) => [...runner.threads.values()].find((t) => t.judge?.lead && t.judge.groupId === groupId),
@@ -431,6 +615,9 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
         st.awaiting = false;
         leads.delete(groupId);
       }
+      paused.delete(groupId);
+      publishRecovery(groupId);
+      persist();
       deps.poke();
     },
 

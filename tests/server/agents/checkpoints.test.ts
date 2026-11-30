@@ -315,3 +315,85 @@ test("abrir otro encargo cierra el anterior del mismo hilo", async () => {
   await commitAs(NOVA, [{ op: "update", id: "b", props: { width: 41 } }]);
   assert.deepEqual(r.infos("t1").map((i) => [i.itemId, i.state, i.changed]), [[1, "ready", 1], [2, "open", 1]]);
 });
+
+test("recupera checkpoints abiertos y cerrados sin perder conflictos humanos", async () => {
+  const recoveryFile = join(dir, ".chat-checkpoints.json");
+  const first = recorder({ recoveryFile });
+  first.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 99 } }, { op: "update", id: "b", props: { width: 88 } }]);
+  first.dispose();
+  const restored = recorder({ recoveryFile });
+  assert.equal(restored.infos("t1")[0]!.state, "ready");
+  await commitAs("Tú", [{ op: "update", id: "a", props: { width: 42 } }]);
+  const result = await restored.revert("t1", "c1");
+  assert.equal(result.reverted, 1);
+  assert.equal(result.conflicts[0]?.id, "a");
+  assert.equal(node(await s.get(doc), "a")?.width, 42);
+  assert.equal(node(await s.get(doc), "b")?.width, 20);
+  restored.dispose();
+  const again = recorder({ recoveryFile });
+  await assert.rejects(again.revert("t1", "c1"), /Ya deshiciste/);
+});
+
+test("un deshacer confirmado no se repite si falla guardar su confirmación", async () => {
+  const { mkdir, rename } = await import("node:fs/promises");
+  const recoveryFile = join(dir, ".chat-checkpoints.json");
+  let commits = 0;
+  let armed = false;
+  const proxy: CheckpointStore = {
+    get: s.get.bind(s), on: s.on.bind(s), off: s.off.bind(s), get active() { return s.active; },
+    async commitIf(...args) {
+      const ok = await s.commitIf(...args);
+      if (ok && armed) {
+        commits++;
+        await rename(recoveryFile, recoveryFile + ".intent");
+        await mkdir(recoveryFile);
+      }
+      return ok;
+    },
+  };
+  const first = recorder({ recoveryFile, store: proxy });
+  first.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 99 } }]);
+  first.close("t1");
+  armed = true;
+  assert.equal((await first.revert("t1", "c1")).reverted, 1);
+  assert.equal(commits, 1);
+  await assert.rejects(first.revert("t1", "c1"), /Ya deshiciste/);
+  first.dispose();
+  await rm(recoveryFile, { recursive: true });
+  await rename(recoveryFile + ".intent", recoveryFile);
+  const restored = recorder({ recoveryFile });
+  await assert.rejects(restored.revert("t1", "c1"), /Ya deshiciste/);
+  assert.equal(node(await s.get(doc), "a")?.width, 10);
+});
+
+test("resultado de deshacer desconocido con edición posterior no se reproduce", async () => {
+  const recoveryFile = join(dir, ".chat-checkpoints.json");
+  const proxy: CheckpointStore = {
+    get: s.get.bind(s), on: s.on.bind(s), off: s.off.bind(s), get active() { return s.active; },
+    async commitIf(...args) {
+      await s.commitIf(...args);
+      await commitAs("Tú", [{ op: "update", id: "a", props: { width: 42 } }]);
+      throw new Error("respuesta perdida");
+    },
+  };
+  const first = recorder({ recoveryFile, store: proxy });
+  first.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 99 } }]);
+  first.close("t1");
+  await assert.rejects(first.revert("t1", "c1"), /respuesta perdida/);
+  first.dispose();
+  const restored = recorder({ recoveryFile });
+  await assert.rejects(restored.revert("t1", "c1"), /Resultado de deshacer desconocido/);
+  assert.equal(node(await s.get(doc), "a")?.width, 42);
+});
+
+test("estado privado corrupto se rechaza sin descartar evidencia", async () => {
+  const { writeFile, readFile } = await import("node:fs/promises");
+  const recoveryFile = join(dir, ".chat-checkpoints.json");
+  const body = JSON.stringify({ version: 99, points: [] });
+  await writeFile(recoveryFile, body);
+  assert.throws(() => recorder({ recoveryFile }));
+  assert.equal(await readFile(recoveryFile, "utf8"), body);
+});

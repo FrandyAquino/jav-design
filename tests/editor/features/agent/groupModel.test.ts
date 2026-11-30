@@ -41,6 +41,17 @@ const thread = (id: string, over: Partial<ChatThread> = {}, group?: Partial<Thre
   ...over,
 });
 
+test("la recuperación pertenece al grupo activo, también antes de crear sus miembros", () => {
+  const recovery = { state: "paused", reason: "Interrumpido", canResume: true } as const;
+  const lead = thread("lead", { judge: { groupId: "gabc", origin: "editor", lead: true }, orchestraRecovery: recovery });
+  assert.deepEqual(groupOf([lead], "lead")?.recovery, recovery);
+  assert.equal(memberState(lead), "stopped");
+  const member = thread("member", {}, { id: "gabc" });
+  const other = thread("other", {}, { id: "gother" });
+  assert.deepEqual(groupOf([lead, member, other], "member")?.recovery, recovery);
+  assert.equal(groupOf([lead, member, other], "other")?.recovery, undefined);
+});
+
 test("memberState: trabajando, terminado, error y detenido (Detenido / Tiempo agotado)", () => {
   assert.equal(memberState(thread("a", { status: "running" })), "running");
   assert.equal(memberState(thread("a", { status: "error" })), "error");

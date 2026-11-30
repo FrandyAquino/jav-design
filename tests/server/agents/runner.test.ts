@@ -1348,7 +1348,7 @@ test("el Crítico no recibe la captura automática de la selección", async () =
   });
 });
 
-test(".agents.json: cola, pausa y puntos de control no se guardan ni se cargan; usage pasa por parseUsage", async () => {
+test(".agents.json: cola recuperada en pausa y checkpoints privados; usage pasa por parseUsage", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jav-agents-"));
   try {
     const saved: ChatThread = {
@@ -1370,8 +1370,8 @@ test(".agents.json: cola, pausa y puntos de control no se guardan ni se cargan; 
     const runner = new TestRunner(dir, { port: 1, mcp, bins: { claude: "/bin/x" }, context: async () => ({ docId: "d", docName: "D", selection: [] }) });
     await runner.init();
     const t = runner.threads.get("t1")!;
-    assert.equal(t.queue, undefined);
-    assert.equal(t.queuePaused, undefined);
+    assert.equal(t.queue?.[0]?.text, "y");
+    assert.equal(t.queuePaused, true);
     assert.equal(t.checkpoints, undefined);
     assert.deepEqual([t.usage?.inputTokens, t.usage?.cachedTokens, t.usage?.outputTokens], [0, 3, 0]);
     // Lo que hay en memoria tampoco llega al disco.
@@ -1379,7 +1379,7 @@ test(".agents.json: cola, pausa y puntos de control no se guardan ni se cargan; 
     t.checkpoints = saved.checkpoints;
     await runner.save();
     const disk = JSON.parse(await readFile(join(dir, ".agents.json"), "utf8")) as ChatThread[];
-    assert.equal(disk[0]!.queue, undefined);
+    assert.equal(disk[0]!.queue?.[0]?.text, "y");
     assert.equal(disk[0]!.checkpoints, undefined);
     assert.equal(t.queue?.length, 1, "la memoria no cambia al guardar");
   } finally {

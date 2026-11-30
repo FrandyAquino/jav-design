@@ -4,6 +4,12 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 Descripción archivo por archivo de `src/`. Las capas y las dependencias permitidas viven en `AGENTS.md` › Arquitectura y las hace cumplir `tests/architecture.test.ts`.
 
+Módulos de fiabilidad y evaluación:
+- `core/agents/contextualDesign.ts` conserva la política contextual versionada; `designEvidence.ts` clasifica la evidencia estática y contextual sin convertir preferencias en defectos.
+- `server/agents/chatRecoveryStorage.ts` escribe estado privado atómico y acotado; `checkpointRecovery.ts` serializa y valida checkpoints; `orchestraRecovery.ts` valida identidades y planes persistidos. Los efectos siguen perteneciendo al runner/lanzador.
+- `editor/features/agent/GroupRecovery.tsx` presenta recuperación y descarte explícitos; no contiene reglas de ejecución ni valores de checkpoints.
+- `desktop/startup.ts` define el recibo de arranque y su verificación. `scripts/desktopBuild.ts` calcula identidad de fuentes/recursos, `desktopRebuild.ts` comprueba procesos/readiness y `rebuild-desktop.ts` compone el comando supervisado. `scripts/benchmark/designReport.ts` mantiene semillas, contratos de preservación, huellas y agregados del benchmark.
+
 ```
 src/
   core/        Dominio puro (sin Node, DOM ni React). Lo comparten servidor y editor.

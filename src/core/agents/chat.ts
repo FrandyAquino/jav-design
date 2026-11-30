@@ -182,6 +182,8 @@ export interface QueuedMessage {
   /** Ya validados al encolar (`parseSettings` / `groupSettings`). */
   settings: AgentSettings;
   withSelection: boolean;
+  /** Contexto fijado por el servidor al encolar, también tras reiniciar. */
+  context?: { docId: string; pageId: string; selection: string[] };
   /** Ya resueltos al encolar. */
   attachments?: ChatAttachment[];
   at: string;
@@ -228,7 +230,12 @@ export interface ChatThread {
   /** Tokens, contexto y coste (spec 022 · D1). */
   usage?: ThreadUsage;
   /** Mensajes en espera mientras el agente trabaja (D5). No sobreviven a un reinicio del servidor. */
+  orchestraRecovery?: { state: "paused" | "unknown"; reason: string; canResume: boolean };
   queue?: QueuedMessage[];
+  /** Intención persistida antes de consumir la cola; nunca se reproduce tras reiniciar. */
+  queueInFlight?: QueuedMessage;
+  /** Versión del estado de recuperación de cola; ausente en historiales antiguos. */
+  queueVersion?: 1;
   /** La cola no avanza sola (tras un error, «Detenido» o el tope de agentes trabajando). */
   queuePaused?: true;
   /** Puntos de control de los últimos encargos (D7), solo resumen. */

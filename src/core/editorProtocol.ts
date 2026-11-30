@@ -34,6 +34,9 @@ export const DELIVERIES: readonly Delivery[] = ["queue", "interrupt"];
 export type QueueAction = "remove" | "now" | "resume";
 export const QUEUE_ACTIONS: readonly QueueAction[] = ["remove", "now", "resume"];
 
+export type GroupRecoveryAction = "resume" | "cancel";
+export const GROUP_RECOVERY_ACTIONS: readonly GroupRecoveryAction[] = ["resume", "cancel"];
+
 /** Procesar una imagen en el editor (`assets:process`). */
 export type AssetProcessKind = "removeBackground" | "vectorize";
 export const ASSET_PROCESS_KINDS: readonly AssetProcessKind[] = ["removeBackground", "vectorize"];

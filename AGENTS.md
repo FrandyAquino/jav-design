@@ -27,6 +27,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npm run typecheck` | `tsc --noEmit` sobre `src/`, `tests/`, `desktop/` y todo `scripts/` (un script nuevo entra solo). Los scripts que abren puertos los comprueban con `scripts/safePorts.ts`; los estados de capturas comparten el tipo `Page` de `scripts/shots/page.ts`. |
 | `npm run models:bg` | Descarga y verifica el modelo U²-Netp de «Quitar fondo» en `JAV_MODELS_DIR` o `~/.jav-design/models`; paso explícito, no al arrancar el editor. |
 | `npm run desktop` / `desktop:build` | App de Electron en local / `.app` firmada ad-hoc en `release/`. |
+| `npm run desktop:rebuild -- --open` | Rebuild nativo macOS con recibo e identidad de fuentes/recursos/procesos; exige renderer cargado y conectado. `--verify-only` comprueba el artefacto sin abrirlo. No instala ni cierra otras instancias. |
 | `npx tsx scripts/ui-shots.ts --states a,b` | Capturas del editor con servidor y documentos aislados (`.factory/shots/`). |
 | `npx tsx scripts/smoke-mcp.ts` | Prueba de punta a punta del MCP con servidor y Chrome aislados. |
 | `npx tsx scripts/check-react-export.ts` | Compila de verdad (tsc + Vite + Tailwind v4) la exportación React de variantes y propiedades (spec 031), una pantalla con iconos de las tres familias y las demos de Folio, Pulso y Brote (spec 033); `--keep` conserva el proyecto temporal. |
@@ -94,6 +95,8 @@ Dependencias permitidas:
 ### Chat de agentes (resumen)
 
 `AgentRunner` lanza Claude Code o Codex con el MCP de Jav; `toolsFor` decide las herramientas por turno a partir del catálogo `core/agents/tools.ts`; `mcp.ts` solo registra nombres del catálogo y `tests/server/mcp.catalog.test.ts` exige que coincidan. Una herramienta nueva se declara primero en el catálogo. Detalle del chat, grupos, variantes, cola, skills y deshacer por encargo: `docs/sprints/agents-chat.md`.
+
+Colas, checkpoints y orquestación se recuperan desde archivos privados; restaurar nunca relanza procesos. `jav_recover_agents` es externo (tier spawn), y la persona recupera desde la barra del grupo. Resultados inciertos nunca se reproducen automáticamente. Los checkpoints no se publican hacia el editor salvo sus resúmenes. Política de diseño contextual y benchmark versionado: `docs/agents/contextual-design.md` y `docs/agents/benchmark.md`; las notas del Crítico siguen siendo subjetivas.
 
 ### Escritorio
 

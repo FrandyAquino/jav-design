@@ -104,6 +104,7 @@ const skillStore = createSkillStore({ dir: defaultSkillsDir() });
 // `agents` se crea justo después: las funciones solo se llaman con el servidor ya en marcha.
 const checkpoints = createCheckpointRecorder({
   store,
+  recoveryFile: join(store.dir, ".chat-checkpoints.json"),
   // `isBusy` cubre también el hueco en que el encargo arranca (lee contexto, skill o imágenes) antes de `running`.
   isRunning: (threadId) => agents.isBusy(threadId),
   onChange: (threadId) => void agents.refreshCheckpoints(threadId),
@@ -171,6 +172,7 @@ const launcher = createLauncher({
   runner: agents,
   rpc: baseRpc,
   store,
+  recoveryFile: join(store.dir, ".orchestra.json"),
   // Lo que lanza un agente externo se anuncia a todos los editores (aviso con «Ver» y «Detener todos»).
   onLaunch: (e) => {
     if (e.origin === "mcp") hub.broadcast({ type: "agent:group", groupId: e.groupId, origin: "mcp", by: e.by, count: e.count, threadIds: e.threadIds });

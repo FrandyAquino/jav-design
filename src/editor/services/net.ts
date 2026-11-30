@@ -63,6 +63,7 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "agent:removed"; id: string }
   | { type: "agent:started"; ref: string; threadId: string }
   | { type: "agent:queue-result"; ref: string; ok: boolean; error?: string }
+  | { type: "agent:group-recovery-result"; ref: string; ok: boolean; error?: string }
   | { type: "agent:error"; ref: string; message: string }
   | { type: "agent:launched"; ref: string; groupId: string; threadIds: string[] }
   | { type: "agent:group"; groupId: string; origin: "mcp"; by: string; count: number; threadIds: string[] }
@@ -940,6 +941,16 @@ export class QueueActionError extends Error {
   constructor(message: string, readonly outcome: 'rejected' | 'unknown') { super(message); }
 }
 
+/** Una respuesta perdida no reenvía una orden que puede haber reanudado agentes. */
+export function confirmGroupRecovery(groupId: string, action: import("../../core/editorProtocol.ts").GroupRecoveryAction): Promise<void> {
+  return request<void>("agent:recoverGroup", { groupId, action }, {
+    timeoutMs: 20_000,
+    late: () => new Error("No se confirmó la recuperación. Revisa el estado antes de repetirla."),
+    lost: () => new Error("Conexión perdida antes de confirmar la recuperación. No se repetirá automáticamente."),
+    offline: () => new Error("Sin conexión con Jav."),
+  });
+}
+
 /** La cola puede cambiar antes del recibo; el snapshot no basta para atribuir la acción a esta ventana. */
 export function confirmQueueAction(threadId: string, action: QueueAction, queueId?: string): Promise<void> {
   return request<void>('agent:queue', { threadId, action, ...(queueId ? { queueId } : {}) }, {
@@ -1232,6 +1243,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case 'agent:queue-result':
       requests.settle(msg.ref, msg.ok ? { ok: true, value: undefined } : { ok: false, error: new QueueActionError(msg.error || 'No se pudo cambiar la cola.', 'rejected') }, 'agent:queue');
+      return;
+    case "agent:group-recovery-result":
+      requests.settle(msg.ref, msg.ok ? { ok: true, value: undefined } : { ok: false, error: new Error(msg.error || "No se pudo recuperar el trabajo.") }, "agent:recoverGroup");
       return;
     case "presence":
       // Solo cuenta lo que pasa en el documento que tienes abierto.

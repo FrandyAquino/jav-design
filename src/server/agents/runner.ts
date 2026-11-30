@@ -1,12 +1,12 @@
 import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { criticProviderFor, crossCriticSettings, groupSettings, parseSettings, type AgentSettings } from "../../core/agents/settings.ts";
-import type { ThreadGroup } from "../../core/agents/group.ts";
+import { parseJudgeLink, type ThreadGroup } from "../../core/agents/group.ts";
 import type { JudgeLink, VariantPicked } from "../../core/agents/variants.ts";
 import type { Zone } from "../../core/agents/zones.ts";
 import {
@@ -33,7 +33,7 @@ import { killProcessTree, processGroupOptions, resolveLaunch, systemLaunchEnv, t
 import * as groups from "./groupThreads.ts";
 import { assertGroupRoom, createNameReservations, judgeSettings } from "./groupThreads.ts";
 import { createGroupTurns, type GroupTurns } from "./groupTurns.ts";
-import { blankThread, restoreThread, writeHistory } from "./history.ts";
+import { blankThread, restoreThread, readHistory, writeHistory, writeHistorySync } from "./history.ts";
 import { criticAttachments, criticSkillNote, INTERRUPT_STATUS, turnMessage, type AgentContext } from "./prompts.ts";
 import {
   closeCheckpoint,
@@ -205,11 +205,26 @@ export class AgentRunner extends EventEmitter {
 
   private async load() {
     try {
-      const saved = JSON.parse(await readFile(this.file, "utf8")) as (ChatThread & { sessionId?: string })[];
-      for (const t of saved) this.threads.set(t.id, restoreThread(t));
-    } catch {
-      // Sin historial previo.
+      const saved = await readHistory(this.file);
+      for (const t of saved) {
+        this.threads.set(t.id, restoreThread(t));
+        syncCheckpoints(this.opts.checkpoints, t);
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
+  }
+
+  /** Marcador visible de recuperación, sin proceso ni sesión y siempre de solo lectura. */
+  createRecoveryMarker(input: { groupId: string; origin: ThreadGroup["origin"]; provider: AgentProvider; settings?: unknown; task: string }): ChatThread {
+    const judge = parseJudgeLink({ groupId: input.groupId, origin: input.origin, lead: true });
+    if (!judge) throw new Error("Identidad de recuperación inválida");
+    const settings = judgeSettings(parseSettings(input.provider, input.settings));
+    const thread = blankThread(this.newThreadId(), input.provider, settings.model, input.task, this.freeName(undefined), { judge, settings });
+    push(thread, { kind: "user", role: "critic", text: input.task, });
+    this.threads.set(thread.id, thread);
+    writeHistorySync(this.file, this.list());
+    return thread;
   }
 
   providers(): ProviderInfo[] {
@@ -288,14 +303,24 @@ export class AgentRunner extends EventEmitter {
         if (this.interrupting.has(thread.id)) throw new Error(STOPPING_ERROR);
         if (interrupt) {
           if (this.starting.has(thread.id)) throw new Error(STOPPING_ERROR);
+          thread.queueInFlight = msg;
+          try { writeHistorySync(this.file, this.list()); } catch (err) { delete thread.queueInFlight; throw err; }
           this.interrupting.set(thread.id, msg);
           this.halt(thread.id);
           this.touch(thread);
           return { thread };
         }
         if ((thread.queue?.length ?? 0) >= MAX_QUEUE) throw new Error(QUEUE_FULL_ERROR);
+        if (!msg.context) {
+          const ctx = await this.opts.context(scope);
+          if (ctx.page) msg.context = { docId: ctx.docId, pageId: ctx.page.id, selection: ctx.selection.map(n => n.id).slice(0, 12) };
+        }
+        if (this.threads.get(thread.id) !== thread) throw new Error("la conversación ya no existe");
+        if ((thread.queue?.length ?? 0) >= MAX_QUEUE) throw new Error(QUEUE_FULL_ERROR);
         (thread.queue ??= []).push(msg);
+        try { writeHistorySync(this.file, this.list()); } catch (err) { takeQueued(thread, msg.id); throw err; }
         this.touch(thread);
+        if (!this.busy(thread)) void this.drain(thread);
         return { thread, queueId: msg.id };
       }
     }
@@ -331,7 +356,7 @@ export class AgentRunner extends EventEmitter {
         ...(attachments.length ? { attachments } : {}),
       });
 
-      const scope = this.editorContexts.get(msg);
+      const scope = this.editorContexts.get(msg) ?? msg.context;
       if (scope) this.editorContexts.set(thread, scope); else this.editorContexts.delete(thread);
       const ctx = await this.opts.context(scope);
       if (!msg.withSelection) ctx.selection = [];
@@ -596,7 +621,9 @@ export class AgentRunner extends EventEmitter {
     const thread = this.threads.get(threadId);
     if (pending && thread) {
       this.interrupting.delete(threadId);
+      delete thread.queueInFlight;
       requeueFront(thread, pending);
+      writeHistorySync(this.file, this.list());
     }
     this.halt(threadId);
   }
@@ -649,10 +676,13 @@ export class AgentRunner extends EventEmitter {
       takeQueued(thread, id);
       if (!thread.queue) delete thread.queuePaused;
       this.touch(thread);
+      await this.save();
       return thread;
     }
     if (this.interrupting.has(threadId) || this.starting.has(threadId)) throw new Error(STOPPING_ERROR);
     const msg = takeQueued(thread, id)!;
+    thread.queueInFlight = msg;
+    try { writeHistorySync(this.file, this.list()); } catch (err) { delete thread.queueInFlight; requeueFront(thread, msg); throw err; }
     if (thread.status === "running") {
       this.interrupting.set(threadId, msg);
       this.halt(threadId);
@@ -743,6 +773,7 @@ export class AgentRunner extends EventEmitter {
       else this.planning.delete(thread.id);
       this.turnRoles.set(thread.id, role);
       thread.status = "running";
+      if (thread.group || thread.judge) writeHistorySync(this.file, this.list());
       this.launchApi(thread, role, turn);
       this.touch(thread);
       return;
@@ -756,6 +787,7 @@ export class AgentRunner extends EventEmitter {
     else this.planning.delete(thread.id);
     this.turnRoles.set(thread.id, role);
     thread.status = "running";
+    if (thread.group || thread.judge) writeHistorySync(this.file, this.list());
     this.launch(thread, role, bin, args, stdin, provider);
     this.touch(thread);
   }
@@ -982,21 +1014,34 @@ export class AgentRunner extends EventEmitter {
    */
   private async runQueued(thread: Thread, msg: QueuedMessage, interrupted: boolean) {
     this.starting.add(thread.id);
+    let consumed = false;
     try {
       assertInstalled(this.bins, thread.provider);
       const body = msg.skill ? await readSkill(this.opts.skills, msg.skill) : undefined;
       const images = await this.inputs.load(thread.provider, msg.attachments);
       if (this.threads.get(thread.id) !== thread) return;
+      // Consumir antes de lanzar: una caída entre ambos pasos deja una intención incierta, nunca un reenvío.
+      thread.queueInFlight = msg;
+      try { writeHistorySync(this.file, this.list()); consumed = true; } catch (err) {
+        delete thread.queueInFlight;
+        requeueFront(thread, msg);
+        throw err;
+      }
       await this.run(thread, msg, { body, images, interrupted });
+      delete thread.queueInFlight;
+      await this.save();
     } catch (err) {
       if (this.threads.get(thread.id) !== thread) return;
       if (err instanceof GroupCapError) {
+        delete thread.queueInFlight;
         requeueFront(thread, msg);
         push(thread, { kind: "status", text: QUEUE_CAP_STATUS, role: msg.role });
       } else {
+        if (!consumed && !thread.queue?.some(m => m.id === msg.id)) requeueFront(thread, msg);
         push(thread, { kind: "error", text: err instanceof Error ? err.message : String(err), role: msg.role });
         pauseQueue(thread);
       }
+      try { writeHistorySync(this.file, this.list()); } catch (saveError) { console.error("[jav] no se pudo guardar la cola en pausa:", saveError); }
       this.touch(thread);
     } finally {
       this.starting.delete(thread.id);
@@ -1027,7 +1072,7 @@ export class AgentRunner extends EventEmitter {
   private prune() {
     const old = this.list().slice(MAX_THREADS);
     for (const t of old) {
-      if (t.team || t.status === "running" || this.starting.has(t.id)) continue;
+      if (t.team || t.queue?.length || t.queueInFlight || t.status === "running" || this.starting.has(t.id)) continue;
       this.threads.delete(t.id);
       this.opts.checkpoints?.forget(t.id);
       this.forgetApi(t);

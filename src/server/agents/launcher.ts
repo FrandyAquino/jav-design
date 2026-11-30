@@ -41,6 +41,9 @@ import {
   type PickResult,
   type VariantsStatus,
 } from "./variantsFlow.ts";
+import { BATCH_GUARD } from "../api/batchGuard.ts";
+import { recoveryHash } from "./orchestraRecovery.ts";
+import type { OrchestraRecoveryInfo } from "./orchestraRecovery.ts";
 import { createOrchestra } from "./orchestraFlow.ts";
 
 export { runState, type AgentRunState, type PickResult, type VariantsStatus };
@@ -57,7 +60,7 @@ export type LaunchOrigin = ThreadGroup["origin"];
 /** Lo que el lanzador usa del runner (un `AgentRunner` real o un doble de pruebas). */
 export type LauncherRunner = Pick<
   AgentRunner,
-  "threads" | "providers" | "reserveNames" | "releaseNames" | "checkAttachments" | "sendGrouped" | "sendJudge" | "submit" | "note" | "markPicked" | "stop" | "remove" | "runningGrouped" | "on" | "off"
+  "threads" | "createRecoveryMarker" | "providers" | "reserveNames" | "releaseNames" | "checkAttachments" | "sendGrouped" | "sendJudge" | "submit" | "note" | "markPicked" | "stop" | "remove" | "runningGrouped" | "on" | "off"
 >;
 
 type RpcCall = (params: Record<string, unknown>) => Promise<unknown>;
@@ -69,6 +72,7 @@ export interface LauncherTimers {
 }
 
 export interface LauncherDeps {
+  recoveryFile?: string;
   runner: LauncherRunner;
   /** El RPC real (`createRpc`): reserva con `batch` (todo o nada) y mide la página con `findSpace`. */
   rpc: Partial<Record<string, RpcCall>>;
@@ -138,9 +142,11 @@ export interface GroupStatus {
   agents: { threadId: string; name: string; status: AgentRunState; zoneId: string; summary: string }[];
   /** Solo Variantes: origen, juez (estado, notas y recomendada) y la elegida. */
   variants?: VariantsStatus;
+  recovery?: OrchestraRecoveryInfo;
 }
 
 export interface Launcher {
+  recover(groupId: string, action: "resume" | "cancel", origin: LaunchOrigin): Promise<void>;
   launch(raw: unknown, origin: LaunchOrigin, options?: LaunchOptions): Promise<LaunchResult>;
   /** Estado del grupo; espera hasta `waitSeconds` (0…50) a que no quede ninguno trabajando. */
   status(groupId: string, waitSeconds?: number, origin?: LaunchOrigin): Promise<GroupStatus>;
@@ -335,7 +341,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       for (const p of [...pokes]) p();
     },
     // Una a una: el juez espera a la última variación (spec 065 · D5).
-    pending: (groupId) => orchestra.busy(groupId),
+    pending: (groupId) => orchestra.busy(groupId) || orchestra.pendingSequence(groupId),
   });
 
   /** Primer turno de un agente preparado (con su reloj si es MCP). */
@@ -359,6 +365,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   };
 
   const orchestra = createOrchestra({
+    recoveryFile: deps.recoveryFile,
     runner,
     store,
     now,
@@ -368,10 +375,14 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     },
     launch: (raw, origin, options, internal) => doLaunch(raw, origin, options, internal),
     sendMember,
-    dropZones: async (docId, zoneIds) => {
+    dropZones: async (docId, zoneIds, hashes) => {
       const doc = await store.get(docId);
       const ops = zoneIds.filter((id) => locate(doc, id)).map((id) => ({ op: "delete" as const, id }));
-      if (ops.length) await rpcCall("batch", { docId, ops, intent: "Quitar variaciones sin lanzar", agent: EDITOR_SIGNATURE });
+      if (ops.length) await rpcCall("batch", { docId, ops, intent: "Quitar variaciones sin lanzar", agent: EDITOR_SIGNATURE,
+        [BATCH_GUARD]: (current: JavDocument) => {
+          if (zoneIds.some(id => recoveryHash(locate(current, id)?.node ?? null) !== hashes[id])) throw new Error("Las variaciones cambiaron; se conservan sin borrar");
+        },
+      });
     },
     sequenceEnded: (groupId) => flow.recheck(groupId),
     checkRoom: (n) => {
@@ -507,8 +518,8 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       }
       // Una a una (spec 065 · D5): el primero ahora; los demás, cada uno al terminar el anterior.
       const sequential = !!spec.variant?.sequential && n > 1;
+      if (sequential) await orchestra.sequence(groupId, prepared.slice(1));
       for (const member of sequential ? prepared.slice(0, 1) : prepared) launched.push(await sendMember(member));
-      if (sequential) orchestra.sequence(groupId, prepared.slice(1));
       const result: LaunchResult = {
         groupId,
         origin,
@@ -584,6 +595,13 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   return {
     launch: (raw, origin, options = {}) => enqueue(() => doLaunch(raw, origin, options)),
 
+    async recover(groupId, action, origin) {
+      ownOrLead(groupId, origin);
+      await orchestra.recover(groupId, action);
+      const thread = orchestra.leadOf(groupId) ?? groupThreads(groupId)[0];
+      if (thread) runner.note(thread.id, action === "resume" ? "Orquestación reanudada desde el estado actual" : "Recuperación cancelada; se conserva el trabajo realizado", thread.judge ? "critic" : "designer");
+    },
+
     judge: (groupId, origin) => flow.judge(groupId, origin),
 
     pick(groupId, zoneId, action, origin, options = {}) {
@@ -600,7 +618,8 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       const agents = threads.map((t) => ({ threadId: t.id, name: t.agentName ?? "", status: runState(t), zoneId: t.group!.zoneId, summary: runSummary(t) }));
       const variants = flow.status(groupId);
       const running = agents.filter((a) => a.status === "running").length + (variants?.judge?.status === "running" ? 1 : 0) + (orchestra.leadRunning(groupId) ? 1 : 0);
-      return { groupId, running, agents, ...(variants ? { variants } : {}) };
+      const recovery = orchestra.recovery(groupId);
+      return { groupId, running, agents, ...(variants ? { variants } : {}), ...(recovery ? { recovery } : {}) };
     },
 
     stopGroup(groupId, options = {}) {

@@ -1,6 +1,7 @@
 import { AlertCircle, BadgeCheck, Check, Square, Star } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { ChatThread } from "../../../core/agents/chat.ts";
+import { GroupRecovery } from "./GroupRecovery.tsx";
 import type { PickAction } from "../../../core/agents/variants.ts";
 import { VariantActions } from "./GroupActions.tsx";
 import {
@@ -240,6 +241,7 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
           </button>
         )}
       </div>
+      {view.recovery && view.origin === "editor" && <GroupRecovery key={view.id} view={view} />}
     </div>
   );
 }

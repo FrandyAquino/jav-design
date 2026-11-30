@@ -42,7 +42,7 @@ async function setup(fn: (ctx: { runner: TestRunner; store: DocStore; rpc: Retur
   });
   const rpc = createRpc(store, bridge, new AttachmentStore(dir), { zoneOf: (a, d) => runner.zoneOf(a, d) });
   let seq = 0;
-  const launcher = createLauncher({ runner, rpc, store, timers, now: () => 2_000_000, ids: (_d, n) => Array.from({ length: n }, () => `z${seq++}`) });
+  const launcher = createLauncher({ runner, rpc, store, timers, recoveryFile: join(dir, ".orchestra.json"), now: () => 2_000_000, ids: (_d, n) => Array.from({ length: n }, () => `z${seq++}`) });
   try {
     await fn({ runner, store, rpc, launcher });
   } finally {
@@ -242,5 +242,174 @@ test("Reinicio: el orquestador que quedó a medias lo avisa una vez; el terminad
     assert.equal(interrupted(done.leadThreadId!), 0);
     again.dispose();
     again2.dispose();
+  });
+});
+
+async function restart(store: DocStore, first: TestRunner, old: ReturnType<typeof createLauncher>) {
+  old.dispose();
+  await first.save();
+  await store.flush();
+  const runner = new TestRunner(store.dir, {
+    port: 4573, mcp, bins: { claude: "/bin/claude-test", codex: "/bin/codex-test" },
+    context: async () => ({ docId: store.active, docName: "Prueba", page: { id: store.activePage(), name: "Página" }, selection: [] }),
+  });
+  await runner.init();
+  const rpc = createRpc(store, bridge, new AttachmentStore(store.dir), { zoneOf: (a, d) => runner.zoneOf(a, d) });
+  const launcher = createLauncher({ runner, rpc, store, timers, recoveryFile: join(store.dir, ".orchestra.json") });
+  return { runner, launcher };
+}
+
+test("reinicio de trabajo: recuperación explícita revisa lo actual sin repetir los agentes", async () => {
+  await setup(async ({ runner, launcher, store }) => {
+    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    finish(runner, res.leadThreadId!, json({ parts: [{ name: "Cabecera", brief: "x" }] }));
+    await settle();
+    const next = await restart(store, runner, launcher);
+    try {
+      assert.equal(next.runner.launched.length, 0);
+      assert.equal((await next.launcher.status(res.groupId)).recovery?.state, "paused");
+      assert.equal(next.runner.threads.get(res.leadThreadId!)?.orchestraRecovery?.canResume, true);
+      await assert.rejects(next.launcher.recover(res.groupId, "resume", "mcp"), /Ese grupo no existe/);
+      await next.launcher.recover(res.groupId, "resume", "editor");
+      assert.equal(next.runner.launched.length, 1);
+      assert.equal(next.runner.launched[0]!.role, "critic");
+      assert.match(next.runner.launched[0]!.stdin, /revisión final/);
+      assert.equal(members(next.runner, res.groupId).length, 1);
+      assert.equal(next.runner.threads.get(res.leadThreadId!)?.orchestraRecovery, undefined);
+    } finally { next.launcher.dispose(); await next.runner.save(); }
+  });
+});
+
+test("reinicio de secuencia: solo lanza la siguiente y cancelar conserva copias editadas", async () => {
+  await setup(async ({ runner, launcher, store, rpc }) => {
+    await rpc.batch({ ops: [hero] });
+    const res = await launcher.launch({ mode: "variants", agents: [{ provider: "claude" }, { provider: "claude" }, { provider: "claude" }], variant: { sourceId: "h1", axis: "layout", judge: true, sequential: true } }, "editor");
+    const next = await restart(store, runner, launcher);
+    try {
+      assert.equal(next.runner.launched.length, 0);
+      await next.launcher.recover(res.groupId, "resume", "editor");
+      assert.equal(next.runner.launched.length, 1);
+      assert.equal(members(next.runner, res.groupId).length, 2);
+      const { readFile } = await import("node:fs/promises");
+      const saved = JSON.parse(await readFile(join(store.dir, ".orchestra.json"), "utf8"));
+      const pendingId = saved.sequences[0].queue[0].group.zoneId as string;
+      await rpc.batch({ ops: [{ op: "update", id: pendingId, props: { name: "Edición humana" } }] });
+      next.launcher.stopGroup(res.groupId);
+      await settle();
+      const { locate } = await import("../../../src/core/model/tree.ts");
+      assert.equal(locate(await store.get(store.active), pendingId)?.node.name, "Edición humana");
+    } finally { next.launcher.dispose(); await next.runner.save(); }
+  });
+});
+
+test("reserva de resultado desconocido se puede cancelar pero no repetir", async () => {
+  await setup(async ({ runner, launcher, store }) => {
+    const { readFile, writeFile } = await import("node:fs/promises");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    const file = join(store.dir, ".orchestra.json");
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    saved.leads[0].phase = "work";
+    saved.leads[0].effect = "launch";
+    await writeFile(file, JSON.stringify(saved));
+    const next = await restart(store, runner, launcher);
+    try {
+      assert.equal((await next.launcher.status(res.groupId)).recovery?.state, "unknown");
+      await assert.rejects(next.launcher.recover(res.groupId, "resume", "editor"), /resultado desconocido/);
+      assert.equal(next.runner.launched.length, 0);
+      await next.launcher.recover(res.groupId, "cancel", "editor");
+      assert.equal((await next.launcher.status(res.groupId)).recovery, undefined);
+      assert.equal(JSON.parse(await readFile(file, "utf8")).leads.length, 0);
+    } finally { next.launcher.dispose(); await next.runner.save(); }
+  });
+});
+
+test("secuencia con inicio confirmado y recibo perdido reconcilia por zona sin relanzar", async () => {
+  await setup(async ({ runner, launcher, store, rpc }) => {
+    const { readFile, writeFile } = await import("node:fs/promises");
+    await rpc.batch({ ops: [hero] });
+    const res = await launcher.launch({ mode: "variants", agents: [{ provider: "claude" }, { provider: "claude" }, { provider: "claude" }], variant: { sourceId: "h1", axis: "layout", sequential: true } }, "editor");
+    const file = join(store.dir, ".orchestra.json");
+    const before = JSON.parse(await readFile(file, "utf8"));
+    const secondZone = before.sequences[0].queue[0].group.zoneId as string;
+    finish(runner, res.agents[0]!.threadId, "Primera hecha");
+    await settle();
+    assert.equal(members(runner, res.groupId).length, 2);
+    before.sequences[0].inFlight = secondZone;
+    before.sequences[0].launching = true;
+    await writeFile(file, JSON.stringify(before));
+    const next = await restart(store, runner, launcher);
+    try {
+      assert.equal((await next.launcher.status(res.groupId)).recovery?.canResume, true);
+      const a = next.launcher.recover(res.groupId, "resume", "editor");
+      await assert.rejects(next.launcher.recover(res.groupId, "resume", "editor"), /ya está en curso/);
+      await a;
+      assert.equal(next.runner.launched.length, 1);
+      const all = members(next.runner, res.groupId);
+      assert.equal(all.length, 3);
+      assert.equal(all.filter(t => t.group?.zoneId === secondZone).length, 1);
+    } finally { next.launcher.dispose(); await next.runner.save(); }
+  });
+});
+
+test("caída entre intención e identidad: reconcilia el hilo o crea marcador de lectura cancelable", async () => {
+  await setup(async ({ runner, launcher, store }) => {
+    const { readFile, writeFile } = await import("node:fs/promises");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    const file = join(store.dir, ".orchestra.json");
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    saved.leads[0].leadId = "";
+    await writeFile(file, JSON.stringify(saved));
+    const next = await restart(store, runner, launcher);
+    try {
+      assert.equal(next.runner.threads.size, 1, "reutiliza la identidad confirmada por judge/groupId");
+      assert.equal((await next.launcher.status(res.groupId)).recovery?.canResume, true);
+      assert.equal(next.runner.launched.length, 0);
+      next.launcher.dispose();
+      next.runner.threads.clear();
+      await next.runner.save();
+      const empty = await restart(store, next.runner, next.launcher);
+      try {
+        const marker = [...empty.runner.threads.values()][0]!;
+        assert.equal(empty.runner.threads.size, 1);
+        assert.equal(marker.judge?.lead, true);
+        assert.equal(marker.settings?.permissions.level, "read");
+        assert.equal(empty.runner.readOnlyOf(`${marker.agentName} · Crítico`), true);
+        assert.equal(empty.runner.launched.length, 0);
+        assert.equal((await empty.launcher.status(res.groupId)).recovery?.canResume, false);
+        assert.equal(JSON.parse(await readFile(file, "utf8")).leads[0].cancelOnly, true, "el marcador sigue siendo cancelable solamente tras otro reinicio");
+        await empty.launcher.recover(res.groupId, "cancel", "editor");
+        assert.equal(marker.orchestraRecovery, undefined);
+      } finally { empty.launcher.dispose(); await empty.runner.save(); }
+    } finally { next.launcher.dispose(); await next.runner.save(); }
+  });
+});
+
+test("grupo confirmado con fallo al guardar recibo queda visible y no se relanza", async () => {
+  await setup(async ({ runner, launcher, store }) => {
+    const { renameSync, mkdirSync, rmSync } = await import("node:fs");
+    const file = join(store.dir, ".orchestra.json");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    let failed = false;
+    const breakReceipt = (t: ChatThread) => {
+      if (!failed && t.group?.id === res.groupId && t.status === "running") {
+        failed = true;
+        renameSync(file, file + ".before");
+        mkdirSync(file);
+      }
+    };
+    runner.on("thread", breakReceipt);
+    finish(runner, res.leadThreadId!, json({ parts: [{ name: "Cabecera", brief: "x" }] }));
+    await settle();
+    try {
+      assert.equal(failed, true);
+      assert.equal(members(runner, res.groupId).length, 1);
+      assert.equal((await launcher.status(res.groupId)).recovery?.state, "unknown");
+      await assert.rejects(launcher.recover(res.groupId, "resume", "editor"), /No se repetirá/);
+      assert.equal(members(runner, res.groupId).length, 1);
+    } finally {
+      runner.off("thread", breakReceipt);
+      rmSync(file, { recursive: true });
+      renameSync(file + ".before", file);
+    }
   });
 });

@@ -1016,6 +1016,15 @@ server.registerTool(
 );
 
 server.registerTool(
+  "jav_recover_agents",
+  {
+    description: "Recupera explícitamente un grupo interrumpido tras reiniciar: resume continúa solo los pasos seguros; cancel descarta lo pendiente y conserva el diseño. Consulta recovery en jav_agents_status. Nunca repite escrituras de resultado desconocido. Solo para grupos lanzados por MCP; resume exige el editor abierto.",
+    inputSchema: { groupId, action: z.enum(["resume", "cancel"]) },
+  },
+  (args) => run(() => call("recoverAgents", args)),
+);
+
+server.registerTool(
   "jav_stop_agents",
   {
     description: "Detiene a los agentes de un grupo lanzado con jav_spawn_agents (todos o solo threadIds). Lo que hicieron se queda en el documento.",

@@ -4,7 +4,7 @@ import { handleBranchRequest, type BranchesRpc } from "../api/branchesRpc.ts";
 import type { PluginsRpc } from "../api/pluginsRpc.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createCodeMessageHandler } from "./codeMessages.ts";
-import { refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS } from "../../core/editorProtocol.ts";
+import { refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
 import { isAttachmentSource, type AgentProvider, type AgentRole } from "../../core/agents/chat.ts";
@@ -140,6 +140,7 @@ export type EditorMessage =
   | { type: "team:request"; ref:string; action:string; spec?:unknown; teamId?:string; objective?:unknown; expectedGeneration?:number }
   | { type: "agent:launch"; ref: string; spec: unknown }
   | { type: "agent:stopGroup"; groupId: string }
+  | { type: "agent:recoverGroup"; ref: string; groupId: string; action: string }
   /** Crítico de variantes a mano (spec 019 · V6): responde `agent:judging {ref, threadId}` o `agent:error`. */
   | { type: "agent:judge"; ref: string; groupId: string }
   /** «Usar esta variante» (V7): responde `agent:picked` o `agent:error`. Solo grupos lanzados desde el editor. */
@@ -176,7 +177,7 @@ interface Deps {
   store: DocStore;
   agents: AgentRunner;
   /** Lanzador de grupos (el mismo que usa `spawnAgents` del MCP, con los mismos topes). */
-  launcher: Pick<Launcher, "launch" | "stopGroup" | "judge" | "pick">;
+  launcher: Pick<Launcher, "launch" | "stopGroup" | "judge" | "pick" | "recover">;
   /** Skills del usuario (spec 022 · D4). Sin él, `agent:skills` responde solo las de Jav… si el runner las tiene. */
   skills?: Pick<SkillStore, "list">;
   /** Puntos de control (D7). Sin él, `agent:revert` responde que el punto ya no existe. */
@@ -966,6 +967,18 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         // Con orquestador (spec 065) el primero es su hilo: los agentes llegan después.
         const threadIds = [...(result.leadThreadId ? [result.leadThreadId] : []), ...result.agents.map((a) => a.threadId)];
         ws.send(JSON.stringify({ type: "agent:launched", ref, groupId: result.groupId, threadIds }));
+        return;
+      }
+      case "agent:recoverGroup": {
+        const ref = refOf(msg.ref);
+        if (!ref) throw new Error("Falta la referencia de recuperación");
+        try {
+          if (!GROUP_RECOVERY_ACTIONS.includes(msg.action as GroupRecoveryAction)) throw new Error("Acción de recuperación desconocida");
+          await launcher.recover(groupIdOf(msg.groupId), msg.action as GroupRecoveryAction, "editor");
+          ws.send(JSON.stringify({ type: "agent:group-recovery-result", ref, ok: true }));
+        } catch (error) {
+          ws.send(JSON.stringify({ type: "agent:group-recovery-result", ref, ok: false, error: errorText(error) }));
+        }
         return;
       }
       case "agent:stopGroup":
