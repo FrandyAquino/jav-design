@@ -7,7 +7,7 @@
  */
 import { spawn, execFile, type ChildProcess, type StdioOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, openSync, writeFileSync } from "node:fs";
+import { closeSync, constants, openSync, writeFileSync, renameSync } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
@@ -18,6 +18,7 @@ import { exportTarget, writeGenerated } from "../src/server/storage/exports.ts";
 import { allowAudienceWindow, audienceWindowOptions, createAudienceRegistry } from "./audience.ts";
 import { readJavFile } from "./files.ts";
 import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
+import type { DesktopStartup } from "./startup.ts";
 import { menuTemplate } from "./menu.ts";
 import { classifyUrl, safeDownloadName, snapshotUrl } from "./navigation.ts";
 import { allowPermissionCheck, allowPermissionRequest } from "./permissions.ts";
@@ -34,6 +35,7 @@ import {
 
 /** Carpeta de documentos de la versión de desarrollo que se copia la primera vez (la define el build). */
 declare const JAV_SEED_DIR: string;
+declare const JAV_BUILD_ID: string;
 
 // JAV_PORT / JAV_DOCS_DIR permiten probar la app sin tocar el servidor ni los documentos reales.
 const DEFAULT_PORT = Number(process.env.JAV_PORT ?? 4573);
@@ -60,6 +62,18 @@ const pendingFiles: string[] = [];
 const snapshotWindows = new Map<string, BrowserWindow>();
 /** Ventana del público de «Presentar» (spec 036 · D2): una a la vez, reconocida por su `webContents.id`. */
 const audience = createAudienceRegistry();
+let rendererLoaded = false;
+const startupFile = process.env.JAV_STARTUP_REPORT && isAbsolute(process.env.JAV_STARTUP_REPORT)
+  ? process.env.JAV_STARTUP_REPORT : join(app.getPath("userData"), "desktop-startup.json");
+function reportStartup(phase: DesktopStartup["phase"], error?: string) {
+  const report: DesktopStartup = { buildId: JAV_BUILD_ID, instance: instanceId, desktopPid: process.pid,
+    serverPid: server?.pid ?? null, port, executable: process.execPath, rendererLoaded, phase, ...(error ? { error } : {}) };
+  try {
+    const temporary = `${startupFile}.${process.pid}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
+    renameSync(temporary, startupFile);
+  } catch (err) { console.error("No se pudo guardar el diagnóstico de arranque:", err); }
+}
 
 app.setName("Jav Design");
 // Windows agrupa la barra de tareas y atribuye las notificaciones por este id: el mismo que `appId` del instalador.
@@ -145,6 +159,8 @@ async function startServer() {
     ...process.env,
     JAV_PORT: String(port),
     JAV_INSTANCE_ID: instanceId,
+    JAV_BUILD_ID,
+    JAV_DESKTOP_PID: String(process.pid),
     JAV_DOCS_DIR: docsDir,
     JAV_DIST_DIR: dev ? join(repo, "dist") : join(resources, "editor"),
     ...(dev ? {} : { JAV_MCP_BUNDLE: join(resources, "server", "mcp.mjs"), ELECTRON_RUN_AS_NODE: "1" }),
@@ -171,6 +187,7 @@ async function startServer() {
   child.on("exit", (code) => {
     failure = new Error(`el servidor terminó con código ${code}`);
     if (server === child) server = null;
+    if (!quitting) reportStartup("failed", failure.message);
     if (!quitting && serverReady) dialog.showErrorBox("Jav Design", `El servidor de Jav Design se detuvo (código ${code}). Cierra y vuelve a abrir la app.`);
   });
 
@@ -341,6 +358,15 @@ async function createWindow() {
   });
   creatingWindow = false;
   window.once("ready-to-show", () => window.show());
+  window.webContents.on("did-start-loading", () => { rendererLoaded = false; reportStartup("server-ready"); });
+  window.webContents.on("did-finish-load", () => {
+    rendererLoaded = sameOrigin(window.webContents.getURL());
+    reportStartup(rendererLoaded ? "renderer-loaded" : "server-ready");
+  });
+  window.webContents.on("render-process-gone", (_event, details) => {
+    rendererLoaded = false;
+    reportStartup("failed", `El renderer terminó: ${details.reason}`);
+  });
   window.on("close", () => {
     try {
       writeFileSync(stateFile(), JSON.stringify(window.getBounds()));
@@ -350,6 +376,8 @@ async function createWindow() {
   });
   window.on("closed", () => {
     if (win === window) win = null;
+    rendererLoaded = false;
+    reportStartup("server-ready");
     // Sin menú de app en Windows/Linux no hay forma de volver al editor: los snapshots se cierran con él y la app sale.
     if (platform !== "darwin") for (const w of snapshotWindows.values()) if (!w.isDestroyed()) w.close();
   });
@@ -529,8 +557,11 @@ if (!dev && process.env.JAV_ALLOW_DEBUG !== "1" && debugFlags.some((f) => app.co
 
 // La segunda instancia manda sus .jav ya resueltos: `argv` puede llegar reordenado y con interruptores de Chromium.
 if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process.cwd(), platform) })) {
+  // El recibo solicitado por el lanzador distingue esta salida de una apertura correcta.
+  if (process.env.JAV_STARTUP_REPORT) reportStartup("second-instance");
   app.quit();
 } else {
+  reportStartup("starting");
   app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
     const files = filesFromSecondInstance(argv, workingDirectory, additionalData, platform);
     if (files.length) {
@@ -567,10 +598,12 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
       await shellPath;
       sendShellPath();
       serverReady = true;
+      reportStartup("server-ready");
       buildMenu();
       await createWindow();
       if (pendingFiles.length) await openFiles(pendingFiles.splice(0));
     } catch (err) {
+      reportStartup("failed", err instanceof Error ? err.message : String(err));
       dialog.showErrorBox("Jav Design no pudo arrancar", err instanceof Error ? err.message : String(err));
       app.quit();
       return;

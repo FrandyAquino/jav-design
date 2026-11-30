@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { startupStatus, type DesktopStartup } from "../../desktop/startup.ts";
+
+const expected = { buildId: "a".repeat(64), desktopPid: 10, executable: "/generated/Jav Design" };
+const report: DesktopStartup = { ...expected, instance: "owned", serverPid: 11, port: 12345, rendererLoaded: true, phase: "renderer-loaded" };
+const health = { app: "Jav Design", ok: true, ...expected, pid: 11, instance: "owned", editorConnected: true };
+
+test("HTTP sano no basta: identidad, renderer cargado y WS conectado deben coincidir", () => {
+  assert.equal(startupStatus(report, health, expected), "ready");
+  assert.equal(startupStatus(report, { ...health, editorConnected: false }, expected), "server-ready-editor-not-connected");
+  assert.equal(startupStatus({ ...report, rendererLoaded: false }, health, expected), "server-ready-editor-not-connected");
+  for (const change of [{ pid: 99 }, { desktopPid: 99 }, { buildId: "old" }, { instance: "other" }, { app: "other" }]) {
+    assert.equal(startupStatus(report, { ...health, ...change }, expected), "identity-mismatch");
+  }
+  for (const change of [{ desktopPid: 99 }, { buildId: "old" }, { executable: "/Applications/Jav Design" }]) {
+    assert.equal(startupStatus({ ...report, ...change }, health, expected), "identity-mismatch");
+  }
+  assert.equal(startupStatus(null, health, expected), "launch-timeout");
+  assert.equal(startupStatus(report, null, expected), "launch-timeout");
+  assert.equal(startupStatus({ ...report, phase: "second-instance" }, health, expected), "identity-mismatch");
+  assert.equal(startupStatus({ ...report, phase: "failed" }, health, expected), "launch-failed");
+});

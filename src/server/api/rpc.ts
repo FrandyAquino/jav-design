@@ -636,7 +636,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     }),
     async health() {
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
-      return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };
+      const rawDesktopPid = process.env.JAV_DESKTOP_PID ?? "";
+      const desktopPid = /^\d+$/.test(rawDesktopPid) ? Number(rawDesktopPid) : NaN;
+      return {
+        ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null,
+        buildId: process.env.JAV_BUILD_ID ?? null, pid: process.pid,
+        desktopPid: Number.isSafeInteger(desktopPid) && desktopPid > 0 ? desktopPid : null,
+        active: store.active, editorConnected: bridge.connected(),
+      };
     },
     ...createHomePreviewRpc(store, refuseReadOnly),
 

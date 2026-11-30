@@ -29,3 +29,48 @@ Sprint 7 añade `npm run cli -- -i in.jav -o out.jav -p "…"`, `npm run cli:bui
 Evidencia y limitaciones en `docs/sprint7-status.md` y documentos por área. El usuario autorizó el cierre local del
 Sprint 7 el 2026-11-07 y posteriormente cerró por dispensa las pruebas API reales y Windows/Linux/Intel.
 No se ejecutaron. Compilación cruzada, tests simulados y pases parciales nunca equivalen a aprobarlas.
+
+### Reconstruir y abrir un build identificado
+
+`npm run desktop:rebuild` reconstruye y verifica el artefacto generado; `npm run desktop:rebuild -- --open`
+abre su ejecutable exacto y espera hasta 30 s por servidor y renderer. `--timeout-ms 60000` amplía esa espera
+(máximo 120 s). `--verify-only` comprueba firma y recibo sin construir ni abrir. Este flujo supervisado requiere
+macOS nativo (arm64/x64); `desktop:build` y `desktop:matrix` conservan sus destinos anteriores. No acredita
+validación nativa de Windows, Linux ni de una arquitectura distinta a la máquina donde se ejecuta.
+
+- **Generado**: `release/mac-arm64/Jav Design.app` (Intel: `release/mac/Jav Design.app`).
+- **Instalado**: una copia en `/Applications`, que este comando nunca reemplaza.
+- **En ejecución**: el PID y ejecutable del recibo, que pueden pertenecer a otra copia aunque el nombre y la versión sean iguales.
+
+Antes de reconstruir, el comando rechaza sobrescribir el artefacto si está ejecutándose. Con `--open` rechaza
+también otras copias empaquetadas abiertas. La persona debe cerrarlas normalmente; no hay cierre forzado,
+limpieza de perfiles ni cambios de llavero. Una carrera con el bloqueo de instancia única devuelve
+`identity-mismatch`, nunca éxito por haber enfocado otra ventana. La app empaquetada arranca su propio servidor;
+si 4573 está ocupado elige otro puerto. Solo la versión de desarrollo puede reutilizar un servidor existente.
+
+`scripts/desktopBuild.ts` calcula un fingerprint SHA256 de contenido de `src/`, `desktop/`, `scripts/` y los
+archivos de configuración/dependencias (incluye cambios sin commit y archivos nuevos en esas carpetas), junto
+con HEAD, estado dirty y versiones Node/Electron. El build verifica que las fuentes no cambiaron durante la
+compilación. `build-identity.json` acompaña los recursos y fija hashes del main, servidor/runtime y editor.
+`package-desktop.ts` verifica los recursos y la firma ad hoc y escribe `release/mac-arm64-receipt.json`
+(Intel: `mac-receipt.json`) con el hash del `.app` final. Firma ad hoc no significa notarización.
+
+`desktop/startup.ts` define la evidencia de arranque y su clasificación; `desktop/main.ts` guarda
+`desktop-startup.json` en el perfil (o en `JAV_STARTUP_REPORT`, ruta absoluta del lanzador), con build, instancia,
+PID principal/servidor, puerto real y carga del renderer. `scripts/desktopRebuild.ts` cruza esa evidencia con
+`/api/health` (`buildId`, `pid`, `desktopPid`, `instance`, `editorConnected`). La apertura deja
+`.factory/desktop-rebuild/launch-*/receipt.json`, `startup.json` y `desktop.log`; no contiene documentos ni credenciales.
+Las solicitudes HTTP tienen plazo y el comando termina con código distinto de cero si no acredita readiness:
+
+- `ready`: identidad coincidente, renderer cargado y editor conectado; no equivale a QA visual o funcional completo.
+- `server-ready-editor-not-connected`: HTTP del servidor correcto está listo, pero falta carga/conexión del renderer.
+  Revisar la ventana y posibles diálogos nativos, incluido el llavero; por sí solo no prueba un bug del frontend.
+- `identity-mismatch`: build, instancia, ejecutable o PID diferente, o segunda instancia redirigida.
+- `launch-timeout`: no se acreditó un servidor identificado dentro del plazo.
+- `launch-failed`: fallo explícito del arranque/renderer; el recibo conserva el error.
+
+Un timeout no cierra la app ni desbloquea diálogos automáticamente. `server.log` del perfil sigue disponible.
+`smoke-desktop-packaged.ts` exige la misma identidad antes de sus pruebas CDP; su perfil temporal y llavero simulado
+pertenecen exclusivamente al harness existente, no al comando de apertura normal. Pruebas unitarias/HTTP temporales
+en `tests/desktop/startup.test.ts` y `tests/scripts/desktopRebuild.test.ts`; las pruebas sintéticas no sustituyen
+una apertura nativa del artefacto firmado.

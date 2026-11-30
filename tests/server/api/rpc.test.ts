@@ -64,6 +64,31 @@ afterEach(async () => {
 
 const frame = (id: string, extra: Record<string, unknown> = {}) => ({ type: "frame", id, name: id, width: 100, height: 80, ...extra });
 
+test("health identifica el build y los procesos sin confundir servidor con editor listo", async () => {
+  const keys = ["JAV_BUILD_ID", "JAV_DESKTOP_PID"] as const;
+  const previous = keys.map(key => process.env[key]);
+  try {
+    process.env.JAV_BUILD_ID = "build-de-prueba";
+    process.env.JAV_DESKTOP_PID = "12345";
+    bridge.connected = () => false;
+    const health = await rpc.health({});
+    assert.equal(at(health, "buildId"), "build-de-prueba");
+    assert.equal(at(health, "pid"), process.pid);
+    assert.equal(at(health, "desktopPid"), 12345);
+    assert.equal(at(health, "editorConnected"), false);
+    for (const invalid of ["0", "-1", "1.5", "NaN", "123abc", "9007199254740992"]) {
+      process.env.JAV_DESKTOP_PID = invalid;
+      assert.equal(at(await rpc.health({}), "desktopPid"), null);
+    }
+    delete process.env.JAV_BUILD_ID;
+    delete process.env.JAV_DESKTOP_PID;
+    assert.equal(at(await rpc.health({}), "buildId"), null);
+    assert.equal(at(await rpc.health({}), "desktopPid"), null);
+  } finally {
+    keys.forEach((key, index) => { if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index]; });
+  }
+});
+
 /** «Componentes» (activa, primera) con un componente y «Pantallas» con una instancia. */
 async function twoPages() {
   await rpc.batch({
