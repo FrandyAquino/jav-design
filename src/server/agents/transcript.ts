@@ -33,6 +33,8 @@ export function shortError(detail: string): string {
 /** Resumen corto de los argumentos de una herramienta para el chat. */
 export function toolSummary(tool: string, input: unknown): string {
   const args = (input ?? {}) as Record<string, unknown>;
+  // El nº de ops queda en el historial: sin él no se puede medir el tamaño de los lotes (transcriptStats).
+  if (tool === "jav_batch_design" && Array.isArray(args.ops)) return `${typeof args.intent === "string" ? `${args.intent} · ` : ""}${opsLabel(args.ops.length)}`;
   if (typeof args.intent === "string") return args.intent;
   if (typeof args.query === "string") return args.query;
   if (typeof args.topic === "string") return args.topic;
@@ -40,9 +42,10 @@ export function toolSummary(tool: string, input: unknown): string {
   if (typeof args.id === "string") return args.id;
   if (Array.isArray(args.ids)) return args.ids.slice(0, 4).join(", ");
   if (typeof args.kit === "string") return args.kit;
-  void tool;
   return "";
 }
+
+export const opsLabel = (n: number) => `${n} ${n === 1 ? "op" : "ops"}`;
 
 function resultText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -158,7 +161,9 @@ export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = 
       if (item.type === "agent_message" && item.text?.trim()) { push(thread, { kind: "assistant", text: item.text.trim() }); return true; }
       if (item.type === "mcp_tool_call" || item.type === "command_execution") {
         const failed = item.status === "failed" || !!item.error || (typeof item.exit_code === "number" && item.exit_code !== 0);
-        return closeTool(thread, item.id, !failed, item.error?.message);
+        // Un MCP que devuelve isError llega como `failed` sin `error`: el porqué va en `result.content`.
+        const detail = item.error?.message || resultText(item.result?.content) || (failed ? String(item.aggregated_output ?? "") : "");
+        return closeTool(thread, item.id, !failed, detail);
       }
       if (item.type === "error" && !/under-development features/i.test(item.message ?? "")) {
         push(thread, { kind: "error", text: String(item.message) });

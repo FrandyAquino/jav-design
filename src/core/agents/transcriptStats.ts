@@ -206,8 +206,8 @@ export interface TranscriptReport {
     calls: number;
     failed: number;
     failedRate: number;
-    /** El historial solo guarda el `intent` del lote, no sus ops. */
-    opsPerCall: null;
+    /** Media de ops por lote entre los que guardan «· N ops» en su resumen (historial reciente); null si ninguno. */
+    opsPerCall: number | null;
     failuresRetried: number;
     retrySucceeded: number;
     failuresAbandoned: number;
@@ -278,6 +278,7 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
   const noDetail: Record<string, number> = {};
   let threads = 0, skipped = 0, itemCount = 0, turnCount = 0;
   const batch = { calls: 0, failed: 0, failuresRetried: 0, retrySucceeded: 0, failuresAbandoned: 0 };
+  let opsTotal = 0, opsCounted = 0;
   const ver = { designerTurns: 0, withBatch: 0, shotAfter: 0, audit: 0, shots: 0, nodes: 0, batches: 0, guidelinesFirst: 0, batchCounts: [] as number[] };
   const rev = {
     rounds: 0, corrections: 0, criticTurns: 0, approved: 0, structured: 0, missing: 0, invalid: 0, findings: 0, withShot: 0,
@@ -337,6 +338,8 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
       calls.forEach((c, i) => {
         if (c.tool !== "jav_batch_design") return;
         batch.calls++;
+        const ops = /(?:^|· )(\d+) ops?(?= ·|$)/.exec(c.text);
+        if (ops) { opsTotal += Number(ops[1]); opsCounted++; }
         if (c.status !== "error") return;
         batch.failed++;
         const next = calls.slice(i + 1).find((n) => n.tool === "jav_batch_design");
@@ -419,7 +422,7 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
       usage: [...usage.values()].map(({ hasCost, ...u }) => ({ ...u, costUsd: hasCost ? round(u.costUsd ?? 0, 4) : null })),
       turnErrors: [...turnErrors].map(([category, count]) => ({ category, count })).sort((a, b) => b.count - a.count),
       errorsWithoutDetail: noDetail,
-      batch: { ...batch, failedRate: round(ratio(batch.failed, batch.calls)), opsPerCall: null },
+      batch: { ...batch, failedRate: round(ratio(batch.failed, batch.calls)), opsPerCall: opsCounted ? round(opsTotal / opsCounted) : null },
       verification: {
         designerTurns: ver.designerTurns,
         designerTurnsWithBatch: ver.withBatch,
@@ -490,7 +493,7 @@ export function recommend(r: TranscriptReport): string[] {
   const noDetail = Object.values(r.errorsWithoutDetail).reduce((a, b) => a + b, 0);
   const allErrors = r.tools.reduce((a, t) => a + t.errors, 0);
   if (noDetail > 0)
-    out.push({ score: noDetail * 1.5, text: `${noDetail}/${allErrors} herramientas fallidas no guardan el motivo (${Object.entries(r.errorsWithoutDetail).map(([k, n]) => `${k} ${n}`).join(", ")}) → en el transcript de Codex leer también el texto del resultado de la llamada MCP fallida (no solo \`item.error?.message\`); sin él no se puede saber qué descripción confunde.` });
+    out.push({ score: noDetail * 1.5, text: `${noDetail}/${allErrors} herramientas fallidas no guardan el motivo (${Object.entries(r.errorsWithoutDetail).map(([k, n]) => `${k} ${n}`).join(", ")}) → si son de Codex y anteriores al 2026-11-29, el transcript aún no guardaba el texto del resultado de la llamada MCP fallida; si son recientes, revisar qué herramienta cierra sin mensaje.` });
   const v = r.verification;
   if (v.designerTurnsWithBatch >= 3 && v.screenshotAfterLastBatchRate < 0.9)
     out.push({ score: 15 * (1 - v.screenshotAfterLastBatchRate), text: `Solo ${pct(v.screenshotAfterLastBatchRate)} de los turnos del Diseñador con lotes terminan con jav_screenshot después del último lote → en el prompt del Diseñador exigir «el último paso de cada turno es una captura del frame tocado».` });

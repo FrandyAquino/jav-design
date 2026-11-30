@@ -45,7 +45,7 @@ test("stream de Claude: sesión, herramientas, texto y costo", () => {
   assert.deepEqual(
     t.items.map((i) => [i.kind, i.tool ?? "", i.text, i.status ?? ""]),
     [
-      ["tool", "jav_batch_design", "Hero", "done"],
+      ["tool", "jav_batch_design", "Hero · 0 ops", "done"],
       ["assistant", "", "Listo: hero creado.", ""],
     ],
   );

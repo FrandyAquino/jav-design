@@ -152,3 +152,18 @@ test("el separador de arrays lee elementos por trozos, con cadenas y escapes", (
   assert.throws(() => { const s = createJsonArraySplitter(() => {}); s.push("[{\"a\":"); s.end(); }, /truncado/);
   assert.throws(() => createJsonArraySplitter(() => {}, 10).push(`[{"a":"${"x".repeat(50)}`), /tope/);
 });
+
+test("ops por lote: se leen del resumen «· N ops», también en lotes fallidos; sin ellas, null", () => {
+  const r = analyzeTranscripts([
+    thread([
+      user(),
+      tool("jav_batch_design", "designer", true, "Crear hero · 12 ops"),
+      tool("jav_batch_design", "designer", false, "Ajustar · 1 op · op[0]: la capa «x» no existe"),
+      tool("jav_batch_design", "designer", true, "sin recuento"),
+    ]),
+  ]);
+  assert.equal(r.batch.opsPerCall, 6.5);
+  assert.equal(r.tools.find((t) => t.tool === "jav_batch_design")!.categories.length, 1);
+  const old = analyzeTranscripts([thread([user(), tool("jav_batch_design", "designer", true, "Hero")])]);
+  assert.equal(old.batch.opsPerCall, null);
+});

@@ -11,7 +11,7 @@ contiene agregados.
 
 ## Límites de los datos
 
-- **Ops por lote: no medible.** El transcript guarda solo el `intent` de `jav_batch_design` (`toolSummary`), no sus ops.
+- **Ops por lote:** desde 2026-11-29 `toolSummary` guarda «intent · N ops» en cada `jav_batch_design`; `batch.opsPerCall` es la media de los lotes que lo llevan (null en historiales anteriores).
 - **33 de 49 herramientas fallidas no tienen motivo** (todas de Codex): `applyCodexEvent` solo guarda `item.error?.message`,
   que llega vacío cuando la herramienta MCP devuelve `isError`. Solo se pueden categorizar los errores de Claude.
 - **Uso por hilo, no por turno.** Tokens y coste son totales de sesión. Se atribuyen a un rol solo si la sesión sigue
