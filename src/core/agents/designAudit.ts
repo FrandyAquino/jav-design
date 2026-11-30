@@ -16,6 +16,7 @@ import { expandInstance } from "../render/resolve.ts";
 import {
   fixedBox, isCompactLabel, isDecorative, isGlyphLabel, isTouchTarget, MOBILE_MAX_WIDTH, nearAlignedGroups, radiusKey, SPACING_SCALE, tokenIndex, TOUCH_MIN, type TokenIndex,
 } from "./designAuditRules.ts";
+import { withAlternateModes } from "./designAuditModes.ts";
 import { autoLayoutOverflow, createLiteralCollector, newRootStats, recordRadius, recordText, rootFindings, type RootStats } from "./designAuditCraft.ts";
 
 export type AuditKind = "contrast" | "contrast-unknown" | "small-text" | "image-description" |
@@ -36,6 +37,8 @@ export interface AuditFinding {
   value?: number | string;
   /** `estimated`: heurística sin medir el DOM (texto desbordado). */
   measurement?: "estimated";
+  /** Modo de tema («Modo · Oscuro») donde aparece el fallo, si no es el predeterminado. */
+  mode?: string;
 }
 export interface AuditOptions { page?: string; ids?: string[] }
 export interface DesignAudit {
@@ -168,6 +171,11 @@ const layerName = (node: JavNode) => oneLine(node.name ?? "", 60) || oneLine(nod
  * en el renderer ni muta el documento.
  */
 export function auditDesign(doc: JavDocument, options: AuditOptions = {}): DesignAudit {
+  const base = auditInModes(doc, options, defaultModes(doc));
+  return withAlternateModes(doc, base, (modes) => auditInModes(doc, options, modes), MAX_FINDINGS);
+}
+
+function auditInModes(doc: JavDocument, options: AuditOptions, baseModes: ThemeModes): DesignAudit {
   const page = options.page === undefined ? null : resolvePage(doc, options.page);
   if (options.page !== undefined && !page) throw new Error("La página de la auditoría no existe.");
   const ids = options.ids === undefined ? null : new Set(options.ids);
@@ -182,7 +190,7 @@ export function auditDesign(doc: JavDocument, options: AuditOptions = {}): Desig
     scope: { page: page?.id ?? null, ids: ids ? [...ids] : null },
     limitations: [
       "Análisis estático de capas visibles: no certifica accesibilidad completa, semántica, teclado ni lectores de pantalla.",
-      "El contraste se calcula con sRGB opaco (hex, rgb y nombres básicos), en el tema efectivo de cada capa. Pintura compleja, efectos o composición incierta requieren revisión visual.",
+      "El contraste se calcula con sRGB opaco (hex, rgb y nombres básicos), en el tema efectivo de cada capa (modos predeterminados más una pasada de contraste por cada otro modo). Pintura compleja, efectos o composición incierta requieren revisión visual.",
       `Con más de ${MAX_OVERLAP_SIBLINGS} hermanos fuera de flujo, las superposiciones se consideran inciertas para mantener acotado el análisis.`,
       "El nombre de una imagen sirve como descripción de diseño; no acredita un atributo alt en el código exportado.",
       "Las instancias se auditan sobre su expansión (variante, overrides y slots) para contraste, texto pequeño, áreas táctiles y recortes; tokens, espaciado y radios se informan en el componente.",
@@ -363,7 +371,7 @@ export function auditDesign(doc: JavDocument, options: AuditOptions = {}): Desig
   };
   const pages = page ? [page] : doc.pages.filter((p) => !p.library);
   for (const p of pages) {
-    const modes = defaultModes(doc);
+    const modes = baseModes;
     const pageRefs = new Set<string>(); references(p.background, pageRefs); checkRefs(pageRefs, [], modes);
     visit(p.children, null, rgb(resolveValue(doc, p.background ?? DEFAULT_PAGE_BACKGROUND, modes)), modes, false, false, { root: null, inTarget: false });
   }

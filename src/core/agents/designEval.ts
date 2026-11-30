@@ -35,6 +35,16 @@ const rect = (id: string, x: number, y: number, extra: Partial<JavNode> = {}): J
 
 export const SEEDED_CASES: readonly SeededCase[] = [
   { id: "contraste-bajo", kind: "contrast", description: "Texto #aaa sobre blanco", doc: () => doc([screen([text("t", { color: "#aaaaaa" })])]) },
+  {
+    id: "contraste-oscuro", kind: "contrast", description: "Texto que solo falla en el modo Oscuro",
+    doc: () => ({
+      ...doc([screen([{ id: "card", type: "frame", name: "Tarjeta", x: 32, y: 32, width: 240, height: 96, fill: "$surface", children: [text("t", { color: "$ink", x: 16, y: 16, width: 200 })] }])], {
+        surface: { type: "color", value: "#ffffff", axis: "mode", values: { dark: "#1a1a1a" } },
+        ink: { type: "color", value: "#111111", axis: "mode", values: { dark: "#5c5c5c" } },
+      }),
+      themes: [{ id: "mode", name: "Modo", modes: [{ id: "light", name: "Claro" }, { id: "dark", name: "Oscuro" }] }],
+    }),
+  },
   { id: "texto-11px", kind: "small-text", description: "Texto de 11 px", doc: () => doc([screen([text("t", { fontSize: 11 })])]) },
   {
     id: "gap-13", kind: "spacing-off-scale", description: "Gap 13 en auto layout",
