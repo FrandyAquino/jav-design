@@ -42,6 +42,8 @@ jobs:
           ! command -v google-chrome && ! command -v chromium
 
       - run: npm run typecheck
+      # Las pruebas de punta a punta del CLI arrancan el servidor aislado con el editor compilado (dist/).
+      - run: npm run build
       - run: npm test
       - run: npm run eval:design
       - run: npx tsx scripts/check-bundle.ts
