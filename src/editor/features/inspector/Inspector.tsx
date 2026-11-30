@@ -48,6 +48,7 @@ import { VariantsSection } from "./VariantsSection.tsx";
 import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../../ui/arc/tabs/tabs.tsx";
 import panelStyles from "../layers/EditorPanels.module.css";
+import { PanelToggle } from "../../ui/PanelToggle.tsx";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
 const AgentChat = lazy(() => import("../agent/AgentChat.tsx").then((m) => ({ default: m.AgentChat })));
@@ -67,7 +68,7 @@ export function Inspector() {
   // Un solo ancho para todas las pestañas: cambiar de pestaña no mueve el canvas.
   // Mínimo 320 porque el chat no cabe en menos.
   const panel = usePanelWidth("right", 340, 320, 680);
-  const shown = useEditor((s) => s.panels);
+  const shown = useEditor((s) => s.panels && s.rightPanel);
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
@@ -77,7 +78,7 @@ export function Inspector() {
   ];
   return (
     // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
-    <aside hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
+    <aside id="editor-panel-right" hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
       <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />
       <Tabs value={tab} onValueChange={(value) => { if (tabs.some(item => item.id === value)) setTab(value as InspectorTab); }} className={panelStyles.tabsRoot}>
       <div className={panelStyles.tabsHeader}>
@@ -94,6 +95,7 @@ export function Inspector() {
           </TabsTrigger>
         ))}
       </TabsList>
+      <PanelToggle side="right" />
       </div>
       {tabs.map((item) => (
         <div

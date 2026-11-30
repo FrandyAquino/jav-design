@@ -249,8 +249,10 @@ interface EditorState {
   commandsOpen: boolean;
   error: string | null;
   tab: InspectorTab;
-  /** Paneles laterales visibles (capas a la izquierda; diseño, variables y agente a la derecha). Se ocultan juntos. */
+  /** Visibilidad general; pizarra la suspende sin alterar las preferencias de cada lado. */
   panels: boolean;
+  leftPanel: boolean;
+  rightPanel: boolean;
   fitRequest: number;
   /** Ids a encuadrar en la siguiente petición de ajuste; null = todo el documento. */
   fitTarget: string[] | null;
@@ -282,9 +284,10 @@ interface EditorState {
   setCamera: (camera: Camera) => void;
   setEditingText: (id: string | null) => void;
   setPatches: (patches: Record<string, Partial<NodeProps>>) => void;
-  /** Cambiar de pestaña muestra los paneles si estaban ocultos. */
+  /** Cambiar de pestaña muestra el inspector sin abrir el panel izquierdo. */
   setTab: (tab: InspectorTab) => void;
   setPanels: (open: boolean) => void;
+  setPanel: (side: "left" | "right", open: boolean) => void;
   togglePanels: () => void;
   requestFit: (ids?: string[]) => void;
   setActiveThread: (id: string | null) => void;
@@ -318,6 +321,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   error: null,
   tab: "design",
   panels: loadPanels(),
+  leftPanel: loadFlag("jav.panels.left"),
+  rightPanel: loadFlag("jav.panels.right"),
   fitRequest: 0,
   fitTarget: null,
   contextMenu: null,
@@ -369,16 +374,25 @@ export const useEditor = create<EditorState>((set, get) => ({
   setPatches: (patches) => set({ patches }),
   setTab: (tab) => {
     set({ tab });
-    get().setPanels(true);
+    get().setPanel("right", true);
   },
   setPanels: (panels) => {
-    if (get().panels === panels) return;
-    try {
-      localStorage.setItem("jav.panels.open", panels ? "1" : "0");
-    } catch {
-      // Sin almacenamiento: se recuerda solo en esta sesión.
+    saveFlag("jav.panels.open", panels);
+    if (panels) {
+      saveFlag("jav.panels.left", true);
+      saveFlag("jav.panels.right", true);
     }
-    set({ panels });
+    set(panels ? { panels, leftPanel: true, rightPanel: true } : { panels });
+  },
+  setPanel: (side, open) => {
+    const s = get();
+    const leftPanel = side === "left" ? open : s.panels && s.leftPanel;
+    const rightPanel = side === "right" ? open : s.panels && s.rightPanel;
+    const panels = leftPanel || rightPanel;
+    saveFlag("jav.panels.left", leftPanel);
+    saveFlag("jav.panels.right", rightPanel);
+    saveFlag("jav.panels.open", panels);
+    set({ panels, leftPanel, rightPanel });
   },
   togglePanels: () => get().setPanels(!get().panels),
   requestFit: (ids) => set((s) => ({ fitRequest: s.fitRequest + 1, fitTarget: ids?.length ? ids : null })),

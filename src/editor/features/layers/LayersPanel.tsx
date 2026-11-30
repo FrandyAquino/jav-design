@@ -28,7 +28,7 @@ function readLeftTab(): LeftTab {
 
 export function LayersPanel() {
   const panel = usePanelWidth("layers", 240, 200, 440);
-  const shown = useEditor((s) => s.panels);
+  const shown = useEditor((s) => s.panels && s.leftPanel);
   const count = useEditor((s) => pageRoots(s.doc, s.pageId || s.doc?.pages[0]?.id || "").length);
   const [tab, setTabState] = useState<LeftTab>(readLeftTab);
   // Renombrar desde el menú contextual con otra pestaña abierta: vuelve a Capas para mostrar el campo.
@@ -44,7 +44,7 @@ export function LayersPanel() {
   };
   return (
     // Cerrado se oculta sin desmontar: conserva plegado, foco y scroll del árbol.
-    <aside hidden={!shown} aria-label="Capas, librerías y diapositivas" style={{ width: panel.width }} className={`jav-panel ${styles.panel} ${styles.left}`}>
+    <aside id="editor-panel-left" hidden={!shown} aria-label="Capas, librerías y diapositivas" style={{ width: panel.width }} className={`jav-panel ${styles.panel} ${styles.left}`}>
       <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
       <PagesPanel />
       <Tabs value={tab} onValueChange={(value) => { if (LEFT_TABS.some(item => item.id === value)) setTab(value as LeftTab); }} className={styles.tabsRoot}>

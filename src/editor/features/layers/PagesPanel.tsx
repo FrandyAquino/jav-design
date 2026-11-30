@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { MAX_PAGES } from "../../../core/model/pages.ts";
 import { activePage } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
+import { PanelToggle } from "../../ui/PanelToggle.tsx";
 import { visiblePages } from "../libraries/sharedLibrariesModel.ts";
 import { createPage } from "./pageActions.ts";
 import { DeleteDialog, PageMenu } from "./PageFloating.tsx";
@@ -26,7 +27,7 @@ export function PagesPanel() {
   const focusId = usePagesUi((u) => u.focusId);
   const floating = usePagesUi((u) => u.floating);
   const open = usePagesUi((u) => u.open);
-  const panelsShown = useEditor((s) => s.panels);
+  const panelsShown = useEditor((s) => s.panels && s.leftPanel);
   const section = useRef<HTMLElement>(null);
   const [tick, setTick] = useState(0);
   const listId = useId();
@@ -140,6 +141,7 @@ export function PagesPanel() {
         >
           <Plus size={14} />
         </button>
+        <PanelToggle side="left" />
       </div>
       {open && (
         <div id={listId} role="listbox" aria-label="Páginas" aria-orientation="vertical" className="min-h-0 overflow-y-auto pb-1.5">

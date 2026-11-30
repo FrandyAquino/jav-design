@@ -31,7 +31,7 @@ export function startCreativeAgent(docId: string, pageId: string, prompt: string
       if (received !== ref) return;
       done();
       const current = useEditor.getState();
-      if (current.docId === docId) { current.setActiveThread(threadId); current.setPanels(true); current.setTab("agent"); }
+      if (current.docId === docId) { current.setActiveThread(threadId); current.setTab("agent"); }
       resolve(threadId);
     });
     const timer = setTimeout(() => { done(); reject(new Error("No llegó confirmación. Comprueba Conversaciones antes de reintentar para evitar duplicar el encargo.")); }, 20_000);

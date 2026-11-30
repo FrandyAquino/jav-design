@@ -12,6 +12,7 @@ import { enterBoard, exitBoard, readyToEdit, type BoardSaved } from "./whiteboar
  */
 
 let saved: BoardSaved | null = null;
+let savedSides: { leftPanel: boolean; rightPanel: boolean } | null = null;
 let toastId: string | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((fn) => fn());
@@ -32,6 +33,7 @@ export function enterWhiteboard(): boolean {
   if (saved || !s.doc || s.presenting) return false;
   const t = enterBoard({ panels: s.panels, tool: s.tool });
   saved = t.saved;
+  savedSides = { leftPanel: s.panels && s.leftPanel, rightPanel: s.panels && s.rightPanel };
   if (t.next.tool !== s.tool) s.setTool(t.next.tool);
   // Sin `setPanels`: ocultarlos por la pizarra no es la preferencia de la persona y no se guarda.
   useEditor.setState({ panels: t.next.panels });
@@ -53,7 +55,12 @@ export function exitWhiteboard(): void {
   const v = exitBoard(saved, { panels: s.panels, tool: s.tool });
   saved = null;
   // Restaurar la vista temporal no cambia la preferencia; abrir paneles dentro ya la guardó.
-  useEditor.setState({ panels: v.panels });
+  useEditor.setState({
+    panels: v.panels,
+    leftPanel: s.leftPanel || !!savedSides?.leftPanel,
+    rightPanel: s.rightPanel || !!savedSides?.rightPanel,
+  });
+  savedSides = null;
   emit();
   // El aviso de entrar («Salir», atajos) ya no aplica.
   if (toastId) dismissToast(toastId);

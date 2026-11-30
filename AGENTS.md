@@ -10,6 +10,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 
 - La raíz `/` abre Inicio (Recientes/Proyectos/Sistemas de diseño). `?view=editor` entra al editor; es presentación, no permisos. IDE conserva su entrada directa. Los harnesses del editor usan el parámetro; `scripts/check-workspace-home.ts` prueba la raíz real.
 - Cabecera: máximo cinco accesos visibles; el resto en `app/HeaderActions.tsx`. No reintroducir una fila de acciones permanentes. Diálogos de documento/colaboración se montan fuera de los menús.
+- Cada panel lateral se cierra desde su propia cabecera y se reabre en el mismo borde del lienzo (`ui/PanelToggle.tsx`); ⌘\\ conserva el control conjunto. Abrir una función muestra solo su panel; no altera el documento ni desmonta borradores.
 - `state/recentDocuments.ts` guarda historial local confirmado, no registra la precarga detrás de Inicio. No confundir `openedAt` local con `updatedAt` del archivo.
 - `services/createDocument.ts` espera identidad confirmada; respuesta perdida queda incierta y nunca se reenvía automáticamente. Home carga solo metadata de kits/librerías al entrar en Sistemas.
 - Escritorio: archivos explícitos salen de Inicio mediante identidad confirmada; `desktop/editScope.ts` protege Deshacer/Rehacer del documento detrás de Inicio/modales. No cambiar esta guarda al pulir navegación.
