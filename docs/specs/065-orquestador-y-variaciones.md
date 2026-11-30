@@ -1,5 +1,8 @@
 # 065 · Agentes en paralelo con orquestador y exploración de variaciones
 
+Estado: implementado (núcleo `core/agents/orchestra.ts`, servidor `server/agents/orchestraFlow.ts` y
+`orchestraPrompts.ts`, editor «Ejecución»). Resumen vivo en `docs/sprints/agents-chat.md`.
+
 ## Problema
 
 El compositor ya lanza varios agentes (spec 021) y variantes (spec 019), pero obliga a la persona a hacer el trabajo
@@ -55,12 +58,14 @@ zona validada en el RPC). Lo que falta es el director:
    `{ decisions, target: "screens"|"sections", parts: [{ name, brief, criteria[] }] }` con 1..N partes (puede usar
    menos agentes de los pedidos si el encargo es pequeño: se informa). Validado con zod; reintento una vez con el
    error; si falla, se informa y no se lanza nada.
-2. **Decisiones compartidas**: si el plan trae variables o estilos, el servidor los aplica en un lote antes de
-   lanzar («Decisiones del orquestador»), así todos los agentes las heredan.
+2. **Decisiones compartidas**: van en el encargo de cada agente («Decisiones compartidas: …»). No se aplican
+   variables en un lote previo: el orquestador es de solo lectura y los agentes ya pueden crear variables nuevas.
 3. **Reparto**: `planContainers` reserva las zonas (pantallas nuevas o secciones del frame elegido) y cada agente
    recibe su `brief` + criterios + las decisiones + las partes de los demás (bloque de 021 D7 ampliado).
-4. **Integración**: cuando terminan todos (o fallan), el orquestador vuelve con acceso al contenedor completo: une
-   espaciados, tokens y alineación, captura y audita; después, la crítica de siempre.
+4. **Integración**: cuando terminan todos (o fallan), el orquestador vuelve en su sesión (solo lectura): captura,
+   audita y devuelve JSON `{ fixes: [{ name, message }] }`; cada corrección (una por agente como mucho) va a la
+   sesión de ese agente, que la aplica en su zona. Así el orquestador nunca necesita permisos de escritura sobre
+   contenedores ajenos (decisión de implementación: sustituye a «acceso al contenedor completo»).
 5. Fallo de un agente: se reintenta una vez con el error en su encargo; si vuelve a fallar, la integración lo
    informa y deja intacto lo terminado.
 

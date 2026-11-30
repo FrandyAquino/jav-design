@@ -1,0 +1,244 @@
+import { ChevronDown, Users } from "lucide-react";
+import { useState } from "react";
+import type { AgentProvider, ChatThread } from "../../../core/agents/chat.ts";
+import type { AgentSettings } from "../../../core/agents/settings.ts";
+import type { VariantAxis } from "../../../core/agents/variants.ts";
+import { Popover } from "../../ui/Popover.tsx";
+import { Switch } from "../../ui/fields.tsx";
+import { PILL } from "./AgentSettings.tsx";
+import { Chips } from "./ExecutionChips.tsx";
+import { ExecutionAdvanced } from "./ExecutionAdvanced.tsx";
+import {
+  AGENTS_LOCKED_TIP,
+  AGENT_COUNTS,
+  AXIS_HINT,
+  BASE_MODE_OPTIONS,
+  EXPLORE_COUNTS,
+  EXPLORE_TIP,
+  baseModeOf,
+  costLine,
+  exploreOf,
+  executionSummary,
+  setAgents,
+  setBaseMode,
+  setExplore,
+} from "./executionModel.ts";
+import { isSingle, sequentialOf } from "./launchFlags.ts";
+import {
+  AXIS_OPTIONS,
+  JUDGE_LABEL,
+  JUDGE_TIP,
+  modeHelp,
+  setAxis,
+  setJudge,
+  setSequential,
+  type CatalogModel,
+  type LaunchDraft,
+  type TargetOption,
+  type VariantSource,
+} from "./launchModel.ts";
+
+const LABEL = "text-[11px] font-medium text-muted";
+const HINT = "text-[11px] leading-snug text-muted";
+const SEQUENTIAL_LABEL = "Una a una";
+const SEQUENTIAL_TIP = "Una variación cada vez; cada una ve las anteriores y va más lejos";
+
+export interface ExecutionPopoverProps {
+  /** Borrador actual: el del grupo o, sin grupo, el de reposo (un agente, sin variaciones). */
+  draft: LaunchDraft;
+  onDraft: (next: LaunchDraft) => void;
+  catalog: readonly CatalogModel[];
+  targets: readonly TargetOption[];
+  threads: Record<string, ChatThread>;
+  settings: Record<AgentProvider, AgentSettings>;
+  /** `variantSource(...)` con la selección de ahora (solo con variaciones) y el motivo si no hay frame (con 1). */
+  source: VariantSource | null;
+  exploreProblem: string | null;
+  showErrors: boolean;
+  /** Enter en un campo de «Avanzado»: lanzar. */
+  onSubmit: () => void;
+  /** Hay una conversación abierta: el grupo siempre es una conversación nueva, así que el botón la empieza. */
+  onFresh?: () => void;
+}
+
+/**
+ * Popover «Ejecución» (spec 065 · D1), desde la píldora «Agentes» del compositor: cuántos agentes, cómo se reparte
+ * el trabajo y «Explorar variaciones». La persona escribe un solo texto, el encargo; un orquestador reparte y
+ * escribe lo de cada agente. Las filas manuales (partes, direcciones, modelos) viven en «Avanzado».
+ */
+export function ExecutionPopover(props: ExecutionPopoverProps) {
+  const { draft, onFresh } = props;
+  const active = !isSingle(draft);
+  const summary = executionSummary(draft);
+  const n = draft.rows.length;
+  const label = active ? `Ejecución: ${summary}` : "Ejecución: un agente";
+  const nounShort = draft.mode === "variants" ? (n === 1 ? "variación" : "variaciones") : n === 1 ? "agente" : "agentes";
+  const pill = (open: boolean, onClick?: () => void) => (
+    <button
+      type="button"
+      aria-label={label}
+      data-tip={active ? summary : "Varios agentes a la vez: repartir el trabajo o explorar variaciones"}
+      onClick={onClick}
+      className={`${PILL} ${active ? "bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft" : open ? "bg-panel-hi text-fg" : ""}`}
+    >
+      <Users size={13} aria-hidden className="shrink-0" />
+      {active ? (
+        <span className="whitespace-nowrap tabular-nums">
+          {n}
+          <span className="@max-[500px]:hidden"> {nounShort}</span>
+        </span>
+      ) : (
+        <span className="whitespace-nowrap @max-[300px]:hidden">Agentes</span>
+      )}
+      <ChevronDown size={12} aria-hidden className="-mr-0.5 shrink-0 @max-[500px]:hidden" />
+    </button>
+  );
+
+  // Con una conversación abierta no hay nada que configurar aquí: empieza una nueva con el grupo.
+  if (onFresh) return pill(false, onFresh);
+
+  return (
+    <div className="shrink-0">
+      <Popover
+        side="top"
+        align="left"
+        anchored
+        role="dialog"
+        label="Ejecución"
+        className="jav-execution-popover w-[300px] max-w-[calc(100vw-16px)] max-h-[min(560px,75vh)] overflow-y-auto"
+        trigger={(open) => pill(open)}
+      >
+        {(close) => <ExecutionBody {...props} close={close} />}
+      </Popover>
+    </div>
+  );
+}
+
+function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, source, exploreProblem, showErrors, onSubmit, close }: ExecutionPopoverProps & { close: () => void }) {
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const n = draft.rows.length;
+  const explore = exploreOf(draft);
+  const exploring = explore > 0;
+  const mode = baseModeOf(draft);
+  const cost = costLine(draft);
+  const single = isSingle(draft);
+
+  const agentOptions = AGENT_COUNTS.map((v) => ({ value: v, label: String(v), name: `${v} ${v === 1 ? "agente" : "agentes"}`, blocked: exploring ? AGENTS_LOCKED_TIP : null }));
+  // Sin frame no se puede explorar: las opciones 1…5 se ven, con el motivo; «No» siempre se puede.
+  const exploreOptions = EXPLORE_COUNTS.map((v) => ({
+    value: v,
+    label: v === 0 ? "No" : String(v),
+    name: v === 0 ? "Sin variaciones" : `${v} ${v === 1 ? "variación" : "variaciones"}`,
+    blocked: v > 0 && !exploring && exploreProblem ? exploreProblem : null,
+  }));
+
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <div className="flex flex-col gap-1.5">
+        <span className={LABEL}>Agentes</span>
+        {/* Las opciones tienen el número visible; el grupo, su nombre. Con variaciones, el nº lo marca «Explorar». */}
+        <Chips<number> label="Agentes en paralelo" value={n} options={agentOptions} onChange={(v) => onDraft(setAgents(draft, v, catalog))} />
+        {single && <p className={HINT}>Con uno, el compositor funciona como siempre.</p>}
+      </div>
+
+      {!exploring && n >= 2 && (
+        <div className="flex flex-col gap-1.5">
+          <span className={LABEL}>Modo</span>
+          <div
+            role="radiogroup"
+            aria-label="Modo"
+            className="flex flex-col gap-0.5"
+            onKeyDown={(e) => {
+              const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+              if (!step) return;
+              e.preventDefault();
+              e.stopPropagation();
+              const at = BASE_MODE_OPTIONS.findIndex((o) => o.value === mode);
+              const next = BASE_MODE_OPTIONS[(at + step + BASE_MODE_OPTIONS.length) % BASE_MODE_OPTIONS.length]!;
+              onDraft(setBaseMode(draft, next.value, catalog));
+              requestAnimationFrame(() => e.currentTarget.querySelector<HTMLElement>(`[data-mode="${next.value}"]`)?.focus());
+            }}
+          >
+            {BASE_MODE_OPTIONS.map((o) => (
+              <ModeRow key={o.value} value={o.value} on={mode === o.value} label={o.label} hint={o.hint} onPick={() => onDraft(setBaseMode(draft, o.value, catalog))} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        <span className={LABEL}>Explorar variaciones</span>
+        <Chips<number> label="Explorar variaciones" value={explore} options={exploreOptions} onChange={(v) => onDraft(setExplore(draft, v, catalog))} />
+        <p aria-live="polite" className={HINT}>
+          {exploring ? modeHelp("variants", source) : (exploreProblem ?? EXPLORE_TIP)}
+        </p>
+      </div>
+
+      {exploring && (
+        <>
+          <div className="flex flex-col gap-1.5">
+            <span className={LABEL}>Qué variar</span>
+            <Chips<VariantAxis> label="Qué variar" value={draft.axis} options={AXIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} onChange={(v) => onDraft(setAxis(draft, v))} />
+            <p className={HINT}>{AXIS_HINT[draft.axis]}</p>
+          </div>
+          {n >= 2 && (
+            <div className="flex flex-col">
+              <Switch label={SEQUENTIAL_LABEL} tip={SEQUENTIAL_TIP} checked={sequentialOf(draft)} onChange={(v) => onDraft(setSequential(draft, v))} />
+              <Switch label={JUDGE_LABEL} tip={JUDGE_TIP} checked={draft.judge} onChange={(v) => onDraft(setJudge(draft, v))} />
+            </div>
+          )}
+        </>
+      )}
+
+      {!single && (
+        <div className="flex flex-col border-t border-line pt-2">
+          <button
+            type="button"
+            aria-expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((v) => !v)}
+            className="flex h-7 items-center gap-1 self-start rounded-md px-1.5 text-[12px] text-muted hover:bg-field hover:text-fg focus-visible:outline-offset-0"
+          >
+            <ChevronDown size={12} aria-hidden className={`transition-transform duration-150 motion-reduce:transition-none ${advancedOpen ? "" : "-rotate-90"}`} />
+            Avanzado
+          </button>
+          {advancedOpen && (
+            <ExecutionAdvanced
+              draft={draft}
+              onDraft={onDraft}
+              targets={targets}
+              threads={threads}
+              settings={settings}
+              showErrors={showErrors}
+              onSubmit={() => {
+                close();
+                onSubmit();
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {cost && <p className={HINT}>{cost}</p>}
+    </div>
+  );
+}
+
+function ModeRow({ value, on, label, hint, onPick }: { value: string; on: boolean; label: string; hint: string; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      data-mode={value}
+      tabIndex={on ? 0 : -1}
+      onClick={onPick}
+      className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-field focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${on ? "bg-panel-hi" : ""}`}
+    >
+      <span aria-hidden className={`mt-1 size-2 shrink-0 rounded-full border ${on ? "border-accent bg-accent" : "border-muted"}`} />
+      <span className="min-w-0 flex-1">
+        <span className={`block text-[12px] ${on ? "font-medium text-fg" : "text-fg"}`}>{label}</span>
+        <span className="block text-[11px] leading-snug text-muted">{hint}</span>
+      </span>
+    </button>
+  );
+}

@@ -960,7 +960,7 @@ server.registerTool(
       `Lanza de 1 a ${MAX_GROUP_AGENTS} diseñadores de Jav` + " que trabajan a la vez en el documento, cada uno en un frame reservado con su nombre (el servidor lo crea en un solo cambio). " +
       'mode "split": un encargo común y una parte por agente (agents[].part obligatoria, p. ej. «Cabecera», «Precios»). ' +
       'mode "compare": todos hacen el mismo encargo completo, normalmente con modelos distintos (agents[].model), para comparar. ' +
-      `mode "variants": de ${MIN_VARIANTS} a ${MAX_GROUP_AGENTS} variantes de un frame` + ' (sourceId obligatorio); cada agente parte de una copia junto al original y explora otra dirección (agents[].direction) de layout (axis "layout", por defecto) o de estilo (axis "style", agents[].style = id de jav_list_styles; sin style ni direction, estilos distintos al aplicado). ' +
+      `mode "variants": de ${MIN_VARIANTS} a ${MAX_GROUP_AGENTS} variantes de un frame` + ' (sourceId obligatorio); cada agente parte de una copia junto al original y explora otra dirección (agents[].direction) de layout (axis "layout", por defecto), creativa (axis "creative") o de estilo (axis "style", agents[].style = id de jav_list_styles; sin style ni direction, estilos distintos al aplicado). ' +
       "task es opcional en variants y no admite target; judge (por defecto true): al terminar, el Crítico las puntúa y recomienda una (jav_agents_status → variants). Elige con jav_pick_variant. " +
       'target: pantallas nuevas en la página activa ({"kind":"screens","preset":"desktop"|"tablet"|"mobile"}, por defecto) o, solo en split, secciones dentro de un frame con auto layout vertical ({"kind":"sections","parentId":"…"}). ' +
       `Permisos fijos de diseño (sin exportar ni imágenes remotas), sin crítica; budgetUsd por agente y turno (solo Claude, ${MCP_BUDGET_DEFAULT} por defecto, máx. ${MCP_BUDGET_MAX}) y ${MCP_AGENT_MINUTES} min por agente. ` +
@@ -971,7 +971,7 @@ server.registerTool(
       task: z.string().max(20000).optional().describe("Encargo común (llega al agente como datos); obligatorio en split y compare, opcional en variants"),
       mode: z.enum(["split", "compare", "variants"]),
       sourceId: z.string().max(128).optional().describe('Solo "variants" (obligatorio): id del frame del que salen las variantes'),
-      axis: z.enum(["layout", "style"]).optional().describe('Solo "variants": qué cambia cada variante (por defecto "layout")'),
+      axis: z.enum(["layout", "style", "creative"]).optional().describe('Solo "variants": qué cambia cada variante (por defecto "layout"; "creative" = otra idea, inspiración de otro campo)'),
       judge: z.boolean().optional().describe('Solo "variants": el Crítico puntúa las variantes al terminar (por defecto true)'),
       agents: z
         .array(

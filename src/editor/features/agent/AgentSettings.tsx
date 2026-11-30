@@ -1,10 +1,8 @@
-import { Check, ChevronDown, Eye, ImagePlus, ListChecks, LockOpen, PencilLine, Settings2, Users, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Eye, ImagePlus, ListChecks, LockOpen, PencilLine, Settings2, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { ROLES, type ChatThread } from "../../../core/agents/chat.ts";
 import { canUseAssets, DEFAULT_MODE, permissionMode, toggleAssets, withMode, type PermissionMode } from "./modes.ts";
-import { multiPillLabel } from "./launchModel.ts";
-import type { GroupMode } from "../../../core/agents/group.ts";
 import { decidePlan } from "../../services/net.ts";
 import { Popover } from "../../ui/Popover.tsx";
 export { ModelPicker } from "./ModelPicker.tsx";
@@ -201,51 +199,6 @@ export function PlanToggle({ on, available, onToggle, showState = false }: { on:
     >
       <ListChecks size={14} aria-hidden className="shrink-0" />
       <span className={showState ? "" : "@max-[500px]:hidden"}>{showState ? active ? "Activado" : "Desactivado" : "Plan"}</span>
-    </button>
-  );
-}
-
-/**
- * Píldora «3 agentes» de la fila del compositor en modo grupo (spec 021): sustituye a Rol, Modelo y Plan.
- * Con `mode="variants"` dice «3 variantes» (spec 019). Siempre activa (`aria-pressed`); pulsarla vuelve a un
- * agente. Bajo 500 px solo `Users` + número (el nombre accesible lleva siempre el sustantivo).
- */
-export function MultiPill({ count, mode, onExit }: { count: number; mode?: GroupMode; onExit: () => void }) {
-  const label = multiPillLabel(count, mode);
-  return (
-    <button
-      type="button"
-      aria-pressed="true"
-      aria-label={label}
-      data-tip="Volver a un agente"
-      onClick={onExit}
-      className={`${PILL} bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft`}
-    >
-      <Users size={13} aria-hidden className="shrink-0" />
-      <span className="whitespace-nowrap tabular-nums">
-        {count}
-        <span className="@max-[500px]:hidden"> {label.slice(String(count).length + 1)}</span>
-      </span>
-      <X size={12} aria-hidden className="-mr-0.5 shrink-0 @max-[500px]:hidden" />
-    </button>
-  );
-}
-
-/**
- * Entrada visible al modo de varios agentes (spec 021): antes solo estaba en el menú «+», y nadie la encontraba.
- * Con una conversación abierta empieza una nueva (el grupo siempre lanza hilos nuevos) y abre el lanzador.
- */
-export function MultiEntry({ onEnter }: { onEnter: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-label="Varios agentes a la vez"
-      data-tip="Varios agentes a la vez: repartir el trabajo o crear variantes"
-      onClick={onEnter}
-      className={PILL}
-    >
-      <Users size={13} aria-hidden className="shrink-0" />
-      <span className="whitespace-nowrap @max-[300px]:hidden">Agentes</span>
     </button>
   );
 }

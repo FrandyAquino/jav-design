@@ -14,12 +14,15 @@ import {
   modelCatalog,
   multiPrefsOf,
   setAppliedStyle,
+  sourceProblem,
   targetOptions,
   toLaunchSpec,
   variantSource,
   type LaunchDraft,
   type VariantSource,
 } from "./launchModel.ts";
+import { idleDraft } from "./executionModel.ts";
+import { isSingle } from "./launchFlags.ts";
 import type { Prefs } from "./prefs.ts";
 import type { ComposerThread } from './composerThread.ts';
 
@@ -89,6 +92,13 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     [mode, doc, selection, count],
   );
   const applied = useMemo(() => appliedOf(doc), [doc]);
+  // «Explorar variaciones» pide un frame seleccionado: con motivo si no lo hay (se calcula para 1 variación).
+  const exploreProblem = useMemo(() => sourceProblem(variantSource(doc, selection, 1)), [doc, selection]);
+  // Lo que enseña el popover «Ejecución» sin grupo: lo recordado con un agente y sin variaciones.
+  const idle = useMemo(
+    () => idleDraft(prefs.multi, { provider, settings }, catalog, applied),
+    [prefs.multi, provider, settings, catalog, applied],
+  );
   // Si la persona aplica otro estilo con el lanzador abierto, el borrador lo sabe (la fila nueva lo salta).
   useEffect(() => {
     if (multi && multi.appliedStyle !== applied) setMulti(setAppliedStyle(multi, applied));
@@ -97,19 +107,23 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     ? launchBlocker(multi, { connected, uploading, launching, task: text, permissions: settings.permissions, available, runningGrouped: runningGroupCount(threads), source })
     : null;
 
-  /** Cambio del lanzador: modo, nº, tamaño de pantalla, eje y juez se recuerdan (partes, direcciones y estilos no). */
+  /**
+   * Cambio del lanzador: modo, nº, tamaño de pantalla, eje, juez y «Una a una» se recuerdan (partes, direcciones y
+   * estilos no). Un agente y sin variaciones deja el modo grupo (el compositor de siempre).
+   */
   const update = (next: LaunchDraft) => {
-    setMulti(next);
+    setMulti(isSingle(next) ? null : next);
     const was = prefs.multi;
     const saved = multiPrefsOf(next, was);
-    if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge) {
+    if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge || saved.sequential !== was.sequential) {
       setPrefs({ multi: saved });
     }
   };
   const enter = () => {
     if (thread) return;
     setShowErrors(false);
-    setMulti(initialDraft(prefs.multi, { provider, settings }, catalog, { appliedStyle: applied }));
+    // Desde el menú «+»: al menos dos agentes (con uno no habría grupo).
+    setMulti(initialDraft({ ...prefs.multi, count: Math.max(2, prefs.multi.count) }, { provider, settings }, catalog, { appliedStyle: applied }));
     focus();
   };
   /** Sale del modo grupo. `quiet`: sin mover el foco (tras lanzar, el chat ya abrió al primer agente). */
@@ -142,5 +156,5 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     });
   };
 
-  return { threads, catalog, targets, source, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, exit, spec };
+  return { threads, catalog, targets, source, idle, exploreProblem, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, exit, spec };
 }

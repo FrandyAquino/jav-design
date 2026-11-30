@@ -67,7 +67,7 @@ test("lanzador: borrador inicial con lo recordado", () => {
   const d = draftOf("split", 3);
   assert.equal(d.rows.length, 3);
   assert.ok(d.rows.every((r) => key(r) === "claude:claude-opus-5-5" && r.part === ""));
-  assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive" });
+  assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null });
 });
 
 test("lanzador: setCount entre 1 y 6, añade al final y quita las últimas", () => {
@@ -216,7 +216,11 @@ test("lanzar: sin hueco y partes en Lado a lado", () => {
   assert.deepEqual(missingParts(draftOf("compare", 3)), []);
   // Una parte que solo tiene caracteres no admitidos cuenta como vacía.
   assert.deepEqual(missingParts(setPart(ok, 1, "🎉🎉")), [1]);
-  assert.equal(launchBlocker(draftOf("split", 1), ctx()), "Escribe la parte de cada agente");
+  // Spec 065: sin partes escritas reparte el orquestador; con alguna escrita hacen falta todas.
+  assert.equal(launchBlocker(draftOf("split", 3), ctx()), null);
+  assert.deepEqual(missingParts(draftOf("split", 3)), []);
+  assert.equal(launchBlocker(setPart(draftOf("split", 3), 0, "Cabecera"), ctx()), "Escribe la parte de cada agente");
+  assert.equal(launchBlocker(draftOf("split", 3), ctx({ task: "" })), "Escribe el encargo");
 });
 
 const specInput = (d: LaunchDraft, selection: string[] = []) => ({
@@ -282,16 +286,19 @@ test("prefs multi: normalización", () => {
   assert.deepEqual(normalizeMulti(undefined), DEFAULT_MULTI);
   assert.deepEqual(normalizeMulti({ mode: "compare", count: 9, preset: "mobile" }), { ...DEFAULT_MULTI, mode: "compare", count: 6, preset: "mobile" });
   assert.deepEqual(normalizeMulti({ mode: "x", count: 0, preset: "__proto__" }), { ...DEFAULT_MULTI, mode: "split", count: 1, preset: "desktop" });
-  // Variantes (spec 019): mínimo 2, eje, juez y acción al elegir; lo inválido vuelve al valor por defecto.
+  // Variantes (spec 019/065): 1…5, eje (con Creativo), juez y acción al elegir; lo inválido vuelve al valor por defecto.
   assert.deepEqual(normalizeMulti({ mode: "variants", count: 1, axis: "style", judge: false, pickAction: "delete" }), {
     ...DEFAULT_MULTI,
     mode: "variants",
-    count: 2,
+    count: 1,
     axis: "style",
     judge: false,
     pickAction: "delete",
   });
-  assert.deepEqual(normalizeMulti({ axis: "color", judge: "sí", pickAction: "rm" }), DEFAULT_MULTI);
+  assert.deepEqual(normalizeMulti({ axis: "color", judge: "sí", pickAction: "rm", sequential: "sí" }), DEFAULT_MULTI);
+  assert.equal(normalizeMulti({ axis: "creative" }).axis, "creative");
+  assert.equal(normalizeMulti({ sequential: true }).sequential, true);
+  assert.equal(normalizeMulti({ mode: "variants", count: 9 }).count, 5);
   assert.deepEqual(normalizeMulti({ count: "4" }), DEFAULT_MULTI);
 });
 
@@ -307,21 +314,24 @@ const vdoc = docOf([
 const variantsOf = (count = 3, axis: "layout" | "style" = "layout", applied: string | null = null) =>
   initialDraft({ mode: "variants", count, preset: "desktop", axis }, claudeBase, both, { appliedStyle: applied });
 
-test("variantes: setMode sube a 2, setCount 2…6 y contador con sus motivos", () => {
+test("variantes: setMode conserva 1, setCount 1…5 y contador con sus motivos", () => {
   const one = draftOf("split", 1);
   const v = setMode(one, "variants", both);
   assert.equal(v.mode, "variants");
-  assert.equal(v.rows.length, 2);
-  assert.equal(key(v.rows[1]!), key(v.rows[0]!));
-  assert.equal(setCount(v, 1, both).rows.length, 2);
-  assert.equal(setCount(v, 9, both).rows.length, 6);
-  assert.equal(countDownBlocker(v), "Mínimo 2 variantes");
+  assert.equal(v.rows.length, 1);
+  assert.equal(setCount(v, 0, both).rows.length, 1);
+  assert.equal(setCount(v, 9, both).rows.length, 5);
+  assert.equal(key(setCount(v, 2, both).rows[1]!), key(v.rows[0]!));
+  assert.equal(countDownBlocker(v), "Mínimo 1 variación");
   assert.equal(countDownBlocker(setCount(v, 3, both)), null);
-  assert.equal(countUpBlocker(setCount(v, 6, both)), "Máximo 6 agentes");
-  // Recordado en variantes con count 1: el borrador arranca con 2.
-  assert.equal(initialDraft({ mode: "variants", count: 1, preset: "desktop" }, claudeBase, both).rows.length, 2);
+  assert.equal(countUpBlocker(setCount(v, 5, both)), "Máximo 5 variaciones");
+  assert.equal(countUpBlocker(draftOf("split", 6)), "Máximo 6 agentes");
+  // Pasar de 6 agentes a variaciones recorta a 5.
+  assert.equal(setMode(draftOf("split", 6), "variants", both).rows.length, 5);
+  // Recordado en variantes con count 1: una sola variación.
+  assert.equal(initialDraft({ mode: "variants", count: 1, preset: "desktop" }, claudeBase, both).rows.length, 1);
   // Volver a Repartir conserva las filas.
-  assert.equal(setMode(v, "split", both).rows.length, 2);
+  assert.equal(setMode(setCount(v, 2, both), "split", both).rows.length, 2);
 });
 
 test("variantes: setAxis reparte defaultStyles sin el aplicado y fila nueva con estilo no usado", () => {
@@ -354,7 +364,7 @@ test("variantes: dirección recortada, juez y textos", () => {
   assert.match(taskPlaceholder("variants"), /^Qué buscas en las variantes \(opcional\)/);
   assert.equal(modeHelp("variants", { id: "hero", name: "Hero" }), "Cada agente parte de una copia de «Hero» y explora otra dirección.");
   assert.equal(modeHelp("variants", { problem: "Selecciona un frame para pedir variantes" }), "Selecciona un frame para pedir variantes");
-  assert.equal(modeHelp("split"), "Cada agente diseña una parte en su propio frame.");
+  assert.equal(modeHelp("split"), "Un orquestador divide el encargo y cada agente diseña una parte en su propio frame.");
 });
 
 test("variantSource: selección vacía o múltiple, texto, instancia, maestro, grande y válido", () => {
@@ -407,6 +417,7 @@ test("toLaunchSpec en variantes: variant con sourceSize, direcciones limpias, si
   assert.equal(spec.mode, "variants");
   assert.equal(spec.task, "");
   assert.equal("target" in spec, false);
+  // Con una dirección escrita a mano el orquestador no escribe las direcciones (sin `auto`).
   assert.deepEqual(spec.variant, { sourceId: "hero", axis: "layout", judge: false, sourceSize: { width: 1440, height: 600 } });
   assert.equal(spec.agents[0]!.direction, "Dos columnas");
   assert.equal("direction" in spec.agents[1]!, false);
@@ -416,14 +427,19 @@ test("toLaunchSpec en variantes: variant con sourceSize, direcciones limpias, si
   assert.equal(parsed.variant!.judge, false);
   // Medida fuera de rango: no se envía.
   assert.equal(toLaunchSpec(d, { ...specInput(d), source: { id: "hero" }, sourceSize: { width: 0, height: 20_000 } }).variant!.sourceSize, undefined);
-  // Estilo: un estilo por agente.
+  // Estilo con direcciones automáticas: el orquestador las escribe y los estilos fijos no viajan.
   const s = setAxis(variantsOf(2), "style");
-  const styled = toLaunchSpec(s, { ...specInput(s), source: { id: "hero" } });
+  const auto = toLaunchSpec(s, { ...specInput(s), source: { id: "hero" } });
+  assert.equal(auto.variant!.auto, true);
+  assert.ok(auto.agents.every((a) => a.style === undefined && a.direction === undefined));
+  // Estilo con una dirección escrita: un estilo por agente (comportamiento de antes).
+  const manual = setDirection(s, 0, "Más cálida");
+  const styled = toLaunchSpec(manual, { ...specInput(s), source: { id: "hero" } });
   assert.deepEqual(styled.agents.map((a) => a.style), defaultStyles(2));
   assert.deepEqual(parseLaunchSpec(JSON.parse(JSON.stringify(styled))).agents.map((a) => a.style), defaultStyles(2));
   // En Layout los estilos guardados no viajan.
-  const back = toLaunchSpec(setAxis(s, "layout"), { ...specInput(s), source: { id: "hero" } });
+  const back = toLaunchSpec(setAxis(manual, "layout"), { ...specInput(s), source: { id: "hero" } });
   assert.ok(back.agents.every((a) => a.style === undefined));
   assert.equal(multiPrefsOf(s, { pickAction: "delete" }).pickAction, "delete");
-  assert.deepEqual(multiPrefsOf(s), { mode: "variants", count: 2, preset: "desktop", axis: "style", judge: true, pickAction: "archive" });
+  assert.deepEqual(multiPrefsOf(s), { mode: "variants", count: 2, preset: "desktop", axis: "style", judge: true, pickAction: "archive", sequential: null });
 });

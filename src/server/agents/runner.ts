@@ -438,6 +438,15 @@ export class AgentRunner extends EventEmitter {
     return groups.markPicked(this.threads.values(), groupId, picked, (t) => this.touch(t));
   }
 
+  /** Deja un estado en una conversación (orquestador, spec 065) y lo difunde; false si el hilo ya no existe. */
+  note(threadId: string, text: string, role: AgentRole = "critic"): boolean {
+    const thread = this.threads.get(threadId);
+    if (!thread) return false;
+    push(thread, { kind: "status", text: String(text).slice(0, 500), role });
+    this.touch(thread);
+    return true;
+  }
+
   /** `n` nombres libres y distintos para un lanzamiento en grupo, apartados hasta su `sendGrouped`. */
   reserveNames(n: number, agentNames: unknown): string[] {
     return this.names.reserve(n, agentNames, this.threadNames(), MAX_THREADS);

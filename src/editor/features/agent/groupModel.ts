@@ -10,6 +10,11 @@ import { groupColorVar } from "../canvas/agentColors.ts";
 
 /** Nombre del hilo juez en Conversaciones y en su chip. */
 export const JUDGE_TITLE = "Crítico de variantes";
+/** Nombre del hilo del orquestador (spec 065): planifica, dirige y revisa; no puntúa variantes. */
+export const LEAD_TITLE = "Orquestador";
+
+/** ¿Es el hilo del orquestador de un grupo (`judge.lead`)? Comparte `judge.groupId` con el Crítico, pero no puntúa. */
+export const isLead = (t: Pick<ChatThread, "judge">): boolean => !!t.judge?.lead;
 
 /** Estado de un agente del grupo tal como se ve en su chip. */
 export type MemberState = "running" | "done" | "error" | "stopped";
@@ -69,6 +74,15 @@ export interface VariantView {
   judge?: JudgeState;
 }
 
+/** Orquestador del grupo (spec 065): su hilo y su estado (mismo cálculo que los chips). */
+export interface LeadState {
+  threadId: string;
+  state: MemberState;
+}
+
+/** Fase del grupo con orquestador: planifica (aún sin agentes), trabajan los agentes o revisa al final. */
+export type GroupPhase = "planning" | "working" | "reviewing";
+
 export interface GroupView {
   id: string;
   mode: GroupMode;
@@ -82,6 +96,10 @@ export interface GroupView {
   running: number;
   /** Solo Variantes. */
   variant?: VariantView;
+  /** Con orquestador (spec 065). */
+  lead?: LeadState;
+  /** Agentes previstos (`group.size`): «N de M» y los que aún no tienen hilo. */
+  size: number;
 }
 
 type Threads = Record<string, ChatThread> | readonly ChatThread[];
@@ -139,13 +157,42 @@ function lastCriticText(thread: ChatThread): string {
 export function judgeOf(threads: Threads, groupId: string, names: readonly string[]): JudgeState | null {
   let judge: ChatThread | undefined;
   for (const t of list(threads)) {
-    if (t.judge?.groupId !== groupId) continue;
+    if (t.judge?.groupId !== groupId || isLead(t)) continue;
     if (!judge || t.createdAt > judge.createdAt) judge = t;
   }
   if (!judge) return null;
   const state = memberState(judge);
   const text = state === "running" ? "" : lastCriticText(judge);
   return { threadId: judge.id, state, judgement: text ? parseJudgement(text, names) : null, text };
+}
+
+/** Orquestador del grupo `groupId` (el más reciente si hubiera varios); null si el grupo no lo tiene. */
+export function leadOf(threads: Threads, groupId: string): LeadState | null {
+  let lead: ChatThread | undefined;
+  for (const t of list(threads)) {
+    if (t.judge?.groupId !== groupId || !isLead(t)) continue;
+    if (!lead || t.createdAt > lead.createdAt) lead = t;
+  }
+  return lead ? { threadId: lead.id, state: memberState(lead) } : null;
+}
+
+/** Fase de un grupo con orquestador; null sin él o ya terminado todo. */
+export function groupPhase(view: Pick<GroupView, "lead" | "members">): GroupPhase | null {
+  if (!view.lead) return null;
+  const working = view.members.some((m) => m.state === "running");
+  if (!view.members.length) return view.lead.state === "running" ? "planning" : null;
+  if (working) return "working";
+  return view.lead.state === "running" ? "reviewing" : null;
+}
+
+/** «Planificando…», «2 de 3» o «Revisando…»; null fuera de las tres fases. */
+export function phaseLabel(view: Pick<GroupView, "lead" | "members" | "size">): string | null {
+  const phase = groupPhase(view);
+  if (phase === "planning") return "Planificando…";
+  if (phase === "reviewing") return "Revisando…";
+  if (phase !== "working") return null;
+  const done = view.members.filter((m) => m.state === "done").length;
+  return `${done} de ${Math.max(view.size, view.members.length)}`;
 }
 
 /**
@@ -156,7 +203,22 @@ export function groupOf(threads: Threads, threadId: string | null | undefined): 
   const all = list(threads);
   const self = all.find((t) => t.id === threadId);
   const group = self?.group ?? (self?.judge ? all.find((t) => t.group?.id === self.judge!.groupId)?.group : undefined);
-  if (!group) return null;
+  if (!group) {
+    // Orquestador planificando: aún no hay agentes, pero el grupo ya se ve (spec 065).
+    const link = self?.judge;
+    if (!link || !isLead(self!)) return null;
+    return {
+      id: link.groupId,
+      mode: "split",
+      origin: link.origin,
+      docId: "",
+      members: [],
+      running: memberState(self!) === "running" ? 1 : 0,
+      lead: { threadId: self!.id, state: memberState(self!) },
+      size: 0,
+      ...(link.by ? { by: link.by } : {}),
+    };
+  }
   const threadsOf = all.filter((t) => t.group?.id === group.id).sort((a, b) => a.group!.index - b.group!.index);
   const members = threadsOf.map((t): GroupMember => {
     const g = t.group!;
@@ -181,7 +243,13 @@ export function groupOf(threads: Threads, threadId: string | null | undefined): 
     docId: group.docId,
     members,
     running: members.filter((m) => m.state === "running").length,
+    size: Math.max(group.size, members.length),
   };
+  const lead = leadOf(all, group.id);
+  if (lead) {
+    view.lead = lead;
+    if (lead.state === "running") view.running++;
+  }
   if (group.by) view.by = group.by;
   // `variant` es igual en todos los hilos; `picked` lo escribe el servidor en todos a la vez, pero por si acaso
   // se toma el más reciente que haya.
@@ -217,13 +285,16 @@ const agentCount = (n: number) => `${n} ${n === 1 ? "agente" : "agentes"}`;
  * «Repartir · 3 agentes»; lanzado por MCP: «Lanzado por Claude Code · Repartir · 3 agentes». Variantes:
  * «Variantes de «Hero» · 3 agentes» y, con una elegida, «Variantes de «Hero» · elegida Nova».
  */
-export function groupSummary(view: Pick<GroupView, "mode" | "origin" | "by" | "members" | "variant">): string {
+export function groupSummary(view: Pick<GroupView, "mode" | "origin" | "by" | "members" | "variant" | "lead" | "size">): string {
   const n = view.members.length;
+  const phase = phaseLabel(view);
   let base = `${MODE_LABEL[view.mode]} · ${agentCount(n)}`;
   if (view.mode === "variants" && view.variant) {
     const picked = view.variant.picked && view.members.find((m) => m.zoneId === view.variant!.picked!.zoneId);
     base = `Variantes de «${view.variant.sourceName}» · ${picked ? `elegida ${picked.name}` : agentCount(n)}`;
   }
+  if (!n && phase) base = phase;
+  else if (phase) base = `${base} · ${phase}`;
   return view.origin === "mcp" ? `Lanzado por ${view.by || "un agente externo"} · ${base}` : base;
 }
 
@@ -290,7 +361,7 @@ export function threadSubtitle(thread: ChatThread, now: number = Date.now()): st
   else if (g?.mode === "variants") {
     parts.push(MODE_LABEL.variants, memberLabel(thread));
     if (g.variant?.picked?.zoneId === g.zoneId) parts.push("elegida");
-  } else if (thread.judge) parts.push(JUDGE_TITLE);
+  } else if (thread.judge) parts.push(isLead(thread) ? LEAD_TITLE : JUDGE_TITLE);
   else parts.push(providerLabel(thread.provider));
   if (when) parts.push(when);
   return parts.join(" · ");

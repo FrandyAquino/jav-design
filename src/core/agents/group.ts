@@ -119,15 +119,24 @@ export interface LaunchSpec {
   attachments?: LaunchAttachment[];
   /** Sin validar aquí: el runner lo pasa por `parseAgentNames`. */
   agentNames?: unknown;
-  /** Obligatorio si `mode === "variants"` (y solo entonces). `sourceSize` lo mide el editor (enteros 1…10 000). */
-  variant?: { sourceId: string; axis: VariantAxis; judge: boolean; sourceSize?: { width: number; height: number } };
+  /**
+   * Obligatorio si `mode === "variants"` (y solo entonces). `sourceSize` lo mide el editor (enteros 1…10 000).
+   * Spec 065: `auto` = un orquestador mira el frame y escribe la dirección de cada variante (las de `agents` se
+   * ignoran); `sequential` = una a una, cada una sabiendo las anteriores (D5).
+   */
+  variant?: { sourceId: string; axis: VariantAxis; judge: boolean; sourceSize?: { width: number; height: number }; auto?: boolean; sequential?: boolean };
+  /**
+   * Solo "split" (spec 065 · D2): un orquestador lee el lienzo, divide el encargo en partes (como mucho una por
+   * agente), escribe el encargo de cada una y revisa al final. Las partes de `agents` son opcionales y se ignoran.
+   */
+  orchestrate?: boolean;
 }
 
 /** Tope de `sourceSize` (lo mide el editor): enteros 1…SOURCE_SIZE_MAX. */
 export const SOURCE_SIZE_MAX = 10_000;
 /** Nombre visible del origen guardado en `variant.sourceName`. */
 export const SOURCE_NAME_MAX = 60;
-const AXES: readonly VariantAxis[] = ["layout", "style"];
+const AXES: readonly VariantAxis[] = ["layout", "style", "creative"];
 const PICK_ACTIONS: readonly PickAction[] = ["archive", "delete"];
 
 const PROVIDERS: readonly AgentProvider[] = ["claude", "codex"];
@@ -194,8 +203,10 @@ function parseAttachments(raw: unknown): LaunchAttachment[] | undefined {
   });
 }
 
-/** Variantes mínimas de un lanzamiento en modo `variants` (spec 019). */
-export const MIN_VARIANTS = 2;
+/** Variantes mínimas de un lanzamiento en modo `variants` (spec 019; desde la 065, una sola vale: explorar 1). */
+export const MIN_VARIANTS = 1;
+/** Variantes terminadas que hacen falta para que el Crítico compare. */
+export const MIN_JUDGED_VARIANTS = 2;
 
 function parseSourceSize(raw: unknown): { width: number; height: number } | undefined {
   if (!isRecord(raw)) return undefined;
@@ -207,11 +218,13 @@ function parseLaunchVariant(raw: unknown): NonNullable<LaunchSpec["variant"]> {
   if (!isRecord(raw) || !isNodeIdParam(raw.sourceId)) throw new Error("Selecciona un frame para pedir variantes");
   const axis = raw.axis ?? "layout";
   if (typeof axis !== "string" || !AXES.includes(axis as VariantAxis)) {
-    throw new Error(`eje desconocido "${String(axis).slice(0, 20)}": usa "layout" o "style"`);
+    throw new Error(`eje desconocido "${String(axis).slice(0, 20)}": usa "layout", "style" o "creative"`);
   }
   const judge = raw.judge ?? true;
   if (typeof judge !== "boolean") throw new Error("judge no válido: usa true o false");
   const out: NonNullable<LaunchSpec["variant"]> = { sourceId: raw.sourceId, axis: axis as VariantAxis, judge };
+  if (raw.auto === true) out.auto = true;
+  if (raw.sequential === true) out.sequential = true;
   const size = parseSourceSize(raw.sourceSize);
   if (size) out.sourceSize = size;
   return out;
@@ -241,10 +254,11 @@ export function parseLaunchSpec(raw: unknown): LaunchSpec {
   else task = variants && !raw.task.trim() ? "" : raw.task;
   if (task.length > TASK_MAX) throw new Error(`el encargo es demasiado largo (máx. ${TASK_MAX} caracteres)`);
 
-  if (variants && (!Array.isArray(raw.agents) || raw.agents.length < MIN_VARIANTS)) throw new Error(`Pide al menos ${MIN_VARIANTS} variantes`);
+  if (variants && (!Array.isArray(raw.agents) || raw.agents.length < MIN_VARIANTS)) throw new Error("Pide al menos 1 variante");
   if (!Array.isArray(raw.agents) || raw.agents.length < 1) throw new Error("Lanza al menos 1 agente");
   if (raw.agents.length > MAX_GROUP_AGENTS) throw new Error(`Como mucho ${MAX_GROUP_AGENTS} agentes por lanzamiento`);
   const variant = variants ? parseLaunchVariant(raw.variant) : undefined;
+  const orchestrate = m === "split" && raw.orchestrate === true;
   const agents = raw.agents.map((a, i): LaunchAgent => {
     if (!isRecord(a)) throw new Error(`agente ${i + 1} no válido`);
     if (typeof a.provider !== "string" || !PROVIDERS.includes(a.provider as AgentProvider)) {
@@ -252,13 +266,13 @@ export function parseLaunchSpec(raw: unknown): LaunchSpec {
     }
     const agent: LaunchAgent = { provider: a.provider as AgentProvider };
     if (a.settings !== undefined) agent.settings = a.settings;
-    if (m === "split") {
+    if (m === "split" && !orchestrate) {
       const part = cleanPart(a.part);
       if (!part) throw new Error(`Escribe la parte de cada agente (falta la del agente ${i + 1})`);
       agent.part = part;
     }
     if (variant) {
-      const direction = cleanPart(a.direction);
+      const direction = variant.auto ? "" : cleanPart(a.direction);
       if (direction) agent.direction = direction;
       if (a.style !== undefined && a.style !== null && a.style !== "") {
         if (typeof a.style !== "string" || !STYLE_IDS.includes(a.style)) throw new Error(unknownStyleMessage(String(a.style)));
@@ -274,6 +288,7 @@ export function parseLaunchSpec(raw: unknown): LaunchSpec {
   const spec: LaunchSpec = { mode: m, task, agents };
   if (!variant) spec.target = parseTarget(raw.target, m);
   if (variant) spec.variant = variant;
+  if (orchestrate) spec.orchestrate = true;
   if (raw.review !== undefined && raw.review !== null) {
     const n = Number(raw.review);
     spec.review = Number.isFinite(n) ? Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(n))) : 0;
@@ -359,6 +374,7 @@ export function parseJudgeLink(raw: unknown): JudgeLink | undefined {
   if (typeof groupId !== "string" || !GROUP_ID.test(groupId)) return undefined;
   if (origin !== "editor" && origin !== "mcp") return undefined;
   const link: JudgeLink = { groupId, origin };
+  if (raw.lead === true) link.lead = true;
   if (origin === "mcp") {
     const by = cleanBy(raw.by);
     if (by) link.by = by;

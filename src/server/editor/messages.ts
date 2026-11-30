@@ -963,7 +963,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
           throw err;
         }
         // Solo a quien lo pidió: abre el primer agente del grupo.
-        ws.send(JSON.stringify({ type: "agent:launched", ref, groupId: result.groupId, threadIds: result.agents.map((a) => a.threadId) }));
+        // Con orquestador (spec 065) el primero es su hilo: los agentes llegan después.
+        const threadIds = [...(result.leadThreadId ? [result.leadThreadId] : []), ...result.agents.map((a) => a.threadId)];
+        ws.send(JSON.stringify({ type: "agent:launched", ref, groupId: result.groupId, threadIds }));
         return;
       }
       case "agent:stopGroup":

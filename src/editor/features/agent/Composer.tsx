@@ -7,11 +7,11 @@ import { ACCEPT, addCapture, addFiles, filesOf, isUploading, setDraft, useTray }
 import { stopAgent } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { planAllowed, togglePlan } from "./modes.ts";
-import { ComposerOptions, ModelPicker, MultiEntry, MultiPill, PermissionsPicker } from "./AgentSettings.tsx";
+import { ComposerOptions, ModelPicker, PermissionsPicker } from "./AgentSettings.tsx";
+import { ExecutionPopover } from "./ExecutionPopover.tsx";
 import { AttachButton, AttachmentTray, DropZone } from "./ChatAttachments.tsx";
 import { ComposerPlusMenu, MULTI_NEEDS_NEW } from "./ComposerPlusMenu.tsx";
 import { RolePicker } from "./ModePicker.tsx";
-import { MultiLaunch } from "./MultiLaunch.tsx";
 import { launchLabel, taskPlaceholder, type LaunchDraft } from "./launchModel.ts";
 import { useGroupLaunch } from "./useGroupLaunch.ts";
 import { CAPTURE_TEXT, type Prefs } from "./prefs.ts";
@@ -141,21 +141,6 @@ export const Composer = memo(function Composer({
           />
         </div>}
         {slash.open && <SlashMenu id={slash.listId} view={slash.view} connected={connected} active={slash.active} onActiveChange={slash.setActive} onPick={slash.pick} />}
-        {multi && (
-          <MultiLaunch
-            draft={multi}
-            onDraft={group.update}
-            catalog={group.catalog}
-            targets={group.targets}
-            threads={group.threads}
-            settings={prefs.settings}
-            role={prefs.role}
-            showErrors={group.showErrors}
-            onExit={() => group.exit()}
-            onSubmit={send.launch}
-            source={group.source}
-          />
-        )}
         {thread && !multi && (
           <QueueList
             thread={thread}
@@ -312,27 +297,35 @@ export const Composer = memo(function Composer({
           <span className="contents @max-[500px]:hidden">
             <AttachButton />
           </span>
+          {/* «Ejecución» ocupa siempre el mismo sitio: el popover no se cierra al pasar de un agente a varios. */}
+          {!multi && <RolePicker prefs={prefs} setPrefs={setPrefs} />}
+          <ExecutionPopover
+            draft={multi ?? group.idle}
+            onDraft={group.update}
+            catalog={group.catalog}
+            targets={group.targets}
+            threads={group.threads}
+            settings={prefs.settings}
+            source={group.source}
+            exploreProblem={group.exploreProblem}
+            showErrors={group.showErrors}
+            onSubmit={send.launch}
+            onFresh={thread ? enterMulti : undefined}
+          />
           {multi ? (
-            <>
-              {/* Modo grupo: sin Rol (siempre Diseñador), Modelo (va por fila) ni Plan (no aplica). */}
-              <MultiPill count={multi.rows.length} mode={multi.mode} onExit={() => group.exit()} />
-              <PermissionsPicker settings={settings} critic={false} onChange={setSettings} />
-            </>
+            /* Modo grupo: sin Rol (siempre Diseñador), Modelo (va por fila en «Avanzado») ni Plan (no aplica). */
+            <PermissionsPicker settings={settings} critic={false} onChange={setSettings} />
           ) : (
-            <>
-              <RolePicker prefs={prefs} setPrefs={setPrefs} />
-              <MultiEntry onEnter={enterMulti} />
-              <ComposerOptions
-                settings={settings}
-                critic={prefs.role === "critic"}
-                onChange={setSettings}
-                planAvailable={planAvailable}
-                onPlanToggle={() => {
-                  setPlanNotice("");
-                  switchPlan();
-                }}
-              />
-            </>
+            <ComposerOptions
+              settings={settings}
+              critic={prefs.role === "critic"}
+              onChange={setSettings}
+              planAvailable={planAvailable}
+              onPlanToggle={() => {
+                setPlanNotice("");
+                switchPlan();
+              }}
+            />
           )}
           <span className="sr-only" aria-live="polite">
             {planNotice}

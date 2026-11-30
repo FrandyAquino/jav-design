@@ -845,13 +845,13 @@ test("juez automático: sin ≥ 2 terminadas no arranca; a mano tampoco", async 
   });
 });
 
-test("límites de variantes: 1 o 7 agentes, target, estilo inventado y origen > 2000 nodos → nada creado", async () => {
+test("límites de variantes: 0 o 7 agentes, target, estilo inventado y origen > 2000 nodos → nada creado", async () => {
   await setup(async (ctx) => {
     await seedHero(ctx, 700);
     const rev = ctx.store.activity.length;
     const before = await docText(ctx.store);
     const m = "claude-sonnet-5-5";
-    await assert.rejects(spawn(ctx, variantParams([m])), /al menos 2 variantes/);
+    await assert.rejects(spawn(ctx, variantParams([])), /al menos 1 (agente|variante)/);
     await assert.rejects(spawn(ctx, variantParams([m, m, m, m, m, m, m])), /Como mucho 6 agentes/);
     await assert.rejects(spawn(ctx, variantParams([m, m], { target: { kind: "screens", preset: "desktop" } })), /no indiques destino/);
     await assert.rejects(spawn(ctx, { ...variantParams([]), axis: "style", agents: [{ model: m, style: "../../etc/passwd" }, { model: m }] }), /estilo/i);

@@ -210,7 +210,7 @@ test("spawnAgents variantes: target, estilo en eje layout, 1 agente o sin origen
   await assert.rejects(rpc.spawnAgents!({ ...variants, target: { kind: "screens", preset: "desktop" } }), /no indiques destino/);
   await assert.rejects(rpc.spawnAgents!({ ...variants, agents: [{ style: "editorial" }, {}] }), /solo sirve en variantes de estilo/);
   await assert.rejects(rpc.spawnAgents!({ ...variants, axis: "style", agents: [{ style: "nope" }, {}] }), /estilo/i);
-  await assert.rejects(rpc.spawnAgents!({ ...variants, agents: [{}] }), /al menos 2 variantes/);
+  await assert.rejects(rpc.spawnAgents!({ ...variants, agents: [] }), /al menos 1 (agente|variante)/);
   await assert.rejects(rpc.spawnAgents!({ ...variants, sourceId: "../x" }), /Selecciona un frame/);
   await assert.rejects(rpc.spawnAgents!({ ...variants, agents: Array.from({ length: 7 }, () => ({})) }), /Como mucho 6/);
   assert.equal(calls.launch.length, 0);

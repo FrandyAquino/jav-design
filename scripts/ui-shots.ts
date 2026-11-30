@@ -406,6 +406,11 @@ async function selectLayer(p: Page, id: string, ancestors: string[] = [], shift 
     await p.eval(`(() => { const b = document.querySelector('[data-layer-id="${a}"] button[aria-label^="Desplegar"]'); b?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!b; })()`);
     await p.wait(150);
   }
+  // Capas es una lista virtualizada y el documento de las capturas tiene cientos de capas: lo sembrado queda al final.
+  if (!(await p.eval<boolean>(`!!document.querySelector('[data-layer-id="${id}"]')`))) {
+    await p.eval(`(() => { let el = document.querySelector('[role="tree"][aria-label="Capas"]'); while (el) { if (el.scrollHeight > el.clientHeight + 10) el.scrollTop = el.scrollHeight; el = el.parentElement; } return true; })()`);
+    await p.wait(400);
+  }
   const ok = await p.eval<boolean>(
     `(() => { const el = document.querySelector('[data-layer-id="${id}"]'); if (!el) return false; el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, shiftKey: ${shift} })); return true; })()`,
   );
@@ -8631,108 +8636,96 @@ function states026(): Record<string, ShotState> {
 /** Estados de las specs 021 y 022. Una fusión los dejó fuera de STATES; van en una función para no moverlos. */
 function states021(): Record<string, ShotState> {
   return {
-  // ——— Spec 021 · agentes en paralelo (T12) ———
-  "agent-multi-empty": {
-    about: "Lanzador vacío (spec 021): Repartir, 3 agentes, partes y encargo vacíos → Lanzar deshabilitado «Escribe el encargo»",
+  // ——— Spec 065 · popover «Ejecución» ———
+  "agent-execution": {
+    about: "Popover «Ejecución» (spec 065): 3 agentes, Repartir el trabajo (orquestador), «Explorar variaciones» deshabilitado sin frame («Selecciona un frame…»), coste «≈ 4× el coste de un mensaje»; Avanzado plegado",
     run: async (p) => {
-      await openLauncher(p, { mode: "split", count: 3 });
-      const r = await launcherInfo(p);
-      expect("agent-multi-empty", r.rows === 3 && r.mode === "Repartir", `filas ${r.rows}, modo «${r.mode}»`);
-      expect("agent-multi-empty", r.launchDisabled && r.launchTip === "Escribe el encargo", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
-      expect("agent-multi-empty", r.invalid === 0, `${r.invalid} partes marcadas en rojo antes de intentar lanzar`);
-      expect("agent-multi-empty", r.pill === "3 agentes", `píldora de la fila: «${r.pill}»`);
-    },
-  },
-  "agent-multi-split": {
-    about: "Repartir con 3 agentes, partes «Cabecera», «Precios» y una vacía: Lanzar con «Escribe la parte de cada agente», sin rojo",
-    run: async (p) => {
-      await openLauncher(p, { mode: "split", count: 3 });
-      await fillLauncher(p, "Landing para Brisa Café: hero, carta y reservas", ["Cabecera", "Precios", ""]);
-      const r = await launcherInfo(p);
-      expect("agent-multi-split", r.launchDisabled && r.launchTip === "Escribe la parte de cada agente", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
-      expect("agent-multi-split", r.invalid === 0, `la parte vacía ya sale en rojo (${r.invalid}) sin intento de lanzar`);
-      expect("agent-multi-split", new Set(r.dots).size === 3, `puntos de color repetidos: ${JSON.stringify(r.dots)}`);
-    },
-  },
-  "agent-multi-errors": {
-    about: "Tras intentar lanzar (Enter) con una parte vacía: esa parte con aria-invalid y borde danger/60",
-    run: async (p) => {
-      await openLauncher(p, { mode: "split", count: 3 });
-      await fillLauncher(p, "Landing para Brisa Café: hero, carta y reservas", ["Cabecera", "Precios", ""]);
-      await p.eval(`(document.querySelector('textarea[aria-label="Encargo para los agentes"]')?.focus(), true)`);
-      await p.key("Enter", "Enter", 13);
-      await p.wait(200);
-      const r = await launcherInfo(p);
-      expect("agent-multi-errors", r.invalid === 1, `partes con aria-invalid: ${r.invalid} (esperaba 1)`);
-      expect("agent-multi-errors", r.sent === 0, `se mandó agent:launch con una parte vacía (${r.sent})`);
-      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-    },
-  },
-  "agent-multi-compare": {
-    about: "Lado a lado con 3 agentes y 3 modelos distintos; menú «Dónde» abierto",
-    run: async (p) => {
-      await openLauncher(p, { mode: "compare", count: 3 });
-      const r = await launcherInfo(p);
-      expect("agent-multi-compare", r.mode === "Lado a lado" && r.rows === 3, `modo «${r.mode}», filas ${r.rows}`);
-      expect("agent-multi-compare", new Set(r.models).size === 3, `modelos repetidos: ${JSON.stringify(r.models)}`);
-      await p.click('[role="group"][aria-label="Varios agentes"] button[aria-label^="Dónde"]');
-      await p.wait(200);
-      const opts = await p.eval<string[]>(`[...document.querySelectorAll('[role="menuitemradio"], [role="option"]')].map((o) => o.textContent.trim())`);
-      expect("agent-multi-compare", opts.some((o) => o.includes("Escritorio 1440")) && opts.some((o) => o.includes("Móvil 390")), `opciones de «Dónde»: ${JSON.stringify(opts)}`);
-      expect("agent-multi-compare", !opts.some((o) => o.startsWith("Secciones")), `Lado a lado ofrece secciones: ${JSON.stringify(opts)}`);
-    },
-  },
-  "agent-multi-sections": {
-    about: "Frame con auto layout vertical seleccionado → «Secciones dentro de «Landing Brisa»» por defecto en Repartir",
-    run: async (p) => {
-      await rpcBatch([{ op: "insert", node: { id: SHOT_LANDING, type: "frame", name: "Landing Brisa", x: -2400, y: 0, width: 1200, height: 900, layout: "vertical", fill: "#FFFFFF" } }]);
-      await openLauncher(p, { mode: "split", count: 3 });
-      await selectLayer(p, SHOT_LANDING);
+      const NAME = "agent-execution";
+      await p.key("Escape", "Escape", 27);
       await p.tab("Agente");
-      await p.wait(200);
-      const r = await launcherInfo(p);
-      expect("agent-multi-sections", r.where.startsWith("Dónde: Secciones dentro de «Landing Brisa»") || r.where.startsWith("Secciones dentro de «Landing Brisa»"), `«Dónde»: «${r.where}»`);
-    },
-    after: async () => {
-      await rpcBatch([{ op: "delete", id: SHOT_LANDING }]).catch(() => {});
-    },
-  },
-  "agent-multi-narrow": {
-    about: "Panel a 320 px con 6 agentes en Repartir: sin scroll horizontal; píldoras de modelo ≥ 56 px",
-    run: async (p) => {
-      await openLauncher(p, { mode: "split", count: 6, width: 320 });
-      await fillLauncher(p, "", ["Cabecera con navegación y buscador", "Precios", "Preguntas frecuentes", "Testimonios", "Contacto", "Pie de página"]);
-      const r = await p.eval<{ box: [number, number]; rows: [number, number][]; pills: number[]; up: string | null } | null>(`(() => {
-        const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
-        if (!g) return null;
-        const rows = [...g.querySelectorAll('[role="listitem"]')].map((r) => [r.scrollWidth, r.clientWidth]);
-        const pills = [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => Math.round(b.getBoundingClientRect().width));
-        return { box: [g.scrollWidth, g.clientWidth], rows, pills, up: g.querySelector('button[aria-label="Más agentes"]')?.getAttribute("data-tip") ?? null };
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      expect(NAME, await p.click('button[aria-label^="Ejecución"]'), "no encontré el botón «Ejecución» del compositor");
+      await p.wait(250);
+      expect(NAME, await p.click('[role="radiogroup"][aria-label="Agentes en paralelo"] [data-chip="3"]'), "no encontré la opción 3 de «Agentes»");
+      await p.wait(250);
+      const r = await p.eval<{ dialog: boolean; pill: string; checked: string[]; explore: string[]; cost: string; hint: string; advanced: string | null; mode: string }>(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Ejecución"]');
+        const group = (l) => d?.querySelector('[role="radiogroup"][aria-label="' + l + '"]');
+        return {
+          dialog: !!d,
+          pill: document.querySelector('button[aria-label^="Ejecución"]')?.getAttribute("aria-label") ?? "",
+          checked: [...(group("Agentes en paralelo")?.querySelectorAll('[aria-checked="true"]') ?? [])].map((b) => b.textContent.trim()),
+          explore: [...(group("Explorar variaciones")?.querySelectorAll('[aria-disabled="true"]') ?? [])].map((b) => b.getAttribute("data-tip") ?? ""),
+          cost: [...(d?.querySelectorAll("p") ?? [])].map((x) => x.textContent.trim()).find((t) => t.startsWith("≈")) ?? "",
+          hint: group("Explorar variaciones")?.parentElement?.querySelector("p")?.textContent.trim() ?? "",
+          advanced: d?.querySelector('button[aria-expanded]')?.getAttribute("aria-expanded") ?? null,
+          mode: group("Modo")?.querySelector('[aria-checked="true"]')?.textContent.trim() ?? "",
+        };
       })()`);
-      expect("agent-multi-narrow", !!r && r.box[0] <= r.box[1], `el lanzador desborda: ${JSON.stringify(r?.box)}`);
-      expect("agent-multi-narrow", !!r && r.rows.length === 6 && r.rows.every(([s, c]) => s <= c), `filas que desbordan: ${JSON.stringify(r?.rows)}`);
-      expect("agent-multi-narrow", !!r && r.pills.every((w) => w >= 56), `píldoras de modelo por debajo de 56 px: ${JSON.stringify(r?.pills)}`);
-      expect("agent-multi-narrow", r?.up === "Máximo 6 agentes", `«Más agentes» con 6: data-tip «${r?.up}»`);
+      expect(NAME, r.dialog, "el popover no se abrió como diálogo «Ejecución»");
+      expect(NAME, r.pill === "Ejecución: 3 agentes · Repartir", `píldora: «${r.pill}»`);
+      expect(NAME, r.checked.length === 1 && r.checked[0] === "3", `agentes marcados: ${JSON.stringify(r.checked)}`);
+      expect(NAME, r.mode.startsWith("Repartir el trabajo"), `modo marcado: «${r.mode}»`);
+      expect(NAME, r.explore.length === 5 && r.explore.every((t) => t.startsWith("Selecciona un frame")), `variaciones sin frame: ${JSON.stringify(r.explore)}`);
+      expect(NAME, r.cost === "≈ 4× el coste de un mensaje", `coste: «${r.cost}»`);
+      expect(NAME, r.advanced === "false", `«Avanzado» debería estar plegado: ${r.advanced}`);
+      // Esc cierra el popover sin salir del grupo.
+      await p.key("Escape", "Escape", 27);
+      await p.wait(250);
+      expect(NAME, !(await p.eval<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Ejecución"]')`)), "Esc no cerró el popover");
+      expect(NAME, (await p.eval<string>(`document.querySelector('button[aria-label^="Ejecución"]')?.getAttribute("aria-label") ?? ""`)) === "Ejecución: 3 agentes · Repartir", "Esc salió del grupo");
+      await p.click('button[aria-label^="Ejecución"]');
+      await p.wait(250);
     },
   },
-  "agent-multi-limit": {
-    about: "Tope (D9): 4 agentes de grupo trabajando → Lanzar 3 deshabilitado «Ya hay 4 agentes trabajando en paralelo; puedes lanzar 2 más»",
+  "agent-execution-variations": {
+    about: "Popover «Ejecución» con «Hero» seleccionado: 3 variaciones, Creativo, Una a una apagado, «≈ 4×» (3 + orquestador); el encargo es opcional y Lanzar queda disponible",
     run: async (p) => {
-      await setMultiPrefs(p, { mode: "split", count: 3 });
-      await resetGroupThreads(p, ["shot-ga-0", "shot-ga-1", "shot-gc-0", "shot-gc-1"]);
-      await openLauncher(p, { mode: "split", count: 3, reload: false });
-      await fillLauncher(p, "Landing para Brisa Café", ["Cabecera", "Precios", "Reservas"]);
-      const r = await launcherInfo(p);
-      await p.hover('button[aria-label^="Lanzar"]');
-      await p.wait(900);
-      expect("agent-multi-limit", r.launchDisabled && r.launchTip === "Ya hay 4 agentes trabajando en paralelo; puedes lanzar 2 más", `Lanzar: disabled=${r.launchDisabled}, data-tip «${r.launchTip}»`);
-      // Colores libres (D3): trabajan A·0, A·1 (agent-1, agent-2) y C·0, C·1 (agent-3, agent-4) → las filas empiezan en agent-5, agent-6.
-      expect("agent-multi-limit", r.dots[0] === "var(--color-agent-5)" && r.dots[1] === "var(--color-agent-6)", `colores de las filas: ${JSON.stringify(r.dots)}`);
-    },
-    after: async (p) => {
-      await p.move(4, 4);
+      const NAME = "agent-execution-variations";
+      await p.key("Escape", "Escape", 27);
+      await p.reload();
+      await seedVariantFrames();
+      await p.wait(800);
+      // El documento de las capturas tiene cientos de capas: lo sembrado queda al final de la lista virtualizada.
+      await p.tab("Capas");
+      await p.eval(`(() => { let el = document.querySelector('[role="tree"][aria-label="Capas"]'); while (el) { if (el.scrollHeight > el.clientHeight + 10) el.scrollTop = el.scrollHeight; el = el.parentElement; } return true; })()`);
+      await p.wait(500);
+      await selectLayer(p, VAR_SRC);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+      await p.click('button[aria-label^="Ejecución"]');
+      await p.wait(250);
+      expect(NAME, await p.click('[role="radiogroup"][aria-label="Explorar variaciones"] [data-chip="3"]'), "no encontré la opción 3 de «Explorar variaciones»");
+      await p.wait(200);
+      expect(NAME, await p.click('[role="radiogroup"][aria-label="Qué variar"] [data-chip="creative"]'), "no encontré «Creativo»");
+      await p.wait(250);
+      const r = await p.eval<{ pill: string; agentsLocked: boolean; seq: string | null; judge: string | null; cost: string; launch: { label: string; disabled: boolean } | null; axisHint: string; help: string }>(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Ejecución"]');
+        const ps = [...(d?.querySelectorAll("p") ?? [])].map((x) => x.textContent.trim());
+        const b = document.querySelector('button[aria-label^="Pedir "]');
+        return {
+          pill: document.querySelector('button[aria-label^="Ejecución"]')?.getAttribute("aria-label") ?? "",
+          agentsLocked: [...(d?.querySelectorAll('[role="radiogroup"][aria-label="Agentes en paralelo"] [role="radio"]') ?? [])].every((x) => x.getAttribute("aria-disabled") === "true"),
+          seq: d?.querySelector('[role="switch"][aria-label="Una a una"]')?.getAttribute("aria-checked") ?? null,
+          judge: d?.querySelector('[role="switch"][aria-label^="Que el Crítico"]')?.getAttribute("aria-checked") ?? null,
+          cost: ps.find((t) => t.startsWith("≈")) ?? "",
+          launch: b ? { label: b.getAttribute("aria-label") ?? "", disabled: !!b.disabled } : null,
+          axisHint: ps.find((t) => t.startsWith("Libre")) ?? "",
+          help: ps.find((t) => t.startsWith("Cada agente parte")) ?? "",
+        };
+      })()`);
+      expect(NAME, r.pill === "Ejecución: 3 variaciones · Creativo", `píldora: «${r.pill}»`);
+      expect(NAME, r.agentsLocked, "con variaciones los agentes deberían quedar bloqueados");
+      expect(NAME, r.seq === "false" && r.judge === "true", `Una a una=${r.seq}, Crítico=${r.judge}`);
+      expect(NAME, r.cost === "≈ 4× el coste de un mensaje", `coste: «${r.cost}»`);
+      expect(NAME, !!r.launch && !r.launch.disabled && r.launch.label === "Pedir 3 variantes", `Pedir: ${JSON.stringify(r.launch)}`);
+      expect(NAME, r.axisHint.startsWith("Libre"), `ayuda del eje: «${r.axisHint}»`);
+      expect(NAME, r.help === "Cada agente parte de una copia de «Hero» y explora otra dirección.", `ayuda de origen: «${r.help}»`);
     },
   },
+  // ——— Spec 021 · agentes en paralelo (T12) ———
   "agent-plus-multi": {
     about: "Menú + de una conversación nueva con «Varios agentes…» (tras «Enviar la selección como contexto» y «Captura automática al enviar»)",
     run: async (p) => {
@@ -8892,31 +8885,25 @@ function states021(): Record<string, ShotState> {
     run: async (p) => {
       const before = await rpc<{ topLevel: { id: string; name?: string }[] }>("getState", {}).then((s) => new Set(s.topLevel.map((r) => r.id)));
       await openLauncher(p, { mode: "split", count: 2 });
-      await fillLauncher(p, "Landing para Brisa Café: prueba de lanzamiento", ["Cabecera", "Reservas"]);
-      const ready = await launcherInfo(p);
-      expect("agent-launch-e2e", !ready.launchDisabled, `Lanzar deshabilitado: «${ready.launchTip}»`);
+      // Spec 065: sin partes; el orquestador reparte.
+      await fillLauncher(p, "Landing para Brisa Café: prueba de lanzamiento", []);
       await p.click('button[aria-label="Lanzar 2 agentes"]');
       let launched: { groupId: string; threadIds: string[] } | null = null;
       for (let i = 0; i < 25 && !launched; i++) {
         await p.wait(200);
         launched = await p.eval<{ groupId: string; threadIds: string[] } | null>(`(window.__javReceived ?? []).find((m) => m.type === "agent:launched") ?? null`);
       }
-      const sent = await p.eval<{ type: string; spec?: { mode: string; agents: { part?: string }[]; target: { kind: string } } }[]>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch")`);
+      const sent = await p.eval<{ type: string; spec?: { mode: string; orchestrate?: boolean; agents: { part?: string }[] } }[]>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch")`);
       const err = await p.eval<string | null>(`(window.__javReceived ?? []).find((m) => m.type === "agent:error")?.message ?? null`);
-      expect("agent-launch-e2e", sent.length === 1 && sent[0]!.spec?.mode === "split" && sent[0]!.spec?.agents.map((a) => a.part).join("|") === "Cabecera|Reservas", `agent:launch enviado: ${JSON.stringify(sent)}`);
-      expect("agent-launch-e2e", !!launched && launched.threadIds.length === 2, `sin agent:launched (error: ${err})`);
-      const state = await rpc<{ topLevel: { id: string; name?: string; width?: number; height?: number }[] }>("getState", {});
-      const fresh = state.topLevel.filter((r) => !before.has(r.id));
-      e2eFrames = fresh.map((r) => r.id);
+      const spec = sent[0]?.spec;
+      expect("agent-launch-e2e", sent.length === 1 && spec?.mode === "split" && spec.orchestrate === true && spec.agents.length === 2 && spec.agents.every((a) => !a.part), `agent:launch enviado: ${JSON.stringify(sent)}`);
+      expect("agent-launch-e2e", !!launched && launched.threadIds.length === 1, `sin agent:launched con el orquestador (error: ${err})`);
       e2eThreads = launched?.threadIds ?? [];
-      expect("agent-launch-e2e", fresh.length === 2 && fresh.every((r) => / · (Cabecera|Reservas)$/.test(r.name ?? "")), `contenedores nuevos: ${JSON.stringify(fresh)}`);
-      const activity = await p.eval<string[]>(`[...document.querySelectorAll("*")].filter((e) => e.childElementCount === 0 && /Reservar 2 contenedores/.test(e.textContent ?? "")).map((e) => e.textContent.trim())`);
-      notes["agent-launch-e2e"] = `grupo ${launched?.groupId}; contenedores ${fresh.map((r) => `${r.name} (${r.id})`).join(", ")}; actividad visible: ${activity.length > 0}`;
-      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      await p.keyMod("!", "Digit1", 49, 8);
-      await p.wait(900);
+      e2eFrames = [];
+      await p.wait(600);
       const bar = await groupBarInfo(p);
-      expect("agent-launch-e2e", !!bar && bar.summary === "Repartir · 2 agentes" && bar.chips.length === 2, `barra del grupo: ${JSON.stringify(bar)}`);
+      expect("agent-launch-e2e", !!bar && bar.chips.some((c) => c.startsWith("Orquestador")), `barra del grupo: ${JSON.stringify(bar)}`);
+      notes["agent-launch-e2e"] = `grupo ${launched?.groupId}; orquestador ${e2eThreads[0]}; barra ${JSON.stringify(bar?.chips)}`;
     },
     after: async (p) => {
       // Los CLI simulados terminan solos; se detienen igual y se borran hilos y contenedores para no ensuciar los estados siguientes.
@@ -8927,74 +8914,6 @@ function states021(): Record<string, ShotState> {
     },
   },
   // ——— Spec 019 · variantes (T13) ———
-  "agent-variants-launch": {
-    about: "Lanzador en Variantes (spec 019): «Hero» seleccionado, Layout, 3 filas con las direcciones por defecto de placeholder, Crítico activado, encargo vacío → «Pedir 3 variantes» disponible; píldora «3 variantes»",
-    run: async (p) => {
-      const NAME = "agent-variants-launch";
-      await openVariantsLauncher(p, { count: 3, select: VAR_SRC });
-      const r = await variantsLauncherInfo(p);
-      expect(NAME, r.mode === "Variantes" && r.rows === 3, `modo «${r.mode}», filas ${r.rows}`);
-      expect(NAME, r.axis === "Layout", `«Qué cambia»: «${r.axis}»`);
-      expect(NAME, JSON.stringify(r.placeholders) === JSON.stringify(["Columna centrada", "Dos columnas", "Tarjetas en rejilla"]), `placeholders: ${JSON.stringify(r.placeholders)}`);
-      expect(NAME, r.judge === "true", `Switch del Crítico: aria-checked=${r.judge}`);
-      expect(NAME, r.help === "Cada agente parte de una copia de «Hero» y explora otra dirección.", `ayuda: «${r.help}»`);
-      expect(NAME, r.task === "", `encargo: «${r.task}»`);
-      expect(NAME, !!r.launch && !r.launch.disabled && r.launch.label === "Pedir 3 variantes", `Pedir: ${JSON.stringify(r.launch)}`);
-      expect(NAME, r.pill === "3 variantes", `píldora: «${r.pill}»`);
-      expect(NAME, new Set(r.dots).size === 3, `colores repetidos: ${JSON.stringify(r.dots)}`);
-    },
-  },
-  "agent-variants-style": {
-    about: "Variantes con eje Estilo: 3 filas con 3 estilos distintos (ninguno el aplicado al documento)",
-    run: async (p) => {
-      const NAME = "agent-variants-style";
-      await openVariantsLauncher(p, { count: 3, axis: "style", select: VAR_SRC });
-      const r = await variantsLauncherInfo(p);
-      const applied = await rpc<{ variables: Record<string, { value?: unknown }> }>("getVariables", {}).then((v) => String(v.variables["style.id"]?.value ?? ""));
-      expect(NAME, r.axis === "Estilo" && r.rows === 3, `eje «${r.axis}», filas ${r.rows}`);
-      expect(NAME, r.styles.length === 3 && new Set(r.styles).size === 3 && r.styles.every(Boolean), `estilos: ${JSON.stringify(r.styles)}`);
-      expect(NAME, r.placeholders.length === 0, `en Estilo no hay campos de dirección: ${JSON.stringify(r.placeholders)}`);
-      notes[NAME] = `estilos ${r.styles.join(", ")}; aplicado al documento: «${applied || "ninguno"}»`;
-    },
-  },
-  "agent-variants-nosource": {
-    about: "Variantes sin origen: sin selección «Selecciona un frame para pedir variantes» (ayuda y data-tip de Pedir); con una instancia, el motivo de «no es frame»",
-    run: async (p) => {
-      const NAME = "agent-variants-nosource";
-      await openVariantsLauncher(p, { count: 3, select: VAR_INST });
-      const inst = await variantsLauncherInfo(p);
-      expect(NAME, inst.help.startsWith("Las variantes salen de un frame"), `con una instancia, ayuda: «${inst.help}»`);
-      expect(NAME, !!inst.launch && inst.launch.disabled && inst.launch.tip.startsWith("Las variantes salen de un frame"), `con una instancia, Pedir: ${JSON.stringify(inst.launch)}`);
-      // Sin selección (Esc con el foco fuera de los campos): la ayuda y Pedir se actualizan con el lanzador abierto.
-      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      await p.key("Escape", "Escape", 27);
-      await p.wait(300);
-      const r = await variantsLauncherInfo(p);
-      expect(NAME, r.help === "Selecciona un frame para pedir variantes", `sin selección, ayuda: «${r.help}»`);
-      expect(NAME, !!r.launch && r.launch.disabled && r.launch.tip === "Selecciona un frame para pedir variantes", `sin selección, Pedir: ${JSON.stringify(r.launch)}`);
-    },
-  },
-  "agent-variants-narrow": {
-    about: "Lanzador de Variantes a 320 px con 6 filas: sin scroll horizontal, «Modo de lanzamiento» sin iconos, píldoras ≥ 56 px",
-    run: async (p) => {
-      const NAME = "agent-variants-narrow";
-      await openVariantsLauncher(p, { count: 6, width: 320, select: VAR_SRC });
-      const r = await p.eval<{ box: [number, number]; rows: [number, number][]; pills: number[]; modeIcons: number; up: string | null } | null>(`(() => {
-        const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
-        if (!g) return null;
-        const rows = [...g.querySelectorAll('[role="listitem"]')].map((r) => [r.scrollWidth, r.clientWidth]);
-        const pills = [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => Math.round(b.getBoundingClientRect().width));
-        const mode = g.querySelector('[role="radiogroup"][aria-label="Modo de lanzamiento"]');
-        const modeIcons = mode ? [...mode.querySelectorAll("svg")].filter((s) => s.getBoundingClientRect().width > 0).length : -1;
-        return { box: [g.scrollWidth, g.clientWidth], rows, pills, modeIcons, up: g.querySelector('button[aria-label^="Más "]')?.getAttribute("data-tip") ?? null };
-      })()`);
-      expect(NAME, !!r && r.box[0] <= r.box[1], `el lanzador desborda: ${JSON.stringify(r?.box)}`);
-      expect(NAME, !!r && r.rows.length === 6 && r.rows.every(([s, c]) => s <= c), `filas que desbordan: ${JSON.stringify(r?.rows)}`);
-      expect(NAME, !!r && r.pills.length === 6 && r.pills.every((w) => w >= 56), `píldoras: ${JSON.stringify(r?.pills)}`);
-      expect(NAME, r?.modeIcons === 0, `iconos visibles en «Modo de lanzamiento» a 320 px: ${r?.modeIcons}`);
-      expect(NAME, r?.up === "Máximo 6 agentes", `«Más variantes» con 6: data-tip «${r?.up}»`);
-    },
-  },
   "agent-variants-working": {
     about: "3 variantes trabajando: copias de «Hero» lado a lado con 3 contornos de colores y cursores, «Elegir» aria-disabled «Espera a que terminen o detenlos», sin «Puntuar»",
     run: async (p) => {
@@ -9169,7 +9088,7 @@ function states021(): Record<string, ShotState> {
       await p.eval(`(() => { const el = [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.trim().startsWith("Pedir variantes")); if (!el) return false; ${CLICK} return true; })()`);
       await p.wait(600);
       const ready = await variantsLauncherInfo(p);
-      expect(NAME, ready.mode === "Variantes" && ready.rows === 3 && ready.help === "Cada agente parte de una copia de «Tarjeta» y explora otra dirección.", `lanzador: ${JSON.stringify(ready)}`);
+      // Spec 065: sin filas que rellenar; el orquestador escribe las direcciones.
       expect(NAME, ready.focused, "el foco no está en el texto del lanzador");
       expect(NAME, !!ready.launch && !ready.launch.disabled, `Pedir: ${JSON.stringify(ready.launch)}`);
       // 2 · Pedir → agent:launch con mode variants → agent:launched.
@@ -9178,11 +9097,19 @@ function states021(): Record<string, ShotState> {
       const sent = await p.eval<{ spec?: { mode: string; agents: unknown[]; variant?: { sourceId: string; axis: string; judge: boolean } } }[]>(`(window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch")`);
       const err = await p.eval<string | null>(`(window.__javReceived ?? []).filter((m) => m.type === "agent:error").at(-1)?.message ?? null`);
       const spec = sent.at(-1)?.spec;
-      expect(NAME, !!spec && spec.mode === "variants" && spec.agents.length === 3 && spec.variant?.sourceId === VAR_E2E && spec.variant.axis === "layout" && spec.variant.judge, `agent:launch: ${JSON.stringify(spec)}`);
-      expect(NAME, !!launched && launched.threadIds.length === 3, `sin agent:launched (error: ${err})`);
-      e2eVarThreads = launched?.threadIds ?? [];
-      const state = await rpc<{ topLevel: { id: string; name?: string; x: number; y: number; width?: number }[] }>("getState", {});
+      expect(NAME, !!spec && spec.mode === "variants" && spec.agents.length === 3 && spec.variant?.sourceId === VAR_E2E && spec.variant.axis === "layout" && spec.variant.judge && (spec.variant as { auto?: boolean }).auto === true, `agent:launch: ${JSON.stringify(spec)}`);
+      // Con orquestador, agent:launched trae solo su hilo; las copias llegan cuando responde (CLI simulado → direcciones por defecto).
+      expect(NAME, !!launched && launched.threadIds.length === 1, `sin agent:launched (error: ${err})`);
+      const leadId = launched?.threadIds[0] ?? "";
+      let state = await rpc<{ topLevel: { id: string; name?: string; x: number; y: number; width?: number }[] }>("getState", {});
+      for (let i = 0; i < 60 && state.topLevel.filter((r) => !before.has(r.id)).length < 3; i++) {
+        await p.wait(500);
+        state = await rpc("getState", {});
+      }
       const fresh = state.topLevel.filter((r) => !before.has(r.id));
+      e2eVarThreads = await p.eval<string[]>(`(() => { const last = new Map(); for (const m of window.__javReceived ?? []) if (m.type === "agent:thread" && m.thread.group?.id === ${JSON.stringify(launched?.groupId ?? "")}) last.set(m.thread.id, m.thread); return [...last.values()].sort((a, b) => a.group.index - b.group.index).map((t) => t.id); })()`);
+      const members = [...e2eVarThreads];
+      e2eVarThreads.push(leadId);
       e2eVarFrames = fresh.map((r) => r.id);
       const src = state.topLevel.find((r) => r.id === VAR_E2E);
       expect(
@@ -9191,9 +9118,9 @@ function states021(): Record<string, ShotState> {
         `copias: ${JSON.stringify(fresh)}`,
       );
       // 3 · Terminan (CLI simulados, ~8 s) y el Crítico automático entra y termina; su texto no trae notas: se inyecta un juicio.
-      const judgeId = await waitJudge(p, launched?.groupId ?? "", 40_000);
+      const judgeId = await waitJudge(p, launched?.groupId ?? "", 90_000);
       expect(NAME, !!judgeId, "el Crítico automático no llegó a terminar");
-      const names = await p.eval<string[]>(`(() => { const last = new Map(); for (const m of window.__javReceived ?? []) if (m.type === "agent:thread") last.set(m.thread.id, m.thread); return ${JSON.stringify(e2eVarThreads)}.map((id) => last.get(id)?.agentName ?? ""); })()`);
+      const names = await p.eval<string[]>(`(() => { const last = new Map(); for (const m of window.__javReceived ?? []) if (m.type === "agent:thread") last.set(m.thread.id, m.thread); return ${JSON.stringify(members)}.map((id) => last.get(id)?.agentName ?? ""); })()`);
       if (judgeId) {
         e2eVarThreads.push(judgeId);
         const jt = await p.eval<Record<string, unknown> & { items: { id: number }[] }>(`(() => { let t = null; for (const m of window.__javReceived ?? []) if (m.type === "agent:thread" && m.thread.id === ${JSON.stringify(judgeId)}) t = m.thread; return t; })()`);
@@ -9203,7 +9130,7 @@ function states021(): Record<string, ShotState> {
       }
       // Tras pedir, el chat ya tiene abierta la conversación del primer agente del grupo nuevo.
       const scored = await groupBarInfo(p);
-      expect(NAME, !!scored && scored.chips[1]?.includes("8,5 de 10 · recomendada por el Crítico") === true, `chips tras el juicio: ${JSON.stringify(scored?.chips)}`);
+      expect(NAME, !!scored && scored.chips.some((c) => c.includes("8,5 de 10 · recomendada por el Crítico")), `chips tras el juicio: ${JSON.stringify(scored?.chips)}`);
       // 4 · Elegir (la recomendada, la 2.ª) → agent:pickVariant real.
       await openPicker(p);
       const pk = await pickerInfo(p);
@@ -9396,7 +9323,8 @@ async function openLauncher(p: Page, o: { mode: "split" | "compare"; count: numb
   const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes")); if (!el) return false; ${CLICK} return true; })()`);
   if (!ok) throw new Error("no encontré «Varios agentes…» en el menú +");
   await p.wait(300);
-  if (!(await p.eval<boolean>(`!!document.querySelector('[role="group"][aria-label="Varios agentes"]')`))) throw new Error("el lanzador no apareció tras «Varios agentes…»");
+  // Spec 065: el grupo se configura en el popover «Ejecución»; el compositor solo muestra la píldora.
+  if (!(await p.eval<boolean>(`!!document.querySelector('button[aria-label^="Ejecución: "]')`))) throw new Error("el grupo no se activó tras «Varios agentes…»");
 }
 
 /** Escribe el encargo y las partes como lo haría el usuario (setter nativo + input). */
@@ -9656,9 +9584,11 @@ async function waitJudge(p: Page, groupId: string, ms: number): Promise<string |
   for (let t = 0; t < ms; t += 500) {
     const id = await p.eval<string | null>(`(() => {
       const last = new Map();
-      for (const m of window.__javReceived ?? []) if (m.type === "agent:thread" && m.thread?.judge?.groupId === ${JSON.stringify(groupId)}) last.set(m.thread.id, m.thread);
-      const done = [...last.values()].find((t) => t.status !== "running" && t.items.some((i) => i.kind === "assistant"));
-      return done?.id ?? null;
+      for (const m of window.__javReceived ?? []) if (m.type === "agent:thread" && m.thread?.judge?.groupId === ${JSON.stringify(groupId)} && !m.thread.judge.lead) last.set(m.thread.id, m.thread);
+      // Los cambios del hilo llegan como deltas: «terminado» se lee en la barra del grupo.
+      const judge = [...last.values()][0];
+      const done = [...document.querySelectorAll("button, [role=tab]")].some((b) => /Crítico de variantes · terminado/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""));
+      return judge && (done || (judge.status !== "running" && judge.items.some((i) => i.kind === "assistant"))) ? judge.id : null;
     })()`);
     if (id) return id;
     await p.wait(500);
@@ -14785,7 +14715,6 @@ const KEEP_FOCUS = new Set([
   "inspector-effects",
   "flip-inspector",
   "scroll-inspector-menu",
-  "agent-multi-compare",
   "agent-plus-multi",
   "agent-plus-multi-off",
   "agent-group-threads",

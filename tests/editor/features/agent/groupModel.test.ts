@@ -6,8 +6,12 @@ import {
   canStopAll,
   groupColorVar,
   groupOf,
+  groupPhase,
   groupSummary,
+  judgeOf,
+  leadOf,
   memberAccessibleName,
+  phaseLabel,
   memberState,
   relativeTime,
   runningGroupColors,
@@ -180,4 +184,54 @@ test("variantes: subtítulos de variante, elegida y juez; runningGroupCount con 
   assert.equal(runningGroupCount(threads), 2);
   // El juez no tiene color: no ocupa hueco de color.
   assert.deepEqual(runningGroupColors(threads), [0]);
+});
+
+// ── Orquestador (spec 065) ────────────────────────────────────────────
+
+const lead = (over: Partial<ChatThread> = {}): ChatThread =>
+  thread("Orq", { id: "lead", title: "Orquestador", judge: { groupId: "gabc", origin: "editor", lead: true }, ...over });
+
+test("orquestador: planificando sin agentes aún, el grupo se ve con «Planificando…»", () => {
+  const threads = { lead: lead({ status: "running" }) };
+  const g = groupOf(threads, "lead")!;
+  assert.equal(g.members.length, 0);
+  assert.equal(g.running, 1);
+  assert.equal(g.lead!.threadId, "lead");
+  assert.equal(groupPhase(g), "planning");
+  assert.equal(groupSummary(g), "Planificando…");
+  assert.equal(canStopAll(g), true);
+  // Un hilo suelto que es Crítico (sin lead) sigue sin grupo.
+  assert.equal(groupOf({ j: thread("J", { id: "j", judge: { groupId: "gabc", origin: "editor" } }) }, "j"), null);
+});
+
+test("orquestador: «N de M» con agentes y «Revisando…» al final; no puntúa como juez", () => {
+  const members = (states: ChatThread["status"][]) =>
+    Object.fromEntries(states.map((status, i) => [`m${i}`, thread(`A${i}`, { id: `m${i}`, status }, { index: i, color: i, size: 3, part: `P${i}` })]));
+  const working = { lead: lead(), ...members(["idle", "running", "running"]) };
+  const g = groupOf(working, "m1")!;
+  assert.equal(groupPhase(g), "working");
+  assert.equal(phaseLabel(g), "1 de 3");
+  assert.equal(groupSummary(g), "Repartir · 3 agentes · 1 de 3");
+  assert.equal(g.lead!.state, "done");
+  assert.equal(groupOf(working, "lead")!.members.length, 3);
+  const reviewing = { lead: lead({ status: "running" }), ...members(["idle", "idle", "idle"]) };
+  const r = groupOf(reviewing, "m0")!;
+  assert.equal(groupPhase(r), "reviewing");
+  assert.equal(groupSummary(r), "Repartir · 3 agentes · Revisando…");
+  assert.equal(r.running, 1);
+  // Terminado todo: sin fase ni indicador.
+  const done = groupOf({ lead: lead(), ...members(["idle", "idle", "idle"]) }, "m0")!;
+  assert.equal(groupPhase(done), null);
+  assert.equal(groupSummary(done), "Repartir · 3 agentes");
+  assert.equal(done.running, 0);
+  // El orquestador no es el Crítico de variantes.
+  assert.equal(judgeOf(reviewing, "gabc", ["A0"]), null);
+  assert.equal(leadOf(reviewing, "gabc")!.state, "running");
+  assert.equal(leadOf(reviewing, "otro"), null);
+});
+
+test("orquestador: cuenta como trabajando para el tope y se nombra en Conversaciones", () => {
+  assert.equal(runningGroupCount([lead({ status: "running" })]), 1);
+  assert.match(threadSubtitle(lead(), NOW), /^Orquestador · /);
+  assert.match(threadSubtitle(thread("J", { judge: { groupId: "gabc", origin: "editor" } }), NOW), /^Crítico de variantes · /);
 });

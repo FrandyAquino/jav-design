@@ -5,6 +5,7 @@ import type { GroupMode } from "../../core/agents/group.ts";
 import { cleanSkillText, criticSkillLine, skillBlock, skillOnlyPrompt } from "../../core/agents/skills.ts";
 import type { VariantAxis } from "../../core/agents/variants.ts";
 import { oneLine as dataLine } from "../../core/model/text.ts";
+import { AXIS_RULES } from "../../core/agents/orchestra.ts";
 import type { Zone } from "../../core/agents/zones.ts";
 
 // Textos que reciben los agentes del chat: prompt de sistema por rol, modo plan y bloque de contexto del turno.
@@ -297,7 +298,7 @@ function variantBrief({ zone, peers, size, variant }: Required<Pick<GroupBriefIn
   const others = n > 1 ? peers.filter((p) => p.name) : [];
   const style = variant.axis === "style" && variant.style && STYLE_ID.test(variant.style.id) ? variant.style : undefined;
   const lines = [
-    `[Variantes · ${n} ${n === 1 ? "agente" : "agentes"} · cambia el ${variant.axis === "style" ? "estilo" : "layout"} de «${source}»]`,
+    `[Variantes · ${n} ${n === 1 ? "agente" : "agentes"} · ${variant.axis === "creative" ? "replantea con creatividad" : `cambia el ${variant.axis === "style" ? "estilo" : "layout"} de`} «${source}»]`,
     `Tu contenedor reservado es «${zoneName}» (${zoneId}): empieza siendo una copia exacta de «${source}» (${sourceId}). Trabaja SOLO dentro de él (el servidor rechaza los lotes que tocan algo fuera): no cambies el original ni las copias de los demás. Puedes cambiar el tamaño del contenedor, no moverlo de página ni borrarlo.`,
     others.length
       ? `Tu dirección: «${direction}». Los demás: ${others.map((p) => `${dataLine(String(p.name), 40)} → «${dataLine(String(p.label ?? ""), 80)}»`).join(", ")}. Haz una propuesta claramente distinta de la suya.`
@@ -305,6 +306,8 @@ function variantBrief({ zone, peers, size, variant }: Required<Pick<GroupBriefIn
   ];
   if (variant.axis === "layout") {
     lines.push("Layout: conserva el contenido (textos, imágenes, datos) y el estilo visual; cambia la disposición, la jerarquía, el agrupado y el ritmo de espaciado.");
+  } else if (variant.axis === "creative") {
+    lines.push(`Creativo: conserva ${AXIS_RULES.creative.keep}; cambia ${AXIS_RULES.creative.change}. Que se note que es otra idea, no un retoque, y que siga siendo usable y legible.`);
   } else if (style) {
     lines.push(
       `Estilo: conserva la estructura y el contenido; cambia la estética siguiendo el estilo «${dataLine(String(style.name ?? ""), 60)}» (léelo con jav_get_style("${style.id}")): usa sus colores, fuentes, tamaños, radios y sombras como valores directos en tu copia. No apliques el estilo al documento ni cambies variables existentes: lo verían las demás variantes.`,

@@ -885,7 +885,8 @@ test("dispose: suelta el juez automático pendiente y su oyente", async () => {
     const g = await launcher.launch(variantsSpec(), "mcp", { by: "Claude Code" });
     const listeners = runner.listenerCount("thread");
     launcher.dispose();
-    assert.equal(runner.listenerCount("thread"), listeners - 2);
+    // Lanzador, variantes y orquestador (spec 065).
+    assert.equal(runner.listenerCount("thread"), listeners - 3);
     assert.ok(timers.list.every((t) => t.cleared));
     for (const a of g.agents) finish(runner, a.threadId);
     await settle();
