@@ -73,11 +73,11 @@ export function ExecutionPopover(props: ExecutionPopoverProps) {
   const n = draft.rows.length;
   const label = active ? `Ejecución: ${summary}` : "Ejecución: un agente";
   const nounShort = draft.mode === "variants" ? (n === 1 ? "variación" : "variaciones") : n === 1 ? "agente" : "agentes";
-  const pill = (open: boolean, onClick?: () => void) => (
+  const pill = (open: boolean, onClick?: () => void, fresh = false) => (
     <button
       type="button"
-      aria-label={label}
-      data-tip={active ? summary : "Varios agentes a la vez: repartir el trabajo o explorar variaciones"}
+      aria-label={fresh ? "Varios agentes: empezar una conversación nueva" : label}
+      data-tip={fresh ? "Varios agentes: empieza una conversación nueva" : active ? summary : "Varios agentes a la vez: repartir el trabajo o explorar variaciones"}
       onClick={onClick}
       className={`${PILL} ${active ? "bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft" : open ? "bg-panel-hi text-fg" : ""}`}
     >
@@ -90,12 +90,12 @@ export function ExecutionPopover(props: ExecutionPopoverProps) {
       ) : (
         <span className="whitespace-nowrap @max-[300px]:hidden">Agentes</span>
       )}
-      <ChevronDown size={12} aria-hidden className="-mr-0.5 shrink-0 @max-[500px]:hidden" />
+      {!fresh && <ChevronDown size={12} aria-hidden className="-mr-0.5 shrink-0 @max-[500px]:hidden" />}
     </button>
   );
 
   // Con una conversación abierta no hay nada que configurar aquí: empieza una nueva con el grupo.
-  if (onFresh) return pill(false, onFresh);
+  if (onFresh) return pill(false, onFresh, true);
 
   return (
     <div className="shrink-0">
@@ -153,10 +153,12 @@ function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, so
               if (!step) return;
               e.preventDefault();
               e.stopPropagation();
+              // React suelta `currentTarget` al terminar el evento: se guarda antes del rAF.
+              const root = e.currentTarget;
               const at = BASE_MODE_OPTIONS.findIndex((o) => o.value === mode);
               const next = BASE_MODE_OPTIONS[(at + step + BASE_MODE_OPTIONS.length) % BASE_MODE_OPTIONS.length]!;
               onDraft(setBaseMode(draft, next.value, catalog));
-              requestAnimationFrame(() => e.currentTarget.querySelector<HTMLElement>(`[data-mode="${next.value}"]`)?.focus());
+              requestAnimationFrame(() => root.querySelector<HTMLElement>(`[data-mode="${next.value}"]`)?.focus());
             }}
           >
             {BASE_MODE_OPTIONS.map((o) => (

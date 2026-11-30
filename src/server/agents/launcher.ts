@@ -299,6 +299,18 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     return null;
   };
 
+  /**
+   * Miembros del grupo de `origin`; un grupo que aún solo tiene orquestador (planificando) también cuenta, con el
+   * origen de su orquestador. Si no existe o es de otro origen → «Ese grupo no existe».
+   */
+  const ownOrLead = (groupId: string, origin?: LaunchOrigin): ChatThread[] => {
+    const members = typeof groupId === "string" ? groupThreads(groupId) : [];
+    if (members.length) return ownGroup(groupId, origin);
+    const lead = orchestra.leadOf(groupId);
+    if (!lead || (origin && lead.judge!.origin !== origin)) throw new Error(GROUP_NOT_FOUND);
+    return [];
+  };
+
   /** Un lanzamiento (o juez, o elección) a la vez: dos llamadas simultáneas no pasan los topes con la misma cuenta. */
   const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = queue.then(fn);
@@ -356,6 +368,12 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     },
     launch: (raw, origin, options, internal) => doLaunch(raw, origin, options, internal),
     sendMember,
+    dropZones: async (docId, zoneIds) => {
+      const doc = await store.get(docId);
+      const ops = zoneIds.filter((id) => locate(doc, id)).map((id) => ({ op: "delete" as const, id }));
+      if (ops.length) await rpcCall("batch", { docId, ops, intent: "Quitar variaciones sin lanzar", agent: EDITOR_SIGNATURE });
+    },
+    sequenceEnded: (groupId) => flow.recheck(groupId),
     checkRoom: (n) => {
       const running = runner.runningGrouped();
       if (running + n > MAX_RUNNING_GROUP_AGENTS) throw new Error(`Ya hay ${running} agentes trabajando en paralelo; detén alguno para lanzar más.`);
@@ -574,23 +592,25 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     },
 
     async status(groupId, waitSeconds = 0, origin) {
-      ownGroup(groupId, origin);
+      ownOrLead(groupId, origin);
       const wait = Math.max(0, Math.min(MAX_WAIT_SECONDS, Number.isFinite(waitSeconds) ? waitSeconds : 0));
       await waitIdle(groupId, wait * 1000);
       // Releído tras la espera: alguno pudo borrarse mientras tanto.
       const threads = groupThreads(groupId);
       const agents = threads.map((t) => ({ threadId: t.id, name: t.agentName ?? "", status: runState(t), zoneId: t.group!.zoneId, summary: runSummary(t) }));
       const variants = flow.status(groupId);
-      const running = agents.filter((a) => a.status === "running").length + (variants?.judge?.status === "running" ? 1 : 0);
+      const running = agents.filter((a) => a.status === "running").length + (variants?.judge?.status === "running" ? 1 : 0) + (orchestra.leadRunning(groupId) ? 1 : 0);
       return { groupId, running, agents, ...(variants ? { variants } : {}) };
     },
 
     stopGroup(groupId, options = {}) {
-      // «Detener todos» también detiene al Crítico de variantes, al orquestador y lo que faltaba por lanzar.
+      // «Detener todos» también detiene al Crítico de variantes, al orquestador y lo que faltaba por lanzar. El origen
+      // se comprueba antes de tocar nada: un agente externo no detiene ni cancela el grupo de la persona.
+      const members = ownOrLead(groupId, options.origin);
       const judge = flow.judgeOf(groupId);
       const lead = orchestra.leadOf(groupId);
       if (!options.threadIds) orchestra.cancel(groupId);
-      const threads = [...(lead && !groupThreads(groupId).length ? [] : ownGroup(groupId, options.origin)), ...(judge ? [judge] : []), ...(lead ? [lead] : [])];
+      const threads = [...members, ...(judge ? [judge] : []), ...(lead ? [lead] : [])];
       const only = options.threadIds ? new Set(options.threadIds) : null;
       const stopped: string[] = [];
       for (const t of threads) {

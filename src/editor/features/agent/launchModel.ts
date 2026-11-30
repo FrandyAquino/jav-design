@@ -456,7 +456,9 @@ export function launchBlocker(draft: LaunchDraft, ctx: LaunchContext): string | 
   if (draft.rows.some((r) => r.provider === "codex") && !ctx.available.codex) return "Codex no está instalado";
   if (draft.rows.some((r) => r.provider === "claude") && !ctx.available.claude) return "Claude Code no está instalado";
   const room = Math.max(0, MAX_RUNNING_GROUP_AGENTS - ctx.runningGrouped);
-  if (draft.rows.length > room) {
+  // Una a una trabaja de uno en uno; con orquestador, él va primero y los agentes cuando ha terminado.
+  const needed = draft.mode === "variants" && sequentialOf(draft) ? 1 : draft.rows.length;
+  if (needed > room) {
     const n = ctx.runningGrouped;
     return room > 0
       ? `Ya hay ${n} ${n === 1 ? "agente trabajando" : "agentes trabajando"} en paralelo; puedes lanzar ${room} más`

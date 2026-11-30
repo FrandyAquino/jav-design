@@ -107,7 +107,7 @@ test("Repartir con orquestador: plan de solo lectura → agentes con su encargo 
     finish(runner, lead.id, `Casi.\n${json({ fixes: [{ name: team[1]!.agentName, message: "Alinea los precios" }] })}`);
     await settle();
     assert.equal(team[1]!.status, "running");
-    assert.match(runner.lastStdin(team[1]!.id), /Corrección del orquestador: Alinea los precios/);
+    assert.match(runner.lastStdin(team[1]!.id), /Corrección del orquestador: «Alinea los precios»/);
     assert.equal(team[0]!.status, "idle");
     finish(runner, team[1]!.id, "Alineado");
     await settle();
@@ -175,5 +175,50 @@ test("Una a una: se lanza de una en una sabiendo las anteriores; el Crítico esp
     finish(runner, three[2]!.id, "Rejilla");
     await settle();
     assert.equal([...runner.threads.values()].filter((t) => t.judge && !t.judge.lead).length, 1);
+  });
+});
+
+test("Detener desde un agente externo no toca al orquestador de la persona; status cuenta al orquestador", async () => {
+  await setup(async ({ runner, launcher }) => {
+    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }, { provider: "claude" }] }, "editor");
+    assert.throws(() => launcher.stopGroup(res.groupId, { origin: "mcp" }), /Ese grupo no existe/);
+    await assert.rejects(launcher.status(res.groupId, 0, "mcp"), /Ese grupo no existe/);
+    assert.equal(runner.threads.get(res.leadThreadId!)!.status, "running");
+    assert.equal((await launcher.status(res.groupId, 0, "editor")).running, 1);
+    // Sigue su curso: el plan se lanza.
+    finish(runner, res.leadThreadId!, json({ parts: [{ name: "Cabecera", brief: "x" }] }));
+    await settle();
+    assert.equal(members(runner, res.groupId).length, 1);
+  });
+});
+
+test("«Detener todos» durante el plan en cola no lanza a nadie después", async () => {
+  await setup(async ({ runner, launcher }) => {
+    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    finish(runner, res.leadThreadId!, json({ parts: [{ name: "Cabecera", brief: "x" }] }));
+    // En el mismo tick, antes de que corra la cola del lanzador.
+    launcher.stopGroup(res.groupId);
+    await settle();
+    assert.equal(members(runner, res.groupId).length, 0);
+  });
+});
+
+test("Una a una: el nombre del agente es el de su contenedor; «Detener todos» quita las copias sin lanzar", async () => {
+  await setup(async ({ runner, rpc, store, launcher }) => {
+    await rpc.batch({ ops: [hero] });
+    const agents = [{ provider: "claude" }, { provider: "claude" }, { provider: "claude" }];
+    const res = await launcher.launch({ mode: "variants", task: "", agents, variant: { sourceId: "h1", axis: "layout", judge: true, sequential: true } }, "editor");
+    finish(runner, res.agents[0]!.threadId, "Primera");
+    await settle();
+    const two = members(runner, res.groupId);
+    assert.equal(two.length, 2);
+    for (const t of two) assert.ok(t.group!.zoneName!.startsWith(`${t.agentName} · `), `${t.agentName} vs ${t.group!.zoneName}`);
+    const third = (await store.get()).pages[0]!.children.map((n) => n.id).filter((id) => !two.some((t) => t.group!.zoneId === id) && id !== "h1");
+    assert.equal(third.length, 1);
+    launcher.stopGroup(res.groupId);
+    await settle();
+    const left = (await store.get()).pages[0]!.children.map((n) => n.id);
+    assert.ok(!left.includes(third[0]!), "la copia sin lanzar sigue en el documento");
+    assert.equal(members(runner, res.groupId).length, 2);
   });
 });

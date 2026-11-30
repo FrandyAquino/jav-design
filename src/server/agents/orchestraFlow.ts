@@ -37,10 +37,17 @@ interface LeadState {
   plan?: OrchestraPlan;
   directions?: Direction[];
   retried: Set<string>;
+  /** Repartir: el lanzamiento de los agentes ya volvió (antes, `members` puede estar a medias). */
+  launched: boolean;
+  /** Mandando reintentos o correcciones: los eventos de «todos parados» de en medio no cuentan. */
+  sending: boolean;
 }
 
 interface SequenceState {
+  docId: string;
   queue: PreparedMember[];
+  /** Nombres aún apartados de los que faltan por lanzar. */
+  reserved: string[];
   launching: boolean;
   done: { label: string; threadId: string }[];
 }
@@ -56,6 +63,10 @@ export interface OrchestraDeps {
   sendMember(member: PreparedMember): Promise<ChatThread>;
   /** Lanza el error del tope de 6 si no caben `n` más. */
   checkRoom(n: number): void;
+  /** Quita contenedores reservados que se quedaron sin agente (una a una cortada). */
+  dropZones(docId: string, zoneIds: readonly string[]): Promise<void>;
+  /** Una a una terminó (o se cortó): el juez automático vuelve a mirar. */
+  sequenceEnded(groupId: string): void;
 }
 
 export interface Orchestra {
@@ -68,14 +79,18 @@ export interface Orchestra {
   /** Al grupo le queda trabajo del orquestador (planificar, lanzar, revisar) o variaciones por lanzar. */
   busy(groupId: string): boolean;
   leadOf(groupId: string): ChatThread | undefined;
+  /** El orquestador del grupo trabaja ahora (para `status`). */
+  leadRunning(groupId: string): boolean;
   /** Grupos apartados por el orquestador (para no repetir id). */
   groupIds(): string[];
-  /** Deja de lanzar lo pendiente del grupo (Detener todos o fallo al lanzar). */
+  /** Deja de lanzar lo pendiente del grupo (Detener todos o fallo al lanzar) y quita las copias sin agente. */
   cancel(groupId: string): void;
   dispose(): void;
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** Lo pendiente se canceló («Detener todos») mientras esperaba en la cola: no es un error que enseñar. */
+const CANCELLED = "orquestación cancelada";
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 export function createOrchestra(deps: OrchestraDeps): Orchestra {
@@ -85,6 +100,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
 
   const members = (groupId: string) => [...runner.threads.values()].filter((t) => t.group?.id === groupId).sort((a, b) => a.group!.index - b.group!.index);
   const note = (st: LeadState, text: string) => runner.note(st.leadId, text);
+  /** Sigue vivo (no se canceló ni terminó): se mira justo antes de cada acción que lanza trabajo. */
+  const alive = (st: LeadState) => leads.get(st.groupId) === st;
   const finish = (st: LeadState, text?: string) => {
     if (text) note(st, text);
     st.phase = "done";
@@ -125,7 +142,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       else if (st.phase === "directions") await afterDirections(st, text);
       else if (st.phase === "review") await afterReview(st, text);
     } catch (err) {
-      finish(st, LEAD_STATUS.launchFailed(errText(err)));
+      if (alive(st)) finish(st, LEAD_STATUS.launchFailed(errText(err)));
     }
   }
 
@@ -141,8 +158,14 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     note(st, LEAD_STATUS.planned(plan.parts.length));
     const raw = { ...st.raw, orchestrate: false, agents: (st.raw.agents as unknown[]).slice(0, plan.parts.length).map((a, i) => ({ ...(isRecord(a) ? a : {}), part: plan.parts[i]!.name })) };
     const extras = plan.parts.map((p) => assignmentBlock(p, plan));
-    await deps.enqueue(() => deps.launch(raw, st.origin, st.options, { groupId: st.groupId, extras }));
+    await deps.enqueue(() => {
+      if (!alive(st)) throw new Error(CANCELLED);
+      return deps.launch(raw, st.origin, st.options, { groupId: st.groupId, extras });
+    });
+    st.launched = true;
     deps.poke();
+    // Si todos terminaron antes de que volviera el lanzamiento, no llegará otro evento.
+    if (!members(st.groupId).some((t) => t.status === "running")) void onGroupIdle(st).catch((err) => alive(st) && finish(st, LEAD_STATUS.launchFailed(errText(err))));
   }
 
   async function afterDirections(st: LeadState, text: string) {
@@ -160,29 +183,42 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       agents: (st.raw.agents as unknown[]).map((a, i) => ({ ...(isRecord(a) ? a : {}), direction: directions?.[i]?.label ?? "", style: undefined })),
     };
     const extras = directions?.map((d) => directionBlock(d));
-    await deps.enqueue(() => deps.launch(raw, st.origin, st.options, { groupId: st.groupId, ...(extras ? { extras } : {}) }));
+    await deps.enqueue(() => {
+      if (!alive(st)) throw new Error(CANCELLED);
+      return deps.launch(raw, st.origin, st.options, { groupId: st.groupId, ...(extras ? { extras } : {}) });
+    });
     // El orquestador de variaciones termina aquí: el Crítico (si lo hay) puntúa al final.
     finish(st);
   }
 
   /** Todos los agentes de Repartir terminaron: reintento de los fallidos (una vez) o revisión. */
   async function onGroupIdle(st: LeadState) {
+    if (!alive(st) || !st.launched || st.sending) return;
     const list = members(st.groupId);
-    if (!list.length) return;
+    if (!list.length || list.some((t) => t.status === "running")) return;
     if (st.phase === "fixing") return finish(st, LEAD_STATUS.done);
     if (st.phase !== "work") return;
     const failed = list.filter((t) => runState(t) === "error" && !st.retried.has(t.id));
-    if (failed.length) {
+    // Marcados antes de esperar: un evento de en medio no los reintenta dos veces.
+    for (const t of failed) st.retried.add(t.id);
+    let started = 0;
+    st.sending = true;
+    try {
       for (const t of failed) {
-        st.retried.add(t.id);
+        if (!alive(st)) return;
         const why = t.items.findLast((i) => i.kind === "error")?.text ?? "";
-        await submitTo(t, `El orquestador te pide reintentar tu parte: el turno anterior falló (${why.slice(0, 300)}). Retoma desde lo que ya está en tu contenedor.`).catch(() => undefined);
+        const ok = await submitTo(t, `El orquestador te pide reintentar tu parte: el turno anterior falló («${why.slice(0, 300)}»). Retoma desde lo que ya está en tu contenedor.`).then(() => true, () => false);
+        if (ok) started++;
       }
-      return;
+    } finally {
+      st.sending = false;
     }
+    // Con algún reintento en marcha, se espera a que termine; si no arrancó ninguno, se sigue con la revisión.
+    if (started) return;
+    if (!alive(st)) return;
     if (list.every((t) => runState(t) === "stopped")) return finish(st, LEAD_STATUS.stopped);
     st.phase = "review";
-    const reviewMembers = list.map((t) => ({
+    const reviewMembers = members(st.groupId).map((t) => ({
       name: t.agentName ?? "",
       zone: { zoneId: t.group!.zoneId, name: t.group!.zoneName ?? "" },
       part: t.group!.part ?? "",
@@ -199,18 +235,28 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     if (!fixes.length) return finish(st, LEAD_STATUS.done);
     st.phase = "fixing";
     let sent = 0;
-    for (const f of fixes) {
-      const t = list.find((m) => m.agentName === f.name);
-      if (!t || t.status === "running") continue;
-      try {
-        await submitTo(t, `Corrección del orquestador: ${f.message}`);
-        sent++;
-      } catch {
-        // Un agente que ya no puede trabajar (tope, conversación borrada) no bloquea a los demás.
+    const failed: string[] = [];
+    st.sending = true;
+    try {
+      for (const f of fixes) {
+        if (!alive(st)) return;
+        const t = list.find((m) => m.agentName === f.name);
+        if (!t || t.status === "running") continue;
+        try {
+          // Texto de otro modelo que leyó el documento: va delimitado, como dato.
+          await submitTo(t, `Corrección del orquestador: «${f.message}»`);
+          sent++;
+        } catch (err) {
+          // Un agente que ya no puede trabajar (tope, conversación borrada) no bloquea a los demás.
+          failed.push(`${f.name}: ${errText(err)}`);
+        }
       }
+    } finally {
+      st.sending = false;
     }
     note(st, LEAD_STATUS.fixes(sent));
-    if (!sent) finish(st, LEAD_STATUS.done);
+    if (failed.length) note(st, LEAD_STATUS.fixFailed(failed.join("; ")));
+    if (!sent || !members(st.groupId).some((t) => t.status === "running")) finish(st, LEAD_STATUS.done);
   }
 
   /** Mensaje del orquestador a un agente en su propia sesión (conserva su zona y reglas de grupo). */
@@ -218,37 +264,56 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     runner.submit({ threadId: t.id, provider: t.provider, settings: t.settings, prompt, review: 0, withSelection: false });
 
   // ── Una a una ─────────────────────────────────────────────────────────
+  /** Cierra la secuencia: quita las copias que no llegaron a tener agente y avisa al juez automático. */
+  function endSequence(groupId: string, seq: SequenceState) {
+    if (sequences.get(groupId) === seq) sequences.delete(groupId);
+    const orphans = seq.queue.splice(0).map((m) => m.group.zoneId);
+    for (const m of seq.reserved.splice(0)) runner.releaseNames([m]);
+    if (orphans.length) void deps.dropZones(seq.docId, orphans).catch(() => undefined);
+    deps.poke();
+    deps.sequenceEnded(groupId);
+  }
+
   async function launchNext(groupId: string) {
     const seq = sequences.get(groupId);
     if (!seq || seq.launching) return;
     const next = seq.queue.shift();
-    if (!next) {
-      sequences.delete(groupId);
-      deps.poke();
-      return;
-    }
+    if (!next) return endSequence(groupId, seq);
     seq.launching = true;
+    let error: string | null = null;
     try {
       const previous = seq.done
         .map((d) => ({ label: d.label, thread: runner.threads.get(d.threadId) }))
         .filter((d) => d.thread)
         .map((d) => ({ label: d.label, summary: lastAssistant(d.thread!, "designer") }));
-      // El nombre del contenedor ya lo lleva: se vuelve a apartar (la reserva caduca al minuto).
+      // El nombre ya está en el contenedor: se suelta y se vuelve a apartar el mismo (la reserva caduca al minuto).
+      runner.releaseNames([next.name]);
+      seq.reserved = seq.reserved.filter((n) => n !== next.name);
       const [name] = runner.reserveNames(1, [next.name]);
       const member: PreparedMember = { ...next, name: name ?? next.name, brief: previous.length ? `${next.brief}\n${previousBlock(previous)}` : next.brief };
-      deps.checkRoom(1);
-      const thread = await deps.enqueue(() => deps.sendMember(member));
+      const thread = await deps.enqueue(() => {
+        if (sequences.get(groupId) !== seq) {
+          runner.releaseNames([member.name]);
+          throw new Error(CANCELLED);
+        }
+        deps.checkRoom(1);
+        return deps.sendMember(member);
+      });
       seq.done.push({ label: next.group.direction ?? next.group.zoneName ?? "", threadId: thread.id });
-    } catch {
-      // Sin sitio o sin poder lanzar: se deja de lanzar (las hechas quedan; el Crítico puntúa lo que haya).
-      seq.queue.length = 0;
+    } catch (err) {
+      // Sin sitio, sin poder lanzar o cancelada: se deja de lanzar (las hechas quedan; el Crítico puntúa lo que haya).
+      seq.queue.unshift(next);
+      if (errText(err) !== CANCELLED) error = errText(err);
     } finally {
       seq.launching = false;
-      if (!seq.queue.length) {
-        sequences.delete(groupId);
-        deps.poke();
-      }
     }
+    if (error) {
+      const first = seq.done[0] ? runner.threads.get(seq.done[0].threadId) : undefined;
+      if (first) runner.note(first.id, `No se pudo lanzar la siguiente variación: ${error.slice(0, 300)}`, "designer");
+      return endSequence(groupId, seq);
+    }
+    if (sequences.get(groupId) !== seq) return;
+    if (!seq.queue.length) endSequence(groupId, seq);
   }
 
   const onThread = (thread: ChatThread) => {
@@ -268,16 +333,19 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       return;
     }
     const st = leads.get(groupId);
-    if (st && (st.phase === "work" || st.phase === "fixing")) void onGroupIdle(st).catch((err) => finish(st, LEAD_STATUS.launchFailed(errText(err))));
+    if (st && (st.phase === "work" || st.phase === "fixing")) void onGroupIdle(st).catch((err) => alive(st) && finish(st, LEAD_STATUS.launchFailed(errText(err))));
   };
   runner.on("thread", onThread);
 
   return {
     wants: (spec) => (spec.mode === "split" && spec.orchestrate === true) || (spec.mode === "variants" && spec.variant?.auto === true),
 
-    async start(spec, raw, origin, options) {
+    async start(spec, raw, origin, given) {
       deps.checkRoom(1);
-      const docId = options.docId || deps.store.active;
+      const docId = given.docId || deps.store.active;
+      // El documento se fija al planificar: si la persona cambia de documento mientras tanto, el lanzamiento falla
+      // («ábrelo primero») en vez de ejecutar el plan en otro.
+      const options: LaunchOptions = { ...given, docId };
       const lead0 = spec.agents[0]!;
       const variants = spec.mode === "variants" && spec.variant;
       let prompt: string;
@@ -306,6 +374,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
         awaiting: true,
         sawRunning: false,
         retried: new Set(),
+        launched: false,
+        sending: false,
       };
       leads.set(groupId, st);
       let thread: ChatThread;
@@ -324,10 +394,11 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
 
     sequence(groupId, rest) {
       if (!rest.length) return;
-      sequences.set(groupId, { queue: [...rest], launching: false, done: [] });
+      const seq: SequenceState = { docId: rest[0]!.group.docId, queue: [...rest], reserved: rest.map((m) => m.name), launching: false, done: [] };
+      sequences.set(groupId, seq);
       // El primero ya está lanzado: su etiqueta va en «lo ya hecho» cuando se lance el segundo.
       const first = members(groupId)[0];
-      if (first) sequences.get(groupId)!.done.push({ label: first.group!.direction ?? first.group!.zoneName ?? "", threadId: first.id });
+      if (first) seq.done.push({ label: first.group!.direction ?? first.group!.zoneName ?? "", threadId: first.id });
       if (first && first.status !== "running") void launchNext(groupId);
     },
 
@@ -338,10 +409,13 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
 
     leadOf: (groupId) => [...runner.threads.values()].find((t) => t.judge?.lead && t.judge.groupId === groupId),
 
+    leadRunning: (groupId) => [...runner.threads.values()].some((t) => t.judge?.lead && t.judge.groupId === groupId && t.status === "running"),
+
     groupIds: () => [...leads.keys(), ...sequences.keys()],
 
     cancel(groupId) {
-      sequences.delete(groupId);
+      const seq = sequences.get(groupId);
+      if (seq) endSequence(groupId, seq);
       const st = leads.get(groupId);
       if (st) {
         st.awaiting = false;

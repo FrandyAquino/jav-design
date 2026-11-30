@@ -126,6 +126,7 @@ export const LEAD_STATUS = {
   failed: (why: string) => `No se pudo planificar: ${dataLine(why, 300)}`,
   launchFailed: (why: string) => `No se pudo lanzar a los agentes: ${dataLine(why, 300)}`,
   stopped: "Orquestación detenida",
+  fixFailed: (why: string) => `No se pudo enviar alguna corrección: ${dataLine(why, 300)}`,
   fixes: (n: number) => `${n} ${n === 1 ? "corrección enviada" : "correcciones enviadas"} a los agentes`,
   done: "Trabajo terminado",
 } as const;

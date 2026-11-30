@@ -171,6 +171,8 @@ export interface VariantsFlowDeps {
 export interface VariantsFlow {
   /** Arma el juez automático (una vez) de un grupo recién lanzado con `variant.judge`. */
   watch(groupId: string): void;
+  /** Vuelve a mirar el juez automático pendiente (una a una terminó o se cortó sin más eventos de hilos). */
+  recheck(groupId: string): void;
   judge(groupId: string, origin: Origin): Promise<{ threadId: string }>;
   pick(groupId: string, zoneId: string, action: PickAction, origin: Origin, signer: string): Promise<PickResult>;
   judgeOf(groupId: string): ChatThread | undefined;
@@ -297,6 +299,7 @@ export function createVariantsFlow(deps: VariantsFlowDeps): VariantsFlow {
       // todos mientras tanto, no queda ningún evento por llegar: se mira ahora.
       check(groupId);
     },
+    recheck: (groupId) => check(groupId),
     judge: (groupId, origin) => deps.enqueue(() => doJudge(groupId, origin)),
     pick: (groupId, zoneId, action, origin, signer) => deps.enqueue(() => doPick(groupId, zoneId, action, origin, signer)),
     judgeOf,
