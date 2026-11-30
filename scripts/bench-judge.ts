@@ -57,7 +57,9 @@ function codex(images: string[], text: string, schemaFile: string, outFile: stri
     let err = "";
     child.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
     const timer = setTimeout(() => child.kill("SIGTERM"), 8 * 60_000);
-    child.on("close", (code) => { clearTimeout(timer); code === 0 ? ok() : fail(new Error(`codex salió con ${code}: ${err.slice(-400)}`)); });
+    child.on("close", (code) => { clearTimeout(timer); // stderr repite el prompt: solo las líneas de error dicen la causa real.
+      const cause = err.split("\n").filter((l) => /^(error|ERROR)|stream error|rate limit|usage limit/i.test(l)).slice(-3).join(" | ");
+      code === 0 ? ok() : fail(new Error(`codex salió con ${code}: ${cause || err.slice(-400)}`)); });
     child.stdin.end(text);
   });
 }
@@ -88,7 +90,9 @@ async function main() {
     for (const [first, second, order] of [[ia, ib, "AB"], [ib, ia, "BA"]] as const) {
       const out = join(work, `${id}-${order}.json`);
       try {
-        await codex([...first, ...second], prompt(ra.title, briefText.get(id) ?? "", first.length, second.length), schemaFile, out, work);
+        const run = () => codex([...first, ...second], prompt(ra.title, briefText.get(id) ?? "", first.length, second.length), schemaFile, out, work);
+        // Codex falla a veces de forma transitoria (límite de uso, red): un reintento antes de contar la pasada como error.
+        await run().catch(() => new Promise((r) => setTimeout(r, 20_000)).then(run));
         const v = JSON.parse(await readFile(out, "utf8")) as Verdict;
         const [scoreA, scoreB] = order === "AB" ? [v.scores["1"], v.scores["2"]] : [v.scores["2"], v.scores["1"]];
         sa += avg(scoreA); sb += avg(scoreB);
