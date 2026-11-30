@@ -54,24 +54,45 @@ test("con validador, se salta el último candidato que no valida", () => {
   assert.throws(() => extractTeamJson('{"foo":1}', isResult), /JSON válido/);
 });
 
-test("entrada hostil acotada y rápida", () => {
+test("cercas vacías no ocultan la última respuesta válida ni llaman al validador", () => {
+  let validations = 0;
+  assert.deepEqual(extractTeamJson('{"ok":true}\n' + "```".repeat(66_000), value => {
+    validations++;
+    return true;
+  }), { ok: true });
+  assert.equal(validations, 1);
+});
+
+test("cabeceras cercadas conservan idioma, espacios y orden de candidatos", () => {
+  assert.deepEqual(extractTeamJson('```JSON \r\n[1,2]\n```'), [1, 2]);
+  assert.deepEqual(extractTeamJson('```json {"ok":true}```'), { ok: true });
+  assert.deepEqual(extractTeamJson('```text\n[2]\n```\n```\r\n[3]\n```'), [3]);
+  assert.throws(() => extractTeamJson('```text\n[2]\n```'), /JSON válido/);
+  assert.deepEqual(extractTeamJson('```' + 'a'.repeat(190_000) + '\n{"ok":true}'), { ok: true });
+});
+
+test("entrada hostil acotada y rápida", (t) => {
   assert.throws(() => extractTeamJson("{".repeat(200_001)), /demasiado grande/);
   const hostile = [
     "{".repeat(199_000),
     '{"a":"'.repeat(30_000),
     "```json\n".repeat(20_000),
     "```".repeat(66_000),
+    "```" + "a".repeat(199_000),
+    "```" + " ".repeat(199_000),
     "{}".repeat(99_000),
     '{"a":1}'.repeat(28_000),
   ];
   for (const raw of hostile) {
     const t0 = performance.now();
-    try {
-      extractTeamJson(raw, () => false);
-    } catch {
-      /* se espera el error accionable */
-    }
-    const ms = performance.now() - t0;
-    assert.ok(ms < 200, `${ms.toFixed(1)} ms con ${raw.slice(0, 8)}…`);
+    const cpu0 = process.cpuUsage();
+    assert.throws(() => extractTeamJson(raw, () => false), /JSON válido/);
+    const elapsed = performance.now() - t0;
+    const cpu = process.cpuUsage(cpu0);
+    const ms = (cpu.user + cpu.system) / 1000;
+    // Cada archivo de node:test tiene su proceso: CPU excluye las pausas impuestas
+    // por otros builds/tests; conservamos el presupuesto y publicamos también reloj.
+    t.diagnostic(`${raw.slice(0, 8)}…: CPU ${ms.toFixed(1)} ms; reloj ${elapsed.toFixed(1)} ms`);
+    assert.ok(ms < 200, `${ms.toFixed(1)} ms de CPU con ${raw.slice(0, 8)}…`);
   }
 });

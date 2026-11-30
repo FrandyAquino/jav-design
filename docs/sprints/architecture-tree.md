@@ -9,6 +9,9 @@ Módulos de fiabilidad y evaluación:
 - `server/agents/chatRecoveryStorage.ts` escribe estado privado atómico y acotado; `checkpointRecovery.ts` serializa y valida checkpoints; `orchestraRecovery.ts` valida identidades y planes persistidos. Los efectos siguen perteneciendo al runner/lanzador.
 - `editor/features/agent/GroupRecovery.tsx` presenta recuperación y descarte explícitos; no contiene reglas de ejecución ni valores de checkpoints.
 - `desktop/startup.ts` define el recibo de arranque y su verificación. `scripts/desktopBuild.ts` calcula identidad de fuentes/recursos, `desktopRebuild.ts` comprueba procesos/readiness y `rebuild-desktop.ts` compone el comando supervisado. `scripts/benchmark/designReport.ts` mantiene semillas, contratos de preservación, huellas y agregados del benchmark.
+- `core/agents/deliveryVerification.ts` contiene contratos de evidencia y diagnóstico; `server/agents/deliveryVerification.ts` conserva huellas de raíces y su vigencia; `turnDiagnostics.ts` mide metadatos de ejecución. `api/deliveryEvidenceRpc.ts` observa lecturas reales y `features/agent/DeliveryStatus.tsx` presenta el resultado sin confundirlo con aprobación estética.
+- `server/api/proposalPreview.ts` valida propuestas temporales con propiedad de equipo; `server/export/proposalRenderer.ts` las renderiza sin escritura, red ni ejecución de código del documento.
+- `scripts/shots/agentGroups.ts`, `agentCliFixtures.ts` y `agentRecovery.ts` separan fixtures, procesos simulados y pruebas visuales de recuperación. Inventario y metodología en `docs/qa/internal-harnesses.md`.
 
 ```
 src/
