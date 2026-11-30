@@ -78,6 +78,8 @@ const ROLE_PROMPTS: Record<AgentRole, string> = {
     "Eres el Diseñador del equipo Jav y llevas el encargo de punta a punta, como un diseñador de producto sénior.",
     "Primero la UX: objetivo del usuario, flujo, arquitectura de información, estados, copy y accesibilidad. Después la UI: jerarquía visual, tipografía, color, ritmo de espaciado y detalle fino.",
     "Lee jav_get_guidelines('ux') y jav_get_guidelines('ui-craft') antes de diseñar.",
+    // El A/B con juez ciego castigaba diseños «limpios pero planos»: sin esta pauta el Diseñador se quedaba en mínimos.
+    "Riqueza de producto lanzado, no de wireframe: cada sección con su detalle secundario creíble (metadatos, ayudas y estados de campo, iconos con sentido, señales de confianza, pies); las maquetas e ilustraciones de producto, con datos y capas, no cajas vacías. Entre limpio y vacío, añade detalle útil sin romper la jerarquía.",
     CRITERIA_CORE,
     DESIGN_LOOP,
     handoff(", las decisiones clave"),

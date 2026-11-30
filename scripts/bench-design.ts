@@ -5,6 +5,7 @@
  * Gasta dinero: sin `--live` solo describe el plan. Comparar dos ejecuciones no gasta nada.
  *
  *   npx tsx scripts/bench-design.ts [--live] [--critic other|same] [--rounds 1] [--set core|extended|all] [--only pricing,login]
+ *     [--model claude-opus-5-5] [--effort high] [--budget 1]
  *                                   [--server-root ../otra-rama] [--concurrency 2]
  *                                   [--max-usd 10] [--timeout-min 20] [--port 4996] [--dist dist] [--out dir]
  *   npx tsx scripts/bench-design.ts --compare old/summary.json new/summary.json
@@ -248,20 +249,23 @@ async function main() {
   const briefs = only ? ALL_BRIEFS.filter((b) => only.includes(b.id)) : pool;
   if (!briefs.length) throw new Error(`--only sin encargos conocidos (${ALL_BRIEFS.map((b) => b.id).join(", ")})`);
   const serverRoot = opt("--server-root");
-  const model = "claude-sonnet-5-5";
-  const budgetUsd = 1;
+  // Por defecto Sonnet sin esfuerzo (barato y comparable con ejecuciones anteriores); `--model`/`--effort` reproducen la
+  // configuración real de la app (Opus + esfuerzo de diseño).
+  const model = opt("--model") ?? "claude-sonnet-5-5";
+  const effort = opt("--effort") ?? null;
+  const budgetUsd = Number(opt("--budget") ?? 1);
   const cfg: Config = {
     model, rounds: Math.max(0, Math.min(3, Number(opt("--rounds") ?? 1))), critic,
     maxUsd: Number(opt("--max-usd") ?? 10), timeoutMs: Number(opt("--timeout-min") ?? 20) * 60_000,
     concurrency: Math.max(1, Math.min(3, Number(opt("--concurrency") ?? 2))),
-    settings: { model, effort: null, plan: false, permissions: { level: "design", export: false, remoteImages: false }, budgetUsd, criticProvider: critic },
+    settings: { model, effort, plan: false, permissions: { level: "design", export: false, remoteImages: false }, budgetUsd, criticProvider: critic },
   };
   assertSafePorts({ server: port, cdp: port + 1 });
   if (!live) {
     console.log([
       "bench-design (simulacro: no se lanza nada ni se gasta dinero).",
       `Con --live: servidor aislado en 127.0.0.1:${port} y Chrome por CDP en ${port + 1}, documentos y JAV_PRIVATE_DIR temporales.`,
-      `Diseñador claude/${model} (${budgetUsd} USD/turno), ${cfg.rounds} ronda(s) de crítica, Crítico ${critic === "other" ? "de la otra familia (Codex)" : "del mismo proveedor"}.`,
+      `Diseñador claude/${model}${effort ? ` (esfuerzo ${effort})` : ""} (${budgetUsd} USD/turno), ${cfg.rounds} ronda(s) de crítica, Crítico ${critic === "other" ? "de la otra familia (Codex)" : "del mismo proveedor"}.`,
       `Concurrencia ${cfg.concurrency}, tope total ${money(cfg.maxUsd)} (se paran los hilos al superarlo), ${cfg.timeoutMs / 60_000} min por encargo.`,
       ...briefs.map((b) => `  · ${b.id}: ${b.title} → ${b.frames.map((f) => `${f.id} ${f.width}×${f.height}`).join(", ")}`),
     ].join("\n"));
