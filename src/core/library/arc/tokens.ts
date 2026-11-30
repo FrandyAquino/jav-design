@@ -43,7 +43,7 @@ export const ARC_VARIABLES: Record<string, Variable> = {
   "arc.surface-muted": mode("#F8F8F8", "#242424"),
   "arc.foreground": mode("#0B0B0B", "#F2F2F2"),
   "arc.text-secondary": mode("#585858", "#B4B4B4"),
-  "arc.text-muted": mode("#7D7D7D", "#8C8C8C"),
+  "arc.text-muted": mode("#707070", "#8C8C8C"),
   "arc.border": mode("#E9E9E9", "#2B2B2B"),
   "arc.border-subtle": mode("#F3F3F3", "#222222"),
   "arc.border-strong": mode("#C4C4C4", "#484848"),

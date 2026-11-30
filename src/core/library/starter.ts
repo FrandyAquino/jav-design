@@ -11,9 +11,11 @@ export const JAV_VARIABLES: Record<string, Variable> = {
   "jav.paper": { type: "color", value: "#FAF9F6", description: "Fondo de pantallas", axis: "modo", values: { oscuro: "#121117" } },
   "jav.surface": { type: "color", value: "#FFFFFF", description: "Tarjetas y paneles", axis: "modo", values: { oscuro: "#1C1B22" } },
   "jav.violet": { type: "color", value: "#5B4BFF", description: "Color de marca Jav", axis: "modo", values: { oscuro: "#8478FF" } },
-  "jav.violet.soft": { type: "color", value: "#ECE9FF", description: "Fondo suave de marca", axis: "modo", values: { oscuro: "#2A2550" } },
+  "jav.violet.soft": { type: "color", value: "#ECE9FF", description: "Fondo suave de marca", axis: "modo", values: { oscuro: "#1F1B3D" } },
+  // En Oscuro el violeta es claro: el texto encima va oscuro para llegar a AA (blanco daba 3,4:1).
+  "jav.on-violet": { type: "color", value: "#FFFFFF", description: "Texto e iconos sobre violeta", axis: "modo", values: { oscuro: "#121117" } },
   "jav.coral": { type: "color", value: "#FF7A45", description: "Acento cálido", axis: "modo", values: { oscuro: "#FF8A5C" } },
-  "jav.mint": { type: "color", value: "#1FB98A", description: "Éxito / positivo", axis: "modo", values: { oscuro: "#2BD49E" } },
+  "jav.mint": { type: "color", value: "#0D805B", description: "Éxito / positivo", axis: "modo", values: { oscuro: "#2BD49E" } },
   "jav.muted": { type: "color", value: "#6E6B7B", description: "Texto secundario", axis: "modo", values: { oscuro: "#A09DAE" } },
   "jav.line": { type: "color", value: "#E7E4DC", description: "Bordes y divisores", axis: "modo", values: { oscuro: "#2E2C36" } },
   "jav.radius.sm": { type: "number", value: 8 },
@@ -84,8 +86,8 @@ export const JAV_KIT: JavNode = {
       radius: "$jav.radius.sm",
       fill: "$jav.violet",
       children: [
-        { id: "btn-icon", type: "icon", icon: "sparkles", width: 16, height: 16, color: "#FFFFFF" },
-        text("btn-label", "Crear con Jav", { color: "#FFFFFF", fontWeight: "$jav.text.weight.semibold" }),
+        { id: "btn-icon", type: "icon", icon: "sparkles", width: 16, height: 16, color: "$jav.on-violet" },
+        text("btn-label", "Crear con Jav", { color: "$jav.on-violet", fontWeight: "$jav.text.weight.semibold" }),
       ],
     },
     {
