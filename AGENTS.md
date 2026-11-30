@@ -156,7 +156,7 @@ Dependencias permitidas:
 |---|---|---|
 | Árbol de `src/` | Descripción archivo por archivo de cada capa | `docs/sprints/architecture-tree.md` |
 | Sprint 6 · Editor pulido | Capas, documentos (renombrar/duplicar/borrar), preferencias, canvas, notas y pizarra | `docs/sprints/sprint-06-editor.md` |
-| Funcionalidades del editor | Assets (034), SVG/recorte/máscaras (023), importar `.jav`/web/Figma (024–026), slots (030), variantes (031), librerías (032), menú contextual, paleta ⌘K, iconos (033) | `docs/sprints/editor-features.md` |
+| Funcionalidades del editor | Assets (034), SVG/recorte/máscaras (023), importar `.jav`/web/Figma (024–026), pegar de Pen, slots (030), variantes (031), librerías (032), menú contextual, paleta ⌘K, iconos (033) | `docs/sprints/editor-features.md` |
 | Chat y agentes | Chat del editor, agentes en paralelo (021), variantes (019), chat completo (022) | `docs/sprints/agents-chat.md` |
 | Sprint 7 | CLI, escritorio, extensión IDE, historial privado, compartir, API de agentes | `docs/sprints/sprint-07-distribution.md` |
 | Sprint 8 | Presentar, transiciones, decks, PPTX (036–039) | `docs/sprints/sprint-08-present.md` |
