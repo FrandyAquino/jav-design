@@ -8642,6 +8642,9 @@ function states021(): Record<string, ShotState> {
     run: async (p) => {
       const NAME = "agent-execution";
       await p.key("Escape", "Escape", 27);
+      // Lo recordado por otros estados (modo equipo, variaciones) y una selección ya borrada no deben colarse.
+      await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); delete prefs.multi; localStorage.setItem(k, JSON.stringify(prefs)); return true; })()`);
+      await p.reload();
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);

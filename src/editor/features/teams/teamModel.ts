@@ -55,3 +55,28 @@ export function teamActions(team: TeamState, o: { pending: boolean; connected: b
     archive: idle && !o.readonly && !active,
   };
 }
+
+// ── Equipos terminados ocultos (spec 065 · D7) ───────────────────────
+
+export const HIDDEN_TEAMS_MAX = 50;
+const HIDDEN_KEY = 'jav.teams.hidden.';
+/** Un equipo oculto se identifica por id y generación: reanudarlo sube la generación y vuelve a mostrarse. */
+export const hiddenKey = (team: Pick<TeamState,'id'|'generation'>) => `${team.id}@${team.generation}`;
+/** ¿Oculta la tarjeta? Solo un equipo no activo y marcado; uno activo se ve siempre. */
+export const teamHidden = (team: TeamState, hidden: readonly string[]) => !activeTeam(team) && hidden.includes(hiddenKey(team));
+/** Añade un oculto (sin repetirlo) y acota la lista a los últimos `HIDDEN_TEAMS_MAX`. */
+export const withHiddenTeam = (hidden: readonly string[], team: Pick<TeamState,'id'|'generation'>) =>
+  [...hidden.filter(k => k !== hiddenKey(team)), hiddenKey(team)].slice(-HIDDEN_TEAMS_MAX);
+
+type Store = Pick<Storage,'getItem'|'setItem'>;
+const defaultStore = (): Store | null => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } };
+/** Ocultos de un documento; cualquier fallo del almacenamiento o dato inválido es «ninguno». */
+export function loadHiddenTeams(docId: string, store: Store | null = defaultStore()): string[] {
+  try {
+    const raw: unknown = JSON.parse(store?.getItem(HIDDEN_KEY + docId) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string' && k.length <= 200).slice(-HIDDEN_TEAMS_MAX) : [];
+  } catch { return []; }
+}
+export function saveHiddenTeams(docId: string, hidden: readonly string[], store: Store | null = defaultStore()) {
+  try { store?.setItem(HIDDEN_KEY + docId, JSON.stringify(hidden.slice(-HIDDEN_TEAMS_MAX))); } catch { /* sin almacenamiento */ }
+}

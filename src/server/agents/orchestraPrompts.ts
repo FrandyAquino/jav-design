@@ -129,4 +129,5 @@ export const LEAD_STATUS = {
   fixFailed: (why: string) => `No se pudo enviar alguna corrección: ${dataLine(why, 300)}`,
   fixes: (n: number) => `${n} ${n === 1 ? "corrección enviada" : "correcciones enviadas"} a los agentes`,
   done: "Trabajo terminado",
+  interrupted: "Orquestación interrumpida: el servidor se reinició. Lo terminado se conserva; vuelve a lanzar lo que falte.",
 } as const;

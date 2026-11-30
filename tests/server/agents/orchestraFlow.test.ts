@@ -222,3 +222,25 @@ test("Una a una: el nombre del agente es el de su contenedor; «Detener todos» 
     assert.equal(members(runner, res.groupId).length, 2);
   });
 });
+
+test("Reinicio: el orquestador que quedó a medias lo avisa una vez; el terminado no", async () => {
+  await setup(async ({ runner, rpc, store, launcher }) => {
+    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }, { provider: "claude" }] }, "editor");
+    finish(runner, res.leadThreadId!, json({ parts: [{ name: "Cabecera", brief: "x" }] }));
+    await settle();
+    const done = await launcher.launch({ mode: "split", orchestrate: true, task: "Otra", agents: [{ provider: "claude" }] }, "editor");
+    finish(runner, done.leadThreadId!, "nada");
+    await settle();
+    finish(runner, done.leadThreadId!, "nada");
+    await settle();
+    launcher.dispose();
+    // «Reinicio»: otro lanzador sobre los mismos hilos (las fases en memoria se perdieron).
+    const again = createLauncher({ runner, rpc, store, timers, now: () => 3_000_000 });
+    const again2 = createLauncher({ runner, rpc, store, timers, now: () => 3_000_001 });
+    const interrupted = (id: string) => statuses(runner.threads.get(id)!).filter((s) => /interrumpida/.test(s)).length;
+    assert.equal(interrupted(res.leadThreadId!), 1);
+    assert.equal(interrupted(done.leadThreadId!), 0);
+    again.dispose();
+    again2.dispose();
+  });
+});

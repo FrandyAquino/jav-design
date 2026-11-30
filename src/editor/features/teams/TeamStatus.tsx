@@ -1,5 +1,5 @@
-import { Square, Users } from 'lucide-react';
-import { useState } from 'react';
+import { Square, Users, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { TeamAction, TeamState } from '../../../core/agents/team.ts';
 import { locate } from '../../../core/model/tree.ts';
 import { requestTeam } from '../../services/net.ts';
@@ -10,7 +10,7 @@ import { Disclosure } from '../../ui/Disclosure.tsx';
 import { teamReadonly } from '../agent/teamLaunch.ts';
 import type { Prefs } from '../agent/prefs.ts';
 import { groupColorVar } from '../canvas/agentColors.ts';
-import { activityLabel, phaseLabel, roleLabel, taskLabel, teamActions, teamConflictText, teamProgress, teamsOfDoc } from './teamModel.ts';
+import { activeTeam, activityLabel, loadHiddenTeams, phaseLabel, roleLabel, saveHiddenTeams, taskLabel, teamActions, teamConflictText, teamHidden, teamProgress, teamsOfDoc, withHiddenTeam } from './teamModel.ts';
 
 const FIELD = 'w-full rounded-md border border-line bg-panel p-2 text-[12px] text-fg outline-none focus:border-accent disabled:opacity-50';
 const LIST = 'm-0 flex list-none flex-col gap-1.5 p-0';
@@ -30,9 +30,12 @@ export function TeamStatus({ prefs, onChat }: { prefs: Prefs; onChat: (threadId:
   const threads = useEditor((s) => s.threads);
   const [chosen, setChosen] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<TeamState | null>(null);
+  // Equipos terminados que la persona quitó del chat (sin archivarlos), por documento.
+  const [hidden, setHidden] = useState<string[]>(() => loadHiddenTeams(docId));
+  useEffect(() => setHidden(loadHiddenTeams(docId)), [docId]);
   const list = teamsOfDoc(teams, docId);
   const team = list.find((t) => t.id === chosen) ?? list[0];
-  if (!team) return null;
+  if (!team || teamHidden(team, hidden)) return null;
 
   const settings = prefs.settings[prefs.provider];
   const readonly = teamReadonly(prefs.role, settings) !== null;
@@ -63,6 +66,11 @@ export function TeamStatus({ prefs, onChat }: { prefs: Prefs; onChat: (threadId:
         <Users size={13} aria-hidden className="shrink-0 text-accent-soft" />
         <span className="shrink-0 font-medium text-fg">Equipo</span>
         <span data-tip={team.objective} className="min-w-0 flex-1 truncate text-muted">{team.objective}</span>
+        {!activeTeam(team) && (
+          <Button size="sm" variant="ghost" aria-label="Ocultar equipo terminado" data-tip="Ocultar equipo terminado. Sigue guardado y no se archiva" onClick={() => { const next = withHiddenTeam(hidden, team); setHidden(next); saveHiddenTeams(docId, next); }}>
+            <X size={12} aria-hidden />
+          </Button>
+        )}
         {can.stop && (
           <Button size="sm" variant="ghost" aria-label="Detener equipo" data-tip="Detener equipo" onClick={() => void act('stop', team)}>
             <Square size={11} fill="currentColor" aria-hidden />

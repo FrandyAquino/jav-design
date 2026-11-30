@@ -106,7 +106,7 @@ presupuesto solo en Claude, 3 rondas, 300 000 tokens y 20 min; plan, Crítico o 
 encargo es obligatorio. Los errores salen por `showError` y el borrador se conserva. El seguimiento pasa al chat:
 `features/teams/TeamStatus.tsx` es una tarjeta «Equipo» (objetivo, fase, «N/M tareas · ronda R», participantes que
 abren su chat, Detener) con «Detalles» (tareas y dependencias, decisiones, avances, uso, Enviar corrección, Reanudar,
-Deshacer encargo, Archivar con confirmación). Alternativa descartada: dejar la pestaña como vista de solo seguimiento
+Deshacer encargo, Archivar con confirmación). Un equipo terminado se oculta de la tarjeta con «Ocultar» (sin archivar; por documento, máx. 50, vuelve si se reanuda) y el modo se recuerda en `prefs.multi.team`. Alternativa descartada: dejar la pestaña como vista de solo seguimiento
 (volvía a partir el flujo en dos sitios). Verificación: `tests/editor/features/agent/teamLaunch.test.ts` y los estados
 `agent-execution-improve`, `agent-team-status` y `s16-team-fixtures`.
 

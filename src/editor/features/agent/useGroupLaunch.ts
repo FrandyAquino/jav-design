@@ -132,7 +132,7 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     setMulti(isSingle(next) ? null : next);
     const was = prefs.multi;
     const saved = multiPrefsOf(next, was);
-    if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge || saved.sequential !== was.sequential) {
+    if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge || saved.sequential !== was.sequential || saved.team !== was.team) {
       setPrefs({ multi: saved });
     }
   };

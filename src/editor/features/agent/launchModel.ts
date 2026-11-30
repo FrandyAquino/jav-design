@@ -49,9 +49,11 @@ export interface MultiPrefs {
   pickAction: PickAction;
   /** «Una a una» (spec 065 · D5): null = por defecto según el nº de agentes (`sequentialOf`). */
   sequential: boolean | null;
+  /** «Mejorar el frame seleccionado» (spec 065 · D7): equipo coordinado en vez de un grupo; solo con Repartir. */
+  team: boolean;
 }
 
-export const DEFAULT_MULTI: MultiPrefs = { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null };
+export const DEFAULT_MULTI: MultiPrefs = { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false };
 
 /**
  * Un agente del lanzador: su modelo (y esfuerzo); en Repartir, su parte; en Variantes, su dirección (Layout) o
@@ -185,7 +187,7 @@ export function initialDraft(
   };
   const axis: VariantAxis = multi.axis === "style" || multi.axis === "creative" ? multi.axis : "layout";
   const appliedStyle = options.appliedStyle ?? null;
-  let draft: LaunchDraft = { mode: multi.mode, rows: [first], preset: multi.preset, where: null, axis, judge: multi.judge !== false, appliedStyle, sequential: multi.sequential ?? null, team: false, back: null };
+  let draft: LaunchDraft = { mode: multi.mode, rows: [first], preset: multi.preset, where: null, axis, judge: multi.judge !== false, appliedStyle, sequential: multi.sequential ?? null, team: multi.team === true && multi.mode === "split", back: null };
   if (draft.mode === "variants" && axis === "style") draft = { ...draft, rows: [{ ...first, style: nextVariantStyle([], appliedStyle) }] };
   draft = setCount(draft, multi.count, catalog);
   return draft;
@@ -570,6 +572,8 @@ export const multiPrefsOf = (draft: LaunchDraft, prev?: Pick<MultiPrefs, "pickAc
   judge: draft.judge,
   pickAction: prev?.pickAction ?? DEFAULT_MULTI.pickAction,
   sequential: draft.sequential,
+  // Explorando, el equipo queda guardado en `back` y se recupera con «No».
+  team: draft.mode === "variants" ? !!draft.back?.team : draft.team,
 });
 
 /** `multi` guardado normalizado: lo que no sea válido vuelve al valor por defecto. */
@@ -584,5 +588,6 @@ export function normalizeMulti(raw: unknown): MultiPrefs {
     judge: typeof r.judge === "boolean" ? r.judge : DEFAULT_MULTI.judge,
     pickAction: r.pickAction === "delete" ? "delete" : DEFAULT_MULTI.pickAction,
     sequential: typeof r.sequential === "boolean" ? r.sequential : null,
+    team: r.team === true && mode !== "compare",
   };
 }

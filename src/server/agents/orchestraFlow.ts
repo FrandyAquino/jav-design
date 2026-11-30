@@ -91,6 +91,8 @@ export interface Orchestra {
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 /** Lo pendiente se canceló («Detener todos») mientras esperaba en la cola: no es un error que enseñar. */
 const CANCELLED = "orquestación cancelada";
+/** Estados con los que el orquestador ya no tiene nada pendiente (los de `LEAD_STATUS`). */
+const LEAD_FINAL = [/^Trabajo terminado/, /^Detenido/, /^Tiempo agotado/, /^No se pudo/, /^Orquestación (detenida|interrumpida)/, /^Direcciones listas/, /^No se pudieron leer las direcciones/];
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 export function createOrchestra(deps: OrchestraDeps): Orchestra {
@@ -336,6 +338,14 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     if (st && (st.phase === "work" || st.phase === "fixing")) void onGroupIdle(st).catch((err) => alive(st) && finish(st, LEAD_STATUS.launchFailed(errText(err))));
   };
   runner.on("thread", onThread);
+
+  // Tras un reinicio del servidor, las fases en memoria se pierden: el orquestador que se quedó a medias lo dice
+  // en su conversación (una vez) para que la persona sepa que hay que relanzar. Lo hecho se conserva.
+  for (const t of runner.threads.values()) {
+    if (!t.judge?.lead) continue;
+    const last = t.items.findLast((i) => i.kind === "status")?.text ?? "";
+    if (!LEAD_FINAL.some((re) => re.test(last))) runner.note(t.id, LEAD_STATUS.interrupted);
+  }
 
   return {
     wants: (spec) => (spec.mode === "split" && spec.orchestrate === true) || (spec.mode === "variants" && spec.variant?.auto === true),

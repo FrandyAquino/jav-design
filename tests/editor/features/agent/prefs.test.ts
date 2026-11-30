@@ -17,16 +17,26 @@ function withStorage(initial: Record<string, string>, fn: () => void) {
 
 test("prefs: multi por defecto, recordado y normalizado", () => {
   withStorage({}, () => {
-    assert.deepEqual(loadPrefs().multi, { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null });
-    const multi = { mode: "variants", count: 4, preset: "tablet", axis: "style", judge: false, pickAction: "delete", sequential: true } as const;
+    assert.deepEqual(loadPrefs().multi, { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false });
+    const multi = { mode: "variants", count: 4, preset: "tablet", axis: "style", judge: false, pickAction: "delete", sequential: true, team: false } as const;
     savePrefs({ ...loadPrefs(), multi });
     assert.deepEqual(loadPrefs().multi, multi);
   });
+  // Spec 065 · D7: «Mejorar el frame seleccionado» se recuerda; las prefs antiguas no lo traen (false).
+  withStorage({ "jav.agent.prefs": JSON.stringify({ multi: { mode: "split", count: 3, team: true } }) }, () => {
+    assert.equal(loadPrefs().multi.team, true);
+  });
+  withStorage({ "jav.agent.prefs": JSON.stringify({ multi: { mode: "compare", count: 3, team: true } }) }, () => {
+    assert.equal(loadPrefs().multi.team, false);
+  });
+  withStorage({ "jav.agent.prefs": JSON.stringify({ multi: { mode: "split", count: 3, team: "sí" } }) }, () => {
+    assert.equal(loadPrefs().multi.team, false);
+  });
   withStorage({ "jav.agent.prefs": JSON.stringify({ multi: { mode: "otro", count: 40, preset: "watch" } }) }, () => {
-    assert.deepEqual(loadPrefs().multi, { mode: "split", count: 6, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null });
+    assert.deepEqual(loadPrefs().multi, { mode: "split", count: 6, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false });
   });
   withStorage({ "jav.agent.prefs": JSON.stringify({ multi: { mode: "variants", count: 1, axis: 3, judge: null, pickAction: "quemar" } }) }, () => {
-    assert.deepEqual(loadPrefs().multi, { mode: "variants", count: 1, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null });
+    assert.deepEqual(loadPrefs().multi, { mode: "variants", count: 1, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false });
   });
 });
 

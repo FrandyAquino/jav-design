@@ -67,7 +67,7 @@ test("lanzador: borrador inicial con lo recordado", () => {
   const d = draftOf("split", 3);
   assert.equal(d.rows.length, 3);
   assert.ok(d.rows.every((r) => key(r) === "claude:claude-opus-5-5" && r.part === ""));
-  assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null });
+  assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false });
 });
 
 test("lanzador: setCount entre 1 y 6, añade al final y quita las últimas", () => {
@@ -441,5 +441,5 @@ test("toLaunchSpec en variantes: variant con sourceSize, direcciones limpias, si
   const back = toLaunchSpec(setAxis(manual, "layout"), { ...specInput(s), source: { id: "hero" } });
   assert.ok(back.agents.every((a) => a.style === undefined));
   assert.equal(multiPrefsOf(s, { pickAction: "delete" }).pickAction, "delete");
-  assert.deepEqual(multiPrefsOf(s), { mode: "variants", count: 2, preset: "desktop", axis: "style", judge: true, pickAction: "archive", sequential: null });
+  assert.deepEqual(multiPrefsOf(s), { mode: "variants", count: 2, preset: "desktop", axis: "style", judge: true, pickAction: "archive", sequential: null, team: false });
 });

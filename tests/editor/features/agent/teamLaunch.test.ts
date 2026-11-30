@@ -4,9 +4,9 @@ import { defaultSettings } from "../../../../src/core/agents/settings.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
 import { baseModeOf, costLine, exploreOf, executionSummary, idleDraft, setAgents, setBaseMode, setExplore } from "../../../../src/editor/features/agent/executionModel.ts";
 import { isSingle } from "../../../../src/editor/features/agent/launchFlags.ts";
-import { DEFAULT_MULTI, countUpBlocker, launchBlocker, launchLabel, modelCatalog, taskPlaceholder } from "../../../../src/editor/features/agent/launchModel.ts";
+import { DEFAULT_MULTI, countUpBlocker, initialDraft, multiPrefsOf, normalizeMulti, launchBlocker, launchLabel, modelCatalog, taskPlaceholder } from "../../../../src/editor/features/agent/launchModel.ts";
 import { TEAM_READONLY, TEAM_TOO_MANY, teamBlocker, teamCheck, teamReadonly, toTeamRequest } from "../../../../src/editor/features/agent/teamLaunch.ts";
-import { activeTeam, teamActions, teamsOfDoc } from "../../../../src/editor/features/teams/teamModel.ts";
+import { HIDDEN_TEAMS_MAX, activeTeam, loadHiddenTeams, saveHiddenTeams, teamActions, teamHidden, teamsOfDoc, withHiddenTeam } from "../../../../src/editor/features/teams/teamModel.ts";
 import type { TeamState } from "../../../../src/core/agents/team.ts";
 
 const both = modelCatalog({ claude: true, codex: true });
@@ -110,4 +110,53 @@ test("teamsOfDoc y teamActions: lo que antes decidían los disabled de la pesta�
   assert.equal(teamActions(team({ phase: "stopped" }), { ...o, readonly: true, correction: "x" }).resume, false);
   assert.equal(teamActions(team({ phase: "stopped", checkpoint: { changed: 1, reverted: true } as TeamState["checkpoint"] }), o).revert, false);
   assert.equal(teamActions(team({ phase: "stopped" }), { ...o, pending: true }).archive, false);
+});
+
+test("el modo equipo se recuerda en prefs.multi y se restaura al entrar en grupo", () => {
+  const team = setBaseMode(setAgents(idle(), 3, both), "team", both);
+  const saved = multiPrefsOf(team);
+  assert.equal(saved.team, true);
+  assert.equal(normalizeMulti(JSON.parse(JSON.stringify(saved))).team, true);
+  // Entrar en grupo (menú +) y el popover en reposo lo recuperan; las prefs antiguas no lo traen.
+  assert.equal(initialDraft({ ...saved, count: 3 }, base, both).team, true);
+  assert.equal(idleDraft(saved, base, both, null).team, true);
+  assert.equal(initialDraft({ mode: "split", count: 3, preset: "desktop" }, base, both).team, false);
+  assert.equal(initialDraft({ ...saved, mode: "compare" }, base, both).team, false);
+  // Con 6 recordados el equipo recorta a 5.
+  assert.equal(initialDraft({ ...saved, count: 6 }, base, both).rows.length, 5);
+  // Explorando se guarda lo que se recuperará con «No».
+  assert.equal(multiPrefsOf(setExplore(team, 2, both)).team, true);
+  assert.equal(multiPrefsOf(setBaseMode(team, "split", both)).team, false);
+  assert.equal(DEFAULT_MULTI.team, false);
+});
+
+test("equipos terminados ocultos: por id y generación, acotados y tolerantes al almacenamiento", () => {
+  const done = team({ id: "a", phase: "completed", generation: 2 });
+  assert.equal(teamHidden(done, []), false);
+  const hidden = withHiddenTeam([], done);
+  assert.deepEqual(hidden, ["a@2"]);
+  assert.equal(teamHidden(done, hidden), true);
+  // Un equipo activo se ve siempre, aunque esté marcado; reanudar sube la generación y lo vuelve a mostrar.
+  assert.equal(teamHidden({ ...done, phase: "working" }, hidden), false);
+  assert.equal(teamHidden({ ...done, generation: 3 }, hidden), false);
+  // Sin repetidos y acotado a los últimos 50.
+  assert.deepEqual(withHiddenTeam(hidden, done), ["a@2"]);
+  let many: string[] = [];
+  for (let i = 0; i < 60; i++) many = withHiddenTeam(many, team({ id: `t${i}`, generation: 1 }));
+  assert.equal(many.length, HIDDEN_TEAMS_MAX);
+  assert.equal(many[0], "t10@1");
+  // Almacenamiento: ida y vuelta por documento; errores y datos inválidos = ninguno.
+  const mem = new Map<string, string>();
+  const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+  saveHiddenTeams("d1", hidden, store);
+  assert.deepEqual(loadHiddenTeams("d1", store), ["a@2"]);
+  assert.deepEqual(loadHiddenTeams("d2", store), []);
+  mem.set("jav.teams.hidden.d3", "{no json");
+  assert.deepEqual(loadHiddenTeams("d3", store), []);
+  mem.set("jav.teams.hidden.d4", JSON.stringify(["x@1", 5, { a: 1 }]));
+  assert.deepEqual(loadHiddenTeams("d4", store), ["x@1"]);
+  const broken = { getItem: () => { throw new Error("denegado"); }, setItem: () => { throw new Error("lleno"); } };
+  assert.deepEqual(loadHiddenTeams("d1", broken), []);
+  assert.doesNotThrow(() => saveHiddenTeams("d1", hidden, broken));
+  assert.deepEqual(loadHiddenTeams("d1", null), []);
 });
