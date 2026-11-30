@@ -3,10 +3,11 @@
  *
  * Por cada encargo presente en ambas, manda las capturas finales de A y B a Codex (solo lectura, sin config del
  * usuario, efímero) **dos veces con el orden invertido** para anular el sesgo de posición, y pide una rúbrica JSON
- * con esquema fijo. Un encargo lo gana quien gane las dos pasadas; si se reparten, empate.
+ * con esquema fijo. Con `--passes N` (por defecto 2) alterna los órdenes N veces; un encargo lo gana quien gane más de
+ * la mitad de las pasadas válidas (con 2, las dos), y si no, empate. 3 pasadas reducen el ruido del juez.
  *
  * Gasta cuota de Codex. Uso:
- *   npx tsx scripts/bench-judge.ts <dirA> <dirB> [--labels main,rama] [--only pricing,login] [--concurrency 3]
+ *   npx tsx scripts/bench-judge.ts <dirA> <dirB> [--labels main,rama] [--only pricing,login] [--concurrency 2] [--passes 3]
  */
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -71,7 +72,8 @@ async function main() {
   if (!dirA || !dirB) throw new Error("uso: bench-judge.ts <dirA> <dirB> [--labels a,b]");
   const [la, lb] = (opt("--labels") ?? "A,B").split(",");
   const only = opt("--only")?.split(",");
-  const conc = Math.max(1, Math.min(4, Number(opt("--concurrency") ?? 3)));
+  const conc = Math.max(1, Math.min(4, Number(opt("--concurrency") ?? 2)));
+  const nPasses = Math.max(2, Math.min(5, Number(opt("--passes") ?? 2)));
   const load = async (d: string) => JSON.parse(await readFile(join(d, "summary.json"), "utf8")) as Summary;
   const [A, B] = [await load(dirA), await load(dirB)];
   const briefText = new Map(ALL_BRIEFS.map((b) => [b.id, b.prompt]));
@@ -87,12 +89,14 @@ async function main() {
     if (!ia.length || !ib.length) { rows.push({ id, winner: "sin capturas", a: 0, b: 0, reasons: [], passes: [] }); return; }
     const passes: string[] = [], reasons: string[] = [];
     let sa = 0, sb = 0;
-    for (const [first, second, order] of [[ia, ib, "AB"], [ib, ia, "BA"]] as const) {
-      const out = join(work, `${id}-${order}.json`);
+    for (let p = 0; p < nPasses; p++) {
+      const [first, second, order] = p % 2 === 0 ? [ia, ib, "AB"] : [ib, ia, "BA"];
+      const out = join(work, `${id}-${order}-${p}.json`);
       try {
         const run = () => codex([...first, ...second], prompt(ra.title, briefText.get(id) ?? "", first.length, second.length), schemaFile, out, work);
-        // Codex falla a veces de forma transitoria (límite de uso, red): un reintento antes de contar la pasada como error.
-        await run().catch(() => new Promise((r) => setTimeout(r, 20_000)).then(run));
+        // Codex responde 429 cuando hay varias pasadas a la vez: dos reintentos con espera creciente antes de dar error.
+        const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        await run().catch(() => wait(60_000).then(run)).catch(() => wait(180_000).then(run));
         const v = JSON.parse(await readFile(out, "utf8")) as Verdict;
         const [scoreA, scoreB] = order === "AB" ? [v.scores["1"], v.scores["2"]] : [v.scores["2"], v.scores["1"]];
         sa += avg(scoreA); sb += avg(scoreB);
@@ -101,15 +105,16 @@ async function main() {
       } catch (err) { passes.push("error"); reasons.push(String(err).slice(0, 200)); }
     }
     const ok = passes.filter((p) => p !== "error").length || 1;
-    const winner = passes[0] === passes[1] && passes[0] !== "=" && passes[0] !== "error" ? passes[0]! : "empate";
+    const valid = passes.filter((x) => x !== "error");
+    const winner = [la!, lb!].find((l) => valid.filter((x) => x === l).length * 2 > valid.length && valid.length >= 2) ?? "empate";
     rows.push({ id, winner, a: Math.round((sa / ok) * 10) / 10, b: Math.round((sb / ok) * 10) / 10, reasons, passes });
     console.log(`[${id}] ${passes.join(" / ")} → ${winner}`);
   };
   await Promise.all(Array.from({ length: conc }, async () => { for (let id = queue.shift(); id; id = queue.shift()) await judgeOne(id); }));
   rows.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
   const pad = (s: unknown, n: number) => String(s).padEnd(n);
-  console.log(`\n${pad("encargo", 12)} ${pad(la, 6)} ${pad(lb, 6)} ${pad("pasadas", 14)} ganador`);
-  for (const r of rows) console.log(`${pad(r.id, 12)} ${pad(r.a, 6)} ${pad(r.b, 6)} ${pad(r.passes.join("/"), 14)} ${r.winner}`);
+  console.log(`\n${pad("encargo", 12)} ${pad(la, 6)} ${pad(lb, 6)} ${pad("pasadas", 22)} ganador`);
+  for (const r of rows) console.log(`${pad(r.id, 12)} ${pad(r.a, 6)} ${pad(r.b, 6)} ${pad(r.passes.join("/"), 22)} ${r.winner}`);
   const wins = (l: string) => rows.filter((r) => r.winner === l).length;
   const mean = (k: "a" | "b") => Math.round((rows.reduce((s, r) => s + r[k], 0) / (rows.length || 1)) * 10) / 10;
   console.log(`\n${la} gana ${wins(la!)} · ${lb} gana ${wins(lb!)} · empates ${rows.filter((r) => r.winner === "empate").length} · nota media ${la} ${mean("a")} vs ${lb} ${mean("b")}`);
