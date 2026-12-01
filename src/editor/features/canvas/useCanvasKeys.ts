@@ -64,6 +64,7 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
         e.preventDefault();
         e.stopPropagation();
         cancelGesture(ctl);
+        if (d.kind === "create") useEditor.getState().setTool("select");
         return;
       }
       if (e.key === "Alt") {

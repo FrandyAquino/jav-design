@@ -21,9 +21,11 @@ export function canvasPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
   const drag = ctl.drag.current;
   if (drag === previous) return;
   endCanvasGesture(previous?.previewToken);
-  if (drag && ["move", "resize", "group-resize", "scale", "rotate"].includes(drag.kind)) {
+  if (drag && ["move", "resize", "group-resize", "scale", "rotate", "create", "reorder"].includes(drag.kind)) {
     const state = useEditor.getState();
-    drag.previewToken = beginCanvasGesture(state.docId, state.pageId, state.selection);
+    // Crear protege al contenedor de destino, no a la selección previa; su caja no usa patches.
+    const ids = drag.kind === "create" ? (drag.parent ? [drag.parent] : []) : drag.kind === "reorder" ? [drag.id, drag.parent] : state.selection;
+    drag.previewToken = beginCanvasGesture(state.docId, state.pageId, ids, drag.kind !== "create");
   }
 }
 

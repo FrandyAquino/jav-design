@@ -102,6 +102,8 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
     if (!d.moved || d.index === null) return;
     const siblings = containerChildren(state.doc, d.parent);
     const from = siblings.findIndex((s) => s.id === d.id);
+    // Otro actor pudo cambiarla de contenedor mientras el puntero estaba quieto.
+    if (from < 0) return;
     const index = reorderIndex(siblings, d.id, d.index);
     if (index !== from) sendOps([{ op: "move", id: d.id, parent: d.parent, index }], "Reordenar");
   } else if (d.kind === "create") createNode(d, e);
@@ -114,7 +116,7 @@ export function cancelGesture(ctl: CanvasCtl) {
   ctl.drag.current = null;
   clearFeedback(ctl);
   if (token !== undefined) endCanvasGesture(token);
-  if (token !== undefined || drag?.kind === "reorder") useEditor.getState().setPatches({});
+  if ((token !== undefined && drag?.kind !== "create") || drag?.kind === "reorder") useEditor.getState().setPatches({});
 }
 
 /** Clic derecho: elige lo que hay bajo el puntero (si no estaba ya en la selección) y abre el menú. */
