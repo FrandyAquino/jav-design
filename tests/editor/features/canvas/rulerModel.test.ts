@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   RULER_LABEL_PX, RULER_SIZE, addGuide, dropRemovesGuide, formatRulerValue, guideLabel, guidesOp, moveGuide, removeGuide, rulerMinor, rulerStep, rulerTicks,
-  screenToWorld, worldToScreen,
+  screenToWorld, worldToScreen, planGuideEdit,
 } from "../../../../src/editor/features/canvas/rulerModel.ts";
 import { MAX_PAGE_GUIDES } from "../../../../src/core/model/canvasGuides.ts";
 
@@ -89,4 +89,25 @@ test("un gesto de guía se cancela al cambiar documento, página o lista base", 
   assert.equal(sameGuideContext(start, "a", "other", start.base), false);
   assert.equal(sameGuideContext(start, "a", "p", [{ axis: "x", at: 101 }]), false);
   assert.equal(sameGuideContext(start, "a", "p", []), false);
+});
+
+test("edición numérica de guías: conserva formato, vecinos y lista original", () => {
+  const base = [{ axis: "x" as const, at: 10 }, { axis: "y" as const, at: 20 }];
+  const ctx = { docId: "doc", pageId: "page", base };
+  assert.deepEqual(planGuideEdit(ctx, ctx, { action: "set", index: 0, at: 12.75 }), guidesOp("page", [{ axis: "x", at: 12.75 }, base[1]]));
+  assert.deepEqual(planGuideEdit(ctx, ctx, { action: "remove", index: 0 }), guidesOp("page", [base[1]]));
+  assert.deepEqual(planGuideEdit(ctx, ctx, { action: "add", axis: "y" }), guidesOp("page", [...base, { axis: "y", at: 0 }]));
+  assert.equal(base[0].at, 10);
+});
+
+test("edición numérica rechaza contexto obsoleto, índices ausentes, posición inválida y exceso de guías", () => {
+  const ctx = { docId: "doc", pageId: "page", base: [{ axis: "x" as const, at: 10 }] };
+  const edit = { action: "set" as const, index: 0, at: 20 };
+  for (const current of [{ ...ctx, docId: "other" }, { ...ctx, pageId: "other" }, { ...ctx, base: [] }, { ...ctx, base: [{ axis: "x" as const, at: 99 }] }]) {
+    assert.throws(() => planGuideEdit(ctx, current, edit), /cambiaron/);
+  }
+  for (const index of [-1, 1, 0.5]) assert.throws(() => planGuideEdit(ctx, ctx, { ...edit, index }), /no existe/);
+  for (const at of [NaN, Infinity, 100001]) assert.throws(() => planGuideEdit(ctx, ctx, { ...edit, at }), /límites/);
+  const full = { ...ctx, base: Array.from({ length: MAX_PAGE_GUIDES }, () => ctx.base[0]) };
+  assert.throws(() => planGuideEdit(full, full, { action: "add", axis: "x" }), /límites/);
 });

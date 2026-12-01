@@ -1,5 +1,5 @@
 import type { PageGuide } from "../../../core/model/types.ts";
-import { MAX_PAGE_GUIDES } from "../../../core/model/canvasGuides.ts";
+import { MAX_PAGE_GUIDES, PageGuidesSchema } from "../../../core/model/canvasGuides.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 
 /**
@@ -103,3 +103,16 @@ export const guidesOp = (pageId: string, guides: readonly PageGuide[]): Op => ({
 
 /** Texto accesible de una guía. */
 export const guideLabel = (g: PageGuide): string => `Guía ${g.axis === "x" ? "vertical en x" : "horizontal en y"} = ${formatRulerValue(g.at)}`;
+
+export interface GuideContext { docId: string; pageId: string; base: readonly PageGuide[] }
+export type GuideEdit = { action: "add"; axis: PageGuide["axis"] } | { action: "set"; index: number; at: number } | { action: "remove"; index: number };
+
+/** Los índices solo identifican la guía mientras la lista sigue siendo la que abrió el campo. */
+export function planGuideEdit(origin: GuideContext, current: GuideContext, edit: GuideEdit): Op {
+  if (!sameGuideContext(origin, current.docId, current.pageId, current.base)) throw new Error("Las guías o la página cambiaron. Revisa la lista antes de editar.");
+  if (edit.action !== "add" && (!Number.isInteger(edit.index) || !current.base[edit.index])) throw new Error("La guía ya no existe.");
+  const next = edit.action === "add" ? addGuide(current.base, { axis: edit.axis, at: 0 })
+    : edit.action === "remove" ? removeGuide(current.base, edit.index) : moveGuide(current.base, edit.index, edit.at);
+  if (!next || !PageGuidesSchema.safeParse(next).success) throw new Error("La posición o el número de guías supera los límites del documento.");
+  return guidesOp(current.pageId, next);
+}

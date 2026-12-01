@@ -5,6 +5,7 @@ import type { PageGuide } from "../../../core/model/types.ts";
 import { activePage } from "../../lib/doc.ts";
 import { sendOps, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { PrecisionControls } from "./PrecisionControls.tsx";
 import {
   RULER_SIZE, addGuide, dropRemovesGuide, formatRulerValue, guideLabel, guidesOp, moveGuide, removeGuide, rulerTicks, sameGuideContext, screenToWorld, worldToScreen,
 } from "./rulerModel.ts";
@@ -202,7 +203,7 @@ export function Rulers({ viewportRef }: { viewportRef: RefObject<HTMLDivElement 
           ))}
         </svg>
       </div>
-      <div className="pointer-events-auto absolute top-0 left-0 border-r border-b border-line bg-panel" style={{ width: RULER_SIZE, height: RULER_SIZE }} />
+      <div className="pointer-events-auto absolute top-0 left-0 border-r border-b border-line bg-panel" style={{ width: RULER_SIZE, height: RULER_SIZE }}><PrecisionControls /></div>
 
       {/* Marcas de las guías en su regla: se arrastran, se mueven con flechas y se borran con Supr. */}
       {/* La marca arrastrada sigue montada (tiene la captura del puntero) y va donde la guía. */}

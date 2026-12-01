@@ -351,6 +351,49 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
   }
 
   return {
+    "s6canvas-guides-numeric": state(
+      "Guías recuperadas del Sprint 6: edición decimal, Escape sin escritura, añadir/borrar y rechazo de borrador obsoleto",
+      async p => {
+        const N = "s6canvas-guides-numeric";
+        const { id, page } = await makeDoc(p, "S6C Guías numéricas", [frame("numeric-frame", 0, 0, 400, 260)], { rulers: true, guides: [{ axis: "x", at: 100 }] });
+        await p.click('button[aria-label="Guías de la página"]');
+        await until(p, `!!document.querySelector('input[aria-label="Posición de guía 1"]')`, 3000, "el campo numérico");
+        const draft = async (value: string) => {
+          await p.eval(`(()=>{const input=document.querySelector('input[aria-label="Posición de guía 1"]');input.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        };
+        await draft("123.75");
+        await p.key("Enter", "Enter", 13);
+        await waitGuides(id, g => g[0]?.at === 123.75, "posición decimal confirmada");
+        await draft("999");
+        await press(p, "Esc");
+        expect(N, await p.eval(`document.querySelector('input[aria-label="Posición de guía 1"]')?.value === '123.75'`), "Escape no restauró el valor");
+        expect(N, diskGuides(id)[0]?.at === 123.75, "Escape escribió el borrador");
+        await draft("400");
+        await batch([{ op: "updatePage", page, props: { guides: [{ axis: "x", at: 200 }] } }]);
+        await waitGuides(id, g => g[0]?.at === 200, "cambio ajeno");
+        await p.wait(150);
+        await p.key("Enter", "Enter", 13);
+        await p.wait(200);
+        expect(N, diskGuides(id)[0]?.at === 200, "un borrador obsoleto sobrescribió la guía ajena");
+        await p.clickText("+ Horizontal");
+        await waitGuides(id, g => g.length === 2 && g[1].axis === "y", "añadir guía horizontal");
+        await p.click('button[aria-label="Eliminar guía 2"]');
+        await waitGuides(id, g => g.length === 1, "borrar la guía añadida");
+        notes[N] = "decimal, Escape, rechazo de edición obsoleta y alta/baja verificados";
+      },
+    ),
+    "s6canvas-columns-clip": state(
+      "Las columnas del frame hijo respetan el recorte del contenedor y del viewport",
+      async p => {
+        const N = "s6canvas-columns-clip";
+        await makeDoc(p, "S6C Columnas recortadas", [frame("clip-parent", 0, 0, 240, 180, { clip: true,
+          children: [frame("clip-child", 160, 60, 240, 180, { fill: "#EEEEFF", layoutGrid: { count: 4, margin: 8, gutter: 8 } })] })]);
+        await until(p, `!!document.querySelector('[data-jav-column-clip="clip-child"]')`, 3000, "el overlay de columnas");
+        const info = await p.eval<{ ok: boolean; clip: string }>(`(()=>{const vp=document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();const parent=document.querySelector('[data-jav-world] [data-jav-id="clip-parent"]').getBoundingClientRect();const clip=document.querySelector('[data-jav-column-clip="clip-child"]').style.clipPath;const points=[...clip.matchAll(/(-?[\\d.]+)px\\s+(-?[\\d.]+)px/g)].map(m=>({x:Number(m[1])+vp.left,y:Number(m[2])+vp.top}));return {clip,ok:points.length>=3&&points.every(p=>p.x>=parent.left-1&&p.x<=parent.right+1&&p.y>=parent.top-1&&p.y<=parent.bottom+1)}})()`);
+        expect(N, info.ok, `polígono fuera del scrollport: ${info.clip}`);
+        notes[N] = "polígono de recorte dentro del contenedor real; rotación y recorte por eje cubiertos por test puro";
+      },
+    ),
     // ═══════════════ A · REGLAS Y GUÍAS ═══════════════
     "s6canvas-rulers-toggle": state(
       "Sprint 6 · Reglas: apagadas por defecto; ⇧R y el interruptor «Reglas y guías» de Lienzo se sincronizan, persisten al recargar, no tocan el documento ni se activan escribiendo en un campo ni con ⌘⇧R",

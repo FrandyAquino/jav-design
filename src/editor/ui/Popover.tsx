@@ -11,7 +11,7 @@ export function popoverTriggerOf(element: HTMLElement): HTMLElement | null {
 }
 
 /** Fachada Jav sobre Arc: conserva callbacks, motivos de disabled y menús anidados. */
-export function Popover({ trigger, children, align = "right", side = "bottom", anchored = false, className = "min-w-[260px]", label, role = "menu", dismissible = true }: {
+export function Popover({ trigger, children, align = "right", side = "bottom", anchored = false, className = "min-w-[260px]", label, role = "menu", dismissible = true, onEscape }: {
   trigger: (open: boolean) => ReactElement<Record<string, unknown>>;
   children: (close: () => void) => ReactNode;
   align?: "left" | "right";
@@ -21,6 +21,8 @@ export function Popover({ trigger, children, align = "right", side = "bottom", a
   label?: string;
   role?: "menu" | "dialog";
   dismissible?: boolean;
+  /** Un campo puede cancelar primero su borrador; true consume Escape sin cerrar el panel. */
+  onEscape?: () => boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [container, setContainer] = useState<HTMLElement | null>(null);
@@ -86,7 +88,7 @@ export function Popover({ trigger, children, align = "right", side = "bottom", a
       }}
       onCloseAutoFocus={(event) => { event.preventDefault(); hideTooltip(button.current); }}
       onInteractOutside={(event) => { if (!dismissible) event.preventDefault(); }}
-      onEscapeKeyDown={(event) => { event.preventDefault(); event.stopImmediatePropagation(); if (dismissible) { keyboard.current = true; close(); } }}
+      onEscapeKeyDown={(event) => { event.preventDefault(); event.stopImmediatePropagation(); if (onEscape?.()) return; if (dismissible) { keyboard.current = true; close(); } }}
     >{children(close)}</PopoverContent>
   </ArcPopover>;
 }

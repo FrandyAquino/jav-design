@@ -9,6 +9,7 @@ import { pixelGridVisible } from "../../lib/camera.ts";
 import { formatMeasure, type MeasureSegment } from "./measureModel.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import type { WorldGap } from "./spacingModel.ts";
+import { columnClipPath } from "./columnClip.ts";
 
 /**
  * Ayudas visuales del lienzo (Sprint 6): rejillas de columnas de los frames, medidas con Alt, separaciones del
@@ -20,7 +21,7 @@ const isIdentity = (m: OrientedRect["m"]) => m[0] === 1 && m[1] === 0 && m[2] ==
 
 /** Columnas de cada frame visible de la página con `layoutGrid` visible, medidas en pantalla (giran con el frame). */
 export function ColumnGrids({ viewportRef }: { viewportRef: RefObject<HTMLDivElement | null> }) {
-  const [grids, setGrids] = useState<{ id: string; o: OrientedRect; cols: { x: number; w: number }[] }[]>([]);
+  const [grids, setGrids] = useState<{ id: string; o: OrientedRect; cols: { x: number; w: number }[]; clipPath: string }[]>([]);
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
@@ -49,7 +50,7 @@ export function ColumnGrids({ viewportRef }: { viewportRef: RefObject<HTMLDivEle
         const o = orientedRect(el, box, zoom);
         // Columnas en px del frame (sin zoom) y luego a pantalla.
         const cols = columnRects(o.w / zoom, grid).map((c) => ({ x: c.x * zoom, w: c.w * zoom }));
-        return [{ id, o, cols }];
+        return [{ id, o, cols, clipPath: columnClipPath(el, vp, box, zoom) }];
       });
       const key = JSON.stringify(next);
       if (key !== last) {
@@ -61,8 +62,7 @@ export function ColumnGrids({ viewportRef }: { viewportRef: RefObject<HTMLDivEle
   return (
     <>
       {grids.map((g) => (
-        <div
-          key={g.id}
+        <div key={g.id} data-jav-column-clip={g.id} className="absolute inset-0" style={{ clipPath: g.clipPath }}><div
           aria-hidden
           data-jav-columns={g.id}
           className="absolute overflow-hidden"
@@ -71,7 +71,7 @@ export function ColumnGrids({ viewportRef }: { viewportRef: RefObject<HTMLDivEle
           {g.cols.map((c, i) => (
             <div key={i} className="absolute inset-y-0 bg-danger/10" style={{ left: c.x, width: c.w }} />
           ))}
-        </div>
+        </div></div>
       ))}
     </>
   );

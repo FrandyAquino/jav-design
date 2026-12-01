@@ -4,6 +4,8 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 ## Editor pulido (Sprint 6)
 
+- Consolidación de la rama antigua: `PrecisionControls`/`GuidePosition` recuperan la lista y edición numérica desde la esquina de las reglas. Conservan el formato vigente `{axis, at}` y sus límites; `rulerModel.planGuideEdit` rechaza borradores de otra página/documento o lista modificada. Escape restaura primero el campo y no escribe. `columnClip` recorta las rejillas del overlay por los scrollports de sus ancestros, incluidos rotados. QA: `s6canvas-guides-numeric`, `s6canvas-columns-clip`. Los esquemas antiguos `columns`/`{id,position}` quedan solo en el historial y en `docs/archive/sprint6-original/`.
+
 - Cancelación y destino: crear/reordenar comparten el token de contexto de las transformaciones. Escape cancela ambas acciones antes de los atajos generales; al cancelar creación vuelve a Seleccionar. La creación liga el token al padre y usa `preservePatches:false` (su caja provisional no debe retener ni borrar patches de una operación anterior). Reordenar comprueba al soltar que la capa sigue entre los hijos del contenedor original: una reubicación ajena no se revierte. Regresiones de ratón/teclado reales y controles positivos en `scripts/qa-canvas-gesture-lifecycle.ts`; no toca documentos reales.
 
 - Contornos sincronizados: `observeCanvas` agrupa invalidaciones por rAF y confirma los estados de geometría con `flushSync` antes de pintar ese cuadro. No trasladar ese flush a cada evento de puntero ni a todo el store. `qa-canvas-drag.ts --motion` toma muestras después de layout y antes de paint (ResizeObserver), exige cuadros con movimiento y verifica alineación también durante el gesto; `--cpu 4` añade ralentización controlada.
