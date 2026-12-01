@@ -33,3 +33,11 @@ Datos: [multi-selection-evidence](multi-selection-evidence/). Reproducción: `np
 - Un intento de 20 etiquetas se rechazó porque una estaba tapada; no se acredita como una prueba completada de 20 selecciones individuales.
 - La revisión detectó un rAF residual entre fases. Se corrigió con estado local por fase y cancelación explícita y se repitió toda la comparación final anterior.
 - El documento activo se consultó en lectura y se copió a una carpeta privada. Ninguna medición editó el documento ni el perfil habitual de la persona.
+
+## Verificación y paquete
+
+Typecheck, 4758 pruebas, lint sin errores (157 advertencias previas), bundle, tres capturas y regresiones Chrome de contorno (13/13) y cancelación/contexto (12/12) pasan. La revisión independiente no encontró defectos de producto; corrigió y revalidó el muestreador rAF antes de las corridas publicadas.
+
+Se generó un paquete separado en `release/multi-selection/mac-arm64/Jav Design.app`, con firma ad hoc, hashes de recursos y recibo `release/multi-selection/receipt.json`, para conservar la instancia habitual abierta. En Electron empaquetado se completaron las fases de selección de cinco, reposo, hover y recuadro, pero hubo una pausa inicial de 219 ms. Sus tiempos no se mezclan con los de Chrome.
+
+La repetición nativa del arrastre no queda certificada: llegaron eventos de puntero ajenos a la secuencia CDP (movimientos con botones a cero mientras el gesto sintético seguía pulsado) y se perdió la captura. El control con una copia del paquete anterior también recibió esos eventos y falló. Se conserva la cancelación al perder captura; no se relajó el producto ni la aserción para obtener un pase. Hace falta repetir esa aceptación sin interferencia de entrada física.
