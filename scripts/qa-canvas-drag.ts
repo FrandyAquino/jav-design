@@ -41,6 +41,8 @@ const reset = async () => { await session.rpc("batch", { ops: [{ op: "update", i
 const rootPosition = async () => (await session.rpc("getNodes", { ids: ["drag-root"], depth: 0 })).nodes[0] as { x: number; y: number };
 try {
   assertSafePorts({ server: session.port, ...(session.debugPort ? { browser: session.debugPort } : {}) });
+  // Electron aún puede estar resolviendo loadURL de Inicio: no abortarlo con nuestra navegación de prueba.
+  await until(() => session.page.evaluate("document.readyState === 'complete'"), 30_000);
   await session.open("localStorage.setItem('jav.canvas.snap','0');localStorage.setItem('jav.canvas.pixel','0')");
   await session.page.send("Emulation.setCPUThrottlingRate", { rate: cpuRate });
   await until(() => session.page.evaluate("!!document.querySelector('[data-jav-label=\"drag-root\"]')"));

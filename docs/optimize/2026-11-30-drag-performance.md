@@ -14,6 +14,8 @@ Regresión: `npx tsx scripts/qa-canvas-drag.ts --motion --out <carpeta>`. Un mar
 
 Coste en fixture pages, orden serial B/C/C/B, producción y mismo servidor (ms CPU del cliente por cuadro): pan 3,69/3,08/2,80/3,66; zoom 3,06/2,73/2,60/2,96; reordenación 1,94/1,88/2,62/2,42. Las dos últimas corridas tuvieron un cuadro >33 ms durante reordenación, tanto candidato como base; esta variación no acredita una regresión específica. El presupuesto previo de JS por movimiento sigue incumplido en ambos. No se presenta este arreglo como una mejora global de FPS.
 
+Electron 44.10.0 empaquetado arm64: 13/13 comprobaciones, incluyendo muestras previas a paint, con perfil/documentos aislados. El primer intento agotó `Page.navigate` con la app en un diálogo nativo antes del editor; el harness ahora espera que termine la carga inicial antes de navegar. La repetición pasó. Esto valida el fixture empaquetado, no el perfil habitual.
+
 ## Medición del cambio de culling
 
 Chrome headless 158, macOS arm64, producción, fixture `pages` de 13 335 nodos (5715 montados), mismo servidor y viewport 1440×813. Orden serial B/C/C/B, 20 commits por escenario y sesión. Base: bundle preservado de `7ebaa8c`; candidato: equivalencia geométrica limitada a cambios de `color` en texto ordinario. Evidencia JSON en [drag-performance-evidence](drag-performance-evidence/).
