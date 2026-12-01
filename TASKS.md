@@ -589,6 +589,8 @@ Verificación: typecheck, 4743 pruebas aprobadas, lint sin errores (157 adverten
 
 ## Selección múltiple · 2026-12-01
 
+- [x] Consolidar todas las ramas y 13 worktrees en `main`: benchmarks p99 (`73ba53d`), conciliación de Sprint 6 con guías numéricas/recorte (`7335071`), correcciones de revisión de agentes (`e4ba98d`) y acceso a marcas de guías junto a la barra (`994aae5`). Historial de PR #1/#2 incorporado en `a45a420`. Inventario, decisiones y validación en `docs/integration/2026-12-01-all-branches.md`.
+
 - [x] Eliminar el bloqueo al enviar prompts con diez frames: captura DOM/CSS compartida, PNG asíncrono, plazo cancelable y protección del borrador/contexto (`befb989`). 4775 pruebas y typecheck aprobados; comparación controlada 2572,7 → 249,2 ms conservando imagen, captura nativa 172,7 ms. Evidencia y límites en `docs/optimize/2026-12-01-prompt-send.md`.
 
 - [x] Investigar con tres agentes y perfilar selección/recuadro en copia privada del documento real; eliminar DFS repetidos, reutilizar expansiones inmutables y compartir la comprobación de ciclos por consulta (`506c68b`). Revisión independiente y 4758 pruebas aprobadas; typecheck, lint sin errores, bundle y regresiones de arrastre/cancelación pasan. Comparación y límites en `docs/optimize/2026-12-01-multi-selection.md`.

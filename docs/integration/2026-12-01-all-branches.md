@@ -56,4 +56,14 @@ Un merge conserva todos los commits originales como antecesores; las versiones i
 
 ## Verificación
 
-Pendiente de completar con los resultados finales y la comprobación de cobertura por ascendencia de todas las referencias.
+- Commits de integración: `73ba53d` (p99), `7335071` (Sprint 6), `e4ba98d` (dos defectos de agentes), `994aae5` (barra/reglas), `a45a420` (historia de los PR remotos).
+- PR #2 y después PR #1 fusionados mediante merge, sin squash. Sus commits remotos `4044f21` y `df27faa` se incorporaron a `main`; esa fusión no cambió el árbol de código ya validado.
+- Dos comentarios del PR #1 se reprodujeron con pruebas rojas: Haiku recibía esfuerzo explícito no soportado, y la rúbrica JSON dividida entre bloques quedaba en el chat. Ambos corregidos con pruebas verdes. Los dos comentarios del importador Pen ya estaban corregidos en las ramas integradas.
+- TypeScript y suite completa: 4783 pruebas aprobadas, sin fallos ni omisiones. Lint: cero errores, 159 advertencias (las dos adicionales de CDP provienen del benchmark histórico recuperado). Los archivos modificados al final también pasan lint focalizado.
+- Bundle dentro de topes. Smoke del benchmark core (cinco iteraciones) y del servidor (dos por escenario, más su calentamiento) completos; no se presentan como nuevos percentiles de rendimiento.
+- Cuatro estados visuales pasan con documentos/perfiles aislados: `s6canvas-guides-numeric`, `s6canvas-columns-clip`, `s6canvas-guides-edit`, `s6canvas-layout-grid-camera`. Capturas inspeccionadas. Incluyen escritura decimal, Escape, edición concurrente, alta/baja, undo/redo, arrastre, teclado, pan/zoom/rotación, recorte y ausencia de ayudas en la imagen exportada.
+- Una corrida inicial detectó el nombre interno `clip` como lectura cruda de propiedad del modelo. Se renombró a `clipPath` (es geometría CSS derivada); la regla de arquitectura sigue intacta.
+- La QA ampliada reprodujo en el build anterior una marca de guía tapada por la barra. Se desplazó la barra 20 px cuando hay reglas; el hit target y el arrastre ahora pasan. El harness antiguo además pulsaba el minimapa para deseleccionar y comparaba `renderedRevision` entre capturas: ahora pulsa lienzo vacío y compara imagen/dimensiones/MIME.
+- La auditoría por `merge-base --is-ancestor` verificó las 64 referencias de ramas locales/remotas: ninguna quedó fuera de `main`. Los 13 worktrees originales se revisaron sin cambios pendientes ni stashes; sus ramas e historiales se conservan. El checkout principal queda en `main` y `master` se sincroniza por avance directo al mismo commit.
+
+La consolidación es de fuentes e historial Git. No reconstruye ni sustituye aplicaciones empaquetadas ni modifica documentos/perfiles ignorados.
