@@ -582,6 +582,7 @@ Verificación local: typecheck, 4735 pruebas, lint sin errores, QA visual de pan
 
 - [x] Conservar el frame seleccionado al arrastrar sobre su contenido, mantener preview ante cambios ajenos y cancelar gestos obsoletos/captura perdida (`133dc20`).
 - [x] Reutilizar cajas de culling cuando solo cambia color de texto, con comparación B/C/C/B y evidencia acotada al workload (`faa36fa`).
+- [x] Corregir el borde que seguía al frame con un cuadro de retraso: geometría React confirmada antes de paint y regresión temporal en cada cuadro, incluidos zoom y CPU ralentizada (`a0d1adb`). Typecheck, 4743 pruebas, lint sin errores, bundle y cuatro capturas de regresión pasan.
 
 Verificación: typecheck, 4743 pruebas aprobadas, lint sin errores (157 advertencias existentes), bundle dentro de topes, QA de arrastre 10/10 y cuatro estados de capturas del canvas. Resultado y próximos candidatos de investigación: `docs/optimize/2026-11-30-drag-performance.md`.
 
