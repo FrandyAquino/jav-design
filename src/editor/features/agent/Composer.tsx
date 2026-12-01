@@ -2,7 +2,6 @@ import { ArrowUp, Camera, Crosshair, LoaderCircle, Square, X } from "lucide-reac
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MAX_ATTACHMENTS } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
-import { findResolved } from "../../../core/render/resolve.ts";
 import { ACCEPT, addCapture, addFiles, filesOf, isUploading, setDraft, useTray } from "../../services/attachments.ts";
 import { stopAgent } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
@@ -22,6 +21,7 @@ import { hasSendableContent, removeSkillLabel, skillChipLabel } from "./slashMod
 import { useComposerSend, useSlashMenu } from "./useComposerSend.ts";
 import type { ComposerThread } from './composerThread.ts';
 import { DeliveryNotice } from './DeliveryNotice.tsx';
+import { selectionChipContext } from "./emptyChatModel.ts";
 import { runQueueOperation, useQueueOperations } from './queueRecovery.ts';
 import arcComposer from '../../ui/arc/blocks/ai-composer/ai-composer.module.css';
 
@@ -119,7 +119,7 @@ export const Composer = memo(function Composer({
   const g = thread?.group;
   const iterateOn = g?.mode === "variants" && g.variant?.picked?.zoneId === g.zoneId ? g.variant.sourceName : null;
 
-  const selected = useMemo(() => doc ? selection.map((id) => findResolved(doc, id)?.name ?? id) : [], [doc, selection]);
+  const selected = useMemo(() => selectionChipContext(doc, selection), [doc, selection]);
   // El plan solo tiene sentido si el agente puede cambiar algo: ni en Solo lectura ni con el Crítico.
   const planAvailable = planAllowed(settings, prefs.role);
   const planOn = planAvailable && settings.plan;
@@ -153,7 +153,7 @@ export const Composer = memo(function Composer({
           />
         )}
         <AttachmentTray />
-        {((send.skill && !multi) || (selected.length > 0 && prefs.withSelection)) && (
+        {((send.skill && !multi) || (selected.count > 0 && prefs.withSelection)) && (
           <div className="flex min-w-0 flex-wrap gap-1.5 px-2.5 pt-2.5">
             {send.skill && !multi && (
               <span className="flex max-w-full min-w-0 items-center gap-1 rounded-full bg-accent/15 py-1 pr-1 pl-2.5 font-mono text-[11px] text-accent-soft">
@@ -171,7 +171,7 @@ export const Composer = memo(function Composer({
                 </button>
               </span>
             )}
-            {selected.length > 0 && prefs.withSelection && (
+            {selected.count > 0 && prefs.withSelection && (
               <span className="flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-panel-hi py-1 pr-1 pl-2.5 text-[11px] text-fg">
                 <Crosshair size={11} className="shrink-0 text-accent-soft" />
                 {send.capture.capture && !multi && (
@@ -180,8 +180,8 @@ export const Composer = memo(function Composer({
                   </span>
                 )}
                 <span className="truncate" data-tip={send.capture.noRoom && !multi ? CAPTURE_TEXT.noRoom : undefined}>
-                  {selected.slice(0, 2).join(", ")}
-                  {selected.length > 2 && <span className="text-muted"> +{selected.length - 2}</span>}
+                  {selected.names.join(", ")}
+                  {selected.count > 2 && <span className="text-muted"> +{selected.count - 2}</span>}
                 </span>
                 <button
                   data-tip="No enviar la selección"

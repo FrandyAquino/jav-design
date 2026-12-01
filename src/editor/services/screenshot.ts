@@ -2,7 +2,7 @@ import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS } from "../../core/agents/toolLimi
 import { measureCaptureLayout, type CaptureLayoutEntry } from "./captureLayout.ts";
 import { pageById, pageOf } from "../../core/model/pages.ts";
 import { rotatedAabb, type Mat2 } from "../../core/model/transform.ts";
-import { EXPORT_MIME, type RasterFormat } from "../../core/model/types.ts";
+import { EXPORT_MIME, type RasterFormat, type JavDocument } from "../../core/model/types.ts";
 import { resolveColor } from "../../core/render/resolve.ts";
 import { waitForIcons } from "../lib/canvasIcons.ts";
 import { materialize, withMaterialized } from "../lib/canvasMount.ts";
@@ -11,7 +11,8 @@ import { linearMatrixOf, linearOfTransform, worldEl } from "../lib/dom.ts";
 import { bisectLayer, budgetOverride, LAYER_ELEMENT_BUDGET, planLayers, SINGLE_PASS_MAX, splitWindow, type LayerItem } from "./captureLayers.ts";
 import { combinedCaptureWarnings, EXPAND_CAPPED, isolatedCaptureWarnings, scrollHiddenWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
 import { waitForFonts } from "./fonts.ts";
-import { rasterCanvas as toCanvas, rasterPng as toPng } from "./rasterize.ts";
+import { rasterCanvas as toCanvas, rasterPng as toPng, canvasPngBlob } from "./rasterize.ts";
+import { selectionRasterCanvas, SelectionRasterUnsupportedError } from "./selectionRaster.ts";
 import { EXPAND_CAP, expandClone, hiddenScrolls } from "./scrollExpand.ts";
 import { useEditor } from "../state/store.ts";
 
@@ -309,6 +310,12 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
  * opacos que en una pasada (mismo orden z, sin recortar por cajas), no sobre transparente.
  */
 async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: RasterFormat = "png", signal?: AbortSignal, maxSide: number = MAX_SIDE) {
+  const { canvas, scale: actualScale } = await regionCanvas(world, zoom, region, scale, background, signal, maxSide);
+  return { data: base64(encodeCanvas(canvas, format)), mimeType: EXPORT_MIME[format], width: canvas.width, height: canvas.height, scale: actualScale };
+}
+
+async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, signal?: AbortSignal, maxSide: number = MAX_SIDE, selectionFast = false) {
+  signal?.throwIfAborted();
   const toWorld = worldMapper(world, zoom);
   const s = fitScale(region.w, region.h, scale, maxSide);
   // Los clones conservan el color heredado del diseño, no el tema del chrome que rodea al host.
@@ -323,6 +330,8 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
     clones.push(clone);
   }
   const host = offscreenHost();
+  const abort = () => host.remove();
+  signal?.addEventListener("abort", abort, { once: true });
   /** `region` con `roots` (en su orden) y, debajo de todo, `under`: lo ya pintado, que cubre la región entera. */
   const stage = (region: WorldRect, roots: readonly HTMLElement[], under: string | null) => {
     const box = document.createElement("div");
@@ -343,6 +352,17 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
     return box;
   };
   try {
+    if (selectionFast) {
+      try {
+        const canvas = await selectionRasterCanvas(stage(region, clones, null), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true, signal });
+        signal?.throwIfAborted();
+        return { canvas, scale: s };
+      } catch (error) {
+        signal?.throwIfAborted();
+        // Controles vivos, hojas opacas o referencias SVG externas conservan la captura canónica completa.
+        if (!(error instanceof SelectionRasterUnsupportedError)) throw error;
+      }
+    }
     const items = clones.map(layerItemOf);
     const budget = layerBudget();
     const plan = planLayers(items, budget, budget < LAYER_ELEMENT_BUDGET ? budget : SINGLE_PASS_MAX);
@@ -359,8 +379,9 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
     }
     canvas ??= await paintLayers(clones, items, plan, stage, region, s, background, signal);
     // Tamaño real del lienzo (html-to-image trunca `región × escala`), no el redondeado.
-    return { data: base64(encodeCanvas(canvas, format)), mimeType: EXPORT_MIME[format], width: canvas.width, height: canvas.height, scale: s };
+    return { canvas, scale: s };
   } finally {
+    signal?.removeEventListener("abort", abort);
     host.remove();
   }
 }
@@ -708,15 +729,26 @@ export function selectionScale(region: Pick<WorldRect, "w" | "h">, base: number,
   return side * base > maxSide ? maxSide / side : base;
 }
 
-/**
- * Una sola imagen PNG de la caja común de los nodos seleccionados de la página activa, con 16 px de margen y su
- * fondo, como se ven en el lienzo (lado máx. 1 600 px, ≤ 5 MB). Los ids que no están en la página activa o no se
- * ven se ignoran; si no queda ninguno, lanza.
- */
-export async function captureSelectionContext(): Promise<CaptureBlob> {
+/** Contexto de la captura fijado antes de cualquier carga diferida. */
+export interface SelectionCaptureTarget {
+  docId: string;
+  doc: JavDocument;
+  pageId: string;
+  selection: readonly string[];
+}
+
+/** PNG de la región seleccionada con vecinos, fondo y margen; máx. 1600 px y 5 MB, sin alterar exportaciones. */
+export async function captureSelectionContext(signal?: AbortSignal, target?: SelectionCaptureTarget): Promise<CaptureBlob> {
+  signal?.throwIfAborted();
   const world = worldEl();
-  const { selection, doc, pageId } = useEditor.getState();
+  const { selection, doc, pageId, docId } = target ?? useEditor.getState();
   if (!world || !doc || !selection.length) throw new Error("no hay nada seleccionado que capturar");
+  const assertCurrent = () => {
+    signal?.throwIfAborted();
+    const current = useEditor.getState();
+    if (current.docId !== docId || current.pageId !== pageId || current.doc !== doc) throw new Error("El documento cambió durante la captura de la selección");
+  };
+  assertCurrent();
   const els = selection.flatMap((id) => {
     if (pageOf(doc, id)?.id !== pageId) return [];
     const el = world.querySelector<HTMLElement>(`[data-jav-id="${CSS.escape(id)}"]`);
@@ -730,9 +762,22 @@ export async function captureSelectionContext(): Promise<CaptureBlob> {
   if (!region) throw new Error("la selección no tiene tamaño; no hay nada que capturar");
   // Entran también los vecinos que cortan la caja: se montan y se espera a todo el mundo.
   return withMaterialized({ region }, async () => {
+    assertCurrent();
     const w = worldEl() ?? world;
     await settle(w, "la selección");
+    assertCurrent();
     const background = canvasBackground(pageId);
-    return fitBytes((s) => captureRegion(w, zoom, region, s, background), selectionScale(region, chatScale()));
-  });
+    let scale = selectionScale(region, chatScale());
+    for (let attempt = 0; attempt < 6; attempt++) {
+      assertCurrent();
+      const shot = await regionCanvas(w, zoomOf(w), region, scale, background, signal, MAX_SIDE, true);
+      assertCurrent();
+      const blob = await canvasPngBlob(shot.canvas, signal);
+      assertCurrent();
+      if (blob.size <= MAX_BYTES) return { blob, width: shot.canvas.width, height: shot.canvas.height };
+      scale = shot.scale * Math.sqrt(MAX_BYTES / blob.size) * 0.9;
+      if (scale < 0.1) break;
+    }
+    throw new Error("la captura pesa más de 5 MB incluso reducida; captura un área más pequeña");
+  }, signal);
 }

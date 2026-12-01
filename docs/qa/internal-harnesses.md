@@ -1,5 +1,14 @@
 # Harnesses internos de QA
 
+## Captura automática y latencia del compositor
+
+- `benchmark-prompt-send.ts --doc <copia> --page 1 --selected 10 --capture on|off`: servidor/documentos/perfil aislados; antepone ejecutables falsos, verifica su resolución y una única invocación. Bloquea grupos y cualquier proveedor/crítica no permitidos. Rechaza `JAV_BENCH_DESKTOP`: el escritorio recompone PATH y no se presume que un proveedor nativo sea falso. El contexto y las imágenes reales solo se usan si se pasa explícitamente una copia privada; no se conservan en git.
+- `--agent-selection` mide también la selección con Agente abierto. `--change-selection --change-after-ms 50` exige que el borrador vuelva sin iniciar proveedor si cambia la selección durante preparación. La base se prueba como control rojo; los casos normales exigen conservar imagen y recibo por ref. `--allow-missing-capture` sirve exclusivamente para registrar una base que agotó el plazo; no acredita una mejora que omita la imagen.
+- `qa-selection-raster.ts` es sintético por defecto y acepta opcionalmente `--doc <copia> --page N --count K`. Genera un build exclusivo en `mkdtemp`, con `selectionRasterProbe.ts` como entrada adicional y firmas de exportación conservadas; lo elimina al terminar. No sustituye `dist` ni incorpora el probe al producto.
+- Se comparan dimensiones, alfa y error medio frente a screenshot CDP del DOM real. El fixture comprueba por separado texto, fuente propia, icono, PNG, gradiente/sombra, rotación y máscara. Guards verifican CSS de clases/pseudoelementos, nesting y declaraciones posteriores, media queries, hojas inactivas, imports/símbolos externos y aborto. Las aserciones fallan con código 1; un control con PNG transparente se rechazó.
+
+Estas pruebas no ejecutan modelos pagados ni acreditan su tiempo hasta el primer token. El envío se mide hasta el WS/ack; la preparación del proveedor y el trabajo del modelo son fronteras distintas.
+
 `ui-shots.ts` conserva el arranque, aislamiento, registro de estados, capturas y limpieza. Los módulos de `scripts/shots/` reciben `Page` y dependencias explícitas; importarlos no arranca Chrome, un servidor ni agentes.
 
 ## Grupos y recuperación

@@ -100,6 +100,8 @@ Colas, checkpoints y orquestación se recuperan desde archivos privados; restaur
 
 La comprobación de entrega se alimenta del RPC y de commits reales, no del texto del agente: capturas/auditorías deben corresponder a las raíces modificadas y a la revisión vigente (`docs/agents/delivery-verification.md`). Una propuesta temporal nunca cuenta como evidencia del documento aplicado. `jav_preview_design` es exclusivo de trabajadores de equipo vigentes: clona, valida propiedad y renderiza HTML estático en Chrome aislado sin red ni scripts; no confirma ops ni cambia selección/historial. Límites y contratos en `docs/sprints/sprint-16-teams.md`.
 
+Captura automática del compositor: `services/selectionRaster.ts` serializa el DOM preparado y CSS compartido, sin alterar el rasterizador canónico de exportaciones/MCP. Contenido no soportado usa fallback explícito; abortar nunca inicia otro render. `selectionCaptureTask.ts` comparte plazo entre captura/subida e impide subidas tardías. El envío conserva su documento/página/selección y restaura el borrador si el destino cambia o desaparece. QA de píxeles: `scripts/qa-selection-raster.ts`; latencia a CLI falso: `scripts/benchmark-prompt-send.ts` (prohibido con proveedor nativo real).
+
 ### Escritorio
 
 `desktop/main.ts` arranca el servidor empaquetado como proceso hijo (`ELECTRON_RUN_AS_NODE`) o reutiliza uno sano en 4573 (`JAV_INSTANCE_ID`), con `contextIsolation` + `sandbox` y sin preload. `desktop/permissions.ts` (decisión pura) concede permisos del navegador solo `notifications` y `clipboard-sanitized-write`, y solo al origen exacto del editor; todo lo demás se deniega. `scripts/build-desktop.ts` empaqueta main, servidor y MCP con esbuild; el servidor recibe `JAV_DIST_DIR` y `JAV_MCP_BUNDLE`.
