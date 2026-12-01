@@ -578,6 +578,13 @@ Cierre local del 19 de noviembre de 2026: núcleo `9f3b37d`, integración y corr
 
 Verificación local: typecheck, 4735 pruebas, lint sin errores, QA visual de paneles/recuperación, renderer temporal real y smoke MCP. La revisión independiente produjo cinco hallazgos, corregidos con regresiones. Los benchmarks con modelos reales no se usaron para afirmar una mejora estética, y no se certifica pérdida de alimentación ni otras plataformas mediante fixtures.
 
+## Rendimiento y arrastre · 2026-11-30
+
+- [x] Conservar el frame seleccionado al arrastrar sobre su contenido, mantener preview ante cambios ajenos y cancelar gestos obsoletos/captura perdida (`133dc20`).
+- [x] Reutilizar cajas de culling cuando solo cambia color de texto, con comparación B/C/C/B y evidencia acotada al workload (`faa36fa`).
+
+Verificación: typecheck, 4743 pruebas aprobadas, lint sin errores (157 advertencias existentes), bundle dentro de topes, QA de arrastre 10/10 y cuatro estados de capturas del canvas. Resultado y próximos candidatos de investigación: `docs/optimize/2026-11-30-drag-performance.md`.
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)
