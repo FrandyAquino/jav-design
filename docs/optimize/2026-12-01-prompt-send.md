@@ -41,4 +41,12 @@ Reproducción: `npx tsx scripts/benchmark-prompt-send.ts --doc <copia> --page 1 
 
 Validación final de fuentes: TypeScript sin errores y 4775/4775 pruebas aprobadas. Una corrida con QA concurrente tuvo un timeout de arranque de Chrome en `server/code/runtime.test.ts`; la repetición completa sin esa carga pasó. Lint focalizado del harness sin errores. Cuatro estados de `ui-shots` revisados visualmente y aprobados por separado con `--blank-docs`: selección, selección sin enviar y captura automática activada/desactivada. Las primeras corridas sobre copias con otras páginas chocaron con la siembra/virtualización del fixture; no se contaron como pases.
 
-El recibo del paquete y la captura nativa se registran al cerrar esta entrega.
+El bundle cumple sus topes (`check-bundle.ts --json`). Commit de implementación: `befb989`. Smoke final con el harness definitivo: clic→envío 252,7 ms, confirmación 268,2 ms, una imagen y una invocación falsa.
+
+## Paquete y comprobación nativa
+
+Paquete separado: `release/prompt-performance/mac-arm64/Jav Design.app`, Electron 44.10.0 arm64. Firma ad hoc y recursos verificados; recibo `release/prompt-performance/receipt.json`. Build ID: `9505e66272546b30d1300689985d2cdc900fd2d0913e415fed1a2a077cd41531`; hash de fuentes: `f6e283970d3441934273dc58a20b26d09fd9b346887119bd0d92d7dda2d2070a`. No reemplaza `/Applications` ni el paquete anterior.
+
+La prueba nativa abrió ese ejecutable con perfil/documentos/servidor propios, seleccionó diez raíces mediante sus manejadores reales y ejecutó el módulo de captura incluido en el paquete. Resultado: **172,7 ms**, PNG de **1600 × 504**, **166898 bytes**, sin errores ni intentos de enviar/lanzar agentes. Imagen inspeccionada visualmente; datos en [native-capture.json](prompt-send-evidence/native-capture.json). Esta prueba mide captura nativa, no envío completo ni respuesta de IA.
+
+Dos intentos previos se rechazaron porque el harness bloqueaba también `team:request` con `action:status` al conectar. Se permitió exclusivamente esa consulta de lectura y se mantuvo el bloqueo de todas las acciones de equipos y envíos de agentes. No se inició ningún proveedor. La prueba cerró solo sus procesos y eliminó su perfil temporal.

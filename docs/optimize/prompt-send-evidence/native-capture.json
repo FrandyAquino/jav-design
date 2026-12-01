@@ -1,0 +1,26 @@
+{
+  "ms": 172.69999980926514,
+  "width": 1600,
+  "height": 504,
+  "bytes": 166898,
+  "blocked": 0,
+  "runtime": {
+    "kind": "electron",
+    "executable": "/Users/frandyaquino/jav-design/release/prompt-performance/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+    "editorDir": "/Users/frandyaquino/jav-design/release/prompt-performance/mac-arm64/Jav Design.app/Contents/Resources/editor",
+    "packaged": true,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "binaryArchitectures": [
+      "arm64"
+    ],
+    "viewport": {
+      "width": 1440,
+      "height": 897,
+      "devicePixelRatio": 2
+    }
+  },
+  "errors": [],
+  "ok": true
+}
