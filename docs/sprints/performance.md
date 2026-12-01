@@ -4,6 +4,8 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 ## Rendimiento de edición y agentes · 2026-11-20
 
+- Geometría visual: las mediciones rAF de `observeCanvas` deben publicar su estado React antes del paint del mismo cuadro (`flushSync` acotado al callback). Mantiene coalescing, inactividad y expiración de resaltados; evita que bordes/etiquetas/otros contornos sigan al nodo con un cuadro de retraso. La regresión temporal vive en `qa-canvas-drag.ts --motion`, no en capturas tomadas después de una pausa. Comparación de pan/zoom/drag documentada en `docs/optimize/2026-11-30-drag-performance.md`.
+
 - Culling (2026-11-30): `depsValid` reutiliza la medida cuando solo cambió `color` de texto ordinario, también bajo ancestros frame/group. Compara snapshots inmutables mediante parejas débiles; cualquier otra propiedad, recurso geométrico, fuente o componente mantiene invalidación. No ampliar excepciones sin evidencia geométrica. `benchmark-interactions.ts --dist …` permite comparar bundles; `--dev` abre explícitamente el editor. Resultados y límites en `docs/optimize/2026-11-30-drag-performance.md`.
 
 - `core/render/resources.ts` limita los recursos de estilo a variables/temas. `NodeView` y los modos usan `editor/state/renderStore.ts`: vista de lectura con una suscripción compartida, sin acciones ni copia del documento. Solo doc/docId/patches/editingText notifican al renderer; añadir una dependencia requiere ampliar también la invalidación y sus pruebas. Cámara, chat y estado ajeno no deben despertar todos los nodos.

@@ -1,4 +1,4 @@
-/** Arrastre real en documentos/perfil temporales: --dist ruta/dist --zoom 1 --out carpeta. */
+/** Arrastre real aislado: --dist ruta/dist --zoom 1 --motion --cpu 1|4 --out carpeta. */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { blankDocument } from "../src/core/library/starter.ts";
@@ -8,6 +8,9 @@ import { assertSafePorts } from "./safePorts.ts";
 
 const arg = (name: string) => { const index = process.argv.indexOf(`--${name}`); return index < 0 ? undefined : process.argv[index + 1]; };
 const targetZoom = Number(arg("zoom") ?? 1);
+const motion = process.argv.includes("--motion");
+const cpuRate = Number(arg("cpu") ?? 1);
+if (![1, 4].includes(cpuRate)) throw new Error("--cpu debe ser 1 o 4");
 if (!Number.isFinite(targetZoom) || targetZoom < 0.25 || targetZoom > 4) throw new Error("--zoom debe estar entre 0.25 y 4");
 const out = resolve(arg("out") ?? `.factory/canvas-drag/${Date.now()}`);
 await mkdir(out, { recursive: true });
@@ -21,6 +24,8 @@ const session = await startSession({ docs: { benchmark: doc }, distDir: arg("dis
 const checks: { name: string; passed: boolean }[] = [];
 let completed = false;
 const states: Record<string, View> = {};
+interface MotionSample { time: number; root: Box; overlay: Box | null; error: number }
+let motionSamples: MotionSample[] = [];
 const check = (name: string, passed: boolean) => { checks.push({ name, passed }); if (!passed) console.error(`FALLA: ${name}`); };
 const point = (selector: string) => session.page.evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
 const mouse = (type: string, p: { x: number; y: number }, down = false) => session.page.send("Input.dispatchMouseEvent", { type, ...p, button: type === "mouseMoved" && !down ? "none" : "left", buttons: down ? 1 : 0, clickCount: 1 });
@@ -37,6 +42,7 @@ const rootPosition = async () => (await session.rpc("getNodes", { ids: ["drag-ro
 try {
   assertSafePorts({ server: session.port, ...(session.debugPort ? { browser: session.debugPort } : {}) });
   await session.open("localStorage.setItem('jav.canvas.snap','0');localStorage.setItem('jav.canvas.pixel','0')");
+  await session.page.send("Emulation.setCPUThrottlingRate", { rate: cpuRate });
   await until(() => session.page.evaluate("!!document.querySelector('[data-jav-label=\"drag-root\"]')"));
   await selectRoot();
   if (targetZoom !== 1) {
@@ -54,11 +60,41 @@ try {
   }
   states.before = await measure();
   const child = await point('[data-jav-world] [data-jav-id="drag-child"]');
+  if (motion) await session.page.evaluate(`(() => {
+    const samples = [];
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.append(probe);
+    let frame = 0, width = 1;
+    const box = el => { if (!el) return null; const r = el.getBoundingClientRect(); return {x:r.x,y:r.y,w:r.width,h:r.height}; };
+    // ResizeObserver corre después de los rAF/layout y antes de pintar: no acepta solo el estado asentado.
+    const observer = new ResizeObserver(() => {
+      const root = box(document.querySelector('[data-jav-world] [data-jav-id="drag-root"]'));
+      const overlay = box(document.querySelector('[data-jav-handle="se"]')?.parentElement);
+      if (root) samples.push({time:performance.now(),root,overlay,error:overlay ? Math.max(...['x','y','w','h'].map(k=>Math.abs(root[k]-overlay[k]))) : 9999});
+    });
+    observer.observe(probe);
+    const tick = () => { probe.style.width = (width = width === 1 ? 2 : 1) + 'px'; frame = requestAnimationFrame(tick); };
+    frame = requestAnimationFrame(tick);
+    window.__javMotionStop = () => { cancelAnimationFrame(frame); observer.disconnect(); probe.remove(); delete window.__javMotionStop; return samples; };
+  })()`);
   await mouse("mouseMoved", child); await mouse("mousePressed", child, true); await sleep(40);
   states.pressed = await measure();
   check("preserva el frame al presionar sobre su contenido", states.pressed.selection.join() === "drag-root");
   const destination = { x: child.x + 70, y: child.y + 35 };
+  if (motion) {
+    for (let i = 1; i <= 40; i++) {
+      await mouse("mouseMoved", { x: child.x + i * 4, y: child.y + i * 2 }, true);
+      await sleep(8);
+    }
+  }
   await mouse("mouseMoved", destination, true); await sleep(80);
+  if (motion) {
+    motionSamples = await session.page.evaluate<MotionSample[]>("window.__javMotionStop()");
+    const moving = motionSamples.filter((sample, i) => i > 0 && (sample.root.x !== motionSamples[i - 1]!.root.x || sample.root.y !== motionSamples[i - 1]!.root.y));
+    check("observa al menos diez cuadros en movimiento", moving.length >= 10);
+    check("borde alineado antes de pintar cada cuadro del arrastre", motionSamples.every(sample => sample.error <= 1));
+  }
   states.moved = await measure();
   check("mueve el frame completo", Math.abs(states.moved.root.x - states.before.root.x - 70) < 1);
   check("contorno y frame permanecen unidos", !!states.moved.overlay && Math.abs(states.moved.overlay.x - states.moved.root.x) < 1 && Math.abs(states.moved.overlay.y - states.moved.root.y) < 1);
@@ -92,9 +128,10 @@ try {
   await sleep(100);
   check("Escape cancela sin guardar", (await rootPosition()).x === 0);
   check("sin errores JavaScript", session.page.errors.length === 0);
+  check("sin advertencias de sincronización React", !session.page.console.some(line => /flushSync|ResizeObserver loop/.test(line)));
   completed = true;
 } finally {
-  await writeFile(join(out, "report.json"), JSON.stringify({ runtime: session.runtime, targetZoom, states, checks, errors: session.page.errors, completed, ok: completed && checks.length > 0 && checks.every(check => check.passed) }, null, 2));
+  await writeFile(join(out, "report.json"), JSON.stringify({ runtime: session.runtime, targetZoom, cpuRate, motionSamples, states, checks, errors: session.page.errors, console: session.page.console, completed, ok: completed && checks.length > 0 && checks.every(check => check.passed) }, null, 2));
   await session.close();
 }
 console.log(`${checks.filter(check => check.passed).length}/${checks.length} · ${out}`);

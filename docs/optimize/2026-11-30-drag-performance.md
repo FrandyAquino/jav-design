@@ -2,7 +2,17 @@
 
 Se reprodujeron dos fallos sobre la base `7ebaa8c`: presionar un hijo cambiaba el objetivo aunque el frame raíz estuviera seleccionado; una revisión ajena borraba los patches durante un arrastre y soltar sin otro movimiento perdía la posición. La corrección difiere la selección del hijo hasta el clic sin arrastre y conserva la preview durante el gesto válido. No cambia las garantías de confirmación después de soltar.
 
-`scripts/qa-canvas-drag.ts` usa entrada CDP real, documento/perfil temporales y comprueba selección, movimiento completo, contorno asentado, clic al hijo, revisión concurrente, commit, undo independiente y Escape. Se ejecutó a zoom objetivo 0,5/1/2. Las capturas/estados quedan en `.factory/performance-drag/`; el reporte exige `completed:true` antes de declarar éxito. No mide el desfase del contorno en cada frame bajo carga.
+`scripts/qa-canvas-drag.ts` usa entrada CDP real, documento/perfil temporales y comprueba selección, movimiento completo, contorno asentado, clic al hijo, revisión concurrente, commit, undo independiente y Escape. Se ejecutó a zoom objetivo 0,5/1/2. Las capturas/estados quedan en `.factory/performance-drag/`; el reporte exige `completed:true` antes de declarar éxito. La versión inicial no medía el desfase durante el movimiento; la ampliación de abajo cubre ese hueco.
+
+## Borde que se separa durante el movimiento
+
+La aclaración de la persona permitió reproducir el síntoma temporal en `dbe2a87`: el DOM del frame ya tenía la posición nueva, pero el estado React medido por `Overlay` desde rAF se confirmaba después de paint. En 41 de 48 muestras previas a paint, el borde estaba en la posición anterior (4 px por paso; 90 px en el cambio brusco de dirección). Una captura asentada no detectaba el defecto.
+
+`observeCanvas` ahora confirma el estado producido por la medición con `flushSync` dentro del rAF. Esto cubre sus consumidores de selección/etiquetas, presencia/zonas, rejillas, slots, trazados y recorte; sigue agrupando invalidaciones y no sondea estando inactivo. La sincronización queda acotada a geometría visual; los eventos de puntero no fuerzan todo el renderer.
+
+Regresión: `npx tsx scripts/qa-canvas-drag.ts --motion --out <carpeta>`. Un marcador invisible con ResizeObserver permite leer frame y contorno después de rAF/layout y antes de pintar. Exige al menos diez cuadros con movimiento y error ≤1 px en todas las muestras, incluyendo cambios bruscos de dirección. El mismo check falla en la base y pasa en el candidato (49 muestras, error máximo 0 px). También pasa a zoom 0,5 y 2 con CPU ralentizada ×4. Muestras y comparación preservadas en [selection-tracking.json](drag-performance-evidence/selection-tracking.json); reportes completos y capturas en `.factory/selection-tracking/`.
+
+Coste en fixture pages, orden serial B/C/C/B, producción y mismo servidor (ms CPU del cliente por cuadro): pan 3,69/3,08/2,80/3,66; zoom 3,06/2,73/2,60/2,96; reordenación 1,94/1,88/2,62/2,42. Las dos últimas corridas tuvieron un cuadro >33 ms durante reordenación, tanto candidato como base; esta variación no acredita una regresión específica. El presupuesto previo de JS por movimiento sigue incumplido en ambos. No se presenta este arreglo como una mejora global de FPS.
 
 ## Medición del cambio de culling
 
