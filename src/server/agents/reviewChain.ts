@@ -95,6 +95,10 @@ export type ReviewStep =
  */
 export function reviewStep(thread: ChatThread, plan: ReviewPlan, role: AgentRole): ReviewStep {
   if (role === plan.designer) {
+    if (thread.deliveryVerification?.status === "not-required") {
+      thread.reviewLeft = undefined;
+      return { kind: "end" };
+    }
     if (plan.round >= plan.rounds) {
       thread.reviewLeft = undefined;
       return { kind: "end" };
@@ -114,6 +118,11 @@ export function reviewStep(thread: ChatThread, plan: ReviewPlan, role: AgentRole
   else {
     const why = verdict.reason === "invalid" ? "no trajo un bloque json válido" : "no trajo el bloque json";
     push(thread, { kind: "status", text: `La crítica ${why}; se usa el veredicto en texto`, role: "critic" });
+  }
+  if (thread.deliveryVerification?.status !== "verified") {
+    push(thread, { kind: "status", text: `Revisión sin certificar: ${thread.deliveryVerification?.reason ?? "no hay evidencia de captura y auditoría actuales"}. No se inicia otra corrección automáticamente.`, role: "critic" });
+    thread.reviewLeft = undefined;
+    return { kind: "end" };
   }
   if (verdict.approved) {
     push(thread, { kind: "status", text: "El Crítico aprobó el diseño", role: "critic" });

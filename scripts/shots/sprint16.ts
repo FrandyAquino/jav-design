@@ -7,9 +7,6 @@ async function evaluate<T>(p:Page,expression:string):Promise<T> {
   if(error)throw new Error(error.exception?.description || error.text);
   return response.result?.result?.value as T;
 }
-async function input(p:Page,value:string) {
-  await p.eval(`(()=>{const el=document.querySelector('[aria-label="Objetivo común"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-}
 /** UI fixtures only: no provider execution or claim of orchestration acceptance. */
 export function statesSprint16({rpc,expect,shotAs}:S8Ctx):Record<string,S8State> {
   return {'s16-team-fixtures':{about:'Fixtures UI: destino, errores, presencia combinada, claro/oscuro y reducción de movimiento; no acredita proveedores',timeout:120000,run:async raw=>{
@@ -26,21 +23,22 @@ export function statesSprint16({rpc,expect,shotAs}:S8Ctx):Record<string,S8State>
       await p.tab('Capas');
       if(!await p.click('[data-layer-id="s16-frame"]'))throw new Error('No apareció el frame del fixture en Capas');
       await p.tab('Agente');await p.wait(250);
-      await p.eval(`window.__s16Socket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'agent:providers',providers:[{id:'codex',label:'Codex (fixture)',agentName:'Codex',available:true,models:[]}]})}))`);
-      await p.clickText('Equipo');await p.wait(400);
-      await input(p,'Mejora la jerarquía del destino seleccionado');
-      expect('s16-team-fixtures',await p.eval<boolean>(`document.querySelector('[data-team-target]').textContent.includes('Destino compartido')`),'destino inferido de selección');
-      // Force available provider preference through visible controls, never execute it.
-      await p.eval(`document.querySelector('[aria-label="Equipo coordinado"] details').open=true`);
-      await p.eval(`(()=>{const el=document.querySelector('[aria-label="Proveedor del equipo"]');el.value='codex';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-      await p.clickText('Iniciar equipo');await p.wait(300);
-      if(!await p.eval<boolean>(`window.__s16Requests.some(r=>r.action==='launch')`))throw new Error('El fixture no interceptó el lanzamiento');
-      expect('s16-team-fixtures',await p.eval<boolean>(`document.querySelector('[aria-label="Equipo coordinado"] [role="alert"]')?.textContent.includes('Fixture UI')`),'error de proveedor mostrado sin ejecución real');
-      expect('s16-team-fixtures',await p.eval<boolean>(`document.querySelector('[aria-label="Objetivo común"]').value.includes('Mejora')`),'borrador conservado tras envío/error');
+      await p.eval(`window.__s16Socket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'agent:providers',providers:[{id:'claude',label:'Claude Code (fixture)',agentName:'Claude',available:true,models:[]},{id:'codex',label:'Codex (fixture)',agentName:'Codex',available:true,models:[]}]})}))`);
+      // Spec 065 · D7: el equipo se inicia desde «Ejecución › Mejorar el frame seleccionado».
+      await p.click('button[aria-label="Nueva conversación"]');await p.wait(250);
+      await p.click('button[aria-label^="Ejecución"]');await p.wait(250);
+      await p.click('[role="radiogroup"][aria-label="Agentes en paralelo"] [data-chip="2"]');await p.wait(200);
+      expect('s16-team-fixtures',await p.eval<boolean>(`!document.querySelector('[role="radio"][data-mode="team"]')?.hasAttribute('aria-disabled')`),'destino inferido de la selección: la opción de equipo está habilitada');
+      await p.click('[role="radio"][data-mode="team"]');await p.wait(200);
+      await p.eval(`(()=>{const el=document.querySelector('textarea[aria-label="Encargo para los agentes"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'Mejora la jerarquía del destino seleccionado');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+      await p.key('Escape','Escape',27);await p.wait(300);
+      await p.click('button[aria-label^="Iniciar equipo"]');await p.wait(400);
+      if(!await p.eval<boolean>(`window.__s16Requests.some(r=>r.action==='launch'&&r.spec?.options?.maxWorkers===2&&r.spec?.target?.frameId==='s16-frame')`))throw new Error('El fixture no interceptó el lanzamiento');
+      expect('s16-team-fixtures',await p.eval<boolean>(`[...document.querySelectorAll('[role="alert"]')].some(a=>a.textContent.includes('Fixture UI'))`),'error de proveedor mostrado sin ejecución real');
+      expect('s16-team-fixtures',await p.eval<boolean>(`document.querySelector('textarea[aria-label="Encargo para los agentes"]').value.includes('Mejora')`),'borrador conservado tras envío/error');
       await shotAs(p,'s16-launch-fixture');
       await p.eval(`(()=>{const doc=window.__s16Doc;if(!doc?.doc?.pages?.[0]?.id)throw Error('No se recibió snapshot doc real');const now=new Date().toISOString();const target={docId:doc.id,pageId:doc.doc.pages[0].id,frameId:'s16-frame'};const participants=[{id:'p1',name:'Luna',color:0,role:'worker',activity:'editing',provider:'codex'},{id:'p2',name:'Ciro',color:1,role:'coordinator',activity:'reading',provider:'codex'},{id:'p3',name:'Sol',color:2,role:'worker',activity:'waiting',provider:'codex'}];window.__s16Team={id:'team-ui-fixture',objective:'Fixture: mejorar jerarquía compartida',target,options:{maxWorkers:3,maxRounds:3,maxRetries:1,timeoutMs:1200000,maxTokens:300000,providers:['codex']},phase:'working',generation:1,round:1,tasks:[{id:'t1',title:'Revisar encabezado',brief:'Fixture de tarea',criteria:['Jerarquía legible'],dependencies:[],scope:{roots:['s16-title'],variables:[],components:[],themes:false},state:'running',attempts:1}],participants,decisions:['Conservar el frame existente'],messages:[{id:1,from:'p3',kind:'blocker',text:'Esperando contrato de tipografía',at:now}],createdAt:now,updatedAt:now,usage:{inputTokens:2400,outputTokens:320,costUsd:0,costKnown:false},checkpoint:{changed:0,reverted:false}};window.__s16Emit=()=>window.__s16Socket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'team:state',state:window.__s16Team,presence:window.__s16Team.phase==='working'?window.__s16Team.participants.map(p=>({teamId:window.__s16Team.id,participantId:p.id,name:p.name,color:p.color,target,activity:p.activity,expiresAt:Date.now()+15000})):[]})}));window.__s16Emit();})()`);
       await p.wait(600);
-      await p.eval(`document.querySelector('[aria-label="Equipo coordinado"] details').open=false`);
       await shotAs(p,'s16-plan-fixture');
       const withPresence=await rpc<{data:string}>('exportImage',{docId:id,id:'s16-frame',format:'png',scale:1});
       expect('s16-team-fixtures',await p.eval<boolean>(`document.querySelector('[data-team-presence]')?.textContent.includes('Luna')&&document.querySelector('[data-team-presence]')?.textContent.includes('Ciro')&&document.querySelector('[data-team-presence]')?.textContent.includes('Esperando')`),'presencia combinada con actividades distintas');

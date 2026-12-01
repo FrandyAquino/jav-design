@@ -10,6 +10,7 @@ import { ROLE_TONE, runningRole } from "../agent/roles.ts";
 import { InsertImageMenu } from "../assets/InsertImageMenu.tsx";
 import { useWhiteboard } from "../whiteboard/whiteboard.ts";
 import { WhiteboardToggle } from "../whiteboard/WhiteboardToggle.tsx";
+import { PanelsToggle } from "./PanelsToggle.tsx";
 import { Button as ArcButton } from "../../ui/arc/button/button.tsx";
 import styles from "./Toolbar.module.css";
 
@@ -192,6 +193,7 @@ export function Toolbar() {
       }}><ChevronUp size={12} aria-hidden className={atEnd ? "" : "rotate-180"} /></button>}
     <div data-jav-ignore="" onClickCapture={() => useDrawing.getState().setMode(null)} className={`jav-glass-surface ${styles.board}`}>
       <WhiteboardToggle />
+      <PanelsToggle />
     </div>
   </div>;
 }

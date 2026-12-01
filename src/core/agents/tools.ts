@@ -56,6 +56,7 @@ export const TOOLS = {
   jav_team_resume: { tier: "spawn", annotations: { title: "Reanudar equipo" } },
   jav_team_revert: { tier: "spawn", annotations: { title: "Revertir equipo", destructive: true } },
   jav_team_archive: { tier: "spawn", annotations: { title: "Archivar equipo", idempotent: true } },
+  jav_preview_design: { tier: "read", chat: "team", annotations: { title: "Previsualizar propuesta" } },
   jav_team_message: { tier: "read", chat: "team", annotations: { title: "Mensaje al equipo" } },
   jav_run_code: { tier: "design", grouped: false, annotations: { title: "Ejecutar código", destructive: true } },
   jav_code_session: { tier: "design", grouped: false, annotations: { title: "Sesión de código", destructive: true } },
@@ -131,6 +132,7 @@ export const TOOLS = {
   // Spec 021 · D9 y 019 · V9: un agente lanzado por Jav no puede lanzar más ni elegir variantes.
   jav_spawn_agents: { tier: "spawn", annotations: { title: "Lanzar agentes" } },
   jav_agents_status: { tier: "spawn", annotations: { title: "Estado de agentes" } },
+  jav_recover_agents: { tier: "spawn", annotations: { title: "Recuperar trabajo de agentes" } },
   jav_stop_agents: { tier: "spawn", annotations: { title: "Detener agentes", destructive: true, idempotent: true } },
   jav_pick_variant: { tier: "spawn", annotations: { title: "Elegir variante", destructive: true } },
 

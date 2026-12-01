@@ -5,7 +5,8 @@ import { CRITERIA } from "../../../src/core/agents/critique.ts";
 import { criticTurnPrompt, fixTurnPrompt, reviewPlan, reviewStep } from "../../../src/server/agents/reviewChain.ts";
 import { finalAssistant, SUMMARY_MAX } from "../../../src/server/agents/transcript.ts";
 
-const thread = (): ChatThread => ({ id: "t1", provider: "claude", model: "", title: "x", status: "running", items: [], sessions: {}, createdAt: "", updatedAt: "" });
+// Estas pruebas aíslan el veredicto; la evidencia real se prueba en deliveryVerification y runner.
+const thread = (): ChatThread => ({ id: "t1", provider: "claude", model: "", title: "x", status: "running", items: [], sessions: {}, createdAt: "", updatedAt: "", deliveryVerification: { status: "verified", reason: "Lecturas confirmadas por el servidor", roots: [] } });
 const add = (t: ChatThread, kind: ChatItem["kind"], text: string, role: AgentRole) => t.items.push({ id: t.items.length + 1, at: "", kind, text, role });
 const json = (over: Record<string, unknown> = {}) =>
   "```json\n" + JSON.stringify({ scores: Object.fromEntries(CRITERIA.map((c) => [c, 8])), findings: [], verdict: "APROBADO", ...over }) + "\n```";
@@ -128,4 +129,23 @@ test("criticTurnPrompt revisa el frame raíz y clasifica el alcance de cada hall
   const ctx = { docId: "d", docName: "D", selection: [] };
   const text = criticTurnPrompt(ctx, reviewPlan("designer", "Cambia solo el botón", 1, [])!, "", undefined);
   for (const t of ["frame raíz que contiene cada capa", "jav_audit_design sobre esos frames raíz", "dentro o fuera del alcance", "(preexistente, fuera del encargo)", "conserva su gravedad real"]) assert.ok(text.includes(t), t);
+});
+
+test('reviewStep: una aprobación textual sin evidencia actual no se certifica ni provoca escrituras', () => {
+  for (const evidence of [undefined, { status: 'unverified' as const, reason: 'Falta captura', roots: [] }, { status: 'stale' as const, reason: 'Cambio concurrente', roots: [] }]) {
+    const t = thread(), plan = reviewPlan('designer', 'x', 3, [])!;
+    t.deliveryVerification = evidence;
+    add(t, 'assistant', json(), 'critic');
+    assert.equal(reviewStep(t, plan, 'critic').kind, 'end');
+    assert.equal(t.reviewLeft, undefined);
+    assert.ok(t.items.some(item => item.text.includes('Revisión sin certificar')));
+    assert.ok(!t.items.some(item => item.text === 'El Crítico aprobó el diseño'));
+  }
+});
+
+test('reviewStep: auditoría con incidencias existentes no dispara correcciones fuera del encargo', () => {
+  const t = thread(), plan = reviewPlan('designer', 'Cambiar solo copy', 3, [])!;
+  t.deliveryVerification = { status: 'unverified', reason: 'Defectos estáticos sin atribución al encargo', roots: [], hasObjectiveDefects: true };
+  add(t, 'assistant', json({ findings: [{ severity: 'media', node: 'otro', problem: 'Contraste existente', fix: 'Cambiar todo el tema' }], verdict: 'CAMBIOS' }), 'critic');
+  assert.equal(reviewStep(t, plan, 'critic').kind, 'end');
 });

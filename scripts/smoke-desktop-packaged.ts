@@ -25,6 +25,10 @@ import WebSocket from "ws";
 import { blankDocument } from "../src/core/library/starter.ts";
 import { PRODUCT_NAME, unpackedDir } from "./desktop-config.ts";
 import { nativeSmokeArgs } from "./desktop-smoke-args.ts";
+import { readBuildManifest } from "./desktopBuild.ts";
+import { waitForDesktop } from "./desktopRebuild.ts";
+import { STARTUP_MESSAGES } from "../desktop/startup.ts";
+import { assertSafePorts } from "./safePorts.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const argv = process.argv.slice(2);
@@ -116,6 +120,7 @@ const targets = async (cdpPort: number) => (await (await fetch(`http://127.0.0.1
 
 const { exe, resources } = appPaths();
 assert.ok(existsSync(exe), `no existe ${exe}: ejecuta antes scripts/package-desktop.ts`);
+const buildIdentity = readBuildManifest(join(resources, "build-identity.json"));
 const tmp = await mkdtemp(join(tmpdir(), "jav-desktop-native-"));
 const dirs = Object.fromEntries(
   ["docs", "userData", "private", "fonts", "skills", "models", "downloads", "exports", "inbox"].map((d) => [d, join(tmp, d)]),
@@ -126,6 +131,7 @@ for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
 const fontsOffline = argv.includes("--offline-fonts");
 const port = await freePort();
 const cdpPort = await freePort();
+assertSafePorts({ server: port, cdp: cdpPort });
 const origin = `http://127.0.0.1:${port}`;
 const env: NodeJS.ProcessEnv = {
   ...process.env,
@@ -152,10 +158,13 @@ const children: ChildProcess[] = [];
 let output = "";
 let cleanStart = false;
 
+const startupFiles = new Map<ChildProcess, string>();
 function launch(extra: string[]): ChildProcess {
   // macOS: llavero simulado (ver desktop-smoke-args.ts); sin él, tras cada firma ad hoc un diálogo del llavero real
   // bloquea el arranque y la prueba tocaría las credenciales de la persona.
-  const child = spawn(exe, nativeSmokeArgs(os, cdpPort, extra), { env, stdio: ["ignore", "pipe", "pipe"] });
+  const startupFile = join(tmp, `desktop-startup-${children.length}.json`);
+  const child = spawn(exe, nativeSmokeArgs(os, cdpPort, extra), { env: { ...env, JAV_STARTUP_REPORT: startupFile }, stdio: ["ignore", "pipe", "pipe"] });
+  startupFiles.set(child, startupFile);
   child.stdout?.on("data", (d) => (output += String(d)));
   child.stderr?.on("data", (d) => (output += String(d)));
   children.push(child);
@@ -180,6 +189,10 @@ async function rpc<T>(method: string, params: Record<string, unknown> = {}): Pro
 }
 
 async function editorPage(): Promise<Cdp> {
+  const child = children.at(-1);
+  assert.ok(child?.pid, "la app debe haberse lanzado antes de esperar al renderer");
+  const readiness = await waitForDesktop(startupFiles.get(child)!, { buildId: buildIdentity.buildId, desktopPid: child.pid, executable: exe }, 30_000);
+  assert.equal(readiness.status, "ready", `${STARTUP_MESSAGES[readiness.status]} ${JSON.stringify(readiness)}`);
   const page = await until("ventana del editor", async () => (await targets(cdpPort)).find((t) => t.type === "page" && t.url.startsWith(`${origin}/`) && !t.url.includes("/s/")));
   const cdp = await Cdp.open(page.webSocketDebuggerUrl);
   await cdp.send("Runtime.enable");
@@ -195,8 +208,8 @@ async function editorPage(): Promise<Cdp> {
     const response = await fetch(origin);
     const html = await response.text();
     const log = await readFile(join(dirs.userData, "server.log"), "utf8").catch(() => "");
-    // Navegación iniciada y nunca confirmada con el servidor sano = el hilo principal de la app está bloqueado (p. ej.
-    // un diálogo modal nativo); no es un problema del editor ni del servidor.
+    // Navegación sin confirmar con HTTP sano admite varias causas, incluido un diálogo nativo pendiente.
+    // Este dato por sí solo no diagnostica un fallo del frontend ni prueba bloqueo del hilo principal.
     const uncommitted = typeof frames === "object" && (frames as { frameTree?: { frame?: { url?: string } } }).frameTree?.frame?.url === "" && response.ok;
     console.error("Diagnóstico del renderer:", JSON.stringify({ uncommitted, picked: page, state, frames, history, targets: all, events: cdp.events.slice(-60), errors: cdp.errors, http: { status: response.status, bytes: html.length, head: html.slice(0, 200) }, serverLog: log.slice(-3000) }, null, 1));
     throw error;

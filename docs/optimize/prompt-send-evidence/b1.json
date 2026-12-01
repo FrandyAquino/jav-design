@@ -1,0 +1,38 @@
+{
+  "selected": 10,
+  "capture": true,
+  "agentSelection": true,
+  "selectionResult": {
+    "wallMs": 600,
+    "cpuMs": 356
+  },
+  "completed": true,
+  "runtime": {
+    "kind": "chrome",
+    "packaged": false,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "viewport": {
+      "width": 1440,
+      "height": 813,
+      "devicePixelRatio": 1
+    }
+  },
+  "result": {
+    "clickToSendMs": 2590.5999999046326,
+    "clickToAckMs": 2603.9000000953674,
+    "cpuMs": 2722,
+    "scriptMs": 25,
+    "layoutMs": 6,
+    "fakeInvocations": 1,
+    "attachments": 1,
+    "canvasEncodeMs": 24.90000009536743,
+    "longTasksMs": [
+      1412,
+      1055,
+      50
+    ]
+  },
+  "errors": []
+}

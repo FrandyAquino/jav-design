@@ -192,11 +192,11 @@ export function selectAll() {
   s.setSelection(pageRoots(s.doc, s.pageId).map((n) => n.id));
 }
 
-/** Abre el renombrado en Capas (muestra los paneles si estaban ocultos). */
+/** Abre el renombrado en Capas, mostrando solo ese panel si estaba oculto. */
 export function renameSelection() {
-  const { selection, setPanels } = useEditor.getState();
+  const { selection, setPanel } = useEditor.getState();
   if (selection.length !== 1 || selection[0]!.includes("/")) return;
-  setPanels(true);
+  setPanel("left", true);
   useEditor.setState({ renaming: selection[0]! });
 }
 

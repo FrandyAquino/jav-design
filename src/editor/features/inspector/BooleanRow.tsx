@@ -14,8 +14,10 @@ const ACTIONS: { op: BooleanOperation; label: string; keys: string; Icon: Lucide
 ];
 
 /** ¿Hay al menos dos formas en la selección? Sin ellas (solo textos, frames…) la fila no tiene sentido. */
-export function hasBooleanShapes(doc: JavDocument, ids: readonly string[]): boolean {
-  return ids.filter((id) => SHAPE_TYPES.has(locate(doc, id)?.node.type ?? "")).length >= 2;
+export function hasBooleanShapes(doc: JavDocument, ids: readonly string[], locateNode: typeof locate = locate): boolean {
+  let count = 0;
+  for (const id of ids) if (SHAPE_TYPES.has(locateNode(doc, id)?.node.type ?? "") && ++count >= 2) return true;
+  return false;
 }
 
 /**

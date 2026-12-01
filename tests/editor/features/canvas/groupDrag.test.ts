@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { starterDocument } from "../../../../src/core/library/starter.ts";
 import type { GroupItem, Mat2 } from "../../../../src/core/model/transform.ts";
-import { locate } from "../../../../src/core/model/tree.ts";
+import { locate, walk } from "../../../../src/core/model/tree.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
 import { applyOps, type Op } from "../../../../src/core/operations/ops.ts";
 import {
@@ -55,6 +55,48 @@ test("transformableIds: sin bloqueadas (también por un ancestro), internos ni d
     { id: "box", type: "frame", x: 0, y: 0, width: 50, height: 50, children: [{ id: "in", type: "rect", x: 0, y: 0, width: 5, height: 5 }] },
   );
   assert.deepEqual(transformableIds(doc, ["a", "a", "lk", "lk-in", "x/y", "nope", "in", "box"]), ["a", "box"]);
+});
+
+test("transformableIds conserva orden y paridad del recorrido con ancestros, slots y varias páginas", () => {
+  let doc = docWith(
+    { id: "outer", type: "frame", width: 100, height: 100, children: [{ id: "inner", type: "frame", width: 50, height: 50, children: [{ id: "leaf", type: "rect", width: 10, height: 10 }] }] },
+    { id: "locked", type: "frame", locked: true, children: [{ id: "locked-leaf", type: "rect", width: 10, height: 10 }] },
+    { id: "component", type: "frame", reusable: true, children: [{ id: "slot", type: "frame", layout: "vertical", slot: {} }] },
+    { id: "instance", type: "instance", ref: "component" },
+  );
+  doc = applyOps(doc, [
+    { op: "insert", parent: "instance/slot", node: { id: "content", type: "rect", width: 10, height: 10 } },
+    { op: "addPage", name: "Otra", as: "other-page" },
+    { op: "insert", page: "@other-page", node: { id: "other", type: "rect", width: 10, height: 10 } },
+  ]).doc;
+  const reference = (ids: readonly string[]) => {
+    const found = new Set<string>();
+    for (const id of ids) {
+      if (id.includes("/") || !locate(doc, id)) continue;
+      let at = locate(doc, id);
+      let locked = false;
+      while (at) {
+        locked ||= at.node.locked === true;
+        at = at.parent ? locate(doc, at.parent.id) : null;
+      }
+      if (!locked) found.add(id);
+    }
+    const inside = new Set<string>();
+    for (const id of found) walk(locate(doc, id)!.node.children ?? [], node => { inside.add(node.id); });
+    return [...found].filter(id => !inside.has(id));
+  };
+  const cases = [
+    ["leaf", "inner", "outer", "other", "leaf"],
+    ["other", "content", "instance/slot", "locked-leaf", "missing", "other"],
+    ["content", "other", "instance", "component", "instance/slot"],
+    ["locked", "locked-leaf", "inner", "leaf", "content"],
+  ];
+  assert.deepEqual(transformableIds(doc, cases[0]!), ["outer", "other"]);
+  assert.deepEqual(transformableIds(doc, cases[1]!), ["other", "content"]);
+  assert.deepEqual(transformableIds(doc, cases[2]!), ["other", "instance", "component"]);
+  const pool = ["leaf", "outer", "inner", "locked", "locked-leaf", "content", "instance", "instance/slot", "other", "missing"];
+  for (let i = 0; i < 40; i++) cases.push(Array.from({ length: 12 }, (_, j) => pool[(i * 7 + j * (i % 9 + 1)) % pool.length]!));
+  for (const ids of cases) assert.deepEqual(transformableIds(doc, ids), reference(ids), ids.join(","));
 });
 
 test("unionRect", () => {

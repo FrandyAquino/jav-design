@@ -200,9 +200,9 @@ test("systemPrompt: secciones, criterio, anti-slop, bucle y seguridad intactos; 
   const { systemPrompt, PLAN_PROMPT } = await import("../../../src/server/agents/prompts.ts");
   for (const role of ["designer", "ui", "ux"] as const) {
     const p = systemPrompt(role);
-    assert.ok(p.length < 5_000, `${role}: ${p.length}`);
+    assert.ok(p.length < 6_000, `${role}: ${p.length}`);
     for (const tag of ["<seguridad>", "<criterio>", "<anti-slop>", "<flujo>", "<verificacion>", "<entrega>", "<ejemplo>"]) assert.ok(p.includes(tag), `${role} ${tag}`);
-    for (const t of ["4/8/12/16/24/32/48/64/96/128", "12/14/16/20/24/32/40/56/72", "13 u otro intermedio solo como token documentado", "4,5:1", "≥44px", "jav_audit_design", "jav_get_guidelines('workflow')"]) assert.ok(p.includes(t), `${role} ${t}`);
+    for (const t of ["4/8/12/16/24/32/48/64/96/128", "12/14/16/20/24/32/40/56/72", "4,5:1", "≥44px", "jav_audit_design", "jav_get_guidelines('workflow')"]) assert.ok(p.includes(t), `${role} ${t}`);
   }
   for (const role of ["designer", "ui", "ux", "critic"] as const) {
     const p = systemPrompt(role);
@@ -215,7 +215,7 @@ test("systemPrompt: secciones, criterio, anti-slop, bucle y seguridad intactos; 
   for (const t of ["<rubrica>", "jerarquia:", "pulido:", "scale 2", "jav_get_nodes", "jav_get_text_fit", "jav_get_guidelines('anti-slop')", "PUNTUACIÓN/RECOMENDADA"]) assert.ok(critic.includes(t), t);
   // El bloque json lo pide el turno de la crítica automática, no el prompt de sistema (lo comparte el juez de variantes).
   assert.ok(!critic.includes("```json") && !critic.includes('"verdict"'), "sin bloque json en el sistema");
-  assert.ok(critic.length < 5_000, String(critic.length));
+  assert.ok(critic.length < 6_000, String(critic.length));
   assert.match(PLAN_PROMPT, /PLAN LISTO/);
 });
 
@@ -254,4 +254,17 @@ test("el diseñador verifica el frame raíz también en ediciones pequeñas y el
   for (const t of ["también en ediciones pequeñas", "jav_screenshot y jav_audit_design del frame raíz", "dentro del alcance del encargo"]) assert.ok(designer.includes(t), t);
   const critic = systemPrompt("critic");
   for (const t of ["frame raíz que contiene las capas tocadas", "(preexistente, fuera del encargo)", "conserva su gravedad real"]) assert.ok(critic.includes(t), t);
+});
+
+test("criterio contextual: brief y sistema prevalecen sobre preferencias de estilo", async () => {
+  const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
+  for (const role of ["designer", "ui", "ux", "critic"] as const) {
+    const prompt = systemPrompt(role);
+    assert.match(prompt, /brief y sistema de diseño existente/);
+    assert.match(prompt, /escritorio operativo denso/);
+    assert.match(prompt, /no deduzcas móvil solo del ancho/);
+    assert.match(prompt, /edición acotada/);
+    assert.match(prompt, /preferencia estética no bloquea/);
+    assert.doesNotMatch(prompt, /Un solo color de acento|Espaciado solo en la escala/);
+  }
 });

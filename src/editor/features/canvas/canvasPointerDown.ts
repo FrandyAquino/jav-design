@@ -3,9 +3,10 @@ import { locate } from "../../../core/model/tree.ts";
 import { isAbsolute, isLocked, unlockedPath } from "../../lib/doc.ts";
 import { idPath, nodeEl } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
+import { beginCanvasGesture, endCanvasGesture } from "../../state/canvasGesture.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { snapContext, type CanvasCtl } from "./canvasController.ts";
-import { pick } from "./canvasNodes.ts";
+import { pickForDrag } from "./canvasNodes.ts";
 import { startGroupResize, startScale, transformDragIds, unionRect } from "./groupDrag.ts";
 import { HANDLES, type Handle } from "./handleModel.ts";
 import { marqueeScope } from "./marqueeModel.ts";
@@ -15,6 +16,20 @@ import { pointerOnScrollbar } from "./useCanvasWheel.ts";
 
 /** Empieza el gesto del lienzo según la herramienta y lo que hay bajo el puntero (lo deja en `ctl.drag`). */
 export function canvasPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) {
+  const previous = ctl.drag.current;
+  beginPointerDown(ctl, e);
+  const drag = ctl.drag.current;
+  if (drag === previous) return;
+  endCanvasGesture(previous?.previewToken);
+  if (drag && ["move", "resize", "group-resize", "scale", "rotate", "create", "reorder"].includes(drag.kind)) {
+    const state = useEditor.getState();
+    // Crear protege al contenedor de destino, no a la selección previa; su caja no usa patches.
+    const ids = drag.kind === "create" ? (drag.parent ? [drag.parent] : []) : drag.kind === "reorder" ? [drag.id, drag.parent] : state.selection;
+    drag.previewToken = beginCanvasGesture(state.docId, state.pageId, ids, drag.kind !== "create");
+  }
+}
+
+function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) {
   const state = useEditor.getState();
   if (!state.doc) return;
   const target = e.target as HTMLElement;
@@ -22,6 +37,7 @@ export function canvasPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
   // Botón derecho (o ⌃clic en Mac): lo resuelve onContextMenu, sin capturar el puntero ni empezar arrastres.
   if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey && isMac())) return;
   if (state.editingText) state.setEditingText(null);
+  state.setHover(null);
   // Las medidas con Alt se ocultan en cuanto empieza un gesto.
   ctl.setMeasure([]);
   // Interactuar: la barra de scroll nativa de un frame se arrastra sola; arrastrar en otro sitio mueve el lienzo (D4).
@@ -103,7 +119,8 @@ export function canvasPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
     return;
   }
   const deep = e.metaKey || e.ctrlKey;
-  const picked = pick(state.doc, path, state.selection, deep);
+  const choice = pickForDrag(state.doc, path, state.selection, deep, e.shiftKey);
+  const picked = choice.id;
   // ⌘ sobre una capa no seleccionada: recuadro pendiente dentro de su contenedor; sin mover, ⌘clic profundo (D5).
   if (deep && !state.selection.includes(picked)) {
     const pending = { client: { x: e.clientX, y: e.clientY }, picked, shift: e.shiftKey };
@@ -123,11 +140,11 @@ export function canvasPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
   if (movable.length) {
     const items = movable.map((id) => {
       const n = locate(state.doc!, id)!.node;
-      return { id, x: n.x ?? 0, y: n.y ?? 0 };
+      return { id, x: state.patches[id]?.x ?? n.x ?? 0, y: state.patches[id]?.y ?? n.y ?? 0 };
     });
     const box = unionRect(movable.map((id) => nodeEl(id)).filter((el) => !!el).map(ctl.worldRectOf));
     const snap = snapContext(ctl, state.doc, movable);
-    ctl.drag.current = { kind: "move", start: world, items, moved: false, box, snap: snap.targets, peers: snap.peers };
+    ctl.drag.current = { kind: "move", start: world, items, moved: false, box, snap: snap.targets, peers: snap.peers, ...(choice.clickTarget ? { clickTarget: choice.clickTarget } : {}) };
     return;
   }
   // Hijo de un auto-layout: arrastrar lo reordena.

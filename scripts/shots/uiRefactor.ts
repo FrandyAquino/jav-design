@@ -5,7 +5,7 @@ import type { S8Ctx, S8State } from "./sprint8Present.ts";
 /** Fixtures independientes: estos estados funcionan también con --blank-docs. */
 const ROOT = "ui-refactor-frame";
 const TEXT = "ui-refactor-text";
-const KEYS = ["jav.editorPrefs", "jav.leftTab", "jav.panels.open", "jav.panel.layers", "jav.panel.right", "jav.lastShape"];
+const KEYS = ["jav.editorPrefs", "jav.leftTab", "jav.panels.open", "jav.panels.left", "jav.panels.right", "jav.panel.layers", "jav.panel.right", "jav.lastShape"];
 const RAIL = '[role="group"][aria-label="Herramientas"]';
 const SHAPES = '[aria-label="Formas"]';
 const ASSETS = '[data-jav-assets-trigger]';
@@ -111,6 +111,54 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
   }
 
   return {
+    "ui-panel-controls": state("Cierre independiente desde cada cabecera, reapertura, foco, persistencia y atajo global", async (p, name) => {
+      const before = JSON.stringify(await documentState());
+      const shown = (side: string) => p.eval<boolean>(`!document.getElementById('editor-panel-${side}').hidden`);
+      const clickPanel = async (side: string, open: boolean) => {
+        await visibleClick(p, `${open ? "main" : `#editor-panel-${side}`} button[aria-label="${open ? "Mostrar" : "Ocultar"} panel ${side === "left" ? "izquierdo" : "derecho"}"]`);
+        expect(name, await shown(side) === open, `${side}: visibilidad ${open}`);
+        expect(name, await p.eval<boolean>(`document.activeElement?.dataset.panelToggle === '${side}' && document.activeElement.getClientRects().length > 0`), `${side}: foco vuelve al acceso visible`);
+      };
+      await shotAs(p, `${name}-headers`);
+      await clickPanel("right", false);
+      expect(name, await shown("left"), "cerrar inspector conserva Capas");
+      await p.reload();
+      expect(name, !(await shown("right")) && await shown("left"), "recargar conserva cierre individual");
+      await shotAs(p, `${name}-right-hidden`);
+      await clickPanel("left", false);
+      await shotAs(p, `${name}-both-hidden`);
+      await clickPanel("right", true);
+      expect(name, !(await shown("left")), "reabrir inspector no abre Capas");
+      await p.tab("Variables");
+      expect(name, !(await shown("left")), "cambiar pestaña no abre Capas");
+      await clickPanel("left", true);
+      await p.tab("Diseño");
+      await p.eval("document.activeElement?.blur()");
+      await p.keyMod("\\", "Backslash", 220, 4);
+      expect(name, !(await shown("left")) && !(await shown("right")), "atajo oculta ambos");
+      await p.keyMod("\\", "Backslash", 220, 4);
+      expect(name, await shown("left") && await shown("right"), "atajo restaura ambos");
+      await p.viewport(960, 600);
+      await p.eval("localStorage.setItem('jav.panel.right','320');localStorage.setItem('jav.panel.layers','200')");
+      await p.reload();
+      await shotAs(p, `${name}-compact-dark`);
+      await clickPanel("left", false);
+      await clickPanel("left", true);
+      await clickPanel("right", false);
+      // Reabrir por teclado desde el acceso que recibió el foco al cerrar.
+      await activateFocusedButton(p);
+      expect(name, await shown("right"), "Enter reabre el inspector");
+      await p.eval("document.body.dataset.javTheme='light';document.documentElement.dataset.theme='light'");
+      await shotAs(p, `${name}-compact-light`);
+      await clickPanel("left", false);
+      await visibleClick(p, "[data-jav-whiteboard-toggle]");
+      expect(name, !(await shown("left")) && !(await shown("right")), "pizarra suspende la vista");
+      await clickPanel("right", true);
+      await visibleClick(p, "[data-jav-whiteboard-toggle]");
+      expect(name, !(await shown("left")) && await shown("right"), "salir de pizarra conserva la vista independiente");
+      await clickPanel("left", true);
+      expect(name, JSON.stringify(await documentState()) === before && (await ctx.takeOps(p)).length === 0, "paneles no mutan el documento");
+    }, "ui-panel-controls"),
     "ui-refactor-shell": state("Shell 1512×896 y 960×600; pestañas por flechas/Home/End y paneles semánticos", async (p, name) => {
       const before = JSON.stringify(await documentState());
       await shotAs(p, `${name}-wide`);

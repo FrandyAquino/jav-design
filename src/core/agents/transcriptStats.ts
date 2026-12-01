@@ -5,6 +5,7 @@
  * mensajes, prompts, adjuntos, títulos ni ids: el historial es privado.
  */
 import { MAX_REVIEW_ROUNDS } from "./chat.ts";
+import { MAX_TURN_DIAGNOSTICS } from "./deliveryVerification.ts";
 import { CRITERIA, SEVERITIES, judgeCritique, type Criterion, type Severity } from "./critique.ts";
 
 /* ───────────── Entrada ───────────── */
@@ -25,6 +26,15 @@ interface Thread {
   sessions: Record<string, string>;
   usage?: { bySession: Record<string, { input: number; cached: number; output: number }>; costBySession: Record<string, number> };
   legacyCost?: number;
+  diagnostics: Diagnostic[];
+}
+
+interface Diagnostic {
+  at: number;
+  durationMs?: number;
+  outcome: 'running' | 'success' | 'error' | 'stopped' | 'unknown';
+  verification: 'verified' | 'unverified' | 'stale' | 'not-required' | 'unknown';
+  tokenStatus: 'delta' | 'reset' | 'unknown';
 }
 
 const str = (v: unknown, max = 200_000): string => (typeof v === "string" ? v.slice(0, max) : "");
@@ -60,11 +70,23 @@ export function readThread(raw: unknown): Thread | undefined {
     if (s) bySession[k] = { input: num(s.input), cached: num(s.cached), output: num(s.output) };
   }
   for (const [k, v] of Object.entries(obj(u?.costBySession) ?? {})) costBySession[k] = num(v);
+  const diagnostics: Diagnostic[] = (Array.isArray(t.turnDiagnostics) ? t.turnDiagnostics.slice(-MAX_TURN_DIAGNOSTICS) : []).flatMap(raw => {
+    const value = obj(raw), at = Date.parse(str(value?.startedAt, 40));
+    if (!value || !Number.isFinite(at)) return [];
+    return [{
+      at,
+      ...(typeof value.durationMs === 'number' && Number.isFinite(value.durationMs) && value.durationMs >= 0 ? { durationMs: value.durationMs } : {}),
+      outcome: (['running', 'success', 'error', 'stopped'].includes(String(value.outcome)) ? value.outcome : 'unknown') as Diagnostic['outcome'],
+      verification: (['verified', 'unverified', 'stale', 'not-required'].includes(String(value.verification)) ? value.verification : 'unknown') as Diagnostic['verification'],
+      tokenStatus: (['delta', 'reset'].includes(String(value.tokenStatus)) ? value.tokenStatus : 'unknown') as Diagnostic['tokenStatus'],
+    }];
+  });
   return {
     provider: str(t.provider, 40) || "?",
     model: str(t.model, 80) || "(por defecto)",
     items,
     sessions,
+    diagnostics,
     ...(u ? { usage: { bySession, costBySession } } : {}),
     ...(num(t.costUsd) ? { legacyCost: num(t.costUsd) } : {}),
   };
@@ -202,6 +224,15 @@ export interface TranscriptReport {
   turnErrors: { category: string; count: number }[];
   /** Herramientas fallidas sin mensaje de error guardado, por proveedor. */
   errorsWithoutDetail: Record<string, number>;
+  /** Evidencia del servidor al cerrar cada turno; historial acotado, no reconstruido de nombres de tools. */
+  diagnostics: {
+    turns: number;
+    outcomes: Record<Diagnostic['outcome'], number>;
+    verification: Record<Diagnostic['verification'], number>;
+    tokenDeltaTurns: number;
+    tokenResetTurns: number;
+    durationMsMedian: number | null;
+  };
   batch: {
     calls: number;
     failed: number;
@@ -212,6 +243,7 @@ export interface TranscriptReport {
     retrySucceeded: number;
     failuresAbandoned: number;
   };
+  /** Heurísticas del transcript antiguo: estas cifras NO certifican raíz, revisión ni éxito del render. */
   verification: {
     designerTurns: number;
     designerTurnsWithBatch: number;
@@ -224,6 +256,7 @@ export interface TranscriptReport {
     batchesPerTurnMedian: number | null;
     guidelinesFirstRate: number;
   };
+  /** Juicios extraídos del texto del crítico, distintos de la certificación en diagnostics.verification. */
   review: {
     rounds: number;
     correctionRounds: number;
@@ -276,6 +309,13 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
   const usage = new Map<string, ModelUsage & { hasCost: boolean }>();
   const turnErrors = new Map<string, number>();
   const noDetail: Record<string, number> = {};
+  const diagnostics = {
+    turns: 0,
+    outcomes: { running: 0, success: 0, error: 0, stopped: 0, unknown: 0 },
+    verification: { verified: 0, unverified: 0, stale: 0, 'not-required': 0, unknown: 0 },
+    tokenDeltaTurns: 0, tokenResetTurns: 0,
+  };
+  const measuredDurations: number[] = [];
   let threads = 0, skipped = 0, itemCount = 0, turnCount = 0;
   const batch = { calls: 0, failed: 0, failuresRetried: 0, retrySucceeded: 0, failuresAbandoned: 0 };
   let opsTotal = 0, opsCounted = 0;
@@ -290,6 +330,15 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
   function add(raw: unknown) {
     const thread = readThread(raw);
     if (!thread) { skipped++; return; }
+    for (const record of thread.diagnostics) {
+      if (Number.isFinite(since) && record.at < since) continue;
+      diagnostics.turns++;
+      diagnostics.outcomes[record.outcome]++;
+      diagnostics.verification[record.verification]++;
+      if (record.tokenStatus === 'delta') diagnostics.tokenDeltaTurns++;
+      if (record.tokenStatus === 'reset') diagnostics.tokenResetTurns++;
+      if (record.durationMs !== undefined) measuredDurations.push(record.durationMs);
+    }
     const items = Number.isFinite(since) ? thread.items.filter((it) => (it.at ?? 0) >= since) : thread.items;
     if (!items.length) return;
     threads++;
@@ -390,9 +439,11 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
         const r = roleOf.get(session) ?? "sin asignar";
         u.byRole[r] = (u.byRole[r] ?? 0) + s.input + s.cached + s.output;
       }
-      const costs = Object.values(thread.usage?.costBySession ?? {});
-      if (costs.length || thread.legacyCost) u.hasCost = true;
-      u.costUsd = (u.costUsd ?? 0) + costs.reduce((a, b) => a + b, 0) + (thread.usage ? 0 : (thread.legacyCost ?? 0));
+      // Codex no informa USD: tampoco se promocionan cifras heredadas sin procedencia a coste observado.
+      const costs = thread.provider === 'codex' ? [] : Object.values(thread.usage?.costBySession ?? {});
+      const legacyCost = thread.provider === 'codex' ? 0 : thread.legacyCost;
+      if (costs.length || legacyCost) u.hasCost = true;
+      u.costUsd = (u.costUsd ?? 0) + costs.reduce((a, b) => a + b, 0) + (thread.usage ? 0 : (legacyCost ?? 0));
       usage.set(key, u);
     }
   }
@@ -422,6 +473,7 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
       usage: [...usage.values()].map(({ hasCost, ...u }) => ({ ...u, costUsd: hasCost ? round(u.costUsd ?? 0, 4) : null })),
       turnErrors: [...turnErrors].map(([category, count]) => ({ category, count })).sort((a, b) => b.count - a.count),
       errorsWithoutDetail: noDetail,
+      diagnostics: { ...diagnostics, outcomes: { ...diagnostics.outcomes }, verification: { ...diagnostics.verification }, durationMsMedian: quantile(measuredDurations, 0.5) },
       batch: { ...batch, failedRate: round(ratio(batch.failed, batch.calls)), opsPerCall: opsCounted ? round(opsTotal / opsCounted) : null },
       verification: {
         designerTurns: ver.designerTurns,

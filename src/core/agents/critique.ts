@@ -322,12 +322,12 @@ export function stripCritiqueBlock(raw: string): string {
 
 /** Anclas de la rúbrica: qué significa 3, 7 y 10 en cada criterio. */
 export const RUBRIC: Record<Criterion, string> = {
-  funciona: "3 no cumple el encargo o faltan estados · 7 cumple el encargo con estados clave · 10 cubre encargo, estados y casos límite",
-  jerarquia: "3 todo pesa igual · 7 un elemento dominante y orden de lectura claro · 10 se entiende de un vistazo",
-  layout: "3 desalineado o espaciado arbitrario · 7 rejilla y escala 4/8 constantes · 10 ritmo y agrupación impecables",
-  tipografia: "3 tamaños sueltos o ilegibles · 7 escala coherente, ≤2 familias · 10 escala, interlineado y medida afinados",
-  color: "3 contraste insuficiente o paleta ruidosa · 7 AA y un acento · 10 paleta sobria con uso semántico preciso",
-  consistencia: "3 componentes y valores distintos para lo mismo · 7 tokens y componentes reutilizados · 10 sistema sin excepciones",
+  funciona: "3 incumple el encargo · 7 cumple el alcance y estados pedidos · 10 resuelve sus casos límite sin ampliar una edición acotada",
+  jerarquia: "3 orden de lectura confuso · 7 prioridades claras para la tarea · 10 lectura o comparación inmediata según contexto",
+  layout: "3 agrupación o alineación que impide la tarea · 7 espaciado coherente con el sistema y densidad requerida · 10 ritmo y agrupación afinados",
+  tipografia: "3 texto ilegible o roles confusos · 7 roles legibles y coherentes con el sistema · 10 interlineado y medida afinados para el uso",
+  color: "3 contraste insuficiente o semántica contradictoria · 7 AA y paleta del brief o sistema · 10 color que aclara contenido y estados",
+  consistencia: "3 divergencias injustificadas para el mismo rol · 7 reutiliza tokens y componentes existentes · 10 coherencia con excepciones justificadas",
   ux: "3 flujo confuso o copy genérico · 7 flujo claro, copy concreto, objetivos ≥44px en móvil · 10 anticipa errores y vacíos",
   pulido: "3 restos, solapes o recortes · 7 sin defectos visibles · 10 detalle fino de radios, iconos y estados",
 };

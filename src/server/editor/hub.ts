@@ -88,6 +88,7 @@ export class EditorHub {
   }
 
   private editors = new Set<WebSocket>();
+  private nativeEditors = new Set<WebSocket>();
   private clients = new Map<WebSocket, DocumentClient>();
   private revision = 0;
   /** Una sola base compartida para los deltas, no un documento por editor y revisión. */
@@ -122,6 +123,7 @@ export class EditorHub {
   /** Puente para el RPC: pide algo al último editor conectado y espera su `result`. */
   readonly bridge: EditorBridge = {
     connected: () => this.editors.size > 0,
+    nativeConnected: () => [...this.nativeEditors].some(ws => ws.readyState === ws.OPEN),
     request: (type, payload, timeoutMs = 15_000, signal) => {
       if (signal?.aborted) return Promise.reject(signal.reason);
       const target = [...this.editors].at(-1);
@@ -153,14 +155,16 @@ export class EditorHub {
     },
   };
 
-  add(ws: WebSocket) {
+  add(ws: WebSocket, nativeRenderer = false) {
     this.editors.add(ws);
+    if (nativeRenderer) this.nativeEditors.add(ws);
     this.threadUpdates.add(ws);
     this.clients.set(ws, { incremental: false, revision: null });
   }
 
   remove(ws: WebSocket) {
     this.editors.delete(ws);
+    this.nativeEditors.delete(ws);
     this.threadUpdates.remove(ws);
     this.humanPending.delete(ws);
     this.humans.remove(ws);

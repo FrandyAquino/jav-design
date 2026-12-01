@@ -1,10 +1,10 @@
 import { apply, groupResizeRect, invert, resizeAnchor, resizeBox, type Box, type GroupItem, type Handle, type Mat2 } from "../../../core/model/transform.ts";
 import { clampSize, sizeLimits, type SizeLimits } from "../../../core/model/layout.ts";
-import { locate, walk } from "../../../core/model/tree.ts";
 import type { JavDocument, NodeProps } from "../../../core/model/types.ts";
 import type { Bounds } from "../../../core/operations/edit.ts";
 import { opsFromPlan, scalePatches, SCALE_MAX, SCALE_MIN, type ScalePlan, type ScaleResult } from "../../../core/operations/scale.ts";
-import { isAbsolute, isLocked } from "../../lib/doc.ts";
+import { isAbsolute } from "../../lib/doc.ts";
+import { isLockedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { linearMatrixOf, nodeEl } from "../../lib/dom.ts";
 import type { WorldGuide, WorldRect } from "./snap.ts";
 import { childPatches, constraintCtxOf, handleSign, isIdentity, parentMatrix, resizePatch, snapDelta, snapEdgesFor, withoutSize, worldRectOfEl, type ConstraintCtx, type Mods, type Point, type ResizeDrag, type SnapFn } from "./transformDrag.ts";
@@ -52,11 +52,19 @@ export function transformableIds(doc: JavDocument, ids: readonly string[]): stri
   const found = new Set<string>();
   for (const id of ids) {
     if (id.includes("/") || found.has(id)) continue;
-    if (locate(doc, id) && !isLocked(doc, id)) found.add(id);
+    if (locateInEditor(doc, id) && !isLockedInEditor(doc, id)) found.add(id);
   }
-  const inside = new Set<string>();
-  for (const id of found) walk(locate(doc, id)!.node.children ?? [], (n) => void inside.add(n.id));
-  return [...found].filter((id) => !inside.has(id));
+  // Basta recorrer los ancestros de la selección: no volver a visitar miles de descendientes por frame.
+  const inside = new Map<string, boolean>();
+  const hasSelectedAncestor = (id: string): boolean => {
+    const cached = inside.get(id);
+    if (cached !== undefined) return cached;
+    const parent = locateInEditor(doc, id)?.parent;
+    const value = !!parent && (found.has(parent.id) || hasSelectedAncestor(parent.id));
+    inside.set(id, value);
+    return value;
+  };
+  return [...found].filter((id) => !hasSelectedAncestor(id));
 }
 
 /** Unión de cajas; `null` si no hay ninguna. */
@@ -75,7 +83,7 @@ export function startGroupResize(doc: JavDocument, ids: string[], handle: Handle
   const items: GroupResizeDrag["items"] = [];
   const rects: WorldRect[] = [];
   for (const id of transformableIds(doc, ids)) {
-    const node = locate(doc, id)!.node;
+    const node = locateInEditor(doc, id)!.node;
     const el = nodeEl(id);
     if (!el) continue;
     const r = worldRectOfEl(el);

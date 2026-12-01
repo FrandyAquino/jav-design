@@ -23,6 +23,7 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
   const picks: unknown[][] = [];
   const queues: unknown[][] = [];
   const reverts: unknown[][] = [];
+  const recoveries: unknown[][] = [];
   const ws = { send: (s: string) => sent.push(JSON.parse(s) as Record<string, unknown>) } as unknown as WebSocket;
   const agents = {
     async submit(input: SendInput): Promise<SubmitResult> {
@@ -72,6 +73,10 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
     skills,
     checkpoints,
     launcher: {
+      async recover(...args) {
+        recoveries.push(args);
+        if (args[0] === "gunknown") throw new Error("Resultado desconocido; no se reenvía");
+      },
       launch(raw, origin, ...rest) {
         launches.push({ raw, origin, extra: rest.length });
         return launch(raw, origin);
@@ -94,7 +99,7 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
       },
     },
   });
-  return { handle: (msg: unknown) => handle(ws, msg as EditorMessage), sent, sends, launches, stops, judges, picks, queues, reverts };
+  return { handle: (msg: unknown) => handle(ws, msg as EditorMessage), sent, sends, launches, stops, judges, picks, queues, reverts, recoveries };
 }
 
 const ok = async (): Promise<LaunchResult> => ({
@@ -131,6 +136,19 @@ test("agent:stopGroup detiene el grupo sin restringir el origen (la persona pued
   await h.handle({ type: "agent:stopGroup", groupId: "gabc" });
   await h.handle({ type: "agent:stopGroup", groupId: 42 });
   assert.deepEqual(h.stops, [["gabc"], ["42"]]);
+});
+
+test("agent:recoverGroup confirma la acción por ref, valida entradas y no reintenta un rechazo", async () => {
+  const h = make(ok);
+  await h.handle({ type: "agent:recoverGroup", ref: "r1", groupId: "gabc", action: "resume", origin: "mcp" });
+  assert.deepEqual(h.recoveries, [["gabc", "resume", "editor"]]);
+  assert.deepEqual(h.sent.at(-1), { type: "agent:group-recovery-result", ref: "r1", ok: true });
+  await h.handle({ type: "agent:recoverGroup", ref: "r2", groupId: "gabc", action: "retry" });
+  assert.equal(h.recoveries.length, 1);
+  assert.equal(h.sent.at(-1)?.ok, false);
+  await h.handle({ type: "agent:recoverGroup", ref: "r3", groupId: "gunknown", action: "resume" });
+  assert.equal(h.recoveries.length, 2);
+  assert.deepEqual(h.sent.at(-1), { type: "agent:group-recovery-result", ref: "r3", ok: false, error: "Resultado desconocido; no se reenvía" });
 });
 
 test("agent:stopGroup de un grupo sin hilos no es un error (sin toast); otros errores sí se propagan", async () => {

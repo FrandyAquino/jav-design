@@ -5,6 +5,7 @@ import type { Rpc } from "../api/rpc.ts";
 import { HOME_PREVIEW_ABORT, HOME_PREVIEW_EDITOR } from "../api/homePreview.ts";
 import { PPTX_ABORT } from "../api/pptxRpc.ts";
 import { CODE_ABORT } from "../api/codeRpc.ts";
+import { PROPOSAL_PREVIEW_ABORT } from "../api/proposalPreview.ts";
 import type { AttachmentStore } from "../storage/attachments.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { GoogleFontCache } from "../storage/fontCache.ts";
@@ -60,7 +61,8 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
       }
       const input = method === "getHomePreview" ? { ...params, [HOME_PREVIEW_EDITOR]: true, [HOME_PREVIEW_ABORT]: controller.signal }
         : (method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal }
-        : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal } : params;
+        : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal }
+        : method === "previewDesign" ? { ...params, [PROPOSAL_PREVIEW_ABORT]: controller.signal } : params;
       const result = await handler(input);
       onRpc?.(method, params, result);
       return json(res, 200, { ok: true, result });

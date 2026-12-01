@@ -10,6 +10,7 @@ import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.t
 import { GeneralSettingsDialog } from "../features/settings/GeneralSettingsDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
+import { PanelToggle } from "../ui/PanelToggle.tsx";
 import { LayersPanel } from "../features/layers/LayersPanel.tsx";
 import { Toolbar } from "../features/canvas/Toolbar.tsx";
 import { useAgentNotifications } from "../features/agent/useAgentNotifications.ts";
@@ -100,7 +101,7 @@ export function App() {
   }, [closeHome]);
   const openLibraries = useCallback(() => {
     closeHome();
-    useEditor.setState({ panels: true });
+    useEditor.getState().setPanel("left", true);
     requestAnimationFrame(() => document.getElementById("left-tab-libraries")?.click());
   }, [closeHome]);
   useShortcuts();
@@ -134,6 +135,10 @@ export function App() {
           <Canvas />
           <CaptureStage />
           <Toolbar />
+          <div className="pointer-events-none absolute top-3 left-3 z-40 flex w-[50px] justify-center">
+            <PanelToggle side="left" restore className="pointer-events-auto border border-border bg-panel shadow-sm" />
+          </div>
+          <PanelToggle side="right" restore className="absolute top-3 right-3 z-40 border border-border bg-panel shadow-sm" />
           <ToastLayer />
           <ImportAnnouncer />
           {!connected && hasDocument && (

@@ -4,7 +4,7 @@ import type { ChatThread } from "../../../core/agents/chat.ts";
 import { cancelAgentReplyFocus, removeThread } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
-import { groupColorVar, threadSubtitle } from "./groupModel.ts";
+import { groupColorVar, isLead, LEAD_TITLE, threadSubtitle } from "./groupModel.ts";
 
 export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
   const threads = useEditor((s) => s.threads);
@@ -57,7 +57,7 @@ export function ThreadMenu({ thread }: { thread: ChatThread | undefined }) {
                     ) : t.judge ? (
                       <span aria-hidden className="size-2 shrink-0 rounded-full bg-role-critic" />
                     ) : null}
-                    <span className="truncate text-[12px] text-fg">{t.title}</span>
+                    <span className="truncate text-[12px] text-fg">{isLead(t) ? LEAD_TITLE : t.title}</span>
                   </span>
                   <span className="block truncate text-[11px] text-muted">
                     {threadSubtitle(t)}

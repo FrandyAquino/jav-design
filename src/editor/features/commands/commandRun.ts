@@ -38,6 +38,7 @@ export function currentContext(): CommandContext {
     selection: s.selection,
     parentOf: parentIdOf,
     panels: s.panels,
+    rightPanel: s.rightPanel,
     showGrid: s.showGrid,
     snap: s.snap,
     follow: s.follow,

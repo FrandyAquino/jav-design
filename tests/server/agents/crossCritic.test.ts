@@ -20,6 +20,8 @@ class TestRunner extends AgentRunner {
   protected override launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string, provider: AgentProvider = thread.provider) {
     this.launched.push({ role, provider, bin, args, stdin });
     thread.status = "running";
+    // Aísla sesiones/proveedores; la adquisición de evidencia real se prueba en deliveryVerification y runner.
+    thread.deliveryVerification = { status: "verified", reason: "Evidencia del fixture de sesiones", roots: [] };
   }
   async end(thread: ChatThread, text: string) {
     const last = this.launched.at(-1)!;
@@ -165,6 +167,7 @@ test("criticTurnPrompt: ronda 1 sin antes/después; ronda 2 con los hallazgos an
   const ctx = { docId: "d1", docName: "App", selection: [] };
   const plan = reviewPlan("designer", "x", 2, [])!;
   const t: ChatThread = { id: "t", provider: "claude", model: "", title: "x", status: "running", items: [], sessions: {}, createdAt: "", updatedAt: "" };
+  t.deliveryVerification = { status: "verified", reason: "Evidencia del fixture de prompts", roots: [] };
   reviewStep(t, plan, "designer");
   assert.doesNotMatch(criticTurnPrompt(ctx, plan, "", undefined), /ronda anterior/);
   t.items.push({ id: 1, at: "", kind: "assistant", text: changes, role: "critic" });

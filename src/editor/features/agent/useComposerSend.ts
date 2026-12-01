@@ -19,10 +19,21 @@ import { applyPick, firstActive, moveActive, pickable, slashKeyAction, slashToke
 import type { useGroupLaunch } from "./useGroupLaunch.ts";
 import type { LaunchDraft } from "./launchModel.ts";
 import type { ComposerThread } from './composerThread.ts';
+import { sendContextProblem } from "./sendContext.ts";
 
 import { deliveries, holdDelivery } from "./deliveries.ts";
 import { useSkillChips, setSkillChip as setChip } from "./skillChips.ts";
 type Group = ReturnType<typeof useGroupLaunch>;
+
+/** Deja pintar el estado de preparación antes del trabajo de captura; también progresa en ventanas ocultas. */
+function paintSendFeedback(): Promise<void> {
+  return new Promise(resolve => {
+    let raf = 0;
+    const finish = () => { clearTimeout(timer); cancelAnimationFrame(raf); resolve(); };
+    let timer = setTimeout(finish, 50);
+    raf = requestAnimationFrame(() => { clearTimeout(timer); timer = setTimeout(finish, 0); });
+  });
+}
 
 export function useComposerSend(o: {
   thread: ComposerThread | undefined;
@@ -96,6 +107,8 @@ export function useComposerSend(o: {
     if (!multi) return;
     group.setShowErrors(true);
     if (group.blocker || group.launching || preparingLaunch.current) return;
+    // «Mejorar el frame»: equipo coordinado, no `agent:launch`.
+    if (multi.team) return void group.launchTeam(multi);
     const origin = captureTraySnapshot(trayKey);
     const focusOwner = captureAgentReplyFocus();
     const attachments = origin.items.flatMap((i) => (i.attachment ? [{ id: i.attachment.id, name: i.attachment.name, source: i.attachment.source }] : []));
@@ -135,7 +148,7 @@ export function useComposerSend(o: {
     if (multi) return launch();
     if (!state.enabled) return;
     if (deliveries.getSnapshot().some(entry => entry.tray === trayKey && entry.status === 'pending')) return;
-    const destination = { ...captureAgentReplyFocus(), pageId: useEditor.getState().pageId };
+    const destination = { ...captureAgentReplyFocus(), pageId: useEditor.getState().pageId, selection: [...useEditor.getState().selection] };
     const threadId = thread?.id ?? null;
     const prompt = text;
     const chip = skill ?? undefined;
@@ -143,22 +156,25 @@ export function useComposerSend(o: {
     const sent = detachTray();
     setDraft("", sent.tray);
     setChip(sent.tray, null);
+    const preserveUnsent = (message: string) => {
+      const ref = `unsent-${crypto.randomUUID()}`;
+      holdDelivery({ ref, tray: sent.tray, threadId: threadId ?? undefined, payload: { text: prompt, skill: chip, items: sent.items } });
+      deliveries.reject(ref, message);
+    };
     let shot = null;
     if (capture.capture && !deck) {
       setCapturingTray(sent.tray);
       try {
+        await paintSendFeedback();
+        const problem = sendContextProblem(destination, useEditor.getState(), prefs.withSelection);
+        if (problem) { preserveUnsent(problem); return; }
         shot = await captureForSend(sent.tray, SELECTION_CAPTURE_MS);
       } finally {
         setCapturingTray(null);
       }
     }
-    const current = useEditor.getState();
-    if (current.docId !== destination.docId || current.pageId !== destination.pageId || !current.connected) {
-      const ref = `unsent-${crypto.randomUUID()}`;
-      holdDelivery({ ref, tray: sent.tray, threadId: threadId ?? undefined, payload: { text: prompt, skill: chip, items: sent.items } });
-      deliveries.reject(ref, 'El destino o la conexión cambió antes de enviar. Se conserva el borrador.');
-      return;
-    }
+    const problem = sendContextProblem(destination, useEditor.getState(), !deck && prefs.withSelection);
+    if (problem) { preserveUnsent(problem); return; }
     const ref = sendToAgent({
       threadId,
       provider,

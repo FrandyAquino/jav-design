@@ -41,6 +41,7 @@ const TMP_RE = /^\.tmp-[a-f0-9]{16}$/;
 const WOFF2_RE = /^([a-f0-9]{32})\.woff2$/;
 
 export type FontCssResult = { css: string } | { reason: "offline" | "not-found" | "error" };
+export type CacheOnlyFonts = Pick<GoogleFontCache, "css" | "file"> & { readonly cacheOnly: true };
 
 export interface GoogleFontCacheOptions {
   dir: string;
@@ -216,6 +217,23 @@ export class GoogleFontCache {
     const p = run().finally(() => this.pending.delete(key));
     this.pending.set(key, p);
     return p;
+  }
+
+  /** Lecturas sin descargas, renovación de caché, cambios de LRU ni creación de carpetas. */
+  cacheOnly(): CacheOnlyFonts {
+    return {
+      cacheOnly: true,
+      css: async (slug, preview) => {
+        if (!FONT_SLUG_RE.test(slug) || !googleFontBySlug(slug)) return { reason: "not-found" };
+        const cached = await readRegular(join(this.cssDir, `${slug}${preview ? ".preview" : ""}.css`), MAX_FONT_CSS_BYTES);
+        return cached ? { css: cached.bytes.toString("utf8") } : { reason: "offline" };
+      },
+      file: async id => {
+        if (!FONT_FILE_ID_RE.test(id)) return null;
+        const cached = await readRegular(join(this.filesDir, `${id}.woff2`), MAX_FONT_FILE_BYTES);
+        return cached && isWoff2(cached.bytes) ? cached.bytes : null;
+      },
+    };
   }
 
   /** Hoja reconstruida de una familia del catálogo (`preview`: solo el nombre de la familia, para el selector). */

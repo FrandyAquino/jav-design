@@ -4,9 +4,9 @@
  */
 import type { AgentRole } from "../../../core/agents/chat.ts";
 import type { GroupMode } from "../../../core/agents/group.ts";
-import { findResolved } from "../../../core/render/resolve.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { NODE_TYPE_LABEL, activePage, layerName } from "../../lib/doc.ts";
+import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { trimName } from "../../lib/deletion.ts";
 
 export type EmptyContextKind = "none" | "page-empty" | "page" | "one" | "many" | "unsent";
@@ -43,20 +43,27 @@ export interface EmptySuggestion {
 // Un solo recorte de nombres en todo el editor (por puntos de código: no parte emojis).
 export { trimName };
 
+/** El chip solo pinta dos nombres; el total conserva también los IDs que ya no estén disponibles. */
+export function selectionChipContext(doc: JavDocument | null, selection: readonly string[]): { names: string[]; count: number } {
+  if (!doc) return { names: [], count: 0 };
+  return { names: selection.slice(0, 2).map(id => findResolvedInEditor(doc, id)?.name ?? id), count: selection.length };
+}
+
 export function emptyContext(input: { doc: JavDocument | null; pageId: string; selection: string[]; withSelection: boolean; role: AgentRole }): EmptyContext {
   const { doc, pageId, selection, withSelection, role } = input;
   if (!doc) return { kind: "none", role };
   const page = activePage({ doc, pageId });
   const pageName = page?.name ?? "";
   const count = page?.children.length ?? 0;
-  const nodes = selection.map((id) => findResolved(doc, id)).filter((n): n is NonNullable<typeof n> => !!n);
+  // Un ID real existe sin expandir su instancia; solo los internos necesitan resolución para contar.
+  const live = selection.filter(id => locateInEditor(doc, id) || findResolvedInEditor(doc, id));
   const base = { page: pageName, elements: count, role };
-  if (nodes.length > 0 && !withSelection) return { kind: "unsent", count: nodes.length, ...base };
-  if (nodes.length === 1) {
-    const n = nodes[0]!;
+  if (live.length > 0 && !withSelection) return { kind: "unsent", count: live.length, ...base };
+  if (live.length === 1) {
+    const n = findResolvedInEditor(doc, live[0]!)!;
     return { kind: "one", name: trimName(layerName(n)), typeLabel: NODE_TYPE_LABEL[n.type], frame: n.type === "frame", ...base };
   }
-  if (nodes.length > 1) return { kind: "many", name: trimName(layerName(nodes[0]!)), second: trimName(layerName(nodes[1]!)), count: nodes.length, ...base };
+  if (live.length > 1) return { kind: "many", name: trimName(layerName(findResolvedInEditor(doc, live[0]!)!)), second: trimName(layerName(findResolvedInEditor(doc, live[1]!)!)), count: live.length, ...base };
   return { kind: count === 0 ? "page-empty" : "page", count, ...base };
 }
 

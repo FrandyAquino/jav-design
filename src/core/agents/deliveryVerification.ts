@@ -1,0 +1,34 @@
+import type { AgentProvider, AgentRole, SessionTokens } from './chat.ts';
+
+/** Evidencia de ejecución, nunca una puntuación estética ni una garantía de aceptación humana. */
+export interface DeliveryVerification {
+  status: 'verified' | 'unverified' | 'stale' | 'not-required';
+  reason: string;
+  roots: { docId: string; rootId: string; revision: string; captured: boolean; audited: boolean; removed?: true }[];
+  /** La auditoría puede abarcar varias raíces; no atribuye sus incidencias a cada una. */
+  hasObjectiveDefects?: true;
+}
+
+/** Solo metadatos acotados; no contiene prompts, resultados de herramientas ni valores del documento. */
+export interface TurnDiagnostic {
+  id: string;
+  role: AgentRole;
+  provider: AgentProvider;
+  promptHash: string;
+  criteriaVersion: string;
+  requestedModel: string;
+  requestedEffort: string | null;
+  observedModel?: string;
+  observedEffort?: string;
+  startedAt: string;
+  durationMs?: number;
+  outcome: 'running' | 'success' | 'error' | 'stopped' | 'unknown';
+  toolCalls: number;
+  toolErrors: number;
+  toolCountsTruncated?: true;
+  tokens?: SessionTokens;
+  tokenStatus: 'unknown' | 'delta' | 'reset';
+  verification?: DeliveryVerification['status'];
+}
+
+export const MAX_TURN_DIAGNOSTICS = 20;

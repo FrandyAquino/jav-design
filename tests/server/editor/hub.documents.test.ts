@@ -29,6 +29,20 @@ function fakeSocket() {
 
 const tick = () => new Promise((r) => setImmediate(r));
 
+test("la conexión de otra pestaña no suplanta la del renderer nativo", () => {
+  const hub = new EditorHub(fakeStore().store);
+  const browser = fakeSocket().ws, native = fakeSocket().ws;
+  hub.add(browser);
+  assert.equal(hub.bridge.connected(), true);
+  assert.equal(hub.bridge.nativeConnected?.(), false);
+  hub.add(native, true);
+  assert.equal(hub.bridge.nativeConnected?.(), true);
+  hub.remove(native);
+  assert.equal(hub.bridge.connected(), true);
+  assert.equal(hub.bridge.nativeConnected?.(), false);
+  hub.remove(browser);
+});
+
 test("una captura que vence avisa al editor para liberar el montaje temporal", async () => {
   const { store } = fakeStore();
   const hub = new EditorHub(store);

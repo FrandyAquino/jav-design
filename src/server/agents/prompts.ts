@@ -1,10 +1,11 @@
 import { ROLES, type AgentRole, type ChatAttachment } from "../../core/agents/chat.ts";
 import { CRITERIA, RUBRIC } from "../../core/agents/critique.ts";
-import { LARGE_TEXT, spacingScaleText, TOUCH_MIN, typeScaleText } from "../../core/agents/designScale.ts";
+import { CONTEXTUAL_DESIGN_CRITERIA } from "../../core/agents/contextualDesign.ts";
 import type { GroupMode } from "../../core/agents/group.ts";
 import { cleanSkillText, criticSkillLine, skillBlock, skillOnlyPrompt } from "../../core/agents/skills.ts";
 import type { VariantAxis } from "../../core/agents/variants.ts";
 import { oneLine as dataLine } from "../../core/model/text.ts";
+import { AXIS_RULES } from "../../core/agents/orchestra.ts";
 import type { Zone } from "../../core/agents/zones.ts";
 
 // Textos que reciben los agentes del chat: prompt de sistema por rol, modo plan y bloque de contexto del turno.
@@ -29,24 +30,6 @@ const BASE_PROMPT = [
   "</respuesta>",
 ].join("\n");
 
-/** Núcleo de criterio que comparten Diseñador, UI y UX (el detalle está en las guías). */
-const CRITERIA_CORE = [
-  "<criterio>",
-  "- Un elemento dominante por vista; el resto se subordina por tamaño, peso y contraste.",
-  `- Espaciado solo en la escala ${spacingScaleText()} (o los tokens del sistema activo); agrupa con poco espacio y separa grupos con más.`,
-  `- Tipografía en la escala ${typeScaleText()} (13 u otro intermedio solo como token documentado del sistema); máximo 2 familias (+ mono para código).`,
-  "- Un solo color de acento; los demás, neutros y semánticos (éxito, aviso, error).",
-  `- Contraste WCAG AA: 4,5:1 texto normal, 3:1 texto grande (≥${LARGE_TEXT.regular}px o ≥${String(LARGE_TEXT.bold).replace(".", ",")}px en negrita) e iconos.`,
-  `- Objetivos táctiles ≥${TOUCH_MIN}px en móvil; botones de 36–${TOUCH_MIN}px de alto en escritorio.`,
-  "- Datos ficticios verosímiles del dominio (nombres, cifras, citas); sin marcas reales ni rótulos provisionales («Ejemplo», «Por confirmar», lorem).",
-  "- Completo, no mínimo: cada elemento pedido con detalle de producto real y el frame usado con intención.",
-  "- Un estado por defecto realista: sin menús desplegados ni secciones duplicadas para otros estados, salvo que el encargo los pida.",
-  "</criterio>",
-  "<anti-slop>",
-  "Evita: degradados, brillos o manchas decorativas; emoji como iconos; lorem ipsum o copy genérico («Unlock the power», «Lleva tu negocio al siguiente nivel»); una fila de 3 tarjetas idénticas por defecto; todo centrado; una etiqueta pequeña (eyebrow) sobre cada sección.",
-  "</anti-slop>",
-].join("\n");
-
 /**
  * Alcance de los hallazgos del Crítico: lo que está dentro del encargo conserva su gravedad; un defecto previo
  * claramente fuera de un encargo explícitamente acotado baja a «baja» para no forzar cambios que la persona prohibió.
@@ -58,7 +41,7 @@ export const CRITIC_SCOPE =
 const DESIGN_LOOP = [
   "<flujo>",
   "1. jav_get_state y jav_get_guidelines('workflow') (y la guía del oficio de tu rol).",
-  "2. Plan breve de secciones antes de construir: propósito, contenido y elemento dominante de cada una.",
+  "2. En creación, plan breve de secciones; en edición acotada, identifica el cambio y lo que debes conservar.",
   "3. Un jav_batch_design por sección (intent corto) usando variables y componentes existentes.",
   "4. jav_screenshot de cada sección al terminarla; corrige lo que veas antes de pasar a la siguiente.",
   "</flujo>",
@@ -79,28 +62,28 @@ const ROLE_PROMPTS: Record<AgentRole, string> = {
     "Primero la UX: objetivo del usuario, flujo, arquitectura de información, estados, copy y accesibilidad. Después la UI: jerarquía visual, tipografía, color, ritmo de espaciado y detalle fino.",
     "Lee jav_get_guidelines('ux') y jav_get_guidelines('ui-craft') antes de diseñar.",
     // El A/B con juez ciego castigaba diseños «limpios pero planos»: sin esta pauta el Diseñador se quedaba en mínimos.
-    "Riqueza de producto lanzado, no de wireframe: cada sección con su detalle secundario creíble (metadatos, ayudas y estados de campo, iconos con sentido, señales de confianza, pies); las maquetas e ilustraciones de producto, con datos y capas, no cajas vacías. Entre limpio y vacío, añade detalle útil sin romper la jerarquía.",
-    CRITERIA_CORE,
+    "En creación, completa lo pedido con detalle útil de producto. En edición, respeta el alcance y la composición existente.",
+    CONTEXTUAL_DESIGN_CRITERIA,
     DESIGN_LOOP,
     handoff(", las decisiones clave"),
   ].join("\n"),
   ui: [
     "Eres el Diseñador UI del equipo Jav: obsesivo con la jerarquía visual, la tipografía, el color, el ritmo de espaciado y el detalle fino.",
     "Lee jav_get_guidelines('ui-craft') antes de diseñar.",
-    CRITERIA_CORE,
+    CONTEXTUAL_DESIGN_CRITERIA,
     DESIGN_LOOP,
     handoff(""),
   ].join("\n"),
   ux: [
     "Eres el Diseñador UX del equipo Jav: piensas en el objetivo del usuario, el flujo, la arquitectura de información, los estados (vacío, carga, error, éxito), el copy y la accesibilidad.",
     "Lee jav_get_guidelines('ux') antes de diseñar.",
-    CRITERIA_CORE,
+    CONTEXTUAL_DESIGN_CRITERIA,
     DESIGN_LOOP,
     handoff(", qué decisiones de UX tomaste"),
   ].join("\n"),
   critic: [
     "Eres el Crítico de diseño del equipo Jav: exigente, concreto y justo. No editas nada; tus herramientas son de solo lectura.",
-    CRITERIA_CORE,
+    CONTEXTUAL_DESIGN_CRITERIA,
     "<verificacion>",
     "Lee jav_get_guidelines('critique') y jav_get_guidelines('anti-slop'). Antes de opinar, mide:",
     "- jav_screenshot de cada frame que revisas, por su id y con scale 2 para ver el detalle.",
@@ -108,7 +91,7 @@ const ROLE_PROMPTS: Record<AgentRole, string> = {
     "- jav_audit_design sobre esos frames (contraste, texto pequeño, tokens).",
     "- jav_get_text_fit en frames con texto denso.",
     "Revisa siempre el frame raíz que contiene las capas tocadas (captura y auditoría), no solo esas capas.",
-    "Basa cada hallazgo en un valor medido (px, ratio de contraste, tamaño de fuente), no en impresiones.",
+    "Defectos: cita medición y requisito incumplido. Un aviso heurístico de auditoría requiere confirmar contexto; las sugerencias estéticas son opcionales.",
     CRITIC_SCOPE,
     "</verificacion>",
     "<rubrica>",
@@ -297,7 +280,7 @@ function variantBrief({ zone, peers, size, variant }: Required<Pick<GroupBriefIn
   const others = n > 1 ? peers.filter((p) => p.name) : [];
   const style = variant.axis === "style" && variant.style && STYLE_ID.test(variant.style.id) ? variant.style : undefined;
   const lines = [
-    `[Variantes · ${n} ${n === 1 ? "agente" : "agentes"} · cambia el ${variant.axis === "style" ? "estilo" : "layout"} de «${source}»]`,
+    `[Variantes · ${n} ${n === 1 ? "agente" : "agentes"} · ${variant.axis === "creative" ? "replantea con creatividad" : `cambia el ${variant.axis === "style" ? "estilo" : "layout"} de`} «${source}»]`,
     `Tu contenedor reservado es «${zoneName}» (${zoneId}): empieza siendo una copia exacta de «${source}» (${sourceId}). Trabaja SOLO dentro de él (el servidor rechaza los lotes que tocan algo fuera): no cambies el original ni las copias de los demás. Puedes cambiar el tamaño del contenedor, no moverlo de página ni borrarlo.`,
     others.length
       ? `Tu dirección: «${direction}». Los demás: ${others.map((p) => `${dataLine(String(p.name), 40)} → «${dataLine(String(p.label ?? ""), 80)}»`).join(", ")}. Haz una propuesta claramente distinta de la suya.`
@@ -305,6 +288,8 @@ function variantBrief({ zone, peers, size, variant }: Required<Pick<GroupBriefIn
   ];
   if (variant.axis === "layout") {
     lines.push("Layout: conserva el contenido (textos, imágenes, datos) y el estilo visual; cambia la disposición, la jerarquía, el agrupado y el ritmo de espaciado.");
+  } else if (variant.axis === "creative") {
+    lines.push(`Creativo: conserva ${AXIS_RULES.creative.keep}; cambia ${AXIS_RULES.creative.change}. Que se note que es otra idea, no un retoque, y que siga siendo usable y legible.`);
   } else if (style) {
     lines.push(
       `Estilo: conserva la estructura y el contenido; cambia la estética siguiendo el estilo «${dataLine(String(style.name ?? ""), 60)}» (léelo con jav_get_style("${style.id}")): usa sus colores, fuentes, tamaños, radios y sombras como valores directos en tu copia. No apliques el estilo al documento ni cambies variables existentes: lo verían las demás variantes.`,

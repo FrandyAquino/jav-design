@@ -11,6 +11,7 @@ export type TransformDrag = HandleDrag & { snap: SnapTargets | null; moved: bool
 
 export type MoveDrag = {
   kind: "move";
+  clickTarget?: string;
   start: Point;
   items: { id: string; x: number; y: number }[];
   moved: boolean;
@@ -20,7 +21,7 @@ export type MoveDrag = {
   peers: WorldRect[];
 };
 
-export type Drag =
+export type Drag = (
   | { kind: "pan"; start: Point; camera: Camera; link?: string | null }
   | MoveDrag
   | TransformDrag
@@ -30,7 +31,8 @@ export type Drag =
   | { kind: "marquee"; start: Point; base: string[]; scope: string | null; prev: string[]; pending: { client: Point; picked: string; shift: boolean } | null }
   | { kind: "reorder"; id: string; parent: string; horizontal: boolean; start: Point; moved: boolean; index: number | null }
   // Herramienta Zoom (Sprint 6 · D): puntos en px del viewport. Nunca toca el documento.
-  | { kind: "zoom"; start: Point; current: Point };
+  | { kind: "zoom"; start: Point; current: Point }
+) & { previewToken?: number };
 
 export const isTransformDrag = (d: Drag | null): d is TransformDrag => !!d && (d.kind === "resize" || d.kind === "group-resize" || d.kind === "scale");
 

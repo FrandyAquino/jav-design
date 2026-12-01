@@ -312,7 +312,7 @@ const fakeStore = (dir: string) => {
 
 async function withRunner(
   fn: (runner: TestRunner, gcCalls: string[][], dir: string) => Promise<void>,
-  extra: Pick<AgentRunnerOptions, "skills" | "checkpoints"> = {},
+  extra: Pick<AgentRunnerOptions, "skills" | "checkpoints" | "deliveryTracking"> = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), "jav-agents-"));
   const { store, gcCalls } = fakeStore(dir);
@@ -1348,7 +1348,7 @@ test("el Crítico no recibe la captura automática de la selección", async () =
   });
 });
 
-test(".agents.json: cola, pausa y puntos de control no se guardan ni se cargan; usage pasa por parseUsage", async () => {
+test(".agents.json: cola recuperada en pausa y checkpoints privados; usage pasa por parseUsage", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jav-agents-"));
   try {
     const saved: ChatThread = {
@@ -1370,8 +1370,8 @@ test(".agents.json: cola, pausa y puntos de control no se guardan ni se cargan; 
     const runner = new TestRunner(dir, { port: 1, mcp, bins: { claude: "/bin/x" }, context: async () => ({ docId: "d", docName: "D", selection: [] }) });
     await runner.init();
     const t = runner.threads.get("t1")!;
-    assert.equal(t.queue, undefined);
-    assert.equal(t.queuePaused, undefined);
+    assert.equal(t.queue?.[0]?.text, "y");
+    assert.equal(t.queuePaused, true);
     assert.equal(t.checkpoints, undefined);
     assert.deepEqual([t.usage?.inputTokens, t.usage?.cachedTokens, t.usage?.outputTokens], [0, 3, 0]);
     // Lo que hay en memoria tampoco llega al disco.
@@ -1379,7 +1379,7 @@ test(".agents.json: cola, pausa y puntos de control no se guardan ni se cargan; 
     t.checkpoints = saved.checkpoints;
     await runner.save();
     const disk = JSON.parse(await readFile(join(dir, ".agents.json"), "utf8")) as ChatThread[];
-    assert.equal(disk[0]!.queue, undefined);
+    assert.equal(disk[0]!.queue?.[0]?.text, "y");
     assert.equal(disk[0]!.checkpoints, undefined);
     assert.equal(t.queue?.length, 1, "la memoria no cambia al guardar");
   } finally {
@@ -1477,4 +1477,50 @@ test("equipos: identidad independiente del nombre, sandbox, reserva estable y to
   const reserved=runner.reserveNames(1,undefined);assert.ok(!names.includes(reserved[0]));
   for(const t of runner.list())await runner.end(t.id);
  });
+});
+
+test('entrega del runner: observers reales alimentan estado y cada crítico necesita evidencia propia', async () => {
+  await withRunner(async runner => {
+    runner.keepRunning = true;
+    const t = await runner.send({ provider: 'codex', prompt: 'Editar frame', review: 1, settings: { criticProvider: 'same' } });
+    const agent = `${t.agentName} · Diseñador`;
+    const before = { docId: 'd1', revision: 'r0', roots: { hero: 'before' } };
+    const after = { docId: 'd1', revision: 'r1', roots: { hero: 'after' } };
+    runner.observeDeliveryMutation({ agent, before, after });
+    assert.equal(t.deliveryVerification?.status, 'unverified');
+    runner.observeDeliveryRead({ agent, kind: 'screenshot', rootIds: ['hero'], before: after, after, ok: true });
+    runner.observeDeliveryRead({ agent, kind: 'audit', rootIds: ['hero'], before: after, after, ok: true, objectiveDefects: 0 });
+    assert.equal(t.deliveryVerification?.status, 'verified');
+    await runner.end(t.id);
+    assert.equal(runner.launched.at(-1)?.role, 'critic');
+    assert.equal(t.deliveryVerification?.status, 'unverified');
+    assert.equal(t.turnDiagnostics?.[0]?.outcome, 'success');
+    assert.equal(t.turnDiagnostics?.[0]?.verification, 'verified');
+    applyCodexEvent(t, { type: 'item.completed', item: { type: 'agent_message', text: 'VEREDICTO: APROBADO' } }, 'critic');
+    t.items.at(-1)!.role = 'critic';
+    await runner.end(t.id);
+    assert.equal(runner.launched.length, 2);
+    assert.ok(t.items.some(item => item.text.includes('Revisión sin certificar')));
+    assert.ok(!t.items.some(item => item.text === 'El Crítico aprobó el diseño'));
+  }, { deliveryTracking: true });
+});
+
+test('entrega del runner: un turno sin mutación no lanza crítica, cambio humano invalida entrega cerrada', async () => {
+  await withRunner(async runner => {
+    runner.keepRunning = true;
+    const t = await runner.send({ provider: 'codex', prompt: 'Consulta', review: 2 });
+    await runner.end(t.id);
+    assert.equal(runner.launched.length, 1);
+    assert.equal(t.deliveryVerification?.status, 'not-required');
+    await runner.send({ provider: 'codex', threadId: t.id, prompt: 'Editar', review: 0 });
+    const agent = `${t.agentName} · Diseñador`;
+    const before = { docId: 'd1', revision: 'r0', roots: { hero: 'before' } }, after = { docId: 'd1', revision: 'r1', roots: { hero: 'after' } };
+    runner.observeDeliveryMutation({ agent, before, after });
+    runner.observeDeliveryRead({ agent, kind: 'screenshot', rootIds: ['hero'], before: after, after, ok: true });
+    runner.observeDeliveryRead({ agent, kind: 'audit', rootIds: ['hero'], before: after, after, ok: true, objectiveDefects: 0 });
+    await runner.end(t.id);
+    assert.equal(t.deliveryVerification?.status, 'verified');
+    runner.observeDeliveryMutation({ agent: 'Tú', before: after, after: { ...after, revision: 'r2', roots: { hero: 'human' } } });
+    assert.equal(t.deliveryVerification?.status, 'stale');
+  }, { deliveryTracking: true });
 });

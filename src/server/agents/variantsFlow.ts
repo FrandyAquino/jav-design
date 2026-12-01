@@ -2,7 +2,7 @@ import type { AgentProvider, ChatThread } from "../../core/agents/chat.ts";
 import { MCP_AGENT_MINUTES, type LaunchSpec, type ThreadGroup } from "../../core/agents/group.ts";
 import type { AgentSettings } from "../../core/agents/settings.ts";
 import { defaultStyles, isPickAction, parseJudgement, planPickDetailed, planVariantContainers, sourceNameOf, variantLabel, variantPlacement, variantSourceProblem, variantTask, type JudgeLink, type JudgeScore, type PickAction, type VariantInfo, type VariantPicked } from "../../core/agents/variants.ts";
-import { MIN_VARIANTS } from "../../core/agents/group.ts";
+import { MIN_JUDGED_VARIANTS } from "../../core/agents/group.ts";
 import { STYLE_IDS, styleById } from "../../core/library/styles/index.ts";
 import { appliedStyleId } from "../../core/library/styles/variables.ts";
 import type { Op } from "../../core/operations/ops.ts";
@@ -39,7 +39,7 @@ export const NOT_VARIANTS = "Ese grupo no es de variantes";
 export const WAIT_MEMBERS = "Espera a que terminen o detenlos";
 export const JUDGING = "El Crítico ya está puntuando";
 export const JUDGING_WAIT = "El Crítico está puntuando; espera o detenlo";
-export const FEW_DONE = `Hacen falta al menos ${MIN_VARIANTS} variantes terminadas para puntuar`;
+export const FEW_DONE = `Hacen falta al menos ${MIN_JUDGED_VARIANTS} variantes terminadas para puntuar`;
 export const NOT_MEMBER = "Esa variante no es de este grupo";
 export const PICK_NOT_ACTIVE = "Abre en Jav Design el documento de las variantes para elegir una.";
 /** Mensaje visible del turno del juez (el texto del turno es `judgeBrief`). */
@@ -164,11 +164,15 @@ export interface VariantsFlowDeps {
   externalSignature: string;
   /** Avisa a las esperas de `status` de que algo cambió sin evento del runner. */
   poke(): void;
+  /** true si al grupo aún le quedan variaciones por lanzar (una a una, spec 065): el juez espera. */
+  pending?(groupId: string): boolean;
 }
 
 export interface VariantsFlow {
   /** Arma el juez automático (una vez) de un grupo recién lanzado con `variant.judge`. */
   watch(groupId: string): void;
+  /** Vuelve a mirar el juez automático pendiente (una a una terminó o se cortó sin más eventos de hilos). */
+  recheck(groupId: string): void;
   judge(groupId: string, origin: Origin): Promise<{ threadId: string }>;
   pick(groupId: string, zoneId: string, action: PickAction, origin: Origin, signer: string): Promise<PickResult>;
   judgeOf(groupId: string): ChatThread | undefined;
@@ -185,7 +189,7 @@ export function createVariantsFlow(deps: VariantsFlowDeps): VariantsFlow {
   /** Grupos con el juez automático en cola o lanzándose. */
   const inflight = new Set<string>();
 
-  const judgeOf = (groupId: string) => [...runner.threads.values()].find((t) => t.judge?.groupId === groupId);
+  const judgeOf = (groupId: string) => [...runner.threads.values()].find((t) => t.judge?.groupId === groupId && !t.judge.lead);
 
   const variantGroup = (groupId: string, origin?: Origin) => {
     const members = deps.ownGroup(groupId, origin);
@@ -200,7 +204,7 @@ export function createVariantsFlow(deps: VariantsFlowDeps): VariantsFlow {
     const existing = judgeOf(groupId);
     if (existing?.status === "running") throw new Error(JUDGING);
     const done = members.filter((t) => runState(t) === "done");
-    if (done.length < MIN_VARIANTS) throw new Error(FEW_DONE);
+    if (done.length < MIN_JUDGED_VARIANTS) throw new Error(FEW_DONE);
     if (origin === "mcp") {
       const live = deps.liveMcpGroup(groupId);
       if (live) throw new Error(`Ya hay un grupo lanzado por un agente externo trabajando (${live}); espera o detenlo con jav_stop_agents.`);
@@ -267,12 +271,12 @@ export function createVariantsFlow(deps: VariantsFlowDeps): VariantsFlow {
   // Juez automático: al quedar ningún miembro trabajando, con ≥ 2 terminadas y sin juez todavía. Si no cabe por
   // el tope (u otro motivo), no se reintenta: la barra ofrece «Puntuar».
   const check = (groupId: string) => {
-    if (!auto.has(groupId)) return;
+    if (!auto.has(groupId) || deps.pending?.(groupId)) return;
     const members = [...runner.threads.values()].filter((t) => t.group?.id === groupId);
     if (members.some((t) => t.status === "running")) return;
     auto.delete(groupId);
     const origin = members[0]?.group?.origin;
-    if (!origin || members.filter((t) => runState(t) === "done").length < MIN_VARIANTS || judgeOf(groupId)) return;
+    if (!origin || members.filter((t) => runState(t) === "done").length < MIN_JUDGED_VARIANTS || judgeOf(groupId)) return;
     inflight.add(groupId);
     deps
       .enqueue(() => doJudge(groupId, origin))
@@ -295,6 +299,7 @@ export function createVariantsFlow(deps: VariantsFlowDeps): VariantsFlow {
       // todos mientras tanto, no queda ningún evento por llegar: se mira ahora.
       check(groupId);
     },
+    recheck: (groupId) => check(groupId),
     judge: (groupId, origin) => deps.enqueue(() => doJudge(groupId, origin)),
     pick: (groupId, zoneId, action, origin, signer) => deps.enqueue(() => doPick(groupId, zoneId, action, origin, signer)),
     judgeOf,

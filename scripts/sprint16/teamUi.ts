@@ -3,9 +3,15 @@ import { defaultSettings } from "../../src/core/agents/settings.ts";
 import type { TeamState } from "../../src/core/agents/team.ts";
 import { LiveBrowser, until } from "./liveBrowser.ts";
 
+/** Recarga en el editor: la raíz abre Inicio por encima (`?view=editor` entra directo). */
+async function reloadEditor(browser: LiveBrowser) {
+  const url = await browser.evaluate<string>(`(()=>{const u=new URL(location.href);u.searchParams.set('view','editor');return u.href;})()`);
+  await browser.send("Page.navigate", { url });
+}
+
 async function clickPoint(browser: LiveBrowser, expression: string) {
   const point = await browser.evaluate<{ x: number; y: number }>(
-    `(()=>{const e=${expression};if(!e || e.disabled)throw Error('Control UI ausente o deshabilitado');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();if(!r.width||!r.height)throw Error('Control UI oculto');return {x:r.x+r.width/2,y:r.y+r.height/2};})()`,
+    `(()=>{const e=${expression};if(!e || e.disabled)throw Error('Control UI ausente o deshabilitado');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();if(!r.width||!r.height)throw Error('Control UI oculto');const x=r.x+Math.min(r.width/2,48),y=r.y+r.height/2;const top=document.elementFromPoint(x,y);if(top&&top!==e&&!e.contains(top))throw Error('Control UI tapado por '+(top.getAttribute('aria-label')||top.className||top.tagName));return {x,y};})()`,
   );
   await browser.send("Input.dispatchMouseEvent", {
     type: "mousePressed",
@@ -44,12 +50,23 @@ async function input(browser: LiveBrowser, label: string, value: string) {
   );
 }
 
+/**
+ * Valores fijos del lanzamiento por UI (spec 065 · D7): el popover «Ejecución» ya no deja elegir rondas, tokens ni
+ * minutos. Quien compare con lo lanzado debe usar estos; el MCP (`jav_team_launch`) sí los admite.
+ */
+export const UI_TEAM_LIMITS = { maxRounds: 3, maxTokens: 300000, minutes: 20 } as const;
+
+async function pressEscape(browser: LiveBrowser) {
+  for (const type of ["keyDown", "keyUp"])
+    await browser.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+}
+
 /** No stores, WS interception or synthetic team events: launch exclusively through real controls. */
 export async function prepareUiLaunch(
   browser: LiveBrowser,
   frameId: string,
   objective: string,
-  limits = { maxRounds: 2, maxTokens: 300000, minutes: 15 },
+  workers = 2,
 ) {
   const prefs = {
     provider: "codex",
@@ -69,7 +86,7 @@ export async function prepareUiLaunch(
     `localStorage.setItem('jav.agent.prefs',${JSON.stringify(JSON.stringify(prefs))})`,
   );
   await browser.evaluate(`document.documentElement.dataset.s16Reload='old'`);
-  await browser.send("Page.reload");
+  await reloadEditor(browser);
   const selector = `[data-layer-id="${frameId}"]`;
   await until(
     () =>
@@ -93,72 +110,80 @@ export async function prepareUiLaunch(
     5000,
     "selección real del frame",
   );
+  // Pestaña Agente → Nueva conversación → «Ejecución» → Agentes → Modo «Mejorar el frame seleccionado».
   await clickText(browser, "Agente", '[role="tab"]');
   await until(
-    () =>
-      browser.evaluate<boolean>(
-        `[...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Equipo')`,
-      ),
+    () => browser.evaluate<boolean>(`!!document.querySelector('button[aria-label="Nueva conversación"]')`),
     10000,
     "pestaña Agente",
   );
-  await clickText(browser, "Equipo");
+  await clickPoint(browser, `document.querySelector('button[aria-label="Nueva conversación"]')`);
+  await until(
+    () => browser.evaluate<boolean>(`!!document.querySelector('button[aria-label^="Ejecución"]')`),
+    10000,
+    "píldora «Ejecución»",
+  );
+  await clickPoint(browser, `document.querySelector('button[aria-label^="Ejecución"]')`);
+  await until(
+    () => browser.evaluate<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Ejecución"]')`),
+    5000,
+    "popover «Ejecución»",
+  );
+  await clickPoint(
+    browser,
+    `document.querySelector('[role="radiogroup"][aria-label="Agentes en paralelo"] [data-chip="${workers}"]')`,
+  );
+  // La opción solo se habilita si el frame seleccionado da un destino.
   await until(
     () =>
       browser.evaluate<boolean>(
-        `!!document.querySelector('[aria-label="Objetivo común"]')`,
+        `(()=>{const r=document.querySelector('[role="radio"][data-mode="team"]');return !!r&&r.getAttribute('aria-disabled')!=='true'})()`,
       ),
-    10000,
-    "panel Equipo",
+    5000,
+    "«Mejorar el frame seleccionado» habilitado con el frame elegido",
   );
-  await input(browser, "Objetivo común", objective);
-  await clickText(
-    browser,
-    "Opciones avanzadas",
-    '[aria-label="Equipo coordinado"] summary',
-  );
-  for (const [label, value] of [
-    ["Máximo de trabajadores", "2"],
-    ["Máximo de rondas", String(limits.maxRounds)],
-    ["Límite de tokens del equipo", String(limits.maxTokens)],
-    ["Tiempo máximo del equipo", String(limits.minutes)],
-  ])
-    await input(browser, label, value);
+  await clickPoint(browser, `document.querySelector('[role="radio"][data-mode="team"]')`);
   assert.equal(
     await browser.evaluate<string>(
-      `document.querySelector('[aria-label="Proveedor del equipo"]').value`,
+      `document.querySelector('button[aria-label^="Ejecución"]')?.getAttribute('aria-label')??''`,
     ),
-    "codex",
+    `Ejecución: ${workers} agentes · Mejorar el frame`,
   );
-  assert.equal(
-    await browser.evaluate<string>(
-      `document.querySelector('[aria-label="Modelo del equipo"]').value`,
-    ),
-    "gpt-6.1-sol",
+  await pressEscape(browser);
+  await until(
+    () => browser.evaluate<boolean>(`!document.querySelector('[role="dialog"][aria-label="Ejecución"]')`),
+    3000,
+    "popover cerrado con Esc",
   );
-  assert.ok(
-    await browser.evaluate<boolean>(
-      `document.querySelector('[data-team-target]').textContent.includes('Café Aura')`,
-    ),
-    "destino inferido debe ser frame seleccionado",
-  );
-  await clickText(
-    browser,
-    "Opciones avanzadas",
-    '[aria-label="Equipo coordinado"] summary',
-  );
+  await input(browser, "Encargo para los agentes", objective);
 }
 
 export async function launchFromUi(browser: LiveBrowser) {
+  // El botón solo se habilita con encargo, destino inferido del frame seleccionado y Codex disponible.
   await until(
     () =>
       browser.evaluate<boolean>(
-        `[...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Iniciar equipo'&&!e.disabled)`,
+        `[...document.querySelectorAll('button[aria-label^="Iniciar equipo de"]')].some(e=>!e.disabled)`,
       ),
     15000,
     "Iniciar equipo habilitado con Codex disponible",
   );
-  await clickText(browser, "Iniciar equipo");
+  await clickPoint(
+    browser,
+    `[...document.querySelectorAll('button[aria-label^="Iniciar equipo de"]')].find(e=>!e.disabled)`,
+  );
+}
+
+/** La tarjeta «Equipo» del chat: abre «Detalles» (donde viven las acciones) si está plegado. */
+export async function openTeamDetails(browser: LiveBrowser) {
+  const detailsButton = `[...document.querySelectorAll('section[aria-label="Equipo"] button[aria-expanded]')].find(e=>e.textContent.includes('Detalles'))`;
+  await until(
+    () => browser.evaluate<boolean>(`!!(${detailsButton})`),
+    10000,
+    "tarjeta «Equipo» con «Detalles»",
+  );
+  if (await browser.evaluate<boolean>(`(${detailsButton}).getAttribute('aria-expanded')==='false'`))
+    await clickPoint(browser, detailsButton);
 }
 
 /** Return evidence only when two real working participants are simultaneously visible. */
@@ -191,7 +216,7 @@ export async function reconnectTeamUi(
   showTeam: boolean,
 ) {
   await browser.evaluate(`document.documentElement.dataset.s16Restart='old'`);
-  await browser.send("Page.reload");
+  await reloadEditor(browser);
   const selector = `[data-layer-id="${frameId}"]`;
   await until(
     () =>
@@ -208,20 +233,12 @@ export async function reconnectTeamUi(
     `document.querySelector(${JSON.stringify(selector)})`,
   );
   if (showTeam) {
+    // El equipo persistido aparece en el chat de la pestaña Agente (ya no hay pestaña «Equipo»).
     await clickText(browser, "Agente", '[role="tab"]');
     await until(
       () =>
         browser.evaluate<boolean>(
-          `[...document.querySelectorAll('button')].some(e=>e.textContent.trim()==='Equipo')`,
-        ),
-      10000,
-      "Agente tras reinicio",
-    );
-    await clickText(browser, "Equipo");
-    await until(
-      () =>
-        browser.evaluate<boolean>(
-          `!!document.querySelector('[aria-label="Equipo coordinado"] [data-team-id]')`,
+          `!!document.querySelector('section[aria-label="Equipo"][data-team-id]')`,
         ),
       10000,
       "equipo persistido visible tras reinicio",

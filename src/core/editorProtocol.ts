@@ -4,6 +4,8 @@
  */
 
 const MiB = 1024 * 1024;
+export const NATIVE_RENDERER_QUERY = "nativeRenderer";
+export const nativeRendererId = (value: unknown): string | null => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value) ? value : null;
 
 /** `ref` del cliente: solo sirve para emparejar la respuesta, así que corto y sin estructura (o nada). */
 export const refOf = (raw: unknown): string | null => (typeof raw === "string" ? raw.slice(0, 64) : null);
@@ -33,6 +35,9 @@ export const DELIVERIES: readonly Delivery[] = ["queue", "interrupt"];
 
 export type QueueAction = "remove" | "now" | "resume";
 export const QUEUE_ACTIONS: readonly QueueAction[] = ["remove", "now", "resume"];
+
+export type GroupRecoveryAction = "resume" | "cancel";
+export const GROUP_RECOVERY_ACTIONS: readonly GroupRecoveryAction[] = ["resume", "cancel"];
 
 /** Procesar una imagen en el editor (`assets:process`). */
 export type AssetProcessKind = "removeBackground" | "vectorize";

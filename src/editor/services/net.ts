@@ -6,7 +6,7 @@ import type { HumanPeer } from '../../core/collaboration/presence.ts';
 import { locate } from "../../core/model/tree.ts";
 import { responsiveEdit, responsiveRoot } from "../../core/model/responsive.ts";
 import { useResponsive } from "../state/responsive.ts";
-import { MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, type Delivery, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
+import { MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId, type Delivery, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import { historyChanged, setHistoryTransport, type HistoryRequest } from "../state/history.ts";
 import { setShareTransport, type ShareRequest } from "../state/share.ts";
@@ -30,6 +30,7 @@ import { MAX_FONTS } from "../../core/model/fontInfo.ts";
 import type { LinkState, LinkStatus } from "../../core/library/sync.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo, type SkillsState } from "../state/store.ts";
+import { endCanvasGesture, patchesForIncomingDocument } from "../state/canvasGesture.ts";
 import { pushToast } from "../state/toasts.ts";
 import type { ConflictItem } from "../state/pasteConflicts.ts";
 import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
@@ -54,7 +55,7 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
-  | { type: "screenshot"; reqId: number; docId?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown; maxSide?: unknown; layout?: unknown }
+  | { type: "screenshot"; reqId: number; docId?: unknown; documentHash?: unknown; revision?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown; maxSide?: unknown; layout?: unknown }
   | ({ type: "motion:export"; reqId: number } & import("../../core/export/motion.ts").MotionExportRequest)
   | { type: "pptx:scene"; reqId: number; docId: string; pageId: string; revision: string; documentHash: string }
   | { type: "agents"; providers: ProviderInfo[]; capabilities?: Record<AgentProvider, ProviderCapabilities>; threads: ChatThread[]; threadRevisions?: Record<string, number> }
@@ -63,6 +64,7 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "agent:removed"; id: string }
   | { type: "agent:started"; ref: string; threadId: string }
   | { type: "agent:queue-result"; ref: string; ok: boolean; error?: string }
+  | { type: "agent:group-recovery-result"; ref: string; ok: boolean; error?: string }
   | { type: "agent:error"; ref: string; message: string }
   | { type: "agent:launched"; ref: string; groupId: string; threadIds: string[] }
   | { type: "agent:group"; groupId: string; origin: "mcp"; by: string; count: number; threadIds: string[] }
@@ -940,6 +942,16 @@ export class QueueActionError extends Error {
   constructor(message: string, readonly outcome: 'rejected' | 'unknown') { super(message); }
 }
 
+/** Una respuesta perdida no reenvía una orden que puede haber reanudado agentes. */
+export function confirmGroupRecovery(groupId: string, action: import("../../core/editorProtocol.ts").GroupRecoveryAction): Promise<void> {
+  return request<void>("agent:recoverGroup", { groupId, action }, {
+    timeoutMs: 20_000,
+    late: () => new Error("No se confirmó la recuperación. Revisa el estado antes de repetirla."),
+    lost: () => new Error("Conexión perdida antes de confirmar la recuperación. No se repetirá automáticamente."),
+    offline: () => new Error("Sin conexión con Jav."),
+  });
+}
+
 /** La cola puede cambiar antes del recibo; el snapshot no basta para atribuir la acción a esta ventana. */
 export function confirmQueueAction(threadId: string, action: QueueAction, queueId?: string): Promise<void> {
   return request<void>('agent:queue', { threadId, action, ...(queueId ? { queueId } : {}) }, {
@@ -1138,7 +1150,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       useEditor.setState({
         doc: msg.doc,
         documents: msg.documents,
-        patches: {},
+        patches: patchesForIncomingDocument(msg.id, page, msg.doc, state.patches),
         ...(moved ? enterPage(state, msg.id, page) : {}),
         ...(switched ? { flash: {}, presence: {} } : {}),
       });
@@ -1156,7 +1168,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         const doc = applyDocumentDelta(state.doc, msg.delta);
         documentRevision = msg.revision;
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
-        useEditor.setState({ doc, documents: msg.documents, patches: {}, ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
+        useEditor.setState({ doc, documents: msg.documents, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
       } catch {
         requestSnapshot();
@@ -1232,6 +1244,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case 'agent:queue-result':
       requests.settle(msg.ref, msg.ok ? { ok: true, value: undefined } : { ok: false, error: new QueueActionError(msg.error || 'No se pudo cambiar la cola.', 'rejected') }, 'agent:queue');
+      return;
+    case "agent:group-recovery-result":
+      requests.settle(msg.ref, msg.ok ? { ok: true, value: undefined } : { ok: false, error: new Error(msg.error || "No se pudo recuperar el trabajo.") }, "agent:recoverGroup");
       return;
     case "presence":
       // Solo cuenta lo que pasa en el documento que tienes abierto.
@@ -1433,7 +1448,8 @@ export function connect() {
   setShareTransport(requestShare);
   disconnect?.();
   pendingPage = null;
-  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+  const renderer = nativeRendererId(new URLSearchParams(location.search).get(NATIVE_RENDERER_QUERY));
+  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws${renderer ? `?${NATIVE_RENDERER_QUERY}=${renderer}` : ""}`;
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let current: WebSocket;
@@ -1471,6 +1487,7 @@ export function connect() {
     };
     ws.onclose = () => {
       if (stopped || socket !== ws) return;
+      endCanvasGesture();
       clearHumanCursor();
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
@@ -1491,6 +1508,7 @@ export function connect() {
     // Sin `onclose` (se acaba de quitar), nadie más las rechazaría: esperarían a su temporizador.
     rejectPending();
     if (socket === current) {
+      endCanvasGesture();
       clearHumanCursor();
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);

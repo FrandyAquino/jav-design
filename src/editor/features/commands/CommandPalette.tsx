@@ -25,6 +25,7 @@ function Palette() {
   useEditor((s) => s.tool);
   useEditor((s) => s.tab);
   useEditor((s) => s.panels);
+  useEditor((s) => s.rightPanel);
   useEditor((s) => s.threads);
   useSyncExternalStore(subscribeAssets, getAssets);
   useSyncExternalStore(subscribeWebImport, getWebImport);

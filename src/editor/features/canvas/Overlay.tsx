@@ -1,8 +1,8 @@
-import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
 import { isNoteNode } from "../../../core/model/note.ts";
-import { locate } from "../../../core/model/tree.ts";
-import { isAbsolute, isLocked, layerName, pageRoots } from "../../lib/doc.ts";
+import { isAbsolute, layerName, pageRoots } from "../../lib/doc.ts";
+import { isLockedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { useEditor } from "../../state/store.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import { AgentCursors, agentColor } from "./AgentPresence.tsx";
@@ -61,6 +61,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   const tool = useEditor((s) => s.tool);
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
+  // La geometría cambia en cada cuadro; qué capas pueden transformarse solo depende del documento y selección.
+  const transformable = useMemo(() => new Set(doc ? transformableIds(doc, selection) : []), [doc, selection]);
   // Interactuar (spec 017 · D4): la selección se conserva pero no se pinta; etiquetas y agentes, sí.
   const interact = tool === "interact";
   // Edición de puntos (spec 020 · D11): la caja y los tiradores de la capa editada desaparecen (los puntos mandan).
@@ -87,18 +89,19 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       const now = Date.now();
       let deadline: number | undefined;
       const next: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: box.width };
+      const selected = new Set(s.selection);
       for (const id of s.selection) {
         const el = nodeEl(id);
         if (el) next.selection.push({ id, o: orientedRect(el, box, zoom), r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance"), scroll: el.getAttribute("data-jav-scroll") });
       }
-      if (s.hover && !s.selection.includes(s.hover)) {
+      if (s.hover && !selected.has(s.hover)) {
         const el = nodeEl(s.hover);
         if (el) next.hover = orientedRect(el, box, zoom);
       }
       const groups = new Set<string>();
       for (const id of s.hover ? [...s.selection, s.hover] : s.selection) {
-        const parent = id.includes("/") ? null : locate(s.doc, id)?.parent;
-        if (parent?.type === "group" && !s.selection.includes(parent.id)) groups.add(parent.id);
+        const parent = id.includes("/") ? null : locateInEditor(s.doc, id)?.parent;
+        if (parent?.type === "group" && !selected.has(parent.id)) groups.add(parent.id);
       }
       for (const id of groups) {
         const el = nodeEl(id);
@@ -142,12 +145,12 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   const zoom = useEditor.getState().camera.zoom || 1;
   const single = m.selection.length === 1 && !editingText && !interact && !editingPath && !cropping ? m.selection[0] : null;
   // Varias capas: caja común (unión de las AABB) de las no bloqueadas ni internas de instancia (D6).
-  const groupIds = !single && !editingText && !interact && doc && m.selection.length > 1 ? new Set(transformableIds(doc, m.selection.map((s) => s.id))) : null;
+  const groupIds = !single && !editingText && !interact && doc && m.selection.length > 1 ? transformable : null;
   const groupSel = groupIds ? m.selection.filter((s) => groupIds.has(s.id)) : [];
   const group = groupSel.length > 1 ? unionRect(groupSel.map((s) => s.r)) : null;
   const shown =
     single && doc
-      ? visibleHandles({ absolute: isAbsolute(doc, single.id), internal: single.id.includes("/"), locked: isLocked(doc, single.id), multi: false, tool, editingText: false })
+      ? visibleHandles({ absolute: isAbsolute(doc, single.id), internal: single.id.includes("/"), locked: isLockedInEditor(doc, single.id), multi: false, tool, editingText: false })
       : group
         ? visibleHandles({ absolute: true, internal: false, locked: false, multi: true, tool, editingText: false })
         : { handles: [] as readonly Handle[], rotate: false };

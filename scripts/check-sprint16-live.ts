@@ -31,6 +31,8 @@ import { LiveBrowser, until } from "./sprint16/liveBrowser.ts";
 import {
   clickText,
   prepareUiLaunch,
+  openTeamDetails,
+  UI_TEAM_LIMITS,
   launchFromUi,
   reconnectTeamUi,
   observedWorkerOverlay,
@@ -47,9 +49,12 @@ const root = resolve(import.meta.dirname, "..");
 const uiLaunch = process.argv.includes("--ui-launch");
 const exerciseControls = process.argv.includes("--exercise-controls");
 const archiveAfterRevert = process.argv.includes("--archive");
-const limits = exerciseControls
-  ? { maxRounds: 4, maxTokens: 600000, minutes: 20 }
-  : { maxRounds: 2, maxTokens: 300000, minutes: 15 };
+// La UI (popover «Ejecución») usa valores fijos; solo el MCP deja ajustar rondas, tokens y minutos.
+const limits = uiLaunch
+  ? { ...UI_TEAM_LIMITS }
+  : exerciseControls
+    ? { maxRounds: 4, maxTokens: 600000, minutes: 20 }
+    : { maxRounds: 2, maxTokens: 300000, minutes: 15 };
 const portIndex = process.argv.indexOf("--port");
 const port = portIndex < 0 ? 4980 : Number(process.argv[portIndex + 1]);
 const debugPort = port + 1000;
@@ -490,7 +495,7 @@ try {
   await capture("before", docId, frameId);
   let launched: TeamState;
   if (uiLaunch) {
-    await prepareUiLaunch(browser, frameId, objective, limits);
+    await prepareUiLaunch(browser, frameId, objective, 2);
     const launchImage = await browser.send("Page.captureScreenshot", {
       format: "png",
     });
@@ -511,7 +516,7 @@ try {
           return true;
         }
         const error = await browser!.evaluate<string | null>(
-          `document.querySelector('[aria-label="Equipo coordinado"] [role="alert"]')?.textContent ?? null`,
+          `document.querySelector('[role="alert"]')?.textContent ?? null`,
         );
         if (error) throw Error(`Lanzamiento UI: ${error}`);
         return false;
@@ -909,10 +914,11 @@ try {
   const stopped = await json<TeamState>("jav_team_stop", { teamId });
   assert.equal(stopped.phase, "stopped");
   if (uiLaunch) {
+    await openTeamDetails(browser!);
     await until(
       () =>
         browser!.evaluate<boolean>(
-          `[...document.querySelectorAll('[aria-label="Equipo coordinado"] button')].some(e=>e.textContent.trim()==='Deshacer encargo'&&!e.disabled)`,
+          `[...document.querySelectorAll('section[aria-label="Equipo"] button')].some(e=>e.textContent.trim()==='Deshacer encargo'&&!e.disabled)`,
         ),
       10000,
       "Deshacer encargo habilitado",
@@ -921,7 +927,7 @@ try {
     await until(
       () =>
         browser!.evaluate<boolean>(
-          `document.querySelector('[aria-label="Equipo coordinado"]')?.textContent.includes('Conflictos conservados: 0.')===true`,
+          `document.querySelector('section[aria-label="Equipo"]')?.textContent.includes('Conflictos conservados: 0.')===true`,
         ),
       15000,
       "reversión UI confirmada sin conflictos",

@@ -1,6 +1,6 @@
 /**
  * Borrador del lanzador de varios agentes (spec 021 · «Lanzar varios agentes»). Puro (sin React ni store):
- * `MultiLaunch` pinta el borrador y llama a estas funciones; `Composer` decide con `launchBlocker` si se puede
+ * El popover «Ejecución» (`ExecutionPopover`, spec 065) pinta el borrador y llama a estas funciones; `Composer` decide con `launchBlocker` si se puede
  * lanzar y envía `toLaunchSpec(...)` por `agent:launch`. El servidor vuelve a validar todo (`parseLaunchSpec`).
  *
  * Las funciones que cambian el borrador devuelven uno nuevo (inmutables, aptas para `useState`).
@@ -28,8 +28,12 @@ import type { JavDocument } from "../../../core/model/types.ts";
 import { layerName } from "../../lib/doc.ts";
 import { trimName } from "../../lib/deletion.ts";
 import { MODE_LABEL, runningGroupColors } from "./groupModel.ts";
+import { hasManualDirections, hasManualParts, sequentialOf } from "./launchFlags.ts";
+import { teamBlocker, type TeamContext } from "./teamLaunch.ts";
 
 export const MIN_AGENTS = 1;
+/** Variaciones de «Explorar variaciones» (spec 065 · D1): 1…5 (los agentes del grupo llegan a 6). */
+export const MAX_EXPLORE = 5;
 export { DIRECTION_MAX, MAX_GROUP_AGENTS, MIN_VARIANTS, PART_MAX };
 
 /**
@@ -43,9 +47,13 @@ export interface MultiPrefs {
   axis: VariantAxis;
   judge: boolean;
   pickAction: PickAction;
+  /** «Una a una» (spec 065 · D5): null = por defecto según el nº de agentes (`sequentialOf`). */
+  sequential: boolean | null;
+  /** «Mejorar el frame seleccionado» (spec 065 · D7): equipo coordinado en vez de un grupo; solo con Repartir. */
+  team: boolean;
 }
 
-export const DEFAULT_MULTI: MultiPrefs = { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive" };
+export const DEFAULT_MULTI: MultiPrefs = { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false };
 
 /**
  * Un agente del lanzador: su modelo (y esfuerzo); en Repartir, su parte; en Variantes, su dirección (Layout) o
@@ -75,12 +83,21 @@ export interface LaunchDraft {
   rows: LaunchRow[];
   preset: ScreenPreset;
   where: TargetChoice;
-  /** Variantes: qué cambia (Layout / Estilo). */
+  /** Variantes: qué cambia (Layout / Estilo / Creativo). */
   axis: VariantAxis;
   /** Variantes: el Crítico puntúa al terminar todas. */
   judge: boolean;
   /** Estilo aplicado al documento (`style.id`): las filas de Estilo lo evitan (tiene que verse distinto). */
   appliedStyle: string | null;
+  /** «Una a una» en Variantes (spec 065 · D5); null = por defecto según el nº de variaciones. */
+  sequential: boolean | null;
+  /**
+   * «Mejorar el frame seleccionado» (spec 065 · D7): equipo coordinado (spec 062) en vez de un grupo. Solo con
+   * `mode` "split"; no se recuerda entre sesiones.
+   */
+  team: boolean;
+  /** Modo y nº de agentes a los que vuelve «Explorar variaciones: No» (null: Repartir con 1). */
+  back: { mode: "split" | "compare"; count: number; team?: boolean } | null;
 }
 
 /** Modelo del catálogo (los dos proveedores en orden: Claude y luego Codex). */
@@ -104,11 +121,13 @@ function keepEffort(provider: AgentProvider, effort: string | null | undefined):
   return effort && CAPABILITIES[provider].efforts.some((e) => e.id === effort) ? effort : null;
 }
 
-const clampCount = (n: number, min: number = MIN_AGENTS) =>
-  Number.isFinite(n) ? Math.max(min, Math.min(MAX_GROUP_AGENTS, Math.round(n))) : Math.max(min, DEFAULT_MULTI.count);
+const clampCount = (n: number, min: number = MIN_AGENTS, max: number = MAX_GROUP_AGENTS) =>
+  Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : Math.max(min, Math.min(max, DEFAULT_MULTI.count));
 
-/** Mínimo de filas del modo: 2 en Variantes, 1 en los demás. */
+/** Mínimo de filas del modo (1 en todos desde la spec 065: se puede explorar una sola variación). */
 export const minCount = (mode: GroupMode) => (mode === "variants" ? MIN_VARIANTS : MIN_AGENTS);
+/** Máximo de filas del modo: 5 variaciones, 6 agentes. */
+export const maxCount = (mode: GroupMode, team = false) => (mode === "variants" || team ? MAX_EXPLORE : MAX_GROUP_AGENTS);
 
 /**
  * Siguiente estilo para una fila de Estilo: el primero del catálogo (en orden) que no sea el aplicado al
@@ -166,9 +185,9 @@ export function initialDraft(
     direction: "",
     style: "",
   };
-  const axis: VariantAxis = multi.axis === "style" ? "style" : "layout";
+  const axis: VariantAxis = multi.axis === "style" || multi.axis === "creative" ? multi.axis : "layout";
   const appliedStyle = options.appliedStyle ?? null;
-  let draft: LaunchDraft = { mode: multi.mode, rows: [first], preset: multi.preset, where: null, axis, judge: multi.judge !== false, appliedStyle };
+  let draft: LaunchDraft = { mode: multi.mode, rows: [first], preset: multi.preset, where: null, axis, judge: multi.judge !== false, appliedStyle, sequential: multi.sequential ?? null, team: multi.team === true && multi.mode === "split", back: null };
   if (draft.mode === "variants" && axis === "style") draft = { ...draft, rows: [{ ...first, style: nextVariantStyle([], appliedStyle) }] };
   draft = setCount(draft, multi.count, catalog);
   return draft;
@@ -191,9 +210,9 @@ export function setMode(draft: LaunchDraft, mode: GroupMode, catalog: readonly C
   }
   let next: LaunchDraft = { ...draft, mode, rows, where: mode === "compare" ? null : draft.where };
   if (mode === "variants") {
-    // Variantes: al menos 2 filas, y en Estilo cada una con un estilo distinto.
+    // Variantes: como mucho 5 filas, y en Estilo cada una con un estilo distinto.
     if (next.axis === "style") next = fillStyles(next);
-    if (next.rows.length < MIN_VARIANTS) next = setCount(next, MIN_VARIANTS, catalog);
+    next = setCount(next, next.rows.length, catalog);
   }
   return next;
 }
@@ -208,9 +227,9 @@ function fillStyles(draft: LaunchDraft): LaunchDraft {
   return rows.every((r, i) => r === draft.rows[i]) ? draft : { ...draft, rows };
 }
 
-/** Nº de agentes (1…6; en Variantes, 2…6). Subir añade filas al final; bajar quita las últimas. */
+/** Nº de agentes (1…6; en Variantes, 1…5). Subir añade filas al final; bajar quita las últimas. */
 export function setCount(draft: LaunchDraft, count: number, catalog: readonly CatalogModel[]): LaunchDraft {
-  const n = clampCount(count, minCount(draft.mode));
+  const n = clampCount(count, minCount(draft.mode), maxCount(draft.mode, draft.team));
   if (n === draft.rows.length) return draft;
   if (n < draft.rows.length) return { ...draft, rows: draft.rows.slice(0, n) };
   const base = draft.rows[0]!;
@@ -220,9 +239,12 @@ export function setCount(draft: LaunchDraft, count: number, catalog: readonly Ca
 }
 
 /** ¿Se puede subir / bajar el contador? Con el motivo para `data-tip` si no. */
-export const countUpBlocker = (draft: LaunchDraft): string | null => (draft.rows.length >= MAX_GROUP_AGENTS ? `Máximo ${MAX_GROUP_AGENTS} agentes` : null);
+export const countUpBlocker = (draft: LaunchDraft): string | null => {
+  const max = maxCount(draft.mode, draft.team);
+  return draft.rows.length >= max ? `Máximo ${max} ${draft.mode === "variants" ? "variaciones" : "agentes"}` : null;
+};
 export const countDownBlocker = (draft: LaunchDraft): string | null => {
-  if (draft.mode === "variants") return draft.rows.length <= MIN_VARIANTS ? `Mínimo ${MIN_VARIANTS} variantes` : null;
+  if (draft.mode === "variants") return draft.rows.length <= MIN_VARIANTS ? `Mínimo ${MIN_VARIANTS} variación` : null;
   return draft.rows.length <= MIN_AGENTS ? "Mínimo 1 agente" : null;
 };
 
@@ -235,9 +257,9 @@ export function setPart(draft: LaunchDraft, index: number, part: string): Launch
 
 // ── Variantes (spec 019) ─────────────────────────────────────────────
 
-/** Qué cambia: Layout o Estilo. Al pasar a Estilo, cada fila recibe un estilo distinto (`defaultStyles`). */
+/** Qué cambia: Layout, Estilo o Creativo. Al pasar a Estilo, cada fila recibe un estilo distinto (`defaultStyles`). */
 export function setAxis(draft: LaunchDraft, axis: VariantAxis): LaunchDraft {
-  if (axis !== "layout" && axis !== "style") return draft;
+  if (axis !== "layout" && axis !== "style" && axis !== "creative") return draft;
   const next = draft.axis === axis ? draft : { ...draft, axis };
   return axis === "style" ? fillStyles(next) : next;
 }
@@ -257,6 +279,7 @@ export function setRowStyle(draft: LaunchDraft, index: number, style: string): L
 }
 
 export const setJudge = (draft: LaunchDraft, judge: boolean): LaunchDraft => (draft.judge === judge ? draft : { ...draft, judge });
+export const setSequential = (draft: LaunchDraft, sequential: boolean): LaunchDraft => (draft.sequential === sequential ? draft : { ...draft, sequential });
 
 /** Estilo aplicado al documento (cambia si la persona aplica otro con el lanzador abierto). No toca las filas. */
 export const setAppliedStyle = (draft: LaunchDraft, applied: string | null): LaunchDraft =>
@@ -288,6 +311,7 @@ export const sourceProblem = (source: VariantSource | null | undefined): string 
 export const AXIS_OPTIONS: { value: VariantAxis; label: string }[] = [
   { value: "layout", label: "Layout" },
   { value: "style", label: "Estilo" },
+  { value: "creative", label: "Creativo" },
 ];
 
 export const STYLE_OPTIONS: { value: string; label: string }[] = STYLES.map((s) => ({ value: s.id, label: s.name }));
@@ -357,16 +381,18 @@ export const MODE_OPTIONS: { value: GroupMode; label: string }[] = [
  * él, el motivo. Sin `source` (aún no calculado) habla de «la selección».
  */
 export function modeHelp(mode: GroupMode, source?: VariantSource | null): string {
-  if (mode === "split") return "Cada agente diseña una parte en su propio frame.";
+  if (mode === "split") return "Un orquestador divide el encargo y cada agente diseña una parte en su propio frame.";
   if (mode === "compare") return "Todos hacen el mismo encargo, cada uno en su frame, para comparar.";
   if (source === undefined) return "Cada agente parte de una copia de la selección y explora otra dirección.";
   const problem = sourceProblem(source);
   return problem ?? `Cada agente parte de una copia de «${(source as { name: string }).name}» y explora otra dirección.`;
 }
 
-export const taskPlaceholder = (mode: GroupMode) =>
-  mode === "split"
-    ? "Describe el encargo completo; cada agente hará su parte…"
+export const taskPlaceholder = (mode: GroupMode, team = false) =>
+  team
+    ? "Describe qué mejorar del frame; un coordinador reparte las tareas…"
+    : mode === "split"
+    ? "Describe el encargo completo; el orquestador lo reparte entre los agentes…"
     : mode === "compare"
       ? "Describe lo que quieres comparar…"
       : "Qué buscas en las variantes (opcional): p. ej. más clara en móvil…";
@@ -386,7 +412,8 @@ export const countNoun = (mode?: GroupMode) => (mode === "variants" ? "Variantes
 /** Píldora de la fila de controles: «3 agentes» / «3 variantes». */
 export const multiPillLabel = (n: number, mode?: GroupMode) => (mode === "variants" ? variantsOf(n) : agents(n));
 /** `aria-label` y `data-tip` del botón: «Lanzar 3 agentes» / «Pedir 3 variantes». */
-export const launchLabel = (n: number, mode?: GroupMode) => (mode === "variants" ? `Pedir ${variantsOf(n)}` : `Lanzar ${agents(n)}`);
+export const launchLabel = (n: number, mode?: GroupMode, team = false) =>
+  mode === "variants" ? `Pedir ${variantsOf(n)}` : team ? `Iniciar equipo de ${n}` : `Lanzar ${agents(n)}`;
 
 /** Nota bajo el lanzador si el rol guardado es Crítico. */
 export const roleNote = (role: string): string | null => (role === "critic" ? "Los agentes en paralelo trabajan como Diseñador." : null);
@@ -409,11 +436,16 @@ export interface LaunchContext {
   runningGrouped: number;
   /** Solo Variantes: origen desde la selección (`variantSource`); sin él, «Selecciona un frame…». */
   source?: VariantSource | null;
+  /** Solo con `draft.team`: destino, permisos e imágenes (`teamBlocker`). */
+  team?: Omit<TeamContext, "task" | "available">;
 }
 
-/** Filas de Repartir sin parte (tras limpiarla); en Lado a lado nunca hay. Para `aria-invalid` tras un intento. */
+/**
+ * Filas de Repartir sin parte cuando alguna se escribió a mano en «Avanzado» (todas o ninguna); sin partes escritas
+ * reparte el orquestador y no falta nada. Para `aria-invalid` tras un intento.
+ */
 export function missingParts(draft: LaunchDraft): number[] {
-  if (draft.mode !== "split") return [];
+  if (!hasManualParts(draft)) return [];
   return draft.rows.flatMap((r, i) => (cleanPart(r.part) ? [] : [i]));
 }
 
@@ -425,6 +457,10 @@ export function launchBlocker(draft: LaunchDraft, ctx: LaunchContext): string | 
   if (!ctx.connected) return "Sin conexión con el servidor";
   if (ctx.launching) return "Lanzando…";
   if (ctx.uploading) return "Esperando a que suban las imágenes";
+  if (draft.team && draft.mode !== "variants") {
+    const t = ctx.team ?? { check: { target: null, name: "", problem: "Selecciona un frame" } as const, readonlyReason: null, images: 0 };
+    return teamBlocker(draft, { ...t, task: ctx.task, available: ctx.available });
+  }
   if (draft.mode === "variants") {
     // Variantes (spec 019 · «Experiencia» 8): el encargo es opcional; el origen va en su lugar.
     const problem = sourceProblem(ctx.source);
@@ -437,7 +473,9 @@ export function launchBlocker(draft: LaunchDraft, ctx: LaunchContext): string | 
   if (draft.rows.some((r) => r.provider === "codex") && !ctx.available.codex) return "Codex no está instalado";
   if (draft.rows.some((r) => r.provider === "claude") && !ctx.available.claude) return "Claude Code no está instalado";
   const room = Math.max(0, MAX_RUNNING_GROUP_AGENTS - ctx.runningGrouped);
-  if (draft.rows.length > room) {
+  // Una a una trabaja de uno en uno; con orquestador, él va primero y los agentes cuando ha terminado.
+  const needed = draft.mode === "variants" && sequentialOf(draft) ? 1 : draft.rows.length;
+  if (needed > room) {
     const n = ctx.runningGrouped;
     return room > 0
       ? `Ya hay ${n} ${n === 1 ? "agente trabajando" : "agentes trabajando"} en paralelo; puedes lanzar ${room} más`
@@ -477,6 +515,9 @@ function measured(size: { width: number; height: number } | null | undefined): {
  */
 export function toLaunchSpec(draft: LaunchDraft, input: ToLaunchSpecInput): LaunchSpec {
   const permissions: AgentPermissions = { level: input.permissions.level, export: input.permissions.export, remoteImages: false };
+  // Sin partes ni direcciones escritas a mano, las escribe el orquestador (spec 065 · D2/D4).
+  const orchestrate = draft.mode === "split" && !hasManualParts(draft);
+  const auto = draft.mode === "variants" && !hasManualDirections(draft);
   const spec: LaunchSpec = {
     mode: draft.mode,
     task: input.task.trim(),
@@ -488,9 +529,10 @@ export function toLaunchSpec(draft: LaunchDraft, input: ToLaunchSpecInput): Laun
         permissions: { ...permissions },
         budgetUsd: CAPABILITIES[r.provider].supportsBudget ? (input.settings[r.provider]?.budgetUsd ?? null) : null,
       };
-      if (draft.mode === "split") return { provider: r.provider, settings, part: cleanPart(r.part) };
+      if (draft.mode === "split") return orchestrate ? { provider: r.provider, settings } : { provider: r.provider, settings, part: cleanPart(r.part) };
       if (draft.mode === "variants") {
         const agent: LaunchSpec["agents"][number] = { provider: r.provider, settings };
+        if (auto) return agent;
         const direction = cleanPart(r.direction);
         if (direction) agent.direction = direction;
         if (draft.axis === "style" && STYLE_IDS.includes(r.style)) agent.style = r.style;
@@ -501,8 +543,12 @@ export function toLaunchSpec(draft: LaunchDraft, input: ToLaunchSpecInput): Laun
   };
   // Las copias van siempre junto al original: el servidor rechaza `target` en Variantes.
   if (draft.mode !== "variants") spec.target = selectedTarget(draft, input.options).target;
+  if (orchestrate) spec.orchestrate = true;
   if (draft.mode === "variants") {
-    const variant: NonNullable<LaunchSpec["variant"]> = { sourceId: input.source?.id ?? "", axis: draft.axis, judge: draft.judge };
+    // El Crítico solo compara con 2 o más (`MIN_JUDGED_VARIANTS`).
+    const variant: NonNullable<LaunchSpec["variant"]> = { sourceId: input.source?.id ?? "", axis: draft.axis, judge: draft.judge && draft.rows.length >= 2 };
+    if (auto) variant.auto = true;
+    if (draft.rows.length >= 2 && sequentialOf(draft)) variant.sequential = true;
     const size = measured(input.sourceSize);
     if (size) variant.sourceSize = size;
     spec.variant = variant;
@@ -525,6 +571,9 @@ export const multiPrefsOf = (draft: LaunchDraft, prev?: Pick<MultiPrefs, "pickAc
   axis: draft.axis,
   judge: draft.judge,
   pickAction: prev?.pickAction ?? DEFAULT_MULTI.pickAction,
+  sequential: draft.sequential,
+  // Explorando, el equipo queda guardado en `back` y se recupera con «No».
+  team: draft.mode === "variants" ? !!draft.back?.team : draft.team,
 });
 
 /** `multi` guardado normalizado: lo que no sea válido vuelve al valor por defecto. */
@@ -533,10 +582,12 @@ export function normalizeMulti(raw: unknown): MultiPrefs {
   const mode: GroupMode = r.mode === "compare" || r.mode === "variants" ? r.mode : "split";
   return {
     mode,
-    count: typeof r.count === "number" ? clampCount(r.count, minCount(mode)) : Math.max(minCount(mode), DEFAULT_MULTI.count),
+    count: typeof r.count === "number" ? clampCount(r.count, minCount(mode), maxCount(mode)) : Math.max(minCount(mode), Math.min(maxCount(mode), DEFAULT_MULTI.count)),
     preset: typeof r.preset === "string" && Object.hasOwn(SCREEN_PRESETS, r.preset) ? (r.preset as ScreenPreset) : DEFAULT_MULTI.preset,
-    axis: r.axis === "style" ? "style" : DEFAULT_MULTI.axis,
+    axis: r.axis === "style" || r.axis === "creative" ? r.axis : DEFAULT_MULTI.axis,
     judge: typeof r.judge === "boolean" ? r.judge : DEFAULT_MULTI.judge,
     pickAction: r.pickAction === "delete" ? "delete" : DEFAULT_MULTI.pickAction,
+    sequential: typeof r.sequential === "boolean" ? r.sequential : null,
+    team: r.team === true && mode !== "compare",
   };
 }

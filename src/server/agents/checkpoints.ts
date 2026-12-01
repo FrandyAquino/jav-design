@@ -1,3 +1,5 @@
+import { readRecoveryFile, writeRecoveryFile } from "./chatRecoveryStorage.ts";
+import { checkpointHash, decodeCheckpoint, encodeCheckpoint, savedCheckpointsSchema } from "./checkpointRecovery.ts";
 import type { CheckpointInfo } from "../../core/agents/chat.ts";
 import { JavValidationError } from "../../core/model/schema.ts";
 import {
@@ -20,7 +22,7 @@ import { COMMITTED_EVENT, type CommittedEvent, type DocStore } from "../storage/
  * agente, pero se anota **quién** tocó después cada unidad ya registrada: así el conflicto `changed`
  * dice «la cambiaste después» (persona), «la cambió otro agente» o «la cambió Nova en otro encargo».
  *
- * Solo en memoria (al reiniciar el servidor se pierden, decisión de la spec) y solo los 3 últimos
+ * Persistidos en archivo privado si se configura recoveryFile, y solo los 3 últimos
  * encargos con cambios de cada hilo. El editor recibe resúmenes (`CheckpointInfo`), nunca valores.
  */
 
@@ -85,6 +87,8 @@ export type CheckpointStore = Pick<DocStore, "get" | "commitIf" | "on" | "off"> 
 
 export interface CheckpointRecorderOptions {
   store: CheckpointStore;
+  /** Archivo privado versionado; se carga sin reabrir encargos ni reproducir escrituras. */
+  recoveryFile?: string;
   /** Si el hilo está trabajando (además de tener un encargo abierto). */
   isRunning?: (threadId: string) => boolean;
   /** Algo cambió en los resúmenes del hilo (punto nuevo, cerrado, deshecho): el runner difunde el hilo. */
@@ -108,6 +112,7 @@ interface Point {
   /** Última firma ajena que tocó cada unidad registrada (`node:id`, `var:nombre`, `theme:id`, `page:id`). */
   writers: Map<string, string>;
   changed: number | null;
+  intent?: { before: string; after: string };
 }
 
 interface Session {
@@ -168,6 +173,25 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
   const bySignature = new Map<string, Session>();
   const points = new Map<string, Point[]>();
   let tasks = 0;
+  const stored = opts.recoveryFile ? readRecoveryFile(opts.recoveryFile) : undefined;
+  if (stored !== undefined) {
+    const data = savedCheckpointsSchema.parse(stored);
+    const ids = new Set<string>();
+    for (const raw of data.points) {
+      if (ids.has(raw.id)) throw new Error("Puntos de control duplicados");
+      ids.add(raw.id);
+      const p: Point = { ...raw, rec: decodeCheckpoint(raw.rec), signatures: new Set(raw.signatures), writers: new Map(raw.writers), state: raw.state === "open" ? "ready" : raw.state, changed: null };
+      points.set(p.threadId, [...(points.get(p.threadId) ?? []), p]);
+      tasks = Math.max(tasks, p.task);
+    }
+  }
+  const persist = () => {
+    if (opts.recoveryFile) writeRecoveryFile(opts.recoveryFile, { version: 1, points: [...points.values()].flat().map(p => ({ ...p, rec: encodeCheckpoint(p.rec), signatures: [...p.signatures], writers: [...p.writers] })) });
+  };
+  // Un fallo posterior a committed nunca convierte un batch confirmado en uno fallido/reintentable.
+  const persistConfirmed = () => {
+    try { persist(); } catch (err) { console.error("[jav] no se pudo guardar el punto de control confirmado:", err); }
+  };
 
   const changedOf = (p: Point) => (p.changed ??= changedUnits(p.rec));
   const visible = (p: Point) => p.rec.tooBig || p.state === "reverted" || changedOf(p) > 0;
@@ -251,6 +275,7 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
   const onCommitted = (e: CommittedEvent) => {
     if (!e || e.prev === e.next) return;
     const session = bySignature.get(e.agent);
+    if (!session && ![...points.values()].some(list => list.some(p => p.docId === e.docId && p.state !== "reverted"))) return;
     let own: Point | undefined;
     if (session) {
       own = pointFor(session, e);
@@ -261,6 +286,7 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
       }
     }
     noteForeign(e, own);
+    persistConfirmed();
   };
   store.on(COMMITTED_EVENT, onCommitted);
 
@@ -277,6 +303,7 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
     if (session) {
       for (const p of session.points.values()) if (p.state === "open") p.state = "ready";
       trim(threadId);
+      persistConfirmed();
       if (session.points.size) opts.onChange?.(threadId);
     }
     return infos(threadId);
@@ -316,6 +343,17 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
       // Dos intentos: si otro commit se cuela entre leer y aplicar, se recalcula una vez.
       for (let attempt = 0; attempt < 2; attempt++) {
         const current = await store.get(point.docId);
+        if (point.intent) {
+          const hash = checkpointHash(current);
+          if (hash === point.intent.after) {
+            point.state = "reverted";
+            delete point.intent;
+            persistConfirmed();
+            throw new Error(CHECKPOINT_ERRORS.already);
+          }
+          // No inferimos que una huella distinta significa fallo: pudo confirmarse y editarse después.
+          throw new Error("Resultado de deshacer desconocido; conserva el documento y revisa su historial. No se repetirá el lote.");
+        }
         // Mientras se leía el documento pudo arrancar un encargo de este hilo: no se deshace bajo sus pies.
         if (sessions.has(threadId) || opts.isRunning?.(threadId)) throw new Error(CHECKPOINT_ERRORS.running(point.agentName));
         let plan;
@@ -344,13 +382,17 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
         });
         // Todo en conflicto: nada que aplicar; el punto sigue disponible.
         if (!plan.reverted.length) return outcome();
+        point.intent = { before: checkpointHash(current), after: checkpointHash(plan.doc) };
+        try { persist(); } catch (err) { delete point.intent; throw err; }
         const ok = await store.commitIf(point.docId, current, plan.doc, {
           agent: REVERT_SIGNATURE,
           summary: `Deshacer lo que hizo ${point.agentName}`,
           nodeIds: nodeIds.slice(0, MAX_NODE_IDS),
         });
-        if (!ok) continue;
+        if (!ok) { delete point.intent; persist(); continue; }
         point.state = "reverted";
+        delete point.intent;
+        persistConfirmed();
         opts.onChange?.(threadId);
         return outcome();
       }
@@ -359,9 +401,11 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
     forget(threadId) {
       endSession(threadId);
       points.delete(threadId);
+      persist();
     },
     dispose() {
       store.off(COMMITTED_EVENT, onCommitted);
+      persistConfirmed();
     },
   };
 }

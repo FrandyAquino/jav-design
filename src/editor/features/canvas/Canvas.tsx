@@ -16,7 +16,7 @@ import type { CanvasCtl } from "./canvasController.ts";
 import type { Drag, Point } from "./canvasDrag.ts";
 import { canvasPointerDown } from "./canvasPointerDown.ts";
 import { canvasPointerMove } from "./canvasPointerMove.ts";
-import { canvasContextMenu, canvasDoubleClick, canvasPointerUp } from "./canvasPointerUp.ts";
+import { cancelGesture, canvasContextMenu, canvasDoubleClick, canvasPointerUp } from "./canvasPointerUp.ts";
 import { ColumnGrids, GapLayer, MeasureLayer, PixelGrid } from "./CanvasAids.tsx";
 import { CanvasEmpty } from "./CanvasEmpty.tsx";
 import { clampZoom } from "../../lib/camera.ts";
@@ -136,6 +136,8 @@ export function Canvas() {
         canvasPointerMove(ctl,e);
       }}
       onPointerUp={(e) => canvasPointerUp(ctl, e)}
+      onPointerCancel={() => cancelGesture(ctl)}
+      onLostPointerCapture={() => { if (drag.current) cancelGesture(ctl); }}
       onPointerLeave={() => {
         if (drag.current) return;
         useEditor.getState().setHover(null);

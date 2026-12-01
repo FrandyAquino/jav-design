@@ -11,6 +11,9 @@ const MAX_RESTARTS = 64;
 export const MAX_TEAM_JSON_CHARS = 200_000;
 
 function tryParse(text: string): { ok: true; value: unknown } | { ok: false } {
+  // Miles de cercas consecutivas producen candidatos vacíos. No son JSON y
+  // lanzar una excepción por cada uno domina el coste de una entrada hostil.
+  if (text.length === 0) return { ok: false };
   try {
     return { ok: true, value: JSON.parse(text) as unknown };
   } catch {
@@ -22,10 +25,20 @@ type Candidate = { text: string; end: number; fenced: boolean };
 
 function fencedCandidates(raw: string): Candidate[] {
   const out: Candidate[] = [];
-  for (const m of raw.matchAll(/```([A-Za-z0-9_-]*)[^\S\n]*\n?([\s\S]*?)```/g)) {
-    const lang = (m[1] ?? "").toLowerCase();
+  // Buscar primero el cierre evita que una etiqueta larga sin cerca final
+  // haga retroceder la regexp sobre cada posible división etiqueta/contenido.
+  const header = /([A-Za-z0-9_-]*)[^\S\n]*\n?/y;
+  let cursor = 0;
+  while (cursor < raw.length) {
+    const start = raw.indexOf("```", cursor);
+    if (start < 0) break;
+    const close = raw.indexOf("```", start + 3);
+    if (close < 0) break;
+    header.lastIndex = start + 3;
+    const lang = (header.exec(raw)?.[1] ?? "").toLowerCase();
+    cursor = close + 3;
     if (lang !== "json" && lang !== "") continue;
-    out.push({ text: (m[2] ?? "").trim(), end: m.index + m[0].length, fenced: true });
+    out.push({ text: raw.slice(header.lastIndex, close).trim(), end: cursor, fenced: true });
   }
   return out;
 }

@@ -2,16 +2,15 @@ import { ArrowUp, Camera, Crosshair, LoaderCircle, Square, X } from "lucide-reac
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MAX_ATTACHMENTS } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
-import { findResolved } from "../../../core/render/resolve.ts";
 import { ACCEPT, addCapture, addFiles, filesOf, isUploading, setDraft, useTray } from "../../services/attachments.ts";
 import { stopAgent } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { planAllowed, togglePlan } from "./modes.ts";
-import { ComposerOptions, ModelPicker, MultiPill, PermissionsPicker } from "./AgentSettings.tsx";
+import { ComposerOptions, ModelPicker, PermissionsPicker } from "./AgentSettings.tsx";
+import { ExecutionPopover } from "./ExecutionPopover.tsx";
 import { AttachButton, AttachmentTray, DropZone } from "./ChatAttachments.tsx";
 import { ComposerPlusMenu, MULTI_NEEDS_NEW } from "./ComposerPlusMenu.tsx";
 import { RolePicker } from "./ModePicker.tsx";
-import { MultiLaunch } from "./MultiLaunch.tsx";
 import { launchLabel, taskPlaceholder, type LaunchDraft } from "./launchModel.ts";
 import { useGroupLaunch } from "./useGroupLaunch.ts";
 import { CAPTURE_TEXT, type Prefs } from "./prefs.ts";
@@ -22,6 +21,7 @@ import { hasSendableContent, removeSkillLabel, skillChipLabel } from "./slashMod
 import { useComposerSend, useSlashMenu } from "./useComposerSend.ts";
 import type { ComposerThread } from './composerThread.ts';
 import { DeliveryNotice } from './DeliveryNotice.tsx';
+import { selectionChipContext } from "./emptyChatModel.ts";
 import { runQueueOperation, useQueueOperations } from './queueRecovery.ts';
 import arcComposer from '../../ui/arc/blocks/ai-composer/ai-composer.module.css';
 
@@ -34,6 +34,8 @@ export const Composer = memo(function Composer({
   multi,
   setMulti,
   focusKey,
+  enterMultiKey,
+  onFreshMulti,
 }: {
   thread: ComposerThread | undefined;
   prefs: Prefs;
@@ -43,6 +45,10 @@ export const Composer = memo(function Composer({
   setMulti: (draft: LaunchDraft | null) => void;
   /** Cambia cuando alguien de fuera abre el lanzador (p. ej. «Pedir variantes…» del menú contextual): foco al texto. */
   focusKey?: number;
+  /** Cambia cuando hay que abrir el lanzador en una conversación nueva (botón «Agentes» con un hilo abierto). */
+  enterMultiKey?: number;
+  /** Empieza una conversación nueva y pide abrir el lanzador (la vive `AgentChat`). */
+  onFreshMulti?: () => void;
 }) {
   const text = useTray((s) => s.draft);
   const setText = setDraft;
@@ -69,8 +75,19 @@ export const Composer = memo(function Composer({
   const full = tray.length >= MAX_ATTACHMENTS;
   const review = prefs.role === "critic" ? 0 : prefs.review;
 
-  const group = useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, focus: () => input.current?.focus() });
+  const group = useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, images: tray.length, focus: () => input.current?.focus() });
   const { blocker } = group;
+  // Lanzador pedido desde una conversación abierta: se abre en cuanto el compositor ya no tiene hilo.
+  const enterRef = useRef(group.enter);
+  enterRef.current = group.enter;
+  // Cada petición se atiende una vez: volver luego a «Nueva conversación» no debe reabrir el lanzador.
+  const handledMultiKey = useRef(enterMultiKey ?? 0);
+  useEffect(() => {
+    if (!enterMultiKey || enterMultiKey === handledMultiKey.current || thread) return;
+    handledMultiKey.current = enterMultiKey;
+    enterRef.current();
+  }, [enterMultiKey, thread]);
+  const enterMulti = () => (thread ? onFreshMulti?.() : group.enter());
   const send = useComposerSend({ thread, prefs, multi, group, settings, available: !!info?.available, review, selected: selection.length, input });
   const { state, running } = send;
   const slash = useSlashMenu({ text, group: !!multi, input, onPick: send.pickSkill });
@@ -102,7 +119,7 @@ export const Composer = memo(function Composer({
   const g = thread?.group;
   const iterateOn = g?.mode === "variants" && g.variant?.picked?.zoneId === g.zoneId ? g.variant.sourceName : null;
 
-  const selected = useMemo(() => doc ? selection.map((id) => findResolved(doc, id)?.name ?? id) : [], [doc, selection]);
+  const selected = useMemo(() => selectionChipContext(doc, selection), [doc, selection]);
   // El plan solo tiene sentido si el agente puede cambiar algo: ni en Solo lectura ni con el Crítico.
   const planAvailable = planAllowed(settings, prefs.role);
   const planOn = planAvailable && settings.plan;
@@ -124,21 +141,6 @@ export const Composer = memo(function Composer({
           />
         </div>}
         {slash.open && <SlashMenu id={slash.listId} view={slash.view} connected={connected} active={slash.active} onActiveChange={slash.setActive} onPick={slash.pick} />}
-        {multi && (
-          <MultiLaunch
-            draft={multi}
-            onDraft={group.update}
-            catalog={group.catalog}
-            targets={group.targets}
-            threads={group.threads}
-            settings={prefs.settings}
-            role={prefs.role}
-            showErrors={group.showErrors}
-            onExit={() => group.exit()}
-            onSubmit={send.launch}
-            source={group.source}
-          />
-        )}
         {thread && !multi && (
           <QueueList
             thread={thread}
@@ -151,7 +153,7 @@ export const Composer = memo(function Composer({
           />
         )}
         <AttachmentTray />
-        {((send.skill && !multi) || (selected.length > 0 && prefs.withSelection)) && (
+        {((send.skill && !multi) || (selected.count > 0 && prefs.withSelection)) && (
           <div className="flex min-w-0 flex-wrap gap-1.5 px-2.5 pt-2.5">
             {send.skill && !multi && (
               <span className="flex max-w-full min-w-0 items-center gap-1 rounded-full bg-accent/15 py-1 pr-1 pl-2.5 font-mono text-[11px] text-accent-soft">
@@ -169,7 +171,7 @@ export const Composer = memo(function Composer({
                 </button>
               </span>
             )}
-            {selected.length > 0 && prefs.withSelection && (
+            {selected.count > 0 && prefs.withSelection && (
               <span className="flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-panel-hi py-1 pr-1 pl-2.5 text-[11px] text-fg">
                 <Crosshair size={11} className="shrink-0 text-accent-soft" />
                 {send.capture.capture && !multi && (
@@ -178,8 +180,8 @@ export const Composer = memo(function Composer({
                   </span>
                 )}
                 <span className="truncate" data-tip={send.capture.noRoom && !multi ? CAPTURE_TEXT.noRoom : undefined}>
-                  {selected.slice(0, 2).join(", ")}
-                  {selected.length > 2 && <span className="text-muted"> +{selected.length - 2}</span>}
+                  {selected.names.join(", ")}
+                  {selected.count > 2 && <span className="text-muted"> +{selected.count - 2}</span>}
                 </span>
                 <button
                   data-tip="No enviar la selección"
@@ -201,7 +203,7 @@ export const Composer = memo(function Composer({
           aria-label={multi ? (multi.mode === "variants" ? "Encargo para las variantes" : "Encargo para los agentes") : "Mensaje para el agente"}
           placeholder={
             multi
-              ? taskPlaceholder(multi.mode)
+              ? taskPlaceholder(multi.mode, multi.team)
               : planPending
               ? "Aprueba el plan o escribe otro encargo…"
               : iterateOn
@@ -295,26 +297,36 @@ export const Composer = memo(function Composer({
           <span className="contents @max-[500px]:hidden">
             <AttachButton />
           </span>
+          {/* «Ejecución» ocupa siempre el mismo sitio: el popover no se cierra al pasar de un agente a varios. */}
+          {!multi && <RolePicker prefs={prefs} setPrefs={setPrefs} />}
+          <ExecutionPopover
+            draft={multi ?? group.idle}
+            onDraft={group.update}
+            catalog={group.catalog}
+            targets={group.targets}
+            threads={group.threads}
+            settings={prefs.settings}
+            source={group.source}
+            exploreProblem={group.exploreProblem}
+            teamProblem={group.teamProblem}
+            showErrors={group.showErrors}
+            onSubmit={send.launch}
+            onFresh={thread ? enterMulti : undefined}
+          />
           {multi ? (
-            <>
-              {/* Modo grupo: sin Rol (siempre Diseñador), Modelo (va por fila) ni Plan (no aplica). */}
-              <MultiPill count={multi.rows.length} mode={multi.mode} onExit={() => group.exit()} />
-              <PermissionsPicker settings={settings} critic={false} onChange={setSettings} />
-            </>
+            /* Modo grupo: sin Rol (siempre Diseñador), Modelo (va por fila en «Avanzado») ni Plan (no aplica). */
+            <PermissionsPicker settings={settings} critic={false} onChange={setSettings} />
           ) : (
-            <>
-              <RolePicker prefs={prefs} setPrefs={setPrefs} />
-              <ComposerOptions
-                settings={settings}
-                critic={prefs.role === "critic"}
-                onChange={setSettings}
-                planAvailable={planAvailable}
-                onPlanToggle={() => {
-                  setPlanNotice("");
-                  switchPlan();
-                }}
-              />
-            </>
+            <ComposerOptions
+              settings={settings}
+              critic={prefs.role === "critic"}
+              onChange={setSettings}
+              planAvailable={planAvailable}
+              onPlanToggle={() => {
+                setPlanNotice("");
+                switchPlan();
+              }}
+            />
           )}
           <span className="sr-only" aria-live="polite">
             {planNotice}
@@ -334,9 +346,9 @@ export const Composer = memo(function Composer({
             )}
             {multi ? (
               <button
-                data-tip={blocker ?? launchLabel(multi.rows.length, multi.mode)}
+                data-tip={blocker ?? launchLabel(multi.rows.length, multi.mode, multi.team)}
                 data-tip-key={blocker ? undefined : "↵"}
-                aria-label={launchLabel(multi.rows.length, multi.mode)}
+                aria-label={launchLabel(multi.rows.length, multi.mode, multi.team)}
                 disabled={!!blocker}
                 onClick={send.launch}
                 className={SEND_BUTTON}

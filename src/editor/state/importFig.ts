@@ -226,15 +226,19 @@ export function planFigPaste(node: NodeInput, taken: Set<string>): { op: Op; id:
 }
 
 /** «Pegado desde Figma · N avisos» con la lista en el `tip`, o null sin avisos (la selección ya lo dice). */
-export function pasteToast(warnings: readonly string[]): { message: string; tip: string } | null {
+export function pasteToast(warnings: readonly string[], announce = PASTE_ANNOUNCE): { message: string; tip: string } | null {
   if (warnings.length === 0) return null;
-  return { message: `${PASTE_ANNOUNCE} · ${warningsWord(warnings.length)}`, tip: warnings.map((w) => oneLine(w, REASON_MAX)).join("\n") };
+  return { message: `${announce} · ${warningsWord(warnings.length)}`, tip: warnings.map((w) => oneLine(w, REASON_MAX)).join("\n") };
 }
 
 /** Motivo cuando el documento o la página activa cambian durante la conversión. */
 export const REASON_PASTE_MOVED = "cambiaste de documento o de página mientras se convertía; vuelve a pegar";
 
-export const pasteErrorMessage = (reason: string): string => `No se pudo pegar desde Figma: ${oneLine(reason, REASON_MAX)}`;
+export const pasteErrorMessage = (reason: string, app = "Figma"): string => `No se pudo pegar desde ${app}: ${oneLine(reason, REASON_MAX)}`;
+
+/** Textos del pegado según la app de origen (Figma, Pen): el flujo es el mismo. */
+export interface PasteSource { app: string; intent: string; group: string; progress: string; announce: string }
+export const FIGMA_PASTE: PasteSource = { app: "Figma", intent: PASTE_INTENT, group: PASTE_TOAST_GROUP, progress: PASTE_PROGRESS, announce: PASTE_ANNOUNCE };
 
 type NoticeListener = (message: string) => void;
 const noticeListeners = new Set<NoticeListener>();
@@ -246,18 +250,18 @@ export function onFigmaPasteNotice(fn: NoticeListener): () => void {
 
 let pasting = false;
 
-export type FigPasteConverter = (html: string, at: { x: number; y: number }) => Promise<ConvertedFigPaste>;
+export type FigPasteConverter = (html: string, at: { x: number; y: number }) => Promise<Pick<ConvertedFigPaste, "node" | "warnings">>;
 
 /**
  * Pega el `text/html` de Figma: conversión en el worker, ids nuevos, **un** lote «Pegar de Figma» con una op
  * `insert`, selecciona la capa y vuelve a Seleccionar. Un pegado a la vez (otro ⌘V mientras tanto se ignora).
  */
-export async function pasteFigma(html: string, at: { x: number; y: number }, convert: FigPasteConverter = convertFigPaste): Promise<void> {
+export async function pasteFigma(html: string, at: { x: number; y: number }, convert: FigPasteConverter = convertFigPaste, source: PasteSource = FIGMA_PASTE): Promise<void> {
   if (!useEditor.getState().doc || pasting) return;
   pasting = true;
   const progress: { id: string | null } = { id: null };
   const timer = setTimeout(() => {
-    progress.id = pushToast({ message: PASTE_PROGRESS, tone: "info", actions: [], duration: 0, group: PASTE_TOAST_GROUP });
+    progress.id = pushToast({ message: source.progress, tone: "info", actions: [], duration: 0, group: source.group });
   }, PROGRESS_DELAY_MS);
   // Documento y página de entrada: si cambian mientras se convierte, lo pegado no entra en otro sitio.
   const { docId, pageId } = useEditor.getState();
@@ -273,21 +277,21 @@ export async function pasteFigma(html: string, at: { x: number; y: number }, con
     }
     if (now.docId !== docId || now.pageId !== pageId) {
       if (progress.id) dismissToast(progress.id);
-      showError(pasteErrorMessage(REASON_PASTE_MOVED));
+      showError(pasteErrorMessage(REASON_PASTE_MOVED, source.app));
       return;
     }
     const { op, id } = planFigPaste(res.node, collectIds(doc));
-    sendOps([op], PASTE_INTENT);
+    sendOps([op], source.intent);
     const s = useEditor.getState();
     s.setSelection([id]);
     s.setTool("select");
-    const toast = pasteToast(res.warnings);
-    if (toast) pushToast({ ...toast, tone: "info", actions: [], duration: 6000, group: PASTE_TOAST_GROUP });
+    const toast = pasteToast(res.warnings, source.announce);
+    if (toast) pushToast({ ...toast, tone: "info", actions: [], duration: 6000, group: source.group });
     else if (progress.id) dismissToast(progress.id);
-    noticeListeners.forEach((fn) => fn(PASTE_ANNOUNCE));
+    noticeListeners.forEach((fn) => fn(source.announce));
   } catch (err) {
     if (progress.id) dismissToast(progress.id);
-    showError(pasteErrorMessage(reasonOf(err)));
+    showError(pasteErrorMessage(reasonOf(err), source.app));
   } finally {
     clearTimeout(timer);
     pasting = false;

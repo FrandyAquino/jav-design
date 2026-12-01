@@ -112,16 +112,22 @@ export function createGroupTurns(host: GroupTurnHost): GroupTurns {
       const checked = parseJudgeLink(link);
       if (!checked) throw new Error("juez de variantes no válido");
       const members = [...threads.values()].filter((t) => t.group?.id === checked.groupId);
-      // El juez solo existe para un grupo de variantes vivo, del mismo origen (un editor no puntúa grupos MCP).
-      if (!members.length || members.some((t) => t.group!.mode !== "variants" || t.group!.origin !== checked.origin)) throw new Error("Ese grupo no existe");
+      const lead = checked.lead === true;
+      // El juez solo existe para un grupo de variantes vivo, del mismo origen (un editor no puntúa grupos MCP). El
+      // orquestador (spec 065) empieza antes que su grupo: sus miembros, si ya hay, son de su mismo origen.
+      if (lead ? members.some((t) => t.group!.origin !== checked.origin) : !members.length || members.some((t) => t.group!.mode !== "variants" || t.group!.origin !== checked.origin)) {
+        throw new Error("Ese grupo no existe");
+      }
+      const busyText = lead ? "El orquestador ya está trabajando" : "El Crítico ya está puntuando";
       const text = String(prompt ?? "").trim();
-      if (!text) throw new Error("falta el encargo del Crítico");
+      if (!text) throw new Error(lead ? "falta el encargo del orquestador" : "falta el encargo del Crítico");
       assertPromptSize(text);
-      const visible = String(input.prompt ?? "").trim().slice(0, 2_000) || "Puntúa las variantes y recomienda una";
+      const visible = String(input.prompt ?? "").trim().slice(0, 2_000) || (lead ? "Organiza el trabajo" : "Puntúa las variantes y recomienda una");
       const role: AgentRole = "critic";
 
-      const existing = [...threads.values()].find((t) => t.judge?.groupId === checked.groupId);
-      if (existing?.status === "running") throw new Error("El Crítico ya está puntuando");
+      const sameKind = (t: ChatThread) => t.judge?.groupId === checked.groupId && (t.judge.lead === true) === lead;
+      const existing = [...threads.values()].find(sameKind);
+      if (existing?.status === "running") throw new Error(busyText);
       const running = runningGrouped(threads.values());
       if (running >= MAX_RUNNING_GROUP_AGENTS) throw new Error(groupCapMessage(running));
 
@@ -134,7 +140,7 @@ export function createGroupTurns(host: GroupTurnHost): GroupTurns {
         // Mientras se leía el contexto pudo arrancar otro turno o borrarse la conversación.
         const current = threads.get(existing.id);
         if (current !== existing) throw new Error("la conversación ya no existe");
-        if (current.status === "running") throw new Error("El Crítico ya está puntuando");
+        if (current.status === "running") throw new Error(busyText);
         // Plazo y firma de un turno MCP nuevo: los del enlace de este turno.
         existing.judge = checked;
         delete existing.pendingPlan;
@@ -158,9 +164,9 @@ export function createGroupTurns(host: GroupTurnHost): GroupTurns {
       push(thread, { kind: "user", text: visible, role });
       const msg = await message(agentName, input.withSelection, [], text);
       // Mientras se leía el contexto pudo arrancar otro juez del mismo grupo o coger alguien el nombre.
-      if ([...threads.values()].some((t) => t.judge?.groupId === checked.groupId)) {
+      if ([...threads.values()].some(sameKind)) {
         names.release([agentName]);
-        throw new Error("El Crítico ya está puntuando");
+        throw new Error(busyText);
       }
       if (nameTaken(agentName)) {
         names.release([agentName]);

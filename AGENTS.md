@@ -10,6 +10,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 
 - La raíz `/` abre Inicio (Recientes/Proyectos/Sistemas de diseño). `?view=editor` entra al editor; es presentación, no permisos. IDE conserva su entrada directa. Los harnesses del editor usan el parámetro; `scripts/check-workspace-home.ts` prueba la raíz real.
 - Cabecera: máximo cinco accesos visibles; el resto en `app/HeaderActions.tsx`. No reintroducir una fila de acciones permanentes. Diálogos de documento/colaboración se montan fuera de los menús.
+- Cada panel lateral se cierra desde su propia cabecera y se reabre en el mismo borde del lienzo (`ui/PanelToggle.tsx`); ⌘\\ conserva el control conjunto. Abrir una función muestra solo su panel; no altera el documento ni desmonta borradores.
 - `state/recentDocuments.ts` guarda historial local confirmado, no registra la precarga detrás de Inicio. No confundir `openedAt` local con `updatedAt` del archivo.
 - `services/createDocument.ts` espera identidad confirmada; respuesta perdida queda incierta y nunca se reenvía automáticamente. Home carga solo metadata de kits/librerías al entrar en Sistemas.
 - Escritorio: archivos explícitos salen de Inicio mediante identidad confirmada; `desktop/editScope.ts` protege Deshacer/Rehacer del documento detrás de Inicio/modales. No cambiar esta guarda al pulir navegación.
@@ -26,6 +27,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npm run typecheck` | `tsc --noEmit` sobre `src/`, `tests/`, `desktop/` y todo `scripts/` (un script nuevo entra solo). Los scripts que abren puertos los comprueban con `scripts/safePorts.ts`; los estados de capturas comparten el tipo `Page` de `scripts/shots/page.ts`. |
 | `npm run models:bg` | Descarga y verifica el modelo U²-Netp de «Quitar fondo» en `JAV_MODELS_DIR` o `~/.jav-design/models`; paso explícito, no al arrancar el editor. |
 | `npm run desktop` / `desktop:build` | App de Electron en local / `.app` firmada ad-hoc en `release/`. |
+| `npm run desktop:rebuild -- --open` | Rebuild nativo macOS con recibo e identidad de fuentes/recursos/procesos; exige renderer cargado y conectado. `--verify-only` comprueba el artefacto sin abrirlo. No instala ni cierra otras instancias. |
 | `npx tsx scripts/ui-shots.ts --states a,b` | Capturas del editor con servidor y documentos aislados (`.factory/shots/`). |
 | `npx tsx scripts/smoke-mcp.ts` | Prueba de punta a punta del MCP con servidor y Chrome aislados. |
 | `npx tsx scripts/check-react-export.ts` | Compila de verdad (tsc + Vite + Tailwind v4) la exportación React de variantes y propiedades (spec 031), una pantalla con iconos de las tres familias y las demos de Folio, Pulso y Brote (spec 033); `--keep` conserva el proyecto temporal. |
@@ -94,6 +96,12 @@ Dependencias permitidas:
 
 `AgentRunner` lanza Claude Code o Codex con el MCP de Jav; `toolsFor` decide las herramientas por turno a partir del catálogo `core/agents/tools.ts`; `mcp.ts` solo registra nombres del catálogo y `tests/server/mcp.catalog.test.ts` exige que coincidan. Una herramienta nueva se declara primero en el catálogo. Detalle del chat, grupos, variantes, cola, skills y deshacer por encargo: `docs/sprints/agents-chat.md`.
 
+Colas, checkpoints y orquestación se recuperan desde archivos privados; restaurar nunca relanza procesos. `jav_recover_agents` es externo (tier spawn), y la persona recupera desde la barra del grupo. Resultados inciertos nunca se reproducen automáticamente. Los checkpoints no se publican hacia el editor salvo sus resúmenes. Política de diseño contextual y benchmark versionado: `docs/agents/contextual-design.md` y `docs/agents/benchmark.md`; las notas del Crítico siguen siendo subjetivas.
+
+La comprobación de entrega se alimenta del RPC y de commits reales, no del texto del agente: capturas/auditorías deben corresponder a las raíces modificadas y a la revisión vigente (`docs/agents/delivery-verification.md`). Una propuesta temporal nunca cuenta como evidencia del documento aplicado. `jav_preview_design` es exclusivo de trabajadores de equipo vigentes: clona, valida propiedad y renderiza HTML estático en Chrome aislado sin red ni scripts; no confirma ops ni cambia selección/historial. Límites y contratos en `docs/sprints/sprint-16-teams.md`.
+
+Captura automática del compositor: `services/selectionRaster.ts` serializa el DOM preparado y CSS compartido, sin alterar el rasterizador canónico de exportaciones/MCP. Contenido no soportado usa fallback explícito; abortar nunca inicia otro render. `selectionCaptureTask.ts` comparte plazo entre captura/subida e impide subidas tardías. El envío conserva su documento/página/selección y restaura el borrador si el destino cambia o desaparece. QA de píxeles: `scripts/qa-selection-raster.ts`; latencia a CLI falso: `scripts/benchmark-prompt-send.ts` (prohibido con proveedor nativo real).
+
 ### Escritorio
 
 `desktop/main.ts` arranca el servidor empaquetado como proceso hijo (`ELECTRON_RUN_AS_NODE`) o reutiliza uno sano en 4573 (`JAV_INSTANCE_ID`), con `contextIsolation` + `sandbox` y sin preload. `desktop/permissions.ts` (decisión pura) concede permisos del navegador solo `notifications` y `clipboard-sanitized-write`, y solo al origen exacto del editor; todo lo demás se deniega. `scripts/build-desktop.ts` empaqueta main, servidor y MCP con esbuild; el servidor recibe `JAV_DIST_DIR` y `JAV_MCP_BUNDLE`.
@@ -126,7 +134,10 @@ Dependencias permitidas:
 - Estilos (core/library/styles/): datos puros validados por StyleSchema; aplicarlos solo escribe variables style.* con applyVariablesPatch (RPC applyStyle, jav_apply_style) sin pisar salvo overwrite. Familias exactas del catálogo de Google, contraste probado en Claro y Oscuro, sin URLs. Spec 018.
 - Modelo atado por tipos: `NodeProps` (types.ts) y `propsShape` (schema.ts) deben coincidir en claves y valores (excepciones explícitas en `KnownPropDifferences`); lo que no va en un override es `NOT_OVERRIDABLE` (schema.ts, usado también por `applyOps`); los nombres de ops, `OP_NAMES`/`PAGE_OP_NAMES` (`operations/opNames.ts`); las claves de `Object.prototype` prohibidas, `RESERVED_KEYS` (`model/safe.ts`). Una propiedad o una op nueva se añade en esos sitios o no compila.
 - Copia documentos con `cloneDocumentData` (no duplica las cadenas de imágenes del historial).
+- Lecturas masivas del editor: `editor/lib/documentLookup.ts` indexa ubicación/bloqueo y cachea expansiones canónicas por snapshot inmutable. Sus resultados son de solo lectura; no usar en `applyOps` ni con documentos mutados en sitio. Los locators opcionales de consultas conservan el lector canónico por defecto y las acciones revalidan al ejecutarse.
 - Sincronización: `doc:subscribe` (protocol 1) → `doc:delta` con revisiones; un desajuste pide `doc:resync`. Los deltas son datos autoritativos, no ops.
+- Gestos del canvas: `state/canvasGesture.ts` conserva la preview activa ante revisiones ajenas mediante un token ligado a documento, página y nodos. Cambio de contexto, borrado, desconexión, Escape o pérdida de captura invalidan el gesto; no confirmar después un token obsoleto. `scripts/qa-canvas-drag.ts` comprueba el arrastre con documentos/perfil aislados.
+- Crear y reordenar también reciben token de contexto. Crear protege al padre de destino sin retener patches ajenos; reordenar no devuelve una capa al padre anterior si otro actor ya la cambió de contenedor. `scripts/qa-canvas-gesture-lifecycle.ts` comprueba cancelación, cambios de contexto y escrituras válidas con fixtures aislados.
 - Protocolo WS: límites y listas cerradas que comparten editor y servidor en `core/editorProtocol.ts` (25 MiB por mensaje, 24 MiB de importar, capturas pendientes, acciones de documentos/cola, pasos de importar web, `refOf`); la firma de la persona es `EDITOR_SIGNATURE` (`core/agents/signature.ts`). En el editor, toda petición que espera respuesta por `ref` pasa por `services/pendingRequests.ts` (`request()` en `net.ts`): tiempo máximo, error de conexión perdida y rechazo conjunto al cerrar el socket en un solo sitio.
 - Cambios en `core/export/exportReact.ts`: compílalo de verdad (Vite + Tailwind v4) y compáralo con `jav_screenshot`.
 
@@ -156,7 +167,7 @@ Dependencias permitidas:
 |---|---|---|
 | Árbol de `src/` | Descripción archivo por archivo de cada capa | `docs/sprints/architecture-tree.md` |
 | Sprint 6 · Editor pulido | Capas, documentos (renombrar/duplicar/borrar), preferencias, canvas, notas y pizarra | `docs/sprints/sprint-06-editor.md` |
-| Funcionalidades del editor | Assets (034), SVG/recorte/máscaras (023), importar `.jav`/web/Figma (024–026), slots (030), variantes (031), librerías (032), menú contextual, paleta ⌘K, iconos (033) | `docs/sprints/editor-features.md` |
+| Funcionalidades del editor | Assets (034), SVG/recorte/máscaras (023), importar `.jav`/web/Figma (024–026), pegar de Pen, slots (030), variantes (031), librerías (032), menú contextual, paleta ⌘K, iconos (033) | `docs/sprints/editor-features.md` |
 | Chat y agentes | Chat del editor, agentes en paralelo (021), variantes (019), chat completo (022) | `docs/sprints/agents-chat.md` |
 | Sprint 7 | CLI, escritorio, extensión IDE, historial privado, compartir, API de agentes | `docs/sprints/sprint-07-distribution.md` |
 | Sprint 8 | Presentar, transiciones, decks, PPTX (036–039) | `docs/sprints/sprint-08-present.md` |

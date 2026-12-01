@@ -17,3 +17,14 @@ test("capturas diferidas: cancelación y destino equivocado se rechazan antes de
     assert.equal(useEditor.getState().stage, original.stage);
   } finally { useEditor.setState(original); }
 });
+
+test("captura acreditada espera el snapshot solicitado y no rasteriza uno antiguo", async () => {
+  const saved = useEditor.getState();
+  const doc = blankDocument("Antes");
+  try {
+    useEditor.setState({ docId: "doc", doc, patches: {}, editingText: null });
+    await assert.rejects(captureRequest({ type: "screenshot", docId: "doc", page: doc.pages[0]!.id, scale: 1, documentHash: "f".repeat(64), revision: "rev-nueva" }, AbortSignal.timeout(50), "doc"), { name: "TimeoutError" });
+    useEditor.setState({ patches: { node: { x: 10 } } });
+    await assert.rejects(captureRequest({ type: "screenshot", docId: "doc", page: doc.pages[0]!.id, scale: 1, documentHash: "f".repeat(64), revision: "rev-nueva" }, new AbortController().signal, "doc"), /edición/);
+  } finally { useEditor.setState(saved); }
+});

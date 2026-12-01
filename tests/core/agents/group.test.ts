@@ -191,9 +191,10 @@ test("planContainers: secciones dentro de un frame con auto layout vertical", ()
 const variantsBase = { mode: "variants", agents: [{ provider: "claude" }, { provider: "codex" }], variant: { sourceId: "h1" } };
 
 test("parseLaunchSpec variantes: número de agentes, origen, destino y encargo", () => {
-  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: [{ provider: "claude" }] }), /Pide al menos 2 variantes/);
-  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: [] }), /Pide al menos 2 variantes/);
-  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: "x" }), /Pide al menos 2 variantes/);
+  // Spec 065: explorar 1 variación vale.
+  assert.equal(parseLaunchSpec({ ...variantsBase, agents: [{ provider: "claude" }] }).agents.length, 1);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: [] }), /Pide al menos 1 variante/);
+  assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: "x" }), /Pide al menos 1 variante/);
   assert.throws(() => parseLaunchSpec({ ...variantsBase, agents: Array.from({ length: 7 }, () => ({ provider: "claude" })) }), /Como mucho 6 agentes/);
   assert.equal(parseLaunchSpec({ ...variantsBase, agents: Array.from({ length: 6 }, () => ({ provider: "claude" })) }).agents.length, 6);
   for (const variant of [undefined, null, {}, { sourceId: "" }, { sourceId: "a/b" }, { sourceId: "__proto__" }, { sourceId: 42 }, "h1"]) {

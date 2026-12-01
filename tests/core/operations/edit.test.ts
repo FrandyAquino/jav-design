@@ -155,6 +155,20 @@ test("alinear y distribuir excluyen selecciones no alineables", () => {
   assert.deepEqual(props(alignOps(doc, ["a", "b", "inst/x"], alignBounds, "top")), { b: { y: 0 } });
 });
 
+test("alignBlocker acepta lecturas indexadas sin recorrer de nuevo los contenedores ordinarios", () => {
+  const doc = freeDoc();
+  const ids = ["a", "b", "stat-1", "stat-2", "stats", "missing"];
+  const index = new Map(ids.map(id => [id, locate(doc, id)]));
+  const lookup: typeof locate = (_doc, id) => index.get(id) ?? null;
+  const guarded = new Proxy(doc, { get(target, key, receiver) {
+    if (key === "pages") throw new Error("La selección ordinaria ya está indexada");
+    return Reflect.get(target, key, receiver);
+  } });
+  for (const selected of [[], ["a"], ["a", "b"], ["a", "missing"], ["a", "stat-1"], ["stat-1", "stat-2"], ["a", "inst/label"]]) {
+    assert.equal(alignBlocker(guarded, selected, lookup), alignBlocker(doc, selected), selected.join(","));
+  }
+});
+
 test("reorderIndex compensa al mover hacia abajo", () => {
   const sibs = [{ id: "x" }, { id: "y" }, { id: "z" }] as never;
   assert.equal(reorderIndex(sibs, "x", 3), 2);

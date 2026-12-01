@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { CLIPBOARD_MIME, nodeIdsText } from "../../core/operations/edit.ts";
 import { clipboardPayload, copyPayload, deleteSelection, paste } from "../state/actions.ts";
 import { pasteFigma, pastedFigmaHtml } from "../state/importFig.ts";
+import { pastedPenHtml, pastePen } from "../state/importPen.ts";
 import { importSvgTexts, insertDroppedFiles, pastedSvgText } from "../state/importFiles.ts";
 import { useEditor } from "../state/store.ts";
 
@@ -54,6 +55,13 @@ export function useClipboard() {
       if (figma) {
         e.preventDefault();
         void pasteFigma(figma, center());
+        return;
+      }
+      // 2c) capas de Pen (pen.dev): `text/html` con `data-pen-node-clipboard` (JSON en base64).
+      const pen = pastedPenHtml(e.clipboardData);
+      if (pen) {
+        e.preventDefault();
+        void pastePen(pen, center());
         return;
       }
       // 3) texto SVG (Figma, Illustrator, un editor de código): `image/svg+xml` o `text/plain` que lo parece.

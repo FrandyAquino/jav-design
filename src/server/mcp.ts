@@ -34,7 +34,7 @@ import { isExternalOnly, toolAnnotations, TOOLS, type ToolName } from "../core/a
 import { MAX_GROUP_AGENTS, MAX_RUNNING_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_AGENT_MINUTES, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, MIN_VARIANTS } from "../core/agents/group.ts";
 import { ASSET_LIMITS, ASSET_PROVIDER_IDS, VECTOR_DETAILS } from "../core/assets/assets.ts";
 import { TRACE_LIMITS } from "../core/assets/trace.ts";
-import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, CONCISE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_STOCK_PAGE, NODE_DEPTH, SLIDE_LIMITS } from "../core/agents/toolLimits.ts";
+import { PROPOSAL_PREVIEW_LIMITS, AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, CONCISE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_STOCK_PAGE, NODE_DEPTH, SLIDE_LIMITS } from "../core/agents/toolLimits.ts";
 import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../core/agents/chat.ts";
 import { NODE_TYPES } from "../core/model/schema.ts";
 import { SVG_LIMITS } from "../core/model/svgXml.ts";
@@ -960,7 +960,7 @@ server.registerTool(
       `Lanza de 1 a ${MAX_GROUP_AGENTS} diseñadores de Jav` + " que trabajan a la vez en el documento, cada uno en un frame reservado con su nombre (el servidor lo crea en un solo cambio). " +
       'mode "split": un encargo común y una parte por agente (agents[].part obligatoria, p. ej. «Cabecera», «Precios»). ' +
       'mode "compare": todos hacen el mismo encargo completo, normalmente con modelos distintos (agents[].model), para comparar. ' +
-      `mode "variants": de ${MIN_VARIANTS} a ${MAX_GROUP_AGENTS} variantes de un frame` + ' (sourceId obligatorio); cada agente parte de una copia junto al original y explora otra dirección (agents[].direction) de layout (axis "layout", por defecto) o de estilo (axis "style", agents[].style = id de jav_list_styles; sin style ni direction, estilos distintos al aplicado). ' +
+      `mode "variants": de ${MIN_VARIANTS} a ${MAX_GROUP_AGENTS} variantes de un frame` + ' (sourceId obligatorio); cada agente parte de una copia junto al original y explora otra dirección (agents[].direction) de layout (axis "layout", por defecto), creativa (axis "creative") o de estilo (axis "style", agents[].style = id de jav_list_styles; sin style ni direction, estilos distintos al aplicado). ' +
       "task es opcional en variants y no admite target; judge (por defecto true): al terminar, el Crítico las puntúa y recomienda una (jav_agents_status → variants). Elige con jav_pick_variant. " +
       'target: pantallas nuevas en la página activa ({"kind":"screens","preset":"desktop"|"tablet"|"mobile"}, por defecto) o, solo en split, secciones dentro de un frame con auto layout vertical ({"kind":"sections","parentId":"…"}). ' +
       `Permisos fijos de diseño (sin exportar ni imágenes remotas), sin crítica; budgetUsd por agente y turno (solo Claude, ${MCP_BUDGET_DEFAULT} por defecto, máx. ${MCP_BUDGET_MAX}) y ${MCP_AGENT_MINUTES} min por agente. ` +
@@ -971,7 +971,7 @@ server.registerTool(
       task: z.string().max(20000).optional().describe("Encargo común (llega al agente como datos); obligatorio en split y compare, opcional en variants"),
       mode: z.enum(["split", "compare", "variants"]),
       sourceId: z.string().max(128).optional().describe('Solo "variants" (obligatorio): id del frame del que salen las variantes'),
-      axis: z.enum(["layout", "style"]).optional().describe('Solo "variants": qué cambia cada variante (por defecto "layout")'),
+      axis: z.enum(["layout", "style", "creative"]).optional().describe('Solo "variants": qué cambia cada variante (por defecto "layout"; "creative" = otra idea, inspiración de otro campo)'),
       judge: z.boolean().optional().describe('Solo "variants": el Crítico puntúa las variantes al terminar (por defecto true)'),
       agents: z
         .array(
@@ -1013,6 +1013,15 @@ server.registerTool(
   },
   // La espera del servidor (≤ MAX_WAIT_SECONDS) más margen: sin esto un fetch con límite más corto cortaría la respuesta.
   (args) => run(() => call("agentsStatus", args, ((args.waitSeconds ?? 0) + 30) * 1000)),
+);
+
+server.registerTool(
+  "jav_recover_agents",
+  {
+    description: "Recupera explícitamente un grupo interrumpido tras reiniciar: resume continúa solo los pasos seguros; cancel descarta lo pendiente y conserva el diseño. Consulta recovery en jav_agents_status. Nunca repite escrituras de resultado desconocido. Solo para grupos lanzados por MCP; resume exige el editor abierto.",
+    inputSchema: { groupId, action: z.enum(["resume", "cancel"]) },
+  },
+  (args) => run(() => call("recoverAgents", args)),
 );
 
 server.registerTool(
@@ -1144,6 +1153,16 @@ server.registerTool("jav_team_stop",{description:"Detiene coordinador, trabajado
 server.registerTool("jav_team_resume",{description:"Reanuda explícitamente un equipo interrumpido desde el documento real, sin reproducir escrituras desconocidas.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamResume",args)));
 server.registerTool("jav_team_archive",{description:"Archiva explícitamente un equipo inactivo para liberar un cupo. Conserva su historial y checkpoint en el archivo privado; sale de la lista y no se puede reanudar ni revertir desde ella. No cambia el diseño.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamArchive",args)));
 server.registerTool("jav_team_revert",{description:"Revierte el checkpoint del equipo detenido en un solo commit, conservando unidades modificadas posteriormente. Devuelve conflictos.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamRevert",args)));
+server.registerTool("jav_preview_design", {
+  description: "Previsualiza ops/variables/themes de tu tarea vigente sobre una copia validada: devuelve PNG real, auditoría, huellas y applied:false. No cambia diseño, historial ni vista del usuario. Inspecciona la imagen y las limitaciones antes de devolver tu propuesta. Nunca acredita el documento aplicado; la revisión final debe usar jav_screenshot real. Solo trabajadores de equipo; máximo 500 ops y frame fijo de hasta 2048 px por lado. Usa id para capturar una sección del destino si el frame es mayor.",
+  inputSchema: { id: z.string().max(128).optional(), ops: z.array(z.looseObject({ op: z.enum(OP_NAMES) })).max(PROPOSAL_PREVIEW_LIMITS.ops), variables: z.record(z.string(), z.unknown()).optional(), themes: z.record(z.string(), z.unknown()).optional() },
+}, async args => {
+  try {
+    const result = await call("previewDesign", args, PROPOSAL_PREVIEW_LIMITS.timeoutMs + 5000) as { data: string; [key: string]: unknown };
+    const { data, ...metadata } = result;
+    return { content: [{ type: "image", data, mimeType: "image/png" }, { type: "text", text: JSON.stringify(metadata) }] } satisfies ToolResult;
+  } catch (error) { return failure(error); }
+});
 server.registerTool("jav_team_message",{description:"Canal estructurado de un participante vigente: avances, resultados, solicitudes y bloqueos. Devuelve decisiones y mensajes recientes. No modifica el diseño ni lanza agentes; solo funciona con la identidad interna del participante.",inputSchema:{message:TeamMessageSchema}},args=>run(()=>call("teamMessage",args)));
 
 await server.connect(new StdioServerTransport());

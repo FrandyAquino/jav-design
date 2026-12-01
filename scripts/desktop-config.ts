@@ -37,6 +37,7 @@ export function desktopBuilderConfig() {
     directories: { output: "release", buildResources: "desktop" },
     files: ["build/desktop/main.cjs", "package.json", "!**/node_modules/**"],
     extraResources: [
+      { from: "build/desktop/build-identity.json", to: "build-identity.json" },
       { from: "dist", to: "editor" },
       { from: "build/desktop/server", to: "server" },
       // electron-builder omite node_modules en el recorrido general de recursos.

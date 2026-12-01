@@ -16,9 +16,10 @@ import { MAX_CREATED_PER_BATCH, type Op } from "../operations/ops.ts";
 
 // ── Tipos (contrato V2) ──────────────────────────────────────────────
 
-export type VariantAxis = "layout" | "style";
+/** Spec 065: `creative` = libre, inspiración de otro campo; puede replantear el concepto manteniendo el objetivo. */
+export type VariantAxis = "layout" | "style" | "creative";
 export type PickAction = "archive" | "delete";
-export const VARIANT_AXES: readonly VariantAxis[] = ["layout", "style"];
+export const VARIANT_AXES: readonly VariantAxis[] = ["layout", "style", "creative"];
 export const PICK_ACTIONS: readonly PickAction[] = ["archive", "delete"];
 
 export const MAX_VARIANTS = MAX_GROUP_AGENTS;
@@ -65,6 +66,11 @@ export interface VariantInfo {
 
 export interface JudgeLink {
   groupId: string;
+  /**
+   * Spec 065: orquestador del grupo (planifica, dirige y revisa). Mismo régimen que el Crítico: solo lectura,
+   * cuenta para el tope de 6 y su propia sesión; no puntúa variantes.
+   */
+  lead?: true;
   origin: "editor" | "mcp";
   by?: string;
   deadline?: string;
@@ -87,7 +93,7 @@ export interface Judgement {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-export const isVariantAxis = (v: unknown): v is VariantAxis => v === "layout" || v === "style";
+export const isVariantAxis = (v: unknown): v is VariantAxis => v === "layout" || v === "style" || v === "creative";
 export const isPickAction = (v: unknown): v is PickAction => v === "archive" || v === "delete";
 
 /** `picked` de `.agents.json` o del lanzador; inválido → undefined. */
@@ -139,6 +145,7 @@ export function variantLabel(axis: VariantAxis, index: number, direction?: strin
   const d = (direction ?? "").trim();
   if (d) return d;
   if (axis === "layout") return layoutDirection(index);
+  if (axis === "creative") return `Creativa ${index + 1}`;
   const s = style ? styleById(style) : undefined;
   return s ? s.name : `Variante ${index + 1}`;
 }
@@ -247,7 +254,7 @@ const isMeasure = (v: unknown): v is number => Number.isInteger(v) && (v as numb
 export function planVariantContainers(input: PlanVariantContainersInput): { ops: Op[]; aliases: string[] } {
   const { source, pageId, labels, names } = input;
   const n = names.length;
-  if (n < MIN_VARIANTS) throw new Error(`Pide al menos ${MIN_VARIANTS} variantes`);
+  if (n < MIN_VARIANTS) throw new Error(`Pide al menos ${MIN_VARIANTS} variante`);
   if (n > MAX_VARIANTS) throw new Error(`Como mucho ${MAX_VARIANTS} agentes por lanzamiento`);
   if (labels.length !== n) throw new Error("planVariantContainers: hace falta una etiqueta por agente");
   if (!isNodeIdParam(source.id) || !isNodeIdParam(pageId)) throw new Error("planVariantContainers: ids no válidos");

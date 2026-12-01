@@ -3,6 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import type { JavDocument } from "../../../src/core/model/types.ts";
 import {
   connect,
+  confirmGroupRecovery,
   onAgentQueued,
   onAgentReverted,
   parseSkillsMessage,
@@ -57,6 +58,25 @@ afterEach(() => {
 });
 
 const base = { threadId: "t1", provider: "claude" as const, settings: {} as never, prompt: "hola", role: "designer" as const, review: 0, withSelection: true };
+
+test("recuperación se confirma por referencia y no se reenvía al reconectar", async () => {
+  const resumed = confirmGroupRecovery("gabc", "resume");
+  const sent = ws().sent.at(-1)!;
+  assert.equal(sent.type, "agent:recoverGroup");
+  ws().receive({ type: "agent:group-recovery-result", ref: "otro", ok: true });
+  ws().receive({ type: "agent:group-recovery-result", ref: sent.ref, ok: false, error: "Resultado desconocido" });
+  await assert.rejects(resumed, /Resultado desconocido/);
+  const cancelled = confirmGroupRecovery("gabc", "cancel");
+  ws().receive({ type: "agent:group-recovery-result", ref: ws().sent.at(-1)!.ref, ok: true });
+  await cancelled;
+  const lost = confirmGroupRecovery("gabc", "resume");
+  ws().onclose?.();
+  await assert.rejects(lost, /No se repetirá automáticamente/);
+  dispose();
+  dispose = connect();
+  ws().onopen?.();
+  assert.equal(ws().sent.some(message => message.type === "agent:recoverGroup"), false);
+});
 
 test("sendToAgent lleva skill y delivery; sin ellos el mensaje no gana claves", () => {
   sendToAgent({ ...base, skill: "estados", delivery: "interrupt" });

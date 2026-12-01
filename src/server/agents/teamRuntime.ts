@@ -1,3 +1,4 @@
+import type { ProposalIdentity } from "../api/proposalPreview.ts";
 import { randomUUID } from "node:crypto";
 import {
   TeamLaunchSchema,
@@ -368,6 +369,20 @@ export class TeamRuntime {
     await this.save(r);
     this.start(r);
     return this.status(id);
+  }
+  /** La identidad procede del participante vigente, nunca del ámbito enviado por el cliente. */
+  previewIdentity(agent: string): ProposalIdentity {
+    const who = nameOf(agent);
+    const r = [...this.records.values()].find(r => r.state.participants.some(p => p.id === who));
+    const p = r?.state.participants.find(p => p.id === who);
+    const task = r?.state.tasks.find(t => t.id === p?.taskId && t.participantId === p?.id);
+    const run = r && this.running.get(r.state.id);
+    if (!r || r.state.phase !== "working" || !p || p.role !== "worker" || !task || task.state !== "running" ||
+        !p.threadId || !this.deps.runner.isBusy(p.threadId) || !run)
+      throw new Error("Solo un trabajador con tarea vigente puede previsualizar una propuesta.");
+    this.check(r, run.controller.signal);
+    return { target: structuredClone(r.state.target), scope: structuredClone(task.scope),
+      key: `${r.state.id}/${r.state.generation}/${task.id}/${p.threadId}`, signal: run.controller.signal };
   }
   async message(agent: string, raw: unknown) {
     const who = nameOf(agent);

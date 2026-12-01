@@ -1,7 +1,8 @@
+import { flushSync } from "react-dom";
 import { useEditor } from "../../state/store.ts";
 
-/** Measure only after canvas changes, coalescing invalidations into one animation frame.
- * The callback can request a deadline for transient highlights, without an idle polling loop.
+/** Mide solo tras cambios del canvas, agrupados en un cuadro de animación.
+ * Puede pedir un plazo para apagar resaltados, sin sondear mientras está inactivo.
  */
 export function observeCanvas(viewport: HTMLElement, measure: () => number | void) {
   let frame = 0;
@@ -13,7 +14,10 @@ export function observeCanvas(viewport: HTMLElement, measure: () => number | voi
       frame = 0;
       clearTimeout(timer);
       bindWorld();
-      const deadline = measure();
+      // React puede diferir un setState de rAF hasta después de pintar. Los contornos deben mostrar
+      // la geometría que acabamos de medir en este mismo cuadro, no perseguir al nodo un cuadro detrás.
+      let deadline: number | void = undefined;
+      flushSync(() => { deadline = measure(); });
       if (deadline !== undefined) timer = setTimeout(invalidate, Math.max(1, deadline - Date.now()));
     });
   };

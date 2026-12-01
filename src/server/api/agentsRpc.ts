@@ -17,14 +17,14 @@ type Params = Record<string, unknown>;
 type Handler = (params: Params) => Promise<unknown>;
 
 export interface AgentsRpcDeps {
-  launcher: Pick<Launcher, "launch" | "status" | "stopGroup" | "pick">;
+  launcher: Pick<Launcher, "launch" | "status" | "stopGroup" | "pick" | "recover">;
   runner: Pick<AgentRunner, "isChatAgent" | "providers">;
   bridge: Pick<EditorBridge, "connected">;
   /** false con `JAV_SPAWN=0`: main.ts pasa `process.env.JAV_SPAWN !== "0"`. */
   enabled: boolean;
 }
 
-export type AgentsRpc = Record<"spawnAgents" | "agentsStatus" | "stopAgents" | "pickVariant", Handler>;
+export type AgentsRpc = Record<"spawnAgents" | "agentsStatus" | "stopAgents" | "pickVariant" | "recoverAgents", Handler>;
 
 export const RECURSION_MESSAGE = "Un agente lanzado por Jav no puede lanzar más agentes.";
 export const DISABLED_MESSAGE = "El lanzamiento de agentes por MCP está desactivado (JAV_SPAWN=0).";
@@ -132,6 +132,15 @@ export function createAgentsRpc({ launcher, runner, bridge, enabled }: AgentsRpc
       const wait = Number.isFinite(raw) ? Math.max(0, Math.min(MAX_WAIT_SECONDS, raw)) : 0;
       // Solo grupos del MCP: los del editor son de la persona.
       return launcher.status(groupIdOf(p), wait, "mcp");
+    },
+
+    async recoverAgents(p) {
+      guard(p);
+      const groupId = groupIdOf(p);
+      if (p.action !== "resume" && p.action !== "cancel") throw new Error('acción desconocida: usa "resume" o "cancel"');
+      if (p.action === "resume" && !bridge.connected()) throw new Error(NO_EDITOR_MESSAGE);
+      await launcher.recover(groupId, p.action, "mcp");
+      return { groupId, action: p.action };
     },
 
     async stopAgents(p) {

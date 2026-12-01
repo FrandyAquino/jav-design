@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, resolve, sep } from "node:path";
+import { delimiter, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -114,7 +114,17 @@ const DOCS = join(tmp, "documents");
 mkdirSync(DOCS);
 // Sin JAV_DEV ni sandbox: el servidor aislado sirve dist/ y el MCP exporta a rutas absolutas.
 const { JAV_DEV: _dev, JAV_EXPORT_SANDBOX: _sb, JAV_ALLOWED_TOOLS: _tools, JAV_ALLOW_REMOTE: _remote, ...baseEnv } = process.env;
-const ENV = { ...baseEnv, JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS, JAV_PRIVATE_DIR: join(tmp, "private") } as Record<string, string>;
+// Una expectativa obsoleta puede aceptar un lanzamiento: los binarios del harness nunca usan cuentas reales.
+const blockedAgents = join(tmp, "blocked-agents");
+mkdirSync(blockedAgents);
+const blockedScript = 'process.stderr.write("Este smoke no permite ejecutar modelos reales\\n"); process.exit(71);\n';
+writeFileSync(join(blockedAgents, "blocked-agent.cjs"), blockedScript);
+for (const name of ["claude", "codex"]) {
+  writeFileSync(join(blockedAgents, name), "#!/usr/bin/env node\n" + blockedScript, { mode: 0o755 });
+  writeFileSync(join(blockedAgents, `${name}.cmd`), '@"%dp0%\\node.exe" "%dp0%\\blocked-agent.cjs" %*\r\n');
+}
+const providerPath = `${blockedAgents}${delimiter}${baseEnv.Path ?? baseEnv.PATH ?? ""}`;
+const ENV = { ...baseEnv, PATH: providerPath, ...(process.platform === "win32" ? { Path: providerPath } : {}), JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS, JAV_PRIVATE_DIR: join(tmp, "private") } as Record<string, string>;
 children.push(spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], { cwd: ROOT, env: ENV, stdio: "ignore", detached: true }));
 await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado");
 
@@ -835,7 +845,7 @@ const NO_PROVIDER = /No hay ningún agente instalado/;
 const anyFrame = JSON.parse((await tool("jav_get_state")).text).topLevel?.find((n: { type?: string }) => n.type === "frame")?.id as string | undefined;
 const beforeVariants = JSON.stringify(await rootsOf());
 const variantRejects: [string, Record<string, unknown>, RegExp][] = [
-  ["1 agente", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{}] }, /al menos 2 variantes/],
+  ["sin agentes", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [] }, /agents|agentes/],
   ["sin sourceId", { mode: "variants", agents: [{}, {}] }, /Selecciona un frame para pedir variantes/],
   ["con target", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{}, {}], target: { kind: "screens" } }, /junto al original/],
   ["style con axis layout", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{ style: "editorial" }, {}] }, /./],
