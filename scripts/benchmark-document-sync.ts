@@ -8,10 +8,10 @@ import { applyDocumentDelta, createDocumentDelta } from "../src/core/operations/
 import { applyOps } from "../src/core/operations/ops.ts";
 import { blankDocument } from "../src/core/library/starter.ts";
 
-function summarize(samples: number[]) {
-  samples.sort((a, b) => a - b);
-  return { medianMs: samples[Math.floor(samples.length / 2)], p95Ms: samples[Math.floor(samples.length * 0.95)] };
-}
+import { summarize } from "./bench/stats.ts";
+
+// 100 ediciones de calentamiento (JIT) + 1000 medidas: el mínimo para un p99.
+const WARMUP = 100, EDITS = 1000;
 const results = [];
 for (const imageCount of [0, 4]) {
   let doc = blankDocument("Document sync benchmark");
@@ -23,28 +23,31 @@ for (const imageCount of [0, 4]) {
   let client = JSON.parse(initial).doc;
   const fullSend: number[] = [], deltaSend: number[] = [], fullReceive: number[] = [], deltaReceive: number[] = [];
   let fullBytes = 0, deltaBytes = 0;
-  for (let i = 1; i <= 100; i++) {
+  for (let i = 1; i <= WARMUP + EDITS; i++) {
+    const measured = i > WARMUP;
     const next = applyOps(doc, [{ op: "update", id: imageCount ? "image-0" : "node-0", props: { x: i } }]).doc;
     documents[0]!.updatedAt = next.meta.updatedAt;
     let start = performance.now();
     const full = JSON.stringify({ type: "doc", id: "benchmark", revision: i, doc: next, documents });
-    fullSend.push(performance.now() - start);
+    if (measured) fullSend.push(performance.now() - start);
     start = performance.now();
     const delta = JSON.stringify({ type: "doc:delta", id: "benchmark", baseRevision: i - 1, revision: i,
       delta: createDocumentDelta(doc, next), documents });
-    deltaSend.push(performance.now() - start);
-    fullBytes += Buffer.byteLength(full);
-    deltaBytes += Buffer.byteLength(delta);
+    if (measured) deltaSend.push(performance.now() - start);
+    if (measured) {
+      fullBytes += Buffer.byteLength(full);
+      deltaBytes += Buffer.byteLength(delta);
+    }
     start = performance.now();
     const decoded = JSON.parse(full).doc;
-    fullReceive.push(performance.now() - start);
+    if (measured) fullReceive.push(performance.now() - start);
     start = performance.now();
     client = applyDocumentDelta(client, JSON.parse(delta).delta);
-    deltaReceive.push(performance.now() - start);
+    if (measured) deltaReceive.push(performance.now() - start);
     assert.deepEqual(client, decoded);
     doc = next;
   }
-  results.push({ nodes: doc.pages[0]!.children.length, images: imageCount, edits: 100, initialSnapshotBytes: Buffer.byteLength(initial),
+  results.push({ nodes: doc.pages[0]!.children.length, images: imageCount, edits: EDITS, initialSnapshotBytes: Buffer.byteLength(initial),
     fullUpdateBytes: fullBytes, incrementalUpdateBytes: deltaBytes, reductionPercent: 100 * (1 - deltaBytes / fullBytes),
     fullSend: summarize(fullSend), incrementalSend: summarize(deltaSend), fullReceive: summarize(fullReceive), incrementalReceive: summarize(deltaReceive) });
 }
