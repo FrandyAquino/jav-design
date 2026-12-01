@@ -4,6 +4,8 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 ## Rendimiento de edición y agentes · 2026-11-20
 
+- Culling (2026-11-30): `depsValid` reutiliza la medida cuando solo cambió `color` de texto ordinario, también bajo ancestros frame/group. Compara snapshots inmutables mediante parejas débiles; cualquier otra propiedad, recurso geométrico, fuente o componente mantiene invalidación. No ampliar excepciones sin evidencia geométrica. `benchmark-interactions.ts --dist …` permite comparar bundles; `--dev` abre explícitamente el editor. Resultados y límites en `docs/optimize/2026-11-30-drag-performance.md`.
+
 - `core/render/resources.ts` limita los recursos de estilo a variables/temas. `NodeView` y los modos usan `editor/state/renderStore.ts`: vista de lectura con una suscripción compartida, sin acciones ni copia del documento. Solo doc/docId/patches/editingText notifican al renderer; añadir una dependencia requiere ampliar también la invalidación y sus pruebas. Cámara, chat y estado ajeno no deben despertar todos los nodos.
 - `canvas/instanceExpansion.ts` cachea únicamente snapshots inmutables del editor. Sigue referencias, definiciones efectivas de propiedades, intercambios anidados/defaults/overrides y slots. No trasladar esta caché al documento mutable de `applyOps`. Los hijos conservan identidad en `applyDocumentDelta` después de validar el grafo completo.
 - `editor/lib/fontUsage.ts` reutiliza la lectura de fuentes solo cuando sus dependencias son equivalentes: tipografía, estructura, componentes/slots/overrides, recursos y aliases de variables en todos los modos. Si cambia lo que lee `usedFonts`, actualizar este contrato y sus pruebas diferenciales. No devolver documentos viejos como si fueran actuales.

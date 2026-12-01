@@ -1,0 +1,130 @@
+{
+  "fixture": "pages",
+  "nodes": 13335,
+  "dev": false,
+  "targetZoom": 1.2,
+  "runtime": {
+    "kind": "chrome",
+    "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "editorDir": "/Users/frandyaquino/jav-design/dist",
+    "packaged": false,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "viewport": {
+      "width": 1440,
+      "height": 813,
+      "devicePixelRatio": 1
+    }
+  },
+  "date": "2026-12-01T00:39:54.333Z",
+  "css": null,
+  "loadMs": 333,
+  "zoom": 1.2266299724578857,
+  "mountedAtStart": {
+    "roots": 3,
+    "nodes": 5715
+  },
+  "dragTarget": "card-6648",
+  "commitTarget": "text-6614",
+  "heapMB": 120,
+  "results": {
+    "commit-text": {
+      "wallMs": 745,
+      "cpu": {
+        "taskMs": 441.1,
+        "scriptMs": 270.7,
+        "styleMs": 10.7,
+        "layoutMs": 8.6
+      },
+      "mainThread": {
+        "script": 294.2,
+        "prePaint": 2.1,
+        "layerize": 86.9,
+        "commit": 1.5,
+        "style": 10.7,
+        "layout": 8.4,
+        "paint": 84.2,
+        "gc": 7.1
+      },
+      "frame": {
+        "frames": 68,
+        "p50": 16.7,
+        "p95": 18.5,
+        "max": 20.5,
+        "over33": 0
+      },
+      "taskPerFrameMs": 6.49,
+      "extra": {
+        "commits": 20,
+        "rpcMedianMs": 7.5,
+        "rectReadsPerCommit": 2368
+      }
+    },
+    "commit-color": {
+      "wallMs": 714,
+      "cpu": {
+        "taskMs": 249.4,
+        "scriptMs": 144.9,
+        "styleMs": 3.2,
+        "layoutMs": 4.5
+      },
+      "mainThread": {
+        "script": 162.1,
+        "style": 3.2,
+        "prePaint": 1.7,
+        "layerize": 45.5,
+        "commit": 1.6,
+        "layout": 4.4,
+        "paint": 55.3,
+        "gc": 4.4,
+        "hitTest": 0.3
+      },
+      "frame": {
+        "frames": 46,
+        "p50": 16.7,
+        "p95": 17.9,
+        "max": 18.2,
+        "over33": 0
+      },
+      "taskPerFrameMs": 5.42,
+      "extra": {
+        "commits": 20,
+        "rpcMedianMs": 7.2,
+        "rectReadsPerCommit": 11
+      }
+    }
+  },
+  "budgets": [
+    {
+      "name": "pan: hilo principal por frame ≤ 4 ms",
+      "value": null,
+      "max": 4,
+      "ok": null
+    },
+    {
+      "name": "zoom: frames > 33 ms ≤ 5",
+      "value": null,
+      "max": 5,
+      "ok": null
+    },
+    {
+      "name": "drag: JS por movimiento ≤ 1,5 ms",
+      "value": null,
+      "max": 1.5,
+      "ok": null
+    },
+    {
+      "name": "commit (texto): hilo principal del cliente ≤ 16 ms",
+      "value": 22.06,
+      "max": 16,
+      "ok": false
+    },
+    {
+      "name": "commit (color): hilo principal del cliente ≤ 16 ms",
+      "value": 12.47,
+      "max": 16,
+      "ok": true
+    }
+  ]
+}

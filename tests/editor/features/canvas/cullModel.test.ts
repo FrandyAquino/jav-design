@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
+import { applyDocumentDelta, createDocumentDelta } from "../../../../src/core/operations/documentDelta.ts";
 import {
   clipsChildren,
   componentDeps,
@@ -112,13 +113,78 @@ test("una caja medida caduca si cambia el nodo, un componente usado o (con varia
   const comp2 = { ...comp, width: 20 };
   const doc2 = { ...doc, pages: [{ ...doc.pages[0]!, children: [comp2, inst, plain, sized] }] } as JavDocument;
   assert.equal(depsValid(d1, doc2, inst, nodesById(doc2)), false, "cambió el componente");
-  assert.equal(depsValid(d1, doc, { ...inst }, byId), false, "cambió el nodo");
+  assert.equal(depsValid(d1, doc, { ...inst, width: 20 }, byId), false, "cambió la geometría del nodo");
   // Variables solo de color: cambiar variables no invalida; con una variable geométrica, sí.
   assert.equal(usesGeometryVariables(plain), false);
   assert.equal(usesGeometryVariables(sized), true);
   const doc3 = { ...doc, variables: { space: { type: "number", value: 8 } } } as unknown as JavDocument;
   assert.equal(depsValid(depsFor(doc, plain, byId), doc3, plain, byId), true);
   assert.equal(depsValid(depsFor(doc, sized, byId), doc3, sized, byId), false);
+});
+
+test("el color de texto conserva la medida hug y publica la caja para el nodo actual", () => {
+  const text: JavNode = { id: "t", type: "text", text: "Hola", color: "#111111" };
+  const root: JavNode = { id: "root", type: "frame", width: "hug", height: "hug", layout: "vertical", children: [text] };
+  const doc: JavDocument = { format: "jav", version: 2, name: "d", variables: {}, pages: [{ id: "p", name: "P", children: [root] }], meta: { createdWith: "Jav Design", createdAt: "2026-11-30T00:00:00.000Z", updatedAt: "2026-11-30T00:00:00.000Z" } };
+  const entry: CacheEntry = {
+    deps: depsFor(doc, root, nodesById(doc)), bounds: { x: 5000, y: 0, w: 100, h: 50 },
+    box: { x: 5000, y: 0, w: 90, h: 40 }, families: new Set(["inter"]), keep: false,
+  };
+  const next = { ...root, children: [{ ...text, color: "#222222" }] };
+  const doc2 = { ...doc, pages: [{ ...doc.pages[0]!, children: [next] }] };
+  const byId = nodesById(doc2);
+  assert.equal(depsValid(entry.deps, doc2, next, byId), true);
+  const geometry = cullGeometry({ roots: [next], doc: doc2, byId, cache: new Map([[root.id, entry]]), settled: true, modelBounds: modelPaintBounds });
+  assert.equal(geometry.bounds.get(root.id), entry.bounds);
+  assert.equal(geometry.boxes.get(root.id)?.node, next);
+  assert.equal(geometry.boxes.get(root.id)?.box, entry.box);
+  assert.equal(geometry.keep.size, 0);
+  const incremental = applyDocumentDelta(doc, createDocumentDelta(doc, doc2));
+  assert.equal(depsValid(entry.deps, incremental, incremental.pages[0]!.children[0]!, nodesById(incremental)), true, "delta real del editor");
+  const loading = cullGeometry({ roots: [next], doc: doc2, byId, cache: new Map([[root.id, entry]]), settled: false, modelBounds: modelPaintBounds });
+  assert.equal(loading.boxes.size, 0);
+  assert.equal(loading.keep.has(root.id), true, "las fuentes pendientes aún impiden desmontar");
+
+  // Una coincidencia previa no permite reutilizar geometría tras otra clase de edición.
+  for (const patch of [
+    { text: "Texto más largo" }, { fontFamily: "Roboto" }, { fontSize: 32 }, { width: 100 },
+    { rotation: 20 }, { visible: false }, { clip: true }, { overflow: "scroll-y" },
+    { blur: 12 }, { stroke: { width: 6, color: "#000" } }, { shadow: { x: 10, y: 0, blur: 5, color: "#000" } },
+    { fill: "#fff" }, { theme: { scheme: "dark" } }, { overrides: { t: { text: "Otro" } } },
+  ] satisfies Partial<JavNode>[]) {
+    const changed = { ...next, children: [{ ...next.children[0]!, ...patch }] };
+    assert.equal(depsValid(entry.deps, doc2, changed, byId), false, JSON.stringify(patch));
+  }
+  assert.equal(depsValid(entry.deps, { ...doc2, fonts: {} }, next, byId), false, "cambio de fuentes del documento");
+  assert.equal(depsValid(entry.deps, doc2, { ...next, layout: "horizontal" }, byId), false, "layout del ancestro");
+  assert.equal(depsValid(entry.deps, doc2, { ...next, children: [] }, byId), false, "estructura del subárbol");
+});
+
+test("reutilizar color conserva invalidaciones de recursos, componentes y otros tipos de nodo", () => {
+  const text: JavNode = { id: "t", type: "text", color: "#111", fontSize: "$size" };
+  const image: JavNode = { id: "img", type: "image", src: "attachment:old" };
+  const component: JavNode = { id: "component", type: "text", reusable: true, text: "Componente", color: "#111" };
+  const instance: JavNode = { id: "instance", type: "instance", ref: component.id };
+  const root: JavNode = { id: "root", type: "frame", children: [text, image, instance] };
+  const doc: JavDocument = { format: "jav", version: 2, name: "d", variables: { size: { type: "number", value: 16 } }, pages: [{ id: "p", name: "P", children: [root, component] }], meta: { createdWith: "Jav Design", createdAt: "2026-11-30T00:00:00.000Z", updatedAt: "2026-11-30T00:00:00.000Z" } };
+  const deps = depsFor(doc, root, nodesById(doc));
+  const next = { ...root, children: [{ ...text, color: "$ink" }, image, instance] };
+  const current = { ...doc, pages: [{ ...doc.pages[0]!, children: [next, component] }] };
+  const byId = nodesById(current);
+  assert.equal(depsValid(deps, current, next, byId), true);
+  assert.equal(depsValid(deps, { ...current, variables: { size: { type: "number", value: 20 } } }, next, byId), false);
+  assert.equal(depsValid(deps, { ...current, themes: [] }, next, byId), false);
+  const changedComponent = { ...current, pages: [{ ...current.pages[0]!, children: [next, { ...component, color: "#222" }] }] };
+  assert.equal(depsValid(deps, changedComponent, next, nodesById(changedComponent)), false, "componentes siguen siendo estrictos incluso con color");
+  for (const changed of [
+    { ...image, src: "attachment:new" },
+    { ...image, color: "#222" },
+    { ...instance, overrides: { t: { color: "#222" } } },
+    { ...instance, children: [{ id: "slot-content", type: "text", slotOf: "slot", text: "Nuevo" }] } as JavNode,
+  ]) {
+    const edited = { ...next, children: next.children.map((node) => node.id === changed.id ? changed : node) };
+    assert.equal(depsValid(deps, current, edited, byId), false, changed.id);
+  }
 });
 
 test("rootIndex y rootIdOf: ids internos de instancia y de slot caen en su raíz", () => {

@@ -1,6 +1,6 @@
 /**
  * npx tsx scripts/benchmark-interactions.ts [--fixture pages|mixed] [--doc ruta.jav [--page 1]] [--zoom 1.2] [--dev]
- *   [--only pan,zoom] [--backdrop 18] [--css 'regla'] [--profile commit-text,drag] [--out informe.json] [--enforce]
+ *   [--only pan,zoom] [--dist ruta/dist] [--backdrop 18] [--css 'regla'] [--profile commit-text,drag] [--out informe.json] [--enforce]
  *
  * Gestos reales por CDP (rueda, ratón, teclado y lotes RPC) sobre un servidor, documentos y Chrome aislados, con
  * trazas de Chrome para separar JS de estilo, layout, paint y layerize. Línea base de la fase 0 del plan
@@ -112,7 +112,7 @@ async function tracer(debugPort: number | undefined) {
 const metrics = async (page: Page) => Object.fromEntries(((await page.send('Performance.getMetrics')).metrics as { name: string; value: number }[]).map((m) => [m.name, m.value]));
 const twoFrames = `new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`;
 
-const session = await startSession({ docs: { benchmark: doc } });
+const session = await startSession({ docs: { benchmark: doc }, distDir: arg('dist') });
 const report: Record<string, unknown> = {
   fixture: fixtureName, nodes, dev, targetZoom, runtime: session.runtime, date: new Date().toISOString(),
 };
@@ -128,7 +128,7 @@ try {
     await server.listen();
     vite = server;
     const t0 = Date.now();
-    await page.send('Page.navigate', { url: `http://localhost:${devPort}/` });
+    await page.send('Page.navigate', { url: `http://localhost:${devPort}/?view=editor` });
     await until(() => page.evaluate(`(() => { const w = document.querySelector('[data-jav-world]'); return w && w.children.length > 0 && document.querySelector('[role="treeitem"]') ? 1 : null; })()`), 240_000, 25);
     report.loadMs = Date.now() - t0;
   } else {
