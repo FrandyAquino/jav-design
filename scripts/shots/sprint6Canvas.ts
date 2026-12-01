@@ -579,6 +579,8 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
         // 7. Soltar sobre su regla borra.
         v = await view(p);
         const my = (await markers(p)).find((m) => m.label.includes("horizontal en y = 80"))!;
+        const hit = await p.eval<{ guide: boolean; label: string }>(`(()=>{const el=document.elementFromPoint(${my.cx},${my.cy});return {guide:!!el?.closest('[data-jav-guide]'),label:el?.closest('button')?.getAttribute('aria-label')??el?.tagName??'nada'}})()`);
+        expect(N, hit.guide, `la marca de guía está tapada por «${hit.label}»`);
         await drag(p, { x: my.cx, y: my.cy }, { x: v.l + 300, y: v.t + 8 }, { mid: async () => { pill = await ghostPill(p); } });
         expect(N, pill === "Soltar para borrar", `píldora sobre la regla «${pill}»`);
         sent = await ops(p);
@@ -587,7 +589,8 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
         // 8. Dos guías más y «Borrar guías» (Lienzo): un solo paso.
         await batch([{ op: "updatePage", page, props: { guides: [{ axis: "x", at: 10 }, { axis: "y", at: 20 }, { axis: "x", at: 30 }] } }]);
         await waitGuides(id, (g) => g.length === 3, "tres guías sembradas");
-        await click(p, { x: v.l + v.w - 60, y: v.t + v.h - 60 });
+        // El minimapa ocupa la esquina inferior derecha; este punto superior sigue siendo lienzo vacío.
+        await click(p, { x: v.l + v.w - 60, y: v.t + 60 });
         expect(N, (await selection()).length === 0, "no se deseleccionó");
         await until(p, `[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Borrar guías")`, 4000, "el botón «Borrar guías»");
         await p.eval(`(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Borrar guías"); b?.dispatchEvent(${CLICK}); return !!b; })()`);
@@ -824,7 +827,8 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
         await waitGuides(id, (g) => g.length === 2, "dos guías");
         const shot = async () => {
           const r = await rpc<Record<string, unknown>>("screenshot", { id: "g-frame" });
-          return createHash("sha256").update(JSON.stringify({ ...r, page: undefined })).digest("hex");
+          // Las revisiones difieren al quitar ayudas; se compara la imagen, no la identidad del commit.
+          return createHash("sha256").update(JSON.stringify({ data: r.data, width: r.width, height: r.height, mimeType: r.mimeType })).digest("hex");
         };
         const withAids = await shot();
         await setProps("g-frame", { layoutGrid: null });

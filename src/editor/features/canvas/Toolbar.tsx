@@ -13,6 +13,7 @@ import { WhiteboardToggle } from "../whiteboard/WhiteboardToggle.tsx";
 import { PanelsToggle } from "./PanelsToggle.tsx";
 import { Button as ArcButton } from "../../ui/arc/button/button.tsx";
 import styles from "./Toolbar.module.css";
+import { RULER_SIZE } from "./rulerModel.ts";
 
 type ToolDef = { id: Tool; icon: LucideIcon; label: string; key?: string };
 type MenuChoice = { id: string; icon: LucideIcon; label: string; key?: string; active?: boolean; kind?: "checkbox"; onSelect: () => void };
@@ -148,6 +149,7 @@ function AgentGroup() {
 
 export function Toolbar() {
   const board = useWhiteboard();
+  const rulers = useEditor(state => state.showRulers);
   const rail = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState(false);
   const [atEnd, setAtEnd] = useState(false);
@@ -166,7 +168,7 @@ export function Toolbar() {
     return () => observer.disconnect();
   }, [board]);
 
-  return <div className={styles.dock}>
+  return <div className={styles.dock} style={rulers ? { left: RULER_SIZE + 12 } : undefined}>
     <div ref={rail} onScroll={measureRail} data-jav-ignore="" data-jav-board={board ? "" : undefined}
       role="group" aria-label={board ? "Herramientas de pizarra" : "Herramientas"}
       className={`jav-tool-rail jav-glass-surface ${styles.rail}`}>
