@@ -73,7 +73,7 @@ const sidePanel = col(
     line("arc-block-ai-side-head", "$arc.space.2", [icon("arc-block-ai-side-icon", "sparkles", 16, "$arc.accent"), medium("arc-block-ai-side-title", "Asistente", { width: "fill" }), iconButton("arc-block-ai-side-close", "x")], { width: "fill", padding: [12, 10, 12, 16], stroke: { color: "$arc.border", width: 1, sides: ["bottom"] } }),
     col("arc-block-ai-side-body", "$arc.space.4", [
       line("arc-block-ai-side-context", 6, [icon("arc-block-ai-side-context-icon", "file-text", 14), small("arc-block-ai-side-context-text", "Leyendo: Ajustes del proyecto")], { height: 28, padding: [0, 10], radius: 999, fill: "$arc.surface-muted" }),
-      line("arc-block-ai-side-q", 0, [line("arc-block-ai-side-q-bubble", 0, [t("arc-block-ai-side-q-text", "Haz la descripción más corta y directa.")], { padding: [10, 14], radius: 18, fill: "$arc.surface-muted" })], { width: "fill", justify: "end" }),
+      line("arc-block-ai-side-q", 0, [line("arc-block-ai-side-q-bubble", 0, [t("arc-block-ai-side-q-text", "Haz la descripción más corta y directa.")], { padding: [10, 14], radius: "$arc.radius.control", fill: "$arc.surface-muted" })], { width: "fill", justify: "end" }),
       col("arc-block-ai-side-edit", "$arc.space.3", [
         small("arc-block-ai-side-edit-label", "Cambio propuesto", { fontWeight: "$arc.text.weight.medium" }),
         line("arc-block-ai-side-diff", 4, [
@@ -81,7 +81,7 @@ const sidePanel = col(
           t("arc-block-ai-side-diff-add", "Nombre, plan y equipo, en un sitio.", { color: "$arc.success" }),
         ], { width: "fill", wrap: true }),
         line("arc-block-ai-side-actions", "$arc.space.2", [button("arc-block-ai-side-discard", "arc-button-ghost", "Descartar"), button("arc-block-ai-side-apply", "arc-button-sm", "Aplicar")], { width: "fill", justify: "end" }),
-      ], { width: "fill", padding: "$arc.space.4", ...card(18) }),
+      ], { width: "fill", padding: "$arc.space.4", ...card("$arc.radius.control") }),
     ], { width: "fill", height: "fill", padding: "$arc.space.4" }),
     line("arc-block-ai-side-input", "$arc.space.2", [t("arc-block-ai-side-input-text", "Pregunta sobre esta página…", { color: "$arc.text-muted", width: "fill" }), sendButton("arc-block-ai-side-send")], { width: "fill", padding: [6, 6, 6, 14], radius: "$arc.radius.panel", fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 } }),
   ],

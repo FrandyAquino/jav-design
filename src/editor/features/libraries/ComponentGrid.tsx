@@ -80,7 +80,7 @@ export function ComponentGrid({ items, total, disabled, hasJav, searching, pendi
   if (items.length === 0) return <p className="px-3 pt-1 text-[11px] text-muted">Sin coincidencias</p>;
 
   const insert = (node: JavNode) => {
-    if (!disabled) insertLibraryItem(itemOf(node));
+    if (!disabled) void insertLibraryItem(itemOf(node));
   };
 
   const focusAt = (i: number) => {

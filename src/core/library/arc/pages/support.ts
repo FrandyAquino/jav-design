@@ -142,7 +142,7 @@ const spotlightGrid = pageBlock("arc-block-spotlight-grid", "SpotlightGrid", [
 // Support Conversation: hilo de mensajes, respuestas rápidas y compositor.
 const bubble = (id: string, text: string, mine: boolean, meta: string): JavNode =>
   col(id, 4, [
-    line(`${id}-bubble`, 0, [t(`${id}-text`, text, { width: "fill", color: mine ? "$arc.accent-foreground" : "$arc.foreground" })], { width: 300, padding: [10, 14], radius: 18, fill: mine ? "$arc.accent" : "$arc.surface-muted" }),
+    line(`${id}-bubble`, 0, [t(`${id}-text`, text, { width: "fill", color: mine ? "$arc.accent-foreground" : "$arc.foreground" })], { width: 300, padding: [10, 14], radius: "$arc.radius.control", fill: mine ? "$arc.accent" : "$arc.surface-muted" }),
     small(`${id}-meta`, meta),
   ], { name: mine ? "Mensaje propio" : "Mensaje del equipo", width: "fill", align: mine ? "end" : "start" });
 
@@ -152,7 +152,7 @@ const supportConversation = col("arc-block-support-conversation", 0, [
     bubble("arc-block-support-conversation-m1", "Hola, no me llega la factura de octubre al correo de contabilidad.", true, "10:41"),
     bubble("arc-block-support-conversation-m2", "¡Hola, Lucía! La enviamos a lucia@lumen.studio. ¿Quieres que la mandemos también a otra dirección?", false, "Marta · 10:42"),
     bubble("arc-block-support-conversation-m3", "Sí, a facturas@lumen.studio, por favor.", true, "10:43 · Leído"),
-    line("arc-block-support-conversation-typing", 4, [0, 1, 2].map((i) => dot(`arc-block-support-conversation-typing-${i}`, "$arc.text-muted", 6)), { padding: [12, 14], radius: 18, fill: "$arc.surface-muted" }),
+    line("arc-block-support-conversation-typing", 4, [0, 1, 2].map((i) => dot(`arc-block-support-conversation-typing-${i}`, "$arc.text-muted", 6)), { padding: [12, 14], radius: "$arc.radius.control", fill: "$arc.surface-muted" }),
   ], { width: "fill", height: "fill", padding: "$arc.space.4" }),
   line("arc-block-support-conversation-quick", "$arc.space.2", [chip("arc-block-support-conversation-q1", "Gracias"), chip("arc-block-support-conversation-q2", "Descargar factura"), chip("arc-block-support-conversation-q3", "Hablar con ventas")], { width: "fill", padding: [0, "$arc.space.4"] }),
   line("arc-block-support-conversation-composer-wrap", 0, [line("arc-block-support-conversation-composer", "$arc.space.2", [iconBtn("arc-block-support-conversation-attach", "paperclip"), t("arc-block-support-conversation-placeholder", "Escribe un mensaje…", { color: "$arc.text-muted", width: "fill" }), { id: "arc-block-support-conversation-send", type: "frame", name: "Enviar", width: 36, height: 36, layout: "horizontal", align: "center", justify: "center", radius: 999, fill: "$arc.accent", children: [icon("arc-block-support-conversation-send-icon", "arrow-up", 16, "$arc.accent-foreground")] }], { width: "fill", padding: [6, 6, 6, 8], radius: "$arc.radius.pill", fill: "$arc.surface", stroke: { color: "$arc.border-strong", width: 1 } })], { width: "fill", padding: [0, "$arc.space.4"] }),

@@ -58,7 +58,7 @@ export function setPagesOpen(open: boolean) {
 
 /** Muestra los paneles y despliega «Páginas» (en este orden: la fila nace ya visible y puede recibir el foco). */
 export function revealPages() {
-  useEditor.getState().setPanels(true);
+  useEditor.getState().setPanel("left", true);
   if (!usePagesUi.getState().open) setPagesOpen(true);
 }
 

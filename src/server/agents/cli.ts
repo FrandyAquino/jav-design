@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path";
-import { toolsFor, type AgentSettings } from "../../core/agents/settings.ts";
+import { effectiveEffort, toolsFor, type AgentSettings } from "../../core/agents/settings.ts";
 import { agentLabel, type AgentRole } from "../../core/agents/chat.ts";
 import { PLAN_PROMPT, systemPrompt } from "./prompts.ts";
 import { findExecutable, systemLookup } from "./process.ts";
@@ -35,7 +35,7 @@ export interface TurnArgsInput {
   planning?: boolean;
   /** Agente en paralelo (spec 021 · D5): `toolsFor` le quita deshacer, kits, estilos y documentos. Solo quita. */
   grouped?: boolean;
-  /** Protocolo estructurado del coordinador; nunca lo elige el cliente del chat. */
+  /** Protocolo estructurado del coordinador (y su canal `TEAM_TOOLS`); nunca lo elige el cliente del chat. */
   team?: boolean;
   /** Sesión a reanudar; se descarta si no pasa `safeSession`. */
   session?: string;
@@ -69,7 +69,7 @@ export function mcpEnv(input: TurnArgsInput, tools: string[], remote: boolean): 
  */
 export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly ClaudeImage[] }): { args: string[]; stdin: string } {
   const { settings, role, planning = false, grouped = false } = input;
-  const tools = toolsFor(settings.permissions, role, planning, grouped);
+  const tools = toolsFor(settings.permissions, role, planning, grouped, input.team === true);
   const remote = settings.permissions.remoteImages && !planning;
   const images = input.images ?? [];
   const config = {
@@ -93,7 +93,10 @@ export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly Claud
     "--append-system-prompt", planning ? `${systemPrompt(role, input.team)}\n\n${PLAN_PROMPT}` : systemPrompt(role, input.team),
   ];
   if (settings.model) args.push("--model", settings.model);
-  if (settings.effort) args.push("--effort", settings.effort);
+  // Los turnos de equipo llevan el esfuerzo que fija el coordinador; sin él, el del modelo. Los de grupo, el elegido
+  // o el del modelo (el `high` por defecto es solo para un chat individual).
+  const effort = input.team ? settings.effort : effectiveEffort("claude", settings, role, planning, grouped);
+  if (effort) args.push("--effort", effort);
   if (settings.budgetUsd) args.push("--max-budget-usd", String(settings.budgetUsd));
   const session = safeSession(input.session);
   if (session) args.push("--resume", session);
@@ -113,7 +116,7 @@ export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly Claud
  */
 export function buildCodexArgs(input: TurnArgsInput & { images?: readonly string[] }): { args: string[]; stdin: string } {
   const { settings, role, planning = false, grouped = false } = input;
-  const tools = toolsFor(settings.permissions, role, planning, grouped);
+  const tools = toolsFor(settings.permissions, role, planning, grouped, input.team === true);
   const remote = settings.permissions.remoteImages && !planning;
   const toml = (v: string) => JSON.stringify(v);
   const env = Object.entries(mcpEnv(input, tools, remote)).map(([k, v]) => `${k}=${toml(v)}`).join(",");
@@ -157,7 +160,7 @@ export function buildCodexArgs(input: TurnArgsInput & { images?: readonly string
  */
 export function buildApiTurn(input: TurnArgsInput): { system: string; tools: string[]; mcpEnv: Record<string, string>; session?: string } {
   const { settings, role, planning = false, grouped = false } = input;
-  const tools = toolsFor(settings.permissions, role, planning, grouped);
+  const tools = toolsFor(settings.permissions, role, planning, grouped, input.team === true);
   const remote = settings.permissions.remoteImages && !planning;
   const session = safeSession(input.session);
   return {

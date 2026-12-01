@@ -1,11 +1,12 @@
 ---
 name: jav-arc-ui
-description: Implementar y revisar el chrome de Jav Design con las fuentes reales de Arc UI/Pro, preservando contratos de documentos, accesibilidad, rendimiento y entregas de agentes.
+description: Implementar y revisar el chrome de Jav Design con las fuentes reales de Arc UI/Pro, preservando contratos de documentos, accesibilidad, rendimiento y entregas de agentes. Úsalo cuando toques src/editor/ui/arc, sus fachadas o un componente del chrome que deba usar Arc.
+user-invocable: false
 ---
 
 # Arc en Jav Design
 
-Lee `AGENTS.md`, `DESIGN.md`, `docs/design/arc-research/arc-adoption.md` y `src/editor/ui/arc/PROVENANCE.json`. Inspecciona la API instalada antes de copiar un ejemplo web: la documentación de Arc ha diferido de sus fuentes en tiempos, tamaños y props.
+Lee las reglas de Arc en `docs/sprints/arc-chrome.md`, `DESIGN.md`, `docs/design/arc-research/arc-adoption.md` y `src/editor/ui/arc/PROVENANCE.json`. Inspecciona la API instalada antes de copiar un ejemplo web: la documentación de Arc ha diferido de sus fuentes en tiempos, tamaños y props.
 
 ## Selección y límites
 

@@ -60,7 +60,7 @@ export function libraryDropHandlers(ctl: CanvasCtl) {
         clear();
         clearLibraryDrag();
         const item = readLibraryDrag(e);
-        if (item) insertLibraryItem(item, { clientX: e.clientX, clientY: e.clientY });
+        if (item) void insertLibraryItem(item, { clientX: e.clientX, clientY: e.clientY });
         return;
       }
       if (!e.dataTransfer.files.length) return;

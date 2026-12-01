@@ -4,7 +4,7 @@ const ResponsiveSection = lazy(()=>import("../responsive/ResponsiveSection.tsx")
 const CodeLayerSection = lazy(() => import("../codeLayers/CodeLayerSection.tsx"));
 import { Check, Component, Copy, Crop } from "lucide-react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { findResolved } from "../../../core/render/resolve.ts";
+import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { modesAt } from "../../../core/render/theme.ts";
 import { defaultSize } from "../../../core/render/style.ts";
 import { ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, loadIconCatalog, type IconCatalog, type IconSetId } from "../../../core/render/iconSets.ts";
@@ -48,6 +48,7 @@ import { VariantsSection } from "./VariantsSection.tsx";
 import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../../ui/arc/tabs/tabs.tsx";
 import panelStyles from "../layers/EditorPanels.module.css";
+import { PanelToggle } from "../../ui/PanelToggle.tsx";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
 const AgentChat = lazy(() => import("../agent/AgentChat.tsx").then((m) => ({ default: m.AgentChat })));
@@ -67,7 +68,7 @@ export function Inspector() {
   // Un solo ancho para todas las pestañas: cambiar de pestaña no mueve el canvas.
   // Mínimo 320 porque el chat no cabe en menos.
   const panel = usePanelWidth("right", 340, 320, 680);
-  const shown = useEditor((s) => s.panels);
+  const shown = useEditor((s) => s.panels && s.rightPanel);
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
@@ -77,7 +78,7 @@ export function Inspector() {
   ];
   return (
     // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
-    <aside hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
+    <aside id="editor-panel-right" hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
       <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />
       <Tabs value={tab} onValueChange={(value) => { if (tabs.some(item => item.id === value)) setTab(value as InspectorTab); }} className={panelStyles.tabsRoot}>
       <div className={panelStyles.tabsHeader}>
@@ -94,6 +95,7 @@ export function Inspector() {
           </TabsTrigger>
         ))}
       </TabsList>
+      <PanelToggle side="right" />
       </div>
       {tabs.map((item) => (
         <div
@@ -129,12 +131,12 @@ function DesignTab() {
   const rawSelection = useEditor((s) => s.selection);
   // Tras deshacer (o un borrado de otro lado) la selección puede apuntar a capas que ya no existen: se ignoran
   // y, si no queda ninguna, se muestra el panel de la página en vez de un Inspector en blanco.
-  const selection = useMemo(() => (doc ? rawSelection.filter((id) => findResolved(doc, id)) : rawSelection), [doc, rawSelection]);
+  const selection = useMemo(() => (doc ? rawSelection.filter((id) => locateInEditor(doc, id) || findResolvedInEditor(doc, id)) : rawSelection), [doc, rawSelection]);
   if (!doc) return null;
   if (selection.length === 0) return <PagePanel />;
   if (selection.length > 1) return <MultiInspector key={selection.join(",")} ids={selection} />;
   const id = selection[0];
-  const node = findResolved(doc, id);
+  const node = findResolvedInEditor(doc, id);
   if (!node) return null;
   return <NodeInspector key={id} id={id} node={node} />;
 }

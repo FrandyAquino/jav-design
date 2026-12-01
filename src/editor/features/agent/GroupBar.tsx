@@ -1,13 +1,16 @@
 import { AlertCircle, BadgeCheck, Check, Square, Star } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { ChatThread } from "../../../core/agents/chat.ts";
+import { GroupRecovery } from "./GroupRecovery.tsx";
 import type { PickAction } from "../../../core/agents/variants.ts";
 import { VariantActions } from "./GroupActions.tsx";
 import {
   canStopAll,
   groupOf,
   groupSummary,
+  LEAD_TITLE,
   memberAccessibleName,
+  phaseLabel,
   runningLabel,
   scoreLabel,
   STATE_LABEL,
@@ -43,6 +46,8 @@ export interface GroupBarProps {
 
 /** Chip del Crítico de variantes: «Crítico» con su estado. */
 const judgeAccessibleName = (state: GroupMember["state"]) => `Crítico de variantes · ${STATE_LABEL[state]}`;
+/** Chip del orquestador (spec 065): «Orquestador» con su estado y la fase si la hay («Planificando…»). */
+const leadAccessibleName = (state: GroupMember["state"], phase: string | null) => `${LEAD_TITLE} · ${phase ?? STATE_LABEL[state]}`;
 
 function StateIcon({ state }: { state: GroupMember["state"] }) {
   if (state === "done") return <Check size={11} aria-hidden className="shrink-0 text-ok" />;
@@ -72,9 +77,13 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
   const running = runningLabel(view.running);
   const judge = view.variant?.judge;
   const judgeOrder = view.members.length * 2;
-  const tabIds = [...view.members.map((m) => m.threadId), ...(judge ? [judge.threadId] : [])];
+  const lead = view.lead;
+  const phase = phaseLabel(view);
+  // El orquestador va el primero (planifica antes de que haya agentes): una posición más en el orden de pestañas.
+  const tabIds = [...(lead ? [lead.threadId] : []), ...view.members.map((m) => m.threadId), ...(judge ? [judge.threadId] : [])];
   const activeIndex = Math.max(0, tabIds.indexOf(activeThreadId ?? ""));
-  const anyStop = view.members.some((m) => m.state === "running") || judge?.state === "running";
+  const memberBase = lead ? 1 : 0;
+  const anyStop = view.members.some((m) => m.state === "running") || judge?.state === "running" || lead?.state === "running";
   const variants = view.mode === "variants" && !!view.variant;
 
   // Flechas, Inicio y Fin mueven el foco entre chips (activación manual: Enter o Espacio abren la conversación).
@@ -118,11 +127,31 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
             desde 520 es `contents`: sus hijos se colocan en la línea única de la barra. */}
         <div className="contents @min-[312px]:order-last @min-[312px]:flex @min-[312px]:min-w-0 @min-[312px]:basis-full @min-[312px]:flex-wrap @min-[312px]:items-center @min-[312px]:gap-x-1 @min-[312px]:gap-y-1 @min-[520px]:contents">
         <ChipRow
-          contentKey={[...view.members.map((m) => `${m.threadId}:${m.state}:${m.score ?? ""}:${m.recommended ? 1 : 0}:${m.picked ? 1 : 0}`), judge ? `j:${judge.state}` : ""].join("|")}
+          contentKey={[lead ? `l:${lead.state}` : "", ...view.members.map((m) => `${m.threadId}:${m.state}:${m.score ?? ""}:${m.recommended ? 1 : 0}:${m.picked ? 1 : 0}`), judge ? `j:${judge.state}` : ""].join("|")}
         >
           {/* Pestañas y botones Detener en dos contenedores `contents`: el tablist solo tiene pestañas (ARIA) y
               `order` deja cada Detener pegado a su chip. El foco: pestaña activa (flechas entre chips) y luego los Detener. */}
           <div role="tablist" aria-label="Agentes del grupo" onKeyDown={onTabsKeyDown} className="contents">
+            {lead && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={lead.threadId === activeThreadId}
+                tabIndex={activeIndex === 0 ? 0 : -1}
+                aria-label={leadAccessibleName(lead.state, phase)}
+                data-tip={leadAccessibleName(lead.state, phase)}
+                onClick={() => onOpen(lead.threadId)}
+                data-chip-item=""
+                style={{ order: -2 }}
+                className={`flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
+                  lead.threadId === activeThreadId ? "bg-panel-hi text-fg" : "text-muted-hi hover:bg-field hover:text-fg"
+                }`}
+              >
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-role-critic" />
+                <span className="shrink-0 font-medium">{LEAD_TITLE}</span>
+                <StateIcon state={lead.state} />
+              </button>
+            )}
             {view.members.map((m, i) => {
               const active = m.threadId === activeThreadId;
               return (
@@ -131,7 +160,7 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  tabIndex={i === activeIndex ? 0 : -1}
+                  tabIndex={i + memberBase === activeIndex ? 0 : -1}
                   aria-label={memberAccessibleName(m)}
                   data-tip={memberAccessibleName(m)}
                   onClick={() => onOpen(m.threadId)}
@@ -177,6 +206,7 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
               {view.members.map((m, i) =>
                 m.state === "running" ? <StopButton key={m.threadId} label={stopMemberLabel(m.name)} order={i * 2 + 1} onClick={() => onStop(m.threadId)} /> : null,
               )}
+              {lead?.state === "running" && <StopButton label="Detener al orquestador" order={-1} onClick={() => onStop(lead.threadId)} />}
               {judge?.state === "running" && (
                 <StopButton label="Detener al Crítico" order={judgeOrder + 1} onClick={() => onStop(judge.threadId)} />
               )}
@@ -211,6 +241,7 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
           </button>
         )}
       </div>
+      {view.recovery && view.origin === "editor" && <GroupRecovery key={view.id} view={view} />}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
+import { blankDocument } from "../../../../src/core/library/starter.ts";
+import { applyOps } from "../../../../src/core/operations/ops.ts";
 import {
   MIXED,
   multiSections,
@@ -82,6 +84,24 @@ test("multiState: tipos del modelo (instancia, no el frame que expande), libres 
   assert.equal(s.sections.position, true);
   assert.equal(s.sections.radius, true);
   assert.equal(multiState(doc, ["r", "in-flow"]).sections.position, false);
+});
+
+test("multiState conserva internos, overrides, orden y cambios de snapshot", () => {
+  const doc = applyOps(blankDocument("Selección mixta"), [
+    { op: "insert", node: { id: "component", type: "frame", reusable: true, children: [{ id: "label", type: "text", text: "Original" }] } },
+    { op: "insert", node: { id: "inst", type: "instance", ref: "component", overrides: { label: { text: "Propio" } } } },
+    { op: "insert", node: { id: "rect", type: "rect" } },
+  ]).doc;
+  const ids = ["inst", "gone", "inst/label", "rect", "inst/label"];
+  const state = multiState(doc, ids);
+  assert.deepEqual(state.ids, ["inst", "inst/label", "rect", "inst/label"]);
+  assert.equal(state.summary, "1 instancia · 2 textos · 1 rectángulo");
+  assert.equal(state.nodes[1]!.text, "Propio");
+  assert.equal(state.sections.position, false);
+  const next = applyOps(doc, [{ op: "update", id: "inst/label", props: { text: "Nuevo" } }, { op: "delete", id: "rect" }]).doc;
+  assert.deepEqual(multiState(next, ids).ids, ["inst", "inst/label", "inst/label"]);
+  assert.equal(multiState(next, ids).nodes[1]!.text, "Nuevo");
+  assert.equal(multiState(doc, ids).nodes[1]!.text, "Propio", "el snapshot anterior no se contamina");
 });
 
 test("updateManyOps: un update por id con las mismas props, también internos de instancia; vacío → sin ops", () => {

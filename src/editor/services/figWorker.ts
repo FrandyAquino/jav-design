@@ -4,9 +4,10 @@ import { FIG_PASTE_ERRORS, readFigmaClipboard } from "../../core/figma/figClipbo
 import { FIG_CONVERT_LIMITS, figImageUses, figToDocument, figToPasteNode } from "../../core/figma/figConvert.ts";
 import type { NodeInput } from "../../core/model/schema.ts";
 import { browserRecompress, prepareFigImages, type Recompress } from "./figImages.ts";
+import { penReasonOf, runPenPasteJob, type PenPasteJob } from "./penPaste.ts";
 
 /**
- * Worker de Figma (spec 026 · D1): convierte dato hostil fuera del hilo de React, sin acceso al store, al
+ * Worker de Figma (spec 026 · D1) y del pegado de Pen (spec 064 · D7, `kind: "pen-paste"`): convierte dato hostil fuera del hilo de React, sin acceso al store, al
  * socket ni al DOM. Uno por trabajo; el cliente (`figClient.ts`) lo mata a los 60 s. No importa `state/` ni
  * `net.ts`, y no hace `fetch`: todo sale de los bytes recibidos.
  *
@@ -16,7 +17,8 @@ import { browserRecompress, prepareFigImages, type Recompress } from "./figImage
 
 export type FigWorkerRequest =
   | { id: number; kind: "file"; bytes: ArrayBuffer; fileName: string }
-  | { id: number; kind: "paste"; html: string; at: { x: number; y: number } };
+  | { id: number; kind: "paste"; html: string; at: { x: number; y: number } }
+  | ({ id: number; kind: "pen-paste" } & PenPasteJob);
 
 export interface FigFileStats {
   pages: number;
@@ -28,6 +30,7 @@ export interface FigFileStats {
 export type FigWorkerResponse =
   | { id: number; ok: true; kind: "file"; json: string; name: string; warnings: string[]; stats: FigFileStats }
   | { id: number; ok: true; kind: "paste"; node: NodeInput; warnings: string[]; nodes: number }
+  | { id: number; ok: true; kind: "pen-paste"; node: NodeInput; warnings: string[]; imageUrls: string[] }
   | { id: number; ok: false; error: string };
 
 /** Motivo del documento convertido que no cabe en un `doc:import`. */
@@ -63,6 +66,14 @@ function reasonOf(err: unknown, fallback: string): string {
 
 export async function runFigJob(req: FigWorkerRequest, recompress: Recompress = browserRecompress): Promise<FigWorkerResponse> {
   const id = req.id;
+  if (req.kind === "pen-paste") {
+    try {
+      const res = runPenPasteJob(req);
+      return { id, ok: true, kind: "pen-paste", node: res.node, warnings: res.warnings, imageUrls: res.imageUrls };
+    } catch (err) {
+      return { id, ok: false, error: penReasonOf(err) };
+    }
+  }
   if (req.kind === "file") {
     try {
       const archive = readFigFile(new Uint8Array(req.bytes));

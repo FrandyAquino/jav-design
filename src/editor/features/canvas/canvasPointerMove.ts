@@ -3,6 +3,8 @@ import type { NodeProps } from "../../../core/model/types.ts";
 import { unlockedPath } from "../../lib/doc.ts";
 import { idPath, nodeEl, parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
+import { isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
+import { cancelGesture } from "./canvasPointerUp.ts";
 import { isZoomDrag } from "../../lib/camera.ts";
 import { activeRound, previewTransform, reorderTarget, screenGuides, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf, type MoveDrag } from "./canvasDrag.ts";
@@ -69,6 +71,7 @@ function moveSelection(ctl: CanvasCtl, d: MoveDrag, world: { x: number; y: numbe
 export function canvasPointerMove(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) {
   const state = useEditor.getState();
   const d = ctl.drag.current;
+  if (d?.previewToken !== undefined && !isCanvasGestureCurrent(d.previewToken, state.docId, state.pageId)) { cancelGesture(ctl); return; }
   if (!d) {
     ctl.lastClient.current = { x: e.clientX, y: e.clientY };
     if ((state.tool !== "select" && state.tool !== "scale") || !state.doc) return;

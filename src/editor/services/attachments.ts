@@ -24,7 +24,8 @@ import { layerName } from "../lib/doc.ts";
 import { worldEl } from "../lib/dom.ts";
 import { sendOps, showError, uploadAttachment } from "./net.ts";
 import { pushToast } from "../state/toasts.ts";
-import type { CaptureBlob } from "./screenshot.ts";
+import type { CaptureBlob, SelectionCaptureTarget } from "./screenshot.ts";
+import { selectionCaptureTask } from "./selectionCaptureTask.ts";
 import { useEditor } from "../state/store.ts";
 
 export const ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
@@ -325,17 +326,6 @@ export function selectionCaptureName(layer: string | undefined): string {
   return cleanAttachmentName(`seleccion-${layer?.trim() || "capa"}.png`, "png");
 }
 
-/** `p`, o `null` si no termina en `ms` (lo que llegue después se ignora). */
-function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => resolve(null), ms);
-    p.then(
-      (v) => { clearTimeout(timer); resolve(v); },
-      (err: unknown) => { clearTimeout(timer); reject(err); },
-    );
-  });
-}
-
 /**
  * Captura automática al enviar o encolar (D6): una imagen de la caja común de la selección de la página activa,
  * subida con `source: "selection"`. No toca la bandeja: quien envía añade el adjunto a los del mensaje.
@@ -343,18 +333,22 @@ function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
  * si la captura o la subida fallan o pasan de 4 s, `null` y el aviso info «No se pudo capturar la selección…».
  */
 export async function captureForSend(tray = useTray.getState().current, timeoutMs = SELECTION_CAPTURE_MS): Promise<ChatAttachment | null> {
-  const { doc, selection, pageId } = useEditor.getState();
+  const { doc, docId, selection, pageId } = useEditor.getState();
   const onPage = doc ? selection.filter((id) => pageOf(doc, id)?.id === pageId) : [];
   if (!doc || selectionCaptureSkip(trayOf(tray), onPage.length)) return null;
   const first = findResolved(doc, onPage[0]!);
   const name = selectionCaptureName(first ? layerName(first) : undefined);
-  const run = async () => {
-    const { captureSelectionContext } = await import("./screenshot.ts");
-    const shot = await captureSelectionContext();
-    return uploadAttachment(shot.blob, name, "selection", "png");
-  };
+  const target: SelectionCaptureTarget = { docId, doc, pageId, selection: [...onPage] };
   try {
-    const attachment = await within(run(), timeoutMs);
+    const attachment = await selectionCaptureTask(
+      async signal => {
+        const { captureSelectionContext } = await import("./screenshot.ts");
+        signal.throwIfAborted();
+        return captureSelectionContext(signal, target);
+      },
+      (shot, signal) => uploadAttachment(shot.blob, name, "selection", "png", signal),
+      timeoutMs,
+    );
     if (attachment) return attachment;
   } catch (err) {
     console.warn("[jav] captura de la selección:", err);

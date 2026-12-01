@@ -57,7 +57,7 @@ const providerKeys = component("arc-provider-keys", "Arc/ProviderKeys", 600, [
       line("arc-provider-keys-form-head", "$arc.space.3", [siteMark("arc-provider-keys-form-mark", "G", "$arc.code.type", 28), medium("arc-provider-keys-form-title", "Google AI", { width: "fill" }), small("arc-provider-keys-form-step", "Probando la conexión…")], { width: "fill" }),
       use("arc-provider-keys-form-input", "arc-input", { "arc-input-label": { visible: false }, "arc-input-value": { text: "AIzaSyB4-••••••••••••••••Q8", fontFamily: "$arc.font.mono", fontSize: 13 }, "arc-input-hint": { text: "Formato correcto", color: "$arc.success" } }, { width: "fill" }),
       line("arc-provider-keys-form-actions", "$arc.space.2", [spacer("arc-provider-keys-form-spacer"), button("arc-provider-keys-form-cancel", "arc-button-ghost", "Cancelar"), button("arc-provider-keys-form-save", "arc-button-sm", "Probar y guardar")], { width: "fill" }),
-    ], { width: "fill", padding: "$arc.space.4", radius: 18, fill: "$arc.surface-muted" }),
+    ], { width: "fill", padding: "$arc.space.4", radius: "$arc.radius.control", fill: "$arc.surface-muted" }),
   ], { width: "fill" }),
 ]);
 

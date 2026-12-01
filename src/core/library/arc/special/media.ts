@@ -42,10 +42,10 @@ const photoGrid = stage("arc-photo-grid", "Arc/PhotoGrid", 420, 380, [
 ], { fill: "$arc.surface", radius: "$arc.radius.panel", stroke: { color: "$arc.border", width: 1 } });
 
 // Product Gallery: foto grande con la lupa sobre ella, miniaturas y variantes de color y talla.
-const productGallery = line("arc-product-gallery", 20, [
+const productGallery = line("arc-product-gallery", "$arc.space.5", [
   col("arc-product-gallery-media", 10, [
     box("arc-product-gallery-main", 0, 0, 280, 300, {
-      layout: "none", radius: 18, fill: layers(rad(["rgba(255,255,255,0.7)", "rgba(255,255,255,0)"], [0.5, 0.4], [0.35, 0.3]), lin(["#E9E4DA", "#C8BBA4"], 160)),
+      layout: "none", radius: "$arc.radius.control", fill: layers(rad(["rgba(255,255,255,0.7)", "rgba(255,255,255,0)"], [0.5, 0.4], [0.35, 0.3]), lin(["#E9E4DA", "#C8BBA4"], 160)),
       children: [
         oval("arc-product-gallery-shoe", 50, 120, 180, 90, lin(["#F15F55", "#B92C27"], 120), { rotation: -12, shadow: shadows({ x: 0, y: 22, blur: 18, color: "rgba(80,40,20,0.3)" }) }),
         oval("arc-product-gallery-sole", 56, 182, 176, 22, "#FFFFFF", { rotation: -12 }),
@@ -60,7 +60,7 @@ const productGallery = line("arc-product-gallery", 20, [
     col("arc-product-gallery-sizes", 8, [small("arc-product-gallery-sizes-t", "Talla"), line("arc-product-gallery-sizes-row", 6, ["40", "41", "42", "43"].map((s, i) => line(`arc-product-gallery-size-${i}`, 0, [t(`arc-product-gallery-size-${i}-t`, s, { color: i === 2 ? "$arc.background" : "$arc.foreground" })], { width: 40, height: 36, justify: "center", radius: 10, ...(i === 2 ? { fill: "$arc.foreground" } : { stroke: { color: "$arc.border-strong", width: 1 } }) })))]),
     button("arc-product-gallery-add", "arc-button", "Añadir a la cesta"),
   ], { width: 220 }),
-], { name: "Arc/ProductGallery", reusable: true, padding: 20, align: "start", ...CARD });
+], { name: "Arc/ProductGallery", reusable: true, padding: "$arc.space.5", align: "start", ...CARD });
 
 // Image Trail: el rastro de fotos detrás del cursor, cada una más pequeña, inclinada y apagada.
 const TRAIL: [number, number, number, number, number][] = [[70, 190, 80, -14, 0.35], [140, 160, 92, -6, 0.55], [222, 132, 104, 4, 0.75], [318, 112, 118, 10, 1]];
@@ -84,7 +84,7 @@ const imageReveal = stage("arc-image-reveal", "Arc/ImageReveal", 400, 400, [
 
 // Card to Article: la tarjeta a mitad del morph, ya con el ancho del artículo y el texto apareciendo.
 const cardToArticle = stage("arc-card-to-article", "Arc/CardToArticle", 480, 440, [
-  ...[0, 1].map((i) => box(`arc-card-to-article-slot-${i}`, 20 + i * 230, 340, 210, 90, { radius: 18, fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, opacity: 0.6 })),
+  ...[0, 1].map((i) => box(`arc-card-to-article-slot-${i}`, 20 + i * 230, 340, 210, 90, { radius: "$arc.radius.control", fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, opacity: 0.6 })),
   at(col("arc-card-to-article-article", 0, [
     box("arc-card-to-article-hero", 0, 0, 0, 170, { width: "fill", fill: photo(2) }),
     col("arc-card-to-article-body", 8, [

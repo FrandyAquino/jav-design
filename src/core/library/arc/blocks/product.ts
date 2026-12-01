@@ -23,7 +23,7 @@ function task(id: string, tag: [string, Tone], title: string, who: string, comme
     use(`${id}-tag`, badgeRef(tag[1]), { [`${badgeRef(tag[1])}-label`]: { text: tag[0] } }),
     medium(`${id}-title`, title, { width: "fill" }),
     line(`${id}-foot`, "$arc.space.3", [face(`${id}-who`, who), { id: `${id}-spacer`, type: "frame", name: "Hueco", width: "fill", height: 1 }, icon(`${id}-comments-icon`, "message-square", 14), small(`${id}-comments`, String(comments))], { width: "fill" }),
-  ], { name: title, width: "fill", padding: 14, radius: 18, fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RESTING });
+  ], { name: title, width: "fill", padding: 14, radius: "$arc.radius.control", fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RESTING });
 }
 
 const lane = (id: string, name: string, color: string, tasks: JavNode[]): JavNode =>

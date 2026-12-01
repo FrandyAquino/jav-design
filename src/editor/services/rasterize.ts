@@ -76,3 +76,23 @@ export async function rasterCanvas(node: HTMLElement, options: RasterOptions): P
 export async function rasterPng(node: HTMLElement, options: RasterOptions): Promise<string> {
   return (await rasterCanvas(node, options)).toDataURL();
 }
+
+/** Adjuntos: codifica fuera de la ruta síncrona y evita crear/decodificar una cadena base64 intermedia. */
+export function canvasPngBlob(canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<Blob> {
+  signal?.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal?.reason);
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      canvas.toBlob(blob => {
+        signal?.removeEventListener("abort", abort);
+        if (signal?.aborted) { reject(signal.reason); return; }
+        if (blob) resolve(blob);
+        else reject(new Error("No se pudo codificar la captura como PNG"));
+      }, "image/png");
+    } catch (error) {
+      signal?.removeEventListener("abort", abort);
+      reject(error);
+    }
+  });
+}

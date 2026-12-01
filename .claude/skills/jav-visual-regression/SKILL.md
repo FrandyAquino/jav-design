@@ -1,6 +1,7 @@
 ---
 name: jav-visual-regression
-description: Verificar visual y funcionalmente cambios del editor Jav Design con fixtures aislados, capturas comparables e interacción real.
+description: Referencia para verificar visual y funcionalmente cambios del editor Jav Design con fixtures aislados, capturas comparables e interacción real. Úsalo cuando haya que comparar capturas antes/después o montar una matriz de estados.
+user-invocable: false
 ---
 
 # jav-visual-regression

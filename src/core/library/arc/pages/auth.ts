@@ -87,7 +87,7 @@ const loginSplit = line(
         spacer("arc-block-login-split-photo-gap"),
         t("arc-block-login-split-quote", "«Atlas nos devolvió las mañanas: el equipo ve el estado de todo sin reuniones.»", { fontFamily: "$arc.font.display", fontSize: "$arc.text.size.xl", letterSpacing: -0.66, color: "$arc.gradient-foreground", width: "fill" }),
         small("arc-block-login-split-quote-who", "Marta Ibáñez · Operaciones en Norte", { fontSize: "$arc.text.size.sm", color: "$arc.gradient-foreground" }),
-      ], { width: "fill", height: "fill", justify: "end", padding: 40, radius: "$arc.radius.surface", fill: paint({ type: "linear", angle: 160, stops: ["$arc.gradient-to", "$arc.gradient-from", "$arc.series-2"] }) }),
+      ], { width: "fill", height: "fill", justify: "end", padding: "$arc.space.10", radius: "$arc.radius.surface", fill: paint({ type: "linear", angle: 160, stops: ["$arc.gradient-to", "$arc.gradient-from", "$arc.series-2"] }) }),
     ], { width: 560, height: "fill", padding: 16 }),
   ],
   { name: "Arc/Block/LoginSplit", reusable: true, width: 1200, height: 720, align: "start", fill: "$arc.background" },

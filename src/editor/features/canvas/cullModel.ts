@@ -290,8 +290,37 @@ export function depsFor(doc: JavDocument, root: JavNode, byId: NodeLookup): Meas
   return { node: root, components, variables: geometryVars ? doc.variables : null, themes: geometryVars ? doc.themes : null, fonts: doc.fonts ?? null };
 }
 
+const geometryPairs = new WeakMap<JavNode, WeakMap<JavNode, boolean>>();
+
+/**
+ * Solo snapshots inmutables: un cambio de `color` en texto ordinario no altera ninguna caja ni efecto medido.
+ * Todo otro campo debe conservar su valor/identidad; no extendemos la excepción a pinturas, instancias ni datos.
+ * Las ramas intactas terminan por identidad y cada pareja se compara una vez, también entre render y medida.
+ */
+function sameMeasuredGeometry(a: JavNode, b: JavNode): boolean {
+  if (a === b) return true;
+  const cached = geometryPairs.get(a)?.get(b);
+  if (cached !== undefined) return cached;
+  const compare = () => {
+    if (a.type !== b.type || !["frame", "group", "text"].includes(a.type) || a.chart || b.chart) return false;
+    const ignored = (key: string) => key === "children" || (key === "color" && a.type === "text");
+    for (const key of Object.keys(a) as (keyof JavNode)[]) {
+      if (!ignored(key) && (!Object.hasOwn(b, key) || a[key] !== b[key])) return false;
+    }
+    for (const key of Object.keys(b)) if (!ignored(key) && !Object.hasOwn(a, key)) return false;
+    if (a.children === b.children) return true;
+    if (!a.children || !b.children || a.children.length !== b.children.length) return false;
+    return a.children.every((child, i) => sameMeasuredGeometry(child, b.children![i]!));
+  };
+  const same = compare();
+  let pairs = geometryPairs.get(a);
+  if (!pairs) geometryPairs.set(a, (pairs = new WeakMap()));
+  pairs.set(b, same);
+  return same;
+}
+
 export function depsValid(prev: MeasureDeps, doc: JavDocument, root: JavNode, byId: NodeLookup): boolean {
-  if (prev.node !== root || prev.fonts !== (doc.fonts ?? null)) return false;
+  if (prev.fonts !== (doc.fonts ?? null) || !sameMeasuredGeometry(prev.node, root)) return false;
   for (const [id, n] of prev.components) if (byId.get(id) !== n) return false;
   if (prev.variables !== null && (prev.variables !== doc.variables || prev.themes !== doc.themes)) return false;
   return true;

@@ -1,11 +1,13 @@
 import { TeamTargetSchema } from "../../core/agents/team.ts";
-import { chmod, rename, writeFile } from "node:fs/promises";
-import { ATTACHMENT_ID, threadTitle, type AgentProvider, type ChatThread } from "../../core/agents/chat.ts";
+import { readRecoveryFile, writeRecoveryFile, writeRecoveryFileAsync } from "./chatRecoveryStorage.ts";
+import { ATTACHMENT_ID, MAX_QUEUE, MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, threadTitle, type AgentProvider, type ChatThread } from "../../core/agents/chat.ts";
 import { parseJudgeLink, parseThreadGroup } from "../../core/agents/group.ts";
 import { groupSettings, parseSettings } from "../../core/agents/settings.ts";
 import { parseUsage } from "../../core/agents/usage.ts";
 import { judgeSettings } from "./groupThreads.ts";
-import { persistable } from "./queue.ts";
+import { isSkillName } from "../../core/agents/skills.ts";
+import { MAX_PROMPT } from "./turnInput.ts";
+import { persistable, QUEUE_ID } from "./queue.ts";
 
 // Historial del chat (`documents/.agents.json`) al arrancar: cada hilo guardado se revalida antes de volver al
 // runner (ajustes, grupo, juez, adjuntos), porque de él salen argumentos del CLI, zonas y permisos del RPC.
@@ -32,10 +34,19 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
   // Historial anterior a los roles: una sola sesión, del diseñador UI.
   t.sessions ??= t.sessionId ? { ui: t.sessionId } : {};
   delete t.sessionId;
+  // Dueño de la sesión del Crítico (otra familia): uno desconocido o igual al del hilo no se guarda.
+  if (t.criticProvider === t.provider) delete t.criticProvider;
+  else if (t.criticProvider !== undefined && t.criticProvider !== "claude" && t.criticProvider !== "codex") {
+    delete t.criticProvider;
+    delete t.sessions.critic;
+  }
   // Un proceso que corría cuando se apagó el servidor ya no existe.
   if (t.status === "running") t.status = "idle";
   delete t.reviewLeft;
-  // Cola y puntos de control viven solo en memoria (spec 022 · D5, D7): nada se reenvía solo tras un reinicio.
+  // Las colas se recuperan pausadas; los checkpoints vienen de su archivo privado.
+  const savedQueue = t.queue;
+  if (t.queueVersion !== undefined && t.queueVersion !== 1) throw new Error("Versión de cola no compatible");
+  delete t.orchestraRecovery;
   delete t.queue;
   delete t.queuePaused;
   delete t.checkpoints;
@@ -56,13 +67,19 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
   if (saved.group !== undefined) {
     const group = parseThreadGroup(saved.group);
     if (group) saved.group = group;
-    else delete saved.group;
+    else {
+      if (savedQueue?.length || t.queueInFlight) throw new Error("El grupo de la cola guardada es inválido");
+      delete saved.group;
+    }
   }
   // Crítico de variantes (spec 019 · V6): de él sale el «solo lectura» del RPC; roto → hilo suelto.
   if (saved.judge !== undefined) {
     const judge = parseJudgeLink(saved.judge);
     if (judge) saved.judge = judge;
-    else delete saved.judge;
+    else {
+      if (savedQueue?.length || t.queueInFlight) throw new Error("El permiso de lectura de la cola guardada es inválido");
+      delete saved.judge;
+    }
   }
   // Un juez no es miembro de ningún grupo: si llegan las dos cosas, gana la más restrictiva (solo lectura).
   if (saved.judge) delete saved.group;
@@ -74,6 +91,27 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
       delete saved.settings;
     }
   }
+  // Se valida toda la cola: un mensaje roto no se convierte silenciosamente en otro encargo.
+  if (savedQueue !== undefined) {
+    if (!Array.isArray(savedQueue) || savedQueue.length > MAX_QUEUE + 1) throw new Error("Cola guardada inválida");
+    const ids = new Set<string>();
+    t.queue = savedQueue.map((m) => {
+      if (!m || !QUEUE_ID.test(m.id) || ids.has(m.id) || typeof m.text !== "string" || m.text.length > MAX_PROMPT ||
+          !["designer", "ui", "ux", "critic"].includes(m.role) || !Number.isInteger(m.review) || m.review < 0 || m.review > MAX_REVIEW_ROUNDS ||
+          typeof m.withSelection !== "boolean" || typeof m.at !== "string" || (m.skill !== undefined && !isSkillName(m.skill))) throw new Error("Mensaje guardado inválido");
+      ids.add(m.id);
+      const settings = parseSettings(t.provider, m.settings);
+      if (m.attachments !== undefined && (!Array.isArray(m.attachments) || m.attachments.length > MAX_ATTACHMENTS || m.attachments.some(a => !ATTACHMENT_ID.test(a?.id ?? "")))) throw new Error("Adjuntos guardados inválidos");
+      if (m.context && (typeof m.context.docId !== "string" || typeof m.context.pageId !== "string" || !Array.isArray(m.context.selection) || m.context.selection.length > 12 || m.context.selection.some(id => typeof id !== "string"))) throw new Error("Contexto guardado inválido");
+      return { ...m, settings: t.judge ? judgeSettings(settings) : t.group ? groupSettings(settings) : settings };
+    });
+    if (t.queue.length) t.queuePaused = true;
+  }
+  if (t.queueInFlight) {
+    const m = t.queueInFlight;
+    t.items.push({ id: Math.max(0, ...t.items.map(i => i.id)) + 1, kind: "status", at: new Date().toISOString(), text: `Envío interrumpido; su resultado puede ser desconocido. No se reenviará automáticamente: ${typeof m.text === "string" ? m.text.slice(0, MAX_PROMPT) : ""}` });
+    delete t.queueInFlight;
+  }
   for (const i of t.items) {
     if (i.attachments) i.attachments = Array.isArray(i.attachments) ? i.attachments.filter((a) => ATTACHMENT_ID.test(a?.id ?? "")) : undefined;
   }
@@ -83,10 +121,21 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
   return t;
 }
 
-/** Escribe el historial de forma atómica (tmp + rename), sin cola ni puntos de control. Contiene tus prompts: 0600. */
+/** Escribe el historial de forma atómica (tmp + rename), incluida la cola, sin valores de puntos de control. Contiene tus prompts: 0600. */
+// El historial anterior no tenía límite: se conserva completo con un margen propio de 128 MiB.
+const MAX_HISTORY_BYTES = 128 * 1024 * 1024;
+
+export function writeHistorySync(file: string, threads: readonly ChatThread[]): void {
+  writeRecoveryFile(file, threads.map(persistable), MAX_HISTORY_BYTES);
+}
+
 export async function writeHistory(file: string, threads: readonly ChatThread[]): Promise<void> {
-  const tmp = `${file}.tmp`;
-  await writeFile(tmp, JSON.stringify(threads.map(persistable), null, 1), { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, file);
+  await writeRecoveryFileAsync(file, threads.map(persistable), MAX_HISTORY_BYTES);
+}
+
+export async function readHistory(file: string): Promise<(ChatThread & { sessionId?: string })[]> {
+  const value = readRecoveryFile(file, MAX_HISTORY_BYTES);
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("Historial de chat inválido");
+  return value as (ChatThread & { sessionId?: string })[];
 }

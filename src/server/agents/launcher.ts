@@ -1,5 +1,6 @@
 import type { AgentProvider, ChatThread } from "../../core/agents/chat.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
+import type { GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import {
   BY_MAX,
@@ -41,6 +42,10 @@ import {
   type PickResult,
   type VariantsStatus,
 } from "./variantsFlow.ts";
+import { BATCH_GUARD } from "../api/batchGuard.ts";
+import { recoveryHash } from "./orchestraRecovery.ts";
+import type { OrchestraRecoveryInfo } from "./orchestraRecovery.ts";
+import { createOrchestra } from "./orchestraFlow.ts";
 
 export { runState, type AgentRunState, type PickResult, type VariantsStatus };
 
@@ -56,7 +61,7 @@ export type LaunchOrigin = ThreadGroup["origin"];
 /** Lo que el lanzador usa del runner (un `AgentRunner` real o un doble de pruebas). */
 export type LauncherRunner = Pick<
   AgentRunner,
-  "threads" | "providers" | "reserveNames" | "releaseNames" | "checkAttachments" | "sendGrouped" | "sendJudge" | "markPicked" | "stop" | "remove" | "runningGrouped" | "on" | "off"
+  "threads" | "createRecoveryMarker" | "providers" | "reserveNames" | "releaseNames" | "checkAttachments" | "sendGrouped" | "sendJudge" | "submit" | "note" | "markPicked" | "stop" | "remove" | "runningGrouped" | "on" | "off"
 >;
 
 type RpcCall = (params: Record<string, unknown>) => Promise<unknown>;
@@ -68,6 +73,7 @@ export interface LauncherTimers {
 }
 
 export interface LauncherDeps {
+  recoveryFile?: string;
   runner: LauncherRunner;
   /** El RPC real (`createRpc`): reserva con `batch` (todo o nada) y mide la página con `findSpace`. */
   rpc: Partial<Record<string, RpcCall>>;
@@ -106,9 +112,20 @@ export interface LaunchResult {
   groupId: string;
   origin: LaunchOrigin;
   docId: string;
+  /** Lanzados ya. Con orquestador, vacío hasta que planifica; una a una, solo el primero. */
   agents: LaunchedAgent[];
   /** Solo Variantes: el frame de partida. */
   sourceId?: string;
+  /** Spec 065: hilo del orquestador (planifica, dirige y revisa). */
+  leadThreadId?: string;
+}
+
+/** Lanzamiento interno del orquestador (spec 065): nunca llega del cliente. */
+export interface InternalLaunch {
+  /** Id de grupo ya apartado por el orquestador (su hilo lo lleva en `judge.groupId`). */
+  groupId?: string;
+  /** Bloque extra del brief de cada agente (encargo o dirección del orquestador). */
+  extras?: readonly (string | undefined)[];
 }
 
 export interface LaunchEvent {
@@ -126,9 +143,11 @@ export interface GroupStatus {
   agents: { threadId: string; name: string; status: AgentRunState; zoneId: string; summary: string }[];
   /** Solo Variantes: origen, juez (estado, notas y recomendada) y la elegida. */
   variants?: VariantsStatus;
+  recovery?: OrchestraRecoveryInfo;
 }
 
 export interface Launcher {
+  recover(groupId: string, action: GroupRecoveryAction, origin: LaunchOrigin): Promise<void>;
   launch(raw: unknown, origin: LaunchOrigin, options?: LaunchOptions): Promise<LaunchResult>;
   /** Estado del grupo; espera hasta `waitSeconds` (0…50) a que no quede ninguno trabajando. */
   status(groupId: string, waitSeconds?: number, origin?: LaunchOrigin): Promise<GroupStatus>;
@@ -143,6 +162,21 @@ export interface Launcher {
   stopGroup(groupId: string, options?: { threadIds?: readonly string[]; origin?: LaunchOrigin }): string[];
   /** Suelta temporizadores, esperas y oyentes (apagado del servidor). */
   dispose(): void;
+}
+
+/** Un agente listo para su primer turno (todo validado y su contenedor reservado). */
+export interface PreparedMember {
+  index: number;
+  provider: AgentProvider;
+  settings: AgentSettings;
+  group: ThreadGroup;
+  name: string;
+  /** Brief completo de `groupBrief` + extra del orquestador. */
+  brief: string;
+  task: string;
+  review: number;
+  withSelection?: boolean;
+  attachments?: LaunchSpec["attachments"];
 }
 
 export const SUMMARY_MAX = 1000;
@@ -272,6 +306,18 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     return null;
   };
 
+  /**
+   * Miembros del grupo de `origin`; un grupo que aún solo tiene orquestador (planificando) también cuenta, con el
+   * origen de su orquestador. Si no existe o es de otro origen → «Ese grupo no existe».
+   */
+  const ownOrLead = (groupId: string, origin?: LaunchOrigin): ChatThread[] => {
+    const members = typeof groupId === "string" ? groupThreads(groupId) : [];
+    if (members.length) return ownGroup(groupId, origin);
+    const lead = orchestra.leadOf(groupId);
+    if (!lead || (origin && lead.judge!.origin !== origin)) throw new Error(GROUP_NOT_FOUND);
+    return [];
+  };
+
   /** Un lanzamiento (o juez, o elección) a la vez: dos llamadas simultáneas no pasan los topes con la misma cuenta. */
   const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = queue.then(fn);
@@ -295,11 +341,61 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     poke: () => {
       for (const p of [...pokes]) p();
     },
+    // Una a una: el juez espera a la última variación (spec 065 · D5).
+    pending: (groupId) => orchestra.busy(groupId) || orchestra.pendingSequence(groupId),
+  });
+
+  /** Primer turno de un agente preparado (con su reloj si es MCP). */
+  const sendMember = async (m: PreparedMember): Promise<ChatThread> => {
+    const thread = await runner.sendGrouped(
+      {
+        provider: m.provider,
+        settings: m.settings,
+        prompt: m.task,
+        review: m.review,
+        ...(m.withSelection !== undefined ? { withSelection: m.withSelection } : {}),
+        ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+      },
+      m.group,
+      m.name,
+      m.brief,
+    );
+    // El reloj arranca con su turno, no al terminar de lanzar al grupo (y no si ya acabó o falló al empezar).
+    if (m.group.origin === "mcp" && thread.status === "running") armDeadline(thread.id, m.group.id);
+    return thread;
+  };
+
+  const orchestra = createOrchestra({
+    recoveryFile: deps.recoveryFile,
+    runner,
+    store,
+    now,
+    enqueue,
+    poke: () => {
+      for (const p of [...pokes]) p();
+    },
+    launch: (raw, origin, options, internal) => doLaunch(raw, origin, options, internal),
+    sendMember,
+    dropZones: async (docId, zoneIds, hashes) => {
+      const doc = await store.get(docId);
+      const ops = zoneIds.filter((id) => locate(doc, id)).map((id) => ({ op: "delete" as const, id }));
+      if (ops.length) await rpcCall("batch", { docId, ops, intent: "Quitar variaciones sin lanzar", agent: EDITOR_SIGNATURE,
+        [BATCH_GUARD]: (current: JavDocument) => {
+          if (zoneIds.some(id => recoveryHash(locate(current, id)?.node ?? null) !== hashes[id])) throw new Error("Las variaciones cambiaron; se conservan sin borrar");
+        },
+      });
+    },
+    sequenceEnded: (groupId) => flow.recheck(groupId),
+    checkRoom: (n) => {
+      const running = runner.runningGrouped();
+      if (running + n > MAX_RUNNING_GROUP_AGENTS) throw new Error(`Ya hay ${running} agentes trabajando en paralelo; detén alguno para lanzar más.`);
+    },
   });
 
   /** Límites de D9 · 3 con los hilos de ahora. */
   const checkLimits = (spec: LaunchSpec, origin: LaunchOrigin) => {
-    const n = spec.agents.length;
+    // Una a una solo trabaja uno a la vez.
+    const n = spec.variant?.sequential ? 1 : spec.agents.length;
     const running = runner.runningGrouped();
     if (running + n > MAX_RUNNING_GROUP_AGENTS) {
       const free = Math.max(0, MAX_RUNNING_GROUP_AGENTS - running);
@@ -319,8 +415,10 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     }
   };
 
-  async function doLaunch(raw: unknown, origin: LaunchOrigin, options: LaunchOptions): Promise<LaunchResult> {
+  async function doLaunch(raw: unknown, origin: LaunchOrigin, options: LaunchOptions, internal: InternalLaunch = {}): Promise<LaunchResult> {
     const spec = parseLaunchSpec(raw);
+    // Con orquestador (spec 065) primero planifica él: los agentes se lanzan luego con su plan.
+    if (!internal.groupId && orchestra.wants(spec)) return orchestra.start(spec, raw, origin, options);
     checkLimits(spec, origin);
     // Ajustes validados antes de tocar el documento: un modelo desconocido no deja contenedores huérfanos.
     const settings = spec.agents.map((a) => launchSettings(a.provider, a.settings, origin));
@@ -354,7 +452,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     try {
       const all = [...runner.threads.values()];
       const colors = pickColorSlots(all.filter((t) => t.group && t.status === "running").map((t) => t.group!.color), n);
-      const groupId = newGroupId(now(), all.map((t) => t.group?.id ?? "").filter(Boolean));
+      const groupId = internal.groupId ?? newGroupId(now(), [...all.map((t) => t.group?.id ?? t.judge?.groupId ?? ""), ...orchestra.groupIds()].filter(Boolean));
 
       // Adjuntos antes del lote: uno caducado no puede dejar N contenedores vacíos.
       for (const agent of spec.agents) await runner.checkAttachments(agent.provider, attachments);
@@ -386,6 +484,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
 
       const zones: Zone[] = zoneIds.map((zoneId, i) => ({ zoneId, name: containerName(names[i]!, labels[i]!) }));
       const deadline = origin === "mcp" ? new Date(now() + MCP_AGENT_MINUTES * 60_000).toISOString() : undefined;
+      const prepared: PreparedMember[] = [];
       for (let i = 0; i < n; i++) {
         const agent = spec.agents[i]!;
         const group: ThreadGroup = {
@@ -403,24 +502,25 @@ export function createLauncher(deps: LauncherDeps): Launcher {
           ...(origin === "mcp" ? { by: signer, deadline } : {}),
         };
         const peers = names.map((name, k) => ({ name, label: labels[k]! })).filter((_, k) => k !== i);
-        const brief = groupBrief({ mode: spec.mode, part: agent.part, zone: zones[i]!, peers, size: n, ...(vplan ? { variant: variantBriefOf(vplan, i) } : {}) });
-        const thread = await runner.sendGrouped(
-          {
-            provider: agent.provider,
-            settings: settings[i],
-            prompt: task,
-            review,
-            ...(spec.withSelection !== undefined ? { withSelection: spec.withSelection } : {}),
-            ...(attachments?.length ? { attachments } : {}),
-          },
+        const base = groupBrief({ mode: spec.mode, part: agent.part, zone: zones[i]!, peers, size: n, ...(vplan ? { variant: variantBriefOf(vplan, i) } : {}) });
+        const extra = internal.extras?.[i];
+        prepared.push({
+          index: i,
+          provider: agent.provider,
+          settings: settings[i]!,
           group,
-          names[i]!,
-          brief,
-        );
-        launched.push(thread);
-        // El reloj arranca con su turno, no al terminar de lanzar al grupo (y no si ya acabó o falló al empezar).
-        if (origin === "mcp" && thread.status === "running") armDeadline(thread.id, groupId);
+          name: names[i]!,
+          brief: extra ? `${base}\n${extra}` : base,
+          task,
+          review,
+          ...(spec.withSelection !== undefined ? { withSelection: spec.withSelection } : {}),
+          ...(attachments?.length ? { attachments } : {}),
+        });
       }
+      // Una a una (spec 065 · D5): el primero ahora; los demás, cada uno al terminar el anterior.
+      const sequential = !!spec.variant?.sequential && n > 1;
+      if (sequential) await orchestra.sequence(groupId, prepared.slice(1));
+      for (const member of sequential ? prepared.slice(0, 1) : prepared) launched.push(await sendMember(member));
       const result: LaunchResult = {
         groupId,
         origin,
@@ -445,6 +545,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     } catch (err) {
       runner.releaseNames(names);
       if (!zoneIds) throw err;
+      orchestra.cancel(internal.groupId ?? "");
       // Falló un agente tras reservar (raro: todo se valida antes). Los ya lanzados se detienen y se quitan: su
       // contenedor desaparece y una conversación de grupo sin zona ni compañeros no tiene sentido; así sus
       // nombres quedan libres para reintentar.
@@ -468,7 +569,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   }
 
   /** Alguien del grupo trabajando: miembros, su juez o un juez automático a punto de arrancar. */
-  const anyRunning = (groupId: string) => groupThreads(groupId).some((t) => t.status === "running") || flow.busy(groupId);
+  const anyRunning = (groupId: string) => groupThreads(groupId).some((t) => t.status === "running") || flow.busy(groupId) || orchestra.busy(groupId);
 
   const waitIdle = (groupId: string, ms: number) =>
     new Promise<void>((resolve) => {
@@ -495,6 +596,13 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   return {
     launch: (raw, origin, options = {}) => enqueue(() => doLaunch(raw, origin, options)),
 
+    async recover(groupId, action, origin) {
+      ownOrLead(groupId, origin);
+      await orchestra.recover(groupId, action);
+      const thread = orchestra.leadOf(groupId) ?? groupThreads(groupId)[0];
+      if (thread) runner.note(thread.id, action === "resume" ? "Orquestación reanudada desde el estado actual" : "Recuperación cancelada; se conserva el trabajo realizado", thread.judge ? "critic" : "designer");
+    },
+
     judge: (groupId, origin) => flow.judge(groupId, origin),
 
     pick(groupId, zoneId, action, origin, options = {}) {
@@ -503,21 +611,26 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     },
 
     async status(groupId, waitSeconds = 0, origin) {
-      ownGroup(groupId, origin);
+      ownOrLead(groupId, origin);
       const wait = Math.max(0, Math.min(MAX_WAIT_SECONDS, Number.isFinite(waitSeconds) ? waitSeconds : 0));
       await waitIdle(groupId, wait * 1000);
       // Releído tras la espera: alguno pudo borrarse mientras tanto.
       const threads = groupThreads(groupId);
       const agents = threads.map((t) => ({ threadId: t.id, name: t.agentName ?? "", status: runState(t), zoneId: t.group!.zoneId, summary: runSummary(t) }));
       const variants = flow.status(groupId);
-      const running = agents.filter((a) => a.status === "running").length + (variants?.judge?.status === "running" ? 1 : 0);
-      return { groupId, running, agents, ...(variants ? { variants } : {}) };
+      const running = agents.filter((a) => a.status === "running").length + (variants?.judge?.status === "running" ? 1 : 0) + (orchestra.leadRunning(groupId) ? 1 : 0);
+      const recovery = orchestra.recovery(groupId);
+      return { groupId, running, agents, ...(variants ? { variants } : {}), ...(recovery ? { recovery } : {}) };
     },
 
     stopGroup(groupId, options = {}) {
-      // «Detener todos» también detiene al Crítico de variantes.
+      // «Detener todos» también detiene al Crítico de variantes, al orquestador y lo que faltaba por lanzar. El origen
+      // se comprueba antes de tocar nada: un agente externo no detiene ni cancela el grupo de la persona.
+      const members = ownOrLead(groupId, options.origin);
       const judge = flow.judgeOf(groupId);
-      const threads = [...ownGroup(groupId, options.origin), ...(judge ? [judge] : [])];
+      const lead = orchestra.leadOf(groupId);
+      if (!options.threadIds) orchestra.cancel(groupId);
+      const threads = [...members, ...(judge ? [judge] : []), ...(lead ? [lead] : [])];
       const only = options.threadIds ? new Set(options.threadIds) : null;
       const stopped: string[] = [];
       for (const t of threads) {
@@ -535,6 +648,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       deadlines.clear();
       for (const done of [...waiters]) done();
       flow.dispose();
+      orchestra.dispose();
       runner.off("removed", onRemoved);
       runner.off("thread", onThread);
     },

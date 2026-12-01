@@ -992,7 +992,7 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
           // Mover: 7 px de pantalla.
           v = await view(p);
           await resetA();
-          let c = await centerOf(p, "p-a");
+          const c = await centerOf(p, "p-a");
           await drag(p, c, { x: c.x + 7, y: c.y });
           const moved = await waitNode("p-a", (n) => n.x !== 100 || n.y !== 100, `p-a movida (${tag})`);
           if (on) expect(N, isInt(moved.x) && isInt(moved.y) && moved.x === Math.round(100 + 7 / v.z), `${tag} mover: (${moved.x}, ${moved.y}) (esperado enteros, x=${Math.round(100 + 7 / v.z)})`);
@@ -1273,7 +1273,7 @@ export function statesSprint6Canvas(ctx: S6CanvasCtx): Record<string, S6CanvasSt
         await click(p, await centerOf(p, "r-a"));
         expect(N, fmt(await selection()) === fmt(["r-a"]), `seleccionar r-a: ${fmt(await selection())}`);
         // Mover (alejado de guías y columnas: un lote «Mover» con el valor final).
-        let c = await centerOf(p, "r-a");
+        const c = await centerOf(p, "r-a");
         await drag(p, c, { x: c.x + 50 * v.z, y: c.y + 120 * v.z }, { moveMod: META });
         let sent = await ops(p);
         expect(N, sent.length === 1 && sent[0]!.intent === "Mover", `mover: ${fmt(sent.map((m) => m.intent))}`);

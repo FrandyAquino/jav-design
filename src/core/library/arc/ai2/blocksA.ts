@@ -68,7 +68,7 @@ const answer = (id: string, labelText: string, lines: [string, string], streamin
     line(`${id}-head`, 8, [chip(`${id}-label`, labelText, "outline", "eye-off"), spacer(`${id}-spacer`), small(`${id}-tokens`, streaming ? "Escribiendo…" : "Terminado")], { width: "fill" }),
     para(`${id}-p1`, lines[0]),
     para(`${id}-p2`, lines[1], streaming ? { color: "$arc.text-muted" } : {}),
-  ], { width: "fill", height: "fill", padding: "$arc.space.4", radius: 18, fill: "$arc.surface-muted" });
+  ], { width: "fill", height: "fill", padding: "$arc.space.4", radius: "$arc.radius.control", fill: "$arc.surface-muted" });
 
 const modelArena = block("arc-block-model-arena", "Arc/Block/ModelArena", 680, [
   line("arc-block-model-arena-prompt", 0, [line("arc-block-model-arena-bubble", 0, [t("arc-block-model-arena-prompt-text", "Explica qué es un índice de base de datos a alguien de marketing.")], { padding: [10, 16], radius: 20, fill: "$arc.surface-muted" })], { width: "fill", justify: "end" }),
@@ -98,7 +98,7 @@ const documentExtract = block("arc-block-document-extract", "Arc/Block/DocumentE
     col("arc-block-document-extract-fields", 6, FIELDS.map(([name, type, value, on], i) =>
       line(`arc-block-document-extract-f${i}`, 8, [
         small(`arc-block-document-extract-f${i}-name`, name, { color: "$arc.text-secondary", width: 90 }),
-        mono(`arc-block-document-extract-f${i}-type`, type, { fontSize: 11, color: "$arc.text-muted", width: 56 }),
+        mono(`arc-block-document-extract-f${i}-type`, type, { color: "$arc.text-muted", width: 56 }),
         value ? t(`arc-block-document-extract-f${i}-value`, value, { width: "fill", ...(on ? { fontWeight: "$arc.text.weight.medium" } : {}) }) : bar(`arc-block-document-extract-f${i}-skeleton`, 110, 10, "$arc.surface-muted", 4),
       ], { name, width: "fill", height: 40, padding: [0, 12], radius: 12, ...(on ? { fill: "$arc.accent-tint", stroke: { color: "$arc.accent-tint-border", width: 1 } } : { stroke: { color: "$arc.border-subtle", width: 1 } }) }),
     ), { width: "fill" }),

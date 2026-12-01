@@ -75,8 +75,8 @@ export function expandPatches(nodes: readonly ExpandNode[], cap = EXPAND_CAP): E
     const m = nodes[i];
     if (ax[i] && hasX(m.scroll)) fx[i] = Math.max(fx[i], m.scrollWidth);
     if (ay[i] && hasY(m.scroll)) fy[i] = Math.max(fy[i], m.scrollHeight);
-    if (fx[i] > cap) (fx[i] = cap), (capped = true);
-    if (fy[i] > cap) (fy[i] = cap), (capped = true);
+    if (fx[i] > cap) { fx[i] = cap; capped = true; }
+    if (fy[i] > cap) { fy[i] = cap; capped = true; }
     const p = m.parent;
     if (p === null || !m.absolute) continue;
     // Ya está terminado (más profundo): su extremo es el suelo mínimo del padre.

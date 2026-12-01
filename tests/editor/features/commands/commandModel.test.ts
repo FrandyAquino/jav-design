@@ -29,6 +29,7 @@ function ctx(over: Partial<CommandContext> = {}): CommandContext {
     selection: [],
     parentOf: () => null,
     panels: true,
+    rightPanel: true,
     showGrid: true,
     snap: true,
     follow: false,

@@ -119,7 +119,7 @@ export function decodeUtf8(b: Uint8Array, start = 0, end = b.length): string {
       i++;
     } else {
       let need = 0, cp = 0, lo = 0x80, hi = 0xbf;
-      if (c >= 0xc2 && c <= 0xdf) (need = 1), (cp = c & 0x1f);
+      if (c >= 0xc2 && c <= 0xdf) { need = 1; cp = c & 0x1f; }
       else if (c >= 0xe0 && c <= 0xef) {
         need = 2;
         cp = c & 0x0f;

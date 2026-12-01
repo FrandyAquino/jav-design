@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, resolve, sep } from "node:path";
+import { delimiter, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -114,7 +114,17 @@ const DOCS = join(tmp, "documents");
 mkdirSync(DOCS);
 // Sin JAV_DEV ni sandbox: el servidor aislado sirve dist/ y el MCP exporta a rutas absolutas.
 const { JAV_DEV: _dev, JAV_EXPORT_SANDBOX: _sb, JAV_ALLOWED_TOOLS: _tools, JAV_ALLOW_REMOTE: _remote, ...baseEnv } = process.env;
-const ENV = { ...baseEnv, JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS, JAV_PRIVATE_DIR: join(tmp, "private") } as Record<string, string>;
+// Una expectativa obsoleta puede aceptar un lanzamiento: los binarios del harness nunca usan cuentas reales.
+const blockedAgents = join(tmp, "blocked-agents");
+mkdirSync(blockedAgents);
+const blockedScript = 'process.stderr.write("Este smoke no permite ejecutar modelos reales\\n"); process.exit(71);\n';
+writeFileSync(join(blockedAgents, "blocked-agent.cjs"), blockedScript);
+for (const name of ["claude", "codex"]) {
+  writeFileSync(join(blockedAgents, name), "#!/usr/bin/env node\n" + blockedScript, { mode: 0o755 });
+  writeFileSync(join(blockedAgents, `${name}.cmd`), '@"%dp0%\\node.exe" "%dp0%\\blocked-agent.cjs" %*\r\n');
+}
+const providerPath = `${blockedAgents}${delimiter}${baseEnv.Path ?? baseEnv.PATH ?? ""}`;
+const ENV = { ...baseEnv, PATH: providerPath, ...(process.platform === "win32" ? { Path: providerPath } : {}), JAV_PORT: String(PORT), JAV_DOCS_DIR: DOCS, JAV_PRIVATE_DIR: join(tmp, "private") } as Record<string, string>;
 children.push(spawn(join(ROOT, "node_modules/.bin/tsx"), ["src/server/main.ts"], { cwd: ROOT, env: ENV, stdio: "ignore", detached: true }));
 await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok, 15_000, "el servidor aislado");
 
@@ -302,7 +312,10 @@ const found = JSON.parse((await tool("jav_search_nodes", { query: "login" })).te
 console.log("búsqueda 'login':", found.results.map((r: { id: string; name: string }) => `${r.name} (${r.id})`).join(", "));
 
 const loginText = await screenshot(batch.bindings.screen, "login.png");
-check(loginText === `${batch.bindings.screen}: 390×844px`, "captura sin context: mismo texto y tamaño que antes", loginText);
+// La primera línea conserva el formato de siempre; debajo van las capas medidas.
+const firstLine = (text: string) => text.split("\n", 1)[0] ?? "";
+check(firstLine(loginText) === `${batch.bindings.screen}: 390×844px`, "captura sin context: mismo texto y tamaño que antes", loginText);
+check(/\nCapas medidas/.test(loginText), "captura: lista las capas medidas", loginText);
 await screenshot("jav-dashboard", "dashboard.png");
 console.log((await tool("jav_export_html", { id: batch.bindings.screen, path: join(OUT, "login.html"), overwrite: true })).text);
 
@@ -398,7 +411,7 @@ check(flat.find((n) => n.id === sec.bindings["t2.Cita"])?.color === "$jav.violet
 await sleep(2900); // deja pasar el resaltado de agente (.jav-flash)
 const secText = await screenshot(sec.bindings.sec, "testimonios.png");
 const ctxText = await screenshot(sec.bindings.t2, "testimonio-contexto.png", { context: 120 });
-const m = /^(\S+): (\d+)×(\d+)px con 120 px de contexto; el nodo ocupa x (\d+), y (\d+), (\d+)×(\d+) px dentro de la imagen$/.exec(ctxText);
+const m = /^(\S+): (\d+)×(\d+)px con 120 px de contexto; el nodo ocupa x (\d+), y (\d+), (\d+)×(\d+) px dentro de la imagen$/.exec(firstLine(ctxText));
 check(m, "captura con context 120: texto con la posición del nodo", ctxText);
 if (m) {
   const [W, H, x, y, w, h] = m.slice(2).map(Number) as [number, number, number, number, number, number];
@@ -461,7 +474,7 @@ const box = await evaluate<{ x: number; y: number; width: number; height: number
 );
 const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...box, scale: 1 } });
 writeFileSync(join(OUT, "testimonios-react.png"), Buffer.from(String(shot.result?.data), "base64"));
-const canvasSize = /: (\d+)×(\d+)px$/.exec(secText);
+const canvasSize = /: (\d+)×(\d+)px$/.exec(firstLine(secText));
 console.log("captura:", join(OUT, "testimonios-react.png"), `· ${Math.round(box.width)}×${Math.round(box.height)}px (canvas: ${canvasSize?.[1]}×${canvasSize?.[2]}px)`);
 check(canvasSize && Math.abs(Number(canvasSize[1]) - box.width) <= 2 && Math.abs(Number(canvasSize[2]) - box.height) <= 4, "el React compilado mide lo mismo que la captura del canvas (±2/±4 px)", { box, secText });
 console.log((await tool("jav_export_html", { id: sec.bindings.sec, path: join(OUT, "testimonios.html"), overwrite: true })).text);
@@ -832,7 +845,7 @@ const NO_PROVIDER = /No hay ningún agente instalado/;
 const anyFrame = JSON.parse((await tool("jav_get_state")).text).topLevel?.find((n: { type?: string }) => n.type === "frame")?.id as string | undefined;
 const beforeVariants = JSON.stringify(await rootsOf());
 const variantRejects: [string, Record<string, unknown>, RegExp][] = [
-  ["1 agente", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{}] }, /al menos 2 variantes/],
+  ["sin agentes", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [] }, /agents|agentes/],
   ["sin sourceId", { mode: "variants", agents: [{}, {}] }, /Selecciona un frame para pedir variantes/],
   ["con target", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{}, {}], target: { kind: "screens" } }, /junto al original/],
   ["style con axis layout", { mode: "variants", sourceId: anyFrame ?? "h1", agents: [{ style: "editorial" }, {}] }, /./],

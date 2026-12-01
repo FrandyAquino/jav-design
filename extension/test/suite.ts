@@ -53,7 +53,7 @@ function step(text: string) {
   steps.push(text);
   console.log(`[jav-ide-test] ✓ ${text}`);
   // Evidencia parcial: si el host se cierra a mitad, se sabe hasta dónde llegó.
-  saveEvidence({ ...evidence, result: "en curso" });
+  void saveEvidence({ ...evidence, result: "en curso" });
 }
 
 /** Escrituras de `results.json` en cola: nunca dos a la vez sobre el mismo archivo. */
@@ -369,7 +369,7 @@ async function diagnose(port: number, id: string, error: string, deep: boolean):
       out.dom = `sin CDP: ${err instanceof Error ? err.message : String(err)}`;
     }
   }
-  saveEvidence({ ...evidence, result: "en curso" });
+  void saveEvidence({ ...evidence, result: "en curso" });
   return out;
 }
 

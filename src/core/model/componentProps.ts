@@ -235,8 +235,11 @@ export function swapCandidates(doc: JavDocument, ownerId: string, propId: string
   const owner = locate(doc, ownerId)?.node;
   const def = defsOfOwner(owner ?? null).find((d) => d.id === propId);
   const valid = new Map<string, JavNode>();
+  // La consulta no muta el documento: todos sus candidatos pueden compartir el mismo grafo de ciclos.
+  // El índice muere al volver; applyOps puede modificar ese mismo objeto antes de la siguiente consulta.
+  const cycle = createSwapCycleCheck(doc);
   for (const c of components(doc)) {
-    if (!valid.has(c.id) && !swapCycle(doc, ownerId, c.id)) valid.set(c.id, c);
+    if (!valid.has(c.id) && !cycle(ownerId, c.id)) valid.set(c.id, c);
   }
   const preferred: JavNode[] = [];
   if (def?.type === "swap" && Array.isArray(def.preferred)) {

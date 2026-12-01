@@ -1,6 +1,7 @@
 ---
 name: jav-accessibility
-description: Auditar accesibilidad real de flujos del editor Jav Design con teclado, foco, semántica, contraste y reduced motion; reporta límites de la evidencia.
+description: Referencia de accesibilidad real de flujos del editor Jav Design (teclado, foco, semántica, contraste, reduced motion) con límites de la evidencia. Úsalo cuando revises o rompas un flujo del chrome y necesites la lista completa de comprobaciones; el resumen vive en jav-critique-app.
+user-invocable: false
 ---
 
 # jav-accessibility

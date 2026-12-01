@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: typecheck · test · eval · bundle · lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Electron solo hace falta para empaquetar escritorio, no para estas comprobaciones.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      # Las pruebas con Chrome real se saltan cuando `findChrome` no encuentra el navegador. El runner trae Chrome
+      # en el PATH; se oculta para que `npm test` siga siendo solo unitario (sin navegador ni red).
+      - name: Ocultar Chrome del runner
+        run: |
+          for name in google-chrome google-chrome-stable chromium chromium-browser; do
+            for path in $(which -a "$name" 2>/dev/null); do sudo rm -f "$path"; done
+          done
+          ! command -v google-chrome && ! command -v chromium
+
+      - run: npm run typecheck
+      # Las pruebas de punta a punta del CLI arrancan el servidor aislado con el editor compilado (dist/).
+      - run: npm run build
+      - run: npm test
+      - run: npm run eval:design
+      - run: npx tsx scripts/check-bundle.ts
+      - run: npm run lint

@@ -24,7 +24,7 @@ const morphLoader = line("arc-morph-loader", 8, [
   loaderCell("arc-morph-loader-shape", "Cambiando", box("arc-morph-loader-squircle", 0, 0, 28, 28, { radius: 9, rotation: 45, fill: "$arc.foreground" })),
   loaderCell("arc-morph-loader-done", "Hecho", disc("arc-morph-loader-check", 36, "$arc.success", "check", "#FFFFFF")),
   loaderCell("arc-morph-loader-fail", "Error", disc("arc-morph-loader-x", 36, "$arc.danger", "x", "#FFFFFF")),
-], { name: "Arc/MorphLoader", reusable: true, padding: [20, 16], ...CARD });
+], { name: "Arc/MorphLoader", reusable: true, padding: ["$arc.space.5", 16], ...CARD });
 
 // Skeleton Morph: arriba ya es contenido real; abajo los bloques siguen siendo esqueleto creciendo hacia él.
 const skel = (id: string, w: number | "fill", h: number, extra: Partial<JavNode> = {}): JavNode => box(id, 0, 0, 0, h, { width: w, radius: 6, fill: "$arc.surface-muted", ...extra });

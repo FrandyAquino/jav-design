@@ -18,7 +18,7 @@ const upgradePrompt = col("arc-upgrade-prompt", 16, [
   line("arc-upgrade-prompt-price", 10, [line("arc-upgrade-prompt-amount", 2, [display("arc-upgrade-prompt-eur", "16 €", 32), small("arc-upgrade-prompt-per", "/mes")], { width: "fill", align: "end" }), line("arc-upgrade-prompt-toggle", 0, ["Mensual", "Anual −20 %"].map((x, i) => line(`arc-upgrade-prompt-tg-${i}`, 0, [small(`arc-upgrade-prompt-tg-${i}-t`, x, { color: i ? "$arc.foreground" : "$arc.text-muted", fontWeight: "$arc.text.weight.medium" })], { height: 28, padding: [0, 10], radius: 999, ...(i ? { fill: "$arc.surface", shadow: SHADOW_RAISED } : {}) })), { padding: 3, radius: 999, fill: "$arc.surface-muted" })], { width: "fill" }),
   col("arc-upgrade-prompt-unlocks", 8, ([["C", "#D97757", "Claude Opus 5 y GPT-6 sin cola"], ["∞", "$arc.foreground", "Créditos ilimitados en borradores"], ["G", "#0562EF", "Imágenes en 4K con Gemini"]] as const).map(([l, c, x], i) => line(`arc-upgrade-prompt-u${i}`, 10, [monogram(`arc-upgrade-prompt-u${i}-m`, l, c, 22, "#FFFFFF", 6), t(`arc-upgrade-prompt-u${i}-t`, x, { width: "fill" })], { width: "fill" })), { width: "fill" }),
   line("arc-upgrade-prompt-actions", 8, [button("arc-upgrade-prompt-later", "arc-button-ghost", "Quizá luego"), spacer("arc-upgrade-prompt-s"), button("arc-upgrade-prompt-go", "arc-button", "Pasar a Pro")], { width: "fill" }),
-], { name: "Arc/UpgradePrompt", reusable: true, width: 380, padding: 20, ...CARD, shadow: SHADOW_FLOATING });
+], { name: "Arc/UpgradePrompt", reusable: true, width: 380, padding: "$arc.space.5", ...CARD, shadow: SHADOW_FLOATING });
 
 // Referral Card: enlace para copiar, invitaciones como chips, el embudo de estados y el hito de recompensa.
 const STEPS: [string, string, string][] = [["Invitados", "6", "$arc.text-secondary"], ["Registrados", "3", "$arc.foreground"], ["Ganados", "2", "$arc.success"]];
@@ -31,7 +31,7 @@ const referralCard = col("arc-referral-card", 14, [
     line("arc-referral-card-ms-h", 6, [small("arc-referral-card-earned", "40 € ganados", { color: "$arc.foreground", fontWeight: "$arc.text.weight.medium", width: "fill" }), small("arc-referral-card-next", "Un mes gratis al llegar a 3")], { width: "fill" }),
     line("arc-referral-card-ms-track", 0, [box("arc-referral-card-ms-fill", 0, 0, 220, 6, { radius: 999, fill: "$arc.success" })], { width: "fill", height: 6, radius: 999, fill: "$arc.control-track" }),
   ], { width: "fill" }),
-], { name: "Arc/ReferralCard", reusable: true, width: 380, padding: 20, ...CARD });
+], { name: "Arc/ReferralCard", reusable: true, width: 380, padding: "$arc.space.5", ...CARD });
 
 // Trial Banner: anillo con los días que quedan, en tono de aviso (últimos días), y la mejora a un clic.
 const trialBanner = line("arc-trial-banner", 12, [
@@ -40,7 +40,7 @@ const trialBanner = line("arc-trial-banner", 12, [
   button("arc-trial-banner-later", "arc-button-ghost", "Recordar mañana"),
   button("arc-trial-banner-go", "arc-button-sm", "Mejorar plan"),
   icon("arc-trial-banner-x", "x", 16),
-], { name: "Arc/TrialBanner", reusable: true, width: 720, padding: [12, 16, 12, 12], radius: 18, fill: "$arc.warning-subtle", stroke: { color: "$arc.warning-border", width: 1 } });
+], { name: "Arc/TrialBanner", reusable: true, width: 720, padding: [12, 16, 12, 12], radius: "$arc.radius.control", fill: "$arc.warning-subtle", stroke: { color: "$arc.warning-border", width: 1 } });
 
 // Team Switcher: disparador y menú abierto con búsqueda, rol, atajos y crear/unirse; resaltado en la segunda fila.
 const TEAMS: [string, string, string, string][] = [["L", "#7747FF", "Lumen", "Propietaria · Pro"], ["K", "#0DB879", "Kiro Studio", "Editora · Equipo"], ["M", "#F48120", "Marea", "Lectora · Gratis"]];
@@ -50,7 +50,7 @@ const teamSwitcher = col("arc-team-switcher", 8, [
     line("arc-team-switcher-search", 8, [icon("arc-team-switcher-search-i", "search", 15), small("arc-team-switcher-search-t", "Buscar espacio…", { width: "fill" })], { width: "fill", height: 38, padding: [0, 10], stroke: { color: "$arc.border-subtle", width: 1, sides: ["bottom"] } }),
     ...TEAMS.map(([l, c, name, role], i) => line(`arc-team-switcher-t${i}`, 10, [monogram(`arc-team-switcher-t${i}-m`, l, c, 26, "#FFFFFF", 7), col(`arc-team-switcher-t${i}-copy`, 0, [t(`arc-team-switcher-t${i}-n`, name), small(`arc-team-switcher-t${i}-r`, role)], { width: "fill" }), ...(i === 0 ? [icon(`arc-team-switcher-t${i}-ok`, "check", 15, "$arc.foreground")] : []), mono(`arc-team-switcher-t${i}-k`, `⌘${i + 1}`, { color: "$arc.text-muted" })], { width: "fill", height: 48, padding: [0, 10], radius: 12, ...(i === 1 ? { fill: "$arc.surface-muted" } : {}) })),
     line("arc-team-switcher-new", 10, [disc("arc-team-switcher-new-i", 26, "$arc.surface-muted", "plus", "$arc.foreground", { radius: 7 }), t("arc-team-switcher-new-t", "Crear o unirse a un espacio", { color: "$arc.text-secondary" })], { width: "fill", height: 44, padding: [0, 10], stroke: { color: "$arc.border-subtle", width: 1, sides: ["top"] } }),
-  ], { width: 280, padding: 6, radius: 18, fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_FLOATING }),
+  ], { width: 280, padding: 6, radius: "$arc.radius.control", fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_FLOATING }),
 ], { name: "Arc/TeamSwitcher", reusable: true });
 
 // Live Visitors: contador en vivo, mapa de puntos con llegadas (pings), páginas con barras y eventos recientes.
@@ -70,7 +70,7 @@ const liveVisitors = col("arc-live-visitors", 14, [
 
 // Social Proof Toast: pila de avisos en abanico (pausada al pasar el ratón), el de delante con su cierre.
 const proofToast = (id: string, l: string, c: string, who: string, what: string, when: string): JavNode =>
-  line(id, 10, [monogram(`${id}-m`, l, c, 34), col(`${id}-copy`, 0, [small(`${id}-who`, who, { color: "$arc.foreground", fontWeight: "$arc.text.weight.medium" }), small(`${id}-what`, what)], { width: "fill" }), col(`${id}-meta`, 4, [icon(`${id}-x`, "x", 13), small(`${id}-when`, when, { fontSize: 11 })], { align: "end" })], { width: 320, padding: [10, 12], radius: 16, fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED });
+  line(id, 10, [monogram(`${id}-m`, l, c, 34), col(`${id}-copy`, 0, [small(`${id}-who`, who, { color: "$arc.foreground", fontWeight: "$arc.text.weight.medium" }), small(`${id}-what`, what)], { width: "fill" }), col(`${id}-meta`, 4, [icon(`${id}-x`, "x", 13), small(`${id}-when`, when)], { align: "end" })], { width: 320, padding: [10, 12], radius: 16, fill: "$arc.surface-raised", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED });
 const socialProofToast = stage("arc-social-proof-toast", "Arc/SocialProofToast", 380, 250, [
   at(proofToast("arc-social-proof-toast-3", "N", "#0B0B0B", "Nubo · empresa", "Compró 25 puestos", "hace 6 min"), 30, 20),
   at(proofToast("arc-social-proof-toast-2", "P", "#0DB879", "Pablo, Sevilla", "Empezó la prueba gratis", "hace 2 min"), 30, 92),

@@ -124,7 +124,7 @@ const agentHandoff = line(
         line("arc-handoff-card-head", 6, [icon("arc-handoff-card-icon", "arrow-right-left", 14, "$arc.warning"), medium("arc-handoff-card-title", "Te pasamos con una persona", { width: "fill" }), small("arc-handoff-card-wait", "~2 min")], { width: "fill" }),
         t("arc-handoff-card-summary", "Resumen para el equipo: cobro duplicado en octubre; ya verificó la tarjeta y pide el reembolso.", { color: "$arc.text-secondary", width: "fill" }),
       ], { width: "fill", padding: "$arc.space.4", radius: 16, fill: "$arc.warning-subtle", stroke: { color: "$arc.warning-border", width: 1 } }),
-      line("arc-handoff-agent", 10, [face("arc-handoff-agent-face", "RS", 28), line("arc-handoff-agent-bubble", 0, [t("arc-handoff-agent-text", "Hola, soy Rosa. Ya veo el cobro duplicado, lo devuelvo ahora.", { width: "fill" })], { width: "fill", padding: [10, 14], radius: 18, fill: "$arc.surface-muted" })], { width: "fill", align: "start" }),
+      line("arc-handoff-agent", 10, [face("arc-handoff-agent-face", "RS", 28), line("arc-handoff-agent-bubble", 0, [t("arc-handoff-agent-text", "Hola, soy Rosa. Ya veo el cobro duplicado, lo devuelvo ahora.", { width: "fill" })], { width: "fill", padding: [10, 14], radius: "$arc.radius.control", fill: "$arc.surface-muted" })], { width: "fill", align: "start" }),
     ], { width: "fill" }),
   ],
   { name: "Arc/AgentHandoff", reusable: true, width: 520, align: "start", padding: "$arc.space.5", ...card() },

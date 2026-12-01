@@ -51,7 +51,7 @@ export const anthropicAdapter: ProtocolAdapter = {
   parser() {
     const blocks: (Block | undefined)[] = [];
     const json = new Map<number, string>();
-    let usage = { input: null as number | null, cached: null as number | null, output: null as number | null };
+    const usage = { input: null as number | null, cached: null as number | null, output: null as number | null };
     let stop: string | null = null;
     let started = false;
     let stopped = false;

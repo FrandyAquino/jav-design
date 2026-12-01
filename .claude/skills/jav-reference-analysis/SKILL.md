@@ -1,6 +1,7 @@
 ---
 name: jav-reference-analysis
-description: Medir referencias visuales y observar interacciones de aplicaciones de escritorio para Jav Design, distinguiendo evidencia real de inferencias.
+description: Referencia para medir referencias visuales y observar interacciones de aplicaciones de escritorio para Jav Design, distinguiendo evidencia real de inferencias. Úsalo cuando el encargo pida estudiar otra app como referencia (solo observación).
+user-invocable: false
 ---
 
 # jav-reference-analysis

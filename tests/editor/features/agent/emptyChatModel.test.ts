@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
-import { emptyContext, emptySuggestions, groupDescription, groupModeLine } from "../../../../src/editor/features/agent/emptyChatModel.ts";
+import { emptyContext, emptySuggestions, groupDescription, groupModeLine, selectionChipContext } from "../../../../src/editor/features/agent/emptyChatModel.ts";
+import { findResolved } from "../../../../src/core/render/resolve.ts";
+import { cloneDocumentData } from "../../../../src/core/model/clone.ts";
 
 const frame = (id: string, name?: string): JavNode => ({ id, type: "frame", name });
 const rect = (id: string, name?: string): JavNode => ({ id, type: "rect", name });
@@ -33,6 +35,70 @@ test("contexto: 1 capa con tipo en español, varias con recuento", () => {
   assert.equal(ctxOf(doc, ["b"]).typeLabel, "Rectángulo");
   const many = ctxOf(doc, ["a", "b", "c"]);
   assert.deepEqual([many.kind, many.name, many.second, many.count], ["many", "Login", "Fondo", 3]);
+});
+
+test("resumir quince instancias solo expande las dos etiquetas visibles", () => {
+  let expansions = 0;
+  const component: JavNode = { id: "component", type: "frame", name: "Tarjeta", reusable: true, children: [], get fill() { expansions++; return "#ffffff"; } };
+  const instances: JavNode[] = Array.from({ length: 15 }, (_, i) => ({ id: `i${i}`, type: "instance", ref: "component" }));
+  const doc = docOf([component, ...instances]);
+  const selection = instances.map(node => node.id);
+  const ctx = ctxOf(doc, selection);
+  assert.deepEqual([ctx.kind, ctx.count, ctx.name, ctx.second], ["many", 15, "Tarjeta", "Tarjeta"]);
+  assert.equal(expansions, 2, "contar la selección no necesita expandir sus quince árboles");
+  assert.deepEqual(ctxOf(doc, selection), ctx);
+  assert.equal(expansions, 2, "otra lectura del snapshot reutiliza las etiquetas resueltas");
+});
+
+test("el contexto sin enviar cuenta instancias sin expandirlas", () => {
+  let expansions = 0;
+  const component: JavNode = { id: "component", type: "frame", reusable: true, children: [], get fill() { expansions++; return "#ffffff"; } };
+  const doc = docOf([component, ...Array.from({ length: 15 }, (_, i): JavNode => ({ id: `i${i}`, type: "instance", ref: "component" }))]);
+  const ctx = ctxOf(doc, Array.from({ length: 15 }, (_, i) => `i${i}`), false);
+  assert.deepEqual([ctx.kind, ctx.count], ["unsent", 15]);
+  assert.equal(expansions, 0);
+});
+
+test("el chip conserva total y fallback, resolviendo solo dos nombres canónicos", () => {
+  let expansions = 0;
+  const component: JavNode = { id: "component", type: "frame", name: "Tarjeta", reusable: true, children: [], get fill() { expansions++; return "#ffffff"; } };
+  const instances: JavNode[] = Array.from({ length: 15 }, (_, i) => ({ id: `i${i}`, type: "instance", ref: "component", ...(i === 1 ? { name: "Nombre propio" } : {}) }));
+  const doc = docOf([component, ...instances]);
+  const ids = instances.map(node => node.id);
+  assert.deepEqual(selectionChipContext(doc, ids), { names: ["Tarjeta", "Nombre propio"], count: 15 });
+  assert.equal(expansions, 2);
+  assert.deepEqual(selectionChipContext(doc, ids), { names: ["Tarjeta", "Nombre propio"], count: 15 });
+  assert.equal(expansions, 2);
+  assert.deepEqual(selectionChipContext(doc, ["missing", "i1", "i0", "i0"]), { names: ["missing", "Nombre propio"], count: 4 });
+  assert.deepEqual(selectionChipContext(null, ids), { names: [], count: 0 });
+  assert.deepEqual(selectionChipContext(doc, []), { names: [], count: 0 });
+});
+
+test("el resumen conserva instancias, internos, IDs ausentes, duplicados y nuevos snapshots", () => {
+  const doc = docOf([
+    { id: "component", type: "frame", name: "Tarjeta", reusable: true, children: [{ id: "label", type: "text", name: "Texto heredado", text: "Hola" }] },
+    { id: "i0", type: "instance", ref: "component" },
+    { id: "i1", type: "instance", ref: "component", name: "Nombre propio", overrides: { label: { name: "Texto propio" } } },
+    { id: "broken", type: "instance", ref: "missing-component" },
+  ]);
+  const single = ctxOf(doc, ["i0"]);
+  assert.deepEqual([single.name, single.typeLabel, single.frame], ["Tarjeta", "Frame", true]);
+  const broken = ctxOf(doc, ["broken"]);
+  assert.deepEqual([broken.name, broken.typeLabel, broken.frame], ["Instancia", "Instancia", false]);
+  const inner = ctxOf(doc, ["i1/label"]);
+  assert.deepEqual([inner.name, inner.typeLabel, inner.frame], ["Texto propio", "Texto", false]);
+  for (const ids of [["missing", "i1", "i0/label", "i0/absent", "i0"], ["i0", "i0", "i1"], ["missing", "i0/absent"]]) {
+    const live = ids.map(id => findResolved(doc, id)).filter(node => node !== null);
+    const ctx = ctxOf(doc, ids);
+    assert.equal(ctx.count, live.length || doc.pages[0]!.children.length);
+    if (live.length > 1) assert.deepEqual([ctx.name, ctx.second], live.slice(0, 2).map(node => node.name));
+    assert.deepEqual(selectionChipContext(doc, ids), { count: ids.length, names: ids.slice(0, 2).map(id => findResolved(doc, id)?.name ?? id) });
+  }
+  const changed = cloneDocumentData(doc);
+  changed.pages[0]!.children[0]!.name = "Tarjeta nueva";
+  assert.equal(ctxOf(changed, ["i0"]).name, "Tarjeta nueva");
+  assert.equal(selectionChipContext(changed, ["i0"]).names[0], "Tarjeta nueva");
+  assert.equal(ctxOf(doc, ["i0"]).name, "Tarjeta");
 });
 
 test("Diseñador · 1 frame: 4 ideas con el nombre en cada prompt", () => {

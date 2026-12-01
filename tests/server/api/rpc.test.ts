@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { pptxDocumentJson } from "../../../src/core/export/pptxScene.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +9,7 @@ import { blankDocument } from "../../../src/core/library/starter.ts";
 import { ROTATION_MESSAGE } from "../../../src/core/model/schema.ts";
 import { AttachmentStore, type AttachmentSource } from "../../../src/server/storage/attachments.ts";
 import { createRpc, EXPAND_IGNORED, type EditorBridge } from "../../../src/server/api/rpc.ts";
+import { AGENT_CAPTURE_LIMITS } from "../../../src/core/agents/toolLimits.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 
 const be32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
@@ -62,6 +65,32 @@ afterEach(async () => {
 });
 
 const frame = (id: string, extra: Record<string, unknown> = {}) => ({ type: "frame", id, name: id, width: 100, height: 80, ...extra });
+const captureIdentity = async () => ({ documentHash: createHash("sha256").update(pptxDocumentJson(await store.get())).digest("hex"), revision: store.headRevision(store.active) });
+
+test("health identifica el build y los procesos sin confundir servidor con editor listo", async () => {
+  const keys = ["JAV_BUILD_ID", "JAV_DESKTOP_PID"] as const;
+  const previous = keys.map(key => process.env[key]);
+  try {
+    process.env.JAV_BUILD_ID = "build-de-prueba";
+    process.env.JAV_DESKTOP_PID = "12345";
+    bridge.connected = () => false;
+    const health = await rpc.health({});
+    assert.equal(at(health, "buildId"), "build-de-prueba");
+    assert.equal(at(health, "pid"), process.pid);
+    assert.equal(at(health, "desktopPid"), 12345);
+    assert.equal(at(health, "editorConnected"), false);
+    for (const invalid of ["0", "-1", "1.5", "NaN", "123abc", "9007199254740992"]) {
+      process.env.JAV_DESKTOP_PID = invalid;
+      assert.equal(at(await rpc.health({}), "desktopPid"), null);
+    }
+    delete process.env.JAV_BUILD_ID;
+    delete process.env.JAV_DESKTOP_PID;
+    assert.equal(at(await rpc.health({}), "buildId"), null);
+    assert.equal(at(await rpc.health({}), "desktopPid"), null);
+  } finally {
+    keys.forEach((key, index) => { if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index]; });
+  }
+});
 
 /** «Componentes» (activa, primera) con un componente y «Pantallas» con una instancia. */
 async function twoPages() {
@@ -177,10 +206,10 @@ test("screenshot sin id pasa page al bridge; con id usa la página del nodo", as
   const doc = await store.get();
   const shot = await rpc.screenshot({ page: "Pantallas", scale: 2 });
   assert.deepEqual(at(shot, "page"), { id: doc.pages[1].id, name: "Pantallas" });
-  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { docId: store.active, page: doc.pages[1].id, scale: 2, context: 0 } });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { ...await captureIdentity(), docId: store.active, page: doc.pages[1].id, scale: 2, context: 0, maxSide: AGENT_CAPTURE_LIMITS.maxSide } });
   const byId = await rpc.screenshot({ id: "btn-1", context: 40 });
   assert.deepEqual(at(byId, "page"), { id: doc.pages[1].id, name: "Pantallas" });
-  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { docId: store.active, id: "btn-1", page: doc.pages[1].id, scale: 1, context: 40 } });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { ...await captureIdentity(), docId: store.active, id: "btn-1", page: doc.pages[1].id, scale: 1, context: 40, maxSide: AGENT_CAPTURE_LIMITS.maxSide, layout: true } });
 });
 
 test("screenshot: si se cambia de documento durante la captura, falla en vez de etiquetar la de otro", async () => {
@@ -201,12 +230,12 @@ test("screenshot: expand solo pasa como true con id y context 0; si no, se ignor
   const doc = await store.get();
   const pageId = doc.pages[1].id;
   const shot = await rpc.screenshot({ id: "btn-1", expand: true });
-  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { docId: store.active, id: "btn-1", page: pageId, scale: 1, context: 0, expand: true } });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { ...await captureIdentity(), docId: store.active, id: "btn-1", page: pageId, scale: 1, context: 0, expand: true, maxSide: AGENT_CAPTURE_LIMITS.maxSide } });
   assert.equal(at(shot, "warnings"), undefined);
   // No booleano o false: como si no se pidiera, sin aviso.
   for (const expand of ["yes", 1, "true", false, null]) {
     const r = await rpc.screenshot({ id: "btn-1", expand });
-    assert.deepEqual(bridge.calls.at(-1)?.payload, { docId: store.active, id: "btn-1", page: pageId, scale: 1, context: 0 }, String(expand));
+    assert.deepEqual(bridge.calls.at(-1)?.payload, { ...await captureIdentity(), docId: store.active, id: "btn-1", page: pageId, scale: 1, context: 0, maxSide: AGENT_CAPTURE_LIMITS.maxSide, layout: true }, String(expand));
     assert.equal(at(r, "warnings"), undefined);
   }
   // Con context o sin id: no se reenvía y se avisa (una vez, tras los avisos del editor).
@@ -214,7 +243,7 @@ test("screenshot: expand solo pasa como true con id y context 0; si no, se ignor
   assert.equal(bridge.calls.at(-1)?.payload.expand, undefined);
   assert.deepEqual(at(withContext, "warnings"), [EXPAND_IGNORED]);
   const wholePage = await rpc.screenshot({ page: "Pantallas", expand: true });
-  assert.deepEqual(bridge.calls.at(-1)?.payload, { docId: store.active, page: pageId, scale: 1, context: 0 });
+  assert.deepEqual(bridge.calls.at(-1)?.payload, { ...await captureIdentity(), docId: store.active, page: pageId, scale: 1, context: 0, maxSide: AGENT_CAPTURE_LIMITS.maxSide });
   assert.deepEqual(at(wholePage, "warnings"), [EXPAND_IGNORED]);
   assert.equal(EXPAND_IGNORED, "expand solo se aplica con id y context 0; se ignoró");
 });
@@ -224,6 +253,29 @@ test("screenshot: EXPAND_IGNORED se añade a los avisos que ya trae el editor", 
   const withWarnings = createRpc(store, { connected: () => true, request: async () => ({ ok: true, warnings: ["otro aviso"] }) }, attachments);
   assert.deepEqual(at(await withWarnings.screenshot({ id: "btn-1", context: 10, expand: true }), "warnings"), ["otro aviso", EXPAND_IGNORED]);
   assert.deepEqual(at(await withWarnings.screenshot({ id: "btn-1", expand: true }), "warnings"), ["otro aviso"]);
+});
+
+test("screenshot: layout del editor es dato no confiable; exportImage no recibe maxSide ni layout", async () => {
+  await rpc.batch({ ops: [{ op: "insert", node: frame("card", { name: "Tarjeta", children: [{ id: "card-title", type: "text", name: "Título", text: "Hola" }] }) }] });
+  const layout = [
+    { id: "card-title", x: 4.4, y: 8, width: 100, height: 20, flags: ["overflow", "evil", "overflow"] },
+    { id: "card-title", x: 0, y: 0, width: 1, height: 1 },
+    { id: "nope", x: 0, y: 0, width: 1, height: 1 },
+    { id: "__proto__", x: 0, y: 0, width: 1, height: 1 },
+    { id: "card", x: Number.NaN, y: 0, width: 1, height: 1 },
+    ...Array.from({ length: 100 }, () => ({ id: "card", x: 0, y: 0, width: 1, height: 1 })),
+  ];
+  const calls: Record<string, unknown>[] = [];
+  const measuring = createRpc(store, { connected: () => true, request: async (_t, payload) => { calls.push(payload); return { data: "", width: 10, height: 10, layout }; } }, attachments);
+  const shot = await measuring.screenshot({ id: "card" });
+  assert.deepEqual(at(shot, "layout"), [
+    { id: "card-title", name: "Título", type: "text", x: 4, y: 8, width: 100, height: 20, flags: ["overflow"] },
+    { id: "card", name: "Tarjeta", type: "frame", x: 0, y: 0, width: 1, height: 1 },
+  ]);
+  await measuring.exportImage({ id: "card" });
+  assert.equal(calls.at(-1)?.maxSide, undefined);
+  assert.equal(calls.at(-1)?.layout, undefined);
+  assert.equal(at(await measuring.exportImage({ id: "card" }), "layout"), undefined);
 });
 
 test("screenshot de una página vacía → error exacto", async () => {
@@ -913,7 +965,7 @@ test("juez: las lecturas siguen permitidas (getState, getNodes, searchNodes, var
   assert.ok(Array.isArray(at(await jrpc.listDocuments({ agent: JUDGE }), "documents")));
   assert.ok(typeof at(await jrpc.guidelines({ agent: JUDGE, topic: "workflow" }), "text") === "string");
   await jrpc.screenshot({ agent: JUDGE, id: "h1" });
-  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { docId: store.active, id: "h1", page: store.activePage(), scale: 1, context: 0 } });
+  assert.deepEqual(bridge.calls.at(-1), { type: "screenshot", payload: { ...await captureIdentity(), docId: store.active, id: "h1", page: store.activePage(), scale: 1, context: 0, maxSide: AGENT_CAPTURE_LIMITS.maxSide, layout: true } });
   assert.equal(at(await jrpc.findSpace({ agent: JUDGE }), "y"), 0);
 });
 

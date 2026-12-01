@@ -181,7 +181,8 @@ export type GateDecision = {
   next: JobState;
 };
 
-export type Review = Extract<EventBody, { type: "review.recorded" }>["data"] & { seq: number };
+/** `actor`: quién registró el informe (fábrica, director o una persona desde su terminal). */
+export type Review = Extract<EventBody, { type: "review.recorded" }>["data"] & { seq: number; actor?: string };
 export type Run = Extract<EventBody, { type: "run.started" }>["data"] & { seq: number; at: string; finished?: { status: string; note: string; at: string } & Usage };
 
 export type JobSnapshot = {
@@ -261,7 +262,7 @@ export function reduce(id: string, events: readonly FactoryEvent[]): JobSnapshot
         break;
       case "review.recorded":
         // «La lanzó la fábrica» solo vale si la firma la fábrica: si no, cuenta como traída a mano.
-        snap.reviews.push({ ...e.data, launchedBy: e.data.launchedBy === "factory" && e.actor === FACTORY_ACTOR ? "factory" : "director", seq: e.seq });
+        snap.reviews.push({ ...e.data, launchedBy: e.data.launchedBy === "factory" && e.actor === FACTORY_ACTOR ? "factory" : "director", seq: e.seq, actor: e.actor });
         break;
       case "finding.resolved":
         snap.resolutions.set(e.data.fingerprint, { ...e.data, actor: e.actor });
@@ -321,6 +322,19 @@ export function receiptsFor(snap: JobSnapshot, candidate: string): Map<string, R
 export function reviewsFor(snap: JobSnapshot, candidate: string): Map<string, Review> {
   const out = new Map<string, Review>();
   for (const r of snap.reviews) if (r.candidate === candidate) out.set(r.lane, r);
+  return out;
+}
+
+/**
+ * ¿Cuenta para el gate? Solo con origen garantizado: la lanzó la fábrica (`review-run`) o la registró una
+ * persona desde su terminal. Un informe que trajo el director queda como nota: el carril sigue pendiente.
+ */
+export const countsForGate = (r: Review) => r.launchedBy === "factory" || isHuman(r.actor ?? "");
+
+/** Última revisión que cuenta por carril sobre un candidato (ver `countsForGate`). */
+export function gateReviewsFor(snap: JobSnapshot, candidate: string): Map<string, Review> {
+  const out = new Map<string, Review>();
+  for (const r of snap.reviews) if (r.candidate === candidate && countsForGate(r)) out.set(r.lane, r);
   return out;
 }
 

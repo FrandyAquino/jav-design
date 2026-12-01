@@ -13,6 +13,7 @@ import {
   REVISIT_FROM,
   latestArtifact,
   receiptsFor,
+  gateReviewsFor,
   reviewsFor,
   type GateDecision,
   type GateName,
@@ -44,11 +45,16 @@ export function lookup<T>(map: Record<string, T>, key: string | undefined): T | 
   return key !== undefined && Object.hasOwn(map, key) ? map[key] : undefined;
 }
 
-/** Roles que pueden registrar ejecuciones, con los agentes que los cubren hoy. */
+/**
+ * Roles que pueden registrar ejecuciones, con los agentes que los cubren hoy. `direction` y `adversarial`
+ * son opcionales y no son carriles: su informe no cuenta para el gate (solo lo hacen los de LANE_AGENTS).
+ */
 export const ROLE_AGENTS: Record<string, readonly string[]> = {
   "spec-writer": ["jav-spec-writer"],
-  builder: ["jav-ux-designer", "jav-ui-engineer", "jav-motion-designer", "director"],
+  direction: ["jav-design-director", "jav-reference-analyst"],
+  builder: ["jav-ux-designer", "jav-ui-engineer", "jav-motion-designer", "jav-performance-engineer", "director"],
   qa: ["jav-qa", "director"],
+  adversarial: ["jav-design-breaker"],
   "code-review": ["jav-code-reviewer"],
   design: ["jav-design-critic"],
   security: ["jav-security-reviewer"],
@@ -225,23 +231,28 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   }
 
   const plan = planLanes(snap, live.files, live.diffLines);
-  const reviews = reviewsFor(snap, candidate);
+  const reviews = gateReviewsFor(snap, candidate);
+  const noted = reviewsFor(snap, candidate);
   const open = [];
   for (const lane of plan.lanes) {
     const review = reviews.get(lane.lane);
     if (!review) {
-      missing.push(`falta la revisión ${lane.lane} (${lane.agent}) sobre ${candidate}`);
+      // Un informe traído por el director no tiene garantía de origen: no cuenta, pero tampoco pide firma.
+      const manual = noted.has(lane.lane) ? " (la registró a mano el director y no cuenta: lánzala con `review-run` o regístrala una persona desde su terminal)" : "";
+      missing.push(`falta la revisión ${lane.lane} (${lane.agent}) sobre ${candidate}${manual}`);
       continue;
     }
     if (review.verdict === "missing") missing.push(`la revisión ${lane.lane} no termina con VEREDICTO: repítela`);
-    open.push(...review.findings.filter((f) => !snap.resolutions.has(f.fingerprint)));
+    open.push(...review.findings.filter((f) => !resolvedFor(snap, f.fingerprint)));
     if (!readOnly && review.verdict === "changes" && !review.findings.some((f) => atLeast(f.severity, BLOCK_AT))) {
       blockers.push(`${lane.lane} pidió CAMBIOS sin hallazgos legibles: repite la revisión con el formato de la skill`);
     }
   }
   if (!readOnly) {
     for (const f of dedupe(open)) {
-      if (atLeast(f.severity, BLOCK_AT)) blockers.push(`[${f.severity}] ${f.file ? `${f.file}${f.line ? `:${f.line}` : ""} ` : ""}${f.title} (${f.lanes.join(", ")}, ${f.fingerprint})`);
+      // Un descarte del director no quita un bloqueo: lo confirma una persona o una revisión nueva que ya no lo reporte.
+      const byDirector = snap.resolutions.has(f.fingerprint) ? " — descartado por el director: no cuenta hasta que una persona lo confirme con `resolve` desde su terminal o una revisión nueva ya no lo reporte" : "";
+      if (atLeast(f.severity, BLOCK_AT)) blockers.push(`[${f.severity}] ${f.file ? `${f.file}${f.line ? `:${f.line}` : ""} ` : ""}${f.title} (${f.lanes.join(", ")}, ${f.fingerprint})${byDirector}`);
     }
   }
 
@@ -253,14 +264,6 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
     .filter((r) => r && r.sandbox !== "macos-seatbelt")
     .map((r) => r!.name);
   if (!readOnly && unsandboxed.length) humanApproval.push(`comprobaciones sin sandbox: ${unsandboxed.join(", ")}`);
-  // Un informe que trajo el director (no lo lanzó la fábrica) no tiene garantía de origen: firma una persona.
-  const manual = plan.lanes.map((l) => reviews.get(l.lane)).filter((r) => r && r.launchedBy !== "factory").map((r) => r!.lane);
-  if (!readOnly && manual.length) humanApproval.push(`revisiones registradas a mano por el director: ${manual.join(", ")} (usa \`review-run\` para que las lance la fábrica)`);
-  for (const [print, res] of snap.resolutions) {
-    // La severidad más alta con esa huella en cualquier carril: suprimir un alto no puede pasar por bajo.
-    const finding = dedupe(snap.reviews.flatMap((r) => r.findings)).find((f) => f.fingerprint === print);
-    if (!readOnly && finding && !isHuman(res.actor) && atLeast(finding.severity, BLOCK_AT)) humanApproval.push(`hallazgo ${finding.severity} marcado como ${res.status}: ${finding.title}`);
-  }
 
   const pass = !missing.length && !blockers.length;
   let next: JobState;
@@ -270,6 +273,18 @@ export function evaluateGate(snap: JobSnapshot, live: Live): GateDecision {
   else if (pass) next = readOnly ? "COMPLETED" : humanApproval.length && snap.created.requireHumanApproval ? "AWAITING_DELIVERY_APPROVAL" : "PREPARING_PR";
   else next = readOnly || snap.repairCycles >= snap.maxRepairs ? "BLOCKED" : "FIXING";
   return { candidate, pass, missing, blockers, humanApproval, next };
+}
+
+/**
+ * ¿Deja de contar este hallazgo? Una persona puede descartar cualquiera; el director solo los que no
+ * bloquean (por debajo de BLOCK_AT, con la severidad más alta de esa huella en cualquier carril).
+ */
+export function resolvedFor(snap: JobSnapshot, print: string): boolean {
+  const res = snap.resolutions.get(print);
+  if (!res) return false;
+  if (isHuman(res.actor)) return true;
+  const severities = snap.reviews.flatMap((r) => r.findings).filter((f) => f.fingerprint === print).map((f) => f.severity);
+  return !severities.some((s) => atLeast(s, BLOCK_AT));
 }
 
 /** Transiciones que solo deciden comandos con evidencia (gate, deliver), nunca `advance`. */
@@ -360,7 +375,7 @@ export function guard(snap: JobSnapshot, to: JobState, live: Live, opts: { gated
     }
   }
   if (from === "REVIEWING" && to === "CONSOLIDATING") {
-    const reviews = reviewsFor(snap, live.candidate);
+    const reviews = gateReviewsFor(snap, live.candidate);
     const absent = planLanes(snap, live.files, live.diffLines).lanes.filter((l) => !reviews.has(l.lane));
     if (absent.length) return `faltan revisiones sobre ${live.candidate}: ${absent.map((l) => `${l.lane} (${l.agent})`).join(", ")}.`;
   }

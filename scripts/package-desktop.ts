@@ -11,11 +11,13 @@
  * marcan como cruzadas en la salida: un artefacto cruzado no sustituye la prueba nativa.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { extractFile } from "@electron/asar";
 import { arch as hostArch, platform as hostPlatform } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DESKTOP_MATRIX, PRODUCT_NAME, desktopBuilderConfig, unpackedDir, type DesktopArch, type DesktopOs } from "./desktop-config.ts";
+import { hashTree, readBuildManifest } from "./desktopBuild.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -48,6 +50,10 @@ if (args.includes("--config-only")) process.exit(0);
 for (const need of [join(ROOT, "dist", "index.html"), join(ROOT, "build", "desktop", "main.cjs"), join(ROOT, "build", "desktop", "server", "server.mjs")]) {
   if (!existsSync(need)) throw new Error(`falta ${need}: ejecuta antes \`vite build\` y \`tsx scripts/build-desktop.ts\``);
 }
+const identity = readBuildManifest(join(ROOT, "build/desktop/build-identity.json"));
+if (hashTree(join(ROOT, "dist")) !== identity.hashes.editor || hashTree(join(ROOT, "build/desktop/server")) !== identity.hashes.server || hashTree(join(ROOT, "build/desktop/main.cjs")) !== identity.hashes.main) {
+  throw new Error("Los recursos cambiaron después del build. Ejecuta desktop:build de nuevo.");
+}
 
 const { build, Platform, Arch } = await import("electron-builder");
 const platform = os === "mac" ? Platform.MAC : os === "win" ? Platform.WINDOWS : Platform.LINUX;
@@ -60,6 +66,10 @@ await build({
 
 const out = join(ROOT, "release", unpackedDir(os, arch));
 const resources = os === "mac" ? join(out, `${PRODUCT_NAME}.app`, "Contents", "Resources") : join(out, "resources");
+if (readBuildManifest(join(resources, "build-identity.json")).buildId !== identity.buildId || hashTree(join(resources, "editor")) !== identity.hashes.editor || hashTree(join(resources, "server")) !== identity.hashes.server ||
+  hashTree(join(ROOT, "build/desktop/main.cjs")) !== identity.hashes.main || !extractFile(join(resources, "app.asar"), "build/desktop/main.cjs").equals(readFileSync(join(ROOT, "build/desktop/main.cjs")))) {
+  throw new Error("Los recursos empaquetados no coinciden con la identidad del build.");
+}
 for (const file of ["node_modules/esbuild-wasm/esbuild.wasm", "node_modules/esbuild-wasm/lib/browser.js", "node_modules/tailwindcss/package.json", "node_modules/tailwindcss/dist/lib.mjs", "registry-runtime.js", "registry-font.css", "registry-tailwind.css"]) {
   if (!existsSync(join(resources, "server", file))) throw new Error(`El paquete no contiene el runtime requerido: ${file}`);
 }
@@ -72,5 +82,7 @@ if (os === "mac" && hostOs === "mac") {
     console.log(`Firmada ad hoc: ${app}`);
   }
 }
+const artifact = os === "mac" ? join(out, `${PRODUCT_NAME}.app`) : out;
+writeFileSync(join(ROOT, "release", `${unpackedDir(os, arch)}-receipt.json`), `${JSON.stringify({ ...identity, artifact, artifactHash: hashTree(artifact), os, arch, target, cross, signingVerified: os === "mac" && hostOs === "mac", nativeValidated: false }, null, 2)}\n`);
 console.log(JSON.stringify({ os, arch, target, output: out, cross, nativeValidated: false }, null, 2));
 if (cross) console.log("Compilación cruzada: el artefacto no está probado en su sistema. No cuenta como validación nativa.");

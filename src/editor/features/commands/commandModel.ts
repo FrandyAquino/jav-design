@@ -94,6 +94,7 @@ export interface CommandContext {
   selection: string[];
   parentOf: (id: string) => string | null;
   panels: boolean;
+  rightPanel: boolean;
   showGrid: boolean;
   snap: boolean;
   follow: boolean;
@@ -332,7 +333,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
     label: t.label,
     group: "Paneles",
     keywords: t.keywords,
-    ...(noDoc ? { disabled: noDoc } : ctx.tab === t.tab && ctx.panels ? { hint: "Abierta" } : {}),
+    ...(noDoc ? { disabled: noDoc } : ctx.tab === t.tab && ctx.panels && ctx.rightPanel ? { hint: "Abierta" } : {}),
     run: { kind: "tab", tab: t.tab },
   }));
   // Preferencias locales del navegador: no dependen del documento ni del servidor.

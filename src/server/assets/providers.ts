@@ -367,11 +367,11 @@ export function createAssetProviders(config: AssetConfig, http: AssetHttp, deps:
                 const p = json && typeof json === "object" ? (json as { progress?: unknown }).progress : undefined;
                 if (!done) {
                   if (typeof p === "number" && Number.isFinite(p)) i.onProgress(Math.min(1, Math.max(0, p)));
-                  else if (!indeterminate) (indeterminate = true), i.onProgress(null);
+                  else if (!indeterminate) { indeterminate = true; i.onProgress(null); }
                 }
               } catch {
                 // R4: sin `/progress` → indeterminado, no es error.
-                if (!done && !indeterminate) (indeterminate = true), i.onProgress(null);
+                if (!done && !indeterminate) { indeterminate = true; i.onProgress(null); }
               }
               if (!done) poll();
             }, progressMs);

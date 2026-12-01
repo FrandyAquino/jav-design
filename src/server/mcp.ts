@@ -21,19 +21,20 @@ import { writePptx } from "./storage/pptxExport.ts";
 import { writeSite } from "./storage/siteExport.ts";
 import { codeExportParams, HTML_CODE_FORMATS, inlineCode, wantsCodeExport, writeCode } from "./storage/codeExport.ts";
 import type { CodeResult } from "../core/export/code.ts";
-import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "../core/operations/ops.ts";
+import { MAX_OPS_PER_BATCH } from "../core/operations/ops.ts";
 import { OP_NAMES } from "../core/operations/opNames.ts";
-import { GUIDELINE_TOPICS, OPS_REFERENCE } from "./api/guidelines.ts";
+import { GUIDELINE_TOPICS, OPS_BRIEF } from "./api/guidelines.ts";
 import { omitFontData } from "../core/export/omitFontData.ts";
 import { CATEGORY_CODES } from "../core/render/googleFonts.ts";
 import { STYLE_TAGS } from "../core/library/styles/types.ts";
+import { captureLayoutText, type CaptureLayer } from "./api/captureLayoutText.ts";
 import { EXPORT_FORMATS } from "../core/model/types.ts";
 import { EXTERNAL_SIGNATURE } from "../core/agents/signature.ts";
-import { isExternalOnly, TOOLS, type ToolName } from "../core/agents/tools.ts";
+import { isExternalOnly, toolAnnotations, TOOLS, type ToolName } from "../core/agents/tools.ts";
 import { MAX_GROUP_AGENTS, MAX_RUNNING_GROUP_AGENTS, MAX_WAIT_SECONDS, MCP_AGENT_MINUTES, MCP_BUDGET_DEFAULT, MCP_BUDGET_MAX, MCP_BUDGET_MIN, MIN_VARIANTS } from "../core/agents/group.ts";
 import { ASSET_LIMITS, ASSET_PROVIDER_IDS, VECTOR_DETAILS } from "../core/assets/assets.ts";
 import { TRACE_LIMITS } from "../core/assets/trace.ts";
-import { CAPTURE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_STOCK_PAGE, NODE_DEPTH, SLIDE_LIMITS } from "../core/agents/toolLimits.ts";
+import { PROPOSAL_PREVIEW_LIMITS, AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, CONCISE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_STOCK_PAGE, NODE_DEPTH, SLIDE_LIMITS } from "../core/agents/toolLimits.ts";
 import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../core/agents/chat.ts";
 import { NODE_TYPES } from "../core/model/schema.ts";
 import { SVG_LIMITS } from "../core/model/svgXml.ts";
@@ -146,8 +147,9 @@ const server = new McpServer(
   { name: "jav-design", version: "0.1.0" },
   {
     instructions:
-      "Jav Design es un canvas de diseño local. Empieza con jav_get_state y jav_get_guidelines('workflow'). " +
-      "Construye con jav_batch_design por secciones y verifica cada sección con jav_screenshot.",
+      "Jav Design es un canvas de diseño local. Bucle: jav_get_state → jav_get_guidelines('workflow') → en trabajo visual, " +
+      "jav_get_guidelines('ui-craft') y ('anti-slop') → un jav_batch_design por sección → jav_screenshot de cada sección → " +
+      "antes de entregar, jav_audit_design y autocrítica con jav_get_guidelines('critique'); corrige lo alto y medio.",
   },
 );
 
@@ -161,7 +163,9 @@ const registerTool = server.registerTool.bind(server) as (name: string, config: 
 server.registerTool = ((name: ToolName, config: unknown, cb: unknown) => {
   if (!Object.hasOwn(TOOLS, name)) throw new Error(`herramienta fuera del catálogo de core/agents/tools.ts: ${name}`);
   if (CHAT && isExternalOnly(name)) return undefined;
-  const tool = registerTool(name, config, cb);
+  // Título y pistas salen del catálogo (una sola fuente); la llamada no puede declarar otras.
+  const { title, ...annotations } = toolAnnotations(name);
+  const tool = registerTool(name, { ...(config as object), title, annotations: { title, ...annotations } }, cb);
   if (ALLOWED_TOOLS && !ALLOWED_TOOLS.has(name)) tool.disable();
   return tool;
 }) as unknown as typeof server.registerTool;
@@ -173,6 +177,7 @@ const noRemote = () => (blockRemote() ? { noRemote: true } : {});
 
 const docId = z.string().optional().describe("Id del documento; por defecto el activo");
 const page = z.string().optional().describe("Página: id, nombre (sin distinguir mayúsculas) o @alias del lote; por defecto la activa");
+const detail = z.enum(["concise", "full"]).optional().describe("concise para explorar; full (por defecto) solo para lo que vas a editar");
 
 interface ScreenshotResult {
   data: string;
@@ -184,6 +189,8 @@ interface ScreenshotResult {
   warnings?: string[];
   /** Página capturada (sin id, la página entera). */
   page?: { id: string; name: string };
+  /** Solo jav_screenshot con id: capas medidas bajo el nodo, ya validadas por el servidor. */
+  layout?: CaptureLayer[];
 }
 
 const px = (n: number) => Math.round(n);
@@ -193,7 +200,7 @@ const num = (n: number) => n.toLocaleString("es-ES").replace(/\./g, " ");
 const capRange = `${CAPTURE_LIMITS.minScale}–${CAPTURE_LIMITS.maxScale}`;
 
 /** Texto que acompaña a la captura: tamaño y, con contexto, dónde queda el nodo dentro de la imagen. */
-function screenshotText(id: string | undefined, pageRef: string | undefined, requestedScale: number, shot: ScreenshotResult): string {
+function screenshotText(id: string | undefined, pageRef: string | undefined, requestedScale: number, shot: ScreenshotResult, maxSide: number = CAPTURE_LIMITS.maxSide): string {
   const pageName = shot.page?.name ?? pageRef;
   const label = id ?? (pageName ? `página «${pageName}»` : "página activa");
   let text = `${label}: ${shot.width}×${shot.height}px`;
@@ -203,9 +210,10 @@ function screenshotText(id: string | undefined, pageRef: string | undefined, req
   }
   const sent = Math.min(Math.max(requestedScale, CAPTURE_LIMITS.minScale), CAPTURE_LIMITS.maxScale);
   if (typeof shot.scale === "number" && shot.scale < sent - 1e-6) {
-    text += ` (escala reducida a ${Math.round(shot.scale * 100) / 100} para no pasar de ${CAPTURE_LIMITS.maxSide} px)`;
+    text += ` (escala reducida a ${Math.round(shot.scale * 100) / 100} para no pasar de ${maxSide} px${maxSide === AGENT_CAPTURE_LIMITS.maxSide ? "; para ver detalle, captura una sección concreta con id" : ""})`;
   }
   for (const w of shot.warnings ?? []) if (typeof w === "string") text += `\nAviso: ${w}`;
+  if (Array.isArray(shot.layout) && shot.layout.length) text += `\n${captureLayoutText(shot.layout)}`;
   return text;
 }
 
@@ -215,8 +223,10 @@ server.registerTool(
     description:
       "Estado actual: documento activo, páginas (pages, activePage), selección del usuario, nodos de primer nivel de la página, " +
       "componentes de todo el documento (con su page), ejes de tema (themes), fuentes propias del documento (fonts: family, weights, italic) " +
-      "y si el editor está abierto. Llámalo primero.",
-    inputSchema: { docId, page },
+      "y si el editor está abierto. Llámalo primero. " +
+      "Incluye tokens (resumen acotado por prefijo con tipo y valor por defecto, y systems: estilo/kits detectados) y selectionDetails (tipo, nombre y tamaño). " +
+      "detail 'concise': páginas, raíces, selección, nombres de tokens y recuentos de componentes/librerías, sin valores ni listas pesadas.",
+    inputSchema: { docId, page, detail },
   },
   (args) => run(() => call("getState", args)),
 );
@@ -250,10 +260,12 @@ server.registerTool(
     description:
       "Lee nodos por id (o las raíces de la página si no pasas ids) con profundidad limitada; cada nodo trae su page. Los ids son globales: page no filtra ids. " +
       "resolveInstances expande instancias para ver sus hijos internos (ids 'instancia/hijo'). " +
-      "Para datos grandes usa dataRead con un único id: devuelve fragmentos JSON, nextOffset y expected para lectura/edición protegida. Guía: jav_get_guidelines(\"data\").",
+      "Para datos grandes usa dataRead con un único id: devuelve fragmentos JSON, nextOffset y expected para lectura/edición protegida. Guía: jav_get_guidelines(\"data\"). " +
+      `Usa detail:'concise' para explorar (id, nombre, tipo, caja, layout, hijos, texto hasta ${CONCISE_LIMITS.textChars} caracteres y resumen del relleno; máx. ${CONCISE_LIMITS.maxNodes} nodos, el resto como childCount); 'full' (por defecto) solo para los nodos que vas a editar.`,
     inputSchema: {
       docId,
       page,
+      detail,
       ids: z.array(z.string()).optional(),
       depth: z.number().optional().describe(`Niveles de hijos (0–${NODE_DEPTH.max}, se recorta; por defecto ${NODE_DEPTH.default})`),
       resolveInstances: z.boolean().optional(),
@@ -281,42 +293,24 @@ server.registerTool(
   "jav_batch_design",
   {
     description:
-      "Crea y modifica el diseño con un lote de operaciones atómico (si una op falla, no se aplica nada). " +
-      'Tablas, gráficos CSV/JSON, texto en trayecto y guardas de datos: jav_get_guidelines("data"). ' +
-      `Hasta ${MAX_OPS_PER_BATCH} ops y ${MAX_CREATED_PER_BATCH} nodos creados por lote.\n` +
-      "- duplicate acepta overrides: cambios en descendientes de la copia por id, name único o @alias ({\"Cita\":{\"text\":\"…\"}}); la raíz se cambia con props.\n" +
-      `- repeat crea hasta ${MAX_REPEAT} copias seguidas en una op: {"op":"repeat","id":"@t1","items":[{"as":"t2","overrides":{"Cita":{"text":"…"}}},{"as":"t3","props":{"fill":"$jav.violet.soft"}}]}. ` +
-      "Con as, @t2 es la copia y @t2.Cita su hijo, usables en ops posteriores.\n" +
-      "- stroke.sides ([\"top\"|\"right\"|\"bottom\"|\"left\"]) dibuja el borde solo en esos lados, sin ocupar espacio.\n" +
-      "- fill, stroke y shadow aceptan la forma simple o capas en lista (la primera, arriba): degradados lineal/radial/angular con stops [\"$a\",\"#b\"], " +
-      "imagen {\"type\":\"image\",\"src\":\"attachment:<id>\",\"fit\":\"cover\"}, bordes con align/style, sombras con inset; además blur, backdropBlur y blendMode. " +
-      "Guía: jav_get_guidelines(\"effects\").\n" +
-      "- Icono: {\"type\":\"icon\",\"icon\":\"arrow_forward\",\"iconSet\":\"material\"}; iconSet \"lucide\" (por defecto, omítelo), \"material\" (snake_case) o \"phosphor\" (kebab-case); busca nombres con jav_list_icons. " +
-      "Uno que no existe en su familia no falla: se ve como el de reserva (circle-question-mark, help o question) y warnings sugiere parecidos o la familia donde existe.\n" +
-      "- type \"group\": contenedor sin tamaño propio (caja = unión de los hijos, x/y de los hijos relativos al grupo). Guía: jav_get_guidelines().\n" +
-      "- Páginas: addPage, renamePage, updatePage (props.background y props.guides: [{axis:'x'|'y',at:number}], máximo 100; x=vertical, y=horizontal; null quita), movePage, duplicatePage y deletePage ({\"op\":\"addPage\",\"name\":\"Componentes\",\"as\":\"comp\"}). " +
-      "page (id, nombre o @alias) indica dónde caen los insert sin parent; insert, move, duplicate y repeat aceptan también page por op. " +
-      "Los ids son globales: un componente en «Componentes» se usa con instancias en cualquier otra página, incluso en el mismo lote.\n" +
-      `- Imágenes del chat: src "attachment:<id>" en un nodo image o en una capa de imagen de fill coloca un adjunto (máx. ${MAX_CANVAS_IMAGE_BYTES / MiB} MB por imagen y ${MAX_CANVAS_BATCH_BYTES / MiB} MB por lote).\n` +
-      "- Texto: fontFamily es una familia de Google Fonts por su nombre exacto del catálogo o una propia del documento (búscalas con jav_list_fonts); " +
-      "fontStyle, textDecoration, textTransform, verticalAlign, maxLines y href (texto o frame). Modo de tamaño con width/height (\"hug\", \"fill\" o número). " +
-      "Una familia desconocida sale en warnings con una sugerencia. Guía: jav_get_guidelines(\"typography\").\n" +
-      "- rotation (grados, -360…360, positivo = horario, desde el centro) y flipX/flipY (espejo; null quita) no cambian el layout: " +
-      "x/y/width/height siguen siendo la caja sin girar. Para voltear como en Figma, alterna flip y cambia el signo de rotation.\n" +
-      "- absolute:true saca un hijo del flujo de un auto layout (se coloca con x/y); minWidth/maxWidth/minHeight/maxHeight limitan el tamaño; " +
-      "justify \"around\" y align \"baseline\"; constraintX/constraintY solo afectan al redimensionar en el editor. Guía: jav_get_guidelines(\"layout\").\n" +
-      "- overflow \"scroll-y\" | \"scroll-x\" | \"scroll\" hace scroll en un frame de tamaño fijo; \"hidden\" recorta (igual que clip: true). Guía: jav_get_guidelines(\"layout\").\n" +
-      "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol (p. ej. {\"op\":\"update\",\"id\":\"pantalla\",\"props\":{\"theme\":{\"modo\":\"oscuro\"}}}); null lo quita.\n" +
-      "- Tablas: type table con table:{columns:[1,1],rows:[[\"Nombre\",\"Valor\"]],header:true}. Gráficos: frame sin children con chart:{format:csv|json,source:texto,label:columna,values:[columna],kind:bar|line}. Edita por update; expectedTable/expectedChart aceptan JSON.stringify del dato leído o la huella de dataRead.\n" +
-      "- Texto en trayecto: pathText:{text,size,font,color,offset} en un path; expectedPathText acepta JSON.stringify del valor leído (null si ausente) o la huella de dataRead. Lápiz/pincel son paths normales con strokeCap round y grosor configurable.\n" +
-      "- Vectores: type \"path\" con paths (subtrayectos de puntos con manejadores, o un d de SVG), viewBox, fillRule, startArrow/endArrow; \"polygon\" (pointCount) y \"star\" (pointCount, innerRadius); " +
-      "op boolean {\"op\":\"boolean\",\"operation\":\"union\",\"ids\":[\"a\",\"b\"]}. Guía: jav_get_guidelines(\"vectors\").\n" +
-      "- Slots: un frame de un componente con slot:{} (o {\"suggested\":[\"id\"]}) es un hueco que rellena cada instancia: insert con parent \"<instancia>/<slot>\"; " +
-      "el contenido son capas normales con sus ids. Guía: jav_get_guidelines(\"components\").\n" +
+      "Crea y modifica el diseño con un lote de operaciones atómico (si una op falla, no se aplica nada: lee el error op[n], corrige y reintenta). " +
+      'Tablas, gráficos CSV/JSON, texto en trayecto y guardas de datos: jav_get_guidelines("data").\n' +
+      OPS_BRIEF + "\n" +
+      "Errores frecuentes:\n" +
+      "- x/y solo cuentan en la raíz, en frames layout \"none\" o con absolute:true; dentro de un auto layout usa gap/padding. Texto que salta de línea: width \"fill\" o número (\"hug\" = una línea).\n" +
+      "- Textos e iconos se pintan con color, no con fill. fill/stroke/shadow aceptan forma simple o lista de capas (la primera, arriba); para quitarlos usa null, nunca []. stroke.sides dibuja solo esos lados.\n" +
+      "- Icono: {\"type\":\"icon\",\"icon\":\"arrow-right\"}; iconSet \"lucide\" (por defecto), \"material\" (snake_case) o \"phosphor\"; busca con jav_list_icons. Uno inexistente no falla: sale el de reserva y warnings sugiere parecidos. Lucide no tiene logos de marcas.\n" +
+      "- group no tiene width/height/fill/layout (caja = unión de hijos); para fondo, padding o auto layout usa frame. Vectores: width/height siempre números.\n" +
+      "- fontFamily: nombre exacto de Google Fonts o fuente del documento (jav_list_fonts). Valores \"$nombre\" se resuelven contra las variables; usa los tokens del sistema.\n" +
+      `- src: "attachment:<id>" para imágenes del chat (máx. ${MAX_CANVAS_IMAGE_BYTES / MiB} MB por imagen y ${MAX_CANVAS_BATCH_BYTES / MiB} MB por lote), data:image/<png|jpeg|webp|gif|avif|svg+xml>;base64,… (≤ 4,5 M caracteres) o ruta relativa; ` +
+      "http(s) solo si el servidor admite remotas (en sandbox, no). Para fotos, jav_stock_photo si la tienes.\n" +
+      "- page (del lote o de una op): id o nombre exacto que devuelve jav_get_state, o @alias de un addPage del lote.\n" +
+      "- overrides (instancia, duplicate/repeat) solo llevan props visuales de la capa (las de update), nunca children, type ni id. " +
+      "Clave en una instancia: id del hijo en el componente original (jav_get_nodes del componente); en duplicate/repeat: name único, id o @alias de un descendiente. " +
+      "En update, un hijo de instancia es id \"instancia/idHijo\". La raíz cambia con props.\n" +
       "- Variantes y propiedades: un frame con variantSet agrupa componentes-variante (variant: {eje: valor}); componentProps en el componente o el conjunto; bind en sus capas; " +
-      "en una instancia, {\"op\":\"setInstance\",\"id\":\"…\",\"variant\":{…},\"props\":{…}}. Guía: jav_get_guidelines(\"components\").\n" +
-      "- Respuesta: summary (una frase por op), created (árbol de nodos creados con id, tipo y @alias), bindings, changed y warnings.\n\n" +
-      OPS_REFERENCE,
+      "en una instancia, {\"op\":\"setInstance\",\"id\":\"…\",\"variant\":{…},\"props\":{…}}. Slots: insert con parent \"<instancia>/<slot>\". Guía: jav_get_guidelines(\"components\").\n" +
+      "- theme {eje: modo} en un frame o instancia aplica ese modo a su subárbol; null lo quita.",
     inputSchema: {
       docId,
       page: page.describe("Página donde caen los insert sin parent: id, nombre o @alias del lote; por defecto la activa"),
@@ -440,7 +434,11 @@ server.registerTool(
       "Captura PNG de un nodo renderizado en el editor (requiere el editor abierto), aunque esté en otra página; la vista del usuario no cambia. " +
       `Sin id captura la página entera (page, o la activa; context se ignora). context (px de canvas, 0–${CAPTURE_LIMITS.maxContext}) incluye` + " lo que rodea al nodo " +
       "para ver cómo encaja con sus vecinos; el texto indica dónde queda el nodo en la imagen. Úsalo para verificar cada sección que construyas. " +
-      "Los frames con scroll (overflow) salen en su posición inicial; expand: true (con id y sin context) despliega su contenido.",
+      "Los frames con scroll (overflow) salen en su posición inicial; expand: true (con id y sin context) despliega su contenido. " +
+      "Para revisar detalle usa scale: 2 y captura el frame o la sección concreta (id) en vez de una página larga entera. " +
+      `La imagen no pasa de ${AGENT_CAPTURE_LIMITS.maxSide} px por lado (se baja la escala y se avisa). Con id, el texto lista hasta ${AGENT_CAPTURE_LIMITS.layoutItems} capas ` +
+      "medidas en el editor (id, nombre, tipo, caja en px de imagen y banderas outside/clipped/overflow) para ubicar problemas sin adivinar. " +
+      "Si falla, reintenta una vez (mejor con el id de la sección); si vuelve a fallar, no des la sección por verificada y dilo en tu respuesta.",
     inputSchema: {
       id: z.string().optional().describe("Nodo a capturar; sin id, la página entera"),
       page,
@@ -455,7 +453,7 @@ server.registerTool(
       return {
         content: [
           { type: "image", data: shot.data, mimeType: "image/png" },
-          { type: "text", text: screenshotText(args.id, args.page, args.scale ?? 1, shot) },
+          { type: "text", text: screenshotText(args.id, args.page, args.scale ?? 1, shot, AGENT_CAPTURE_LIMITS.maxSide) },
         ],
       } satisfies ToolResult;
     } catch (err) {
@@ -559,7 +557,10 @@ server.registerTool(
 server.registerTool(
   "jav_find_space",
   {
-    description: "Devuelve una posición libre (x, y) en una página para colocar un frame nuevo sin solapar sus raíces (las giradas cuentan con su caja visual).",
+    description:
+      "Devuelve una posición libre { x, y } en una página para colocar un frame nuevo sin solapar sus raíces (las giradas cuentan con su caja visual). " +
+      "width, height y gap en px de canvas (gap: separación mínima con lo existente). Ej.: pantalla de escritorio {width:1440,height:900,gap:120}; " +
+      "móvil {width:390,height:844,gap:80}; usa el x/y devuelto en el insert del frame raíz.",
     inputSchema: { docId, page, width: z.number(), height: z.number(), gap: z.number().optional() },
   },
   (args) => run(() => call("findSpace", args)),
@@ -890,7 +891,12 @@ server.registerTool(
 
 server.registerTool(
   "jav_undo",
-  { description: "Deshace el último cambio del documento (de cualquier autor).", inputSchema: { docId } },
+  {
+    description:
+      "Deshace el último cambio del documento, sea de quien sea: también puede deshacer el trabajo de la persona o de otro agente. " +
+      "Úsalo solo justo después de tu propio lote; para corregir lo tuyo, prefiere un jav_batch_design nuevo.",
+    inputSchema: { docId },
+  },
   (args) => run(() => call("undo", args)),
 );
 
@@ -954,7 +960,7 @@ server.registerTool(
       `Lanza de 1 a ${MAX_GROUP_AGENTS} diseñadores de Jav` + " que trabajan a la vez en el documento, cada uno en un frame reservado con su nombre (el servidor lo crea en un solo cambio). " +
       'mode "split": un encargo común y una parte por agente (agents[].part obligatoria, p. ej. «Cabecera», «Precios»). ' +
       'mode "compare": todos hacen el mismo encargo completo, normalmente con modelos distintos (agents[].model), para comparar. ' +
-      `mode "variants": de ${MIN_VARIANTS} a ${MAX_GROUP_AGENTS} variantes de un frame` + ' (sourceId obligatorio); cada agente parte de una copia junto al original y explora otra dirección (agents[].direction) de layout (axis "layout", por defecto) o de estilo (axis "style", agents[].style = id de jav_list_styles; sin style ni direction, estilos distintos al aplicado). ' +
+      `mode "variants": de ${MIN_VARIANTS} a ${MAX_GROUP_AGENTS} variantes de un frame` + ' (sourceId obligatorio); cada agente parte de una copia junto al original y explora otra dirección (agents[].direction) de layout (axis "layout", por defecto), creativa (axis "creative") o de estilo (axis "style", agents[].style = id de jav_list_styles; sin style ni direction, estilos distintos al aplicado). ' +
       "task es opcional en variants y no admite target; judge (por defecto true): al terminar, el Crítico las puntúa y recomienda una (jav_agents_status → variants). Elige con jav_pick_variant. " +
       'target: pantallas nuevas en la página activa ({"kind":"screens","preset":"desktop"|"tablet"|"mobile"}, por defecto) o, solo en split, secciones dentro de un frame con auto layout vertical ({"kind":"sections","parentId":"…"}). ' +
       `Permisos fijos de diseño (sin exportar ni imágenes remotas), sin crítica; budgetUsd por agente y turno (solo Claude, ${MCP_BUDGET_DEFAULT} por defecto, máx. ${MCP_BUDGET_MAX}) y ${MCP_AGENT_MINUTES} min por agente. ` +
@@ -965,7 +971,7 @@ server.registerTool(
       task: z.string().max(20000).optional().describe("Encargo común (llega al agente como datos); obligatorio en split y compare, opcional en variants"),
       mode: z.enum(["split", "compare", "variants"]),
       sourceId: z.string().max(128).optional().describe('Solo "variants" (obligatorio): id del frame del que salen las variantes'),
-      axis: z.enum(["layout", "style"]).optional().describe('Solo "variants": qué cambia cada variante (por defecto "layout")'),
+      axis: z.enum(["layout", "style", "creative"]).optional().describe('Solo "variants": qué cambia cada variante (por defecto "layout"; "creative" = otra idea, inspiración de otro campo)'),
       judge: z.boolean().optional().describe('Solo "variants": el Crítico puntúa las variantes al terminar (por defecto true)'),
       agents: z
         .array(
@@ -1007,6 +1013,15 @@ server.registerTool(
   },
   // La espera del servidor (≤ MAX_WAIT_SECONDS) más margen: sin esto un fetch con límite más corto cortaría la respuesta.
   (args) => run(() => call("agentsStatus", args, ((args.waitSeconds ?? 0) + 30) * 1000)),
+);
+
+server.registerTool(
+  "jav_recover_agents",
+  {
+    description: "Recupera explícitamente un grupo interrumpido tras reiniciar: resume continúa solo los pasos seguros; cancel descarta lo pendiente y conserva el diseño. Consulta recovery en jav_agents_status. Nunca repite escrituras de resultado desconocido. Solo para grupos lanzados por MCP; resume exige el editor abierto.",
+    inputSchema: { groupId, action: z.enum(["resume", "cancel"]) },
+  },
+  (args) => run(() => call("recoverAgents", args)),
 );
 
 server.registerTool(
@@ -1075,7 +1090,12 @@ server.registerTool(
 server.registerTool(
   "jav_get_guidelines",
   {
-    description: `Guías de trabajo y diseño de Jav. Temas: ops, ${GUIDELINE_TOPICS.join(", ")}.`,
+    description:
+      "Guías de trabajo y diseño de Jav. Cuándo leer: workflow al empezar; ui-craft y anti-slop antes de diseñar algo visual; " +
+      "ux para flujos, estados y copy; critique antes de entregar o al revisar; ops para el formato completo de jav_batch_design; " +
+      "layout, typography, effects, components, themes, styles según la tarea; landing, mobile y pages para esos encargos; " +
+      "data, handoff, responsive, states, motion, prototype y code para esas funciones. " +
+      `Temas: ops, ${GUIDELINE_TOPICS.join(", ")}.`,
     inputSchema: { topic: z.enum(["ops", ...GUIDELINE_TOPICS] as [string, ...string[]]) },
   },
   (args) => run(async () => ((await call("guidelines", args)) as { text: string }).text),
@@ -1098,7 +1118,7 @@ server.registerTool("jav_list_comments", { description: "Lee conversaciones ancl
 server.registerTool("jav_create_comment", { description: "Crea un comentario persistente anclado a una capa o a un punto de página. Firma del agente, un deshacer. No altera el contenido visual.", inputSchema: { docId, anchor: CommentAnchorInputSchema, body: CommentBodySchema } }, args => run(() => call("createComment", args)));
 server.registerTool("jav_reply_comment", { description: "Responde con expectedRevision y expectedVersion iguales a revision y version del comentario leído. El token version evita conflictos también tras deshacer. Autor firmado por el servidor. Usa jav_list_comments antes.", inputSchema: { docId, id: z.string().max(100), body: CommentBodySchema, expectedRevision: z.number().int().positive(), expectedVersion: z.string().uuid() } }, args => run(() => call("replyComment", args)));
 server.registerTool("jav_set_comment_resolved", { description: "Resuelve o reabre con expectedRevision y expectedVersion de revision/version leídos. Resuelve solo después de verificar el cambio y responder con lo realizado; relee la versión después de responder.", inputSchema: { docId, id: z.string().max(100), resolved: z.boolean(), expectedRevision: z.number().int().positive(), expectedVersion: z.string().uuid() } }, args => run(() => call("setCommentResolved", args)));
-server.registerTool("jav_audit_design", { description: "Auditoría de solo lectura: contraste WCAG conservador, texto pequeño, descripción de imágenes, tokens y consistencia. Informa casos no evaluables y propuestas, sin aplicar correcciones. Sin scope audita todo el documento; page/ids limitan alcance.", inputSchema: { docId, page: z.string().optional(), ids: z.array(z.string()).min(1).max(500).optional() } }, args => run(() => call("auditDesign", args)));
+server.registerTool("jav_audit_design", { description: "Auditoría de solo lectura: contraste WCAG conservador, texto pequeño, descripción de imágenes, tokens y consistencia. Informa casos no evaluables y propuestas, sin aplicar correcciones. Sin scope audita todo el documento; page/ids limitan alcance. También: espaciado fuera de escala, valores sueltos que ya son tokens, radios, recortes y desbordes (estimados), áreas táctiles móviles, escala tipográfica, casi-alineaciones e instancias expandidas; summary.byKind cuenta cada tipo.", inputSchema: { docId, page: z.string().optional(), ids: z.array(z.string()).min(1).max(500).optional() } }, args => run(() => call("auditDesign", args)));
 server.registerTool("jav_get_brand_style", { description: "Lee la guía de marca persistida en este documento, o null si no tiene. No infiere una guía de marca desde un estilo genérico.", inputSchema: { docId } }, args => run(() => call("getBrandStyle", args)));
 server.registerTool("jav_save_brand_style", { description: "Guarda una guía completa JavStyle y aplica sus variables style.* en un solo deshacer. Obtén una plantilla con jav_get_style. overwrite debe ser explícito para reemplazar una guía/estilo previo. No disponible para grupos.", inputSchema: { docId, style: StyleSchema, overwrite: z.boolean().optional(), expected: z.string().max(128).optional() } }, args => run(() => call("saveBrandStyle", args)));
 server.registerTool("jav_resize_design", { description: "Duplica un frame raíz a formatos editables post, story y banner o tamaños personalizados. Conserva el original, ids y referencias remapeados, adapta layout y devuelve advertencias. Un batch/deshacer.", inputSchema: { docId, id: z.string(), formats: z.array(z.enum(["post", "story", "banner"])).min(1).max(3).optional(), targets: z.array(z.object({ name: z.string().trim().min(1).max(64), width: z.number().finite().min(1).max(8192), height: z.number().finite().min(1).max(8192) })).min(1).max(8).optional() } }, args => run(() => call("resizeDesign", args)));
@@ -1133,6 +1153,16 @@ server.registerTool("jav_team_stop",{description:"Detiene coordinador, trabajado
 server.registerTool("jav_team_resume",{description:"Reanuda explícitamente un equipo interrumpido desde el documento real, sin reproducir escrituras desconocidas.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamResume",args)));
 server.registerTool("jav_team_archive",{description:"Archiva explícitamente un equipo inactivo para liberar un cupo. Conserva su historial y checkpoint en el archivo privado; sale de la lista y no se puede reanudar ni revertir desde ella. No cambia el diseño.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamArchive",args)));
 server.registerTool("jav_team_revert",{description:"Revierte el checkpoint del equipo detenido en un solo commit, conservando unidades modificadas posteriormente. Devuelve conflictos.",inputSchema:{teamId:z.string(),expectedGeneration:z.number().int()}},args=>run(()=>call("teamRevert",args)));
+server.registerTool("jav_preview_design", {
+  description: "Previsualiza ops/variables/themes de tu tarea vigente sobre una copia validada: devuelve PNG real, auditoría, huellas y applied:false. No cambia diseño, historial ni vista del usuario. Inspecciona la imagen y las limitaciones antes de devolver tu propuesta. Nunca acredita el documento aplicado; la revisión final debe usar jav_screenshot real. Solo trabajadores de equipo; máximo 500 ops y frame fijo de hasta 2048 px por lado. Usa id para capturar una sección del destino si el frame es mayor.",
+  inputSchema: { id: z.string().max(128).optional(), ops: z.array(z.looseObject({ op: z.enum(OP_NAMES) })).max(PROPOSAL_PREVIEW_LIMITS.ops), variables: z.record(z.string(), z.unknown()).optional(), themes: z.record(z.string(), z.unknown()).optional() },
+}, async args => {
+  try {
+    const result = await call("previewDesign", args, PROPOSAL_PREVIEW_LIMITS.timeoutMs + 5000) as { data: string; [key: string]: unknown };
+    const { data, ...metadata } = result;
+    return { content: [{ type: "image", data, mimeType: "image/png" }, { type: "text", text: JSON.stringify(metadata) }] } satisfies ToolResult;
+  } catch (error) { return failure(error); }
+});
 server.registerTool("jav_team_message",{description:"Canal estructurado de un participante vigente: avances, resultados, solicitudes y bloqueos. Devuelve decisiones y mensajes recientes. No modifica el diseño ni lanza agentes; solo funciona con la identidad interna del participante.",inputSchema:{message:TeamMessageSchema}},args=>run(()=>call("teamMessage",args)));
 
 await server.connect(new StdioServerTransport());

@@ -185,15 +185,30 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
     p.eval<string>(`(() => { const b = document.querySelector('aside[aria-label="Panel derecho"] button[aria-label^="Copiar id "]'); if (b) return b.getAttribute("aria-label").slice("Copiar id ".length); const rows = [...document.querySelectorAll('[role="treeitem"][aria-selected="true"]')]; return rows.length === 1 ? rows[0].getAttribute("data-layer-id") ?? "" : ""; })()`);
   const editing = (p: WbPage) =>
     p.eval<{ id: string; ce: boolean; sel: string; text: string } | null>(`(() => { const a = document.activeElement; if (!(a instanceof HTMLElement) || !a.isContentEditable) return null; return { id: a.getAttribute("data-jav-id") ?? "", ce: true, sel: String(getSelection()), text: a.innerText }; })()`);
-  const toolPressed = (p: WbPage, label: string) => p.eval<boolean>(`document.querySelector('button[aria-label="${label}"]')?.getAttribute("aria-pressed") === "true"`);
+  const toolPressed = (p: WbPage, label: string) => p.eval<boolean>(`[...document.querySelectorAll('[role="group"][aria-label^="Herramientas"] button[aria-pressed="true"]')].some(b => b.getAttribute("aria-label") === ${fmt(label)} || b.getAttribute("aria-description") === ${fmt("Herramienta activa: ")} + ${fmt(label)})`);
   const toolButtons = (p: WbPage) => p.eval<string[]>(`[...document.querySelectorAll('[role="group"][aria-label^="Herramientas"] button')].map((b) => b.getAttribute("aria-label"))`);
   const boardOn = (p: WbPage) => p.eval<boolean>(`!!document.querySelector("[data-jav-board]") && document.querySelector("[data-jav-whiteboard-toggle]")?.getAttribute("aria-pressed") === "true"`);
   const panelsShown = (p: WbPage) =>
     p.eval<{ right: boolean; left: boolean; stored: string | null }>(`(() => { const vis = (e) => !!e && !e.hidden && e.getBoundingClientRect().width > 1 && getComputedStyle(e).display !== "none"; return { right: vis(document.querySelector('aside[aria-label="Panel derecho"]')), left: vis(document.querySelector('aside[aria-label^="Capas, librerías"]')), stored: localStorage.getItem("jav.panels.open") }; })()`);
   const toggleBtn = (p: WbPage) => p.eval<boolean>(`(document.querySelector("[data-jav-whiteboard-toggle]")?.dispatchEvent(${CLICK}), !!document.querySelector("[data-jav-whiteboard-toggle]"))`);
-  /** Clic por nombre accesible exacto; con `Abrir chat` acepta «<agente> trabajando… Abrir chat» (el batch de ui-shots deja un agente activo 8 s). */
-  const clickAria = (p: WbPage, label: string) =>
-    p.eval<boolean>(`(() => { const b = [...document.querySelectorAll("button")].find((x) => { const l = x.getAttribute("aria-label") ?? ""; return l === ${fmt(label)} || (${fmt(label)} === "Abrir chat con agentes" && /Abrir chat/.test(l)); }); b?.dispatchEvent(${CLICK}); return !!b; })()`);
+  /** Abre el grupo visible antes de consultar o activar sus herramientas. */
+  async function menuTools(p: WbPage, group: string): Promise<string[]> {
+    if (!(await p.click(`[role="group"][aria-label^="Herramientas"] button[aria-label="${group}"]`))) throw new Error(`No apareció el grupo ${group}`);
+    await p.wait(180);
+    const labels = await p.eval<string[]>(`[...document.querySelectorAll('.jav-popover[data-state="open"] [role^="menuitem"]')].filter(e => e.getClientRects().length > 0).map(e => e.getAttribute("aria-label") ?? "")`);
+    await p.key("Escape", "Escape", 27);
+    await p.wait(180);
+    return labels;
+  }
+  async function clickAria(p: WbPage, label: string): Promise<boolean> {
+    const group = label === "Nota" ? "Insertar contenido" : label === "Abrir chat con agentes" ? "Agentes" : undefined;
+    if (group) {
+      if (!(await p.click(`[role="group"][aria-label^="Herramientas"] button[aria-label="${group}"]`))) return false;
+      await p.wait(180);
+      return p.click(`.jav-popover[data-state="open"] button[aria-label="${label}"]`);
+    }
+    return p.click(`button[aria-label="${label}"]`);
+  }
   const sameCam = (a: Cam, b: Cam) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.z - b.z) < 1e-6;
   const setNative = (selector: string, value: string) =>
     `(() => { const el = ${selector}; if (!(el instanceof HTMLInputElement)) return false; el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${fmt(value)}); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`;
@@ -545,7 +560,9 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
         const shown0 = await panelsShown(p);
         expect(N, shown0.right && shown0.left, `paneles antes: ${fmt(shown0)}`);
         const toolsBefore = await toolButtons(p);
-        expect(N, toolsBefore.includes("Pluma") && toolsBefore.includes("Escala") && toolsBefore.includes("Interactuar") && !(await boardOn(p)), `barra normal: ${fmt(toolsBefore)}`);
+        const selectionBefore = await menuTools(p, "Selección");
+        const drawingBefore = await menuTools(p, "Dibujar");
+        expect(N, toolsBefore.includes("Selección") && selectionBefore.includes("Escala") && selectionBefore.includes("Interactuar") && drawingBefore.includes("Pluma") && !(await boardOn(p)), `barra normal: ${fmt({ toolsBefore, selectionBefore, drawingBefore })}`);
         await ctx.takeOps(p);
         await shotAs(p, `${N}-before`);
         expect(N, await toggleBtn(p), "no hay botón data-jav-whiteboard-toggle");
@@ -555,7 +572,9 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
         expect(N, !shown1.right && !shown1.left, `paneles dentro: ${fmt(shown1)}`);
         expect(N, shown1.stored === shown0.stored, `entrar escribió jav.panels.open: ${shown0.stored} → ${shown1.stored}`);
         const tools = await toolButtons(p);
-        expect(N, !tools.includes("Pluma") && !tools.includes("Escala") && !tools.includes("Interactuar") && tools.includes("Nota") && tools.includes("Seleccionar"), `barra de pizarra: ${fmt(tools)}`);
+        const drawingBoard = await menuTools(p, "Dibujar");
+        const insertionBoard = await menuTools(p, "Insertar contenido");
+        expect(N, !tools.includes("Selección") && tools.includes("Seleccionar") && !drawingBoard.includes("Pluma") && drawingBoard.includes("Lápiz") && drawingBoard.includes("Pincel") && insertionBoard.includes("Nota"), `barra de pizarra: ${fmt({ tools, drawingBoard, insertionBoard })}`);
         expect(N, sameCamera(cam0, await camera(p)), `cámara cambió al entrar: ${fmt(cam0)} → ${fmt(await camera(p))}`);
         expect(N, (await selectedId(p)) === sel0, `selección cambió al entrar: «${await selectedId(p)}»`);
         expect(N, (await ctx.takeOps(p)).length === 0, "entrar envió ops");
@@ -601,7 +620,7 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
         expect(N, sameCamera(cam0, await camera(p)), `cámara tras salir: ${fmt(await camera(p))} vs ${fmt(cam0)}`);
         expect(N, (await selectedId(p)) === sel0, `selección tras salir: «${await selectedId(p)}»`);
         expect(N, (await ctx.takeOps(p)).length === 0, "entrar/salir envió ops");
-        expect(N, (await toolButtons(p)).includes("Pluma"), "la barra normal no volvió");
+        expect(N, (await toolButtons(p)).includes("Selección") && (await menuTools(p, "Dibujar")).includes("Pluma"), "la barra normal no volvió");
         // Variante 2: paneles ocultos por la persona antes de entrar → salir los deja ocultos.
         await blur(p);
         await p.keyMod("\\", "Backslash", 220, META);

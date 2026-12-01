@@ -1,8 +1,8 @@
 import { isFreeChild } from "../../core/model/layout.ts";
 import { pageById } from "../../core/model/pages.ts";
 import { layoutParentOf } from "../../core/model/slots.ts";
-import { locate } from "../../core/model/tree.ts";
 import type { JavDocument, JavNode, JavPage } from "../../core/model/types.ts";
+import { isLockedInEditor, locateInEditor } from "./documentLookup.ts";
 
 const NO_ROOTS: JavNode[] = [];
 
@@ -23,7 +23,7 @@ export function pageRoots(doc: JavDocument | null, pageId: string): JavNode[] {
  */
 export function isAbsolute(doc: JavDocument, id: string): boolean {
   if (id.includes("/")) return false;
-  const found = locate(doc, id);
+  const found = locateInEditor(doc, id);
   if (!found) return false;
   return isFreeChild(found.node, found.parent?.type === "instance" ? layoutParentOf(doc, id) : found.parent);
 }
@@ -59,22 +59,12 @@ export function layerLabel(node: JavNode): string {
 
 /** Corta una ruta de ids (de `idPath`) en la primera capa bloqueada: en el canvas, lo bloqueado y su contenido no se eligen. */
 export function unlockedPath(doc: JavDocument, path: string[]): string[] {
-  const i = path.findIndex((id) => !id.includes("/") && locate(doc, id)?.node.locked === true);
+  const i = path.findIndex((id) => !id.includes("/") && locateInEditor(doc, id)?.node.locked === true);
   return i < 0 ? path : path.slice(0, i);
 }
 
 export function isLocked(doc: JavDocument, id: string): boolean {
-  const visit = (nodes: JavNode[], inherited: boolean): boolean | null => {
-    for (const n of nodes) {
-      const locked = inherited || n.locked === true;
-      if (n.id === id) return locked;
-      const hit = n.children ? visit(n.children, locked) : null;
-      if (hit !== null) return hit;
-    }
-    return null;
-  };
-  // Los hijos de instancia (`inst/hijo`) heredan de la instancia.
-  return doc.pages.map((p) => visit(p.children, false)).find((v) => v !== null) ?? (id.includes("/") ? isLocked(doc, id.split("/")[0]!) : false);
+  return isLockedInEditor(doc, id);
 }
 
 /** Posición (x/y en unidades del canvas, redondeada) de una caja en pantalla respecto a la de su nuevo contenedor. */

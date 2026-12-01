@@ -65,7 +65,7 @@ function problemToast(problem: string): void {
 }
 
 /** Usa la selección como máscara. Devuelve true si salió el lote. */
-export function useAsMask(): boolean {
+export function applyAsMask(): boolean {
   const { doc, selection, camera } = useEditor.getState();
   if (!doc) return false;
   const ids = editable(selection);
@@ -112,5 +112,5 @@ export function toggleMask(): void {
   const { doc, selection } = useEditor.getState();
   if (!doc || selection.length === 0) return;
   if (maskState(doc, selection).kind === "remove") removeMask();
-  else useAsMask();
+  else applyAsMask();
 }

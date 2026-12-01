@@ -6,7 +6,7 @@ const indices = new WeakMap<JavDocument, ReadonlyMap<string, Located>>();
 
 /** Solo snapshots inmutables del editor; nunca se usa dentro del documento mutable de applyOps. */
 function componentIndex(doc: JavDocument): ReadonlyMap<string, Located> {
-  let index = indices.get(doc);
+  const index = indices.get(doc);
   if (index) return index;
   const next = new Map<string, Located>();
   const visit = (nodes: readonly JavNode[], parent?: JavNode) => {

@@ -265,7 +265,7 @@ test("grupos: sendGrouped ignora la skill; la cola de un hilo de grupo sigue con
   });
 });
 
-test("cola: misma validación que un envío al encolar, tope de 5, no se persiste y sus adjuntos sobreviven al gc", async () => {
+test("cola: valida cada envío, limita a 5 y persiste mensajes y adjuntos sin perderlos en gc", async () => {
   await withRunner(async ({ runner, dir, referenced }) => {
     runner.keepRunning = true;
     const thread = await runner.send({ provider: "claude", prompt: "primero" });
@@ -285,9 +285,12 @@ test("cola: misma validación que un envío al encolar, tope de 5, no se persist
     assert.ok(referenced.at(-1)!.includes(ID_A), "el adjunto en cola no se borra");
     await runner.save();
     const saved = JSON.parse(await readFile(join(dir, ".agents.json"), "utf8")) as ChatThread[];
-    assert.equal(saved[0]!.queue, undefined);
+    assert.equal(saved[0]!.queueVersion, 1);
+    assert.deepEqual(saved[0]!.queue?.map(message => message.text), ["con imagen", "m0", "m1", "m2", "m3"]);
+    assert.equal(saved[0]!.queue?.[0]?.attachments?.[0]?.id, ID_A);
+    assert.deepEqual(saved[0]!.queue?.[0]?.context, { docId: "d1", pageId: "p1", selection: [] });
     assert.equal(saved[0]!.queuePaused, undefined);
-    assert.doesNotMatch(JSON.stringify(saved), /con imagen/, "lo encolado no está en el historial");
+    assert.equal(saved[0]!.items.some(item => item.kind === "user" && item.text === "con imagen"), false, "persistir la cola no afirma que el mensaje se ejecutó");
   });
 });
 
@@ -345,7 +348,7 @@ test("captura: el Crítico no recibe la imagen `selection` (ni en su turno ni en
     assert.ok(ct.args.some((a) => a.includes(ID_B)));
 
     runner.keepRunning = true;
-    const designer = await runner.send({ provider: "codex", prompt: "haz", attachments, review: 1 });
+    const designer = await runner.send({ provider: "codex", prompt: "haz", attachments, review: 1, settings: { criticProvider: "same" } });
     const dt = runner.lastOf(designer.id);
     assert.ok(dt.args.some((a) => a.includes(ID_A)), "el diseñador ve la selección");
     await runner.end(designer.id);

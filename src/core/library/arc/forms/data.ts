@@ -42,7 +42,7 @@ const dataGrid = col(
     ...GRID.map((_, r) => line(`arc-data-grid-r${r}`, 0, COLS.map((_, c) => gridCell(r, c)))),
     line("arc-data-grid-foot", "$arc.space.3", [small("arc-data-grid-sel", "6 celdas · suma 465,30", { width: "fill" }), small("arc-data-grid-hint", "Arrastra el punto para rellenar")], { width: "fill", height: 34, padding: [0, 12], fill: "$arc.surface-muted" }),
   ],
-  root("DataGrid", { clip: true, ...card(18) }),
+  root("DataGrid", { clip: true, ...card("$arc.radius.control") }),
 );
 
 type TreeRow = { name: string; depth: number; kind: "folder" | "file"; open?: boolean; check: "on" | "off" | "mixed"; size: string; date: string };
@@ -83,7 +83,7 @@ const treeTable = col(
     ], { width: "fill", height: 36, padding: [0, 14], fill: "$arc.surface-muted" }),
     ...TREE.map(treeRow),
   ],
-  root("TreeTable", { width: 520, clip: true, ...card(18) }),
+  root("TreeTable", { width: 520, clip: true, ...card("$arc.radius.control") }),
 );
 
 const listItem = (id: string, text: string, meta: string, extra: Partial<JavNode> = {}): JavNode =>
@@ -139,7 +139,7 @@ const jsonViewer = col(
 );
 
 const bubble = (id: string, text: string, mine = false, extra: Partial<JavNode> = {}): JavNode =>
-  line(id, 0, [t(`${id}-t`, text, { color: mine ? "$arc.accent-foreground" : "$arc.foreground", width: "fill" })], { name: "Mensaje", width: 240, padding: [8, 12], radius: 18, ...(mine ? { fill: "$arc.accent" } : { fill: "$arc.surface-muted" }), ...extra });
+  line(id, 0, [t(`${id}-t`, text, { color: mine ? "$arc.accent-foreground" : "$arc.foreground", width: "fill" })], { name: "Mensaje", width: 240, padding: [8, 12], radius: "$arc.radius.control", ...(mine ? { fill: "$arc.accent" } : { fill: "$arc.surface-muted" }), ...extra });
 
 const chatThread = col(
   "arc-chat-thread",
@@ -150,15 +150,15 @@ const chatThread = col(
       initials("arc-chat-thread-in-av", "LC", 28),
       col("arc-chat-thread-in-msgs", 3, [
         small("arc-chat-thread-in-name", "Lucía"),
-        bubble("arc-chat-thread-in-1", "¿Te va bien revisar la portada antes de comer?", false, { radius: [18, 18, 18, 6] }),
+        bubble("arc-chat-thread-in-1", "¿Te va bien revisar la portada antes de comer?", false, { radius: ["$arc.radius.control", "$arc.radius.control", "$arc.radius.control", 6] }),
         col("arc-chat-thread-in-2-wrap", 0, [
-          bubble("arc-chat-thread-in-2", "Te dejo el enlace en el documento.", false, { radius: [6, 18, 18, 18], width: "hug" }),
+          bubble("arc-chat-thread-in-2", "Te dejo el enlace en el documento.", false, { radius: [6, "$arc.radius.control", "$arc.radius.control", "$arc.radius.control"], width: "hug" }),
           line("arc-chat-thread-react", 3, [t("arc-chat-thread-react-e", "👍", { fontSize: "$arc.text.size.xs", letterSpacing: 0 }), small("arc-chat-thread-react-n", "1")], { height: 22, padding: [0, 7], radius: "$arc.radius.pill", fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RESTING }),
         ], { gap: 2 }),
       ]),
     ], { width: "fill", align: "end" }),
     col("arc-chat-thread-out", 3, [
-      bubble("arc-chat-thread-out-1", "Claro, a las 13:00 la vemos.", true, { width: "hug", radius: [18, 18, 6, 18] }),
+      bubble("arc-chat-thread-out-1", "Claro, a las 13:00 la vemos.", true, { width: "hug", radius: ["$arc.radius.control", "$arc.radius.control", 6, "$arc.radius.control"] }),
       line("arc-chat-thread-read", 4, [icon("arc-chat-thread-read-i", "check-check", 14, "$arc.accent-strong"), small("arc-chat-thread-read-t", "Leído")]),
     ], { width: "fill", align: "end" }),
     line("arc-chat-thread-typing", 4, [0, 1, 2].map((i) => box(`arc-chat-thread-dot${i}`, "Punto", 6, 6, { radius: 999, fill: "$arc.text-muted", opacity: i === 1 ? 0.6 : 1 })), { height: 30, padding: [0, 12], radius: 15, fill: "$arc.surface-muted" }),
@@ -226,7 +226,7 @@ const carousel = col(
   root("Carousel", { width: 480 }),
 );
 
-const deckCard = (id: string, x: number, y: number, rotation: number, extra: Partial<JavNode> = {}): JavNode => box(id, "Tarjeta", 260, 320, { x, y, rotation, radius: 26, fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED, ...extra });
+const deckCard = (id: string, x: number, y: number, rotation: number, extra: Partial<JavNode> = {}): JavNode => box(id, "Tarjeta", 260, 320, { x, y, rotation, radius: "$arc.radius.panel", fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_RAISED, ...extra });
 
 const cardStack = col(
   "arc-card-stack",
@@ -243,10 +243,10 @@ const cardStack = col(
         deckCard("arc-card-stack-c3", 20, 22, 6),
         deckCard("arc-card-stack-c2", 20, 14, -4),
         col("arc-card-stack-front", "$arc.space.2", [
-          picture("arc-card-stack-front-img", "fill", 200, "armchair", 150, { radius: 18 }),
+          picture("arc-card-stack-front-img", "fill", 200, "armchair", 150, { radius: "$arc.radius.control" }),
           medium("arc-card-stack-front-t", "Sillón Nórdico", { fontSize: "$arc.text.size.base" }),
           small("arc-card-stack-front-m", "Roble y lana · 489 €"),
-        ], { x: 20, y: 8, width: 260, height: 320, padding: 10, radius: 26, fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_FLOATING }),
+        ], { x: 20, y: 8, width: 260, height: 320, padding: 10, radius: "$arc.radius.panel", fill: "$arc.surface", stroke: { color: "$arc.border", width: 1 }, shadow: SHADOW_FLOATING }),
       ],
     },
     line("arc-card-stack-actions", "$arc.space.3", [

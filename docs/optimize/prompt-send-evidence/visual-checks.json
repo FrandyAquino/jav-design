@@ -1,0 +1,222 @@
+{
+  "durable-raster-final": {
+    "completed": true,
+    "ok": true,
+    "checks": [
+      {
+        "name": "synthetic: dimensiones iguales y no vacías",
+        "passed": true
+      },
+      {
+        "name": "synthetic: alfa preservada frente al canónico",
+        "passed": true
+      },
+      {
+        "name": "synthetic: alfa preservada frente al DOM",
+        "passed": true
+      },
+      {
+        "name": "synthetic: error medio frente al DOM ≤0,5/255",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de title",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de body",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de icon",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de image",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de gradient",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de rotated",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de mask-group",
+        "passed": true
+      },
+      {
+        "name": "guard: abortBefore",
+        "passed": true
+      },
+      {
+        "name": "guard: externalUseFallback",
+        "passed": true
+      },
+      {
+        "name": "guard: layerImportFallback",
+        "passed": true
+      },
+      {
+        "name": "guard: inactiveSheetIgnored",
+        "passed": true
+      },
+      {
+        "name": "guard: classesAndPseudos",
+        "passed": true
+      },
+      {
+        "name": "guard: nestedDeclarationsPresent",
+        "passed": true
+      },
+      {
+        "name": "guard: nestingSource",
+        "passed": true
+      },
+      {
+        "name": "guard: nestingAndLaterDeclarations",
+        "passed": true
+      },
+      {
+        "name": "guard: abortDuring",
+        "passed": true
+      },
+      {
+        "name": "guard: aborto durante espera en menos de 1 s",
+        "passed": true
+      },
+      {
+        "name": "synthetic: sin errores JavaScript",
+        "passed": true
+      },
+      {
+        "name": "synthetic: sin errores de consola",
+        "passed": true
+      }
+    ]
+  },
+  "durable-raster-real": {
+    "completed": true,
+    "ok": true,
+    "checks": [
+      {
+        "name": "synthetic: dimensiones iguales y no vacías",
+        "passed": true
+      },
+      {
+        "name": "synthetic: alfa preservada frente al canónico",
+        "passed": true
+      },
+      {
+        "name": "synthetic: alfa preservada frente al DOM",
+        "passed": true
+      },
+      {
+        "name": "synthetic: error medio frente al DOM ≤0,5/255",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de title",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de body",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de icon",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de image",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de gradient",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de rotated",
+        "passed": true
+      },
+      {
+        "name": "synthetic: fidelidad de mask-group",
+        "passed": true
+      },
+      {
+        "name": "guard: abortBefore",
+        "passed": true
+      },
+      {
+        "name": "guard: externalUseFallback",
+        "passed": true
+      },
+      {
+        "name": "guard: layerImportFallback",
+        "passed": true
+      },
+      {
+        "name": "guard: inactiveSheetIgnored",
+        "passed": true
+      },
+      {
+        "name": "guard: classesAndPseudos",
+        "passed": true
+      },
+      {
+        "name": "guard: nestedDeclarationsPresent",
+        "passed": true
+      },
+      {
+        "name": "guard: nestingSource",
+        "passed": true
+      },
+      {
+        "name": "guard: nestingAndLaterDeclarations",
+        "passed": true
+      },
+      {
+        "name": "guard: abortDuring",
+        "passed": true
+      },
+      {
+        "name": "guard: aborto durante espera en menos de 1 s",
+        "passed": true
+      },
+      {
+        "name": "synthetic: sin errores JavaScript",
+        "passed": true
+      },
+      {
+        "name": "synthetic: sin errores de consola",
+        "passed": true
+      },
+      {
+        "name": "document: dimensiones iguales y no vacías",
+        "passed": true
+      },
+      {
+        "name": "document: alfa preservada frente al canónico",
+        "passed": true
+      },
+      {
+        "name": "document: alfa preservada frente al DOM",
+        "passed": true
+      },
+      {
+        "name": "document: error medio frente al DOM ≤0,5/255",
+        "passed": true
+      },
+      {
+        "name": "document: sin errores JavaScript",
+        "passed": true
+      },
+      {
+        "name": "document: sin errores de consola",
+        "passed": true
+      }
+    ]
+  }
+}

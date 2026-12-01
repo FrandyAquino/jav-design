@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRole } from "../../../src/core/agents/chat.ts";
-import { CAPABILITIES, groupSettings, modelContextTokens, parseSettings, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
-import { READ_TOOLS, SPAWN_TOOLS, WEB_TOOLS } from "../../../src/core/agents/tools.ts";
+import { CAPABILITIES, effectiveEffort, groupSettings, modelContextTokens, parseSettings, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
+import { READ_TOOLS, SPAWN_TOOLS, TEAM_TOOLS, WEB_TOOLS } from "../../../src/core/agents/tools.ts";
 
 test("ajustes: valores por defecto, alias antiguos y validación", () => {
   assert.deepEqual(parseSettings("claude", undefined), {
-    model: "claude-sonnet-5-5",
+    model: "claude-opus-5-5",
     effort: null,
     plan: false,
     permissions: { level: "design", export: false, remoteImages: false },
@@ -102,7 +102,7 @@ test("permisos: ninguna combinación concede las herramientas de lanzar agentes"
               const tools = toolsFor({ level, export: exp, remoteImages }, role, planning, grouped);
               for (const spawn of SPAWN_TOOLS) assert.ok(!tools.includes(spawn), `${spawn} en ${role}/${level}`);
             }
-  assert.deepEqual([...SPAWN_TOOLS], ["jav_team_launch", "jav_team_status", "jav_team_correct", "jav_team_stop", "jav_team_resume", "jav_team_revert", "jav_team_archive", "jav_spawn_agents", "jav_agents_status", "jav_stop_agents", "jav_pick_variant"]);
+  assert.deepEqual([...SPAWN_TOOLS], ["jav_team_launch", "jav_team_status", "jav_team_correct", "jav_team_stop", "jav_team_resume", "jav_team_revert", "jav_team_archive", "jav_spawn_agents", "jav_agents_status", "jav_recover_agents", "jav_stop_agents", "jav_pick_variant"]);
 });
 
 test("groupSettings: sin plan, documents → design y read es un error", () => {
@@ -152,4 +152,37 @@ test("033 · jav_list_icons es de solo lectura: en READ_TOOLS y lo recibe el Cr�
   assert.ok(toolsFor(all, "designer", true).includes("jav_list_icons"));
   assert.ok(toolsFor(all, "designer", false, true).includes("jav_list_icons"));
   assert.ok(toolsFor({ level: "read", export: false, remoteImages: false }, "designer", false).includes("jav_list_icons"));
+});
+
+test("esfuerzo efectivo: alto por defecto solo al diseñar con Claude; lo elegido gana", () => {
+  const base = parseSettings("claude", undefined);
+  assert.equal(base.effort, null, "el ajuste guardado no cambia");
+  assert.equal(effectiveEffort("claude", base, "designer"), "high");
+  assert.equal(effectiveEffort("claude", base, "ui"), "high");
+  assert.equal(effectiveEffort("claude", base, "critic"), null);
+  assert.equal(effectiveEffort("claude", base, "designer", true), null);
+  assert.equal(effectiveEffort("claude", parseSettings("claude", { effort: "low" }), "designer"), "low");
+  assert.equal(effectiveEffort("claude", parseSettings("claude", { effort: "max" }), "critic"), "max");
+  assert.equal(effectiveEffort("codex", parseSettings("codex", undefined), "designer"), null);
+  assert.equal(effectiveEffort("claude", base, "designer", false, true), null, "grupos y variantes: por defecto del modelo");
+  assert.equal(effectiveEffort("claude", parseSettings("claude", { effort: "medium" }), "designer", false, true), "medium");
+  assert.equal(effectiveEffort("claude", parseSettings("claude", { model: "claude-haiku-5-5" }), "designer"), null, "Haiku sin esfuerzo");
+  // Hilos antiguos con alias siguen migrando.
+  assert.equal(parseSettings("claude", undefined, "sonnet").model, "claude-sonnet-5-5");
+});
+
+test("herramientas de equipo y registries: fuera de los turnos normales del chat", () => {
+  assert.deepEqual(TEAM_TOOLS, ["jav_preview_design", "jav_team_message"]);
+  for (const name of ["jav_preview_design", "jav_team_message", "jav_list_registries"]) assert.ok(!READ_TOOLS.includes(name), name);
+  for (const role of ["designer", "critic", "ui", "ux"] as AgentRole[]) {
+    for (const planning of [false, true]) {
+      const tools = toolsFor({ level: "documents", export: true, remoteImages: false, assets: true }, role, planning);
+      assert.ok(!tools.includes("jav_team_message") && !tools.includes("jav_list_registries"));
+      assert.ok(tools.includes("jav_audit_design") && tools.includes("jav_get_text_fit"));
+    }
+  }
+  // Participante de equipo: recibe su canal, de lectura, también con Solo lectura.
+  const team = toolsFor({ level: "read", export: false, remoteImages: false }, "designer", false, false, true);
+  assert.deepEqual(team, [...READ_TOOLS, ...TEAM_TOOLS]);
+  assert.ok(!team.includes("jav_batch_design"));
 });

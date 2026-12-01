@@ -164,3 +164,15 @@ test('el aplicador no anuncia cambios por líneas que no modifican el hilo', () 
   assert.equal(apply(t, { type: 'item.completed', item: { id: 'tool', type: 'mcp_tool_call', status: 'completed' } }, 'designer'), true);
   assert.equal(apply(t, { type: 'item.completed', item: { type: 'agent_message', text: 'Completed answer' } }, 'designer'), true);
 });
+
+test("Codex: un MCP con isError cuenta su porqué desde result.content", () => {
+  const t = thread("codex");
+  applyCodexEvent(t, { type: "item.started", item: { id: "1", type: "mcp_tool_call", tool: "jav_batch_design", arguments: { ops: [] } } });
+  applyCodexEvent(t, { type: "item.completed", item: { id: "1", type: "mcp_tool_call", status: "failed", error: null, result: { content: [{ type: "text", text: "op[2]: la capa «x» no existe" }] } } });
+  assert.equal(t.items[0]!.status, "error");
+  assert.match(t.items[0]!.text, /op\[2\]: la capa «x» no existe/);
+  applyCodexEvent(t, { type: "item.started", item: { id: "2", type: "mcp_tool_call", tool: "jav_get_state", arguments: {} } });
+  applyCodexEvent(t, { type: "item.completed", item: { id: "2", type: "mcp_tool_call", status: "completed", result: { content: [{ type: "text", text: "estado largo" }] } } });
+  assert.equal(t.items[1]!.status, "done");
+  assert.doesNotMatch(t.items[1]!.text, /estado largo/);
+});

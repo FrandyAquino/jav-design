@@ -1,3 +1,4 @@
+import { createProposalPreviewRpc, type ProposalIdentity, type ProposalRenderer } from "./proposalPreview.ts";
 import { isDeepStrictEqual } from "node:util";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
 import { readNodeData, nodeDataTextMatches } from "../../core/model/dataRead.ts";
@@ -8,6 +9,7 @@ import type { CodeRuntime } from "../code/types.ts";
 import { createMotionRpc } from "./motionRpc.ts";
 import { materializeSite } from "../export/site.ts";
 import type { EmbeddedFonts } from "../export/embeddedFonts.ts";
+import type { CacheOnlyFonts } from "../storage/fontCache.ts";
 import { createCommentsRpc } from "./commentsRpc.ts";
 import { createAuditRpc } from "./auditRpc.ts";
 import { createCreativeRpc } from "./creativeRpc.ts";
@@ -41,7 +43,7 @@ import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_MIME, type ExportFormat, type Ja
 import { imagesToPdf, type PdfPage } from "../../core/export/pdf.ts";
 import { exportCode, type CodeFormat, type CodeOptions, type CodeTarget, type LayerAttrs } from "../../core/export/code.ts";
 import { MAX_SLIDES, slidesOf } from "../../core/model/slides.ts";
-import { CAPTURE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_SEARCH_RESULTS, NODE_DEPTH, SLIDE_LIMITS } from "../../core/agents/toolLimits.ts";
+import { AGENT_CAPTURE_LIMITS, CAPTURE_LIMITS, CONCISE_LIMITS, FONT_LIST_LIMITS, ICON_LIST_LIMITS, MAX_EXPORT_IDS, MAX_SEARCH_RESULTS, NODE_DEPTH, SLIDE_LIMITS } from "../../core/agents/toolLimits.ts";
 import { compactPathsView } from "../../core/model/vector.ts";
 import { slotsOf } from "../../core/model/slots.ts";
 import { setOfVariant, variantSets } from "../../core/model/componentVariants.ts";
@@ -62,8 +64,11 @@ import { iconRefsIn } from "../../core/render/iconRefs.ts";
 import { ensureIconCatalogs, ICON_SET_INFO, ICON_SETS, isIconSet, loadIconCatalog, preloadIconGlyphs, type IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { createPptxExporter, PPTX_ABORT } from "./pptxRpc.ts";
+import { pptxDocumentJson } from "../../core/export/pptxScene.ts";
 import { createDocLocks, type Exclusive } from "./docLocks.ts";
 import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
+import { captureLayoutOf, selectionDetails, tokensSummary } from "./agentSummaries.ts";
+import { conciseBudget, conciseNode, conciseTokens, detailOf } from "./conciseView.ts";
 
 /**
  * Canal con el editor abierto. `request("screenshot", payload)` recibe `ScreenshotRequest`:
@@ -73,6 +78,7 @@ import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
  */
 export interface EditorBridge {
   connected(): boolean;
+  nativeConnected?(): boolean;
   request(type: string, payload: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>;
 }
 
@@ -81,6 +87,8 @@ export interface ScreenshotRequest {
   [key: string]: unknown;
   /** Documento en el que el servidor resolvió `id`/`page`; el editor rechaza la captura si tiene otro abierto. */
   docId: string;
+  documentHash?: string;
+  revision?: string;
   id?: string;
   page: string;
   scale: number;
@@ -89,6 +97,10 @@ export interface ScreenshotRequest {
   expand?: true;
   /** Solo para `exportImage` (spec 027 · D3); ausente = PNG. */
   format?: RasterFormat;
+  /** Solo `screenshot` (agentes): lado máximo de la imagen (`AGENT_CAPTURE_LIMITS.maxSide`); exportar no lo manda. */
+  maxSide?: number;
+  /** Solo `screenshot` con `id`: el editor devuelve las capas medidas bajo el nodo (`layout`). */
+  layout?: true;
 }
 
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
@@ -399,6 +411,9 @@ export type Rpc = Record<string, Handler>;
 
 /** Guardas por firma (`GuardSources`: `zoneOf`, `groupDocOf`, `readOnlyOf`, del runner) y dependencias de main.ts. */
 export interface RpcOptions extends GuardSources {
+  proposalIdentityOf?: (agent: string) => ProposalIdentity;
+  proposalRenderer?: ProposalRenderer;
+  proposalFonts?: CacheOnlyFonts;
   editorContextOf?: (agent: string) => EditorContextScope | undefined;
   onDocumentActivated?: (agent: string) => void;
   codeRuntime?: CodeRuntime;
@@ -503,7 +518,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
    * Captura en el editor compartida por `screenshot` y `exportImage` (spec 027 · D6): mismos `id`, `page`,
    * `scale`, `context` y `expand`; `format` solo se reenvía si se pide (la captura de siempre sigue siendo PNG).
    */
-  const capture = async (p: Params, format?: RasterFormat): Promise<{ result: Record<string, unknown> }> => {
+  const capture = async (p: Params, format?: RasterFormat, agent = false): Promise<{ result: Record<string, unknown> }> => {
     // Se fija el documento de origen: `id` y `page` solo tienen sentido en él (un id repetido en otro sería otra capa).
     const source = docId(p);
     const doc = await store.get(source);
@@ -529,6 +544,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     const payload: ScreenshotRequest = id ? { docId: source, id, page: page.id, scale, context } : { docId: source, page: page.id, scale, context: 0 };
     if (expand) payload.expand = true;
     if (format) payload.format = format;
+    if (agent) {
+      payload.documentHash = createHash("sha256").update(pptxDocumentJson(doc)).digest("hex");
+      payload.revision = store.headRevision(source);
+      payload.maxSide = AGENT_CAPTURE_LIMITS.maxSide;
+      if (id && !expand) payload.layout = true;
+    }
     // Las páginas grandes requieren clonar y rasterizar el árbol completo, aunque el lienzo esté virtualizado.
     let nodes = 0;
     walk(page.children, () => { nodes++; });
@@ -536,7 +557,13 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     if (!shot || typeof shot !== "object" || Array.isArray(shot)) throw new Error("el editor no devolvió una captura");
     if (store.active !== source) throw new Error("se cambió de documento durante la captura");
     // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
-    const result: Record<string, unknown> = { ...shot, page: pageRef(page) };
+    const { layout: rawLayout, ...rest } = shot as Record<string, unknown>;
+    const result: Record<string, unknown> = { ...rest, page: pageRef(page) };
+    delete result.renderedRevision;
+    if (payload.documentHash && rest.documentHash === payload.documentHash && rest.revision === payload.revision) result.renderedRevision = payload.revision;
+    // Lo mide el editor: dato no confiable; se acota, se valida y se completa con nombre y tipo del documento.
+    const layout = payload.layout ? captureLayoutOf(doc, rawLayout) : [];
+    if (layout.length) result.layout = layout;
     if (wantsExpand && !expand) {
       const prev = Array.isArray(result.warnings) ? result.warnings.filter((w) => w !== EXPAND_IGNORED) : [];
       result.warnings = [...prev, EXPAND_IGNORED];
@@ -574,7 +601,48 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     };
   };
 
+  /** Misma validación atómica para confirmar o previsualizar; no escribe en el store. */
+  const prepareBatch = (before: JavDocument, ops: Op[], p: Params, id: string, agent: string) => {
+    let doc = before;
+    // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
+    // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
+    const patch = variablesPatchOf(p);
+    const zone = zoneFor(agent, id);
+    if (zone) {
+      if (pageOpsIn(ops).length) throw new Error(pageOpsMessage(shortName(agent)));
+      const violations = patch ? variablePatchViolations(before, patch) : [];
+      if (violations.length) throw new Error(variablesMessage(violations));
+    }
+    const varWarnings: string[] = [];
+    if (patch) {
+      const patched = applyVariablesPatch(doc, patch);
+      doc = patched.doc;
+      varWarnings.push(...patched.warnings);
+    }
+    const page = pageFor(doc, id, p);
+    // Un intercambio de tokens puede cambiar solo variables/temas; conserva el mismo commit y candado.
+    const result: BatchResult = patch && Array.isArray(ops) && ops.length === 0
+      ? {doc, bindings:{}, changed:[], warnings:[], entries:[], pages:[]}
+      : applyOps(doc, ops, { page: page.id });
+    if (zone) {
+      // Se compara con el documento de antes de todo el lote (variables incluidas); sin commit si algo se sale.
+      const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
+      if (violators.length) throw new Error(zoneMessage(shortName(agent), zone, violators));
+    }
+
+    return { result, page, varWarnings };
+  };
+
   const rpc: Rpc = {
+    ...createProposalPreviewRpc({ store, guards, exclusive,
+      identityOf: options.proposalIdentityOf, render: options.proposalRenderer, fonts: options.proposalFonts,
+      prepare: async (before, p) => {
+        const ops = await resolveAttachmentSources(p.ops as Op[], attachments);
+        await ensureIconCatalogs();
+        const prepared = prepareBatch(before, ops, p, String(p.docId), signatureOf(p));
+        return { ...prepared.result, warnings: [...prepared.varWarnings, ...prepared.result.warnings, ...fontWarnings(prepared.result.doc, ops), ...fillOnTextWarnings(prepared.result.doc, ops)] };
+      },
+    }),
     ...createCodeRpc(store, options.codeRuntime ?? createCodeRuntime(), p => rpc.batch!(p), guards, exclusive),
     ...createCommentsRpc({ store, docId, exclusive, guards }),
     ...createAuditRpc({ store, docId }),
@@ -622,7 +690,14 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     }),
     async health() {
       // instance: id que pone la app de escritorio al lanzar su servidor, para comprobar que responde el suyo.
-      return { ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null, active: store.active, editorConnected: bridge.connected() };
+      const rawDesktopPid = process.env.JAV_DESKTOP_PID ?? "";
+      const desktopPid = /^\d+$/.test(rawDesktopPid) ? Number(rawDesktopPid) : NaN;
+      return {
+        ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null,
+        buildId: process.env.JAV_BUILD_ID ?? null, pid: process.pid,
+        desktopPid: Number.isSafeInteger(desktopPid) && desktopPid > 0 ? desktopPid : null,
+        active: store.active, editorConnected: bridge.connected(), nativeRendererConnected: bridge.nativeConnected?.() ?? false,
+      };
     },
     ...createHomePreviewRpc(store, refuseReadOnly),
 
@@ -668,12 +743,36 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const page = pageFor(doc, id, p);
       const scope = scopeOf(p);
       const active = scope?.docId === id ? pageFor(doc, id, { ...p, page: scope.pageId }) : pageById(doc, store.activePage(id)) ?? doc.pages[0];
+      const selection = scope?.docId === id ? scope.selection.filter(nodeId => !!findResolved(doc, nodeId)) : id === store.active ? store.selection : [];
+      if (detailOf(p.detail) === "concise") {
+        // Sin librerías (no lee el índice), componentes ni valores de tokens: solo para orientarse.
+        const roots = page.children.slice(0, CONCISE_LIMITS.topLevel);
+        return {
+          detail: "concise",
+          document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
+          editorConnected: bridge.connected(),
+          selection,
+          selectionDetails: selectionDetails(doc, selection),
+          pages: doc.pages.map((pg) => ({ id: pg.id, name: pg.name, topLevel: pg.children.length })),
+          activePage: pageRef(active),
+          page: pageRef(page),
+          topLevel: roots.map((n) => ({ id: n.id, name: n.name, type: n.type, x: n.x ?? 0, y: n.y ?? 0, ...sizeOf(n), childCount: n.children?.length ?? 0 })),
+          ...(roots.length < page.children.length ? { topLevelOmitted: page.children.length - roots.length } : {}),
+          componentCount: components(doc).length,
+          libraryCount: doc.libraries?.length ?? 0,
+          variableCount: Object.keys(doc.variables).length,
+          tokens: conciseTokens(tokensSummary(doc)),
+          themes: themesOf(doc).map((a) => ({ id: a.id, name: a.name, modes: a.modes.length })),
+          fonts: ownFonts(doc).map((f) => f.family),
+        };
+      }
       const variants = variantsState(doc);
       const libs = await librariesState(doc, libraryIndex);
       return {
         document: { id, name: doc.name, updatedAt: doc.meta.updatedAt },
         editorConnected: bridge.connected(),
-        selection: scope?.docId === id ? scope.selection.filter(nodeId => !!findResolved(doc, nodeId)) : id === store.active ? store.selection : [],
+        selection,
+        selectionDetails: selectionDetails(doc, selection),
         pages: doc.pages.map((pg) => ({
           id: pg.id,
           name: pg.name,
@@ -696,6 +795,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         ...variants.extra,
         ...libs.extra,
         variableCount: Object.keys(doc.variables).length,
+        // Resumen acotado para elegir tokens sin otra llamada; el detalle completo sigue en jav_get_variables.
+        tokens: tokensSummary(doc),
         themes: themesOf(doc),
         fonts: ownFonts(doc),
       };
@@ -714,6 +815,19 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         const node = p.resolveInstances ? findResolved(doc, ids[0]) : (locate(doc, ids[0])?.node ?? findResolved(doc, ids[0]));
         if (!node) throw new Error('El nodo no existe');
         return readNodeData(node, p.dataRead);
+      }
+      if (detailOf(p.detail) === "concise") {
+        const budget = conciseBudget();
+        if (!ids?.length) {
+          const nodes = page.children.map((n) => conciseNode(n, depth, budget));
+          return { detail: "concise", page: pageRef(page), nodes, ...(budget.truncated ? { truncated: true } : {}) };
+        }
+        const nodes = ids.map((nodeId) => {
+          const node = p.resolveInstances ? findResolved(doc, nodeId) : (locate(doc, nodeId)?.node ?? findResolved(doc, nodeId));
+          if (!node) return { id: nodeId, error: "no existe" };
+          return { ...conciseNode(node, depth, budget), parent: locate(doc, nodeId)?.parent?.id ?? null, page: pageOf(doc, nodeId)?.id ?? null };
+        });
+        return { detail: "concise", nodes, ...(budget.truncated ? { truncated: true } : {}) };
       }
       // Spec 020 · D5: trazados de más de 200 puntos van como `d` (`pathsFormat: "d"`), para no inundar el contexto.
       if (!ids?.length) return { page: pageRef(page), nodes: page.children.map((n) => compactPathsView(truncate(n, depth))) };
@@ -761,32 +875,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         p[BATCH_GUARD]?.(before);
         if (p.expectedVariables !== undefined && (typeof p.expectedVariables !== 'string' || p.expectedVariables !== JSON.stringify(before.variables))) throw new Error('Las variables cambiaron. Vuelve a preparar la sincronización.');
         if (p.expectedThemes !== undefined && (typeof p.expectedThemes !== 'string' || p.expectedThemes !== JSON.stringify(before.themes ?? {}))) throw new Error('Los temas cambiaron. Vuelve a preparar la sincronización.');
-        let doc = before;
-        // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
-        // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
-        const patch = variablesPatchOf(p);
-        const zone = zoneFor(agent, id);
-        if (zone) {
-          if (pageOpsIn(ops).length) throw new Error(pageOpsMessage(shortName(agent)));
-          const violations = patch ? variablePatchViolations(before, patch) : [];
-          if (violations.length) throw new Error(variablesMessage(violations));
-        }
-        const varWarnings: string[] = [];
-        if (patch) {
-          const patched = applyVariablesPatch(doc, patch);
-          doc = patched.doc;
-          varWarnings.push(...patched.warnings);
-        }
-        const page = pageFor(doc, id, p);
-        // Un intercambio de tokens puede cambiar solo variables/temas; conserva el mismo commit y candado.
-        const result: BatchResult = patch && Array.isArray(ops) && ops.length === 0
-          ? {doc, bindings:{}, changed:[], warnings:[], entries:[], pages:[]}
-          : applyOps(doc, ops, { page: page.id });
-        if (zone) {
-          // Se compara con el documento de antes de todo el lote (variables incluidas); sin commit si algo se sale.
-          const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
-          if (violators.length) throw new Error(zoneMessage(shortName(agent), zone, violators));
-        }
+        const { result, page, varWarnings } = prepareBatch(before, ops, p, id, agent);
         await p[BATCH_RESULT_GUARD]?.(before, result.doc);
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
@@ -901,7 +990,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async screenshot(p) {
-      return (await capture(p)).result;
+      return (await capture(p, undefined, true)).result;
     },
 
     async exportImage(p) {

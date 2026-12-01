@@ -1,9 +1,8 @@
 // Lógica pura del Inspector de selección múltiple (spec 016 · D7): valor común o «Mixto», resumen por tipo,
 // qué secciones se ven y las ops del lote «Editar selección». Sin React ni DOM.
-import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode, NodeProps } from "../../../core/model/types.ts";
 import type { Op } from "../../../core/operations/ops.ts";
-import { findResolved } from "../../../core/render/resolve.ts";
+import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { isAbsolute } from "../../lib/doc.ts";
 
 /** Las capas difieren en esa prop: el campo sale vacío con el placeholder «Mixto». */
@@ -103,7 +102,7 @@ export function typeSummary(types: readonly string[]): string {
 
 /** Tipo de una capa tal como lo ve la persona: una instancia es «instancia» (no el frame que expande). */
 export function layerType(doc: JavDocument, id: string): string | null {
-  return locate(doc, id)?.node.type ?? findResolved(doc, id)?.type ?? null;
+  return locateInEditor(doc, id)?.node.type ?? findResolvedInEditor(doc, id)?.type ?? null;
 }
 
 const ROUNDED = new Set(["frame", "rect", "image", "instance"]);
@@ -132,10 +131,18 @@ export function multiSections(types: readonly string[], free: readonly boolean[]
 
 /** Todo lo que el Inspector múltiple necesita del documento, de una pasada. Ids que ya no existen se ignoran. */
 export function multiState(doc: JavDocument, ids: readonly string[]) {
-  const live = ids.filter((id) => findResolved(doc, id));
-  const nodes = live.map((id) => findResolved(doc, id)!);
-  const types = live.map((id) => layerType(doc, id) ?? "frame");
-  const free = live.map((id) => isAbsolute(doc, id));
+  const live: string[] = [];
+  const nodes: JavNode[] = [];
+  const types: string[] = [];
+  const free: boolean[] = [];
+  for (const id of ids) {
+    const node = findResolvedInEditor(doc, id);
+    if (!node) continue;
+    live.push(id);
+    nodes.push(node);
+    types.push(locateInEditor(doc, id)?.node.type ?? node.type);
+    free.push(isAbsolute(doc, id));
+  }
   return { ids: live, nodes, types, summary: typeSummary(types), sections: multiSections(types, free) };
 }
 

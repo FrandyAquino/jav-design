@@ -41,7 +41,7 @@ const Cell = memo(function Cell({
   // Mismo glifo que el canvas (trazo 2 en Lucide): lo que se ve es lo que se inserta. Los fragmentos se piden al pintar.
   const glyph = useCanvasIcon(set, name);
   const insert = () => {
-    if (!disabled) insertLibraryItem(itemOf(set, name));
+    if (!disabled) void insertLibraryItem(itemOf(set, name));
   };
   return (
     <button
@@ -182,7 +182,7 @@ export function IconGrid({ query, onCount }: { query: string; onCount: (active: 
       case " ":
         e.preventDefault();
         e.stopPropagation();
-        if (!disabled) insertLibraryItem(itemOf(set, visible[cur]));
+        if (!disabled) void insertLibraryItem(itemOf(set, visible[cur]));
         return;
       default:
         return;

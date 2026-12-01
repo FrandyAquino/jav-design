@@ -13,6 +13,7 @@ import { Fragment, useId, useMemo } from "react";
 import { type AlignMode, type DistributeAxis, alignBlocker, alignOps, distributeOps } from "../../../core/operations/edit.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 import { boundsOf } from "../../lib/dom.ts";
+import { locateInEditor } from "../../lib/documentLookup.ts";
 import { sendOps, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 
@@ -34,7 +35,7 @@ const DISTRIBUTE_ACTIONS: { axis: DistributeAxis; label: string; Icon: LucideIco
 export function AlignRow() {
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
-  const blocker = useMemo(() => (doc ? alignBlocker(doc, selection) : "Sin documento"), [doc, selection]);
+  const blocker = useMemo(() => (doc ? alignBlocker(doc, selection, locateInEditor) : "Sin documento"), [doc, selection]);
   const count = selection.filter((id) => !id.includes("/")).length;
   const reasonId = useId();
   // Motivo de «Distribuir» desactivado: en el tooltip y en `aria-describedby`, sin una línea que empuje el panel.

@@ -160,7 +160,7 @@ function timelineItem(id: string, glyph: string, tone: Tone, title: string, time
       { id: `${id}-marker`, type: "frame", name: "Marcador", width: 28, height: 28, layout: "horizontal", align: "center", justify: "center", radius: "$arc.radius.pill", fill: MARKER[tone].fill, stroke: { color: "$arc.border", width: 1 }, children: [icon(`${id}-icon`, glyph, 14, MARKER[tone].ink)] },
       ...(last ? [] : [{ id: `${id}-segment`, type: "frame" as const, name: "Línea", width: 1, height: "fill" as const, fill: "$arc.border-strong" }]),
     ], { width: 28, height: "fill", align: "center", padding: [8, 0, last ? 0 : 4, 0] }),
-    col(`${id}-copy`, 2, [medium(`${id}-title`, title, { width: "fill" }), small(`${id}-time`, time)], { width: "fill", padding: [12, 0, last ? 0 : 20, 0] }),
+    col(`${id}-copy`, 2, [medium(`${id}-title`, title, { width: "fill" }), small(`${id}-time`, time)], { width: "fill", padding: [12, 0, last ? 0 : "$arc.space.5", 0] }),
   ], { width: "fill", align: "start", name: title });
 }
 

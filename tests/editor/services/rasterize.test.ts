@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { canvasPngBlob } from "../../../src/editor/services/rasterize.ts";
+
+test("PNG asíncrono no usa base64 y conserva el blob del navegador", async () => {
+  const expected = new Blob(["png"], { type: "image/png" });
+  const canvas = { toBlob(callback: BlobCallback, type: string) { assert.equal(type, "image/png"); callback(expected); }, toDataURL() { throw new Error("No usar base64"); } } as unknown as HTMLCanvasElement;
+  assert.equal(await canvasPngBlob(canvas), expected);
+});
+
+test("abortar la codificación rechaza inmediatamente y descarta el callback tardío", async () => {
+  let callback!: BlobCallback;
+  const canvas = { toBlob(fn: BlobCallback) { callback = fn; } } as HTMLCanvasElement;
+  const controller = new AbortController();
+  const pending = canvasPngBlob(canvas, controller.signal);
+  controller.abort(new Error("Cancelada"));
+  await assert.rejects(pending, /Cancelada/);
+  callback(new Blob(["png"]));
+  assert.throws(() => canvasPngBlob(canvas, controller.signal), /Cancelada/);
+});
+
+test("un PNG ausente o un canvas contaminado conserva el error", async () => {
+  await assert.rejects(canvasPngBlob({ toBlob(fn: BlobCallback) { fn(null); } } as HTMLCanvasElement), /codificar/);
+  await assert.rejects(canvasPngBlob({ toBlob() { throw new Error("tainted"); } } as unknown as HTMLCanvasElement), /tainted/);
+});

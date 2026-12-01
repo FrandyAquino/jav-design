@@ -1,6 +1,7 @@
 ---
 name: jav-design-direction
-description: Establecer dirección y criterios visuales del editor Jav Design a partir de referencias, tareas y restricciones; usar antes de cambios amplios del shell.
+description: Referencia para fijar la dirección y los criterios visuales del editor Jav Design a partir de referencias, tareas y restricciones. Úsalo cuando haya que decidir composición, densidad o jerarquía antes de un cambio amplio del shell; entrega decisiones, no código.
+user-invocable: false
 ---
 
 # jav-design-direction

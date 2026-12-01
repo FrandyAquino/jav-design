@@ -22,6 +22,12 @@ function closeTool(thread: ChatThread, ref: string, ok: boolean, detail?: string
 /** Primera frase útil de un error de herramienta, sin etiquetas ni volcados JSON. */
 export function shortError(detail: string): string {
   const clean = detail
+    .slice(0, 4096)
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/data:[^\s]+/gi, "[datos omitidos]")
+    .replace(/\b(?:sk-|sk_)[A-Za-z0-9_-]{12,}/g, "[clave omitida]")
+    .replace(/(authorization\s*[:=]\s*(?:bearer\s+)?|api[_-]?key\s*[:=]\s*)\S+/gi, "$1[omitido]")
     .replace(/<\/?[\w_]+>/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -33,6 +39,8 @@ export function shortError(detail: string): string {
 /** Resumen corto de los argumentos de una herramienta para el chat. */
 export function toolSummary(tool: string, input: unknown): string {
   const args = (input ?? {}) as Record<string, unknown>;
+  // El nº de ops queda en el historial: sin él no se puede medir el tamaño de los lotes (transcriptStats).
+  if (tool === "jav_batch_design" && Array.isArray(args.ops)) return `${typeof args.intent === "string" ? `${args.intent} · ` : ""}${opsLabel(args.ops.length)}`;
   if (typeof args.intent === "string") return args.intent;
   if (typeof args.query === "string") return args.query;
   if (typeof args.topic === "string") return args.topic;
@@ -40,15 +48,17 @@ export function toolSummary(tool: string, input: unknown): string {
   if (typeof args.id === "string") return args.id;
   if (Array.isArray(args.ids)) return args.ids.slice(0, 4).join(", ");
   if (typeof args.kit === "string") return args.kit;
-  void tool;
   return "";
 }
 
+export const opsLabel = (n: number) => `${n} ${n === 1 ? "op" : "ops"}`;
+
 function resultText(content: unknown): string {
-  if (typeof content === "string") return content;
+  if (typeof content === "string") return content.slice(0, 4096);
   if (Array.isArray(content)) {
     return content
-      .map((c) => (c && typeof c === "object" && "text" in c && typeof c.text === "string" ? c.text : ""))
+      .slice(0, 8)
+      .map((c) => (c && typeof c === "object" && "text" in c && typeof c.text === "string" ? c.text.slice(0, 4096) : ""))
       .join(" ")
       .trim();
   }
@@ -157,8 +167,10 @@ export function applyCodexEvent(thread: ChatThread, ev: Json, role: AgentRole = 
       if (!item) return false;
       if (item.type === "agent_message" && item.text?.trim()) { push(thread, { kind: "assistant", text: item.text.trim() }); return true; }
       if (item.type === "mcp_tool_call" || item.type === "command_execution") {
-        const failed = item.status === "failed" || !!item.error || (typeof item.exit_code === "number" && item.exit_code !== 0);
-        return closeTool(thread, item.id, !failed, item.error?.message);
+        const failed = item.status === "failed" || !!item.error || item.result?.isError === true || (typeof item.exit_code === "number" && item.exit_code !== 0);
+        // Un MCP que devuelve isError llega como `failed` sin `error`: el porqué va en `result.content`.
+        const detail = item.error?.message || resultText(item.result?.content) || (failed ? String(item.aggregated_output ?? "") : "");
+        return closeTool(thread, item.id, !failed, detail);
       }
       if (item.type === "error" && !/under-development features/i.test(item.message ?? "")) {
         push(thread, { kind: "error", text: String(item.message) });
@@ -185,4 +197,40 @@ export function lastAssistant(thread: ChatThread, role: AgentRole): string {
     else if (parts.length && item.kind === "assistant") break;
   }
   return parts.join("\n\n");
+}
+
+/** Tope del resumen de un turno que pasa al siguiente de la cadena (el Crítico). */
+export const SUMMARY_MAX = 4_000;
+
+/** Recorta `text` a `max` caracteres con una marca visible de que falta el resto. */
+export function capText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const mark = "… [recortado]";
+  return `${text.slice(0, Math.max(0, max - mark.length)).trimEnd()}${mark}`;
+}
+
+/**
+ * Mensaje final del último turno de un rol: el texto que escribió después de su última herramienta (la narración
+ * de progreso de antes no cuenta), acotado a `max`. Si el turno acabó en una herramienta, su último texto.
+ */
+export function finalAssistant(thread: ChatThread, role: AgentRole, max = SUMMARY_MAX): string {
+  const parts: string[] = [];
+  let afterTool = false;
+  for (let i = thread.items.length - 1; i >= 0; i--) {
+    const item = thread.items[i]!;
+    const started = parts.length > 0 || afterTool;
+    if (item.kind === "user" || (item.kind === "status" && started)) break;
+    if (item.kind === "tool") {
+      if (parts.length) break;
+      afterTool = true;
+    } else if (item.kind === "assistant") {
+      if (item.role !== role) {
+        if (started) break;
+        continue;
+      }
+      parts.unshift(item.text);
+      if (afterTool) break;
+    }
+  }
+  return capText(parts.join("\n\n"), max);
 }

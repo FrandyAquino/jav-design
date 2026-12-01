@@ -11,6 +11,7 @@ interface Calls {
   status: { groupId: string; wait?: number; origin?: LaunchOrigin }[];
   stop: { groupId: string; options?: { threadIds?: readonly string[]; origin?: LaunchOrigin } }[];
   pick: { groupId: string; zoneId: string; action: PickAction; origin: LaunchOrigin; options?: { by?: string } }[];
+  recover: { groupId: string; action: "resume" | "cancel"; origin: LaunchOrigin }[];
 }
 
 const PROVIDERS: ProviderInfo[] = [
@@ -19,7 +20,7 @@ const PROVIDERS: ProviderInfo[] = [
 ] as ProviderInfo[];
 
 function make(over: Partial<{ connected: boolean; enabled: boolean; chatNames: string[]; providers: ProviderInfo[] }> = {}) {
-  const calls: Calls = { launch: [], status: [], stop: [], pick: [] };
+  const calls: Calls = { launch: [], status: [], stop: [], pick: [], recover: [] };
   const deps: AgentsRpcDeps = {
     enabled: over.enabled ?? true,
     bridge: { connected: () => over.connected ?? true },
@@ -72,12 +73,30 @@ function make(over: Partial<{ connected: boolean; enabled: boolean; chatNames: s
         calls.pick.push({ groupId, zoneId, action, origin, options });
         return { threadId: "t1", zoneId, action, archived: 2, deleted: 0 };
       },
+      async recover(groupId, action, origin) {
+        calls.recover.push({ groupId, action, origin });
+      },
     },
   };
   return { rpc: createAgentsRpc(deps), calls };
 }
 
 const spawn = { task: "Landing", mode: "split", agents: [{ part: "Cabecera" }], agent: "Claude Code" };
+
+test("recuperar exige origen externo, acción explícita y editor conectado para reanudar", async () => {
+  const { rpc, calls } = make();
+  await assert.rejects(rpc.recoverAgents({ groupId: "gabc", action: "resume", chat: true }), { message: RECURSION_MESSAGE });
+  await assert.rejects(rpc.recoverAgents({ groupId: "gabc", action: "retry" }));
+  await assert.rejects(rpc.recoverAgents({ groupId: "../otro", action: "resume" }));
+  await assert.rejects(make({ enabled: false }).rpc.recoverAgents({ groupId: "gabc", action: "resume" }), { message: DISABLED_MESSAGE });
+  await assert.rejects(make({ connected: false }).rpc.recoverAgents({ groupId: "gabc", action: "resume" }), { message: NO_EDITOR_MESSAGE });
+  assert.equal(calls.recover.length, 0);
+  await rpc.recoverAgents({ groupId: "gabc", action: "resume" });
+  assert.deepEqual(calls.recover, [{ groupId: "gabc", action: "resume", origin: "mcp" }]);
+  const offline = make({ connected: false });
+  await offline.rpc.recoverAgents({ groupId: "gabc", action: "cancel" });
+  assert.deepEqual(offline.calls.recover, [{ groupId: "gabc", action: "cancel", origin: "mcp" }]);
+});
 
 test("chat: true → rechazo en los tres métodos, sin llamar al lanzador", async () => {
   const { rpc, calls } = make();
@@ -210,7 +229,7 @@ test("spawnAgents variantes: target, estilo en eje layout, 1 agente o sin origen
   await assert.rejects(rpc.spawnAgents!({ ...variants, target: { kind: "screens", preset: "desktop" } }), /no indiques destino/);
   await assert.rejects(rpc.spawnAgents!({ ...variants, agents: [{ style: "editorial" }, {}] }), /solo sirve en variantes de estilo/);
   await assert.rejects(rpc.spawnAgents!({ ...variants, axis: "style", agents: [{ style: "nope" }, {}] }), /estilo/i);
-  await assert.rejects(rpc.spawnAgents!({ ...variants, agents: [{}] }), /al menos 2 variantes/);
+  await assert.rejects(rpc.spawnAgents!({ ...variants, agents: [] }), /al menos 1 (agente|variante)/);
   await assert.rejects(rpc.spawnAgents!({ ...variants, sourceId: "../x" }), /Selecciona un frame/);
   await assert.rejects(rpc.spawnAgents!({ ...variants, agents: Array.from({ length: 7 }, () => ({})) }), /Como mucho 6/);
   assert.equal(calls.launch.length, 0);

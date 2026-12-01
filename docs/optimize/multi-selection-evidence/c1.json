@@ -1,0 +1,70 @@
+{
+  "count": 35,
+  "selected": 5,
+  "fixture": "document-copy",
+  "tab": "design",
+  "dev": false,
+  "profile": false,
+  "runtime": {
+    "kind": "chrome",
+    "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "editorDir": "/Users/frandyaquino/jav-design/dist",
+    "packaged": false,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "viewport": {
+      "width": 1440,
+      "height": 813,
+      "devicePixelRatio": 1
+    }
+  },
+  "complete": true,
+  "results": {
+    "select-subset": {
+      "wallMs": 794,
+      "cpuMs": 248,
+      "scriptMs": 74,
+      "layoutMs": 3,
+      "heapMB": 99,
+      "maxFrameMs": 55,
+      "framesOver33": 1,
+      "mounted": 7901,
+      "selectionBoxes": 10
+    },
+    "selected-idle": {
+      "wallMs": 1353,
+      "cpuMs": 25,
+      "scriptMs": 2,
+      "layoutMs": 0,
+      "heapMB": 99,
+      "maxFrameMs": 18,
+      "framesOver33": 0,
+      "mounted": 7901,
+      "selectionBoxes": 10
+    },
+    "selected-hover": {
+      "wallMs": 752,
+      "cpuMs": 203,
+      "scriptMs": 20,
+      "layoutMs": 1,
+      "heapMB": 101,
+      "maxFrameMs": 20,
+      "framesOver33": 0,
+      "mounted": 7901,
+      "selectionBoxes": 10
+    },
+    "marquee": {
+      "wallMs": 765,
+      "cpuMs": 341,
+      "scriptMs": 61,
+      "layoutMs": 7,
+      "heapMB": 95,
+      "maxFrameMs": 20,
+      "framesOver33": 0,
+      "mounted": 7901,
+      "selectionBoxes": 40
+    }
+  },
+  "errors": []
+}

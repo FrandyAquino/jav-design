@@ -58,7 +58,7 @@ const productDetail = pageBlock("arc-block-product-detail", "ProductDetail", [
   line("arc-block-product-detail-body", 56, [
     col("arc-block-product-detail-gallery", "$arc.space.3", [
       photo("arc-block-product-detail-main", "fill", 520, BRAND, ""),
-      line("arc-block-product-detail-thumbs", "$arc.space.3", [0, 1, 2, 3].map((i) => box(`arc-block-product-detail-thumb-${i}`, "Miniatura", "fill", 96, PHOTOS[i], { radius: 18, ...(i === 0 ? { stroke: { color: "$arc.foreground", width: 2 } } : {}) })), { width: "fill" }),
+      line("arc-block-product-detail-thumbs", "$arc.space.3", [0, 1, 2, 3].map((i) => box(`arc-block-product-detail-thumb-${i}`, "Miniatura", "fill", 96, PHOTOS[i], { radius: "$arc.radius.control", ...(i === 0 ? { stroke: { color: "$arc.foreground", width: 2 } } : {}) })), { width: "fill" }),
     ], { width: 600 }),
     col("arc-block-product-detail-info", "$arc.space.5", [
       col("arc-block-product-detail-titles", "$arc.space.2", [

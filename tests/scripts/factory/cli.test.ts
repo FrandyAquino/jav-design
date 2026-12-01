@@ -70,7 +70,10 @@ test("audit-only: revisión de diseño → gate → COMPLETED sin tocar el árbo
   writeFileSync(report, "[media] src/editor/x.tsx:1 — contraste bajo — usa text-fg\nVEREDICTO: CAMBIOS\n");
   assert.match(cli(dir, "review", id, "design", "--candidate", candidateOf(lanes), "--file", report).out, /run-start/);
   ok(dir, "run-start", id, "design", "jav-design-critic");
-  assert.match(ok(dir, "review", id, "design", "--candidate", candidateOf(lanes), "--file", report), /CONSOLIDATING/);
+  // Traída por el director queda registrada, pero no cuenta: el carril sigue pendiente (sin pedir firma).
+  assert.match(ok(dir, "review", id, "design", "--candidate", candidateOf(lanes), "--file", report), /no cuenta[\s\S]*Faltan: design/);
+  assert.match(cli(dir, "advance", id, "CONSOLIDATING").out, /faltan revisiones/);
+  assert.match(ok(dir, "review-run", id), /CONSOLIDATING/);
   assert.match(ok(dir, "gate", id), /COMPLETED/);
   assert.equal(status(dir), "");
   assert.equal(loadJob(dir, id).reviews[0]!.findings[0]!.severity, "medium");
@@ -91,6 +94,7 @@ test("una revisión de otro candidato se rechaza y un audit que modifica archivo
   writeFileSync(join(dir, ".factory", "cut.md"), "[alta] src/editor/x.tsx — informe cortado");
   assert.match(cli(dir, "review", id, "design", "--candidate", now, "--file", join(dir, ".factory", "cut.md")).out, /VEREDICTO/);
   ok(dir, "review", id, "design", "--candidate", now, "--file", report);
+  ok(dir, "review-run", id);
   const gate = cli(dir, "gate", id);
   assert.match(gate.out, /solo lectura/);
   assert.match(gate.out, /BLOCKED/);
@@ -174,6 +178,7 @@ test("verify detecta un log de recibo alterado y gate bloquea un registro roto",
   ok(dir, "run-start", id, "design", "jav-design-critic");
   writeFileSync(join(dir, ".factory", "r.md"), "VEREDICTO: APROBADO\n");
   ok(dir, "review", id, "design", "--candidate", cand, "--file", join(dir, ".factory", "r.md"));
+  ok(dir, "review-run", id);
   assert.match(cli(dir, "gate", id).out, /integridad[\s\S]*BLOCKED/);
 });
 

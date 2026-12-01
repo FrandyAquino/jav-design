@@ -7,7 +7,9 @@
 #   FACTORY_TASK="<pedido>" scripts/factory-improve.sh   → ciclo completo de /jav-factory con ese encargo
 #
 # Límites: el agente solo puede editar dentro del worktree (ni .git, ni node_modules, ni el registro
-# de la fábrica en .factory/jobs, ni el orquestador scripts/factory*), no puede firmar aprobaciones
+# de la fábrica en .factory/jobs, ni el orquestador scripts/factory*, ni package.json/package-lock.json —los
+# scripts que corre `npm test`—, ni .claude/** —sus propios permisos, agentes y hooks—, ni tests/helpers/** ni
+# las pruebas de la fábrica, que se cargan en cada `npm test`), no puede firmar aprobaciones
 # (factory.ts approve), no hace push
 # ni commits sin hooks, y no sale de la rama nueva. Ojo: ejecuta pruebas y build sobre el código que
 # escribe, es decir, código nuevo corre con tu usuario. Úsalo con presupuesto y revisa la rama.
@@ -101,10 +103,28 @@ JAV_FACTORY_UNATTENDED=1 claude -p "$PROMPT" "${CONTINUE_ARGS[@]}" \
     "Edit(/$WT/scripts/factory.ts)" "Write(/$WT/scripts/factory.ts)" "Edit(/$WT/scripts/factory/**)" "Write(/$WT/scripts/factory/**)" \
     "Edit(/$WT/scripts/factory-improve.sh)" "Write(/$WT/scripts/factory-improve.sh)" "Edit(/$WT/scripts/factory-eval.ts)" "Write(/$WT/scripts/factory-eval.ts)" \
     "Edit(/$WT/scripts/safePorts.ts)" "Write(/$WT/scripts/safePorts.ts)" \
+    "Edit(/$WT/package.json)" "Write(/$WT/package.json)" "Edit(/$WT/package-lock.json)" "Write(/$WT/package-lock.json)" \
+    "Edit(/$WT/.claude/**)" "Write(/$WT/.claude/**)" "Edit(/$WT/tests/helpers/**)" "Write(/$WT/tests/helpers/**)" \
+    "Edit(/$WT/tests/scripts/factory/**)" "Write(/$WT/tests/scripts/factory/**)" \
     "Bash(npx tsx scripts/factory.ts approve:*)" \
     "Bash(git push:*)" "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git merge:*)" \
     "Bash(git commit --no-verify:*)" "Bash(git commit -n:*)" "Bash(git add -A:*)" "Bash(git add .:*)" \
+    "Bash(git commit *--no-v*)" "Bash(git commit * -n*)" "Bash(git commit -a*)" "Bash(git commit * -a*)" "Bash(git commit *--all*)" \
+    "Bash(git commit *--amend*)" "Bash(git commit *hooksPath*)" \
+    "Bash(git add * -A*)" "Bash(git add *--all*)" "Bash(git add -f*)" "Bash(git add * -f*)" "Bash(git add *--force*)" \
+    "Bash(git add * .)" "Bash(git add * ./)" "Bash(git add *:/*)" "Bash(git add *:(top)*)" \
   < /dev/null 2>&1 | tee -a "$LOG" || rc=$?
+
+# Las reglas de permisos son una barrera por patrón y se pueden esquivar con otra forma de escribir el mismo
+# comando: lo que decide es lo que quedó en la rama. Si un commit trae algo que el agente no debía tocar (reglas
+# de la fábrica, lo que ejecuta `npm test`, registro, dependencias o secretos), se avisa y no se fusiona.
+FORBIDDEN_RE='^(\.claude/|\.factory/|node_modules/|package(-lock)?\.json$|scripts/factory(\.ts$|/|-improve\.sh$|-eval\.ts$)|scripts/safePorts\.ts$|tests/helpers/|tests/scripts/factory/)|(^|/)\.env|\.(pem|key|p12|p8|pfx|token)$|(^|/)id_(rsa|ed25519|ecdsa)$|(^|/)\.(npmrc|netrc|git-credentials)$'
+forbidden="$(git -C "$WT" diff --name-only --no-renames "$BASE...HEAD" 2> /dev/null | grep -E "$FORBIDDEN_RE" || true)"
+if [[ -n "$forbidden" ]]; then
+  echo "ATENCIÓN: la rama $BRANCH incluye archivos que el agente no debía confirmar. No la fusiones sin revisarlos:" | tee -a "$LOG" >&2
+  print -r -- "$forbidden" | sed 's/^/  /' | tee -a "$LOG" >&2
+  [[ $rc -eq 0 ]] && rc=3
+fi
 
 # El informe vuelve al repo principal; la rama queda para revisión (también si se agotó el presupuesto).
 cp "$WT"/.factory/runs/*.md "$REPO/.factory/runs/" 2> /dev/null || true

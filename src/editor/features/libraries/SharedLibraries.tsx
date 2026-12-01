@@ -62,7 +62,7 @@ function insertCopy(copyId: string) {
   const doc = useEditor.getState().doc;
   const node = doc ? locate(doc, copyId)?.node : null;
   const target = node ? insertTarget(node) : null;
-  if (target) insertLibraryItem({ kind: "component", ref: target.ref, name: target.name });
+  if (target) void insertLibraryItem({ kind: "component", ref: target.ref, name: target.name });
 }
 
 function Skeleton() {

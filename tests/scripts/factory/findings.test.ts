@@ -42,7 +42,7 @@ test("crítica de seguridad y huellas iguales entre carriles se deduplican", () 
 });
 
 test("ubicaciones sin carpeta y hallazgos mal formateados fallan en cerrado", () => {
-  const { findings } = parseReview("security", "[alta] package.json:3 — dependencia sin fijar\n[media] package.json:3 — script postinstall\n> [alta] src/a.ts — citado\nTambién hay un [ALTA] escondido en prosa\nVEREDICTO: APROBADO");
+  const { findings } = parseReview("security", "[alta] package.json:3 — dependencia sin fijar\n[media] package.json:3 — script postinstall\n> [alta] src/a.ts — citado\n| src/b.ts | ALTA | sin escapar |\nVEREDICTO: APROBADO");
   assert.equal(findings[0]!.file, "package.json");
   assert.equal(findings[0]!.title, "dependencia sin fijar");
   assert.notEqual(findings[0]!.fingerprint, findings[1]!.fingerprint);
@@ -95,4 +95,37 @@ test("redact oculta credenciales con forma reconocible", () => {
   const out = redact(`token ${"sk-"}ant-api03-abcdefghijklmnopqrstuv y ${"ghp"}_abcdefghijklmnopqrstuvwxyz0123 ${"Authorization"}: Bearer abc.def`);
   assert.ok(!out.includes("abcdefghijklmnop"));
   assert.ok(out.includes("Authorization: Bearer [REDACTADO]"));
+});
+
+test("la escala P0–P3 del breaker se traduce y nunca se pierde en silencio", () => {
+  const text = [
+    "[P0] src/editor/a.tsx:3 — credencial en el DOM — abrir Ajustes — quitarla",
+    "- **P1**: src/editor/b.tsx:9 — borrador perdido al cambiar de hilo",
+    "P2 src/editor/c.tsx — foco no vuelve al disparador",
+    "(P1), en el chat, que no se pudo reproducir aquí.",
+    "VEREDICTO: CAMBIOS",
+  ].join("\n");
+  const { verdict, findings } = parseReview("adversarial", text);
+  assert.equal(verdict, "changes");
+  assert.deepEqual(findings.map((f) => f.severity), ["high", "medium", "low", "medium"]);
+  assert.equal(findings[0]!.file, "src/editor/a.tsx");
+  assert.equal(findings[1]!.file, "src/editor/b.tsx");
+  assert.match(findings[3]!.title, /formato no reconocido/);
+  // Palabras que solo contienen P1/P2 (clases, ids) no cuentan.
+  assert.equal(parseReview("x", "usa p-1 y la clase grid-P1x\nVEREDICTO: APROBADO").findings.length, 0);
+});
+
+test("las severidades sueltas solo cuentan al abrir la línea o como celda de tabla, nunca en prosa ni código citado", () => {
+  const prose = [
+    "Revisé `const v = x[p0] ?? y[P1]` y está bien.",
+    "No hay P0/P1 abiertos en este candidato.",
+    "El hilo marcado como [alta] en el tablero ya se cerró.",
+    "| Prioridad | P0/P1 |",
+    "VEREDICTO: APROBADO",
+  ].join("\n");
+  assert.deepEqual(parseReview("code-review", prose).findings, []);
+  const loose = ["1. **ALTA** src/a.ts sin escapar", "+ [media]: falta prueba", "| src/c.ts | P0 | credencial |", "VEREDICTO: CAMBIOS"].join("\n");
+  const { findings } = parseReview("code-review", loose);
+  assert.equal(findings.length, 3);
+  assert.ok(findings.every((f) => f.severity === "medium" && /formato no reconocido/.test(f.title)));
 });

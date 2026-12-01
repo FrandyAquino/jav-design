@@ -52,3 +52,12 @@ test("el modelo registrado es el que más costó, no el primero que aparece", ()
   const out = parseClaudeOutput('{"result":"VEREDICTO: APROBADO","modelUsage":{"claude-haiku-5-5":{"costUSD":0.01},"claude-sonnet-5-5":{"costUSD":0.3}}}');
   assert.equal(out?.model, "claude-sonnet-5-5");
 });
+
+test("el revisor no ejecuta comandos y cada skill va con tope", async () => {
+  assert.match(reviewPrompt(TASK), /No ejecutes comandos/);
+  const { agentPrompt, MAX_SKILL_CHARS } = await import("../../../scripts/factory/providers.ts");
+  const prompt = agentPrompt("cuerpo", [{ name: "grande", body: "x".repeat(MAX_SKILL_CHARS + 500) }, { name: "corta", body: "regla" }]);
+  assert.match(prompt, /Recortado: el resto está en \.claude\/skills\/grande\/SKILL\.md/);
+  assert.ok(prompt.length < MAX_SKILL_CHARS + 1000);
+  assert.match(prompt, /## Skill corta\n\nregla/);
+});

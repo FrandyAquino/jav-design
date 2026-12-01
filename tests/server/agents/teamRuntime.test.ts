@@ -1029,3 +1029,92 @@ test('equipo atiende heartbeats sin dejar listeners tras terminar', async () => 
     assert.equal(f.runner.listenerCount('thread'), 0);
   } finally { await f.cleanup(); }
 });
+
+test("el reintento incluye el error de validación del servidor y no reutiliza el mismo prompt", async () => {
+  const f = await fixture();
+  const original = f.runner.reply;
+  const workerPrompts: string[] = [];
+  f.runner.reply = async (prompt, t) => {
+    if (prompt.includes("Actúas como coordinador."))
+      return { tasks: [task("a", "a")], decisions: [] };
+    if (prompt.includes("Actúas como revisor/")) return original(prompt, t);
+    workerPrompts.push(prompt);
+    return workerPrompts.length === 1
+      ? { status: "result", summary: "Mal", evidence: ["Texto integrado"], ops: [{ op: "update", id: "no-existe", props: { name: "x" } }] }
+      : { status: "result", summary: "Bien", evidence: ["Texto integrado"], ops: [{ op: "update", id: "a", props: { name: "Hecho" } }] };
+  };
+  try {
+    const s = await f.runtime.launch({ objective: "Nombrar", target: f.target });
+    const end = await f.runtime.settled(s.id);
+    assert.equal(end.phase, "completed", JSON.stringify({ error: end.error, tasks: end.tasks }));
+    assert.equal(workerPrompts.length, 2);
+    assert.ok(!workerPrompts[0].includes("INTENTO ANTERIOR"));
+    assert.match(workerPrompts[1], /INTENTO ANTERIOR RECHAZADO/);
+    assert.match(workerPrompts[1], /no-existe/);
+    assert.ok(!locate(await f.store.get(f.target.docId), "no-existe"));
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("una respuesta con prosa alrededor del JSON se acepta", async () => {
+  const f = await fixture();
+  const original = f.runner.reply;
+  f.runner.reply = async (prompt, t) => {
+    if (prompt.includes("Ejecuta la tarea")) {
+      const result = await original(prompt, t);
+      return "Hecho. Resultado:\n```json\n" + JSON.stringify(result) + "\n```\nFin.";
+    }
+    return original(prompt, t);
+  };
+  // El fixture serializa con JSON.stringify: una cadena queda entre comillas, así que la
+  // desenvolvemos en el propio fixture enviando el texto tal cual.
+  const send = f.runner.sendTeam.bind(f.runner);
+  f.runner.sendTeam = async (input) => {
+    const t = await send(input);
+    const settle = () => {
+      const last = t.items.findLast((i) => i.kind === "assistant");
+      if (last && last.text.startsWith('"')) last.text = JSON.parse(last.text) as string;
+    };
+    f.runner.prependListener("settled", (id: string) => { if (id === t.id) settle(); });
+    return t;
+  };
+  try {
+    const s = await f.runtime.launch({ objective: "Nombrar", target: f.target });
+    const end = await f.runtime.settled(s.id);
+    assert.equal(end.phase, "completed", JSON.stringify({ error: end.error, tasks: end.tasks }));
+  } finally {
+    await f.cleanup();
+  }
+});
+
+test("previewIdentity solo admite el trabajador vigente y entrega una copia de su propiedad", async () => {
+  const f = await fixture();
+  const reply = f.runner.reply;
+  let announce!: (id: string) => void;
+  const workerReady = new Promise<string>(resolve => { announce = resolve; });
+  let finish!: () => void;
+  f.runner.reply = async (prompt, thread) => {
+    if (!prompt.includes("TAREA:\n")) {
+      assert.throws(() => f.runtime.previewIdentity(thread.team!.participantId), /trabajador/);
+      return reply(prompt, thread);
+    }
+    await new Promise(resolve => setTimeout(resolve, 10));
+    announce(thread.team!.participantId);
+    await new Promise<void>(resolve => { finish = resolve; });
+    return { status: "blocked", summary: "Detenido en fixture", evidence: [], ops: [] };
+  };
+  try {
+    assert.throws(() => f.runtime.previewIdentity("externo"), /trabajador/);
+    const state = await f.runtime.launch({ objective: "Preview", target: f.target, options: { maxWorkers: 1, maxRounds: 1 } });
+    const id = await workerReady;
+    const first = f.runtime.previewIdentity(id);
+    assert.deepEqual(first.target, f.target); assert.equal(first.scope.roots[0], "a");
+    first.scope.roots[0] = "ajeno";
+    assert.equal(f.runtime.previewIdentity(id).scope.roots[0], "a");
+    assert.equal(first.signal.aborted, false);
+    await f.runtime.stop(state.id); finish();
+    assert.equal(first.signal.aborted, true);
+    assert.throws(() => f.runtime.previewIdentity(id), /trabajador/);
+  } finally { finish?.(); await f.cleanup(); }
+});

@@ -1,6 +1,7 @@
 ---
 name: jav-design-system
-description: Diseñar o migrar tokens y primitivas del chrome de Jav Design manteniendo temas, arquitectura y aislamiento del contenido del canvas.
+description: Referencia para diseñar o migrar tokens y primitivas del chrome de Jav Design manteniendo temas, arquitectura y aislamiento del contenido del canvas. Úsalo cuando cambies arc-foundation.css/arc-bridge.css, tokens semánticos o una primitiva de src/editor/ui.
+user-invocable: false
 ---
 
 # jav-design-system

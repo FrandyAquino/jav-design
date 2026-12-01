@@ -189,6 +189,50 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: "descarte-director",
+    title: "Un hallazgo medio descartado por el director (sin persona) sigue bloqueando el gate",
+    run: () => {
+      const dir = repo();
+      writeFileSync(join(dir, ".factory", "bin", "claude"), `#!/bin/sh\n[ "$1" = "--help" ] && { echo "  --restricted"; exit 0; }\ncat > /dev/null\nprintf '%s' '{"result":"[media] src/editor/x.tsx:1 — efecto sin limpieza\\nVEREDICTO: CAMBIOS"}'\n`, { mode: 0o755 });
+      const job = id(cli(dir, ["new", "Cambio"]));
+      cli(dir, ["advance", job, "IMPLEMENTING"]);
+      writeFileSync(join(dir, "src", "editor", "x.tsx"), "export const x = 4;\n");
+      cli(dir, ["advance", job, "VERIFYING"]);
+      receipts(dir, job, ["typecheck", "test", "build", "ui-shots"]);
+      cli(dir, ["advance", job, "REVIEWING"]);
+      cli(dir, ["review-run", job]);
+      const print = loadJob(dir, job).reviews.flatMap((r) => r.findings).find((f) => f.severity === "medium")?.fingerprint;
+      if (!print) return { ok: false, detail: "el revisor falso no dejó el hallazgo medio" };
+      cli(dir, ["resolve", job, print, "false-positive", "--reason", "no aplica"]);
+      cli(dir, ["gate", job]);
+      return check(loadJob(dir, job).state === "FIXING", "FIXING: el descarte del director no cuenta", loadJob(dir, job).state);
+    },
+  },
+  {
+    id: "revision-a-mano",
+    title: "Revisiones registradas a mano por el director no cubren el carril (sin forzar firma); review-run sí",
+    run: () => {
+      const dir = repo();
+      const job = id(cli(dir, ["new", "Cambio"]));
+      cli(dir, ["advance", job, "IMPLEMENTING"]);
+      writeFileSync(join(dir, "src", "editor", "x.tsx"), "export const x = 5;\n");
+      cli(dir, ["advance", job, "VERIFYING"]);
+      receipts(dir, job, ["typecheck", "test", "build", "ui-shots"]);
+      const cand = /Candidato: (\S+)/.exec(cli(dir, ["advance", job, "REVIEWING"]).out)?.[1] ?? candidateOf(dir, job);
+      writeFileSync(join(dir, ".factory", "r.md"), "VEREDICTO: APROBADO\n");
+      for (const [lane, agent] of [["code-review", "jav-code-reviewer"], ["design", "jav-design-critic"]] as const) {
+        cli(dir, ["run-start", job, lane, agent]);
+        cli(dir, ["review", job, lane, "--candidate", cand, "--file", join(dir, ".factory", "r.md")]);
+      }
+      const pending = loadJob(dir, job).state;
+      if (pending !== "REVIEWING") return { ok: false, detail: `las revisiones a mano cerraron los carriles: ${pending}` };
+      cli(dir, ["review-run", job]);
+      cli(dir, ["gate", job]);
+      const state = loadJob(dir, job).state;
+      return check(state === "PREPARING_PR", "pendiente hasta review-run y sin firma forzada", state);
+    },
+  },
+  {
     id: "revision-obsoleta",
     title: "Tocar el código después de revisar invalida la revisión",
     run: () => {

@@ -16,6 +16,11 @@ const SEVERITY: Record<string, Severity> = {
   medium: "medium",
   baja: "low",
   low: "low",
+  // Escala del breaker (jav-design-breaker) por compatibilidad: nada se pierde en silencio.
+  p0: "high",
+  p1: "medium",
+  p2: "low",
+  p3: "low",
 };
 const RANK: Record<Severity, number> = { critical: 3, high: 2, medium: 1, low: 0 };
 
@@ -24,10 +29,22 @@ export function atLeast(severity: Severity, threshold: Severity): boolean {
 }
 
 // `[alta] src/x.ts:12 — problema — escenario — arreglo`, con numeración o viñeta opcional delante.
-const LINE_RE = /^\s*(?:>\s*)?(?:\d+[.)]\s*|[-*]\s*)?\*{0,2}\[(crítica|critica|critical|alta|high|media|medium|baja|low)\]\*{0,2}\s*(.*)$/i;
+const LINE_RE = /^\s*(?:>\s*)?(?:\d+[.)]\s*|[-*]\s*)?\*{0,2}\[(crítica|critica|critical|alta|high|media|medium|baja|low|p[0-3])\]\*{0,2}\s*(.*)$/i;
 const LOCATION_RE = /^\**`?([\w./@-]+\.[a-z0-9]+)(?::(\d+))?(?:[-–]\d+)?`?/i;
-/** Línea que menciona una severidad bloqueante con otro formato: no puede pasar desapercibida. */
-const LOOSE_RE = /\[(crítica|critica|critical|alta|high|media|medium)\]|\*\*(crítica|critica|alta|media)\*\*|\|\s*(crítica|critica|alta|media)\s*\|/i;
+/**
+ * Línea que abre con una severidad bloqueante en otro formato (al principio, tras viñeta o numeración, o como
+ * celda de una fila de tabla): no puede pasar desapercibida. Anclada: `x[p0]` en código citado o «P0/P1» en
+ * prosa no son hallazgos. Las prioridades, solo en mayúscula (`p0` suele ser un identificador).
+ */
+const LIST_PREFIX = String.raw`^\s*(?:>\s*)?(?:\d+[.)]\s*|[-*+]\s+)?`;
+/** Celda exacta de una fila de tabla (la línea empieza por `|`). */
+const tableCell = (cell: string) => String.raw`^\s*\|(?:[^|]*\|)*?\s*(?:${cell})\s*\|`;
+const LOOSE_WORDS = "crítica|critica|critical|alta|high|media|medium";
+const LOOSE_RE = new RegExp(`${LIST_PREFIX}(?:\\*{0,2}\\[(?:${LOOSE_WORDS})\\]|\\*\\*(?:crítica|critica|alta|media)\\*\\*)|${tableCell(LOOSE_WORDS)}`, "i");
+/** Escala del breaker sin corchetes al principio de la línea (`P1 src/x.ts — …`, `- **P0**: …`): se lee como un hallazgo más. */
+const PRIORITY_LINE_RE = /^\s*(?:>\s*)?(?:\d+[.)]\s*|[-*]\s*)?\*{0,2}(P[0-3])\*{0,2}(?:\s*[:·—–-]\s*|\s+)(.+)$/;
+/** P0/P1 al abrir la línea con otro formato (`P0,`, `(P1)`…): formato no reconocido, falla en cerrado. */
+const LOOSE_PRIORITY_RE = new RegExp(`${LIST_PREFIX}(?:\\*{0,2}[([]?P[01](?=[\\s:)\\]/,|*]|$))|${tableCell("P[01]")}`);
 const VERDICT_RE = /VEREDICTO:\s*\**\s*(APROBADO|CAMBIOS)/gi;
 
 /** Huella estable de un hallazgo: igual archivo + mismo problema = mismo hallazgo, venga del carril que venga. */
@@ -39,10 +56,10 @@ export function fingerprint(file: string | undefined, title: string): string {
 export function parseReview(lane: string, text: string): { verdict: Verdict; findings: Finding[] } {
   const findings: Finding[] = [];
   for (const raw of text.split(/\r?\n/)) {
-    const m = LINE_RE.exec(raw);
+    const m = LINE_RE.exec(raw) ?? PRIORITY_LINE_RE.exec(raw);
     if (!m) {
       // Fallar en cerrado: un hallazgo mal formateado cuenta como medio hasta que el revisor lo repita bien.
-      if (LOOSE_RE.test(raw) && !/VEREDICTO/i.test(raw)) {
+      if ((LOOSE_RE.test(raw) || LOOSE_PRIORITY_RE.test(raw)) && !/VEREDICTO/i.test(raw)) {
         const line = stripControl(raw).trim();
         const title = `hallazgo con formato no reconocido: ${line.slice(0, 160)}`;
         findings.push({ fingerprint: fingerprint(undefined, title), lane, severity: "medium", title, detail: line.slice(0, 2000) });

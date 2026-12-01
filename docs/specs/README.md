@@ -12,3 +12,6 @@ Sprint 14: [tablas](058-tablas-nativas.md), [gráficos](059-graficos-datos.md), 
 Sprint 16: [equipos coordinados](062-equipos-coordinados.md).
 
 Sprint 15: [registries shadcn como kits sincronizados](063-registries-shadcn.md).
+
+Importar: [pegar desde Pen](064-pegar-pen.md).
+Agentes: [orquestador y exploración de variaciones](065-orquestador-y-variaciones.md).

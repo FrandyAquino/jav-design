@@ -1,10 +1,12 @@
 import { FIG_ERRORS } from "../../core/figma/figArchive.ts";
 import { FIG_PASTE_ERRORS } from "../../core/figma/figClipboard.ts";
+import { PEN_PASTE_ERRORS } from "../../core/pen/penClipboard.ts";
 import type { NodeInput } from "../../core/model/schema.ts";
 import type { FigFileStats, FigWorkerRequest, FigWorkerResponse } from "./figWorker.ts";
+import type { PenPasteJob, PenPasteResult } from "./penPaste.ts";
 
 /**
- * Cliente del worker de Figma (spec 026 · D1): un worker por trabajo, el `ArrayBuffer` se transfiere (sin
+ * Cliente del worker de Figma (spec 026 · D1), también para pegar de Pen (spec 064 · D7): un worker por trabajo, el `ArrayBuffer` se transfiere (sin
  * copia), a los 60 s se mata con `terminate()` y siempre se termina al acabar. Rechaza con un `Error` cuyo
  * `message` es el motivo en minúscula («Copy exacto»).
  */
@@ -14,7 +16,8 @@ export const REASON_TIMEOUT = "la conversión tardó demasiado (más de 60 s)";
 
 type Job =
   | { kind: "file"; bytes: ArrayBuffer; fileName: string }
-  | { kind: "paste"; html: string; at: { x: number; y: number } };
+  | { kind: "paste"; html: string; at: { x: number; y: number } }
+  | ({ kind: "pen-paste" } & PenPasteJob);
 
 /** Lo mínimo de un `Worker` (así se prueba sin navegador). */
 export interface WorkerLike {
@@ -36,7 +39,7 @@ export function setFigWorkerFactory(factory: (() => WorkerLike) | null): void {
 let seq = 0;
 
 function run(job: Job, timeoutMs: number): Promise<FigWorkerResponse & { ok: true }> {
-  const fallback = job.kind === "file" ? FIG_ERRORS.data : FIG_PASTE_ERRORS.unreadable;
+  const fallback = job.kind === "file" ? FIG_ERRORS.data : job.kind === "pen-paste" ? PEN_PASTE_ERRORS.unreadable : FIG_PASTE_ERRORS.unreadable;
   return new Promise((resolve, reject) => {
     let worker: WorkerLike;
     try {
@@ -69,7 +72,8 @@ function run(job: Job, timeoutMs: number): Promise<FigWorkerResponse & { ok: tru
     worker.onerror = () => finish({ ok: false, reason: fallback });
     try {
       if (job.kind === "file") worker.postMessage({ id, kind: "file", bytes: job.bytes, fileName: job.fileName }, [job.bytes]);
-      else worker.postMessage({ id, kind: "paste", html: job.html, at: job.at });
+      else if (job.kind === "paste") worker.postMessage({ id, kind: "paste", html: job.html, at: job.at });
+      else worker.postMessage({ id, kind: "pen-paste", html: job.html, at: job.at, ...(job.images ? { images: job.images } : {}) });
     } catch {
       finish({ ok: false, reason: fallback });
     }
@@ -100,4 +104,14 @@ export async function convertFigPaste(html: string, at: { x: number; y: number }
   const res = await run({ kind: "paste", html, at }, timeoutMs);
   if (res.kind !== "paste") throw new Error(FIG_PASTE_ERRORS.unreadable);
   return { node: res.node, warnings: res.warnings, nodes: res.nodes };
+}
+
+/**
+ * Pegado de Pen en el worker (spec 064 · D7): el hilo principal solo lee el HTML del evento y lo envía. Con
+ * `images` (las de la carpeta elegida) la conversión las pone en sus capas de relleno.
+ */
+export async function convertPenPasteInWorker(job: PenPasteJob, timeoutMs = FIG_WORKER_TIMEOUT_MS): Promise<PenPasteResult> {
+  const res = await run({ kind: "pen-paste", ...job }, timeoutMs);
+  if (res.kind !== "pen-paste") throw new Error(PEN_PASTE_ERRORS.unreadable);
+  return { node: res.node, warnings: res.warnings, imageUrls: res.imageUrls };
 }

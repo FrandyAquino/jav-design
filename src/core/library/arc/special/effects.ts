@@ -137,6 +137,6 @@ const prizeWheel = line("arc-prize-wheel", 28, [
     line("arc-prize-wheel-code", 8, [mono("arc-prize-wheel-code-t", "ARC-10-KX7Q", { fontSize: 14, width: "fill" }), icon("arc-prize-wheel-code-copy", "copy", 15)], { width: "fill", padding: [10, 12], radius: 12, fill: "$arc.surface-muted", stroke: { color: "$arc.border", width: 1, style: "dashed" } }),
     line("arc-prize-wheel-actions", 8, [spacer("arc-prize-wheel-s"), button("arc-prize-wheel-use", "arc-button-sm", "Usar ahora")], { width: "fill" }),
   ], { width: 240, padding: 18, ...CARD, shadow: SHADOW_RAISED }),
-], { name: "Arc/PrizeWheel", reusable: true, padding: 20, ...CARD, radius: "$arc.radius.surface", fill: "$arc.surface-muted" });
+], { name: "Arc/PrizeWheel", reusable: true, padding: "$arc.space.5", ...CARD, radius: "$arc.radius.surface", fill: "$arc.surface-muted" });
 
 export const ARC_SPECIAL_EFFECTS = { blackHole, inkFluid, gravityWell, pageCurl, stickerPeel, dotGrid, orbitMenu, orbitLogos, prizeWheel };

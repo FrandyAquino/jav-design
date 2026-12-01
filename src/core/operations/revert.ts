@@ -585,7 +585,7 @@ export function planRevert(rec: RevertRecord, current: JavDocument): RevertPlan 
     else delete variables[name];
     reverted.push(`$${name}`);
   }
-  let axes = [...(current.themes ?? [])];
+  const axes = [...(current.themes ?? [])];
   const axisMoves: AxisState[] = [];
   for (const [id, u] of rec.themes) {
     if (unchanged(u, sameAxis)) continue;

@@ -216,7 +216,7 @@ const siteFooter = col(
       ...["globe", "mail", "rss"].map((g) => icon(`arc-block-site-footer-social-${g}`, g, 18, "$arc.text-secondary")),
     ], { width: "fill", padding: ["$arc.space.6", 0, 0, 0], stroke: { color: "$arc.border", width: 1, sides: ["top"] } }),
   ],
-  { name: "Arc/Block/SiteFooter", reusable: true, width: WIDTH, padding: [64, GUTTER, 40, GUTTER], fill: "$arc.background", stroke: { color: "$arc.border", width: 1, sides: ["top"] } },
+  { name: "Arc/Block/SiteFooter", reusable: true, width: WIDTH, padding: [64, GUTTER, "$arc.space.10", GUTTER], fill: "$arc.background", stroke: { color: "$arc.border", width: 1, sides: ["top"] } },
 );
 
 export const ARC_MARKETING_BLOCKS = { siteHeader, hero, logoCloud, featureBento, statsBand, pricing, testimonial, faq, cta, siteFooter };

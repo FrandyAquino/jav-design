@@ -29,12 +29,26 @@ function fakeSocket() {
 
 const tick = () => new Promise((r) => setImmediate(r));
 
+test("la conexión de otra pestaña no suplanta la del renderer nativo", () => {
+  const hub = new EditorHub(fakeStore().store);
+  const browser = fakeSocket().ws, native = fakeSocket().ws;
+  hub.add(browser);
+  assert.equal(hub.bridge.connected(), true);
+  assert.equal(hub.bridge.nativeConnected?.(), false);
+  hub.add(native, true);
+  assert.equal(hub.bridge.nativeConnected?.(), true);
+  hub.remove(native);
+  assert.equal(hub.bridge.connected(), true);
+  assert.equal(hub.bridge.nativeConnected?.(), false);
+  hub.remove(browser);
+});
+
 test("una captura que vence avisa al editor para liberar el montaje temporal", async () => {
   const { store } = fakeStore();
   const hub = new EditorHub(store);
   const { ws, sent } = fakeSocket();
   hub.add(ws);
-  await assert.rejects(hub.bridge.request("screenshot", {}, 5), /a tiempo/);
+  await assert.rejects(hub.bridge.request("screenshot", {}, 5), /no respondió a "screenshot" a tiempo \(5 ms\).*Reintenta una vez; si vuelve a fallar, dilo en tu respuesta/);
   assert.deepEqual(sent.map((message) => message.type), ["screenshot", "screenshot:cancel"]);
   assert.equal(sent[0].reqId, sent[1].reqId);
   hub.remove(ws);

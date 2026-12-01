@@ -243,7 +243,8 @@ test("planVariantContainers: fill con y sin sourceSize, hug se conserva, errores
   p = propsOf(hug, { sourceSize: { width: 300, height: 200 } });
   assert.deepEqual([p[0]!.width, p[1]!.x], ["hug", 300 + 120]);
 
-  assert.throws(() => planVariantContainers({ ...base, source: src, names: ["Nova"], labels: ["a"] }), /al menos 2 variantes/);
+  assert.equal(planVariantContainers({ ...base, source: src, names: ["Nova"], labels: ["a"] }).aliases.length, 1);
+  assert.throws(() => planVariantContainers({ ...base, source: src, names: [], labels: [] }), /al menos 1 variante/);
   assert.throws(() => planVariantContainers({ ...base, source: src, names: Array(7).fill("x"), labels: Array(7).fill("a") }), /Como mucho 6/);
   assert.throws(() => planVariantContainers({ ...base, source: src, labels: ["a"] }), /una etiqueta por agente/);
   assert.throws(() => planVariantContainers({ ...base, source: node(doc, "t1")! }), /salen de un frame/);

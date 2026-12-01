@@ -1,9 +1,10 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { SquareDashed, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2 } from "lucide-react";
 import type { BlendMode, NodeProps } from "../../../core/model/types.ts";
 import { maskProblem } from "../../../core/operations/mask.ts";
-import { maskKeys, useAsMask } from "../../state/maskActions.ts";
+import { maskKeys, applyAsMask } from "../../state/maskActions.ts";
 import { nodeEl } from "../../lib/dom.ts";
+import { locateInEditor } from "../../lib/documentLookup.ts";
 import { deleteSelection } from "../../state/actions.ts";
 import { commitSizeMany, updateMany } from "../../state/constraintActions.ts";
 import { useEditor } from "../../state/store.ts";
@@ -28,7 +29,7 @@ function UseMaskButton({ problem }: { problem: string | null }) {
       aria-disabled={problem ? true : undefined}
       data-tip={problem ?? undefined}
       onClick={() => {
-        if (!problem) useAsMask();
+        if (!problem) applyAsMask();
       }}
       className={`flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none ${
         problem ? "cursor-not-allowed opacity-40" : "hover:bg-panel-hi"
@@ -48,7 +49,7 @@ type Align = NonNullable<NodeProps["textAlign"]>;
  */
 export function MultiInspector({ ids: selected }: { ids: string[] }) {
   const doc = useEditor((s) => s.doc)!;
-  const { ids, nodes, summary, sections } = multiState(doc, selected);
+  const { ids, nodes, summary, sections } = useMemo(() => multiState(doc, selected), [doc, selected]);
   const set = (props: Partial<Record<keyof NodeProps, unknown>>) => updateMany(ids, props);
 
   const x = sharedValue(nodes, "x");
@@ -79,8 +80,8 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
           {summary}
         </p>
         <AlignRow />
-        {hasBooleanShapes(doc, ids) && <BooleanRow />}
-        <UseMaskButton problem={maskProblem(doc, selected)} />
+        {hasBooleanShapes(doc, ids, locateInEditor) && <BooleanRow />}
+        <UseMaskButton problem={maskProblem(doc, selected, locateInEditor)} />
         <button
           type="button"
           className="flex h-8 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi motion-reduce:transition-none"

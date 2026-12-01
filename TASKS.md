@@ -567,6 +567,32 @@ Cierre local del 19 de noviembre de 2026: núcleo `9f3b37d`, integración y corr
 
 ---
 
+## Mejoras internas · 2026-11-30
+
+- [x] Recuperación explícita de colas, checkpoints y orquestación, sin replay de resultados inciertos y conservando cambios humanos (`cd097a2`, ajustes de revisión en `b072dee`).
+- [x] Evidencia de entrega vinculada a raíces/revisiones reales, recibo del renderer y diagnósticos de turnos sin contenido privado (`b072dee`).
+- [x] Criterio contextual y benchmark repetible con casos de edición, contratos de preservación y separación de métricas objetivas/subjetivas (`d0097d7`).
+- [x] Previsualización temporal de propuestas de trabajadores, sin confirmar cambios, con permisos de propiedad y render aislado sin red (`b072dee`).
+- [x] Rebuild con identidad de fuentes/recursos/artefacto y readiness de la conexión nativa específica (`8052e35`, ajustes de revisión en `b072dee`).
+- [x] Fixtures de agentes separados, QA de recuperación/evidencia, parser acotado y smoke MCP protegido contra ejecución de modelos reales (`3980757`).
+
+Verificación local: typecheck, 4735 pruebas, lint sin errores, QA visual de paneles/recuperación, renderer temporal real y smoke MCP. La revisión independiente produjo cinco hallazgos, corregidos con regresiones. Los benchmarks con modelos reales no se usaron para afirmar una mejora estética, y no se certifica pérdida de alimentación ni otras plataformas mediante fixtures.
+
+## Rendimiento y arrastre · 2026-11-30
+
+- [x] Conservar el frame seleccionado al arrastrar sobre su contenido, mantener preview ante cambios ajenos y cancelar gestos obsoletos/captura perdida (`133dc20`).
+- [x] Reutilizar cajas de culling cuando solo cambia color de texto, con comparación B/C/C/B y evidencia acotada al workload (`faa36fa`).
+- [x] Corregir el borde que seguía al frame con un cuadro de retraso: geometría React confirmada antes de paint y regresión temporal en cada cuadro, incluidos zoom y CPU ralentizada (`a0d1adb`). Typecheck, 4743 pruebas, lint sin errores, bundle y cuatro capturas de regresión pasan.
+- [x] Corregir cinco fallos de creación/reordenación: Escape no cancelaba, cambios de página/documento guardaban en el destino equivocado y una reordenación obsoleta revertía la reubicación ajena (`47e3950`). Typecheck, 4745 pruebas, lint sin errores, bundle, tres capturas y harnesses de ciclo (12/12) y contorno (13/13) pasan. Alcance en `docs/qa/canvas-gesture-lifecycle.md`.
+
+Verificación: typecheck, 4743 pruebas aprobadas, lint sin errores (157 advertencias existentes), bundle dentro de topes, QA de arrastre 10/10 y cuatro estados de capturas del canvas. Resultado y próximos candidatos de investigación: `docs/optimize/2026-11-30-drag-performance.md`.
+
+## Selección múltiple · 2026-12-01
+
+- [x] Eliminar el bloqueo al enviar prompts con diez frames: captura DOM/CSS compartida, PNG asíncrono, plazo cancelable y protección del borrador/contexto (`befb989`). 4775 pruebas y typecheck aprobados; comparación controlada 2572,7 → 249,2 ms conservando imagen, captura nativa 172,7 ms. Evidencia y límites en `docs/optimize/2026-12-01-prompt-send.md`.
+
+- [x] Investigar con tres agentes y perfilar selección/recuadro en copia privada del documento real; eliminar DFS repetidos, reutilizar expansiones inmutables y compartir la comprobación de ciclos por consulta (`506c68b`). Revisión independiente y 4758 pruebas aprobadas; typecheck, lint sin errores, bundle y regresiones de arrastre/cancelación pasan. Comparación y límites en `docs/optimize/2026-12-01-multi-selection.md`.
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)

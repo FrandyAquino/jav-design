@@ -11,9 +11,11 @@ export const JAV_VARIABLES: Record<string, Variable> = {
   "jav.paper": { type: "color", value: "#FAF9F6", description: "Fondo de pantallas", axis: "modo", values: { oscuro: "#121117" } },
   "jav.surface": { type: "color", value: "#FFFFFF", description: "Tarjetas y paneles", axis: "modo", values: { oscuro: "#1C1B22" } },
   "jav.violet": { type: "color", value: "#5B4BFF", description: "Color de marca Jav", axis: "modo", values: { oscuro: "#8478FF" } },
-  "jav.violet.soft": { type: "color", value: "#ECE9FF", description: "Fondo suave de marca", axis: "modo", values: { oscuro: "#2A2550" } },
+  "jav.violet.soft": { type: "color", value: "#ECE9FF", description: "Fondo suave de marca", axis: "modo", values: { oscuro: "#1F1B3D" } },
+  // En Oscuro el violeta es claro: el texto encima va oscuro para llegar a AA (blanco daba 3,4:1).
+  "jav.on-violet": { type: "color", value: "#FFFFFF", description: "Texto e iconos sobre violeta", axis: "modo", values: { oscuro: "#121117" } },
   "jav.coral": { type: "color", value: "#FF7A45", description: "Acento cálido", axis: "modo", values: { oscuro: "#FF8A5C" } },
-  "jav.mint": { type: "color", value: "#1FB98A", description: "Éxito / positivo", axis: "modo", values: { oscuro: "#2BD49E" } },
+  "jav.mint": { type: "color", value: "#0D805B", description: "Éxito / positivo", axis: "modo", values: { oscuro: "#2BD49E" } },
   "jav.muted": { type: "color", value: "#6E6B7B", description: "Texto secundario", axis: "modo", values: { oscuro: "#A09DAE" } },
   "jav.line": { type: "color", value: "#E7E4DC", description: "Bordes y divisores", axis: "modo", values: { oscuro: "#2E2C36" } },
   "jav.radius.sm": { type: "number", value: 8 },
@@ -65,7 +67,7 @@ export const JAV_KIT: JavNode = {
   width: 420,
   height: "hug",
   layout: "vertical",
-  gap: 28,
+  gap: "$jav.space.lg",
   padding: 32,
   fill: "$jav.surface",
   radius: "$jav.radius.lg",
@@ -84,8 +86,8 @@ export const JAV_KIT: JavNode = {
       radius: "$jav.radius.sm",
       fill: "$jav.violet",
       children: [
-        { id: "btn-icon", type: "icon", icon: "sparkles", width: 16, height: 16, color: "#FFFFFF" },
-        text("btn-label", "Crear con Jav", { color: "#FFFFFF", fontWeight: "$jav.text.weight.semibold" }),
+        { id: "btn-icon", type: "icon", icon: "sparkles", width: 16, height: 16, color: "$jav.on-violet" },
+        text("btn-label", "Crear con Jav", { color: "$jav.on-violet", fontWeight: "$jav.text.weight.semibold" }),
       ],
     },
     {
@@ -203,7 +205,7 @@ export const JAV_DEMO: JavNode = {
       height: "fill",
       layout: "vertical",
       gap: 6,
-      padding: [28, 16],
+      padding: ["$jav.space.lg", "$jav.space.md"],
       fill: "$jav.surface",
       stroke: { color: "$jav.line", width: 1 },
       children: [
@@ -226,9 +228,9 @@ export const JAV_DEMO: JavNode = {
               layout: "horizontal",
               align: "center",
               justify: "center",
-              children: [text("brand-j", "J", { color: "#FFFFFF", fontWeight: "$jav.text.weight.extrabold", fontSize: 17 })],
+              children: [text("brand-j", "J", { color: "#FFFFFF", fontWeight: "$jav.text.weight.extrabold", fontSize: "$jav.text.size.lg" })],
             },
-            text("brand-name", "Jav Studio", { fontSize: 17, fontWeight: "$jav.text.weight.bold" }),
+            text("brand-name", "Jav Studio", { fontSize: "$jav.text.size.lg", fontWeight: "$jav.text.weight.bold" }),
           ],
         },
         navItem("nav-home", "layout-dashboard", "Inicio", true),
@@ -245,7 +247,7 @@ export const JAV_DEMO: JavNode = {
       width: "fill",
       height: "fill",
       layout: "vertical",
-      gap: 28,
+      gap: "$jav.space.lg",
       padding: 40,
       children: [
         {
@@ -264,7 +266,7 @@ export const JAV_DEMO: JavNode = {
               gap: 6,
               children: [
                 text("hello", "Hola, Jav 👋", { fontSize: 30, fontWeight: "$jav.text.weight.bold", letterSpacing: -0.6 }),
-                text("sub", "Tus agentes diseñaron 14 pantallas hoy.", { color: "$jav.muted", fontSize: 15 }),
+                text("sub", "Tus agentes diseñaron 14 pantallas hoy.", { color: "$jav.muted", fontSize: "$jav.text.size.body" }),
               ],
             },
             { id: "cta", type: "instance", ref: "jav-button", overrides: { "btn-label": { text: "Nuevo diseño" } } },
@@ -318,7 +320,7 @@ export const JAV_DEMO: JavNode = {
           fill: "$jav.surface",
           stroke: { color: "$jav.line", width: 1 },
           children: [
-            text("recent-title", "Proyectos recientes", { fontSize: 17, fontWeight: 650, lineHeight: "$jav.text.leading.loose" }),
+            text("recent-title", "Proyectos recientes", { fontSize: "$jav.text.size.lg", fontWeight: 650, lineHeight: "$jav.text.leading.loose" }),
             ...[
               ["Jav Budget · App móvil", "Editado por Jav Agent", "Nuevo"],
               ["Landing Jav Studio", "Editado hace 2 h", "Revisión"],
@@ -331,7 +333,7 @@ export const JAV_DEMO: JavNode = {
               layout: "horizontal",
               align: "center",
               justify: "between",
-              padding: [14, 0],
+              padding: [12, 0],
               children: [
                 {
                   id: `row-${i}-copy`,

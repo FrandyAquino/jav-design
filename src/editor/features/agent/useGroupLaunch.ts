@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { AgentProvider, ChatThread, ProviderInfo } from "../../../core/agents/chat.ts";
 import type { LaunchAttachment, LaunchSpec } from "../../../core/agents/group.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
@@ -7,6 +7,9 @@ import type { JavDocument } from "../../../core/model/types.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { withMaterialized } from "../../lib/canvasMount.ts";
 import { useEditor } from "../../state/store.ts";
+import { requestTeam, showError } from "../../services/net.ts";
+import { setDraft } from "../../services/attachments.ts";
+import { teamCheck, teamReadonly, toTeamRequest } from "./teamLaunch.ts";
 import { runningGroupCount } from "./groupModel.ts";
 import {
   initialDraft,
@@ -14,12 +17,15 @@ import {
   modelCatalog,
   multiPrefsOf,
   setAppliedStyle,
+  sourceProblem,
   targetOptions,
   toLaunchSpec,
   variantSource,
   type LaunchDraft,
   type VariantSource,
 } from "./launchModel.ts";
+import { idleDraft } from "./executionModel.ts";
+import { isSingle } from "./launchFlags.ts";
 import type { Prefs } from "./prefs.ts";
 import type { ComposerThread } from './composerThread.ts';
 
@@ -58,6 +64,8 @@ interface Input {
   /** Encargo común (el texto del área). */
   text: string;
   uploading: boolean;
+  /** Imágenes en la bandeja (un equipo no las admite). */
+  images: number;
   /** Devuelve el foco al área de texto al entrar o salir con la persona. */
   focus: () => void;
 }
@@ -66,11 +74,13 @@ interface Input {
  * Modo grupo del compositor (spec 021 · «Lanzar varios agentes»): conecta el borrador puro de `launchModel` con
  * el store (proveedores, documento, selección, hilos) y las preferencias. El compositor solo pinta y envía.
  */
-export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, focus }: Input) {
+export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, images, focus }: Input) {
   const providers = useEditor((s) => s.providers);
   const connected = useEditor((s) => s.connected);
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
+  const docId = useEditor((s) => s.docId);
+  const pageId = useEditor((s) => s.pageId);
   // El compositor individual no necesita rehacerse por tokens de los otros agentes.
   const threads = useEditor((s) => multi ? s.threads : NO_THREADS);
   // Entre `agent:launch` y su respuesta: Lanzar queda deshabilitado con «Lanzando…».
@@ -89,27 +99,48 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     [mode, doc, selection, count],
   );
   const applied = useMemo(() => appliedOf(doc), [doc]);
+  // «Explorar variaciones» pide un frame seleccionado: con motivo si no lo hay (se calcula para 1 variación).
+  const exploreProblem = useMemo(() => sourceProblem(variantSource(doc, selection, 1)), [doc, selection]);
+  // Lo que enseña el popover «Ejecución» sin grupo: lo recordado con un agente y sin variaciones.
+  const idle = useMemo(
+    () => idleDraft(prefs.multi, { provider, settings }, catalog, applied),
+    [prefs.multi, provider, settings, catalog, applied],
+  );
   // Si la persona aplica otro estilo con el lanzador abierto, el borrador lo sabe (la fila nueva lo salta).
   useEffect(() => {
     if (multi && multi.appliedStyle !== applied) setMulti(setAppliedStyle(multi, applied));
   }, [multi, applied, setMulti]);
+  // «Mejorar el frame»: el destino sale de la selección o del encargo. Con el popover cerrado y fuera de ese modo no
+  // se calcula; el texto va diferido para no recorrer el documento en cada tecla.
+  const taskNow = useDeferredValue(text);
+  const teamOn = !!multi?.team;
+  const team = useMemo(() => (teamOn ? teamCheck(doc, docId, selection, taskNow, pageId) : null), [teamOn, doc, docId, selection, taskNow, pageId]);
+  /** Motivo por el que no hay equipo posible ahora (null = se puede). Lo lee el popover al abrirse. */
+  const teamProblem = () => teamCheck(doc, docId, selection, text, pageId).problem;
   const blocker = multi
-    ? launchBlocker(multi, { connected, uploading, launching, task: text, permissions: settings.permissions, available, runningGrouped: runningGroupCount(threads), source })
+    ? launchBlocker(multi, {
+        connected, uploading, launching, task: text, permissions: settings.permissions, available, runningGrouped: runningGroupCount(threads), source,
+        ...(team ? { team: { check: team, readonlyReason: teamReadonly(prefs.role, settings), images } } : {}),
+      })
     : null;
 
-  /** Cambio del lanzador: modo, nº, tamaño de pantalla, eje y juez se recuerdan (partes, direcciones y estilos no). */
+  /**
+   * Cambio del lanzador: modo, nº, tamaño de pantalla, eje, juez y «Una a una» se recuerdan (partes, direcciones y
+   * estilos no). Un agente y sin variaciones deja el modo grupo (el compositor de siempre).
+   */
   const update = (next: LaunchDraft) => {
-    setMulti(next);
+    setMulti(isSingle(next) ? null : next);
     const was = prefs.multi;
     const saved = multiPrefsOf(next, was);
-    if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge) {
+    if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge || saved.sequential !== was.sequential || saved.team !== was.team) {
       setPrefs({ multi: saved });
     }
   };
   const enter = () => {
     if (thread) return;
     setShowErrors(false);
-    setMulti(initialDraft(prefs.multi, { provider, settings }, catalog, { appliedStyle: applied }));
+    // Desde el menú «+»: al menos dos agentes (con uno no habría grupo).
+    setMulti(initialDraft({ ...prefs.multi, count: Math.max(2, prefs.multi.count) }, { provider, settings }, catalog, { appliedStyle: applied }));
     focus();
   };
   /** Sale del modo grupo. `quiet`: sin mover el foco (tras lanzar, el chat ya abrió al primer agente). */
@@ -142,5 +173,24 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     });
   };
 
-  return { threads, catalog, targets, source, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, exit, spec };
+  /**
+   * Inicia el equipo coordinado (spec 062) en vez de un grupo: mismo contrato que el formulario de la pestaña
+   * Equipo, retirada. Los errores salen por `showError`; el borrador solo se vacía si el servidor lo acepta.
+   */
+  const launchTeam = async (draft: LaunchDraft) => {
+    const check = teamCheck(doc, docId, selection, text, pageId);
+    if (!check.target) return showError(check.problem);
+    setLaunching(true);
+    try {
+      await requestTeam(toTeamRequest(draft, { task: text, target: check.target, budgetUsd: prefs.settings[draft.rows[0]!.provider]?.budgetUsd }));
+      setDraft("");
+      exit(true);
+    } catch (e) {
+      showError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLaunching(false);
+    }
+  };
+
+  return { threads, teamProblem, launchTeam, catalog, targets, source, idle, exploreProblem, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, exit, spec };
 }
