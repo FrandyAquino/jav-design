@@ -20,7 +20,7 @@ import {
   createSwapCycleCheck,
 } from "../../../src/core/model/componentProps.ts";
 import { repairDocument } from "../../../src/core/model/schema.ts";
-import { locate } from "../../../src/core/model/tree.ts";
+import { components, locate } from "../../../src/core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
 
@@ -192,6 +192,38 @@ test("swapCandidates: preferidos primero, sin el dueño ni ciclos", () => {
   const card = swapCandidates(doc, "card", "showFooter");
   assert.deepEqual(card.preferred, []);
   assert.deepEqual(card.others.map((n) => n.id), ["ico-arrow", "ico-heart", "b-md", "b-lg"]);
+});
+
+test("swapCandidates recorre una sola vez las dependencias compartidas por sus candidatos", () => {
+  const doc = blankDocument("Dependencias compartidas");
+  let reads = 0;
+  const shared: JavNode = { id: "shared", type: "frame", reusable: true };
+  Object.defineProperty(shared, "componentProps", { get: () => { reads++; return []; } });
+  doc.pages[0]!.children = [
+    { id: "owner", type: "frame", reusable: true }, shared,
+    ...Array.from({ length: 12 }, (_, i): JavNode => ({ id: `candidate-${i}`, type: "frame", reusable: true, children: [{ id: `instance-${i}`, type: "instance", ref: "shared" }] })),
+  ];
+  const result = swapCandidates(doc, "owner", "");
+  assert.equal(result.others.length, 13);
+  assert.equal(reads, 1, "las aristas del mismo componente se calculan una vez dentro de esta consulta");
+});
+
+test("swapCandidates conserva ciclos de variantes y vuelve a leer el documento mutable en cada consulta", () => {
+  const doc = structuredClone(fixture());
+  const candidates = () => swapCandidates(doc, "card", "showFooter").others.map(n => n.id);
+  const reference = () => components(doc).filter(n => !swapCycle(doc, "card", n.id)).map(n => n.id);
+  assert.deepEqual(candidates(), reference());
+  assert.deepEqual(candidates(), ["ico-arrow", "ico-heart", "b-md", "b-lg"]);
+  doc.variables.accent = { type: "color", value: "#ff0000" };
+  assert.deepEqual(candidates(), reference(), "las variables no cambian el grafo de componentes");
+  const icon = node(doc, "set").componentProps!.find(def => def.id === "icon")!;
+  assert.equal(icon.type, "swap");
+  icon.default = "card";
+  assert.deepEqual(candidates(), ["ico-arrow", "ico-heart"], "el nuevo default de las variantes ahora llega al dueño");
+  assert.deepEqual(candidates(), reference());
+  icon.default = "ico-arrow";
+  assert.deepEqual(candidates(), reference(), "restaurar el default elimina el ciclo sin cambiar identidad del documento");
+  assert.deepEqual(candidates(), ["ico-arrow", "ico-heart", "b-md", "b-lg"]);
 });
 
 test("checkComponentProps: documento válido sin errores ni avisos", () => {

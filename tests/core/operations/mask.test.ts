@@ -89,6 +89,17 @@ test("maskProblem: una capa abajo de un grupo, bloqueada o de otro tipo", () => 
   assert.equal(maskProblem(d2, ["gb"]), MASK_PROBLEMS.type);
 });
 
+test("maskProblem indexado conserva motivos, orden y capas inexistentes", () => {
+  const d = doc();
+  const selections = [[], ["ga"], ["gb"], ["r", "r"], ["r", "inst/hijo"], ["r", "fr"], ["t0", "lk", "r"], ["t0", "lk"], ["t", "r", "i"], ["r", "missing"]];
+  const index = new Map([...new Set(selections.flat())].map(id => [id, locate(d, id)]));
+  const guarded = new Proxy(d, { get(target, key, receiver) {
+    if (key === "pages") throw new Error("La selección ya está indexada");
+    return Reflect.get(target, key, receiver);
+  } });
+  for (const ids of selections) assert.equal(maskProblem(guarded, ids, (_doc, id) => index.get(id) ?? null), maskProblem(d, ids), ids.join(","));
+});
+
 test("maskOps: «Grupo de máscara» en un lote, máscara abajo, grupo en bindings", () => {
   const before = doc();
   const snapshot = structuredClone(before);

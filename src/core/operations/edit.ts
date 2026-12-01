@@ -417,13 +417,13 @@ export type DistributeAxis = "h" | "v";
  * que compartan el mismo padre.
  * Los ids internos de instancias (`a/b`) se descartan antes de comprobar.
  */
-export function alignBlocker(doc: JavDocument, ids: string[]): string | null {
+export function alignBlocker(doc: JavDocument, ids: string[], locateNode: typeof locate = locate): string | null {
   const own = ids.filter((id) => !id.includes("/"));
   if (own.length < 2) return "Selecciona al menos dos capas que no estén dentro de una instancia";
-  const located = own.map((id) => locate(doc, id));
+  const located = own.map((id) => locateNode(doc, id));
   if (located.some((l) => !l)) return "Alguna capa seleccionada ya no existe";
   // Contenido de un slot (spec 030 · D4): mismo slot y libre según el frame slot expandido.
-  const refs = own.map((id) => containerRefOf(doc, id));
+  const refs = located.map((l, i) => l!.parent?.type === "instance" ? containerRefOf(doc, own[i]!) : l!.parent?.id ?? null);
   if (refs.some((r) => r !== refs[0])) {
     return located.some((l) => l!.parent?.type === "instance") ? SAME_SLOT : "Para alinear, las capas deben tener el mismo padre";
   }

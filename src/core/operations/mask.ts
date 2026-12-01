@@ -33,11 +33,11 @@ const isBottomOfGroup = (l: Located | null): l is Located =>
  * (ninguna, o una sola capa que no es la de abajo de un grupo), instancia, mismo contenedor, bloqueo y tipo
  * de la capa de abajo (la de menor índice).
  */
-export function maskProblem(doc: JavDocument, ids: readonly string[]): string | null {
+export function maskProblem(doc: JavDocument, ids: readonly string[], locateNode: typeof locate = locate): string | null {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return MASK_PROBLEMS.selection;
   if (unique.length === 1) {
-    const l = locate(doc, unique[0]);
+    const l = locateNode(doc, unique[0]);
     if (!isBottomOfGroup(l)) return MASK_PROBLEMS.selection;
     if (l.node.locked) return MASK_PROBLEMS.locked;
     if (!isMaskable(l.node)) return MASK_PROBLEMS.type;
@@ -46,7 +46,7 @@ export function maskProblem(doc: JavDocument, ids: readonly string[]): string | 
   if (unique.some((id) => id.includes("/"))) return MASK_PROBLEMS.instance;
   const found: Located[] = [];
   for (const id of unique) {
-    const l = locate(doc, id);
+    const l = locateNode(doc, id);
     if (!l) return `No existe la capa "${id}"`;
     found.push(l);
   }

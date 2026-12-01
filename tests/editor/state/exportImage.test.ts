@@ -2,6 +2,7 @@ import { MAX_SLIDES } from "../../../src/core/model/slides.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { starterDocument } from "../../../src/core/library/starter.ts";
+import { locate } from "../../../src/core/model/tree.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
 import { DEFAULT_EXPORT } from "../../../src/core/model/types.ts";
 import {
@@ -75,6 +76,19 @@ test("detalle del item Imagen del menú Exportar", () => {
   assert.equal(selectionExportDetail(doc, ["stat-1"]), "PNG 1× · formato guardado en la capa");
   assert.equal(selectionExportDetail(doc, ["cta", "stat-1"]), "2 capas · cada una con su formato guardado");
   assert.equal(selectionExportDetail(base, ["cta", "stat-1"]), "2 capas · PNG 1× · una descarga por capa");
+});
+
+test("el detalle de exportación indexado conserva formatos e internos de instancia", () => {
+  const doc = applyOps(starterDocument(), [{ op: "update", id: "cta", props: { export: { format: "pdf", scale: 2 } } }]).doc;
+  const index = new Map(["cta", "stat-1", "missing"].map(id => [id, locate(doc, id)]));
+  const guarded = new Proxy(doc, { get(target, key, receiver) {
+    if (key === "pages") throw new Error("La selección ya está indexada");
+    return Reflect.get(target, key, receiver);
+  } });
+  const lookup: typeof locate = (_doc, id) => index.get(id) ?? null;
+  for (const ids of [[], ["cta"], ["cta", "stat-1"], ["cta/btn-label", "missing"], ["stat-1", "missing"]]) {
+    assert.equal(selectionExportDetail(guarded, ids, lookup), selectionExportDetail(doc, ids));
+  }
 });
 
 test("presentación: tope de 200 diapositivas", () => {

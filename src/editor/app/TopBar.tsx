@@ -9,6 +9,7 @@ import { WebImportDialog } from "../features/import/WebImportDialog.tsx";
 import { slidesOf } from "../lib/slides.ts";
 import { downloadPresentationPdf, downloadSelectionImages } from "../state/exportImage.ts";
 import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
+import { locateInEditor } from "../lib/documentLookup.ts";
 import { useEditor } from "../state/store.ts";
 import { Popover } from "../ui/Popover.tsx";
 import { CommandsButton } from "../features/commands/CommandsButton.tsx";
@@ -78,7 +79,7 @@ export function TopBar({ homeOpen = false, onHome }: { homeOpen?: boolean; onHom
   const pageId = useEditor((s) => s.pageId);
   const slidePage = useEditor((s) => activePage(s));
   const pageName = doc?.pages.find((p) => p.id === pageId)?.name;
-  const imageDetail = selectionExportDetail(doc, selection);
+  const imageDetail = useMemo(() => selectionExportDetail(doc, selection, locateInEditor), [doc, selection]);
   // La página activa cae a la primera mientras `pageId` está vacío (documento recién abierto).
   const slideCount = useMemo(() => (doc && slidePage ? slidesOf(doc, slidePage.id).length : 0), [doc, slidePage]);
   const slidesBlocked = presentationBlocked(slideCount);

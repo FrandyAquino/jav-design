@@ -45,8 +45,8 @@ export function reducedMessage(fileName: string, actual: number): string {
 }
 
 /** Ajuste y nombre de archivo de una capa (los hijos de instancia no guardan ajuste: van con el de por defecto). */
-export function exportPlan(doc: JavDocument | null, id: string): { setting: ExportSetting; fileName: string } {
-  const node = doc && !id.includes("/") ? locate(doc, id)?.node : undefined;
+export function exportPlan(doc: JavDocument | null, id: string, locateNode: typeof locate = locate): { setting: ExportSetting; fileName: string } {
+  const node = doc && !id.includes("/") ? locateNode(doc, id)?.node : undefined;
   const setting = exportSettingOf(node);
   const name = node?.name || id.slice(id.lastIndexOf("/") + 1) || id;
   return { setting, fileName: exportFileName(name, setting) };
@@ -56,9 +56,9 @@ export function exportPlan(doc: JavDocument | null, id: string): { setting: Expo
  * Detalle del item «Imagen» del menú Exportar: el ajuste guardado de la selección (`null` sin selección).
  * Varias capas con el mismo ajuste lo nombran; con ajustes distintos, «cada una con su formato».
  */
-export function selectionExportDetail(doc: JavDocument | null, selection: readonly string[]): string | null {
+export function selectionExportDetail(doc: JavDocument | null, selection: readonly string[], locateNode: typeof locate = locate): string | null {
   if (!selection.length) return null;
-  const labels = new Set(selection.map((id) => exportLabel(exportPlan(doc, id).setting)));
+  const labels = new Set(selection.map((id) => exportLabel(exportPlan(doc, id, locateNode).setting)));
   if (selection.length === 1) return `${[...labels][0]} · formato guardado en la capa`;
   if (labels.size === 1) return `${selection.length} capas · ${[...labels][0]} · una descarga por capa`;
   return `${selection.length} capas · cada una con su formato guardado`;

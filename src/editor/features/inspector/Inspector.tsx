@@ -4,7 +4,7 @@ const ResponsiveSection = lazy(()=>import("../responsive/ResponsiveSection.tsx")
 const CodeLayerSection = lazy(() => import("../codeLayers/CodeLayerSection.tsx"));
 import { Check, Component, Copy, Crop } from "lucide-react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { findResolved } from "../../../core/render/resolve.ts";
+import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { modesAt } from "../../../core/render/theme.ts";
 import { defaultSize } from "../../../core/render/style.ts";
 import { ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, loadIconCatalog, type IconCatalog, type IconSetId } from "../../../core/render/iconSets.ts";
@@ -131,12 +131,12 @@ function DesignTab() {
   const rawSelection = useEditor((s) => s.selection);
   // Tras deshacer (o un borrado de otro lado) la selección puede apuntar a capas que ya no existen: se ignoran
   // y, si no queda ninguna, se muestra el panel de la página en vez de un Inspector en blanco.
-  const selection = useMemo(() => (doc ? rawSelection.filter((id) => findResolved(doc, id)) : rawSelection), [doc, rawSelection]);
+  const selection = useMemo(() => (doc ? rawSelection.filter((id) => locateInEditor(doc, id) || findResolvedInEditor(doc, id)) : rawSelection), [doc, rawSelection]);
   if (!doc) return null;
   if (selection.length === 0) return <PagePanel />;
   if (selection.length > 1) return <MultiInspector key={selection.join(",")} ids={selection} />;
   const id = selection[0];
-  const node = findResolved(doc, id);
+  const node = findResolvedInEditor(doc, id);
   if (!node) return null;
   return <NodeInspector key={id} id={id} node={node} />;
 }
