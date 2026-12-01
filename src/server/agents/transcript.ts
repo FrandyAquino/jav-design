@@ -214,7 +214,12 @@ export function capText(text: string, max: number): string {
  * de progreso de antes no cuenta), acotado a `max`. Si el turno acabó en una herramienta, su último texto.
  */
 export function finalAssistant(thread: ChatThread, role: AgentRole, max = SUMMARY_MAX): string {
-  const parts: string[] = [];
+  return capText(finalAssistantItems(thread, role).map(item => item.text).join("\n\n"), max);
+}
+
+/** Comparte la frontera del mensaje final para evaluar y ocultar bloques privados sin tocar turnos anteriores. */
+export function finalAssistantItems(thread: ChatThread, role: AgentRole): ChatItem[] {
+  const parts: ChatItem[] = [];
   let afterTool = false;
   for (let i = thread.items.length - 1; i >= 0; i--) {
     const item = thread.items[i]!;
@@ -228,9 +233,9 @@ export function finalAssistant(thread: ChatThread, role: AgentRole, max = SUMMAR
         if (started) break;
         continue;
       }
-      parts.unshift(item.text);
+      parts.unshift(item);
       if (afterTool) break;
     }
   }
-  return capText(parts.join("\n\n"), max);
+  return parts;
 }

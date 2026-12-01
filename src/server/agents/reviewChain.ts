@@ -1,7 +1,7 @@
 import type { AgentRole, ChatAttachment, ChatThread } from "../../core/agents/chat.ts";
 import { CRITIQUE_FORMAT, FINDINGS_RENDER_MAX, judgeCritique, lowScores, MIN_SCORE, renderFindings, stripCritiqueBlock } from "../../core/agents/critique.ts";
 import { attachmentsBlock, contextBlock, CRITIC_SCOPE, criticAttachments, criticSkillNote, roleLabel, type AgentContext } from "./prompts.ts";
-import { capText, finalAssistant, lastAssistant, push } from "./transcript.ts";
+import { capText, finalAssistant, finalAssistantItems, lastAssistant, push } from "./transcript.ts";
 
 // Crítica automática del chat: el plan de rondas (diseñador → Crítico → diseñador…), qué paso toca tras cada turno
 // (`reviewStep`) y los textos de cada turno de la cadena. Lanzar el turno es cosa del runner (`advance`), que es
@@ -144,10 +144,15 @@ export function reviewStep(thread: ChatThread, plan: ReviewPlan, role: AgentRole
  * solo el bloque, queda el listado compacto de hallazgos.
  */
 function hideCritiqueBlock(thread: ChatThread, rendered: string) {
-  const item = thread.items.findLast((i) => i.kind === "assistant" && i.role === "critic");
+  const parts = finalAssistantItems(thread, "critic");
+  const item = parts.at(-1);
   if (!item) return;
-  const visible = stripCritiqueBlock(item.text);
-  if (visible !== item.text) item.text = visible || rendered;
+  const raw = parts.map(part => part.text).join("\n\n");
+  const visible = stripCritiqueBlock(raw);
+  if (visible === raw) return;
+  item.text = visible || rendered;
+  const consolidated = new Set(parts.slice(0, -1));
+  thread.items = thread.items.filter(part => !consolidated.has(part));
 }
 
 /** Un turno de plan terminó: queda listo para aprobar y la marca «PLAN LISTO» (para el servidor) sale del chat. */

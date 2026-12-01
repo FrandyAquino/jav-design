@@ -196,10 +196,10 @@ export const DESIGN_DEFAULT_EFFORT: Partial<Record<AgentProvider, string>> = { c
  * vez, ni modelos sin esfuerzo), y si no, el del modelo (null).
  */
 export function effectiveEffort(provider: AgentProvider, settings: AgentSettings, role: AgentRole, planning = false, grouped = false): string | null {
-  if (settings.effort) return settings.effort;
-  if (role === "critic" || planning || grouped) return null;
   const model = Object.hasOwn(LEGACY_MODELS, settings.model) ? LEGACY_MODELS[settings.model]! : settings.model;
   if (CAPABILITIES[provider].models.find((m) => m.id === model)?.supportsEffort === false) return null;
+  if (settings.effort) return settings.effort;
+  if (role === "critic" || planning || grouped) return null;
   const effort = DESIGN_DEFAULT_EFFORT[provider];
   return effort && CAPABILITIES[provider].efforts.some((e) => e.id === effort) ? effort : null;
 }

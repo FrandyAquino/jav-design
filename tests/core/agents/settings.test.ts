@@ -186,3 +186,12 @@ test("herramientas de equipo y registries: fuera de los turnos normales del chat
   assert.deepEqual(team, [...READ_TOOLS, ...TEAM_TOOLS]);
   assert.ok(!team.includes("jav_batch_design"));
 });
+
+
+test("Haiku no recibe esfuerzo explícito heredado al cambiar de modelo", () => {
+  for (const role of ["designer", "critic"] as const) {
+    for (const grouped of [false, true]) {
+      assert.equal(effectiveEffort("claude", parseSettings("claude", { model: "claude-haiku-5-5", effort: "high" }), role, false, grouped), null);
+    }
+  }
+});

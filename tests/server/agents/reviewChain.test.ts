@@ -149,3 +149,28 @@ test('reviewStep: auditoría con incidencias existentes no dispara correcciones 
   add(t, 'assistant', json({ findings: [{ severity: 'media', node: 'otro', problem: 'Contraste existente', fix: 'Cambiar todo el tema' }], verdict: 'CAMBIOS' }), 'critic');
   assert.equal(reviewStep(t, plan, 'critic').kind, 'end');
 });
+
+
+test("la crítica oculta JSON repartido en varios bloques finales sin tocar narración anterior", () => {
+  for (const split of [false, true]) {
+    const t = critiqued();
+    add(t, "assistant", "Nota anterior a la herramienta.", "critic");
+    const narration = t.items.at(-1)!;
+    add(t, "tool", "captura", "critic");
+    const block = json();
+    if (split) {
+      const cut = block.indexOf(',"findings"');
+      add(t, "assistant", `Hallazgos verificados.\n${block.slice(0, cut + 1)}`, "critic");
+      add(t, "assistant", block.slice(cut + 1), "critic");
+    } else add(t, "assistant", `Hallazgos verificados.\n${block}`, "critic");
+    add(t, "assistant", "VEREDICTO: APROBADO", "critic");
+    const lastId = t.items.at(-1)!.id;
+    assert.equal(reviewStep(t, t.plan, "critic").kind, "end");
+    const visible = t.items.filter(item => item.kind === "assistant").map(item => item.text).join("\n");
+    assert.doesNotMatch(visible, /"scores"|```/);
+    assert.match(visible, /Hallazgos verificados/);
+    assert.match(visible, /VEREDICTO: APROBADO/);
+    assert.equal(narration.text, "Nota anterior a la herramienta.");
+    assert.ok(t.items.some(item => item.id === lastId && item.kind === "assistant"));
+  }
+});
