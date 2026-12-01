@@ -25,6 +25,14 @@ export function pick(doc: JavDocument, path: string[], selection: string[], deep
   return container ? path[1] : path[0];
 }
 
+/** El clic profundiza al soltar; arrastrar conserva el frame que la persona ya eligió. */
+export function pickForDrag(doc: JavDocument, path: string[], selection: string[], deep: boolean, extend: boolean): { id: string; clickTarget?: string } {
+  const clicked = pick(doc, path, selection, deep);
+  const root = path[0];
+  const selectedFrame = !deep && !extend && clicked !== root && selection.includes(root) && doc.pages.some(page => page.children.some(node => node.id === root && node.type === "frame"));
+  return selectedFrame ? { id: root, clickTarget: clicked } : { id: clicked };
+}
+
 export function newNode(tool: Tool, doc: JavDocument, size: { w: number; h: number } | null): Omit<JavNode, "id"> {
   const v = (name: string, fallback: string) => (doc.variables[name] ? `$${name}` : fallback);
   switch (tool) {

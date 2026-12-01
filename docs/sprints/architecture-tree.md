@@ -5,6 +5,7 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 Descripción archivo por archivo de `src/`. Las capas y las dependencias permitidas viven en `AGENTS.md` › Arquitectura y las hace cumplir `tests/architecture.test.ts`.
 
 Módulos de fiabilidad y evaluación:
+- `editor/state/canvasGesture.ts` guarda solo propiedad/contexto de la preview activa; geometría y puntero permanecen en los controladores del canvas. `scripts/qa-canvas-drag.ts` ejercita el flujo con entrada real y recursos temporales, y solo declara éxito si terminó todos los escenarios.
 - `core/agents/contextualDesign.ts` conserva la política contextual versionada; `designEvidence.ts` clasifica la evidencia estática y contextual sin convertir preferencias en defectos.
 - `server/agents/chatRecoveryStorage.ts` escribe estado privado atómico y acotado; `checkpointRecovery.ts` serializa y valida checkpoints; `orchestraRecovery.ts` valida identidades y planes persistidos. Los efectos siguen perteneciendo al runner/lanzador.
 - `editor/features/agent/GroupRecovery.tsx` presenta recuperación y descarte explícitos; no contiene reglas de ejecución ni valores de checkpoints.

@@ -1,0 +1,101 @@
+/** Arrastre real en documentos/perfil temporales: --dist ruta/dist --zoom 1 --out carpeta. */
+import { mkdir, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { blankDocument } from "../src/core/library/starter.ts";
+import { applyOps } from "../src/core/operations/ops.ts";
+import { startSession, sleep, until } from "./benchmark/harness.ts";
+import { assertSafePorts } from "./safePorts.ts";
+
+const arg = (name: string) => { const index = process.argv.indexOf(`--${name}`); return index < 0 ? undefined : process.argv[index + 1]; };
+const targetZoom = Number(arg("zoom") ?? 1);
+if (!Number.isFinite(targetZoom) || targetZoom < 0.25 || targetZoom > 4) throw new Error("--zoom debe estar entre 0.25 y 4");
+const out = resolve(arg("out") ?? `.factory/canvas-drag/${Date.now()}`);
+await mkdir(out, { recursive: true });
+const doc = applyOps(blankDocument("Arrastre aislado"), [
+  { op: "insert", node: { id: "drag-root", type: "frame", name: "Frame para mover", x: 0, y: 0, width: 400, height: 260, fill: "#f5f3ee", children: [{ id: "drag-child", type: "rect", name: "Contenido interior", x: 40, y: 50, width: 220, height: 120, fill: "#8baacc", radius: 12 }] } },
+  { op: "insert", node: { id: "foreign-root", type: "frame", name: "Cambio ajeno", x: 550, y: 0, width: 150, height: 120, fill: "#e5c69d" } },
+]).doc;
+interface Box { x: number; y: number; w: number; h: number }
+interface View { selection: string[]; root: Box; child: Box; overlay: Box | null; zoom: number }
+const session = await startSession({ docs: { benchmark: doc }, distDir: arg("dist") });
+const checks: { name: string; passed: boolean }[] = [];
+let completed = false;
+const states: Record<string, View> = {};
+const check = (name: string, passed: boolean) => { checks.push({ name, passed }); if (!passed) console.error(`FALLA: ${name}`); };
+const point = (selector: string) => session.page.evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+const mouse = (type: string, p: { x: number; y: number }, down = false) => session.page.send("Input.dispatchMouseEvent", { type, ...p, button: type === "mouseMoved" && !down ? "none" : "left", buttons: down ? 1 : 0, clickCount: 1 });
+const key = async (key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) => {
+  await session.page.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode, modifiers });
+  await session.page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode, modifiers });
+};
+const measure = () => session.page.evaluate<View>(`(()=>{const box=e=>{if(!e)return null;const r=e.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height}};return{selection:[...document.querySelectorAll('[role="treeitem"][aria-selected="true"]')].map(e=>e.getAttribute('data-layer-id')),root:box(document.querySelector('[data-jav-world] [data-jav-id="drag-root"]')),child:box(document.querySelector('[data-jav-world] [data-jav-id="drag-child"]')),overlay:box(document.querySelector('[data-jav-handle="se"]')?.parentElement),zoom:new DOMMatrix(document.querySelector('[data-jav-world]').style.transform).a}})()`);
+const click = async (selector: string) => { const p = await point(selector); await mouse("mouseMoved", p); await mouse("mousePressed", p, true); await mouse("mouseReleased", p); await sleep(100); };
+const selectRoot = () => click('[data-jav-label="drag-root"]');
+const capture = async (name: string) => { const shot = await session.page.send("Page.captureScreenshot", { format: "png" }); await writeFile(join(out, `${name}.png`), Buffer.from(shot.data, "base64")); };
+const reset = async () => { await session.rpc("batch", { ops: [{ op: "update", id: "drag-root", props: { x: 0, y: 0 } }, { op: "update", id: "drag-child", props: { x: 40, y: 50 } }] }); await sleep(120); await selectRoot(); };
+const rootPosition = async () => (await session.rpc("getNodes", { ids: ["drag-root"], depth: 0 })).nodes[0] as { x: number; y: number };
+try {
+  assertSafePorts({ server: session.port, ...(session.debugPort ? { browser: session.debugPort } : {}) });
+  await session.open("localStorage.setItem('jav.canvas.snap','0');localStorage.setItem('jav.canvas.pixel','0')");
+  await until(() => session.page.evaluate("!!document.querySelector('[data-jav-label=\"drag-root\"]')"));
+  await selectRoot();
+  if (targetZoom !== 1) {
+    await key("@", "Digit2", 50, 8);
+    await sleep(250);
+    const center = await point('[data-jav-world] [data-jav-id="drag-root"]');
+    const direction = (await measure()).zoom > targetZoom ? 1 : -1;
+    for (let i = 0; i < 80; i++) {
+      const zoom = (await measure()).zoom;
+      if (direction > 0 ? zoom <= targetZoom : zoom >= targetZoom) break;
+      await session.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...center, deltaX: 0, deltaY: direction * 20, modifiers: 2 });
+      await sleep(20);
+    }
+    await sleep(150);
+  }
+  states.before = await measure();
+  const child = await point('[data-jav-world] [data-jav-id="drag-child"]');
+  await mouse("mouseMoved", child); await mouse("mousePressed", child, true); await sleep(40);
+  states.pressed = await measure();
+  check("preserva el frame al presionar sobre su contenido", states.pressed.selection.join() === "drag-root");
+  const destination = { x: child.x + 70, y: child.y + 35 };
+  await mouse("mouseMoved", destination, true); await sleep(80);
+  states.moved = await measure();
+  check("mueve el frame completo", Math.abs(states.moved.root.x - states.before.root.x - 70) < 1);
+  check("contorno y frame permanecen unidos", !!states.moved.overlay && Math.abs(states.moved.overlay.x - states.moved.root.x) < 1 && Math.abs(states.moved.overlay.y - states.moved.root.y) < 1);
+  await mouse("mouseReleased", destination); await sleep(150);
+  await reset();
+  await click('[data-jav-world] [data-jav-id="drag-child"]');
+  check("un clic sin arrastrar sigue eligiendo el hijo", (await measure()).selection.join() === "drag-child");
+  await selectRoot();
+  const label = await point('[data-jav-label="drag-root"]');
+  await mouse("mouseMoved", label); await mouse("mousePressed", label, true);
+  const moved = { x: label.x + 80, y: label.y + 40 };
+  await mouse("mouseMoved", moved, true); await sleep(100);
+  states.beforeForeign = await measure();
+  await session.rpc("batch", { agent: "Cambio ajeno", ops: [{ op: "update", id: "foreign-root", props: { fill: "#d1aa66" } }] });
+  await sleep(150); states.afterForeign = await measure();
+  check("revisión ajena conserva la posición provisional", Math.abs(states.afterForeign.root.x - states.beforeForeign.root.x) < 0.1 && Math.abs(states.afterForeign.root.y - states.beforeForeign.root.y) < 0.1);
+  await capture("arrastre-concurrente");
+  await mouse("mouseReleased", moved); await sleep(150);
+  const final = await rootPosition();
+  check("soltar después del cambio ajeno guarda el movimiento", Math.abs(final.x - 80 / states.afterForeign.zoom) < 0.02 && Math.abs(final.y - 40 / states.afterForeign.zoom) < 0.02);
+  await session.rpc("undo"); await sleep(100);
+  check("un deshacer revierte solo el movimiento", (await rootPosition()).x === 0);
+  const other = (await session.rpc("getNodes", { ids: ["foreign-root"], depth: 0 })).nodes[0];
+  check("deshacer conserva el cambio ajeno", other.fill === "#d1aa66");
+  await selectRoot();
+  const cancelFrom = await point('[data-jav-label="drag-root"]');
+  await mouse("mousePressed", cancelFrom, true);
+  await mouse("mouseMoved", { x: cancelFrom.x + 60, y: cancelFrom.y + 20 }, true);
+  await key("Escape", "Escape", 27);
+  await mouse("mouseReleased", { x: cancelFrom.x + 60, y: cancelFrom.y + 20 });
+  await sleep(100);
+  check("Escape cancela sin guardar", (await rootPosition()).x === 0);
+  check("sin errores JavaScript", session.page.errors.length === 0);
+  completed = true;
+} finally {
+  await writeFile(join(out, "report.json"), JSON.stringify({ runtime: session.runtime, targetZoom, states, checks, errors: session.page.errors, completed, ok: completed && checks.length > 0 && checks.every(check => check.passed) }, null, 2));
+  await session.close();
+}
+console.log(`${checks.filter(check => check.passed).length}/${checks.length} · ${out}`);
+if (checks.some(check => !check.passed)) process.exitCode = 1;

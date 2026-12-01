@@ -4,12 +4,27 @@ import { isTransformDrag, modsOf } from "./canvasDrag.ts";
 import { updateMeasure } from "./canvasPointerMove.ts";
 import { cancelGesture } from "./canvasPointerUp.ts";
 import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
+import { isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
+import { useEditor } from "../../state/store.ts";
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || !!t.closest("[data-jav-code-runtime]"));
 // Controles que Espacio debe poder activar: el lienzo no intercepta la tecla sobre ellos.
 const activatable = (t: EventTarget | null) =>
   t instanceof Element && !!t.closest("button, [role=switch], [role^=menuitem], [role=radio], [role=tab], [role=option], a[href], summary");
+
+/** Un modificador no debe revivir una transformación invalidada mientras el puntero está quieto. */
+export function updateTransformModifiers(ctl: CanvasCtl, e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "metaKey" | "ctrlKey" | "preventDefault">): void {
+  const drag = ctl.drag.current;
+  if (!isTransformDrag(drag) || !["Shift", "Alt", "Meta", "Control"].includes(e.key)) return;
+  const state = useEditor.getState();
+  if (drag.previewToken !== undefined && !isCanvasGestureCurrent(drag.previewToken, state.docId, state.pageId)) {
+    cancelGesture(ctl);
+    return;
+  }
+  if (e.key === "Alt") e.preventDefault();
+  previewTransform(ctl, drag, ctl.lastWorld.current, modsOf(e));
+}
 
 /**
  * Teclas del lienzo que no son atajos: Espacio (mano temporal), Alt (medidas y cursor de Zoom), Esc durante un
@@ -44,8 +59,8 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
       const ctl = ctlRef.current;
       if (!ctl) return;
       const d = ctl.drag.current;
-      // Esc cancela el recuadro de Zoom antes que los atajos (que cambiarían a Seleccionar): fase de captura.
-      if (e.type === "keydown" && e.key === "Escape" && d?.kind === "zoom") {
+      // Cancela la transformación o el recuadro antes que los atajos que cambiarían a Seleccionar.
+      if (e.type === "keydown" && e.key === "Escape" && d && (d.kind === "zoom" || d.previewToken !== undefined)) {
         e.preventDefault();
         e.stopPropagation();
         cancelGesture(ctl);
@@ -57,9 +72,7 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
         // En un campo, Alt es del campo (caracteres especiales): no se mide.
         if (!isTyping(e.target)) updateMeasure(ctl, pressed);
       }
-      if (!isTransformDrag(d) || !["Shift", "Alt", "Meta", "Control"].includes(e.key)) return;
-      if (e.key === "Alt") e.preventDefault();
-      previewTransform(ctl, d, ctl.lastWorld.current, modsOf(e));
+      updateTransformModifiers(ctl, e);
     };
     // Al perder el foco la ventana no llega el keyup de Alt: las medidas no se quedan colgadas.
     const blur = () => {

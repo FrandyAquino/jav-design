@@ -5,6 +5,63 @@ import { useEditor } from "../../../src/editor/state/store.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { createDocumentDelta } from "../../../src/core/operations/documentDelta.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
+import { beginCanvasGesture, endCanvasGesture, isCanvasGestureCurrent } from "../../../src/editor/state/canvasGesture.ts";
+
+test("una revisión ajena no borra el arrastre activo; cerrar, borrar o cambiar destino sí lo invalida", () => {
+  const globals = globalThis as Record<string, unknown>;
+  const previous = { WebSocket: globals.WebSocket, location: globals.location };
+  const saved = useEditor.getState();
+  class Socket {
+    static OPEN = 1; static last: Socket;
+    readyState = 1;
+    onopen: (() => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    onclose: (() => void) | null = null;
+    constructor() { Socket.last = this; }
+    send() {} close() {}
+    receive(message: unknown) { this.onmessage?.({ data: JSON.stringify(message) }); }
+  }
+  globals.WebSocket = Socket; globals.location = { protocol: "http:", host: "localhost:1" };
+  const dispose = connect();
+  try {
+    const socket = Socket.last; socket.onopen?.();
+    const doc = blankDocument("Gesto");
+    const page = doc.pages[0]!.id;
+    doc.pages[0]!.children = [{ id: "a", type: "rect", x: 0 }, { id: "b", type: "rect", x: 100 }];
+    socket.receive({ type: "doc", id: "d", page, revision: 1, doc, documents: [] });
+    const token = beginCanvasGesture("d", page, ["a"]);
+    const patches = { a: { x: 80, y: 40 } };
+    useEditor.setState({ patches });
+    const foreign = applyOps(doc, [{ op: "update", id: "b", props: { fill: "#112233" } }]).doc;
+    socket.receive({ type: "doc:delta", id: "d", baseRevision: 1, revision: 2, delta: createDocumentDelta(doc, foreign), documents: [] });
+    assert.equal(useEditor.getState().patches, patches);
+    assert.deepEqual(useEditor.getState().doc, foreign);
+    socket.receive({ type: "doc", id: "d", page, revision: 3, doc: foreign, documents: [] });
+    assert.equal(useEditor.getState().patches, patches);
+    endCanvasGesture(token);
+    socket.receive({ type: "doc", id: "d", page, revision: 4, doc: foreign, documents: [] });
+    assert.deepEqual(useEditor.getState().patches, {});
+    const deletedToken = beginCanvasGesture("d", page, ["a"]);
+    useEditor.setState({ patches });
+    const deleted = applyOps(foreign, [{ op: "delete", id: "a" }]).doc;
+    socket.receive({ type: "doc:delta", id: "d", baseRevision: 4, revision: 5, delta: createDocumentDelta(foreign, deleted), documents: [] });
+    assert.deepEqual(useEditor.getState().patches, {});
+    assert.equal(isCanvasGestureCurrent(deletedToken, "d", page), false);
+    const switched = beginCanvasGesture("d", page, ["b"]);
+    useEditor.setState({ patches: { b: { x: 200 } } });
+    socket.receive({ type: "doc", id: "other", page, revision: 6, doc, documents: [] });
+    assert.deepEqual(useEditor.getState().patches, {});
+    assert.equal(isCanvasGestureCurrent(switched, "other", page), false);
+    const movedPageToken = beginCanvasGesture("other", page, ["a"]);
+    useEditor.setState({ patches });
+    const movedPage = structuredClone(doc);
+    movedPage.pages[0]!.children = movedPage.pages[0]!.children.filter(node => node.id !== "a");
+    movedPage.pages.push({ id: "other-page", name: "Otra página", children: [{ id: "a", type: "rect", x: 0 }] });
+    socket.receive({ type: "doc:delta", id: "other", baseRevision: 6, revision: 7, delta: createDocumentDelta(doc, movedPage), documents: [] });
+    assert.deepEqual(useEditor.getState().patches, {});
+    assert.equal(isCanvasGestureCurrent(movedPageToken, "other", page), false);
+  } finally { endCanvasGesture(); dispose(); Object.assign(globals, previous); useEditor.setState(saved, true); }
+});
 
 test("connection replacement, retry cleanup, stale events and malformed messages", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

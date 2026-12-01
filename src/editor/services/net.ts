@@ -30,6 +30,7 @@ import { MAX_FONTS } from "../../core/model/fontInfo.ts";
 import type { LinkState, LinkStatus } from "../../core/library/sync.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
 import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo, type SkillsState } from "../state/store.ts";
+import { endCanvasGesture, patchesForIncomingDocument } from "../state/canvasGesture.ts";
 import { pushToast } from "../state/toasts.ts";
 import type { ConflictItem } from "../state/pasteConflicts.ts";
 import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
@@ -1149,7 +1150,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       useEditor.setState({
         doc: msg.doc,
         documents: msg.documents,
-        patches: {},
+        patches: patchesForIncomingDocument(msg.id, page, msg.doc, state.patches),
         ...(moved ? enterPage(state, msg.id, page) : {}),
         ...(switched ? { flash: {}, presence: {} } : {}),
       });
@@ -1167,7 +1168,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         const doc = applyDocumentDelta(state.doc, msg.delta);
         documentRevision = msg.revision;
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
-        useEditor.setState({ doc, documents: msg.documents, patches: {}, ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
+        useEditor.setState({ doc, documents: msg.documents, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
       } catch {
         requestSnapshot();
@@ -1486,6 +1487,7 @@ export function connect() {
     };
     ws.onclose = () => {
       if (stopped || socket !== ws) return;
+      endCanvasGesture();
       clearHumanCursor();
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
@@ -1506,6 +1508,7 @@ export function connect() {
     // Sin `onclose` (se acaba de quitar), nadie más las rechazaría: esperarían a su temporizador.
     rejectPending();
     if (socket === current) {
+      endCanvasGesture();
       clearHumanCursor();
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);

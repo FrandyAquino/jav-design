@@ -11,6 +11,7 @@ import { sendOps } from "../../services/net.ts";
 import { openCanvasLink } from "../../state/interactActions.ts";
 import { commitScale } from "../../state/scaleActions.ts";
 import { useEditor } from "../../state/store.ts";
+import { endCanvasGesture, isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { isZoomDrag, zoomToRect, zoomToolClick } from "../../lib/camera.ts";
 import { activeRound, clearFeedback, type CanvasCtl } from "./canvasController.ts";
@@ -64,8 +65,11 @@ function finishZoom(ctl: CanvasCtl, d: Extract<Drag, { kind: "zoom" }>, alt: boo
 export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) {
   const state = useEditor.getState();
   const d = ctl.drag.current;
+  const current = d?.previewToken === undefined || isCanvasGestureCurrent(d.previewToken, state.docId, state.pageId);
   ctl.drag.current = null;
+  endCanvasGesture(d?.previewToken);
   clearFeedback(ctl);
+  if (!current) { state.setPatches({}); return; }
   if (!d || !state.doc) return;
 
   // Interactuar: un clic sin arrastrar sobre un enlace avisa; el lienzo nunca navega (D6).
@@ -76,6 +80,8 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
     // ⌘clic sin mover: la selección profunda de siempre (con Mayús alterna).
     const p = d.pending;
     if (p) state.setSelection(p.shift ? (d.prev.includes(p.picked) ? d.prev.filter((s) => s !== p.picked) : [...d.prev, p.picked]) : [p.picked]);
+  } else if (d.kind === "move" && !d.moved && d.clickTarget) {
+    if (locate(state.doc, d.clickTarget)) state.setSelection([d.clickTarget]);
   } else if (d.kind === "move" && d.moved) {
     const ops: Op[] = Object.entries(state.patches).map(([id, props]) => ({ op: "update", id, props }));
     if (ops.length) sendOps(ops, "Mover");
@@ -101,10 +107,14 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
   } else if (d.kind === "create") createNode(d, e);
 }
 
-/** Cancela el gesto en curso sin confirmar nada (Esc durante un recuadro de Zoom). */
+/** Cancela el gesto sin confirmar: Escape, cancelación o pérdida de captura del puntero. */
 export function cancelGesture(ctl: CanvasCtl) {
+  const drag = ctl.drag.current;
+  const token = drag?.previewToken;
   ctl.drag.current = null;
   clearFeedback(ctl);
+  if (token !== undefined) endCanvasGesture(token);
+  if (token !== undefined || drag?.kind === "reorder") useEditor.getState().setPatches({});
 }
 
 /** Clic derecho: elige lo que hay bajo el puntero (si no estaba ya en la selección) y abre el menú. */

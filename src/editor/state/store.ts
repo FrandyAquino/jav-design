@@ -8,6 +8,7 @@ import type { PointRef } from "../../core/operations/pathEdit.ts";
 import type { Box } from "../../core/model/crop.ts";
 import type { Mat2 } from "../../core/model/transform.ts";
 import { openPage } from "../services/net.ts";
+import { endCanvasGesture } from "./canvasGesture.ts";
 
 /** Formas de la barra «Formas» (spec 020 · D8). */
 export type ShapeTool = "rect" | "line" | "arrow" | "ellipse" | "polygon" | "star";
@@ -162,6 +163,7 @@ let cameraTimer: ReturnType<typeof setTimeout> | undefined;
  * selección, hover, edición de texto y parches, y restaura la cámara de la entrante o pide ajustar la vista.
  */
 export function enterPage(state: Pick<EditorState, "docId" | "pageId" | "camera" | "fitRequest">, docId: string, pageId: string): Partial<EditorState> {
+  endCanvasGesture();
   clearTimeout(cameraTimer);
   saveCamera(state.docId, state.pageId, state.camera);
   const camera = loadCamera(docId, pageId);
