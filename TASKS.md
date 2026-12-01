@@ -587,6 +587,10 @@ Verificación local: typecheck, 4735 pruebas, lint sin errores, QA visual de pan
 
 Verificación: typecheck, 4743 pruebas aprobadas, lint sin errores (157 advertencias existentes), bundle dentro de topes, QA de arrastre 10/10 y cuatro estados de capturas del canvas. Resultado y próximos candidatos de investigación: `docs/optimize/2026-11-30-drag-performance.md`.
 
+## Selección múltiple · 2026-12-01
+
+- [x] Investigar con tres agentes y perfilar selección/recuadro en copia privada del documento real; eliminar DFS repetidos, reutilizar expansiones inmutables y compartir la comprobación de ciclos por consulta (`506c68b`). Revisión independiente y 4758 pruebas aprobadas; typecheck, lint sin errores, bundle y regresiones de arrastre/cancelación pasan. Comparación y límites en `docs/optimize/2026-12-01-multi-selection.md`.
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)
